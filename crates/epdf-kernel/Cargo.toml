@@ -25,3 +25,11 @@ base64 = "0.23"
 # Web Crypto (identity.rs).
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 getrandom = "0.4"
+
+# `deviceToday()`: the device's calendar in its time zone, as `new Date()`
+# reads it (`clock.rs`).
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_SystemInformation"] }

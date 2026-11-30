@@ -5,6 +5,104 @@ use std::{
     rc::Rc,
 };
 pub type Cancel = Unsubscribe;
+
+/// `CalendarDay`: a day on a calendar: the year, the month from 1 to 12, and
+/// the day of the month from 1.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CalendarDay {
+    pub year: i32,
+    pub month: u32,
+    pub day: u32,
+}
+
+type DeviceToday = Rc<dyn Fn() -> CalendarDay>;
+thread_local! {
+    /// The browser's calendar, which `epdf-web` installs (`new Date()`): a
+    /// wasm32 build has no other.
+    static DEVICE_TODAY: RefCell<Option<DeviceToday>> = const { RefCell::new(None) };
+}
+
+/// Install where a wasm32 host reads the device's calendar (`epdf-web`:
+/// `new Date()`'s local year, month and day). Native builds read the OS.
+pub fn set_device_today(today: Option<DeviceToday>) {
+    DEVICE_TODAY.with(|slot| *slot.borrow_mut() = today);
+}
+
+/// `deviceToday()`: today on the device's own calendar, in its time zone.
+pub fn device_today() -> CalendarDay {
+    if let Some(today) = DEVICE_TODAY.with(|slot| slot.borrow().clone()) {
+        return today();
+    }
+    os_today()
+}
+
+#[cfg(unix)]
+fn os_today() -> CalendarDay {
+    // SAFETY: `time` with a null pointer only returns the time; `localtime_r`
+    // writes into the `tm` we own and reads the time zone as `new Date()`
+    // does, through the C library's local time.
+    unsafe {
+        let now = libc::time(std::ptr::null_mut());
+        let mut tm: libc::tm = std::mem::zeroed();
+        if libc::localtime_r(&now, &mut tm).is_null() {
+            return utc_today();
+        }
+        CalendarDay {
+            year: tm.tm_year + 1900,
+            month: (tm.tm_mon + 1) as u32,
+            day: tm.tm_mday as u32,
+        }
+    }
+}
+
+#[cfg(windows)]
+fn os_today() -> CalendarDay {
+    // SAFETY: `GetLocalTime` fills the struct we own.
+    unsafe {
+        let mut time: windows_sys::Win32::Foundation::SYSTEMTIME = std::mem::zeroed();
+        windows_sys::Win32::System::SystemInformation::GetLocalTime(&mut time);
+        CalendarDay {
+            year: i32::from(time.wYear),
+            month: u32::from(time.wMonth),
+            day: u32::from(time.wDay),
+        }
+    }
+}
+
+#[cfg(not(any(unix, windows)))]
+fn os_today() -> CalendarDay {
+    utc_today()
+}
+
+/// The UTC day of the system clock, where no local calendar can be read:
+/// days since 1970 to a civil date (Howard Hinnant's `civil_from_days`).
+#[cfg(not(target_arch = "wasm32"))]
+fn utc_today() -> CalendarDay {
+    let seconds = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0);
+    civil_from_days(seconds.div_euclid(86_400))
+}
+
+#[cfg(target_arch = "wasm32")]
+fn utc_today() -> CalendarDay {
+    civil_from_days(0)
+}
+
+fn civil_from_days(days: i64) -> CalendarDay {
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = (doy - (153 * mp + 2) / 5 + 1) as u32;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
+    let year = (yoe + era * 400 + i64::from(month <= 2)) as i32;
+    CalendarDay { year, month, day }
+}
+
 pub trait HostClock {
     fn now(&self) -> f64;
     fn after(&self, ms: f64, run: Box<dyn FnOnce()>) -> Cancel;
@@ -14,6 +112,12 @@ pub trait HostClock {
     fn next_frame(&self, run: Box<dyn FnOnce(f64)>) -> Cancel {
         let now = self.now();
         self.after(0.0, Box::new(move || run(now)))
+    }
+    /// `today()`: what day it is where the host is. The default is the
+    /// device's own calendar, in its time zone, as the TypeScript's absent
+    /// `today` reads it.
+    fn today(&self) -> CalendarDay {
+        device_today()
     }
 }
 pub struct TimerClock;
@@ -55,6 +159,11 @@ impl PluginClock {
     }
     pub fn now(&self) -> f64 {
         self.host.now()
+    }
+    /// `today()`: what day it is where the person is: the host's calendar,
+    /// else the device's in its time zone.
+    pub fn today(&self) -> CalendarDay {
+        self.host.today()
     }
     fn own(
         &self,

@@ -229,6 +229,9 @@ impl DocumentSecurity for GuardedSecurity {
     fn effective_scope(&self) -> Vec<String> {
         self.inner.effective_scope()
     }
+    fn field_rights(&self) -> Value {
+        self.inner.field_rights()
+    }
     fn identity(&self) -> Value {
         self.inner.identity()
     }

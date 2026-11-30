@@ -526,6 +526,15 @@ impl DocumentSecurity for JsSecurity {
         self.read("identity", &[]).unwrap_or(Value::Null)
     }
 
+    /// `fieldRights()`, as the JS security service answers; none when the
+    /// bridge threw.
+    fn field_rights(&self) -> Value {
+        self.read("fieldRights", &[]).unwrap_or_else(|| {
+            let none = json!({ "all": false, "groups": [] });
+            json!({ "fill": none, "sign": none, "setGroup": none })
+        })
+    }
+
     fn current(&self) -> Value {
         self.read("current", &[]).unwrap_or(Value::Null)
     }

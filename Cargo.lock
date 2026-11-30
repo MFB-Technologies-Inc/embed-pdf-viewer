@@ -722,8 +722,10 @@ dependencies = [
  "base64",
  "getrandom",
  "indexmap 2.14.2",
+ "libc",
  "serde",
  "serde_json",
+ "windows-sys",
 ]
 
 [[package]]
@@ -844,6 +846,7 @@ dependencies = [
  "epdf-kernel",
  "epdf-plugin-actions",
  "epdf-plugin-annotation",
+ "epdf-plugin-i18n",
  "epdf-plugin-interaction",
  "epdf-plugin-render",
  "epdf-plugin-stage",

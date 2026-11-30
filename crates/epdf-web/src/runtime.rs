@@ -153,6 +153,16 @@ pub fn start_clock() {
             ));
         }
     });
+    // The device's calendar, as `new Date()` reads it: `ctx.clock.today()`.
+    #[cfg(target_arch = "wasm32")]
+    epdf_kernel::clock::set_device_today(Some(Rc::new(|| {
+        let now = js_sys::Date::new_0();
+        epdf_kernel::clock::CalendarDay {
+            year: now.get_full_year() as i32,
+            month: now.get_month() + 1,
+            day: now.get_date(),
+        }
+    })));
     STARTED.with(|started| started.set(true));
     rt::set_monotonic_clock(Some(Rc::new(js_sys::Date::now)));
     let entry = Entry::enter();

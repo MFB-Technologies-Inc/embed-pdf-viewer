@@ -116,6 +116,19 @@ pub trait DocumentSecurity {
     fn allows_annotation_mutation(&self, action: &str, target: &Value) -> bool;
     fn allows_annotation_group_assignment(&self, group_id: &str) -> bool;
     fn effective_scope(&self) -> Vec<String>;
+    /// `fieldRights()`: the rules of [`Self::allows_field`] as lists, for
+    /// filling in, signing and putting a field in a group: every field
+    /// (`{ all: true }`) or the groups the session's scope names
+    /// (`{ all: false, groups }`). A courtesy for UI. Without a scope: every
+    /// field by `doc.forms.fill` and `doc.sign`, and no group to put a field
+    /// in.
+    fn field_rights(&self) -> Value {
+        serde_json::json!({
+            "fill": { "all": self.allows("doc.forms.fill") },
+            "sign": { "all": self.allows("doc.sign") },
+            "setGroup": { "all": false, "groups": [] },
+        })
+    }
     fn identity(&self) -> Value;
     /// `DocumentSecurityState`.
     fn current(&self) -> Value;

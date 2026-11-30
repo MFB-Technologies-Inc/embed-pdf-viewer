@@ -929,6 +929,32 @@ impl DocumentSecurity for FakeSecurity {
         self.spec.get("identity").cloned().unwrap_or(Value::Null)
     }
 
+    /// `fieldRights()`: `fieldRightsOf(rawScope, bits, null, identity.groupId)`
+    /// under a scope, else every field by `doc.forms.fill` and `doc.sign`
+    /// and no group.
+    fn field_rights(&self) -> Value {
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(raw) = self.raw_scope() {
+            let parsed = scope::parse_all(&raw).unwrap_or_default();
+            let own = self.identity().get("groupId").and_then(Value::as_str).map(str::to_string);
+            let rights = scope::field_rights_of(&parsed, self.bits(), own.as_deref());
+            let right = |right: &scope::FieldGroupRight| match right {
+                scope::FieldGroupRight::All => json!({ "all": true }),
+                scope::FieldGroupRight::Groups(groups) => json!({ "all": false, "groups": groups }),
+            };
+            return json!({
+                "fill": right(&rights.fill),
+                "sign": right(&rights.sign),
+                "setGroup": right(&rights.set_group),
+            });
+        }
+        json!({
+            "fill": { "all": self.allows("doc.forms.fill") },
+            "sign": { "all": self.allows("doc.sign") },
+            "setGroup": { "all": false, "groups": [] },
+        })
+    }
+
     fn current(&self) -> Value {
         self.state.borrow().0.clone()
     }

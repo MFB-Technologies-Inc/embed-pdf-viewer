@@ -1079,6 +1079,28 @@ impl DocumentSecurity for NativeSecurity {
         authority.allows_field_write_for(write, &field)
     }
 
+    /// `fieldRights()` (`LocalDocumentSecurityService`): the guard's field
+    /// rights; none on a closed document.
+    fn field_rights(&self) -> Value {
+        use epdf_engine::auth::scope::FieldGroupRight;
+        let right = |right: &FieldGroupRight| match right {
+            FieldGroupRight::All => serde_json::json!({ "all": true }),
+            FieldGroupRight::Groups(groups) => {
+                serde_json::json!({ "all": false, "groups": groups })
+            }
+        };
+        if !self.open() {
+            let none = serde_json::json!({ "all": false, "groups": [] });
+            return serde_json::json!({ "fill": none, "sign": none, "setGroup": none });
+        }
+        let rights = self.state.authority.borrow().field_rights();
+        serde_json::json!({
+            "fill": right(&rights.fill),
+            "sign": right(&rights.sign),
+            "setGroup": right(&rights.set_group),
+        })
+    }
+
     /// `ScopeGuard.targetForSelfCreate`: the caller's own identity.
     fn allows_annotation_create(&self) -> bool {
         let authority = self.state.authority.borrow();
