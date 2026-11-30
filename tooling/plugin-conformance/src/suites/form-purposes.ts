@@ -36,7 +36,11 @@ import {
 } from './form-live-fixtures';
 import { PNG } from './annotation-live-fixtures';
 import { formScenario, js, tree } from './form-script-fixtures';
-import type { ScriptEventOutput, ScriptOutput, ScriptValue } from '../../../../packages/core/acrojs/src/index';
+import type {
+  ScriptEventOutput,
+  ScriptOutput,
+  ScriptValue,
+} from '../../../../packages/core/acrojs/src/index';
 
 const BOX = { x: 10, y: 20, width: 100, height: 24 };
 const at = (y: number, height = 24) => ({ ...BOX, y, height });
@@ -73,7 +77,13 @@ const DESIGNER = (groups: string[]) => ({
   ],
 });
 const EVERY_GROUP = {
-  rawScope: ['doc.open', 'doc.forms.read', 'doc.forms.fill', 'doc.forms.modify', 'fields:set-group:all'],
+  rawScope: [
+    'doc.open',
+    'doc.forms.read',
+    'doc.forms.fill',
+    'doc.forms.modify',
+    'fields:set-group:all',
+  ],
 };
 
 const SELLER = text(1, 'seller_name', 'Sam', { groupId: 'seller' });
@@ -153,7 +163,11 @@ const IDENTITY = {
 };
 const PREFILLED = [
   { ...P_NAME, value: 'Dana Smith', valueEntry: { kind: 'scalar', value: 'Dana Smith' } },
-  { ...P_EMAIL, value: 'dana@example.com', valueEntry: { kind: 'scalar', value: 'dana@example.com' } },
+  {
+    ...P_EMAIL,
+    value: 'dana@example.com',
+    valueEntry: { kind: 'scalar', value: 'dana@example.com' },
+  },
   { ...P_DATE, value: '01/01/1970', valueEntry: { kind: 'scalar', value: '01/01/1970' } },
   { ...P_ISO, value: '1970-01-01', valueEntry: { kind: 'scalar', value: '1970-01-01' } },
 ] as FormField[];
@@ -300,7 +314,9 @@ const cases: ScenarioCase[] = [
       call('create', [{ kind: 'text', name: 'x', assignment: ANYONE }]),
       call('create', [{ kind: 'text', name: 'x', purpose: ' padded' }]),
       call('create', [{ kind: 'text', name: 'x', placeholder: '' }]),
-      call('create', [{ kind: 'checkbox', name: 'x', format: { kind: 'date', pattern: 'yyyy' } } as never]),
+      call('create', [
+        { kind: 'checkbox', name: 'x', format: { kind: 'date', pattern: 'yyyy' } } as never,
+      ]),
       call('create', [{ kind: 'signature', name: 'x', assignment: ANYONE }]),
       call('update', [ref(1), { assignment: { kind: 'group', groupId: 'seller' } }]),
       call('update', [ref(3), { purpose: 'date-signed', assignment: ANYONE }]),
@@ -349,7 +365,7 @@ const cases: ScenarioCase[] = [
   ),
   scenario(
     'prefill-without-an-identity-writes-the-day-alone',
-    "With no identity, every identity purpose reads no-value, and only the day of signing is written.",
+    'With no identity, every identity purpose reads no-value, and only the day of signing is written.',
     [call('prefill')],
     PREFILL_FORM,
     [apply(valuesAnswer(1, PREFILLED.slice(2)))],
@@ -366,7 +382,17 @@ const cases: ScenarioCase[] = [
         call('validateValues'),
       ],
       DATES,
-      [apply(valuesAnswer(1, [{ ...DAY, value: '1/2/2020', valueEntry: { kind: 'scalar', value: '1/2/2020' } } as FormField]))],
+      [
+        apply(
+          valuesAnswer(1, [
+            {
+              ...DAY,
+              value: '1/2/2020',
+              valueEntry: { kind: 'scalar', value: '1/2/2020' },
+            } as FormField,
+          ]),
+        ),
+      ],
     ),
     SCRIPTS_ON_FORM_ONLY,
   ),
@@ -389,7 +415,10 @@ const cases: ScenarioCase[] = [
           run: [
             out({ event: ev('500') }),
             out({ event: ev('500') }),
-            out({ event: ev('500', { rc: false }), uiEffects: [{ type: 'alert', message: 'Too big', icon: 0 }] }),
+            out({
+              event: ev('500', { rc: false }),
+              uiEffects: [{ type: 'alert', message: 'Too big', icon: 0 }],
+            }),
             out({ event: ev('hi') }),
           ],
         },
@@ -412,7 +441,14 @@ const cases: ScenarioCase[] = [
     [
       apply({
         value: {
-          items: [{ type: 'forms.setButtonImage', field: WITH_IMAGE, widgets: [], meta: mutationMeta(1, [WITH_IMAGE]) } as unknown as ChangeItem],
+          items: [
+            {
+              type: 'forms.setButtonImage',
+              field: WITH_IMAGE,
+              widgets: [],
+              meta: mutationMeta(1, [WITH_IMAGE]),
+            } as unknown as ChangeItem,
+          ],
           meta: mutationMeta(1, [WITH_IMAGE]),
         },
         events: [
@@ -421,7 +457,10 @@ const cases: ScenarioCase[] = [
             field: WITH_IMAGE,
             widgets: [],
             meta: mutationMeta(1, [WITH_IMAGE]),
-            origin: { ...LOCAL, transaction: { id: mutationMeta(1, [WITH_IMAGE]).opId, index: 0, count: 1 } },
+            origin: {
+              ...LOCAL,
+              transaction: { id: mutationMeta(1, [WITH_IMAGE]).opId, index: 0, count: 1 },
+            },
           } as unknown as DocumentEvent,
         ],
       }),
@@ -452,12 +491,7 @@ const cases: ScenarioCase[] = [
   scenario(
     'a-signer-tool-places-its-field',
     "A signing tool's click places a text field with its purpose, required, and no border or background of its own; an image field tool's click places a push button that takes an image, with no caption; its ghost is the field the tool places.",
-    [
-      tool('signer-email'),
-      pointer('move', 100, 100),
-      ...click(100, 100),
-      call('list'),
-    ],
+    [tool('signer-email'), pointer('move', 100, 100), ...click(100, 100), call('list')],
     snapshot([]),
     [
       placedAnswer(
@@ -470,7 +504,7 @@ const cases: ScenarioCase[] = [
   ),
   scenario(
     'an-image-tool-places-an-image-field',
-    "form-image places a push button that takes an image, shown alone, with no caption; while the design assignment is anyone the signature tool places nothing and the press goes on.",
+    'form-image places a push button that takes an image, shown alone, with no caption; while the design assignment is anyone the signature tool places nothing and the press goes on.',
     [
       tool('form-image'),
       pointer('move', 100, 100),
@@ -512,14 +546,23 @@ const cases: ScenarioCase[] = [
           validation: 'none',
           tools: [
             { id: 'form-text', field: { required: true } },
-            { id: 'my-date', extends: 'signer-date-signed', clickCreate: { width: 80, height: 20 } },
+            {
+              id: 'my-date',
+              extends: 'signer-date-signed',
+              clickCreate: { width: 80, height: 20 },
+            },
           ],
         },
       },
     ],
   },
   {
-    ...scenario('a-tools-entry-that-names-no-tool-is-refused', 'An entry without extends that names no field tool, and one that extends a tool under the id of one there is, refuse the plugin.', [], snapshot([])),
+    ...scenario(
+      'a-tools-entry-that-names-no-tool-is-refused',
+      'An entry without extends that names no field tool, and one that extends a tool under the id of one there is, refuse the plugin.',
+      [],
+      snapshot([]),
+    ),
     plugins: [
       { factory: 'form-live-diagnostics' },
       { factory: 'interaction' },
