@@ -20,7 +20,8 @@
       "copy": "Kopiëren"
     },
     "annotation": {
-      "delete": "Verwijderen"
+      "delete": "Verwijderen",
+      "disarmStamp": "Stempel annuleren"
     },
     "history": {
       "undo": "Ongedaan maken",
@@ -71,8 +72,31 @@
       "form-radio": "Keuzerondje",
       "form-combobox": "Vervolgkeuzelijst",
       "form-listbox": "Keuzelijst",
-      "form-signature": "Handtekeningveld"
+      "form-signature": "Handtekeningveld",
+      "signer-signature": "Handtekeningveld",
+      "signer-name": "Naamveld",
+      "signer-email": "E-mailveld",
+      "signer-organization": "Organisatieveld",
+      "signer-organization-title": "Functieveld",
+      "signer-date-signed": "Veld voor de datum van ondertekening",
+      "signer-initials": "Veld voor initialen",
+      "form-image": "Afbeeldingsveld"
     }
+  },
+  "form": {
+    "purposes": {
+      "name": "Naam",
+      "email": "E-mail",
+      "organization": "Organisatie",
+      "organization-title": "Functie",
+      "date-signed": "Datum van ondertekening",
+      "signature": "Handtekening",
+      "initials": "Initialen"
+    },
+    "hints": {
+      "date-signed": "Ingevuld wanneer u ondertekent"
+    },
+    "anyone": "Iedereen"
   },
   "outline": {
     "untitled": "Naamloos"

@@ -20,7 +20,8 @@
       "copy": "Copy"
     },
     "annotation": {
-      "delete": "Delete"
+      "delete": "Delete",
+      "disarmStamp": "Cancel stamp"
     },
     "history": {
       "undo": "Undo",
@@ -71,8 +72,31 @@
       "form-radio": "Radio button",
       "form-combobox": "Dropdown",
       "form-listbox": "List box",
-      "form-signature": "Signature field"
+      "form-signature": "Signature field",
+      "signer-signature": "Signature field",
+      "signer-name": "Name field",
+      "signer-email": "Email field",
+      "signer-organization": "Organization field",
+      "signer-organization-title": "Title field",
+      "signer-date-signed": "Date signed field",
+      "signer-initials": "Initials field",
+      "form-image": "Image field"
     }
+  },
+  "form": {
+    "purposes": {
+      "name": "Name",
+      "email": "Email",
+      "organization": "Organization",
+      "organization-title": "Title",
+      "date-signed": "Date signed",
+      "signature": "Signature",
+      "initials": "Initials"
+    },
+    "hints": {
+      "date-signed": "Filled in when you sign"
+    },
+    "anyone": "Anyone"
   },
   "outline": {
     "untitled": "Untitled"
