@@ -59,8 +59,11 @@ into the one they had. Upstream's #1184 undo round trips fail on `7f399f838` and
 
 Three new conformance runners (`runFieldLocksConformance`, `runFieldPlaceholderConformance`,
 `runImageFieldConformance`, 1,884 lines together) and changes to the anyone-fields, change and
-prediction runners become engine vector cases. The `framework/*`, `viewer/chrome`, `viewer/main`,
-`cloudpdf/**`, `api/`, website and docs changes have no port.
+prediction runners become engine vector cases. The `framework/*`, `viewer/chrome` and
+`viewer/main` changes have no Rust crate to port into: the merge brings them in unchanged, and the
+Rust viewer (`packages/rust-viewer-bundle`, `@embedpdf/viewer` on `core-wasm`) runs them on the
+Rust plugins, so CU-C7 checks them there. The `cloudpdf/**`, `api/`, website and docs changes
+describe upstream's own products and API and also arrive by the merge alone.
 
 ## Rules for this catch-up
 
@@ -72,30 +75,27 @@ after itself; all work stops, subagents included, when the 5-hour or 7-day usage
 
 Every subagent runs on Opus, the session's model.
 
-## Decisions (proposed, awaiting the user)
+## Decisions (ruled by the user 2026-11-30)
 
-D-1. `forAnyone` in the wrappers. We'd follow upstream: the Rust core and all four wrappers expose
+D-1. `forAnyone` in the wrappers. Follow upstream: the Rust core and all four wrappers expose
 `assignment` as a three-case enum and drop `forAnyone`, keeping `groupId`. The core still reads and
-writes `/ForAnyone`, since the file format didn't change. Cost: a source break for `forAnyone`
-users of `0.0.0-swift.12` and `.13`, `0.0.0-android.4` and `.5`, `rust-viewer-0.0.0-preview.9` and
-`.10`, three days after we shipped it. .NET is spared a shipped-API break because `ForAnyone` is
-still in `PublicAPI.Unshipped.txt`. The alternative keeps `forAnyone` as a deprecated computed
-property beside `assignment`, which diverges from the TS API for no user we know of.
+writes `/ForAnyone`, since the file format didn't change. The source break for `forAnyone` users of
+`0.0.0-swift.12` and `.13`, `0.0.0-android.4` and `.5`, `rust-viewer-0.0.0-preview.9` and `.10`
+doesn't matter: every consumer is internal and none of these versions is a stable release. No
+deprecation shim.
 
-D-2. Plugin-layer scope. We'd port every change in a package that has a Rust crate
-(`plugin/form`, `signature`, `annotation`, `actions`, `history`, `commands`, `stamp`, `i18n` and
-the `core/main` mirror), held by the plugin vectors, and skip framework painting, `viewer-chrome`
-and the docs. Cost: CU-C6 is the biggest job in the run at 2 to 3 days. The alternative ports the
-engine only and leaves the plugin crates for the next catch-up, which leaves plugin vectors failing
-on plugins until then and makes that run larger.
+D-2. Plugin-layer scope. Port every change in a package that has a Rust crate (`plugin/form`,
+`signature`, `annotation`, `actions`, `history`, `commands`, `stamp`, `i18n` and the `core/main`
+mirror), held by the plugin vectors. The framework, `viewer-chrome` and docs changes need no port
+(see "What upstream brought"); what they need is every plugin method they call, such as
+`form.isDesigning()` and the annotation plugin's `hoverGhostIn`, reachable through `core-wasm`.
+CU-C6 is the biggest job in the run at 2 to 3 days.
 
-D-3. #1181's script realm. We'd port it: a form check builds a realm with the document's policy,
-environment and name-tree scripts and a sandbox of its own, and the caller destroys it. Cost:
-about a day inside CU-C6, and the risk is the realm's lifetime in the acrojs sandbox. The
-alternative runs checks in the document's realm and records a divergence, but then a check's script
-can change the document, which is the bug upstream fixed.
+D-3. #1181's script realm. Port it: a form check builds a realm with the document's policy,
+environment and name-tree scripts and a sandbox of its own, and the caller destroys it. About a day
+inside CU-C6; the risk is the realm's lifetime in the acrojs sandbox.
 
-D-4. Releases and pushes. As in the 2026-11-27 run, CU-C0 to CU-C9 stay local. The runtime fork
+D-4. Releases and pushes. Approved as written: as in the 2026-11-27 run, CU-C0 to CU-C9 stay local. The runtime fork
 push, the plugins fast-forward, the push to `fork` and the `release-train.yml` dispatch happen only
 on the user's explicit go-ahead. Cost: until then, `runtime-src` names a commit that exists only in
 `~/repos/embed-pdf-runtime`.
@@ -151,12 +151,16 @@ CU-C6, plugin crates (2 to 3 days, from CU-C4's tip, beside CU-C5). D-2 and D-3:
 PRs in the table and #1179's mirror reload. Work that needs `takesImage` waits for CU-C5 and
 merges its tip first. Done when the plugin vectors pass in Rust.
 
-CU-C7, Rust and Node integration (half a day). Merge CU-C6 into the plugins branch and plugins'
+CU-C7, Rust and Node integration (about 1 day). Merge CU-C6 into the plugins branch and plugins'
 current tip. Build the Rust-core `wasm32` payload and run the same rows as the 2026-11-27 CU-C7
 (`cargo test --workspace`, engine `:check`, `vectors:check`, `coverage:check`, `test:harness`,
 `typecheck`, evidence, `packages/**` tests, `core-wasm` vitest and `test:gc`, `epdf-web`, the
-`epdf-node` addon test), against `4fd07c5f4`. Done when nothing is worse than the start and every
-new divergence is listed first in `decisions.md`.
+`epdf-node` addon test), against `4fd07c5f4`. Then build `packages/rust-viewer-bundle` with
+`build:all` and `typecheck`, and drive the `rust-kernel-eval` viewer in a browser through the new
+UI: a placeholder in an empty field, a picture put in an image field, an armed mark going into a
+field, a signer tool placing a field, and a form check on a required field. Done when nothing is
+worse than the start, the five UI checks pass or each failure is listed, and every new divergence
+is listed first in `decisions.md`.
 
 CU-C8, browser, Kotlin and .NET (1 to 1.5 days). Expose `assignment` (D-1), `placeholder`,
 `takesImage`, the field's signature lock and the new plugin calls through `epdf-web`, `epdf-uniffi`
@@ -195,8 +199,8 @@ named `1130` is left in `git worktree list`, `git branch` or `docker ps -a`.
 
 ## Estimate
 
-CU-C0 to CU-C3 take most of a day with the runtime build, the Rust port (CU-C4 to CU-C7) 4 to 5.5
-days, the platforms (CU-C8, CU-C9) 2 to 2.5 days, and CU-C10 and CU-C11 half a day: 7 to 9.5 days
+CU-C0 to CU-C3 take most of a day with the runtime build, the Rust port (CU-C4 to CU-C7) 4.5 to 6
+days, the platforms (CU-C8, CU-C9) 2 to 2.5 days, and CU-C10 and CU-C11 half a day: 7.5 to 10 days
 in all. The risk is CU-C4's locks and assignment, which change what a signing locks for the second
 run in a row and touch the signature vectors 27b settled. CU-C6 is the next risk, since no earlier
 run ported this much plugin-layer behaviour.
