@@ -1136,6 +1136,14 @@
     },
     {
       "crate": "annotation",
+      "path": "crates/plugins/annotation/src/read/render.rs",
+      "owner": "Core",
+      "symbol": "page_items_with_scenes",
+      "exclusion": "Annotation host rendering, text-editor or pointer/tool integration; native facade currently supports document CRUD, drafts, selection and threads, not the web chrome adapter.",
+      "classification": "host-presentation"
+    },
+    {
+      "crate": "annotation",
       "path": "crates/plugins/annotation/src/services/authority.rs",
       "owner": "Core",
       "symbol": "can_read",

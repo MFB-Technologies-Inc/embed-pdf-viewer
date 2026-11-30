@@ -637,6 +637,13 @@
     },
     {
       "crate": "annotation",
+      "path": "crates/plugins/annotation/src/read/render.rs",
+      "owner": "Core",
+      "symbol": "page_items_with_scenes",
+      "exclusion": "Excluded in platforms/apple/swift-api-coverage.json, which gives the reason."
+    },
+    {
+      "crate": "annotation",
       "path": "crates/plugins/annotation/src/services/authority.rs",
       "owner": "Core",
       "symbol": "can_read",
