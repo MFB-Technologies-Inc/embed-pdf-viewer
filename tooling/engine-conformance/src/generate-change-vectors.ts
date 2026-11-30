@@ -104,6 +104,7 @@ import {
 import { PREDICTION_FIXTURE_PDF } from '../../../packages/engine/core/src/conformance/runAnnotationPredictionConformance';
 import { runFormPredictionConformance } from '../../../packages/engine/core/src/conformance/runFormPredictionConformance';
 import type { ConformanceTestRunner } from '../../../packages/engine/core/src/conformance/runMetadataConformance';
+import type { Engine } from '../../../packages/engine/core/src/engine/Engine';
 import { isDeepStrictEqual } from 'node:util';
 import {
   FIELD_PLACEHOLDER_PDF,
@@ -2411,7 +2412,8 @@ async function recordFormPrediction(): Promise<unknown[]> {
     makeEngine: () => {
       const recording = recordingEngine();
       take = recording.take;
-      return recording.engine;
+      // The main thread's engine, whose handles are the core's by another declaration.
+      return recording.engine as unknown as Engine;
     },
     open: (engine) =>
       engine.open(
