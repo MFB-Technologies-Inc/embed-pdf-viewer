@@ -969,7 +969,7 @@ fn picture_spec() -> TestSpec {
 
 fn anyone_text() -> Value {
     let mut field = text("Ada");
-    field["forAnyone"] = json!(true);
+    field["assignment"] = json!({ "kind": "anyone" });
     field
 }
 
@@ -978,7 +978,8 @@ fn button(has_image: bool) -> Value {
         "ref": { "kind": "objectNumber", "objectNumber": 2 }, "name": "initials",
         "origin": "acroform", "readOnly": false, "required": false, "noExport": false,
         "alternateName": null, "mappingName": null, "valueEntry": { "kind": "none" },
-        "defaultValueEntry": { "kind": "none" }, "groupId": null, "forAnyone": true,
+        "defaultValueEntry": { "kind": "none" }, "groupId": null,
+        "assignment": { "kind": "anyone" },
         "createdBy": null, "createdAt": null, "importedBy": null,
         "widgets": [{ "ref": button_widget_json(), "objectNumber": 102, "page": page() }],
         "kind": "pushbutton", "hasImage": has_image,
@@ -1089,9 +1090,10 @@ fn a_create_and_a_patch_send_for_anyone_and_a_placement_its_layout() {
             .clone()
     };
     let created = of("forms.create");
-    assert_eq!(created["draft"]["forAnyone"], true, "{created}");
+    // `for_anyone` goes to the engine as the assignment (#1166) until CU-C8.
+    assert_eq!(created["draft"]["assignment"], json!({ "kind": "anyone" }), "{created}");
     assert_eq!(created["draft"]["widgets"][0]["layout"], "caption-below", "{created}");
-    assert_eq!(of("forms.update")["patch"], json!({ "forAnyone": false }));
+    assert_eq!(of("forms.update")["patch"], json!({ "assignment": { "kind": "unassigned" } }));
     assert_eq!(of("forms.addWidget")["placement"]["layout"], "caption-over");
 }
 
