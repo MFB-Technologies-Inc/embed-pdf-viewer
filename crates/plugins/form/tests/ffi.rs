@@ -34,8 +34,9 @@ fn text(name: &str) -> Value {
         "readOnly": false, "required": false, "noExport": false,
         "alternateName": "Your name", "mappingName": null,
         "valueEntry": { "kind": "scalar", "value": name }, "defaultValueEntry": { "kind": "none" },
-        "groupId": null, "createdBy": null, "createdAt": null, "filledBy": null,
-        "filledByName": null, "filledAt": null, "importedBy": null,
+        "groupId": null, "assignment": { "kind": "unassigned" }, "createdBy": null,
+        "createdAt": null, "filledBy": null, "filledByName": null, "filledAt": null,
+        "importedBy": null,
         "widgets": [{ "ref": { "kind": "objectNumber", "page": page(), "objectNumber": 101 },
             "objectNumber": 101, "page": page() }],
         "kind": "text", "value": name, "defaultValue": "", "maxLength": 40,
@@ -630,6 +631,7 @@ fn a_duplicate_offset_that_is_not_finite_is_invalid_input() {
 fn grouped() -> (Value, Value) {
     let mut field = text("Ada");
     field["groupId"] = json!("dana");
+    field["assignment"] = json!({ "kind": "group", "groupId": "dana" });
     field["purpose"] = json!("date-signed");
     field["format"] = json!({ "kind": "date", "pattern": "yyyy-mm-dd" });
     let mut widget = row();
@@ -941,7 +943,10 @@ fn a_native_target_that_takes_no_cursor_is_passed_over() {
 /// kept in `SENT`; a `forms.setButtonImage` is answered as the engine
 /// answers it, the button holding a picture while the op carried one.
 fn picture_spec() -> TestSpec {
-    TestSpec::new(spec().engine)
+    let mut engine = spec().engine;
+    // Every group's: a field for anyone takes `fields:set-group:all` (#1171).
+    engine["documents"]["a"]["security"]["rawScope"] = json!(["*"]);
+    TestSpec::new(engine)
         .respond("forms.list", |_| {
             Ok(Reply::value(json!({
                 "formKind": "acroform", "needsAppearances": false, "calculationOrder": [],

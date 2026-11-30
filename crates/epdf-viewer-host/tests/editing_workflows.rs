@@ -632,9 +632,9 @@ fn a_lent_widget_shows_its_group_accent_and_turns_from_the_selection() {
         color: Some("#0055aa".into()),
     }]))
     .unwrap();
-    // A drawing tool is design mode: the form lends its widgets.
+    // A form design tool is design mode: the form lends its widgets (#1182).
     let interaction = block_on(host.interaction(document.id.clone())).unwrap();
-    block_on(interaction.activate_tool("square".into())).unwrap();
+    block_on(interaction.activate_tool("form-edit".into())).unwrap();
     let annotations = block_on(host.annotation(document.id.clone())).unwrap();
     block_on(annotations.refresh(CancelToken::new())).unwrap();
     let lent = block_on(annotations.get(widget.clone())).unwrap().expect("the lent widget");

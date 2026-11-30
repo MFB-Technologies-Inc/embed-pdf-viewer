@@ -148,8 +148,19 @@ impl FormHandle {
                 open(capability)?
                     .get_field_settings(&field_ref_json(&field_ref))
                     .map(|settings| {
+                        // The controls this surface names: the assignment and the
+                        // format (#1171, #1167) wait for the wrappers (CU-C8).
+                        let known: Vec<Value> = settings["properties"]
+                            .as_array()
+                            .into_iter()
+                            .flatten()
+                            .filter(|p| {
+                                !matches!(p["control"].as_str(), Some("assignment" | "format"))
+                            })
+                            .cloned()
+                            .collect();
                         Ok(FormFieldPanelSettings {
-                            properties: decode(settings["properties"].clone())?,
+                            properties: decode(Value::Array(known))?,
                             values_json: settings["values"].to_string(),
                         })
                     })
