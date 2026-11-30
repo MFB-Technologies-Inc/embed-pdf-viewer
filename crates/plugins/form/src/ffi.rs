@@ -220,9 +220,12 @@ pub enum FormFieldDetail {
         options: Vec<FormChoiceOption>,
     },
     /// A push button; `has_image` when it holds a picture
-    /// (`set_button_image` puts one in or takes it out).
+    /// (`set_button_image` puts one in or takes it out); `takes_image` when
+    /// it is an image field, whose press asks for a picture (Acrobat's
+    /// import-icon script, #1177).
     Pushbutton {
         has_image: bool,
+        takes_image: bool,
     },
     Signature {
         signed: bool,
@@ -315,6 +318,75 @@ impl FormFieldFormat {
     }
 }
 
+/// Who fills a field in (`FieldAssignment`, #1166): one group's signers,
+/// every signer (initials and a date beside each signature), or no one in
+/// particular. Stored as `/GroupID` and `/ForAnyone`; `group_id` reads the
+/// same for the last two.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum FormFieldAssignment {
+    Group { group_id: String },
+    Anyone,
+    Unassigned,
+}
+
+impl FormFieldAssignment {
+    pub(crate) fn to_json(&self) -> Value {
+        match self {
+            FormFieldAssignment::Group { group_id } => {
+                json!({ "kind": "group", "groupId": group_id })
+            }
+            FormFieldAssignment::Anyone => json!({ "kind": "anyone" }),
+            FormFieldAssignment::Unassigned => json!({ "kind": "unassigned" }),
+        }
+    }
+
+    /// A read's assignment; what is none of the three (absent, `null`, a
+    /// group without its id) reads as `Unassigned`, as a field in no group.
+    pub(crate) fn from_json(value: Option<&Value>) -> Self {
+        let value = value.unwrap_or(&Value::Null);
+        match value.get("kind").and_then(Value::as_str) {
+            Some("anyone") => FormFieldAssignment::Anyone,
+            Some("group") => match value.get("groupId").and_then(Value::as_str) {
+                Some(group_id) => FormFieldAssignment::Group { group_id: group_id.into() },
+                None => FormFieldAssignment::Unassigned,
+            },
+            _ => FormFieldAssignment::Unassigned,
+        }
+    }
+}
+
+/// Which lock of a signature covers a field (`FieldSignatureLock.source`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum FormFieldLockSource {
+    /// The signature's FieldMDP lock.
+    FieldMdp,
+    /// The `/Lock` of the field it signed.
+    Lock,
+}
+
+/// The signed signature that locked a field (`FieldSignatureLock`, #1168):
+/// a fill is refused under the `protect` policy, a sign always.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct FormFieldSignatureLock {
+    /// The signature's `index` in the signature plugin's list.
+    pub signature_index: u32,
+    pub source: FormFieldLockSource,
+}
+
+impl FormFieldSignatureLock {
+    fn from_json(value: &Value) -> Option<Self> {
+        let source = match value.get("source")?.as_str()? {
+            "fieldmdp" => FormFieldLockSource::FieldMdp,
+            "lock" => FormFieldLockSource::Lock,
+            _ => return None,
+        };
+        Some(FormFieldSignatureLock {
+            signature_index: whole(value.get("signatureIndex"))?,
+            source,
+        })
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct FormField {
     pub field_ref: FormFieldRef,
@@ -330,13 +402,17 @@ pub struct FormField {
     pub alternate_name: Option<String>,
     /// `/TM`, the export name.
     pub mapping_name: Option<String>,
-    /// Who fills it in: its group, or `None` for every user.
+    /// Its group, the shorthand of `assignment`: `None` for anyone and for
+    /// no one in particular.
     pub group_id: Option<String>,
-    /// Whether every signer fills it in, as initials and a date beside each
-    /// signature are: the field's `assignment` is `anyone` (#1166). Read
-    /// from `assignment` until the records carry it whole (D-1, CU-C8 of
-    /// the 2026-11-30 catch-up).
-    pub for_anyone: bool,
+    /// Who fills it in: a group, anyone, or no one in particular (#1166).
+    pub assignment: FormFieldAssignment,
+    /// What the field shows while it is empty, as its author wrote it
+    /// (`/Placeholder`, #1173); `None` for none.
+    pub placeholder: Option<String>,
+    /// The signed signature that locked the field (#1168); `None` while
+    /// none did.
+    pub locked_by: Option<FormFieldSignatureLock>,
     /// What the value means (`purpose`): `email`, `date-signed`, a name the
     /// app chose; `None` for none.
     pub purpose: Option<String>,
@@ -387,7 +463,13 @@ struct FieldDto {
     #[serde(default)]
     assignment: Value,
     #[serde(default)]
+    placeholder: Option<String>,
+    #[serde(default)]
+    locked_by: Value,
+    #[serde(default)]
     has_image: bool,
+    #[serde(default)]
+    takes_image: bool,
     #[serde(default)]
     purpose: Option<String>,
     #[serde(default)]
@@ -462,7 +544,10 @@ impl FormField {
                 multi_select: dto.multi_select,
                 options: dto.options.clone(),
             },
-            FormFieldFamily::Pushbutton => FormFieldDetail::Pushbutton { has_image: dto.has_image },
+            FormFieldFamily::Pushbutton => FormFieldDetail::Pushbutton {
+                has_image: dto.has_image,
+                takes_image: dto.takes_image,
+            },
             FormFieldFamily::Signature => FormFieldDetail::Signature {
                 signed: dto.value_entry.get("kind").and_then(Value::as_str) != Some("none"),
             },
@@ -498,7 +583,9 @@ impl FormField {
             alternate_name: dto.alternate_name,
             mapping_name: dto.mapping_name,
             group_id: dto.group_id,
-            for_anyone: dto.assignment.get("kind").and_then(Value::as_str) == Some("anyone"),
+            assignment: FormFieldAssignment::from_json(Some(&dto.assignment)),
+            placeholder: dto.placeholder,
+            locked_by: FormFieldSignatureLock::from_json(&dto.locked_by),
             purpose: dto.purpose,
             format: FormFieldFormat::from_json(&dto.format),
             detail,
@@ -749,6 +836,29 @@ pub enum FormFillControl {
     Signature {
         signed: bool,
     },
+    /// A box of an image field (`takes_image`, #1178): a press makes it the
+    /// target of a picture; `has_image` when the field holds one.
+    Image {
+        has_image: bool,
+    },
+}
+
+/// Where a placeholder sits across its box (`placeholderAlign`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum FormPlaceholderAlign {
+    Left,
+    Center,
+    Right,
+}
+
+impl FormPlaceholderAlign {
+    fn from_json(value: Option<&Value>) -> Self {
+        match value.and_then(Value::as_str) {
+            Some("center") => FormPlaceholderAlign::Center,
+            Some("right") => FormPlaceholderAlign::Right,
+            _ => FormPlaceholderAlign::Left,
+        }
+    }
 }
 
 /// Where a radio button comes among its group's buttons (`GroupPosition`):
@@ -776,13 +886,34 @@ pub struct FormFillItem {
     pub rotation: f64,
     /// The field's group (`groupId`); `None` for no group.
     pub group_id: Option<String>,
+    /// Who fills the field in, as its field says (`assignment`).
+    pub assignment: FormFieldAssignment,
     /// The session may fill the field in, whatever the `fillable` setting
-    /// says (`canFill`).
+    /// says, and no signature locked it (`canFill`).
     pub can_fill: bool,
+    /// The field is the user's to fill in now (`yours`): `can_fill`, the
+    /// box takes input, and the field still takes a value. Only such a box
+    /// shows its tint, its edge and its placeholder.
+    pub yours: bool,
     pub required: bool,
     /// The field holds no value (`empty`).
     pub empty: bool,
-    /// The field's group color while this session fills it in, `None`
+    /// What the value means (`purpose`); `None` for none.
+    pub purpose: Option<String>,
+    /// A text field's or a dropdown's format; `None` for none and for every
+    /// other family.
+    pub format: Option<FormFieldFormat>,
+    /// What the box shows while it is empty and `yours` (#1172): the field's
+    /// own placeholder, else its purpose's label in the viewer's language;
+    /// `None` otherwise.
+    pub placeholder: Option<String>,
+    /// Where the placeholder sits across the box (`placeholderAlign`).
+    pub placeholder_align: FormPlaceholderAlign,
+    /// A sentence about the field for people, in the viewer's language
+    /// (`hint`); `None` for none.
+    pub hint: Option<String>,
+    /// The box's tint while it is `yours`: its group's color, else
+    /// `fields.anyone_tint_color`, else `fields.tint_color`; `None`
     /// otherwise and while `fields.tint` is 0.
     pub accent: Option<RecordAccent>,
     /// The widget's own look (`FormWidgetLook`), as JSON.
@@ -834,8 +965,10 @@ fn fill_item(item: &Value) -> Result<FormFillItem, Error> {
         },
         Some("button") => FormFillControl::Button,
         Some("signature") => FormFillControl::Signature { signed: flag("signed") },
+        Some("image") => FormFillControl::Image { has_image: flag("hasImage") },
         other => return Err(invalid_state(format!("[form] a fill control {other:?}"))),
     };
+    let optional_text = |k: &str| item.get(k).and_then(Value::as_str).map(str::to_string);
     Ok(FormFillItem {
         field_ref: field_ref_of(item.get("fieldRef").unwrap_or(&Value::Null))?,
         annot_object_number: whole(item.get("annotObjectNumber")).unwrap_or(0),
@@ -843,10 +976,17 @@ fn fill_item(item: &Value) -> Result<FormFillItem, Error> {
         bounds: rect,
         frame: item.get("box").filter(|b| !b.is_null()).map_or(rect, rect_of),
         rotation: rotation_of(item.get("rotation")),
-        group_id: item.get("groupId").and_then(Value::as_str).map(str::to_string),
+        group_id: optional_text("groupId"),
+        assignment: FormFieldAssignment::from_json(item.get("assignment")),
         can_fill: flag("canFill"),
+        yours: flag("yours"),
         required: flag("required"),
         empty: flag("empty"),
+        purpose: optional_text("purpose"),
+        format: item.get("format").and_then(FormFieldFormat::from_json),
+        placeholder: optional_text("placeholder"),
+        placeholder_align: FormPlaceholderAlign::from_json(item.get("placeholderAlign")),
+        hint: optional_text("hint"),
         accent: RecordAccent::from_json(item.get("accent")),
         look_json: item.get("look").cloned().unwrap_or(Value::Null).to_string(),
         disabled: flag("disabled"),
@@ -865,6 +1005,9 @@ pub struct FormWidgetHit {
     pub frame: Rect,
     /// Its quarter turn, degrees clockwise.
     pub rotation: f64,
+    /// The box is an image field's (`imageBox`, #1178): its button takes a
+    /// picture. Every box of such a button is one, and no box of another.
+    pub image_box: bool,
 }
 
 // ── groups ───────────────────────────────────────────────────────────────────
@@ -937,6 +1080,115 @@ pub struct FormValidationResult {
     pub valid: bool,
     /// The required fields you may fill in that are empty, in page order.
     pub missing: Vec<FormField>,
+    /// Every required field of yours, empty or not, in page order: "2 of 5"
+    /// is `required.len() - missing.len()` of `required.len()`.
+    pub required: Vec<FormField>,
+}
+
+/// A field whose value one of its own rules refuses (`FormInvalidValue`).
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct FormInvalidValue {
+    pub field: FormField,
+    /// What the rule says: its script's alert, or the plugin's own check of
+    /// a date or a time; `None` for a rule that refuses without a word.
+    pub message: Option<String>,
+}
+
+/// What `validate_values` resolves (`FormValuesValidation`): what `validate`
+/// returns, and the values a rule of the field's own refuses. `valid` when
+/// nothing is missing and nothing is refused.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct FormValuesValidation {
+    pub valid: bool,
+    pub missing: Vec<FormField>,
+    pub required: Vec<FormField>,
+    /// The fields of yours whose value a rule refuses, in page order.
+    pub invalid: Vec<FormInvalidValue>,
+}
+
+fn values_validation(value: &Value) -> Result<FormValuesValidation, Error> {
+    let list = |key: &str| value.get(key).and_then(Value::as_array).map_or(&[][..], Vec::as_slice);
+    Ok(FormValuesValidation {
+        valid: value.get("valid").and_then(Value::as_bool).unwrap_or(false),
+        missing: fields_out(list("missing"))?,
+        required: fields_out(list("required"))?,
+        invalid: list("invalid")
+            .iter()
+            .map(|entry| {
+                Ok(FormInvalidValue {
+                    field: FormField::from_json(entry.get("field").unwrap_or(&Value::Null))?,
+                    message: entry.get("message").and_then(Value::as_str).map(str::to_string),
+                })
+            })
+            .collect::<Result<_, Error>>()?,
+    })
+}
+
+/// Why `prefill` left a field (`FormPrefillSkipReason`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum FormPrefillSkipReason {
+    /// It holds a value.
+    Filled,
+    /// The app has nothing for its purpose.
+    NoValue,
+    /// Anyone fills it in: a name or an address is one signer's.
+    ForAnyone,
+}
+
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct FormPrefillSkip {
+    pub field_ref: FormFieldRef,
+    pub reason: FormPrefillSkipReason,
+}
+
+/// What `prefill` did (`FormPrefillResult`).
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct FormPrefillResult {
+    pub applied: Vec<FormFieldRef>,
+    pub skipped: Vec<FormPrefillSkip>,
+    pub failed: Vec<FormBatchFailure>,
+}
+
+fn prefill_result(value: &Value) -> Result<FormPrefillResult, ViewerError> {
+    let batch = batch_result(&json!({ "applied": value["applied"], "failed": value["failed"] }))?;
+    let skipped = value
+        .get("skipped")
+        .and_then(Value::as_array)
+        .map_or(&[][..], Vec::as_slice)
+        .iter()
+        .map(|entry| {
+            let reason = match entry.get("reason").and_then(Value::as_str) {
+                Some("filled") => FormPrefillSkipReason::Filled,
+                Some("for-anyone") => FormPrefillSkipReason::ForAnyone,
+                _ => FormPrefillSkipReason::NoValue,
+            };
+            Ok(FormPrefillSkip {
+                field_ref: field_ref_of(entry.get("ref").unwrap_or(&Value::Null))?,
+                reason,
+            })
+        })
+        .collect::<Result<_, Error>>()?;
+    Ok(FormPrefillResult { applied: batch.applied, skipped, failed: batch.failed })
+}
+
+/// A purpose the plugin knows (`FormPurpose`).
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct FormPurpose {
+    /// The word a field carries as its `purpose`.
+    pub id: String,
+    /// What it is called, in the viewer's language.
+    pub label: String,
+}
+
+/// What the form layer does now (`getLayerMode`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum FormLayerMode {
+    /// Fields take input.
+    Fill,
+    /// Design mode: the widgets are lent to the annotation plugin.
+    Design,
+    /// The active tool fills nothing in: fields show, take no input.
+    Show,
 }
 
 // ── design ───────────────────────────────────────────────────────────────────
@@ -967,14 +1219,24 @@ pub struct FormCreateFieldInput {
     /// A text field's or a dropdown's date or time format; `None` for none.
     #[uniffi(default = None)]
     pub format: Option<FormFieldFormat>,
-    /// The group that fills it in; `None` for no group. Refused with
-    /// `permission-denied` for a group the session may not put a field in.
+    /// The group that fills it in, the shorthand of `assignment`; `None`
+    /// for no group. Refused with `permission-denied` for a group the
+    /// session may not put a field in.
     #[uniffi(default = None)]
     pub group_id: Option<String>,
-    /// `true` for a field every signer fills in; `None` is `false`.
-    /// Refused with `invalid-input` with a group or on a signature field.
+    /// Who fills it in; `None` is `group_id`'s, else no one in particular.
+    /// Refused with `invalid-input` beside `group_id`, and for `Anyone` on a
+    /// signature field.
     #[uniffi(default = None)]
-    pub for_anyone: Option<bool>,
+    pub assignment: Option<FormFieldAssignment>,
+    /// What the field shows while it is empty: 1 to 256 characters, refused
+    /// with `invalid-input` when blank; `None` for none.
+    #[uniffi(default = None)]
+    pub placeholder: Option<String>,
+    /// `true` makes a push button an image field: its press asks for a
+    /// picture. Refused for any other family; `None` is `false`.
+    #[uniffi(default = None)]
+    pub takes_image: Option<bool>,
     /// A push button's widget layout; `None` is `Caption`. Refused for any
     /// other family.
     #[uniffi(default = None)]
@@ -1010,9 +1272,14 @@ impl FormCreateFieldInput {
         if let Some(group_id) = &self.group_id {
             draft.insert("groupId".into(), json!(group_id));
         }
-        // `true` is the assignment `anyone` (#1166); `false` is the default.
-        if self.for_anyone == Some(true) {
-            draft.insert("assignment".into(), json!({ "kind": "anyone" }));
+        if let Some(assignment) = &self.assignment {
+            draft.insert("assignment".into(), assignment.to_json());
+        }
+        if let Some(placeholder) = &self.placeholder {
+            draft.insert("placeholder".into(), json!(placeholder));
+        }
+        if let Some(takes_image) = self.takes_image {
+            draft.insert("takesImage".into(), json!(takes_image));
         }
         Value::Object(draft)
     }
@@ -1090,14 +1357,23 @@ pub struct FormFieldPatch {
     /// scripts it is made of.
     #[uniffi(default = None)]
     pub format: Option<FormFieldFormat>,
-    /// The group that fills it in. Refused with `permission-denied` for a
-    /// group the session may not put a field in.
+    /// The group that fills it in, the shorthand of `assignment`. Refused
+    /// with `permission-denied` for a group the session may not put a field
+    /// in.
     #[uniffi(default = None)]
     pub group_id: Option<String>,
-    /// Whether every signer fills it in. `true` is refused with
-    /// `invalid-input` for a field in a group or a signature field.
+    /// Who fills it in. Refused with `invalid-input` beside `group_id` or a
+    /// `GroupId` clear, and for `Anyone` on a signature field.
     #[uniffi(default = None)]
-    pub for_anyone: Option<bool>,
+    pub assignment: Option<FormFieldAssignment>,
+    /// What the field shows while it is empty: 1 to 256 characters, refused
+    /// with `invalid-input` when blank.
+    #[uniffi(default = None)]
+    pub placeholder: Option<String>,
+    /// Whether a push button is an image field. Refused for any other
+    /// family, and while a press runs another action.
+    #[uniffi(default = None)]
+    pub takes_image: Option<bool>,
     #[uniffi(default = [])]
     pub clear: Vec<FormFieldPatchKey>,
 }
@@ -1114,12 +1390,14 @@ pub enum FormFieldPatchKey {
     Format,
     /// The field is in no group.
     GroupId,
+    /// The field has no placeholder.
+    Placeholder,
 }
 
 impl FormFieldPatch {
     fn to_json(&self) -> Result<Value, Error> {
         let mut patch = Map::new();
-        let set: [(&str, Option<Value>); 13] = [
+        let set: [(&str, Option<Value>); 15] = [
             ("name", self.name.clone().map(Value::from)),
             ("readOnly", self.read_only.map(Value::from)),
             ("required", self.required.map(Value::from)),
@@ -1139,18 +1417,9 @@ impl FormFieldPatch {
             ("purpose", self.purpose.clone().map(Value::from)),
             ("format", self.format.as_ref().map(FormFieldFormat::to_json)),
             ("groupId", self.group_id.clone().map(Value::from)),
-            // `true` is the assignment `anyone`, `false` `unassigned` unless
-            // a group is named (#1166).
-            (
-                "assignment",
-                match (self.for_anyone, &self.group_id) {
-                    (Some(true), _) => Some(json!({ "kind": "anyone" })),
-                    (Some(false), None) if !self.clear.contains(&FormFieldPatchKey::GroupId) => {
-                        Some(json!({ "kind": "unassigned" }))
-                    }
-                    _ => None,
-                },
-            ),
+            ("assignment", self.assignment.as_ref().map(FormFieldAssignment::to_json)),
+            ("placeholder", self.placeholder.clone().map(Value::from)),
+            ("takesImage", self.takes_image.map(Value::from)),
         ];
         for (key, value) in set {
             if let Some(value) = value {
@@ -1165,9 +1434,8 @@ impl FormFieldPatch {
                 FormFieldPatchKey::MaxLength => "maxLength",
                 FormFieldPatchKey::Purpose => "purpose",
                 FormFieldPatchKey::Format => "format",
-                // Anyone says the group too (#1166): no `groupId` beside it.
-                FormFieldPatchKey::GroupId if self.for_anyone == Some(true) => continue,
                 FormFieldPatchKey::GroupId => "groupId",
+                FormFieldPatchKey::Placeholder => "placeholder",
             };
             if patch.insert(name.into(), Value::Null).is_some_and(|v| !v.is_null()) {
                 return Err(plugin_error(
@@ -1364,9 +1632,11 @@ pub enum FormEvent {
     },
     /// The whole form was read.
     Resynced,
-    /// `set_design_group` changed the group fields placed with a tool go in.
+    /// `set_design_group` or `set_design_assignment` changed who fields
+    /// placed with a tool are for: `group_id` is the assignment's shorthand.
     DesignGroupChanged {
         group_id: Option<String>,
+        assignment: FormFieldAssignment,
     },
     /// `set_groups` changed who the document's groups are: the groups as
     /// `groups` gives them now.
@@ -1553,13 +1823,13 @@ impl FormHandle {
         self.cap
             .call(|c| {
                 let result = open(c)?.validate();
+                let list = |fields: &[std::rc::Rc<Value>]| {
+                    fields.iter().map(|f| FormField::from_json(f)).collect::<Result<_, Error>>()
+                };
                 Ok(FormValidationResult {
                     valid: result.valid,
-                    missing: result
-                        .missing
-                        .iter()
-                        .map(|f| FormField::from_json(f))
-                        .collect::<Result<_, Error>>()?,
+                    missing: list(&result.missing)?,
+                    required: list(&result.required)?,
                 })
             })
             .await
@@ -1609,6 +1879,7 @@ impl FormHandle {
                                 rect_of(&hit.place.bx)
                             },
                             rotation: rotation_of(Some(&hit.place.rotation)),
+                            image_box: hit.image_box,
                         })
                     })
                     .transpose()
@@ -2018,6 +2289,166 @@ impl FormHandle {
             .await?
     }
 
+    /// Who fields placed with a tool are for (`getDesignAssignment`):
+    /// `Unassigned` where it starts.
+    pub async fn design_assignment(&self) -> Result<FormFieldAssignment, ViewerError> {
+        self.cap
+            .call(|c| Ok(FormFieldAssignment::from_json(Some(&open(c)?.get_design_assignment()))))
+            .await
+    }
+
+    /// A field placed with a tool gets this assignment
+    /// (`setDesignAssignment`). Fires `DesignGroupChanged`. Refused with
+    /// `permission-denied` for one the session may not give (`can_assign`).
+    pub async fn set_design_assignment(
+        &self,
+        assignment: FormFieldAssignment,
+    ) -> Result<(), ViewerError> {
+        self.cap.call(move |c| open(c)?.set_design_assignment(&assignment.to_json())).await
+    }
+
+    /// Whether the session may design the form and give a field this
+    /// assignment (`canAssign`).
+    pub async fn can_assign(&self, assignment: FormFieldAssignment) -> Result<bool, ViewerError> {
+        self.cap.call(move |c| Ok(open(c)?.can_assign(&assignment.to_json()))).await
+    }
+
+    /// Say who fields are for, as one step to undo (`assign`). Resolves the
+    /// fields as they are now, in the order given. Rejects
+    /// `permission-denied` for an assignment the session may not give,
+    /// `invalid-input` for `Anyone` on a field that can't be anyone's,
+    /// `not-found` for a field the form doesn't have. Nothing changes when
+    /// it rejects.
+    pub async fn assign(
+        &self,
+        fields: Vec<FormFieldRef>,
+        assignment: FormFieldAssignment,
+        cancel: Arc<CancelToken>,
+    ) -> Result<Vec<FormField>, ViewerError> {
+        self.cap
+            .call_promise_cancellable(
+                cancel,
+                move |c| {
+                    let refs = fields.iter().map(field_ref_json).collect();
+                    let c = open(c)?;
+                    epdf_ffi::signalled(|signal| {
+                        Ok(c.assign(refs, assignment.to_json(), Some(signal)))
+                    })
+                },
+                |result| {
+                    Ok::<_, ViewerError>(fields_out(
+                        result.get("fields").and_then(Value::as_array).map_or(&[], Vec::as_slice),
+                    )?)
+                },
+            )
+            .await?
+    }
+
+    /// Whether the form is in design mode (`isDesigning`): its widgets are
+    /// lent to the annotation plugin under a form design tool.
+    pub async fn is_designing(&self) -> Result<bool, ViewerError> {
+        self.cap.call(|c| Ok(open(c)?.is_designing())).await
+    }
+
+    /// What the form layer does now (`getLayerMode`).
+    pub async fn layer_mode(&self) -> Result<FormLayerMode, ViewerError> {
+        self.cap
+            .call(|c| {
+                Ok(match open(c)?.get_layer_mode() {
+                    "design" => FormLayerMode::Design,
+                    "show" => FormLayerMode::Show,
+                    _ => FormLayerMode::Fill,
+                })
+            })
+            .await
+    }
+
+    /// The purposes the plugin knows, each with its label in the viewer's
+    /// language (`listPurposes`).
+    pub async fn purposes(&self) -> Result<Vec<FormPurpose>, ViewerError> {
+        self.cap
+            .call(|c| {
+                Ok(open(c)?
+                    .list_purposes()
+                    .iter()
+                    .map(|p| FormPurpose {
+                        id: p["id"].as_str().unwrap_or_default().into(),
+                        label: p["label"].as_str().unwrap_or_default().into(),
+                    })
+                    .collect())
+            })
+            .await
+    }
+
+    /// What `validate` returns, and every value of yours one of its field's
+    /// own rules refuses (`validateValues`): the format, validate and
+    /// keystroke scripts run in a script realm of their own, one form at a
+    /// time.
+    pub async fn validate_values(
+        &self,
+        cancel: Arc<CancelToken>,
+    ) -> Result<FormValuesValidation, ViewerError> {
+        self.cap
+            .call_promise_cancellable(
+                cancel,
+                |c| {
+                    let c = open(c)?;
+                    epdf_ffi::signalled(|signal| Ok(c.validate_values(Some(signal))))
+                },
+                |result| values_validation(&result).map_err(ViewerError::from),
+            )
+            .await?
+    }
+
+    /// Fill in the session's own empty fields whose purpose the app has a
+    /// value for, as one change and one step to undo (`prefill`).
+    pub async fn prefill(
+        &self,
+        cancel: Arc<CancelToken>,
+    ) -> Result<FormPrefillResult, ViewerError> {
+        self.cap
+            .call_promise_cancellable(
+                cancel,
+                |c| {
+                    let c = open(c)?;
+                    epdf_ffi::signalled(|signal| Ok(c.prefill(Some(signal))))
+                },
+                |result| prefill_result(&result),
+            )
+            .await?
+    }
+
+    /// Put a picture into an image field, or with `None` take it out: the
+    /// plugin's `setButtonImage` (#1178), a PNG, a JPEG or a one-page PDF.
+    /// It is filling in: one change, one step to undo, the field's events,
+    /// gated by the right to fill the field in. Refused with `invalid-input`
+    /// for a push button that takes no image (`takes_image`) and any other
+    /// family, `permission-denied` for a field the session may not fill or
+    /// a signature locked, `not-found` for a field the form doesn't have.
+    /// `set_button_image` is the engine's verb for any push button.
+    pub async fn set_field_image(
+        &self,
+        field_ref: FormFieldRef,
+        image: Option<Vec<u8>>,
+        cancel: Arc<CancelToken>,
+    ) -> Result<FormField, ViewerError> {
+        self.cap
+            .call_promise_cancellable(
+                cancel,
+                move |c| {
+                    let image = image.map(
+                        |bytes| json!({ "source": epdf_kernel::bytes::Bytes(bytes).to_json() }),
+                    );
+                    let c = open(c)?;
+                    epdf_ffi::signalled(|signal| {
+                        Ok(c.set_button_image(field_ref_json(&field_ref), image, Some(signal)))
+                    })
+                },
+                |result| field_result(&result),
+            )
+            .await?
+    }
+
     /// Every field with a selected widget in design mode, in the
     /// selection's order, each once (`listSelectedFields`).
     pub async fn selected_fields(&self) -> Result<Vec<FormField>, ViewerError> {
@@ -2152,7 +2583,8 @@ impl FormHandle {
                     let design_group = c.on_design_group_changed(move |event| {
                         let group_id =
                             event.get("groupId").and_then(Value::as_str).map(str::to_string);
-                        l.on_event(FormEvent::DesignGroupChanged { group_id });
+                        let assignment = FormFieldAssignment::from_json(event.get("assignment"));
+                        l.on_event(FormEvent::DesignGroupChanged { group_id, assignment });
                         Ok(())
                     });
                     let l = listener.clone();

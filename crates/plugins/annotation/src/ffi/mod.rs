@@ -31,7 +31,10 @@ mod selection;
 mod threads;
 mod tools;
 
-use epdf_ffi::{AnnotationRef, PageRef, PluginErrorInfo, Point, RecordAccent, Rect};
+use epdf_ffi::{
+    AnnotationRef, PageRef, PluginErrorInfo, Point, RecordAccent, RecordOutline, RecordPlaceholder,
+    Rect,
+};
 use epdf_kernel::Error;
 use epdf_kernel::error::{code, plugin_error};
 use serde_json::{Map, Value, json};
@@ -192,16 +195,44 @@ pub struct AnnotationRecord {
     /// form widget's group color while the annotation plugin edits it, not
     /// part of the record itself. `None` for every other record.
     pub accent: Option<RecordAccent>,
+    /// What a lent record shows while it holds nothing, from its lender
+    /// (`ModelAnnotation.placeholder`): an empty form widget's placeholder.
+    /// `None` for every other record.
+    #[uniffi(default = None)]
+    pub placeholder: Option<RecordPlaceholder>,
+    /// A lent record's edge when it has no border and no accent, from its
+    /// lender (`ModelAnnotation.outline`): a form widget in design mode.
+    /// `None` for every other record.
+    #[uniffi(default = None)]
+    pub outline: Option<RecordOutline>,
     /// The engine's record, every member.
     pub fields_json: String,
 }
 
-/// The accent the record shows in: its lender's, on the shown record, not
-/// on the object `get` answers (`ModelAnnotation.accent`).
-fn accent_of(cap: &AnnotationCapability, reference: &Value) -> Option<RecordAccent> {
+/// What the lender paints over the record: on the shown record, not on the
+/// object `get` answers (`ModelAnnotation.accent`, `.placeholder`,
+/// `.outline`).
+fn lent_paint_of(
+    cap: &AnnotationCapability,
+    reference: &Value,
+) -> (Option<RecordAccent>, Option<RecordPlaceholder>, Option<RecordOutline>) {
     let model = cap.model();
-    let accent = model.by_id.get(&crate::js::key_or_none(reference))?.accent.as_ref()?;
-    Some(RecordAccent { color: accent.color.clone(), strength: accent.strength })
+    let Some(shown) = model.by_id.get(&crate::js::key_or_none(reference)) else {
+        return (None, None, None);
+    };
+    let accent = shown.accent.as_ref().map(|a| RecordAccent {
+        color: a.color.clone(),
+        strength: a.strength,
+        setting: a.setting.clone(),
+    });
+    let placeholder = shown.placeholder.as_ref().map(|p| RecordPlaceholder {
+        text: p.text.clone(),
+        color: p.color.clone(),
+        align: p.align.clone(),
+    });
+    let outline =
+        shown.outline.as_ref().map(|o| RecordOutline { color: o.color.as_option().cloned() });
+    (accent, placeholder, outline)
 }
 
 pub(crate) fn record_out(
@@ -213,6 +244,7 @@ pub(crate) fn record_out(
         None | Some(Value::Null) => None,
         Some(to) => Some(ref_out(to)?),
     };
+    let (accent, placeholder, outline) = lent_paint_of(cap, &reference);
     Ok(AnnotationRecord {
         annotation_ref: ref_out(&reference)?,
         page: page_out(dto.get("page").unwrap_or(&Value::Null))?,
@@ -226,7 +258,9 @@ pub(crate) fn record_out(
         in_reply_to,
         can_update: cap.can_update(&reference),
         can_delete: cap.can_delete(&reference),
-        accent: accent_of(cap, &reference),
+        accent,
+        placeholder,
+        outline,
         fields_json: dto.to_string(),
     })
 }

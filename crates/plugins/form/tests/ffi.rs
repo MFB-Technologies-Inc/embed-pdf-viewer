@@ -14,9 +14,9 @@ use epdf_ffi::{
 };
 use epdf_plugin_form::ffi::{
     FormConfig, FormCreateFieldInput, FormDuplicateOptions, FormEvent, FormEventListener,
-    FormFieldDetail, FormFieldFormat, FormFieldPatch, FormFieldPatchKey, FormFieldSettingsPatch,
-    FormFillControl, FormGroup, FormGroupInput, FormHandle, FormKind, FormSetValueStatus,
-    FormSettingsPatch, FormValidation, FormValueInput,
+    FormFieldAssignment, FormFieldDetail, FormFieldFormat, FormFieldPatch, FormFieldPatchKey,
+    FormFieldSettingsPatch, FormFillControl, FormGroup, FormGroupInput, FormHandle, FormKind,
+    FormSetValueStatus, FormSettingsPatch, FormValidation, FormValueInput,
 };
 use epdf_plugin_form::{FORM, form_plugin};
 use epdf_plugin_interaction::{InteractionConfig, interaction_plugin};
@@ -715,7 +715,9 @@ fn a_created_field_sends_its_purpose_format_and_group() {
         purpose: Some("date-signed".into()),
         format: Some(FormFieldFormat::Time { pattern: "HH:MM".into() }),
         group_id: Some("dana".into()),
-        for_anyone: None,
+        assignment: None,
+        placeholder: None,
+        takes_image: None,
         layout: None,
     };
     let _ = block_on(form.create(input, CancelToken::new()));
@@ -779,7 +781,7 @@ fn a_turned_grouped_widget_fills_with_its_frame_turn_and_accent() {
     // the default tint.
     assert_eq!(
         item.accent,
-        Some(epdf_ffi::RecordAccent { color: "#ea580c".into(), strength: 0.16 })
+        Some(epdf_ffi::RecordAccent { color: "#ea580c".into(), strength: 0.16, setting: None })
     );
     let hit = block_on(form.widget_at(PageRef { page_object_number: 1 }, 60.0, 30.0))
         .unwrap()
@@ -853,7 +855,7 @@ fn groups_are_named_listed_announced_and_moved_into() {
         let design: Vec<_> = events
             .iter()
             .filter_map(|e| match e {
-                FormEvent::DesignGroupChanged { group_id } => Some(group_id.clone()),
+                FormEvent::DesignGroupChanged { group_id, .. } => Some(group_id.clone()),
                 _ => None,
             })
             .collect();
@@ -1028,13 +1030,14 @@ fn button_ref() -> FormFieldRef {
 }
 
 #[test]
-fn a_field_reads_for_anyone_a_push_button_its_picture_and_a_widget_its_layout() {
+fn a_field_reads_its_assignment_a_push_button_its_picture_and_a_widget_its_layout() {
     use epdf_plugin_form::ffi::FormWidgetLayout;
     let (_thread, form) = picture_handle();
     let text = block_on(form.field(text_ref())).unwrap().unwrap();
-    assert!(text.for_anyone, "{text:?}");
+    assert_eq!(text.assignment, FormFieldAssignment::Anyone, "{text:?}");
+    assert_eq!(text.group_id, None);
     let button = block_on(form.field(button_ref())).unwrap().unwrap();
-    assert_eq!(button.detail, FormFieldDetail::Pushbutton { has_image: true });
+    assert_eq!(button.detail, FormFieldDetail::Pushbutton { has_image: true, takes_image: false });
     let widget = AnnotationRef::ObjectNumber {
         page: PageRef { page_object_number: 1 },
         annot_object_number: 102,
@@ -1052,7 +1055,7 @@ fn a_field_reads_for_anyone_a_push_button_its_picture_and_a_widget_its_layout() 
 }
 
 #[test]
-fn a_create_and_a_patch_send_for_anyone_and_a_placement_its_layout() {
+fn a_create_and_a_patch_send_the_assignment_and_a_placement_its_layout() {
     use epdf_plugin_form::ffi::{FormWidgetLayout, FormWidgetPlacement};
     let (thread, form) = picture_handle();
     let _ = block_on(form.create(
@@ -1066,14 +1069,16 @@ fn a_create_and_a_patch_send_for_anyone_and_a_placement_its_layout() {
             purpose: None,
             format: None,
             group_id: None,
-            for_anyone: Some(true),
+            assignment: Some(FormFieldAssignment::Anyone),
+            placeholder: None,
+            takes_image: None,
             layout: Some(FormWidgetLayout::CaptionBelow),
         },
         CancelToken::new(),
     ));
     let _ = block_on(form.update(
         text_ref(),
-        FormFieldPatch { for_anyone: Some(false), ..Default::default() },
+        FormFieldPatch { assignment: Some(FormFieldAssignment::Unassigned), ..Default::default() },
         CancelToken::new(),
     ));
     let _ = block_on(form.add_widget(
@@ -1095,7 +1100,6 @@ fn a_create_and_a_patch_send_for_anyone_and_a_placement_its_layout() {
             .clone()
     };
     let created = of("forms.create");
-    // `for_anyone` goes to the engine as the assignment (#1166) until CU-C8.
     assert_eq!(created["draft"]["assignment"], json!({ "kind": "anyone" }), "{created}");
     assert_eq!(created["draft"]["widgets"][0]["layout"], "caption-below", "{created}");
     assert_eq!(of("forms.update")["patch"], json!({ "assignment": { "kind": "unassigned" } }));
@@ -1109,11 +1113,17 @@ fn a_picture_goes_to_the_engine_as_one_set_button_image_op_and_null_takes_it_out
     let png = vec![0x89, b'P', b'N', b'G'];
     let result =
         block_on(form.set_button_image(button_ref(), Some(png), CancelToken::new())).unwrap();
-    assert_eq!(result.field.detail, FormFieldDetail::Pushbutton { has_image: true });
+    assert_eq!(
+        result.field.detail,
+        FormFieldDetail::Pushbutton { has_image: true, takes_image: false }
+    );
     assert_eq!(result.widgets.len(), 1);
     assert_eq!(result.widgets[0].layout, Some(FormWidgetLayout::Image));
     let emptied = block_on(form.set_button_image(button_ref(), None, CancelToken::new())).unwrap();
-    assert_eq!(emptied.field.detail, FormFieldDetail::Pushbutton { has_image: false });
+    assert_eq!(
+        emptied.field.detail,
+        FormFieldDetail::Pushbutton { has_image: false, takes_image: false }
+    );
     assert_eq!(
         sent(&thread),
         vec![
@@ -1134,4 +1144,378 @@ fn a_closed_document_refuses_a_picture() {
         block_on(form.set_button_image(button_ref(), None, CancelToken::new())).unwrap_err();
     assert_eq!(code(&error), Some("instance-closed"));
     assert!(sent(&thread).is_empty());
+}
+
+// ── CU-C8 (2026-11-30): assignment, placeholder, locks, image fields ───────
+
+/// An empty, required text field anyone fills in, with a placeholder (1,
+/// widget 101); an image field (2, widget 102, standing lower down); a text
+/// field a signature's FieldMDP lock covers (3, no widget). Every `apply` is
+/// kept in `SENT` and answered as `picture_spec` answers it.
+fn image_spec() -> TestSpec {
+    let mut engine = spec().engine;
+    engine["documents"]["a"]["security"]["rawScope"] = json!(["*"]);
+    TestSpec::new(engine)
+        .respond("forms.list", |_| {
+            Ok(Reply::value(json!({
+                "formKind": "acroform", "needsAppearances": false, "calculationOrder": [],
+                "fields": [placeholder_text(), image_button(false), locked_text()],
+                "widgets": [row(), image_row()],
+            })))
+        })
+        .respond("apply", |args| {
+            SENT.with(|s| s.borrow_mut().push(args[0]["ops"].clone()));
+            let op = &args[0]["ops"][0];
+            let op_id = args.get(1).map_or(Value::Null, |options| options["opId"].clone());
+            let meta = json!({ "affectedPages": [page()], "cacheDelta": null, "opId": op_id,
+                "undoable": true });
+            let item = match op["type"].as_str() {
+                Some("forms.setButtonImage") => json!({ "type": "forms.setButtonImage",
+                    "field": image_button(!op["image"].is_null()), "widgets": [image_row()],
+                    "meta": meta }),
+                _ => json!({ "type": "forms.update", "field": placeholder_text(), "widgets": [],
+                    "meta": meta }),
+            };
+            Ok(Reply { value: json!({ "items": [item], "meta": meta }), events: vec![] })
+        })
+}
+
+fn placeholder_text() -> Value {
+    let mut field = text("");
+    field["valueEntry"] = json!({ "kind": "none" });
+    field["required"] = json!(true);
+    field["assignment"] = json!({ "kind": "anyone" });
+    field["placeholder"] = json!("Your initials");
+    field["lockedBy"] = Value::Null;
+    field
+}
+
+fn image_button(has_image: bool) -> Value {
+    let mut field = button(has_image);
+    field["name"] = json!("photo");
+    field["assignment"] = json!({ "kind": "unassigned" });
+    field["takesImage"] = json!(true);
+    field
+}
+
+fn image_row() -> Value {
+    let mut row = button_row("image");
+    row["rect"] = json!({ "x": 10, "y": 300, "width": 100, "height": 100 });
+    row
+}
+
+fn locked_text() -> Value {
+    let mut field = text("Signed off");
+    field["ref"] = json!({ "kind": "objectNumber", "objectNumber": 3 });
+    field["name"] = json!("approval");
+    field["widgets"] = json!([]);
+    field["lockedBy"] = json!({ "signatureIndex": 0, "source": "fieldmdp" });
+    field
+}
+
+fn image_handle() -> (KernelThread<TestKernel>, Arc<FormHandle>) {
+    let thread = KernelThread::spawn(|_| {
+        TestKernel::open(
+            vec![
+                interaction_plugin(InteractionConfig::default()),
+                form_plugin(FormConfig { validation: Some(FormValidation::None) }.into()),
+            ],
+            image_spec(),
+        )
+    })
+    .unwrap();
+    let post = thread.post();
+    let form = block_on(thread.call(move |k| FormHandle::new(k.capability(&FORM).unwrap(), post)))
+        .unwrap();
+    block_on(form.refresh(CancelToken::new())).unwrap();
+    (thread, form)
+}
+
+#[test]
+fn a_field_reads_its_assignment_placeholder_lock_and_whether_it_takes_an_image() {
+    use epdf_plugin_form::ffi::{FormFieldLockSource, FormFieldSignatureLock};
+    let (_thread, form) = image_handle();
+    let text = block_on(form.field(text_ref())).unwrap().unwrap();
+    assert_eq!(text.assignment, FormFieldAssignment::Anyone, "{text:?}");
+    assert_eq!(text.placeholder.as_deref(), Some("Your initials"));
+    assert_eq!(text.locked_by, None);
+    let image = block_on(form.field(button_ref())).unwrap().unwrap();
+    assert_eq!(image.detail, FormFieldDetail::Pushbutton { has_image: false, takes_image: true });
+    assert_eq!(image.assignment, FormFieldAssignment::Unassigned);
+    let locked =
+        block_on(form.field(FormFieldRef::ObjectNumber { field_object_number: 3 })).unwrap();
+    assert_eq!(
+        locked.unwrap().locked_by,
+        Some(FormFieldSignatureLock { signature_index: 0, source: FormFieldLockSource::FieldMdp })
+    );
+    // A group's field reads its group both ways.
+    let (_thread, grouped) = grouped_handle();
+    let field = block_on(grouped.field(text_ref())).unwrap().unwrap();
+    assert_eq!(field.assignment, FormFieldAssignment::Group { group_id: "dana".into() });
+    assert_eq!(field.group_id.as_deref(), Some("dana"));
+}
+
+#[test]
+fn a_create_and_a_patch_send_assignment_placeholder_and_takes_image() {
+    let (thread, form) = image_handle();
+    let _ = block_on(form.create(
+        FormCreateFieldInput {
+            family: epdf_ffi::FormFieldFamily::Pushbutton,
+            name: "logo".into(),
+            page: PageRef { page_object_number: 1 },
+            bounds: epdf_ffi::Rect { x: 200.0, y: 300.0, width: 80.0, height: 80.0 },
+            options: None,
+            export_value: None,
+            purpose: None,
+            format: None,
+            group_id: None,
+            assignment: Some(FormFieldAssignment::Group { group_id: "dana".into() }),
+            placeholder: Some("Add a logo".into()),
+            takes_image: Some(true),
+            layout: None,
+        },
+        CancelToken::new(),
+    ));
+    let _ = block_on(form.update(
+        text_ref(),
+        FormFieldPatch {
+            assignment: Some(FormFieldAssignment::Unassigned),
+            placeholder: Some("Initials".into()),
+            ..Default::default()
+        },
+        CancelToken::new(),
+    ));
+    let _ = block_on(form.update(
+        button_ref(),
+        FormFieldPatch {
+            takes_image: Some(false),
+            clear: vec![FormFieldPatchKey::Placeholder],
+            ..Default::default()
+        },
+        CancelToken::new(),
+    ));
+    let ops = sent(&thread);
+    let of = |kind: &str| -> Vec<Value> {
+        ops.iter()
+            .filter_map(Value::as_array)
+            .flatten()
+            .filter(|op| op["type"] == kind)
+            .cloned()
+            .collect()
+    };
+    let created = &of("forms.create")[0]["draft"];
+    assert_eq!(created["assignment"], json!({ "kind": "group", "groupId": "dana" }), "{ops:?}");
+    assert_eq!(
+        (&created["placeholder"], &created["takesImage"]),
+        (&json!("Add a logo"), &json!(true))
+    );
+    let patches: Vec<Value> = of("forms.update").iter().map(|op| op["patch"].clone()).collect();
+    assert_eq!(
+        patches,
+        [
+            json!({ "assignment": { "kind": "unassigned" }, "placeholder": "Initials" }),
+            json!({ "takesImage": false, "placeholder": null }),
+        ],
+        "{ops:?}"
+    );
+    // Setting and clearing the placeholder at once is refused before anything is sent.
+    let both = FormFieldPatch {
+        placeholder: Some("x".into()),
+        clear: vec![FormFieldPatchKey::Placeholder],
+        ..Default::default()
+    };
+    let error = block_on(form.update(text_ref(), both, CancelToken::new())).unwrap_err();
+    assert_eq!(code(&error), Some("invalid-input"));
+}
+
+#[test]
+fn fields_are_assigned_and_the_design_assignment_is_set_and_announced() {
+    let (thread, form) = image_handle();
+    let events = Arc::new(Events::default());
+    let _subscription = form.subscribe(events.clone());
+    assert_eq!(block_on(form.design_assignment()).unwrap(), FormFieldAssignment::Unassigned);
+    assert!(block_on(form.can_assign(FormFieldAssignment::Anyone)).unwrap());
+    block_on(form.set_design_assignment(FormFieldAssignment::Anyone)).unwrap();
+    assert_eq!(block_on(form.design_assignment()).unwrap(), FormFieldAssignment::Anyone);
+    assert_eq!(block_on(form.design_group()).unwrap(), None);
+    block_on(form.set_design_group(Some("dana".into()))).unwrap();
+    assert_eq!(
+        block_on(form.design_assignment()).unwrap(),
+        FormFieldAssignment::Group { group_id: "dana".into() }
+    );
+    {
+        let events = events.0.lock().unwrap();
+        let design: Vec<_> = events
+            .iter()
+            .filter_map(|e| match e {
+                FormEvent::DesignGroupChanged { group_id, assignment } => {
+                    Some((group_id.clone(), assignment.clone()))
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            design,
+            [
+                (None, FormFieldAssignment::Anyone),
+                (Some("dana".into()), FormFieldAssignment::Group { group_id: "dana".into() }),
+            ]
+        );
+    }
+    let assigned = block_on(form.assign(
+        vec![text_ref()],
+        FormFieldAssignment::Group { group_id: "dana".into() },
+        CancelToken::new(),
+    ))
+    .unwrap();
+    assert_eq!(assigned.len(), 1);
+    assert_eq!(
+        sent(&thread).last().unwrap()[0],
+        json!({ "type": "forms.update", "field": { "kind": "objectNumber", "objectNumber": 1 },
+            "patch": { "assignment": { "kind": "group", "groupId": "dana" } } })
+    );
+    // A field the form does not have: refused, nothing sent.
+    let count = sent(&thread).len();
+    let error = block_on(form.assign(
+        vec![FormFieldRef::ObjectNumber { field_object_number: 99 }],
+        FormFieldAssignment::Anyone,
+        CancelToken::new(),
+    ))
+    .unwrap_err();
+    assert_eq!(code(&error), Some("not-found"));
+    assert_eq!(sent(&thread).len(), count);
+}
+
+#[test]
+fn the_layer_says_its_mode_and_the_plugin_lists_its_purposes() {
+    use epdf_plugin_form::ffi::FormLayerMode;
+    let (_thread, form) = image_handle();
+    // Without the annotation plugin nothing is designed.
+    assert!(!block_on(form.is_designing()).unwrap());
+    assert_eq!(block_on(form.layer_mode()).unwrap(), FormLayerMode::Fill);
+    let purposes = block_on(form.purposes()).unwrap();
+    let ids: Vec<&str> = purposes.iter().map(|p| p.id.as_str()).collect();
+    assert_eq!(
+        ids,
+        [
+            "name",
+            "email",
+            "organization",
+            "organization-title",
+            "date-signed",
+            "signature",
+            "initials"
+        ]
+    );
+    assert!(purposes.iter().all(|p| !p.label.is_empty()), "{purposes:?}");
+}
+
+#[test]
+fn values_are_validated_and_prefilled() {
+    let (_thread, form) = image_handle();
+    let checked = block_on(form.validate_values(CancelToken::new())).unwrap();
+    assert!(!checked.valid, "{checked:?}");
+    let names = |fields: &[epdf_plugin_form::ffi::FormField]| -> Vec<String> {
+        fields.iter().map(|f| f.name.clone()).collect()
+    };
+    assert_eq!(names(&checked.missing), ["name"]);
+    assert_eq!(names(&checked.required), ["name"]);
+    assert!(checked.invalid.is_empty(), "{checked:?}");
+    // `validate` gives the same required list.
+    let plain = block_on(form.validate()).unwrap();
+    assert_eq!(
+        (names(&plain.missing), names(&plain.required)),
+        (names(&checked.missing), names(&checked.required))
+    );
+    // No field has a purpose the app has a value for: nothing to write.
+    let prefilled = block_on(form.prefill(CancelToken::new())).unwrap();
+    assert!(prefilled.applied.is_empty() && prefilled.failed.is_empty(), "{prefilled:?}");
+}
+
+#[test]
+fn an_image_field_fills_as_an_image_box_and_takes_a_picture_through_the_plugin() {
+    let (thread, form) = image_handle();
+    let page = PageRef { page_object_number: 1 };
+    let items = block_on(form.widgets(page)).unwrap();
+    let text = items.iter().find(|i| i.annot_object_number == 101).unwrap();
+    assert_eq!(text.assignment, FormFieldAssignment::Anyone);
+    assert!(text.yours && text.empty && text.required, "{text:?}");
+    assert_eq!(text.placeholder.as_deref(), Some("Your initials"));
+    assert_eq!(text.placeholder_align, epdf_plugin_form::ffi::FormPlaceholderAlign::Left);
+    // Anyone's field is tinted in `fields.anyoneTintColor`, the setting it is.
+    let accent = text.accent.clone().expect("a tint");
+    assert_eq!(accent.color, "#0891b2");
+    assert_eq!(accent.setting.as_deref(), Some("form.fields.anyoneTintColor"));
+    let image = items.iter().find(|i| i.annot_object_number == 102).unwrap();
+    assert_eq!(image.control, FormFillControl::Image { has_image: false });
+    let hit = block_on(form.widget_at(page, 50.0, 350.0)).unwrap().expect("the image box");
+    assert!(hit.image_box);
+    let hit = block_on(form.widget_at(page, 50.0, 30.0)).unwrap().expect("the text box");
+    assert!(!hit.image_box);
+    let png = vec![0x89, b'P', b'N', b'G'];
+    let field =
+        block_on(form.set_field_image(button_ref(), Some(png), CancelToken::new())).unwrap();
+    assert_eq!(field.detail, FormFieldDetail::Pushbutton { has_image: true, takes_image: true });
+    assert_eq!(
+        sent(&thread),
+        vec![json!([{ "type": "forms.setButtonImage",
+            "field": { "kind": "objectNumber", "objectNumber": 2 },
+            "image": { "$bytes": "iVBORw==" } }])]
+    );
+    // A text field takes no picture.
+    let error =
+        block_on(form.set_field_image(text_ref(), Some(vec![1]), CancelToken::new())).unwrap_err();
+    assert_eq!(code(&error), Some("invalid-input"));
+    assert_eq!(sent(&thread).len(), 1);
+}
+
+#[test]
+fn the_new_look_settings_read_and_change_and_the_panel_offers_assignment_and_format() {
+    use epdf_plugin_form::ffi::FormSettingControl;
+    let (_thread, form) = image_handle();
+    let fields = block_on(form.settings()).unwrap().fields;
+    assert_eq!(fields.tint_color, None);
+    assert_eq!(fields.anyone_tint_color.as_deref(), Some("#0891b2"));
+    assert_eq!(fields.placeholder, "rgb(31 42 68 / 0.55)");
+    assert_eq!(fields.required, None);
+    assert_eq!(block_on(form.settings()).unwrap().tools_json, "[]");
+    block_on(form.update_settings(FormSettingsPatch {
+        fields: Some(FormFieldSettingsPatch {
+            tint_color: Some("#123456".into()),
+            clear_anyone_tint_color: true,
+            placeholder: Some("gray".into()),
+            required: Some("crimson".into()),
+            ..Default::default()
+        }),
+        tools_json: Some(r#"[{"id":"form-text","clickCreate":{"width":90,"height":20}}]"#.into()),
+        ..Default::default()
+    }))
+    .unwrap();
+    let settings = block_on(form.settings()).unwrap();
+    assert_eq!(settings.fields.tint_color.as_deref(), Some("#123456"));
+    assert_eq!(settings.fields.anyone_tint_color, None);
+    assert_eq!(settings.fields.placeholder, "gray");
+    assert_eq!(settings.fields.required.as_deref(), Some("crimson"));
+    assert_eq!(
+        serde_json::from_str::<Value>(&settings.tools_json).unwrap(),
+        json!([{ "id": "form-text", "clickCreate": { "width": 90, "height": 20 } }])
+    );
+    let error = block_on(form.update_settings(FormSettingsPatch {
+        tools_json: Some("{}".into()),
+        ..Default::default()
+    }))
+    .unwrap_err();
+    assert_eq!(code(&error), Some("invalid-input"));
+    let panel = block_on(form.field_settings(text_ref())).unwrap().expect("a panel");
+    let control = |c: FormSettingControl| panel.properties.iter().find(|p| p.control == c).cloned();
+    let assignment = control(FormSettingControl::Assignment).expect("who fills it in");
+    let choices = assignment.assignments.expect("its choices");
+    assert!(choices.contains(&FormFieldAssignment::Anyone), "{choices:?}");
+    assert!(choices.contains(&FormFieldAssignment::Unassigned), "{choices:?}");
+    let format = control(FormSettingControl::Format).expect("a format");
+    assert_eq!(format.format_kinds, Some(vec!["date".into(), "time".into()]));
+    assert!(!format.date_patterns.unwrap().is_empty());
+    let placeholder =
+        panel.properties.iter().find(|p| p.key == "placeholder").expect("a placeholder");
+    assert_eq!((placeholder.trimmed, placeholder.max_length), (Some(true), Some(256)));
 }

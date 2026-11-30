@@ -262,7 +262,9 @@ fn form_widget_changes_and_calculation_order_survive_save_and_reopen() {
                 purpose: None,
                 format: None,
                 group_id: None,
-                for_anyone: None,
+                assignment: None,
+                placeholder: None,
+                takes_image: None,
                 layout: None,
             },
             CancelToken::new(),
@@ -516,7 +518,9 @@ fn typed_purpose_format_groups_and_a_turned_widget_survive_save_and_reopen() {
             purpose: Some("date-signed".into()),
             format: Some(FormFieldFormat::Date { pattern: "yyyy-mm-dd".into() }),
             group_id: Some("dana".into()),
-            for_anyone: None,
+            assignment: None,
+            placeholder: None,
+            takes_image: None,
             layout: None,
         },
         CancelToken::new(),
@@ -619,7 +623,9 @@ fn a_lent_widget_shows_its_group_accent_and_turns_from_the_selection() {
             purpose: None,
             format: None,
             group_id: Some("dana".into()),
-            for_anyone: None,
+            assignment: None,
+            placeholder: None,
+            takes_image: None,
             layout: None,
         },
         CancelToken::new(),
@@ -640,7 +646,7 @@ fn a_lent_widget_shows_its_group_accent_and_turns_from_the_selection() {
     let lent = block_on(annotations.get(widget.clone())).unwrap().expect("the lent widget");
     assert_eq!(
         lent.accent,
-        Some(epdf_ffi::RecordAccent { color: "#0055aa".into(), strength: 0.16 }),
+        Some(epdf_ffi::RecordAccent { color: "#0055aa".into(), strength: 0.16, setting: None }),
         "{lent:?}"
     );
     let selection = annotations.selection();
@@ -667,14 +673,19 @@ fn picture_png() -> Vec<u8> {
     (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap()).collect()
 }
 
-/// CU-C7 (2026-11-27b, #1163, #1165): through the native engine, a field
-/// every signer fills in, written by the typed create and patch; a push
-/// button laid out `image`, a second place `caption-below`, a picture put
-/// in and taken out with `set_button_image`, which the form hears; and
-/// all of it read back after a save.
+/// CU-C7 (2026-11-27b, #1163, #1165), with CU-C8 (2026-11-30, #1166,
+/// #1173, #1177): through the native engine, a field every signer fills in
+/// with a placeholder, written by the typed create and patch; a push button
+/// laid out `image`, a second place `caption-below`, a picture put in and
+/// taken out with `set_button_image`, which the form hears; an image field
+/// filled through the plugin's `set_field_image`; and all of it read back
+/// after a save.
 #[test]
 fn anyone_fields_and_a_picture_button_survive_save_and_reopen() {
-    use epdf_plugin_form::ffi::{FormFieldDetail, FormFieldPatch, FormWidgetLayout};
+    use epdf_plugin_form::ffi::{
+        FormFieldAssignment, FormFieldDetail, FormFieldPatch, FormWidgetLayout,
+    };
+    let anyone = Some(FormFieldAssignment::Anyone);
     let host = host(config());
     let document =
         block_on(host.open_document(test_support::fixture(test_support::REPORT), options()))
@@ -682,7 +693,7 @@ fn anyone_fields_and_a_picture_button_survive_save_and_reopen() {
     let form = block_on(host.form(document.id.clone())).unwrap();
     block_on(form.refresh(CancelToken::new())).unwrap();
     let page = block_on(host.pages(document.id.clone())).unwrap()[0].page;
-    let create = |family, name: &str, y, for_anyone, layout| {
+    let create = |family, name: &str, y, assignment: Option<FormFieldAssignment>, layout| {
         block_on(form.create(
             FormCreateFieldInput {
                 family,
@@ -694,17 +705,20 @@ fn anyone_fields_and_a_picture_button_survive_save_and_reopen() {
                 purpose: None,
                 format: None,
                 group_id: None,
-                for_anyone,
+                assignment,
+                placeholder: (family == FormFieldFamily::Text).then(|| "Initial here".to_string()),
+                takes_image: None,
                 layout,
             },
             CancelToken::new(),
         ))
     };
-    let initials = create(FormFieldFamily::Text, "initials_1", 60.0, Some(true), None).unwrap();
-    assert!(initials.for_anyone);
+    let initials = create(FormFieldFamily::Text, "initials_1", 60.0, anyone.clone(), None).unwrap();
+    assert_eq!(initials.assignment, FormFieldAssignment::Anyone);
+    assert_eq!(initials.placeholder.as_deref(), Some("Initial here"));
     // A signature field is never for anyone.
     let error =
-        create(FormFieldFamily::Signature, "sign_here", 100.0, Some(true), None).unwrap_err();
+        create(FormFieldFamily::Signature, "sign_here", 100.0, anyone.clone(), None).unwrap_err();
     assert!(
         matches!(&error, ViewerError::Kernel { code: Some(code), .. } if code == "invalid-input"),
         "{error:?}"
@@ -713,11 +727,11 @@ fn anyone_fields_and_a_picture_button_survive_save_and_reopen() {
         FormFieldFamily::Pushbutton,
         "stamp",
         140.0,
-        Some(true),
+        anyone.clone(),
         Some(FormWidgetLayout::Image),
     )
     .unwrap();
-    assert_eq!(button.detail, FormFieldDetail::Pushbutton { has_image: false });
+    assert_eq!(button.detail, FormFieldDetail::Pushbutton { has_image: false, takes_image: false });
     let first = button.widgets[0].annotation_ref.clone().unwrap();
     assert_eq!(
         block_on(form.widget(first.clone())).unwrap().unwrap().layout,
@@ -753,7 +767,10 @@ fn anyone_fields_and_a_picture_button_survive_save_and_reopen() {
         CancelToken::new(),
     ))
     .unwrap();
-    assert_eq!(filled.field.detail, FormFieldDetail::Pushbutton { has_image: true });
+    assert_eq!(
+        filled.field.detail,
+        FormFieldDetail::Pushbutton { has_image: true, takes_image: false }
+    );
     assert_eq!(filled.widgets.len(), 2, "{filled:?}");
     // Each widget keeps its layout.
     let layouts: Vec<_> = filled.widgets.iter().map(|w| w.layout).collect();
@@ -761,7 +778,7 @@ fn anyone_fields_and_a_picture_button_survive_save_and_reopen() {
     assert!(layouts.contains(&Some(FormWidgetLayout::CaptionBelow)), "{layouts:?}");
     // The form hears the engine's update.
     let heard = block_on(form.field(button.field_ref.clone())).unwrap().unwrap();
-    assert_eq!(heard.detail, FormFieldDetail::Pushbutton { has_image: true });
+    assert_eq!(heard.detail, FormFieldDetail::Pushbutton { has_image: true, takes_image: false });
     // A field of another family is refused.
     let error = block_on(form.set_button_image(
         initials.field_ref.clone(),
@@ -772,26 +789,76 @@ fn anyone_fields_and_a_picture_button_survive_save_and_reopen() {
     assert!(matches!(&error, ViewerError::Kernel { .. }), "{error:?}");
     let updated = block_on(form.update(
         initials.field_ref.clone(),
-        FormFieldPatch { for_anyone: Some(false), ..Default::default() },
+        FormFieldPatch {
+            assignment: Some(FormFieldAssignment::Unassigned),
+            placeholder: Some("Your initials".into()),
+            ..Default::default()
+        },
         CancelToken::new(),
     ))
     .unwrap();
-    assert!(!updated.for_anyone);
+    assert_eq!(updated.assignment, FormFieldAssignment::Unassigned);
+    // An image field takes a picture through the plugin: filling it in.
+    let photo = block_on(form.create(
+        FormCreateFieldInput {
+            family: FormFieldFamily::Pushbutton,
+            name: "photo".into(),
+            page,
+            bounds: Rect { x: 240.0, y: 60.0, width: 90.0, height: 90.0 },
+            options: None,
+            export_value: None,
+            purpose: None,
+            format: None,
+            group_id: None,
+            assignment: None,
+            placeholder: Some("Add a photo".into()),
+            takes_image: Some(true),
+            layout: Some(FormWidgetLayout::Image),
+        },
+        CancelToken::new(),
+    ))
+    .unwrap();
+    assert_eq!(photo.detail, FormFieldDetail::Pushbutton { has_image: false, takes_image: true });
+    let pictured = block_on(form.set_field_image(
+        photo.field_ref.clone(),
+        Some(picture_png()),
+        CancelToken::new(),
+    ))
+    .unwrap();
+    assert_eq!(pictured.detail, FormFieldDetail::Pushbutton { has_image: true, takes_image: true });
+    // A push button that takes no image is refused there.
+    let error = block_on(form.set_field_image(
+        button.field_ref.clone(),
+        Some(picture_png()),
+        CancelToken::new(),
+    ))
+    .unwrap_err();
+    assert!(
+        matches!(&error, ViewerError::Kernel { code: Some(code), .. } if code == "invalid-input"),
+        "{error:?}"
+    );
     let saved = block_on(host.save(document.id.clone(), SaveMode::Incremental, CancelToken::new()))
         .unwrap();
     // Null takes the picture out of every widget.
     let emptied =
         block_on(form.set_button_image(button.field_ref.clone(), None, CancelToken::new()))
             .unwrap();
-    assert_eq!(emptied.field.detail, FormFieldDetail::Pushbutton { has_image: false });
+    assert_eq!(
+        emptied.field.detail,
+        FormFieldDetail::Pushbutton { has_image: false, takes_image: false }
+    );
     let reopened = block_on(host.open_document(saved, options())).unwrap();
     let reopened_form = block_on(host.form(reopened.id.clone())).unwrap();
     block_on(reopened_form.refresh(CancelToken::new())).unwrap();
     let found = block_on(reopened_form.field(button.field_ref.clone())).unwrap().unwrap();
-    assert!(found.for_anyone);
-    assert_eq!(found.detail, FormFieldDetail::Pushbutton { has_image: true });
+    assert_eq!(found.assignment, FormFieldAssignment::Anyone);
+    assert_eq!(found.detail, FormFieldDetail::Pushbutton { has_image: true, takes_image: false });
     let found = block_on(reopened_form.field(initials.field_ref.clone())).unwrap().unwrap();
-    assert!(!found.for_anyone);
+    assert_eq!(found.assignment, FormFieldAssignment::Unassigned);
+    assert_eq!(found.placeholder.as_deref(), Some("Your initials"));
+    let found = block_on(reopened_form.field(photo.field_ref.clone())).unwrap().unwrap();
+    assert_eq!(found.detail, FormFieldDetail::Pushbutton { has_image: true, takes_image: true });
+    assert_eq!(found.placeholder.as_deref(), Some("Add a photo"));
     assert_eq!(
         block_on(reopened_form.widget(second)).unwrap().unwrap().layout,
         Some(FormWidgetLayout::CaptionBelow)

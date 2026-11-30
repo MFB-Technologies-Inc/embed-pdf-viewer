@@ -462,25 +462,57 @@ impl TryFrom<core::CreationDraftAnchor> for CreationDraftAnchor {
 }
 
 /// The color a record shows in beside its own look, and how strongly
-/// (`RecordAccent`): a form field's group color, on its fill control and on
-/// its widget while the annotation plugin edits it. Never written into the
-/// PDF.
+/// (`RecordAccent`): a form field's tint, on its fill control and on its
+/// widget while the annotation plugin edits it. Never written into the PDF.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct RecordAccent {
-    /// A CSS color: the app's own for the group, or one of the form's eight.
+    /// A CSS color: the app's own for the group, one of the form's eight, or
+    /// a tint setting's value.
     pub color: String,
     /// From 0 to 1, the form's `fields.tint` setting.
     pub strength: f64,
+    /// The setting the color is the value of, by its path (a form's
+    /// `form.fields.tintColor`), for a color that is one and not one the
+    /// lender worked out (a group's): a renderer lets what overrides that
+    /// setting win over the color. `None` for a group's color.
+    #[uniffi(default = None)]
+    pub setting: Option<String>,
 }
 
 impl RecordAccent {
-    /// The plugins' `{ color, strength }`; `None` for `null`, an absent
-    /// accent or one without a color.
+    /// The plugins' `{ color, strength, setting? }`; `None` for `null`, an
+    /// absent accent or one without a color.
     pub fn from_json(value: Option<&Value>) -> Option<RecordAccent> {
         let value = value?;
         Some(RecordAccent {
             color: value.get("color")?.as_str()?.to_string(),
             strength: value.get("strength").and_then(Value::as_f64).unwrap_or(f64::NAN),
+            setting: value.get("setting").and_then(Value::as_str).map(str::to_string),
         })
     }
+}
+
+/// What a lent record shows while it holds nothing, from its lender
+/// (`RecordPlaceholder`: what an empty form field is for): a renderer
+/// writes it in the record's box, over its drawing. Never written into the
+/// PDF.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct RecordPlaceholder {
+    /// A few words.
+    pub text: String,
+    /// The color they are written in: a CSS color.
+    pub color: String,
+    /// Where they sit across the box (`left`, `center` or `right`); `None`
+    /// where the record aligns its text.
+    pub align: Option<String>,
+}
+
+/// The edge a lent record shows when it has no border of its own and no
+/// accent, from its lender (`RecordOutline`: a form field in design mode).
+/// Never written into the PDF.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct RecordOutline {
+    /// A CSS color; `None` for the lender's default edge (a form's: the
+    /// viewer's accent at 55%).
+    pub color: Option<String>,
 }

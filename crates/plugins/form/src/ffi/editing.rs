@@ -19,10 +19,15 @@ pub enum FormSettingControl {
     Options,
     Choice,
     Choices,
+    /// Who fills the field in: one of `assignments` (#1171).
+    Assignment,
+    /// A date or a time format: one of `format_kinds`, with its patterns
+    /// (#1167).
+    Format,
 }
 
-#[derive(Clone, Debug, PartialEq, Deserialize, uniffi::Record)]
-#[serde(rename_all = "camelCase")]
+/// One control of a field's settings panel (`FormFieldSetting`).
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct FormSettingProperty {
     pub key: String,
     pub control: FormSettingControl,
@@ -30,7 +35,67 @@ pub struct FormSettingProperty {
     pub label_key: String,
     pub min: Option<f64>,
     pub free: Option<bool>,
+    /// A choice's or a list's options.
     pub options: Option<Vec<String>>,
+    /// A text control whose value is trimmed (the placeholder).
+    pub trimmed: Option<bool>,
+    /// The longest a text control's value may be, in characters.
+    pub max_length: Option<u32>,
+    /// An `Assignment` control's choices, in order.
+    pub assignments: Option<Vec<FormFieldAssignment>>,
+    /// A `Format` control's kinds (`date`, `time`).
+    pub format_kinds: Option<Vec<String>>,
+    /// A `Format` control's standard date patterns.
+    pub date_patterns: Option<Vec<String>>,
+    /// A `Format` control's standard time patterns.
+    pub time_patterns: Option<Vec<String>>,
+}
+
+impl FormSettingProperty {
+    fn from_json(value: &Value) -> Result<Self, Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Head {
+            key: String,
+            control: FormSettingControl,
+            label: String,
+            label_key: String,
+            #[serde(default)]
+            min: Option<f64>,
+            #[serde(default)]
+            free: Option<bool>,
+            #[serde(default)]
+            trimmed: Option<bool>,
+        }
+        let head: Head = decode_ref(value)?;
+        let strings = |v: Option<&Value>| -> Result<Option<Vec<String>>, Error> {
+            v.filter(|v| !v.is_null()).map(decode_ref).transpose()
+        };
+        let assignment_control = head.control == FormSettingControl::Assignment;
+        Ok(FormSettingProperty {
+            options: if assignment_control { None } else { strings(value.get("options"))? },
+            assignments: assignment_control.then(|| {
+                value
+                    .get("options")
+                    .and_then(Value::as_array)
+                    .map_or(&[][..], Vec::as_slice)
+                    .iter()
+                    .map(|a| FormFieldAssignment::from_json(Some(a)))
+                    .collect()
+            }),
+            max_length: whole(value.get("maxLength")),
+            format_kinds: strings(value.get("kinds"))?,
+            date_patterns: strings(value.get("patterns").and_then(|p| p.get("date")))?,
+            time_patterns: strings(value.get("patterns").and_then(|p| p.get("time")))?,
+            key: head.key,
+            control: head.control,
+            label: head.label,
+            label_key: head.label_key,
+            min: head.min,
+            free: head.free,
+            trimmed: head.trimmed,
+        })
+    }
 }
 
 /// Family-specific descriptors and their open engine values.
@@ -148,19 +213,13 @@ impl FormHandle {
                 open(capability)?
                     .get_field_settings(&field_ref_json(&field_ref))
                     .map(|settings| {
-                        // The controls this surface names: the assignment and the
-                        // format (#1171, #1167) wait for the wrappers (CU-C8).
-                        let known: Vec<Value> = settings["properties"]
-                            .as_array()
-                            .into_iter()
-                            .flatten()
-                            .filter(|p| {
-                                !matches!(p["control"].as_str(), Some("assignment" | "format"))
-                            })
-                            .cloned()
-                            .collect();
                         Ok(FormFieldPanelSettings {
-                            properties: decode(Value::Array(known))?,
+                            properties: settings["properties"]
+                                .as_array()
+                                .map_or(&[][..], Vec::as_slice)
+                                .iter()
+                                .map(FormSettingProperty::from_json)
+                                .collect::<Result<_, Error>>()?,
                             values_json: settings["values"].to_string(),
                         })
                     })

@@ -40,13 +40,27 @@ pub struct FormFocusSettings {
     pub color: Option<String>,
 }
 #[derive(Clone, Debug, PartialEq, Deserialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
 pub struct FormFieldSettings {
     pub border: Option<String>,
     pub background: String,
     pub color: String,
-    /// How strongly a field shows its group's color, from 0 (not at all)
-    /// to 1 (`fields.tint`).
+    /// How strongly a field shows its tint (its group's color,
+    /// `anyone_tint_color` or `tint_color`), from 0 (not at all) to 1
+    /// (`fields.tint`).
     pub tint: f64,
+    /// The tint of a field in no group, a CSS color; `None` leaves such a
+    /// field untinted (`fields.tintColor`).
+    pub tint_color: Option<String>,
+    /// The tint of a field anyone fills in; `None` gives it `tint_color`
+    /// (`fields.anyoneTintColor`).
+    pub anyone_tint_color: Option<String>,
+    /// The color of what an empty field shows, a CSS color
+    /// (`fields.placeholder`).
+    pub placeholder: String,
+    /// The edge of a required field of the user's that is still empty, a
+    /// CSS color; `None` shows no such edge (`fields.required`).
+    pub required: Option<String>,
 }
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct FormSettings {
@@ -54,6 +68,9 @@ pub struct FormSettings {
     pub focus: FormFocusSettings,
     pub fields: FormFieldSettings,
     pub fillable: FormFillable,
+    /// The field tools as the app changed or added them, entry by entry
+    /// (`tools`, `FormToolInput[]`), as JSON. Read when a document opens.
+    pub tools_json: String,
 }
 #[derive(Clone, Debug, Default, PartialEq, uniffi::Record)]
 pub struct FormFocusSettingsPatch {
@@ -76,6 +93,20 @@ pub struct FormFieldSettingsPatch {
     /// carry it as `null`.
     #[uniffi(default = None)]
     pub tint: Option<f64>,
+    #[uniffi(default = None)]
+    pub tint_color: Option<String>,
+    #[uniffi(default = false)]
+    pub clear_tint_color: bool,
+    #[uniffi(default = None)]
+    pub anyone_tint_color: Option<String>,
+    #[uniffi(default = false)]
+    pub clear_anyone_tint_color: bool,
+    #[uniffi(default = None)]
+    pub placeholder: Option<String>,
+    #[uniffi(default = None)]
+    pub required: Option<String>,
+    #[uniffi(default = false)]
+    pub clear_required: bool,
 }
 #[derive(Clone, Debug, Default, PartialEq, uniffi::Record)]
 pub struct FormSettingsPatch {
@@ -87,7 +118,21 @@ pub struct FormSettingsPatch {
     pub fields: Option<FormFieldSettingsPatch>,
     #[uniffi(default = None)]
     pub fillable: Option<FormFillable>,
+    /// The whole `tools` list, as JSON (`FormToolInput[]`); read when a
+    /// document opens. Refused with `invalid-input` for what is no list.
+    #[uniffi(default = None)]
+    pub tools_json: Option<String>,
 }
+
+/// A nullable color in a settings patch: a clear wins over a value.
+fn put_color(group: &mut Map<String, Value>, key: &str, clear: bool, value: Option<String>) {
+    if clear {
+        group.insert(key.into(), Value::Null);
+    } else if let Some(value) = value {
+        group.insert(key.into(), json!(value));
+    }
+}
+
 impl FormSettingsPatch {
     fn into_json(self) -> Result<Value, Error> {
         let mut out = Map::new();
@@ -134,10 +179,40 @@ impl FormSettingsPatch {
                 }
                 group.insert("tint".into(), json!(tint));
             }
+            put_color(&mut group, "tintColor", fields.clear_tint_color, fields.tint_color);
+            put_color(
+                &mut group,
+                "anyoneTintColor",
+                fields.clear_anyone_tint_color,
+                fields.anyone_tint_color,
+            );
+            put_color(&mut group, "placeholder", false, fields.placeholder);
+            put_color(&mut group, "required", fields.clear_required, fields.required);
             out.insert("fields".into(), Value::Object(group));
         }
         if let Some(fillable) = self.fillable {
             out.insert("fillable".into(), fillable.to_json());
+        }
+        if let Some(tools) = self.tools_json {
+            let tools: Value = serde_json::from_str(&tools).map_err(|e| {
+                plugin_error(
+                    code::INVALID_INPUT,
+                    "form",
+                    format!("tools is not JSON: {e}"),
+                    None,
+                    None,
+                )
+            })?;
+            if !tools.is_array() {
+                return Err(plugin_error(
+                    code::INVALID_INPUT,
+                    "form",
+                    "tools must be a list",
+                    None,
+                    None,
+                ));
+            }
+            out.insert("tools".into(), tools);
         }
         Ok(Value::Object(out))
     }
@@ -165,6 +240,7 @@ impl FormHandle {
                     focus: decode(get("focus")?)?,
                     fields: decode(get("fields")?)?,
                     fillable: FormFillable::from_json(&get("fillable")?)?,
+                    tools_json: settings.get("tools").cloned().unwrap_or(json!([])).to_string(),
                 })
             })
             .await
