@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# 2026-11-30 (CU-C8). Run on the Mac host. usage: S=<scratch dir> E=<host worktree> mac-dotnet.sh <label>
+# The osx-arm64 and osx-x64 rows of dotnet.sh with HOST_TESTS=0: epdf-capi for the Apple target
+# with host cargo into $S/target-mac, then pack.sh and validate.sh. .NET SDK 11.0.100 and runtime
+# 10.0.15 for each architecture are in $S/dotnet-arm64 and $S/dotnet-x64 (dotnet-install.sh); the
+# darwin archives are in $S/archives, unpacked into $S/libpdfium, checked against the checkout's
+# engine-runtime-build.json. osx-x64 runs under Rosetta with /usr/bin/python3; osx-arm64 also runs
+# check-dotnet-engine.sh, with the user's gh.
+set -u
+LABEL=$1; cd "$E"
+export LOGS=$S/c8/logs CARGO_TARGET_DIR=$S/target-mac LIBPDFIUM=$S/libpdfium HOST_TESTS=0 CARGO_BUILD_JOBS=6
+D=$E/docs/research/upstream-catchup-2026-11-30/scripts/cu-c8/dotnet.sh
+PATH=$S/dotnet-arm64:$PATH DOTNET_ROOT=$S/dotnet-arm64 bash "$D" "$E" "$LABEL" osx-arm64 "$S/archives/libembedpdf-runtime-darwin-arm64-a0b1daa34.tar.gz"
+ENGINE_CHECK=0 arch -x86_64 /usr/bin/env PATH="$S/dotnet-x64:/usr/bin:/bin:/usr/sbin:/sbin:$HOME/.cargo/bin" DOTNET_ROOT="$S/dotnet-x64" \
+  LOGS="$LOGS" CARGO_TARGET_DIR="$CARGO_TARGET_DIR" LIBPDFIUM="$LIBPDFIUM" HOST_TESTS=0 HOME="$HOME" \
+  /bin/bash "$D" "$E" "$LABEL" osx-x64 "$S/archives/libembedpdf-runtime-darwin-x64-a0b1daa34.tar.gz"
+cat "$LOGS/dotnet-$LABEL-osx-arm64/summary.txt" "$LOGS/dotnet-$LABEL-osx-x64/summary.txt"

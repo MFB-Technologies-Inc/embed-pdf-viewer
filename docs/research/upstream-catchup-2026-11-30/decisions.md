@@ -10,7 +10,8 @@ Targets: upstream viewer `2011f746d182701e92b04327a04580b86daf9583`, upstream ru
 ## NEW DIVERGENCE
 
 None. CU-C1 to CU-C3 changed no Rust and no file under `packages/`; CU-C4, CU-C5, CU-C6a,
-CU-C6b and CU-C7 changed Rust and port tooling only, and add none. Failures at both `4fd07c5f4` and
+CU-C6b and CU-C7 changed Rust and port tooling only, and add none; CU-C8 changed the FFI
+records and the wrappers, and adds none. Failures at both `4fd07c5f4` and
 the merge, upstream-owned and so not divergences: the 2 `current-suites.test.ts` evidence failures
 (the kept M27 NaN divergence) and the 2 `@embedpdf/core-signature` OCSP fixtures that expired
 `2026-11-25T00:00:00Z`.
@@ -174,3 +175,32 @@ the merge, upstream-owned and so not divergences: the 2 `current-suites.test.ts`
   The Rust viewer's `typecheck` error (`TS7016`, `#inline-transport`) stays, as at the start; it is upstream TS.
 - [CU-C7-D12](decisions/CU-C7.md#cu-c7-d12-the-rust-coverage-record-is-regenerated).
   `rust-coverage.json` regenerated (`4f0ef3ad6`); cost: a 3,908-line generated diff, start not measured.
+
+## CU-C8
+
+- [CU-C8-D1](decisions/CU-C8.md#cu-c8-d1-a-worktree-a-target-dir-and-an-amd64-container-of-the-jobs-own-edits-come-in-from-a-host-worktree).
+  Own worktree, `target-c8` and amd64 container `cu-c8-x64-1130`; edits synced from a host worktree;
+  cost: one more target dir and container until CU-C11.
+- [CU-C8-D2](decisions/CU-C8.md#cu-c8-d2-the-android-slices-are-built-locally-at-runtime-571ae44f4).
+  Android slices built locally at `571ae44f4`; cost: the AAR uses slices only this machine has.
+- [CU-C8-D3](decisions/CU-C8.md#cu-c8-d3-ffi-names-for-upstreams-new-members).
+  `purposes`, `layer_mode`, `design_assignment`, and `set_field_image` for the plugin's
+  `setButtonImage`; cost: a name upstream doesn't use.
+- [CU-C8-D4](decisions/CU-C8.md#cu-c8-d4-the-assignment-crosses-as-a-three-case-enum-a-row-without-one-reads-as-unassigned).
+  `FormFieldAssignment` replaces `for_anyone` everywhere (D-1), no shim; cost: D-1's source break.
+- [CU-C8-D5](decisions/CU-C8.md#cu-c8-d5-the-settings-controls-are-typed-the-tools-setting-crosses-as-json).
+  Assignment and format controls typed; `tools` as JSON; cost: `tools` untyped natively.
+- [CU-C8-D6](decisions/CU-C8.md#cu-c8-d6-new-optional-members-of-output-records-get-uniffi-defaults).
+  `RecordAccent.setting`, `AnnotationRecord.placeholder` and `.outline` default to `None`; cost: C#
+  argument order differs from Rust's.
+- [CU-C8-D7](decisions/CU-C8.md#cu-c8-d7-epdf-capi-needs-no-code). `epdf-capi` unchanged.
+- [CU-C8-D8](decisions/CU-C8.md#cu-c8-d8-ten-form-members-get-coverage-rows-three-plugin-seams-are-excluded).
+  Ten form coverage rows (Swift pending CU-C9), three seams and CU-C7's `page_items_with_scenes`
+  excluded; cost: the Swift check still fails on the 7 members it fails on at `4fd07c5f4`.
+- [CU-C8-D9](decisions/CU-C8.md#cu-c8-d9-three-epdf-web-tests-follow-the-catch-ups-rows).
+  Stale `epdf-web` tests follow the catch-up's rows; `form_groups.rs` takes CU-C7's identical fix
+  at the merge.
+- [CU-C8-D10](decisions/CU-C8.md#cu-c8-d10-fmt-and-clippy-run-on-toolchain-11000). `fmt` and
+  `clippy` on 1.100.0; cost: 1.100.0's lints.
+- [CU-C8-D11](decisions/CU-C8.md#cu-c8-d11-the-net-engine-hash-moves-the-pin-does-not). The .NET
+  engine hash moves, the pin stays for CU-C10.
