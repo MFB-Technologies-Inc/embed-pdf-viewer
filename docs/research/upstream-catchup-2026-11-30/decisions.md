@@ -9,7 +9,8 @@ Targets: upstream viewer `2011f746d182701e92b04327a04580b86daf9583`, upstream ru
 
 ## NEW DIVERGENCE
 
-None. CU-C1 to CU-C3 changed no Rust and no file under `packages/`. Failures at both `4fd07c5f4` and
+None. CU-C1 to CU-C3 changed no Rust and no file under `packages/`; CU-C4 changed Rust and port
+tooling only, and adds none. Failures at both `4fd07c5f4` and
 the merge, upstream-owned and so not divergences: the 2 `current-suites.test.ts` evidence failures
 (the kept M27 NaN divergence) and the 2 `@embedpdf/core-signature` OCSP fixtures that expired
 `2026-11-25T00:00:00Z`.
@@ -66,3 +67,23 @@ the merge, upstream-owned and so not divergences: the 2 `current-suites.test.ts`
   The work order routes by crate and PR; cost: CU-C4 and CU-C5 share the field row code.
 - [CU-C3-D5](decisions/CU-C3.md#cu-c3-d5-the-evidence-archives-are-not-re-pinned-here). The evidence
   archives are re-pinned in CU-C6; cost: 24 extra evidence failures until then.
+
+## CU-C4
+
+- [CU-C4-D1](decisions/CU-C4.md#cu-c4-d1-the-takesimage-read-comes-forward-from-cu-c5). The
+  `takesImage` read is done here, its writes stay in CU-C5; cost: CU-C5 builds on a read it didn't
+  write.
+- [CU-C4-D2](decisions/CU-C4.md#cu-c4-d2-lockedby-reads-the-locks-once-per-document-version-and-every-read-is-handed-them).
+  `lockedBy` reads the session's lock cache, passed to every field read; cost: a forgotten argument
+  reads no lock silently.
+- [CU-C4-D3](decisions/CU-C4.md#cu-c4-d3-the-form-ffi-keeps-for_anyone-until-cu-c8-translated-to-the-assignment).
+  The form FFI keeps `for_anyone`, translated, until CU-C8; cost: `false` on a grouped field
+  unassigns it meanwhile.
+- [CU-C4-D4](decisions/CU-C4.md#cu-c4-d4-the-new-runners-are-vectors-where-one-session-runs-them-rust-tests-where-they-hand-on).
+  Runners split between change vectors and Rust tests; cost: `allowsField` after a signing and
+  under `permit` untested.
+- [CU-C4-D5](decisions/CU-C4.md#cu-c4-d5-a-field-row-read-without-assignment-takes-its-groups-and-a-draft-tells-null-from-absent).
+  An older row reads its group's assignment; drafts tell `null` from absent; an import completes its
+  bundle; cost: `FormFieldBaseRead` repeats the base.
+- [CU-C4-D6](decisions/CU-C4.md#cu-c4-d6-the-engines-own-form_field_after-doesnt-predict-the-assignment).
+  The engine's `form_field_after` predicts no assignment; the plugin's does.
