@@ -4,6 +4,7 @@ use crate::{
     changes::{DocumentChanges, PendingChange},
     engine::DocumentHandle,
     event_hook::EventHookSource,
+    page_predict::encode_page_key,
     rt,
     signal::AbortSignal,
     store::{Report, SliceLease, Store, Unsubscribe},
@@ -11,7 +12,7 @@ use crate::{
 use serde_json::{Value, json};
 use std::{
     cell::{Cell, RefCell},
-    collections::{HashMap, HashSet},
+    collections::HashSet,
     rc::Rc,
 };
 
@@ -197,6 +198,19 @@ impl MirrorEnvironment {
 }
 #[derive(Clone)]
 pub struct Mirror(Rc<Inner>);
+/// `wanted`: what is read next.
+enum Wanted {
+    /// Nothing was asked for.
+    Nothing,
+    /// A full load.
+    All,
+    /// `PagesWanted`: the pages to read next, each once (by page key, in the
+    /// order first asked for), and the changes kept until that read lands.
+    Pages { pages: indexmap::IndexMap<String, Value>, kept_for: Vec<String> },
+}
+/// A change of this session the mirror still shows, and the full loads
+/// started before it was kept (`after`).
+type KeptChange = (PendingChange, u64);
 struct Inner {
     spec: MirrorSpec,
     env: MirrorEnvironment,
@@ -204,15 +218,32 @@ struct Inner {
     value: RefCell<Rc<Value>>,
     status: Cell<ResourceStatus>,
     started: Cell<bool>,
+    /// The reads, one at a time, until nothing more was asked for.
     running: RefCell<Option<Promise<()>>>,
-    again: Cell<bool>,
+    /// What is read next: everything, or some pages.
+    wanted: RefCell<Wanted>,
+    /// Whether the read that runs is a full load.
+    loading_all: Cell<bool>,
+    /// Those who wait for the full loads asked for: settled with the outcome
+    /// of the last one.
+    full_load: RefCell<Option<(Promise<()>, rt::Resolver<()>)>>,
+    /// `Some` while a full load runs: the events to replay after it lands.
     queued: RefCell<Option<Vec<Value>>>,
+    /// `Some` while a page reload runs: the events folded since it started,
+    /// to fold over what it reads.
+    folded_since: RefCell<Option<Vec<Value>>>,
+    /// How many full loads have started.
     loads: Cell<u64>,
-    /// `pageReloads`: each page read still on its way, until its
-    /// `.finally` deletes it.
-    pages: RefCell<Vec<(u64, Promise<()>)>>,
-    reloads: Cell<u64>,
-    kept: RefCell<HashMap<String, (PendingChange, u64)>>,
+    /// Changes of this session the engine answered and the value doesn't
+    /// hold yet: a fold asked to read again, and that read hasn't landed.
+    waiting: RefCell<indexmap::IndexMap<String, KeptChange>>,
+    /// The value as it is drawn while a change waits: with what the change
+    /// shows in the place of its event, and every event confirmed since
+    /// folded over that. `None` when no change waits.
+    drawn: RefCell<Option<Rc<Value>>>,
+    /// Changes of this session whose events wait for the full load that
+    /// runs: shown over what is drawn until it lands.
+    kept: RefCell<indexmap::IndexMap<String, KeptChange>>,
     folded: RefCell<HashSet<String>>,
     version: Cell<u64>,
     memo: RefCell<Option<(Rc<Value>, u64, u64, Rc<Value>)>>,
@@ -235,12 +266,15 @@ impl Mirror {
             status: Cell::new(ResourceStatus::Idle),
             started: Cell::new(false),
             running: RefCell::new(None),
-            again: Cell::new(false),
+            wanted: RefCell::new(Wanted::Nothing),
+            loading_all: Cell::new(false),
+            full_load: RefCell::new(None),
             queued: RefCell::new(None),
+            folded_since: RefCell::new(None),
             loads: Cell::new(0),
-            pages: RefCell::new(vec![]),
-            reloads: Cell::new(0),
-            kept: RefCell::new(HashMap::new()),
+            waiting: RefCell::default(),
+            drawn: RefCell::new(None),
+            kept: RefCell::default(),
             folded: RefCell::new(HashSet::new()),
             version: Cell::new(0),
             memo: RefCell::new(None),
@@ -269,6 +303,9 @@ impl Mirror {
     fn live(&self) -> bool {
         self.0.cell.live() && !self.0.env.lifetime.aborted()
     }
+    fn bump(&self) {
+        self.0.version.set(self.0.version.get() + 1);
+    }
     fn write(&self, value: Rc<Value>, status: ResourceStatus) -> bool {
         if !self.live() {
             return false;
@@ -288,44 +325,225 @@ impl Mirror {
     pub fn view(&self) -> Rc<Value> {
         let value = self.get();
         let Some(predict) = &self.0.spec.predict else { return value };
+        let from = self.0.drawn.borrow().clone().unwrap_or(value);
         let version = self.0.env.changes.version();
         let kept_version = self.0.version.get();
         if let Some((old, v, k, view)) = &*self.0.memo.borrow()
-            && Rc::ptr_eq(old, &value)
+            && Rc::ptr_eq(old, &from)
             && *v == version
             && *k == kept_version
         {
             return view.clone();
         }
-        let shown = showing(
-            &self.0.env.changes,
-            &self.0.kept.borrow().values().map(|(c, _)| c.clone()).collect::<Vec<_>>(),
-            &self.0.folded.borrow(),
-        );
-        let view = replay(value.clone(), shown, predict, &self.0.env.report);
-        *self.0.memo.borrow_mut() = Some((value, version, kept_version, view.clone()));
+        let kept: Vec<PendingChange> =
+            self.0.kept.borrow().values().map(|(c, _)| c.clone()).collect();
+        // `held`: what the view doesn't replay: the value holds it, or it is
+        // drawn in its place.
+        let shown = {
+            let (folded, waiting) = (self.0.folded.borrow(), self.0.waiting.borrow());
+            showing_held(&self.0.env.changes, &kept, |id| {
+                folded.contains(id) || waiting.contains_key(id)
+            })
+        };
+        let view = replay(from.clone(), shown, predict, &self.0.env.report);
+        *self.0.memo.borrow_mut() = Some((from, version, kept_version, view.clone()));
         view
     }
-    fn keep(&self, event: &Value, after: u64) -> Option<String> {
+    /// `changeOf(event)`: the change of this session an event belongs to,
+    /// also once it was answered and left the queue.
+    fn change_of(&self, event: &Value) -> Option<PendingChange> {
         self.0.spec.predict.as_ref()?;
         let id = change_id_of(event)?;
-        let c = self.0.env.changes.find(id)?;
-        self.0.kept.borrow_mut().insert(id.into(), (c, after));
-        self.0.version.set(self.0.version.get() + 1);
-        Some(id.into())
+        self.0
+            .env
+            .changes
+            .find(id)
+            .or_else(|| self.0.waiting.borrow().get(id).map(|(c, _)| c.clone()))
+            .or_else(|| self.0.kept.borrow().get(id).map(|(c, _)| c.clone()))
     }
-    fn release(&self, ids: Vec<String>) {
-        let mut any = false;
-        {
-            let mut kept = self.0.kept.borrow_mut();
-            for id in ids {
-                any |= kept.remove(&id).is_some();
-            }
+    /// `keepUntilLoaded(event)`: show the change of an event that waits for
+    /// the running load, until that load lands.
+    fn keep_until_loaded(&self, event: &Value) {
+        let Some(change) = self.change_of(event) else { return };
+        // One that waits for a read is drawn in its place already.
+        if self.0.waiting.borrow().contains_key(change.op_id()) {
+            return;
         }
-        if any {
-            self.0.version.set(self.0.version.get() + 1);
+        let after = self.0.loads.get().saturating_sub(1);
+        self.0.kept.borrow_mut().insert(change.op_id().into(), (change, after));
+        self.bump();
+    }
+    /// `releaseLoadedBy(load)`.
+    fn release_loaded_by(&self, load: u64) {
+        let released = {
+            let mut kept = self.0.kept.borrow_mut();
+            let before = kept.len();
+            kept.retain(|_, (_, after)| *after >= load);
+            kept.len() != before
+        };
+        if released {
+            self.bump();
             (self.0.env.notify)();
         }
+    }
+    /// `drawOver(from, change)`: `from` with what a waiting change shows.
+    fn draw_over(&self, from: Rc<Value>, change: &PendingChange) -> Rc<Value> {
+        let predict = self.0.spec.predict.as_ref().expect("a mirror that predicts");
+        replay(from, vec![change.clone()], predict, &self.0.env.report)
+    }
+    /// `foldDrawn(from, event)`: an event folded over what is drawn. One that
+    /// can't be folded there leaves it as it is.
+    fn fold_drawn(&self, from: Rc<Value>, event: &Value) -> Rc<Value> {
+        match (self.0.spec.fold)(from.clone(), event) {
+            Ok(Fold::Value(next)) => next,
+            _ => from,
+        }
+    }
+    /// `commit(next, change)`: write a folded value. False when it is the
+    /// value already, or the instance closed.
+    fn commit(&self, next: Rc<Value>, event: &Value) -> bool {
+        let previous = self.get();
+        if Rc::ptr_eq(&previous, &next) {
+            return false;
+        }
+        if !self.write(next.clone(), self.get_status()) {
+            return false;
+        }
+        self.announce(MirrorChange {
+            cause: "event",
+            event: Some(event.clone()),
+            pages: Value::Null,
+            previous,
+            next,
+        });
+        true
+    }
+    /// `reloadInBackground()`: `void refresh().catch(() => {})`.
+    fn reload_in_background(&self) {
+        self.refresh().ignore();
+    }
+    /// `reloadPagesInBackground(pages, waitingFor)`: read these pages now, or
+    /// with whatever else is asked for while a read runs.
+    fn reload_pages_in_background(&self, pages: &[Value], waiting_for: Option<String>) {
+        {
+            let mut wanted = self.0.wanted.borrow_mut();
+            // A full load that comes next reads them too.
+            if !matches!(*wanted, Wanted::All) {
+                if matches!(*wanted, Wanted::Nothing) {
+                    *wanted =
+                        Wanted::Pages { pages: indexmap::IndexMap::new(), kept_for: Vec::new() };
+                }
+                if let Wanted::Pages { pages: wanted_pages, kept_for } = &mut *wanted {
+                    for page in pages {
+                        // `encodePageKey(page)`; a ref that has no key keeps
+                        // its JSON as one.
+                        let key = encode_page_key(page).unwrap_or_else(|_| page.to_string());
+                        wanted_pages.insert(key, page.clone());
+                    }
+                    if let Some(id) = waiting_for {
+                        kept_for.push(id);
+                    }
+                }
+            }
+        }
+        self.read();
+    }
+    /// `readFor(asked, event)`: an event that can't be folded: read what it
+    /// asks for. Its change, when it is one of ours, waits for that read: the
+    /// caller draws it in the event's place.
+    fn read_for(&self, asked: Fold, event: &Value) -> Option<PendingChange> {
+        let change = self.change_of(event);
+        if let Some(change) = &change {
+            let id = change.op_id().to_string();
+            self.0.waiting.borrow_mut().insert(id.clone(), (change.clone(), self.0.loads.get()));
+            self.0.kept.borrow_mut().shift_remove(&id);
+            self.bump();
+        }
+        match (asked, &self.0.spec.load_pages) {
+            (Fold::Pages(pages), Some(_)) => self
+                .reload_pages_in_background(&pages, change.as_ref().map(|c| c.op_id().to_string())),
+            _ => self.reload_in_background(),
+        }
+        change
+    }
+    /// `reloadPages(request)`.
+    async fn reload_pages(&self, pages: indexmap::IndexMap<String, Value>, kept_for: Vec<String>) {
+        let pages: Vec<Value> = pages.into_values().collect();
+        // What the read is merged into: the value from before the events that
+        // arrive while it runs, and what was drawn then, when a change waits
+        // for another read than this one.
+        let base = self.get();
+        let others = self.0.waiting.borrow().keys().any(|id| !kept_for.contains(id));
+        let drawn_base = if others { self.0.drawn.borrow().clone() } else { None };
+        *self.0.folded_since.borrow_mut() = Some(Vec::new());
+        let load = self.0.spec.load_pages.clone().expect("a mirror that reads pages");
+        let result = load(self.0.env.doc.clone(), pages.clone(), self.0.env.lifetime.clone()).await;
+        let since = self.0.folded_since.borrow_mut().take().unwrap_or_default();
+        let (mut next, mut next_drawn) = match result {
+            Ok(merge) => {
+                if !self.live() {
+                    return;
+                }
+                (merge(base), drawn_base.map(|d| merge(d)))
+            }
+            Err(error) => {
+                if error.is_plugin_error(Some("instance-closed")) || !self.live() {
+                    return;
+                }
+                (self.0.env.report)(&error);
+                // What a page read couldn't read, a full load does.
+                self.want_all();
+                return;
+            }
+        };
+        // The engine may have made the read before the events that arrived
+        // meanwhile. Folded over what it read, in the order they arrived,
+        // each holds in the value once, as it did when it was folded at
+        // arrival. One that can't be folded there is read for next, and drawn.
+        let mut waiting_on: HashSet<String> = HashSet::new();
+        for event in &since {
+            match (self.0.spec.fold)(next.clone(), event) {
+                Err(error) => {
+                    (self.0.env.report)(&error);
+                    self.want_all();
+                }
+                Ok(Fold::Value(value)) => {
+                    next = value;
+                    if let Some(drawn) = next_drawn {
+                        next_drawn = Some(self.fold_drawn(drawn, event));
+                    }
+                }
+                Ok(reload) => {
+                    let Some(change) = self.read_for(reload, event) else { continue };
+                    waiting_on.insert(change.op_id().into());
+                    let from = next_drawn.unwrap_or_else(|| next.clone());
+                    next_drawn = Some(self.draw_over(from, &change));
+                }
+            }
+        }
+        // What the read brought holds the changes it was for, but one that
+        // waits for the next read too.
+        {
+            let mut waiting = self.0.waiting.borrow_mut();
+            for id in &kept_for {
+                if !waiting_on.contains(id) {
+                    waiting.shift_remove(id);
+                }
+            }
+        }
+        let previous = self.get();
+        *self.0.drawn.borrow_mut() =
+            if self.0.waiting.borrow().is_empty() { None } else { next_drawn };
+        self.bump();
+        self.write(next.clone(), self.get_status());
+        self.announce(MirrorChange {
+            cause: "load",
+            event: None,
+            pages: json!(pages),
+            previous,
+            next,
+        });
+        (self.0.env.notify)();
     }
     fn event(&self, event: &Value) {
         if !self.live() {
@@ -333,25 +551,33 @@ impl Mirror {
         }
         if is_resync(event) {
             if self.0.started.get() {
-                self.refresh();
+                self.reload_in_background();
             }
             return;
         }
         if self.0.queued.borrow().is_some() {
+            // Folded once the running load lands: shown until then.
             self.0.queued.borrow_mut().as_mut().unwrap().push(event.clone());
-            self.keep(event, self.0.loads.get().saturating_sub(1));
+            self.keep_until_loaded(event);
         } else {
+            // Noted before it is folded: whoever is told of it may send the
+            // next event at once, and that one arrived after it. An event
+            // that starts a page reload finds none running.
+            if let Some(since) = self.0.folded_since.borrow_mut().as_mut() {
+                since.push(event.clone());
+            }
             self.apply(event);
         }
     }
+    /// `applyEvent(event)`.
     fn apply(&self, event: &Value) {
         let previous = self.get();
-        let folded = (self.0.spec.fold)(previous.clone(), event);
+        let folded = (self.0.spec.fold)(previous, event);
         match folded {
             Err(error) => {
                 (self.0.env.report)(&error);
                 if !self.0.spec.on_demand || self.0.started.get() {
-                    self.refresh();
+                    self.reload_in_background();
                 }
             }
             Ok(Fold::Value(next)) => {
@@ -362,73 +588,53 @@ impl Mirror {
                     let mut folded = self.0.folded.borrow_mut();
                     folded.retain(|id| self.0.env.changes.find(id).is_some());
                     if folded.insert(id.into()) {
-                        self.0.version.set(self.0.version.get() + 1);
+                        self.bump();
                     }
                 }
-                if !Rc::ptr_eq(&previous, &next) && self.write(next.clone(), self.get_status()) {
-                    self.announce(MirrorChange {
-                        cause: "event",
-                        event: Some(event.clone()),
-                        pages: Value::Null,
-                        previous,
-                        next,
-                    });
+                // What is drawn takes the event too, before anything is told
+                // the value changed.
+                let mut redrawn = false;
+                let drawn = self.0.drawn.borrow().clone();
+                if let Some(drawn) = drawn {
+                    let next = self.fold_drawn(drawn.clone(), event);
+                    redrawn = !Rc::ptr_eq(&next, &drawn);
+                    *self.0.drawn.borrow_mut() = Some(next);
+                    self.bump();
+                }
+                let written = self.commit(next, event);
+                if redrawn && !written {
+                    (self.0.env.notify)();
                 }
             }
             Ok(reload) => {
+                // An on-demand mirror nobody has asked for reads everything
+                // fresh when someone does.
                 if self.0.spec.on_demand && !self.0.started.get() {
                     return;
                 }
-                let kept = self.keep(event, self.0.loads.get());
-                if let (Fold::Pages(pages), Some(load)) = (reload, &self.0.spec.load_pages) {
-                    let call =
-                        load(self.0.env.doc.clone(), pages.clone(), self.0.env.lifetime.clone());
-                    let this = self.clone();
-                    let id = self.0.reloads.get() + 1;
-                    self.0.reloads.set(id);
-                    // `reloadPages(pages, keptFor).finally(() =>
-                    // pageReloads.delete(reloading))` (mirror.ts:367).
-                    let reloading = Promise::spawn(async move {
-                        match call.await {
-                            Ok(merge) => {
-                                if this.live() {
-                                    let previous = this.get();
-                                    let next = merge(previous.clone());
-                                    this.write(next.clone(), this.get_status());
-                                    this.announce(MirrorChange {
-                                        cause: "load",
-                                        event: None,
-                                        pages: json!(pages),
-                                        previous,
-                                        next,
-                                    });
-                                    if let Some(id) = kept {
-                                        this.release(vec![id]);
-                                    }
-                                }
-                            }
-                            Err(e) => {
-                                if this.live() && !e.is_plugin_error(Some("instance-closed")) {
-                                    this.write(this.get(), status_of_failure(&e));
-                                    (this.0.env.report)(&e);
-                                }
-                            }
-                        }
-                        // The `.finally` reaction deletes it a turn after the
-                        // read settles, and the promise it returns is adopted
-                        // in two more.
-                        rt::tick().await;
-                        this.0.pages.borrow_mut().retain(|(reload, _)| *reload != id);
-                        rt::tick().await;
-                        rt::tick().await;
-                        Ok(())
-                    });
-                    self.0.pages.borrow_mut().push((id, reloading));
-                } else {
-                    self.refresh();
-                }
+                let Some(change) = self.read_for(reload, event) else { return };
+                let from = self.0.drawn.borrow().clone().unwrap_or_else(|| self.get());
+                let drawn = self.draw_over(from, &change);
+                *self.0.drawn.borrow_mut() = Some(drawn);
+                self.bump();
+                (self.0.env.notify)();
             }
         }
+    }
+    /// `replayQueued(skips)`: fold the events that waited for a full load, in
+    /// the order they arrived. One that arrives meanwhile (whoever is told of
+    /// a change may send it at once) waits behind them.
+    fn replay_queued(&self, skips: impl Fn(&Value) -> bool) {
+        let mut index = 0;
+        loop {
+            let event = self.0.queued.borrow().as_ref().and_then(|q| q.get(index).cloned());
+            let Some(event) = event else { break };
+            if !skips(&event) {
+                self.apply(&event);
+            }
+            index += 1;
+        }
+        *self.0.queued.borrow_mut() = None;
     }
     async fn load_once(&self) -> Result<(), Error> {
         if self.0.spec.readable.as_ref().is_some_and(|f| !f()) {
@@ -442,23 +648,30 @@ impl Mirror {
         self.0.loads.set(load);
         *self.0.queued.borrow_mut() = Some(vec![]);
         let result = (self.0.spec.load)(self.0.env.doc.clone(), self.0.env.lifetime.clone()).await;
-        let pending = self.0.queued.borrow_mut().take().unwrap_or_default();
-        if !self.live() {
-            return Ok(());
-        }
         match result {
             Err(error) => {
-                if error.is_plugin_error(Some("instance-closed")) {
+                if !self.live() || error.is_plugin_error(Some("instance-closed")) {
+                    *self.0.queued.borrow_mut() = None;
                     return Ok(());
                 }
                 self.write(self.get(), status_of_failure(&error));
-                for e in pending {
-                    self.apply(&e);
-                }
+                self.replay_queued(|_| false);
+                // The value holds the changes whose events waited: they are
+                // no longer shown over it.
+                self.release_loaded_by(load + 1);
                 Err(error)
             }
             Ok(loaded) => {
+                if !self.live() {
+                    *self.0.queued.borrow_mut() = None;
+                    return Ok(());
+                }
                 let previous = self.get();
+                // The load holds every change that waited for a read. What
+                // waits from here on, the replay finds.
+                self.0.waiting.borrow_mut().clear();
+                *self.0.drawn.borrow_mut() = None;
+                self.bump();
                 let next = Rc::new(loaded.value);
                 self.write(next.clone(), ResourceStatus::Ready);
                 self.announce(MirrorChange {
@@ -472,61 +685,101 @@ impl Mirror {
                 // with an `origin` skips when `serverSequence <= cursor`.
                 let cursor =
                     loaded.cursor.as_ref().filter(|c| !c.is_null() && !crate::is_undefined(c));
-                for e in pending {
-                    if let (Some(cursor), Some(origin)) = (cursor, e.get("origin")) {
+                self.replay_queued(|e| match (cursor, e.get("origin")) {
+                    (Some(cursor), Some(origin)) => {
                         let server = origin.get("serverSequence");
-                        if !matches!(server, Some(Value::Null)) && js_less_or_equal(server, cursor)
-                        {
-                            continue;
-                        }
+                        !matches!(server, Some(Value::Null)) && js_less_or_equal(server, cursor)
                     }
-                    self.apply(&e);
-                }
-                let release = self
-                    .0
-                    .kept
-                    .borrow()
-                    .iter()
-                    .filter(|(_, (_, after))| *after < load)
-                    .map(|(id, _)| id.clone())
-                    .collect();
-                self.release(release);
+                    _ => false,
+                });
+                self.release_loaded_by(load);
                 Ok(())
             }
         }
     }
-    pub fn refresh(&self) -> Promise<()> {
-        self.0.started.set(true);
-        if let Some(running) = self.0.running.borrow().clone() {
-            self.0.again.set(true);
-            return running;
+    /// `loadAll()`: a full load, then its outcome for those who wait, unless
+    /// another was asked for meanwhile.
+    async fn load_all(&self) {
+        self.0.loading_all.set(true);
+        let result = rt::returned(self.load_once()).await;
+        self.0.loading_all.set(false);
+        if matches!(*self.0.wanted.borrow(), Wanted::All) && self.live() {
+            return;
         }
-        let (promise, resolver) = Promise::pending();
-        *self.0.running.borrow_mut() = Some(promise.clone());
+        let waiting = self.0.full_load.borrow_mut().take();
+        if let Some((_, resolver)) = waiting {
+            resolver.settle(result);
+        }
+    }
+    /// `readWanted()`: one read after another, until nothing more was asked
+    /// for.
+    async fn read_wanted(&self) {
+        loop {
+            let next = std::mem::replace(&mut *self.0.wanted.borrow_mut(), Wanted::Nothing);
+            match next {
+                Wanted::Nothing => break,
+                Wanted::All => rt::returned(self.load_all()).await,
+                Wanted::Pages { pages, kept_for } => {
+                    rt::returned(self.reload_pages(pages, kept_for)).await
+                }
+            }
+            if !self.live() {
+                *self.0.wanted.borrow_mut() = Wanted::Nothing;
+            }
+        }
+        // In the same step as the last look at `wanted`: what is asked for
+        // after it starts anew.
+        self.0.running.borrow_mut().take();
+        // A full load the closing instance dropped: those who wait for it
+        // wait no longer.
+        let waiting = self.0.full_load.borrow_mut().take();
+        if let Some((_, resolver)) = waiting {
+            resolver.resolve(());
+        }
+    }
+    /// `read()`: read what was asked for, or leave it to the reads that run:
+    /// one read at a time, so a read never lands after one that started later.
+    fn read(&self) {
+        if self.0.running.borrow().is_some() {
+            return;
+        }
+        let (promise, ended) = Promise::pending();
+        // Named before its first step runs: whatever that step makes ask
+        // again joins it.
+        *self.0.running.borrow_mut() = Some(promise);
         let this = self.clone();
         rt::spawn(async move {
-            let result = loop {
-                this.0.again.set(false);
-                // `await loadOnce()`: an `async` function's resume turn.
-                let result = rt::returned(this.load_once()).await;
-                if !this.0.again.get() || !this.live() {
-                    break result;
-                }
-            };
-            // `.finally(() => running = null)` (mirror.ts:443): its reaction
-            // takes a turn, then the promise it returns is adopted, which
-            // takes two more.
+            this.read_wanted().await;
+            // `readWanted().then(ended, ended)`: the reaction takes a turn
+            // after the async function's promise settles.
             rt::tick().await;
-            this.0.running.borrow_mut().take();
-            rt::tick().await;
-            rt::tick().await;
-            resolver.settle(result);
+            ended.resolve(());
         });
-        promise
+    }
+    /// `wantAll()`: a full load comes next, whatever pages were asked for.
+    fn want_all(&self) {
+        self.0.started.set(true);
+        *self.0.wanted.borrow_mut() = Wanted::All;
+    }
+    /// `whenLoaded()`: settles with the full load that runs or comes next:
+    /// page reloads after it are not waited for.
+    fn when_loaded(&self) -> Promise<()> {
+        let mut slot = self.0.full_load.borrow_mut();
+        if slot.is_none() {
+            *slot = Some(Promise::pending());
+        }
+        slot.as_ref().unwrap().0.clone()
+    }
+    pub fn refresh(&self) -> Promise<()> {
+        self.want_all();
+        let loaded = self.when_loaded();
+        self.read();
+        loaded
     }
     pub fn ensure_loaded(&self) -> Promise<()> {
-        if let Some(r) = self.0.running.borrow().clone() {
-            return r;
+        // A full load that runs, or comes next, is shared.
+        if self.0.loading_all.get() || matches!(*self.0.wanted.borrow(), Wanted::All) {
+            return self.when_loaded();
         }
         if self.get_status() == ResourceStatus::Ready {
             return Promise::resolved(());
@@ -535,26 +788,17 @@ impl Mirror {
     }
     pub fn start(&self) {
         if !self.0.started.get() && !self.0.spec.on_demand {
-            self.refresh();
+            self.reload_in_background();
         }
     }
-    /// `settled()`: `while (running || pageReloads.size > 0) await
-    /// Promise.allSettled([running, ...pageReloads])` (mirror.ts:460-464).
+    /// `settled()`: `while (running) await running`.
     pub fn settled(&self) -> Promise<()> {
         let this = self.clone();
         Promise::spawn(async move {
             loop {
                 let running = this.0.running.borrow().clone();
-                let pages: Vec<Promise<()>> =
-                    this.0.pages.borrow().iter().map(|(_, page)| page.clone()).collect();
-                if running.is_none() && pages.is_empty() {
-                    break;
-                }
-                // `running` is `null` once it finished: `allSettled` reads it
-                // as a value settled already.
-                let mut waiting = vec![running.unwrap_or_else(|| Promise::resolved(()))];
-                waiting.extend(pages);
-                crate::kernel::all_settled(waiting).await;
+                let Some(running) = running else { break };
+                let _ = running.await;
             }
             Ok(())
         })
@@ -565,8 +809,16 @@ pub(crate) fn showing(
     kept: &[PendingChange],
     folded: &HashSet<String>,
 ) -> Vec<PendingChange> {
-    let mut shown: Vec<_> =
-        changes.shown().into_iter().filter(|e| !folded.contains(e.op_id())).collect();
+    showing_held(changes, kept, |id| folded.contains(id))
+}
+/// `showingWith(changes, kept, held)`: the queue's changes but the ones
+/// `held` names, and the kept ones, each once, in staging order.
+pub(crate) fn showing_held(
+    changes: &DocumentChanges,
+    kept: &[PendingChange],
+    held: impl Fn(&str) -> bool,
+) -> Vec<PendingChange> {
+    let mut shown: Vec<_> = changes.shown().into_iter().filter(|e| !held(e.op_id())).collect();
     for e in kept {
         if let Some(i) = shown.iter().position(|c| c.op_id() == e.op_id()) {
             shown[i] = e.clone();

@@ -290,8 +290,8 @@ fn heard_on<E: 'static>(
 /// plugin over the conformance fake engine (`createFakeEngine`, whose
 /// answers are already settled, with the case entropy), with the counter
 /// above and `promise.then(() => at = turn)`, under `tsx
-/// --conditions=development`. A fresh `ensureLoaded` reacts on 10 (its
-/// `onResynced` on 5), a ready one on 1, `refresh` after a load on 10. A
+/// --conditions=development`. A fresh `ensureLoaded` reacts on 7 (its
+/// `onResynced` on 5), a ready one on 1, `refresh` after a load on 7. A
 /// `create` with a title and a held object number reacts on 5 (its
 /// `onChanged` on 1, the confirmed item already listed); with no title and
 /// no optional plugin ("Untitled") on 6; with an empty pool (one
@@ -299,6 +299,10 @@ fn heard_on<E: 'static>(
 /// it stages synchronously and the fake publishes during the call),
 /// `delete` on 4, `delete([])` on 1, a `create` whose signal already fired
 /// rejects on 1, and an `update` the engine refuses rejects on 4.
+/// The full-load turns follow upstream #1179 (`2011f746d`): a mirror's
+/// `refresh` now settles through `whenLoaded()` three turns sooner than
+/// through the old `.finally`, as tsx measured on the TypeScript mirror
+/// (`epdf-kernel`'s `a_refresh_settles_after_its_finally_as_typescript_chains_it`).
 #[test]
 fn reads_and_writes_settle_on_the_typescripts_turns() {
     let rig = Rig::new(vec![read()]);
@@ -306,7 +310,7 @@ fn reads_and_writes_settle_on_the_typescripts_turns() {
     let (resynced, _off) = heard_on(|l| rig.outline.on_resynced(l), &turn);
     let fresh = reacts_on(rig.outline.ensure_loaded(none()), &turn);
     rt::run_until_stalled();
-    assert_eq!((fresh.get(), resynced.get()), (10, 5));
+    assert_eq!((fresh.get(), resynced.get()), (7, 5));
     let turn = turn_counter();
     let ready = reacts_on(rig.outline.ensure_loaded(none()), &turn);
     rt::run_until_stalled();
@@ -314,7 +318,7 @@ fn reads_and_writes_settle_on_the_typescripts_turns() {
     let turn = turn_counter();
     let refreshed = reacts_on(rig.outline.refresh(none()), &turn);
     rt::run_until_stalled();
-    assert_eq!(refreshed.get(), 10);
+    assert_eq!(refreshed.get(), 7);
 
     let rig = Rig::loaded(vec![read(), created(1)]);
     let turn = turn_counter();

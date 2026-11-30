@@ -716,10 +716,13 @@ impl ControllerContext {
             .with("permission", permission))
         }
     }
+    /// `allowsField(action, field)`: whether the session may fill in or sign
+    /// this form field (`AssignedField`: its `assignment`, else its
+    /// `groupId`, and its `name`, by which a signed signature's lock covers
+    /// it). The field goes to the engine as it is, so pass the whole field.
     pub fn allows_field(&self, action: &str, field: &Value) -> bool {
-        let group = &field["groupId"];
-        self.permission("allowsField", format!("{action} {group}"), |security| {
-            security.try_allows_field(action, &serde_json::json!({ "groupId": group }))
+        self.permission("allowsField", format!("{action} {field}"), |security| {
+            security.try_allows_field(action, field)
         })
     }
     pub fn assert_allowed_field(
@@ -731,7 +734,15 @@ impl ControllerContext {
         if self.allows_field(action, field) {
             return Ok(());
         }
-        let permission = if let Some(group) = field["groupId"].as_str() {
+        // `field.assignment ?? assignmentOfGroup(field.groupId)`: a field
+        // anyone fills in, like one in no group, names the broad permission.
+        let group = match field.get("assignment").filter(|a| a.is_object()) {
+            Some(assignment) => (assignment["kind"].as_str() == Some("group"))
+                .then(|| assignment["groupId"].as_str())
+                .flatten(),
+            None => field["groupId"].as_str(),
+        };
+        let permission = if let Some(group) = group {
             format!("fields:{action}:group={group}")
         } else if action == "fill" {
             "doc.forms.fill".into()

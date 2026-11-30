@@ -384,10 +384,11 @@ fn a_rejected_or_stale_page_load_settles_on_the_typescripts_turns() {
     assert_eq!(*mirror.get(&page).unwrap(), json!("fresh"));
 }
 
-/// `mirror.ts:425-446`: `refresh` returns `(async () => { ... })().finally(()
-/// => running = null)`. Measured with tsx on the TypeScript mirror (a load
-/// answering at once) and the same counter: the read is announced on turn 1
-/// and a caller's reaction to `refresh()` runs on turn 6.
+/// `mirror.ts` (#1179): `refresh` returns the promise `whenLoaded()` made,
+/// which `loadAll` settles once `await loadOnce()` resumes. Measured with tsx
+/// on the TypeScript mirror at `2011f746d` (a load answering at once) and the
+/// same counter (`scripts/c6a/turns.mts` in the catch-up records): the read is
+/// announced on turn 1 and a caller's reaction to `refresh()` runs on turn 3.
 #[test]
 fn a_refresh_settles_after_its_finally_as_typescript_chains_it() {
     use std::cell::Cell;
@@ -429,7 +430,7 @@ fn a_refresh_settles_after_its_finally_as_typescript_chains_it() {
         r.set(at.get());
     });
     rt::run_until_stalled();
-    assert_eq!((stored.get(), reacted.get()), (1, 6));
+    assert_eq!((stored.get(), reacted.get()), (1, 3));
 }
 
 #[test]
@@ -918,15 +919,14 @@ fn a_mirror_cell_shows_its_value_through_to_json_only_when_dumped() {
     assert_eq!(shown.get(), writes + 1);
 }
 
-/// `mirror.ts:367` and `settled()` (`mirror.ts:460-464`): a fold that asks
-/// for some pages again starts `reloadPages(...).finally(() =>
-/// pageReloads.delete(reloading))`, and `settled()` waits with
-/// `Promise.allSettled([running, ...pageReloads])` until neither is left.
-/// Measured with tsx on the TypeScript mirror and the same counter: a read
-/// answering at once is announced on turn 1 and `settled()`'s reaction runs
-/// on turn 7; a read answered on turn 3 is announced on turn 4 and
-/// `settled()` reacts on turn 10; on an idle mirror `settled()` reacts one
-/// turn later.
+/// `mirror.ts` (#1179): a fold that asks for some pages again starts a read
+/// (`read()`: `readWanted().then(ended, ended)`, one read at a time), and
+/// `settled()` is `while (running) await running`. Measured with tsx on the
+/// TypeScript mirror at `2011f746d` and the same counter
+/// (`scripts/c6a/turns.mts`): a read answering at once is announced on turn 1
+/// and `settled()`'s reaction runs on turn 5; a read answered on turn 3 is
+/// announced on turn 4 and `settled()` reacts on turn 8; on an idle mirror
+/// `settled()` reacts one turn later.
 #[test]
 fn page_reloads_and_settled_take_the_typescripts_turns() {
     use std::cell::{Cell, RefCell};
@@ -1005,9 +1005,9 @@ fn page_reloads_and_settled_take_the_typescripts_turns() {
         }
         rt::run_until_stalled();
         let expected: &[&str] = if gated {
-            &["opened@3", "announce:load@4", "settled@10"]
+            &["opened@3", "announce:load@4", "settled@8"]
         } else {
-            &["announce:load@1", "settled@7"]
+            &["announce:load@1", "settled@5"]
         };
         assert_eq!(*log.borrow(), expected, "gated {gated}");
         assert_eq!(*mirror.get(), json!(11));
@@ -1334,11 +1334,13 @@ fn a_mirror_view_is_memoized_and_drops_a_change_its_fold_took() {
     assert!(change.result().peek().is_none());
 }
 
-/// `mirror.ts:367`: each page reload is its own entry in `pageReloads`, and
-/// its `.finally` deletes that one only, so `settled()` asked after the
-/// first of two reloads lands still waits for the second.
+/// `mirror.ts` (#1179): one read runs at a time. Pages asked for while a
+/// page read runs are read together after it, each once, and `settled()`
+/// asked after the first read lands still waits for the second. Measured with
+/// tsx (`scripts/c6a/turns.mts`): three reloads start one read of page 3,
+/// then one of pages 4 and 5.
 #[test]
-fn settled_waits_for_each_page_reload_not_only_the_first() {
+fn page_reads_run_one_at_a_time_and_settled_waits_for_the_next() {
     use epdf_kernel::mirror::Merge;
     use std::cell::RefCell;
     rt::reset();
@@ -1362,7 +1364,10 @@ fn settled_waits_for_each_page_reload_not_only_the_first() {
         }),
     );
     let opener = gates.clone();
-    spec.load_pages = Some(Rc::new(move |_, _, _| {
+    let asked: Rc<RefCell<Vec<Vec<Value>>>> = Rc::default();
+    let reads = asked.clone();
+    spec.load_pages = Some(Rc::new(move |_, pages, _| {
+        reads.borrow_mut().push(pages);
         let (promise, resolver) = Promise::pending();
         opener.borrow_mut().push(resolver);
         promise
@@ -1371,15 +1376,17 @@ fn settled_waits_for_each_page_reload_not_only_the_first() {
         Mirror::new(spec, MirrorEnvironment::detached(events.clone(), AbortSignal::new(), q));
     let _ = mirror.refresh();
     rt::run_until_stalled();
-    for n in [3, 4] {
+    for n in [3, 4, 5] {
         events.emit(&json!({"type":"reload","page":{"kind":"objectNumber","objectNumber":n}}));
     }
     rt::run_until_stalled();
-    assert_eq!(gates.borrow().len(), 2, "two reloads on their way");
+    assert_eq!(gates.borrow().len(), 1, "one read on its way");
     let add_ten = || -> Merge { Rc::new(|v: Rc<Value>| Rc::new(json!(v.as_i64().unwrap() + 10))) };
     let first = gates.borrow_mut().remove(0);
     first.resolve(add_ten());
     rt::run_until_stalled();
+    let page = |n: u32| json!({"kind":"objectNumber","objectNumber":n});
+    assert_eq!(*asked.borrow(), vec![vec![page(3)], vec![page(4), page(5)]]);
     let settled = mirror.settled();
     rt::run_until_stalled();
     assert!(settled.peek().is_none(), "the second reload is still on its way");

@@ -1624,7 +1624,7 @@ fn allows_rereads_after_security_event() {
     // A change the engine reports with an event and no store write, such
     // as a signing's new protection.
     doc.security.grant("doc.print");
-    doc.security.grant(r#"field:fill:{"groupId":"g"}"#);
+    doc.security.grant(r#"field:fill:{"groupId":"g","name":"b"}"#);
     let (count, core) = (ctx.store_change_count(), kernel.core_revision());
     doc.events.emit(&json!({"type": "signatures.prepared"}));
     assert_eq!((ctx.store_change_count(), kernel.core_revision()), (count, core));
@@ -1647,38 +1647,67 @@ fn allows_keeps_an_answer_changed_without_an_event() {
     assert!(!ctx.allows("doc.print"));
     assert!(!ctx.allows_field("fill", &json!({"groupId": "g", "name": "a"})));
     doc.security.grant("doc.print");
-    doc.security.grant(r#"field:fill:{"groupId":"g"}"#);
+    doc.security.grant(r#"field:fill:{"groupId":"g","name":"a"}"#);
     assert!(doc.security.allows("doc.print"), "the engine answers the new right");
     let asked = doc.security.asked();
     assert!(!ctx.allows("doc.print"), "the memo keeps the old answer");
-    assert!(!ctx.allows_field("fill", &json!({"groupId": "g", "name": "b"})));
+    assert!(!ctx.allows_field("fill", &json!({"groupId": "g", "name": "a"})));
     assert_eq!(doc.security.asked(), asked, "no question reached the engine");
     // Anything the stamp reads lets the new answer through.
     doc.events.emit(&json!({"type": "signatures.prepared"}));
     assert!(ctx.allows("doc.print"));
-    assert!(ctx.allows_field("fill", &json!({"groupId": "g", "name": "b"})));
+    assert!(ctx.allows_field("fill", &json!({"groupId": "g", "name": "a"})));
 }
 
 #[test]
-fn allows_field_crosses_once_per_group_and_action() {
+fn allows_field_crosses_once_per_field_and_action() {
     let doc = permission_doc("doc");
-    doc.security.grant(r#"field:fill:{"groupId":null}"#);
+    doc.security.grant(r#"field:fill:{"groupId":null,"name":"a"}"#);
     let (kernel, token) = permission_kernel(std::slice::from_ref(&doc));
     let ctx = kernel.capability(&token, Some("doc")).unwrap();
     let before = doc.security.asked();
-    for name in ["a", "b", "c"] {
-        assert!(ctx.allows_field("fill", &json!({"groupId": null, "name": name})));
-        assert!(!ctx.allows_field("sign", &json!({"groupId": null, "name": name})));
-        assert!(!ctx.allows_field("fill", &json!({"groupId": "g", "name": name})));
+    for _ in 0..3 {
+        assert!(ctx.allows_field("fill", &json!({"groupId": null, "name": "a"})));
+        assert!(!ctx.allows_field("sign", &json!({"groupId": null, "name": "a"})));
+        assert!(!ctx.allows_field("fill", &json!({"groupId": "g", "name": "a"})));
     }
-    // The question is the action and the group, not the rest of the field.
+    // The question is the action and the whole field (#1180: a signed
+    // signature's lock covers a field by its `name`), each asked once.
     assert_eq!(
         doc.security.asked.borrow()[before..],
         [
-            r#"allowsField fill {"groupId":null}"#,
-            r#"allowsField sign {"groupId":null}"#,
-            r#"allowsField fill {"groupId":"g"}"#,
+            r#"allowsField fill {"groupId":null,"name":"a"}"#,
+            r#"allowsField sign {"groupId":null,"name":"a"}"#,
+            r#"allowsField fill {"groupId":"g","name":"a"}"#,
         ]
+    );
+}
+
+#[test]
+fn a_refused_field_names_the_permission_its_assignment_takes() {
+    let doc = permission_doc("doc");
+    let (kernel, token) = permission_kernel(std::slice::from_ref(&doc));
+    let ctx = kernel.capability(&token, Some("doc")).unwrap();
+    let permission = |field: Value, action: &str| {
+        let error = ctx.assert_allowed_field(action, &field, "fill").unwrap_err();
+        error.plugin_error_info()["permission"].as_str().unwrap().to_string()
+    };
+    // `fieldPermissionDenied`: the assignment, else `assignmentOfGroup(groupId)`.
+    assert_eq!(
+        permission(
+            json!({"groupId": null, "assignment": {"kind": "group", "groupId": "g"}}),
+            "fill"
+        ),
+        "fields:fill:group=g"
+    );
+    assert_eq!(
+        permission(json!({"groupId": "g", "assignment": {"kind": "anyone"}}), "fill"),
+        "doc.forms.fill"
+    );
+    assert_eq!(permission(json!({"groupId": "g"}), "sign"), "fields:sign:group=g");
+    assert_eq!(
+        permission(json!({"groupId": null, "assignment": {"kind": "unassigned"}}), "sign"),
+        "doc.sign"
     );
 }
 
