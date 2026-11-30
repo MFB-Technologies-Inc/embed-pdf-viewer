@@ -1,6 +1,7 @@
 //! `frame.ts`: where a render item draws: its frame (the box a painter
 //! draws into, turned like the annotation) and the engine's raster inside it.
 
+use crate::kinds::blend_for;
 use crate::object::Nullable;
 use crate::rect::{normalize_deg, rect_center, rotate_point};
 use crate::types::{Frame, Raster, Rect, RenderItem, Shape};
@@ -34,7 +35,10 @@ pub fn raster_in_frame(
     }
 }
 
-/// `placed(item, scale)`: the item with its frame and raster.
+/// `placed(item, scale)`: the item with where it draws and how it blends
+/// there: its frame, the engine's raster inside it, and the blend of its style
+/// (`blend`). Every item gets its blend here, made or not made yet, so none is
+/// drawn without the blend a painter puts on its frame.
 pub fn placed(mut item: RenderItem, scale: f64) -> RenderItem {
     let rotation = frame_rotation_of(&item.geometry, item.rot);
     item.raster = Some(match item.ap_box {
@@ -44,5 +48,6 @@ pub fn placed(mut item: RenderItem, scale: f64) -> RenderItem {
         None => Nullable::Null,
     });
     item.frame = Some(Frame { box_: item.box_, rotation, scale, order: Default::default() });
+    item.blend = blend_for(&item.style);
     item
 }

@@ -332,7 +332,7 @@ pub fn read_of_defaults(kind: &str, defaults: &FieldValues) -> Object {
     out
 }
 
-const WIDGET_APPEARANCE_FIELDS: [&str; 8] = [
+const WIDGET_APPEARANCE_FIELDS: [&str; 9] = [
     "color",
     "interiorColor",
     "strokeWidth",
@@ -341,6 +341,8 @@ const WIDGET_APPEARANCE_FIELDS: [&str; 8] = [
     "fontSize",
     "fontColor",
     "textAlign",
+    // Where a push button shows its caption and its image: an image field's tool places `image`.
+    "layout",
 ];
 
 /// `widgetAppearanceOf(defaults)`: a form tool's defaults as the engine's widget appearance.
@@ -384,6 +386,8 @@ pub fn from_dto(dto: Annotation) -> Option<ModelAnnotation> {
         picture_version: None,
         painter: Default::default(),
         accent: None,
+        placeholder: None,
+        outline: None,
         authority: None,
         annotation: dto,
         order: Default::default(),

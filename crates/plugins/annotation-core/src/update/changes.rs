@@ -136,6 +136,8 @@ pub fn new_record(
         picture_version: None,
         painter: Default::default(),
         accent: None,
+        placeholder: None,
+        outline: None,
         authority: None,
         annotation: Rc::new(annotation),
         order: Default::default(),

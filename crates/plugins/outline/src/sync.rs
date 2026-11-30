@@ -35,19 +35,20 @@ fn count_copy() {
 // ── engine-core's outline rules (`outline/predict.ts`, `PdfLinkTarget.ts`) ───
 
 /// `actionTreeOf(target)`: the `/A` a target is written as, as a read of it
-/// returns it.
+/// returns it (`actionReadOf`: the node's own members, then `subtype` and
+/// `next`).
 pub fn action_tree_of(target: &Value) -> Value {
     let root = match target.get("kind").and_then(Value::as_str) {
         Some("uri") => json!({
-            "type": "uri", "subtype": "URI", "uri": member_or_undefined(target, "uri"),
-            "isMap": false, "next": [],
+            "type": "uri", "uri": member_or_undefined(target, "uri"), "isMap": false,
+            "subtype": "URI", "next": [],
         }),
         Some("goto") => json!({
-            "type": "goto", "subtype": "GoTo",
-            "destination": member_or_undefined(target, "destination"), "next": [],
+            "type": "goto", "destination": member_or_undefined(target, "destination"),
+            "subtype": "GoTo", "next": [],
         }),
         _ => json!({
-            "type": "named", "subtype": "Named", "name": member_or_undefined(target, "name"),
+            "type": "named", "name": member_or_undefined(target, "name"), "subtype": "Named",
             "next": [],
         }),
     };
