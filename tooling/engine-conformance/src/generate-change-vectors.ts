@@ -1594,9 +1594,12 @@ const ANYONE_FIELD_CASES: readonly Case[] = [
 // --- Cases of the 2026-11-30 catch-up ---------------------------------------
 
 /** `FIELD_PLACEHOLDER_TOKENS`, as a case opens with them. */
-const PH = Object.fromEntries(
-  Object.entries(FIELD_PLACEHOLDER_TOKENS).map(([token, scope]) => [token, { scope }]),
-) as Record<keyof typeof FIELD_PLACEHOLDER_TOKENS, Open>;
+const PH: Record<keyof typeof FIELD_PLACEHOLDER_TOKENS, Open> = {
+  everything: { scope: FIELD_PLACEHOLDER_TOKENS.everything },
+  designer: { scope: FIELD_PLACEHOLDER_TOKENS.designer },
+  filler: { scope: FIELD_PLACEHOLDER_TOKENS.filler },
+  reader: { scope: FIELD_PLACEHOLDER_TOKENS.reader },
+};
 
 /** Free text in a script written right to left. */
 const PH_HEBREW = 'שם מלא';
