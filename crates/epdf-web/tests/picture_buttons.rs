@@ -1,10 +1,12 @@
 //! The 2026-11-27b catch-up's form surface as JavaScript reaches it through
-//! `WasmKernel` (CU-C7): a field every signer fills in (`forAnyone`, #1163),
+//! `WasmKernel` (CU-C7): a field every signer fills in (#1163; since the
+//! 2026-11-30 catch-up its `assignment` is `anyone`, #1166, D-1),
 //! a push button that holds a picture (`hasImage`) and its widget's `layout`
 //! (#1165), read by name; and the design writes that carry them, sent to the
 //! engine's `apply` as the plugin wrote them. The picture itself is the
 //! engine's verb, `doc.forms.setButtonImage` in `packages/engine/core`, which
-//! a page calls on the engine; the form plugin has none (CU-C7-D2).
+//! a page calls on the engine (CU-C7-D2); the plugin's own `setButtonImage`
+//! for an image field (#1178) is `form_assignment.rs`'s.
 
 use epdf_web::exports::WasmKernel;
 use epdf_web::runtime::reset;
@@ -29,7 +31,8 @@ const widgetRef = (objectNumber) => ({ kind: 'objectNumber', page, objectNumber 
 const base = (objectNumber, name, widget) => ({
   ref: { kind: 'objectNumber', objectNumber }, name, origin: 'acroform',
   readOnly: false, required: false, noExport: false, alternateName: null, mappingName: null,
-  defaultValueEntry: { kind: 'none' }, groupId: null, forAnyone: true, purpose: null,
+  defaultValueEntry: { kind: 'none' }, groupId: null, assignment: { kind: 'anyone' },
+  placeholder: null, lockedBy: null, purpose: null,
   format: null, createdBy: null, createdAt: null, importedBy: null,
   widgets: [{ ref: widgetRef(widget), objectNumber: widget, page }],
 });
@@ -37,7 +40,7 @@ const initials = { ...base(1, 'initials', 101), valueEntry: { kind: 'scalar', va
   kind: 'text', value: 'AL', defaultValue: '', maxLength: null, multiline: false,
   password: false, comb: false };
 const stamp = { ...base(2, 'stamp', 102), valueEntry: { kind: 'none' }, kind: 'pushbutton',
-  hasImage: true };
+  hasImage: true, takesImage: false };
 const row = (objectNumber, field, fieldKind, layout) => ({
   subtype: 'widget', ref: widgetRef(objectNumber), page,
   rect: { x: 10, y: 20 + (objectNumber - 101) * 40, width: 90, height: 30 },
@@ -75,6 +78,9 @@ return {
     if (member === 'passwordPrompt') return '{"state":"none"}';
     if (member === 'identity' || member === 'current') return 'null';
     if (member === 'effectiveScope') return '["*"]';
+    // Anyone's field takes `fields:set-group:all` (#1171).
+    if (member === 'fieldRights') return JSON.stringify({ fill: { all: true },
+      sign: { all: true }, setGroup: { all: true, groups: [] } });
     return 'true';
   },
   pageIndex() { return 0; },
@@ -162,11 +168,11 @@ fn field(object_number: u32) -> Value {
 }
 
 #[wasm_bindgen_test]
-async fn a_field_reads_for_anyone_a_push_button_its_picture_and_a_widget_its_layout() {
+async fn a_field_reads_its_assignment_a_push_button_its_picture_and_a_widget_its_layout() {
     let log = js_sys::Array::new();
     let (kernel, form) = form_kernel(&log).await;
     let initials = invoke(&kernel, &form, "get", json!([field(1)]));
-    assert_eq!(initials["returned"]["forAnyone"], true, "{initials}");
+    assert_eq!(initials["returned"]["assignment"], json!({ "kind": "anyone" }), "{initials}");
     let stamp = invoke(&kernel, &form, "get", json!([field(2)]));
     assert_eq!(stamp["returned"]["kind"], "pushbutton", "{stamp}");
     assert_eq!(stamp["returned"]["hasImage"], true, "{stamp}");
@@ -177,10 +183,11 @@ async fn a_field_reads_for_anyone_a_push_button_its_picture_and_a_widget_its_lay
 }
 
 #[wasm_bindgen_test]
-async fn for_anyone_and_a_layout_go_to_the_engine_as_written() {
+async fn an_assignment_and_a_layout_go_to_the_engine_as_written() {
     let log = js_sys::Array::new();
     let (kernel, form) = form_kernel(&log).await;
-    settle(&kernel, &form, "update", json!([field(1), { "forAnyone": false }])).await;
+    settle(&kernel, &form, "update", json!([field(1), { "assignment": { "kind": "unassigned" } }]))
+        .await;
     settle(&kernel, &form, "updateWidget", json!([widget(102), { "layout": "caption-below" }]))
         .await;
     let ops: Vec<Value> = applied()
@@ -192,12 +199,13 @@ async fn for_anyone_and_a_layout_go_to_the_engine_as_written() {
     assert_eq!(
         ops,
         [
-            json!({ "type": "forms.update", "field": field(1), "patch": { "forAnyone": false } }),
+            json!({ "type": "forms.update", "field": field(1),
+                "patch": { "assignment": { "kind": "unassigned" } } }),
             json!({ "type": "forms.updateWidget", "widget": widget(102),
                 "patch": { "layout": "caption-below" } }),
         ]
     );
-    let draft = json!({ "kind": "pushbutton", "name": "seal", "forAnyone": true,
+    let draft = json!({ "kind": "pushbutton", "name": "seal", "assignment": { "kind": "anyone" },
         "widgets": [{ "page": page(), "rect": { "x": 200, "y": 20, "width": 90, "height": 30 },
             "layout": "caption-over" }] });
     settle(&kernel, &form, "create", json!([draft])).await;
@@ -208,6 +216,6 @@ async fn for_anyone_and_a_layout_go_to_the_engine_as_written() {
         .flat_map(|ops| ops.as_array().unwrap().clone())
         .collect();
     let created = ops.iter().find(|op| op["type"] == "forms.create").expect("a create was sent");
-    assert_eq!(created["draft"]["forAnyone"], true, "{created}");
+    assert_eq!(created["draft"]["assignment"], json!({ "kind": "anyone" }), "{created}");
     assert_eq!(created["draft"]["widgets"][0]["layout"], "caption-over", "{created}");
 }

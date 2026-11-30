@@ -28,7 +28,8 @@ const field = {
   ref: { kind: 'objectNumber', objectNumber: 1 }, name: 'name', origin: 'acroform',
   readOnly: false, required: true, noExport: false, alternateName: null, mappingName: null,
   valueEntry: { kind: 'scalar', value: 'Ada' }, defaultValueEntry: { kind: 'none' },
-  groupId: 'dana', purpose: 'date-signed', format: { kind: 'date', pattern: 'yyyy-mm-dd' },
+  groupId: 'dana', assignment: { kind: 'group', groupId: 'dana' }, placeholder: null,
+  lockedBy: null, purpose: 'date-signed', format: { kind: 'date', pattern: 'yyyy-mm-dd' },
   createdBy: null, createdAt: null, filledBy: null, filledByName: null, filledAt: null,
   importedBy: null, widgets: [{ ref: widgetRef, objectNumber: 101, page }],
   kind: 'text', value: 'Ada', defaultValue: '', maxLength: null, multiline: false,
@@ -203,7 +204,10 @@ async fn groups_are_named_announced_designed_for_and_moved_into() {
         calls,
         [
             ("groups".to_string(), json!([{ "groups": groups }])),
-            ("design".to_string(), json!([{ "groupId": "ari" }])),
+            (
+                "design".to_string(),
+                json!([{ "groupId": "ari", "assignment": { "kind": "group", "groupId": "ari" } }])
+            ),
         ]
     );
     let moved = settle(
