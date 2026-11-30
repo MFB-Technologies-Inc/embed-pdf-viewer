@@ -4,7 +4,8 @@ namespace EmbedPDF.Viewer.Tests;
 
 /// <summary>
 /// The 2026-11-27b catch-up's form surface (CU-C7): a field every signer
-/// fills in (<see cref="FormField.ForAnyone"/>, #1163), and a push button's
+/// fills in (#1163; since the 2026-11-30 catch-up <see cref="FormField.Assignment"/>
+/// <see cref="FormFieldAssignment.Anyone"/>, #1166), and a push button's
 /// picture and its widgets' layout (#1165), through the native engine.
 /// </summary>
 public sealed class PictureButtonsTests
@@ -23,29 +24,30 @@ public sealed class PictureButtonsTests
         new(family, name, page, new PdfRect(40, y, 90, 30));
 
     [Fact]
-    public async Task ForAnyoneIsCreatedPatchedAndSaved()
+    public async Task AnyonesAssignmentIsCreatedPatchedAndSaved()
     {
         var (viewer, document, form, page) = await Opened();
         await using var _v = viewer;
-        var initials = await form.CreateAsync(Field(FormFieldFamily.Text, "initials_1", page, 60) with { ForAnyone = true });
-        Assert.True(initials.ForAnyone);
-        // A field in a group is not also for anyone; a signature field never is.
+        FormFieldAssignment anyone = new FormFieldAssignment.Anyone(), unassigned = new FormFieldAssignment.Unassigned();
+        var initials = await form.CreateAsync(Field(FormFieldFamily.Text, "initials_1", page, 60) with { Assignment = anyone });
+        Assert.Equal(anyone, initials.Assignment);
+        // An assignment beside a group is refused; a signature field is never anyone's.
         var grouped = await Assert.ThrowsAsync<PdfException>(() =>
-            form.CreateAsync(Field(FormFieldFamily.Text, "grouped", page, 100) with { ForAnyone = true, GroupId = "dana" }));
+            form.CreateAsync(Field(FormFieldFamily.Text, "grouped", page, 100) with { Assignment = anyone, GroupId = "dana" }));
         Assert.Equal(PdfErrorCode.InvalidInput, grouped.Code);
         var signature = await Assert.ThrowsAsync<PdfException>(() =>
-            form.CreateAsync(Field(FormFieldFamily.Signature, "sign_here", page, 140) with { ForAnyone = true }));
+            form.CreateAsync(Field(FormFieldFamily.Signature, "sign_here", page, 140) with { Assignment = anyone }));
         Assert.Equal(PdfErrorCode.InvalidInput, signature.Code);
         var date = await form.CreateAsync(Field(FormFieldFamily.Text, "date_1", page, 180));
-        Assert.False(date.ForAnyone);
-        Assert.True((await form.UpdateAsync(date.FieldRef, new FormFieldPatch { ForAnyone = true })).ForAnyone);
-        Assert.False((await form.UpdateAsync(initials.FieldRef, new FormFieldPatch { ForAnyone = false })).ForAnyone);
+        Assert.Equal(unassigned, date.Assignment);
+        Assert.Equal(anyone, (await form.UpdateAsync(date.FieldRef, new FormFieldPatch { Assignment = anyone })).Assignment);
+        Assert.Equal(unassigned, (await form.UpdateAsync(initials.FieldRef, new FormFieldPatch { Assignment = unassigned })).Assignment);
         var saved = await viewer.SaveAsync(document);
         var reopened = await viewer.OpenAsync(saved);
         using var again = await viewer.GetFormAsync(reopened);
         await again.RefreshAsync();
-        Assert.True((await again.GetFieldAsync(date.FieldRef))?.ForAnyone);
-        Assert.False((await again.GetFieldAsync(initials.FieldRef))?.ForAnyone);
+        Assert.Equal(anyone, (await again.GetFieldAsync(date.FieldRef))?.Assignment);
+        Assert.Equal(unassigned, (await again.GetFieldAsync(initials.FieldRef))?.Assignment);
     }
 
     [Fact]
@@ -54,7 +56,7 @@ public sealed class PictureButtonsTests
         var (viewer, document, form, page) = await Opened();
         await using var _v = viewer;
         var button = await form.CreateAsync(Field(FormFieldFamily.Pushbutton, "stamp", page, 60) with { Layout = FormWidgetLayout.Image });
-        Assert.Equal(new FormFieldDetail.Pushbutton(false), button.Detail);
+        Assert.Equal(new FormFieldDetail.Pushbutton(false, false), button.Detail);
         var first = button.Widgets[0].AnnotationRef!;
         Assert.Equal(FormWidgetLayout.Image, (await form.GetWidgetAsync(first))?.Layout);
         // A layout goes on a push button only.
@@ -71,21 +73,21 @@ public sealed class PictureButtonsTests
         Assert.Equal(FormWidgetLayout.CaptionBelow, second.Layout);
         Assert.Equal(2, added.Field.Widgets.Count);
         var filled = await form.SetButtonImageAsync(button.FieldRef, Fixture.Data("tiny.png"));
-        Assert.Equal(new FormFieldDetail.Pushbutton(true), filled.Field.Detail);
+        Assert.Equal(new FormFieldDetail.Pushbutton(true, false), filled.Field.Detail);
         Assert.Equal(
             new FormWidgetLayout?[] { FormWidgetLayout.Image, FormWidgetLayout.CaptionBelow }.Order(),
             filled.Widgets.Select(w => w.Layout).Order());
         // The form hears the engine's update.
-        Assert.Equal(new FormFieldDetail.Pushbutton(true), (await form.GetFieldAsync(button.FieldRef))?.Detail);
+        Assert.Equal(new FormFieldDetail.Pushbutton(true, false), (await form.GetFieldAsync(button.FieldRef))?.Detail);
         var laidOut = await form.UpdateWidgetAsync(second.AnnotationRef, """{"layout":"caption-over"}""");
         Assert.Equal(FormWidgetLayout.CaptionOver, laidOut.Layout);
         var saved = await viewer.SaveAsync(document);
         var emptied = await form.SetButtonImageAsync(button.FieldRef, null);
-        Assert.Equal(new FormFieldDetail.Pushbutton(false), emptied.Field.Detail);
+        Assert.Equal(new FormFieldDetail.Pushbutton(false, false), emptied.Field.Detail);
         var reopened = await viewer.OpenAsync(saved);
         using var again = await viewer.GetFormAsync(reopened);
         await again.RefreshAsync();
-        Assert.Equal(new FormFieldDetail.Pushbutton(true), (await again.GetFieldAsync(button.FieldRef))?.Detail);
+        Assert.Equal(new FormFieldDetail.Pushbutton(true, false), (await again.GetFieldAsync(button.FieldRef))?.Detail);
         Assert.Equal(FormWidgetLayout.CaptionOver, (await again.GetWidgetAsync(second.AnnotationRef))?.Layout);
     }
 

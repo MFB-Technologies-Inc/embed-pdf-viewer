@@ -44,16 +44,50 @@ internal static partial class Ffi
 
     internal static FormSettings ToPublic(GO.FormSettings s) => new(
         (FormValidation)(int)s.Validation, new FormFocusSettings(s.Focus.Color),
-        new FormFieldSettings(s.Fields.Border, s.Fields.Background, s.Fields.Color, s.Fields.Tint), ToPublic(s.Fillable));
+        new FormFieldSettings(s.Fields.Border, s.Fields.Background, s.Fields.Color, s.Fields.Tint,
+            s.Fields.TintColor, s.Fields.AnyoneTintColor, s.Fields.Placeholder, s.Fields.Required),
+        ToPublic(s.Fillable), s.ToolsJson);
 
     internal static GO.FormSettingsPatch ToFfi(FormSettingsPatch p) => new(
         p.Validation is { } v ? ToFfi(v) : null,
         p.Focus is { } f ? new GO.FormFocusSettingsPatch(f.Color, f.ClearColor) : null,
-        p.Fields is { } x ? new GO.FormFieldSettingsPatch(x.Border, x.ClearBorder, x.Background, x.Color, x.Tint) : null,
-        p.Fillable is { } fill ? ToFfi(fill) : null);
+        p.Fields is { } x ? new GO.FormFieldSettingsPatch(x.Border, x.ClearBorder, x.Background, x.Color, x.Tint,
+            x.TintColor, x.ClearTintColor, x.AnyoneTintColor, x.ClearAnyoneTintColor, x.Placeholder, x.Required, x.ClearRequired) : null,
+        p.Fillable is { } fill ? ToFfi(fill) : null,
+        p.ToolsJson is { } tools ? WellFormed(tools, "tools") : null);
 
     internal static FormFieldPanelSettings ToPublic(GO.FormFieldPanelSettings s) => new(
-        [.. s.Properties.Select(p => new FormSettingProperty(p.Key, (FormSettingControl)(int)p.Control, p.Label, p.LabelKey, p.Min, p.Free, p.Options))], s.ValuesJson);
+        [.. s.Properties.Select(p => new FormSettingProperty(
+            p.Key, (FormSettingControl)(int)p.Control, p.Label, p.LabelKey, p.Min, p.Free, p.Options,
+            p.Trimmed, p.MaxLength is { } m ? WireInteger.ToInt(m, "max length") : null,
+            p.Assignments is { } a ? [.. a.Select(ToPublic)] : null, p.FormatKinds, p.DatePatterns, p.TimePatterns))],
+        s.ValuesJson);
+
+    internal static FormFieldAssignment ToPublic(GO.FormFieldAssignment a) => a switch
+    {
+        GO.FormFieldAssignment.Group g => new FormFieldAssignment.Group(g.GroupId),
+        GO.FormFieldAssignment.Anyone => new FormFieldAssignment.Anyone(),
+        GO.FormFieldAssignment.Unassigned => new FormFieldAssignment.Unassigned(),
+        _ => throw Unknown(a),
+    };
+
+    internal static GO.FormFieldAssignment ToFfi(FormFieldAssignment a) => a switch
+    {
+        FormFieldAssignment.Group g => new GO.FormFieldAssignment.Group(g.GroupId ?? throw new ArgumentException("A group assignment needs its group.")),
+        FormFieldAssignment.Anyone => new GO.FormFieldAssignment.Anyone(),
+        FormFieldAssignment.Unassigned => new GO.FormFieldAssignment.Unassigned(),
+        null => throw new ArgumentException("An assignment is required."),
+        _ => throw Unknown(a),
+    };
+
+    static GO.FormFieldAssignment? ToFfiOrNull(FormFieldAssignment? a) => a is null ? null : ToFfi(a);
+
+    internal static FormValuesValidation ToPublic(GO.FormValuesValidation v) => new(
+        v.Valid, Fields(v.Missing), Fields(v.Required), [.. v.Invalid.Select(i => new FormInvalidValue(ToPublic(i.Field), i.Message))]);
+
+    internal static FormPrefillResult ToPublic(GO.FormPrefillResult r) => new(
+        [.. r.Applied.Select(ToPublic)], [.. r.Skipped.Select(s => new FormPrefillSkip(ToPublic(s.FieldRef), (FormPrefillSkipReason)(int)s.Reason))],
+        [.. r.Failed.Select(f => new FormBatchFailure(f.FieldRef is { } x ? ToPublic(x) : null, f.Name, ToPublic(f.Error)))]);
 
     static IReadOnlyList<FormChoiceOption> Options(GO.FormChoiceOption[] options) => [.. options.Select(o => new FormChoiceOption(o.Label, o.Value, o.Selected))];
 
@@ -64,7 +98,7 @@ internal static partial class Ffi
         GO.FormFieldDetail.Radio r => new FormFieldDetail.Radio(r.Value, r.RadiosInUnison, r.NoToggleToOff),
         GO.FormFieldDetail.Combobox c => new FormFieldDetail.Combobox(c.Value, c.DefaultValue, c.Edit, Options(c.Options)),
         GO.FormFieldDetail.Listbox l => new FormFieldDetail.Listbox(l.SelectedValues, l.MultiSelect, Options(l.Options)),
-        GO.FormFieldDetail.Pushbutton p => new FormFieldDetail.Pushbutton(p.HasImage),
+        GO.FormFieldDetail.Pushbutton p => new FormFieldDetail.Pushbutton(p.HasImage, p.TakesImage),
         GO.FormFieldDetail.Signature s => new FormFieldDetail.Signature(s.Signed),
         GO.FormFieldDetail.Unknown u => new FormFieldDetail.Unknown(u.RawValue),
         _ => throw Unknown(d),
@@ -88,7 +122,11 @@ internal static partial class Ffi
         _ => throw Unknown(f),
     };
 
-    internal static RecordAccent? ToPublic(GF.RecordAccent? a) => a is null ? null : new(a.Color, a.Strength);
+    internal static RecordAccent? ToPublic(GF.RecordAccent? a) => a is null ? null : new(a.Color, a.Strength, a.Setting);
+
+    internal static RecordPlaceholder? ToPublic(GF.RecordPlaceholder? p) => p is null ? null : new(p.Text, p.Color, p.Align);
+
+    internal static RecordOutline? ToPublic(GF.RecordOutline? o) => o is null ? null : new(o.Color);
 
     internal static FormGroup ToPublic(GO.FormGroup g) => new(g.Id, g.Label, g.Color);
 
@@ -100,7 +138,9 @@ internal static partial class Ffi
 
     internal static FormField ToPublic(GO.FormField f) => new(
         ToPublic(f.FieldRef), f.Name, (FormFieldFamily)(int)f.Family, f.Recovered, f.ReadOnly, f.Required, f.NoExport, f.AlternateName, f.MappingName,
-        f.GroupId, f.ForAnyone, f.Purpose, ToPublic(f.Format), ToPublic(f.Detail),
+        f.GroupId, ToPublic(f.Assignment), f.Placeholder,
+        f.LockedBy is { } l ? new FormFieldSignatureLock(WireInteger.ToInt(l.SignatureIndex, "signature index"), (FormFieldLockSource)(int)l.Source) : null,
+        f.Purpose, ToPublic(f.Format), ToPublic(f.Detail),
         [.. f.Widgets.Select(w => new FormWidget(
             w.AnnotationRef is { } a ? ToPublic(a) : null, WireInteger.ToInt(w.ObjectNumber, "widget object number"), w.Page is { } p ? ToPublic(p) : null,
             w.Toggle is { } t ? new FormToggleWidget(t.OnState, t.ExportValue, t.Checked) : null))],
@@ -148,7 +188,8 @@ internal static partial class Ffi
 
     internal static FormFillItem ToPublic(GO.FormFillItem i) => new(
         ToPublic(i.FieldRef), WireInteger.ToInt(i.AnnotObjectNumber, "annotation object number"), i.AnnotationRef is { } a ? ToPublic(a) : null,
-        ToPublic(i.Bounds), ToPublic(i.Frame), i.Rotation, i.GroupId, i.CanFill, i.Required, i.Empty, ToPublic(i.Accent),
+        ToPublic(i.Bounds), ToPublic(i.Frame), i.Rotation, i.GroupId, ToPublic(i.Assignment), i.CanFill, i.Yours, i.Required, i.Empty,
+        i.Purpose, ToPublic(i.Format), i.Placeholder, (FormPlaceholderAlign)(int)i.PlaceholderAlign, i.Hint, ToPublic(i.Accent),
         i.LookJson, i.Disabled, i.Label, i.Control switch
         {
             GO.FormFillControl.Text t => new FormFillControl.Text(t.Value, t.Multiline, t.Password, t.MaxLength is { } m ? WireInteger.ToInt(m, "max length") : null, t.Comb),
@@ -157,11 +198,12 @@ internal static partial class Ffi
             GO.FormFillControl.Choice c => new FormFillControl.Choice(c.List, c.Edit, c.Multi, Options(c.Options), c.Selected),
             GO.FormFillControl.Button => new FormFillControl.Button(),
             GO.FormFillControl.Signature s => new FormFillControl.Signature(s.Signed),
+            GO.FormFillControl.Image m => new FormFillControl.Image(m.HasImage),
             _ => throw Unknown(i.Control),
         });
 
     internal static FormWidgetHit ToPublic(GO.FormWidgetHit h) => new(
-        WireInteger.ToInt(h.AnnotObjectNumber, "annotation object number"), ToPublic(h.Field), ToPublic(h.Bounds), ToPublic(h.Frame), h.Rotation);
+        WireInteger.ToInt(h.AnnotObjectNumber, "annotation object number"), ToPublic(h.Field), ToPublic(h.Bounds), ToPublic(h.Frame), h.Rotation, h.ImageBox);
 
     internal static GO.FormWidgetPlacement ToFfi(FormWidgetPlacement p) => new(p.Page is { } page ? ToFfi(page) : null, p.Bounds is { } b ? ToFfi(b) : null, p.ExportValue, ToFfi(p.Layout));
 
@@ -178,11 +220,11 @@ internal static partial class Ffi
 
     internal static GO.FormCreateFieldInput ToFfi(FormCreateFieldInput i) => new(
         ToFfi(i.Family), i.Name ?? throw new ArgumentException("A field needs its name."), ToFfi(i.Page), ToFfi(i.Bounds), ToFfi(i.Options), i.ExportValue,
-        i.Purpose, ToFfi(i.Format), i.GroupId, i.ForAnyone, ToFfi(i.Layout));
+        i.Purpose, ToFfi(i.Format), i.GroupId, ToFfiOrNull(i.Assignment), i.Placeholder, i.TakesImage, ToFfi(i.Layout));
 
     internal static GO.FormFieldPatch ToFfi(FormFieldPatch p) => new(
         p.Name, p.ReadOnly, p.Required, p.NoExport, p.AlternateName, p.MappingName, p.DefaultValue, WireInteger.ToUInt32(p.MaxLength, "max length"),
-        ToFfi(p.Options), p.Purpose, ToFfi(p.Format), p.GroupId, p.ForAnyone, [.. (p.Clear ?? []).Select(k => (GO.FormFieldPatchKey)(int)Defined(k, "patch key"))]);
+        ToFfi(p.Options), p.Purpose, ToFfi(p.Format), p.GroupId, ToFfiOrNull(p.Assignment), p.Placeholder, p.TakesImage, [.. (p.Clear ?? []).Select(k => (GO.FormFieldPatchKey)(int)Defined(k, "patch key"))]);
 
     internal static GO.FormDuplicateOptions ToFfi(FormDuplicateOptions? o) =>
         new(o?.Page is { } page ? ToFfi(page) : null, o?.Offset is { } offset ? ToFfiOffset(offset) : null, o?.Values ?? false);
@@ -212,7 +254,7 @@ internal static partial class Ffi
         GO.FormEvent.FieldDeleted d => new FormEvent.FieldDeleted(ToPublic(d.FieldRef), d.OriginJson),
         GO.FormEvent.ValidationRejected r => new FormEvent.ValidationRejected(ToPublic(r.Field), r.Messages),
         GO.FormEvent.Resynced => new FormEvent.Resynced(),
-        GO.FormEvent.DesignGroupChanged d => new FormEvent.DesignGroupChanged(d.GroupId),
+        GO.FormEvent.DesignGroupChanged d => new FormEvent.DesignGroupChanged(d.GroupId, ToPublic(d.Assignment)),
         GO.FormEvent.GroupsChanged g => new FormEvent.GroupsChanged(Groups(g.Groups)),
         _ => throw Unknown(e),
     };

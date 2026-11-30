@@ -50,7 +50,7 @@ public sealed class FormCapability : IDisposable
     public async Task<FormValidationResult> ValidateAsync(CancellationToken cancellationToken = default)
     {
         var r = await viewer.Run(() => handle.Validate(), cancellationToken).ConfigureAwait(false);
-        return new(r.Valid, Ffi.Fields(r.Missing));
+        return new(r.Valid, Ffi.Fields(r.Missing), Ffi.Fields(r.Required));
     }
 
     /// <summary>Whether this session may restore a field's attribution.</summary>
@@ -422,6 +422,85 @@ public sealed class FormCapability : IDisposable
     {
         var list = Arguments.NoNullElements(fields, nameof(fields));
         return Ffi.Fields(await viewer.RunCancellable(token => handle.MoveToGroup([.. list.Select(Ffi.ToFfi)], groupId, token), cancellationToken).ConfigureAwait(false));
+    }
+
+    /// <summary>Who fields placed with a tool are for: <see cref="FormFieldAssignment.Unassigned"/> where it starts.</summary>
+    public async Task<FormFieldAssignment> GetDesignAssignmentAsync(CancellationToken cancellationToken = default) =>
+        Ffi.ToPublic(await viewer.Run(() => handle.DesignAssignment(), cancellationToken).ConfigureAwait(false));
+
+    /// <summary>
+    /// A field placed with a tool gets <paramref name="assignment"/>. Raises
+    /// <see cref="FormEvent.DesignGroupChanged"/>. Throws
+    /// <see cref="PdfErrorCode.PermissionDenied"/> for one the session may not give.
+    /// </summary>
+    public Task SetDesignAssignmentAsync(FormFieldAssignment assignment, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(assignment);
+        var ffi = Ffi.ToFfi(assignment);
+        return viewer.Run(() => handle.SetDesignAssignment(ffi), cancellationToken);
+    }
+
+    /// <summary>Whether the session may design the form and give a field <paramref name="assignment"/>.</summary>
+    public Task<bool> CanAssignAsync(FormFieldAssignment assignment, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(assignment);
+        var ffi = Ffi.ToFfi(assignment);
+        return viewer.Run(() => handle.CanAssign(ffi), cancellationToken);
+    }
+
+    /// <summary>
+    /// Says who fields are for, as one step to undo; answers the fields as they
+    /// are now, in the order given. Throws <see cref="PdfErrorCode.PermissionDenied"/>
+    /// for an assignment the session may not give, <see cref="PdfErrorCode.InvalidInput"/>
+    /// for anyone on a field that can't be anyone's, and <see cref="PdfErrorCode.NotFound"/>
+    /// for a field the form doesn't have. Nothing changes when it throws.
+    /// </summary>
+    public async Task<IReadOnlyList<FormField>> AssignAsync(IEnumerable<FormFieldRef> fields, FormFieldAssignment assignment, CancellationToken cancellationToken = default)
+    {
+        var list = Arguments.NoNullElements(fields, nameof(fields));
+        ArgumentNullException.ThrowIfNull(assignment);
+        var ffi = Ffi.ToFfi(assignment);
+        return Ffi.Fields(await viewer.RunCancellable(token => handle.Assign([.. list.Select(Ffi.ToFfi)], ffi, token), cancellationToken).ConfigureAwait(false));
+    }
+
+    /// <summary>Whether the form is in design mode: its widgets are lent to the annotation plugin under a form design tool.</summary>
+    public Task<bool> IsDesigningAsync(CancellationToken cancellationToken = default) => viewer.Run(() => handle.IsDesigning(), cancellationToken);
+
+    /// <summary>What the form layer does now.</summary>
+    public async Task<FormLayerMode> GetLayerModeAsync(CancellationToken cancellationToken = default) =>
+        (FormLayerMode)(int)await viewer.Run(() => handle.LayerMode(), cancellationToken).ConfigureAwait(false);
+
+    /// <summary>The purposes the form plugin knows, each with its label in the viewer's language.</summary>
+    public async Task<IReadOnlyList<FormPurpose>> GetPurposesAsync(CancellationToken cancellationToken = default) =>
+        [.. (await viewer.Run(() => handle.Purposes(), cancellationToken).ConfigureAwait(false)).Select(p => new FormPurpose(p.Id, p.Label))];
+
+    /// <summary>
+    /// What <see cref="ValidateAsync"/> finds, and every value of yours one of
+    /// its field's own rules refuses: the format, validate and keystroke scripts
+    /// run in a script realm of their own, one form at a time.
+    /// </summary>
+    public async Task<FormValuesValidation> ValidateValuesAsync(CancellationToken cancellationToken = default) =>
+        Ffi.ToPublic(await viewer.RunCancellable(token => handle.ValidateValues(token), cancellationToken).ConfigureAwait(false));
+
+    /// <summary>Fills in the session's own empty fields whose purpose the app has a value for, as one change and one step to undo.</summary>
+    public async Task<FormPrefillResult> PrefillAsync(CancellationToken cancellationToken = default) =>
+        Ffi.ToPublic(await viewer.RunCancellable(token => handle.Prefill(token), cancellationToken).ConfigureAwait(false));
+
+    /// <summary>
+    /// Puts a picture (a PNG, a JPEG or a one-page PDF) into an image field, or
+    /// with <see langword="null"/> takes it out. It is filling in: one change, one
+    /// step to undo, gated by the right to fill the field in. Throws
+    /// <see cref="PdfErrorCode.InvalidInput"/> for a push button that takes no
+    /// image and any other kind, <see cref="PdfErrorCode.PermissionDenied"/> for a
+    /// field the session may not fill or a signature locked, and
+    /// <see cref="PdfErrorCode.NotFound"/> for a field the form doesn't have.
+    /// <see cref="SetButtonImageAsync"/> is the engine's verb for any push button.
+    /// </summary>
+    public async Task<FormField> SetFieldImageAsync(FormFieldRef field, ReadOnlyMemory<byte>? image, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(field);
+        var bytes = image is { } picture ? picture.ToArray() : null;
+        return Ffi.ToPublic(await viewer.RunCancellable(token => handle.SetFieldImage(Ffi.ToFfi(field), bytes, token), cancellationToken).ConfigureAwait(false));
     }
 
     /// <summary>Every field with a selected widget in design mode, in the selection's order, each once.</summary>

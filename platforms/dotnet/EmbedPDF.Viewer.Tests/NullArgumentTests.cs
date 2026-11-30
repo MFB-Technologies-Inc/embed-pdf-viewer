@@ -69,6 +69,7 @@ public sealed class NullArgumentTests
         _ when type == typeof(FormFieldRef) => new FormFieldRef.Fqn("x"),
         _ when type == typeof(FormValueInput) => new FormValueInput.Value("x"),
         _ when type == typeof(FormCalculationPosition) => new FormCalculationPosition.End(),
+        _ when type == typeof(FormFieldAssignment) => new FormFieldAssignment.Unassigned(),
         _ when type == typeof(FormCreateFieldInput) => new FormCreateFieldInput(FormFieldFamily.Text, "x", new PageRef(1), default),
         _ when type == typeof(IFormFocusTarget) => new NoFocus(),
         _ when type == typeof(MeasurementPageTarget) => new MeasurementPageTarget.All(),

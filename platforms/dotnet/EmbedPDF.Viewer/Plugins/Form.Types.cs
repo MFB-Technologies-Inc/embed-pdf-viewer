@@ -94,6 +94,10 @@ public enum FormSettingControl
     Choice,
     /// <summary>Several choices.</summary>
     Choices,
+    /// <summary>Who fills the field in: one of <see cref="FormSettingProperty.Assignments"/>.</summary>
+    Assignment,
+    /// <summary>A date or a time format: one of <see cref="FormSettingProperty.FormatKinds"/>, with its patterns.</summary>
+    Format,
 }
 
 /// <summary>A pointer or focus event on a widget, for its scripts.</summary>
@@ -130,6 +134,8 @@ public enum FormFieldPatchKey
     Format,
     /// <summary>The group: the field is in none.</summary>
     GroupId,
+    /// <summary>The placeholder: the field has none.</summary>
+    Placeholder,
 }
 
 /// <summary>
@@ -178,15 +184,21 @@ public sealed record FormFocusSettings(string? Color);
 /// <param name="Border">The border colour, or <see langword="null"/> for none.</param>
 /// <param name="Background">The background colour.</param>
 /// <param name="Color">The highlight colour.</param>
-/// <param name="Tint">How strongly a field shows its group's colour, from 0 (not at all) to 1.</param>
-public sealed record FormFieldSettings(string? Border, string Background, string Color, double Tint);
+/// <param name="Tint">How strongly a field shows its tint (its group's colour, <paramref name="AnyoneTintColor"/> or <paramref name="TintColor"/>), from 0 (not at all) to 1.</param>
+/// <param name="TintColor">The tint of a field in no group, a CSS colour; <see langword="null"/> leaves such a field untinted.</param>
+/// <param name="AnyoneTintColor">The tint of a field anyone fills in; <see langword="null"/> gives it <paramref name="TintColor"/>.</param>
+/// <param name="Placeholder">The colour of what an empty field shows.</param>
+/// <param name="Required">The edge of a required field of the user's that is still empty; <see langword="null"/> shows none.</param>
+public sealed record FormFieldSettings(
+    string? Border, string Background, string Color, double Tint, string? TintColor, string? AnyoneTintColor, string Placeholder, string? Required);
 
 /// <summary>The form plugin's settings.</summary>
 /// <param name="Validation">Whether scripts run.</param>
 /// <param name="Focus">The focus ring.</param>
 /// <param name="Fields">How fields are drawn.</param>
 /// <param name="Fillable">Which fields may be filled.</param>
-public sealed record FormSettings(FormValidation Validation, FormFocusSettings Focus, FormFieldSettings Fields, FormFillable Fillable);
+/// <param name="ToolsJson">The field tools as the app changed or added them, entry by entry, as JSON (<c>FormToolInput[]</c>); read when a document opens.</param>
+public sealed record FormSettings(FormValidation Validation, FormFocusSettings Focus, FormFieldSettings Fields, FormFillable Fillable, string ToolsJson);
 
 /// <summary>A change to the focus ring. Null members keep their value.</summary>
 public sealed record FormFocusSettingsPatch
@@ -213,8 +225,29 @@ public sealed record FormFieldSettingsPatch
     /// <summary>The highlight colour.</summary>
     public string? Color { get; init; }
 
-    /// <summary>How strongly a field shows its group's colour, from 0 to 1. A NaN or an infinity is <see cref="PdfErrorCode.InvalidInput"/>.</summary>
+    /// <summary>How strongly a field shows its tint, from 0 to 1. A NaN or an infinity is <see cref="PdfErrorCode.InvalidInput"/>.</summary>
     public double? Tint { get; init; }
+
+    /// <summary>The tint of a field in no group.</summary>
+    public string? TintColor { get; init; }
+
+    /// <summary>Removes the tint of a field in no group.</summary>
+    public bool ClearTintColor { get; init; }
+
+    /// <summary>The tint of a field anyone fills in.</summary>
+    public string? AnyoneTintColor { get; init; }
+
+    /// <summary>Removes the tint of a field anyone fills in: it takes <see cref="TintColor"/>.</summary>
+    public bool ClearAnyoneTintColor { get; init; }
+
+    /// <summary>The colour of what an empty field shows.</summary>
+    public string? Placeholder { get; init; }
+
+    /// <summary>The edge of a required field of the user's that is still empty.</summary>
+    public string? Required { get; init; }
+
+    /// <summary>Removes that edge.</summary>
+    public bool ClearRequired { get; init; }
 }
 
 /// <summary>A change to the form settings. Null members keep their value.</summary>
@@ -231,6 +264,9 @@ public sealed record FormSettingsPatch
 
     /// <summary>Which fields may be filled.</summary>
     public FormFillable? Fillable { get; init; }
+
+    /// <summary>The whole list of field tools, as JSON (<c>FormToolInput[]</c>); what is no list is <see cref="PdfErrorCode.InvalidInput"/>.</summary>
+    public string? ToolsJson { get; init; }
 }
 
 /// <summary>One property a field's settings panel shows.</summary>
@@ -241,7 +277,16 @@ public sealed record FormSettingsPatch
 /// <param name="Min">A number's minimum.</param>
 /// <param name="Free">Whether a choice takes values outside its options.</param>
 /// <param name="Options">A choice's options.</param>
-public sealed record FormSettingProperty(string Key, FormSettingControl Control, string Label, string LabelKey, double? Min, bool? Free, IReadOnlyList<string>? Options);
+/// <param name="Trimmed">A text control whose value is trimmed (the placeholder).</param>
+/// <param name="MaxLength">The longest a text control's value may be, in characters.</param>
+/// <param name="Assignments">An <see cref="FormSettingControl.Assignment"/> control's choices, in order.</param>
+/// <param name="FormatKinds">A <see cref="FormSettingControl.Format"/> control's kinds (<c>date</c>, <c>time</c>).</param>
+/// <param name="DatePatterns">A <see cref="FormSettingControl.Format"/> control's standard date patterns.</param>
+/// <param name="TimePatterns">A <see cref="FormSettingControl.Format"/> control's standard time patterns.</param>
+public sealed record FormSettingProperty(
+    string Key, FormSettingControl Control, string Label, string LabelKey, double? Min, bool? Free, IReadOnlyList<string>? Options,
+    bool? Trimmed, int? MaxLength, IReadOnlyList<FormFieldAssignment>? Assignments, IReadOnlyList<string>? FormatKinds,
+    IReadOnlyList<string>? DatePatterns, IReadOnlyList<string>? TimePatterns);
 
 /// <summary>A field's settings panel.</summary>
 /// <param name="Properties">Its properties.</param>
@@ -281,7 +326,8 @@ public abstract record FormFieldDetail
 
     /// <summary>A push button.</summary>
     /// <param name="HasImage">Whether it holds a picture (<see cref="FormCapability.SetButtonImageAsync"/> puts one in or takes it out).</param>
-    public sealed record Pushbutton(bool HasImage) : FormFieldDetail;
+    /// <param name="TakesImage">Whether it is an image field, whose press asks for a picture (<see cref="FormCapability.SetFieldImageAsync"/>).</param>
+    public sealed record Pushbutton(bool HasImage, bool TakesImage) : FormFieldDetail;
 
     /// <summary>A signature field.</summary>
     public sealed record Signature(bool Signed) : FormFieldDetail;
@@ -325,15 +371,47 @@ public abstract record FormFieldFormat
     public sealed record Other : FormFieldFormat;
 }
 
+/// <summary>Who fills a field in: one group's signers, every signer (initials and a date beside each signature), or no one in particular.</summary>
+public abstract record FormFieldAssignment
+{
+    private protected FormFieldAssignment() { }
+
+    /// <summary>One group's signers.</summary>
+    /// <param name="GroupId">The group.</param>
+    public sealed record Group(string GroupId) : FormFieldAssignment;
+
+    /// <summary>Every signer.</summary>
+    public sealed record Anyone : FormFieldAssignment;
+
+    /// <summary>No one in particular.</summary>
+    public sealed record Unassigned : FormFieldAssignment;
+}
+
+/// <summary>Which lock of a signature covers a field.</summary>
+public enum FormFieldLockSource
+{
+    /// <summary>The signature's FieldMDP lock.</summary>
+    FieldMdp,
+    /// <summary>The <c>/Lock</c> of the field it signed.</summary>
+    Lock,
+}
+
+/// <summary>The signed signature that locked a field: a fill is refused under the <c>protect</c> policy, a sign always.</summary>
+/// <param name="SignatureIndex">The signature's index in the signature plugin's list.</param>
+/// <param name="Source">Which of its locks covers the field.</param>
+public sealed record FormFieldSignatureLock(int SignatureIndex, FormFieldLockSource Source);
+
 /// <summary>A form field.</summary>
-/// <param name="GroupId">Who fills it in: its group, or <see langword="null"/> for every user.</param>
-/// <param name="ForAnyone">Whether every signer fills it in, as initials and a date beside each signature are: never with a group, never on a signature field.</param>
+/// <param name="GroupId">Its group, the shorthand of <paramref name="Assignment"/>: <see langword="null"/> for anyone and for no one in particular.</param>
+/// <param name="Assignment">Who fills it in.</param>
+/// <param name="Placeholder">What it shows while it is empty, as its author wrote it, or <see langword="null"/>.</param>
+/// <param name="LockedBy">The signed signature that locked it, or <see langword="null"/>.</param>
 /// <param name="Purpose">What its value means (<c>email</c>, <c>date-signed</c>, a name the app chose), or <see langword="null"/>.</param>
 /// <param name="Format">A text field's or a dropdown's format, or <see langword="null"/>.</param>
 public sealed record FormField(
     FormFieldRef FieldRef, string Name, FormFieldFamily Family, bool Recovered, bool ReadOnly, bool Required, bool NoExport,
-    string? AlternateName, string? MappingName, string? GroupId, bool ForAnyone, string? Purpose, FormFieldFormat? Format, FormFieldDetail Detail,
-    IReadOnlyList<FormWidget> Widgets, string FieldsJson);
+    string? AlternateName, string? MappingName, string? GroupId, FormFieldAssignment Assignment, string? Placeholder, FormFieldSignatureLock? LockedBy,
+    string? Purpose, FormFieldFormat? Format, FormFieldDetail Detail, IReadOnlyList<FormWidget> Widgets, string FieldsJson);
 
 /// <summary>A document's form.</summary>
 /// <param name="FormKind">What kind it is.</param>
@@ -346,7 +424,64 @@ public sealed record FormSnapshot(FormKind FormKind, bool NeedsAppearances, IRea
 /// <summary>What a validation found.</summary>
 /// <param name="Valid">Whether every required field has a value.</param>
 /// <param name="Missing">The required fields without one.</param>
-public sealed record FormValidationResult(bool Valid, IReadOnlyList<FormField> Missing);
+/// <param name="Required">Every required field of yours, empty or not, in page order.</param>
+public sealed record FormValidationResult(bool Valid, IReadOnlyList<FormField> Missing, IReadOnlyList<FormField> Required);
+
+/// <summary>A field whose value one of its own rules refuses.</summary>
+/// <param name="Field">The field.</param>
+/// <param name="Message">What the rule says, or <see langword="null"/> for a rule that refuses without a word.</param>
+public sealed record FormInvalidValue(FormField Field, string? Message);
+
+/// <summary>What <see cref="FormCapability.ValidateValuesAsync"/> found: what a validation finds, and the values a rule refuses.</summary>
+/// <param name="Valid">Nothing is missing and no value is refused.</param>
+/// <param name="Missing">The required fields of yours that are empty.</param>
+/// <param name="Required">Every required field of yours.</param>
+/// <param name="Invalid">The fields of yours whose value a rule refuses, in page order.</param>
+public sealed record FormValuesValidation(bool Valid, IReadOnlyList<FormField> Missing, IReadOnlyList<FormField> Required, IReadOnlyList<FormInvalidValue> Invalid);
+
+/// <summary>Why <see cref="FormCapability.PrefillAsync"/> left a field.</summary>
+public enum FormPrefillSkipReason
+{
+    /// <summary>It holds a value.</summary>
+    Filled,
+    /// <summary>The app has nothing for its purpose.</summary>
+    NoValue,
+    /// <summary>Anyone fills it in: a name or an address is one signer's.</summary>
+    ForAnyone,
+}
+
+/// <summary>A field <see cref="FormCapability.PrefillAsync"/> left.</summary>
+public sealed record FormPrefillSkip(FormFieldRef FieldRef, FormPrefillSkipReason Reason);
+
+/// <summary>What <see cref="FormCapability.PrefillAsync"/> did.</summary>
+public sealed record FormPrefillResult(IReadOnlyList<FormFieldRef> Applied, IReadOnlyList<FormPrefillSkip> Skipped, IReadOnlyList<FormBatchFailure> Failed);
+
+/// <summary>A purpose the form plugin knows.</summary>
+/// <param name="Id">The word a field carries as its purpose.</param>
+/// <param name="Label">What it is called, in the viewer's language.</param>
+public sealed record FormPurpose(string Id, string Label);
+
+/// <summary>What the form layer does now.</summary>
+public enum FormLayerMode
+{
+    /// <summary>Fields take input.</summary>
+    Fill,
+    /// <summary>Design mode: the widgets are lent to the annotation plugin.</summary>
+    Design,
+    /// <summary>The active tool fills nothing in: fields show and take no input.</summary>
+    Show,
+}
+
+/// <summary>Where a placeholder sits across its box.</summary>
+public enum FormPlaceholderAlign
+{
+    /// <summary>At the left.</summary>
+    Left,
+    /// <summary>In the middle.</summary>
+    Center,
+    /// <summary>At the right.</summary>
+    Right,
+}
 
 /// <summary>A widget annotation as the form editor reads it.</summary>
 /// <param name="AnnotationRef">Its annotation.</param>
@@ -422,6 +557,10 @@ public abstract record FormFillControl
 
     /// <summary>A signature field.</summary>
     public sealed record Signature(bool Signed) : FormFillControl;
+
+    /// <summary>A box of an image field: a press makes it the target of a picture.</summary>
+    /// <param name="HasImage">The field holds a picture.</param>
+    public sealed record Image(bool HasImage) : FormFillControl;
 }
 
 /// <summary>Where a radio button comes among its group's buttons: <paramref name="Position"/> of <paramref name="Size"/>, from 1.</summary>
@@ -429,23 +568,42 @@ public abstract record FormFillControl
 /// <param name="Size">How many buttons the group has.</param>
 public sealed record FormGroupPosition(int Position, int Size);
 
-/// <summary>The colour a record shows in beside its own look, and how strongly: a form field's group colour. Never written into the PDF.</summary>
+/// <summary>The colour a record shows in beside its own look, and how strongly: a form field's tint. Never written into the PDF.</summary>
 /// <param name="Color">A CSS colour.</param>
 /// <param name="Strength">From 0 to 1, the form's <see cref="FormFieldSettings.Tint"/>.</param>
-public sealed record RecordAccent(string Color, double Strength);
+/// <param name="Setting">The setting the colour is the value of, by its path (<c>form.fields.tintColor</c>), for a colour that is one; <see langword="null"/> for a group's.</param>
+public sealed record RecordAccent(string Color, double Strength, string? Setting = null);
+
+/// <summary>What a lent record shows while it holds nothing, from its lender: an empty form field's placeholder. Never written into the PDF.</summary>
+/// <param name="Text">A few words.</param>
+/// <param name="Color">The colour they are written in.</param>
+/// <param name="Align">Where they sit across the box (<c>left</c>, <c>center</c>, <c>right</c>); <see langword="null"/> where the record aligns its text.</param>
+public sealed record RecordPlaceholder(string Text, string Color, string? Align);
+
+/// <summary>The edge a lent record shows when it has no border and no accent, from its lender: a form field in design mode. Never written into the PDF.</summary>
+/// <param name="Color">A CSS colour, or <see langword="null"/> for the lender's default edge.</param>
+public sealed record RecordOutline(string? Color);
 
 /// <summary>A widget to fill, as a page's fill layer lists it.</summary>
 /// <param name="Bounds">The rect the widget stands in, page space; for a turned widget it holds the turned frame.</param>
 /// <param name="Frame">The frame its contents are laid out in before its turn, page space; <paramref name="Bounds"/> for an unturned widget.</param>
 /// <param name="Rotation">Its quarter turn: 0, 90, 180 or 270 degrees clockwise about the middle of <paramref name="Frame"/>.</param>
 /// <param name="GroupId">Its field's group, or <see langword="null"/>.</param>
-/// <param name="CanFill">The session may fill the field in, whatever <see cref="FormSettings.Fillable"/> says.</param>
+/// <param name="Assignment">Who fills its field in.</param>
+/// <param name="CanFill">The session may fill the field in, whatever <see cref="FormSettings.Fillable"/> says, and no signature locked it.</param>
+/// <param name="Yours">The field is the user's to fill in now: only such a box shows its tint, its edge and its placeholder.</param>
 /// <param name="Required">The field is required.</param>
 /// <param name="Empty">The field holds no value.</param>
-/// <param name="Accent">The field's group colour while this session fills it in, or <see langword="null"/>.</param>
+/// <param name="Purpose">What its field's value means, or <see langword="null"/>.</param>
+/// <param name="Format">A text field's or a dropdown's format, or <see langword="null"/>.</param>
+/// <param name="Placeholder">What the box shows while it is empty and <paramref name="Yours"/>: the field's own placeholder, else its purpose's label; or <see langword="null"/>.</param>
+/// <param name="PlaceholderAlign">Where the placeholder sits across the box.</param>
+/// <param name="Hint">A sentence about the field for people, or <see langword="null"/>.</param>
+/// <param name="Accent">The box's tint while it is <paramref name="Yours"/>, or <see langword="null"/>.</param>
 public sealed record FormFillItem(
     FormFieldRef FieldRef, int AnnotObjectNumber, AnnotationRef? AnnotationRef, PdfRect Bounds, PdfRect Frame, double Rotation,
-    string? GroupId, bool CanFill, bool Required, bool Empty, RecordAccent? Accent, string LookJson, bool Disabled, string Label,
+    string? GroupId, FormFieldAssignment Assignment, bool CanFill, bool Yours, bool Required, bool Empty, string? Purpose, FormFieldFormat? Format,
+    string? Placeholder, FormPlaceholderAlign PlaceholderAlign, string? Hint, RecordAccent? Accent, string LookJson, bool Disabled, string Label,
     FormFillControl Control);
 
 /// <summary>The widget under a point.</summary>
@@ -454,7 +612,8 @@ public sealed record FormFillItem(
 /// <param name="Bounds">The rect it stands in, page space.</param>
 /// <param name="Frame">Its frame before its turn, page space.</param>
 /// <param name="Rotation">Its quarter turn, degrees clockwise.</param>
-public sealed record FormWidgetHit(int AnnotObjectNumber, FormField Field, PdfRect Bounds, PdfRect Frame, double Rotation);
+/// <param name="ImageBox">The box is an image field's.</param>
+public sealed record FormWidgetHit(int AnnotObjectNumber, FormField Field, PdfRect Bounds, PdfRect Frame, double Rotation, bool ImageBox);
 
 /// <summary>One of the document's groups as people see them.</summary>
 /// <param name="Id">The id its fields carry as <see cref="FormField.GroupId"/>.</param>
@@ -550,11 +709,17 @@ public sealed record FormCreateFieldInput(FormFieldFamily Family, string Name, P
     /// <summary>A text field's or a dropdown's date or time format.</summary>
     public FormFieldFormat? Format { get; init; }
 
-    /// <summary>The group that fills it in; <see cref="PdfErrorCode.PermissionDenied"/> for a group the session may not put a field in.</summary>
+    /// <summary>The group that fills it in, the shorthand of <see cref="Assignment"/>; <see cref="PdfErrorCode.PermissionDenied"/> for a group the session may not put a field in.</summary>
     public string? GroupId { get; init; }
 
-    /// <summary><see langword="true"/> for a field every signer fills in; <see cref="PdfErrorCode.InvalidInput"/> with a group or on a signature field.</summary>
-    public bool? ForAnyone { get; init; }
+    /// <summary>Who fills it in; left out, <see cref="GroupId"/>'s, else no one in particular. <see cref="PdfErrorCode.InvalidInput"/> beside <see cref="GroupId"/>, and for anyone on a signature field.</summary>
+    public FormFieldAssignment? Assignment { get; init; }
+
+    /// <summary>What it shows while it is empty, 1 to 256 characters; a blank one is <see cref="PdfErrorCode.InvalidInput"/>.</summary>
+    public string? Placeholder { get; init; }
+
+    /// <summary><see langword="true"/> makes a push button an image field; <see cref="PdfErrorCode.InvalidInput"/> for any other kind.</summary>
+    public bool? TakesImage { get; init; }
 
     /// <summary>A push button's widget layout; left out, <see cref="FormWidgetLayout.Caption"/>. <see cref="PdfErrorCode.InvalidInput"/> for any other kind.</summary>
     public FormWidgetLayout? Layout { get; init; }
@@ -587,8 +752,12 @@ public sealed record FormFieldPatch
     public FormFieldFormat? Format { get; init; }
     /// <summary>The group that fills it in; <see cref="PdfErrorCode.PermissionDenied"/> for a group the session may not put a field in.</summary>
     public string? GroupId { get; init; }
-    /// <summary>Whether every signer fills it in; <see langword="true"/> is <see cref="PdfErrorCode.InvalidInput"/> for a field in a group or a signature field.</summary>
-    public bool? ForAnyone { get; init; }
+    /// <summary>Who fills it in; <see cref="PdfErrorCode.InvalidInput"/> beside <see cref="GroupId"/> or a group clear, and for anyone on a signature field.</summary>
+    public FormFieldAssignment? Assignment { get; init; }
+    /// <summary>What it shows while it is empty, 1 to 256 characters.</summary>
+    public string? Placeholder { get; init; }
+    /// <summary>Whether a push button is an image field.</summary>
+    public bool? TakesImage { get; init; }
     /// <summary>The optional members to clear.</summary>
     public IReadOnlyList<FormFieldPatchKey>? Clear { get; init; }
 }
@@ -684,9 +853,10 @@ public abstract record FormEvent
     /// <summary>The form was re-read from the engine.</summary>
     public sealed record Resynced : FormEvent;
 
-    /// <summary>The group fields placed with a tool go in changed.</summary>
-    /// <param name="GroupId">The group now, or <see langword="null"/> for none.</param>
-    public sealed record DesignGroupChanged(string? GroupId) : FormEvent;
+    /// <summary>Who fields placed with a tool are for changed.</summary>
+    /// <param name="GroupId">The group now, the shorthand of <paramref name="Assignment"/>, or <see langword="null"/> for none.</param>
+    /// <param name="Assignment">Who they are for now.</param>
+    public sealed record DesignGroupChanged(string? GroupId, FormFieldAssignment Assignment) : FormEvent;
 
     /// <summary>Who the document's groups are changed.</summary>
     /// <param name="Groups">The groups as <see cref="FormCapability.GetGroupsAsync"/> gives them now.</param>

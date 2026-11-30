@@ -1121,7 +1121,9 @@ EmbedPDF.AnnotationInfo.Line.get -> EmbedPDF.AnnotationLineDetails?
 EmbedPDF.AnnotationInfo.Link.get -> EmbedPDF.AnnotationLinkDetails?
 EmbedPDF.AnnotationInfo.ModifiedAt.get -> System.DateTimeOffset?
 EmbedPDF.AnnotationInfo.Note.get -> EmbedPDF.AnnotationNoteDetails?
+EmbedPDF.AnnotationInfo.Outline.get -> EmbedPDF.RecordOutline?
 EmbedPDF.AnnotationInfo.Page.get -> EmbedPDF.PageRef
+EmbedPDF.AnnotationInfo.Placeholder.get -> EmbedPDF.RecordPlaceholder?
 EmbedPDF.AnnotationInfo.Polygon.get -> EmbedPDF.AnnotationPolygonDetails?
 EmbedPDF.AnnotationInfo.Polyline.get -> EmbedPDF.AnnotationPolylineDetails?
 EmbedPDF.AnnotationInfo.RawCreatedAt.get -> string?
@@ -2540,7 +2542,9 @@ EmbedPDF.FormCapability
 EmbedPDF.FormCapability.ActivateAsync(EmbedPDF.AnnotationRef! widget, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<EmbedPDF.FormActivationResult!>!
 EmbedPDF.FormCapability.AddWidgetAsync(EmbedPDF.FormFieldRef! field, EmbedPDF.FormWidgetPlacement! placement, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<EmbedPDF.FormWidgetAdded!>!
 EmbedPDF.FormCapability.AddWidgetAsync(EmbedPDF.FormFieldRef! field, string! placementJson, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<EmbedPDF.FormWidgetAdded!>!
+EmbedPDF.FormCapability.AssignAsync(System.Collections.Generic.IEnumerable<EmbedPDF.FormFieldRef!>! fields, EmbedPDF.FormFieldAssignment! assignment, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<EmbedPDF.FormField!>!>!
 EmbedPDF.FormCapability.AttachFocusTargetAsync(EmbedPDF.AnnotationRef! widget, EmbedPDF.IFormFocusTarget! target, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<EmbedPDF.Registration!>!
+EmbedPDF.FormCapability.CanAssignAsync(EmbedPDF.FormFieldAssignment! assignment, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
 EmbedPDF.FormCapability.CanDesignAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
 EmbedPDF.FormCapability.CanFillAsync(EmbedPDF.FormFieldRef! field, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
 EmbedPDF.FormCapability.CanReadAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
@@ -2559,6 +2563,7 @@ EmbedPDF.FormCapability.ExportAsync(System.Collections.Generic.IEnumerable<Embed
 EmbedPDF.FormCapability.ExportValuesAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<string!>!
 EmbedPDF.FormCapability.FocusAsync(EmbedPDF.FormFieldRef! field, EmbedPDF.FormFocusOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
 EmbedPDF.FormCapability.FocusNextAsync(EmbedPDF.FormFocusNextOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
+EmbedPDF.FormCapability.GetDesignAssignmentAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<EmbedPDF.FormFieldAssignment!>!
 EmbedPDF.FormCapability.GetDesignGroupAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<string?>!
 EmbedPDF.FormCapability.GetFieldAsync(EmbedPDF.FormFieldRef! field, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<EmbedPDF.FormField?>!
 EmbedPDF.FormCapability.GetFieldForWidgetAsync(EmbedPDF.AnnotationRef! widget, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<EmbedPDF.FormField?>!
@@ -2567,7 +2572,9 @@ EmbedPDF.FormCapability.GetFieldsAsync(EmbedPDF.FormFilter? filter = null, Syste
 EmbedPDF.FormCapability.GetFillItemsAsync(EmbedPDF.PageRef page, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<EmbedPDF.FormFillItem!>!>!
 EmbedPDF.FormCapability.GetFocusedFieldAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<EmbedPDF.FormField?>!
 EmbedPDF.FormCapability.GetGroupsAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<EmbedPDF.FormGroup!>!>!
+EmbedPDF.FormCapability.GetLayerModeAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<EmbedPDF.FormLayerMode>!
 EmbedPDF.FormCapability.GetPageBoxAsync(EmbedPDF.PageRef page, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<EmbedPDF.PdfRect?>!
+EmbedPDF.FormCapability.GetPurposesAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<EmbedPDF.FormPurpose!>!>!
 EmbedPDF.FormCapability.GetSelectedFieldAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<EmbedPDF.FormField?>!
 EmbedPDF.FormCapability.GetSelectedFieldsAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<EmbedPDF.FormField!>!>!
 EmbedPDF.FormCapability.GetSettingsAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<EmbedPDF.FormSettings!>!
@@ -2580,11 +2587,13 @@ EmbedPDF.FormCapability.GetWidgetAtAsync(EmbedPDF.PageRef page, EmbedPDF.PdfPoin
 EmbedPDF.FormCapability.GetWidgetsAsync(EmbedPDF.FormFieldRef! field, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<EmbedPDF.FormWidgetRecord!>!>!
 EmbedPDF.FormCapability.ImportAsync(string! bundleJson, string! optionsJson = "{}", System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<EmbedPDF.FormImportResult!>!
 EmbedPDF.FormCapability.ImportValuesAsync(string! valuesJson, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<EmbedPDF.FormBatchResult!>!
+EmbedPDF.FormCapability.IsDesigningAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
 EmbedPDF.FormCapability.IsWidgetFocusedAsync(EmbedPDF.AnnotationRef! widget, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
 EmbedPDF.FormCapability.MoveInGroupAsync(EmbedPDF.AnnotationRef! widget, bool backward = false, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
 EmbedPDF.FormCapability.MoveToGroupAsync(System.Collections.Generic.IEnumerable<EmbedPDF.FormFieldRef!>! fields, string? groupId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<EmbedPDF.FormField!>!>!
 EmbedPDF.FormCapability.NotifyWidgetEventAsync(EmbedPDF.FormFieldRef! field, EmbedPDF.AnnotationRef! widget, EmbedPDF.FormWidgetEvent widgetEvent, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
 EmbedPDF.FormCapability.ObserveEvents(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Collections.Generic.IAsyncEnumerable<EmbedPDF.FormEvent!>!
+EmbedPDF.FormCapability.PrefillAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<EmbedPDF.FormPrefillResult!>!
 EmbedPDF.FormCapability.RefreshAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
 EmbedPDF.FormCapability.RemoveWidgetAsync(EmbedPDF.AnnotationRef! widget, EmbedPDF.FormFieldRef! field, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<EmbedPDF.FormField!>!
 EmbedPDF.FormCapability.ReorderCalculationsAsync(System.Collections.Generic.IEnumerable<EmbedPDF.FormFieldRef!>! fields, EmbedPDF.FormCalculationPosition! position, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<EmbedPDF.FormFieldRef?>!>!
@@ -2592,7 +2601,9 @@ EmbedPDF.FormCapability.RepairAsync(bool bakeAppearances = false, System.Threadi
 EmbedPDF.FormCapability.ResetAsync(System.Collections.Generic.IEnumerable<EmbedPDF.FormFieldRef!>? fields = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<EmbedPDF.FormField!>!>!
 EmbedPDF.FormCapability.ResetSettingsAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
 EmbedPDF.FormCapability.SetButtonImageAsync(EmbedPDF.FormFieldRef! field, System.ReadOnlyMemory<byte>? image, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<EmbedPDF.FormFieldUpdateResult!>!
+EmbedPDF.FormCapability.SetDesignAssignmentAsync(EmbedPDF.FormFieldAssignment! assignment, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
 EmbedPDF.FormCapability.SetDesignGroupAsync(string? groupId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+EmbedPDF.FormCapability.SetFieldImageAsync(EmbedPDF.FormFieldRef! field, System.ReadOnlyMemory<byte>? image, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<EmbedPDF.FormField!>!
 EmbedPDF.FormCapability.SetGroupsAsync(System.Collections.Generic.IEnumerable<EmbedPDF.FormGroupInput!>! groups, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
 EmbedPDF.FormCapability.SetValueAsync(EmbedPDF.FormFieldRef! field, EmbedPDF.FormValueInput! value, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<EmbedPDF.FormSetValueResult!>!
 EmbedPDF.FormCapability.SetValuesAsync(System.Collections.Generic.IEnumerable<EmbedPDF.FormValueEntry!>! entries, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<EmbedPDF.FormBatchResult!>!
@@ -2601,6 +2612,7 @@ EmbedPDF.FormCapability.UpdateAsync(EmbedPDF.FormFieldRef! field, string! patchJ
 EmbedPDF.FormCapability.UpdateSettingsAsync(EmbedPDF.FormSettingsPatch! patch, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
 EmbedPDF.FormCapability.UpdateWidgetAsync(EmbedPDF.AnnotationRef! widget, string! patchJson, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<EmbedPDF.FormWidgetRecord!>!
 EmbedPDF.FormCapability.ValidateAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<EmbedPDF.FormValidationResult!>!
+EmbedPDF.FormCapability.ValidateValuesAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<EmbedPDF.FormValuesValidation!>!
 EmbedPDF.FormChoiceOption
 EmbedPDF.FormChoiceOption.<Clone>$() -> EmbedPDF.FormChoiceOption!
 EmbedPDF.FormChoiceOption.Deconstruct(out string! Label, out string! Value, out bool Selected) -> void
@@ -2647,6 +2659,8 @@ EmbedPDF.FormConfig.Validation.get -> EmbedPDF.FormValidation?
 EmbedPDF.FormConfig.Validation.init -> void
 EmbedPDF.FormCreateFieldInput
 EmbedPDF.FormCreateFieldInput.<Clone>$() -> EmbedPDF.FormCreateFieldInput!
+EmbedPDF.FormCreateFieldInput.Assignment.get -> EmbedPDF.FormFieldAssignment?
+EmbedPDF.FormCreateFieldInput.Assignment.init -> void
 EmbedPDF.FormCreateFieldInput.Bounds.get -> EmbedPDF.PdfRect
 EmbedPDF.FormCreateFieldInput.Bounds.init -> void
 EmbedPDF.FormCreateFieldInput.Deconstruct(out EmbedPDF.FormFieldFamily Family, out string! Name, out EmbedPDF.PageRef Page, out EmbedPDF.PdfRect Bounds) -> void
@@ -2655,8 +2669,6 @@ EmbedPDF.FormCreateFieldInput.ExportValue.get -> string?
 EmbedPDF.FormCreateFieldInput.ExportValue.init -> void
 EmbedPDF.FormCreateFieldInput.Family.get -> EmbedPDF.FormFieldFamily
 EmbedPDF.FormCreateFieldInput.Family.init -> void
-EmbedPDF.FormCreateFieldInput.ForAnyone.get -> bool?
-EmbedPDF.FormCreateFieldInput.ForAnyone.init -> void
 EmbedPDF.FormCreateFieldInput.FormCreateFieldInput(EmbedPDF.FormFieldFamily Family, string! Name, EmbedPDF.PageRef Page, EmbedPDF.PdfRect Bounds) -> void
 EmbedPDF.FormCreateFieldInput.Format.get -> EmbedPDF.FormFieldFormat?
 EmbedPDF.FormCreateFieldInput.Format.init -> void
@@ -2670,8 +2682,12 @@ EmbedPDF.FormCreateFieldInput.Options.get -> System.Collections.Generic.IReadOnl
 EmbedPDF.FormCreateFieldInput.Options.init -> void
 EmbedPDF.FormCreateFieldInput.Page.get -> EmbedPDF.PageRef
 EmbedPDF.FormCreateFieldInput.Page.init -> void
+EmbedPDF.FormCreateFieldInput.Placeholder.get -> string?
+EmbedPDF.FormCreateFieldInput.Placeholder.init -> void
 EmbedPDF.FormCreateFieldInput.Purpose.get -> string?
 EmbedPDF.FormCreateFieldInput.Purpose.init -> void
+EmbedPDF.FormCreateFieldInput.TakesImage.get -> bool?
+EmbedPDF.FormCreateFieldInput.TakesImage.init -> void
 EmbedPDF.FormDuplicateOptions
 EmbedPDF.FormDuplicateOptions.<Clone>$() -> EmbedPDF.FormDuplicateOptions!
 EmbedPDF.FormDuplicateOptions.Equals(EmbedPDF.FormDuplicateOptions? other) -> bool
@@ -2697,8 +2713,10 @@ EmbedPDF.FormDuplicateResult.WidgetsJson.get -> string!
 EmbedPDF.FormDuplicateResult.WidgetsJson.init -> void
 EmbedPDF.FormEvent
 EmbedPDF.FormEvent.DesignGroupChanged
-EmbedPDF.FormEvent.DesignGroupChanged.Deconstruct(out string? GroupId) -> void
-EmbedPDF.FormEvent.DesignGroupChanged.DesignGroupChanged(string? GroupId) -> void
+EmbedPDF.FormEvent.DesignGroupChanged.Assignment.get -> EmbedPDF.FormFieldAssignment!
+EmbedPDF.FormEvent.DesignGroupChanged.Assignment.init -> void
+EmbedPDF.FormEvent.DesignGroupChanged.Deconstruct(out string? GroupId, out EmbedPDF.FormFieldAssignment! Assignment) -> void
+EmbedPDF.FormEvent.DesignGroupChanged.DesignGroupChanged(string? GroupId, EmbedPDF.FormFieldAssignment! Assignment) -> void
 EmbedPDF.FormEvent.DesignGroupChanged.Equals(EmbedPDF.FormEvent.DesignGroupChanged? other) -> bool
 EmbedPDF.FormEvent.DesignGroupChanged.GroupId.get -> string?
 EmbedPDF.FormEvent.DesignGroupChanged.GroupId.init -> void
@@ -2764,7 +2782,9 @@ EmbedPDF.FormField
 EmbedPDF.FormField.<Clone>$() -> EmbedPDF.FormField!
 EmbedPDF.FormField.AlternateName.get -> string?
 EmbedPDF.FormField.AlternateName.init -> void
-EmbedPDF.FormField.Deconstruct(out EmbedPDF.FormFieldRef! FieldRef, out string! Name, out EmbedPDF.FormFieldFamily Family, out bool Recovered, out bool ReadOnly, out bool Required, out bool NoExport, out string? AlternateName, out string? MappingName, out string? GroupId, out bool ForAnyone, out string? Purpose, out EmbedPDF.FormFieldFormat? Format, out EmbedPDF.FormFieldDetail! Detail, out System.Collections.Generic.IReadOnlyList<EmbedPDF.FormWidget!>! Widgets, out string! FieldsJson) -> void
+EmbedPDF.FormField.Assignment.get -> EmbedPDF.FormFieldAssignment!
+EmbedPDF.FormField.Assignment.init -> void
+EmbedPDF.FormField.Deconstruct(out EmbedPDF.FormFieldRef! FieldRef, out string! Name, out EmbedPDF.FormFieldFamily Family, out bool Recovered, out bool ReadOnly, out bool Required, out bool NoExport, out string? AlternateName, out string? MappingName, out string? GroupId, out EmbedPDF.FormFieldAssignment! Assignment, out string? Placeholder, out EmbedPDF.FormFieldSignatureLock? LockedBy, out string? Purpose, out EmbedPDF.FormFieldFormat? Format, out EmbedPDF.FormFieldDetail! Detail, out System.Collections.Generic.IReadOnlyList<EmbedPDF.FormWidget!>! Widgets, out string! FieldsJson) -> void
 EmbedPDF.FormField.Detail.get -> EmbedPDF.FormFieldDetail!
 EmbedPDF.FormField.Detail.init -> void
 EmbedPDF.FormField.Equals(EmbedPDF.FormField? other) -> bool
@@ -2774,19 +2794,21 @@ EmbedPDF.FormField.FieldRef.get -> EmbedPDF.FormFieldRef!
 EmbedPDF.FormField.FieldRef.init -> void
 EmbedPDF.FormField.FieldsJson.get -> string!
 EmbedPDF.FormField.FieldsJson.init -> void
-EmbedPDF.FormField.ForAnyone.get -> bool
-EmbedPDF.FormField.ForAnyone.init -> void
-EmbedPDF.FormField.FormField(EmbedPDF.FormFieldRef! FieldRef, string! Name, EmbedPDF.FormFieldFamily Family, bool Recovered, bool ReadOnly, bool Required, bool NoExport, string? AlternateName, string? MappingName, string? GroupId, bool ForAnyone, string? Purpose, EmbedPDF.FormFieldFormat? Format, EmbedPDF.FormFieldDetail! Detail, System.Collections.Generic.IReadOnlyList<EmbedPDF.FormWidget!>! Widgets, string! FieldsJson) -> void
+EmbedPDF.FormField.FormField(EmbedPDF.FormFieldRef! FieldRef, string! Name, EmbedPDF.FormFieldFamily Family, bool Recovered, bool ReadOnly, bool Required, bool NoExport, string? AlternateName, string? MappingName, string? GroupId, EmbedPDF.FormFieldAssignment! Assignment, string? Placeholder, EmbedPDF.FormFieldSignatureLock? LockedBy, string? Purpose, EmbedPDF.FormFieldFormat? Format, EmbedPDF.FormFieldDetail! Detail, System.Collections.Generic.IReadOnlyList<EmbedPDF.FormWidget!>! Widgets, string! FieldsJson) -> void
 EmbedPDF.FormField.Format.get -> EmbedPDF.FormFieldFormat?
 EmbedPDF.FormField.Format.init -> void
 EmbedPDF.FormField.GroupId.get -> string?
 EmbedPDF.FormField.GroupId.init -> void
+EmbedPDF.FormField.LockedBy.get -> EmbedPDF.FormFieldSignatureLock?
+EmbedPDF.FormField.LockedBy.init -> void
 EmbedPDF.FormField.MappingName.get -> string?
 EmbedPDF.FormField.MappingName.init -> void
 EmbedPDF.FormField.Name.get -> string!
 EmbedPDF.FormField.Name.init -> void
 EmbedPDF.FormField.NoExport.get -> bool
 EmbedPDF.FormField.NoExport.init -> void
+EmbedPDF.FormField.Placeholder.get -> string?
+EmbedPDF.FormField.Placeholder.init -> void
 EmbedPDF.FormField.Purpose.get -> string?
 EmbedPDF.FormField.Purpose.init -> void
 EmbedPDF.FormField.ReadOnly.get -> bool
@@ -2797,6 +2819,20 @@ EmbedPDF.FormField.Required.get -> bool
 EmbedPDF.FormField.Required.init -> void
 EmbedPDF.FormField.Widgets.get -> System.Collections.Generic.IReadOnlyList<EmbedPDF.FormWidget!>!
 EmbedPDF.FormField.Widgets.init -> void
+EmbedPDF.FormFieldAssignment
+EmbedPDF.FormFieldAssignment.Anyone
+EmbedPDF.FormFieldAssignment.Anyone.Anyone() -> void
+EmbedPDF.FormFieldAssignment.Anyone.Equals(EmbedPDF.FormFieldAssignment.Anyone? other) -> bool
+EmbedPDF.FormFieldAssignment.FormFieldAssignment(EmbedPDF.FormFieldAssignment! original) -> void
+EmbedPDF.FormFieldAssignment.Group
+EmbedPDF.FormFieldAssignment.Group.Deconstruct(out string! GroupId) -> void
+EmbedPDF.FormFieldAssignment.Group.Equals(EmbedPDF.FormFieldAssignment.Group? other) -> bool
+EmbedPDF.FormFieldAssignment.Group.Group(string! GroupId) -> void
+EmbedPDF.FormFieldAssignment.Group.GroupId.get -> string!
+EmbedPDF.FormFieldAssignment.Group.GroupId.init -> void
+EmbedPDF.FormFieldAssignment.Unassigned
+EmbedPDF.FormFieldAssignment.Unassigned.Equals(EmbedPDF.FormFieldAssignment.Unassigned? other) -> bool
+EmbedPDF.FormFieldAssignment.Unassigned.Unassigned() -> void
 EmbedPDF.FormFieldDetail
 EmbedPDF.FormFieldDetail.Checkbox
 EmbedPDF.FormFieldDetail.Checkbox.Checkbox(bool Checked, string! ExportValue) -> void
@@ -2830,11 +2866,13 @@ EmbedPDF.FormFieldDetail.Listbox.Options.init -> void
 EmbedPDF.FormFieldDetail.Listbox.SelectedValues.get -> System.Collections.Generic.IReadOnlyList<string!>!
 EmbedPDF.FormFieldDetail.Listbox.SelectedValues.init -> void
 EmbedPDF.FormFieldDetail.Pushbutton
-EmbedPDF.FormFieldDetail.Pushbutton.Deconstruct(out bool HasImage) -> void
+EmbedPDF.FormFieldDetail.Pushbutton.Deconstruct(out bool HasImage, out bool TakesImage) -> void
 EmbedPDF.FormFieldDetail.Pushbutton.Equals(EmbedPDF.FormFieldDetail.Pushbutton? other) -> bool
 EmbedPDF.FormFieldDetail.Pushbutton.HasImage.get -> bool
 EmbedPDF.FormFieldDetail.Pushbutton.HasImage.init -> void
-EmbedPDF.FormFieldDetail.Pushbutton.Pushbutton(bool HasImage) -> void
+EmbedPDF.FormFieldDetail.Pushbutton.Pushbutton(bool HasImage, bool TakesImage) -> void
+EmbedPDF.FormFieldDetail.Pushbutton.TakesImage.get -> bool
+EmbedPDF.FormFieldDetail.Pushbutton.TakesImage.init -> void
 EmbedPDF.FormFieldDetail.Radio
 EmbedPDF.FormFieldDetail.Radio.Deconstruct(out string! Value, out bool RadiosInUnison, out bool NoToggleToOff) -> void
 EmbedPDF.FormFieldDetail.Radio.Equals(EmbedPDF.FormFieldDetail.Radio? other) -> bool
@@ -2899,6 +2937,9 @@ EmbedPDF.FormFieldFormat.Time.Equals(EmbedPDF.FormFieldFormat.Time? other) -> bo
 EmbedPDF.FormFieldFormat.Time.Pattern.get -> string!
 EmbedPDF.FormFieldFormat.Time.Pattern.init -> void
 EmbedPDF.FormFieldFormat.Time.Time(string! Pattern) -> void
+EmbedPDF.FormFieldLockSource
+EmbedPDF.FormFieldLockSource.FieldMdp = 0 -> EmbedPDF.FormFieldLockSource
+EmbedPDF.FormFieldLockSource.Lock = 1 -> EmbedPDF.FormFieldLockSource
 EmbedPDF.FormFieldPanelSettings
 EmbedPDF.FormFieldPanelSettings.<Clone>$() -> EmbedPDF.FormFieldPanelSettings!
 EmbedPDF.FormFieldPanelSettings.Deconstruct(out System.Collections.Generic.IReadOnlyList<EmbedPDF.FormSettingProperty!>! Properties, out string! ValuesJson) -> void
@@ -2912,13 +2953,13 @@ EmbedPDF.FormFieldPatch
 EmbedPDF.FormFieldPatch.<Clone>$() -> EmbedPDF.FormFieldPatch!
 EmbedPDF.FormFieldPatch.AlternateName.get -> string?
 EmbedPDF.FormFieldPatch.AlternateName.init -> void
+EmbedPDF.FormFieldPatch.Assignment.get -> EmbedPDF.FormFieldAssignment?
+EmbedPDF.FormFieldPatch.Assignment.init -> void
 EmbedPDF.FormFieldPatch.Clear.get -> System.Collections.Generic.IReadOnlyList<EmbedPDF.FormFieldPatchKey>?
 EmbedPDF.FormFieldPatch.Clear.init -> void
 EmbedPDF.FormFieldPatch.DefaultValue.get -> string?
 EmbedPDF.FormFieldPatch.DefaultValue.init -> void
 EmbedPDF.FormFieldPatch.Equals(EmbedPDF.FormFieldPatch? other) -> bool
-EmbedPDF.FormFieldPatch.ForAnyone.get -> bool?
-EmbedPDF.FormFieldPatch.ForAnyone.init -> void
 EmbedPDF.FormFieldPatch.FormFieldPatch() -> void
 EmbedPDF.FormFieldPatch.Format.get -> EmbedPDF.FormFieldFormat?
 EmbedPDF.FormFieldPatch.Format.init -> void
@@ -2934,12 +2975,16 @@ EmbedPDF.FormFieldPatch.NoExport.get -> bool?
 EmbedPDF.FormFieldPatch.NoExport.init -> void
 EmbedPDF.FormFieldPatch.Options.get -> System.Collections.Generic.IReadOnlyList<EmbedPDF.FormChoiceOptionInput!>?
 EmbedPDF.FormFieldPatch.Options.init -> void
+EmbedPDF.FormFieldPatch.Placeholder.get -> string?
+EmbedPDF.FormFieldPatch.Placeholder.init -> void
 EmbedPDF.FormFieldPatch.Purpose.get -> string?
 EmbedPDF.FormFieldPatch.Purpose.init -> void
 EmbedPDF.FormFieldPatch.ReadOnly.get -> bool?
 EmbedPDF.FormFieldPatch.ReadOnly.init -> void
 EmbedPDF.FormFieldPatch.Required.get -> bool?
 EmbedPDF.FormFieldPatch.Required.init -> void
+EmbedPDF.FormFieldPatch.TakesImage.get -> bool?
+EmbedPDF.FormFieldPatch.TakesImage.init -> void
 EmbedPDF.FormFieldPatchKey
 EmbedPDF.FormFieldPatchKey.AlternateName = 0 -> EmbedPDF.FormFieldPatchKey
 EmbedPDF.FormFieldPatchKey.DefaultValue = 2 -> EmbedPDF.FormFieldPatchKey
@@ -2947,6 +2992,7 @@ EmbedPDF.FormFieldPatchKey.Format = 5 -> EmbedPDF.FormFieldPatchKey
 EmbedPDF.FormFieldPatchKey.GroupId = 6 -> EmbedPDF.FormFieldPatchKey
 EmbedPDF.FormFieldPatchKey.MappingName = 1 -> EmbedPDF.FormFieldPatchKey
 EmbedPDF.FormFieldPatchKey.MaxLength = 3 -> EmbedPDF.FormFieldPatchKey
+EmbedPDF.FormFieldPatchKey.Placeholder = 7 -> EmbedPDF.FormFieldPatchKey
 EmbedPDF.FormFieldPatchKey.Purpose = 4 -> EmbedPDF.FormFieldPatchKey
 EmbedPDF.FormFieldRef
 EmbedPDF.FormFieldRef.FormFieldRef(EmbedPDF.FormFieldRef! original) -> void
@@ -2964,31 +3010,62 @@ EmbedPDF.FormFieldRef.ObjectNumber.FieldObjectNumber.init -> void
 EmbedPDF.FormFieldRef.ObjectNumber.ObjectNumber(int FieldObjectNumber) -> void
 EmbedPDF.FormFieldSettings
 EmbedPDF.FormFieldSettings.<Clone>$() -> EmbedPDF.FormFieldSettings!
+EmbedPDF.FormFieldSettings.AnyoneTintColor.get -> string?
+EmbedPDF.FormFieldSettings.AnyoneTintColor.init -> void
 EmbedPDF.FormFieldSettings.Background.get -> string!
 EmbedPDF.FormFieldSettings.Background.init -> void
 EmbedPDF.FormFieldSettings.Border.get -> string?
 EmbedPDF.FormFieldSettings.Border.init -> void
 EmbedPDF.FormFieldSettings.Color.get -> string!
 EmbedPDF.FormFieldSettings.Color.init -> void
-EmbedPDF.FormFieldSettings.Deconstruct(out string? Border, out string! Background, out string! Color, out double Tint) -> void
+EmbedPDF.FormFieldSettings.Deconstruct(out string? Border, out string! Background, out string! Color, out double Tint, out string? TintColor, out string? AnyoneTintColor, out string! Placeholder, out string? Required) -> void
 EmbedPDF.FormFieldSettings.Equals(EmbedPDF.FormFieldSettings? other) -> bool
-EmbedPDF.FormFieldSettings.FormFieldSettings(string? Border, string! Background, string! Color, double Tint) -> void
+EmbedPDF.FormFieldSettings.FormFieldSettings(string? Border, string! Background, string! Color, double Tint, string? TintColor, string? AnyoneTintColor, string! Placeholder, string? Required) -> void
+EmbedPDF.FormFieldSettings.Placeholder.get -> string!
+EmbedPDF.FormFieldSettings.Placeholder.init -> void
+EmbedPDF.FormFieldSettings.Required.get -> string?
+EmbedPDF.FormFieldSettings.Required.init -> void
 EmbedPDF.FormFieldSettings.Tint.get -> double
 EmbedPDF.FormFieldSettings.Tint.init -> void
+EmbedPDF.FormFieldSettings.TintColor.get -> string?
+EmbedPDF.FormFieldSettings.TintColor.init -> void
 EmbedPDF.FormFieldSettingsPatch
 EmbedPDF.FormFieldSettingsPatch.<Clone>$() -> EmbedPDF.FormFieldSettingsPatch!
+EmbedPDF.FormFieldSettingsPatch.AnyoneTintColor.get -> string?
+EmbedPDF.FormFieldSettingsPatch.AnyoneTintColor.init -> void
 EmbedPDF.FormFieldSettingsPatch.Background.get -> string?
 EmbedPDF.FormFieldSettingsPatch.Background.init -> void
 EmbedPDF.FormFieldSettingsPatch.Border.get -> string?
 EmbedPDF.FormFieldSettingsPatch.Border.init -> void
+EmbedPDF.FormFieldSettingsPatch.ClearAnyoneTintColor.get -> bool
+EmbedPDF.FormFieldSettingsPatch.ClearAnyoneTintColor.init -> void
 EmbedPDF.FormFieldSettingsPatch.ClearBorder.get -> bool
 EmbedPDF.FormFieldSettingsPatch.ClearBorder.init -> void
+EmbedPDF.FormFieldSettingsPatch.ClearRequired.get -> bool
+EmbedPDF.FormFieldSettingsPatch.ClearRequired.init -> void
+EmbedPDF.FormFieldSettingsPatch.ClearTintColor.get -> bool
+EmbedPDF.FormFieldSettingsPatch.ClearTintColor.init -> void
 EmbedPDF.FormFieldSettingsPatch.Color.get -> string?
 EmbedPDF.FormFieldSettingsPatch.Color.init -> void
 EmbedPDF.FormFieldSettingsPatch.Equals(EmbedPDF.FormFieldSettingsPatch? other) -> bool
 EmbedPDF.FormFieldSettingsPatch.FormFieldSettingsPatch() -> void
+EmbedPDF.FormFieldSettingsPatch.Placeholder.get -> string?
+EmbedPDF.FormFieldSettingsPatch.Placeholder.init -> void
+EmbedPDF.FormFieldSettingsPatch.Required.get -> string?
+EmbedPDF.FormFieldSettingsPatch.Required.init -> void
 EmbedPDF.FormFieldSettingsPatch.Tint.get -> double?
 EmbedPDF.FormFieldSettingsPatch.Tint.init -> void
+EmbedPDF.FormFieldSettingsPatch.TintColor.get -> string?
+EmbedPDF.FormFieldSettingsPatch.TintColor.init -> void
+EmbedPDF.FormFieldSignatureLock
+EmbedPDF.FormFieldSignatureLock.<Clone>$() -> EmbedPDF.FormFieldSignatureLock!
+EmbedPDF.FormFieldSignatureLock.Deconstruct(out int SignatureIndex, out EmbedPDF.FormFieldLockSource Source) -> void
+EmbedPDF.FormFieldSignatureLock.Equals(EmbedPDF.FormFieldSignatureLock? other) -> bool
+EmbedPDF.FormFieldSignatureLock.FormFieldSignatureLock(int SignatureIndex, EmbedPDF.FormFieldLockSource Source) -> void
+EmbedPDF.FormFieldSignatureLock.SignatureIndex.get -> int
+EmbedPDF.FormFieldSignatureLock.SignatureIndex.init -> void
+EmbedPDF.FormFieldSignatureLock.Source.get -> EmbedPDF.FormFieldLockSource
+EmbedPDF.FormFieldSignatureLock.Source.init -> void
 EmbedPDF.FormFieldUpdateResult
 EmbedPDF.FormFieldUpdateResult.<Clone>$() -> EmbedPDF.FormFieldUpdateResult!
 EmbedPDF.FormFieldUpdateResult.Deconstruct(out EmbedPDF.FormField! Field, out System.Collections.Generic.IReadOnlyList<EmbedPDF.FormWidgetRecord!>! Widgets) -> void
@@ -3017,6 +3094,12 @@ EmbedPDF.FormFillControl.Choice.Options.init -> void
 EmbedPDF.FormFillControl.Choice.Selected.get -> System.Collections.Generic.IReadOnlyList<string!>!
 EmbedPDF.FormFillControl.Choice.Selected.init -> void
 EmbedPDF.FormFillControl.FormFillControl(EmbedPDF.FormFillControl! original) -> void
+EmbedPDF.FormFillControl.Image
+EmbedPDF.FormFillControl.Image.Deconstruct(out bool HasImage) -> void
+EmbedPDF.FormFillControl.Image.Equals(EmbedPDF.FormFillControl.Image? other) -> bool
+EmbedPDF.FormFillControl.Image.HasImage.get -> bool
+EmbedPDF.FormFillControl.Image.HasImage.init -> void
+EmbedPDF.FormFillControl.Image.Image(bool HasImage) -> void
 EmbedPDF.FormFillControl.Signature
 EmbedPDF.FormFillControl.Signature.Deconstruct(out bool Signed) -> void
 EmbedPDF.FormFillControl.Signature.Equals(EmbedPDF.FormFillControl.Signature? other) -> bool
@@ -3057,13 +3140,15 @@ EmbedPDF.FormFillItem.AnnotObjectNumber.get -> int
 EmbedPDF.FormFillItem.AnnotObjectNumber.init -> void
 EmbedPDF.FormFillItem.AnnotationRef.get -> EmbedPDF.AnnotationRef?
 EmbedPDF.FormFillItem.AnnotationRef.init -> void
+EmbedPDF.FormFillItem.Assignment.get -> EmbedPDF.FormFieldAssignment!
+EmbedPDF.FormFillItem.Assignment.init -> void
 EmbedPDF.FormFillItem.Bounds.get -> EmbedPDF.PdfRect
 EmbedPDF.FormFillItem.Bounds.init -> void
 EmbedPDF.FormFillItem.CanFill.get -> bool
 EmbedPDF.FormFillItem.CanFill.init -> void
 EmbedPDF.FormFillItem.Control.get -> EmbedPDF.FormFillControl!
 EmbedPDF.FormFillItem.Control.init -> void
-EmbedPDF.FormFillItem.Deconstruct(out EmbedPDF.FormFieldRef! FieldRef, out int AnnotObjectNumber, out EmbedPDF.AnnotationRef? AnnotationRef, out EmbedPDF.PdfRect Bounds, out EmbedPDF.PdfRect Frame, out double Rotation, out string? GroupId, out bool CanFill, out bool Required, out bool Empty, out EmbedPDF.RecordAccent? Accent, out string! LookJson, out bool Disabled, out string! Label, out EmbedPDF.FormFillControl! Control) -> void
+EmbedPDF.FormFillItem.Deconstruct(out EmbedPDF.FormFieldRef! FieldRef, out int AnnotObjectNumber, out EmbedPDF.AnnotationRef? AnnotationRef, out EmbedPDF.PdfRect Bounds, out EmbedPDF.PdfRect Frame, out double Rotation, out string? GroupId, out EmbedPDF.FormFieldAssignment! Assignment, out bool CanFill, out bool Yours, out bool Required, out bool Empty, out string? Purpose, out EmbedPDF.FormFieldFormat? Format, out string? Placeholder, out EmbedPDF.FormPlaceholderAlign PlaceholderAlign, out string? Hint, out EmbedPDF.RecordAccent? Accent, out string! LookJson, out bool Disabled, out string! Label, out EmbedPDF.FormFillControl! Control) -> void
 EmbedPDF.FormFillItem.Disabled.get -> bool
 EmbedPDF.FormFillItem.Disabled.init -> void
 EmbedPDF.FormFillItem.Empty.get -> bool
@@ -3071,19 +3156,31 @@ EmbedPDF.FormFillItem.Empty.init -> void
 EmbedPDF.FormFillItem.Equals(EmbedPDF.FormFillItem? other) -> bool
 EmbedPDF.FormFillItem.FieldRef.get -> EmbedPDF.FormFieldRef!
 EmbedPDF.FormFillItem.FieldRef.init -> void
-EmbedPDF.FormFillItem.FormFillItem(EmbedPDF.FormFieldRef! FieldRef, int AnnotObjectNumber, EmbedPDF.AnnotationRef? AnnotationRef, EmbedPDF.PdfRect Bounds, EmbedPDF.PdfRect Frame, double Rotation, string? GroupId, bool CanFill, bool Required, bool Empty, EmbedPDF.RecordAccent? Accent, string! LookJson, bool Disabled, string! Label, EmbedPDF.FormFillControl! Control) -> void
+EmbedPDF.FormFillItem.FormFillItem(EmbedPDF.FormFieldRef! FieldRef, int AnnotObjectNumber, EmbedPDF.AnnotationRef? AnnotationRef, EmbedPDF.PdfRect Bounds, EmbedPDF.PdfRect Frame, double Rotation, string? GroupId, EmbedPDF.FormFieldAssignment! Assignment, bool CanFill, bool Yours, bool Required, bool Empty, string? Purpose, EmbedPDF.FormFieldFormat? Format, string? Placeholder, EmbedPDF.FormPlaceholderAlign PlaceholderAlign, string? Hint, EmbedPDF.RecordAccent? Accent, string! LookJson, bool Disabled, string! Label, EmbedPDF.FormFillControl! Control) -> void
+EmbedPDF.FormFillItem.Format.get -> EmbedPDF.FormFieldFormat?
+EmbedPDF.FormFillItem.Format.init -> void
 EmbedPDF.FormFillItem.Frame.get -> EmbedPDF.PdfRect
 EmbedPDF.FormFillItem.Frame.init -> void
 EmbedPDF.FormFillItem.GroupId.get -> string?
 EmbedPDF.FormFillItem.GroupId.init -> void
+EmbedPDF.FormFillItem.Hint.get -> string?
+EmbedPDF.FormFillItem.Hint.init -> void
 EmbedPDF.FormFillItem.Label.get -> string!
 EmbedPDF.FormFillItem.Label.init -> void
 EmbedPDF.FormFillItem.LookJson.get -> string!
 EmbedPDF.FormFillItem.LookJson.init -> void
+EmbedPDF.FormFillItem.Placeholder.get -> string?
+EmbedPDF.FormFillItem.Placeholder.init -> void
+EmbedPDF.FormFillItem.PlaceholderAlign.get -> EmbedPDF.FormPlaceholderAlign
+EmbedPDF.FormFillItem.PlaceholderAlign.init -> void
+EmbedPDF.FormFillItem.Purpose.get -> string?
+EmbedPDF.FormFillItem.Purpose.init -> void
 EmbedPDF.FormFillItem.Required.get -> bool
 EmbedPDF.FormFillItem.Required.init -> void
 EmbedPDF.FormFillItem.Rotation.get -> double
 EmbedPDF.FormFillItem.Rotation.init -> void
+EmbedPDF.FormFillItem.Yours.get -> bool
+EmbedPDF.FormFillItem.Yours.init -> void
 EmbedPDF.FormFillable
 EmbedPDF.FormFillable.All
 EmbedPDF.FormFillable.All.All() -> void
@@ -3185,10 +3282,60 @@ EmbedPDF.FormImportResult.Fields.init -> void
 EmbedPDF.FormImportResult.FormImportResult(System.Collections.Generic.IReadOnlyList<EmbedPDF.FormField!>! Fields, string! RefMapJson, string! DroppedJson) -> void
 EmbedPDF.FormImportResult.RefMapJson.get -> string!
 EmbedPDF.FormImportResult.RefMapJson.init -> void
+EmbedPDF.FormInvalidValue
+EmbedPDF.FormInvalidValue.<Clone>$() -> EmbedPDF.FormInvalidValue!
+EmbedPDF.FormInvalidValue.Deconstruct(out EmbedPDF.FormField! Field, out string? Message) -> void
+EmbedPDF.FormInvalidValue.Equals(EmbedPDF.FormInvalidValue? other) -> bool
+EmbedPDF.FormInvalidValue.Field.get -> EmbedPDF.FormField!
+EmbedPDF.FormInvalidValue.Field.init -> void
+EmbedPDF.FormInvalidValue.FormInvalidValue(EmbedPDF.FormField! Field, string? Message) -> void
+EmbedPDF.FormInvalidValue.Message.get -> string?
+EmbedPDF.FormInvalidValue.Message.init -> void
 EmbedPDF.FormKind
 EmbedPDF.FormKind.Acroform = 1 -> EmbedPDF.FormKind
 EmbedPDF.FormKind.None = 0 -> EmbedPDF.FormKind
 EmbedPDF.FormKind.Xfa = 2 -> EmbedPDF.FormKind
+EmbedPDF.FormLayerMode
+EmbedPDF.FormLayerMode.Design = 1 -> EmbedPDF.FormLayerMode
+EmbedPDF.FormLayerMode.Fill = 0 -> EmbedPDF.FormLayerMode
+EmbedPDF.FormLayerMode.Show = 2 -> EmbedPDF.FormLayerMode
+EmbedPDF.FormPlaceholderAlign
+EmbedPDF.FormPlaceholderAlign.Center = 1 -> EmbedPDF.FormPlaceholderAlign
+EmbedPDF.FormPlaceholderAlign.Left = 0 -> EmbedPDF.FormPlaceholderAlign
+EmbedPDF.FormPlaceholderAlign.Right = 2 -> EmbedPDF.FormPlaceholderAlign
+EmbedPDF.FormPrefillResult
+EmbedPDF.FormPrefillResult.<Clone>$() -> EmbedPDF.FormPrefillResult!
+EmbedPDF.FormPrefillResult.Applied.get -> System.Collections.Generic.IReadOnlyList<EmbedPDF.FormFieldRef!>!
+EmbedPDF.FormPrefillResult.Applied.init -> void
+EmbedPDF.FormPrefillResult.Deconstruct(out System.Collections.Generic.IReadOnlyList<EmbedPDF.FormFieldRef!>! Applied, out System.Collections.Generic.IReadOnlyList<EmbedPDF.FormPrefillSkip!>! Skipped, out System.Collections.Generic.IReadOnlyList<EmbedPDF.FormBatchFailure!>! Failed) -> void
+EmbedPDF.FormPrefillResult.Equals(EmbedPDF.FormPrefillResult? other) -> bool
+EmbedPDF.FormPrefillResult.Failed.get -> System.Collections.Generic.IReadOnlyList<EmbedPDF.FormBatchFailure!>!
+EmbedPDF.FormPrefillResult.Failed.init -> void
+EmbedPDF.FormPrefillResult.FormPrefillResult(System.Collections.Generic.IReadOnlyList<EmbedPDF.FormFieldRef!>! Applied, System.Collections.Generic.IReadOnlyList<EmbedPDF.FormPrefillSkip!>! Skipped, System.Collections.Generic.IReadOnlyList<EmbedPDF.FormBatchFailure!>! Failed) -> void
+EmbedPDF.FormPrefillResult.Skipped.get -> System.Collections.Generic.IReadOnlyList<EmbedPDF.FormPrefillSkip!>!
+EmbedPDF.FormPrefillResult.Skipped.init -> void
+EmbedPDF.FormPrefillSkip
+EmbedPDF.FormPrefillSkip.<Clone>$() -> EmbedPDF.FormPrefillSkip!
+EmbedPDF.FormPrefillSkip.Deconstruct(out EmbedPDF.FormFieldRef! FieldRef, out EmbedPDF.FormPrefillSkipReason Reason) -> void
+EmbedPDF.FormPrefillSkip.Equals(EmbedPDF.FormPrefillSkip? other) -> bool
+EmbedPDF.FormPrefillSkip.FieldRef.get -> EmbedPDF.FormFieldRef!
+EmbedPDF.FormPrefillSkip.FieldRef.init -> void
+EmbedPDF.FormPrefillSkip.FormPrefillSkip(EmbedPDF.FormFieldRef! FieldRef, EmbedPDF.FormPrefillSkipReason Reason) -> void
+EmbedPDF.FormPrefillSkip.Reason.get -> EmbedPDF.FormPrefillSkipReason
+EmbedPDF.FormPrefillSkip.Reason.init -> void
+EmbedPDF.FormPrefillSkipReason
+EmbedPDF.FormPrefillSkipReason.Filled = 0 -> EmbedPDF.FormPrefillSkipReason
+EmbedPDF.FormPrefillSkipReason.ForAnyone = 2 -> EmbedPDF.FormPrefillSkipReason
+EmbedPDF.FormPrefillSkipReason.NoValue = 1 -> EmbedPDF.FormPrefillSkipReason
+EmbedPDF.FormPurpose
+EmbedPDF.FormPurpose.<Clone>$() -> EmbedPDF.FormPurpose!
+EmbedPDF.FormPurpose.Deconstruct(out string! Id, out string! Label) -> void
+EmbedPDF.FormPurpose.Equals(EmbedPDF.FormPurpose? other) -> bool
+EmbedPDF.FormPurpose.FormPurpose(string! Id, string! Label) -> void
+EmbedPDF.FormPurpose.Id.get -> string!
+EmbedPDF.FormPurpose.Id.init -> void
+EmbedPDF.FormPurpose.Label.get -> string!
+EmbedPDF.FormPurpose.Label.init -> void
 EmbedPDF.FormSetValueResult
 EmbedPDF.FormSetValueResult.<Clone>$() -> EmbedPDF.FormSetValueResult!
 EmbedPDF.FormSetValueResult.Deconstruct(out EmbedPDF.FormField! Field, out EmbedPDF.FormSetValueStatus Status) -> void
@@ -3203,19 +3350,27 @@ EmbedPDF.FormSetValueStatus.Applied = 0 -> EmbedPDF.FormSetValueStatus
 EmbedPDF.FormSetValueStatus.Rejected = 2 -> EmbedPDF.FormSetValueStatus
 EmbedPDF.FormSetValueStatus.Unchanged = 1 -> EmbedPDF.FormSetValueStatus
 EmbedPDF.FormSettingControl
+EmbedPDF.FormSettingControl.Assignment = 6 -> EmbedPDF.FormSettingControl
 EmbedPDF.FormSettingControl.Choice = 4 -> EmbedPDF.FormSettingControl
 EmbedPDF.FormSettingControl.Choices = 5 -> EmbedPDF.FormSettingControl
 EmbedPDF.FormSettingControl.Flag = 1 -> EmbedPDF.FormSettingControl
+EmbedPDF.FormSettingControl.Format = 7 -> EmbedPDF.FormSettingControl
 EmbedPDF.FormSettingControl.Number = 2 -> EmbedPDF.FormSettingControl
 EmbedPDF.FormSettingControl.Options = 3 -> EmbedPDF.FormSettingControl
 EmbedPDF.FormSettingControl.Text = 0 -> EmbedPDF.FormSettingControl
 EmbedPDF.FormSettingProperty
 EmbedPDF.FormSettingProperty.<Clone>$() -> EmbedPDF.FormSettingProperty!
+EmbedPDF.FormSettingProperty.Assignments.get -> System.Collections.Generic.IReadOnlyList<EmbedPDF.FormFieldAssignment!>?
+EmbedPDF.FormSettingProperty.Assignments.init -> void
 EmbedPDF.FormSettingProperty.Control.get -> EmbedPDF.FormSettingControl
 EmbedPDF.FormSettingProperty.Control.init -> void
-EmbedPDF.FormSettingProperty.Deconstruct(out string! Key, out EmbedPDF.FormSettingControl Control, out string! Label, out string! LabelKey, out double? Min, out bool? Free, out System.Collections.Generic.IReadOnlyList<string!>? Options) -> void
+EmbedPDF.FormSettingProperty.DatePatterns.get -> System.Collections.Generic.IReadOnlyList<string!>?
+EmbedPDF.FormSettingProperty.DatePatterns.init -> void
+EmbedPDF.FormSettingProperty.Deconstruct(out string! Key, out EmbedPDF.FormSettingControl Control, out string! Label, out string! LabelKey, out double? Min, out bool? Free, out System.Collections.Generic.IReadOnlyList<string!>? Options, out bool? Trimmed, out int? MaxLength, out System.Collections.Generic.IReadOnlyList<EmbedPDF.FormFieldAssignment!>? Assignments, out System.Collections.Generic.IReadOnlyList<string!>? FormatKinds, out System.Collections.Generic.IReadOnlyList<string!>? DatePatterns, out System.Collections.Generic.IReadOnlyList<string!>? TimePatterns) -> void
 EmbedPDF.FormSettingProperty.Equals(EmbedPDF.FormSettingProperty? other) -> bool
-EmbedPDF.FormSettingProperty.FormSettingProperty(string! Key, EmbedPDF.FormSettingControl Control, string! Label, string! LabelKey, double? Min, bool? Free, System.Collections.Generic.IReadOnlyList<string!>? Options) -> void
+EmbedPDF.FormSettingProperty.FormSettingProperty(string! Key, EmbedPDF.FormSettingControl Control, string! Label, string! LabelKey, double? Min, bool? Free, System.Collections.Generic.IReadOnlyList<string!>? Options, bool? Trimmed, int? MaxLength, System.Collections.Generic.IReadOnlyList<EmbedPDF.FormFieldAssignment!>? Assignments, System.Collections.Generic.IReadOnlyList<string!>? FormatKinds, System.Collections.Generic.IReadOnlyList<string!>? DatePatterns, System.Collections.Generic.IReadOnlyList<string!>? TimePatterns) -> void
+EmbedPDF.FormSettingProperty.FormatKinds.get -> System.Collections.Generic.IReadOnlyList<string!>?
+EmbedPDF.FormSettingProperty.FormatKinds.init -> void
 EmbedPDF.FormSettingProperty.Free.get -> bool?
 EmbedPDF.FormSettingProperty.Free.init -> void
 EmbedPDF.FormSettingProperty.Key.get -> string!
@@ -3224,13 +3379,19 @@ EmbedPDF.FormSettingProperty.Label.get -> string!
 EmbedPDF.FormSettingProperty.Label.init -> void
 EmbedPDF.FormSettingProperty.LabelKey.get -> string!
 EmbedPDF.FormSettingProperty.LabelKey.init -> void
+EmbedPDF.FormSettingProperty.MaxLength.get -> int?
+EmbedPDF.FormSettingProperty.MaxLength.init -> void
 EmbedPDF.FormSettingProperty.Min.get -> double?
 EmbedPDF.FormSettingProperty.Min.init -> void
 EmbedPDF.FormSettingProperty.Options.get -> System.Collections.Generic.IReadOnlyList<string!>?
 EmbedPDF.FormSettingProperty.Options.init -> void
+EmbedPDF.FormSettingProperty.TimePatterns.get -> System.Collections.Generic.IReadOnlyList<string!>?
+EmbedPDF.FormSettingProperty.TimePatterns.init -> void
+EmbedPDF.FormSettingProperty.Trimmed.get -> bool?
+EmbedPDF.FormSettingProperty.Trimmed.init -> void
 EmbedPDF.FormSettings
 EmbedPDF.FormSettings.<Clone>$() -> EmbedPDF.FormSettings!
-EmbedPDF.FormSettings.Deconstruct(out EmbedPDF.FormValidation Validation, out EmbedPDF.FormFocusSettings! Focus, out EmbedPDF.FormFieldSettings! Fields, out EmbedPDF.FormFillable! Fillable) -> void
+EmbedPDF.FormSettings.Deconstruct(out EmbedPDF.FormValidation Validation, out EmbedPDF.FormFocusSettings! Focus, out EmbedPDF.FormFieldSettings! Fields, out EmbedPDF.FormFillable! Fillable, out string! ToolsJson) -> void
 EmbedPDF.FormSettings.Equals(EmbedPDF.FormSettings? other) -> bool
 EmbedPDF.FormSettings.Fields.get -> EmbedPDF.FormFieldSettings!
 EmbedPDF.FormSettings.Fields.init -> void
@@ -3238,7 +3399,9 @@ EmbedPDF.FormSettings.Fillable.get -> EmbedPDF.FormFillable!
 EmbedPDF.FormSettings.Fillable.init -> void
 EmbedPDF.FormSettings.Focus.get -> EmbedPDF.FormFocusSettings!
 EmbedPDF.FormSettings.Focus.init -> void
-EmbedPDF.FormSettings.FormSettings(EmbedPDF.FormValidation Validation, EmbedPDF.FormFocusSettings! Focus, EmbedPDF.FormFieldSettings! Fields, EmbedPDF.FormFillable! Fillable) -> void
+EmbedPDF.FormSettings.FormSettings(EmbedPDF.FormValidation Validation, EmbedPDF.FormFocusSettings! Focus, EmbedPDF.FormFieldSettings! Fields, EmbedPDF.FormFillable! Fillable, string! ToolsJson) -> void
+EmbedPDF.FormSettings.ToolsJson.get -> string!
+EmbedPDF.FormSettings.ToolsJson.init -> void
 EmbedPDF.FormSettings.Validation.get -> EmbedPDF.FormValidation
 EmbedPDF.FormSettings.Validation.init -> void
 EmbedPDF.FormSettingsPatch
@@ -3251,6 +3414,8 @@ EmbedPDF.FormSettingsPatch.Fillable.init -> void
 EmbedPDF.FormSettingsPatch.Focus.get -> EmbedPDF.FormFocusSettingsPatch?
 EmbedPDF.FormSettingsPatch.Focus.init -> void
 EmbedPDF.FormSettingsPatch.FormSettingsPatch() -> void
+EmbedPDF.FormSettingsPatch.ToolsJson.get -> string?
+EmbedPDF.FormSettingsPatch.ToolsJson.init -> void
 EmbedPDF.FormSettingsPatch.Validation.get -> EmbedPDF.FormValidation?
 EmbedPDF.FormSettingsPatch.Validation.init -> void
 EmbedPDF.FormSnapshot
@@ -3310,11 +3475,13 @@ EmbedPDF.FormValidation.None = 1 -> EmbedPDF.FormValidation
 EmbedPDF.FormValidation.Scripts = 0 -> EmbedPDF.FormValidation
 EmbedPDF.FormValidationResult
 EmbedPDF.FormValidationResult.<Clone>$() -> EmbedPDF.FormValidationResult!
-EmbedPDF.FormValidationResult.Deconstruct(out bool Valid, out System.Collections.Generic.IReadOnlyList<EmbedPDF.FormField!>! Missing) -> void
+EmbedPDF.FormValidationResult.Deconstruct(out bool Valid, out System.Collections.Generic.IReadOnlyList<EmbedPDF.FormField!>! Missing, out System.Collections.Generic.IReadOnlyList<EmbedPDF.FormField!>! Required) -> void
 EmbedPDF.FormValidationResult.Equals(EmbedPDF.FormValidationResult? other) -> bool
-EmbedPDF.FormValidationResult.FormValidationResult(bool Valid, System.Collections.Generic.IReadOnlyList<EmbedPDF.FormField!>! Missing) -> void
+EmbedPDF.FormValidationResult.FormValidationResult(bool Valid, System.Collections.Generic.IReadOnlyList<EmbedPDF.FormField!>! Missing, System.Collections.Generic.IReadOnlyList<EmbedPDF.FormField!>! Required) -> void
 EmbedPDF.FormValidationResult.Missing.get -> System.Collections.Generic.IReadOnlyList<EmbedPDF.FormField!>!
 EmbedPDF.FormValidationResult.Missing.init -> void
+EmbedPDF.FormValidationResult.Required.get -> System.Collections.Generic.IReadOnlyList<EmbedPDF.FormField!>!
+EmbedPDF.FormValidationResult.Required.init -> void
 EmbedPDF.FormValidationResult.Valid.get -> bool
 EmbedPDF.FormValidationResult.Valid.init -> void
 EmbedPDF.FormValueEntry
@@ -3346,6 +3513,19 @@ EmbedPDF.FormValueInput.Value.Equals(EmbedPDF.FormValueInput.Value? other) -> bo
 EmbedPDF.FormValueInput.Value.Text.get -> string?
 EmbedPDF.FormValueInput.Value.Text.init -> void
 EmbedPDF.FormValueInput.Value.Value(string? Text) -> void
+EmbedPDF.FormValuesValidation
+EmbedPDF.FormValuesValidation.<Clone>$() -> EmbedPDF.FormValuesValidation!
+EmbedPDF.FormValuesValidation.Deconstruct(out bool Valid, out System.Collections.Generic.IReadOnlyList<EmbedPDF.FormField!>! Missing, out System.Collections.Generic.IReadOnlyList<EmbedPDF.FormField!>! Required, out System.Collections.Generic.IReadOnlyList<EmbedPDF.FormInvalidValue!>! Invalid) -> void
+EmbedPDF.FormValuesValidation.Equals(EmbedPDF.FormValuesValidation? other) -> bool
+EmbedPDF.FormValuesValidation.FormValuesValidation(bool Valid, System.Collections.Generic.IReadOnlyList<EmbedPDF.FormField!>! Missing, System.Collections.Generic.IReadOnlyList<EmbedPDF.FormField!>! Required, System.Collections.Generic.IReadOnlyList<EmbedPDF.FormInvalidValue!>! Invalid) -> void
+EmbedPDF.FormValuesValidation.Invalid.get -> System.Collections.Generic.IReadOnlyList<EmbedPDF.FormInvalidValue!>!
+EmbedPDF.FormValuesValidation.Invalid.init -> void
+EmbedPDF.FormValuesValidation.Missing.get -> System.Collections.Generic.IReadOnlyList<EmbedPDF.FormField!>!
+EmbedPDF.FormValuesValidation.Missing.init -> void
+EmbedPDF.FormValuesValidation.Required.get -> System.Collections.Generic.IReadOnlyList<EmbedPDF.FormField!>!
+EmbedPDF.FormValuesValidation.Required.init -> void
+EmbedPDF.FormValuesValidation.Valid.get -> bool
+EmbedPDF.FormValuesValidation.Valid.init -> void
 EmbedPDF.FormWidget
 EmbedPDF.FormWidget.<Clone>$() -> EmbedPDF.FormWidget!
 EmbedPDF.FormWidget.AnnotationRef.get -> EmbedPDF.AnnotationRef?
@@ -3390,13 +3570,15 @@ EmbedPDF.FormWidgetHit.AnnotObjectNumber.get -> int
 EmbedPDF.FormWidgetHit.AnnotObjectNumber.init -> void
 EmbedPDF.FormWidgetHit.Bounds.get -> EmbedPDF.PdfRect
 EmbedPDF.FormWidgetHit.Bounds.init -> void
-EmbedPDF.FormWidgetHit.Deconstruct(out int AnnotObjectNumber, out EmbedPDF.FormField! Field, out EmbedPDF.PdfRect Bounds, out EmbedPDF.PdfRect Frame, out double Rotation) -> void
+EmbedPDF.FormWidgetHit.Deconstruct(out int AnnotObjectNumber, out EmbedPDF.FormField! Field, out EmbedPDF.PdfRect Bounds, out EmbedPDF.PdfRect Frame, out double Rotation, out bool ImageBox) -> void
 EmbedPDF.FormWidgetHit.Equals(EmbedPDF.FormWidgetHit? other) -> bool
 EmbedPDF.FormWidgetHit.Field.get -> EmbedPDF.FormField!
 EmbedPDF.FormWidgetHit.Field.init -> void
-EmbedPDF.FormWidgetHit.FormWidgetHit(int AnnotObjectNumber, EmbedPDF.FormField! Field, EmbedPDF.PdfRect Bounds, EmbedPDF.PdfRect Frame, double Rotation) -> void
+EmbedPDF.FormWidgetHit.FormWidgetHit(int AnnotObjectNumber, EmbedPDF.FormField! Field, EmbedPDF.PdfRect Bounds, EmbedPDF.PdfRect Frame, double Rotation, bool ImageBox) -> void
 EmbedPDF.FormWidgetHit.Frame.get -> EmbedPDF.PdfRect
 EmbedPDF.FormWidgetHit.Frame.init -> void
+EmbedPDF.FormWidgetHit.ImageBox.get -> bool
+EmbedPDF.FormWidgetHit.ImageBox.init -> void
 EmbedPDF.FormWidgetHit.Rotation.get -> double
 EmbedPDF.FormWidgetHit.Rotation.init -> void
 EmbedPDF.FormWidgetLayout
@@ -5652,11 +5834,31 @@ EmbedPDF.RecordAccent
 EmbedPDF.RecordAccent.<Clone>$() -> EmbedPDF.RecordAccent!
 EmbedPDF.RecordAccent.Color.get -> string!
 EmbedPDF.RecordAccent.Color.init -> void
-EmbedPDF.RecordAccent.Deconstruct(out string! Color, out double Strength) -> void
+EmbedPDF.RecordAccent.Deconstruct(out string! Color, out double Strength, out string? Setting) -> void
 EmbedPDF.RecordAccent.Equals(EmbedPDF.RecordAccent? other) -> bool
-EmbedPDF.RecordAccent.RecordAccent(string! Color, double Strength) -> void
+EmbedPDF.RecordAccent.RecordAccent(string! Color, double Strength, string? Setting = null) -> void
+EmbedPDF.RecordAccent.Setting.get -> string?
+EmbedPDF.RecordAccent.Setting.init -> void
 EmbedPDF.RecordAccent.Strength.get -> double
 EmbedPDF.RecordAccent.Strength.init -> void
+EmbedPDF.RecordOutline
+EmbedPDF.RecordOutline.<Clone>$() -> EmbedPDF.RecordOutline!
+EmbedPDF.RecordOutline.Color.get -> string?
+EmbedPDF.RecordOutline.Color.init -> void
+EmbedPDF.RecordOutline.Deconstruct(out string? Color) -> void
+EmbedPDF.RecordOutline.Equals(EmbedPDF.RecordOutline? other) -> bool
+EmbedPDF.RecordOutline.RecordOutline(string? Color) -> void
+EmbedPDF.RecordPlaceholder
+EmbedPDF.RecordPlaceholder.<Clone>$() -> EmbedPDF.RecordPlaceholder!
+EmbedPDF.RecordPlaceholder.Align.get -> string?
+EmbedPDF.RecordPlaceholder.Align.init -> void
+EmbedPDF.RecordPlaceholder.Color.get -> string!
+EmbedPDF.RecordPlaceholder.Color.init -> void
+EmbedPDF.RecordPlaceholder.Deconstruct(out string! Text, out string! Color, out string? Align) -> void
+EmbedPDF.RecordPlaceholder.Equals(EmbedPDF.RecordPlaceholder? other) -> bool
+EmbedPDF.RecordPlaceholder.RecordPlaceholder(string! Text, string! Color, string? Align) -> void
+EmbedPDF.RecordPlaceholder.Text.get -> string!
+EmbedPDF.RecordPlaceholder.Text.init -> void
 EmbedPDF.RedactionAnnotationDraft
 EmbedPDF.RedactionAnnotationDraft.BlendMode.get -> EmbedPDF.AnnotationBlendMode?
 EmbedPDF.RedactionAnnotationDraft.BlendMode.init -> void
@@ -9159,6 +9361,7 @@ abstract EmbedPDF.DocumentEvent.<Clone>$() -> EmbedPDF.DocumentEvent!
 abstract EmbedPDF.FormActivationResult.<Clone>$() -> EmbedPDF.FormActivationResult!
 abstract EmbedPDF.FormCalculationPosition.<Clone>$() -> EmbedPDF.FormCalculationPosition!
 abstract EmbedPDF.FormEvent.<Clone>$() -> EmbedPDF.FormEvent!
+abstract EmbedPDF.FormFieldAssignment.<Clone>$() -> EmbedPDF.FormFieldAssignment!
 abstract EmbedPDF.FormFieldDetail.<Clone>$() -> EmbedPDF.FormFieldDetail!
 abstract EmbedPDF.FormFieldFormat.<Clone>$() -> EmbedPDF.FormFieldFormat!
 abstract EmbedPDF.FormFieldRef.<Clone>$() -> EmbedPDF.FormFieldRef!
@@ -10019,6 +10222,21 @@ override EmbedPDF.FormEvent.ValueChanged.ToString() -> string!
 override EmbedPDF.FormField.Equals(object? obj) -> bool
 override EmbedPDF.FormField.GetHashCode() -> int
 override EmbedPDF.FormField.ToString() -> string!
+override EmbedPDF.FormFieldAssignment.Anyone.<Clone>$() -> EmbedPDF.FormFieldAssignment.Anyone!
+override EmbedPDF.FormFieldAssignment.Anyone.Equals(object? obj) -> bool
+override EmbedPDF.FormFieldAssignment.Anyone.GetHashCode() -> int
+override EmbedPDF.FormFieldAssignment.Anyone.ToString() -> string!
+override EmbedPDF.FormFieldAssignment.Equals(object? obj) -> bool
+override EmbedPDF.FormFieldAssignment.GetHashCode() -> int
+override EmbedPDF.FormFieldAssignment.Group.<Clone>$() -> EmbedPDF.FormFieldAssignment.Group!
+override EmbedPDF.FormFieldAssignment.Group.Equals(object? obj) -> bool
+override EmbedPDF.FormFieldAssignment.Group.GetHashCode() -> int
+override EmbedPDF.FormFieldAssignment.Group.ToString() -> string!
+override EmbedPDF.FormFieldAssignment.ToString() -> string!
+override EmbedPDF.FormFieldAssignment.Unassigned.<Clone>$() -> EmbedPDF.FormFieldAssignment.Unassigned!
+override EmbedPDF.FormFieldAssignment.Unassigned.Equals(object? obj) -> bool
+override EmbedPDF.FormFieldAssignment.Unassigned.GetHashCode() -> int
+override EmbedPDF.FormFieldAssignment.Unassigned.ToString() -> string!
 override EmbedPDF.FormFieldDetail.Checkbox.<Clone>$() -> EmbedPDF.FormFieldDetail.Checkbox!
 override EmbedPDF.FormFieldDetail.Checkbox.Equals(object? obj) -> bool
 override EmbedPDF.FormFieldDetail.Checkbox.GetHashCode() -> int
@@ -10092,6 +10310,9 @@ override EmbedPDF.FormFieldSettings.ToString() -> string!
 override EmbedPDF.FormFieldSettingsPatch.Equals(object? obj) -> bool
 override EmbedPDF.FormFieldSettingsPatch.GetHashCode() -> int
 override EmbedPDF.FormFieldSettingsPatch.ToString() -> string!
+override EmbedPDF.FormFieldSignatureLock.Equals(object? obj) -> bool
+override EmbedPDF.FormFieldSignatureLock.GetHashCode() -> int
+override EmbedPDF.FormFieldSignatureLock.ToString() -> string!
 override EmbedPDF.FormFieldUpdateResult.Equals(object? obj) -> bool
 override EmbedPDF.FormFieldUpdateResult.GetHashCode() -> int
 override EmbedPDF.FormFieldUpdateResult.ToString() -> string!
@@ -10105,6 +10326,10 @@ override EmbedPDF.FormFillControl.Choice.GetHashCode() -> int
 override EmbedPDF.FormFillControl.Choice.ToString() -> string!
 override EmbedPDF.FormFillControl.Equals(object? obj) -> bool
 override EmbedPDF.FormFillControl.GetHashCode() -> int
+override EmbedPDF.FormFillControl.Image.<Clone>$() -> EmbedPDF.FormFillControl.Image!
+override EmbedPDF.FormFillControl.Image.Equals(object? obj) -> bool
+override EmbedPDF.FormFillControl.Image.GetHashCode() -> int
+override EmbedPDF.FormFillControl.Image.ToString() -> string!
 override EmbedPDF.FormFillControl.Signature.<Clone>$() -> EmbedPDF.FormFillControl.Signature!
 override EmbedPDF.FormFillControl.Signature.Equals(object? obj) -> bool
 override EmbedPDF.FormFillControl.Signature.GetHashCode() -> int
@@ -10163,6 +10388,18 @@ override EmbedPDF.FormGroupPosition.ToString() -> string!
 override EmbedPDF.FormImportResult.Equals(object? obj) -> bool
 override EmbedPDF.FormImportResult.GetHashCode() -> int
 override EmbedPDF.FormImportResult.ToString() -> string!
+override EmbedPDF.FormInvalidValue.Equals(object? obj) -> bool
+override EmbedPDF.FormInvalidValue.GetHashCode() -> int
+override EmbedPDF.FormInvalidValue.ToString() -> string!
+override EmbedPDF.FormPrefillResult.Equals(object? obj) -> bool
+override EmbedPDF.FormPrefillResult.GetHashCode() -> int
+override EmbedPDF.FormPrefillResult.ToString() -> string!
+override EmbedPDF.FormPrefillSkip.Equals(object? obj) -> bool
+override EmbedPDF.FormPrefillSkip.GetHashCode() -> int
+override EmbedPDF.FormPrefillSkip.ToString() -> string!
+override EmbedPDF.FormPurpose.Equals(object? obj) -> bool
+override EmbedPDF.FormPurpose.GetHashCode() -> int
+override EmbedPDF.FormPurpose.ToString() -> string!
 override EmbedPDF.FormSetValueResult.Equals(object? obj) -> bool
 override EmbedPDF.FormSetValueResult.GetHashCode() -> int
 override EmbedPDF.FormSetValueResult.ToString() -> string!
@@ -10220,6 +10457,9 @@ override EmbedPDF.FormValueInput.Value.<Clone>$() -> EmbedPDF.FormValueInput.Val
 override EmbedPDF.FormValueInput.Value.Equals(object? obj) -> bool
 override EmbedPDF.FormValueInput.Value.GetHashCode() -> int
 override EmbedPDF.FormValueInput.Value.ToString() -> string!
+override EmbedPDF.FormValuesValidation.Equals(object? obj) -> bool
+override EmbedPDF.FormValuesValidation.GetHashCode() -> int
+override EmbedPDF.FormValuesValidation.ToString() -> string!
 override EmbedPDF.FormWidget.Equals(object? obj) -> bool
 override EmbedPDF.FormWidget.GetHashCode() -> int
 override EmbedPDF.FormWidget.ToString() -> string!
@@ -10881,6 +11121,12 @@ override EmbedPDF.PolylineAnnotationPatch.ToString() -> string!
 override EmbedPDF.RecordAccent.Equals(object? obj) -> bool
 override EmbedPDF.RecordAccent.GetHashCode() -> int
 override EmbedPDF.RecordAccent.ToString() -> string!
+override EmbedPDF.RecordOutline.Equals(object? obj) -> bool
+override EmbedPDF.RecordOutline.GetHashCode() -> int
+override EmbedPDF.RecordOutline.ToString() -> string!
+override EmbedPDF.RecordPlaceholder.Equals(object? obj) -> bool
+override EmbedPDF.RecordPlaceholder.GetHashCode() -> int
+override EmbedPDF.RecordPlaceholder.ToString() -> string!
 override EmbedPDF.RedactionAnnotationDraft.<Clone>$() -> EmbedPDF.RedactionAnnotationDraft!
 override EmbedPDF.RedactionAnnotationDraft.Equals(object? obj) -> bool
 override EmbedPDF.RedactionAnnotationDraft.GetHashCode() -> int
@@ -12024,6 +12270,9 @@ override sealed EmbedPDF.FormEvent.GroupsChanged.Equals(EmbedPDF.FormEvent? othe
 override sealed EmbedPDF.FormEvent.Resynced.Equals(EmbedPDF.FormEvent? other) -> bool
 override sealed EmbedPDF.FormEvent.ValidationRejected.Equals(EmbedPDF.FormEvent? other) -> bool
 override sealed EmbedPDF.FormEvent.ValueChanged.Equals(EmbedPDF.FormEvent? other) -> bool
+override sealed EmbedPDF.FormFieldAssignment.Anyone.Equals(EmbedPDF.FormFieldAssignment? other) -> bool
+override sealed EmbedPDF.FormFieldAssignment.Group.Equals(EmbedPDF.FormFieldAssignment? other) -> bool
+override sealed EmbedPDF.FormFieldAssignment.Unassigned.Equals(EmbedPDF.FormFieldAssignment? other) -> bool
 override sealed EmbedPDF.FormFieldDetail.Checkbox.Equals(EmbedPDF.FormFieldDetail? other) -> bool
 override sealed EmbedPDF.FormFieldDetail.Combobox.Equals(EmbedPDF.FormFieldDetail? other) -> bool
 override sealed EmbedPDF.FormFieldDetail.Listbox.Equals(EmbedPDF.FormFieldDetail? other) -> bool
@@ -12039,6 +12288,7 @@ override sealed EmbedPDF.FormFieldRef.Fqn.Equals(EmbedPDF.FormFieldRef? other) -
 override sealed EmbedPDF.FormFieldRef.ObjectNumber.Equals(EmbedPDF.FormFieldRef? other) -> bool
 override sealed EmbedPDF.FormFillControl.Button.Equals(EmbedPDF.FormFillControl? other) -> bool
 override sealed EmbedPDF.FormFillControl.Choice.Equals(EmbedPDF.FormFillControl? other) -> bool
+override sealed EmbedPDF.FormFillControl.Image.Equals(EmbedPDF.FormFillControl? other) -> bool
 override sealed EmbedPDF.FormFillControl.Signature.Equals(EmbedPDF.FormFillControl? other) -> bool
 override sealed EmbedPDF.FormFillControl.Text.Equals(EmbedPDF.FormFillControl? other) -> bool
 override sealed EmbedPDF.FormFillControl.Toggle.Equals(EmbedPDF.FormFillControl? other) -> bool
@@ -12820,6 +13070,14 @@ static EmbedPDF.FormEvent.operator !=(EmbedPDF.FormEvent? left, EmbedPDF.FormEve
 static EmbedPDF.FormEvent.operator ==(EmbedPDF.FormEvent? left, EmbedPDF.FormEvent? right) -> bool
 static EmbedPDF.FormField.operator !=(EmbedPDF.FormField? left, EmbedPDF.FormField? right) -> bool
 static EmbedPDF.FormField.operator ==(EmbedPDF.FormField? left, EmbedPDF.FormField? right) -> bool
+static EmbedPDF.FormFieldAssignment.Anyone.operator !=(EmbedPDF.FormFieldAssignment.Anyone? left, EmbedPDF.FormFieldAssignment.Anyone? right) -> bool
+static EmbedPDF.FormFieldAssignment.Anyone.operator ==(EmbedPDF.FormFieldAssignment.Anyone? left, EmbedPDF.FormFieldAssignment.Anyone? right) -> bool
+static EmbedPDF.FormFieldAssignment.Group.operator !=(EmbedPDF.FormFieldAssignment.Group? left, EmbedPDF.FormFieldAssignment.Group? right) -> bool
+static EmbedPDF.FormFieldAssignment.Group.operator ==(EmbedPDF.FormFieldAssignment.Group? left, EmbedPDF.FormFieldAssignment.Group? right) -> bool
+static EmbedPDF.FormFieldAssignment.Unassigned.operator !=(EmbedPDF.FormFieldAssignment.Unassigned? left, EmbedPDF.FormFieldAssignment.Unassigned? right) -> bool
+static EmbedPDF.FormFieldAssignment.Unassigned.operator ==(EmbedPDF.FormFieldAssignment.Unassigned? left, EmbedPDF.FormFieldAssignment.Unassigned? right) -> bool
+static EmbedPDF.FormFieldAssignment.operator !=(EmbedPDF.FormFieldAssignment? left, EmbedPDF.FormFieldAssignment? right) -> bool
+static EmbedPDF.FormFieldAssignment.operator ==(EmbedPDF.FormFieldAssignment? left, EmbedPDF.FormFieldAssignment? right) -> bool
 static EmbedPDF.FormFieldDetail.Checkbox.operator !=(EmbedPDF.FormFieldDetail.Checkbox? left, EmbedPDF.FormFieldDetail.Checkbox? right) -> bool
 static EmbedPDF.FormFieldDetail.Checkbox.operator ==(EmbedPDF.FormFieldDetail.Checkbox? left, EmbedPDF.FormFieldDetail.Checkbox? right) -> bool
 static EmbedPDF.FormFieldDetail.Combobox.operator !=(EmbedPDF.FormFieldDetail.Combobox? left, EmbedPDF.FormFieldDetail.Combobox? right) -> bool
@@ -12860,12 +13118,16 @@ static EmbedPDF.FormFieldSettings.operator !=(EmbedPDF.FormFieldSettings? left, 
 static EmbedPDF.FormFieldSettings.operator ==(EmbedPDF.FormFieldSettings? left, EmbedPDF.FormFieldSettings? right) -> bool
 static EmbedPDF.FormFieldSettingsPatch.operator !=(EmbedPDF.FormFieldSettingsPatch? left, EmbedPDF.FormFieldSettingsPatch? right) -> bool
 static EmbedPDF.FormFieldSettingsPatch.operator ==(EmbedPDF.FormFieldSettingsPatch? left, EmbedPDF.FormFieldSettingsPatch? right) -> bool
+static EmbedPDF.FormFieldSignatureLock.operator !=(EmbedPDF.FormFieldSignatureLock? left, EmbedPDF.FormFieldSignatureLock? right) -> bool
+static EmbedPDF.FormFieldSignatureLock.operator ==(EmbedPDF.FormFieldSignatureLock? left, EmbedPDF.FormFieldSignatureLock? right) -> bool
 static EmbedPDF.FormFieldUpdateResult.operator !=(EmbedPDF.FormFieldUpdateResult? left, EmbedPDF.FormFieldUpdateResult? right) -> bool
 static EmbedPDF.FormFieldUpdateResult.operator ==(EmbedPDF.FormFieldUpdateResult? left, EmbedPDF.FormFieldUpdateResult? right) -> bool
 static EmbedPDF.FormFillControl.Button.operator !=(EmbedPDF.FormFillControl.Button? left, EmbedPDF.FormFillControl.Button? right) -> bool
 static EmbedPDF.FormFillControl.Button.operator ==(EmbedPDF.FormFillControl.Button? left, EmbedPDF.FormFillControl.Button? right) -> bool
 static EmbedPDF.FormFillControl.Choice.operator !=(EmbedPDF.FormFillControl.Choice? left, EmbedPDF.FormFillControl.Choice? right) -> bool
 static EmbedPDF.FormFillControl.Choice.operator ==(EmbedPDF.FormFillControl.Choice? left, EmbedPDF.FormFillControl.Choice? right) -> bool
+static EmbedPDF.FormFillControl.Image.operator !=(EmbedPDF.FormFillControl.Image? left, EmbedPDF.FormFillControl.Image? right) -> bool
+static EmbedPDF.FormFillControl.Image.operator ==(EmbedPDF.FormFillControl.Image? left, EmbedPDF.FormFillControl.Image? right) -> bool
 static EmbedPDF.FormFillControl.Signature.operator !=(EmbedPDF.FormFillControl.Signature? left, EmbedPDF.FormFillControl.Signature? right) -> bool
 static EmbedPDF.FormFillControl.Signature.operator ==(EmbedPDF.FormFillControl.Signature? left, EmbedPDF.FormFillControl.Signature? right) -> bool
 static EmbedPDF.FormFillControl.Text.operator !=(EmbedPDF.FormFillControl.Text? left, EmbedPDF.FormFillControl.Text? right) -> bool
@@ -12902,6 +13164,14 @@ static EmbedPDF.FormGroupPosition.operator !=(EmbedPDF.FormGroupPosition? left, 
 static EmbedPDF.FormGroupPosition.operator ==(EmbedPDF.FormGroupPosition? left, EmbedPDF.FormGroupPosition? right) -> bool
 static EmbedPDF.FormImportResult.operator !=(EmbedPDF.FormImportResult? left, EmbedPDF.FormImportResult? right) -> bool
 static EmbedPDF.FormImportResult.operator ==(EmbedPDF.FormImportResult? left, EmbedPDF.FormImportResult? right) -> bool
+static EmbedPDF.FormInvalidValue.operator !=(EmbedPDF.FormInvalidValue? left, EmbedPDF.FormInvalidValue? right) -> bool
+static EmbedPDF.FormInvalidValue.operator ==(EmbedPDF.FormInvalidValue? left, EmbedPDF.FormInvalidValue? right) -> bool
+static EmbedPDF.FormPrefillResult.operator !=(EmbedPDF.FormPrefillResult? left, EmbedPDF.FormPrefillResult? right) -> bool
+static EmbedPDF.FormPrefillResult.operator ==(EmbedPDF.FormPrefillResult? left, EmbedPDF.FormPrefillResult? right) -> bool
+static EmbedPDF.FormPrefillSkip.operator !=(EmbedPDF.FormPrefillSkip? left, EmbedPDF.FormPrefillSkip? right) -> bool
+static EmbedPDF.FormPrefillSkip.operator ==(EmbedPDF.FormPrefillSkip? left, EmbedPDF.FormPrefillSkip? right) -> bool
+static EmbedPDF.FormPurpose.operator !=(EmbedPDF.FormPurpose? left, EmbedPDF.FormPurpose? right) -> bool
+static EmbedPDF.FormPurpose.operator ==(EmbedPDF.FormPurpose? left, EmbedPDF.FormPurpose? right) -> bool
 static EmbedPDF.FormSetValueResult.operator !=(EmbedPDF.FormSetValueResult? left, EmbedPDF.FormSetValueResult? right) -> bool
 static EmbedPDF.FormSetValueResult.operator ==(EmbedPDF.FormSetValueResult? left, EmbedPDF.FormSetValueResult? right) -> bool
 static EmbedPDF.FormSettingProperty.operator !=(EmbedPDF.FormSettingProperty? left, EmbedPDF.FormSettingProperty? right) -> bool
@@ -12936,6 +13206,8 @@ static EmbedPDF.FormValueInput.Value.operator !=(EmbedPDF.FormValueInput.Value? 
 static EmbedPDF.FormValueInput.Value.operator ==(EmbedPDF.FormValueInput.Value? left, EmbedPDF.FormValueInput.Value? right) -> bool
 static EmbedPDF.FormValueInput.operator !=(EmbedPDF.FormValueInput? left, EmbedPDF.FormValueInput? right) -> bool
 static EmbedPDF.FormValueInput.operator ==(EmbedPDF.FormValueInput? left, EmbedPDF.FormValueInput? right) -> bool
+static EmbedPDF.FormValuesValidation.operator !=(EmbedPDF.FormValuesValidation? left, EmbedPDF.FormValuesValidation? right) -> bool
+static EmbedPDF.FormValuesValidation.operator ==(EmbedPDF.FormValuesValidation? left, EmbedPDF.FormValuesValidation? right) -> bool
 static EmbedPDF.FormWidget.operator !=(EmbedPDF.FormWidget? left, EmbedPDF.FormWidget? right) -> bool
 static EmbedPDF.FormWidget.operator ==(EmbedPDF.FormWidget? left, EmbedPDF.FormWidget? right) -> bool
 static EmbedPDF.FormWidgetAdded.operator !=(EmbedPDF.FormWidgetAdded? left, EmbedPDF.FormWidgetAdded? right) -> bool
@@ -13338,6 +13610,10 @@ static EmbedPDF.PolylineAnnotationPatch.operator !=(EmbedPDF.PolylineAnnotationP
 static EmbedPDF.PolylineAnnotationPatch.operator ==(EmbedPDF.PolylineAnnotationPatch? left, EmbedPDF.PolylineAnnotationPatch? right) -> bool
 static EmbedPDF.RecordAccent.operator !=(EmbedPDF.RecordAccent? left, EmbedPDF.RecordAccent? right) -> bool
 static EmbedPDF.RecordAccent.operator ==(EmbedPDF.RecordAccent? left, EmbedPDF.RecordAccent? right) -> bool
+static EmbedPDF.RecordOutline.operator !=(EmbedPDF.RecordOutline? left, EmbedPDF.RecordOutline? right) -> bool
+static EmbedPDF.RecordOutline.operator ==(EmbedPDF.RecordOutline? left, EmbedPDF.RecordOutline? right) -> bool
+static EmbedPDF.RecordPlaceholder.operator !=(EmbedPDF.RecordPlaceholder? left, EmbedPDF.RecordPlaceholder? right) -> bool
+static EmbedPDF.RecordPlaceholder.operator ==(EmbedPDF.RecordPlaceholder? left, EmbedPDF.RecordPlaceholder? right) -> bool
 static EmbedPDF.RedactionAnnotationDraft.operator !=(EmbedPDF.RedactionAnnotationDraft? left, EmbedPDF.RedactionAnnotationDraft? right) -> bool
 static EmbedPDF.RedactionAnnotationDraft.operator ==(EmbedPDF.RedactionAnnotationDraft? left, EmbedPDF.RedactionAnnotationDraft? right) -> bool
 static EmbedPDF.RedactionAnnotationPatch.FromJson(string! json) -> EmbedPDF.RedactionAnnotationPatch!
@@ -14081,6 +14357,9 @@ virtual EmbedPDF.FormCalculationPosition.PrintMembers(System.Text.StringBuilder!
 virtual EmbedPDF.FormEvent.EqualityContract.get -> System.Type!
 virtual EmbedPDF.FormEvent.Equals(EmbedPDF.FormEvent? other) -> bool
 virtual EmbedPDF.FormEvent.PrintMembers(System.Text.StringBuilder! builder) -> bool
+virtual EmbedPDF.FormFieldAssignment.EqualityContract.get -> System.Type!
+virtual EmbedPDF.FormFieldAssignment.Equals(EmbedPDF.FormFieldAssignment? other) -> bool
+virtual EmbedPDF.FormFieldAssignment.PrintMembers(System.Text.StringBuilder! builder) -> bool
 virtual EmbedPDF.FormFieldDetail.EqualityContract.get -> System.Type!
 virtual EmbedPDF.FormFieldDetail.Equals(EmbedPDF.FormFieldDetail? other) -> bool
 virtual EmbedPDF.FormFieldDetail.PrintMembers(System.Text.StringBuilder! builder) -> bool

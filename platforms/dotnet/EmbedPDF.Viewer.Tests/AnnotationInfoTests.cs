@@ -161,7 +161,11 @@ public sealed partial class AnnotationInfoTests
             new(Ffi.ToFfi(Ref), Ffi.ToFfi(Page), "", new GF.Rect(0, 0, 0, 0), null, null, null, null, null, null, false, true, null, ""),
             // A lent widget's group accent goes back as it came.
             new(Ffi.ToFfi(Ref), Ffi.ToFfi(Page), "widget", new GF.Rect(0, 0, 0, 0), null, null, null, null, null, null, true, true,
-                new GF.RecordAccent("#0055aa", 0.16), "{}"),
+                new GF.RecordAccent("#0055aa", 0.16, null), "{}"),
+            // So do a tint setting's accent, a placeholder and an outline (CU-C8, 2026-11-30).
+            new(Ffi.ToFfi(Ref), Ffi.ToFfi(Page), "widget", new GF.Rect(0, 0, 0, 0), null, null, null, null, null, null, true, true,
+                new GF.RecordAccent("#0891b2", 0.16, "form.fields.anyoneTintColor"),
+                "{}", new GF.RecordPlaceholder("Your initials", "gray", "center"), new GF.RecordOutline(null)),
         ];
         foreach (var record in records)
         {

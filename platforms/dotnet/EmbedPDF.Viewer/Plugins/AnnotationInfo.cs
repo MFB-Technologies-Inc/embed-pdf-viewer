@@ -22,6 +22,8 @@ public sealed record AnnotationInfo
             record.InReplyTo is { } parent ? Ffi.ToPublic(parent) : null, record.CanUpdate, record.CanDelete, record.FieldsJson)
     {
         Accent = Ffi.ToPublic(record.Accent);
+        Placeholder = Ffi.ToPublic(record.Placeholder);
+        Outline = Ffi.ToPublic(record.Outline);
     }
 
     internal AnnotationInfo(
@@ -97,6 +99,20 @@ public sealed record AnnotationInfo
     /// </summary>
     public RecordAccent? Accent { get; }
 
+    /// <summary>
+    /// What a lent record shows while it holds nothing, from its lender: an
+    /// empty form widget's placeholder while the annotation plugin edits it.
+    /// <see langword="null"/> for every other record.
+    /// </summary>
+    public RecordPlaceholder? Placeholder { get; }
+
+    /// <summary>
+    /// A lent record's edge when it has no border and no accent, from its
+    /// lender: a form widget in design mode. <see langword="null"/> for every
+    /// other record.
+    /// </summary>
+    public RecordOutline? Outline { get; }
+
     /// <summary>How its appearance blends with the page, when the record names a mode a draft can write.</summary>
     public AnnotationBlendMode? BlendMode { get; }
 
@@ -160,7 +176,10 @@ public sealed record AnnotationInfo
     internal GA.AnnotationRecord ToRecord() => new(
         Ffi.ToFfi(AnnotationRef), Ffi.ToFfi(Page), Subtype.Value, Ffi.ToFfi(Rect), Contents, Author, RawCreatedAt, RawModifiedAt, GroupId,
         InReplyTo is { } parent ? Ffi.ToFfi(parent) : null, CanUpdate, CanDelete,
-        Accent is { } accent ? new uniffi.epdf_ffi.RecordAccent(accent.Color, accent.Strength) : null, FieldsJson);
+        Accent is { } accent ? new uniffi.epdf_ffi.RecordAccent(accent.Color, accent.Strength, accent.Setting) : null, FieldsJson,
+        // uniffi puts the members with a default last.
+        Placeholder is { } p ? new uniffi.epdf_ffi.RecordPlaceholder(p.Text, p.Color, p.Align) : null,
+        Outline is { } o ? new uniffi.epdf_ffi.RecordOutline(o.Color) : null);
 
     static FieldReader? Parse(string json)
     {
