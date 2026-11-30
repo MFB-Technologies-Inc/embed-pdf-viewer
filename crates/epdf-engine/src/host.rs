@@ -1150,9 +1150,12 @@ impl Host {
                 Ok(ok(value(&list)?))
             }
             "forms.list" => {
-                let d = self.document(&key)?;
+                let session = self.sessions.session(&key)?;
+                let locks = session.field_locks();
+                let d = session.document()?.document();
                 let model = d.form_model().ok_or_else(form_model_missing)?;
-                Ok(ok(value(&f::forms::widgets::read_form(d, &model, cancel)?)?))
+                let form = f::forms::widgets::read_form(d, &model, locks.as_deref(), cancel)?;
+                Ok(ok(value(&form)?))
             }
             // `WorkerHost.handleFormsExport`: the fields a selection takes,
             // as a bundle in page space (7f0b73a3c, which removed FDF and

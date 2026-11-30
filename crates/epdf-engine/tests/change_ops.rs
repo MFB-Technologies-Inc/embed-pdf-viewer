@@ -408,8 +408,9 @@ fn a_push_button_holds_a_picture() {
 #[test]
 fn every_change_kind_has_the_version_it_arrived_in() {
     use epdf_engine::features::changes::kinds::{
-        ANYONE_FIELDS_SINCE, API_VERSION, BUTTON_IMAGE_AND_LAYOUT_SINCE, CHANGE_KIND_SINCE,
-        CHANGE_KINDS, FIELD_PURPOSE_AND_FORMAT_SINCE, MARK_IMAGE_OR_NONE_SINCE,
+        API_VERSION, BUTTON_IMAGE_AND_LAYOUT_SINCE, CHANGE_KIND_SINCE, CHANGE_KINDS,
+        FIELD_ASSIGNMENT_SINCE, FIELD_PLACEHOLDER_SINCE, FIELD_PURPOSE_AND_FORMAT_SINCE,
+        MARK_IMAGE_OR_NONE_SINCE,
         VALIDATION_INFO_SINCE, change_kind_since, change_kinds_unknown_to, lacks_what_arrived_in,
     };
     let path = test_support::corpus::vectors_dir("changes").join("kinds.json");
@@ -421,7 +422,8 @@ fn every_change_kind_has_the_version_it_arrived_in() {
     assert_eq!(vectors["validationInfoSince"], json!(VALIDATION_INFO_SINCE));
     assert_eq!(vectors["markImageOrNoneSince"], json!(MARK_IMAGE_OR_NONE_SINCE));
     assert_eq!(vectors["fieldPurposeAndFormatSince"], json!(FIELD_PURPOSE_AND_FORMAT_SINCE));
-    assert_eq!(vectors["anyoneFieldsSince"], json!(ANYONE_FIELDS_SINCE));
+    assert_eq!(vectors["fieldAssignmentSince"], json!(FIELD_ASSIGNMENT_SINCE));
+    assert_eq!(vectors["fieldPlaceholderSince"], json!(FIELD_PLACEHOLDER_SINCE));
     assert_eq!(vectors["buttonImageAndLayoutSince"], json!(BUTTON_IMAGE_AND_LAYOUT_SINCE));
 
     let since = vectors["since"].as_object().expect("since");

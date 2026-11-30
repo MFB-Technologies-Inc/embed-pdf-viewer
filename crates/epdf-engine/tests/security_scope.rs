@@ -427,13 +427,15 @@ mod fields {
 
     // A field anyone fills in (`fields.test.ts`, b45d916cb).
 
-    use epdf_engine::auth::scope::{
-        FieldAssignment, check_field_action_for, check_set_every_group,
-    };
+    use epdf_engine::auth::scope::{check_field_action_for, check_set_every_group};
     use epdf_engine::features::changes::applier::ChangeAuthority;
+    use epdf_engine::features::forms::assignment::FieldAssignment;
 
-    const FOR_ANYONE: FieldAssignment<'static> =
-        FieldAssignment { group_id: None, for_anyone: true };
+    const ANYONE: &FieldAssignment = &FieldAssignment::Anyone;
+
+    fn group(id: &str) -> FieldAssignment {
+        FieldAssignment::Group { group_id: id.into() }
+    }
 
     fn change_authority(raw: &[&str], identity: IdentityClaims) -> ChangeAuthority {
         let raw: Vec<String> = raw.iter().map(|s| s.to_string()).collect();
@@ -454,22 +456,21 @@ mod fields {
             &["doc.forms.fill", "fields:fill:group=dana"],
             &["*"],
         ] {
-            assert!(check_field_action_for(Fill, FOR_ANYONE, &scope(raw), none()), "{raw:?}");
+            assert!(check_field_action_for(Fill, ANYONE, &scope(raw), none()), "{raw:?}");
         }
         // One that fills in no field, or only signs, fills in none.
         for raw in [&["doc.open"][..], &["doc.forms.read"], &["fields:sign:group=dana"], &[]] {
-            assert!(!check_field_action_for(Fill, FOR_ANYONE, &scope(raw), none()), "{raw:?}");
+            assert!(!check_field_action_for(Fill, ANYONE, &scope(raw), none()), "{raw:?}");
         }
     }
 
     #[test]
     fn a_field_anyone_fills_in_leaves_a_groups_field_and_the_senders_as_they_were() {
         let dana = scope(&["fields:fill:group=dana"]);
-        let of = |group: Option<&'static str>| FieldAssignment::of_group(group);
-        assert!(check_field_action_for(Fill, of(Some("dana")), &dana, none()));
-        assert!(!check_field_action_for(Fill, of(Some("ada")), &dana, none()));
-        assert!(!check_field_action_for(Fill, of(None), &dana, none()));
-        // A group id alone reads as a field of that group.
+        assert!(check_field_action_for(Fill, &group("dana"), &dana, none()));
+        assert!(!check_field_action_for(Fill, &group("ada"), &dana, none()));
+        assert!(!check_field_action_for(Fill, &FieldAssignment::Unassigned, &dana, none()));
+        // A group id alone reads as a field of that group, and `None` as an unassigned one.
         assert!(check_field_action(Fill, Some("dana"), &dana, none()));
         assert!(!check_field_action(Fill, None, &dana, none()));
     }
@@ -487,29 +488,27 @@ mod fields {
             }))
             .unwrap(),
         ));
-        assert!(!authority.allows_field_write_for(Fill, FOR_ANYONE));
+        assert!(!authority.allows_field_write_for(Fill, ANYONE));
     }
 
     #[test]
     fn a_field_anyone_fills_in_is_refused_naming_the_broad_capability() {
         let reader = change_authority(&["doc.open"], IdentityClaims::default());
-        assert!(!reader.allows_field_write_for(Fill, FOR_ANYONE));
-        let refused = reader.require_field_write_for(FOR_ANYONE, Fill).unwrap_err();
+        assert!(!reader.allows_field_write_for(Fill, ANYONE));
+        let refused = reader.require_field_write_for(ANYONE, Fill).unwrap_err();
         assert_eq!(
             refused.details.as_ref().map(|d| d["required"].clone()),
             Some(serde_json::json!("doc.forms.fill")),
             "{refused:?}"
         );
         let dana = change_authority(&["fields:fill:group=dana"], IdentityClaims::default());
-        assert!(dana.allows_field_write_for(Fill, FOR_ANYONE));
-        assert!(dana.require_field_write_for(FOR_ANYONE, Fill).is_ok());
-        // A field read is an assignment.
-        let ada = FieldAssignment { group_id: Some("ada"), for_anyone: false };
-        assert!(!dana.allows_field_write_for(Fill, ada));
+        assert!(dana.allows_field_write_for(Fill, ANYONE));
+        assert!(dana.require_field_write_for(ANYONE, Fill).is_ok());
+        assert!(!dana.allows_field_write_for(Fill, &group("ada")));
     }
 
     #[test]
-    fn a_field_anyone_fills_in_is_marked_with_set_group_all_and_unmarked_with_no_right() {
+    fn a_field_anyone_fills_in_takes_set_group_all_and_unassigned_takes_no_right() {
         let every = |raw: &[&str]| check_set_every_group(CollabEntity::Fields, &scope(raw));
         assert!(every(&["fields:set-group:all"]));
         assert!(every(&["fields:*:all"]));
@@ -523,18 +522,21 @@ mod fields {
             &["doc.forms.modify", "fields:set-group:group=dana"],
             identity.clone(),
         );
-        assert!(designer.require_for_anyone(false).is_ok());
-        let refused = designer.require_for_anyone(true).unwrap_err();
-        assert_eq!(
-            refused.details.as_ref().map(|d| d["required"].clone()),
-            Some(serde_json::json!("fields:set-group:all")),
-            "{refused:?}"
-        );
+        let required = |assignment: &FieldAssignment| {
+            designer
+                .require_field_assignment(assignment)
+                .err()
+                .and_then(|refused| refused.details.map(|d| d["required"].clone()))
+        };
+        assert_eq!(required(&FieldAssignment::Unassigned), None);
+        assert_eq!(required(&group("dana")), None);
+        assert_eq!(required(&group("ada")), Some(serde_json::json!("fields:set-group:group=ada")));
+        assert_eq!(required(ANYONE), Some(serde_json::json!("fields:set-group:all")));
         let sender =
             change_authority(&["doc.forms.modify", "fields:set-group:all"], identity.clone());
-        assert!(sender.require_for_anyone(true).is_ok());
+        assert!(sender.require_field_assignment(ANYONE).is_ok());
         let unchecked = ChangeAuthority { grants: None, ..designer };
-        assert!(unchecked.require_for_anyone(true).is_ok());
+        assert!(unchecked.require_field_assignment(ANYONE).is_ok());
         // The lists say the same: a designer may mark one where `setGroup` is every group.
         assert_eq!(
             field_rights_of(&scope(&["doc.forms.modify", "fields:set-group:all"]), none(), None)

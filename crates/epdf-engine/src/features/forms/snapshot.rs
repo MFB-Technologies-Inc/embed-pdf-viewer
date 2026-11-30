@@ -23,7 +23,9 @@
 //! information: a scalar reading of an array `/V` is its first element. A
 //! write path has to see what was there, so the lossless form travels too.
 
+use crate::features::forms::assignment::FieldAssignment;
 use crate::features::forms::format::{FormFieldFormat, format_of_actions, is_field_purpose};
+use crate::features::signature::types::{DocumentProtection, FieldSignatureLock};
 use pdfium::{FieldActionEvent, FormField, FormModel};
 use serde::{Deserialize, Serialize};
 
@@ -275,9 +277,11 @@ impl<D> FieldActions<D> {
     }
 }
 
-/// The trunk every family shares (`FormFieldBase<C>`).
+/// The trunk every family shares (`FormFieldBase<C>`). Read through
+/// [`FormFieldBaseRead`], so a field an older side wrote is made whole as
+/// `FormFieldDTOSchema` makes it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", bound = "")]
+#[serde(rename_all = "camelCase", bound = "", from = "FormFieldBaseRead<C>")]
 pub struct FormFieldBase<C: Coordinates = PdfCoordinates> {
     /// The field dictionary's object number, or its full name when the
     /// dictionary is a direct object and has no number.
@@ -304,22 +308,93 @@ pub struct FormFieldBase<C: Coordinates = PdfCoordinates> {
     pub default_value_entry: FormValueEntry,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub actions: Option<FieldActions<C::Destination>>,
-    /// The group whose members fill the field in (`fields:` scopes grant
-    /// filling and signing by group); `None` in no group.
+    /// The group the field belongs to (the buyer's fields), as `assignment`
+    /// says: its id for a group's field, `None` for any other. `fields:`
+    /// scopes grant filling in and signing by group.
     pub group_id: Option<String>,
+    /// Who fills the field in (`FieldAssignment`, #1166): one group's
+    /// signers, anyone, or no one in particular (the users who may fill in
+    /// every field). Stored as `/EMBD_Metadata /GroupID` and `/ForAnyone`.
+    /// An older side's field reads its group's (`withAssignment`).
+    pub assignment: FieldAssignment,
+    /// The signed signature whose lock covers the field, and by what (#1168);
+    /// `None` for a field no signature locked, whatever the session's policy.
+    /// An older side's field names none (`withLockedBy`).
+    #[serde(default)]
+    pub locked_by: Option<FieldSignatureLock>,
     /// What the field's value means (`email`, `date-signed`, a name an app
     /// made up), from `/EMBD_Metadata /Purpose`; `None` for none. An older
     /// side's field reads without one (`withPurposeAndFormat`).
     #[serde(default)]
     pub purpose: Option<String>,
-    /// Every signer may fill the field in (`/EMBD_Metadata /ForAnyone`): a
-    /// user who may fill in some field fills in this one. Such a field is in
-    /// no group and is never a signature field. An older side's field reads
-    /// `false` (`withForAnyone`).
+    /// The text the form's author wrote to show in the field while it is
+    /// empty (#1173), from `/EMBD_Metadata /Placeholder`; never its value.
+    /// `None` for none. An older side's field reads without one
+    /// (`withPlaceholder`).
     #[serde(default)]
-    pub for_anyone: bool,
+    pub placeholder: Option<String>,
     #[serde(flatten)]
     pub attribution: FieldAttribution,
+}
+
+/// [`FormFieldBase`] as it is read: a field without `assignment`, from a
+/// side older than it, reads its group's (`withAssignment`).
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", bound = "")]
+pub struct FormFieldBaseRead<C: Coordinates = PdfCoordinates> {
+    #[serde(rename = "ref")]
+    field_ref: FormFieldRef,
+    name: String,
+    #[serde(rename = "kind")]
+    family: FormFieldFamily,
+    origin: FormFieldOrigin,
+    read_only: bool,
+    required: bool,
+    no_export: bool,
+    alternate_name: Option<String>,
+    mapping_name: Option<String>,
+    value_entry: FormValueEntry,
+    default_value_entry: FormValueEntry,
+    #[serde(default)]
+    actions: Option<FieldActions<C::Destination>>,
+    group_id: Option<String>,
+    #[serde(default)]
+    assignment: Option<FieldAssignment>,
+    #[serde(default)]
+    locked_by: Option<FieldSignatureLock>,
+    #[serde(default)]
+    purpose: Option<String>,
+    #[serde(default)]
+    placeholder: Option<String>,
+    #[serde(flatten)]
+    attribution: FieldAttribution,
+}
+
+impl<C: Coordinates> From<FormFieldBaseRead<C>> for FormFieldBase<C> {
+    fn from(read: FormFieldBaseRead<C>) -> Self {
+        let assignment =
+            read.assignment.unwrap_or_else(|| FieldAssignment::of_group(read.group_id.as_deref()));
+        Self {
+            field_ref: read.field_ref,
+            name: read.name,
+            family: read.family,
+            origin: read.origin,
+            read_only: read.read_only,
+            required: read.required,
+            no_export: read.no_export,
+            alternate_name: read.alternate_name,
+            mapping_name: read.mapping_name,
+            value_entry: read.value_entry,
+            default_value_entry: read.default_value_entry,
+            actions: read.actions,
+            group_id: read.group_id,
+            assignment,
+            locked_by: read.locked_by,
+            purpose: read.purpose,
+            placeholder: read.placeholder,
+            attribution: read.attribution,
+        }
+    }
 }
 
 impl<C: Coordinates> FormFieldBase<C> {
@@ -418,6 +493,13 @@ pub enum FormFieldKind {
         /// (`withButtonImage`).
         #[serde(default)]
         has_image: bool,
+        /// Whether it is an image field, which a person fills with a
+        /// picture (#1177): it has a widget, and every widget's press runs
+        /// Acrobat's import-icon script and nothing else. Read from those
+        /// scripts, as Acrobat decides it. An older side's push button reads
+        /// `false`.
+        #[serde(default)]
+        takes_image: bool,
         widgets: Vec<FormWidgetRef>,
     },
     Signature {
@@ -471,9 +553,11 @@ pub struct FormSnapshot<C: Coordinates = PdfCoordinates> {
     pub calculation_order: Vec<Option<FormFieldRef>>,
 }
 
-/// Read a whole model's fields (`readFormFields`).
+/// Read a whole model's fields (`readFormFields`). `locks` says which
+/// signature locked each (`fieldLocksOf`), `None` where none is known.
 pub fn read_form_fields(
     model: &FormModel<'_>,
+    locks: Option<&DocumentProtection>,
     cancel: &CancelToken,
 ) -> Result<FormFields, EngineError> {
     cancel.check()?;
@@ -488,7 +572,7 @@ pub fn read_form_fields(
     for index in 0..model.field_count() {
         cancel.check()?;
         let field = model.field(index).expect("the index came from the count");
-        fields.push(read_field_with(model, &field, index, &mut budget, &mut pages)?);
+        fields.push(read_field_with(model, &field, index, locks, &mut budget, &mut pages)?);
     }
 
     let mut calculation_order = Vec::new();
@@ -562,14 +646,16 @@ pub fn read_button_has_image(
     })
 }
 
-/// Read one field into its family's shape.
+/// Read one field into its family's shape (`readFieldAt`). `locks` says
+/// which signature locked it (`fieldLocksOf`), `None` where none is known.
 pub fn read_field(
     model: &FormModel<'_>,
     field: &FormField<'_>,
     index: u32,
+    locks: Option<&DocumentProtection>,
     budget: &mut ActionReadBudgetTracker,
 ) -> Result<FormFieldDto, EngineError> {
-    read_field_with(model, field, index, budget, &mut PageIndexLookup::default())
+    read_field_with(model, field, index, locks, budget, &mut PageIndexLookup::default())
 }
 
 /// [`read_field`] with a page lookup shared across a read of the form.
@@ -577,6 +663,7 @@ pub fn read_field_with(
     model: &FormModel<'_>,
     field: &FormField<'_>,
     index: u32,
+    locks: Option<&DocumentProtection>,
     budget: &mut ActionReadBudgetTracker,
     pages: &mut PageIndexLookup,
 ) -> Result<FormFieldDto, EngineError> {
@@ -586,6 +673,12 @@ pub fn read_field_with(
     let family = FormFieldFamily::from_code(field.family_code());
     let value_entry = read_value_entry(field, false)?;
     let default_value_entry = read_value_entry(field, true)?;
+    let assignment = read_field_assignment(field)?;
+    let locked_by = locks
+        .and_then(|protection| {
+            crate::features::signature::protection::field_lock_for(protection, &name)
+        })
+        .map(FieldSignatureLock::of);
 
     let base = FormFieldBase {
         field_ref: if object_number > 0 {
@@ -608,9 +701,11 @@ pub fn read_field_with(
         value_entry,
         default_value_entry,
         actions: read_field_actions(model, index, budget)?,
-        group_id: read_field_group(field)?,
-        for_anyone: read_field_for_anyone(field)?,
+        group_id: assignment.group_id().map(str::to_owned),
+        assignment,
+        locked_by,
         purpose: read_field_purpose(field)?,
+        placeholder: read_field_placeholder(field)?,
         attribution: read_field_attribution(field)?,
     };
 
@@ -680,6 +775,13 @@ pub fn read_field_with(
             let widgets = read_plain_widgets(field);
             FormFieldKind::Pushbutton {
                 has_image: read_button_has_image(model.document(), &widgets, pages),
+                // Each widget's press decides, as in Acrobat; the button's
+                // name, its layout and whether it holds an image say nothing.
+                takes_image: super::button_image::read_button_takes_image(
+                    model.document(),
+                    &widgets,
+                    pages,
+                ),
                 widgets,
             }
         }
@@ -769,6 +871,7 @@ fn read_options(field: &FormField<'_>) -> Result<Vec<FormFieldOption>, EngineErr
 const KEY_GROUP_ID: &str = "GroupID";
 pub(crate) const KEY_FOR_ANYONE: &str = "ForAnyone";
 const KEY_PURPOSE: &str = "Purpose";
+const KEY_PLACEHOLDER: &str = "Placeholder";
 const KEY_CREATED_BY: &str = "CreatedBy";
 const KEY_CREATED_AT: &str = "CreatedAt";
 const KEY_IMPORTED_BY: &str = "ImportedBy";
@@ -787,17 +890,19 @@ fn read_field_group(field: &FormField<'_>) -> Result<Option<String>, EngineError
     field_metadata(field, KEY_GROUP_ID)
 }
 
-/// Whether anyone fills the field in (`readFieldForAnyone`). Never a field
-/// in a group, nor a signature field: an entry another tool left on one
-/// reads as `false`, so the field is that group's or its signer's.
-pub fn read_field_for_anyone(field: &FormField<'_>) -> Result<bool, EngineError> {
-    if !read_for_anyone_entry(field)? {
-        return Ok(false);
+/// Who fills the field in (`readFieldAssignment`): its group, else anyone
+/// when its `ForAnyone` entry says so, else no one in particular. An entry
+/// another tool left beside a group or on a signature field counts for
+/// nothing: the field is that group's, or its signer's.
+pub fn read_field_assignment(field: &FormField<'_>) -> Result<FieldAssignment, EngineError> {
+    if let Some(group_id) = read_field_group(field)? {
+        return Ok(FieldAssignment::Group { group_id });
     }
-    if FormFieldFamily::from_code(field.family_code()) == FormFieldFamily::Signature {
-        return Ok(false);
+    let signature = FormFieldFamily::from_code(field.family_code()) == FormFieldFamily::Signature;
+    if !signature && read_for_anyone_entry(field)? {
+        return Ok(FieldAssignment::Anyone);
     }
-    Ok(read_field_group(field)?.is_none())
+    Ok(FieldAssignment::Unassigned)
 }
 
 /// The field's `ForAnyone` entry as it is stored, beside a group or on a
@@ -825,6 +930,18 @@ fn read_field_purpose(field: &FormField<'_>) -> Result<Option<String>, EngineErr
         return Ok(None);
     }
     Ok(field_metadata(field, KEY_PURPOSE)?.filter(|purpose| is_field_purpose(purpose)))
+}
+
+/// The placeholder of a field (`readFieldPlaceholder`); `None` with none. An
+/// entry that is no placeholder a write takes (another tool's, or one with
+/// space around it) reads as none, so every placeholder read can be written
+/// back.
+fn read_field_placeholder(field: &FormField<'_>) -> Result<Option<String>, EngineError> {
+    if !field.has_embed_metadata() {
+        return Ok(None);
+    }
+    Ok(field_metadata(field, KEY_PLACEHOLDER)?
+        .filter(|placeholder| crate::features::forms::placeholder::is_field_placeholder(placeholder)))
 }
 
 /// Who made the field (`readFieldAttribution`), the dates as ISO 8601. The
@@ -942,7 +1059,8 @@ mod tests {
             "kind": "pushbutton", "origin": "acroform", "readOnly": false, "required": false,
             "noExport": false, "alternateName": null, "mappingName": null,
             "valueEntry": { "kind": "none" }, "defaultValueEntry": { "kind": "none" },
-            "groupId": null, "forAnyone": false, "purpose": null, "createdBy": null,
+            "groupId": null, "assignment": { "kind": "unassigned" }, "lockedBy": null,
+            "purpose": null, "placeholder": null, "createdBy": null,
             "createdAt": null, "filledBy": null, "filledByName": null, "filledAt": null,
             "importedBy": null, "widgets": [] });
         let older: FormFieldDto = serde_json::from_value(button.clone()).unwrap();

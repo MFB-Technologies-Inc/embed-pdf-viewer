@@ -354,7 +354,7 @@ pub fn format_of_script(script: &str) -> FormFieldFormat {
 
 /// `loneScriptOf`: the script of a tree that is one JavaScript action and
 /// nothing after it.
-fn lone_script_of<D>(tree: &ActionTree<D>) -> Option<&str> {
+pub(crate) fn lone_script_of<D>(tree: &ActionTree<D>) -> Option<&str> {
     let root = tree.root.as_ref().filter(|_| !tree.incomplete)?;
     match &root.kind {
         ActionNodeKind::Javascript { script } if root.next.is_empty() => Some(script),

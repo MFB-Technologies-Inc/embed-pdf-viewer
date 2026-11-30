@@ -156,6 +156,10 @@ pub struct DocumentSession {
     /// abort, install and finished write, so it moves wherever a write can
     /// land, including a commit that never reaches `finish_mutation`.
     cache_sequence: Cell<u64>,
+    /// The field locks the signed signatures declare, and the
+    /// [`DocumentSession::cache_sequence`] they were read at (`fieldLocksOf`'s
+    /// cache): read once for each version of the document.
+    field_locks: std::cell::RefCell<Option<(u64, Option<std::rc::Rc<crate::features::signature::types::DocumentProtection>>)>>,
     /// What this session's caller may do. Grants nothing until open sets it,
     /// so a session that failed to open cannot be read through.
     authority: SessionAuthority,
@@ -297,6 +301,7 @@ impl DocumentSession {
             loaded_sequence: Cell::new(0),
             mutation_sequence: Cell::new(0),
             cache_sequence: Cell::new(0),
+            field_locks: Default::default(),
             authority: SessionAuthority::default(),
             retained: Vec::new(),
             object_number_authority: ObjectNumberAuthority::default(),
@@ -867,6 +872,29 @@ impl DocumentSession {
     /// finishing, so the wire sequence stays where it was.
     pub fn cache_sequence(&self) -> u64 {
         self.cache_sequence.get()
+    }
+
+    /// `fieldLocksOf`: the field locks the document's signed signatures
+    /// declare, whatever the policy: what a field read reports
+    /// (`FormField.lockedBy`). `None` when there are none, or the signature
+    /// model can't be built. Read once for each
+    /// [`DocumentSession::cache_sequence`].
+    pub fn field_locks(&self) -> Option<std::rc::Rc<crate::features::signature::types::DocumentProtection>> {
+        let sequence = self.cache_sequence();
+        if let Some((at, locks)) = &*self.field_locks.borrow()
+            && *at == sequence
+        {
+            return locks.clone();
+        }
+        let locks = self
+            .document()
+            .ok()
+            .and_then(|owned| {
+                crate::features::signature::reader::field_locks_of(owned.document())
+            })
+            .map(std::rc::Rc::new);
+        *self.field_locks.borrow_mut() = Some((sequence, locks.clone()));
+        locks
     }
 
     /// `invalidateDerived`: make every cache keyed on

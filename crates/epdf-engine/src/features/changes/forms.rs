@@ -62,8 +62,9 @@ pub fn set_value(
     let ctx = &*ctx;
     // One model reads the field and resolves the write: nothing writes in
     // between.
+    let locks = ctx.session.field_locks();
     let model = load_model(ctx.session.document()?.document())?;
-    let before = read_field_in(&model, reference)?;
+    let before = read_field_in(&model, reference, locks.as_deref())?;
     authorize_fill(ctx, &before)?;
     if let Some(expect) = expect {
         assert_expected(op_index, &object(&value_of(&before.field))?, &object(expect)?)?;
@@ -110,7 +111,7 @@ pub fn set_signature_appearance(
     ctx.cancel.check()?;
     let before = read_field(ctx, reference)?;
     ctx.authority.require_field_write_for(
-        crate::auth::scope::FieldAssignment::of_field(&before.field.base),
+        &before.field.base.assignment,
         FieldWriteAction::Sign,
     )?;
     let drawings = ctx.session.drawing_index()?;
@@ -131,7 +132,7 @@ pub fn set_button_image(
     ctx.cancel.check()?;
     let before = read_field(ctx, reference)?;
     ctx.authority.require_field_write_for(
-        crate::auth::scope::FieldAssignment::of_field(&before.field.base),
+        &before.field.base.assignment,
         FieldWriteAction::Fill,
     )?;
     let drawings = ctx.session.drawing_index()?;
@@ -170,13 +171,14 @@ pub fn reset(
     authorize_some_fill(ctx)?;
     let ctx = &*ctx;
     // One model reads the targets and the reset's own, before any write.
+    let locks = ctx.session.field_locks();
     let model = load_model(ctx.session.document()?.document())?;
     let targets = match fields {
         Some(fields) => fields
             .iter()
-            .map(|reference| read_field_in(&model, reference))
+            .map(|reference| read_field_in(&model, reference, locks.as_deref()))
             .collect::<Result<_, _>>()?,
-        None => all_fields_in(&model)?
+        None => all_fields_in(&model, locks.as_deref())?
             .into_iter()
             .filter(|target| holds_value(target.field.base.family))
             .collect::<Vec<_>>(),
@@ -185,7 +187,7 @@ pub fn reset(
     // to fill.
     for target in &targets {
         ctx.authority.require_field_write_for(
-            crate::auth::scope::FieldAssignment::of_field(&target.field.base),
+            &target.field.base.assignment,
             FieldWriteAction::Fill,
         )?;
     }
@@ -320,7 +322,7 @@ fn fills_own_field(ctx: &ChangeContext<'_>) -> bool {
         try_read_field(ctx, reference).is_some_and(|target| {
             ctx.authority.allows_field_write_for(
                 FieldWriteAction::Fill,
-                crate::auth::scope::FieldAssignment::of_field(&target.field.base),
+                &target.field.base.assignment,
             )
         })
     });
@@ -332,7 +334,7 @@ fn fills_own_field(ctx: &ChangeContext<'_>) -> bool {
 /// calculates it and the change also fills in a field of their own, so the
 /// script's output travels with its input.
 fn authorize_fill(ctx: &ChangeContext<'_>, target: &ReadField) -> Result<(), EngineError> {
-    let field = crate::auth::scope::FieldAssignment::of_field(&target.field.base);
+    let field = &target.field.base.assignment;
     if ctx.authority.allows_field_write_for(FieldWriteAction::Fill, field) {
         return Ok(());
     }
@@ -346,7 +348,7 @@ fn authorize_fill(ctx: &ChangeContext<'_>, target: &ReadField) -> Result<(), Eng
 /// may write when they may fill the field in, or the change fills in a
 /// field of their own.
 fn authorize_script_output(ctx: &ChangeContext<'_>, target: &ReadField) -> Result<(), EngineError> {
-    let field = crate::auth::scope::FieldAssignment::of_field(&target.field.base);
+    let field = &target.field.base.assignment;
     if ctx.authority.allows_field_write_for(FieldWriteAction::Fill, field) {
         return Ok(());
     }
@@ -385,7 +387,7 @@ fn authorize_reverted_fills(
         };
         if signs {
             ctx.authority.require_field_write_for(
-                crate::auth::scope::FieldAssignment::of_field(&target.field.base),
+                &target.field.base.assignment,
                 FieldWriteAction::Sign,
             )?;
         } else {
@@ -657,6 +659,7 @@ pub(super) fn mutator<'a>(ctx: &'a ChangeContext<'_>) -> Result<FormMutator<'a>,
         document: ctx.session.document()?.document(),
         signed_document_policy: ctx.session.signed_document_policy(),
         stamp: ctx.session.write_stamp()?,
+        locks: ctx.session.field_locks(),
     })
 }
 
@@ -672,16 +675,19 @@ pub(super) fn read_field(
     ctx: &ChangeContext<'_>,
     reference: &FormFieldRef,
 ) -> Result<ReadField, EngineError> {
-    read_field_in(&load_model(ctx.session.document()?.document())?, reference)
+    let locks = ctx.session.field_locks();
+    read_field_in(&load_model(ctx.session.document()?.document())?, reference, locks.as_deref())
 }
 
-/// [`read_field`] through a model the caller holds.
+/// [`read_field`] through a model the caller holds, with the locks a read
+/// names (`DocumentSession::field_locks`).
 pub(super) fn read_field_in(
     model: &FormModel<'_>,
     reference: &FormFieldRef,
+    locks: Option<&crate::features::signature::types::DocumentProtection>,
 ) -> Result<ReadField, EngineError> {
     let resolved = resolve(model, reference)?;
-    let field = read_at(model, resolved.index)?;
+    let field = read_at(model, resolved.index, locks)?;
     Ok(ReadField { object_number: resolved.object_number, field })
 }
 
@@ -714,14 +720,18 @@ pub(super) fn field_numbers_of(ctx: &ChangeContext<'_>) -> Result<Vec<u32>, Engi
 
 /// Every field of the form with an object number (`allFields`).
 fn all_fields(ctx: &ChangeContext<'_>) -> Result<Vec<ReadField>, EngineError> {
-    all_fields_in(&load_model(ctx.session.document()?.document())?)
+    let locks = ctx.session.field_locks();
+    all_fields_in(&load_model(ctx.session.document()?.document())?, locks.as_deref())
 }
 
 /// [`all_fields`] through a model the caller holds.
-fn all_fields_in(model: &FormModel<'_>) -> Result<Vec<ReadField>, EngineError> {
+fn all_fields_in(
+    model: &FormModel<'_>,
+    locks: Option<&crate::features::signature::types::DocumentProtection>,
+) -> Result<Vec<ReadField>, EngineError> {
     let mut fields = Vec::new();
     for index in 0..model.field_count() {
-        let field = read_at(model, index)?;
+        let field = read_at(model, index, locks)?;
         let object_number = field.base.field_object_number();
         if object_number > 0 {
             fields.push(ReadField { object_number, field });
@@ -773,7 +783,10 @@ pub fn import_form_values(
     let targets: Vec<FormFieldDto> = {
         let document = ctx.session.document()?.document();
         let model = load_model(document)?;
-        (0..model.field_count()).map(|index| read_at(&model, index)).collect::<Result<_, _>>()?
+        let locks = ctx.session.field_locks();
+        (0..model.field_count())
+            .map(|index| read_at(&model, index, locks.as_deref()))
+            .collect::<Result<_, _>>()?
     };
     let target_values = to_values(&targets)?;
     let locked = mutator(ctx)?.lock_check();
@@ -794,7 +807,7 @@ pub fn import_form_values(
             if locked(&target.base.name) {
                 return Ok(Some("locked"));
             }
-            let field = crate::auth::scope::FieldAssignment::of_field(&target.base);
+            let field = &target.base.assignment;
             Ok((!ctx.authority.allows_field_write_for(FieldWriteAction::Fill, field))
                 .then_some("fill-not-allowed"))
         };

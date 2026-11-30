@@ -31,13 +31,22 @@ pub const MARK_IMAGE_OR_NONE_SINCE: &str = "3.4";
 /// schemas refuse a member they don't know. Reading needs no such check.
 pub const FIELD_PURPOSE_AND_FORMAT_SINCE: &str = "3.4";
 
-/// `ANYONE_FIELDS_SINCE` (b45d916cb): the version a form field anyone fills
-/// in (`forAnyone`) arrived in on the wire: in the draft of a create, the
-/// patch of an update and what it expects. A client never sends it to an
-/// older server, nor a bundle with such a field, which an older server would
-/// import as an ordinary one. Reading needs no such check: an older server's
-/// field reads `forAnyone: false`.
-pub const ANYONE_FIELDS_SINCE: &str = "3.5";
+/// `FIELD_ASSIGNMENT_SINCE` (#1166): the version a field's `assignment`
+/// arrived in on the wire, and with it a field anyone fills in: in the
+/// draft of a create, the patch of an update and what it expects. A client
+/// sends an older server a group's or an unassigned field's assignment as
+/// the `groupId` it knows, and never `{ kind: 'anyone' }`, nor a bundle with
+/// such a field, which an older server would import as an unassigned one.
+/// Reading needs no such check: an older server's field reads its
+/// assignment from its group.
+pub const FIELD_ASSIGNMENT_SINCE: &str = "3.5";
+
+/// `FIELD_PLACEHOLDER_SINCE` (#1173): the version a form field's
+/// `placeholder` arrived in on the wire: in the draft of a create, the patch
+/// of an update and what it expects. A client sends none to an older
+/// server, nor a bundle with a field that has one, which an older server
+/// would import without it. Reading needs no such check.
+pub const FIELD_PLACEHOLDER_SINCE: &str = "3.5";
 
 /// `BUTTON_IMAGE_AND_LAYOUT_SINCE` (7d5691a5a): the version a push button's
 /// image and a widget's `layout` arrived in on the wire: the change op

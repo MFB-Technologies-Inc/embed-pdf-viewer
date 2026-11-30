@@ -423,7 +423,7 @@ fn group_of_field(
     else {
         return Ok(None);
     };
-    Ok(read_at(&model, resolved.index)?.base.group_id)
+    Ok(read_at(&model, resolved.index, None)?.base.group_id)
 }
 
 /// `groupLockFields`: what signing a field of `group_id` locks when the
@@ -436,7 +436,7 @@ fn group_lock_fields(
     let model = load_model(session.document()?.document())?;
     let mut names = Vec::new();
     for index in 0..model.field_count() {
-        let field = read_at(&model, index)?;
+        let field = read_at(&model, index, None)?;
         if field.base.group_id.as_deref() != Some(group_id)
             || field.base.family == FormFieldFamily::Signature
         {
@@ -461,12 +461,12 @@ fn filled_anyone_fields(session: &DocumentSession) -> Result<Vec<String>, Engine
         // a field nobody marked is never read whole, so it can't fail the
         // signing.
         let Some(raw) = model.field(index) else { continue };
-        if !crate::features::forms::snapshot::read_field_for_anyone(&raw)? {
+        if !crate::features::forms::snapshot::read_field_assignment(&raw)?.is_anyone() {
             continue;
         }
         // Perf: a whole read where upstream's `fieldHoldsValue` reads the
         // value alone; it runs for fields anyone fills in only.
-        let field = read_at(&model, index)?;
+        let field = read_at(&model, index, None)?;
         if !field_holds_value(&field) {
             continue;
         }
@@ -513,15 +513,15 @@ fn default_lock(
     if own_lock.is_some() {
         return Ok(None);
     }
-    let for_anyone = if signature { filled_anyone_fields(session)? } else { Vec::new() };
-    if group_id.is_none() && for_anyone.is_empty() {
+    let anyone = if signature { filled_anyone_fields(session)? } else { Vec::new() };
+    if group_id.is_none() && anyone.is_empty() {
         return Ok(None);
     }
     let mut fields = match group_id {
         Some(group_id) => group_lock_fields(session, group_id)?,
         None => Vec::new(),
     };
-    fields.extend(for_anyone);
+    fields.extend(anyone);
     Ok(Some(FieldLockSpec { action: FieldLockAction::Include, fields, permission: None }))
 }
 

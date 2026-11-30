@@ -1,4 +1,4 @@
-//! `runAnyoneFieldsConformance.ts` (b45d916cb, 4c911282d): the tests that
+//! `runAnyoneFieldsConformance.ts` (b45d916cb, 4c911282d, #1166): the tests that
 //! sign, hand a document on to the next person, or export and import. The
 //! tests one session runs are change vectors (`vectors/changes/anyone-fields.json`,
 //! replayed by `change_ops.rs`). "An image field is every signer's to fill
@@ -365,7 +365,7 @@ fn an_image_field_is_every_signers_to_fill_in_and_locks_once_it_holds_a_picture(
     let mut sender = Doc::open_as("sender", anyone_fields_pdf());
     for (name, x) in [("initials", 20), ("photo", 200)] {
         sender.ok(json!({ "kind": "forms.createField", "draft": { "kind": "pushbutton",
-            "name": name, "forAnyone": true, "widgets": [{ "page": { "kind": "objectNumber",
+            "name": name, "assignment": { "kind": "anyone" }, "widgets": [{ "page": { "kind": "objectNumber",
             "objectNumber": 3 }, "rect": { "x": x, "y": 200, "width": 100, "height": 20 },
             "layout": "image" }] } }));
     }
@@ -394,13 +394,13 @@ fn an_image_field_is_every_signers_to_fill_in_and_locks_once_it_holds_a_picture(
 fn a_required_one_is_every_signers_to_fill_in_and_locks_once_it_holds_a_value() {
     let mut sender = Doc::open_as("sender", anyone_fields_pdf());
     let made = sender.ok(json!({ "kind": "forms.createField", "draft": { "kind": "checkbox",
-        "name": "agree", "required": true, "forAnyone": true,
+        "name": "agree", "required": true, "assignment": { "kind": "anyone" },
         "widgets": [{ "page": { "kind": "objectNumber", "objectNumber": 3 },
             "rect": { "x": 20, "y": 200, "width": 100, "height": 20 } }] } }))["result"]["field"]
         .clone();
     assert_eq!(
-        (&made["required"], &made["forAnyone"], &made["groupId"]),
-        (&json!(true), &json!(true), &Value::Null)
+        (&made["required"], &made["assignment"], &made["groupId"]),
+        (&json!(true), &json!({ "kind": "anyone" }), &Value::Null)
     );
     let prepared = sender.download();
 
@@ -482,7 +482,10 @@ fn a_signature_fields_own_lock_decides_what_its_signing_locks() {
 }
 
 #[test]
-fn an_export_carries_the_fact_and_an_import_keeps_it_under_the_right_rights() {
+fn an_export_carries_the_assignment_and_an_import_keeps_it_under_the_right_rights() {
+    let group = |id: &str| json!({ "kind": "group", "groupId": id });
+    let anyone = json!({ "kind": "anyone" });
+    let unassigned = json!({ "kind": "unassigned" });
     let mut everything = Doc::open_as("everything", anyone_fields_pdf());
     let everyone =
         everything.ok(json!({ "kind": "forms.export", "selection": {} }))["bundle"].clone();
@@ -491,17 +494,17 @@ fn an_export_carries_the_fact_and_an_import_keeps_it_under_the_right_rights() {
             .ok(json!({ "kind": "forms.export", "selection": { "fields": [fqn("sender_note")] } }))
             ["bundle"]
             .clone();
-    let marked: serde_json::Map<String, Value> = everyone["fields"]
+    let carried: serde_json::Map<String, Value> = everyone["fields"]
         .as_array()
         .unwrap()
         .iter()
         .map(|row| {
-            (row["data"]["name"].as_str().unwrap().to_owned(), row["data"]["forAnyone"].clone())
+            (row["data"]["name"].as_str().unwrap().to_owned(), row["data"]["assignment"].clone())
         })
         .collect();
     assert_eq!(
-        (&marked["reference"], &marked["notes"], &marked["sender_note"]),
-        (&json!(true), &json!(true), &json!(false))
+        [&carried["dana_name"], &carried["reference"], &carried["notes"], &carried["sender_note"]],
+        [&group("dana"), &anyone, &anyone, &unassigned]
     );
 
     let mut emptied = Doc::open_as("everything", anyone_fields_pdf());
@@ -513,12 +516,12 @@ fn an_export_carries_the_fact_and_an_import_keeps_it_under_the_right_rights() {
     }
     let blank = emptied.download();
 
-    let facts = |result: &Value| -> serde_json::Map<String, Value> {
+    let assignments = |result: &Value| -> serde_json::Map<String, Value> {
         result["result"]["fields"]
             .as_array()
             .unwrap()
             .iter()
-            .map(|f| (f["name"].as_str().unwrap().to_owned(), f["forAnyone"].clone()))
+            .map(|f| (f["name"].as_str().unwrap().to_owned(), f["assignment"].clone()))
             .collect()
     };
     let import = |bundle: &Value, attribution: &str| {
@@ -527,25 +530,46 @@ fn an_export_carries_the_fact_and_an_import_keeps_it_under_the_right_rights() {
     };
 
     let mut sender = Doc::open_as("sender", blank.clone());
-    let copied = facts(&sender.ok(import(&everyone, "stamp")));
+    let copied = assignments(&sender.ok(import(&everyone, "stamp")));
     assert_eq!(
-        (&copied["reference"], &copied["delivery"], &copied["sender_note"]),
-        (&json!(true), &json!(true), &json!(false))
+        [&copied["ada_name"], &copied["reference"], &copied["delivery"], &copied["sender_note"]],
+        [&group("ada"), &anyone, &anyone, &unassigned]
     );
 
     let mut designer = Doc::open_as("designer", blank.clone());
-    // A field of no group, not for anyone, she may copy in.
-    let copied = facts(&designer.ok(import(&plain, "stamp")));
-    assert_eq!(copied.values().collect::<Vec<_>>(), [&json!(false)]);
+    // An unassigned field she may copy in.
+    let copied = assignments(&designer.ok(import(&plain, "stamp")));
+    assert_eq!(copied.values().collect::<Vec<_>>(), [&unassigned]);
     let refused = designer.call(import(&everyone, "stamp")).unwrap_err();
     assert_eq!(refused["code"], "Forbidden", "{refused}");
 
-    let mut restorer = Doc::open_as("everything", blank);
-    let restored = facts(&restorer.ok(import(&everyone, "restore")));
+    let mut restorer = Doc::open_as("everything", blank.clone());
+    let restored = assignments(&restorer.ok(import(&everyone, "restore")));
     assert_eq!(
-        (&restored["reference"], &restored["notes"], &restored["sender_note"]),
-        (&json!(true), &json!(true), &json!(false))
+        [&restored["reference"], &restored["notes"], &restored["sender_note"]],
+        [&anyone, &anyone, &unassigned]
     );
+
+    // A bundle an earlier version wrote, passed as it is: no row has an
+    // assignment, so each field is its group's, or unassigned.
+    let mut older = everyone.clone();
+    for row in older["fields"].as_array_mut().unwrap() {
+        row["data"].as_object_mut().unwrap().remove("assignment");
+    }
+    for (token, attribution) in [("everything", "restore"), ("sender", "stamp")] {
+        let mut doc = Doc::open_as(token, blank.clone());
+        let imported = assignments(&doc.ok(import(&older, attribution)));
+        assert_eq!(
+            [
+                &imported["dana_name"],
+                &imported["ada_name"],
+                &imported["reference"],
+                &imported["sender_note"]
+            ],
+            [&group("dana"), &group("ada"), &unassigned, &unassigned],
+            "{token}"
+        );
+    }
 }
 
 #[test]

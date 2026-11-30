@@ -232,6 +232,19 @@ pub fn read_protection(doc: &Document) -> Result<DocumentProtection, EngineError
     with_signature_model(doc, |model| Ok(derive_protection(&read_signatures_from_model(model)?)))
 }
 
+/// `fieldLocksOf`: the field locks the document's signed signatures declare
+/// (their FieldMDP, or the `/Lock` of a signed field), whatever the
+/// session's policy: what a field read reports (`FormField.lockedBy`).
+/// `None` when there are none, or when the signature model can't be built,
+/// which is not known to be locked.
+//
+// Perf: read again for every form read and write. TypeScript caches it per
+// `cacheSeq`; a document with many signatures reads them all each time.
+pub fn field_locks_of(doc: &Document) -> Option<DocumentProtection> {
+    let protection = read_protection(doc).ok()?;
+    (!protection.field_locks.is_empty()).then_some(protection)
+}
+
 /// `SignatureReader.readContents`: the DER `/Contents` of a signed field.
 pub fn read_contents(doc: &Document, field: &FormFieldRef) -> Result<Vec<u8>, EngineError> {
     with_signature_model(doc, |model| {
@@ -442,7 +455,8 @@ pub fn read_structure(doc: &Document) -> Result<RevisionStructure, EngineError> 
     let pages = (0..doc.page_count()).map(|i| doc.page_object_number_by_index(i)).collect();
     let mut fields = Vec::new();
     if let Some(model) = doc.form_model() {
-        let snapshot = read_form_fields(&model, &CancelToken::never())?;
+        // A revision's fields, for their names and kinds: no lock is read here.
+        let snapshot = read_form_fields(&model, None, &CancelToken::never())?;
         // The snapshot lists the model's fields in model order; the raw
         // `/Ff` word is the model's, as `readStructure` reads it.
         for (index, f) in (0u32..).zip(snapshot.fields) {

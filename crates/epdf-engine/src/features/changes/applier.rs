@@ -17,6 +17,7 @@ use crate::cancel::CancelToken;
 use crate::clock::Clock;
 use crate::error::{EngineError, EngineErrorCode};
 use crate::features::changes::op::SignatureAppearance;
+use crate::features::forms::assignment::FieldAssignment;
 use crate::ids::IdSource;
 use crate::mutation::MutationMeta;
 use crate::session::authority::SessionAuthority;
@@ -88,15 +89,15 @@ impl ChangeAuthority {
         action: crate::auth::scope::FieldWriteAction,
         group_id: Option<&str>,
     ) -> bool {
-        self.allows_field_write_for(action, crate::auth::scope::FieldAssignment::of_group(group_id))
+        self.allows_field_write_for(action, &FieldAssignment::of_group(group_id))
     }
 
-    /// `allowsFieldWrite` on the field itself (`FieldAssignment`): a field
-    /// anyone fills in takes any fill right, whatever group it names.
+    /// `allowsFieldWrite` on the field's assignment (`FormField.assignment`):
+    /// a field anyone fills in takes any fill right, whatever group it names.
     pub fn allows_field_write_for(
         &self,
         action: crate::auth::scope::FieldWriteAction,
-        field: crate::auth::scope::FieldAssignment<'_>,
+        field: &FieldAssignment,
     ) -> bool {
         self.grants.as_ref().is_none_or(|grants| grants.allows_field_write_for(action, field))
     }
@@ -115,25 +116,22 @@ impl ChangeAuthority {
         group_id: Option<&str>,
         action: crate::auth::scope::FieldWriteAction,
     ) -> Result<(), EngineError> {
-        self.require_field_write_for(
-            crate::auth::scope::FieldAssignment::of_group(group_id),
-            action,
-        )
+        self.require_field_write_for(&FieldAssignment::of_group(group_id), action)
     }
 
-    /// `authorizeFieldWrite` on the field itself: refused naming its group's
-    /// scope, or, for a field in no group and one anyone fills in, the broad
-    /// capability.
+    /// `authorizeFieldWrite` on the field's assignment: refused naming its
+    /// group's scope, or, for an unassigned field and one anyone fills in,
+    /// the broad capability.
     pub fn require_field_write_for(
         &self,
-        field: crate::auth::scope::FieldAssignment<'_>,
+        field: &FieldAssignment,
         action: crate::auth::scope::FieldWriteAction,
     ) -> Result<(), EngineError> {
         self.require_unprotected(action.broad())?;
         if self.allows_field_write_for(action, field) {
             return Ok(());
         }
-        let group_id = field.group_id;
+        let group_id = field.group_id();
         let verb = match action {
             crate::auth::scope::FieldWriteAction::Fill => "fill",
             crate::auth::scope::FieldWriteAction::Sign => "sign",
@@ -147,17 +145,22 @@ impl ChangeAuthority {
 }
 
 impl ChangeAuthority {
-    /// `authorizeForAnyone`: making a form field one anyone fills in takes
-    /// the right to put fields in every group, `fields:set-group:all`, since
-    /// every group's signers then fill it in. `false` takes no right of its
-    /// own: whoever may design the form may make a field one group's or the
-    /// sender's again.
-    pub fn require_for_anyone(&self, for_anyone: bool) -> Result<(), EngineError> {
-        match &self.grants {
-            Some(grants) if for_anyone && !grants.allows_for_anyone() => {
-                Err(EngineError::permission_denied("fields:set-group:all", Some("target"), None))
-            }
-            _ => Ok(()),
+    /// `authorizeFieldAssignment`: giving a form field `assignment`. A group
+    /// takes what [`Self::require_field_group`] says; `anyone` lets every
+    /// group's signers fill the field in, so it takes the right to put fields
+    /// in every group, `fields:set-group:all`; `unassigned` takes no right of
+    /// its own: whoever may design the form may leave a field to no one in
+    /// particular.
+    pub fn require_field_assignment(&self, assignment: &FieldAssignment) -> Result<(), EngineError> {
+        match assignment {
+            FieldAssignment::Group { group_id } => self.require_field_group(group_id),
+            FieldAssignment::Unassigned => Ok(()),
+            FieldAssignment::Anyone => match &self.grants {
+                Some(grants) if !grants.allows_set_every_field_group() => Err(
+                    EngineError::permission_denied("fields:set-group:all", Some("target"), None),
+                ),
+                _ => Ok(()),
+            },
         }
     }
 

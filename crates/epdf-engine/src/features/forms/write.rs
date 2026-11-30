@@ -97,10 +97,11 @@ pub(crate) fn load_model(document: &Document) -> Result<FormModel<'_>, EngineErr
 pub(super) fn read_field_back(
     document: &Document,
     object_number: u32,
+    locks: Option<&crate::features::signature::types::DocumentProtection>,
     cancel: &CancelToken,
 ) -> Result<FormFieldDto, EngineError> {
     cancel.check()?;
-    read_field_back_in(&load_model(document)?, object_number)
+    read_field_back_in(&load_model(document)?, object_number, locks)
 }
 
 /// Read a field back through `model`, which the caller loaded after its
@@ -108,6 +109,7 @@ pub(super) fn read_field_back(
 fn read_field_back_in(
     model: &FormModel<'_>,
     object_number: u32,
+    locks: Option<&crate::features::signature::types::DocumentProtection>,
 ) -> Result<FormFieldDto, EngineError> {
     let index = model.field_index_by_object_number(object_number).ok_or_else(|| {
         EngineError::with_message(
@@ -115,8 +117,7 @@ fn read_field_back_in(
             "the form field vanished after the write",
         )
     })?;
-    let field = model.field(index).expect("the index resolved");
-    read_field(model, &field, index, &mut ActionReadBudgetTracker::default())
+    read_at(model, index, locks)
 }
 
 /// A form write's meta (`FormMutationMeta`): the page envelope plus what
@@ -273,6 +274,10 @@ pub struct FormMutator<'a> {
     /// What every meta carries: the write's `opId` and whether it can be
     /// undone.
     pub stamp: WriteStamp,
+    /// The field locks the document's signed signatures declare, whatever
+    /// the policy (`fieldLocksOf`, the session's): what a field read
+    /// reports, and, under `'protect'`, what a write refuses.
+    pub locks: Option<std::rc::Rc<crate::features::signature::types::DocumentProtection>>,
 }
 
 impl<'a> FormMutator<'a> {
@@ -304,7 +309,7 @@ impl<'a> FormMutator<'a> {
         cancel.check()?;
         let resolved = resolve(&model, reference)?;
         self.assert_writable(&model, &resolved)?;
-        let before = read_at(&model, resolved.index)?;
+        let before = read_at(&model, resolved.index, self.read_locks())?;
         let after = super::value::field_after_value(&before, value)?;
         drop(model);
         // The value and its drawing are all it writes, as every PDF app does,
@@ -352,7 +357,7 @@ impl<'a> FormMutator<'a> {
         let model = load_model(self.document)?;
         let resolved = resolve(&model, reference)?;
         self.assert_writable(&model, &resolved)?;
-        let family = read_at(&model, resolved.index)?.base.family;
+        let family = read_at(&model, resolved.index, self.read_locks())?.base.family;
         drop(model);
         if !matches!(family, FormFieldFamily::Text | FormFieldFamily::Combobox) {
             return Err(EngineError::with_message(
@@ -400,7 +405,7 @@ impl<'a> FormMutator<'a> {
         let model = load_model(self.document)?;
         let resolved = resolve(&model, reference)?;
         self.assert_writable(&model, &resolved)?;
-        let before = read_at(&model, resolved.index)?;
+        let before = read_at(&model, resolved.index, self.read_locks())?;
         drop(model);
         let name = &before.base.name;
         if before.base.family != FormFieldFamily::Signature {
@@ -470,7 +475,7 @@ impl<'a> FormMutator<'a> {
         let model = load_model(self.document)?;
         let resolved = resolve(&model, reference)?;
         self.assert_writable(&model, &resolved)?;
-        let before = read_at(&model, resolved.index)?;
+        let before = read_at(&model, resolved.index, self.read_locks())?;
         drop(model);
         let name = &before.base.name;
         if before.base.family != FormFieldFamily::Pushbutton {
@@ -559,7 +564,7 @@ impl<'a> FormMutator<'a> {
         let mut redrawn_widgets = Vec::new();
         for (before, changed) in written {
             cancel.check()?;
-            let after = read_field_back_in(&model, before.base.field_object_number())?;
+            let after = read_field_back_in(&model, before.base.field_object_number(), self.read_locks())?;
             if changed.is_empty()
                 && super::value::value_entries_equal(
                     &before.base.value_entry,
@@ -597,7 +602,7 @@ impl<'a> FormMutator<'a> {
         let locks = self.field_locks();
         let mut targets = Vec::new();
         for index in 0..model.field_count() {
-            let field = read_at(model, index)?;
+            let field = read_at(model, index, self.read_locks())?;
             if !holds_value(field.base.family) || field.base.field_object_number() == 0 {
                 continue;
             }
@@ -622,7 +627,7 @@ impl<'a> FormMutator<'a> {
         let mut targets = Vec::new();
         for reference in refs {
             let resolved = resolve(model, reference)?;
-            let field = read_at(model, resolved.index)?;
+            let field = read_at(model, resolved.index, self.read_locks())?;
             if !holds_value(field.base.family) || seen.contains(&resolved.object_number) {
                 continue;
             }
@@ -661,8 +666,14 @@ impl<'a> FormMutator<'a> {
         if self.signed_document_policy != SignedDocumentPolicy::Protect {
             return None;
         }
-        let protection = crate::features::signature::reader::read_protection(self.document).ok()?;
-        (!protection.field_locks.is_empty()).then_some(FieldLocks(protection))
+        self.locks.clone().map(FieldLocks)
+    }
+
+    /// The locks a field read names (`FormField.lockedBy`).
+    pub(crate) fn read_locks(
+        &self,
+    ) -> Option<&crate::features::signature::types::DocumentProtection> {
+        self.locks.as_deref()
     }
 
     /// Write what `after` holds that `before` doesn't (`writeFieldAfter`):
@@ -748,7 +759,7 @@ impl<'a> FormMutator<'a> {
     ) -> Result<(FieldWriteResult, FormModel<'a>), EngineError> {
         cancel.check()?;
         let model = load_model(self.document)?;
-        let field = read_field_back_in(&model, object_number).map_err(|e| {
+        let field = read_field_back_in(&model, object_number, self.read_locks()).map_err(|e| {
             if e.code == EngineErrorCode::Unknown {
                 EngineError::with_message(
                     EngineErrorCode::Unknown,
@@ -808,7 +819,7 @@ fn assert_unlocked(
 }
 
 /// The locks earlier signatures put on fields, by fully qualified name.
-struct FieldLocks(crate::features::signature::types::DocumentProtection);
+struct FieldLocks(std::rc::Rc<crate::features::signature::types::DocumentProtection>);
 
 impl FieldLocks {
     fn lock_for(
@@ -836,13 +847,20 @@ impl FieldLocks {
     }
 }
 
-/// One field of a loaded model, read whole.
-pub(crate) fn read_at(model: &FormModel<'_>, index: u32) -> Result<FormFieldDto, EngineError> {
+/// One field of a loaded model, read whole (`readFieldAt`), with the
+/// signature that locked it by `locks` (`fieldLocksOf`); `None` where none
+/// is known or wanted.
+pub(crate) fn read_at(
+    model: &FormModel<'_>,
+    index: u32,
+    locks: Option<&crate::features::signature::types::DocumentProtection>,
+) -> Result<FormFieldDto, EngineError> {
     let field = model.field(index).ok_or_else(|| {
         EngineError::with_message(EngineErrorCode::Unknown, "the field index did not resolve")
     })?;
-    read_field(model, &field, index, &mut ActionReadBudgetTracker::default())
+    read_field(model, &field, index, locks, &mut ActionReadBudgetTracker::default())
 }
+
 
 /// `writeFieldEntry(…, 'value')`: `/V` as `entry` holds it. `false` when
 /// the fork refuses it, or for an entry no write can hold.

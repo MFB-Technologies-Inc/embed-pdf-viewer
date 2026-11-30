@@ -216,7 +216,7 @@ fn a_radio_group_is_one_field_with_several_widgets() {
     let case = file.cases.iter().find(|c| c.name == "families").expect("families");
     let document = open(case);
     let model = document.form_model().expect("model");
-    let snapshot = read_form_fields(&model, &CancelToken::never()).expect("read");
+    let snapshot = read_form_fields(&model, None, &CancelToken::never()).expect("read");
 
     let radio = snapshot.fields.iter().find(|f| f.base.name == "colour").expect("the radio field");
     let FormFieldKind::Radio { value, widgets, no_toggle_to_off, .. } = &radio.kind else {
@@ -266,7 +266,7 @@ fn the_lossless_value_survives_the_family_convenience() {
     let case = file.cases.iter().find(|c| c.name == "families").expect("families");
     let document = open(case);
     let model = document.form_model().expect("model");
-    let snapshot = read_form_fields(&model, &CancelToken::never()).expect("read");
+    let snapshot = read_form_fields(&model, None, &CancelToken::never()).expect("read");
 
     let by_name = |name: &str| {
         snapshot
@@ -308,7 +308,7 @@ fn a_field_the_acroform_tree_forgot_is_recovered_and_says_so() {
     let case = file.cases.iter().find(|c| c.name == "families").expect("families");
     let document = open(case);
     let model = document.form_model().expect("model");
-    let snapshot = read_form_fields(&model, &CancelToken::never()).expect("read");
+    let snapshot = read_form_fields(&model, None, &CancelToken::never()).expect("read");
 
     use epdf_engine::features::forms::snapshot::FormFieldOrigin;
     let orphan = snapshot.fields.iter().find(|f| f.base.name == "orphan").expect("orphan");
@@ -345,7 +345,7 @@ fn a_document_with_no_acroform_still_produces_a_snapshot() {
     let case = file.cases.iter().find(|c| c.name == "no-form").expect("the no-form fixture");
     let document = open(case);
     let model = document.form_model().expect("a model is built even with no /AcroForm");
-    let snapshot = read_form_fields(&model, &CancelToken::never()).expect("read");
+    let snapshot = read_form_fields(&model, None, &CancelToken::never()).expect("read");
 
     assert_eq!(snapshot.form_kind, FormKind::None);
     assert!(snapshot.fields.is_empty());
@@ -670,8 +670,9 @@ fn the_form_finds_each_widget_on_the_page_whose_annots_hold_it() {
 fn base() -> Value {
     json!({
         "origin": "acroform", "readOnly": false, "required": false, "noExport": false,
-        "alternateName": null, "mappingName": null, "groupId": null, "forAnyone": false,
-        "purpose": null, "createdBy": null,
+        "alternateName": null, "mappingName": null, "groupId": null,
+        "assignment": { "kind": "unassigned" }, "lockedBy": null, "purpose": null,
+        "placeholder": null, "createdBy": null,
         "createdAt": null, "filledBy": null, "filledByName": null, "filledAt": null,
         "importedBy": null
     })
@@ -730,16 +731,34 @@ fn the_field_dto_union_round_trips_per_family() {
 }
 
 #[test]
-fn a_field_from_a_server_older_than_for_anyone_reads_for_anyone_false() {
-    // `schema.test.ts` (b45d916cb), as `withForAnyone` reads it.
+fn a_field_from_a_server_older_than_assignments_reads_its_assignment_from_its_group() {
+    // `schema.test.ts` (#1166, #1168), as `withAssignment` and `withLockedBy` read it.
+    let read = |field: Value| -> Value {
+        let read: FormFieldDto = serde_json::from_value(field).expect("parses");
+        serde_json::to_value(&read).expect("serializes")
+    };
     let mut older = radio();
-    older.as_object_mut().unwrap().remove("forAnyone");
-    let read: FormFieldDto = serde_json::from_value(older).expect("parses");
-    assert_eq!(serde_json::to_value(&read).expect("serializes"), radio());
-    let mut marked = radio();
-    marked["forAnyone"] = json!(true);
-    let read: FormFieldDto = serde_json::from_value(marked.clone()).expect("parses");
-    assert_eq!(serde_json::to_value(&read).expect("serializes"), marked);
+    older.as_object_mut().unwrap().remove("assignment");
+    assert_eq!(read(older.clone()), radio());
+    older["groupId"] = json!("dana");
+    let mut dana = radio();
+    dana["groupId"] = json!("dana");
+    dana["assignment"] = json!({ "kind": "group", "groupId": "dana" });
+    assert_eq!(read(older), dana);
+    let mut anyone = radio();
+    anyone["assignment"] = json!({ "kind": "anyone" });
+    assert_eq!(read(anyone.clone()), anyone);
+    // Nor a lock: a field from before `lockedBy` reads as locked by nothing.
+    let mut unlocked = radio();
+    unlocked.as_object_mut().unwrap().remove("lockedBy");
+    assert_eq!(read(unlocked), radio());
+    let mut locked = radio();
+    locked["lockedBy"] = json!({ "signatureIndex": 1, "source": "lock" });
+    assert_eq!(read(locked.clone()), locked);
+    // Closed: an assignment this client doesn't know is no field it can read.
+    let mut unknown = radio();
+    unknown["assignment"] = json!({ "kind": "everyone" });
+    assert!(serde_json::from_value::<FormFieldDto>(unknown).is_err());
 }
 
 #[test]

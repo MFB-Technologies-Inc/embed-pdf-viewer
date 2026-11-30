@@ -30,11 +30,11 @@ use super::record::{
     StepRights, WidgetDeleteStep, WidgetRestoreStep,
 };
 use crate::auth::scope::DocCapability;
-use crate::dto::Patch;
 use crate::error::{EngineError, EngineErrorCode};
 use crate::features::actions::write::{FieldActionsPatch, WidgetActionsPatch, scripts_of};
 use crate::features::annotation::appearance::AnnotationFamily;
 use crate::features::annotation::write::context::AnnotationWriteContext;
+use crate::features::forms::assignment::FieldAssignment;
 use crate::features::forms::calculation::{
     OrderChange, order_back, read_calculation_order, same_order, write_calculation_order,
 };
@@ -57,7 +57,7 @@ pub fn create_field(
 ) -> Result<Done, EngineError> {
     ctx.cancel.check()?;
     ctx.authority.require(DocCapability::DocFormsModify)?;
-    let mut draft: FormFieldDraft =
+    let draft: FormFieldDraft =
         serde_json::from_value(Value::Object(draft.clone())).map_err(|e| {
             EngineError::with_message(
                 EngineErrorCode::InvalidArg,
@@ -67,8 +67,9 @@ pub fn create_field(
     if draft.writes_scripts() {
         ctx.authority.require(DocCapability::DocFormsScript)?;
     }
-    draft.group_id = new_field_group(ctx, draft.group_id.take())?;
-    ctx.authority.require_for_anyone(matches!(draft.for_anyone, Patch::Set(Value::Bool(true))))?;
+    // A field is in no group until the draft names one, whatever the
+    // caller's own group is.
+    ctx.authority.require_field_assignment(&draft.assignment()?)?;
     let object_number = object_number.map(super::annotations::object_number_of).transpose()?;
     let widget_numbers = widget_object_numbers
         .map(|numbers| {
@@ -115,36 +116,35 @@ pub fn create_field(
     })
 }
 
-/// `newFieldGroup`: the group a new field goes in: the one the write names,
-/// and none when it names none, whatever the caller's own group is
-/// (fce760aeb). A group other than their own takes `fields:set-group` for
-/// it.
-fn new_field_group(
+/// `newFieldAssignment`: who a new field is for, as its source was: checked
+/// as a create giving it that assignment would be. Another group than the
+/// caller's own takes `fields:set-group` for it, and `anyone`
+/// `fields:set-group:all`.
+fn new_field_assignment(
     ctx: &ChangeContext<'_>,
-    named: Option<String>,
-) -> Result<Option<String>, EngineError> {
-    let group = named_group(named.map(Value::String).as_ref())?;
-    if let Some(group) = &group {
-        ctx.authority.require_field_group(group)?;
-    }
-    Ok(group)
+    assignment: FieldAssignment,
+) -> Result<FieldAssignment, EngineError> {
+    ctx.authority.require_field_assignment(&assignment)?;
+    Ok(assignment)
 }
 
-/// `namedGroup`: the group a write names for a field, `None` for none (left
-/// out or `null`). A group's id is 1 to 256 characters, so an empty one is
-/// refused, not read as no group.
-fn named_group(named: Option<&Value>) -> Result<Option<String>, EngineError> {
-    match named {
-        None | Some(Value::Null) => Ok(None),
-        Some(Value::String(group)) if (1..=256).contains(&group.encode_utf16().count()) => {
-            Ok(Some(group.clone()))
-        }
-        Some(_) => Err(EngineError::with_message(
-            EngineErrorCode::InvalidArg,
-            "a field's groupId is 1 to 256 characters, or null for no group",
-        )
-        .with_details(serde_json::json!({ "field": "groupId" }))),
-    }
+/// Who a planned create's source was for, taken off its draft
+/// (`createPlannedFields`): its `assignment`, else the group its `groupId`
+/// names, else `unassigned`. The caller puts back the one the create gets.
+fn source_assignment(draft: &mut Map<String, Value>) -> FieldAssignment {
+    let group_id = draft.remove("groupId");
+    let named = draft
+        .remove("assignment")
+        .and_then(|assignment| serde_json::from_value::<FieldAssignment>(assignment).ok());
+    named.unwrap_or_else(|| FieldAssignment::of_group(group_id.as_ref().and_then(Value::as_str)))
+}
+
+/// `draft` with `assignment`, as a create takes it.
+fn with_draft_assignment(draft: &mut Map<String, Value>, assignment: &FieldAssignment) {
+    draft.insert(
+        "assignment".into(),
+        serde_json::to_value(assignment).expect("an assignment serializes"),
+    );
 }
 
 /// The structural writer, over the session's document.
@@ -178,41 +178,23 @@ pub fn update_field(
         ctx.authority.require(DocCapability::DocFormsScript)?;
     }
     let before = read_field(ctx, reference)?;
-    if let Some(named) = patch.get("groupId") {
-        // Taking the field out of its group (`null`) is form design, checked
-        // above.
-        let group = named_group(Some(named))?;
-        if group != before.field.base.group_id
-            && let Some(group) = &group
-        {
-            ctx.authority.require_field_group(group)?;
-        }
-    }
-    // As for a group: making a field one anyone fills in takes a right,
-    // undoing it doesn't.
-    if patch.get("forAnyone") == Some(&Value::Bool(true)) && !before.field.base.for_anyone {
-        ctx.authority.require_for_anyone(true)?;
+    // A new assignment takes its right (none for `unassigned`: form design,
+    // checked above); the one the field has takes none.
+    let (group_id, assignment) = crate::features::forms::assignment::members_of(patch);
+    let assignment = crate::features::forms::assignment::assignment_after(
+        &group_id,
+        &assignment,
+        before.field.base.family,
+        &before.field.base.assignment,
+    )?;
+    if assignment != before.field.base.assignment {
+        ctx.authority.require_field_assignment(&assignment)?;
     }
     if let Some(expect) = expect {
         assert_expected(at, &properties_of(&before.field), expect)?;
     }
     write_update(ctx, &before, patch)
 }
-
-/// `newFieldForAnyone`: whether a new field is one anyone fills in, as its
-/// source is: checked as a create marking it would be.
-fn new_field_for_anyone(ctx: &ChangeContext<'_>, for_anyone: bool) -> Result<bool, EngineError> {
-    ctx.authority.require_for_anyone(for_anyone)?;
-    Ok(for_anyone)
-}
-
-/// Who fills a field in, told in two members (`ASSIGNMENT`): the group it
-/// belongs to and whether it is for anyone. An update's undo puts them back
-/// together, and only while both still hold what the update left: a field
-/// another update gave to someone since stays theirs, where putting one
-/// member back alone would make a field that is both a group's and for
-/// anyone.
-const ASSIGNMENT: [&str; 2] = ["groupId", "forAnyone"];
 
 /// A patch's `actions`, read alone, before the field says its family.
 fn patch_actions(patch: &Map<String, Value>) -> Result<Option<FieldActionsPatch>, EngineError> {
@@ -247,30 +229,17 @@ fn write_update(
     let objects = capture_after(document, pending)?;
     let was = properties_of(&before.field);
     let is = properties_of(&written.field);
-    // A format is the field's format and keystroke scripts, so what a format
-    // write changed is its `actions`. Its undo puts those back by the rule of
-    // any script write: a script someone wrote since is never removed, and a
-    // format no write can name (`other`) comes back as the scripts it was.
     let mut named: Vec<String> = Vec::new();
     for key in patch.keys() {
-        let key = if key == "format" { "actions".to_owned() } else { key.clone() };
+        let key = property_written(key).to_owned();
         if !named.contains(&key) {
             named.push(key);
         }
     }
-    let mut keys: Vec<&String> = named
+    let keys: Vec<&String> = named
         .iter()
         .filter(|key| *key != "kind" && !values_equal(was.get(*key), is.get(*key)))
         .collect();
-    // Who fills the field in goes back whole (`ASSIGNMENT`).
-    let assignment: Vec<String> = ASSIGNMENT.iter().map(|key| (*key).to_owned()).collect();
-    if keys.iter().any(|key| ASSIGNMENT.contains(&key.as_str())) {
-        for key in &assignment {
-            if !keys.contains(&key) {
-                keys.push(key);
-            }
-        }
-    }
     let pick = |from: &Map<String, Value>| -> Map<String, Value> {
         keys.iter()
             .map(|key| ((*key).clone(), from.get(*key).cloned().unwrap_or(Value::Null)))
@@ -287,6 +256,21 @@ fn write_update(
     }
     let item = form_item(ctx, "forms.update", vec![written.field])?;
     Ok(with_order_change(Done { item, reverse: vec![step] }, written.calculation_order))
+}
+
+/// `propertyWritten`: the property a patch member changes, as an update's
+/// undo puts it back. A format is the field's format and keystroke scripts,
+/// so what a format write changed is its `actions`: its undo puts those back
+/// by the rule of any script write, so a script someone wrote since is never
+/// removed, and a format no write can name (`other`) comes back as the
+/// scripts it was. A group is the shorthand for an assignment, which goes
+/// back whole.
+fn property_written(member: &str) -> &str {
+    match member {
+        "format" => "actions",
+        "groupId" => "assignment",
+        other => other,
+    }
 }
 
 /// `withOrderChange`: `done` with what its write did to the calculation
@@ -318,8 +302,9 @@ fn order_step(OrderChange { before, after }: OrderChange) -> ReverseStep {
 /// `revertProperties`: the second chance of a field update's undo: each
 /// property that still holds what the update set goes back, through an
 /// ordinary update. A rename goes back only while no sibling has taken the
-/// old name, the scripts only when all of them can, and who fills the field
-/// in only as a whole (`ASSIGNMENT`).
+/// old name, the scripts only when all of them can. Who fills the field in
+/// is one property, `assignment`: a field another update gave to someone
+/// since stays theirs.
 pub fn revert_properties(
     ctx: &mut ChangeContext<'_>,
     object_number: u32,
@@ -345,16 +330,7 @@ pub fn revert_properties(
                 && (*key != "actions" || scripts_can_go_back(left.get(*key), restore.get(*key)))
         })
         .collect();
-    // An assignment someone changed since stays: neither of its members goes
-    // back.
-    let assignment_holds = ASSIGNMENT.iter().all(|member| {
-        !keys.iter().any(|key| key == member) || holds.iter().any(|key| key == member)
-    });
-    let kept: Vec<&String> = if assignment_holds {
-        holds
-    } else {
-        holds.into_iter().filter(|key| !ASSIGNMENT.contains(&key.as_str())).collect()
-    };
+    let kept = holds;
     if kept.is_empty() {
         return left_alone(ctx, "forms.update");
     }
@@ -952,7 +928,7 @@ pub fn restore_calculation_order(
     let now = read_calculation_order(&model);
     let change = OrderChange { before: step.before.clone(), after: step.after.clone() };
     let order = order_back(&now, &change, |n| {
-        read_field_in(&model, &FormFieldRef::ObjectNumber { field: n }).is_ok()
+        read_field_in(&model, &FormFieldRef::ObjectNumber { field: n }, None).is_ok()
     });
     drop(model);
     if same_order(&now, &order) {
@@ -1020,11 +996,15 @@ pub fn properties_of(field: &FormFieldDto) -> Map<String, Value> {
     out.insert("noExport".into(), Value::Bool(base.no_export));
     out.insert("alternateName".into(), serde_json::json!(base.alternate_name));
     out.insert("mappingName".into(), serde_json::json!(base.mapping_name));
-    // `null` for a field in no group: putting that back takes the field out
-    // of its group.
+    // What an op may expect; an undo puts `assignment` back, which says the
+    // group too.
     out.insert("groupId".into(), serde_json::json!(base.group_id));
-    out.insert("forAnyone".into(), Value::Bool(base.for_anyone));
+    out.insert(
+        "assignment".into(),
+        serde_json::to_value(&base.assignment).unwrap_or(Value::Null),
+    );
     out.insert("purpose".into(), serde_json::json!(base.purpose));
+    out.insert("placeholder".into(), serde_json::json!(base.placeholder));
     out.insert(
         "actions".into(),
         serde_json::to_value(scripts_of(base.actions.as_ref())).unwrap_or(Value::Null),
@@ -1155,8 +1135,12 @@ pub fn import_form(
     let rights = import_rights(ctx, attribution)?;
     let may_script = may_script
         && ctx.authority.grants.as_ref().is_none_or(|g| g.allows(DocCapability::DocFormsScript));
-    let bundle = bundle.bundle()?;
+    let mut bundle = bundle.bundle()?;
     check_wire_bundle(BundleKind::Form, &bundle, limits)?;
+    // A bundle an earlier version wrote imports as today's, as a file read
+    // gives it: a field without an assignment is its group's, or unassigned
+    // (`completeFormBundle`).
+    crate::features::transfer::form_bundle::complete_form_bundle(&mut bundle.manifest);
     let list =
         |key: &str| bundle.manifest.get(key).and_then(Value::as_array).cloned().unwrap_or_default();
     let (fields, widgets, order) = (list("fields"), list("widgets"), list("calculationOrder"));
@@ -1186,24 +1170,11 @@ pub fn import_form(
         let mut draft =
             crate::page_space::forms::pdf_form_field_draft_of(planned.draft.clone(), &mut box_of)?;
         drop(box_of);
-        let bundle_group = draft.remove("groupId").and_then(|g| g.as_str().map(str::to_owned));
-        let bundle_for_anyone = draft.remove("forAnyone") == Some(Value::Bool(true));
-        // A restoring import keeps each field's group, and whether anyone
-        // fills it in, under the import's rights; a copy is the caller's own
-        // create.
-        let group =
-            if rights.is_some() { bundle_group } else { new_field_group(ctx, bundle_group)? };
-        if let Some(group) = group {
-            draft.insert("groupId".into(), Value::String(group));
-        }
-        let for_anyone = if rights.is_some() {
-            bundle_for_anyone
-        } else {
-            new_field_for_anyone(ctx, bundle_for_anyone)?
-        };
-        if for_anyone {
-            draft.insert("forAnyone".into(), Value::Bool(true));
-        }
+        // A restoring import keeps each field's assignment under the
+        // import's rights; a copy is the caller's own create.
+        let was = source_assignment(&mut draft);
+        let assignment = if rights.is_some() { was } else { new_field_assignment(ctx, was)? };
+        with_draft_assignment(&mut draft, &assignment);
         let draft: FormFieldDraft = serde_json::from_value(Value::Object(draft)).map_err(|e| {
             EngineError::with_message(
                 EngineErrorCode::InvalidArg,
@@ -1342,7 +1313,13 @@ pub fn copy_fields(
         let owned = ctx.session.document()?;
         let document = owned.document();
         let model = crate::features::forms::write::load_model(document)?;
-        let form = crate::features::forms::widgets::read_form(document, &model, ctx.cancel)?;
+        let locks = ctx.session.field_locks();
+        let form = crate::features::forms::widgets::read_form(
+            document,
+            &model,
+            locks.as_deref(),
+            ctx.cancel,
+        )?;
         drop(model);
         let mut box_of = crate::features::pages::visible_box_reader(document);
         to_value(&crate::page_space::forms::page_form_snapshot_of(form, &mut box_of)?)?
@@ -1385,17 +1362,11 @@ pub fn copy_fields(
         let mut draft =
             crate::page_space::forms::pdf_form_field_draft_of(planned.draft.clone(), &mut box_of)?;
         drop(box_of);
-        let source_group = draft.remove("groupId").and_then(|g| g.as_str().map(str::to_owned));
-        let source_for_anyone = draft.remove("forAnyone") == Some(Value::Bool(true));
-        // A copy is the caller's own create: it keeps its source's group
-        // when the caller may set it, and is in none when its source is; the
-        // same for a source anyone fills in.
-        if let Some(group) = new_field_group(ctx, source_group)? {
-            draft.insert("groupId".into(), Value::String(group));
-        }
-        if new_field_for_anyone(ctx, source_for_anyone)? {
-            draft.insert("forAnyone".into(), Value::Bool(true));
-        }
+        // A copy is the caller's own create: it keeps its source's
+        // assignment when the caller may give it.
+        let source = source_assignment(&mut draft);
+        let assignment = new_field_assignment(ctx, source)?;
+        with_draft_assignment(&mut draft, &assignment);
         let draft: FormFieldDraft = serde_json::from_value(Value::Object(draft)).map_err(|e| {
             EngineError::with_message(
                 EngineErrorCode::InvalidArg,

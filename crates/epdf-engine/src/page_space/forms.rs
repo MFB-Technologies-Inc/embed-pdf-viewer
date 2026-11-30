@@ -41,8 +41,10 @@ pub fn page_form_field_of(
             default_value_entry: base.default_value_entry,
             actions,
             group_id: base.group_id,
-            for_anyone: base.for_anyone,
+            assignment: base.assignment,
+            locked_by: base.locked_by,
             purpose: base.purpose,
+            placeholder: base.placeholder,
             attribution: base.attribution,
         },
         kind,
@@ -311,9 +313,10 @@ mod tests {
             "kind": "pushbutton", "origin": "acroform", "readOnly": false,
             "required": false, "noExport": false, "alternateName": null, "mappingName": null,
             "valueEntry": { "kind": "none" }, "defaultValueEntry": { "kind": "none" },
-            "groupId": null, "forAnyone": false, "purpose": null, "createdBy": null,
+            "groupId": null, "assignment": { "kind": "unassigned" }, "lockedBy": null,
+            "purpose": null, "placeholder": null, "createdBy": null,
             "createdAt": null, "filledBy": null, "filledByName": null, "filledAt": null,
-            "importedBy": null, "hasImage": false, "widgets": []
+            "importedBy": null, "hasImage": false, "takesImage": false, "widgets": []
         });
         if let Some(actions) = actions {
             field["actions"] = actions;

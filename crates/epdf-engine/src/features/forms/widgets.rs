@@ -23,13 +23,15 @@ use crate::features::annotation::subtype::code;
 use crate::identity::PageObjectNumber;
 
 /// The whole form (`readForm`), in the file's coordinates: the fields from
-/// `model`, and every widget row from the pages.
+/// `model`, each with the signature that locked it by `locks`
+/// (`fieldLocksOf`), and every widget row from the pages.
 pub fn read_form(
     document: &Document,
     model: &FormModel<'_>,
+    locks: Option<&crate::features::signature::types::DocumentProtection>,
     cancel: &CancelToken,
 ) -> Result<FormSnapshot, EngineError> {
-    let fields = read_form_fields(model, cancel)?;
+    let fields = read_form_fields(model, locks, cancel)?;
     let widgets = read_form_widgets(document, model, cancel)?;
     Ok(FormSnapshot {
         form_kind: fields.form_kind,

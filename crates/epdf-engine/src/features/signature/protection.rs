@@ -122,6 +122,25 @@ pub fn field_lock_for<'a>(
     protection.field_locks.iter().find(|lock| lock_covers(&lock.spec, field_name))
 }
 
+/// `fieldLockRefusing`: the lock that refuses `action` on form field
+/// `field_name`, or `None`: a signed signature's lock that covers the field
+/// ([`field_lock_for`]). A signing is refused whatever the policy, as the
+/// runtime authors no signature into a locked field. A fill is refused only
+/// where the engine enforces the document's signatures (`enforced`:
+/// `signedDocumentPolicy: 'protect'`), as every write then is.
+pub fn field_lock_refusing<'a>(
+    action: crate::auth::scope::FieldWriteAction,
+    field_name: &str,
+    protection: Option<&'a DocumentProtection>,
+    enforced: bool,
+) -> Option<&'a DocumentFieldLock> {
+    let protection = protection?;
+    if action == crate::auth::scope::FieldWriteAction::Fill && !enforced {
+        return None;
+    }
+    field_lock_for(protection, field_name)
+}
+
 /// `PROTECTABLE_CAPABILITIES`: every capability a protection can remove,
 /// the most it ever takes away. A check of any other capability never needs
 /// the document's protection.

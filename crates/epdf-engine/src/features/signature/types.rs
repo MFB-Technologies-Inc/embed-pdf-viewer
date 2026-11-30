@@ -229,7 +229,28 @@ pub enum FieldLockSource {
     Lock,
 }
 
-/// `DocumentFieldLock`.
+/// Which signed signature locked a form field, and by what
+/// (`FieldSignatureLock`, `FormField.lockedBy`, #1168).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FieldSignatureLock {
+    /// The signature whose lock covers the field: its `index` in
+    /// `signatures.list()`.
+    pub signature_index: u32,
+    /// `fieldmdp`: the signature's FieldMDP lock; `lock`: the `/Lock` of the
+    /// field it signed.
+    pub source: FieldLockSource,
+}
+
+impl FieldSignatureLock {
+    /// `fieldSignatureLockOf`: `lock` as a field reads it.
+    pub fn of(lock: &DocumentFieldLock) -> Self {
+        Self { signature_index: lock.signature_index, source: lock.source }
+    }
+}
+
+/// `DocumentFieldLock`: a lock a signed signature put on the current bytes,
+/// with the fields it covers.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DocumentFieldLock {

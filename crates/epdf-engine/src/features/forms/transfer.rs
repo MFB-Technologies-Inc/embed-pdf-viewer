@@ -46,10 +46,11 @@ pub fn export_form(
     cancel: &CancelToken,
 ) -> Result<Bundle, EngineError> {
     cancel.check()?;
+    let locks = session.field_locks();
     let owned = session.document()?;
     let document = owned.document();
     let model = super::write::load_model(document)?;
-    let form = super::widgets::read_form(document, &model, cancel)?;
+    let form = super::widgets::read_form(document, &model, locks.as_deref(), cancel)?;
     drop(model);
     let mut box_of = crate::features::pages::visible_box_reader(document);
     let snapshot = crate::page_space::forms::page_form_snapshot_of(form, &mut box_of)?;

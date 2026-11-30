@@ -38,18 +38,22 @@ const KIND: BundleKind = BundleKind::Form;
 /// `completeFormBundle`: `bundle` with every row whole. A bundle written
 /// before a field had a `purpose` and a `format` (a file kept from an
 /// earlier version, an export from an older server) holds fields without
-/// them: each gets both, as a read gives them (`withPurposeAndFormat`), and
-/// `forAnyone: false` when it is older than that too (`withForAnyone`). One
+/// them: each gets both, as a read gives them (`withPurposeAndFormat`), its
+/// `assignment` from its group when it is older than that too
+/// (`withAssignment`), and no lock when it names none (`withLockedBy`). One
 /// written before a push button had `hasImage` and a widget its `layout`
 /// gets those as such a read gives them too (`withButtonImage`,
-/// `withWidgetLayout`). A row that has them all is left as it is.
+/// `withWidgetLayout`), and one written before a field had a `placeholder`
+/// gets none (`withPlaceholder`). A row that has them all is left as it is.
 pub fn complete_form_bundle(manifest: &mut Map<String, Value>) {
     if let Some(Value::Array(fields)) = manifest.get_mut("fields") {
         for row in fields {
             if let Some(Value::Object(data)) = row.get_mut("data") {
                 with_purpose_and_format(data);
                 with_button_image(data);
-                crate::features::forms::anyone::with_for_anyone(data);
+                crate::features::forms::assignment::with_assignment(data);
+                crate::features::forms::placeholder::with_placeholder(data);
+                crate::features::forms::placeholder::with_locked_by(data);
             }
         }
     }

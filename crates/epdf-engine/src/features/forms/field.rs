@@ -5,7 +5,8 @@
 //! `updateField`, `reorderCalculations`, `followCalculateScript`,
 //! `deleteField`, `addWidget`, `detachWidget`, `assertPatchFitsFamily`,
 //! `onStateOf`), `internal/authorWidget.ts`, `internal/fieldFlagBits.ts`,
-//! `internal/fieldAttribution.ts` (`stampFieldCreation`, `writeFieldGroup`),
+//! `internal/fieldAttribution.ts` (`stampFieldCreation`, `writeFieldGroup`,
+//! `writeFieldForAnyone`, `writeFieldPurpose`, `writeFieldPlaceholder`),
 //! and the core rules they run: `core/src/forms/draft.ts`, `patch.ts`,
 //! `placement.ts` (`placedWidgetOf`), `widgets.ts` (`fitWidgetToFamily`) and
 //! `predict.ts` (`defaultEntryOfDraft`, `formFieldAfter`). The change ops of
@@ -39,7 +40,8 @@ use crate::features::forms::format::{
 };
 use pdfium::{CreatableFieldFamily, Document};
 
-use super::anyone::checked_for_anyone;
+use super::assignment::{FieldAssignment, assignment_after, draft_assignment};
+use super::placeholder::checked_placeholder;
 use super::calculation::{
     OrderChange, read_calculation_order, same_order, write_calculation_order,
 };
@@ -240,19 +242,23 @@ pub struct FormFieldDraft<C: Coordinates = PdfCoordinates> {
     pub alternate_name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mapping_name: Option<String>,
-    /// The group the field goes in. Left out or `null`, the field is in no
-    /// group (fce760aeb).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub group_id: Option<String>,
-    /// Whether anyone fills the field in, as sent: checked by
-    /// [`checked_for_anyone`] (`true` or `false`; `null` is refused). Left
-    /// out, the field is not.
+    /// The group the field goes in, as sent: the shorthand for
+    /// `assignment`, a group id for that group and `null` for `unassigned`.
+    /// Not with `assignment` ([`draft_assignment`]).
     #[serde(default, skip_serializing_if = "Patch::is_keep")]
-    pub for_anyone: Patch<Value>,
+    pub group_id: Patch<Value>,
+    /// Who fills the field in, as sent: checked by [`draft_assignment`].
+    /// Left out, `unassigned`.
+    #[serde(default, skip_serializing_if = "Patch::is_keep")]
+    pub assignment: Patch<Value>,
     /// What the field's value means, as sent: checked by
     /// [`checked_purpose`]. Left out or `null`, the field has none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub purpose: Option<Value>,
+    /// The text to show in the field while it is empty, as sent: checked by
+    /// [`checked_placeholder`]. Left out or `null`, the field has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub placeholder: Option<Value>,
     /// A text field's or a dropdown's format, as sent: checked by
     /// [`format_write_of`]. Left out or `null`, the field has none.
     #[serde(default, skip_serializing_if = "Patch::is_keep")]
@@ -270,6 +276,11 @@ pub struct FormFieldDraft<C: Coordinates = PdfCoordinates> {
 }
 
 impl<C: Coordinates> FormFieldDraft<C> {
+    /// `draftAssignment`: who the new field is for, checked.
+    pub fn assignment(&self) -> Result<FieldAssignment, EngineError> {
+        draft_assignment(self.family.family(), &self.group_id, &self.assignment)
+    }
+
     /// `draftWritesScripts`: a script among its actions, or a widget action
     /// that holds JavaScript, a submit or a link.
     pub fn writes_scripts(&self) -> bool {
@@ -299,17 +310,22 @@ pub struct FormFieldPatch {
     pub alternate_name: Patch<String>,
     #[serde(skip_serializing_if = "Patch::is_keep")]
     pub mapping_name: Patch<String>,
-    /// Another group, or `Clear` to take the field out of its group, which
-    /// takes no `fields:set-group` right (fce760aeb).
+    /// Move the field to a group, as sent: the shorthand for `assignment`,
+    /// a group id for that group and `Clear` for `unassigned`, whatever the
+    /// field's assignment was. Not with `assignment` ([`assignment_after`]).
     #[serde(skip_serializing_if = "Patch::is_keep")]
-    pub group_id: Patch<String>,
-    /// Whether anyone fills the field in, as sent: checked by
-    /// [`checked_for_anyone`] on the field as the patch leaves it.
+    pub group_id: Patch<Value>,
+    /// Who fills the field in, from any assignment, as sent: checked by
+    /// [`assignment_after`].
     #[serde(skip_serializing_if = "Patch::is_keep")]
-    pub for_anyone: Patch<Value>,
+    pub assignment: Patch<Value>,
     /// What the field's value means, as sent; `Clear` takes it away.
     #[serde(skip_serializing_if = "Patch::is_keep")]
     pub purpose: Patch<Value>,
+    /// The text shown in the field while it is empty, as sent; `Clear`
+    /// takes the placeholder away.
+    #[serde(skip_serializing_if = "Patch::is_keep")]
+    pub placeholder: Patch<Value>,
     /// A text field's or a dropdown's format, as sent; `Clear` removes its
     /// format and keystroke scripts.
     #[serde(skip_serializing_if = "Patch::is_keep")]
@@ -345,7 +361,7 @@ impl FormFieldPatch {
 }
 
 /// The patch members every family has (`PATCH_BASE_MEMBERS`).
-const PATCH_BASE_MEMBERS: [&str; 11] = [
+const PATCH_BASE_MEMBERS: [&str; 12] = [
     "kind",
     "name",
     "readOnly",
@@ -354,8 +370,9 @@ const PATCH_BASE_MEMBERS: [&str; 11] = [
     "alternateName",
     "mappingName",
     "groupId",
-    "forAnyone",
+    "assignment",
     "purpose",
+    "placeholder",
     "actions",
 ];
 
@@ -891,10 +908,11 @@ pub struct FieldWriter<'a> {
 pub struct PlannedCreate {
     placements: Vec<(PlacedWidget, u32, String)>,
     default_entry: FormValueEntry,
-    /// Whether anyone fills it in, and the draft's purpose and format,
+    /// Who fills it in, and the draft's purpose, placeholder and format,
     /// checked.
-    for_anyone: bool,
+    assignment: FieldAssignment,
     purpose: Option<String>,
+    placeholder: Option<String>,
     format: Option<FormFieldFormat>,
 }
 
@@ -923,11 +941,12 @@ pub fn plan_create(
         placements.push((placed, page, state));
     }
     // The default is checked against the draft before anything is written,
-    // and so are who fills it in, the purpose and the format.
+    // and so are who fills it in, the purpose, the placeholder and the
+    // format.
     let default_entry = default_entry_of_draft(draft)?;
-    let for_anyone =
-        checked_for_anyone(&draft.for_anyone, family, draft.group_id.as_deref(), false)?;
+    let assignment = draft.assignment()?;
     let purpose = checked_purpose(draft.purpose.as_ref())?;
+    let placeholder = checked_placeholder(draft.placeholder.as_ref())?;
     let format = format_write_of(&draft.format, draft.actions.as_ref(), family)?.flatten();
     if let Some(limit) = draft.max_length
         && (limit.fract() != 0.0 || limit <= 0.0 || !limit.is_finite())
@@ -951,7 +970,7 @@ pub fn plan_create(
         )
         .with_details(serde_json::json!({ "field": "widgetObjectNumbers" })));
     }
-    Ok(PlannedCreate { placements, default_entry, for_anyone, purpose, format })
+    Ok(PlannedCreate { placements, default_entry, assignment, purpose, placeholder, format })
 }
 
 /// What a create or an update did: the field read back, and the
@@ -989,15 +1008,19 @@ pub fn create_field(
         write_field_scripts(document, created, None, &scripts_of_format(Some(format)))?;
     }
     stamp_field_creation(document, created, actor, writer.now.as_deref())?;
-    // A draft that names no group leaves the field in none.
-    if let Some(group) = &draft.group_id {
-        write_field_group(document, created, Some(group))?;
-    }
-    if plan.for_anyone {
-        write_field_for_anyone(document, created, true)?;
+    // An unassigned field holds neither entry.
+    match &plan.assignment {
+        FieldAssignment::Group { group_id } => {
+            write_field_group(document, created, Some(group_id))?;
+        }
+        FieldAssignment::Anyone => write_field_for_anyone(document, created, true)?,
+        FieldAssignment::Unassigned => {}
     }
     if let Some(purpose) = &plan.purpose {
         write_field_purpose(document, created, Some(purpose))?;
+    }
+    if let Some(placeholder) = &plan.placeholder {
+        write_field_placeholder(document, created, Some(placeholder))?;
     }
     for (at, (placed, page_index, on_state)) in plan.placements.iter().enumerate() {
         let number = widget_object_numbers.and_then(|numbers| numbers.get(at).copied());
@@ -1018,7 +1041,7 @@ pub fn create_field(
         created,
         draft.actions.as_ref().map(|actions| &actions.calculate),
     )?;
-    let field = read_back_field(document, created, cancel)?;
+    let field = read_back_field(&writer.mutator, created, cancel)?;
     Ok(WrittenField { field, calculation_order })
 }
 
@@ -1065,6 +1088,7 @@ fn configure_new_field(
 const KEY_SCHEMA_VERSION: &str = "SchemaVersion";
 const KEY_GROUP_ID: &str = "GroupID";
 const KEY_PURPOSE: &str = "Purpose";
+const KEY_PLACEHOLDER: &str = "Placeholder";
 const KEY_CREATED_BY: &str = "CreatedBy";
 const KEY_CREATED_AT: &str = "CreatedAt";
 const KEY_IMPORTED_BY: &str = "ImportedBy";
@@ -1188,6 +1212,16 @@ pub fn write_field_purpose(
     write_attribution(document, object_number, &[(KEY_PURPOSE, purpose)])
 }
 
+/// `writeFieldPlaceholder`: give a field `placeholder`; `None` takes its
+/// placeholder away.
+pub fn write_field_placeholder(
+    document: &Document,
+    object_number: u32,
+    placeholder: Option<&str>,
+) -> Result<(), EngineError> {
+    write_attribution(document, object_number, &[(KEY_PLACEHOLDER, placeholder)])
+}
+
 /// `createUnattachedWidget`: a widget born through the annotation plane at
 /// `object_number` (the next free one when absent), with a fresh `/NM`,
 /// placed and turned, styled with the placement's style fields, and given
@@ -1241,11 +1275,11 @@ fn create_unattached_widget(
 
 /// `readBackField`: the field read through a fresh model.
 fn read_back_field(
-    document: &Document,
+    mutator: &FormMutator<'_>,
     object_number: u32,
     cancel: &CancelToken,
 ) -> Result<FormFieldDto, EngineError> {
-    read_field_back(document, object_number, cancel).map_err(|e| {
+    read_field_back(mutator.document, object_number, mutator.read_locks(), cancel).map_err(|e| {
         if e.code == EngineErrorCode::Unknown {
             EngineError::with_message(EngineErrorCode::Unknown, "form field vanished after write")
         } else {
@@ -1269,7 +1303,7 @@ fn found_writable(
     let model = load_model(mutator.document)?;
     let resolved = resolve(&model, reference)?;
     mutator.assert_writable(&model, &resolved)?;
-    let field = read_at(&model, resolved.index)?;
+    let field = read_at(&model, resolved.index, mutator.read_locks())?;
     Ok(FoundField { object_number: resolved.object_number, field })
 }
 
@@ -1285,22 +1319,18 @@ pub fn update_field(
     cancel.check()?;
     let document = mutator.document;
     let FoundField { object_number, field: before } = found_writable(mutator, reference)?;
-    // Checked on the field as the patch leaves it: one in a group is no one
-    // else's.
-    let group_after = match &patch.group_id {
-        Patch::Keep => before.base.group_id.as_deref(),
-        Patch::Clear => None,
-        Patch::Set(group) => Some(group.as_str()),
-    };
-    let for_anyone = checked_for_anyone(
-        &patch.for_anyone,
+    // Who fills the field in: `assignment`, or the `groupId` shorthand, from
+    // any assignment.
+    let assignment = assignment_after(
+        &patch.group_id,
+        &patch.assignment,
         before.base.family,
-        group_after,
-        before.base.for_anyone,
+        &before.base.assignment,
     )?;
+    let for_anyone = assignment.is_anyone();
     // The entry as stored, read before any write: one another tool left
-    // beside a group reads as `false`, and goes once the field is taken out
-    // of it.
+    // beside a group counts for nothing, and goes once the field is taken
+    // out of it.
     let stored_for_anyone = {
         let model = load_model(document)?;
         let resolved = resolve(&model, &FormFieldRef::ObjectNumber { field: object_number })?;
@@ -1313,6 +1343,11 @@ pub fn update_field(
         Patch::Keep => None,
         Patch::Clear => Some(None),
         Patch::Set(purpose) => Some(checked_purpose(Some(purpose))?),
+    };
+    let placeholder = match &patch.placeholder {
+        Patch::Keep => None,
+        Patch::Clear => Some(None),
+        Patch::Set(placeholder) => Some(checked_placeholder(Some(placeholder))?),
     };
     let format = format_write_of(&patch.format, patch.actions.as_ref(), before.base.family)?;
     // Checked against the field as the patch leaves it, before anything is
@@ -1360,15 +1395,8 @@ pub fn update_field(
             }));
         }
     }
-    let group = match &patch.group_id {
-        Patch::Keep => None,
-        Patch::Clear => Some(None),
-        Patch::Set(group) => Some(Some(group.as_str())),
-    };
-    if let Some(group) = group
-        && group != before.base.group_id.as_deref()
-    {
-        write_field_group(document, object_number, group)?;
+    if assignment.group_id() != before.base.group_id.as_deref() {
+        write_field_group(document, object_number, assignment.group_id())?;
     }
     if for_anyone != stored_for_anyone {
         write_field_for_anyone(document, object_number, for_anyone)?;
@@ -1377,6 +1405,11 @@ pub fn update_field(
         && purpose != before.base.purpose
     {
         write_field_purpose(document, object_number, purpose.as_deref())?;
+    }
+    if let Some(placeholder) = placeholder
+        && placeholder != before.base.placeholder
+    {
+        write_field_placeholder(document, object_number, placeholder.as_deref())?;
     }
     // A format replaces the field's format and keystroke scripts, and `null`
     // removes both. The format the field already has is no change, so its
@@ -1417,7 +1450,7 @@ pub fn update_field(
         object_number,
         patch.actions.as_ref().map(|actions| &actions.calculate),
     )?;
-    let field = read_back_field(document, object_number, cancel)?;
+    let field = read_back_field(mutator, object_number, cancel)?;
     Ok(WrittenField { field, calculation_order })
 }
 
@@ -1585,7 +1618,7 @@ pub fn plan_add_widget(
         .find(|widget| widget.annot_object_number == object_number)
         .and_then(|widget| PageObjectNumber::new(widget.page_object_number).ok());
     let image = match &before.kind {
-        FormFieldKind::Pushbutton { has_image: true, widgets } => super::button_image::image_of(
+        FormFieldKind::Pushbutton { has_image: true, widgets, .. } => super::button_image::image_of(
             owned.document(),
             &mut super::snapshot::PageIndexLookup::default(),
             widgets,
@@ -1635,7 +1668,7 @@ pub fn add_widget(
             Some(image),
         )?;
     }
-    let field = read_back_field(document, plan.object_number, cancel)?;
+    let field = read_back_field(&writer.mutator, plan.object_number, cancel)?;
     Ok((field, widget))
 }
 
@@ -1666,7 +1699,7 @@ pub fn detach_widget(
     if !document.detach_widget(resolved.object_number, *widget_number) {
         return Err(rejected("widget is not attached to this field"));
     }
-    let field = read_back_field(document, resolved.object_number, cancel)?;
+    let field = read_back_field(mutator, resolved.object_number, cancel)?;
     Ok((
         field,
         FormWidgetRef { annot_object_number: *widget_number, page_object_number: page.get() },
