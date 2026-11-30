@@ -5,6 +5,7 @@
 use std::rc::Rc;
 
 use epdf_annotation_core::types::{Authority, Effect, Model, Painter, RecordAccent};
+use epdf_annotation_core::view::LentPaint;
 use epdf_kernel::rt::Promise;
 use epdf_kernel::signal::AbortSignal;
 use serde_json::Value;
@@ -62,11 +63,47 @@ pub trait AnnotationLender {
     fn picture_version(&self, reference: &Value) -> f64;
     /// The record's look isn't its confirmed look yet.
     fn pending(&self, reference: &Value) -> bool;
-    /// How the lender draws the record live, or none.
-    fn painter(&self, record: &Rc<Object>) -> Painter;
+    /// `paintOf(record)`: what the lender paints over a record, all of it at
+    /// once ([`LentPaint`]): how it draws the record live (`painter`: the
+    /// record upright in a box, its own or where a gesture has it, in page
+    /// space), the color it shows in beside its own look (`accent`: a form
+    /// field's tint), what it shows while it holds nothing (`placeholder`:
+    /// what an empty form field is for), and its edge when it has no border of
+    /// its own and no accent (`outline`). Read again whenever
+    /// [`records`](Self::records) hands out a new object: the accent, the
+    /// placeholder and the outline are compared by what they say, the
+    /// `painter` as the function it is, so hand out the same one while it
+    /// draws the record the same.
+    ///
+    /// The TypeScript member is optional; a lender without it says its
+    /// drawing and its accent through [`painter`](Self::painter) and
+    /// [`accent_of`](Self::accent_of), which is what this default asks.
+    fn paint_of(&self, record: &Rc<Object>) -> LentPaint {
+        LentPaint {
+            painter: self.painter(record),
+            accent: self.accent_of(record),
+            ..LentPaint::default()
+        }
+    }
+    /// `toolPaintOf(toolId, page)`: the same for the record one of the
+    /// lender's tools would place on `page`: its live drawing (from the tool's
+    /// live defaults), accent, outline and placeholder. The tool's ghost and
+    /// the drag that places one paint it, so a placed record and its tool's
+    /// ghost can't look two ways. `None` for a tool the lender doesn't place
+    /// (and for a lender without the member).
+    fn tool_paint_of(&self, _tool_id: &str, _page: &Value) -> Option<LentPaint> {
+        None
+    }
+    /// How the lender draws the record live, for a lender without
+    /// [`paint_of`](Self::paint_of), which says it as its `painter`: one that
+    /// has `paint_of` is not asked for this.
+    fn painter(&self, _record: &Rc<Object>) -> Painter {
+        Painter(None)
+    }
     /// `accentOf(record)`: the color a record shows in beside its own look,
-    /// and how strong (a form field's group's); `None` for a record without
-    /// one. Read again whenever [`records`](Self::records) hands out new lists.
+    /// and how strong, for a lender without [`paint_of`](Self::paint_of),
+    /// which says it as its `accent`. Read again whenever
+    /// [`records`](Self::records) hands out new lists.
     fn accent_of(&self, _record: &Object) -> Option<RecordAccent> {
         None
     }
@@ -89,14 +126,11 @@ impl crate::read::view::LentDrawing for LenderDrawing<'_> {
     fn authority(&self, record: &Object) -> Authority {
         self.0.authority(record)
     }
-    fn painter(&self, record: &Rc<Object>) -> Painter {
-        self.0.painter(record)
+    fn paint_of(&self, record: &Rc<Object>) -> LentPaint {
+        self.0.paint_of(record)
     }
     fn pending(&self, reference: &Value) -> bool {
         self.0.pending(reference)
-    }
-    fn accent_of(&self, record: &Object) -> Option<RecordAccent> {
-        self.0.accent_of(record)
     }
 }
 

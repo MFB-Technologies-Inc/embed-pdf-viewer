@@ -70,7 +70,58 @@ const FORMS_EMPTY = {
 };
 const hoverAt = (x: number, y: number) =>
   call('hoverAt', [{ page: pr(1), point: { x, y }, scale: 1 }]);
+/** A lender's paint (#1171): an accent of a setting, a placeholder and an outline. */
+const lentPaint = {
+  accent: { color: '#0055aa', strength: 0.16, setting: 'form.fields.tintColor' },
+  placeholder: { text: 'Name', color: '#888888', align: 'center' },
+  outline: { color: null },
+};
 const cases: ScenarioCase[] = [
+  {
+    name: 'a-lender-paints-its-records-and-its-tools-ghost',
+    covers:
+      "A lender with paintOf (#1171) says what it paints over a record in one call: its accent (with the setting it is the value of), placeholder and outline go onto the lent record's render item, and painter and accentOf are not asked. toolPaintOf paints the ghost of the tool a click would place with: the ghost carries the same accent, placeholder and outline, and the drag that places one does too.",
+    plugins: [
+      { factory: 'interaction' },
+      {
+        factory: 'annotation-live',
+        config: { tools: [{ id: 'boxes', extends: 'square', ghost: { mode: 'footprint' } }] },
+      },
+    ],
+    engine: { documents: { a: doc([hydrate([])]) } },
+    snapshot: SNAP,
+    steps: [
+      ...boot,
+      call('lend', [
+        {
+          owner: 'paint-fixture',
+          records: {
+            $fn: 'lender.records',
+            returns: { confirmed: [lentWidget], shown: [lentWidget] },
+          },
+          opsOf: { $fn: 'lender.ops', returns: [] },
+          undoOf: { $fn: 'lender.undo', returns: [] },
+          reorderOps: { $fn: 'lender.reorder', returns: [] },
+          getAuthority: { $fn: 'lender.authority', returns: { update: true, delete: true } },
+          getPictureEpoch: { $fn: 'lender.epoch', returns: 'paint-fixture' },
+          getPictureVersion: { $fn: 'lender.version', returns: 0 },
+          isPending: { $fn: 'lender.pending', returns: false },
+          painter: { $fn: 'lender.painter', returns: null },
+          accentOf: { $fn: 'lender.accentOf', returns: null },
+          paintOf: { $fn: 'lender.paintOf', returns: lentPaint },
+          toolPaintOf: { $fn: 'lender.toolPaintOf', returns: lentPaint },
+          renderAppearances: { $fn: 'lender.pictures', resolves: [] },
+        },
+      ]),
+      call('listPageItems', [pr(1)]),
+      call('hoverGhostAt', ['boxes', pr(1), { x: 100, y: 100 }]),
+      call('listPageItems', [pr(1)]),
+      call('previewPlacement', ['square', pr(1), { x: 100, y: 100 }, { x: 200, y: 160 }]),
+      call('listPageItems', [pr(1)]),
+      call('clearPlacementPreview'),
+      call('clearGhost'),
+    ],
+  },
   {
     name: 'hover-state-on-change-only',
     covers:

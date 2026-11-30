@@ -19,7 +19,9 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use epdf_annotation_core::object::Json;
-use epdf_annotation_core::types::{Authority, Effect, Model, Painter, Point, ViewEnv};
+use epdf_annotation_core::types::{
+    Authority, Effect, Model, Painter, Point, RecordAccent, ViewEnv,
+};
 use epdf_kernel::rt::Promise;
 use epdf_kernel::signal::AbortSignal;
 use epdf_kernel::{AnyPlugin, AnyToken, Error, Unsubscribe};
@@ -315,8 +317,28 @@ struct ScriptedLender {
     picture_epoch: Callback,
     picture_version: Callback,
     pending: Callback,
-    painter: Callback,
+    /// The optional drawing members: asked only when the spec names them,
+    /// as the TypeScript's `lender.paintOf?.(...)` is.
+    painter: Option<Callback>,
+    accent_of: Option<Callback>,
+    paint_of: Option<Callback>,
+    tool_paint_of: Option<Callback>,
     render_appearances: Callback,
+}
+
+/// A scripted `LentPaint`: its accent, placeholder and outline as the spec
+/// answers them (a scripted answer draws nothing live); `None` for `null`.
+fn lent_paint_of(answer: Value) -> Option<epdf_annotation_core::view::LentPaint> {
+    use epdf_annotation_core::types::{RecordOutline, RecordPlaceholder};
+    let answer = answer.as_object()?;
+    Some(epdf_annotation_core::view::LentPaint {
+        painter: Painter(None),
+        accent: answer.get("accent").and_then(|a| RecordAccent::from_json(Some(a)).ok()),
+        placeholder: answer
+            .get("placeholder")
+            .and_then(|p| RecordPlaceholder::from_json(Some(p)).ok()),
+        outline: answer.get("outline").and_then(|o| RecordOutline::from_json(Some(o)).ok()),
+    })
 }
 
 fn list_of(value: Value) -> Vec<Value> {
@@ -392,9 +414,34 @@ impl AnnotationLender for ScriptedLender {
     fn pending(&self, reference: &Value) -> bool {
         answer_value(self.pending.call(vec![reference.clone()])).as_bool().unwrap_or(false)
     }
+    fn paint_of(&self, record: &Rc<Object>) -> epdf_annotation_core::view::LentPaint {
+        let Some(paint_of) = &self.paint_of else {
+            // `{ painter: lender.painter?.(shown), accent: lender.accentOf?.(shown) }`.
+            let painter = self.painter(record);
+            let accent = self.accent_of(record);
+            return epdf_annotation_core::view::LentPaint { painter, accent, ..Default::default() };
+        };
+        lent_paint_of(answer_value(paint_of.call(vec![Value::Object((**record).clone())])))
+            .unwrap_or_default()
+    }
+    fn tool_paint_of(
+        &self,
+        tool_id: &str,
+        page: &Value,
+    ) -> Option<epdf_annotation_core::view::LentPaint> {
+        let tool_paint_of = self.tool_paint_of.as_ref()?;
+        lent_paint_of(answer_value(tool_paint_of.call(vec![json!(tool_id), page.clone()])))
+    }
     fn painter(&self, record: &Rc<Object>) -> Painter {
-        let _ = answer_value(self.painter.call(vec![Value::Object((**record).clone())]));
+        if let Some(painter) = &self.painter {
+            let _ = answer_value(painter.call(vec![Value::Object((**record).clone())]));
+        }
         Painter(None)
+    }
+    fn accent_of(&self, record: &Object) -> Option<RecordAccent> {
+        let accent_of = self.accent_of.as_ref()?;
+        let answer = answer_value(accent_of.call(vec![Value::Object(record.clone())]));
+        RecordAccent::from_json(Some(&answer)).ok()
     }
     fn render_appearances(
         &self,
@@ -496,6 +543,7 @@ const MEMBERS: &[&str] = &[
     "getArmedStamp",
     "renderArmedStampPreview",
     "hoverGhostAt",
+    "hoverGhostIn",
     "clearGhost",
     "previewPlacement",
     "clearPlacementPreview",
@@ -728,7 +776,9 @@ fn call_noun(
         }
         ("stamps", "arm") => promise_unit(a.stamps_arm(stamp_input(h, &value(args, 0)), None)),
         ("stamps", "disarm") => {
-            a.stamps_disarm();
+            if let Err(e) = a.stamps_disarm() {
+                return Outcome::Threw(e);
+            }
             undefined_outcome()
         }
         ("stamps", "isArmed") => Outcome::Returned(json!(a.stamps_is_armed())),
@@ -917,7 +967,10 @@ fn call_capability(a: &AnnotationCapability, method: &str, args: &[Value], h: &H
                 picture_epoch: member_callback(h, &spec, "getPictureEpoch"),
                 picture_version: member_callback(h, &spec, "getPictureVersion"),
                 pending: member_callback(h, &spec, "isPending"),
-                painter: member_callback(h, &spec, "painter"),
+                painter: spec.get("painter").map(|s| h.callback(s)),
+                accent_of: spec.get("accentOf").map(|s| h.callback(s)),
+                paint_of: spec.get("paintOf").map(|s| h.callback(s)),
+                tool_paint_of: spec.get("toolPaintOf").map(|s| h.callback(s)),
                 render_appearances: member_callback(h, &spec, "renderAppearances"),
             });
             let cx = a.cx.clone();
@@ -1016,6 +1069,10 @@ fn call_capability(a: &AnnotationCapability, method: &str, args: &[Value], h: &H
                 num(args, 3),
                 num(args, 4),
             );
+            undefined_outcome()
+        }
+        "hoverGhostIn" => {
+            a.hover_ghost_in(arg(args, 0).filter(|v| !v.is_null()).cloned().map(Rc::new));
             undefined_outcome()
         }
         "clearGhost" => {

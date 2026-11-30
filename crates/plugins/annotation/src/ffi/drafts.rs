@@ -350,7 +350,7 @@ impl AnnotationDraftsHandle {
     pub async fn disarm_stamp(&self) -> Result<(), ViewerError> {
         self.cap
             .call(|c| {
-                open(c)?.stamps_disarm();
+                open(c)?.stamps_disarm()?;
                 Ok(())
             })
             .await

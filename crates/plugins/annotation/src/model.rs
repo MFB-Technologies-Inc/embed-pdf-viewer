@@ -95,6 +95,13 @@ pub struct AnnotationState {
     pub vector: Rc<IndexMap<Id, ()>>,
     /// Where the active tool's ghost is.
     pub ghost_at: Option<Rc<GhostPointer>>,
+    /// Where a sibling plugin's click would put the armed stamp instead (the
+    /// signature plugin's mark into a field), while the pointer is there: the
+    /// armed stamp's ghost shows in that box, not at the pointer
+    /// (`tools/ghost.rs`). The place as its caller gave it
+    /// (`ImageGhostPlace`: `page`, `box`, `rot`, and `into` when it names what
+    /// the stamp goes into), compared by identity.
+    pub ghost_in: Option<Rc<Value>>,
     /// A sibling plugin's placement in progress with one of this plugin's tools.
     pub placing: Option<Rc<ForeignPlacement>>,
     /// The text editor's selection inside the annotation being edited.
@@ -108,6 +115,7 @@ impl AnnotationState {
         let vector: Object = self.vector.keys().map(|k| (k.clone(), Value::Bool(true))).collect();
         out.insert("vector".into(), Value::Object(vector));
         out.insert("ghostAt".into(), self.ghost_at.as_ref().map_or(Value::Null, |g| g.to_json()));
+        out.insert("ghostIn".into(), self.ghost_in.as_ref().map_or(Value::Null, |g| (**g).clone()));
         out.insert("placing".into(), self.placing.as_ref().map_or(Value::Null, |p| p.to_json()));
         out.insert(
             "textSelection".into(),
@@ -135,6 +143,7 @@ pub fn initial_annotation_state() -> AnnotationState {
         session: initial_model().session(),
         vector: Rc::new(IndexMap::new()),
         ghost_at: None,
+        ghost_in: None,
         placing: None,
         text_selection: None,
     }
@@ -236,6 +245,14 @@ pub fn set_ghost_at(state: &State, ghost_at: Option<Rc<GhostPointer>>) -> State 
         return state.clone();
     }
     with(state, |s| s.ghost_at = ghost_at)
+}
+
+/// `setGhostIn(state, ghostIn)`, by identity.
+pub fn set_ghost_in(state: &State, ghost_in: Option<Rc<Value>>) -> State {
+    if opt_ptr_eq(&state.ghost_in, &ghost_in) {
+        return state.clone();
+    }
+    with(state, |s| s.ghost_in = ghost_in)
 }
 
 /// `setPlacing(state, placing)`, by identity.

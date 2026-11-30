@@ -409,6 +409,38 @@ const cases: ScenarioCase[] = [
     ],
   },
   {
+    name: 'annotation-disarm-stamp',
+    covers:
+      "createAnnotationCommands' annotation:disarm-stamp (#1180): Escape, no category, enabled only while a stamp is armed; running it puts the stamp away and goes back to the tool from before the arm.",
+    plugins: [
+      { factory: 'interaction' },
+      { factory: 'annotation-live' },
+      commandLists(['annotation']),
+    ],
+    engine: { documents: { a: annotationDoc([hydrate([])]) } },
+    steps: [
+      start,
+      open,
+      resolve('annotation:disarm-stamp'),
+      on('interaction', 'activateTool', 'square'),
+      annotation('stamps.arm', [
+        {
+          source: {
+            $bytes: Buffer.from([
+              0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52,
+              0, 0, 0, 100, 0, 0, 0, 50,
+            ]).toString('base64'),
+          },
+        },
+      ]),
+      resolve('annotation:disarm-stamp'),
+      cmd('execute', 'annotation:disarm-stamp'),
+      annotation('stamps.isArmed'),
+      on('interaction', 'getActiveToolId'),
+      resolve('annotation:disarm-stamp'),
+    ],
+  },
+  {
     name: 'owners-absent',
     covers:
       'createStageCommands, createSelectionCommands, createAnnotationCommands and createRenderCommands without their plugins: every command disabled, tool:snapshot hidden but allowed, and the lists in order.',

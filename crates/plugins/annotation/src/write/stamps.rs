@@ -24,7 +24,7 @@ use crate::controller::{CAPABILITY, Core};
 use crate::engine::to_page_ref;
 use crate::host_contract::{StampPreviewProvider, preview_bucket};
 use crate::js::{Object, num, number};
-use crate::model::set_ghost_at;
+use crate::model::{set_ghost_at, set_ghost_in};
 use crate::services::staging::StoreChange;
 use crate::services::store::Applied;
 use crate::tools::definitions::ARMED_STAMP_TOOL_ID;
@@ -47,6 +47,9 @@ pub struct StampsState {
     /// The look of each stamp this session placed whose create the engine hasn't answered.
     looks: RefCell<HashMap<Id, StampPreviewProvider>>,
     armed_info: RefCell<Option<Value>>,
+    /// The tool that was active when the stamp was armed, kept while it stays
+    /// armed (a second arm keeps the first one's): disarming goes back to it.
+    tool_before: RefCell<Option<String>>,
 }
 
 fn not_a_picture() -> Error {
@@ -211,8 +214,11 @@ impl Core {
         None
     }
 
+    /// A new or dropped payload invalidates the ghost drawn for the old one,
+    /// and wakes readers.
     fn arm_changed(&self) {
         self.update_state(|s| set_ghost_at(s, None));
+        self.update_state(|s| set_ghost_in(s, None));
         self.cx.notify();
     }
 
@@ -246,22 +252,46 @@ impl Core {
                 info.insert("subject".into(), s.clone());
             }
             *core.stamps.armed_info.borrow_mut() = Some(Value::Object(info));
+            let interaction = core.cx.try_get(&INTERACTION).ok().flatten();
+            if let Some(interaction) = &interaction
+                && core.stamps.tool_before.borrow().is_none()
+            {
+                *core.stamps.tool_before.borrow_mut() = Some(interaction.get_active_tool_id());
+            }
             core.arm_changed();
-            if let Ok(Some(interaction)) = core.cx.try_get(&INTERACTION) {
+            if let Some(interaction) = interaction {
                 interaction.activate_tool(ARMED_STAMP_TOOL_ID)?;
             }
             Ok(())
         })
     }
 
-    /// `stamps.disarm()`.
-    pub fn stamps_disarm(&self) {
+    /// `stamps.disarm()`: drop the armed payload. The armed stamp and its
+    /// tool go together: while the stamp tool is still active (a `disarm()`,
+    /// a mark that went into a field), the tool goes back to the one that was
+    /// active at the arm, or to the default tool when that one is gone.
+    /// Leaving the stamp tool for another drops the payload too
+    /// (`connect.rs`), and the tool picked stays.
+    pub fn stamps_disarm(&self) -> Result<(), Error> {
         if self.stamps.armed.borrow().is_none() {
-            return;
+            return Ok(());
         }
+        let back = self.stamps.tool_before.borrow_mut().take();
         *self.stamps.armed.borrow_mut() = None;
         *self.stamps.armed_info.borrow_mut() = None;
         self.arm_changed();
+        let Some(interaction) = self.cx.try_get(&INTERACTION).ok().flatten() else {
+            return Ok(());
+        };
+        let Some(back) = back else { return Ok(()) };
+        if interaction.get_active_tool_id() != ARMED_STAMP_TOOL_ID || back == ARMED_STAMP_TOOL_ID {
+            return Ok(());
+        }
+        if interaction.has_tool(&back) {
+            interaction.activate_tool(&back)
+        } else {
+            interaction.activate_default_tool()
+        }
     }
 
     /// `stamps.isArmed()`.

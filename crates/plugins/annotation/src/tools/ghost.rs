@@ -4,6 +4,17 @@
 //! icon's `iconPlaceAt`, an armed stamp's `fitStampBox`) and paints through
 //! `unmadeItem`. The state holds only the pointer (`ghostAt`); the ghost is
 //! derived from it and the tool's live defaults.
+//!
+//! A lender's tool (a form field tool) paints what the lender paints over the
+//! record it will be (`toolPaintOf`): its live drawing, accent, outline and
+//! placeholder, through the same render path as a lent record, so the ghost
+//! is the field it places, see-through.
+//!
+//! A sibling plugin whose click takes the armed stamp somewhere else (the
+//! signature plugin puts a mark into a field) shows it there with
+//! `hoverGhostIn`: the armed stamp's ghost then sits in that box instead of
+//! at the pointer, until the sibling gives the pointer back, the stamp is
+//! armed again or dropped, or the tool changes.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -16,15 +27,15 @@ use epdf_annotation_core::placement::{
 use epdf_annotation_core::types::{
     ClickCreate, ClickPolicy, Draft, ItemSource, Model, Placement, Point, Shape, ViewEnv,
 };
-use epdf_annotation_core::view::unmade_item;
+use epdf_annotation_core::view::{LentPaint, unmade_item};
 use epdf_geometry::Size;
 use serde_json::{Value, json};
 
 use crate::controller::Core;
 use crate::js::{num, page_object_number};
-use crate::model::{ForeignPlacement, GhostPointer, set_ghost_at, set_placing};
+use crate::model::{ForeignPlacement, GhostPointer, set_ghost_at, set_ghost_in, set_placing};
 use crate::read::chrome::view_env;
-use crate::tools::definitions::ResolvedTool;
+use crate::tools::definitions::{ARMED_STAMP_TOOL_ID, ResolvedTool};
 use crate::write::placement::{annotation_of_tool, icon_place_at, is_icon_place_kind};
 use crate::write::stamps::ArmedStamp;
 
@@ -36,6 +47,8 @@ type ImageGhostCache = Option<(Rc<GhostPointer>, Rc<ArmedStamp>, Value)>;
 #[derive(Default)]
 pub struct GhostState {
     image: RefCell<ImageGhostCache>,
+    /// The ghost in a sibling's box, per place (by identity).
+    placed: RefCell<Option<(Rc<Value>, Value)>>,
 }
 
 /// `stillAClick(draft, placing)`: the gesture in progress is still a click.
@@ -61,6 +74,19 @@ impl Core {
     /// `clearGhost()`.
     pub fn clear_ghost(&self) {
         self.update_state(|s| set_ghost_at(s, None));
+    }
+
+    /// `hoverGhostIn(place)`: show the armed stamp's ghost in a box instead
+    /// of at the pointer (`ImageGhostPlace`: `page`, `box`, `rot`, and `into`
+    /// when it names what the stamp goes into); `None` gives it back.
+    pub fn hover_ghost_in(&self, place: Option<Rc<Value>>) {
+        self.update_state(|s| set_ghost_in(s, place));
+    }
+
+    /// `lentPaintOf(tool, page)`: what the lender paints over what `tool`
+    /// places on `page`, when the tool is one of its own.
+    fn tool_lent_paint(&self, tool: &ResolvedTool, page: &Value) -> Option<LentPaint> {
+        self.lending.lender()?.tool_paint_of(&tool.id, page)
     }
 
     /// Whether a click with `tool` places something.
@@ -142,13 +168,16 @@ impl Core {
             && still_a_click(model.draft(), state.placing.as_deref())
             && let Some(shape) = self.click_shape(tool, ghost_at, model)
         {
+            let annotation = annotation_of_tool(model, tool);
+            let lent = self.tool_lent_paint(tool, &ghost_at.page);
             let item = unmade_item(
                 GHOST_ID,
-                &annotation_of_tool(model, tool),
+                &annotation,
                 &shape,
                 ItemSource::Ghost,
                 view,
                 None,
+                lent.as_ref(),
             );
             let mut value = item.json();
             value["ghostOpacity"] = tool.ghost_opacity();
@@ -174,29 +203,62 @@ impl Core {
                 },
             );
             let annotation = annotation_of_tool(model, &tool);
-            if let Some(shape) = placement.and_then(|p| placed_shape(&annotation, &p)) {
+            let shape = placement.and_then(|p| placed_shape(&annotation, &p));
+            let lent = self.tool_lent_paint(&tool, &placing.page);
+            if let Some(shape) = shape {
                 items.push(
-                    unmade_item(PLACING_ID, &annotation, &shape, ItemSource::Draft, view, None)
-                        .json(),
+                    unmade_item(
+                        PLACING_ID,
+                        &annotation,
+                        &shape,
+                        ItemSource::Draft,
+                        view,
+                        None,
+                        lent.as_ref(),
+                    )
+                    .json(),
                 );
             }
         }
         items
     }
 
-    /// `getImageGhost(page)`: the armed stamp's ghost, the same object while
-    /// nothing it depends on changes.
+    /// `getImageGhost(page)`: the armed stamp's ghost: its image in the box
+    /// a click would place it in, or in the box a sibling's click would put
+    /// it in (`ghostIn`). The same object while nothing it depends on changes.
     pub fn get_image_ghost(&self, page: &Value) -> Value {
         let state = self.state();
-        let armed = self.stamps.armed.borrow().clone();
-        let (Some(ghost_at), Some(armed)) = (state.ghost_at.clone(), armed) else {
-            return Value::Null;
-        };
-        let number = page_object_number(page);
-        if page_object_number(&ghost_at.page) != number {
+        let Some(armed) = self.stamps.armed.borrow().clone() else { return Value::Null };
+        if !still_a_click(self.model().draft(), state.placing.as_deref()) {
             return Value::Null;
         }
-        if !still_a_click(self.model().draft(), state.placing.as_deref()) {
+        let number = page_object_number(page);
+        if let Some(ghost_in) = state.ghost_in.clone() {
+            if page_object_number(ghost_in.get("page").unwrap_or(&Value::Null)) != number {
+                return Value::Null;
+            }
+            if let Some((place, value)) = &*self.ghost.placed.borrow()
+                && Rc::ptr_eq(place, &ghost_in)
+            {
+                return value.clone();
+            }
+            // `{ ...ghostIn, opacity: tool.ghost.opacity }` when the stamp
+            // tool shows a ghost.
+            let value = match self.tool(ARMED_STAMP_TOOL_ID).filter(|t| t.ghost_shows()) {
+                Some(tool) => {
+                    let mut value = (*ghost_in).clone();
+                    if let Some(object) = value.as_object_mut() {
+                        object.insert("opacity".into(), tool.ghost_opacity());
+                    }
+                    value
+                }
+                None => Value::Null,
+            };
+            *self.ghost.placed.borrow_mut() = Some((ghost_in, value.clone()));
+            return value;
+        }
+        let Some(ghost_at) = state.ghost_at.clone() else { return Value::Null };
+        if page_object_number(&ghost_at.page) != number {
             return Value::Null;
         }
         if let Some((g, a, v)) = &*self.ghost.image.borrow()

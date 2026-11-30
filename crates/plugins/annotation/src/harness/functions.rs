@@ -27,8 +27,8 @@ use crate::engine::{color_of, rgb_of};
 use crate::host_contract::preview_bucket;
 use crate::js::{Object, num};
 use crate::model::{
-    AnnotationState, GhostPointer, initial_annotation_state, set_ghost_at, set_text_selection,
-    with_session, with_snap,
+    AnnotationState, GhostPointer, initial_annotation_state, set_ghost_at, set_ghost_in,
+    set_text_selection, with_session, with_snap,
 };
 use crate::rich_text::{
     Face, FontHandle, RichTextDocument, TextSelection, body_from_text_style, face_for_font,
@@ -190,6 +190,12 @@ fn set_ghost_at_fn(args: &[Value]) -> Result<Value, Error> {
         })
     });
     Ok(set_ghost_at(&state, ghost).to_json())
+}
+
+fn set_ghost_in_fn(args: &[Value]) -> Result<Value, Error> {
+    let state = state_of(arg(args, 0).unwrap_or(&Value::Null))?;
+    let place = arg(args, 1).filter(|p| !p.is_null()).cloned().map(Rc::new);
+    Ok(set_ghost_in(&state, place).to_json())
 }
 
 fn set_text_selection_fn(args: &[Value]) -> Result<Value, Error> {
@@ -432,6 +438,7 @@ pub fn pure_functions() -> FunctionTable {
         ("withSnap", with_snap_fn),
         ("withSession", with_session_fn),
         ("setGhostAt", set_ghost_at_fn),
+        ("setGhostIn", set_ghost_in_fn),
         ("setTextSelection", set_text_selection_fn),
         ("faceForFont", face_for_font_fn),
         ("fontForFace", font_for_face_fn),
