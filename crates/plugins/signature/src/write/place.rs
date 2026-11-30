@@ -115,6 +115,27 @@ impl SignatureCapability {
                 }
                 PlaceTarget::Field(field) => field,
             };
+            // An image field (a push button that takes an image) is no
+            // signature: whatever the mode, the mark goes in as its picture.
+            // It never signs or asks. No other push button takes a mark.
+            if let Some(held) = this.form().get(&field)
+                && held.get("kind").and_then(serde_json::Value::as_str) == Some("pushbutton")
+            {
+                if held.get("takesImage") != Some(&serde_json::Value::Bool(true)) {
+                    return Err(plugin_error(
+                        code::INVALID_INPUT,
+                        "signature",
+                        format!(
+                            "'{}' is a push button that takes no image, so no mark goes into it",
+                            crate::js::template(held.get("name"))
+                        ),
+                        None,
+                        None,
+                    ));
+                }
+                this.fill_image_field(field.clone(), mark, options).await?;
+                return Ok(PlaceMarkResult::Filled { field });
+            }
             match this.get_mode() {
                 SignatureMode::Sign => {
                     // The first signature is the one that can certify: when

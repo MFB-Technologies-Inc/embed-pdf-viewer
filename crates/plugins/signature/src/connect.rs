@@ -1,11 +1,13 @@
 //! `connect.ts`: wiring to sibling plugins. With the interaction hub and the
 //! stamp plugin present, an armed mark from a `signatures` library dropped
-//! over an unsigned signature field goes into the field instead of onto the
-//! page.
+//! over an unsigned signature field the user signs, or an image field the
+//! user fills in, goes into the field instead of onto the page. With the
+//! annotation plugin, its preview over such a field shows in the field.
 
 use std::rc::Rc;
 
 use epdf_kernel::Error;
+use epdf_plugin_annotation::ANNOTATION;
 use epdf_plugin_form::FORM;
 use epdf_plugin_interaction::{INTERACTION, RegisterHandlerOptions};
 use epdf_plugin_stamp::STAMP;
@@ -23,8 +25,15 @@ impl SignatureCapability {
         else {
             return Ok(());
         };
-        let handler =
-            ArmedMarkHandler::new(document_id, self.clone(), self.cx().get(&FORM)?, stamp);
+        let annotation = self.cx().try_get(&ANNOTATION)?;
+        let handler = ArmedMarkHandler::new(
+            document_id,
+            self.clone(),
+            self.cx().get(&FORM)?,
+            stamp,
+            annotation,
+            Some(interaction.clone()),
+        );
         let unregister =
             interaction.register_handler(Rc::new(handler), RegisterHandlerOptions::default());
         self.cx().defer(Box::new(move || {

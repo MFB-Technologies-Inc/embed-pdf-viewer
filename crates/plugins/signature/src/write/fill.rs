@@ -1,5 +1,8 @@
 //! `write/fill.ts`: visual fills. The mark becomes the widget's appearance;
-//! nothing is sealed; a clear takes it out.
+//! nothing is sealed; a clear takes it out. An image field (a push button
+//! that takes an image) takes the mark as its picture, through the form
+//! plugin's `setButtonImage()`: filling in, with the right to fill it in,
+//! and one step to undo. That write refuses any other push button.
 
 use epdf_kernel::bytes::Bytes;
 use epdf_kernel::error::{code, plugin_error};
@@ -78,6 +81,29 @@ impl SignatureCapability {
             }))
             .await
         })
+    }
+
+    /// `fillImageField(field, mark, options)`: put a mark into an image field
+    /// as its picture: the form plugin's write, so the form's right
+    /// (`canFill`) gates it and the app's undo takes it back.
+    pub(crate) fn fill_image_field(
+        &self,
+        field: Value,
+        mark: Mark,
+        options: OperationOptions,
+    ) -> Promise<()> {
+        let this = self.clone();
+        let busy = self.with_busy(move || {
+            Promise::spawn(async move {
+                let bytes = this.mark_bytes(&mark).await?;
+                let image = serde_json::json!({ "source": Bytes(bytes).to_json() });
+                this.form().set_button_image(field.clone(), Some(image), options.signal).await?;
+                this.clear_if_target(&field);
+                this.0.events.filled.emit(&SignatureFilledEvent { field });
+                Ok(())
+            })
+        });
+        Promise::spawn(async move { adopt(busy).await })
     }
 
     /// `fillField(field, mark, options)`: draw a mark into a field without

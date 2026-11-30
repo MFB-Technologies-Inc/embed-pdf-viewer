@@ -66,7 +66,9 @@ impl SignatureCapability {
     }
 
     /// `allowsField(action, ref)`: whether the session may `action` this
-    /// field; `false` for a field the form doesn't have.
+    /// field; `false` for a field the form doesn't have, and for one a
+    /// signed signature locked: the field is passed whole, so the engine
+    /// finds the lock.
     fn allows_field(&self, action: &str, reference: &Value) -> bool {
         self.form().get(reference).is_some_and(|field| self.cx().allows_field(action, &field))
     }
@@ -87,7 +89,8 @@ impl SignatureCapability {
     }
 
     /// `canSign(field)`: `doc.sign`, or a `fields:sign` permission for its
-    /// group. `false` for a field the form doesn't have.
+    /// group. `false` for a field the form doesn't have, and for one an
+    /// earlier signature locked (its `lockedBy`).
     pub fn can_sign(&self, field: &Value) -> bool {
         self.allows_field("sign", field)
     }
