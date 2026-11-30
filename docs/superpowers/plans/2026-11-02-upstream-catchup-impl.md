@@ -281,7 +281,7 @@ from the Rust answer when the recorded layout predates the field. Remove it when
 the pages/metadata vectors with the new wasm payload.
 
 Two divergences were proposed here and accepted on 2026-11-02 as Rust-only exceptions, E3 and E4
-(recorded in `multiplatform-upstream-catchup.md`, next to the other kept divergences). E3: an XML
+(recorded in `2026-10-20-upstream-catchup.md`, next to the other kept divergences). E3: an XML
 character reference to a surrogate code
 (`&#xD800;`) decodes to U+FFFD, where the TS makes a lone surrogate a Rust string can't hold; it
 only matters inside a packet no tool writes. A label section that
@@ -306,7 +306,7 @@ engine takes `epdf-kernel` as a dev-dependency for the first. The kernel doesn't
 engine, so that adds no cycle.
 
 Three divergences were proposed in review, P1 to P3, and decided on 2026-11-02. P1 and P3 are
-accepted as Rust-only exceptions and recorded in `multiplatform-upstream-catchup.md` beside E3
+accepted as Rust-only exceptions and recorded in `2026-10-20-upstream-catchup.md` beside E3
 and E4. P1: a page-view refresh that fails on the change-notify path is reported through the
 kernel's `report`, where the TypeScript throws into `stage`. P3: the waits for a pending page in
 the page mirror and in render approximate the TypeScript's turn counts. P2 was rejected. A blank

@@ -61,7 +61,7 @@ Everything runs in the dev container `embed-pdf-catchup1107`. From the host:
    export today is a TS change too: report it, don't do it.
 3. Rust matches the TypeScript. Divergences the owner already accepted are listed in
    `docs/research/rust-plugins-branch-review.md` ("Status") and in
-   `multiplatform-upstream-catchup-2026-11-impl.md`; keep them. Any new divergence needs the owner's
+   `2026-11-02-upstream-catchup-impl.md`; keep them. Any new divergence needs the owner's
    approval: report it with the reason and leave the item undone.
 4. Vectors: regenerate a group only through its generator, and only when the reference changed or
    the generator was stale. Never hand-edit a vector. Never restore an old key so Rust passes. A

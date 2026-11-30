@@ -2,7 +2,7 @@
 
 This plan brings `research/multi-platform-rust-core-impl-plugins` ("plugins") from `4fd07c5f4` up
 to upstream `main` at `2011f746d182701e92b04327a04580b86daf9583`. It follows the shape of the
-2026-11-27 run (`multiplatform-upstream-catchup-2026-11-27.md`), not the smaller 27b run: the
+2026-11-27 run (`2026-11-27-upstream-catchup.md`), not the smaller 27b run: the
 runtime pin moved again, so there's a runtime job, and this range is the first since the port began
 where the plugin crates carry most of the work.
 

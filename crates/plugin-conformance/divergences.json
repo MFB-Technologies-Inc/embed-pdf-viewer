@@ -265,7 +265,7 @@
   {
     "id": "STAGE-LOCK-ORDER",
     "summary": "A stage lock's settings are checked and recorded in setting order, not the caller's key order.",
-    "reason": "So the key order of locks can differ, and so can which refusal wins when one lock both conflicts and has invalid input (widened in C5b review round 1). Accepted 2026-11-03, recorded in multiplatform-upstream-catchup-2026-11-impl.md, \"Three upstream commits, not one\". Neither part is in a vector. The pin covers the key order only; the error precedence is unpinned.",
+    "reason": "So the key order of locks can differ, and so can which refusal wins when one lock both conflicts and has invalid input (widened in C5b review round 1). Accepted 2026-11-03, recorded in 2026-11-02-upstream-catchup-impl.md, \"Three upstream commits, not one\". Neither part is in a vector. The pin covers the key order only; the error precedence is unpinned.",
     "decided": "2026-11-03 bb4d814d9 (C5b)",
     "pinnedBy": "crates/plugins/stage/tests/zoom_tools.rs::a_locks_settings_are_listed_in_setting_order"
   },
@@ -293,56 +293,56 @@
   {
     "id": "E3",
     "summary": "An XML character reference to a lone surrogate decodes to U+FFFD in the XMP port.",
-    "reason": "The TypeScript makes a lone surrogate a Rust string cannot hold. Accepted 2026-11-02, recorded in multiplatform-upstream-catchup.md, Task 8.3 (\"Accepted 2026-11-02 ... E3\") and multiplatform-upstream-catchup-2026-11-impl.md, \"C4: the eight calls ported\". The plugin vectors run a fake engine and never parse XMP. Pinned by a test added in Task 7.",
+    "reason": "The TypeScript makes a lone surrogate a Rust string cannot hold. Accepted 2026-11-02, recorded in 2026-10-20-upstream-catchup.md, Task 8.3 (\"Accepted 2026-11-02 ... E3\") and 2026-11-02-upstream-catchup-impl.md, \"C4: the eight calls ported\". The plugin vectors run a fake engine and never parse XMP. Pinned by a test added in Task 7.",
     "decided": "2026-11-02 f8e959eab (C4)",
     "pinnedBy": "crates/epdf-engine/src/features/xmp/xml.rs::a_reference_to_a_lone_surrogate_decodes_to_the_replacement_character"
   },
   {
     "id": "FALLBACK-TIER-NAN-ORDER",
     "summary": "With a NaN fallback tier, the reported fallback order follows a stable insertion sort.",
-    "reason": "The TypeScript order depends on the JavaScript engine's sort with a comparator that is not total. PDFium's chain matches. Accepted 2026-11-02, recorded in multiplatform-upstream-catchup-2026-11-impl.md, \"The tier at the FFI boundary\". The plugin vectors run a fake engine.",
+    "reason": "The TypeScript order depends on the JavaScript engine's sort with a comparator that is not total. PDFium's chain matches. Accepted 2026-11-02, recorded in 2026-11-02-upstream-catchup-impl.md, \"The tier at the FFI boundary\". The plugin vectors run a fake engine.",
     "decided": "2026-11-02 798f7b229 (C3)",
     "pinnedBy": "crates/epdf-engine/tests/font_registry.rs::a_nan_tier_compares_equal_and_never_panics"
   },
   {
     "id": "FONTS-REGISTER-STRICT",
     "summary": "fonts.register refuses missing font bytes, a fractional or boolean weight or italic (WireFormat) and a NUL in familyName (InvalidArg).",
-    "reason": "The TypeScript passes these to its registrar unchecked. Kept 2026-10-15, recorded in multiplatform-upstream-catchup.md, Task 8.3 (\"Kept divergences to re-check\"). The plugin vectors run a fake engine. Pinned by a test added in Task 7; the bool-italic part was already pinned by italic_is_the_c_apis_number_rather_than_a_bool.",
+    "reason": "The TypeScript passes these to its registrar unchecked. Kept 2026-10-15, recorded in 2026-10-20-upstream-catchup.md, Task 8.3 (\"Kept divergences to re-check\"). The plugin vectors run a fake engine. Pinned by a test added in Task 7; the bool-italic part was already pinned by italic_is_the_c_apis_number_rather_than_a_bool.",
     "decided": "2026-10-15 7566552a2",
     "pinnedBy": "crates/epdf-engine/tests/font_settings.rs::the_register_wire_refuses_what_the_typescript_passes_unchecked"
   },
   {
     "id": "FONTS-RESOLVE-STRICT",
     "summary": "document.fonts.resolve refuses wrongly typed run fields as WireFormat; a numeric weight takes ToInt32.",
-    "reason": "The TypeScript passes such values to its Int32Array and string writers unchecked. Accepted 2026-11-02, recorded in multiplatform-upstream-catchup.md, Task 8.3 (\"Accepted 2026-11-02 ... document.fonts.resolve\"). The plugin vectors run a fake engine.",
+    "reason": "The TypeScript passes such values to its Int32Array and string writers unchecked. Accepted 2026-11-02, recorded in 2026-10-20-upstream-catchup.md, Task 8.3 (\"Accepted 2026-11-02 ... document.fonts.resolve\"). The plugin vectors run a fake engine.",
     "decided": "2026-11-02 C4 (c4/fonts)",
     "pinnedBy": "crates/epdf-engine/tests/document_fonts_wire.rs::malformed_runs_and_missing_annotations_are_refused"
   },
   {
     "id": "FONT-SETTINGS-POLICY",
     "summary": "document.setFontSettings refuses an unknown embeddingPolicy as InvalidArg.",
-    "reason": "The TypeScript passes undefined on. Kept 2026-10-14, recorded in multiplatform-upstream-catchup.md, Task 8.3 (\"Kept divergences to re-check\"). The plugin vectors run a fake engine.",
+    "reason": "The TypeScript passes undefined on. Kept 2026-10-14, recorded in 2026-10-20-upstream-catchup.md, Task 8.3 (\"Kept divergences to re-check\"). The plugin vectors run a fake engine.",
     "decided": "2026-10-14 dd2e1c290",
     "pinnedBy": "crates/epdf-engine/tests/font_settings.rs::an_unknown_embedding_policy_is_refused"
   },
   {
     "id": "PAGEREF-MALFORMED",
     "summary": "A malformed PageRef (unknown kind, bad number) is refused as InvalidArg on the Rust worker wire.",
-    "reason": "The TypeScript worker does not validate. Kept 2026-10-15, listed in multiplatform-upstream-catchup.md, Task 8.27 (\"Kept divergences to re-check\", 3baec217b). The plugin vectors run a fake engine.",
+    "reason": "The TypeScript worker does not validate. Kept 2026-10-15, listed in 2026-10-20-upstream-catchup.md, Task 8.27 (\"Kept divergences to re-check\", 3baec217b). The plugin vectors run a fake engine.",
     "decided": "2026-10-15 3baec217b",
     "pinnedBy": "crates/epdf-engine/src/identity.rs::a_malformed_page_ref_is_an_invalid_argument"
   },
   {
     "id": "EVENTS-SIGNING-ENVELOPE",
     "summary": "Signing notices travel in an envelope-level event.",
-    "reason": "Kept 2026-10-15 from the events port, recorded in multiplatform-upstream-catchup.md, Task 8.26 (\"Kept divergences to re-check\"). The plugin vectors run a fake engine; the pin asserts the completed notice in the answer's event member.",
+    "reason": "Kept 2026-10-15 from the events port, recorded in 2026-10-20-upstream-catchup.md, Task 8.26 (\"Kept divergences to re-check\"). The plugin vectors run a fake engine; the pin asserts the completed notice in the answer's event member.",
     "decided": "2026-10-15 517d0123d",
     "pinnedBy": "crates/epdf-engine/tests/signature_sign.rs::prepare_then_complete_seals_the_field"
   },
   {
     "id": "NOOP-MUTATION-SEQUENCE",
     "summary": "A no-op flatten or redaction answer carries mutationSequence where the TypeScript sends only {tag, result}.",
-    "reason": "Kept 2026-10-15, recorded in multiplatform-upstream-catchup.md, Task 8.6, Task 8.17 and Task 8.23 (\"Kept divergences to re-check\"); the forms.applyEffects part is obsolete (Task 8.20). The plugin vectors run a fake engine. The pin covers flatten; the redaction half is unpinned by name.",
+    "reason": "Kept 2026-10-15, recorded in 2026-10-20-upstream-catchup.md, Task 8.6, Task 8.17 and Task 8.23 (\"Kept divergences to re-check\"); the forms.applyEffects part is obsolete (Task 8.20). The plugin vectors run a fake engine. The pin covers flatten; the redaction half is unpinned by name.",
     "decided": "2026-10-15 87b61b533",
     "pinnedBy": "crates/epdf-engine/tests/annotation_flatten.rs::a_flatten_that_applies_nothing_is_no_mutation"
   },

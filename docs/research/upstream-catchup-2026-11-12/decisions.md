@@ -7,7 +7,7 @@ links the job's own record for the rest.
 
 Targets: upstream viewer `ed064e0c867e7688234ad36c0350377544ef93f9`, upstream runtime
 `aa59ce554aab55879b728dbb86714e13e5cb327f`. The ledger is
-[`multiplatform-upstream-catchup-2026-11-12.md`](../upstream-catchup-plans/multiplatform-upstream-catchup-2026-11-12.md).
+[`2026-11-12-upstream-catchup.md`](../../superpowers/plans/2026-11-12-upstream-catchup.md).
 
 ## NEW DIVERGENCE
 
@@ -16,7 +16,7 @@ CU-C4, CU-C5 and CU-C6 each state this in their decision files, and CU-C7 matche
 one candidate it owned (CU-C7-D3, the `labelParams` NaN case), so it isn't one either.
 
 The existing accepted divergences stand as before: `docs/research/rust-plugins-branch-review.md`
-("Status"), `multiplatform-upstream-catchup-2026-11-impl.md` and
+("Status"), `2026-11-02-upstream-catchup-impl.md` and
 `docs/research/upstream-catchup-2026-11-07/decisions.md`.
 
 ## Scope, authority and branches

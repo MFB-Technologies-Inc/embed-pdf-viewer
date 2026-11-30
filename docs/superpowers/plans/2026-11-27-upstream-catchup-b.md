@@ -2,7 +2,7 @@
 
 This plan brings `research/multi-platform-rust-core-impl-plugins` ("plugins") up to upstream
 `main` at `cda9e82a4984cd7edb1a69a8fe32b1d7e11693b8`. It follows the morning's catch-up
-(`multiplatform-upstream-catchup-2026-11-27.md`, records in `docs/research/upstream-catchup-2026-11-27/`)
+(`2026-11-27-upstream-catchup.md`, records in `docs/research/upstream-catchup-2026-11-27/`)
 job for job, with two changes. The runtime pin did not move, so there is no runtime job. And the
 range is four PRs, all in forms and signatures, so the Rust port is two jobs on one chain instead
 of three in parallel.
