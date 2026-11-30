@@ -256,10 +256,19 @@ pub fn field_draft_of(
     base.insert("readOnly".into(), member("readOnly"));
     base.insert("required".into(), member("required"));
     base.insert("noExport".into(), member("noExport"));
-    for key in ["alternateName", "mappingName", "groupId"] {
+    for key in ["alternateName", "mappingName"] {
         if !member(key).is_null() {
             base.insert(key.into(), member(key));
         }
+    }
+    // Who filled the field in; its writer decides whether it keeps that (#1166).
+    if !member("assignment").is_null() {
+        base.insert("assignment".into(), member("assignment"));
+    }
+    if let Some(placeholder) =
+        str_of(field, "placeholder").filter(|p| super::format::is_field_placeholder(p))
+    {
+        base.insert("placeholder".into(), json!(placeholder));
     }
     if !actions.is_empty() {
         base.insert("actions".into(), Value::Object(actions));

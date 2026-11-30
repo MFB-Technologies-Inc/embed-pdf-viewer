@@ -332,9 +332,10 @@ pub struct FormField {
     pub mapping_name: Option<String>,
     /// Who fills it in: its group, or `None` for every user.
     pub group_id: Option<String>,
-    /// Whether every signer fills it in (`forAnyone`), as initials and a
-    /// date beside each signature are: never with a group, never on a
-    /// signature field.
+    /// Whether every signer fills it in, as initials and a date beside each
+    /// signature are: the field's `assignment` is `anyone` (#1166). Read
+    /// from `assignment` until the records carry it whole (D-1, CU-C8 of
+    /// the 2026-11-30 catch-up).
     pub for_anyone: bool,
     /// What the value means (`purpose`): `email`, `date-signed`, a name the
     /// app chose; `None` for none.
@@ -384,7 +385,7 @@ struct FieldDto {
     #[serde(default)]
     group_id: Option<String>,
     #[serde(default)]
-    for_anyone: bool,
+    assignment: Value,
     #[serde(default)]
     has_image: bool,
     #[serde(default)]
@@ -497,7 +498,7 @@ impl FormField {
             alternate_name: dto.alternate_name,
             mapping_name: dto.mapping_name,
             group_id: dto.group_id,
-            for_anyone: dto.for_anyone,
+            for_anyone: dto.assignment.get("kind").and_then(Value::as_str) == Some("anyone"),
             purpose: dto.purpose,
             format: FormFieldFormat::from_json(&dto.format),
             detail,
@@ -1009,8 +1010,9 @@ impl FormCreateFieldInput {
         if let Some(group_id) = &self.group_id {
             draft.insert("groupId".into(), json!(group_id));
         }
-        if let Some(for_anyone) = self.for_anyone {
-            draft.insert("forAnyone".into(), json!(for_anyone));
+        // `true` is the assignment `anyone` (#1166); `false` is the default.
+        if self.for_anyone == Some(true) {
+            draft.insert("assignment".into(), json!({ "kind": "anyone" }));
         }
         Value::Object(draft)
     }
@@ -1137,7 +1139,18 @@ impl FormFieldPatch {
             ("purpose", self.purpose.clone().map(Value::from)),
             ("format", self.format.as_ref().map(FormFieldFormat::to_json)),
             ("groupId", self.group_id.clone().map(Value::from)),
-            ("forAnyone", self.for_anyone.map(Value::from)),
+            // `true` is the assignment `anyone`, `false` `unassigned` unless
+            // a group is named (#1166).
+            (
+                "assignment",
+                match (self.for_anyone, &self.group_id) {
+                    (Some(true), _) => Some(json!({ "kind": "anyone" })),
+                    (Some(false), None) if !self.clear.contains(&FormFieldPatchKey::GroupId) => {
+                        Some(json!({ "kind": "unassigned" }))
+                    }
+                    _ => None,
+                },
+            ),
         ];
         for (key, value) in set {
             if let Some(value) = value {
@@ -1152,6 +1165,8 @@ impl FormFieldPatch {
                 FormFieldPatchKey::MaxLength => "maxLength",
                 FormFieldPatchKey::Purpose => "purpose",
                 FormFieldPatchKey::Format => "format",
+                // Anyone says the group too (#1166): no `groupId` beside it.
+                FormFieldPatchKey::GroupId if self.for_anyone == Some(true) => continue,
                 FormFieldPatchKey::GroupId => "groupId",
             };
             if patch.insert(name.into(), Value::Null).is_some_and(|v| !v.is_null()) {

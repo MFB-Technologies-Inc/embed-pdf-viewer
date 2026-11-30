@@ -968,21 +968,21 @@ pub fn form_field_after(
             if truthy(Some(mapping)) { mapping.clone() } else { Value::Null },
         );
     }
-    if let Some(group) = get(patch, "groupId") {
-        field.insert("groupId".into(), group.clone());
-    }
-    // Checked on the field as the patch leaves it: in a group, it is for no
-    // one else.
-    let was = field.get("forAnyone").and_then(Value::as_bool).unwrap_or(false);
-    let for_anyone = checked_for_anyone(
-        get(patch, "forAnyone"),
+    // `assignment` and the `groupId` shorthand each work from any assignment.
+    let was = field.get("assignment").cloned().unwrap_or(json!({ "kind": "unassigned" }));
+    let assignment = checked_assignment(
+        get(patch, "groupId"),
+        get(patch, "assignment"),
         field.get("kind").and_then(Value::as_str).unwrap_or(""),
-        field.get("groupId").filter(|g| !g.is_null()).is_some(),
         was,
     )?;
-    field.insert("forAnyone".into(), json!(for_anyone));
+    field.insert("groupId".into(), group_id_of_assignment(&assignment));
+    field.insert("assignment".into(), assignment);
     if let Some(purpose) = get(patch, "purpose") {
         field.insert("purpose".into(), format::checked_purpose(Some(purpose))?);
+    }
+    if let Some(placeholder) = get(patch, "placeholder") {
+        field.insert("placeholder".into(), format::checked_placeholder(Some(placeholder))?);
     }
     let family = field.get("kind").and_then(Value::as_str).map(str::to_string);
     if let Some(kind @ ("text" | "combobox")) = family.as_deref() {
@@ -1166,39 +1166,126 @@ fn widget_row_of_placement(
     ))
 }
 
-/// `checkedForAnyone(named, field, was)` (b45d916cb): whether the field a
-/// write leaves is one anyone fills in: what the write names, else what the
-/// field was. Refused with `InvalidArg`: a value that isn't `true` or
-/// `false`, and `true` on a field in a group or on a signature field.
-fn checked_for_anyone(
-    named: Option<&Value>,
+/// `assignmentAfter` and `draftAssignment` (`forms/assignment.ts`, #1166):
+/// who fills a field in after a write: what it names (`assignment`, or the
+/// `groupId` shorthand), else `was` (`unassigned` for a new field).
+/// Refused with `InvalidArg` (`details.field` naming the member): both
+/// members in one write, an assignment that isn't one of the three (a
+/// group's id is 1 to 256 characters), and `anyone` on a signature field.
+fn checked_assignment(
+    group_id: Option<&Value>,
+    assignment: Option<&Value>,
     family: &str,
-    in_group: bool,
-    was: bool,
-) -> Result<bool, Error> {
-    let invalid = |message: &str| {
-        Error::engine("InvalidArg", message).with("details", json!({ "field": "forAnyone" }))
+    was: Value,
+) -> Result<Value, Error> {
+    let invalid = |member: &str, message: String| {
+        Error::engine("InvalidArg", message).with("details", json!({ "field": member }))
     };
-    let named = match named {
-        None => None,
-        Some(Value::Bool(b)) => Some(*b),
-        Some(_) => return Err(invalid("a field's forAnyone is true or false")),
+    let checked_group = |group: &Value, member: &str| -> Result<String, Error> {
+        match group {
+            Value::String(id) if (1..=256).contains(&id.encode_utf16().count()) => Ok(id.clone()),
+            _ => {
+                let or_null = if member == "groupId" { ", or null for no group" } else { "" };
+                Err(invalid(member, format!("a field's groupId is 1 to 256 characters{or_null}")))
+            }
+        }
     };
-    if !named.unwrap_or(was) {
-        return Ok(false);
-    }
-    if family == "signature" {
+    if assignment.is_some() && group_id.is_some() {
         return Err(invalid(
-            "a signature field is signed by one signer, so it is never for anyone",
+            "assignment",
+            "name a field's assignment or its groupId, not both: { kind: \"group\", groupId } \
+             says both"
+                .into(),
         ));
     }
-    if in_group {
+    let named = if let Some(assignment) = assignment {
+        match assignment.get("kind").and_then(Value::as_str) {
+            Some(kind @ ("anyone" | "unassigned")) => json!({ "kind": kind }),
+            Some("group") => {
+                let group = checked_group(
+                    assignment.get("groupId").unwrap_or(&Value::Null),
+                    "assignment",
+                )?;
+                json!({ "kind": "group", "groupId": group })
+            }
+            _ => {
+                return Err(invalid(
+                    "assignment",
+                    "a field's assignment is { kind: 'group', groupId }, { kind: 'anyone' } or \
+                     { kind: 'unassigned' }"
+                        .into(),
+                ));
+            }
+        }
+    } else {
+        match group_id {
+            None => return Ok(was),
+            Some(Value::Null) => json!({ "kind": "unassigned" }),
+            Some(group) => json!({ "kind": "group", "groupId": checked_group(group, "groupId")? }),
+        }
+    };
+    if family == "signature" && str_of(&named, "kind") == Some("anyone") {
         return Err(invalid(
-            "a field in a group is not also for anyone: send groupId: null with forAnyone: true, \
-             or forAnyone: false with a groupId",
+            "assignment",
+            "a signature field is signed by one signer, so it is never for anyone".into(),
         ));
     }
-    Ok(true)
+    Ok(named)
+}
+
+/// `groupIdOfAssignment`: the group id an assignment reads as: its group's,
+/// else `null`.
+fn group_id_of_assignment(assignment: &Value) -> Value {
+    if str_of(assignment, "kind") == Some("group") {
+        get(assignment, "groupId").cloned().unwrap_or(Value::Null)
+    } else {
+        Value::Null
+    }
+}
+
+/// `takesImageOf` (`forms/takesImage.ts`, #1177): a push button takes an
+/// image when it has a widget and every widget's press (`activate`,
+/// `mouseUp`) is Acrobat's import-icon script alone. `rows` are the widget
+/// rows, with the actions a read gives them.
+fn takes_image_of(rows: &[Value]) -> bool {
+    let imports_icon = |row: &Value| {
+        let actions = get(row, "actions");
+        let held: Vec<&Value> = ["activate", "mouseUp"]
+            .iter()
+            .filter_map(|event| actions.and_then(|a| get(a, event)).filter(|t| !t.is_null()))
+            .collect();
+        match held.as_slice() {
+            [tree] => lone_script_of(tree).is_some_and(is_import_icon_script),
+            _ => false,
+        }
+    };
+    !rows.is_empty() && rows.iter().all(imports_icon)
+}
+
+/// `loneScriptOf`: a complete tree that is one JavaScript action and nothing
+/// after it, as its script.
+fn lone_script_of(tree: &Value) -> Option<&str> {
+    if get(tree, "incomplete") != Some(&Value::Bool(false)) {
+        return None;
+    }
+    let root = get(tree, "root")?;
+    if str_of(root, "type") != Some("javascript") || !items(root, "next").is_empty() {
+        return None;
+    }
+    str_of(root, "script")
+}
+
+/// `isImportIconScript`: `event.target.buttonImportIcon()` and nothing else,
+/// white space wherever a script allows it and one `;` after it or none.
+fn is_import_icon_script(script: &str) -> bool {
+    let space = |c: char| c.is_whitespace() || c == '\u{FEFF}';
+    let mut rest = script.trim_start_matches(space);
+    for token in ["event", ".", "target", ".", "buttonImportIcon", "(", ")"] {
+        let Some(after) = rest.strip_prefix(token) else { return false };
+        rest = after.trim_start_matches(space);
+    }
+    let rest = rest.strip_prefix(';').unwrap_or(rest);
+    rest.trim_start_matches(space).is_empty()
 }
 
 /// `FieldDraftContext`. Its `groupId` is not read upstream (a field whose
@@ -1258,17 +1345,18 @@ pub fn form_field_of_draft(
     put("mappingName", or("mappingName", Value::Null));
     put("valueEntry", none());
     put("defaultValueEntry", none());
-    put("groupId", get(draft, "groupId").filter(|g| !g.is_null()).cloned().unwrap_or(Value::Null));
-    put(
-        "forAnyone",
-        json!(checked_for_anyone(
-            get(draft, "forAnyone"),
-            str_of(draft, "kind").unwrap_or(""),
-            get(draft, "groupId").filter(|g| !g.is_null()).is_some(),
-            false,
-        )?),
-    );
+    let assignment = checked_assignment(
+        get(draft, "groupId"),
+        get(draft, "assignment"),
+        str_of(draft, "kind").unwrap_or(""),
+        json!({ "kind": "unassigned" }),
+    )?;
+    put("groupId", group_id_of_assignment(&assignment));
+    put("assignment", assignment);
+    // The engine reads a lock that covers the new field back; prediction knows none.
+    put("lockedBy", Value::Null);
     put("purpose", format::checked_purpose(get(draft, "purpose"))?);
+    put("placeholder", format::checked_placeholder(get(draft, "placeholder"))?);
     put("createdBy", Value::Null);
     put("createdAt", Value::Null);
     put("filledBy", Value::Null);
@@ -1359,6 +1447,8 @@ pub fn form_field_of_draft(
         "pushbutton" => {
             put("kind", json!("pushbutton"));
             put("hasImage", json!(false));
+            // Read from its widgets' press: a press script a placement writes.
+            put("takesImage", json!(takes_image_of(&rows)));
             put("widgets", Value::Array(widgets));
         }
         other => {
@@ -1479,5 +1569,82 @@ mod tests {
         let out = reordered_list(&order, &moved, &json!({ "before": "c" }), &key).unwrap();
         assert_eq!(out, vec![json!("b"), json!("d"), json!("a"), json!("c")]);
         assert!(reordered_list(&order, &[json!("x")], &json!("end"), &key).is_err());
+    }
+
+    /// `placeholder.test.ts` "what a write leaves" and `assignment.test.ts`
+    /// (#1166, #1173): a create holds the placeholder and the assignment its
+    /// draft names, and an update leaves both as `formFieldAfter` does.
+    #[test]
+    fn a_write_leaves_the_placeholder_and_the_assignment_it_names() {
+        let refused = |result: Result<FieldWithWidgets, Error>| {
+            let error = result.err().expect("refused");
+            (error.code().map(str::to_owned), error.member("details").cloned())
+        };
+        let context = FieldDraftContext { object_number: 9.0, widgets: Vec::new() };
+        let made = |draft: Value| {
+            let mut full = json!({ "kind": "text", "name": "made" });
+            full.as_object_mut().unwrap().extend(draft.as_object().unwrap().clone());
+            form_field_of_draft(&full, &context)
+        };
+        let field = made(json!({ "placeholder": "hint", "groupId": "dana" })).unwrap().field;
+        assert_eq!(field["placeholder"], "hint");
+        assert_eq!(field["assignment"], json!({ "kind": "group", "groupId": "dana" }));
+        assert_eq!(field["lockedBy"], Value::Null);
+        assert_eq!(field["value"], "");
+        let field = made(json!({ "assignment": { "kind": "anyone" } })).unwrap().field;
+        assert_eq!((&field["groupId"], &field["assignment"]), (&Value::Null, &json!({ "kind": "anyone" })));
+        assert_eq!(made(json!({})).unwrap().field["placeholder"], Value::Null);
+        assert_eq!(
+            refused(made(json!({ "placeholder": " hint" }))),
+            (Some("InvalidArg".into()), Some(json!({ "field": "placeholder" })))
+        );
+        assert_eq!(
+            refused(made(json!({ "groupId": "dana", "assignment": { "kind": "anyone" } }))),
+            (Some("InvalidArg".into()), Some(json!({ "field": "assignment" })))
+        );
+
+        let current = FieldWithWidgets {
+            field: made(json!({ "placeholder": "NL12", "groupId": "dana" })).unwrap().field,
+            widgets: Vec::new(),
+        };
+        let after = |patch: Value| form_field_after(&current, &patch);
+        assert_eq!(after(json!({ "placeholder": "\u{1f642}" })).unwrap().field["placeholder"], "\u{1f642}");
+        let kept = after(json!({ "required": true })).unwrap().field;
+        assert_eq!((&kept["placeholder"], &kept["required"]), (&json!("NL12"), &json!(true)));
+        assert_eq!(after(json!({ "placeholder": null })).unwrap().field["placeholder"], Value::Null);
+        let purposed = after(json!({ "purpose": "iban" })).unwrap().field;
+        assert_eq!((&purposed["purpose"], &purposed["placeholder"]), (&json!("iban"), &json!("NL12")));
+        // From a group to anyone, and the shorthand back to unassigned.
+        let anyone = after(json!({ "assignment": { "kind": "anyone" } })).unwrap().field;
+        assert_eq!((&anyone["groupId"], &anyone["assignment"]), (&Value::Null, &json!({ "kind": "anyone" })));
+        let unassigned = after(json!({ "groupId": null })).unwrap().field;
+        assert_eq!(unassigned["assignment"], json!({ "kind": "unassigned" }));
+        assert_eq!(
+            refused(after(json!({ "placeholder": "" }))),
+            (Some("InvalidArg".into()), Some(json!({ "field": "placeholder" })))
+        );
+        assert_eq!(
+            refused(after(json!({ "assignment": { "kind": "everyone" } }))),
+            (Some("InvalidArg".into()), Some(json!({ "field": "assignment" })))
+        );
+    }
+
+    #[test]
+    fn an_image_fields_press_is_the_import_icon_call_and_nothing_else() {
+        for script in [
+            "event.target.buttonImportIcon();",
+            "event.target.buttonImportIcon()",
+            "  event . target . buttonImportIcon ( ) ;  ",
+        ] {
+            assert!(is_import_icon_script(script), "{script}");
+        }
+        for script in [
+            "event.target.buttonImportIcon(); app.alert(1)",
+            "event.target.buttonImportIcon();;",
+            "this.buttonImportIcon()",
+            "",
+        ] {
+            assert!(!is_import_icon_script(script), "{script}");
+        }
     }
 }

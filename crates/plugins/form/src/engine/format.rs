@@ -53,6 +53,28 @@ pub fn checked_purpose(purpose: Option<&Value>) -> Result<Value, Error> {
     }
 }
 
+/// `checkedPlaceholder(placeholder)` (`forms/placeholder.ts`, #1173): the
+/// rule a purpose follows (`checkedFieldText`), the refusal naming
+/// `placeholder`.
+pub fn checked_placeholder(placeholder: Option<&Value>) -> Result<Value, Error> {
+    match placeholder {
+        None | Some(Value::Null) => Ok(Value::Null),
+        Some(Value::String(text)) if is_field_purpose(text) => Ok(json!(text)),
+        Some(_) => Err(engine_error(
+            "InvalidArg",
+            "a field's placeholder is 1 to 256 characters with no space at its start or end and \
+             no NUL character, or null for none"
+                .into(),
+            "placeholder",
+        )),
+    }
+}
+
+/// `isFieldPlaceholder`: the rule a purpose follows.
+pub fn is_field_placeholder(placeholder: &str) -> bool {
+    is_field_purpose(placeholder)
+}
+
 const LONGEST_PATTERN: usize = 64;
 /// What stands between date groups. A colon belongs to a time.
 const SEPARATORS: &str = " /-.,";
