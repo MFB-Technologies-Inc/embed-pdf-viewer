@@ -9,8 +9,8 @@ Targets: upstream viewer `2011f746d182701e92b04327a04580b86daf9583`, upstream ru
 
 ## NEW DIVERGENCE
 
-None. CU-C1 to CU-C3 changed no Rust and no file under `packages/`; CU-C4 and CU-C5 changed Rust
-and port tooling only, and add none. Failures at both `4fd07c5f4` and
+None. CU-C1 to CU-C3 changed no Rust and no file under `packages/`; CU-C4, CU-C5, CU-C6a and
+CU-C6b changed Rust and port tooling only, and add none. Failures at both `4fd07c5f4` and
 the merge, upstream-owned and so not divergences: the 2 `current-suites.test.ts` evidence failures
 (the kept M27 NaN divergence) and the 2 `@embedpdf/core-signature` OCSP fixtures that expired
 `2026-11-25T00:00:00Z`.
@@ -126,3 +126,24 @@ the merge, upstream-owned and so not divergences: the 2 `current-suites.test.ts`
   `ghostIn` is the caller's JSON; cost: no typed struct for CU-C6b and CU-C8 yet.
 - [CU-C6a-D6](decisions/CU-C6a.md#cu-c6a-d6-work-left-for-cu-c6b-and-later-jobs). Form, signature,
   `today()`, FFI and evidence work left for CU-C6b and CU-C8; cost: 27 failures until then.
+
+## CU-C6b
+
+- [CU-C6b-D1](decisions/CU-C6b.md#cu-c6b-d1-the-day-of-signing-reads-the-devices-calendar-as-typescripts-absent-today-does).
+  The day of signing reads the device's calendar through `ctx.clock.today()`, as TS's absent `today`; cost: `libc` and `windows-sys` in the kernel, the Windows path unbuilt.
+- [CU-C6b-D2](decisions/CU-C6b.md#cu-c6b-d2-the-security-service-answers-fieldrights-in-the-kernel-contract).
+  `fieldRights()` joins the kernel's security contract; cost: one more member every host answers.
+- [CU-C6b-D3](decisions/CU-C6b.md#cu-c6b-d3-validatevalues-asks-whether-a-scratch-realm-can-be-minted-without-minting-one).
+  `validateValues` asks for a scratch realm's presence without minting one; cost: one more actions host member.
+- [CU-C6b-D4](decisions/CU-C6b.md#cu-c6b-d4-generator-cases-for-the-new-form-and-signature-code).
+  `form-purposes.ts` (16 cases) and an image-field armed-mark case; cost: 17 more cases to regenerate.
+- [CU-C6b-D5](decisions/CU-C6b.md#cu-c6b-d5-a-widgets-actions-are-read-in-annotation-core-and-a-submit-form-write-is-kept-as-written).
+  Widget actions read in annotation-core; a `submit-form` write is kept as written; cost: its flags are not normalised.
+- [CU-C6b-D6](decisions/CU-C6b.md#cu-c6b-d6-the-ffi-keeps-its-released-surface-until-cu-c8).
+  The FFI keeps its released surface until CU-C8; cost: no native panel offers assignment or format meanwhile.
+- [CU-C6b-D7](decisions/CU-C6b.md#cu-c6b-d7-the-evidence-archives-are-re-pinned-by-the-2026-11-27-sequence-and-the-catch-ups-new-cases-are-recorded).
+  Evidence re-pinned by the 2026-11-27 sequence, the catch-up's 33 new cases recorded; cost: seven test files change.
+- [CU-C6b-D8](decisions/CU-C6b.md#cu-c6b-d8-the-stamp-plugins-disarm-stays-).
+  The stamp plugin's `disarm` stays `()` (CU-C6a-D1); cost: as there.
+- [CU-C6b-D9](decisions/CU-C6b.md#cu-c6b-d9-work-left-for-cu-c8).
+  Wrapper surface left for CU-C8, listed; cost: Swift, Kotlin and .NET lack the new calls until then.
