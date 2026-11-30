@@ -225,7 +225,10 @@ fn an_update_sets_a_placeholder_and_null_takes_it_away_through_a_save() {
     );
     assert_eq!(reader.placeholders(), want);
     let email = reader.field("email");
-    assert_eq!((&email["purpose"], &email["placeholder"]), (&json!("work-email"), &json!("you@work.example")));
+    assert_eq!(
+        (&email["purpose"], &email["placeholder"]),
+        (&json!("work-email"), &json!("you@work.example"))
+    );
 }
 
 #[test]
@@ -376,7 +379,8 @@ fn on_a_field_a_signature_covers_and_leaves_open_it_is_judged_as_a_purpose_is() 
     // and the rules behind it.
     let judged = |patch: Value| -> (Value, Vec<String>) {
         let mut doc = Doc::open("everything", signed_fixture());
-        let field = doc.update("open", patch.clone()).unwrap()["result"]["items"][0]["field"].clone();
+        let field =
+            doc.update("open", patch.clone()).unwrap()["result"]["items"][0]["field"].clone();
         for (key, value) in patch.as_object().unwrap() {
             assert_eq!(&field[key], value, "{field}");
         }

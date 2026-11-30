@@ -151,7 +151,10 @@ impl ChangeAuthority {
     /// in every group, `fields:set-group:all`; `unassigned` takes no right of
     /// its own: whoever may design the form may leave a field to no one in
     /// particular.
-    pub fn require_field_assignment(&self, assignment: &FieldAssignment) -> Result<(), EngineError> {
+    pub fn require_field_assignment(
+        &self,
+        assignment: &FieldAssignment,
+    ) -> Result<(), EngineError> {
         match assignment {
             FieldAssignment::Group { group_id } => self.require_field_group(group_id),
             FieldAssignment::Unassigned => Ok(()),

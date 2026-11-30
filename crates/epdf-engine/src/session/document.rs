@@ -159,7 +159,9 @@ pub struct DocumentSession {
     /// The field locks the signed signatures declare, and the
     /// [`DocumentSession::cache_sequence`] they were read at (`fieldLocksOf`'s
     /// cache): read once for each version of the document.
-    field_locks: std::cell::RefCell<Option<(u64, Option<std::rc::Rc<crate::features::signature::types::DocumentProtection>>)>>,
+    field_locks: std::cell::RefCell<
+        Option<(u64, Option<std::rc::Rc<crate::features::signature::types::DocumentProtection>>)>,
+    >,
     /// What this session's caller may do. Grants nothing until open sets it,
     /// so a session that failed to open cannot be read through.
     authority: SessionAuthority,
@@ -879,7 +881,9 @@ impl DocumentSession {
     /// (`FormField.lockedBy`). `None` when there are none, or the signature
     /// model can't be built. Read once for each
     /// [`DocumentSession::cache_sequence`].
-    pub fn field_locks(&self) -> Option<std::rc::Rc<crate::features::signature::types::DocumentProtection>> {
+    pub fn field_locks(
+        &self,
+    ) -> Option<std::rc::Rc<crate::features::signature::types::DocumentProtection>> {
         let sequence = self.cache_sequence();
         if let Some((at, locks)) = &*self.field_locks.borrow()
             && *at == sequence
@@ -889,9 +893,7 @@ impl DocumentSession {
         let locks = self
             .document()
             .ok()
-            .and_then(|owned| {
-                crate::features::signature::reader::field_locks_of(owned.document())
-            })
+            .and_then(|owned| crate::features::signature::reader::field_locks_of(owned.document()))
             .map(std::rc::Rc::new);
         *self.field_locks.borrow_mut() = Some((sequence, locks.clone()));
         locks

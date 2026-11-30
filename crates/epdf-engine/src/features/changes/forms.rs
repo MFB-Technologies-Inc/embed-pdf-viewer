@@ -110,10 +110,7 @@ pub fn set_signature_appearance(
 ) -> Result<Done, EngineError> {
     ctx.cancel.check()?;
     let before = read_field(ctx, reference)?;
-    ctx.authority.require_field_write_for(
-        &before.field.base.assignment,
-        FieldWriteAction::Sign,
-    )?;
+    ctx.authority.require_field_write_for(&before.field.base.assignment, FieldWriteAction::Sign)?;
     let drawings = ctx.session.drawing_index()?;
     record_revert(ctx, &before, "forms.setSignatureAppearance", |mutator, cancel| {
         mutator.set_signature_appearance(reference, mark, &mut drawings.borrow_mut(), cancel)
@@ -131,10 +128,7 @@ pub fn set_button_image(
 ) -> Result<Done, EngineError> {
     ctx.cancel.check()?;
     let before = read_field(ctx, reference)?;
-    ctx.authority.require_field_write_for(
-        &before.field.base.assignment,
-        FieldWriteAction::Fill,
-    )?;
+    ctx.authority.require_field_write_for(&before.field.base.assignment, FieldWriteAction::Fill)?;
     let drawings = ctx.session.drawing_index()?;
     record_revert(ctx, &before, "forms.setButtonImage", |mutator, cancel| {
         mutator.set_button_image(reference, image, &mut drawings.borrow_mut(), cancel)
@@ -186,10 +180,8 @@ pub fn reset(
     // A reset fills in every field it puts back: each must be the caller's
     // to fill.
     for target in &targets {
-        ctx.authority.require_field_write_for(
-            &target.field.base.assignment,
-            FieldWriteAction::Fill,
-        )?;
+        ctx.authority
+            .require_field_write_for(&target.field.base.assignment, FieldWriteAction::Fill)?;
     }
     let document = ctx.session.document()?.document();
     let wanted: Vec<(u32, &[&str])> = targets.iter().flat_map(objects_of).collect();
@@ -320,10 +312,8 @@ fn fills_own_field(ctx: &ChangeContext<'_>) -> bool {
     }
     let answer = ctx.own_fill.refs.iter().any(|reference| {
         try_read_field(ctx, reference).is_some_and(|target| {
-            ctx.authority.allows_field_write_for(
-                FieldWriteAction::Fill,
-                &target.field.base.assignment,
-            )
+            ctx.authority
+                .allows_field_write_for(FieldWriteAction::Fill, &target.field.base.assignment)
         })
     });
     ctx.own_fill.answer.set(Some(answer));
@@ -386,10 +376,8 @@ fn authorize_reverted_fills(
             continue;
         };
         if signs {
-            ctx.authority.require_field_write_for(
-                &target.field.base.assignment,
-                FieldWriteAction::Sign,
-            )?;
+            ctx.authority
+                .require_field_write_for(&target.field.base.assignment, FieldWriteAction::Sign)?;
         } else {
             authorize_fill(ctx, &target)?;
         }

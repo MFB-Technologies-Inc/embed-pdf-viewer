@@ -198,8 +198,8 @@ fn checked_for_family(
 mod tests {
     //! `assignment.test.ts`.
     use super::*;
-    use serde_json::json;
     use FormFieldFamily::{Signature, Text};
+    use serde_json::json;
 
     fn set(value: Value) -> Patch<Value> {
         Patch::Set(value)
@@ -211,8 +211,14 @@ mod tests {
 
     #[test]
     fn reads_and_writes_as_the_wire_spells_it() {
-        assert_eq!(serde_json::to_value(group("dana")).unwrap(), json!({ "kind": "group", "groupId": "dana" }));
-        assert_eq!(serde_json::to_value(FieldAssignment::Anyone).unwrap(), json!({ "kind": "anyone" }));
+        assert_eq!(
+            serde_json::to_value(group("dana")).unwrap(),
+            json!({ "kind": "group", "groupId": "dana" })
+        );
+        assert_eq!(
+            serde_json::to_value(FieldAssignment::Anyone).unwrap(),
+            json!({ "kind": "anyone" })
+        );
         assert_eq!(
             serde_json::from_value::<FieldAssignment>(json!({ "kind": "unassigned" })).unwrap(),
             FieldAssignment::Unassigned
@@ -227,7 +233,10 @@ mod tests {
         let none = Patch::Keep;
         assert_eq!(draft_assignment(Text, &none, &none).unwrap(), FieldAssignment::Unassigned);
         assert_eq!(draft_assignment(Text, &set(json!("dana")), &none).unwrap(), group("dana"));
-        assert_eq!(draft_assignment(Text, &Patch::Clear, &none).unwrap(), FieldAssignment::Unassigned);
+        assert_eq!(
+            draft_assignment(Text, &Patch::Clear, &none).unwrap(),
+            FieldAssignment::Unassigned
+        );
         assert_eq!(
             draft_assignment(Text, &none, &set(json!({ "kind": "anyone" }))).unwrap(),
             FieldAssignment::Anyone
@@ -244,7 +253,10 @@ mod tests {
         let none = Patch::Keep;
         let anyone = FieldAssignment::Anyone;
         assert_eq!(assignment_after(&none, &none, Text, &anyone).unwrap(), anyone);
-        assert_eq!(assignment_after(&set(json!("ada")), &none, Text, &anyone).unwrap(), group("ada"));
+        assert_eq!(
+            assignment_after(&set(json!("ada")), &none, Text, &anyone).unwrap(),
+            group("ada")
+        );
         assert_eq!(
             assignment_after(&Patch::Clear, &none, Text, &group("dana")).unwrap(),
             FieldAssignment::Unassigned
@@ -274,7 +286,11 @@ mod tests {
         ] {
             let error = draft_assignment(family, &group_id, &assignment).unwrap_err();
             assert_eq!(error.code, EngineErrorCode::InvalidArg);
-            assert_eq!(error.details, Some(json!({ "field": member })), "{group_id:?} {assignment:?}");
+            assert_eq!(
+                error.details,
+                Some(json!({ "field": member })),
+                "{group_id:?} {assignment:?}"
+            );
         }
         // The longest group id is 256 code units.
         assert!(draft_assignment(Text, &set(json!("g".repeat(256))), &none).is_ok());
@@ -283,7 +299,10 @@ mod tests {
     #[test]
     fn gives_an_older_field_its_group_s_assignment_and_leaves_a_whole_one_as_it_is() {
         for (older, assignment) in [
-            (json!({ "name": "a", "groupId": "dana" }), json!({ "kind": "group", "groupId": "dana" })),
+            (
+                json!({ "name": "a", "groupId": "dana" }),
+                json!({ "kind": "group", "groupId": "dana" }),
+            ),
             (json!({ "name": "a", "groupId": null }), json!({ "kind": "unassigned" })),
             (json!({ "name": "a" }), json!({ "kind": "unassigned" })),
         ] {
@@ -291,8 +310,10 @@ mod tests {
             with_assignment(&mut field);
             assert_eq!(field["assignment"], assignment);
         }
-        let mut whole =
-            json!({ "groupId": null, "assignment": { "kind": "anyone" } }).as_object().unwrap().clone();
+        let mut whole = json!({ "groupId": null, "assignment": { "kind": "anyone" } })
+            .as_object()
+            .unwrap()
+            .clone();
         with_assignment(&mut whole);
         assert_eq!(whole["assignment"], json!({ "kind": "anyone" }));
     }

@@ -940,8 +940,9 @@ fn read_field_placeholder(field: &FormField<'_>) -> Result<Option<String>, Engin
     if !field.has_embed_metadata() {
         return Ok(None);
     }
-    Ok(field_metadata(field, KEY_PLACEHOLDER)?
-        .filter(|placeholder| crate::features::forms::placeholder::is_field_placeholder(placeholder)))
+    Ok(field_metadata(field, KEY_PLACEHOLDER)?.filter(|placeholder| {
+        crate::features::forms::placeholder::is_field_placeholder(placeholder)
+    }))
 }
 
 /// Who made the field (`readFieldAttribution`), the dates as ISO 8601. The

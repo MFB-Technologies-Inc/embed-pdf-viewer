@@ -564,7 +564,8 @@ impl<'a> FormMutator<'a> {
         let mut redrawn_widgets = Vec::new();
         for (before, changed) in written {
             cancel.check()?;
-            let after = read_field_back_in(&model, before.base.field_object_number(), self.read_locks())?;
+            let after =
+                read_field_back_in(&model, before.base.field_object_number(), self.read_locks())?;
             if changed.is_empty()
                 && super::value::value_entries_equal(
                     &before.base.value_entry,
@@ -860,7 +861,6 @@ pub(crate) fn read_at(
     })?;
     read_field(model, &field, index, locks, &mut ActionReadBudgetTracker::default())
 }
-
 
 /// `writeFieldEntry(…, 'value')`: `/V` as `entry` holds it. `false` when
 /// the fork refuses it, or for an entry no write can hold.
