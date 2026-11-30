@@ -387,11 +387,28 @@ fn a_mark_turns_with_its_widget() {
 }
 
 /// `anyone-fields.json`: the tests of `runAnyoneFieldsConformance.ts` one
-/// session runs (b45d916cb, 4c911282d); the signings, hand-ons and imports
-/// are in `anyone_fields.rs`.
+/// session runs (b45d916cb, 4c911282d, #1166, #1171): who fills a field in,
+/// by `assignment` or the `groupId` shorthand; the signings, hand-ons and
+/// imports are in `anyone_fields.rs`.
 #[test]
 fn a_field_anyone_fills_in() {
-    replay_file("anyone-fields.json", "forms.anyoneFields", 17);
+    replay_file("anyone-fields.json", "forms.anyoneFields", 18);
+}
+
+/// `field-placeholder.json`: the tests of `runFieldPlaceholderConformance.ts`
+/// one session runs (#1173); a save and a reopen, an export and an import,
+/// and a signed page are in `field_placeholder.rs`.
+#[test]
+fn a_field_has_a_placeholder() {
+    replay_file("field-placeholder.json", "forms.placeholder", 11);
+}
+
+/// `field-locks.json`: the reads and fills of `runFieldLocksConformance.ts`
+/// (#1168, #1180); the signings and a session that only judges signatures
+/// are in `field_locks.rs`.
+#[test]
+fn a_field_names_the_signature_that_locked_it() {
+    replay_file("field-locks.json", "forms.fieldLocks", 2);
 }
 
 /// `picture-buttons.json`: the tests of `runPictureButtonConformance.ts`

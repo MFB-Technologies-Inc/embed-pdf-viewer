@@ -20,8 +20,10 @@
  * | `field-groups.json` | a new field in no group, `groupId: null`, undo and copies (fce760aeb, #1140) |
  * | `signature-mark.json` | a signature field's mark as a PNG, a JPEG or a PDF, and no mark (fcb69611f, #1145) |
  * | `widget-rotation.json` | a mark in a turned signature field is fitted into its frame (c76603e3f, #1118) |
- * | `anyone-fields.json` | fields anyone fills in: reads, fill rights, marking, undo, `expect`, copies (b45d916cb, 4c911282d, #1163) |
+ * | `anyone-fields.json` | who fills a field in (`assignment`), anyone among them: reads, fill rights, writes by either member, rights, undo, `expect`, copies (b45d916cb, 4c911282d, #1163, #1166, #1171) |
  * | `picture-buttons.json` | a push button's picture and a widget's layout: reads, writes, refusals, undo, rights, new places, copies (7d5691a5a, bfbaac1f2, #1165) |
+ * | `field-placeholder.json` | a field's placeholder: reads, writes, refusals, fills, undo, `expect`, copies, rights (#1173) |
+ * | `field-locks.json` | a field a signed signature locked: `lockedBy` on a read, a fill refused (#1168, #1180) |
  *
  * # What is recorded
  *
@@ -91,6 +93,12 @@ import {
   ANYONE_FIELDS_PDF,
 } from '../../../packages/engine/core/src/conformance/runAnyoneFieldsConformance';
 import { FIELD_GROUPS_PDF } from '../../../packages/engine/core/src/conformance/runFieldGroupsConformance';
+import { FIELD_LOCKS_PDF } from '../../../packages/engine/core/src/conformance/runFieldLocksConformance';
+import {
+  FIELD_PLACEHOLDER_PDF,
+  FIELD_PLACEHOLDER_SIGNED_PDF,
+  FIELD_PLACEHOLDER_TOKENS,
+} from '../../../packages/engine/core/src/conformance/runFieldPlaceholderConformance';
 import {
   PICTURE_BUTTON_PDF,
   PICTURE_BUTTON_TOKENS,
@@ -1441,11 +1449,17 @@ const afPlaced = (x: number) => [{ page: toPageRef(3), rect: { x, y: 200, width:
 const setValue = (opId: string, name: string, value: unknown): Step =>
   apply(opId, { ops: [{ type: 'forms.setValue', field: fqn(name), value }] });
 
-/** `runAnyoneFieldsConformance.ts`: the tests one session runs, on `ANYONE_FIELDS_PDF`. */
+/** Who a field is for (`FieldAssignment`), as `runAnyoneFieldsConformance.ts` names them. */
+const ANYONE = { kind: 'anyone' } as const;
+const UNASSIGNED = { kind: 'unassigned' } as const;
+const inGroup = (groupId: string) => ({ kind: 'group', groupId }) as const;
+
+/** `runAnyoneFieldsConformance.ts`: the tests one session runs, on `ANYONE_FIELDS_PDF` (#1166, #1171). */
 const ANYONE_FIELD_CASES: readonly Case[] = [
   {
-    name: 'the-fact-reads-from-a-fields-embd-metadata',
-    covers: "The fact reads from a field's /EMBD_Metadata, never with a group or on a signature field.",
+    name: 'the-assignment-reads-from-a-fields-embd-metadata',
+    covers:
+      "The assignment reads from a field's /EMBD_Metadata, never anyone beside a group or on a signature field.",
     steps: [FORMS_LIST],
   },
   ...(Object.keys(ANYONE_FIELD_TOKENS) as (keyof typeof ANYONE_FIELD_TOKENS)[]).map(
@@ -1459,84 +1473,336 @@ const ANYONE_FIELD_CASES: readonly Case[] = [
     }),
   ),
   {
-    name: 'a-field-in-a-group-or-a-signature-field-is-never-for-anyone',
-    covers: 'A field in a group or a signature field is refused forAnyone; a group needs forAnyone: false with it; both move in one update; another tool\'s entry beside a group goes with the group.',
+    name: 'a-field-is-for-one-of-three-and-a-signature-field-never-for-anyone',
+    covers:
+      "Both members in one write, anyone on a signature field (in a group too), an empty group and a misspelt assignment are refused with InvalidArg; unassigned on a signature field changes nothing; another tool's entry beside a group goes with the group.",
     steps: [
-      create('af:n1', { kind: 'text', name: 'x', groupId: 'dana', forAnyone: true }),
-      create('af:n2', { kind: 'signature', name: 'x', forAnyone: true }),
-      update('af:n3', 'dana_name', { forAnyone: true }),
-      update('af:n4', 'witness_sig', { forAnyone: true }),
-      update('af:n5', 'reference', { groupId: 'dana' }),
-      applyUpdate('af:n6', 'reference', { forAnyone: 'yes' }),
-      applyUpdate('af:n7', 'reference', { forAnyone: null }),
-      update('af:n8', 'reference', { groupId: 'dana', forAnyone: false }),
-      update('af:n9', 'reference', { groupId: null, forAnyone: true }),
-      update('af:n10', 'witness_sig', { forAnyone: false }),
-      update('af:n11', 'both', { groupId: null }),
+      create('af:n1', { kind: 'text', name: 'x', groupId: 'dana', assignment: ANYONE }),
+      update('af:n2', 'reference', { groupId: 'ada', assignment: inGroup('ada') }),
+      create('af:n3', { kind: 'signature', name: 'x', assignment: ANYONE }),
+      update('af:n4', 'witness_sig', { assignment: ANYONE }),
+      update('af:n5', 'dana_sig', { assignment: ANYONE }),
+      update('af:n6', 'reference', { assignment: { kind: 'group', groupId: '' } }),
+      update('af:n7', 'reference', { assignment: { kind: 'everyone' } }),
+      applyUpdate('af:n8', 'reference', { assignment: null }),
+      update('af:n9', 'witness_sig', { assignment: UNASSIGNED }),
+      update('af:n10', 'both', { groupId: null }),
       FORMS_LIST,
     ],
   },
   {
-    name: 'marking-one-takes-fields-set-group-all',
-    covers: 'A designer who sets Dana\'s group alone is refused marking a field by a create and an update, and unmarks one with form design.',
+    name: 'an-assignment-or-the-group-id-shorthand-works-from-any-assignment',
+    covers:
+      'From a group to anyone, another group, unassigned and anyone again; the shorthand from anyone; a batch; a create with either member or neither.',
+    open: AF.sender,
+    steps: [
+      update('af:w1', 'dana_name', { assignment: ANYONE }),
+      update('af:w2', 'dana_name', { assignment: inGroup('ada') }),
+      update('af:w3', 'dana_name', { assignment: UNASSIGNED }),
+      update('af:w4', 'dana_name', { assignment: ANYONE }),
+      update('af:w5', 'reference', { groupId: 'ada' }),
+      update('af:w6', 'notes', { groupId: null }),
+      apply('af:w7', {
+        ops: [
+          { type: 'forms.update', field: fqn('ada_name'), patch: { assignment: UNASSIGNED } },
+          { type: 'forms.update', field: fqn('both'), patch: { assignment: ANYONE } },
+        ],
+      }),
+      create('af:w8', { kind: 'text', name: 'c1', widgets: afPlaced(20) }),
+      create('af:w9', { kind: 'text', name: 'c2', groupId: 'dana', widgets: afPlaced(20) }),
+      create('af:w10', { kind: 'text', name: 'c3', groupId: null, widgets: afPlaced(20) }),
+      create('af:w11', { kind: 'text', name: 'c4', assignment: inGroup('ada'), widgets: afPlaced(20) }),
+      create('af:w12', { kind: 'text', name: 'c5', assignment: ANYONE, widgets: afPlaced(20) }),
+      FORMS_LIST,
+    ],
+  },
+  {
+    name: 'anyone-takes-set-group-all-a-group-its-own-right-unassigned-form-design',
+    covers:
+      "A designer who sets Dana's group alone is refused anyone (fields:set-group:all) and Ada's group (by either member), gives Dana's, takes fields to unassigned, and keeps an assignment a field has with no right.",
     open: AF.designer,
     steps: [
-      create('af:m1', { kind: 'text', name: 'x', forAnyone: true, widgets: afPlaced(20) }),
-      update('af:m2', 'sender_note', { forAnyone: true }),
-      update('af:m3', 'reference', { forAnyone: false }),
+      create('af:m1', { kind: 'text', name: 'x', assignment: ANYONE, widgets: afPlaced(20) }),
+      update('af:m2', 'sender_note', { assignment: ANYONE }),
+      update('af:m3', 'dana_name', { assignment: ANYONE }),
+      update('af:m4', 'delivery', { assignment: inGroup('ada') }),
+      update('af:m5', 'delivery', { groupId: 'ada' }),
+      update('af:m6', 'notes', { assignment: inGroup('dana') }),
+      update('af:m7', 'reference', { assignment: UNASSIGNED }),
+      update('af:m8', 'ada_name', { groupId: null }),
+      update('af:m9', 'delivery', { assignment: ANYONE, required: true }),
       FORMS_LIST,
     ],
   },
   {
-    name: 'the-sender-marks-one-on-create',
+    name: 'the-sender-gives-anyone-on-create',
     covers: 'The sender, with fields:set-group:all, makes a field anyone fills in.',
     open: AF.sender,
-    steps: [create('af:s1', { kind: 'text', name: 'x', forAnyone: true, widgets: afPlaced(20) })],
+    steps: [create('af:s1', { kind: 'text', name: 'x', assignment: ANYONE, widgets: afPlaced(20) })],
   },
   {
-    name: 'an-undo-puts-the-fact-back',
-    covers: 'An undo puts the fact back, also after a later change to the field.',
+    name: 'an-undo-puts-the-assignment-back-whole',
+    covers: 'An undo puts the assignment back whole, also after a later change to the field, by either member.',
     open: AF.sender,
-    steps: [
-      applyUpdate('af:u1', 'sender_note', { forAnyone: true }),
-      undo('af:u2', 'af:u1'),
-      applyUpdate('af:u3', 'dana_name', { groupId: null, forAnyone: true }),
-      update('af:u4', 'dana_name', { required: true }),
-      undo('af:u5', 'af:u3'),
-      FORMS_LIST,
-    ],
+    steps: (
+      [
+        ['sender_note', { assignment: ANYONE }],
+        ['dana_name', { assignment: ANYONE }],
+        ['reference', { groupId: 'ada' }],
+        ['notes', { groupId: null }],
+      ] as const
+    ).flatMap(([name, patch], at) => [
+      applyUpdate(`af:u${at}a`, name, patch),
+      update(`af:u${at}b`, name, { required: true }),
+      undo(`af:u${at}c`, `af:u${at}a`),
+    ]).concat([FORMS_LIST]),
   },
   {
     name: 'an-undo-leaves-a-newer-assignment',
-    covers: 'An undo leaves a newer assignment as it is and puts the rest back, skipping forAnyone and groupId together.',
+    covers: 'An undo leaves a newer assignment as it is and puts the rest back, skipping the assignment.',
     open: AF.sender,
     steps: [
-      applyUpdate('af:a1', 'reference', { forAnyone: false, alternateName: 'Order number' }),
+      applyUpdate('af:a1', 'reference', { assignment: UNASSIGNED, alternateName: 'Order number' }),
       update('af:a2', 'reference', { groupId: 'ada' }),
       undo('af:a3', 'af:a1'),
       FORMS_LIST,
     ],
   },
   {
-    name: 'an-update-that-expects-the-fact',
-    covers: 'An update that expects forAnyone applies only where it holds.',
+    name: 'an-update-that-expects-an-assignment',
+    covers: 'An update that expects an assignment applies only where it holds.',
     open: AF.sender,
     steps: [
-      applyUpdate('af:e1', 'sender_note', { required: true }, { forAnyone: true }),
-      applyUpdate('af:e2', 'reference', { required: true }, { forAnyone: true }),
+      applyUpdate('af:e1', 'sender_note', { required: true }, { assignment: ANYONE }),
+      applyUpdate('af:e2', 'reference', { required: true }, { assignment: ANYONE }),
     ],
   },
   {
-    name: 'a-copy-keeps-the-fact',
-    covers: 'A copy keeps the fact for the sender; a designer who may not mark one is refused.',
+    name: 'a-copy-keeps-its-assignment',
+    covers: 'A copy keeps its assignment for the sender.',
     open: AF.sender,
     steps: [{ call: 'forms.copy', fields: [fqn('reference'), fqn('sender_note')], opId: 'af:c1' }],
   },
   {
-    name: 'a-copy-of-one-takes-the-right-to-mark-it',
-    covers: 'A designer who may not mark a field anyone fills in may not copy one.',
+    name: 'a-copy-of-one-takes-the-right-to-give-it',
+    covers: 'A designer who may not make a field anyone fills in may not copy one.',
     open: AF.designer,
     steps: [{ call: 'forms.copy', fields: [fqn('reference')], opId: 'af:c2' }],
+  },
+];
+
+// --- Cases of the 2026-11-30 catch-up ---------------------------------------
+
+/** `FIELD_PLACEHOLDER_TOKENS`, as a case opens with them. */
+const PH = Object.fromEntries(
+  Object.entries(FIELD_PLACEHOLDER_TOKENS).map(([token, scope]) => [token, { scope }]),
+) as Record<keyof typeof FIELD_PLACEHOLDER_TOKENS, Open>;
+
+/** Free text in a script written right to left. */
+const PH_HEBREW = 'שם מלא';
+/** One character outside the basic plane: two code units, a surrogate pair. */
+const PH_EMOJI = '\u{1f642}';
+/** The longest placeholder, with both in it: 256 code units. */
+const PH_LONGEST = `${PH_EMOJI}${PH_HEBREW}`.repeat(32);
+const phRect = (row: number) => ({ x: 40, y: 40 + row * 30, width: 200, height: 24 });
+const phPlaced = (row: number, extra: Record<string, unknown> = {}) => [
+  { page: toPageRef(3), rect: phRect(row), ...extra },
+];
+
+/** The placeholders none takes: `runFieldPlaceholderConformance.ts`'s refusals. */
+const PH_NONE: readonly unknown[] = [
+  '',
+  ' ',
+  ' hint',
+  'hint ',
+  '\thint',
+  'hint\n',
+  'p'.repeat(257),
+  'first\u0000second',
+  7,
+  {},
+];
+
+/** Text in any language a write keeps: half made by a create, half by an update. */
+const PH_TEXTS: readonly (readonly [string, string])[] = [
+  ['made_hebrew', PH_HEBREW],
+  ['made_emoji', `${PH_EMOJI} ${PH_EMOJI}`],
+  ['made_longest', PH_LONGEST],
+  ['made_latin', 'p'.repeat(256)],
+  ['made_mixed', `e.g. ${PH_HEBREW} (${PH_EMOJI}) 日付 café`],
+  ['made_syntax', 'a(b)\\c <d> [e] /f %g'],
+  ['made_lines', 'two\nlines'],
+  ['made_control', 'a\u0001b'],
+];
+
+/** `runFieldPlaceholderConformance.ts`: the tests one session runs, on `FIELD_PLACEHOLDER_PDF` (#1173). */
+const FIELD_PLACEHOLDER_CASES: readonly Case[] = [
+  {
+    name: 'a-placeholder-reads-from-embd-metadata-on-any-kind-of-field',
+    covers:
+      'A placeholder reads beside a group and a purpose, in Hebrew as another writer stores it, on a dropdown and a signature field; one with space around it reads as none; it is no value.',
+    open: PH.reader,
+    steps: [FORMS_LIST],
+  },
+  {
+    name: 'a-create-names-a-placeholder-on-every-kind',
+    covers: 'Each kind takes a placeholder on create; left out or null, none; the new text field is empty.',
+    open: PH.designer,
+    steps: (
+      [
+        ['text', 'made_text', 'e.g. NL12 ABCD 0123 4567 89'],
+        ['checkbox', 'made_checkbox', 'Tick to agree'],
+        ['radio', 'made_radio', 'Pick one'],
+        ['combobox', 'made_dropdown', 'Pick a day'],
+        ['listbox', 'made_list', 'Pick any'],
+        ['pushbutton', 'made_button', 'Your initials'],
+        ['signature', 'made_signature', 'Sign here'],
+        ['text', 'made_plain', undefined],
+        ['text', 'made_none', null],
+      ] as const
+    )
+      .map(([kind, name, placeholder], row): Step =>
+        create(`ph:c${row}`, {
+          kind,
+          name,
+          ...(placeholder === undefined ? {} : { placeholder }),
+          widgets: phPlaced(row, kind === 'radio' ? { exportValue: 'one' } : {}),
+        }),
+      )
+      .concat([FORMS_LIST]),
+  },
+  {
+    name: 'an-update-sets-a-placeholder-keeps-it-and-null-takes-it-away',
+    covers:
+      'An update sets and replaces a placeholder, keeps it when left out, takes it away with null (form design alone, in a group she may not assign), and none is no change; a purpose and a placeholder are two facts.',
+    open: PH.designer,
+    steps: [
+      update('ph:u1', 'plain', { placeholder: 'Your answer' }),
+      update('ph:u2', 'plain', { placeholder: 'One line' }),
+      update('ph:u3', 'plain', { required: true }),
+      update('ph:u4', 'iban', { placeholder: null }),
+      update('ph:u5', 'iban', { placeholder: null }),
+      update('ph:u6', 'spaced', { placeholder: null }),
+      update('ph:u7', 'email', { purpose: 'work-email' }),
+      update('ph:u8', 'email', { placeholder: 'you@work.example' }),
+      update('ph:u9', 'sign_here', { placeholder: 'Changed' }),
+      update('ph:u10', 'choice', { placeholder: 'Changed' }),
+      FORMS_LIST,
+    ],
+  },
+  {
+    name: 'a-placeholder-that-is-none-is-refused',
+    covers:
+      'Empty, blank, space at either end, past 256 characters, a NUL, a number and an object are refused with InvalidArg by an update, a change op and a create, and nothing is written.',
+    open: PH.designer,
+    steps: PH_NONE.flatMap((placeholder, at): Step[] => [
+      update(`ph:r${at}a`, 'iban', { placeholder }),
+      applyUpdate(`ph:r${at}b`, 'iban', { placeholder }),
+      create(`ph:r${at}c`, { kind: 'text', name: 'never_made', placeholder }),
+    ]).concat([FORMS_LIST]),
+  },
+  {
+    name: 'text-in-any-language-survives-a-write',
+    covers:
+      "Right to left, a surrogate pair, the longest, syntax characters, a line break and a control character are kept, by a create and by an update; the fixture's own goes through a write unchanged.",
+    open: PH.designer,
+    steps: PH_TEXTS.flatMap(([name, placeholder], row): Step[] =>
+      row % 2 === 0
+        ? [create(`ph:t${row}a`, { kind: 'text', name, placeholder, widgets: phPlaced(row) })]
+        : [
+            create(`ph:t${row}a`, { kind: 'text', name, widgets: phPlaced(row) }),
+            update(`ph:t${row}b`, name, { placeholder }),
+          ],
+    ).concat([update('ph:t9', 'hebrew', { required: true }), FORMS_LIST]),
+  },
+  {
+    name: 'a-fill-leaves-the-placeholder',
+    covers: 'A fill leaves the placeholder, and emptied the field holds no value.',
+    open: PH.filler,
+    steps: [
+      setValue('ph:f1', 'email', { value: 'dana@example.com' }),
+      setValue('ph:f2', 'email', { value: '' }),
+      setValue('ph:f3', 'hebrew', { value: 'Dana' }),
+      FORMS_LIST,
+    ],
+  },
+  {
+    name: 'undo-puts-a-placeholder-back',
+    covers:
+      'Undo puts a placeholder back and its undo sets it again; after a later change it goes back by value; the undo of a create with one takes the field away and its undo makes it again.',
+    open: PH.designer,
+    steps: [
+      applyUpdate('ph:d1', 'iban', { placeholder: PH_HEBREW }),
+      undo('ph:d2', 'ph:d1'),
+      undo('ph:d3', 'ph:d2'),
+      applyUpdate('ph:d4', 'sign_here', { placeholder: null }),
+      update('ph:d5', 'sign_here', { required: true }),
+      undo('ph:d6', 'ph:d4'),
+      apply('ph:d7', {
+        ops: [
+          {
+            type: 'forms.create',
+            draft: { kind: 'text', name: 'made', placeholder: PH_EMOJI, widgets: phPlaced(0) },
+          },
+        ],
+      }),
+      undo('ph:d8', 'ph:d7'),
+      undo('ph:d9', 'ph:d8'),
+      FORMS_LIST,
+    ],
+  },
+  {
+    name: 'an-update-that-expects-a-placeholder',
+    covers: 'An update that expects a placeholder applies only to a field that has it; none is expected as null.',
+    open: PH.designer,
+    steps: [
+      applyUpdate('ph:e1', 'iban', { placeholder: 'Changed' }, { placeholder: null }),
+      applyUpdate('ph:e2', 'iban', { placeholder: 'Changed' }, { placeholder: 'another' }),
+      applyUpdate('ph:e3', 'iban', { placeholder: 'Changed' }, { placeholder: 'NL12 ABCD 0123 4567 89' }),
+      applyUpdate('ph:e4', 'plain', { placeholder: 'Changed' }, { placeholder: null }),
+      FORMS_LIST,
+    ],
+  },
+  {
+    name: 'a-copy-keeps-a-placeholder',
+    covers: 'A copy keeps a placeholder, the longest and one in Hebrew; one with space around it stays none.',
+    open: PH.designer,
+    steps: [
+      update('ph:k1', 'plain', { placeholder: PH_LONGEST }),
+      {
+        call: 'forms.copy',
+        fields: ['email', 'plain', 'hebrew', 'spaced', 'sign_here'].map(fqn),
+        opId: 'ph:k2',
+      },
+    ],
+  },
+  ...(['filler', 'reader'] as const).map(
+    (token): Case => ({
+      name: `it-takes-form-design-${token}`,
+      covers: `A placeholder takes form design: refused for the ${token}, who reads it.`,
+      open: PH[token],
+      steps: [
+        update(`ph:x-${token}1`, 'plain', { placeholder: 'hint' }),
+        update(`ph:x-${token}2`, 'iban', { placeholder: null }),
+        applyUpdate(`ph:x-${token}3`, 'plain', { placeholder: 'hint' }),
+        create(`ph:x-${token}4`, { kind: 'text', name: 'never_made', placeholder: 'hint' }),
+        FORMS_LIST,
+      ],
+    }),
+  ),
+];
+
+/** `runFieldLocksConformance.ts`: the reads and fills one session runs, on `FIELD_LOCKS_PDF` (#1168, #1180). */
+const FIELD_LOCK_CASES: readonly Case[] = [
+  {
+    name: 'a-field-read-names-the-signature-that-locked-it',
+    covers: 'A field read names the signature that locked it, read-only or not; a field no lock covers names none.',
+    steps: [FORMS_LIST],
+  },
+  {
+    name: 'a-fill-of-a-locked-field-is-refused',
+    covers: "A fill of a field the seal's FieldMDP locks is refused with ProtectedDocument; a free one is filled.",
+    steps: [setValue('fl:f1', 'text', { value: 'x' }), setValue('fl:f2', 'free', { value: 'x' }), FORMS_LIST],
   },
 ];
 
@@ -1804,6 +2070,20 @@ const CATCHUP_GROUPS: readonly Group[] = [
     fixture: { name: 'PICTURE_BUTTON_PDF', bytes: PICTURE_BUTTON_PDF },
     fixtures: MARKS,
     cases: PICTURE_BUTTON_CASES,
+  },
+  {
+    file: 'field-placeholder.json',
+    kind: 'forms.placeholder',
+    fixture: { name: 'FIELD_PLACEHOLDER_PDF', bytes: FIELD_PLACEHOLDER_PDF },
+    // The signed page `crates/epdf-engine/tests/field_placeholder.rs` opens.
+    fixtures: { signed: FIELD_PLACEHOLDER_SIGNED_PDF },
+    cases: FIELD_PLACEHOLDER_CASES,
+  },
+  {
+    file: 'field-locks.json',
+    kind: 'forms.fieldLocks',
+    fixture: { name: 'FIELD_LOCKS_PDF', bytes: FIELD_LOCKS_PDF },
+    cases: FIELD_LOCK_CASES,
   },
 ];
 
