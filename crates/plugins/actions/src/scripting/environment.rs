@@ -129,11 +129,16 @@ impl ScriptRealmFactory {
         })
     }
 
-    /// This document's own realm (`scripting/realm.ts`): the viewer document,
-    /// its metadata, and the catalog's name-tree programs.
-    pub(crate) fn own_realm(&self, cx: &ActionsController, weak: Weak<Inner>) -> ScriptHost {
+    /// What a realm of this document is minted for (`scripting/realm.ts`
+    /// `own`): the viewer document, its metadata, and the catalog's name-tree
+    /// programs. Its own realm and each scratch realm are minted for it.
+    pub(crate) fn own_target(
+        &self,
+        cx: &ActionsController,
+        weak: Weak<Inner>,
+    ) -> ScriptRealmTarget {
         let meta_cx = cx.clone();
-        self.realm_for(ScriptRealmTarget {
+        ScriptRealmTarget {
             doc: self.identity_doc.clone(),
             document: Rc::new(move || meta_cx.document().map(ScriptDocument::from)),
             boot_sources: Rc::new(move || {
@@ -158,6 +163,6 @@ impl ScriptRealmFactory {
                         .collect::<Result<Vec<_>, _>>()
                 }))
             }),
-        })
+        }
     }
 }

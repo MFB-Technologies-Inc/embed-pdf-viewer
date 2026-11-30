@@ -187,7 +187,10 @@ registerPlugin('hover-pump', {
  *  actions plugin of `owner` (default `a`), as the stamp plugin does for an
  *  asset. `meta` replaces the realm's document metadata (`null` is none);
  *  `bootSources` is a scripted callback (default: no programs). `run`
- *  boots and runs one program in a single transaction over an empty world. */
+ *  boots and runs one program in a single transaction over an empty world.
+ *  `mintScratch` holds a scratch realm of the driver's own document in its
+ *  place (#1181's `createScratchScriptRealm`), and `runOwn` runs a program the
+ *  same way in the document's own realm. */
 interface DetachedRealmConfig {
   readonly owner?: string;
   readonly meta?: DocumentMeta | null;
@@ -195,6 +198,13 @@ interface DetachedRealmConfig {
 }
 
 const EMPTY_WORLD: ScriptWorldInput = { fields: [], event: { kind: 'widget-activate' } };
+
+/** Boot and run one program in a single transaction of `realm` over an empty world. */
+const runIn = (realm: Pick<DetachedScriptRealm, 'transaction'>, program: string) =>
+  realm.transaction(async (txn) => ({
+    boot: await txn.boot(EMPTY_WORLD),
+    run: await txn.run(program, EMPTY_WORLD),
+  }));
 
 registerPlugin('detached-realm', {
   factory: (config, env) => {
@@ -230,11 +240,15 @@ registerPlugin('detached-realm', {
               });
               return realm;
             },
-            run: (program: string) =>
-              realm!.transaction(async (txn) => ({
-                boot: await txn.boot(EMPTY_WORLD),
-                run: await txn.run(program, EMPTY_WORLD),
-              })),
+            mintScratch: () => {
+              const mintScratch = ctx.tryGet(ActionsToken)?.createScratchScriptRealm;
+              if (!mintScratch) return null;
+              realm?.destroy();
+              realm = mintScratch();
+              return realm;
+            },
+            run: (program: string) => runIn(realm!, program),
+            runOwn: (program: string) => runIn(documentRealm!, program),
           },
         };
       },
@@ -2790,6 +2804,62 @@ const scriptCases: ScenarioCase[] = [
       open('b'),
       { op: 'call', target: { token: 'detached-realm', doc: 'b' }, method: 'mint', args: [] },
     ],
+    ...UNSNAPSHOTTED_ACTIONS_SCRIPT,
+  },
+  {
+    name: 'scratch-script-realm',
+    covers:
+      "createScratchScriptRealm (#1181) mints a realm of this document with a sandbox of its own: a fresh build from the same factory, the document's identity, metadata and budget, and its name-tree scripts booted in it. What runs there leaves the document's realm as it was; each scratch realm is a new one; the caller destroys it, and the document's realm outlives it.",
+    plugins: [
+      {
+        factory: 'actions-current',
+        config: JS_OFF({
+          sandbox: {
+            builds: [
+              {},
+              { run: [{ output: { uiEffects: [{ type: 'alert', message: 'scratch', icon: 0 }] } }] },
+              {},
+            ],
+          },
+          budget: {
+            maxExecutionMs: 9,
+            maxMemoryBytes: 1024,
+            maxStackBytes: 256,
+            maxEffects: 2,
+            maxOutputBytes: 64,
+          },
+        }),
+      },
+      { factory: 'detached-realm' },
+    ],
+    engine: scriptEngine(),
+    steps: [
+      start,
+      open('a', { name: 'Form.pdf' }),
+      cap('execute', current.tree(current.js('own()')), current.USER),
+      realmCall('mintScratch', 'a'),
+      { op: 'call', target: { token: 'detached-realm', doc: 'a' }, method: 'run', args: ['check()'] },
+      { op: 'call', target: { token: 'detached-realm', doc: 'a' }, method: 'runOwn', args: ['mine()'] },
+      realmCall('mintScratch', 'a'),
+      { op: 'call', target: { token: 'detached-realm', doc: 'a' }, method: 'run', args: ['second()'] },
+      realmCall('dispose', 'a'),
+      { op: 'call', target: { token: 'detached-realm', doc: 'a' }, method: 'run', args: ['gone()'] },
+      { op: 'call', target: { token: 'detached-realm', doc: 'a' }, method: 'runOwn', args: ['still()'] },
+    ],
+    ...UNSNAPSHOTTED_ACTIONS_SCRIPT,
+  },
+  {
+    name: 'no-scratch-realm-without-scripting',
+    covers: 'With scripting off the host lens has no createScratchScriptRealm, so nothing is minted.',
+    plugins: [
+      {
+        factory: 'actions-current',
+        config: { openSequence: 'off', javascript: { enabled: false } },
+      },
+      { factory: 'detached-realm' },
+    ],
+    engine: { documents: { a: current.doc() } },
+    steps: [start, open('a'), realmCall('mintScratch', 'a')],
     ...UNSNAPSHOTTED_ACTIONS_SCRIPT,
   },
   {
