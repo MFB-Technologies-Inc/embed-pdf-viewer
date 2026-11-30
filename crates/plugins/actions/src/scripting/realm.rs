@@ -48,10 +48,19 @@ impl ActionsCapability {
     /// dispatch fires them. `None` with scripting off, where the TypeScript
     /// member is absent. The caller owns the returned realm's lifetime.
     pub fn create_scratch_script_realm(&self) -> Option<ScratchScriptRealm> {
-        self.0.script_host.as_ref()?;
+        if !self.can_create_scratch_script_realm() {
+            return None;
+        }
         let realms = self.0.realms.as_ref()?;
         let own = self.0.own.clone()?;
         let host = realms.realm_for(own);
         Some(ScratchScriptRealm { port: ScriptRealmPort { host, budget: realms.budget.clone() } })
+    }
+
+    /// Whether [`create_scratch_script_realm`](Self::create_scratch_script_realm)
+    /// is there to call (the TypeScript's `createScratchScriptRealm` member is
+    /// present): scripting is on. Asking mints nothing.
+    pub fn can_create_scratch_script_realm(&self) -> bool {
+        self.0.script_host.is_some() && self.0.realms.is_some() && self.0.own.is_some()
     }
 }
