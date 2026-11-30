@@ -9,8 +9,8 @@ Targets: upstream viewer `2011f746d182701e92b04327a04580b86daf9583`, upstream ru
 
 ## NEW DIVERGENCE
 
-None. CU-C1 to CU-C3 changed no Rust and no file under `packages/`; CU-C4, CU-C5, CU-C6a and
-CU-C6b changed Rust and port tooling only, and add none. Failures at both `4fd07c5f4` and
+None. CU-C1 to CU-C3 changed no Rust and no file under `packages/`; CU-C4, CU-C5, CU-C6a,
+CU-C6b and CU-C7 changed Rust and port tooling only, and add none. Failures at both `4fd07c5f4` and
 the merge, upstream-owned and so not divergences: the 2 `current-suites.test.ts` evidence failures
 (the kept M27 NaN divergence) and the 2 `@embedpdf/core-signature` OCSP fixtures that expired
 `2026-11-25T00:00:00Z`.
@@ -147,3 +147,30 @@ the merge, upstream-owned and so not divergences: the 2 `current-suites.test.ts`
   The stamp plugin's `disarm` stays `()` (CU-C6a-D1); cost: as there.
 - [CU-C6b-D9](decisions/CU-C6b.md#cu-c6b-d9-work-left-for-cu-c8).
   Wrapper surface left for CU-C8, listed; cost: Swift, Kotlin and .NET lack the new calls until then.
+
+## CU-C7
+
+- [CU-C7-D1](decisions/CU-C7.md#cu-c7-d1-the-branch-fast-forwards-to-cu-c6bs-tip-there-is-no-plugins-tip-to-merge).
+  The branch fast-forwards to `3cad9f3a5`; plugins is still `4fd07c5f4`, nothing to merge.
+- [CU-C7-D2](decisions/CU-C7.md#cu-c7-d2-start-numbers-come-from-the-jobs-that-measured-them-where-they-did).
+  Start numbers from CU-C2 and CU-C3 where they measured them; cost: the start column mixes three jobs' logs.
+- [CU-C7-D3](decisions/CU-C7.md#cu-c7-d3-clippy-runs-on-the-11000-toolchain-in-its-own-target-directory).
+  Clippy on 1.100.0 in its own target; cost: lints one patch behind the pin.
+- [CU-C7-D4](decisions/CU-C7.md#cu-c7-d4-three-clippy-warnings-from-the-catch-ups-code-are-fixed).
+  The catch-up's 3 clippy warnings fixed (`ff78b63a7`); no behaviour change.
+- [CU-C7-D5](decisions/CU-C7.md#cu-c7-d5-epdf-webs-form_groups-test-speaks-the-field-assignment).
+  `epdf-web`'s `form_groups` stub sends the field assignment (`11d2ab8fc`); test only.
+- [CU-C7-D6](decisions/CU-C7.md#cu-c7-d6-a-lent-items-lentscene-reaches-javascript-as-the-scene).
+  A lent item's `lentScene` answers its scene through `core-wasm` (`81ce0a512`), a gap older than the catch-up; cost: one closure per lent item in the render cache.
+- [CU-C7-D7](decisions/CU-C7.md#cu-c7-d7-the-ui-checks-run-on-the-prepped-payload-not-the-rust-core-one).
+  UI checks on the prepped payload, not the Rust-core one; cost: the browser's engine reads take the TypeScript fallback.
+- [CU-C7-D8](decisions/CU-C7.md#cu-c7-d8-the-checks-press-and-type-in-the-viewer-and-use-the-viewers-handle-for-what-has-no-button).
+  The checks press and type in the viewer and use its handle where the chrome has no button; cost: the signature panel's drawing pad is not exercised.
+- [CU-C7-D9](decisions/CU-C7.md#cu-c7-d9-the-form-check-fixture-is-made-here).
+  `required.pdf` made here for the form check; cost: one hand-written fixture.
+- [CU-C7-D10](decisions/CU-C7.md#cu-c7-d10-the-starts-addon-row-is-rerun-through-a-shadow-root).
+  The start's addon row rerun through a shadow root after CU-C8 repointed `/workspaces/wt/base/target`.
+- [CU-C7-D11](decisions/CU-C7.md#cu-c7-d11-the-rust-viewers-typecheck-error-stays-as-at-the-start).
+  The Rust viewer's `typecheck` error (`TS7016`, `#inline-transport`) stays, as at the start; it is upstream TS.
+- [CU-C7-D12](decisions/CU-C7.md#cu-c7-d12-the-rust-coverage-record-is-regenerated).
+  `rust-coverage.json` regenerated (`4f0ef3ad6`); cost: a 3,908-line generated diff, start not measured.
