@@ -54,7 +54,15 @@ fn groups_and_controls_match_the_typescript() {
     assert_suite("plugins/form-groups.json", &registry().with(Stage), &Vec::new());
 }
 
-/// The seven files hold 240 cases, every one replayed: a regenerated vector
+/// Who fields are for, what they are for, the boxes' dress, prefill, own
+/// date checks, `validateValues` in a scratch realm, image fields and the
+/// design and field tools (#1166 to #1183, `src/suites/form-purposes.ts`).
+#[test]
+fn purposes_assignment_and_image_fields_match_the_typescript() {
+    scenarios("plugins/form-purposes.json");
+}
+
+/// The eight files hold 260 cases, every one replayed: a regenerated vector
 /// that drops one is noticed.
 #[test]
 fn every_form_case_replays() {
@@ -65,6 +73,7 @@ fn every_form_case_replays() {
         "plugins/form-design.json",
         "plugins/form-fill.json",
         "plugins/form-groups.json",
+        "plugins/form-purposes.json",
         "plugins/form-scripting.json",
     ]
     .into_iter()
@@ -79,8 +88,9 @@ fn every_form_case_replays() {
             ("plugins/form-design.json", 33),
             ("plugins/form-fill.json", 31),
             ("plugins/form-groups.json", 14),
+            ("plugins/form-purposes.json", 16),
             ("plugins/form-scripting.json", 46),
         ]
     );
-    assert_eq!(counts.iter().map(|(_, n)| n).sum::<usize>(), 244);
+    assert_eq!(counts.iter().map(|(_, n)| n).sum::<usize>(), 260);
 }

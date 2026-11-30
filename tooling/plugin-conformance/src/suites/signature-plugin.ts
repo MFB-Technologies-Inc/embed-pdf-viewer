@@ -64,7 +64,7 @@ import { AnnotationToken } from '../../../../packages/plugin/annotation/src/cont
 import { InteractionToken } from '../../../../packages/plugin/interaction/src/host-contract';
 import { StampToken } from '../../../../packages/plugin/stamp/src/contract';
 
-import { fieldAnswer, deleteAnswer } from './form-live-fixtures';
+import { fieldAnswer, deleteAnswer, mutationMeta, LOCAL } from './form-live-fixtures';
 import { signature as currentSignatureField } from './form-current-fixtures';
 import {
   materialize,
@@ -95,6 +95,7 @@ import {
   fqn,
   signature as sigField,
   text,
+  pushbutton,
 } from './form-current-fixtures';
 import { sample } from './annotation-live-inputs';
 import './interaction';
@@ -1877,6 +1878,74 @@ const armed: ScenarioCase[] = [
   },
 ];
 
+// ── image fields (#1178, #1180, #1182) ────────────────────────────────────────
+
+/** Field 3 is an image field (a push button that takes an image); 1, 2 and 4 as `FIELDS`. */
+const PHOTO = pushbutton(3, 'Photo', { takesImage: true });
+const IMAGE_FIELDS = [FIELDS[0]!, FIELDS[1]!, PHOTO, FIELDS[3]!];
+const PHOTO_FILLED = { ...PHOTO, hasImage: true } as FormField;
+const imageAnswer: ResponseSpec = {
+  path: 'apply',
+  times: 1,
+  value: {
+    items: [
+      {
+        type: 'forms.setButtonImage',
+        field: PHOTO_FILLED,
+        widgets: [],
+        meta: mutationMeta(1, [PHOTO_FILLED]),
+      },
+    ],
+    meta: mutationMeta(1, [PHOTO_FILLED]),
+  },
+  events: [
+    {
+      type: 'forms.updated',
+      field: PHOTO_FILLED,
+      widgets: [],
+      meta: mutationMeta(1, [PHOTO_FILLED]),
+      origin: {
+        ...LOCAL,
+        transaction: { id: mutationMeta(1, [PHOTO_FILLED]).opId, index: 0, count: 1 },
+      },
+    },
+  ],
+};
+const hover = (x: number, y: number) => ix('dispatchPointer', sample('move', x, y));
+
+const imageFields: ScenarioCase[] = [
+  {
+    name: 'an-armed-mark-goes-into-an-image-field',
+    covers:
+      "An armed mark hovered over an image field shows its preview inside the field's border (hoverGhostIn with the box it sits in); over a signed signature field the cursor says no and the preview leaves; pressed over the image field, it disarms and goes in as the picture through the form plugin's setButtonImage, whatever the mode, and fires onFilled; placeMark into a push button that takes no image is invalid-input.",
+    plugins: FULL({ mode: 'sign' }),
+    engine: {
+      documents: {
+        a: PLACE_DOC({ fields: IMAGE_FIELDS, responses: [imageAnswer] }),
+        lib: LIB(),
+      },
+      responses: opens('a', 'lib'),
+    },
+    ...UNSNAPSHOTTED,
+    awaitCalls: true,
+    steps: [
+      ...boot,
+      listen('onFilled'),
+      importSignatures,
+      arm,
+      hover(150, 388),
+      { op: 'call', target: { token: 'annotation', doc: 'a' }, method: 'getImageGhost', args: [pr(1)] },
+      hover(150, 488),
+      ix('getCursor'),
+      hover(500, 700),
+      down(150, 388),
+      up(150, 388),
+      ix('getActiveToolId'),
+      sig('placeMark', { assetId: 'stamp-lib-0-1:Stamp1' }, { field: ref(2) }),
+    ],
+  },
+];
+
 // ── the unit-test shapes ──────────────────────────────────────────────────────
 
 const shapes: ScenarioCase[] = [
@@ -1957,6 +2026,7 @@ export const suites: Suite[] = [
       ...signing,
       ...placement,
       ...armed,
+      ...imageFields,
       ...shapes,
     ],
   },

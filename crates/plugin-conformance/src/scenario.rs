@@ -527,6 +527,12 @@ impl epdf_kernel::clock::HostClock for ScenarioClock {
     fn next_frame(&self, run: Box<dyn FnOnce(f64)>) -> epdf_kernel::Unsubscribe {
         self.after(16.0, Box::new(move || run(rt::now())))
     }
+    /// The generator's host has no `today`: the kernel reads `new Date()`,
+    /// which the fake timers start at 0, in the UTC the vectors are made in
+    /// (`TZ=UTC`). Here: the scenario clock's day since 1970-01-01.
+    fn today(&self) -> epdf_kernel::clock::CalendarDay {
+        epdf_kernel::clock::civil_from_days((rt::now() / 86_400_000.0).floor() as i64)
+    }
 }
 
 thread_local! {

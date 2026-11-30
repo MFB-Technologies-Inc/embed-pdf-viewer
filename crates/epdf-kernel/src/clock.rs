@@ -90,7 +90,8 @@ fn utc_today() -> CalendarDay {
     civil_from_days(0)
 }
 
-fn civil_from_days(days: i64) -> CalendarDay {
+/// The civil (proleptic Gregorian) date `days` after 1970-01-01.
+pub fn civil_from_days(days: i64) -> CalendarDay {
     let z = days + 719_468;
     let era = z.div_euclid(146_097);
     let doe = z - era * 146_097;
