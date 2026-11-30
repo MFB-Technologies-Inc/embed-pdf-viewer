@@ -32,4 +32,4 @@ path = "src/main.rs"
 [dependencies]
 anyhow = "1"
 uniffi = { version = "=0.32.0" }
-uniffi-bindgen-cs = { git = "https://github.com/MFB-Technologies-Inc/uniffi-bindgen-cs.git", rev = "91345690ef91dd2dbc9fa0738967c8f49478f056" }
+uniffi-bindgen-cs = { git = "https://github.com/MFB-Technologies-Inc/uniffi-bindgen-cs.git", rev = "fc32e9bbf91ee66b0b92241f575cbce1bf5e3151" }

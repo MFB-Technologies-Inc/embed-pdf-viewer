@@ -2688,6 +2688,21 @@ dependencies = [
 
 [[package]]
 name = "toml"
+version = "0.9.12+spec-1.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "cf92845e79fc2e2def6a5d828f0801e29a2f8acc037becc5ab08595c7d5e9863"
+dependencies = [
+ "indexmap 2.14.2",
+ "serde_core",
+ "serde_spanned",
+ "toml_datetime 0.7.5+spec-1.1.0",
+ "toml_parser",
+ "toml_writer",
+ "winnow 0.7.15",
+]
+
+[[package]]
+name = "toml"
 version = "1.1.6+spec-1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "920602543f0911ab71da12c50d59701da54c196d1a2bf5cb4b75667f137a406a"
@@ -2695,10 +2710,19 @@ dependencies = [
  "indexmap 2.14.2",
  "serde_core",
  "serde_spanned",
- "toml_datetime",
+ "toml_datetime 1.1.1+spec-1.1.0",
  "toml_parser",
  "toml_writer",
  "winnow 1.0.4",
+]
+
+[[package]]
+name = "toml_datetime"
+version = "0.7.5+spec-1.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "92e1cfed4a3038bc5a127e35a2d360f145e1f4b971b551a2ba5fd7aedf7e1347"
+dependencies = [
+ "serde_core",
 ]
 
 [[package]]
@@ -2842,7 +2866,7 @@ dependencies = [
 [[package]]
 name = "uniffi-bindgen-cs"
 version = "0.12.0+v0.32.0"
-source = "git+https://github.com/MFB-Technologies-Inc/uniffi-bindgen-cs.git?rev=91345690ef91dd2dbc9fa0738967c8f49478f056#91345690ef91dd2dbc9fa0738967c8f49478f056"
+source = "git+https://github.com/MFB-Technologies-Inc/uniffi-bindgen-cs.git?rev=fc32e9bbf91ee66b0b92241f575cbce1bf5e3151#fc32e9bbf91ee66b0b92241f575cbce1bf5e3151"
 dependencies = [
  "anyhow",
  "askama 0.13.1",
@@ -2855,7 +2879,7 @@ dependencies = [
  "serde",
  "serde_json",
  "textwrap",
- "toml",
+ "toml 0.9.12+spec-1.1.0",
  "uniffi_bindgen",
  "uniffi_meta",
  "uniffi_udl",
@@ -2880,7 +2904,7 @@ dependencies = [
  "serde",
  "tempfile",
  "textwrap",
- "toml",
+ "toml 1.1.6+spec-1.1.0",
  "uniffi_internal_macros",
  "uniffi_meta",
  "uniffi_pipeline",
@@ -2925,7 +2949,7 @@ dependencies = [
  "quote",
  "serde",
  "syn 2.0.119",
- "toml",
+ "toml 1.1.6+spec-1.1.0",
  "uniffi_meta",
 ]
 
