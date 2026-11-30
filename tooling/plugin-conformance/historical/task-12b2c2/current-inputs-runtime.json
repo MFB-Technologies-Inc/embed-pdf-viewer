@@ -8881,8 +8881,12 @@
                         "kind": "none"
                       },
                       "groupId": null,
-                      "forAnyone": false,
+                      "assignment": {
+                        "kind": "unassigned"
+                      },
+                      "lockedBy": null,
                       "purpose": null,
+                      "placeholder": null,
                       "createdBy": null,
                       "createdAt": null,
                       "filledBy": null,
@@ -8931,8 +8935,12 @@
                         "kind": "none"
                       },
                       "groupId": null,
-                      "forAnyone": false,
+                      "assignment": {
+                        "kind": "unassigned"
+                      },
+                      "lockedBy": null,
                       "purpose": null,
+                      "placeholder": null,
                       "createdBy": null,
                       "createdAt": null,
                       "filledBy": null,
@@ -9527,7 +9535,7 @@
       "snapshot": "none",
       "reason": "Pins what the dispatcher answers: read trees, refusals, and which installed sink or resolver is current, through call outcomes, adapter callbacks and engine calls. Its dispatched actions are compared; the state they build is not."
     },
-    "inputSha256": "ffce00fb7e967feced14e9e59dadbfbd5f0e21bff4f92dc961444a385a642cd9",
+    "inputSha256": "62fea29db7f2d30ef62bd25bda5df66e4a8939fb9365764fd1f8cd878f368a70",
     "result": {
       "trace": [
         {
@@ -12175,8 +12183,12 @@
                         "kind": "none"
                       },
                       "groupId": null,
-                      "forAnyone": false,
+                      "assignment": {
+                        "kind": "unassigned"
+                      },
+                      "lockedBy": null,
                       "purpose": null,
+                      "placeholder": null,
                       "createdBy": null,
                       "createdAt": null,
                       "filledBy": null,
@@ -12244,8 +12256,12 @@
                         "kind": "none"
                       },
                       "groupId": null,
-                      "forAnyone": false,
+                      "assignment": {
+                        "kind": "unassigned"
+                      },
+                      "lockedBy": null,
                       "purpose": null,
+                      "placeholder": null,
                       "createdBy": null,
                       "createdAt": null,
                       "filledBy": null,
@@ -12464,7 +12480,7 @@
         "actions::a"
       ]
     },
-    "inputSha256": "5501d04d4d7ad7f5fe6c04a6587ddfcb011298255aab9b66e27ca9557ed577db",
+    "inputSha256": "029a22ae7b87e5cd899f7eec9bcf7581a370c5a4e7fd102bfc117528b0bdacb5",
     "result": {
       "trace": [
         {
@@ -13916,8 +13932,12 @@
                         "kind": "none"
                       },
                       "groupId": null,
-                      "forAnyone": false,
+                      "assignment": {
+                        "kind": "unassigned"
+                      },
+                      "lockedBy": null,
                       "purpose": null,
+                      "placeholder": null,
                       "createdBy": null,
                       "createdAt": null,
                       "filledBy": null,
@@ -14335,7 +14355,7 @@
         "actions::a"
       ]
     },
-    "inputSha256": "287c936f89855fec82a72c020eb73de429147f2086a3058f07c8c2863f21255d",
+    "inputSha256": "a20c8eaea60cdad4cc2e734bbba6b708eb6c0bfa2dae01fa64afb536a5fb45af",
     "result": {
       "trace": [
         {
@@ -15132,8 +15152,12 @@
                         "kind": "none"
                       },
                       "groupId": null,
-                      "forAnyone": false,
+                      "assignment": {
+                        "kind": "unassigned"
+                      },
+                      "lockedBy": null,
                       "purpose": null,
+                      "placeholder": null,
                       "createdBy": null,
                       "createdAt": null,
                       "filledBy": null,
@@ -15386,7 +15410,7 @@
         "actions::a"
       ]
     },
-    "inputSha256": "eb5f132cfcda1ef15c7ed4e0818c3d8c6113d190ea4ae4b5a871dd82a328815c",
+    "inputSha256": "9425361f555ae6cc34e924bb0374b37c1b17e351cd2af2884785eb46655ff008",
     "result": {
       "trace": [
         {

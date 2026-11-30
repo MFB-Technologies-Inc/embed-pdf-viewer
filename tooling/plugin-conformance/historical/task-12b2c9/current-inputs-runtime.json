@@ -7682,6 +7682,1105 @@
     }
   },
   {
+    "file": "plugins/i18n/core.json",
+    "kind": "function",
+    "index": 115,
+    "name": "embedpdf-strings-en",
+    "input": {
+      "name": "embedpdf-strings-en",
+      "fn": "embedpdfStringsFor",
+      "args": [
+        "en"
+      ]
+    },
+    "inputSha256": "143de9efa5a2e14ba84ce8ea7285b6e72b3fc2781f2d75a9e6a07f67353db24f",
+    "outcome": {
+      "returned": {
+        "commands": {
+          "zoom": {
+            "in": "Zoom in",
+            "out": "Zoom out",
+            "fitWidth": "Fit width",
+            "fitPage": "Fit page"
+          },
+          "page": {
+            "next": "Next page",
+            "previous": "Previous page",
+            "first": "First page",
+            "last": "Last page"
+          },
+          "view": {
+            "rotateClockwise": "Rotate clockwise",
+            "rotateCounterclockwise": "Rotate counterclockwise"
+          },
+          "selection": {
+            "copy": "Copy"
+          },
+          "annotation": {
+            "delete": "Delete",
+            "disarmStamp": "Cancel stamp"
+          },
+          "history": {
+            "undo": "Undo",
+            "redo": "Redo"
+          },
+          "document": {
+            "download": "Download",
+            "print": "Print"
+          },
+          "snapshot": {
+            "copy": "Copy",
+            "save": "Save image",
+            "clear": "Clear snapshot"
+          },
+          "tool": {
+            "pointer": "Select",
+            "pan": "Pan",
+            "zoom": "Marquee zoom",
+            "snapshot": "Snapshot",
+            "highlight": "Highlight",
+            "underline": "Underline",
+            "strikeout": "Strikethrough",
+            "squiggly": "Squiggly underline",
+            "insert-text": "Insert text",
+            "replace-text": "Replace text",
+            "ink": "Draw",
+            "ink-highlight": "Highlighter",
+            "free-text": "Text box",
+            "free-text-callout": "Callout",
+            "note": "Note",
+            "square": "Rectangle",
+            "circle": "Ellipse",
+            "line": "Line",
+            "polygon": "Polygon",
+            "polyline": "Polyline",
+            "link": "Link",
+            "stamp": "Stamp",
+            "attachment": "Attach file",
+            "redact": "Redact",
+            "distance": "Distance",
+            "perimeter": "Perimeter",
+            "area": "Area",
+            "calibrate": "Calibrate",
+            "form-fill": "Fill form",
+            "form-edit": "Edit form",
+            "form-text": "Text field",
+            "form-checkbox": "Checkbox",
+            "form-radio": "Radio button",
+            "form-combobox": "Dropdown",
+            "form-listbox": "List box",
+            "form-signature": "Signature field",
+            "signer-signature": "Signature field",
+            "signer-name": "Name field",
+            "signer-email": "Email field",
+            "signer-organization": "Organization field",
+            "signer-organization-title": "Title field",
+            "signer-date-signed": "Date signed field",
+            "signer-initials": "Initials field",
+            "form-image": "Image field"
+          }
+        },
+        "form": {
+          "purposes": {
+            "name": "Name",
+            "email": "Email",
+            "organization": "Organization",
+            "organization-title": "Title",
+            "date-signed": "Date signed",
+            "signature": "Signature",
+            "initials": "Initials"
+          },
+          "hints": {
+            "date-signed": "Filled in when you sign"
+          },
+          "anyone": "Anyone"
+        },
+        "outline": {
+          "untitled": "Untitled"
+        }
+      }
+    }
+  },
+  {
+    "file": "plugins/i18n/core.json",
+    "kind": "function",
+    "index": 116,
+    "name": "embedpdf-strings-nl",
+    "input": {
+      "name": "embedpdf-strings-nl",
+      "fn": "embedpdfStringsFor",
+      "args": [
+        "nl"
+      ]
+    },
+    "inputSha256": "938013dfdf1cd8b1d5396b74cac8a07c740fc1a82189550bea4eb58693a5e48c",
+    "outcome": {
+      "returned": {
+        "commands": {
+          "zoom": {
+            "in": "Inzoomen",
+            "out": "Uitzoomen",
+            "fitWidth": "Paginabreedte",
+            "fitPage": "Hele pagina"
+          },
+          "page": {
+            "next": "Volgende pagina",
+            "previous": "Vorige pagina",
+            "first": "Eerste pagina",
+            "last": "Laatste pagina"
+          },
+          "view": {
+            "rotateClockwise": "Rechtsom draaien",
+            "rotateCounterclockwise": "Linksom draaien"
+          },
+          "selection": {
+            "copy": "Kopiëren"
+          },
+          "annotation": {
+            "delete": "Verwijderen",
+            "disarmStamp": "Stempel annuleren"
+          },
+          "history": {
+            "undo": "Ongedaan maken",
+            "redo": "Opnieuw"
+          },
+          "document": {
+            "download": "Downloaden",
+            "print": "Afdrukken"
+          },
+          "snapshot": {
+            "copy": "Kopiëren",
+            "save": "Afbeelding opslaan",
+            "clear": "Momentopname wissen"
+          },
+          "tool": {
+            "pointer": "Selecteren",
+            "pan": "Verschuiven",
+            "zoom": "Inzoomen op gebied",
+            "snapshot": "Momentopname",
+            "highlight": "Markeren",
+            "underline": "Onderstrepen",
+            "strikeout": "Doorhalen",
+            "squiggly": "Golflijn",
+            "insert-text": "Tekst invoegen",
+            "replace-text": "Tekst vervangen",
+            "ink": "Tekenen",
+            "ink-highlight": "Markeerstift",
+            "free-text": "Tekstvak",
+            "free-text-callout": "Toelichting",
+            "note": "Notitie",
+            "square": "Rechthoek",
+            "circle": "Ellips",
+            "line": "Lijn",
+            "polygon": "Veelhoek",
+            "polyline": "Polylijn",
+            "link": "Koppeling",
+            "stamp": "Stempel",
+            "attachment": "Bestand bijvoegen",
+            "redact": "Redigeren",
+            "distance": "Afstand",
+            "perimeter": "Omtrek",
+            "area": "Oppervlakte",
+            "calibrate": "Kalibreren",
+            "form-fill": "Formulier invullen",
+            "form-edit": "Formulier bewerken",
+            "form-text": "Tekstveld",
+            "form-checkbox": "Selectievakje",
+            "form-radio": "Keuzerondje",
+            "form-combobox": "Vervolgkeuzelijst",
+            "form-listbox": "Keuzelijst",
+            "form-signature": "Handtekeningveld",
+            "signer-signature": "Handtekeningveld",
+            "signer-name": "Naamveld",
+            "signer-email": "E-mailveld",
+            "signer-organization": "Organisatieveld",
+            "signer-organization-title": "Functieveld",
+            "signer-date-signed": "Veld voor de datum van ondertekening",
+            "signer-initials": "Veld voor initialen",
+            "form-image": "Afbeeldingsveld"
+          }
+        },
+        "form": {
+          "purposes": {
+            "name": "Naam",
+            "email": "E-mail",
+            "organization": "Organisatie",
+            "organization-title": "Functie",
+            "date-signed": "Datum van ondertekening",
+            "signature": "Handtekening",
+            "initials": "Initialen"
+          },
+          "hints": {
+            "date-signed": "Ingevuld wanneer u ondertekent"
+          },
+          "anyone": "Iedereen"
+        },
+        "outline": {
+          "untitled": "Naamloos"
+        }
+      }
+    }
+  },
+  {
+    "file": "plugins/i18n/core.json",
+    "kind": "function",
+    "index": 117,
+    "name": "embedpdf-strings-de",
+    "input": {
+      "name": "embedpdf-strings-de",
+      "fn": "embedpdfStringsFor",
+      "args": [
+        "de"
+      ]
+    },
+    "inputSha256": "73607ba023d564e6e0465f7c216761845aab411659ee3a97d2ecc7f04b906651",
+    "outcome": {
+      "returned": {
+        "commands": {
+          "zoom": {
+            "in": "Vergrößern",
+            "out": "Verkleinern",
+            "fitWidth": "Seitenbreite",
+            "fitPage": "Ganze Seite"
+          },
+          "page": {
+            "next": "Nächste Seite",
+            "previous": "Vorherige Seite",
+            "first": "Erste Seite",
+            "last": "Letzte Seite"
+          },
+          "view": {
+            "rotateClockwise": "Im Uhrzeigersinn drehen",
+            "rotateCounterclockwise": "Gegen den Uhrzeigersinn drehen"
+          },
+          "selection": {
+            "copy": "Kopieren"
+          },
+          "annotation": {
+            "delete": "Löschen",
+            "disarmStamp": "Stempel abbrechen"
+          },
+          "history": {
+            "undo": "Rückgängig",
+            "redo": "Wiederholen"
+          },
+          "document": {
+            "download": "Herunterladen",
+            "print": "Drucken"
+          },
+          "snapshot": {
+            "copy": "Kopieren",
+            "save": "Bild speichern",
+            "clear": "Schnappschuss verwerfen"
+          },
+          "tool": {
+            "pointer": "Auswählen",
+            "pan": "Verschieben",
+            "zoom": "Bereich vergrößern",
+            "snapshot": "Schnappschuss",
+            "highlight": "Hervorheben",
+            "underline": "Unterstreichen",
+            "strikeout": "Durchstreichen",
+            "squiggly": "Wellenlinie",
+            "insert-text": "Text einfügen",
+            "replace-text": "Text ersetzen",
+            "ink": "Zeichnen",
+            "ink-highlight": "Textmarker",
+            "free-text": "Textkommentar",
+            "free-text-callout": "Legende",
+            "note": "Notiz",
+            "square": "Rechteck",
+            "circle": "Ellipse",
+            "line": "Linie",
+            "polygon": "Polygon",
+            "polyline": "Polylinie",
+            "link": "Link",
+            "stamp": "Stempel",
+            "attachment": "Datei anhängen",
+            "redact": "Schwärzen",
+            "distance": "Abstand",
+            "perimeter": "Umfang",
+            "area": "Fläche",
+            "calibrate": "Kalibrieren",
+            "form-fill": "Formular ausfüllen",
+            "form-edit": "Formular bearbeiten",
+            "form-text": "Textfeld",
+            "form-checkbox": "Kontrollkästchen",
+            "form-radio": "Optionsfeld",
+            "form-combobox": "Dropdown-Liste",
+            "form-listbox": "Listenfeld",
+            "form-signature": "Unterschriftsfeld",
+            "signer-signature": "Unterschriftsfeld",
+            "signer-name": "Namensfeld",
+            "signer-email": "E-Mail-Feld",
+            "signer-organization": "Organisationsfeld",
+            "signer-organization-title": "Positionsfeld",
+            "signer-date-signed": "Feld für das Unterschriftsdatum",
+            "signer-initials": "Initialenfeld",
+            "form-image": "Bildfeld"
+          }
+        },
+        "form": {
+          "purposes": {
+            "name": "Name",
+            "email": "E-Mail",
+            "organization": "Organisation",
+            "organization-title": "Position",
+            "date-signed": "Unterschriftsdatum",
+            "signature": "Unterschrift",
+            "initials": "Initialen"
+          },
+          "hints": {
+            "date-signed": "Wird beim Unterschreiben ausgefüllt"
+          },
+          "anyone": "Jede Person"
+        },
+        "outline": {
+          "untitled": "Unbenannt"
+        }
+      }
+    }
+  },
+  {
+    "file": "plugins/i18n/core.json",
+    "kind": "function",
+    "index": 118,
+    "name": "embedpdf-strings-fr",
+    "input": {
+      "name": "embedpdf-strings-fr",
+      "fn": "embedpdfStringsFor",
+      "args": [
+        "fr"
+      ]
+    },
+    "inputSha256": "3d4b9b41af1bdfda658ab3a0ca0c2679152528e2ec0ecd3b5a5333f1e04abd6a",
+    "outcome": {
+      "returned": {
+        "commands": {
+          "zoom": {
+            "in": "Zoom avant",
+            "out": "Zoom arrière",
+            "fitWidth": "Pleine largeur",
+            "fitPage": "Page entière"
+          },
+          "page": {
+            "next": "Page suivante",
+            "previous": "Page précédente",
+            "first": "Première page",
+            "last": "Dernière page"
+          },
+          "view": {
+            "rotateClockwise": "Rotation horaire",
+            "rotateCounterclockwise": "Rotation antihoraire"
+          },
+          "selection": {
+            "copy": "Copier"
+          },
+          "annotation": {
+            "delete": "Supprimer",
+            "disarmStamp": "Annuler le tampon"
+          },
+          "history": {
+            "undo": "Annuler",
+            "redo": "Rétablir"
+          },
+          "document": {
+            "download": "Télécharger",
+            "print": "Imprimer"
+          },
+          "snapshot": {
+            "copy": "Copier",
+            "save": "Enregistrer l’image",
+            "clear": "Effacer l’instantané"
+          },
+          "tool": {
+            "pointer": "Sélectionner",
+            "pan": "Déplacer",
+            "zoom": "Zoom de sélection",
+            "snapshot": "Instantané",
+            "highlight": "Surligner",
+            "underline": "Souligner",
+            "strikeout": "Barrer",
+            "squiggly": "Soulignement ondulé",
+            "insert-text": "Insérer du texte",
+            "replace-text": "Remplacer le texte",
+            "ink": "Dessiner",
+            "ink-highlight": "Surligneur",
+            "free-text": "Zone de texte",
+            "free-text-callout": "Légende",
+            "note": "Note",
+            "square": "Rectangle",
+            "circle": "Ellipse",
+            "line": "Ligne",
+            "polygon": "Polygone",
+            "polyline": "Polyligne",
+            "link": "Lien",
+            "stamp": "Tampon",
+            "attachment": "Joindre un fichier",
+            "redact": "Biffer",
+            "distance": "Distance",
+            "perimeter": "Périmètre",
+            "area": "Aire",
+            "calibrate": "Étalonner",
+            "form-fill": "Remplir le formulaire",
+            "form-edit": "Modifier le formulaire",
+            "form-text": "Champ de texte",
+            "form-checkbox": "Case à cocher",
+            "form-radio": "Bouton radio",
+            "form-combobox": "Liste déroulante",
+            "form-listbox": "Zone de liste",
+            "form-signature": "Champ de signature",
+            "signer-signature": "Champ de signature",
+            "signer-name": "Champ de nom",
+            "signer-email": "Champ d’e-mail",
+            "signer-organization": "Champ d’organisation",
+            "signer-organization-title": "Champ de fonction",
+            "signer-date-signed": "Champ de date de signature",
+            "signer-initials": "Champ d’initiales",
+            "form-image": "Champ d’image"
+          }
+        },
+        "form": {
+          "purposes": {
+            "name": "Nom",
+            "email": "E-mail",
+            "organization": "Organisation",
+            "organization-title": "Fonction",
+            "date-signed": "Date de signature",
+            "signature": "Signature",
+            "initials": "Initiales"
+          },
+          "hints": {
+            "date-signed": "Rempli lors de la signature"
+          },
+          "anyone": "N’importe qui"
+        },
+        "outline": {
+          "untitled": "Sans titre"
+        }
+      }
+    }
+  },
+  {
+    "file": "plugins/i18n/core.json",
+    "kind": "function",
+    "index": 119,
+    "name": "embedpdf-strings-es",
+    "input": {
+      "name": "embedpdf-strings-es",
+      "fn": "embedpdfStringsFor",
+      "args": [
+        "es"
+      ]
+    },
+    "inputSha256": "b4eef902923556c32c81271b01e322525adaccd3bd5e9d45b91591bd49222fba",
+    "outcome": {
+      "returned": {
+        "commands": {
+          "zoom": {
+            "in": "Acercar",
+            "out": "Alejar",
+            "fitWidth": "Ajustar al ancho",
+            "fitPage": "Ajustar a la página"
+          },
+          "page": {
+            "next": "Página siguiente",
+            "previous": "Página anterior",
+            "first": "Primera página",
+            "last": "Última página"
+          },
+          "view": {
+            "rotateClockwise": "Girar a la derecha",
+            "rotateCounterclockwise": "Girar a la izquierda"
+          },
+          "selection": {
+            "copy": "Copiar"
+          },
+          "annotation": {
+            "delete": "Eliminar",
+            "disarmStamp": "Cancelar sello"
+          },
+          "history": {
+            "undo": "Deshacer",
+            "redo": "Rehacer"
+          },
+          "document": {
+            "download": "Descargar",
+            "print": "Imprimir"
+          },
+          "snapshot": {
+            "copy": "Copiar",
+            "save": "Guardar imagen",
+            "clear": "Descartar instantánea"
+          },
+          "tool": {
+            "pointer": "Seleccionar",
+            "pan": "Desplazar",
+            "zoom": "Zoom de selección",
+            "snapshot": "Instantánea",
+            "highlight": "Resaltar",
+            "underline": "Subrayar",
+            "strikeout": "Tachar",
+            "squiggly": "Subrayado ondulado",
+            "insert-text": "Insertar texto",
+            "replace-text": "Reemplazar texto",
+            "ink": "Dibujar",
+            "ink-highlight": "Marcador",
+            "free-text": "Cuadro de texto",
+            "free-text-callout": "Llamada",
+            "note": "Nota",
+            "square": "Rectángulo",
+            "circle": "Elipse",
+            "line": "Línea",
+            "polygon": "Polígono",
+            "polyline": "Polilínea",
+            "link": "Enlace",
+            "stamp": "Sello",
+            "attachment": "Adjuntar archivo",
+            "redact": "Censurar",
+            "distance": "Distancia",
+            "perimeter": "Perímetro",
+            "area": "Área",
+            "calibrate": "Calibrar",
+            "form-fill": "Rellenar formulario",
+            "form-edit": "Editar formulario",
+            "form-text": "Campo de texto",
+            "form-checkbox": "Casilla de verificación",
+            "form-radio": "Botón de opción",
+            "form-combobox": "Lista desplegable",
+            "form-listbox": "Cuadro de lista",
+            "form-signature": "Campo de firma",
+            "signer-signature": "Campo de firma",
+            "signer-name": "Campo de nombre",
+            "signer-email": "Campo de correo electrónico",
+            "signer-organization": "Campo de organización",
+            "signer-organization-title": "Campo de cargo",
+            "signer-date-signed": "Campo de fecha de firma",
+            "signer-initials": "Campo de iniciales",
+            "form-image": "Campo de imagen"
+          }
+        },
+        "form": {
+          "purposes": {
+            "name": "Nombre",
+            "email": "Correo electrónico",
+            "organization": "Organización",
+            "organization-title": "Cargo",
+            "date-signed": "Fecha de firma",
+            "signature": "Firma",
+            "initials": "Iniciales"
+          },
+          "hints": {
+            "date-signed": "Se rellena al firmar"
+          },
+          "anyone": "Cualquiera"
+        },
+        "outline": {
+          "untitled": "Sin título"
+        }
+      }
+    }
+  },
+  {
+    "file": "plugins/i18n/core.json",
+    "kind": "function",
+    "index": 120,
+    "name": "embedpdf-strings-zh-CN",
+    "input": {
+      "name": "embedpdf-strings-zh-CN",
+      "fn": "embedpdfStringsFor",
+      "args": [
+        "zh-CN"
+      ]
+    },
+    "inputSha256": "6ea48ae2f3aa00e5d7ca0203c4f14b29a9971045c104cefaa47c79315cd7db4a",
+    "outcome": {
+      "returned": {
+        "commands": {
+          "zoom": {
+            "in": "放大",
+            "out": "缩小",
+            "fitWidth": "适合宽度",
+            "fitPage": "适合页面"
+          },
+          "page": {
+            "next": "下一页",
+            "previous": "上一页",
+            "first": "第一页",
+            "last": "最后一页"
+          },
+          "view": {
+            "rotateClockwise": "顺时针旋转",
+            "rotateCounterclockwise": "逆时针旋转"
+          },
+          "selection": {
+            "copy": "复制"
+          },
+          "annotation": {
+            "delete": "删除",
+            "disarmStamp": "取消图章"
+          },
+          "history": {
+            "undo": "撤销",
+            "redo": "重做"
+          },
+          "document": {
+            "download": "下载",
+            "print": "打印"
+          },
+          "snapshot": {
+            "copy": "复制",
+            "save": "保存图像",
+            "clear": "清除快照"
+          },
+          "tool": {
+            "pointer": "选择",
+            "pan": "平移",
+            "zoom": "框选放大",
+            "snapshot": "快照",
+            "highlight": "高亮",
+            "underline": "下划线",
+            "strikeout": "删除线",
+            "squiggly": "波浪线",
+            "insert-text": "插入文本",
+            "replace-text": "替换文本",
+            "ink": "绘图",
+            "ink-highlight": "荧光笔",
+            "free-text": "文本框",
+            "free-text-callout": "标注",
+            "note": "便笺",
+            "square": "矩形",
+            "circle": "椭圆",
+            "line": "直线",
+            "polygon": "多边形",
+            "polyline": "折线",
+            "link": "链接",
+            "stamp": "图章",
+            "attachment": "附加文件",
+            "redact": "涂黑",
+            "distance": "距离",
+            "perimeter": "周长",
+            "area": "面积",
+            "calibrate": "校准",
+            "form-fill": "填写表单",
+            "form-edit": "编辑表单",
+            "form-text": "文本字段",
+            "form-checkbox": "复选框",
+            "form-radio": "单选按钮",
+            "form-combobox": "下拉列表",
+            "form-listbox": "列表框",
+            "form-signature": "签名字段",
+            "signer-signature": "签名字段",
+            "signer-name": "姓名字段",
+            "signer-email": "电子邮件字段",
+            "signer-organization": "组织字段",
+            "signer-organization-title": "职位字段",
+            "signer-date-signed": "签署日期字段",
+            "signer-initials": "姓名首字母字段",
+            "form-image": "图像字段"
+          }
+        },
+        "form": {
+          "purposes": {
+            "name": "姓名",
+            "email": "电子邮件",
+            "organization": "组织",
+            "organization-title": "职位",
+            "date-signed": "签署日期",
+            "signature": "签名",
+            "initials": "姓名缩写"
+          },
+          "hints": {
+            "date-signed": "签名时填写"
+          },
+          "anyone": "任何人"
+        },
+        "outline": {
+          "untitled": "无标题"
+        }
+      }
+    }
+  },
+  {
+    "file": "plugins/i18n/core.json",
+    "kind": "function",
+    "index": 121,
+    "name": "embedpdf-strings-sv",
+    "input": {
+      "name": "embedpdf-strings-sv",
+      "fn": "embedpdfStringsFor",
+      "args": [
+        "sv"
+      ]
+    },
+    "inputSha256": "7a3a7b11c200a8b931f894ed0ce83eec2b4b1d6dcfbe0f503f7ee625140f3d8e",
+    "outcome": {
+      "returned": {
+        "commands": {
+          "zoom": {
+            "in": "Zooma in",
+            "out": "Zooma ut",
+            "fitWidth": "Anpassa till bredd",
+            "fitPage": "Anpassa till sida"
+          },
+          "page": {
+            "next": "Nästa sida",
+            "previous": "Föregående sida",
+            "first": "Första sidan",
+            "last": "Sista sidan"
+          },
+          "view": {
+            "rotateClockwise": "Rotera medurs",
+            "rotateCounterclockwise": "Rotera moturs"
+          },
+          "selection": {
+            "copy": "Kopiera"
+          },
+          "annotation": {
+            "delete": "Ta bort",
+            "disarmStamp": "Avbryt stämpeln"
+          },
+          "history": {
+            "undo": "Ångra",
+            "redo": "Gör om"
+          },
+          "document": {
+            "download": "Ladda ned",
+            "print": "Skriv ut"
+          },
+          "snapshot": {
+            "copy": "Kopiera",
+            "save": "Spara bild",
+            "clear": "Rensa ögonblicksbild"
+          },
+          "tool": {
+            "pointer": "Välj",
+            "pan": "Panorera",
+            "zoom": "Zooma till markering",
+            "snapshot": "Ögonblicksbild",
+            "highlight": "Markera",
+            "underline": "Stryk under",
+            "strikeout": "Stryk över",
+            "squiggly": "Vågig understrykning",
+            "insert-text": "Infoga text",
+            "replace-text": "Ersätt text",
+            "ink": "Rita",
+            "ink-highlight": "Överstrykningspenna",
+            "free-text": "Textruta",
+            "free-text-callout": "Pratbubbla",
+            "note": "Anteckning",
+            "square": "Rektangel",
+            "circle": "Ellips",
+            "line": "Linje",
+            "polygon": "Polygon",
+            "polyline": "Polylinje",
+            "link": "Länk",
+            "stamp": "Stämpel",
+            "attachment": "Bifoga fil",
+            "redact": "Maskera",
+            "distance": "Avstånd",
+            "perimeter": "Omkrets",
+            "area": "Area",
+            "calibrate": "Kalibrera",
+            "form-fill": "Fyll i formulär",
+            "form-edit": "Redigera formulär",
+            "form-text": "Textfält",
+            "form-checkbox": "Kryssruta",
+            "form-radio": "Alternativknapp",
+            "form-combobox": "Rullgardinsmeny",
+            "form-listbox": "Listruta",
+            "form-signature": "Signaturfält",
+            "signer-signature": "Signaturfält",
+            "signer-name": "Namnfält",
+            "signer-email": "E-postfält",
+            "signer-organization": "Organisationsfält",
+            "signer-organization-title": "Befattningsfält",
+            "signer-date-signed": "Fält för signeringsdatum",
+            "signer-initials": "Initialfält",
+            "form-image": "Bildfält"
+          }
+        },
+        "form": {
+          "purposes": {
+            "name": "Namn",
+            "email": "E-post",
+            "organization": "Organisation",
+            "organization-title": "Befattning",
+            "date-signed": "Signeringsdatum",
+            "signature": "Signatur",
+            "initials": "Initialer"
+          },
+          "hints": {
+            "date-signed": "Fylls i när du skriver under"
+          },
+          "anyone": "Vem som helst"
+        },
+        "outline": {
+          "untitled": "Namnlös"
+        }
+      }
+    }
+  },
+  {
+    "file": "plugins/i18n/core.json",
+    "kind": "function",
+    "index": 122,
+    "name": "embedpdf-strings-ja",
+    "input": {
+      "name": "embedpdf-strings-ja",
+      "fn": "embedpdfStringsFor",
+      "args": [
+        "ja"
+      ]
+    },
+    "inputSha256": "518cbb5ae20393bcfeadf8b8ae86ec7c06ad3fe2989bb711af279dedfc05ce96",
+    "outcome": {
+      "returned": {
+        "commands": {
+          "zoom": {
+            "in": "拡大",
+            "out": "縮小",
+            "fitWidth": "幅に合わせる",
+            "fitPage": "ページ全体を表示"
+          },
+          "page": {
+            "next": "次のページ",
+            "previous": "前のページ",
+            "first": "最初のページ",
+            "last": "最後のページ"
+          },
+          "view": {
+            "rotateClockwise": "右に回転",
+            "rotateCounterclockwise": "左に回転"
+          },
+          "selection": {
+            "copy": "コピー"
+          },
+          "annotation": {
+            "delete": "削除",
+            "disarmStamp": "スタンプをキャンセル"
+          },
+          "history": {
+            "undo": "元に戻す",
+            "redo": "やり直し"
+          },
+          "document": {
+            "download": "ダウンロード",
+            "print": "印刷"
+          },
+          "snapshot": {
+            "copy": "コピー",
+            "save": "画像を保存",
+            "clear": "スナップショットを解除"
+          },
+          "tool": {
+            "pointer": "選択",
+            "pan": "パン",
+            "zoom": "範囲選択ズーム",
+            "snapshot": "スナップショット",
+            "highlight": "ハイライト",
+            "underline": "下線",
+            "strikeout": "取り消し線",
+            "squiggly": "波線",
+            "insert-text": "テキストを挿入",
+            "replace-text": "テキストを置換",
+            "ink": "描画",
+            "ink-highlight": "蛍光ペン",
+            "free-text": "テキストボックス",
+            "free-text-callout": "引き出し線",
+            "note": "ノート",
+            "square": "長方形",
+            "circle": "楕円",
+            "line": "線",
+            "polygon": "多角形",
+            "polyline": "折れ線",
+            "link": "リンク",
+            "stamp": "スタンプ",
+            "attachment": "ファイルを添付",
+            "redact": "墨消し",
+            "distance": "距離",
+            "perimeter": "周囲長",
+            "area": "面積",
+            "calibrate": "校正",
+            "form-fill": "フォームに入力",
+            "form-edit": "フォームを編集",
+            "form-text": "テキストフィールド",
+            "form-checkbox": "チェックボックス",
+            "form-radio": "ラジオボタン",
+            "form-combobox": "ドロップダウン",
+            "form-listbox": "リストボックス",
+            "form-signature": "署名フィールド",
+            "signer-signature": "署名フィールド",
+            "signer-name": "氏名フィールド",
+            "signer-email": "メールフィールド",
+            "signer-organization": "組織フィールド",
+            "signer-organization-title": "役職フィールド",
+            "signer-date-signed": "署名日フィールド",
+            "signer-initials": "イニシャルフィールド",
+            "form-image": "画像フィールド"
+          }
+        },
+        "form": {
+          "purposes": {
+            "name": "氏名",
+            "email": "メールアドレス",
+            "organization": "組織",
+            "organization-title": "役職",
+            "date-signed": "署名日",
+            "signature": "署名",
+            "initials": "イニシャル"
+          },
+          "hints": {
+            "date-signed": "署名時に入力されます"
+          },
+          "anyone": "誰でも"
+        },
+        "outline": {
+          "untitled": "無題"
+        }
+      }
+    }
+  },
+  {
+    "file": "plugins/i18n/core.json",
+    "kind": "function",
+    "index": 123,
+    "name": "embedpdf-strings-by-negotiation",
+    "input": {
+      "name": "embedpdf-strings-by-negotiation",
+      "fn": "embedpdfStringsFor",
+      "args": [
+        "nl-BE"
+      ]
+    },
+    "inputSha256": "0159d4183aa25dc6ed6fea83ed8adcbfd572b818a479569f6f422677497cca18",
+    "outcome": {
+      "returned": {
+        "commands": {
+          "zoom": {
+            "in": "Inzoomen",
+            "out": "Uitzoomen",
+            "fitWidth": "Paginabreedte",
+            "fitPage": "Hele pagina"
+          },
+          "page": {
+            "next": "Volgende pagina",
+            "previous": "Vorige pagina",
+            "first": "Eerste pagina",
+            "last": "Laatste pagina"
+          },
+          "view": {
+            "rotateClockwise": "Rechtsom draaien",
+            "rotateCounterclockwise": "Linksom draaien"
+          },
+          "selection": {
+            "copy": "Kopiëren"
+          },
+          "annotation": {
+            "delete": "Verwijderen",
+            "disarmStamp": "Stempel annuleren"
+          },
+          "history": {
+            "undo": "Ongedaan maken",
+            "redo": "Opnieuw"
+          },
+          "document": {
+            "download": "Downloaden",
+            "print": "Afdrukken"
+          },
+          "snapshot": {
+            "copy": "Kopiëren",
+            "save": "Afbeelding opslaan",
+            "clear": "Momentopname wissen"
+          },
+          "tool": {
+            "pointer": "Selecteren",
+            "pan": "Verschuiven",
+            "zoom": "Inzoomen op gebied",
+            "snapshot": "Momentopname",
+            "highlight": "Markeren",
+            "underline": "Onderstrepen",
+            "strikeout": "Doorhalen",
+            "squiggly": "Golflijn",
+            "insert-text": "Tekst invoegen",
+            "replace-text": "Tekst vervangen",
+            "ink": "Tekenen",
+            "ink-highlight": "Markeerstift",
+            "free-text": "Tekstvak",
+            "free-text-callout": "Toelichting",
+            "note": "Notitie",
+            "square": "Rechthoek",
+            "circle": "Ellips",
+            "line": "Lijn",
+            "polygon": "Veelhoek",
+            "polyline": "Polylijn",
+            "link": "Koppeling",
+            "stamp": "Stempel",
+            "attachment": "Bestand bijvoegen",
+            "redact": "Redigeren",
+            "distance": "Afstand",
+            "perimeter": "Omtrek",
+            "area": "Oppervlakte",
+            "calibrate": "Kalibreren",
+            "form-fill": "Formulier invullen",
+            "form-edit": "Formulier bewerken",
+            "form-text": "Tekstveld",
+            "form-checkbox": "Selectievakje",
+            "form-radio": "Keuzerondje",
+            "form-combobox": "Vervolgkeuzelijst",
+            "form-listbox": "Keuzelijst",
+            "form-signature": "Handtekeningveld",
+            "signer-signature": "Handtekeningveld",
+            "signer-name": "Naamveld",
+            "signer-email": "E-mailveld",
+            "signer-organization": "Organisatieveld",
+            "signer-organization-title": "Functieveld",
+            "signer-date-signed": "Veld voor de datum van ondertekening",
+            "signer-initials": "Veld voor initialen",
+            "form-image": "Afbeeldingsveld"
+          }
+        },
+        "form": {
+          "purposes": {
+            "name": "Naam",
+            "email": "E-mail",
+            "organization": "Organisatie",
+            "organization-title": "Functie",
+            "date-signed": "Datum van ondertekening",
+            "signature": "Handtekening",
+            "initials": "Initialen"
+          },
+          "hints": {
+            "date-signed": "Ingevuld wanneer u ondertekent"
+          },
+          "anyone": "Iedereen"
+        },
+        "outline": {
+          "untitled": "Naamloos"
+        }
+      }
+    }
+  },
+  {
+    "file": "plugins/i18n/core.json",
+    "kind": "function",
+    "index": 124,
+    "name": "embedpdf-strings-none",
+    "input": {
+      "name": "embedpdf-strings-none",
+      "fn": "embedpdfStringsFor",
+      "args": [
+        "xx"
+      ]
+    },
+    "inputSha256": "4e51f2259d2af41b0defe55c5be2f28ae495c493c15c7436be95fabd5f5de8e4",
+    "outcome": {
+      "returned": {
+        "$undefined": true
+      }
+    }
+  },
+  {
     "file": "plugins/i18n/plurals.json",
     "kind": "function",
     "index": 0,

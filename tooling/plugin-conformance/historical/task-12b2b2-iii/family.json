@@ -24,7 +24,7 @@
     {
       "file": "plugins/form-core-lifecycle.json",
       "name": "current-form-confirmation-refusal-and-permission",
-      "canonicalInputSha256": "6e4f2b401ff7efef693ec5d90cf8a443d012b48d566408756d909c203b48aebe",
+      "canonicalInputSha256": "1ff5cf4b2daf000973f8b9a9579000ba5dd7c389b5dc264a03382d97d5a7c107",
       "replacementFor": null,
       "reason": "Without annotation, a fill is predicted, confirmed once before resolution, then a refused fill leaves the confirmed value. A second document denies fill locally."
     }
@@ -42,7 +42,7 @@
         "name": "fieldKeyOf/object-number",
         "kind": "function",
         "fn": "fieldKeyOf",
-        "canonicalInputSha256": "8589d820e8b2ce1805857237f7384d19305e1a909207c3c5b1a9b5540d0d087f"
+        "canonicalInputSha256": "09f74e7b4ed0832788a5a3e3bc48f573db33a4fa6c0722de048470908eac812d"
       },
       "disposition": "current input migration",
       "reason": "Current typed input passed to the named shipping function",
@@ -60,7 +60,7 @@
         "name": "fieldKeyOf/fqn-when-direct",
         "kind": "function",
         "fn": "fieldKeyOf",
-        "canonicalInputSha256": "725d011740f8f8f0d73fa47e9677738cbdaed9e806bcbbb5ebe5454d81fed660"
+        "canonicalInputSha256": "615151fce1297b5e2a9bbe949ff6194260ea26a4eb4ee36f0edf910796263ab8"
       },
       "disposition": "current input migration",
       "reason": "Current typed input passed to the named shipping function",
@@ -78,7 +78,7 @@
         "name": "fieldKeyOf/negative-object-number",
         "kind": "function",
         "fn": "fieldKeyOf",
-        "canonicalInputSha256": "a9b59caf7d5b6e2308a1ff468df92494046b55c51a9824ef272c429b0815a10c"
+        "canonicalInputSha256": "4f902d8f416bf433f7aa32ea0e8b1b13d67e02c906b8b5a21e696d8f2f90d5bb"
       },
       "disposition": "current input migration",
       "reason": "Non-durable numbers are represented by current fqn refs",
@@ -114,7 +114,7 @@
         "name": "update/snapshot-indexes-keys-and-widgets",
         "kind": "function",
         "fn": "indexFields",
-        "canonicalInputSha256": "773aeb8e95c18a108ca22da44f6ba15b223c7a52b7ca1645001392f40849913b"
+        "canonicalInputSha256": "2d4fa496dc419cf70f2dd509fa5111ae9a9a458c04d66af44bf8d07760a733b3"
       },
       "disposition": "current shipping replacement",
       "reason": "Indexes current field refs and complete widget rows",
@@ -132,7 +132,7 @@
         "name": "update/snapshot-clears-writing-keeps-geom",
         "kind": "function",
         "fn": "indexLoadedFields",
-        "canonicalInputSha256": "c39e84c33ea071cdd3921238f4fdb48af9c94c45202be21fe8f98b8d82119f7c"
+        "canonicalInputSha256": "8e746089f834e9a7e5cc2b4c041efbcfac69eab315d3b1b28607a5c5081cb3f6"
       },
       "disposition": "current shipping replacement",
       "reason": "A load replaces pending values with confirmed fields and rows, advancing picture versions",
@@ -150,7 +150,7 @@
         "name": "update/snapshot-later-field-wins-a-shared-widget",
         "kind": "function",
         "fn": "indexFields",
-        "canonicalInputSha256": "dec25627b0e88d53a289becbaeae8f2547cc0873e38f4bff62dcc4afd26f1c81"
+        "canonicalInputSha256": "011948d8c497ce2480840dde82ef290facf6e0a17e0fae7b98a8d8b81352db4f"
       },
       "disposition": "current shipping replacement",
       "reason": "The later field owns the shared widget index",
@@ -168,7 +168,7 @@
         "name": "update/write-start",
         "kind": "function",
         "fn": "predictFormOp",
-        "canonicalInputSha256": "f8bdb7336137bd9619c41ba0b784328bba2ce0ebdad3bbaeefd4c4037addab68"
+        "canonicalInputSha256": "1027a737eda830e139f73106a0f3e6da9c8f87530e94cbd09f878275715c7552"
       },
       "disposition": "current shipping replacement",
       "reason": "A held change predicts its value instead of setting a writing flag",
@@ -186,7 +186,7 @@
         "name": "update/write-start-twice",
         "kind": "function",
         "fn": "predictFormOp",
-        "canonicalInputSha256": "18e810cdc47d327a9ccb48c209dc27e4a3569c676c7c6df9b6b65dd51b4e7bc8"
+        "canonicalInputSha256": "acdb21755fdb3b6b4d95e0a35dfb4c1cbe99e05557660ac1f6ce6646d31515e3"
       },
       "disposition": "current shipping replacement",
       "reason": "Later fills see earlier pending values",
@@ -204,7 +204,7 @@
         "name": "update/write-done-patches-and-reindexes",
         "kind": "function",
         "fn": "upsertFields",
-        "canonicalInputSha256": "de1bfcd6ad0e871c08b4543f2761f9cf3662245f44b5228cc93e22796d74c61d"
+        "canonicalInputSha256": "f8bdf23b81c445f6580d89b15fded022fb705bf6e7d8cb29af099e3c4d98aa76"
       },
       "disposition": "current shipping replacement",
       "reason": "Current confirmation reindexes changed widget refs",
@@ -222,7 +222,7 @@
         "name": "update/write-done-without-snapshot",
         "kind": "function",
         "fn": "upsertFields",
-        "canonicalInputSha256": "572e9466e4c3ee7194e23d68e7545ba8e371ae9d312331922d6d4fbcc3caea1e"
+        "canonicalInputSha256": "34788611686402bdceb86eb784cdc98e06b69c618d611028d1f465d4cc33237b"
       },
       "disposition": "current shipping replacement",
       "reason": "No snapshot means no field can be confirmed",
@@ -240,7 +240,7 @@
         "name": "update/write-done-unknown-key",
         "kind": "function",
         "fn": "predictFormOp",
-        "canonicalInputSha256": "797246803b06d9c1f4b97d1b02823dbc3984ffa08a085539faeb8487c882fbe2"
+        "canonicalInputSha256": "ebd4984a5316f7b7f33fb3ef6fdd38c1b8d96f27a8609dab89d4deecf2850f3f"
       },
       "disposition": "current shipping replacement",
       "reason": "A missing target leaves the current index unchanged; removed writeDone key messages are not rebuilt",
@@ -258,7 +258,7 @@
         "name": "update/write-done-past-the-end-pads-with-holes",
         "kind": "function",
         "fn": "fieldByKey",
-        "canonicalInputSha256": "cef722bb7827eedc72a1c0901dc7fe4a1761b3b962a12611963621a3b8ded942"
+        "canonicalInputSha256": "50ab852ee62caa066a088712e7fc1e0765f91957c8ce0b0ae7897049210d57e9"
       },
       "disposition": "current shipping replacement",
       "reason": "Explicit inconsistent-index negative: current lookup returns null instead of producing sparse fields",
@@ -276,7 +276,7 @@
         "name": "update/write-failed",
         "kind": "function",
         "fn": "undoLookOf",
-        "canonicalInputSha256": "d50692d6994b7d7e5ccbc78eb0270111d77a4017e08ce914d1dedcb8cdde607f"
+        "canonicalInputSha256": "0efa8d10889435897698c8f14bfccc455e88a9b5030416eaa83a5e3228de4781"
       },
       "disposition": "current shipping replacement",
       "reason": "Current undo prediction restores field and rows; live refusal rollback is independently tested",
@@ -294,7 +294,7 @@
         "name": "update/write-failed-not-writing",
         "kind": "function",
         "fn": "fieldsNamedBy",
-        "canonicalInputSha256": "e6ef32e19df0846da69c7d9175a084368dedccad3843564f09d7b20c9a14f75d"
+        "canonicalInputSha256": "277291d9bab2173c504b9fd17566bbabfeec14264540d50ee11603e5292b3aab"
       },
       "disposition": "current shipping replacement",
       "reason": "A missing field names no fill target",
@@ -312,7 +312,7 @@
         "name": "update/page-geom",
         "kind": "function",
         "fn": "upsertWidgets",
-        "canonicalInputSha256": "e759320e68ab8313ae3bbaa7a167134ccf4f4d32c76736af21f8844bbf0e060c"
+        "canonicalInputSha256": "e45ac00612840b77ac70ea14668d46fb9106605242e696bb05fb9469ad205511"
       },
       "disposition": "current shipping replacement",
       "reason": "Geometry is a complete widget row in the field mirror",
@@ -330,7 +330,7 @@
         "name": "update/page-geom-replaces-a-page",
         "kind": "function",
         "fn": "pageWidgetsOf",
-        "canonicalInputSha256": "e626a3cb569a4e7158cc70897670a92bbd2768f3bea2877a82d51ae580baf526"
+        "canonicalInputSha256": "e40b3011925026e2eec8861a32f2092163bdf4b955f35757beedf9a259f6250a"
       },
       "disposition": "current shipping replacement",
       "reason": "A fresh snapshot without rows replaces prior geometry",
@@ -348,7 +348,7 @@
         "name": "update/clear-geom-all",
         "kind": "function",
         "fn": "pageWidgetsOf",
-        "canonicalInputSha256": "9d240919964282943573a853081af1c23c2ab83f1ecec05ead9d60687f4e3e8f"
+        "canonicalInputSha256": "0b622f87ba92f44c43fa5f9ca6be66ce4ca1425d328a10651f2264b2902d3ae3"
       },
       "disposition": "current shipping replacement",
       "reason": "There is no independent geometry cache; rows own geometry",
@@ -366,7 +366,7 @@
         "name": "update/clear-geom-one-page",
         "kind": "function",
         "fn": "removeWidgets",
-        "canonicalInputSha256": "452f678e049596caa266ccf568d2eafcb674f4637dc47438003d67cc97028782"
+        "canonicalInputSha256": "9111d73532c71dadaa8686a031cc9662bddd291bada42620c652a3456c5da1e0"
       },
       "disposition": "current shipping replacement",
       "reason": "Remove only named widget rows; another page remains",
@@ -384,7 +384,7 @@
         "name": "update/clear-geom-absent-page",
         "kind": "function",
         "fn": "removeWidgets",
-        "canonicalInputSha256": "e25b18b9ad2509d20fdef2841e76e7acbbbdbdc7d353101373e6f43b41506ee1"
+        "canonicalInputSha256": "ccfd5a89392b6cb8a62fdaeb6f5896d65311990815ab539fc0a74f3201a31390"
       },
       "disposition": "current shipping replacement",
       "reason": "Removing absent rows preserves identity",
@@ -402,7 +402,7 @@
         "name": "fieldByKey/found",
         "kind": "function",
         "fn": "fieldByKey",
-        "canonicalInputSha256": "6c50f0d84ade95f5d990acae824d030dbd926a838ba2c47b33269e8625d161f3"
+        "canonicalInputSha256": "b229fa1e2d01eed102729c7862850203b033ec128b31183039928893390a0619"
       },
       "disposition": "current input migration",
       "reason": "Current typed input passed to the named shipping function",
@@ -420,7 +420,7 @@
         "name": "fieldByKey/fqn",
         "kind": "function",
         "fn": "fieldByKey",
-        "canonicalInputSha256": "10cd6587343b816d859807ecaa3fda1a202f483c1f9de17712b730cca88050ae"
+        "canonicalInputSha256": "a124971f98a41285ec9400b23faa1d3e5e44b7afe828b61121d7185a51c7212d"
       },
       "disposition": "current input migration",
       "reason": "Current typed input passed to the named shipping function",
@@ -438,7 +438,7 @@
         "name": "fieldByKey/unknown",
         "kind": "function",
         "fn": "fieldByKey",
-        "canonicalInputSha256": "410e57aee90433bd0b6d1eb5b24697f9f993c77a7f2a74ef6d642fab52ae061d"
+        "canonicalInputSha256": "410172ece5c209be67d81ecb1d71949b7f73f12ee24c0c8108267916fdcc27f6"
       },
       "disposition": "current input migration",
       "reason": "Current typed input passed to the named shipping function",
@@ -474,7 +474,7 @@
         "name": "fieldByKey/index-past-the-end",
         "kind": "function",
         "fn": "fieldByKey",
-        "canonicalInputSha256": "30505d9ec54069d69992bda9a0b05ac413b69b488b667cc8ca7239f7e3295b3c"
+        "canonicalInputSha256": "3548c819f3758fe2cdddec7ef5f48a89ee09ef8d641053fcbd5d132892964e4c"
       },
       "disposition": "current input migration",
       "reason": "Current typed input passed to the named shipping function",
@@ -492,7 +492,7 @@
         "name": "fieldForWidget/found",
         "kind": "function",
         "fn": "fieldForWidget",
-        "canonicalInputSha256": "f9abd3b353cf4f9d49f0df9a4891b11f5e94308c1c466d328ba02d6c3e8fc737"
+        "canonicalInputSha256": "5ab2c4544f5b7ef6a7a93ca6adeeb44a8ac53da8f8509cf1633cc7657735b8aa"
       },
       "disposition": "current input migration",
       "reason": "Current typed input passed to the named shipping function",
@@ -510,7 +510,7 @@
         "name": "fieldForWidget/direct-widget-is-not-indexed",
         "kind": "function",
         "fn": "fieldForWidget",
-        "canonicalInputSha256": "ea75f7da87bff782183a90ce5d52cee026771dd89010f2e2cf5a61a7e5b952fc"
+        "canonicalInputSha256": "27a824b35ff50a177387405103fd7680862303ceeca880723d57a4ddac7a4ff0"
       },
       "disposition": "current input migration",
       "reason": "Current typed input passed to the named shipping function",
@@ -528,7 +528,7 @@
         "name": "fieldForWidget/unknown",
         "kind": "function",
         "fn": "fieldForWidget",
-        "canonicalInputSha256": "7db5edac09e6ad001616919db395a500dff962420902ee66b5da2e18e6f0407c"
+        "canonicalInputSha256": "632f7ce200664d31465562bc3669889db95cddf022b4879f3c2fef15e9a3ead1"
       },
       "disposition": "current input migration",
       "reason": "Current typed input passed to the named shipping function",
@@ -546,7 +546,7 @@
         "name": "fieldForWidget/index-past-the-end",
         "kind": "function",
         "fn": "fieldForWidget",
-        "canonicalInputSha256": "24c52fafa9a5452dcdf91a6507b34cd4c82819846b1bd969ade93c904e94b45b"
+        "canonicalInputSha256": "fdb4ce66f918efb7a21d112cc1383219a1428ba3bdc45972936c52ab39399c87"
       },
       "disposition": "current input migration",
       "reason": "Current typed input passed to the named shipping function",
@@ -564,7 +564,7 @@
         "name": "projectWidget/text",
         "kind": "function",
         "fn": "projectWidget",
-        "canonicalInputSha256": "4655a61567bf680d590fefc7a6ea398bb9a1c2e93e8713b0a45b0bf445e096bd"
+        "canonicalInputSha256": "0c3907918b2d147aa0fbbd437b1d7b84108ed012e98afe6271bd6089fa0a6301"
       },
       "disposition": "current input migration",
       "reason": "Current typed input passed to the named shipping function",
@@ -582,7 +582,7 @@
         "name": "projectWidget/text-default-box",
         "kind": "function",
         "fn": "projectWidget",
-        "canonicalInputSha256": "7bdbe9f018fb7da8fc8af5395f91bdaa1e480dabcb5b3b784357d016e34774e3"
+        "canonicalInputSha256": "1be89e49a366cff2162bda869380af1e02c658b68205fc5fe9f8792a5998bc4f"
       },
       "disposition": "current input migration",
       "reason": "PageWidget is now mandatory; explicit default page-space box is recorded",
@@ -600,7 +600,7 @@
         "name": "projectWidget/text-flags",
         "kind": "function",
         "fn": "projectWidget",
-        "canonicalInputSha256": "c701b7bea1d6ac81a7e3d5389ce1b98ceb24c2af936dc7ca3dd68844f7ede28d"
+        "canonicalInputSha256": "6679a2cc8413b7ebdde8100272cf0a135205cf2ea2223bd51f288ae200722e76"
       },
       "disposition": "current input migration",
       "reason": "Current typed input passed to the named shipping function",
@@ -618,7 +618,7 @@
         "name": "projectWidget/read-only-is-disabled",
         "kind": "function",
         "fn": "projectWidget",
-        "canonicalInputSha256": "fc178276edf326fc100e1f85c0bad82588b26c1e1eb1710a9544fa225a614454"
+        "canonicalInputSha256": "b7af034b5b72bf15ac2b80e017bf5b1c36f842e36cb888274b827656ee96930a"
       },
       "disposition": "current input migration",
       "reason": "Current typed input passed to the named shipping function",
@@ -636,7 +636,7 @@
         "name": "projectWidget/writing-is-disabled",
         "kind": "function",
         "fn": "projectWidget",
-        "canonicalInputSha256": "1eb80a3a257861b60e448e66aa4d886bbf8c7745b786c5370c8531b7387ae0b2"
+        "canonicalInputSha256": "2c9d3806d3a209a38a2b2fe9709cf13102523cbea85c1380a091251f33deb033"
       },
       "disposition": "current input migration",
       "reason": "Current disable input is explicit fill permission; a pending write alone stays fillable, independently tested live",
@@ -654,7 +654,7 @@
         "name": "projectWidget/checkbox-on-state",
         "kind": "function",
         "fn": "projectWidget",
-        "canonicalInputSha256": "8665f5089d6b46c8722411d596502b0686eb23f00c29e192383cea66c3f667a6"
+        "canonicalInputSha256": "52287bdd5ef51155419c838afab61b8fc46dbdb81d4f051bd628a9d8b8e6ede0"
       },
       "disposition": "current input migration",
       "reason": "Current typed input passed to the named shipping function",
@@ -672,7 +672,7 @@
         "name": "projectWidget/checkbox-default-on-state",
         "kind": "function",
         "fn": "projectWidget",
-        "canonicalInputSha256": "8b604404df45bc87edd1d41ae3da3056d6c60b8e68187f7dba834d820d8ce27a"
+        "canonicalInputSha256": "ab10ee1e2642ea778e56b593b63f8e59a5f1687d241f0382c9125a4a8b061c2f"
       },
       "disposition": "current input migration",
       "reason": "Current typed input passed to the named shipping function",
@@ -690,7 +690,7 @@
         "name": "projectWidget/checkbox-unknown-widget",
         "kind": "function",
         "fn": "projectWidget",
-        "canonicalInputSha256": "7092c31d796008c09973203d14a1b20b7f39558dea8a8b3c3bb05f27ccb965eb"
+        "canonicalInputSha256": "053f4708083201d98454a883d9925b1a20d7bb7319ca0989058e15881bad8110"
       },
       "disposition": "current input migration",
       "reason": "Current typed input passed to the named shipping function",
@@ -708,7 +708,7 @@
         "name": "projectWidget/radio-checked",
         "kind": "function",
         "fn": "projectWidget",
-        "canonicalInputSha256": "29117c742c7c0352e1072b90e6df13c543c721f118eef2d2381e129f50f72f4d"
+        "canonicalInputSha256": "95536c0fcbade0677edc5611c26cc24c2befb351377214e674db4d696d2508b1"
       },
       "disposition": "current input migration",
       "reason": "Current typed input passed to the named shipping function",
@@ -726,7 +726,7 @@
         "name": "projectWidget/radio-unchecked",
         "kind": "function",
         "fn": "projectWidget",
-        "canonicalInputSha256": "8c35467354552eb5f8e923a4e644aa8a582b7b6b6410b43e3c4cad7def8b89b7"
+        "canonicalInputSha256": "7d6233ec246fd5b194111b6e29240b59f82d8bf97a4711aff4b78186c6393096"
       },
       "disposition": "current input migration",
       "reason": "Current typed input passed to the named shipping function",
@@ -744,7 +744,7 @@
         "name": "projectWidget/radio-bare-widget",
         "kind": "function",
         "fn": "projectWidget",
-        "canonicalInputSha256": "77260c2e081a584ebbb49f523319e8a960c39db2081fed6034687a0d05cc7629"
+        "canonicalInputSha256": "abcceea5647b738b25530c09bf5b093f082f4ed35df17fc0852e9eeb728f90b4"
       },
       "disposition": "current input migration",
       "reason": "Current typed input passed to the named shipping function",
@@ -762,7 +762,7 @@
         "name": "projectWidget/radio-unknown-widget",
         "kind": "function",
         "fn": "projectWidget",
-        "canonicalInputSha256": "6a281dbd62e8711c7b78462ace1386d0d836230b0d6161c4a38802c9a1bcab9a"
+        "canonicalInputSha256": "e5e15a81394884b7be630c6fcee17a2438c2df3573ae6dd11c015a925641f8bc"
       },
       "disposition": "current input migration",
       "reason": "Current typed input passed to the named shipping function",
@@ -780,7 +780,7 @@
         "name": "projectWidget/combobox",
         "kind": "function",
         "fn": "projectWidget",
-        "canonicalInputSha256": "ea769de0a4d866e08b632d46a15ffbe81ee26f9291e2ed5afe745f522e0cb89d"
+        "canonicalInputSha256": "4407f6f547256d41996347d7f6ecca10833db083049a9f430f0c05ad07df498d"
       },
       "disposition": "current input migration",
       "reason": "Current typed input passed to the named shipping function",
@@ -798,7 +798,7 @@
         "name": "projectWidget/combobox-empty",
         "kind": "function",
         "fn": "projectWidget",
-        "canonicalInputSha256": "d48e16714ee5fc49ebec7372856a49c5de626cfde2af747ab7326ac330175d08"
+        "canonicalInputSha256": "446d75df3478e4311834bb5854d940bea73e994a97e50f7a44b37e4aceeab3ef"
       },
       "disposition": "current input migration",
       "reason": "Current typed input passed to the named shipping function",
@@ -816,7 +816,7 @@
         "name": "projectWidget/listbox",
         "kind": "function",
         "fn": "projectWidget",
-        "canonicalInputSha256": "497015a5852bcb86ed92b4cb82234df9d5d1fa051c154309b34433619c4993cf"
+        "canonicalInputSha256": "98f20a425c4999480ed49233980007efa37cd7704a9093a3ca2befd11776d0b1"
       },
       "disposition": "current input migration",
       "reason": "Current typed input passed to the named shipping function",
@@ -834,7 +834,7 @@
         "name": "projectWidget/listbox-single",
         "kind": "function",
         "fn": "projectWidget",
-        "canonicalInputSha256": "c1327fa05f875ba3a837a7f0086803bbc270389f73791398b54bbfd1af79c57b"
+        "canonicalInputSha256": "5a160cafbb51dc031535e992f77e2187274ab78e15a5e2a98e142e2f29c2b18b"
       },
       "disposition": "current input migration",
       "reason": "Current typed input passed to the named shipping function",
@@ -852,7 +852,7 @@
         "name": "projectWidget/pushbutton",
         "kind": "function",
         "fn": "projectWidget",
-        "canonicalInputSha256": "7c3daf9aea0c4c4f717b0d713a66065fcde6a93b624f57d7b1d030064bca3e4e"
+        "canonicalInputSha256": "9b1b2121b2ed70f6d5d9a29e0cb85bc62ce111c9a81a67747e4399e4c7bc9edd"
       },
       "disposition": "current input migration",
       "reason": "Current typed input passed to the named shipping function",
@@ -870,7 +870,7 @@
         "name": "projectWidget/signature-has-no-control",
         "kind": "function",
         "fn": "projectWidget",
-        "canonicalInputSha256": "5fed6504ac9036b76374e14b3aa7577e8f9c29f17e648cf2f293eaa559e1ebd0"
+        "canonicalInputSha256": "ee818692de6e673355d8fb477af1504585bca7c6e79702fb9f0ebc8af74d9d40"
       },
       "disposition": "current input migration",
       "reason": "Current signatures have an explicit signature control and signed state",
@@ -888,7 +888,7 @@
         "name": "projectWidget/unknown-has-no-control",
         "kind": "function",
         "fn": "projectWidget",
-        "canonicalInputSha256": "07e4ff32d0a6a28cf7d54f916f66f9cdc50b6c7a091a3fa5ba6bdda2c8f135f3"
+        "canonicalInputSha256": "0fd253f6d922d79051ad0ab892ee03c2b957fffdc14c994b68d83cb5143af1de"
       },
       "disposition": "current input migration",
       "reason": "Current typed input passed to the named shipping function",
@@ -906,7 +906,7 @@
         "name": "projectWidget/fqn-key",
         "kind": "function",
         "fn": "projectWidget",
-        "canonicalInputSha256": "a6a913448f496426a6f93038c1e605a7d43c2084acb1066376a128141c68675a"
+        "canonicalInputSha256": "32324280c962ac854b50aa94d6a501786037d0ef7ea29f75cce52fe048631b8a"
       },
       "disposition": "current input migration",
       "reason": "Current typed input passed to the named shipping function",
@@ -924,7 +924,7 @@
         "name": "fillItems/page-with-geometry",
         "kind": "function",
         "fn": "fillItemsAllowed",
-        "canonicalInputSha256": "3688b87816e50a9c61b53977e3611f86dcfdff341721acbdee58ec65365f921c"
+        "canonicalInputSha256": "1b1f6f3ebc6d4c88351250cadfa35d783de6d846919f59e95cd880eb02d81313"
       },
       "disposition": "current shipping replacement",
       "reason": "Fixed allowed predicate; pending values and complete page widgets are explicit current arguments",
@@ -942,7 +942,7 @@
         "name": "fillItems/writing",
         "kind": "function",
         "fn": "fillItemsAllowed",
-        "canonicalInputSha256": "e3cea84944d115b7ae2d8f6dbf63793cb23922b4487c317a113ce53bfe52f269"
+        "canonicalInputSha256": "4b030111f285c8c79a3b8cfc278a2ba8917c69fad84ac67d76c993c62fccc69b"
       },
       "disposition": "current shipping replacement",
       "reason": "Fixed allowed predicate; pending values and complete page widgets are explicit current arguments",
@@ -960,7 +960,7 @@
         "name": "fillItems/page-without-geometry",
         "kind": "function",
         "fn": "fillItemsAllowed",
-        "canonicalInputSha256": "048c299561ef6b90a483356a0b31765894189bb3a8064e5d442165316db8449d"
+        "canonicalInputSha256": "c01a5001ab9a49216e333dfaa3bc8d402014b37f075f1ce7cb98df3764d1ea5d"
       },
       "disposition": "current shipping replacement",
       "reason": "Fixed allowed predicate; pending values and complete page widgets are explicit current arguments",
@@ -978,7 +978,7 @@
         "name": "fillItems/no-snapshot",
         "kind": "function",
         "fn": "fillItemsAllowed",
-        "canonicalInputSha256": "ac2222fdda3ae8676efa7aee5fe40b5f731ac6569b98407db185dec6954c710f"
+        "canonicalInputSha256": "7d6d0e0d4e350d1f27a8a94ccf95f5ae8d6ad0ac7a682c8750193edb48a3af93"
       },
       "disposition": "current shipping replacement",
       "reason": "Fixed allowed predicate; pending values and complete page widgets are explicit current arguments",
@@ -996,7 +996,7 @@
         "name": "fillItems/partial-geometry",
         "kind": "function",
         "fn": "fillItemsAllowed",
-        "canonicalInputSha256": "1ade4a6d4327cda8a807a133f88b2fe9b4b9dd583eeee047d2ad64b60a1ce902"
+        "canonicalInputSha256": "94efba51b68f183f77b27d8ad607731f75be6f6df614f8d743d6b49fb9d359a9"
       },
       "disposition": "current shipping replacement",
       "reason": "Fixed allowed predicate; pending values and complete page widgets are explicit current arguments",
@@ -1014,7 +1014,7 @@
         "name": "fillItemForWidget/with-geometry",
         "kind": "function",
         "fn": "widgetRowOf",
-        "canonicalInputSha256": "a2011dd09463b750f3cb71126364f317cb08cd05ec12d53177536859007b6565"
+        "canonicalInputSha256": "2c19cc1860a9b59f7a3f0d685145f8077a092053887c736fcf8b23259ceed1c9"
       },
       "disposition": "current shipping replacement",
       "reason": "Current row lookup replaces removed fused fillItemForWidget; projection is covered independently",
@@ -1032,7 +1032,7 @@
         "name": "fillItemForWidget/without-geometry",
         "kind": "function",
         "fn": "widgetRowOf",
-        "canonicalInputSha256": "c8aa5a3b7e435e21c2419b618a56bb77bd903e19df77f61b70bee330a76163b0"
+        "canonicalInputSha256": "2df44e8ee0ee439c151fbb1dcdd6e0f1af49fe9b0b313ac8b776fc7fb40e1f5f"
       },
       "disposition": "current shipping replacement",
       "reason": "Current row lookup replaces removed fused fillItemForWidget; projection is covered independently",
@@ -1050,7 +1050,7 @@
         "name": "fillItemForWidget/other-page-geometry",
         "kind": "function",
         "fn": "widgetRowOf",
-        "canonicalInputSha256": "1e45e38a5e9e0a40613a43412f506b2e88e55cfa0ded1db8dcfd2dec8bc4c0cb"
+        "canonicalInputSha256": "42d49e5b74c16811787c5cf1316cc71c5eca4c1ce92d7a0b6c02b07c00114080"
       },
       "disposition": "current shipping replacement",
       "reason": "Current row lookup replaces removed fused fillItemForWidget; projection is covered independently",
@@ -1068,7 +1068,7 @@
         "name": "fillItemForWidget/unknown",
         "kind": "function",
         "fn": "widgetRowOf",
-        "canonicalInputSha256": "be7b4f9dd684400706628e8c1687b777f31457d6555f52d3c8ef1f5226c5353b"
+        "canonicalInputSha256": "d9c079240e4d62494f564d0021ecd77694a01ae8ea185c17e18b303cf2b797db"
       },
       "disposition": "current shipping replacement",
       "reason": "Current row lookup replaces removed fused fillItemForWidget; projection is covered independently",
@@ -1086,7 +1086,7 @@
         "name": "fillItemForWidget/no-control",
         "kind": "function",
         "fn": "projectWidget",
-        "canonicalInputSha256": "eeb0fa827435579126a480b55023038e6f87c8c4bad51f3eb15e8c6612efa43e"
+        "canonicalInputSha256": "925ce43be9b4b8384656733b616be8b9fe4bf7f9fb4410849a335d3ef9c13c67"
       },
       "disposition": "current shipping replacement",
       "reason": "Signatures now project an explicit signature control",
@@ -1104,7 +1104,7 @@
         "name": "fillItemForWidget/index-without-the-widget",
         "kind": "function",
         "fn": "widgetRowOf",
-        "canonicalInputSha256": "a3947abe9fa556e22fccd5398af4678fcb71ea64c16aa53684485e4806452adf"
+        "canonicalInputSha256": "ddec850a0c3f9c4a00e1440bacddb94dda0c77ea29d2a94ed361e4004c46c779"
       },
       "disposition": "current shipping replacement",
       "reason": "Current row lookup replaces removed fused fillItemForWidget; projection is covered independently",
@@ -1122,7 +1122,7 @@
         "name": "fillItemForWidget/an-unplaced-widget-has-no-box",
         "kind": "function",
         "fn": "widgetRowOf",
-        "canonicalInputSha256": "d6dedef9b3f2dbd7b545a55691f97a143702b32e18b7bd39e3fe7a6f219cfce6"
+        "canonicalInputSha256": "b9e2408f0fc42139dd0b1237cbf4474c1e3f1f4325e459efb9f0eb0875a8dd09"
       },
       "disposition": "current shipping replacement",
       "reason": "Current row lookup replaces removed fused fillItemForWidget; projection is covered independently",
@@ -1140,7 +1140,7 @@
         "name": "projectWidget/signature-unsigned",
         "kind": "function",
         "fn": "projectWidget",
-        "canonicalInputSha256": "9995f80a4efac3e3dcc5ccf3d1c089b6a8e29df8467e9851347cc2e78033d5c4"
+        "canonicalInputSha256": "0d47ebf717c9a6a304eaeeb02697d1c8efaa938697436d1dfd844a6caffeea86"
       },
       "disposition": "current input migration",
       "reason": "Current signatures have an explicit signature control and signed state",
@@ -1158,7 +1158,7 @@
         "name": "projectWidget/signature-signed",
         "kind": "function",
         "fn": "projectWidget",
-        "canonicalInputSha256": "b6ec5a5150e3fe685f242842eede1a0414f4425a471494afd99bcd4339ded5f8"
+        "canonicalInputSha256": "04c3b35f03d6c6dbb41742617496f70f55a534eb41b54f37ac6c166b55f6c69d"
       },
       "disposition": "current input migration",
       "reason": "Current signatures have an explicit signature control and signed state",
@@ -1176,7 +1176,7 @@
         "name": "widgetAt/no-geometry-for-the-page",
         "kind": "function",
         "fn": "widgetAt",
-        "canonicalInputSha256": "6ee0d6e5cb62ab04f8760e888f14993a4149096eb1e4bb061185a8b2dd5f6672"
+        "canonicalInputSha256": "91b0a43e249586753bd18278c15a1569b3152b5e45f28414d1a13ab32fb9dc3b"
       },
       "disposition": "current input migration",
       "reason": "Current typed input passed to the named shipping function",
@@ -1194,7 +1194,7 @@
         "name": "widgetAt/nothing-under-the-point",
         "kind": "function",
         "fn": "widgetAt",
-        "canonicalInputSha256": "f31a7d1d367a8806413dfbdf7b3f7a9a125d4aa88f454658a1b690390743c882"
+        "canonicalInputSha256": "c0789097a9660508847ba1e594808db1bcdf0829b78ddf40baa710a21e724161"
       },
       "disposition": "current input migration",
       "reason": "Current typed input passed to the named shipping function",
@@ -1212,7 +1212,7 @@
         "name": "widgetAt/the-smallest-containing-box-wins",
         "kind": "function",
         "fn": "widgetAt",
-        "canonicalInputSha256": "2486b9c4ca9b7825b09932aadc2109ada43e1776ad51e668832a5d8ca4b085a9"
+        "canonicalInputSha256": "8f7170be33812690f90c9d9b328d2d2e5b89c772b6cdae5db036333c65373dd1"
       },
       "disposition": "current input migration",
       "reason": "Current typed input passed to the named shipping function",
@@ -1230,7 +1230,7 @@
         "name": "widgetAt/edges-are-inside",
         "kind": "function",
         "fn": "widgetAt",
-        "canonicalInputSha256": "bf8585ac3cbc496f43bf4b4bd02de079f22c9a92ab28f91f3bad9ecbb326fd79"
+        "canonicalInputSha256": "d67fa1bbd5b5bbb905cd0a28358abc1be7b92b6a8f710945fb0d59393df3d30b"
       },
       "disposition": "current input migration",
       "reason": "Current typed input passed to the named shipping function",
@@ -1248,7 +1248,7 @@
         "name": "widgetAt/a-box-without-a-field-is-skipped",
         "kind": "function",
         "fn": "widgetAt",
-        "canonicalInputSha256": "5cf23b0f55b2f788bd55255ef50baa84ff7a18f060aa9d2da3b0e295508e836a"
+        "canonicalInputSha256": "5f840d684d301fe80187a90d2598d3392f84c0f81d8bb914bc15851ca9329a6e"
       },
       "disposition": "current input migration",
       "reason": "Current typed input passed to the named shipping function",
@@ -1266,7 +1266,7 @@
         "name": "widgetAt/equal-areas-keep-the-lower-object-number",
         "kind": "function",
         "fn": "widgetAt",
-        "canonicalInputSha256": "12f530c8c7c78ab1352550a1b385f49d18dd8a7eaa59c07c32f0957c01543210"
+        "canonicalInputSha256": "90f156439918ff8bd0467aec1bd238d44baca7cdb48dc3ee6066a70dcd595e97"
       },
       "disposition": "current input migration",
       "reason": "Current typed input passed to the named shipping function",
@@ -1284,7 +1284,7 @@
         "name": "widgetAt/a-larger-box-later-loses",
         "kind": "function",
         "fn": "widgetAt",
-        "canonicalInputSha256": "4b8f89fc3c7184696e30fa24c9fdf265af4821458f62917850a7ddacbbd71458"
+        "canonicalInputSha256": "c4f70f279a5c2b1b416dacdfb4c3d12645bcebffbc6532e805fbd5b3ab7cdb1e"
       },
       "disposition": "current input migration",
       "reason": "Current typed input passed to the named shipping function",
@@ -1320,7 +1320,7 @@
         "name": "formReducer/set-model",
         "kind": "function",
         "fn": "indexFields",
-        "canonicalInputSha256": "014b71e3306b6710048f0593c3c22c7b30100cb2d1d554cc91c19452142c6f80"
+        "canonicalInputSha256": "6c0d6b00e83ac28bc8a4c066c3febbdb5607cbf96324edb4c086ff8212219431"
       },
       "disposition": "current shipping replacement",
       "reason": "Mirror indexing replaces removed SET_MODEL dispatch",
@@ -1338,7 +1338,7 @@
         "name": "formReducer/other-action-is-no-change",
         "kind": "function",
         "fn": "foldFormEvent",
-        "canonicalInputSha256": "4130063936d8383b5b6d0d44ea89f36230fb63ee12505dd93494438eed8218d7"
+        "canonicalInputSha256": "ce069a28dae0d239e63c1814916a88755b316f264bbd74ea4e6e54e4e9e20a4f"
       },
       "disposition": "current shipping replacement",
       "reason": "An unrelated confirmed event leaves the index identity unchanged",
@@ -1356,7 +1356,7 @@
         "name": "formReducer/set-status",
         "kind": "scenario",
         "fn": null,
-        "canonicalInputSha256": "b8c49399b0be0cb51ae157e239e5eaec6a363f1253df1fac884c6cbb0845305e"
+        "canonicalInputSha256": "e9b1846df8996f5bb26d8e8ebde5643802c329329c3aa3c016ad067ed8f62ac6"
       },
       "disposition": "current shipping replacement",
       "reason": "The real fields mirror is loading before its deferred list answers, then ready; no session SET_STATUS exists.",
@@ -1374,7 +1374,7 @@
         "name": "formReducer/set-status-unchanged-is-no-change",
         "kind": "scenario",
         "fn": null,
-        "canonicalInputSha256": "29422b413bebc403b60f85592312c5e0313097492267324d8ba436ab9c2fa4bc"
+        "canonicalInputSha256": "d0f2a4df18d4bab2f878e65a735cc304fd48ec3a126389e6b2bb73621f8e9a62"
       },
       "disposition": "current shipping replacement",
       "reason": "A ready read stays ready across a refresh with identical fields; the empty session state emits no changes.",
@@ -1500,7 +1500,7 @@
         "name": "resolveFieldSelection/null-selects-all",
         "kind": "function",
         "fn": "resolveFieldSelection",
-        "canonicalInputSha256": "26c38d7fdd07134d2cdb794433c01e5b185233eb0a87f4eb757136c0f60f0db0"
+        "canonicalInputSha256": "1ee677891bb5d15b623217ef7b735817e7aabdd26dc195228f536aa6a9867d73"
       },
       "disposition": "current input migration",
       "reason": "Current typed input passed to the named shipping function",
@@ -1518,7 +1518,7 @@
         "name": "resolveFieldSelection/null-ignores-exclude",
         "kind": "function",
         "fn": "resolveFieldSelection",
-        "canonicalInputSha256": "ed8a883cfb21c39b5347702d9750f46d95d70406836b2d56345153cab54b68f1"
+        "canonicalInputSha256": "91ade4f27d45cf32ac91d56f41dc7ac423aae884d4e2ca0fbf899a66132bc3b3"
       },
       "disposition": "current input migration",
       "reason": "Current typed input passed to the named shipping function",
@@ -1536,7 +1536,7 @@
         "name": "resolveFieldSelection/empty-include-selects-nothing",
         "kind": "function",
         "fn": "resolveFieldSelection",
-        "canonicalInputSha256": "86f58355122f38303efe1d643e14b08d58af98f338531ce61e3129b772a8fd37"
+        "canonicalInputSha256": "b1e1659dd3fd3650bb0a9bef7da98461917e9d26e4905dee3e98686f698c3daa"
       },
       "disposition": "current input migration",
       "reason": "Current typed input passed to the named shipping function",
@@ -1554,7 +1554,7 @@
         "name": "resolveFieldSelection/empty-exclude-selects-all",
         "kind": "function",
         "fn": "resolveFieldSelection",
-        "canonicalInputSha256": "a215b0a922ff3f0792cbb3417382b5c7f105ad032858ad778f2c93c8eef8abad"
+        "canonicalInputSha256": "4e78c1ab839f515a2b9ecbf6ede0c267200ca4d508a61f224b5140077fde8ea2"
       },
       "disposition": "current input migration",
       "reason": "Current typed input passed to the named shipping function",
@@ -1572,7 +1572,7 @@
         "name": "resolveFieldSelection/a-parent-name-selects-descendants",
         "kind": "function",
         "fn": "resolveFieldSelection",
-        "canonicalInputSha256": "b257ffa37a23e13ad69d4c42de511f00e191eac7ba1421525ecb2ce0134dc7d3"
+        "canonicalInputSha256": "b8514d29fbdd2c1f5e4ac6a4c54320d631f89f9b64c156c75e0df820ece17fa0"
       },
       "disposition": "current input migration",
       "reason": "Current typed input passed to the named shipping function",
@@ -1590,7 +1590,7 @@
         "name": "resolveFieldSelection/exact-name",
         "kind": "function",
         "fn": "resolveFieldSelection",
-        "canonicalInputSha256": "982616cd17d6980d4794930dbeffeb6113cfa4701f5789ab53868705825b38fb"
+        "canonicalInputSha256": "a5d675a06f85be23e5d660bc4b7ef26d768586997535bc59f36a9bd74127cbeb"
       },
       "disposition": "current input migration",
       "reason": "Current typed input passed to the named shipping function",
@@ -1608,7 +1608,7 @@
         "name": "resolveFieldSelection/exclude-a-subtree",
         "kind": "function",
         "fn": "resolveFieldSelection",
-        "canonicalInputSha256": "8b069cee128fd8ccc581adaf85f3d229ceb871146670410b1542979884f7de7a"
+        "canonicalInputSha256": "fba5eacfe9e0297e3dabb8ae216c7cb8fb8b61dff5dfa63c4f2d87b4aff80b6c"
       },
       "disposition": "current input migration",
       "reason": "Current typed input passed to the named shipping function",
@@ -1626,7 +1626,7 @@
         "name": "resolveFieldSelection/object-number",
         "kind": "function",
         "fn": "resolveFieldSelection",
-        "canonicalInputSha256": "c0602266e69a16de1cfdd0365f4040a5d32e426dd20ca735eb5c1c4f46767c31"
+        "canonicalInputSha256": "3a9e5272cb151386a0bf2532089e530f5f049d54d42a614541970cc1e54be466"
       },
       "disposition": "current input migration",
       "reason": "Current typed input passed to the named shipping function",
@@ -1644,7 +1644,7 @@
         "name": "resolveFieldSelection/object-number-never-matches-an-fqn-ref",
         "kind": "function",
         "fn": "resolveFieldSelection",
-        "canonicalInputSha256": "0fb3a4da78b320144f41f6e4b40a3db29bac0fe8c3cbbe087f18721bb5905284"
+        "canonicalInputSha256": "a3775bbd6c28afa14119f4b5a09608acf2be6d0c744d67019e17d4c3c534fedc"
       },
       "disposition": "current input migration",
       "reason": "Current typed input passed to the named shipping function",
@@ -1662,7 +1662,7 @@
         "name": "resolveFieldSelection/a-numberless-target-finds-a-numberless-ref",
         "kind": "function",
         "fn": "resolveFieldSelection",
-        "canonicalInputSha256": "c5fb0463376c379b8eadeb8abe5f31cc3121bc07516c6690d8a759caaaa3cd09"
+        "canonicalInputSha256": "116826856adbfd95f127a96a36e7f4e2b03c28f817247f2866aa9a1a93dc95af"
       },
       "disposition": "current input migration",
       "reason": "Deliberate missing objectNumber on both field ref and target: current predicate compares undefined; normal records remain valid",
@@ -1680,7 +1680,7 @@
         "name": "resolveFieldSelection/mixed-targets",
         "kind": "function",
         "fn": "resolveFieldSelection",
-        "canonicalInputSha256": "ef1b262a9c470484229de27d63734551db5c402dfc8451ec4f9051071b08b636"
+        "canonicalInputSha256": "a61937bb404cc5b7901662a6316024e6dab139f179ba4ca438d3f02280ec39fb"
       },
       "disposition": "current input migration",
       "reason": "Deliberate unknown target discriminant is ignored; valid name and number still select",
@@ -1698,7 +1698,7 @@
         "name": "buildSubmitEntries/fields-absent-silently-drops-ineligible",
         "kind": "function",
         "fn": "buildSubmitEntries",
-        "canonicalInputSha256": "fb5e7f0a7a5166e3c1f5fec1b838607598c6ecce6830c7558003c3393bac6768"
+        "canonicalInputSha256": "c92d690ea9ae38e074fb71a2f0edbd3ee77601158a7f83483987b3a84d22c0fd"
       },
       "disposition": "current input migration",
       "reason": "Current typed input passed to the named shipping function",
@@ -1716,7 +1716,7 @@
         "name": "buildSubmitEntries/explicit-no-export-is-diagnosed",
         "kind": "function",
         "fn": "buildSubmitEntries",
-        "canonicalInputSha256": "732c7bcefad3a608e94ff7a9921ecab480208f5b88564346a395cc60132fda9a"
+        "canonicalInputSha256": "a43320704a6c5aa2b9c407aba9fb62f0e8affe8afad5046debbc1ff632ef87e9"
       },
       "disposition": "current input migration",
       "reason": "Current typed input passed to the named shipping function",
@@ -1734,7 +1734,7 @@
         "name": "buildSubmitEntries/explicit-button-and-signature-are-diagnosed",
         "kind": "function",
         "fn": "buildSubmitEntries",
-        "canonicalInputSha256": "44f2efc5f4da77d3e6cdbbcdcae2e1b174309c7098051f4f2e52e8fc9115fbc1"
+        "canonicalInputSha256": "bd874cec3766902b2c4665461f94223086fc7d9a4c670bb4cb8b53975515c4b1"
       },
       "disposition": "current input migration",
       "reason": "Current typed input passed to the named shipping function",
@@ -1752,7 +1752,7 @@
         "name": "buildSubmitEntries/exclude-mode-is-never-explicit",
         "kind": "function",
         "fn": "buildSubmitEntries",
-        "canonicalInputSha256": "af0a1898b65c48018656c4bc6fa4241ea49dfe35eae33ca14412bbc328f95275"
+        "canonicalInputSha256": "62d51748a5b25bab2908e428831fe4848cbcc261b1c206d7595a70e7a29412bc"
       },
       "disposition": "current input migration",
       "reason": "Current typed input passed to the named shipping function",
@@ -1770,7 +1770,7 @@
         "name": "buildSubmitEntries/unsupported-value-shape-is-always-diagnosed",
         "kind": "function",
         "fn": "buildSubmitEntries",
-        "canonicalInputSha256": "c050f3f4ca0e2679dd1b938f7de8bceae988f593c93c05703803de96f848ae7b"
+        "canonicalInputSha256": "3ca57f177c9ee1ff3c60747e1fcece9d6a4c856eb6b2c26227bd853188e213c9"
       },
       "disposition": "current input migration",
       "reason": "Current typed input passed to the named shipping function",
@@ -1788,7 +1788,7 @@
         "name": "buildSubmitEntries/unknown-value-kind-is-diagnosed",
         "kind": "function",
         "fn": "buildSubmitEntries",
-        "canonicalInputSha256": "a1ec2f34b2c4686b3d9e2fb9af95300a86068d60e646096d3f34cacb52878879"
+        "canonicalInputSha256": "90eb7966161a32b5b792a7e0817a359d49a25fdc5462b2ff8ec13e0ffd3603f2"
       },
       "disposition": "current input migration",
       "reason": "Deliberate unknown /V discriminant is diagnosed and skipped without throwing",
@@ -1806,7 +1806,7 @@
         "name": "buildSubmitEntries/valueless-skipped-by-default",
         "kind": "function",
         "fn": "buildSubmitEntries",
-        "canonicalInputSha256": "9b85e5f8312b5575f76a626e19c3f867c2acbc5b5ce20ee716c0dd7d93ac99eb"
+        "canonicalInputSha256": "2699072de03959dff5ac31a63c2ff19ab5a4b7d77163ad68fa28a78aa05e85e3"
       },
       "disposition": "current input migration",
       "reason": "Current typed input passed to the named shipping function",
@@ -1824,7 +1824,7 @@
         "name": "buildSubmitEntries/valueless-name-only-when-included",
         "kind": "function",
         "fn": "buildSubmitEntries",
-        "canonicalInputSha256": "0c99339fc3962193429ff5d2a7b1a9a2e28940f0ac90d128ccb16d78b98838fe"
+        "canonicalInputSha256": "d8dfd381ad0937a4c1ccac01f5d32adad3b9c071e89345a2895710f19e6d01d4"
       },
       "disposition": "current input migration",
       "reason": "Current typed input passed to the named shipping function",
@@ -1842,7 +1842,7 @@
         "name": "buildSubmitEntries/descendants-and-arrays",
         "kind": "function",
         "fn": "buildSubmitEntries",
-        "canonicalInputSha256": "001a5376ac4e4453279a71fae2757323bd42b2f1bba898af28c24870ee5c89f4"
+        "canonicalInputSha256": "cc1e4309b327842d43f0751db6d93cf2374fd2f78745a1d2b1af4929a64afdc9"
       },
       "disposition": "current input migration",
       "reason": "Current typed input passed to the named shipping function",
@@ -1858,7 +1858,7 @@
       "after": {
         "file": "plugins/form-fill.json",
         "name": "hydrates-on-open",
-        "canonicalInputSha256": "9fedd2cbdcc37390e6cabb26c72f29e453e8c1be6060a3ab72b0b23adbdd0fcc",
+        "canonicalInputSha256": "3efe552c551442aa79576cda0225fdc3f209777258f35ad7a8a4045f0915cdca",
         "intent": "One deferred complete snapshot; reads and widget joins are empty until it lands. Authority is per field."
       },
       "disposition": "current-shipping-replacement",
@@ -1881,7 +1881,7 @@
       "after": {
         "file": "plugins/form-fill.json",
         "name": "no-read-grant-never-lists",
-        "canonicalInputSha256": "6b42566b6cd9ab41cc0af79384784ec9b5469e41d8b0831dbf8dd393c3a63c21",
+        "canonicalInputSha256": "2bcf0fb635e6bc1f804d42f28bdddbd9522c33d51cab882a7f8b369583aca8bc",
         "intent": "The readable mirror stays forbidden and never calls forms.list, including refresh."
       },
       "disposition": "current-shipping-replacement",
@@ -1903,7 +1903,7 @@
       "after": {
         "file": "plugins/form-fill.json",
         "name": "refresh-coalesces-and-forces",
-        "canonicalInputSha256": "c1c734a03297a47e54bff102b5a067d18eb23c9e7dd231da4776edfa702cc51e",
+        "canonicalInputSha256": "c2595acfa49d77dbcdc83bb5c0b488b9b51e942625ef600f5f432917bacc4099",
         "intent": "Current mirror coalesces concurrent refreshes; a subsequent explicit refresh starts a fresh load. No force flag."
       },
       "disposition": "current-shipping-replacement",
@@ -1923,7 +1923,7 @@
       "after": {
         "file": "plugins/form-fill.json",
         "name": "a-failed-load-warns",
-        "canonicalInputSha256": "cf06e89b546333121ef5a7c50558828239189a5247f41d9ea7e32b61499b5e34",
+        "canonicalInputSha256": "4d17fa597e2def17eaaaf7f78c3f5a7f8652d971a4f847d6b273546ebfba9624",
         "intent": "Current mirror exposes a failed read through error status, without console or kernel reports; refresh recovers."
       },
       "disposition": "current-shipping-replacement",
@@ -1943,7 +1943,7 @@
       "after": {
         "file": "plugins/form-fill.json",
         "name": "widget-geometry-loads-once-per-page",
-        "canonicalInputSha256": "27b1ca47182e9186b404ab8dce38a4a91fd9bfda61c84f2270be3ecf1a5ee4f4",
+        "canonicalInputSha256": "4864f4a6817effdbc734ff092782944e0814db40e90c21e6074f7f80af5e36fe",
         "intent": "Complete page-space widget rows arrive with the one form snapshot. ensureLoaded shares that load; no annotation geometry read exists."
       },
       "disposition": "current-shipping-replacement",
@@ -1963,7 +1963,7 @@
       "after": {
         "file": "plugins/form-fill.json",
         "name": "a-failed-geometry-read-can-retry",
-        "canonicalInputSha256": "7c64f291eed65e3d0023a7ffd654437516b45791ef15f7bc3f0f8c4f36fa3496",
+        "canonicalInputSha256": "a2b0224d757b3bc48864e79d028e23f6a3ecaa985c6e51a5956b99ef43def0e1",
         "intent": "Geometry is part of the fields load now; a refused snapshot reports once and explicit refresh retries the full current snapshot."
       },
       "disposition": "current-shipping-replacement",
@@ -1983,7 +1983,7 @@
       "after": {
         "file": "plugins/form-fill.json",
         "name": "fill-authority-fuses-into-disabled",
-        "canonicalInputSha256": "a7ea7870987b6c2fe96e5fd6f9bfb8bc6fa423a0310de25027542202e2f6b222",
+        "canonicalInputSha256": "05f6535deb0a371dc9fb7e8665f2697df38cdf29ed0d0dbc41fa0852b58f4f70",
         "intent": "Per-field fill authority and readOnly determine disabled; ordinary and readonly widgets are independently projected in two sessions."
       },
       "disposition": "current-shipping-replacement",
@@ -2003,7 +2003,7 @@
       "after": {
         "file": "plugins/form-fill.json",
         "name": "typed-writes",
-        "canonicalInputSha256": "d14eda32184c4256b785ada9a5ca88f8ceb9e1265a04e165ac926c9d4c64c8f7",
+        "canonicalInputSha256": "e22a43f52862b0157fdf5e5f3ac031d6b07fbc6748704cca562c579146fde306",
         "intent": "Current family writes use value/checked/selectedValues and current refs; null clears a checkbox via its value vocabulary."
       },
       "disposition": "current-shipping-replacement",
@@ -2023,7 +2023,7 @@
       "after": {
         "file": "plugins/form-fill.json",
         "name": "writes-serialize",
-        "canonicalInputSha256": "ae748d5658b2d69fdbe615f518056ff55055f115db5160d2e7c8aa8cc9bc943d",
+        "canonicalInputSha256": "21984cd71bf471bf63d30048c58a5e48d5ad1de943dbc7eea3e1c21ce95ecdb8",
         "intent": "Current fills send in order without waiting for prior answers; pending reads see the later fill until both confirmations land."
       },
       "disposition": "current-shipping-replacement",
@@ -2043,7 +2043,7 @@
       "after": {
         "file": "plugins/form-fill.json",
         "name": "a-failed-write-reverts",
-        "canonicalInputSha256": "396e9822453f8503450dfd93e9b7959bcdd76edb26d533b1f99a6b057ce33fb9",
+        "canonicalInputSha256": "1b74cf69089dd6f5a944b2c4aaa425856a78a9b0313d2b669a31bbdb81236e27",
         "intent": "An engine refusal rolls back the pending value and rejects; the next fill confirms normally."
       },
       "disposition": "current-shipping-replacement",
@@ -2063,7 +2063,7 @@
       "after": {
         "file": "plugins/form-fill.json",
         "name": "the-write-gate",
-        "canonicalInputSha256": "5fdc6b31039c8e1981d6a7a6b75bca0456e7a9088f8b69bda19ffeaaeb21e2a7",
+        "canonicalInputSha256": "44c491ec5378ea53d820fde4c5ddc38a5a15705381c576efe32e300ab30eec37",
         "intent": "Known fields denied fill reject value/checkbox/choice/reset locally before any apply."
       },
       "disposition": "current-shipping-replacement",
@@ -2084,7 +2084,7 @@
       "after": {
         "file": "plugins/form-fill.json",
         "name": "commit-value-without-scripting",
-        "canonicalInputSha256": "049f203cfea6fb990edc88b703daf833e7e4046d218dec6a5cebc1bb05ef94d9",
+        "canonicalInputSha256": "610b1ce21de93fa407d95fd7ada6da106ee4084cfff6599d65ad92597b14cf19",
         "intent": "The public validated setValue replaces commitValue: applied or unchanged comes from result.meta.undoable; a named engine refusal rejects."
       },
       "disposition": "current-shipping-replacement",
@@ -2104,7 +2104,7 @@
       "after": {
         "file": "plugins/form-fill.json",
         "name": "reset-rides-the-batch",
-        "canonicalInputSha256": "36df1791289ea31a1206b6ec2fbe7d448ffce7c0f8f70afec5f8b540c7e53e45",
+        "canonicalInputSha256": "2d41b35d001a2aa37d3c0cff5c6e94e87fdb4f3889d304df34e51b0944275375",
         "intent": "Current reset is one forms.reset ChangeOp and confirmed value facts, with no re-read. Unknown refs select nothing."
       },
       "disposition": "current-shipping-replacement",
@@ -2124,7 +2124,7 @@
       "after": {
         "file": "plugins/form-fill.json",
         "name": "a-failed-reset-batch-rejects",
-        "canonicalInputSha256": "539ced18f8cf41388fcaa842a9448eb5576d31b04cd647f911776d8b36ba0d49",
+        "canonicalInputSha256": "054985d31d63cf17c2ebcc1296c97fee6feefdb355e383ebc39bd97006dee8f4",
         "intent": "Current resets are atomic apply changes; exact named engine refusals reject without stale per-entry batch statuses."
       },
       "disposition": "current-shipping-replacement",
@@ -2144,7 +2144,7 @@
       "after": {
         "file": "plugins/form-fill.json",
         "name": "reset-without-the-batch",
-        "canonicalInputSha256": "b44220aaf224ec90fbab334cad71ba4f332844b8e7fd4e27cb70e8aa3b3444b9",
+        "canonicalInputSha256": "efcd9497c22e20ce9799115128df8ec1a4ed56b63d672362f6bff7e5ad8242c9",
         "intent": "Removed applyEffects/reset fallback is replaced by the sole current change queue; successful and refused reset preserve defaults/rollback."
       },
       "disposition": "current-shipping-replacement",
@@ -2164,7 +2164,7 @@
       "after": {
         "file": "plugins/form-fill.json",
         "name": "set-value-passthrough",
-        "canonicalInputSha256": "c2f9f863f1b47f53878a2713d70c2e526a82f9272195649739106d0b1f9f6e71",
+        "canonicalInputSha256": "239cf0081b59d2b3f6d24bb92429c9cdec7e10ed89c461b7e873c2d5be0593c1",
         "intent": "Current setValue returns the confirmed field and status; the next refused value leaves it intact."
       },
       "disposition": "current-shipping-replacement",
@@ -2184,7 +2184,7 @@
       "after": {
         "file": "plugins/form-fill.json",
         "name": "interchange",
-        "canonicalInputSha256": "3c6533c78681cebe43f2bd6e52fb757b2ff33c9ce6770de032e7ca5f19e5e31d",
+        "canonicalInputSha256": "26433aac3a641f0bdf61bdc2bedbea23d985381a2b68fa8dc0a708cbfe3eb20c",
         "intent": "Current bundles replace FDF/XFDF data doors; export/import/repair use current direct engine services and exact refusals."
       },
       "disposition": "current-shipping-replacement",
@@ -2205,7 +2205,7 @@
       "after": {
         "file": "plugins/form-fill.json",
         "name": "the-twins",
-        "canonicalInputSha256": "dcc88078ca53c0425d36a722642509a20efab3482b75abb5b8cddf68e6b6b32b",
+        "canonicalInputSha256": "d6ac4af6a9735f522896fc066ae47d1686bc06928affe186b5e1a2577781d7e1",
         "intent": "Read/design grants and per-field fill authority are independently exposed by the current twins."
       },
       "disposition": "current-shipping-replacement",
@@ -2225,7 +2225,7 @@
       "after": {
         "file": "plugins/form-fill.json",
         "name": "the-effect-folds-foreign-events",
-        "canonicalInputSha256": "1ef47b89dfa37f8206d0364cee89bb88c06b74f5c5eb6300869246fd35bdd771",
+        "canonicalInputSha256": "9dc7c6533a243377f22b9a7d7975e5bfb77fc3daa66344d311c7832d824d658c",
         "intent": "Current remote and local facts fold directly without reads; deletion removes the field/rows. Desynchronization reloads the complete form."
       },
       "disposition": "current-shipping-replacement",
@@ -2246,7 +2246,7 @@
       "after": {
         "file": "plugins/form-fill.json",
         "name": "the-effect-refresh-is-latched",
-        "canonicalInputSha256": "5c0dda43401b3719c069e5bc56feae87f4a6a749cd11aa28d343319df9b70779",
+        "canonicalInputSha256": "e86df2e00eee2d99367f80fec41df4458939eaf577527a57bc0da3609fe00946",
         "intent": "While refresh is in flight current mirrors buffer facts, then replay them over the loaded snapshot. The last buffered fact wins, and later facts fold normally."
       },
       "disposition": "current-shipping-replacement",
@@ -2266,7 +2266,7 @@
       "after": {
         "file": "plugins/form-fill.json",
         "name": "a-reset-action-without-a-batch-door",
-        "canonicalInputSha256": "022604772fd4761d9433cfc06456734b4b101973c7f422feac2988fc3255a81c",
+        "canonicalInputSha256": "07778d5a5af03b8d95eedcd3e18b400921d15d61f68b268d03a80d7b22b72837",
         "intent": "The host reset action uses the same current forms.reset operation without an actions plugin or any removed batch API."
       },
       "disposition": "current-shipping-replacement",
@@ -2289,7 +2289,7 @@
       "after": {
         "file": "plugins/form-fill.json",
         "name": "close-unsubscribes",
-        "canonicalInputSha256": "72d5451635d715a63e9e65f8bda1d0ce6157a4fdb62cb1708adf701c8aac40fa",
+        "canonicalInputSha256": "284238b80a56d36b2802d293652e33c87f0c29afd6b70c0968a5a96208071591",
         "intent": "Closing releases the form instance, its mirrors and hooks; reopening constructs a fresh model."
       },
       "disposition": "current-shipping-replacement",
@@ -2309,7 +2309,7 @@
       "after": {
         "file": "plugins/form-fill.json",
         "name": "geometry-on-an-offset-crop",
-        "canonicalInputSha256": "ee6934c9d439e4bd4809f444fec43d203388308cc4efaaa21f384a28c9219dae",
+        "canonicalInputSha256": "a85e5cc574e0dd742539c53958e2ae627c71848904a195cd25fddd73f380637a",
         "intent": "Current widget rows already carry crop-relative page coordinates, including fractional dimensions; reads preserve them."
       },
       "disposition": "current-shipping-replacement",
@@ -2329,7 +2329,7 @@
       "after": {
         "file": "plugins/form-fill.json",
         "name": "reads-over-the-snapshot",
-        "canonicalInputSha256": "de03d48ad1335d7844e0ed2c847844ebda9a5f40cba01c1ab6d0817cbceae37f",
+        "canonicalInputSha256": "977215e5adc870cb211770f87fdcb88b22ae5f65e370546a7a58f999c1b774e4",
         "intent": "Current list filters, values, widget addresses and exportValues read complete flat field records and page rows; unplaced widgets are absent."
       },
       "disposition": "current-shipping-replacement",
@@ -2353,7 +2353,7 @@
       "after": {
         "file": "plugins/form-fill.json",
         "name": "status-without-read-and-after-a-failed-load",
-        "canonicalInputSha256": "fa7d41f5851a0bab542166f9a4c5d35447fef1d0184f51f19486ecd021da7b54",
+        "canonicalInputSha256": "8698dac90543dce5ef50258c56bcbcb50b8e0b8d807d059d99235003ad2f2711",
         "intent": "The current mirror returns forbidden without read permission and error after a named load refusal."
       },
       "disposition": "current-shipping-replacement",
@@ -2372,7 +2372,7 @@
       "after": {
         "file": "plugins/form-fill.json",
         "name": "batch-writes",
-        "canonicalInputSha256": "cae6ca13b1eab55166207f26225cb263f30d0fac3918d300e4b151503db405c0",
+        "canonicalInputSha256": "24c522b134bf20982a9238e3bb758979898451ec66193c5d291ab3914e65ac3a",
         "intent": "Current batch accepts well-typed fields and reports unknown refs independently; plain import skips missing, forbidden and incompatible values. Accepted fields share one apply."
       },
       "disposition": "current-shipping-replacement",
@@ -2392,7 +2392,7 @@
       "after": {
         "file": "plugins/form-fill.json",
         "name": "values-keyed-by-integer-like-names",
-        "canonicalInputSha256": "a429b17bda6d29cd0a8416823229490fc6d34b60a4f2f949b38db4cfdecc7131",
+        "canonicalInputSha256": "d8a3f212159305a995da99de90014b439ee3f4d564b1a77d5b3860e78c479f83",
         "intent": "Plain import/export follow JavaScript integer-like property ordering; the actual apply operation order records that ordering."
       },
       "disposition": "current-shipping-replacement",
@@ -2412,7 +2412,7 @@
       "after": {
         "file": "plugins/form-fill.json",
         "name": "reset-all",
-        "canonicalInputSha256": "0a126f8a9f8b11e95bdb2dd34f68f416059d69fa62e445ced09b2215e1bac6ef",
+        "canonicalInputSha256": "d417ab143a302052b6d6c7ee1eb720df2a430f96a87b6106d0d13787c5aa5125",
         "intent": "Current reset() selects every fillable resettable field, or explicit refs. Host action exclusion preserves ISO target selection; empty include selects none."
       },
       "disposition": "current-shipping-replacement",
@@ -2435,7 +2435,7 @@
       "after": {
         "file": "plugins/form-fill.json",
         "name": "reset-all-failures",
-        "canonicalInputSha256": "fc025d985b7ee7589077a9c52a2a34ba3870ef75b8ed2bd455205d9f8b38a303",
+        "canonicalInputSha256": "af36a1489172154d3154f85e0b464f725b13ec9a8133731c96fcb20369ff5e3a",
         "intent": "Explicit denied reset rejects locally; reset waits for the snapshot. Current atomic engine refusal rejects the entire change and the next reset succeeds."
       },
       "disposition": "current-shipping-replacement",
@@ -2458,7 +2458,7 @@
       "after": {
         "file": "plugins/form-fill.json",
         "name": "confirmed-change-events",
-        "canonicalInputSha256": "529cabede52ff304c14caf6a13dae31b4144849038203922fe7fd68c8f3975c3",
+        "canonicalInputSha256": "239fa39b158fd7060f8178aa9360089c38d37a15aadb2a330e089f4dc2abbd45",
         "intent": "Current facts announce value/create/update/widget/remove/delete with exact origins; refresh alone announces resync. Unrelated version facts do not synthesize form writes."
       },
       "disposition": "current-shipping-replacement",
@@ -2478,7 +2478,7 @@
       "after": {
         "file": "plugins/form-fill.json",
         "name": "an-unsubscribed-listener-hears-nothing",
-        "canonicalInputSha256": "7be56cf8ad800d010ed3a4a5456ae9f0447bd4b04b4d90bfd8ba270baf340eae",
+        "canonicalInputSha256": "ec2609209d20f11910b222d867fc467be37ad427e0a49b04a8c71c7b578e94c0",
         "intent": "An event hook returns a callable unsubscribe; detaching it prevents the subsequent refreshed snapshot callback."
       },
       "disposition": "current-shipping-replacement",
@@ -2516,7 +2516,7 @@
       "after": {
         "file": "plugins/form-design.json",
         "name": "init-with-annotation",
-        "canonicalInputSha256": "aff3a8c1c4235efa2f18ce2b24ad3ac4e4b99aeddc270bdcf753046c179db68e",
+        "canonicalInputSha256": "17f1ae6ddc02f9f5b34f9a5377bcde45ef23764d2fca5809aa45537d7c935f05",
         "intent": "Palette tools join annotation.tools; widgets lend in design mode and return to form fill mode."
       },
       "disposition": "current-shipping-replacement",
@@ -2538,7 +2538,7 @@
       "after": {
         "file": "plugins/form-design.json",
         "name": "place-a-text-field",
-        "canonicalInputSha256": "8b2422b05f50cfb7f9536d1d552b7790c63dada79e1cf5e589ef973c0ff28558",
+        "canonicalInputSha256": "1ebe3c6ee7d618109bd05c3dcfafe9a77e597fb143bf89d5fc3fdc2dda99e57e",
         "intent": "Current create accepts page-space drafts and explicit names. The handler owns auto-naming; engine answers fold without geometry reloads."
       },
       "disposition": "current-shipping-replacement",
@@ -2560,7 +2560,7 @@
       "after": {
         "file": "plugins/form-design.json",
         "name": "place-each-family",
-        "canonicalInputSha256": "c4a9c92a0402193aff9fba28eadaa1009694532f1f3229e851c9a3f96813ee25",
+        "canonicalInputSha256": "d52e13c9d90ec60265f3d69b353aa8e870e60b460dda840789aa7ec220f61df4",
         "intent": "Current direct drafts retain radio exportValue and complete choice options, and return complete family-specific fields/widgets."
       },
       "disposition": "current-shipping-replacement",
@@ -2580,7 +2580,7 @@
       "after": {
         "file": "plugins/form-design.json",
         "name": "placement-before-the-snapshot",
-        "canonicalInputSha256": "b2d1cff96d2ad5cfd6e47380d82b37dc549691d6c15c94dac4c0f8e1a02fdf60",
+        "canonicalInputSha256": "2332170fcfe1524ab0d6ac1d467268f530993a4ed7d7cffb77b041d39fba1743",
         "intent": "The actual handler names against the current view while the first list is pending; create shows after confirmation and remains after the snapshot loads."
       },
       "disposition": "current-shipping-replacement",
@@ -2603,7 +2603,7 @@
       "after": {
         "file": "plugins/form-design.json",
         "name": "placement-is-page-bound",
-        "canonicalInputSha256": "7bc6620472694eeb7ce10553ec44c80c0f5cd0760688acf8b0f8591f2d19784e",
+        "canonicalInputSha256": "30cdbb6075eb00b073f18f342ef93842b71f18560d6f048f7b831cebb83f461b",
         "intent": "Actual gesture placement clamps overshoots, ignores degenerate drags and unknown pages, and permits one-point geometry."
       },
       "disposition": "current-shipping-replacement",
@@ -2626,7 +2626,7 @@
       "after": {
         "file": "plugins/form-design.json",
         "name": "placement-refused-by-the-engine",
-        "canonicalInputSha256": "eca33c3d43d77d6c77457498dc19b1eceb3b4e27edee48f2529242c5876c81b5",
+        "canonicalInputSha256": "1a66d7c578be6180b6f33f488406b087f46c49cdccfe968ea7c18edc2cb4cf9b",
         "intent": "A current create refusal rejects without confirmation; the next create succeeds with its own allocated refs."
       },
       "disposition": "current-shipping-replacement",
@@ -2646,7 +2646,7 @@
       "after": {
         "file": "plugins/form-design.json",
         "name": "placement-reloads-the-annotation-page",
-        "canonicalInputSha256": "dc5646451363fd32cf0bbc2776a222701d58546a6859f9d50cde57b23c57ba0b",
+        "canonicalInputSha256": "7c473ec5c05bf2a7e1e92d562b006f24f0c45df35b508fb0d8a44cf331d80ba7",
         "intent": "Current confirmed widget rows are lent directly to annotation in design mode; selection needs no extra annotation read."
       },
       "disposition": "current-shipping-replacement",
@@ -2688,7 +2688,7 @@
       "after": {
         "file": "plugins/form-design.json",
         "name": "update-field",
-        "canonicalInputSha256": "0702aa179589a8a8e73d575f2dbf676923df44fc03aba1a25c6b0648d4e969b6",
+        "canonicalInputSha256": "e65ca4431f052137309260a57bd727211074f4379a3fa46c1a089026e0b9d6f9",
         "intent": "Current update stages a patch against an actual field ref and folds the answer; a named engine family refusal rejects."
       },
       "disposition": "current-shipping-replacement",
@@ -2708,7 +2708,7 @@
       "after": {
         "file": "plugins/form-design.json",
         "name": "delete-field",
-        "canonicalInputSha256": "0cd827861f9059517c8bc21963e28079a07d7c1290e722761024a26f288194c2",
+        "canonicalInputSha256": "088aca00059690e9d0c2641dd1e4ef3561c50a295f17bc0469acdca10bbb37d0",
         "intent": "Deleting a spread field removes its widgets on both pages from form and annotation lending. Unknown ref deletion is an explicit engine not-found refusal."
       },
       "disposition": "current-shipping-replacement",
@@ -2732,7 +2732,7 @@
       "after": {
         "file": "plugins/form-design.json",
         "name": "queued-verbs-interleave-with-page-reloads",
-        "canonicalInputSha256": "1e910d3d0d0441c006dfd65aae40204cf2d28c1796865c477fb4799de1f47b59",
+        "canonicalInputSha256": "db9a8e779ab9897183bf1b695b85870fe7008b090817ed809902041c894c4876",
         "intent": "Current structural ops overlap without old page reloads; a confirmed update remains while a prior delete awaits its answer."
       },
       "disposition": "current-shipping-replacement",
@@ -2755,7 +2755,7 @@
       "after": {
         "file": "plugins/form-design.json",
         "name": "delete-field-without-annotation",
-        "canonicalInputSha256": "08665b3479550629b1f80afb0038203d829f2bfdbddc0484302bd26388a1137d",
+        "canonicalInputSha256": "7076e95b39ec80b3537c43037969240d89805fdf40b01d5a067ffcdc651011be",
         "intent": "Direct delete works with no annotation plugin; a later engine not-found refusal is preserved."
       },
       "disposition": "current-shipping-replacement",
@@ -2775,7 +2775,7 @@
       "after": {
         "file": "plugins/form-design.json",
         "name": "detach-widget",
-        "canonicalInputSha256": "6555b77cb902b45ac6e2bfdf18da08803b07ef18406a077dbdd1e1ae03e9e7f6",
+        "canonicalInputSha256": "7c6df9485da675698317c6603c0b5b064c6a0ff0e5dc796d7f7948c18e731d46",
         "intent": "Current removeWidget takes field and annotation refs; detached rows remain on the page with field:null and are no longer projected as fields."
       },
       "disposition": "current-shipping-replacement",
@@ -2797,7 +2797,7 @@
       "after": {
         "file": "plugins/form-design.json",
         "name": "widget-hit-test",
-        "canonicalInputSha256": "f1cc1d710907cda290c12d84a71a996854aea422ce70094eb9f5e4ff79a04578",
+        "canonicalInputSha256": "61185cc66b002b617d0aa971d41d0c423741156582bcb68f62ed6440469628ee",
         "intent": "Current model hit test returns the smallest owned widget; unowned widgets and unknown pages return null before and after ensureLoaded."
       },
       "disposition": "current-shipping-replacement",
@@ -2817,7 +2817,7 @@
       "after": {
         "file": "plugins/form-design.json",
         "name": "widget-hit-test-live-boxes-compare-areas",
-        "canonicalInputSha256": "ab3f462e2892ffd21b9148d44431dae34c79bed825a6d5c9e2c3c7cbe7d604f0",
+        "canonicalInputSha256": "aa4ff198bbc28a275dc5337c331ded45a278dfee4c9edafc6fd11c7e4dd74784",
         "intent": "Current snapshot hit test compares area and preserves first-listed ties; removed live fallback has the same surviving geometric owner."
       },
       "disposition": "current-shipping-replacement",
@@ -2836,7 +2836,7 @@
       "after": {
         "file": "plugins/form-design.json",
         "name": "widget-hit-test-without-annotation",
-        "canonicalInputSha256": "283049118e75a084ef46dd7ea6b8859ffcff886a61586b88ebb20668cb875afe",
+        "canonicalInputSha256": "d68a8624ec1b01a7d32c3aa182be572aa1ca0befcf27eaa64d0dd6ba0ef56b1a",
         "intent": "Before the current form snapshot lands no widget can hit; after it lands the model hits without annotation."
       },
       "disposition": "current-shipping-replacement",
@@ -2855,7 +2855,7 @@
       "after": {
         "file": "plugins/form-design.json",
         "name": "attach-widget",
-        "canonicalInputSha256": "4a5e8270aafeab6bdebab48851afba0124e65ca09b661fb67b97f692b3f2dc2c",
+        "canonicalInputSha256": "94bc9b58bbeb9ed12b1790fc5b53b4df53b8ece5d3d141c766c4fbc9d8689f23",
         "intent": "Current addWidget creates another placement on the field, allocates its real ref and inherits look; a refused follow-up is explicit."
       },
       "disposition": "current-shipping-replacement",
@@ -2878,7 +2878,7 @@
       "after": {
         "file": "plugins/form-design.json",
         "name": "place-with-a-name-and-options",
-        "canonicalInputSha256": "0c725ff707bbe04fdfa7bd67d234d16eb9ced27a64a56dae73b8d59b1ffae99e",
+        "canonicalInputSha256": "3ed9c0d0a50c283ef1b2c0b0debfc6a71d2345a803ce64cad8e27d9833869b67",
         "intent": "Current explicit create supports custom choice names/options and signature fields without a stale placeField door."
       },
       "disposition": "current-shipping-replacement",
@@ -2898,7 +2898,7 @@
       "after": {
         "file": "plugins/form-design.json",
         "name": "a-click-places-the-tool-default",
-        "canonicalInputSha256": "86aeaa1e8bf3c1d94a1db168fe4bb09d4b9ab25ea90c3e005cb3a7051f33d1a3",
+        "canonicalInputSha256": "ab9ca9bb981686b68bd14bf9f26f1c159224e66280bb9697daf126445495fb57",
         "intent": "A real pointer click creates the default text tool draft and selects the final allocated widget in design mode."
       },
       "disposition": "current-shipping-replacement",
@@ -2923,7 +2923,7 @@
       "after": {
         "file": "plugins/form-design.json",
         "name": "a-click-near-the-edge-is-clamped",
-        "canonicalInputSha256": "5e8e52f467bc7fc583d070ab7024c0b816a2ebcf5ebca1cace5c59b2425a02c2",
+        "canonicalInputSha256": "de9d937dcb996aa8f4593feed78ff519eeeba7b041dd3af793bf9f33180be826",
         "intent": "The real listbox tool click clamps its standard size to the page edge."
       },
       "disposition": "current-shipping-replacement",
@@ -2946,7 +2946,7 @@
       "after": {
         "file": "plugins/form-design.json",
         "name": "a-thin-drag-is-a-drag",
-        "canonicalInputSha256": "5973d4ef12ad0f3c5068ee672f5ad541a45d9a1adeca7f59add7fcc107bb4fca",
+        "canonicalInputSha256": "4c55a9b25c746eeaee1b0217016b4ba7c16ab6630d300bb2d987dd444749a95c",
         "intent": "Without annotation a 100 by 2 drag commits its exact page-space rectangle and the tool static look."
       },
       "disposition": "current-shipping-replacement",
@@ -2969,7 +2969,7 @@
       "after": {
         "file": "plugins/form-design.json",
         "name": "the-home-page-tracks-through-the-projection",
-        "canonicalInputSha256": "0fa41be35dd042f81759adf1185ec92a5314ba97fb06757a1e299a10a85c7d81",
+        "canonicalInputSha256": "7df72ac425aa218c693b58813c28d4d35f26cc0f74f0b35f255a67767a489c73",
         "intent": "Cross-page moves use the serialized projection callable, null projections are ignored, and gap releases use the last resolved home-page point."
       },
       "disposition": "current-shipping-replacement",
@@ -2992,7 +2992,7 @@
       "after": {
         "file": "plugins/form-design.json",
         "name": "the-live-preview",
-        "canonicalInputSha256": "1e32b61a6f828f08a18e53a39abc47f9b0b48424fecec00c2478699893c4b41b",
+        "canonicalInputSha256": "b8be3530b8a0420926103e04bdbc310f7986db55b56d02a90fd2692a7e69d452",
         "intent": "The real form placement handler updates annotation page items past the shared drag threshold and clears its preview on release."
       },
       "disposition": "current-shipping-replacement",
@@ -3039,7 +3039,7 @@
       "after": {
         "file": "plugins/form-design.json",
         "name": "the-handler-outranks-lower-priorities",
-        "canonicalInputSha256": "620fafb7f0d7dae548336913562e92d50929e7b16414ebfd1f5d31d04339b502",
+        "canonicalInputSha256": "538afece03eec32d8c770787cce7df6b76fe039739955ae8a344c324821db89c",
         "intent": "The actual priority95 form handler captures before a priority50 observer and reports form-place in gesture events."
       },
       "disposition": "current-shipping-replacement",
@@ -3083,7 +3083,7 @@
       "after": {
         "file": "plugins/form-design.json",
         "name": "auto-select-waits-for-a-stable-world",
-        "canonicalInputSha256": "cbec95e796047f74c7b55bb0ab821da32cf481819aea461ff72eb2d8084736da",
+        "canonicalInputSha256": "6c6cee9279c2c7bfbb1c6c504d01c2587a3bb4a641af2729aa818cb44347f154",
         "intent": "Reserved object numbers make pending selection immediate; switching tools clears it. The next two immediate engine answers publish another-page/no-widget facts synchronously during stage/apply before form.get, so those authored outcomes stay unselected."
       },
       "disposition": "current-shipping-replacement",
@@ -3130,7 +3130,7 @@
       "after": {
         "file": "plugins/form-scripting.json",
         "name": "standalone-configured-environment",
-        "canonicalInputSha256": "7361968894105dca775ca869cdfdf39f580b3883134d4aea6a8c879d83ad74ab",
+        "canonicalInputSha256": "b7d56b144f2e419212e15ab0dec642bb5687518a79f27f233bcabd883a1469b3",
         "intent": "The standalone host reads the name-tree scripts once, boots once per realm with the configured file name, identity, clock, offset and seed, and returns the value effect; a second commit does not boot again."
       },
       "disposition": "current-shipping-replacement",
@@ -3153,7 +3153,7 @@
       "after": {
         "file": "plugins/form-scripting.json",
         "name": "standalone-default-environment",
-        "canonicalInputSha256": "c0e9af44c3b2d49c45c7a60d693aa49d562114079ba679cd4e19ec5f4a76d2d9",
+        "canonicalInputSha256": "9c15f4ba04801b18769366abba51983264a733cef8d6b19812f1c14b22ffb8a7",
         "intent": "Without configuration the clock is the host's, the offset the host zone's, the seed seedFrom(document id, run), the file name the document's, the identity the engine's claims; a document without catalog actions boots nothing but still builds the realm."
       },
       "disposition": "current-shipping-replacement",
@@ -3176,7 +3176,7 @@
       "after": {
         "file": "plugins/form-scripting.json",
         "name": "standalone-identity-callback",
-        "canonicalInputSha256": "9f4618b481c4f6ed2b2de8c959acd10a3da937a780c68075d91df139cdf906fd",
+        "canonicalInputSha256": "1d636ddd9493153c35799ce1197165c7874cf659f1903cd470b390d275c1241d",
         "intent": "An identity callback is called per run and layered over the engine claims."
       },
       "disposition": "current-shipping-replacement",
@@ -3199,7 +3199,7 @@
       "after": {
         "file": "plugins/form-scripting.json",
         "name": "standalone-dispose",
-        "canonicalInputSha256": "ecc08126cc870cca6e937bbb5f54652f9edbad3df535c5a007f70009c1f066d6",
+        "canonicalInputSha256": "1d74eba05e3048754e43322f70290e7629903d59097bb103ea3ffab1d226bc43",
         "intent": "dispose() releases the owned realm; a later transaction rejects."
       },
       "disposition": "current-shipping-replacement",
@@ -3222,7 +3222,7 @@
       "after": {
         "file": "plugins/form-scripting.json",
         "name": "form-values-cross-into-the-overlay",
-        "canonicalInputSha256": "2ef52a7fbb716b30425429315173b5be3490467cf72a6fac1ce9e97bd3d36716",
+        "canonicalInputSha256": "7cb5fe2c410d3ce633c766cda0d2ff911a05caabc661ccaa8c12f8af07da3801",
         "intent": "A toggle proposes its state (null as 'Off'), a combobox its scalar choice (null for none), a listbox every choice; a value whose type does not match the family fails the transaction before any run."
       },
       "disposition": "current-shipping-replacement",
@@ -3245,7 +3245,7 @@
       "after": {
         "file": "plugins/form-scripting.json",
         "name": "a-cleared-toggle-proposes-off",
-        "canonicalInputSha256": "1e1c360bc7cf79885da6f77d610455313dbb12a5e820a41e0e222a6a5298ac86",
+        "canonicalInputSha256": "39b8c85e8059e1380420ddd81a46a9e515544581142e2335d9adba3ec4edec73",
         "intent": "A toggle to null reaches the validator as 'Off'."
       },
       "disposition": "current-shipping-replacement",
@@ -3268,7 +3268,7 @@
       "after": {
         "file": "plugins/form-scripting.json",
         "name": "validated-values-cross-back",
-        "canonicalInputSha256": "0b587111d5543716f27662d7b4cd4ff7e58ad68778434e29c6e84be4beeecda9",
+        "canonicalInputSha256": "7547591c47932337cdb275d7da9fe26afeaccd34851c0b3ad28afe384897ae9c",
         "intent": "A validator's event.value becomes the committed value in the family's form: text String()s it (null as ''), a toggle maps null and 'Off' to a cleared state and stringifies the rest, a combobox keeps the first of a list, a listbox wraps a scalar."
       },
       "disposition": "current-shipping-replacement",
@@ -3291,7 +3291,7 @@
       "after": {
         "file": "plugins/form-scripting.json",
         "name": "boot-effects-land-with-the-commit",
-        "canonicalInputSha256": "61b37d4ddd25d840e28ed93496b1538512534491c936ae574e48fcfea7ad9223",
+        "canonicalInputSha256": "ab0b61605170cd8cb7c54d0962c77dffb803706eb33f17dc8ccbb55d23aef41d",
         "intent": "A boot's form effects and UI requests join the first transaction, tagged 'boot', ahead of the user's value; later transactions see no boot."
       },
       "disposition": "current-shipping-replacement",
@@ -3314,7 +3314,7 @@
       "after": {
         "file": "plugins/form-scripting.json",
         "name": "a-failed-boot-degrades",
-        "canonicalInputSha256": "bba63d0d505f495e141788483381170b23f0f6930d9c78df1559856641f0b551",
+        "canonicalInputSha256": "43a984476b0f8e867d51239a085d262361ccc377986fd07ee1bd97bcb8859b1d",
         "intent": "A boot that throws, or answers with an error, is a script-error diagnostic and the transaction goes on without its effects; its UI requests still surface."
       },
       "disposition": "current-shipping-replacement",
@@ -3337,7 +3337,7 @@
       "after": {
         "file": "plugins/form-scripting.json",
         "name": "a-boot-error-output-degrades",
-        "canonicalInputSha256": "371635e538f3a651b4ac9d7b66e6b2f4af6e8d948e907ac9c21e18f42de9acd0",
+        "canonicalInputSha256": "c78919115ab968f2d1f60cdeff34a092d5c916067cd6653e06084d5300a8f3ac",
         "intent": "A boot output carrying an error keeps its UI requests and diagnostics, drops its form effects, and adds the degrade diagnostic."
       },
       "disposition": "current-shipping-replacement",
@@ -3360,7 +3360,7 @@
       "after": {
         "file": "plugins/form-scripting.json",
         "name": "a-failed-catalog-read-degrades",
-        "canonicalInputSha256": "22abc15c4167eb1894d5d893fdadb629e6f8744ce0a8945a65dea760d2cef471",
+        "canonicalInputSha256": "404f2c040d2f3923b6d5a1aa16139b633e9d02c8a9e92632986da3582f9f3bfb",
         "intent": "A name-tree read that rejects degrades to the host diagnostic; the value effect still returns."
       },
       "disposition": "current-shipping-replacement",
@@ -3383,7 +3383,7 @@
       "after": {
         "file": "plugins/form-scripting.json",
         "name": "rejection-keeps-boot-effects",
-        "canonicalInputSha256": "af308e0e6dbb8e60355acf1b4ad767cc1adbdd6cc4a0adb9ec8cedfac53d8604",
+        "canonicalInputSha256": "57ed485a78fb0fae48ffcc93cb20bffd8a2176169777acaaee1307c7076064c5",
         "intent": "Every rejected controller transaction returns only its boot effects for the caller to write. Native atomic refusal is covered through the form capability."
       },
       "disposition": "current-shipping-replacement",
@@ -3406,7 +3406,7 @@
       "after": {
         "file": "plugins/form-scripting.json",
         "name": "activation-runs-in-the-transaction",
-        "canonicalInputSha256": "6d471b2873833c79768c3916f0d5bf8de84a711b55f4b08de22e41504c37b77f",
+        "canonicalInputSha256": "7d4a18cd25319ee22c6a764afb2e30b4c8326f8dd80902f6b88992932c913e64",
         "intent": "activate(ref, tree) runs the tree's JavaScript as widget-activate against the overlay and returns its effects with its UI requests; no calculation follows."
       },
       "disposition": "current-shipping-replacement",
@@ -3429,7 +3429,7 @@
       "after": {
         "file": "plugins/form-scripting.json",
         "name": "activation-edits-its-own-field",
-        "canonicalInputSha256": "c578a7728e6b518e49bfdadd127c0162e6f60a7f3060862cba9aa8befe27bbf2",
+        "canonicalInputSha256": "e9699415ca7efe6590c76cc3762fd6b32f37287efd5ec5b21313bbce712ebd78",
         "intent": "An activation that sets its own field's value returns that effect; the activated field is not formatted, since no value was proposed."
       },
       "disposition": "current-shipping-replacement",
@@ -3452,7 +3452,7 @@
       "after": {
         "file": "plugins/form-scripting.json",
         "name": "recalculate-keeps-a-boot-reset",
-        "canonicalInputSha256": "1cb2613bad0482aa611dd87ea3831069189e8388cef97282f9fa28dee00339a5",
+        "canonicalInputSha256": "8af24ed8d781bf474941cf7ab8979e66771d3acecce1dcf483216328b657b9d3",
         "intent": "recalculate() proposes nothing, so a boot script's reset of the anchor field survives as a reset effect."
       },
       "disposition": "current-shipping-replacement",
@@ -3475,7 +3475,7 @@
       "after": {
         "file": "plugins/form-scripting.json",
         "name": "activation-refusals",
-        "canonicalInputSha256": "dba5693a02d9b39ebffb26a5d6ba323288f2634a37e797e21b1fbf3aec8f03e0",
+        "canonicalInputSha256": "70e55263cdf836aae0e85a77e221f48d060434c31af77a45ce4253c40a667261",
         "intent": "An incomplete tree fails before any run; a tree with no JavaScript returns no effects; a run error fails the transaction."
       },
       "disposition": "current-shipping-replacement",
@@ -3498,7 +3498,7 @@
       "after": {
         "file": "plugins/form-scripting.json",
         "name": "keystroke-two-passes",
-        "canonicalInputSha256": "057b9ee0ffcf6ddbc83a184bbc5a403870bca609a17c0aa9eaac0a7031e025dc",
+        "canonicalInputSha256": "7632bbb6b3fa77cfb8680e3d1ee05b97a8d05d6f3300b827eb001bc09d3d6a6c",
         "intent": "A text commit runs the keystroke script twice: once paste-shaped (the whole value in change, the old value selected, willCommit false), whose selection splice becomes the proposal, then willCommit with the spliced value, whose event.value is committed."
       },
       "disposition": "current-shipping-replacement",
@@ -3521,7 +3521,7 @@
       "after": {
         "file": "plugins/form-scripting.json",
         "name": "keystroke-splices-in-utf-16",
-        "canonicalInputSha256": "3b90e9d52bcdb40d873b1120b7740fe5ea7e05e4f129538594c658af091364e1",
+        "canonicalInputSha256": "8dad8ddeea29c63f07606586bbc5378ca2aa98a2ff35c9b5d7b9a4d93cb797f3",
         "intent": "The splice counts UTF-16 code units (an astral character is two), clamps a selection end before its start, and reads negative and fractional offsets the way String#slice does."
       },
       "disposition": "current-shipping-replacement",
@@ -3544,7 +3544,7 @@
       "after": {
         "file": "plugins/form-scripting.json",
         "name": "keystroke-empty-values",
-        "canonicalInputSha256": "9185ba55e931d1ea17f7039e276fb467abaecd61eaf89ce187e36e10fe963022",
+        "canonicalInputSha256": "e0a6a33d65c5c61ba51a4f49485f54cc472f978744b0c939c2b877cf87949261",
         "intent": "An empty field's old value and a null proposal both reach the keystroke script as ''; the field's page is its first placed widget's index in the document, 0 when it has none or the page is unknown; a direct widget before it is passed over."
       },
       "disposition": "current-shipping-replacement",
@@ -3567,7 +3567,7 @@
       "after": {
         "file": "plugins/form-scripting.json",
         "name": "keystroke-fault-ladder",
-        "canonicalInputSha256": "b81aef5f37181894c4daccdad90e97456a242231fe08ef675b439e5e7862d669",
+        "canonicalInputSha256": "4db4c0a84f6ef4d58f706705c369730a2e57da7cc2f80c89660f3e6feb650a49",
         "intent": "An exception in either keystroke pass keeps the typed value with a diagnostic; any other error fails the transaction; a false rc in either pass rejects the value, keeping the diagnostics so far."
       },
       "disposition": "current-shipping-replacement",
@@ -3590,7 +3590,7 @@
       "after": {
         "file": "plugins/form-scripting.json",
         "name": "keystroke-trees",
-        "canonicalInputSha256": "0a83d7e96af33a2e4e6dcf7cf6da4bea6f0110a9a270226b468c853f6d20491f",
+        "canonicalInputSha256": "632288b43c0e263bb43035e3c0061e07b0d770f3c749ad80a7fc2fad1c0aa20e",
         "intent": "An incomplete keystroke tree fails the transaction; one with no JavaScript is skipped; a keystroke on a non-text field never runs."
       },
       "disposition": "current-shipping-replacement",
@@ -3613,7 +3613,7 @@
       "after": {
         "file": "plugins/form-scripting.json",
         "name": "validate-fault-ladder",
-        "canonicalInputSha256": "db0a2882ae1db8f348e3513f337a00d6912e8f3dcee5da4e9c1d9beb5c6129ba",
+        "canonicalInputSha256": "f259be81d8dd1d3ed1529a0301661f60e928f6baf1bba1eb3e8fbf421cf6941e",
         "intent": "A validator's false rc rejects the value with its alert; an exception accepts it with a diagnostic; any other error fails; success returns the validator's value and effects."
       },
       "disposition": "current-shipping-replacement",
@@ -3636,7 +3636,7 @@
       "after": {
         "file": "plugins/form-scripting.json",
         "name": "validate-trees",
-        "canonicalInputSha256": "399fc6a7a8770e90f0f92986bc7c7c246421d4b3e9f7fa339f4657515e427da7",
+        "canonicalInputSha256": "df0f573364a7e4a5d0b078b3e4c8d2012dd5e26049282f262594c89415c7bf1a",
         "intent": "An incomplete validate tree fails; one with no JavaScript is skipped and the value effect returns."
       },
       "disposition": "current-shipping-replacement",
@@ -3659,7 +3659,7 @@
       "after": {
         "file": "plugins/form-scripting.json",
         "name": "calculation-order",
-        "canonicalInputSha256": "197a9cfb90517c47f50a00c23d17ffbf3d8842724dde0a7d3fd7b8b52a87a32a",
+        "canonicalInputSha256": "f26489fe523967795b1a244ee91204a4f9602826e38999a328b9544f07d9139f",
         "intent": "The /CO chain runs in order after the user's value, skipping null and dead entries and fields without a calculate tree; an exception skips that field with a diagnostic; the target and each calculated field are formatted once, in that order."
       },
       "disposition": "current-shipping-replacement",
@@ -3682,7 +3682,7 @@
       "after": {
         "file": "plugins/form-scripting.json",
         "name": "calculation-refusals",
-        "canonicalInputSha256": "49aa378c97fc3a6492dae42ac226da037717f67e825e135a0b8440f4a6934b35",
+        "canonicalInputSha256": "bf606a2f3a9dc1b5a1a313f1965161ed8f285f65485ab5153db9fb6fa5f8e6d2",
         "intent": "A calculate error that is not an exception fails the transaction, as does an incomplete calculate tree."
       },
       "disposition": "current-shipping-replacement",
@@ -3705,7 +3705,7 @@
       "after": {
         "file": "plugins/form-scripting.json",
         "name": "recalculate-anchors",
-        "canonicalInputSha256": "e4b52a9cadfa3a5862ec7a025a799d9227e424afa59f4fa384d0f9d7a8019dcb",
+        "canonicalInputSha256": "0ba57bed7fc07d26b848b482f139d87e18bbb3d0547f3846a0de4417effc362d",
         "intent": "recalculate() anchors on the first live /CO field (here not the first field, and on page 2, which the world's pageNumber shows), else the first field, and runs with no source; a first-field anchor outside the /CO chain is neither calculated nor formatted; a document with no fields is an honest no-op."
       },
       "disposition": "current-shipping-replacement",
@@ -3728,7 +3728,7 @@
       "after": {
         "file": "plugins/form-scripting.json",
         "name": "format-fault-ladder",
-        "canonicalInputSha256": "76e716207f7519eefa0e7239b0f47623dd55742ee96d4fcc9e4d59d44f424759",
+        "canonicalInputSha256": "bc01fad38bca868398ded775afa0319965b2e81786d05298a62e66e61f5bc6c4",
         "intent": "A format exception keeps the raw value with a diagnostic; any other format error fails; an incomplete format tree fails; one with no JavaScript is skipped."
       },
       "disposition": "current-shipping-replacement",
@@ -3751,7 +3751,7 @@
       "after": {
         "file": "plugins/form-scripting.json",
         "name": "effects-canonicalise",
-        "canonicalInputSha256": "fbbdebedb14dcb65b9f391b7dcecb5aff871ab941c89e5c8602ecc6ab1ac8d87",
+        "canonicalInputSha256": "458ba42812104ae59f098ca481e35b6bfa5d113501cc930e9d3d406bd2617d78",
         "intent": "Script effects fold into the overlay: a reset back to a default becomes one leading reset effect, a later setValue un-resets (even back to the default), display changes become setDisplay, appearance text keeps the last per field in first-set order, and effects on fields the snapshot lacks are dropped."
       },
       "disposition": "current-shipping-replacement",
@@ -3774,7 +3774,7 @@
       "after": {
         "file": "plugins/form-scripting.json",
         "name": "native-effect-statuses",
-        "canonicalInputSha256": "09daba1fbf1bfbf5b8dbfd3da820c4d251b82b9b5dc82e6a29860f9a3a798f7f",
+        "canonicalInputSha256": "2a9230a6696e04b21d1da44bae052cf301fcfb5b25d8b7e4a3f3195267db265e",
         "intent": "Native form writes use atomic ChangeResult instead of per-effect batch statuses. A no-op confirms unchanged; a successful write folds before return; each engine refusal rolls back to the confirmed value."
       },
       "disposition": "current-shipping-replacement",
@@ -3796,7 +3796,7 @@
       "after": {
         "file": "plugins/form-scripting.json",
         "name": "no-change-is-unchanged",
-        "canonicalInputSha256": "9e0ba8a1b63e1d08c293a70bf53af003fcfd6bc718fd83ec8a7dfd433e201e6c",
+        "canonicalInputSha256": "1ea388db661da38306a4c0cf168c2fd1280801a8bf0808561b8ca33016501408",
         "intent": "A controller commit of the current value is accepted with no effects; no engine write belongs to the controller. A field the snapshot no longer has fails."
       },
       "disposition": "current-shipping-replacement",
@@ -3819,7 +3819,7 @@
       "after": {
         "file": "plugins/form-scripting.json",
         "name": "a-throwing-run-fails",
-        "canonicalInputSha256": "3acf22f9292f96a4609d399c90cfd8bbf0e1b14d9c928dd834b589697e44fc42",
+        "canonicalInputSha256": "7210120837dd86d7908c75b32b871e32c573a088929516773f74ce356ca531ba",
         "intent": "A sandbox run that throws fails the transaction with an invalid-output error carrying its message; a script setValue on a pushbutton rejects the transaction."
       },
       "disposition": "current-shipping-replacement",
@@ -3842,7 +3842,7 @@
       "after": {
         "file": "plugins/form-scripting.json",
         "name": "the-effects-budget",
-        "canonicalInputSha256": "ab83229f566ccf83dc9097e26e18b19d3ca89f4fab50c56722409ced3cb3aab9",
+        "canonicalInputSha256": "ba0a721b9ec0ebc5cd64720b5fe48577e8ef7a062d5636f7a0c6a8ad63c0b70e",
         "intent": "More form effects plus UI requests than maxEffects fails the transaction before the engine; exactly maxEffects passes."
       },
       "disposition": "current-shipping-replacement",
@@ -3865,7 +3865,7 @@
       "after": {
         "file": "plugins/form-scripting.json",
         "name": "the-output-budget-at-the-boundary",
-        "canonicalInputSha256": "8eab5d0ba7220e17c34d6117adbdaa2c116b8a7897ea0541484fcaaf4a11f5d9",
+        "canonicalInputSha256": "4fa8aaf137ce50cb666497b2eb9098ea05c72a9c73ed93c5e92e9795f263fe36",
         "intent": "Output bytes are the UTF-8 length of each output's JSON (192 here, with 2-, 3- and 4-byte characters): exactly the budget passes."
       },
       "disposition": "current-shipping-replacement",
@@ -3888,7 +3888,7 @@
       "after": {
         "file": "plugins/form-scripting.json",
         "name": "the-output-budget-exceeded",
-        "canonicalInputSha256": "4acbafb1040a9d3a4df976c4c93d9f6f6326c70489044d9db92484d1fbfc75c8",
+        "canonicalInputSha256": "9b4091519997b206aa562c85472c5ddbcf035feeac719b5815fcbf612488483a",
         "intent": "One byte over, a boot output degrades with the budget message, and a run output that crosses the aggregate fails the transaction."
       },
       "disposition": "current-shipping-replacement",
@@ -3911,7 +3911,7 @@
       "after": {
         "file": "plugins/form-scripting.json",
         "name": "the-time-budget",
-        "canonicalInputSha256": "46cb91e1626eb49fa2b46182c99ce5f5e360e671a7bed687f89e6384044b7f2b",
+        "canonicalInputSha256": "e5c4177c5627ca99c4d0ea78667d31bc975f948bd2c1eaa1068977c130693e26",
         "intent": "Each run receives what is left of the transaction's execution budget; once a run has taken all of it (a realm rebuilt behind a slow factory), the next run times out without reaching the sandbox, and the rebuilt realm's boot surfaces in the next transaction."
       },
       "disposition": "current-shipping-replacement",
@@ -3934,7 +3934,7 @@
       "after": {
         "file": "plugins/form-scripting.json",
         "name": "the-time-budget-shrinks",
-        "canonicalInputSha256": "1b86900e7c9e33ab569897d2b2df75ad27ad0b2f005f07cea68dbbc0e380e960",
+        "canonicalInputSha256": "36adec4d01a9c81e8ab6c90f5b546699f4ef7a8d7b2e715fb726a23ec3b1341c",
         "intent": "A run that took 20 of the 50 budgeted milliseconds leaves the next run 30."
       },
       "disposition": "current-shipping-replacement",
@@ -3957,7 +3957,7 @@
       "after": {
         "file": "plugins/form-scripting.json",
         "name": "commit-through-the-shared-realm",
-        "canonicalInputSha256": "6e090e50f095544f7b48ac8f70a06ec0af3636860c3da8fb4c2c65eeefa38240",
+        "canonicalInputSha256": "4db466c0c98a0fee4ec5dac5530a42381abc489e980caa8f2e562400f5afdb12",
         "intent": "One held fill runs K/V/C/F in the actions realm and sends complete current ops. Confirmed fields and widget rows fold before setValue resolves."
       },
       "disposition": "current-shipping-replacement",
@@ -3982,7 +3982,7 @@
       "after": {
         "file": "plugins/form-scripting.json",
         "name": "scripted-writes-clear-the-spinner",
-        "canonicalInputSha256": "5ce41b2231d08fad7127a319839f9f5f0ed3addb023e8b925087012b2b353781",
+        "canonicalInputSha256": "983303cdde0f05af33333720b34033c3d94bf2aaacaa26ccef1bf3bc9c8d668a",
         "intent": "Unchanged, rejected, failed and accepted scripts release held writes; confirmed public values survive refusal."
       },
       "disposition": "current-shipping-replacement",
@@ -4006,7 +4006,7 @@
       "after": {
         "file": "plugins/form-scripting.json",
         "name": "batch-writes-count-rejections",
-        "canonicalInputSha256": "6244bc6b1dba8425a20e3f57b5875fc7efc7698e77f4307acb21e798c78d9ab6",
+        "canonicalInputSha256": "8b87df88773db30c39833e9514a520a03d45360f64b06edfd181f29faa215ac6",
         "intent": "Current batches validate plain values individually and recalculate once. A single-field validation refusal emits its exact event; batches report malformed family values separately."
       },
       "disposition": "current-shipping-replacement",
@@ -4032,7 +4032,7 @@
       "after": {
         "file": "plugins/form-scripting.json",
         "name": "reset-recalculates",
-        "canonicalInputSha256": "814bf2af53fa8d8175ac04a421952e79c4049a8ffd8e1db0c26845c0e50d3c98",
+        "canonicalInputSha256": "ffeabe8dc3bcc7491fad0d86abceb02f661fa2dcfdd7aa5642d7981293d79c4f",
         "intent": "A reset and calculation share one atomic change, with the action origin carried to surfaced UI. Script failure cancels every requested reset."
       },
       "disposition": "current-shipping-replacement",
@@ -4058,7 +4058,7 @@
       "after": {
         "file": "plugins/form-scripting.json",
         "name": "scripted-activation",
-        "canonicalInputSha256": "a240819733a03160ce5c5a442b89ad20de5122a22613ba1fa155424fd38b5428",
+        "canonicalInputSha256": "583dce11f7734e4e82c0eb68871c15b92295a09d01b3119666acca57823ebd96",
         "intent": "Widget actions resolve from the form snapshot and dispatch JavaScript through the registered form commit sink. Missing widgets reject; tree-less widgets fall back without a page reread."
       },
       "disposition": "current-shipping-replacement",
@@ -4082,7 +4082,7 @@
       "after": {
         "file": "plugins/form-scripting.json",
         "name": "scripted-activation-matches-refs",
-        "canonicalInputSha256": "6c158397859767aa1d58e0666e5cb60df38faa1b166c98529a812cc1ec4989af",
+        "canonicalInputSha256": "8bfa565b73e0c396ebac15d90bad423cf43c43f2aca30883a3917307298ccff4",
         "intent": "Current baseIndex refs and unknown widget numbers are refused before dispatch. An object number with another page has no matching action row on that page and falls back to the form owner."
       },
       "disposition": "current-shipping-replacement",
@@ -4103,7 +4103,7 @@
       "after": {
         "file": "plugins/form-scripting.json",
         "name": "a-kindless-address-matches-no-candidate",
-        "canonicalInputSha256": "e832958f52235fe5598c65a8292721a68899dfbdf0e442ce6d2195bbc69396bd",
+        "canonicalInputSha256": "9ebf8cdc4e536694089c50e1ceb39fa4e66113cd6a949cfc784d73d503553502",
         "intent": "The surviving no-candidate refusal uses a current baseIndex widget address; malformed removed nm/index addresses remain archived."
       },
       "disposition": "current-shipping-replacement",
@@ -4124,7 +4124,7 @@
       "after": {
         "file": "plugins/form-scripting.json",
         "name": "scripted-activation-reads-the-folded-annotation",
-        "canonicalInputSha256": "f545e09e3f04d53e2d36737e69b75b7e98428e783d521bbd15f7f8214671a9b2",
+        "canonicalInputSha256": "4c6596d05c44bed866bdfb695becbe7ab7068a40bd41eb85279e91758acd27fc",
         "intent": "Widget actions and hover flags are owned by the current form rows even while widgets are lent to annotation. Rootless actions and missing event trees remain inert."
       },
       "disposition": "current-shipping-replacement",
@@ -4147,7 +4147,7 @@
       "after": {
         "file": "plugins/form-scripting.json",
         "name": "script-nodes-commit-through-the-form",
-        "canonicalInputSha256": "c1479df4a952503165287279876ba35f34938627a894d023b4b42359a0dbb648",
+        "canonicalInputSha256": "342003454fd0d6e451374c0f4fa033ed37c9bdcecde6c89b6b2084427b2bac5c",
         "intent": "A JavaScript action sends effects to the real form sink, confirms one change and exposes its public value without forced rereads."
       },
       "disposition": "current-shipping-replacement",
@@ -4170,7 +4170,7 @@
       "after": {
         "file": "plugins/form-scripting.json",
         "name": "no-sandbox-host",
-        "canonicalInputSha256": "50e74c155ebf8176276f4ffe05bfc0b848d3d3954280df25302f9ab2c88ca3cf",
+        "canonicalInputSha256": "cfdbc94752a05d1332bacb2d09d403dbbfc712b9908baf13f61ec342c521b757",
         "intent": "Enabled configuration with no injected factory creates the current lazy default realm. Explicit validation:none keeps this native fill outside scripts; this case observes the enabled realm without constructing its default VM."
       },
       "disposition": "current-shipping-replacement",
@@ -4201,7 +4201,7 @@
       "after": {
         "file": "plugins/form-actions.json",
         "name": "the-reset-form-executor",
-        "canonicalInputSha256": "ca8e116f437bd0de644d926a8448c4297013134e1badcc5ae62a3d933a5b9d3c",
+        "canonicalInputSha256": "7e02d1b78dd17d4b7d22afc8311bfecc69a4b824127c0e92a70e24436eaa9f22",
         "intent": "The real reset executor selects a name subtree, an exclusion complement, all resettable fields and an object-number field. Each reset is one current atomic op."
       },
       "disposition": "current-shipping-replacement",
@@ -4225,7 +4225,7 @@
       "after": {
         "file": "plugins/form-actions.json",
         "name": "an-inert-reset",
-        "canonicalInputSha256": "14dc6b372ed19ddee991d99d291af0b98ef3479e6b17acdeb5b2b85f2037e1b7",
+        "canonicalInputSha256": "e4c7b91c5c5499e9a97d33b690251a94bcb09a39fc8d87f710851f467beedfbd",
         "intent": "Empty or valueless selections are inert. A real atomic engine refusal fails a selected reset and leaves every public value unchanged."
       },
       "disposition": "current-shipping-replacement",
@@ -4248,7 +4248,7 @@
       "after": {
         "file": "plugins/form-actions.json",
         "name": "a-failed-reset-fails-the-node",
-        "canonicalInputSha256": "1afeb8ef7ee783755e00bdfe6af0a099b92147bd40fc1725312b1cc71b617fac",
+        "canonicalInputSha256": "5395279a5688d64bbd392bb0282f0f4dc150a8ccaf69a16f15f9ac0bc373544a",
         "intent": "Atomic reset refusal fails the action node with the engine message; no selected field changes and a later refused reset remains observable."
       },
       "disposition": "current-shipping-replacement",
@@ -4271,7 +4271,7 @@
       "after": {
         "file": "plugins/form-actions.json",
         "name": "reset-form-action-door",
-        "canonicalInputSha256": "cd543594d1a0ebb6a6eb701ab871fb6ba53df88eb32e93aacb76f07f911cb95e",
+        "canonicalInputSha256": "bdbdacc4d5893cba77fa2de056a5467d23a6617ce936393655749a4b883d5bd6",
         "intent": "The host reset uses the current mirrored form, defaults origin to user and does not force engine reads. Failed atomic reset rejects and preserves confirmed fields."
       },
       "disposition": "current-shipping-replacement",
@@ -4294,7 +4294,7 @@
       "after": {
         "file": "plugins/form-actions.json",
         "name": "the-submit-resolver",
-        "canonicalInputSha256": "65c832cfc18a553beaf93636c978112e0deeccb996d514e6afcd1d0db8019b01",
+        "canonicalInputSha256": "e895a7cec82f6470db448e17af527bfa8b53642ad8366ba38912186142a3dc79",
         "intent": "SubmitForm resolves its post-fill dataset through the registered form reader. Unsupported explicit buttons and NoExport fields are diagnosed; charSet is forwarded."
       },
       "disposition": "current-shipping-replacement",
@@ -4316,7 +4316,7 @@
       "after": {
         "file": "plugins/form-actions.json",
         "name": "resolve-submit-dataset-door",
-        "canonicalInputSha256": "683c182b1d46087d28f605b49e8e6f4f3cb366702ac81df210b923e7cb35454c",
+        "canonicalInputSha256": "be15aa1b117bb17d07c70fac4c89ea433c8fbdfb13254315890f54670b90df69",
         "intent": "The host dataset uses current values and provenance, forwards charSet and explicit diagnostics, and reads no new engine snapshot after hydration."
       },
       "disposition": "current-shipping-replacement",
@@ -4337,7 +4337,7 @@
       "after": {
         "file": "plugins/form-actions.json",
         "name": "commit-script-form-effects",
-        "canonicalInputSha256": "271a4d6cc0fe476b841ccf39268e31985bc801b0418cdc13934419a064f855e9",
+        "canonicalInputSha256": "841a651bcf803791d3e6202c073de56b0c1b248c1f302ccec43194890736439d",
         "intent": "The script sink stages current ops immediately. Native refusal is reported by the queue; per-field authority refuses staging synchronously with a failed sink result."
       },
       "disposition": "current-shipping-replacement",
@@ -4361,7 +4361,7 @@
       "after": {
         "file": "plugins/form-actions.json",
         "name": "commit-sink-without-annotation",
-        "canonicalInputSha256": "7d6451d497082cf56d090e965c90bd847ee1f8815c753117136fb6670c648bfa",
+        "canonicalInputSha256": "3e1fcf7f99eb5c059c58200e49054944e46d87efefe3b60bf8b9eaec9bfacc75",
         "intent": "The same native sink confirms through form events without annotation and never reloads annotation pages."
       },
       "disposition": "current-shipping-replacement",
@@ -4384,7 +4384,7 @@
       "after": {
         "file": "plugins/form-actions.json",
         "name": "activation-without-actions",
-        "canonicalInputSha256": "f2720d3e5e187f808894f86e1d70a0b69f6ff2b6cc043c8afaea700cfe974d49",
+        "canonicalInputSha256": "51eac3603e393775ba909a3d0049e18838172abc9cdf277430ecd5790270a553",
         "intent": "Without actions the current activateWidget door resolves its field from the object-number relationship and returns an unscripted unchanged form result; DOM events are inert."
       },
       "disposition": "current-shipping-replacement",
@@ -4406,7 +4406,7 @@
       "after": {
         "file": "plugins/form-actions.json",
         "name": "activation-is-delegated",
-        "canonicalInputSha256": "ff802966663d5fe7b62351102880599a5f575634946964a47dfec10b37923a5f",
+        "canonicalInputSha256": "dff9e64a7014876aa053036d2fb52f564a2235b01b0418464fa88b5da0d4627b",
         "intent": "Activation dispatches the current form row action; absent or rootless actions fall back to the form owner, without extra page reads."
       },
       "disposition": "current-shipping-replacement",
@@ -4430,7 +4430,7 @@
       "after": {
         "file": "plugins/form-actions.json",
         "name": "a-refused-activation-is-dispatched",
-        "canonicalInputSha256": "03ab17db3a27171b1cf8ec062f40f50e12945bc2f173a4a1efd6ffd059caeb7f",
+        "canonicalInputSha256": "6085102f7670256c50a0fb01875a8b61873da54ecbfb17bd88019327c553c142",
         "intent": "An incomplete current widget action is refused by the dispatcher and still returns kind dispatched; the form fallback never runs."
       },
       "disposition": "current-shipping-replacement",
@@ -4451,7 +4451,7 @@
       "after": {
         "file": "plugins/form-actions.json",
         "name": "the-widget-event-feed",
-        "canonicalInputSha256": "d4fc9ca8c750b6994b7fcf971c9d838e76651642b228e9ed29295bfd924aa7ec",
+        "canonicalInputSha256": "8c43a9950186b563f6a8eebf70371bc10f8ffb9b1286892b078a428d1510a0a5",
         "intent": "Current form rows supply hover flags and action trees. Enter, exit, down, up, focus and blur carry the real widget source through the actions queue."
       },
       "disposition": "current-shipping-replacement",
@@ -4475,7 +4475,7 @@
       "after": {
         "file": "plugins/form-actions.json",
         "name": "hover-pre-checks-the-folded-annotation",
-        "canonicalInputSha256": "44d2c2020255ff5adae480be1ac76fc61d9b77b22a38e8f51ccc61758e12f51b",
+        "canonicalInputSha256": "a0bc48253b4edd2218a8ba1de625e6f2f58470bb39f1ba6caf55a33c70d7a57f",
         "intent": "The current form-row mirror owns hover flags even with annotation lending. Rows without trees skip dispatch; an exit tree dispatches on hover exit; unknown rows read the page."
       },
       "disposition": "current-shipping-replacement",

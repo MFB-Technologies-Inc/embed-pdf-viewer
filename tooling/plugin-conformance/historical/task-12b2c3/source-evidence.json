@@ -14,7 +14,7 @@
   },
   "sourceHashes": {
     "../../../packages/plugin/actions/src/contract.ts": "284b30e4512c5d54963edcf0c21a520ae6943859dfff3b7e6c9e6b3ac8506ba8",
-    "../../../packages/plugin/actions/src/host-contract.ts": "5a77727d80babae70196561a50c1ef538475b5db645a087edfcb0bf1ec14a60f",
+    "../../../packages/plugin/actions/src/host-contract.ts": "e9fb6344c5e767b879bd2465ddb2d5a8957840c832cab8c5dc00acfe364610d5",
     "../../../packages/plugin/actions/src/dispatch/dispatcher.ts": "5ab0ceecde85c9b9358feb886d13329d65c85dcb601522be021b87d3d753e33f",
     "../../../packages/plugin/actions/src/dispatch/triggers.ts": "6472ab5677b125527571b1bcdb890f6c7e913d9ddfa7fb8eec2776b5c5ce8768",
     "../../../packages/plugin/actions/src/lifecycle/open-sequence.ts": "492b8e5f0d9a6229bfcd331180f94e4fae813deafc8b9aa1f46b25fbe129d987",
@@ -42,7 +42,7 @@
   },
   "immutableAuthorities": {
     "../task-12b2c2/deferred-runtime.json": "c877b94482b0093398e712a08fab37c831b41fbd59e1cd1f82490458f89c8145",
-    "../task-12b2c2/current-inputs-runtime.json": "2ae32c541d3dbd204fe5b01d5f6f281974405a305afed14ad79d6bcb5ba1e84b",
+    "../task-12b2c2/current-inputs-runtime.json": "eda9e19d056dad40aca48af6f974a67e31d320d9851cb29f1c23cc154a9b4e22",
     "../task-12b2c2/link-runtime.json": "4c0944fcbc1b405d03534dc88f9f9df1de3ba9518603676cffb0f5ede075eaa7"
   },
   "rulings": {

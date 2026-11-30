@@ -842,8 +842,8 @@
     },
     {
       "path": "packages/plugin/stamp/src/contract.ts",
-      "sha256": "48665d2ef0e8803a27afbc01be4638c13b73294b4349df43d84dcd0a55b6df27",
-      "commit": "a97140dd05c7ca78ea2e4b334345aaadbddc1c2a"
+      "sha256": "da0b01f5b69d43cefdf69b64133dee98fff9ec37e1de8de0e3dc84dff34720fb",
+      "commit": "23f6a421f28fc7d73b9ade242312a1f0fc384f95"
     },
     {
       "path": "packages/plugin/stamp/src/token.ts",
@@ -952,13 +952,13 @@
     },
     {
       "path": "packages/core/main/src/types.ts",
-      "sha256": "06aa3921494996696e5900ececdf0773629e3e8562600d368ae2b6a092ea4bc7",
-      "commit": "b3f1c447e441ae35975ea8fa5e6b20a51ac5ab67"
+      "sha256": "9a64c7665bb025771067b21c97a8d6ed77fbff284412d7d3c6685c3d10a1f411",
+      "commit": "64f3e1ea2fcde81d682f5ce283edc0b8af00edd7"
     },
     {
       "path": "packages/core/main/src/testing.ts",
-      "sha256": "1dcadd297bf642fc3ed9c0beb37869753c37ef6a823787b85431ae9f9ef66e52",
-      "commit": "d6325f5ba75da478bf568b1d8db8b1594e3e7e3f"
+      "sha256": "ac6a8ca548a71a2388200c0f6793029018cd7ecbc17e4da714be0a73d104d37c",
+      "commit": "ae9ad789fa2be79205c525feff63e15eeb7c1c74"
     },
     {
       "path": "packages/plugin/stamp/src/write/marks.ts",
@@ -982,13 +982,13 @@
     },
     {
       "path": "packages/plugin/annotation/src/write/stamps.ts",
-      "sha256": "29f1053d2cc25d59026dd5bac3a4e83b7b23b47d468ea5673eb5f3f416142b85",
-      "commit": "5f4686dc817b9563721ba1367b7b245dfc8254f4"
+      "sha256": "502bb346f37f7d22b13e984768892e743d81394be11b7b7a73f98cba352e8afe",
+      "commit": "82ee9d2fc48658e3347bb0d0e632132bfb81f307"
     },
     {
       "path": "packages/plugin/annotation/src/contract.ts",
-      "sha256": "da3d6a10e8bada756e8d897ae34f7408f7cb6932b2006680ca7b17cfc6dd7fd3",
-      "commit": "ccfcaf0fc303bde6bfab40f385b0a6a3cb3c25e9"
+      "sha256": "076448f07c2bb965539cf35870c834cae5431b6633cd56794a52b34cbaaf9aeb",
+      "commit": "91655c3e11a3e4d5e5e59893db8f54c6aae74d38"
     },
     {
       "path": "packages/plugin/annotation/src/write/ops.ts",
@@ -997,8 +997,8 @@
     },
     {
       "path": "packages/core/main/src/context.ts",
-      "sha256": "6dac07e5ce4ec33e09e7010c0618bfa8208060d6e4801c21031dff2d6543dd5f",
-      "commit": "95fb3b5672098ab6d0a4856dcac16a5c57cd7fe1"
+      "sha256": "f68cb4b8a3795d3429c1ea1d622fb1184571e9a7a9a1c4e487345d4e7fec20eb",
+      "commit": "ae9ad789fa2be79205c525feff63e15eeb7c1c74"
     },
     {
       "path": "packages/core/main/src/serial-queue.ts",

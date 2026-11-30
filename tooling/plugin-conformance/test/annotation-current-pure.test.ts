@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { canonical, snapshotHooks } from '../src/canonical';
 import type { FunctionSuite } from '../src/vectors';
+import { caughtUp20261130 } from './catchup-additions';
 import * as repository from '../src/suites/annotation-repository';
 import * as pure from '../src/suites/annotation-pure';
 import {
@@ -124,8 +125,11 @@ test('850 historical definitions map exactly to current targets or nine evidence
       row.cases.filter((entry: { task11InputDrift: boolean }) => entry.task11InputDrift).length,
       i === 0 ? 573 : 23,
     );
+    // The cases the 2026-11-30 catch-up added are no migration of a historical definition.
+    const latest = new Set(caughtUp20261130(suite.file));
+    const migration = module.migration.filter((m) => m.after === null || !latest.has(m.after));
     assert.deepEqual(
-      module.migration,
+      migration,
       row.cases.map(
         ({ before, after, reason }: { before: string; after: string | null; reason?: string }) => ({
           before,
@@ -134,21 +138,21 @@ test('850 historical definitions map exactly to current targets or nine evidence
         }),
       ),
     );
-    assert.equal(new Set(module.migration.map((m) => m.before)).size, row.before);
-    const names = new Set(suite.cases.map((c) => c.name));
-    assert.equal(names.size, suite.cases.length);
-    for (const m of module.migration) {
+    assert.equal(new Set(migration.map((m) => m.before)).size, row.before);
+    assert.equal(new Set(suite.cases.map((c) => c.name)).size, suite.cases.length);
+    const names = new Set(suite.cases.map((c) => c.name).filter((n) => !latest.has(n)));
+    for (const m of migration) {
       if (m.after === null) {
         assert.ok(m.reason);
         retired++;
       } else assert.ok(names.has(m.after), m.before);
     }
     assert.deepEqual(
-      [...names].filter((n) => !module.migration.some((m) => m.after === n)),
+      [...names].filter((n) => !migration.some((m) => m.after === n)),
       row.added,
     );
     before += row.before;
-    after += suite.cases.length;
+    after += names.size;
   }
   assert.equal(before, 850);
   assert.equal(after, 843);
@@ -199,7 +203,13 @@ test('all843 current calls have exactly their named outcomes, immutable args and
     console.warn = original.warn;
   }
   assert.deepEqual(observed, []);
-  assert.equal(calls, 843);
+  // 843, and the 2026-11-30 catch-up's additions (`set-ghost-in`).
+  assert.equal(
+    calls,
+    843 +
+      caughtUp20261130('plugins/annotation-repository.json').length +
+      caughtUp20261130('plugins/annotation-pure.json').length,
+  );
   assert.equal(failures, expectedFailures.size);
   assert.equal(failures, 28);
   assert.equal(nonfiniteResults, 6);

@@ -1,0 +1,205 @@
+{
+  "start": "4fd07c5f4122653ab5197117e38b8694d4af31e7",
+  "upstream": "2011f746d182701e92b04327a04580b86daf9583",
+  "removed": [],
+  "additions": [
+    {
+      "file": "plugins/actions-script.json",
+      "name": "scratch-script-realm",
+      "newFile": false,
+      "covers": "createScratchScriptRealm (#1181) mints a realm of this document with a sandbox of its own: a fresh build from the same factory, the document's identity, metadata and budget, and its name-tree scripts booted in it. What runs there leaves the document's realm as it was; each scratch realm is a new one; the caller destroys it, and the document's realm outlives it."
+    },
+    {
+      "file": "plugins/actions-script.json",
+      "name": "no-scratch-realm-without-scripting",
+      "newFile": false,
+      "covers": "With scripting off the host lens has no createScratchScriptRealm, so nothing is minted."
+    },
+    {
+      "file": "plugins/annotation-hover.json",
+      "name": "a-lender-paints-its-records-and-its-tools-ghost",
+      "newFile": false,
+      "covers": "A lender with paintOf (#1171) says what it paints over a record in one call: its accent (with the setting it is the value of), placeholder and outline go onto the lent record's render item, and painter and accentOf are not asked. toolPaintOf paints the ghost of the tool a click would place with: the ghost carries the same accent, placeholder and outline, and the drag that places one does too."
+    },
+    {
+      "file": "plugins/annotation-pure.json",
+      "name": "setGhostIn/set-ghost-in",
+      "newFile": false,
+      "covers": ""
+    },
+    {
+      "file": "plugins/annotation-tools.json",
+      "name": "armed-stamp-ghost-in-a-box-and-disarm",
+      "newFile": false,
+      "covers": "hoverGhostIn (#1180) shows the armed stamp's ghost in a sibling's box instead of at the pointer, with what it goes into and the stamp tool's opacity, on that box's page only, the same object while the place is the same; null gives it back to the pointer, and a new arm clears it. A disarm while the stamp tool is active goes back to the tool from before the first arm; leaving the stamp tool disarms and the tool picked stays."
+    },
+    {
+      "file": "plugins/commands/lists.json",
+      "name": "annotation-disarm-stamp",
+      "newFile": false,
+      "covers": "createAnnotationCommands' annotation:disarm-stamp (#1180): Escape, no category, enabled only while a stamp is armed; running it puts the stamp away and goes back to the tool from before the arm."
+    },
+    {
+      "file": "plugins/form-purposes.json",
+      "name": "the-design-assignment-names-who-placed-fields-are-for",
+      "newFile": true,
+      "covers": "getDesignAssignment starts nobody; setDesignAssignment takes a group, anyone with the right to set every group, or nobody, firing onDesignGroupChanged with the group id and the assignment; getDesignGroup reads null for anyone; canAssign asks the engine and says no to a misspelt kind; setDesignAssignment refuses what is no assignment."
+    },
+    {
+      "file": "plugins/form-purposes.json",
+      "name": "anyone-takes-the-right-to-set-every-group",
+      "newFile": true,
+      "covers": "Without fields:set-group:all, canAssign says no to anyone and setDesignAssignment refuses it naming the permission; a group the user may set is taken; a group it may not is refused."
+    },
+    {
+      "file": "plugins/form-purposes.json",
+      "name": "assign-says-who-fills-fields-in-in-one-step",
+      "newFile": true,
+      "covers": "assign gives each field that lacks it the assignment in one change, a field named twice once, and resolves the fields as they are now; one that has it already changes nothing; a signature field is never anyone: invalid-input before anything changes; a field the form lacks is not-found; what is no assignment is invalid-input; moveToGroup is assign with the group."
+    },
+    {
+      "file": "plugins/form-purposes.json",
+      "name": "create-and-update-check-what-a-field-is-for",
+      "newFile": true,
+      "covers": "create and update refuse an assignment the user may not give, a purpose or a placeholder the engine would refuse, a format a field of the kind cannot have, and anyone on a signature field or on the day of signing, each before anything shows; a field that keeps its assignment needs no right."
+    },
+    {
+      "file": "plugins/form-purposes.json",
+      "name": "boxes-say-what-they-are-for",
+      "newFile": true,
+      "covers": "listPurposes names the seven purposes in English; a box that is yours shows its own placeholder, else its purpose label, centred in a signature and an image field; one with a mark or a value shows none; the day of signing tells its hint; a field anyone fills in reads Anyone and shows the anyone tint; tintColor tints a field in no group; an image field is an image control; validate lists the required fields of yours and never the day of signing; getWidgetAt says whether a box is an image box; the settings panel offers the placeholder, the assignment, the purpose and the format."
+    },
+    {
+      "file": "plugins/form-purposes.json",
+      "name": "prefill-fills-the-session-own-empty-fields",
+      "newFile": true,
+      "covers": "prefill writes the identity's name and email address and today's date, in the field's own date pattern else ISO's, as one change; it skips a filled field, a purpose whose source has nothing, and a field anyone fills in; another kind of field, a word it doesn't know and another signer's field are left out."
+    },
+    {
+      "file": "plugins/form-purposes.json",
+      "name": "prefill-without-an-identity-writes-the-day-alone",
+      "newFile": true,
+      "covers": "With no identity, every identity purpose reads no-value, and only the day of signing is written."
+    },
+    {
+      "file": "plugins/form-purposes.json",
+      "name": "a-date-field-checks-itself-without-scripts",
+      "newFile": true,
+      "covers": "Without JavaScript and with validation on, a date field's value is checked against its pattern and written with the text it shows; a value that is no date is refused with the keystroke script's words; validateValues lists the required fields, the empty ones, and the values a field's own date rule refuses, and is valid only when both are empty."
+    },
+    {
+      "file": "plugins/form-purposes.json",
+      "name": "validate-values-reads-an-unread-form-first",
+      "newFile": true,
+      "covers": "validateValues waits for the form to be read, and with no rule to run lists only the required fields."
+    },
+    {
+      "file": "plugins/form-purposes.json",
+      "name": "validate-values-runs-the-rules-in-a-realm-of-its-own",
+      "newFile": true,
+      "covers": "With JavaScript on, validateValues runs each held field's keystroke and validate scripts in a scratch realm, page order, one realm for the whole check, and says what the refusing rule alerted; an empty field and a rule that accepts are not listed; a second check starts a realm of its own."
+    },
+    {
+      "file": "plugins/form-purposes.json",
+      "name": "set-button-image-fills-an-image-field",
+      "newFile": true,
+      "covers": "setButtonImage puts a picture in an image field as one change, the box saying it holds one at once; a push button that takes no image and a field that is no push button are invalid-input; a field the form lacks is not-found; null takes the picture out."
+    },
+    {
+      "file": "plugins/form-purposes.json",
+      "name": "design-mode-is-the-form-design-tools",
+      "newFile": true,
+      "covers": "The form is designed while a tool that carries form-design is active (form-edit and every field tool): isDesigning and getLayerMode say design; a filling tool is fill; any other tool is show."
+    },
+    {
+      "file": "plugins/form-purposes.json",
+      "name": "a-signer-tool-places-its-field",
+      "newFile": true,
+      "covers": "A signing tool's click places a text field with its purpose, required, and no border or background of its own; an image field tool's click places a push button that takes an image, with no caption; its ghost is the field the tool places."
+    },
+    {
+      "file": "plugins/form-purposes.json",
+      "name": "an-image-tool-places-an-image-field",
+      "newFile": true,
+      "covers": "form-image places a push button that takes an image, shown alone, with no caption; while the design assignment is anyone the signature tool places nothing and the press goes on."
+    },
+    {
+      "file": "plugins/form-purposes.json",
+      "name": "the-tools-setting-changes-and-adds-field-tools",
+      "newFile": true,
+      "covers": "An entry with a tool id changes that tool; one with extends adds a tool starting from the one it names; the new tool designs the form."
+    },
+    {
+      "file": "plugins/form-purposes.json",
+      "name": "a-tools-entry-that-names-no-tool-is-refused",
+      "newFile": true,
+      "covers": "An entry without extends that names no field tool, and one that extends a tool under the id of one there is, refuse the plugin."
+    },
+    {
+      "file": "plugins/i18n/core.json",
+      "name": "embedpdf-strings-en",
+      "newFile": false,
+      "covers": ""
+    },
+    {
+      "file": "plugins/i18n/core.json",
+      "name": "embedpdf-strings-nl",
+      "newFile": false,
+      "covers": ""
+    },
+    {
+      "file": "plugins/i18n/core.json",
+      "name": "embedpdf-strings-de",
+      "newFile": false,
+      "covers": ""
+    },
+    {
+      "file": "plugins/i18n/core.json",
+      "name": "embedpdf-strings-fr",
+      "newFile": false,
+      "covers": ""
+    },
+    {
+      "file": "plugins/i18n/core.json",
+      "name": "embedpdf-strings-es",
+      "newFile": false,
+      "covers": ""
+    },
+    {
+      "file": "plugins/i18n/core.json",
+      "name": "embedpdf-strings-zh-CN",
+      "newFile": false,
+      "covers": ""
+    },
+    {
+      "file": "plugins/i18n/core.json",
+      "name": "embedpdf-strings-sv",
+      "newFile": false,
+      "covers": ""
+    },
+    {
+      "file": "plugins/i18n/core.json",
+      "name": "embedpdf-strings-ja",
+      "newFile": false,
+      "covers": ""
+    },
+    {
+      "file": "plugins/i18n/core.json",
+      "name": "embedpdf-strings-by-negotiation",
+      "newFile": false,
+      "covers": ""
+    },
+    {
+      "file": "plugins/i18n/core.json",
+      "name": "embedpdf-strings-none",
+      "newFile": false,
+      "covers": ""
+    },
+    {
+      "file": "plugins/signature.json",
+      "name": "an-armed-mark-goes-into-an-image-field",
+      "newFile": false,
+      "covers": "An armed mark hovered over an image field shows its preview inside the field's border (hoverGhostIn with the box it sits in); over a signed signature field the cursor says no and the preview leaves; pressed over the image field, it disarms and goes in as the picture through the form plugin's setButtonImage, whatever the mode, and fires onFilled; placeMark into a push button that takes no image is invalid-input."
+    }
+  ]
+}

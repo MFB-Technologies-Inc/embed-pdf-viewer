@@ -21,14 +21,25 @@ const later = JSON.parse(
 ) as { removed: { file: string; name: string }[]; additions: { file: string; name: string }[] };
 
 /**
+ * The 2026-11-30 catch-up's additions (`historical/catchup-2026-11-30/additions.json`): the
+ * cases its plugin jobs (CU-C6a, CU-C6b) added for upstream `2011f746d`; it removed none.
+ */
+const latest = JSON.parse(
+  readFileSync(new URL('../historical/catchup-2026-11-30/additions.json', import.meta.url), 'utf8'),
+) as { removed: { file: string; name: string }[]; additions: { file: string; name: string }[] };
+
+/**
  * The names the 2026-11-18 catch-up added to `file`, in vector order, less the ones the
- * 2026-11-27 catch-up removed, then the ones it added.
+ * 2026-11-27 and 2026-11-30 catch-ups removed, then the ones each added.
  */
 export function caughtUp20261118(file: string): string[] {
-  const gone = new Set(later.removed.filter((r) => r.file === file).map((r) => r.name));
+  const gone = new Set(
+    [...later.removed, ...latest.removed].filter((r) => r.file === file).map((r) => r.name),
+  );
   return [
     ...archive.additions.filter((a) => a.file === file && !gone.has(a.name)).map((a) => a.name),
-    ...later.additions.filter((a) => a.file === file).map((a) => a.name),
+    ...later.additions.filter((a) => a.file === file && !gone.has(a.name)).map((a) => a.name),
+    ...latest.additions.filter((a) => a.file === file).map((a) => a.name),
   ];
 }
 
@@ -37,4 +48,9 @@ export function caughtUp20261118In(suites: readonly { file: string }[]): [string
   return [...new Set(suites.map((s) => s.file))].flatMap((file) =>
     caughtUp20261118(file).map((name): [string, string] => [file, name]),
   );
+}
+
+/** The names the 2026-11-30 catch-up added to `file`, in vector order. */
+export function caughtUp20261130(file: string): string[] {
+  return latest.additions.filter((a) => a.file === file).map((a) => a.name);
 }

@@ -413,6 +413,8 @@ import { createHash } from 'node:crypto';
 /** Commands cases the 2026-11-12 catch-up added after the migration archive, for upstream
  * 7af98f4df: labelParams that aren't finite, and the translated refusal sentences. */
 const commandsCaughtUp = 2;
+/** Rows the 2026-11-30 catch-up's re-capture added: the two scratch-realm actions cases and ten `embedpdfStringsFor` i18n cases (CU-C6a). */
+const caughtUp20261130 = 12;
 type Saved = {
   file: string;
   kind: string;
@@ -475,7 +477,7 @@ test('prior i18n676 and actions160 commands83 link37 metadata17 and page-edit20 
       }
     }
   }
-  assert.equal(count, 993 + commandsCaughtUp);
+  assert.equal(count, 993 + commandsCaughtUp + caughtUp20261130);
 });
 test('all current shell inputs and complete outcomes remain independently replayable', async () => {
   const rows = saved('current-inputs-runtime.json') as Saved[];

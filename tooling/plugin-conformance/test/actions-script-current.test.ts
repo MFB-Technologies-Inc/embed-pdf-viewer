@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { suites } from '../src/suites/actions';
 import { runScenario } from '../src/scenario';
+import { caughtUp20261130 } from './catchup-additions';
 const files = ['plugins/actions-script.json', 'plugins/actions-hover.json'];
 const owned = suites.flatMap((s) =>
   s.kind === 'scenario' && files.includes(s.file) ? s.cases : [],
@@ -724,6 +725,8 @@ test('exact rejection and host-report channels remain separately named with no p
     'script-transaction-port': [error('body threw')],
     'detached-script-realm': [error('script host is disposed')],
     'detached-script-realm-without-metadata': [error('script host is disposed')],
+    // A run after the scratch realm is destroyed (#1181, the 2026-11-30 catch-up's case).
+    'scratch-script-realm': [error('script host is disposed')],
   };
   for (const entry of owned) {
     const result = await runScenario(entry);
@@ -892,7 +895,8 @@ test('every C4 original occurrence and current input/outcome has an exact accoun
   const account = read('accounting.json') as {
     mappings: { originalName: string; currentName: string }[];
   };
-  assert.equal(current.length, 42);
+  // 42, and the 2026-11-30 catch-up's two scratch-realm cases, which map to no original.
+  assert.equal(current.length, 42 + caughtUp20261130('plugins/actions-script.json').length);
   assert.equal(account.mappings.length, 42);
   assert.equal(new Set(account.mappings.map((m) => m.originalName)).size, 42);
   assert.equal(new Set(account.mappings.map((m) => m.currentName)).size, 42);

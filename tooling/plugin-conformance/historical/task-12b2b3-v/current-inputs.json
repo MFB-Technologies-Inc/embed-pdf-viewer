@@ -8789,8 +8789,12 @@
                           "kind": "none"
                         },
                         "groupId": null,
-                        "forAnyone": false,
+                        "assignment": {
+                          "kind": "unassigned"
+                        },
+                        "lockedBy": null,
                         "purpose": null,
+                        "placeholder": null,
                         "createdBy": null,
                         "createdAt": null,
                         "filledBy": null,
@@ -8942,8 +8946,12 @@
                         "kind": "none"
                       },
                       "groupId": null,
-                      "forAnyone": false,
+                      "assignment": {
+                        "kind": "unassigned"
+                      },
+                      "lockedBy": null,
                       "purpose": null,
+                      "placeholder": null,
                       "createdBy": null,
                       "createdAt": null,
                       "filledBy": null,
@@ -9909,7 +9917,7 @@
         }
       ]
     },
-    "inputSha256": "b81b06c431790874c1144a3faadfe95f6ca709f4aa182c92246b57647e68c3e3"
+    "inputSha256": "724f68d97acf77a96ed1ff66cd229fbe3008b0cb9423042e5faefa17e0148b9c"
   },
   {
     "source": "stamp-placement",
@@ -11019,8 +11027,12 @@
                         "kind": "none"
                       },
                       "groupId": null,
-                      "forAnyone": false,
+                      "assignment": {
+                        "kind": "unassigned"
+                      },
+                      "lockedBy": null,
                       "purpose": null,
+                      "placeholder": null,
                       "createdBy": null,
                       "createdAt": null,
                       "filledBy": null,
@@ -11182,8 +11194,12 @@
                           "kind": "none"
                         },
                         "groupId": null,
-                        "forAnyone": false,
+                        "assignment": {
+                          "kind": "unassigned"
+                        },
+                        "lockedBy": null,
                         "purpose": null,
+                        "placeholder": null,
                         "createdBy": null,
                         "createdAt": null,
                         "filledBy": null,
@@ -11335,8 +11351,12 @@
                         "kind": "none"
                       },
                       "groupId": null,
-                      "forAnyone": false,
+                      "assignment": {
+                        "kind": "unassigned"
+                      },
+                      "lockedBy": null,
                       "purpose": null,
+                      "placeholder": null,
                       "createdBy": null,
                       "createdAt": null,
                       "filledBy": null,
@@ -12292,7 +12312,7 @@
         }
       ]
     },
-    "inputSha256": "6ee5a67e8e87bf745171804e023ab0a2515616e718d166435ef298ceac077ef8"
+    "inputSha256": "6aa52d2724c00c594c43b3d8cc62040d6cae4cfe20e2a1c8cd9472b0cfd59e36"
   },
   {
     "source": "stamp-placement",
@@ -12965,8 +12985,12 @@
                         "kind": "none"
                       },
                       "groupId": null,
-                      "forAnyone": false,
+                      "assignment": {
+                        "kind": "unassigned"
+                      },
+                      "lockedBy": null,
                       "purpose": null,
+                      "placeholder": null,
                       "createdBy": null,
                       "createdAt": null,
                       "filledBy": null,
@@ -13128,8 +13152,12 @@
                           "kind": "none"
                         },
                         "groupId": null,
-                        "forAnyone": false,
+                        "assignment": {
+                          "kind": "unassigned"
+                        },
+                        "lockedBy": null,
                         "purpose": null,
+                        "placeholder": null,
                         "createdBy": null,
                         "createdAt": null,
                         "filledBy": null,
@@ -13281,8 +13309,12 @@
                         "kind": "none"
                       },
                       "groupId": null,
-                      "forAnyone": false,
+                      "assignment": {
+                        "kind": "unassigned"
+                      },
+                      "lockedBy": null,
                       "purpose": null,
+                      "placeholder": null,
                       "createdBy": null,
                       "createdAt": null,
                       "filledBy": null,
@@ -14343,7 +14375,7 @@
         }
       ]
     },
-    "inputSha256": "1e27be7479c1dc2e027edb14e507c976b6a1b3d7be753a1b8003029b8032db0e"
+    "inputSha256": "bb19b1c596adab063b4016a452f6690488ada2ed62846b65bf4773fd0239240a"
   },
   {
     "source": "stamp-placement",
@@ -16365,8 +16397,12 @@
                         "kind": "none"
                       },
                       "groupId": null,
-                      "forAnyone": false,
+                      "assignment": {
+                        "kind": "unassigned"
+                      },
+                      "lockedBy": null,
                       "purpose": null,
+                      "placeholder": null,
                       "createdBy": null,
                       "createdAt": null,
                       "filledBy": null,
@@ -16528,8 +16564,12 @@
                           "kind": "none"
                         },
                         "groupId": null,
-                        "forAnyone": false,
+                        "assignment": {
+                          "kind": "unassigned"
+                        },
+                        "lockedBy": null,
                         "purpose": null,
+                        "placeholder": null,
                         "createdBy": null,
                         "createdAt": null,
                         "filledBy": null,
@@ -16681,8 +16721,12 @@
                         "kind": "none"
                       },
                       "groupId": null,
-                      "forAnyone": false,
+                      "assignment": {
+                        "kind": "unassigned"
+                      },
+                      "lockedBy": null,
                       "purpose": null,
+                      "placeholder": null,
                       "createdBy": null,
                       "createdAt": null,
                       "filledBy": null,
@@ -17660,7 +17704,7 @@
         }
       ]
     },
-    "inputSha256": "01a0ca6645fe433ff7c4c5b8837e2d78b46a0ef12e7a2a3c1599cb07bc88d28b"
+    "inputSha256": "fb495f4d68aaad275e24ae4085461cd69bf219bf96bd93ac2ec10fe3234220c4"
   },
   {
     "source": "stamp-placement",
@@ -18321,8 +18365,12 @@
                         "kind": "none"
                       },
                       "groupId": null,
-                      "forAnyone": false,
+                      "assignment": {
+                        "kind": "unassigned"
+                      },
+                      "lockedBy": null,
                       "purpose": null,
+                      "placeholder": null,
                       "createdBy": null,
                       "createdAt": null,
                       "filledBy": null,
@@ -18484,8 +18532,12 @@
                           "kind": "none"
                         },
                         "groupId": null,
-                        "forAnyone": false,
+                        "assignment": {
+                          "kind": "unassigned"
+                        },
+                        "lockedBy": null,
                         "purpose": null,
+                        "placeholder": null,
                         "createdBy": null,
                         "createdAt": null,
                         "filledBy": null,
@@ -18637,8 +18689,12 @@
                         "kind": "none"
                       },
                       "groupId": null,
-                      "forAnyone": false,
+                      "assignment": {
+                        "kind": "unassigned"
+                      },
+                      "lockedBy": null,
                       "purpose": null,
+                      "placeholder": null,
                       "createdBy": null,
                       "createdAt": null,
                       "filledBy": null,
@@ -19243,8 +19299,12 @@
                         "kind": "none"
                       },
                       "groupId": null,
-                      "forAnyone": false,
+                      "assignment": {
+                        "kind": "unassigned"
+                      },
+                      "lockedBy": null,
                       "purpose": null,
+                      "placeholder": null,
                       "createdBy": null,
                       "createdAt": null,
                       "filledBy": null,
@@ -19406,8 +19466,12 @@
                           "kind": "none"
                         },
                         "groupId": null,
-                        "forAnyone": false,
+                        "assignment": {
+                          "kind": "unassigned"
+                        },
+                        "lockedBy": null,
                         "purpose": null,
+                        "placeholder": null,
                         "createdBy": null,
                         "createdAt": null,
                         "filledBy": null,
@@ -19559,8 +19623,12 @@
                         "kind": "none"
                       },
                       "groupId": null,
-                      "forAnyone": false,
+                      "assignment": {
+                        "kind": "unassigned"
+                      },
+                      "lockedBy": null,
                       "purpose": null,
+                      "placeholder": null,
                       "createdBy": null,
                       "createdAt": null,
                       "filledBy": null,
@@ -20165,8 +20233,12 @@
                         "kind": "none"
                       },
                       "groupId": null,
-                      "forAnyone": false,
+                      "assignment": {
+                        "kind": "unassigned"
+                      },
+                      "lockedBy": null,
                       "purpose": null,
+                      "placeholder": null,
                       "createdBy": null,
                       "createdAt": null,
                       "filledBy": null,
@@ -20328,8 +20400,12 @@
                           "kind": "none"
                         },
                         "groupId": null,
-                        "forAnyone": false,
+                        "assignment": {
+                          "kind": "unassigned"
+                        },
+                        "lockedBy": null,
                         "purpose": null,
+                        "placeholder": null,
                         "createdBy": null,
                         "createdAt": null,
                         "filledBy": null,
@@ -20481,8 +20557,12 @@
                         "kind": "none"
                       },
                       "groupId": null,
-                      "forAnyone": false,
+                      "assignment": {
+                        "kind": "unassigned"
+                      },
+                      "lockedBy": null,
                       "purpose": null,
+                      "placeholder": null,
                       "createdBy": null,
                       "createdAt": null,
                       "filledBy": null,
@@ -21138,7 +21218,7 @@
         }
       ]
     },
-    "inputSha256": "4b5828685c0e21b7b42ac5d7b5a7e2e650fecbad1181175aec1223dc13e9dc25"
+    "inputSha256": "ad3be4e86432ce615ecf5135e5a4d92c9c655d102106697e23d719294d2b63b2"
   },
   {
     "source": "stamp-placement",
@@ -21804,8 +21884,12 @@
                         "kind": "none"
                       },
                       "groupId": null,
-                      "forAnyone": false,
+                      "assignment": {
+                        "kind": "unassigned"
+                      },
+                      "lockedBy": null,
                       "purpose": null,
+                      "placeholder": null,
                       "createdBy": null,
                       "createdAt": null,
                       "filledBy": null,
@@ -21967,8 +22051,12 @@
                           "kind": "none"
                         },
                         "groupId": null,
-                        "forAnyone": false,
+                        "assignment": {
+                          "kind": "unassigned"
+                        },
+                        "lockedBy": null,
                         "purpose": null,
+                        "placeholder": null,
                         "createdBy": null,
                         "createdAt": null,
                         "filledBy": null,
@@ -22120,8 +22208,12 @@
                         "kind": "none"
                       },
                       "groupId": null,
-                      "forAnyone": false,
+                      "assignment": {
+                        "kind": "unassigned"
+                      },
+                      "lockedBy": null,
                       "purpose": null,
+                      "placeholder": null,
                       "createdBy": null,
                       "createdAt": null,
                       "filledBy": null,
@@ -22760,7 +22852,7 @@
         }
       ]
     },
-    "inputSha256": "543aae25c739a8f7703f8e4dfc0d71fd9f6d0dde6447911a039a14e5df41bf18"
+    "inputSha256": "f96d28596d8787d6d905551946f40214cacd6a4a51d9d39bd198dd099b9b0bf0"
   },
   {
     "source": "stamp-placement",
@@ -23441,8 +23533,12 @@
                         "kind": "none"
                       },
                       "groupId": null,
-                      "forAnyone": false,
+                      "assignment": {
+                        "kind": "unassigned"
+                      },
+                      "lockedBy": null,
                       "purpose": null,
+                      "placeholder": null,
                       "createdBy": null,
                       "createdAt": null,
                       "filledBy": null,
@@ -23604,8 +23700,12 @@
                           "kind": "none"
                         },
                         "groupId": null,
-                        "forAnyone": false,
+                        "assignment": {
+                          "kind": "unassigned"
+                        },
+                        "lockedBy": null,
                         "purpose": null,
+                        "placeholder": null,
                         "createdBy": null,
                         "createdAt": null,
                         "filledBy": null,
@@ -23757,8 +23857,12 @@
                         "kind": "none"
                       },
                       "groupId": null,
-                      "forAnyone": false,
+                      "assignment": {
+                        "kind": "unassigned"
+                      },
+                      "lockedBy": null,
                       "purpose": null,
+                      "placeholder": null,
                       "createdBy": null,
                       "createdAt": null,
                       "filledBy": null,
@@ -24405,7 +24509,7 @@
         }
       ]
     },
-    "inputSha256": "8b8cfd0fb419e07554b28e02737df9cd08e6ca7b4dfe05c9aa4bf8a6856102d4"
+    "inputSha256": "da7baffa748ee9c35d49d738b300b1b6f141c765307b0c678b281355fc9a5254"
   },
   {
     "source": "stamp-placement",
@@ -25073,8 +25177,12 @@
                         "kind": "none"
                       },
                       "groupId": null,
-                      "forAnyone": false,
+                      "assignment": {
+                        "kind": "unassigned"
+                      },
+                      "lockedBy": null,
                       "purpose": null,
+                      "placeholder": null,
                       "createdBy": null,
                       "createdAt": null,
                       "filledBy": null,
@@ -25236,8 +25344,12 @@
                           "kind": "none"
                         },
                         "groupId": null,
-                        "forAnyone": false,
+                        "assignment": {
+                          "kind": "unassigned"
+                        },
+                        "lockedBy": null,
                         "purpose": null,
+                        "placeholder": null,
                         "createdBy": null,
                         "createdAt": null,
                         "filledBy": null,
@@ -25389,8 +25501,12 @@
                         "kind": "none"
                       },
                       "groupId": null,
-                      "forAnyone": false,
+                      "assignment": {
+                        "kind": "unassigned"
+                      },
+                      "lockedBy": null,
                       "purpose": null,
+                      "placeholder": null,
                       "createdBy": null,
                       "createdAt": null,
                       "filledBy": null,
@@ -26033,7 +26149,7 @@
         }
       ]
     },
-    "inputSha256": "3011551cfb035bfcc73dce49800bec4fb5e00b6d8d9ec4b3a7ab30a3cd4c17f8"
+    "inputSha256": "d7777a7ca935d6aea8e6bb29c86d59ba616a5f45b8b9e0a188cd5238f3fc039c"
   },
   {
     "source": "stamp-placement",
@@ -26712,8 +26828,12 @@
                         "kind": "none"
                       },
                       "groupId": null,
-                      "forAnyone": false,
+                      "assignment": {
+                        "kind": "unassigned"
+                      },
+                      "lockedBy": null,
                       "purpose": null,
+                      "placeholder": null,
                       "createdBy": null,
                       "createdAt": null,
                       "filledBy": null,
@@ -26875,8 +26995,12 @@
                           "kind": "none"
                         },
                         "groupId": null,
-                        "forAnyone": false,
+                        "assignment": {
+                          "kind": "unassigned"
+                        },
+                        "lockedBy": null,
                         "purpose": null,
+                        "placeholder": null,
                         "createdBy": null,
                         "createdAt": null,
                         "filledBy": null,
@@ -27028,8 +27152,12 @@
                         "kind": "none"
                       },
                       "groupId": null,
-                      "forAnyone": false,
+                      "assignment": {
+                        "kind": "unassigned"
+                      },
+                      "lockedBy": null,
                       "purpose": null,
+                      "placeholder": null,
                       "createdBy": null,
                       "createdAt": null,
                       "filledBy": null,
@@ -27677,7 +27805,7 @@
         }
       ]
     },
-    "inputSha256": "48120e9b0cc0eb6c3d45d279a193385d7589c1c5fc17d26dc9dfc7cb92193bf9"
+    "inputSha256": "a2c2085cb94f602b2635568c4500d09557848a60d299e92d5488c8f1aec3bd17"
   },
   {
     "source": "stamp-placement",
@@ -28346,8 +28474,12 @@
                         "kind": "none"
                       },
                       "groupId": null,
-                      "forAnyone": false,
+                      "assignment": {
+                        "kind": "unassigned"
+                      },
+                      "lockedBy": null,
                       "purpose": null,
+                      "placeholder": null,
                       "createdBy": null,
                       "createdAt": null,
                       "filledBy": null,
@@ -28509,8 +28641,12 @@
                           "kind": "none"
                         },
                         "groupId": null,
-                        "forAnyone": false,
+                        "assignment": {
+                          "kind": "unassigned"
+                        },
+                        "lockedBy": null,
                         "purpose": null,
+                        "placeholder": null,
                         "createdBy": null,
                         "createdAt": null,
                         "filledBy": null,
@@ -28662,8 +28798,12 @@
                         "kind": "none"
                       },
                       "groupId": null,
-                      "forAnyone": false,
+                      "assignment": {
+                        "kind": "unassigned"
+                      },
+                      "lockedBy": null,
                       "purpose": null,
+                      "placeholder": null,
                       "createdBy": null,
                       "createdAt": null,
                       "filledBy": null,
@@ -29260,8 +29400,12 @@
                         "kind": "none"
                       },
                       "groupId": null,
-                      "forAnyone": false,
+                      "assignment": {
+                        "kind": "unassigned"
+                      },
+                      "lockedBy": null,
                       "purpose": null,
+                      "placeholder": null,
                       "createdBy": null,
                       "createdAt": null,
                       "filledBy": null,
@@ -29423,8 +29567,12 @@
                           "kind": "none"
                         },
                         "groupId": null,
-                        "forAnyone": false,
+                        "assignment": {
+                          "kind": "unassigned"
+                        },
+                        "lockedBy": null,
                         "purpose": null,
+                        "placeholder": null,
                         "createdBy": null,
                         "createdAt": null,
                         "filledBy": null,
@@ -29576,8 +29724,12 @@
                         "kind": "none"
                       },
                       "groupId": null,
-                      "forAnyone": false,
+                      "assignment": {
+                        "kind": "unassigned"
+                      },
+                      "lockedBy": null,
                       "purpose": null,
+                      "placeholder": null,
                       "createdBy": null,
                       "createdAt": null,
                       "filledBy": null,
@@ -30201,7 +30353,7 @@
         }
       ]
     },
-    "inputSha256": "bee6f04ee959ee0f4a9cc6aa9ad5c9a307680c66c01da11ce04f668e5b0adca2"
+    "inputSha256": "464a667041e2e9bad52eb6403f3c00ed08b28fba352b6cd15abdddac7fdc83f8"
   },
   {
     "source": "stamp-placement",
@@ -30870,8 +31022,12 @@
                         "kind": "none"
                       },
                       "groupId": null,
-                      "forAnyone": false,
+                      "assignment": {
+                        "kind": "unassigned"
+                      },
+                      "lockedBy": null,
                       "purpose": null,
+                      "placeholder": null,
                       "createdBy": null,
                       "createdAt": null,
                       "filledBy": null,
@@ -31033,8 +31189,12 @@
                           "kind": "none"
                         },
                         "groupId": null,
-                        "forAnyone": false,
+                        "assignment": {
+                          "kind": "unassigned"
+                        },
+                        "lockedBy": null,
                         "purpose": null,
+                        "placeholder": null,
                         "createdBy": null,
                         "createdAt": null,
                         "filledBy": null,
@@ -31186,8 +31346,12 @@
                         "kind": "none"
                       },
                       "groupId": null,
-                      "forAnyone": false,
+                      "assignment": {
+                        "kind": "unassigned"
+                      },
+                      "lockedBy": null,
                       "purpose": null,
+                      "placeholder": null,
                       "createdBy": null,
                       "createdAt": null,
                       "filledBy": null,
@@ -31797,8 +31961,12 @@
                         "kind": "none"
                       },
                       "groupId": null,
-                      "forAnyone": false,
+                      "assignment": {
+                        "kind": "unassigned"
+                      },
+                      "lockedBy": null,
                       "purpose": null,
+                      "placeholder": null,
                       "createdBy": null,
                       "createdAt": null,
                       "filledBy": null,
@@ -31960,8 +32128,12 @@
                           "kind": "none"
                         },
                         "groupId": null,
-                        "forAnyone": false,
+                        "assignment": {
+                          "kind": "unassigned"
+                        },
+                        "lockedBy": null,
                         "purpose": null,
+                        "placeholder": null,
                         "createdBy": null,
                         "createdAt": null,
                         "filledBy": null,
@@ -32113,8 +32285,12 @@
                         "kind": "none"
                       },
                       "groupId": null,
-                      "forAnyone": false,
+                      "assignment": {
+                        "kind": "unassigned"
+                      },
+                      "lockedBy": null,
                       "purpose": null,
+                      "placeholder": null,
                       "createdBy": null,
                       "createdAt": null,
                       "filledBy": null,
@@ -32729,7 +32905,7 @@
         }
       ]
     },
-    "inputSha256": "f5c59371ab7b42b1429fc3c891658b943a23a787f93a15635128762b5e827f7f"
+    "inputSha256": "4b1070d35da4d2626eaefcf84f9190a37bfa82800d158affb1ac7d10ac2a160c"
   },
   {
     "source": "stamp-placement",
@@ -33853,8 +34029,12 @@
                         "kind": "none"
                       },
                       "groupId": null,
-                      "forAnyone": false,
+                      "assignment": {
+                        "kind": "unassigned"
+                      },
+                      "lockedBy": null,
                       "purpose": null,
+                      "placeholder": null,
                       "createdBy": null,
                       "createdAt": null,
                       "filledBy": null,
@@ -34016,8 +34196,12 @@
                           "kind": "none"
                         },
                         "groupId": null,
-                        "forAnyone": false,
+                        "assignment": {
+                          "kind": "unassigned"
+                        },
+                        "lockedBy": null,
                         "purpose": null,
+                        "placeholder": null,
                         "createdBy": null,
                         "createdAt": null,
                         "filledBy": null,
@@ -34169,8 +34353,12 @@
                         "kind": "none"
                       },
                       "groupId": null,
-                      "forAnyone": false,
+                      "assignment": {
+                        "kind": "unassigned"
+                      },
+                      "lockedBy": null,
                       "purpose": null,
+                      "placeholder": null,
                       "createdBy": null,
                       "createdAt": null,
                       "filledBy": null,
@@ -35163,7 +35351,7 @@
         }
       ]
     },
-    "inputSha256": "d29a8f76f8988fae1bceed55cf65ce7f1d5ababdc42d2678c22287f861414292"
+    "inputSha256": "a353d90f24f6c38811473fe0a8578ed69201ad7aed7606a73ce3b6a42e0d8a44"
   },
   {
     "source": "stamp-placement",
@@ -35824,8 +36012,12 @@
                         "kind": "none"
                       },
                       "groupId": null,
-                      "forAnyone": false,
+                      "assignment": {
+                        "kind": "unassigned"
+                      },
+                      "lockedBy": null,
                       "purpose": null,
+                      "placeholder": null,
                       "createdBy": null,
                       "createdAt": null,
                       "filledBy": null,
@@ -35987,8 +36179,12 @@
                           "kind": "none"
                         },
                         "groupId": null,
-                        "forAnyone": false,
+                        "assignment": {
+                          "kind": "unassigned"
+                        },
+                        "lockedBy": null,
                         "purpose": null,
+                        "placeholder": null,
                         "createdBy": null,
                         "createdAt": null,
                         "filledBy": null,
@@ -36140,8 +36336,12 @@
                         "kind": "none"
                       },
                       "groupId": null,
-                      "forAnyone": false,
+                      "assignment": {
+                        "kind": "unassigned"
+                      },
+                      "lockedBy": null,
                       "purpose": null,
+                      "placeholder": null,
                       "createdBy": null,
                       "createdAt": null,
                       "filledBy": null,
@@ -36741,7 +36941,7 @@
         }
       ]
     },
-    "inputSha256": "dc651064a4fe6bf6a73b6c6f46150308ad6af1691745623442d078ce016fa2b9"
+    "inputSha256": "10214c3a986aa3f2da622a70ba62140c65b2dabca20ddd5e56ec16a0f9c6f9d9"
   },
   {
     "source": "stamp-placement",
@@ -37882,8 +38082,12 @@
                         "kind": "none"
                       },
                       "groupId": null,
-                      "forAnyone": false,
+                      "assignment": {
+                        "kind": "unassigned"
+                      },
+                      "lockedBy": null,
                       "purpose": null,
+                      "placeholder": null,
                       "createdBy": null,
                       "createdAt": null,
                       "filledBy": null,
@@ -38045,8 +38249,12 @@
                           "kind": "none"
                         },
                         "groupId": null,
-                        "forAnyone": false,
+                        "assignment": {
+                          "kind": "unassigned"
+                        },
+                        "lockedBy": null,
                         "purpose": null,
+                        "placeholder": null,
                         "createdBy": null,
                         "createdAt": null,
                         "filledBy": null,
@@ -38198,8 +38406,12 @@
                         "kind": "none"
                       },
                       "groupId": null,
-                      "forAnyone": false,
+                      "assignment": {
+                        "kind": "unassigned"
+                      },
+                      "lockedBy": null,
                       "purpose": null,
+                      "placeholder": null,
                       "createdBy": null,
                       "createdAt": null,
                       "filledBy": null,
@@ -38796,8 +39008,12 @@
                         "kind": "none"
                       },
                       "groupId": null,
-                      "forAnyone": false,
+                      "assignment": {
+                        "kind": "unassigned"
+                      },
+                      "lockedBy": null,
                       "purpose": null,
+                      "placeholder": null,
                       "createdBy": null,
                       "createdAt": null,
                       "filledBy": null,
@@ -38959,8 +39175,12 @@
                           "kind": "none"
                         },
                         "groupId": null,
-                        "forAnyone": false,
+                        "assignment": {
+                          "kind": "unassigned"
+                        },
+                        "lockedBy": null,
                         "purpose": null,
+                        "placeholder": null,
                         "createdBy": null,
                         "createdAt": null,
                         "filledBy": null,
@@ -39112,8 +39332,12 @@
                         "kind": "none"
                       },
                       "groupId": null,
-                      "forAnyone": false,
+                      "assignment": {
+                        "kind": "unassigned"
+                      },
+                      "lockedBy": null,
                       "purpose": null,
+                      "placeholder": null,
                       "createdBy": null,
                       "createdAt": null,
                       "filledBy": null,
@@ -39710,8 +39934,12 @@
                         "kind": "none"
                       },
                       "groupId": null,
-                      "forAnyone": false,
+                      "assignment": {
+                        "kind": "unassigned"
+                      },
+                      "lockedBy": null,
                       "purpose": null,
+                      "placeholder": null,
                       "createdBy": null,
                       "createdAt": null,
                       "filledBy": null,
@@ -39873,8 +40101,12 @@
                           "kind": "none"
                         },
                         "groupId": null,
-                        "forAnyone": false,
+                        "assignment": {
+                          "kind": "unassigned"
+                        },
+                        "lockedBy": null,
                         "purpose": null,
+                        "placeholder": null,
                         "createdBy": null,
                         "createdAt": null,
                         "filledBy": null,
@@ -40026,8 +40258,12 @@
                         "kind": "none"
                       },
                       "groupId": null,
-                      "forAnyone": false,
+                      "assignment": {
+                        "kind": "unassigned"
+                      },
+                      "lockedBy": null,
                       "purpose": null,
+                      "placeholder": null,
                       "createdBy": null,
                       "createdAt": null,
                       "filledBy": null,
@@ -40739,7 +40975,7 @@
         }
       ]
     },
-    "inputSha256": "b62ff6748ffea5c9da60e241efb2aa3fdc0ea5b6be68a57f3a96dfa6ff064263"
+    "inputSha256": "47bde5a3561919495fc95c71e6ae470a71c0e1c3a5fb9673072808afeef15c0b"
   },
   {
     "source": "stamp-placement",
@@ -42029,8 +42265,12 @@
                         "kind": "none"
                       },
                       "groupId": null,
-                      "forAnyone": false,
+                      "assignment": {
+                        "kind": "unassigned"
+                      },
+                      "lockedBy": null,
                       "purpose": null,
+                      "placeholder": null,
                       "createdBy": null,
                       "createdAt": null,
                       "filledBy": null,
@@ -42192,8 +42432,12 @@
                           "kind": "none"
                         },
                         "groupId": null,
-                        "forAnyone": false,
+                        "assignment": {
+                          "kind": "unassigned"
+                        },
+                        "lockedBy": null,
                         "purpose": null,
+                        "placeholder": null,
                         "createdBy": null,
                         "createdAt": null,
                         "filledBy": null,
@@ -42345,8 +42589,12 @@
                         "kind": "none"
                       },
                       "groupId": null,
-                      "forAnyone": false,
+                      "assignment": {
+                        "kind": "unassigned"
+                      },
+                      "lockedBy": null,
                       "purpose": null,
+                      "placeholder": null,
                       "createdBy": null,
                       "createdAt": null,
                       "filledBy": null,
@@ -43039,6 +43287,6 @@
         }
       ]
     },
-    "inputSha256": "640a1a79b91e3b0579fd0d73b600e598936c6f9dc6013145cc4bf5cb3810d0e6"
+    "inputSha256": "be8efb077afbce9292ddd59105ac1f6405ad00510bed04fec1ef3f140acb5601"
   }
 ]

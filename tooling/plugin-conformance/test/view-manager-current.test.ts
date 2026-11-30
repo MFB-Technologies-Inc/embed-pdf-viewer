@@ -454,6 +454,8 @@ import { createHash } from 'node:crypto';
 /** Commands cases the 2026-11-12 catch-up added after the migration archive, for upstream
  * 7af98f4df: labelParams that aren't finite, and the translated refusal sentences. */
 const commandsCaughtUp = 2;
+/** Rows the 2026-11-30 catch-up's re-capture added: the two scratch-realm actions cases and ten `embedpdfStringsFor` i18n cases (CU-C6a). */
+const caughtUp20261130 = 12;
 type Saved = {
   file: string;
   kind: string;
@@ -515,7 +517,7 @@ test('prior shell47 i18n676 and actions160 commands83 link37 metadata17 and page
       }
     }
   }
-  assert.equal(count, 1040 + commandsCaughtUp);
+  assert.equal(count, 1040 + commandsCaughtUp + caughtUp20261130);
 });
 
 const history = new URL('../historical/task-12b2c11/', import.meta.url);

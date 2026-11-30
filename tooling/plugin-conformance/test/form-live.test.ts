@@ -724,7 +724,8 @@ test('current required validation orders missing fields by page and position, an
     { security: { allows: ['doc.forms.read'], allowsField: { fill: false } } },
   );
   const deniedResult = await runScenario(denied);
-  assert.deepEqual(returned(deniedResult.trace, 2), { valid: true, missing: [] });
+  // validate() also lists every required field of yours (upstream `2011f746d`).
+  assert.deepEqual(returned(deniedResult.trace, 2), { valid: true, missing: [], required: [] });
   assert.deepEqual(engines(deniedResult.trace, 'apply'), []);
 });
 

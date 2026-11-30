@@ -244,10 +244,11 @@ test('indexes use current refs, rebuild joins, isolate pages and preserve no-op 
   );
   for (const name of ['update/page-geom-replaces-a-page', 'update/clear-geom-all'])
     assert.deepEqual(pure(name), {});
-  // The session also holds the design group and the named groups (d6d7c25e2, #1141).
+  // The session also holds who placed fields are for, nobody at first, and the named groups
+  // (d6d7c25e2, #1141; the design assignment, #1166 and #1171).
   assert.deepEqual(pure('initialFormState/empty'), {
     focused: null,
-    designGroup: null,
+    designAssignment: { kind: 'unassigned' },
     groups: [],
   });
   assert.equal(pure('fieldRefByObjectNumber/object-number'), 'obj:12');
@@ -514,7 +515,8 @@ for (const suite of lifecycle)
             permission: 'doc.forms.fill',
           },
         });
-        assert.deepEqual(returned(result.trace, 18), { valid: true, missing: [] });
+        // validate() also lists every required field of yours (upstream `2011f746d`).
+        assert.deepEqual(returned(result.trace, 18), { valid: true, missing: [], required: [] });
         assert.deepEqual(returned(result.trace, 19), { name: 'Grace' });
         const writes = result.trace
           .flatMap((e) => e.engine)
@@ -577,7 +579,10 @@ test('all 220 original definitions are archived, all 101 owned cases map exactly
   // Cases the 2026-11-18 catch-up added after this archive (#1088, #1102), counted on top.
   const later = caughtUp20261118In([...suites, ...lifecycle]);
   for (const [file, name] of later)
-    assert.ok(current.some((r) => r.file === file && r.name === name), name);
+    assert.ok(
+      current.some((r) => r.file === file && r.name === name),
+      name,
+    );
   assert.equal(new Set(current.map((r) => r.file + ':' + r.name)).size, 102 + later.length);
   for (const mapping of accounting.mappings) {
     const before = original.find(
