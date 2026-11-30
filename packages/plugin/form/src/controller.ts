@@ -12,6 +12,7 @@ import type { FormHostCapability } from './host-contract';
 import { fieldByRef } from './model';
 import { createFieldReads } from './read/fields';
 import { createFieldSettings } from './read/settings';
+import { createValueChecks } from './read/value-checks';
 import { createWidgetReads } from './read/widgets';
 import { createServices, type FormContext } from './services';
 import { createActivation } from './write/activation';
@@ -19,8 +20,10 @@ import { createFieldWrites } from './write/fields';
 import { createFill } from './write/fill';
 import { createFocus } from './write/focus';
 import { createGroupWrites } from './write/groups';
+import { createImageWrites } from './write/images';
 import { createInterchange } from './write/interchange';
 import { createWidgetLender } from './write/lending';
+import { createPrefill } from './write/prefill';
 import { createResetWrites } from './write/reset';
 import { createScriptEffects } from './write/script-effects';
 import { createTyping } from './write/typing';
@@ -34,10 +37,16 @@ export function createFormController(ctx: FormContext) {
   const fields = createFieldReads(ctx, services);
   const widgets = createWidgetReads(ctx, services);
   const settingsReads = createFieldSettings(services);
+  const checks = createValueChecks(ctx, services, {
+    validationOf: fields.validationOf,
+    inPageOrder: fields.inPageOrder,
+  });
 
   const fills = createFill(ctx, services);
   const values = createValueWrites(ctx, services, fills);
   const typing = createTyping(ctx, services, values.setText);
+  const prefill = createPrefill(ctx, services, values.fillPlain);
+  const images = createImageWrites(ctx, services);
   const resets = createResetWrites(ctx, services, fills);
   const design = createFieldWrites(ctx, services);
   const groups = createGroupWrites(ctx, services);
@@ -54,8 +63,11 @@ export function createFormController(ctx: FormContext) {
     fields.api,
     widgets.api,
     settingsReads.api,
+    checks.api,
     values.api,
     typing.api,
+    prefill.api,
+    images.api,
     resets.api,
     design.api,
     groups.api,
@@ -70,6 +82,9 @@ export function createFormController(ctx: FormContext) {
         return field !== null && rights.mayFill(field);
       },
       canDesign: () => ctx.allows('doc.forms.modify'),
+      isDesigning: services.design.lending,
+      getLayerMode: services.design.mode,
+      listPurposes: services.purposes.list,
       canRestoreAttribution: () => ctx.allows('doc.forms.import'),
       canWriteScripts: () => ctx.allows('doc.forms.script'),
       onValueChanged: events.valueChanged.on,
@@ -85,6 +100,7 @@ export function createFormController(ctx: FormContext) {
 
   return {
     api,
-    connect: () => connectForm(ctx, api, createWidgetLender(ctx, services, design.copyOps)),
+    connect: () =>
+      connectForm(ctx, api, createWidgetLender(ctx, services, design.copyOps), services.tools),
   };
 }

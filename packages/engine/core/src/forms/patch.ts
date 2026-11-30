@@ -1,3 +1,4 @@
+import type { FieldAssignment } from './assignment';
 import type { FormFieldOptionInput } from './draft';
 import type { FormFieldFormatWritable } from './format';
 import type { FieldActionsPatch } from '../dto/PdfAction';
@@ -21,20 +22,22 @@ interface FormFieldPatchBase {
   alternateName?: string | null;
   mappingName?: string | null;
   /**
-   * Move the field to another group: the session's own, or one it has
-   * `fields:set-group` for. `null` takes the field out of its group, which
-   * takes no `fields:set-group` right: form design is enough.
+   * Move the field to a group, the shorthand for `assignment`: a group id is
+   * `{ kind: 'group', groupId }`, and `null` is `{ kind: 'unassigned' }`,
+   * whatever the field's assignment was. Not with `assignment`.
    */
   groupId?: string | null;
   /**
-   * Every signer may fill the field in. `true` takes `fields:set-group:all`
-   * and a field the update leaves in no group: to move a field from a
-   * group, send `groupId: null` with it. `false` takes form design alone.
-   * A signature field is never one.
+   * Who fills the field in, from any assignment. A group takes
+   * `fields:set-group` for it, except the session's own; `anyone` takes
+   * `fields:set-group:all` and fails with `InvalidArg` on a signature field;
+   * `unassigned` takes form design alone. Not with `groupId`.
    */
-  forAnyone?: boolean;
+  assignment?: FieldAssignment;
   /** What the field's value means; `null` takes the purpose away. */
   purpose?: string | null;
+  /** The text shown in the field while it is empty; `null` takes the placeholder away. */
+  placeholder?: string | null;
   /**
    * The field's scripts, by event (JavaScript only): a script sets one,
    * `null` removes it, an event left out keeps what it has. Adding a
@@ -94,9 +97,19 @@ export interface ListBoxFieldPatch extends FormFieldPatchBase {
   defaultValue?: string[] | null;
 }
 
-/** A push button: only the settings every field has. Its captions are its widgets'. */
+/** A push button: the settings every field has, and whether it takes an image. Its captions are its widgets'. */
 export interface PushButtonFieldPatch extends FormFieldPatchBase {
   kind?: 'pushbutton';
+  /**
+   * Whether it is an image field. `true` writes Acrobat's import-icon
+   * script as the activation action of each widget whose press does
+   * nothing, and fails with `InvalidArg` when a widget's press already
+   * runs another action, or the button has no widget. `false` takes the
+   * script off each widget whose press is exactly it, and leaves any other
+   * action alone. It takes no `doc.forms.script`. The image itself stays
+   * as it is.
+   */
+  takesImage?: boolean;
 }
 
 /** A signature field: only the settings every field has. Signing is `doc.signatures`'. */

@@ -297,7 +297,21 @@ export interface ImageGhost {
   readonly rot: number;
   /** How opaque it paints (0–1); `--epdf-ghost-opacity` wins over it. */
   readonly opacity: number;
+  /**
+   * What the ghost sits in, when a sibling plugin's click puts the stamp into something that is
+   * already on the page (the signature plugin's mark into a form field's box): its address, so
+   * whoever draws it can leave out what the stamp will cover, such as a field's placeholder.
+   * Absent for a ghost at the pointer.
+   */
+  readonly into?: AnnotationRef;
 }
+
+/**
+ * Where the armed stamp's ghost shows in place of the pointer: the box a sibling plugin's click
+ * would put the stamp in (the signature plugin's mark in a field), its turn, and what it goes
+ * into (`into`), as {@link ImageGhost} has them.
+ */
+export type ImageGhostPlace = Pick<ImageGhost, 'page' | 'box' | 'rot' | 'into'>;
 
 /**
  * One clickable link area on a page (page space): a standalone link
@@ -757,11 +771,16 @@ export interface StampPlacement {
 export interface AnnotationStampsCapability {
   /**
    * Arm a stamp's bytes so the next click places them, as the `stamp` tool
-   * does after picking a file. Rejects `invalid-input` for bytes that aren't
-   * PNG, JPEG or a one-page PDF.
+   * does after picking a file, and switch to the `stamp` tool. It stays armed
+   * while it's placed. Rejects `invalid-input` for bytes that aren't PNG, JPEG
+   * or a one-page PDF.
    */
   arm(stamp: StampInput, options?: OperationOptions): Promise<void>;
-  /** Disarm the stamp. */
+  /**
+   * Disarm the stamp, and go back to the tool that was active when it was
+   * armed (the default tool when that one is gone). Switching to another tool
+   * disarms it too, and that tool stays.
+   */
   disarm(): void;
   /** Whether a stamp is armed. */
   isArmed(): boolean;

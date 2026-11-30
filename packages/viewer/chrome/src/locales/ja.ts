@@ -90,6 +90,7 @@ export const ja: Locale = {
       },
       annotate: {
         cancelCreation: '描画をキャンセル',
+        disarmStamp: 'スタンプをキャンセル',
         highlight: 'ハイライト',
         strikeout: '取り消し線',
         underline: '下線',
@@ -149,6 +150,18 @@ export const ja: Locale = {
         signature: '署名フィールド',
         // The Form mode's design switch, which opens the form designer's sidebar.
         design: 'フォームデザイン',
+      },
+      // The field tools the viewer has no command of its own for, as the form plugin names them
+      // (`tool:<id>`): what a button an app adds for one is called.
+      tool: {
+        'signer-signature': '署名フィールド',
+        'signer-name': '氏名フィールド',
+        'signer-email': 'メールフィールド',
+        'signer-organization': '組織フィールド',
+        'signer-organization-title': '役職フィールド',
+        'signer-date-signed': '署名日フィールド',
+        'signer-initials': 'イニシャルフィールド',
+        'form-image': '画像フィールド',
       },
       redact: {
         mark: '墨消し用にマーク',
@@ -470,13 +483,33 @@ export const ja: Locale = {
     },
     // A form field's settings, as the form plugin names them (`labelKey`).
     form: {
+      // What an empty form field shows for its purpose: the form plugin's strings, here so they
+      // read the same in every language the viewer has.
+      purposes: {
+        name: '氏名',
+        email: 'メールアドレス',
+        organization: '組織',
+        'organization-title': '役職',
+        'date-signed': '署名日',
+        signature: '署名',
+        initials: 'イニシャル',
+      },
+      // What the day of signing tells the person whose date it is, as its tooltip: the form
+      // plugin's string, here so it reads the same in every language the viewer has.
+      hints: { 'date-signed': '署名時に入力されます' },
+      // What a field anyone fills in reads as after its name: the form plugin's string too.
+      anyone: '誰でも',
       settings: {
         name: '名前',
         tooltip: 'ツールヒント',
+        placeholder: 'プレースホルダー',
         required: '必須',
         readOnly: '読み取り専用',
         noExport: '書き出さない',
         group: '記入者',
+        assignment: '記入者',
+        purpose: '用途',
+        format: '書式',
         defaultValue: 'デフォルト値',
         maxLength: '最大文字数',
         multiline: '複数行',

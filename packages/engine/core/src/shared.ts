@@ -90,12 +90,14 @@ export type {
   WidgetActionsPatch,
 } from './dto/PdfAction';
 export {
+  actionReadOf,
   actionWriteOf,
   decodeSubmitFormFlags,
   encodeSubmitFormFlags,
   fieldScriptOf,
   isFieldScript,
   needsScriptRight,
+  widgetActionsAfter,
   widgetActionsOf,
   writesScripts,
   WIDGET_ACTION_EVENTS,
@@ -748,14 +750,43 @@ export {
   formatOfActions,
   formatsEqual,
   formatWriteOf,
+  isKeystrokeOfFormat,
   isWritableFormat,
   scriptsOfFormat,
   takesFormat,
   type FormFieldFormat,
   type FormFieldFormatWritable,
 } from './forms/format';
+export {
+  checkedPlaceholder,
+  FIELD_PLACEHOLDER_MAX_LENGTH,
+  isFieldPlaceholder,
+} from './forms/placeholder';
+export {
+  assertTakesImage,
+  assertTakesImageDraft,
+  IMPORT_ICON_SCRIPT,
+  imageFieldWidgetActions,
+  importIconAction,
+  isImportIconScript,
+  pressImportsIcon,
+  pressPatchOf,
+  pressWriteOf,
+  takesImageOf,
+  takesImageWriteOf,
+  type PressEvent,
+  type PressWrite,
+  type WidgetPress,
+} from './forms/takesImage';
 export { checkedPurpose, isFieldPurpose } from './forms/purpose';
-export { checkedForAnyone } from './forms/anyone';
+export {
+  assignmentAfter,
+  assignmentOfGroup,
+  assignmentsEqual,
+  draftAssignment,
+  groupIdOfAssignment,
+  type FieldAssignment,
+} from './forms/assignment';
 export type {
   BaseVersionInfo,
   DigestAlgorithm,
@@ -765,6 +796,7 @@ export type {
   DocumentVersionRef,
   FieldLockAction,
   FieldLockSpec,
+  FieldSignatureLock,
   ModificationLevel,
   PdfRevision,
   SignatureCancelResult,
@@ -843,6 +875,8 @@ export {
   deriveProtection,
   describeProtection,
   fieldLockFor,
+  fieldLockRefusing,
+  fieldSignatureLockOf,
   isProtectableCapability,
   levelAllows,
   levelFromPermission,
@@ -1041,7 +1075,7 @@ export {
   authorizeAnnotationUpdate,
   allowsFieldWrite,
   allowsSomeFieldWrite,
-  authorizeForAnyone,
+  authorizeFieldAssignment,
   authorizeFieldGroup,
   authorizeFieldWrite,
 } from './auth/scope';
@@ -1055,7 +1089,6 @@ export {
   checkFieldAction,
   checkPluginPermission,
   fieldRightsOf,
-  type FieldAssignment,
   type FieldGroupRight,
   type FieldRights,
   checkSetGroup,

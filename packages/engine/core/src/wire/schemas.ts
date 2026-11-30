@@ -70,6 +70,8 @@ import {
   FormFieldPatchSchema,
   FormFieldWidgetSchema,
   FormValueEntrySchema,
+  FieldAssignmentSchema,
+  FieldSignatureLockSchema,
   FormWidgetSchema,
   WidgetPlacementSchema,
 } from '../forms/schema';
@@ -1296,6 +1298,8 @@ export const FormMutationMetaSchema: z.ZodType<FormMutationMeta> = z.object({
 export const FormWireComponents = {
   FormFieldRef: FormFieldRefSchema,
   FormField: FormFieldDTOSchema,
+  FieldAssignment: FieldAssignmentSchema,
+  FieldSignatureLock: FieldSignatureLockSchema,
   FormFieldFormat: FormFieldFormatSchema,
   FormFieldFormatWritable: FormFieldFormatWritableSchema,
   FormValueEntry: FormValueEntrySchema,

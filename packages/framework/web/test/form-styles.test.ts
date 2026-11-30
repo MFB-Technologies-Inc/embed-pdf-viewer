@@ -39,6 +39,13 @@ describe('widgetBoxStyleOf', () => {
     });
   });
 
+  it('leaves a box that isn’t the user’s as the PDF has it: no edge', () => {
+    expect(widgetBoxStyleOf({ look, yours: false }, frame, colors)).not.toHaveProperty('boxShadow');
+    expect(widgetBoxStyleOf({ look, yours: true }, frame, colors)).toMatchObject({
+      boxShadow: 'inset 0 0 0 1px B',
+    });
+  });
+
   it('turns a turned widget’s box about its middle, and leaves an unturned one as it was', () => {
     // The frame of a widget turned a quarter: its box before the turn, which stands 40 × 200.
     expect(widgetBoxStyleOf({ look, rotation: 270 }, frame, colors)).toEqual({
@@ -85,6 +92,38 @@ describe('widgetBoxStyleOf', () => {
     expect(tint.fill).toBe(
       'color-mix(in srgb, #2563eb calc(var(--epdf-form-field-tint, 0.2) * 100%), transparent)',
     );
+  });
+
+  it('edges a required field that is still empty in the required color, once one is given', () => {
+    const asked = { ...colors, required: 'R' };
+    const box = { look, yours: true, required: true, empty: true };
+    // In place of the `fields.border` edge.
+    expect(widgetBoxStyleOf(box, frame, asked)).toMatchObject({ boxShadow: 'inset 0 0 0 1px R' });
+    // On a field with a border of its own too, which has no edge otherwise.
+    expect(widgetBoxStyleOf({ ...box, look: { border: '#000' } }, frame, asked)).toMatchObject({
+      boxShadow: 'inset 0 0 0 1px R',
+    });
+    // Over its tint's edge: the fill stays its group's.
+    const accent = { color: '#2563eb', strength: 0.2 };
+    expect(widgetBoxStyleOf({ ...box, accent }, frame, asked)).toMatchObject({
+      boxShadow: 'inset 0 0 0 1px R',
+      background: fieldTintOf(accent).fill,
+    });
+  });
+
+  it('a required field shows the edge it had: filled in, another person’s, or with no color given', () => {
+    const asked = { ...colors, required: 'R' };
+    const box = { look, yours: true, required: true, empty: true };
+    const plain = widgetBoxStyleOf({ look }, frame, colors);
+    expect(widgetBoxStyleOf({ ...box, empty: false }, frame, asked)).toEqual(plain);
+    expect(widgetBoxStyleOf({ ...box, required: false }, frame, asked)).toEqual(plain);
+    expect(widgetBoxStyleOf(box, frame, colors)).toEqual(plain);
+    expect(widgetBoxStyleOf(box, frame, { ...colors, required: null })).toEqual(plain);
+    expect(widgetBoxStyleOf({ ...box, yours: false }, frame, asked)).not.toHaveProperty(
+      'boxShadow',
+    );
+    // A control that draws its own edge draws this one too.
+    expect(widgetBoxStyleOf(box, frame, asked, { edge: false })).not.toHaveProperty('boxShadow');
   });
 
   it('a box without an accent is styled as it is without the setting', () => {

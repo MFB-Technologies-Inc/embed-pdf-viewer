@@ -1,3 +1,4 @@
+import type { FieldAssignment } from './assignment';
 import type { FormFieldFormatWritable } from './format';
 import type { WidgetStyleDraftFields } from '../annotation/kinds/widget.shared';
 import { writesScripts, type FieldActionsPatch, type WidgetActionsPatch } from '../dto/PdfAction';
@@ -44,7 +45,8 @@ export interface WidgetPlacement<
 /**
  * Whether creating a field from `draft` takes `doc.forms.script`: a script
  * among its actions, or a widget action that holds JavaScript, a submit or a
- * link.
+ * link. A `format` and `takesImage` take none: the engine writes their
+ * scripts itself, each one fixed wording.
  */
 export function draftWritesScripts(draft: {
   readonly actions?: FieldActionsPatch;
@@ -78,23 +80,32 @@ interface FormFieldDraftBase {
   /** /TM — the export mapping name. */
   mappingName?: string;
   /**
-   * The group the field goes in: who fills it in. Left out or `null`, the
-   * field is in no group. The session's own group (`identity.groupId`) takes
-   * no right of its own; another takes `fields:set-group` for it.
+   * The group the field goes in, the shorthand for `assignment`: a group id
+   * is `{ kind: 'group', groupId }`, and `null` is `{ kind: 'unassigned' }`.
+   * Not with `assignment`.
    */
   groupId?: string | null;
   /**
-   * Every signer may fill the field in, not one group's. Not with a
-   * `groupId`, and not on a signature field. Takes `fields:set-group:all`,
-   * since it reaches every group. Left out, `false`.
+   * Who fills the field in. Left out, `unassigned`. A group takes
+   * `fields:set-group` for it, except the session's own
+   * (`identity.groupId`); `anyone` takes `fields:set-group:all`, since it
+   * reaches every group, and is never a signature field's. Not with
+   * `groupId`.
    */
-  forAnyone?: boolean;
+  assignment?: FieldAssignment;
   /**
    * What the field's value means: `email`, `date-signed`, or a name of
    * your own, 1 to 256 characters with no space at its start or end. Left
    * out or `null`, the field has none.
    */
   purpose?: string | null;
+  /**
+   * The text to show in the field while it is empty, such as an example of
+   * what to type: 1 to 256 characters with no space at its start or end.
+   * It is kept with the field and is never its value. Left out or `null`,
+   * the field has none.
+   */
+  placeholder?: string | null;
   /**
    * The field's scripts, by event (JavaScript only). A `calculate` script
    * puts the field at the end of the form's calculation order. Writing a
@@ -179,14 +190,22 @@ export interface SignatureFieldDraft<
 
 /**
  * A push button: no value, only widgets, each with its `caption` and
- * usually an `activate` action (reset the form, go to a page, submit). A
- * widget whose `layout` shows an image makes it an image field, whose
- * image `setButtonImage()` puts in.
+ * usually an `activate` action (reset the form, go to a page, submit).
+ * With `takesImage` it is an image field, whose image `setButtonImage()`
+ * puts in and whose widgets' `layout` shows.
  */
 export interface PushButtonFieldDraft<
   C extends Coordinates = PageCoordinates,
 > extends FormFieldDraftBase {
   kind: 'pushbutton';
+  /**
+   * Make it an image field, which a person fills with a picture: the
+   * engine writes Acrobat's import-icon script as each widget's activation
+   * action, so it takes no `doc.forms.script`. It needs a widget, and
+   * can't go beside a widget's `actions.activate` or `actions.mouseUp`.
+   * Left out or `false`, the button is a button.
+   */
+  takesImage?: boolean;
   widgets?: WidgetPlacement<C>[];
 }
 

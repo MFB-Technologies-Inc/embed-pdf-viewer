@@ -9,11 +9,14 @@ import { PageBoxSchema, PdfRotationSchema } from '../geometry/schemas';
 import type { FormWidget } from '../identity/FormFieldRef';
 import { isDatePattern, isTimePattern } from './datePattern';
 import type { FormFieldDraft, FormFieldOptionInput, WidgetPlacement } from './draft';
-import { withForAnyone } from './anyone';
+import { withAssignment, type FieldAssignment } from './assignment';
 import { withButtonImage } from './buttonImage';
+import { withLockedBy } from './lockedBy';
+import type { FieldSignatureLock } from '../signature/types';
 import { withPurposeAndFormat, type FormFieldFormat, type FormFieldFormatWritable } from './format';
 import type { FormFieldPatch } from './patch';
 import type { FormField, FormFieldOption, FormFieldWidget, ToggleFieldWidget } from './field';
+import { FIELD_PLACEHOLDER_MAX_LENGTH, isFieldPlaceholder, withPlaceholder } from './placeholder';
 import { FIELD_PURPOSE_MAX_LENGTH, isFieldPurpose } from './purpose';
 import type { FormKind, FormSnapshot } from './snapshot';
 import type { FormFieldValue } from './value';
@@ -119,6 +122,40 @@ const FieldPurposeSchema = z.string().min(1).max(FIELD_PURPOSE_MAX_LENGTH).refin
   message: 'a purpose has no space at its start or its end, and no NUL character',
 });
 
+/** A field's placeholder as a create or an update names it: see `isFieldPlaceholder`. */
+const FieldPlaceholderSchema = z
+  .string()
+  .min(1)
+  .max(FIELD_PLACEHOLDER_MAX_LENGTH)
+  .refine(isFieldPlaceholder, {
+    message: 'a placeholder has no space at its start or its end, and no NUL character',
+  });
+
+/**
+ * Who fills a field in, by its `kind`. Closed: a client that doesn't know
+ * an assignment couldn't tell who may fill the field in. No `.describe()`:
+ * a draft and a patch take it as an optional member, which would carry the
+ * description beside the component's reference, and each SDK would then
+ * make a type of its own for every kind of draft.
+ */
+export const FieldAssignmentSchema: z.ZodType<FieldAssignment> = closed(
+  z.discriminatedUnion('kind', [
+    z.object({ kind: z.literal('group'), groupId: z.string() }),
+    z.object({ kind: z.literal('anyone') }),
+    z.object({ kind: z.literal('unassigned') }),
+  ]),
+);
+
+/**
+ * Which signed signature locked a field, and by what. No `.describe()`: a
+ * nullable member written with a description beside the reference would
+ * give each SDK a type of its own for every kind of field.
+ */
+export const FieldSignatureLockSchema: z.ZodType<FieldSignatureLock> = z.object({
+  signatureIndex: z.number().int().nonnegative(),
+  source: closed(z.enum(['fieldmdp', 'lock'])),
+});
+
 const FormFieldBaseShape = {
   ref: FormFieldRefSchema,
   name: z.string(),
@@ -132,8 +169,10 @@ const FormFieldBaseShape = {
   defaultValueEntry: FormValueEntrySchema,
   actions: PdfFieldActionsSchema.optional(),
   groupId: z.string().nullable(),
-  forAnyone: z.boolean(),
+  assignment: FieldAssignmentSchema,
+  lockedBy: FieldSignatureLockSchema.nullable(),
   purpose: z.string().nullable(),
+  placeholder: z.string().nullable(),
   createdBy: z.string().nullable(),
   createdAt: IsoDateTimeSchema.nullable(),
   filledBy: z.string().nullable(),
@@ -197,6 +236,13 @@ export const FormFieldDTOSchema: z.ZodType<FormField> = withCatchAll(
       ...FormFieldBaseShape,
       kind: z.literal('pushbutton'),
       hasImage: z.boolean(),
+      takesImage: z
+        .boolean()
+        .describe(
+          'Whether the push button is an image field, which a person fills with a picture: it ' +
+            "has a widget, and every widget's press runs Acrobat's import-icon script " +
+            '(`event.target.buttonImportIcon()`) and nothing else.',
+        ),
     }),
     z.object({
       ...FormFieldBaseShape,
@@ -210,7 +256,8 @@ export const FormFieldDTOSchema: z.ZodType<FormField> = withCatchAll(
   ]) as unknown as z.ZodType<FormField>,
   'unknown',
   (field) => ({ ...field, rawValue: typeof field.rawValue === 'string' ? field.rawValue : '' }),
-  (field) => withForAnyone(withButtonImage(withPurposeAndFormat(field))),
+  (field) =>
+    withLockedBy(withPlaceholder(withAssignment(withButtonImage(withPurposeAndFormat(field))))),
 ).describe(
   'A form field, by its `family`. A newer server can add families: read one your client ' +
     "doesn't know as `unknown`, keeping the fields every field has, with `rawValue` an empty " +
@@ -273,8 +320,9 @@ const FormFieldDraftBaseShape = {
   alternateName: z.string().optional(),
   mappingName: z.string().optional(),
   groupId: z.string().min(1).max(256).nullable().optional(),
-  forAnyone: z.boolean().optional(),
+  assignment: FieldAssignmentSchema.optional(),
   purpose: FieldPurposeSchema.nullable().optional(),
+  placeholder: FieldPlaceholderSchema.nullable().optional(),
   actions: FieldActionsPatchSchema.optional(),
   widgets: z.array(WidgetPlacementSchema).optional(),
 };
@@ -321,7 +369,20 @@ export const FormFieldDraftSchema: z.ZodType<FormFieldDraft> = z.discriminatedUn
       defaultValue: z.array(z.string()).optional(),
     })
     .strict(),
-  z.object({ ...FormFieldDraftBaseShape, kind: z.literal('pushbutton') }).strict(),
+  z
+    .object({
+      ...FormFieldDraftBaseShape,
+      kind: z.literal('pushbutton'),
+      takesImage: z
+        .boolean()
+        .optional()
+        .describe(
+          "Make the push button an image field: the engine writes Acrobat's import-icon script " +
+            "as each widget's activation action. It needs a widget, and can't go beside a " +
+            "widget's `actions.activate` or `actions.mouseUp`.",
+        ),
+    })
+    .strict(),
   z.object({ ...FormFieldDraftBaseShape, kind: z.literal('signature') }).strict(),
 ]) as unknown as z.ZodType<FormFieldDraft>;
 
@@ -333,8 +394,9 @@ const FormFieldPatchBaseShape = {
   alternateName: z.string().nullable().optional(),
   mappingName: z.string().nullable().optional(),
   groupId: z.string().min(1).max(256).nullable().optional(),
-  forAnyone: z.boolean().optional(),
+  assignment: FieldAssignmentSchema.optional(),
   purpose: FieldPurposeSchema.nullable().optional(),
+  placeholder: FieldPlaceholderSchema.nullable().optional(),
   actions: FieldActionsPatchSchema.optional(),
 };
 
@@ -365,5 +427,14 @@ export const FormFieldPatchSchema: z.ZodType<FormFieldPatch> = z
     options: z.array(FormFieldOptionInputSchema).optional(),
     // A text field's or a dropdown's.
     format: FormFieldFormatWritableSchema.nullable().optional(),
+    takesImage: z
+      .boolean()
+      .optional()
+      .describe(
+        "A push button's: `true` makes it an image field, writing Acrobat's import-icon script " +
+          'as the activation action of each widget whose press does nothing, and is refused ' +
+          "while a widget's press runs another action. `false` takes the script off each widget " +
+          'whose press is exactly it.',
+      ),
   })
   .strict() as unknown as z.ZodType<FormFieldPatch>;

@@ -13,16 +13,24 @@ import type {
   PdfFieldActions,
   ToggleFieldWidget,
 } from '@embedpdf/engine-core/runtime';
-import { formatOfActions, formWidget, toPageRef, topRowOf } from '@embedpdf/engine-core/runtime';
+import {
+  fieldSignatureLockOf,
+  formatOfActions,
+  formWidget,
+  groupIdOfAssignment,
+  toPageRef,
+  topRowOf,
+} from '@embedpdf/engine-core/runtime';
 import type { PdfRuntimeModule, Ptr } from '@embedpdf/engine-runtime';
 
 import { readUtf16String, readUtf8String } from '../../../runtime/memory/strings';
 import { ActionReadBudgetTracker, readActionModel } from '../../actions/ActionModelReader';
-import { PageIndexLookup, readButtonHasImage } from './buttonImage';
+import { PageIndexLookup, readButtonHasImage, readButtonTakesImage } from './buttonImage';
+import type { FieldLockLookup } from './signatureLocks';
 import {
-  readFieldForAnyone,
+  readFieldAssignment,
   readFieldAttribution,
-  readFieldGroup,
+  readFieldPlaceholder,
   readFieldPurpose,
 } from './fieldAttribution';
 
@@ -135,12 +143,16 @@ function readOptions(runtime: PdfRuntimeModule, model: Ptr, fieldIndex: number):
   return options;
 }
 
-/** Read one field of the native model into its per-kind DTO. */
+/**
+ * Read one field of the native model into its per-kind DTO. `locks` says
+ * which signature locked it (`fieldLocksOf`), `null` where none is known.
+ */
 export function readFieldAt(
   runtime: PdfRuntimeModule,
   model: Ptr,
   fieldIndex: number,
   docPtr: Ptr,
+  locks: FieldLockLookup | null,
   actionBudget = new ActionReadBudgetTracker(),
   pages = new PageIndexLookup(runtime, docPtr),
 ): FormField<PdfCoordinates> {
@@ -155,6 +167,7 @@ export function readFieldAt(
   const defaultValueEntry = readValueEntry(runtime, model, fieldIndex, true);
   const actions = readFieldActions(runtime, model, fieldIndex, docPtr, actionBudget);
 
+  const assignment = readFieldAssignment(runtime, model, fieldIndex);
   const base: FormFieldBase<PdfCoordinates> = {
     ref:
       fieldObjectNumber > 0
@@ -175,9 +188,11 @@ export function readFieldAt(
     valueEntry,
     defaultValueEntry,
     ...(actions ? { actions } : {}),
-    groupId: readFieldGroup(runtime, model, fieldIndex),
-    forAnyone: readFieldForAnyone(runtime, model, fieldIndex),
+    groupId: groupIdOfAssignment(assignment),
+    assignment,
+    lockedBy: fieldSignatureLockOf(locks?.(name) ?? null),
     purpose: readFieldPurpose(runtime, model, fieldIndex),
+    placeholder: readFieldPlaceholder(runtime, model, fieldIndex),
     ...readFieldAttribution(runtime, model, fieldIndex),
     // Deprecated: a fill records nobody (see fieldAttribution.ts).
     filledBy: null,
@@ -258,6 +273,9 @@ export function readFieldAt(
         ...base,
         kind: 'pushbutton',
         hasImage: readButtonHasImage(runtime, docPtr, widgets, pages),
+        // Each widget's press decides, as in Acrobat; the button's name, its
+        // layout and whether it holds an image say nothing.
+        takesImage: readButtonTakesImage(runtime, docPtr, widgets, pages),
         widgets,
       };
     }
@@ -285,6 +303,7 @@ export function readFormFields(
   runtime: PdfRuntimeModule,
   model: Ptr,
   docPtr: Ptr,
+  locks: FieldLockLookup | null,
 ): Omit<FormSnapshot<PdfCoordinates>, 'widgets'> {
   const { fn } = runtime;
   const count = fn.EPDFForm_CountFields(model);
@@ -292,7 +311,7 @@ export function readFormFields(
   const actionBudget = new ActionReadBudgetTracker();
   const pages = new PageIndexLookup(runtime, docPtr);
   for (let i = 0; i < count; i++) {
-    fields.push(readFieldAt(runtime, model, i, docPtr, actionBudget, pages));
+    fields.push(readFieldAt(runtime, model, i, docPtr, locks, actionBudget, pages));
   }
   const calculationOrder: FormSnapshot<PdfCoordinates>['calculationOrder'] = [];
   const calculationCount = fn.EPDFForm_CountCalculationOrder(model);

@@ -12,7 +12,7 @@ export const nl: EmbedpdfStrings = {
     },
     view: { rotateClockwise: 'Rechtsom draaien', rotateCounterclockwise: 'Linksom draaien' },
     selection: { copy: 'Kopiëren' },
-    annotation: { delete: 'Verwijderen' },
+    annotation: { delete: 'Verwijderen', disarmStamp: 'Stempel annuleren' },
     history: { undo: 'Ongedaan maken', redo: 'Opnieuw' },
     document: { download: 'Downloaden', print: 'Afdrukken' },
     snapshot: { copy: 'Kopiëren', save: 'Afbeelding opslaan', clear: 'Momentopname wissen' },
@@ -53,7 +53,31 @@ export const nl: EmbedpdfStrings = {
       'form-combobox': 'Vervolgkeuzelijst',
       'form-listbox': 'Keuzelijst',
       'form-signature': 'Handtekeningveld',
+      'signer-signature': 'Handtekeningveld',
+      'signer-name': 'Naamveld',
+      'signer-email': 'E-mailveld',
+      'signer-organization': 'Organisatieveld',
+      'signer-organization-title': 'Functieveld',
+      'signer-date-signed': 'Veld voor de datum van ondertekening',
+      'signer-initials': 'Veld voor initialen',
+      'form-image': 'Afbeeldingsveld',
     },
+  },
+  // What an empty form field shows for its purpose, and what a settings panel lists it as.
+  form: {
+    purposes: {
+      name: 'Naam',
+      email: 'E-mail',
+      organization: 'Organisatie',
+      'organization-title': 'Functie',
+      'date-signed': 'Datum van ondertekening',
+      signature: 'Handtekening',
+      initials: 'Initialen',
+    },
+    // What the day of signing tells the person whose date it is, as its tooltip.
+    hints: { 'date-signed': 'Ingevuld wanneer u ondertekent' },
+    // What a field anyone fills in reads as after its name, as a group's label does.
+    anyone: 'Iedereen',
   },
   outline: { untitled: 'Naamloos' },
 };

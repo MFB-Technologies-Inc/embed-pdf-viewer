@@ -9,6 +9,7 @@ import {
 import { createTestContext } from '@embedpdf/core/testing';
 import { InteractionToken } from '@embedpdf/plugin-interaction/contract/host';
 
+import { grouped } from './helpers/grouped';
 import { FORM_DEFAULTS } from '../src/contract';
 import { createFormController } from '../src/controller';
 import { initialFormModel } from '../src/model';
@@ -29,8 +30,9 @@ const field = (
   alternateName: null,
   mappingName: null,
   groupId: null,
-  forAnyone: false,
+  lockedBy: null,
   purpose: null,
+  placeholder: null,
   createdBy: null,
   createdAt: null,
   filledBy: null,
@@ -47,7 +49,7 @@ const field = (
   password: false,
   comb: false,
   format: null,
-  ...over,
+  ...grouped(over),
 });
 
 /** The form of these fields, each with one widget on page 1. */
@@ -223,6 +225,36 @@ describe('form authority twins', () => {
       await expect(fixture.capability.reset([byObjectNumber(6)])).rejects.toMatchObject({
         code: 'permission-denied',
       });
+    });
+
+    it('counts a signature field by the right to sign it, not the right to fill it in', async () => {
+      /** A required, unsigned signature field of `groupId`. */
+      const signature = (objectNumber: number, groupId: string): FormField =>
+        ({
+          ...field(objectNumber, { groupId, required: true }),
+          kind: 'signature',
+          valueEntry: { kind: 'none' },
+          defaultValueEntry: { kind: 'none' },
+        }) as unknown as FormField;
+      const both = [signature(5, 'buyer'), signature(6, 'seller')];
+      const asked = (granted: readonly string[]) =>
+        loaded(granted, both).then(({ capability }) => {
+          const { required, missing } = capability.validate();
+          return [required, missing].map((list) => list.map((each) => each.name));
+        });
+
+      // May fill in every field, and sign only the buyer's: the seller's isn't theirs to sign.
+      expect(await asked(['doc.forms.read', 'doc.forms.fill', 'fields:sign:group=buyer'])).toEqual([
+        ['name-5'],
+        ['name-5'],
+      ]);
+      // May sign the buyer's, and fill in nothing: the signature is still asked of them.
+      expect(await asked(['doc.forms.read', 'fields:sign:group=buyer'])).toEqual([
+        ['name-5'],
+        ['name-5'],
+      ]);
+      // May fill in the buyer's fields, and sign nothing: no signature is asked of them.
+      expect(await asked(['doc.forms.read', 'fields:fill:group=buyer'])).toEqual([[], []]);
     });
   });
 });

@@ -12,7 +12,7 @@ export const ja: EmbedpdfStrings = {
     },
     view: { rotateClockwise: '右に回転', rotateCounterclockwise: '左に回転' },
     selection: { copy: 'コピー' },
-    annotation: { delete: '削除' },
+    annotation: { delete: '削除', disarmStamp: 'スタンプをキャンセル' },
     history: { undo: '元に戻す', redo: 'やり直し' },
     document: { download: 'ダウンロード', print: '印刷' },
     snapshot: { copy: 'コピー', save: '画像を保存', clear: 'スナップショットを解除' },
@@ -53,7 +53,31 @@ export const ja: EmbedpdfStrings = {
       'form-combobox': 'ドロップダウン',
       'form-listbox': 'リストボックス',
       'form-signature': '署名フィールド',
+      'signer-signature': '署名フィールド',
+      'signer-name': '氏名フィールド',
+      'signer-email': 'メールフィールド',
+      'signer-organization': '組織フィールド',
+      'signer-organization-title': '役職フィールド',
+      'signer-date-signed': '署名日フィールド',
+      'signer-initials': 'イニシャルフィールド',
+      'form-image': '画像フィールド',
     },
+  },
+  // What an empty form field shows for its purpose, and what a settings panel lists it as.
+  form: {
+    purposes: {
+      name: '氏名',
+      email: 'メールアドレス',
+      organization: '組織',
+      'organization-title': '役職',
+      'date-signed': '署名日',
+      signature: '署名',
+      initials: 'イニシャル',
+    },
+    // What the day of signing tells the person whose date it is, as its tooltip.
+    hints: { 'date-signed': '署名時に入力されます' },
+    // What a field anyone fills in reads as after its name, as a group's label does.
+    anyone: '誰でも',
   },
   outline: { untitled: '無題' },
 };

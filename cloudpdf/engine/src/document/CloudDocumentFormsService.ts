@@ -79,10 +79,16 @@ import type { CloudManifest } from './CloudDocumentHandle';
 import { buildRoleMutationForm } from './buildMutationForm';
 import type { ManifestAccessor } from './CloudDocumentHandle';
 import type { CloudWrites } from './CloudWrites';
-import { forAnyoneTheServerLacks, bundleForAnyoneTheServerLacks } from './anyoneFields';
+import {
+  anyoneTheServerLacks,
+  assignmentForServer,
+  bundleAnyoneTheServerLacks,
+} from './fieldAssignment';
 import {
   bundleImageTheServerLacks,
+  bundlePlaceholderTheServerLacks,
   bundlePurposeTheServerLacks,
+  bundleTakesImageTheServerLacks,
   fieldFactsTheServerLacks,
   widgetLayoutTheServerLacks,
 } from './fieldFacts';
@@ -248,7 +254,7 @@ export class CloudDocumentFormsService implements Omit<DocumentFormsService, For
       const { body, resources } = await readBundleParts('form', form);
       const bundle = { ...(body as Omit<FormBundle, 'resources'>), resources };
       await assertFormBundle(bundle, NO_BUNDLE_LIMITS);
-      // An older server's fields come without a purpose and a format.
+      // An older server's fields come without a purpose, a format and a placeholder.
       return completeFormBundle(bundle);
     });
   }
@@ -267,13 +273,16 @@ export class CloudDocumentFormsService implements Omit<DocumentFormsService, For
       return this.writes.run(opId, signal, async (write) => {
         // Checked first: what the server lacks is asked of a bundle that is one.
         const manifest = await this.checkedManifest(bundle);
-        // A server older than purposes would drop one without saying so, one
-        // older than fields anyone fills in would make such a field an
-        // ordinary one, and one older than button images would drop those.
+        // A server older than purposes or placeholders would drop one without
+        // saying so, one older than fields anyone fills in would make such a
+        // field an unassigned one, and one older than button images would
+        // drop those and make an image field a button.
         const lacking =
           bundlePurposeTheServerLacks(this.http.serverVersion, manifest) ??
-          bundleForAnyoneTheServerLacks(this.http.serverVersion, manifest) ??
-          bundleImageTheServerLacks(this.http.serverVersion, manifest);
+          bundlePlaceholderTheServerLacks(this.http.serverVersion, manifest) ??
+          bundleAnyoneTheServerLacks(this.http.serverVersion, manifest) ??
+          bundleImageTheServerLacks(this.http.serverVersion, manifest) ??
+          bundleTakesImageTheServerLacks(this.http.serverVersion, manifest);
         if (lacking) throw lacking;
         const body: FormImportBody = {
           bundle: manifest,
@@ -349,10 +358,12 @@ export class CloudDocumentFormsService implements Omit<DocumentFormsService, For
   ): AbortablePromise<FormFieldCreateResult> {
     const rejected = this.rejectIfClosed<FormFieldCreateResult>();
     if (rejected) return rejected;
-    // A purpose, a format, `forAnyone` and a layout are never sent to a server older than them.
+    // A purpose, a format, a placeholder, a field anyone fills in and a
+    // layout are never sent to a server older than them; any other
+    // assignment goes as a group.
     const lacking =
       fieldFactsTheServerLacks(this.http.serverVersion, draft) ??
-      forAnyoneTheServerLacks(this.http.serverVersion, draft) ??
+      anyoneTheServerLacks(this.http.serverVersion, draft) ??
       widgetLayoutTheServerLacks(this.http.serverVersion, ...(draft.widgets ?? []));
     if (lacking) return AbortablePromise.rejectReason(lacking);
     return AbortablePromise.run<FormFieldCreateResult>(async (signal) => {
@@ -368,7 +379,7 @@ export class CloudDocumentFormsService implements Omit<DocumentFormsService, For
                 objectNumber,
                 widgetObjectNumbers,
               }),
-              draft,
+              assignmentForServer(this.http.serverVersion, draft),
               (raw) => FormFieldCreateResultSchema.parse(raw),
               signal,
               sent,
@@ -390,7 +401,7 @@ export class CloudDocumentFormsService implements Omit<DocumentFormsService, For
     if (rejected) return rejected;
     const lacking =
       fieldFactsTheServerLacks(this.http.serverVersion, patch) ??
-      forAnyoneTheServerLacks(this.http.serverVersion, patch);
+      anyoneTheServerLacks(this.http.serverVersion, patch);
     if (lacking) return AbortablePromise.rejectReason(lacking);
     return AbortablePromise.run<FormFieldUpdateResult>(async (signal) => {
       const opId = opIdOf(options);
@@ -398,7 +409,7 @@ export class CloudDocumentFormsService implements Omit<DocumentFormsService, For
         const result = await write.send((sent) =>
           this.http.patchJson(
             wirePaths.layerFormFieldByKey(this.docId, this.layerName, encodeFieldRefKey(ref)),
-            patch,
+            assignmentForServer(this.http.serverVersion, patch),
             (raw) => FormFieldUpdateResultSchema.parse(raw),
             signal,
             sent,

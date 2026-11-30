@@ -21,8 +21,9 @@ export namespace FormFieldDraft {
         alternateName?: string | undefined;
         mappingName?: string | undefined;
         groupId?: (string | null) | undefined;
-        forAnyone?: boolean | undefined;
+        assignment?: CloudPDF.FieldAssignment | undefined;
         purpose?: (string | null) | undefined;
+        placeholder?: (string | null) | undefined;
         actions?: CloudPDF.FieldActionsPatch | undefined;
         widgets?: CloudPDF.WidgetPlacement[] | undefined;
         defaultValue?: string | undefined;
@@ -42,8 +43,9 @@ export namespace FormFieldDraft {
         alternateName?: string | undefined;
         mappingName?: string | undefined;
         groupId?: (string | null) | undefined;
-        forAnyone?: boolean | undefined;
+        assignment?: CloudPDF.FieldAssignment | undefined;
         purpose?: (string | null) | undefined;
+        placeholder?: (string | null) | undefined;
         actions?: CloudPDF.FieldActionsPatch | undefined;
         widgets?: CloudPDF.WidgetPlacement[] | undefined;
     }
@@ -57,8 +59,9 @@ export namespace FormFieldDraft {
         alternateName?: string | undefined;
         mappingName?: string | undefined;
         groupId?: (string | null) | undefined;
-        forAnyone?: boolean | undefined;
+        assignment?: CloudPDF.FieldAssignment | undefined;
         purpose?: (string | null) | undefined;
+        placeholder?: (string | null) | undefined;
         actions?: CloudPDF.FieldActionsPatch | undefined;
         widgets?: CloudPDF.WidgetPlacement[] | undefined;
         radiosInUnison?: boolean | undefined;
@@ -74,8 +77,9 @@ export namespace FormFieldDraft {
         alternateName?: string | undefined;
         mappingName?: string | undefined;
         groupId?: (string | null) | undefined;
-        forAnyone?: boolean | undefined;
+        assignment?: CloudPDF.FieldAssignment | undefined;
         purpose?: (string | null) | undefined;
+        placeholder?: (string | null) | undefined;
         actions?: CloudPDF.FieldActionsPatch | undefined;
         widgets?: CloudPDF.WidgetPlacement[] | undefined;
         edit?: boolean | undefined;
@@ -104,8 +108,9 @@ export namespace FormFieldDraft {
         alternateName?: string | undefined;
         mappingName?: string | undefined;
         groupId?: (string | null) | undefined;
-        forAnyone?: boolean | undefined;
+        assignment?: CloudPDF.FieldAssignment | undefined;
         purpose?: (string | null) | undefined;
+        placeholder?: (string | null) | undefined;
         actions?: CloudPDF.FieldActionsPatch | undefined;
         widgets?: CloudPDF.WidgetPlacement[] | undefined;
         multiSelect?: boolean | undefined;
@@ -133,10 +138,13 @@ export namespace FormFieldDraft {
         alternateName?: string | undefined;
         mappingName?: string | undefined;
         groupId?: (string | null) | undefined;
-        forAnyone?: boolean | undefined;
+        assignment?: CloudPDF.FieldAssignment | undefined;
         purpose?: (string | null) | undefined;
+        placeholder?: (string | null) | undefined;
         actions?: CloudPDF.FieldActionsPatch | undefined;
         widgets?: CloudPDF.WidgetPlacement[] | undefined;
+        /** Make the push button an image field: the engine writes Acrobat's import-icon script as each widget's activation action. It needs a widget, and can't go beside a widget's `actions.activate` or `actions.mouseUp`. */
+        takesImage?: boolean | undefined;
     }
 
     export interface Signature {
@@ -148,8 +156,9 @@ export namespace FormFieldDraft {
         alternateName?: string | undefined;
         mappingName?: string | undefined;
         groupId?: (string | null) | undefined;
-        forAnyone?: boolean | undefined;
+        assignment?: CloudPDF.FieldAssignment | undefined;
         purpose?: (string | null) | undefined;
+        placeholder?: (string | null) | undefined;
         actions?: CloudPDF.FieldActionsPatch | undefined;
         widgets?: CloudPDF.WidgetPlacement[] | undefined;
     }

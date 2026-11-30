@@ -90,6 +90,7 @@ export const pt: Locale = {
       },
       annotate: {
         cancelCreation: 'Cancelar desenho',
+        disarmStamp: 'Cancelar carimbo',
         highlight: 'Realçar',
         strikeout: 'Tachar',
         underline: 'Sublinhar',
@@ -149,6 +150,18 @@ export const pt: Locale = {
         signature: 'Campo de assinatura',
         // The Form mode's design switch, which opens the form designer's sidebar.
         design: 'Design de formulário',
+      },
+      // The field tools the viewer has no command of its own for, as the form plugin names them
+      // (`tool:<id>`): what a button an app adds for one is called.
+      tool: {
+        'signer-signature': 'Campo de assinatura',
+        'signer-name': 'Campo de nome',
+        'signer-email': 'Campo de e-mail',
+        'signer-organization': 'Campo de organização',
+        'signer-organization-title': 'Campo de cargo',
+        'signer-date-signed': 'Campo de data da assinatura',
+        'signer-initials': 'Campo de iniciais',
+        'form-image': 'Campo de imagem',
       },
       redact: {
         mark: 'Marcar para tarjar',
@@ -474,13 +487,33 @@ export const pt: Locale = {
     },
     // A form field's settings, as the form plugin names them (`labelKey`).
     form: {
+      // What an empty form field shows for its purpose: the form plugin's strings, here so they
+      // read the same in every language the viewer has.
+      purposes: {
+        name: 'Nome',
+        email: 'E-mail',
+        organization: 'Organização',
+        'organization-title': 'Cargo',
+        'date-signed': 'Data da assinatura',
+        signature: 'Assinatura',
+        initials: 'Iniciais',
+      },
+      // What the day of signing tells the person whose date it is, as its tooltip: the form
+      // plugin's string, here so it reads the same in every language the viewer has.
+      hints: { 'date-signed': 'Preenchido ao assinar' },
+      // What a field anyone fills in reads as after its name: the form plugin's string too.
+      anyone: 'Qualquer pessoa',
       settings: {
         name: 'Nome',
         tooltip: 'Dica de ferramenta',
+        placeholder: 'Espaço reservado',
         required: 'Obrigatório',
         readOnly: 'Somente leitura',
         noExport: 'Não exportar',
         group: 'Preenchido por',
+        assignment: 'Preenchido por',
+        purpose: 'Finalidade',
+        format: 'Formato',
         defaultValue: 'Valor padrão',
         maxLength: 'Comprimento máximo',
         multiline: 'Várias linhas',

@@ -8,7 +8,7 @@
  * imports.
  */
 import type { PixelRect } from './page-pixels';
-import { mixAccent, paint } from './theme';
+import { EPDF_VARIABLES, mixAccent, paint, paintSetting } from './theme';
 
 // ── colors and looks ─────────────────────────────────────────────────────────
 
@@ -19,6 +19,8 @@ export interface FormColorSettings {
     readonly border: string | null;
     readonly background: string;
     readonly color: string;
+    /** The edge of a required field that is still empty; `null`, or left out, for none. */
+    readonly required?: string | null;
   };
 }
 
@@ -32,10 +34,19 @@ export interface FormColors {
   readonly background: string;
   /** The text of a field without a color of its own. */
   readonly text: string;
+  /**
+   * The edge of a required field that is still empty ({@link requiredEdgeOf}); `null`, or left
+   * out, while the form's `fields.required` gives no color: no field then shows such an edge.
+   */
+  readonly required?: string | null;
 }
 
-/** The form settings as colors: an unset focus color is the accent, an unset edge the accent at 55%. */
+/**
+ * The form settings as colors: an unset focus color is the accent, an unset edge the accent at
+ * 55%, and an unset `fields.required` no color at all, which its CSS variable doesn't change.
+ */
 export function formColorsOf(settings: FormColorSettings, accent: string): FormColors {
+  const required = settings.fields.required ?? null;
   return {
     focus: paint('form-focus', settings.focus.color ?? accent),
     border: paint(
@@ -44,18 +55,77 @@ export function formColorsOf(settings: FormColorSettings, accent: string): FormC
     ),
     background: paint('form-field-background', settings.fields.background),
     text: paint('form-field-color', settings.fields.color),
+    required: required === null ? null : paint('form-field-required', required),
   };
 }
 
 /**
- * What a field shows its group in: the group's color, any CSS color (a
- * `var()` of the app's included), and how strongly it shows, from 0 to 1. The
- * structural twin of the form plugin's `accent` on a box and the annotation
- * plugin's on a lent record.
+ * What a box says about being asked for: the structural twin of the form plugin's `yours`,
+ * `required` and `empty` on a box.
+ */
+export interface FieldAsked {
+  /** The form plugin's `yours`: left out, the box counts as the user's. */
+  readonly yours?: boolean;
+  /** The form asks for a value. */
+  readonly required?: boolean;
+  /** The field holds nothing yet. */
+  readonly empty?: boolean;
+}
+
+/**
+ * The edge of a required field that is still empty, a CSS color: the form's `fields.required`
+ * (`colors.required`, with `--epdf-form-field-required` first) on a box that is the user's
+ * (`yours`), `required` and `empty`. `null` for any other box, and while the setting gives no
+ * color. It takes the place of the box's own edge, in its tint or in `fields.border`, until the
+ * field holds something.
+ */
+export function requiredEdgeOf(
+  widget: FieldAsked,
+  colors: Pick<FormColors, 'required'>,
+): string | null {
+  const color = colors.required ?? null;
+  return color !== null && widget.yours !== false && widget.required && widget.empty ? color : null;
+}
+
+/**
+ * A control's `aria-required` for a field the form asks for a value (the form plugin's
+ * `required`), on a control whose role has the state: a text box, a checkbox, a dropdown, a
+ * list. Nothing for a field that isn't required. An attribute object, as
+ * {@link ariaDescriptionOf} is.
+ */
+export function ariaRequiredOf(required: boolean): { 'aria-required'?: true } {
+  return required ? { 'aria-required': true } : {};
+}
+
+/**
+ * Whether the control of a checkbox or a radio button says its field is required
+ * (`aria-required`). A checkbox does. A radio button doesn't: the state is a radio group's, not
+ * a button's, and a field's buttons stand apart on the page with no element around them, so
+ * the layer has no group to say it on.
+ */
+export function toggleSaysRequired(toggle: {
+  readonly kind: 'checkbox' | 'radio';
+  readonly required: boolean;
+}): boolean {
+  return toggle.required && toggle.kind === 'checkbox';
+}
+
+/**
+ * A field's tint: its group's color, any CSS color (a `var()` of the app's
+ * included), the form's `fields.anyoneTintColor` for a field anyone fills in,
+ * or its `fields.tintColor` for a field in no group, and how strongly it
+ * shows, from 0 to 1. The structural twin of the form plugin's `accent` on a
+ * box and the annotation plugin's on a lent record.
  */
 export interface FieldAccent {
   readonly color: string;
   readonly strength: number;
+  /**
+   * The setting the color is the value of, by its path (`'form.fields.tintColor'`,
+   * `'form.fields.anyoneTintColor'`): that setting's CSS variable wins over the color. Left
+   * out for a group's color, which is no setting.
+   */
+  readonly setting?: string;
 }
 
 /** A group's color as a field shows it: what fills its box, and its edge. */
@@ -67,17 +137,20 @@ export type FieldTint = {
 };
 
 /**
- * A group's color as a field shows it: a fill of the accent's color, as
- * strong as it says, and an edge of the color itself.
- * `--epdf-form-field-tint` wins over the strength of the fill. No field has
- * an accent while the form's `fields.tint` setting is 0, which is what turns
- * the colors off.
+ * A field's tint as it shows: a fill of the accent's color, as strong as it
+ * says, and an edge of the color itself. `--epdf-form-field-tint` wins over
+ * the strength of the fill. A color that is a setting's value (`setting`) gives
+ * way to that setting's CSS variable: `--epdf-form-field-anyone-tint-color` for
+ * a field anyone fills in, `--epdf-form-field-tint-color` for a field in no
+ * group. No field has an accent while the form's `fields.tint` setting is 0,
+ * which is what turns the colors off.
  */
 export function fieldTintOf(accent: FieldAccent): FieldTint {
   const strength = paint('form-field-tint', accent.strength);
+  const color = paintSetting(accent.setting, accent.color);
   return {
-    fill: `color-mix(in srgb, ${accent.color} calc(${strength} * 100%), transparent)`,
-    edge: accent.color,
+    fill: `color-mix(in srgb, ${color} calc(${strength} * 100%), transparent)`,
+    edge: color,
   };
 }
 
@@ -95,6 +168,40 @@ export type RecordAccentStyle = {
   boxShadow: string;
   pointerEvents: 'none';
 };
+
+/**
+ * The edge a lent record shows when it has no border of its own and no accent (the annotation
+ * plugin's `RenderItem.outline`: a form field in design mode), so a field with no look shows: a
+ * CSS color, or `null` for the form's own edge, the accent at 55%. The structural twin of the
+ * annotation plugin's on a lent record.
+ */
+export interface FieldOutline {
+  readonly color: string | null;
+}
+
+/** The style of a lent record's outline: an edge around its frame, out of the pointer's way. */
+export type RecordOutlineStyle = {
+  position: 'absolute';
+  inset: '0';
+  boxSizing: 'border-box';
+  boxShadow: string;
+  pointerEvents: 'none';
+};
+
+/**
+ * {@link RecordOutlineStyle} for an outline: the edge a field without a border of its own shows
+ * while it's filled in (`fields.border`, `--epdf-form-field-border`), with `accent` the viewer's.
+ */
+export function recordOutlineStyleOf(outline: FieldOutline, accent: string): RecordOutlineStyle {
+  const color = paint('form-field-border', outline.color ?? mixAccent('form-field-border', accent));
+  return {
+    position: 'absolute',
+    inset: '0',
+    boxSizing: 'border-box',
+    boxShadow: `inset 0 0 0 1px ${color}`,
+    pointerEvents: 'none',
+  };
+}
 
 /** {@link RecordAccentStyle} for an accent. */
 export function recordAccentStyleOf(accent: FieldAccent): RecordAccentStyle {
@@ -214,10 +321,11 @@ export type ListBoxStyle = FieldTextStyle &
  * A list box's style: the field's own look, the settings where it has none (12 pt for a fitted
  * size), in `font`, the widget's font as the form plugin gives it (`null` while it has none).
  * A field with an `accent` (its group's color, and how strongly it shows) shows it over its
- * background and as its border.
+ * background and as its border. A required one that is still empty has its border in the
+ * `fields.required` color ({@link requiredEdgeOf}).
  */
 export function listBoxStyleOf(
-  field: { box: { width: number }; look: FieldLook; accent?: FieldAccent | null },
+  field: { box: { width: number }; look: FieldLook; accent?: FieldAccent | null } & FieldAsked,
   frame: PixelRect,
   colors: FormColors,
   font: CssFont | null = null,
@@ -226,6 +334,7 @@ export function listBoxStyleOf(
   const background = field.look.background ?? colors.background;
   // The list draws its own background and border, so its group's color goes into both.
   const tint = field.accent ? fieldTintOf(field.accent) : null;
+  const required = requiredEdgeOf(field, colors);
   return {
     ...(font
       ? { fontFamily: font.fontFamily, fontWeight: font.fontWeight, fontStyle: font.fontStyle }
@@ -236,8 +345,192 @@ export function listBoxStyleOf(
     background: tint ? `linear-gradient(${tint.fill}, ${tint.fill}), ${background}` : background,
     borderWidth: `${Math.max(1, field.look.borderWidth * scale)}px`,
     borderStyle: field.look.borderStyle === 'dashed' ? 'dashed' : 'solid',
-    borderColor: tint ? tint.edge : (field.look.border ?? colors.border),
+    borderColor: required ?? (tint ? tint.edge : (field.look.border ?? colors.border)),
   };
+}
+
+// ── what an empty field shows, and what the browser may offer ────────────────
+
+/**
+ * What a lent field shows while it is empty: the words, and their color, a CSS color (the form's
+ * `fields.placeholder` setting). The structural twin of the annotation plugin's on a lent record.
+ */
+export interface FieldPlaceholder {
+  readonly text: string;
+  readonly color: string;
+  /** Where the words sit across the box; left out, where the record aligns its text. */
+  readonly align?: 'left' | 'center' | 'right';
+}
+
+/**
+ * A control's `aria-description` for a field's hint (the form plugin's `hint`): what a screen
+ * reader hears about it besides its name. Nothing for a field without one. An attribute object,
+ * since not every framework's element types list it yet.
+ */
+export function ariaDescriptionOf(hint: string | null): { 'aria-description'?: string } {
+  return hint === null ? {} : { 'aria-description': hint };
+}
+
+/**
+ * A placeholder as a box shows it: a line of text over the field's picture, out of the pointer's
+ * way. It sits on a side of the screen and reads by its own words, whatever the direction of the
+ * page it is drawn in.
+ */
+export type FieldPlaceholderStyle = {
+  position: 'absolute';
+  inset: '0';
+  boxSizing: 'border-box';
+  display: 'block';
+  /** The side of the box the words sit on: a side of the screen, in any writing direction. */
+  textAlign: 'left' | 'center' | 'right';
+  /** In pixels, with its unit. */
+  padding: string;
+  overflow: 'hidden';
+  whiteSpace: 'nowrap';
+  color: string;
+  /** In pixels, with its unit. */
+  fontSize: string;
+  // The layer draws in the page, so the page's own text rules are pinned where they would show.
+  /**
+   * One line is as tall as its box, in pixels with their unit, so it sits in the middle; a box
+   * for several lines starts at the top, with lines of `1.2`.
+   */
+  lineHeight: string;
+  /** The page's direction never reaches the words. */
+  direction: 'ltr';
+  /** The words read in the direction of their own first strong character, left to right with none. */
+  unicodeBidi: 'plaintext';
+  fontStyle: 'normal';
+  fontWeight: '400';
+  letterSpacing: 'normal';
+  textTransform: 'none';
+  pointerEvents: 'none';
+  userSelect: 'none';
+};
+
+/** {@link FieldPlaceholderStyle} for text of `fontSize` points in a frame `height` pixels tall. */
+function placeholderStyle(
+  text: {
+    readonly fontSize: number | null;
+    readonly textAlign: 'left' | 'center' | 'right';
+    readonly multiline: boolean;
+  },
+  height: number,
+  scale: number,
+  color: string | undefined,
+): FieldPlaceholderStyle {
+  // The field's own size, 12 pt for one that fits its box, never taller than the box has room for.
+  const size = Math.min((text.fontSize || 12) * scale, height * 0.7);
+  return {
+    position: 'absolute',
+    inset: '0',
+    boxSizing: 'border-box',
+    // A block, so the words are its own paragraph: `unicode-bidi: plaintext` reads a block's text
+    // by its first strong character, and it does not reach the text of a flex box, which is in a
+    // box of its own (Firefox reads that one by `direction`). The side is `text-align`, which
+    // names a side of the screen where a flex box's start and end follow the page's direction.
+    display: 'block',
+    textAlign: text.textAlign,
+    padding: text.multiline ? `${2 * scale}px` : `0 ${2 * scale}px`,
+    overflow: 'hidden',
+    whiteSpace: 'nowrap',
+    color: paint(
+      'form-field-placeholder',
+      color ?? EPDF_VARIABLES['form-field-placeholder'].default,
+    ),
+    fontSize: `${size}px`,
+    // One line as tall as the box it fills is in its middle.
+    lineHeight: text.multiline ? '1.2' : `${height}px`,
+    direction: 'ltr',
+    unicodeBidi: 'plaintext',
+    fontStyle: 'normal',
+    fontWeight: '400',
+    letterSpacing: 'normal',
+    textTransform: 'none',
+    pointerEvents: 'none',
+    userSelect: 'none',
+  };
+}
+
+/**
+ * The style of what an empty field shows for its purpose, filling the widget's box at `frame`:
+ * in the field's own text size, where its value will be (the form plugin's `placeholderAlign`:
+ * a field of typed text's own alignment, the middle of a signature or image field; left out,
+ * the field's text alignment), at the top of a box for several lines. The alignment is a side
+ * of the screen, as the value's is: on a right-to-left page a left-aligned field's words are
+ * still at its left. The words themselves read by their own first strong character, so a Hebrew
+ * label reads from the right on any page. `color` is
+ * the form's `fields.placeholder` setting; `--epdf-form-field-placeholder` wins over it, and
+ * left out it is the built-in color. The words are the layer's paint, not the field's value:
+ * they take no pointer and no selection.
+ */
+export function fieldPlaceholderStyleOf(
+  field: {
+    box: { width: number };
+    look: FieldLook;
+    multiline?: boolean;
+    placeholderAlign?: 'left' | 'center' | 'right';
+  },
+  frame: PixelRect,
+  color?: string,
+): FieldPlaceholderStyle {
+  return placeholderStyle(
+    {
+      fontSize: field.look.fontSize,
+      textAlign: field.placeholderAlign ?? field.look.textAlign,
+      multiline: field.multiline ?? false,
+    },
+    frame.height,
+    scaleOf(field, frame),
+    color,
+  );
+}
+
+/**
+ * {@link fieldPlaceholderStyleOf} for a lent field's placeholder, in the record's own text size
+ * and the placeholder's own color, where the placeholder says (`align`: the middle of a signature
+ * or image field), else as the record aligns its text. `box` is the record's frame in page points
+ * and `frame` the same frame in pixels (`frameInPixels`): the words are as large as the form layer
+ * writes them on the same field, in the same place.
+ */
+export function recordPlaceholderStyleOf(
+  placeholder: FieldPlaceholder,
+  record: { readonly fontSize?: number | null; readonly textAlign?: string | null } | null,
+  box: { readonly width: number },
+  frame: { readonly width: number; readonly height: number },
+): FieldPlaceholderStyle {
+  const align = placeholder.align ?? record?.textAlign;
+  return placeholderStyle(
+    {
+      fontSize: record?.fontSize ?? null,
+      textAlign: align === 'center' || align === 'right' ? align : 'left',
+      multiline: false,
+    },
+    frame.height,
+    box.width > 0 ? frame.width / box.width : 1,
+    placeholder.color,
+  );
+}
+
+/**
+ * The purposes that are the web's own names for a value: the HTML `autocomplete` tokens a
+ * field's purpose can be.
+ */
+const AUTOCOMPLETE_PURPOSES: ReadonlySet<string> = new Set([
+  'name',
+  'email',
+  'organization',
+  'organization-title',
+]);
+
+/**
+ * What a field's control says in `autocomplete`, from the field's purpose, so the browser can
+ * offer the person's saved value: the purpose itself where it is one of the web's names for a
+ * value (`name`, `email`, `organization`, `organization-title`), `undefined` for any other
+ * purpose and for none, which leaves the attribute out.
+ */
+export function autocompleteOf(purpose: string | null | undefined): string | undefined {
+  return purpose != null && AUTOCOMPLETE_PURPOSES.has(purpose) ? purpose : undefined;
 }
 
 // ── the widget's events ──────────────────────────────────────────────────────

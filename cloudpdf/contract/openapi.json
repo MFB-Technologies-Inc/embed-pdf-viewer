@@ -21709,10 +21709,22 @@
                 "type": "string",
                 "nullable": true
               },
-              "forAnyone": {
-                "type": "boolean"
+              "assignment": {
+                "$ref": "#/components/schemas/FieldAssignment"
+              },
+              "lockedBy": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/FieldSignatureLock"
+                  }
+                ],
+                "nullable": true
               },
               "purpose": {
+                "type": "string",
+                "nullable": true
+              },
+              "placeholder": {
                 "type": "string",
                 "nullable": true
               },
@@ -21798,8 +21810,10 @@
               "valueEntry",
               "defaultValueEntry",
               "groupId",
-              "forAnyone",
+              "assignment",
+              "lockedBy",
               "purpose",
+              "placeholder",
               "createdBy",
               "createdAt",
               "filledBy",
@@ -21857,11 +21871,17 @@
               "groupId": {
                 "$ref": "#/components/schemas/FormField/anyOf/0/properties/groupId"
               },
-              "forAnyone": {
-                "$ref": "#/components/schemas/FormField/anyOf/0/properties/forAnyone"
+              "assignment": {
+                "$ref": "#/components/schemas/FieldAssignment"
+              },
+              "lockedBy": {
+                "$ref": "#/components/schemas/FormField/anyOf/0/properties/lockedBy"
               },
               "purpose": {
                 "$ref": "#/components/schemas/FormField/anyOf/0/properties/purpose"
+              },
+              "placeholder": {
+                "$ref": "#/components/schemas/FormField/anyOf/0/properties/placeholder"
               },
               "createdBy": {
                 "$ref": "#/components/schemas/FormField/anyOf/0/properties/createdBy"
@@ -21943,8 +21963,10 @@
               "valueEntry",
               "defaultValueEntry",
               "groupId",
-              "forAnyone",
+              "assignment",
+              "lockedBy",
               "purpose",
+              "placeholder",
               "createdBy",
               "createdAt",
               "filledBy",
@@ -21997,11 +22019,17 @@
               "groupId": {
                 "$ref": "#/components/schemas/FormField/anyOf/0/properties/groupId"
               },
-              "forAnyone": {
-                "$ref": "#/components/schemas/FormField/anyOf/0/properties/forAnyone"
+              "assignment": {
+                "$ref": "#/components/schemas/FieldAssignment"
+              },
+              "lockedBy": {
+                "$ref": "#/components/schemas/FormField/anyOf/0/properties/lockedBy"
               },
               "purpose": {
                 "$ref": "#/components/schemas/FormField/anyOf/0/properties/purpose"
+              },
+              "placeholder": {
+                "$ref": "#/components/schemas/FormField/anyOf/0/properties/placeholder"
               },
               "createdBy": {
                 "$ref": "#/components/schemas/FormField/anyOf/0/properties/createdBy"
@@ -22053,8 +22081,10 @@
               "valueEntry",
               "defaultValueEntry",
               "groupId",
-              "forAnyone",
+              "assignment",
+              "lockedBy",
               "purpose",
+              "placeholder",
               "createdBy",
               "createdAt",
               "filledBy",
@@ -22108,11 +22138,17 @@
               "groupId": {
                 "$ref": "#/components/schemas/FormField/anyOf/0/properties/groupId"
               },
-              "forAnyone": {
-                "$ref": "#/components/schemas/FormField/anyOf/0/properties/forAnyone"
+              "assignment": {
+                "$ref": "#/components/schemas/FieldAssignment"
+              },
+              "lockedBy": {
+                "$ref": "#/components/schemas/FormField/anyOf/0/properties/lockedBy"
               },
               "purpose": {
                 "$ref": "#/components/schemas/FormField/anyOf/0/properties/purpose"
+              },
+              "placeholder": {
+                "$ref": "#/components/schemas/FormField/anyOf/0/properties/placeholder"
               },
               "createdBy": {
                 "$ref": "#/components/schemas/FormField/anyOf/0/properties/createdBy"
@@ -22189,8 +22225,10 @@
               "valueEntry",
               "defaultValueEntry",
               "groupId",
-              "forAnyone",
+              "assignment",
+              "lockedBy",
               "purpose",
+              "placeholder",
               "createdBy",
               "createdAt",
               "filledBy",
@@ -22246,11 +22284,17 @@
               "groupId": {
                 "$ref": "#/components/schemas/FormField/anyOf/0/properties/groupId"
               },
-              "forAnyone": {
-                "$ref": "#/components/schemas/FormField/anyOf/0/properties/forAnyone"
+              "assignment": {
+                "$ref": "#/components/schemas/FieldAssignment"
+              },
+              "lockedBy": {
+                "$ref": "#/components/schemas/FormField/anyOf/0/properties/lockedBy"
               },
               "purpose": {
                 "$ref": "#/components/schemas/FormField/anyOf/0/properties/purpose"
+              },
+              "placeholder": {
+                "$ref": "#/components/schemas/FormField/anyOf/0/properties/placeholder"
               },
               "createdBy": {
                 "$ref": "#/components/schemas/FormField/anyOf/0/properties/createdBy"
@@ -22315,8 +22359,10 @@
               "valueEntry",
               "defaultValueEntry",
               "groupId",
-              "forAnyone",
+              "assignment",
+              "lockedBy",
               "purpose",
+              "placeholder",
               "createdBy",
               "createdAt",
               "filledBy",
@@ -22372,11 +22418,17 @@
               "groupId": {
                 "$ref": "#/components/schemas/FormField/anyOf/0/properties/groupId"
               },
-              "forAnyone": {
-                "$ref": "#/components/schemas/FormField/anyOf/0/properties/forAnyone"
+              "assignment": {
+                "$ref": "#/components/schemas/FieldAssignment"
+              },
+              "lockedBy": {
+                "$ref": "#/components/schemas/FormField/anyOf/0/properties/lockedBy"
               },
               "purpose": {
                 "$ref": "#/components/schemas/FormField/anyOf/0/properties/purpose"
+              },
+              "placeholder": {
+                "$ref": "#/components/schemas/FormField/anyOf/0/properties/placeholder"
               },
               "createdBy": {
                 "$ref": "#/components/schemas/FormField/anyOf/0/properties/createdBy"
@@ -22405,6 +22457,10 @@
               },
               "hasImage": {
                 "type": "boolean"
+              },
+              "takesImage": {
+                "type": "boolean",
+                "description": "Whether the push button is an image field, which a person fills with a picture: it has a widget, and every widget's press runs Acrobat's import-icon script (`event.target.buttonImportIcon()`) and nothing else."
               }
             },
             "required": [
@@ -22419,8 +22475,10 @@
               "valueEntry",
               "defaultValueEntry",
               "groupId",
-              "forAnyone",
+              "assignment",
+              "lockedBy",
               "purpose",
+              "placeholder",
               "createdBy",
               "createdAt",
               "filledBy",
@@ -22429,7 +22487,8 @@
               "importedBy",
               "widgets",
               "kind",
-              "hasImage"
+              "hasImage",
+              "takesImage"
             ],
             "additionalProperties": false
           },
@@ -22472,11 +22531,17 @@
               "groupId": {
                 "$ref": "#/components/schemas/FormField/anyOf/0/properties/groupId"
               },
-              "forAnyone": {
-                "$ref": "#/components/schemas/FormField/anyOf/0/properties/forAnyone"
+              "assignment": {
+                "$ref": "#/components/schemas/FieldAssignment"
+              },
+              "lockedBy": {
+                "$ref": "#/components/schemas/FormField/anyOf/0/properties/lockedBy"
               },
               "purpose": {
                 "$ref": "#/components/schemas/FormField/anyOf/0/properties/purpose"
+              },
+              "placeholder": {
+                "$ref": "#/components/schemas/FormField/anyOf/0/properties/placeholder"
               },
               "createdBy": {
                 "$ref": "#/components/schemas/FormField/anyOf/0/properties/createdBy"
@@ -22516,8 +22581,10 @@
               "valueEntry",
               "defaultValueEntry",
               "groupId",
-              "forAnyone",
+              "assignment",
+              "lockedBy",
               "purpose",
+              "placeholder",
               "createdBy",
               "createdAt",
               "filledBy",
@@ -22568,11 +22635,17 @@
               "groupId": {
                 "$ref": "#/components/schemas/FormField/anyOf/0/properties/groupId"
               },
-              "forAnyone": {
-                "$ref": "#/components/schemas/FormField/anyOf/0/properties/forAnyone"
+              "assignment": {
+                "$ref": "#/components/schemas/FieldAssignment"
+              },
+              "lockedBy": {
+                "$ref": "#/components/schemas/FormField/anyOf/0/properties/lockedBy"
               },
               "purpose": {
                 "$ref": "#/components/schemas/FormField/anyOf/0/properties/purpose"
+              },
+              "placeholder": {
+                "$ref": "#/components/schemas/FormField/anyOf/0/properties/placeholder"
               },
               "createdBy": {
                 "$ref": "#/components/schemas/FormField/anyOf/0/properties/createdBy"
@@ -22615,8 +22688,10 @@
               "valueEntry",
               "defaultValueEntry",
               "groupId",
-              "forAnyone",
+              "assignment",
+              "lockedBy",
               "purpose",
+              "placeholder",
               "createdBy",
               "createdAt",
               "filledBy",
@@ -22631,6 +22706,61 @@
           }
         ],
         "description": "A form field, by its `family`. A newer server can add families: read one your client doesn't know as `unknown`, keeping the fields every field has, with `rawValue` an empty string when the body has none."
+      },
+      "FieldAssignment": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": ["group"]
+              },
+              "groupId": {
+                "type": "string"
+              }
+            },
+            "required": ["kind", "groupId"],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": ["anyone"]
+              }
+            },
+            "required": ["kind"],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": ["unassigned"]
+              }
+            },
+            "required": ["kind"],
+            "additionalProperties": false
+          }
+        ]
+      },
+      "FieldSignatureLock": {
+        "type": "object",
+        "properties": {
+          "signatureIndex": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "source": {
+            "type": "string",
+            "enum": ["fieldmdp", "lock"]
+          }
+        },
+        "required": ["signatureIndex", "source"],
+        "additionalProperties": false
       },
       "FormFieldFormat": {
         "anyOf": [
@@ -22846,10 +22976,16 @@
                 "maxLength": 256,
                 "nullable": true
               },
-              "forAnyone": {
-                "type": "boolean"
+              "assignment": {
+                "$ref": "#/components/schemas/FieldAssignment"
               },
               "purpose": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256,
+                "nullable": true
+              },
+              "placeholder": {
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 256,
@@ -22921,11 +23057,14 @@
               "groupId": {
                 "$ref": "#/components/schemas/FormFieldDraft/anyOf/0/properties/groupId"
               },
-              "forAnyone": {
-                "$ref": "#/components/schemas/FormFieldDraft/anyOf/0/properties/forAnyone"
+              "assignment": {
+                "$ref": "#/components/schemas/FieldAssignment"
               },
               "purpose": {
                 "$ref": "#/components/schemas/FormFieldDraft/anyOf/0/properties/purpose"
+              },
+              "placeholder": {
+                "$ref": "#/components/schemas/FormFieldDraft/anyOf/0/properties/placeholder"
               },
               "actions": {
                 "$ref": "#/components/schemas/FieldActionsPatch"
@@ -22965,11 +23104,14 @@
               "groupId": {
                 "$ref": "#/components/schemas/FormFieldDraft/anyOf/0/properties/groupId"
               },
-              "forAnyone": {
-                "$ref": "#/components/schemas/FormFieldDraft/anyOf/0/properties/forAnyone"
+              "assignment": {
+                "$ref": "#/components/schemas/FieldAssignment"
               },
               "purpose": {
                 "$ref": "#/components/schemas/FormFieldDraft/anyOf/0/properties/purpose"
+              },
+              "placeholder": {
+                "$ref": "#/components/schemas/FormFieldDraft/anyOf/0/properties/placeholder"
               },
               "actions": {
                 "$ref": "#/components/schemas/FieldActionsPatch"
@@ -23015,11 +23157,14 @@
               "groupId": {
                 "$ref": "#/components/schemas/FormFieldDraft/anyOf/0/properties/groupId"
               },
-              "forAnyone": {
-                "$ref": "#/components/schemas/FormFieldDraft/anyOf/0/properties/forAnyone"
+              "assignment": {
+                "$ref": "#/components/schemas/FieldAssignment"
               },
               "purpose": {
                 "$ref": "#/components/schemas/FormFieldDraft/anyOf/0/properties/purpose"
+              },
+              "placeholder": {
+                "$ref": "#/components/schemas/FormFieldDraft/anyOf/0/properties/placeholder"
               },
               "actions": {
                 "$ref": "#/components/schemas/FieldActionsPatch"
@@ -23089,11 +23234,14 @@
               "groupId": {
                 "$ref": "#/components/schemas/FormFieldDraft/anyOf/0/properties/groupId"
               },
-              "forAnyone": {
-                "$ref": "#/components/schemas/FormFieldDraft/anyOf/0/properties/forAnyone"
+              "assignment": {
+                "$ref": "#/components/schemas/FieldAssignment"
               },
               "purpose": {
                 "$ref": "#/components/schemas/FormFieldDraft/anyOf/0/properties/purpose"
+              },
+              "placeholder": {
+                "$ref": "#/components/schemas/FormFieldDraft/anyOf/0/properties/placeholder"
               },
               "actions": {
                 "$ref": "#/components/schemas/FieldActionsPatch"
@@ -23148,11 +23296,14 @@
               "groupId": {
                 "$ref": "#/components/schemas/FormFieldDraft/anyOf/0/properties/groupId"
               },
-              "forAnyone": {
-                "$ref": "#/components/schemas/FormFieldDraft/anyOf/0/properties/forAnyone"
+              "assignment": {
+                "$ref": "#/components/schemas/FieldAssignment"
               },
               "purpose": {
                 "$ref": "#/components/schemas/FormFieldDraft/anyOf/0/properties/purpose"
+              },
+              "placeholder": {
+                "$ref": "#/components/schemas/FormFieldDraft/anyOf/0/properties/placeholder"
               },
               "actions": {
                 "$ref": "#/components/schemas/FieldActionsPatch"
@@ -23163,6 +23314,10 @@
               "kind": {
                 "type": "string",
                 "enum": ["pushbutton"]
+              },
+              "takesImage": {
+                "type": "boolean",
+                "description": "Make the push button an image field: the engine writes Acrobat's import-icon script as each widget's activation action. It needs a widget, and can't go beside a widget's `actions.activate` or `actions.mouseUp`."
               }
             },
             "required": ["name", "kind"],
@@ -23192,11 +23347,14 @@
               "groupId": {
                 "$ref": "#/components/schemas/FormFieldDraft/anyOf/0/properties/groupId"
               },
-              "forAnyone": {
-                "$ref": "#/components/schemas/FormFieldDraft/anyOf/0/properties/forAnyone"
+              "assignment": {
+                "$ref": "#/components/schemas/FieldAssignment"
               },
               "purpose": {
                 "$ref": "#/components/schemas/FormFieldDraft/anyOf/0/properties/purpose"
+              },
+              "placeholder": {
+                "$ref": "#/components/schemas/FormFieldDraft/anyOf/0/properties/placeholder"
               },
               "actions": {
                 "$ref": "#/components/schemas/FieldActionsPatch"
@@ -23244,10 +23402,16 @@
             "maxLength": 256,
             "nullable": true
           },
-          "forAnyone": {
-            "type": "boolean"
+          "assignment": {
+            "$ref": "#/components/schemas/FieldAssignment"
           },
           "purpose": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256,
+            "nullable": true
+          },
+          "placeholder": {
             "type": "string",
             "minLength": 1,
             "maxLength": 256,
@@ -23324,6 +23488,10 @@
               }
             ],
             "nullable": true
+          },
+          "takesImage": {
+            "type": "boolean",
+            "description": "A push button's: `true` makes it an image field, writing Acrobat's import-icon script as the activation action of each widget whose press does nothing, and is refused while a widget's press runs another action. `false` takes the script off each widget whose press is exactly it."
           }
         },
         "additionalProperties": false

@@ -30,8 +30,10 @@ export namespace FormField {
         defaultValueEntry: CloudPDF.FormValueEntry;
         actions?: CloudPDF.PdfFieldActions | undefined;
         groupId: string | null;
-        forAnyone: boolean;
+        assignment: CloudPDF.FieldAssignment;
+        lockedBy: CloudPDF.FieldSignatureLock | null;
         purpose: string | null;
+        placeholder: string | null;
         createdBy: string | null;
         createdAt: string | null;
         filledBy: string | null;
@@ -71,8 +73,10 @@ export namespace FormField {
         defaultValueEntry: CloudPDF.FormValueEntry;
         actions?: CloudPDF.PdfFieldActions | undefined;
         groupId: string | null;
-        forAnyone: boolean;
+        assignment: CloudPDF.FieldAssignment;
+        lockedBy: CloudPDF.FieldSignatureLock | null;
         purpose: string | null;
+        placeholder: string | null;
         createdBy: string | null;
         createdAt: string | null;
         filledBy: string | null;
@@ -118,8 +122,10 @@ export namespace FormField {
         defaultValueEntry: CloudPDF.FormValueEntry;
         actions?: CloudPDF.PdfFieldActions | undefined;
         groupId: string | null;
-        forAnyone: boolean;
+        assignment: CloudPDF.FieldAssignment;
+        lockedBy: CloudPDF.FieldSignatureLock | null;
         purpose: string | null;
+        placeholder: string | null;
         createdBy: string | null;
         createdAt: string | null;
         filledBy: string | null;
@@ -166,8 +172,10 @@ export namespace FormField {
         defaultValueEntry: CloudPDF.FormValueEntry;
         actions?: CloudPDF.PdfFieldActions | undefined;
         groupId: string | null;
-        forAnyone: boolean;
+        assignment: CloudPDF.FieldAssignment;
+        lockedBy: CloudPDF.FieldSignatureLock | null;
         purpose: string | null;
+        placeholder: string | null;
         createdBy: string | null;
         createdAt: string | null;
         filledBy: string | null;
@@ -214,8 +222,10 @@ export namespace FormField {
         defaultValueEntry: CloudPDF.FormValueEntry;
         actions?: CloudPDF.PdfFieldActions | undefined;
         groupId: string | null;
-        forAnyone: boolean;
+        assignment: CloudPDF.FieldAssignment;
+        lockedBy: CloudPDF.FieldSignatureLock | null;
         purpose: string | null;
+        placeholder: string | null;
         createdBy: string | null;
         createdAt: string | null;
         filledBy: string | null;
@@ -261,8 +271,10 @@ export namespace FormField {
         defaultValueEntry: CloudPDF.FormValueEntry;
         actions?: CloudPDF.PdfFieldActions | undefined;
         groupId: string | null;
-        forAnyone: boolean;
+        assignment: CloudPDF.FieldAssignment;
+        lockedBy: CloudPDF.FieldSignatureLock | null;
         purpose: string | null;
+        placeholder: string | null;
         createdBy: string | null;
         createdAt: string | null;
         filledBy: string | null;
@@ -271,6 +283,8 @@ export namespace FormField {
         importedBy: string | null;
         widgets: CloudPDF.FormWidget[];
         hasImage: boolean;
+        /** Whether the push button is an image field, which a person fills with a picture: it has a widget, and every widget's press runs Acrobat's import-icon script (`event.target.buttonImportIcon()`) and nothing else. */
+        takesImage: boolean;
     }
 
     export namespace FormFieldPushbutton {
@@ -295,8 +309,10 @@ export namespace FormField {
         defaultValueEntry: CloudPDF.FormValueEntry;
         actions?: CloudPDF.PdfFieldActions | undefined;
         groupId: string | null;
-        forAnyone: boolean;
+        assignment: CloudPDF.FieldAssignment;
+        lockedBy: CloudPDF.FieldSignatureLock | null;
         purpose: string | null;
+        placeholder: string | null;
         createdBy: string | null;
         createdAt: string | null;
         filledBy: string | null;
@@ -328,8 +344,10 @@ export namespace FormField {
         defaultValueEntry: CloudPDF.FormValueEntry;
         actions?: CloudPDF.PdfFieldActions | undefined;
         groupId: string | null;
-        forAnyone: boolean;
+        assignment: CloudPDF.FieldAssignment;
+        lockedBy: CloudPDF.FieldSignatureLock | null;
         purpose: string | null;
+        placeholder: string | null;
         createdBy: string | null;
         createdAt: string | null;
         filledBy: string | null;

@@ -17,7 +17,7 @@ export const fr: EmbedpdfStrings = {
     },
     view: { rotateClockwise: 'Rotation horaire', rotateCounterclockwise: 'Rotation antihoraire' },
     selection: { copy: 'Copier' },
-    annotation: { delete: 'Supprimer' },
+    annotation: { delete: 'Supprimer', disarmStamp: 'Annuler le tampon' },
     history: { undo: 'Annuler', redo: 'Rétablir' },
     document: { download: 'Télécharger', print: 'Imprimer' },
     snapshot: { copy: 'Copier', save: 'Enregistrer l’image', clear: 'Effacer l’instantané' },
@@ -58,7 +58,31 @@ export const fr: EmbedpdfStrings = {
       'form-combobox': 'Liste déroulante',
       'form-listbox': 'Zone de liste',
       'form-signature': 'Champ de signature',
+      'signer-signature': 'Champ de signature',
+      'signer-name': 'Champ de nom',
+      'signer-email': 'Champ d’e-mail',
+      'signer-organization': 'Champ d’organisation',
+      'signer-organization-title': 'Champ de fonction',
+      'signer-date-signed': 'Champ de date de signature',
+      'signer-initials': 'Champ d’initiales',
+      'form-image': 'Champ d’image',
     },
+  },
+  // What an empty form field shows for its purpose, and what a settings panel lists it as.
+  form: {
+    purposes: {
+      name: 'Nom',
+      email: 'E-mail',
+      organization: 'Organisation',
+      'organization-title': 'Fonction',
+      'date-signed': 'Date de signature',
+      signature: 'Signature',
+      initials: 'Initiales',
+    },
+    // What the day of signing tells the person whose date it is, as its tooltip.
+    hints: { 'date-signed': 'Rempli lors de la signature' },
+    // What a field anyone fills in reads as after its name, as a group's label does.
+    anyone: 'N’importe qui',
   },
   outline: { untitled: 'Sans titre' },
 };

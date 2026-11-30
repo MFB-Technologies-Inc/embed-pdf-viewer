@@ -271,7 +271,7 @@ export interface SignatureSignedEvent {
   readonly result: SignatureCompleteResult;
   readonly origin: EventOrigin;
 }
-/** This session's `fillField()` drew a mark into a field. */
+/** This session's `fillField()` drew a mark into a field, or `placeMark()` put one into an image field. */
 export interface SignatureFilledEvent {
   readonly field: FormFieldRef;
 }
@@ -398,15 +398,25 @@ export interface SignatureCapability extends SettingsApi<SignatureSettings> {
   clearField(field: FormFieldRef, options?: OperationOptions): Promise<void>;
   /**
    * Do what a click with an armed mark does: in a field, sign, fill or ask
-   * (`onSignRequested`), by `mode`; anywhere else, place it as a stamp.
-   * Rejects like the verb it runs.
+   * (`onSignRequested`), by `mode`; anywhere else, place it as a stamp. In
+   * an image field (a push button that takes an image, its `takesImage`),
+   * whatever the mode, put the mark in as its picture with the form plugin's
+   * `setButtonImage()`: filling in, with the right to fill it in, one step to
+   * undo; it never signs or asks, resolves `'filled'` and fires `onFilled`.
+   * No other push button takes a mark, one that only shows a picture among
+   * them: `invalid-input`. Rejects like the verb it runs.
    */
   placeMark(
     mark: Mark,
     target: { field: FormFieldRef } | StampPlacement,
     options?: OperationOptions,
   ): Promise<PlaceMarkResult>;
-  /** Make a field the target, where the next mark the person picks goes; `null` clears. Fires `onTargetChanged`. */
+  /**
+   * Make a field the target, where the next mark the person picks goes: a signature field, or an
+   * image field (the form layer's press on either does this); `null` clears. Fires
+   * `onTargetChanged`. It holds the ref as given and checks nothing about the field: a push
+   * button that is no image field can be named, and `placeMark()` then rejects it.
+   */
   setTarget(field: FormFieldRef | null): void;
   /** Ask your UI to show a signed field's details, as clicking it does. Fires `onInspectionRequested`. */
   requestInspection(field: FormFieldRef): void;
@@ -455,14 +465,16 @@ export interface SignatureCapability extends SettingsApi<SignatureSettings> {
   // ── permissions ──
   /**
    * Whether signing this field is allowed: `doc.sign`, or a `fields:sign`
-   * permission for its group. `false` for a field the form doesn't have. A
-   * per-call key or two-step signing needs no `key` setting.
+   * permission for its group. `false` for a field the form doesn't have, and
+   * for one an earlier signature locked (its `lockedBy`): the engine signs no
+   * locked field. A per-call key or two-step signing needs no `key` setting.
    */
   canSign(field: FormFieldRef): boolean;
   /**
    * Whether drawing a mark into this field without signing is allowed. A
    * mark in a signature field is its signer's to place, so it takes what
-   * signing takes: `doc.sign`, or a `fields:sign` permission for its group.
+   * signing takes: `doc.sign`, or a `fields:sign` permission for its group,
+   * and a field no earlier signature locked.
    */
   canFill(field: FormFieldRef): boolean;
   /** Whether a certification may be offered: the `allowCertify` setting and `doc.sign.certify`. */
@@ -475,7 +487,7 @@ export interface SignatureCapability extends SettingsApi<SignatureSettings> {
   // ── events ──
   /** A field was signed, whoever signed it; fires once the facts show the sealed field. */
   readonly onSigned: EventHook<SignatureSignedEvent>;
-  /** A mark was drawn into a field. */
+  /** A mark was drawn into a field, or put into an image field as its picture. */
   readonly onFilled: EventHook<SignatureFilledEvent>;
   /** A drawn mark was taken out of a field. */
   readonly onCleared: EventHook<SignatureClearedEvent>;

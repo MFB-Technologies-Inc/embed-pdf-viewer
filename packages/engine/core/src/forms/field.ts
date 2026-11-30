@@ -2,6 +2,8 @@ import type { FormFieldRef, FormWidget } from '../identity/FormFieldRef';
 import type { IsoDateTime } from '../dto/IsoDateTime';
 import type { PdfFieldActions } from '../dto/PdfAction';
 import type { Coordinates, PageCoordinates } from '../pageSpace/coordinates';
+import type { FieldAssignment } from './assignment';
+import type { FieldSignatureLock } from '../signature/types';
 import type { FormFieldFormat } from './format';
 import type { FormValueEntry } from './value-entry';
 
@@ -105,24 +107,36 @@ export interface FormFieldBase<C extends Coordinates = PageCoordinates> {
   /** Effective inherited field `/AA` actions. */
   actions?: PdfFieldActions<C['destination']>;
   /**
-   * The group the field belongs to: who fills it in (the buyer's fields).
-   * `fields:` scopes grant filling in and signing by group. `null` for a
-   * field in no group.
+   * The group the field belongs to (the buyer's fields), as `assignment`
+   * says: its id for a group's field, `null` for any other. `fields:`
+   * scopes grant filling in and signing by group.
    */
   groupId: string | null;
   /**
-   * Every signer may fill the field in: a user who may fill in some field
-   * fills in this one, whatever group their permission names. Such a field
-   * is in no group and is never a signature field. A signing that names no
-   * lock locks it once it holds a value.
+   * Who fills the field in: one group's signers, anyone, or no one in
+   * particular (the users who may fill in every field).
    */
-  forAnyone: boolean;
+  assignment: FieldAssignment;
+  /**
+   * The signed signature whose lock covers the field, and by what; `null`
+   * for a field no signature locked. A locked field takes no more input:
+   * under `signedDocumentPolicy: 'protect'` every write to it fails with
+   * `ProtectedDocument`, and `doc.security.allowsField()` says so.
+   */
+  lockedBy: FieldSignatureLock | null;
   /**
    * What the field's value means: `email`, `date-signed`, or a name an app
    * made up. The engine keeps it and reads nothing into it. `null` for a
    * field with none.
    */
   purpose: string | null;
+  /**
+   * The text the form's author wrote to show in the field while it is
+   * empty, such as an example of what to type. It is never the field's
+   * value. The engine keeps it and reads nothing into it. `null` for a
+   * field with none.
+   */
+  placeholder: string | null;
   /**
    * The user who created the field, as the creating session's identity
    * named them; `null` for a field another tool made, or an anonymous
@@ -217,9 +231,9 @@ export interface ListBoxField<C extends Coordinates = PageCoordinates> extends F
 }
 
 /**
- * A push button: a trigger, which holds no value, or an image (an image
- * field, its widgets' `layout` showing it). Never written by `setValue()`;
- * its image is set with `setButtonImage()`.
+ * A push button: a trigger, which holds no value, or an image field, which
+ * a person fills with a picture (`takesImage`). Never written by
+ * `setValue()`; its image is set with `setButtonImage()`.
  */
 export interface PushButtonField<C extends Coordinates = PageCoordinates> extends FormFieldBase<C> {
   kind: 'pushbutton';
@@ -228,6 +242,14 @@ export interface PushButtonField<C extends Coordinates = PageCoordinates> extend
    * one `setButtonImage()` put in or another app made.
    */
   hasImage: boolean;
+  /**
+   * Whether it is an image field, which a person fills with a picture: it
+   * has a widget, and every widget's press runs Acrobat's import-icon
+   * script (`event.target.buttonImportIcon()`) and nothing else, as its
+   * activation action or on mouse up. Read from those scripts, as Acrobat
+   * decides it: a button that only shows an image, a logo say, is none.
+   */
+  takesImage: boolean;
 }
 
 /**

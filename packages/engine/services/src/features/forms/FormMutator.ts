@@ -19,9 +19,13 @@ import type {
   WidgetPlacement,
 } from '@embedpdf/engine-core/runtime';
 import {
-  checkedForAnyone,
+  assertTakesImage,
+  assertTakesImageDraft,
+  assignmentAfter,
+  checkedPlaceholder,
   checkedPurpose,
   defaultEntryOfDraft,
+  draftAssignment,
   EngineError,
   EngineErrorCode,
   fieldAfterReset,
@@ -31,10 +35,14 @@ import {
   formatWriteOf,
   formFieldAfter,
   formWidget,
+  groupIdOfAssignment,
+  imageFieldWidgetActions,
   isAtDefault,
   placedWidgetOf,
+  pressWriteOf,
   reorderedList,
   scriptsOfFormat,
+  takesImageWriteOf,
   valueEntriesEqual,
   type FormValueEntry,
   type ToggleFieldWidget,
@@ -50,10 +58,16 @@ import { fontWriteContext, type FontRegistrar } from '../fonts';
 import { createUnattachedWidget } from './internal/authorWidget';
 import { flagMasks } from './internal/fieldFlagBits';
 import { acquireFormModel } from './internal/formModelCache';
-import { assertFieldNotLocked, readFieldLocks } from './internal/signatureLocks';
+import { assertFieldNotLocked, fieldLocksOf, readFieldLocks } from './internal/signatureLocks';
 import { formMutationMeta, redrawnByValue } from './internal/formMutationMeta';
 import { bakeWidgetAppearance, clearWidgetMark } from '../signature/internal/appearance';
-import { readWidgetIcon, setWidgetIcon } from './internal/buttonImage';
+import {
+  PageIndexLookup,
+  readButtonPresses,
+  readWidgetIcon,
+  setWidgetIcon,
+  writeWidgetPress,
+} from './internal/buttonImage';
 import { exactBuffer, pictureFormatOf } from '../annotations/internal/pictureFormat';
 import { drawingFor } from '../annotations/internal/write/stampDrawing';
 import {
@@ -71,6 +85,7 @@ import {
   stampFieldCreation,
   writeFieldForAnyone,
   writeFieldGroup,
+  writeFieldPlaceholder,
   writeFieldPurpose,
 } from './internal/fieldAttribution';
 import { writeFieldScripts } from './internal/fieldScripts';
@@ -151,7 +166,13 @@ export class FormMutator {
     this.assertWritable(resolved);
 
     const docPtr = this.session.requireDocPtr();
-    const before = readFieldAt(this.runtime, model, resolved.fieldIndex, docPtr);
+    const before = readFieldAt(
+      this.runtime,
+      model,
+      resolved.fieldIndex,
+      docPtr,
+      fieldLocksOf(this.runtime, this.session),
+    );
     const after = fieldAfterValue({ field: before, widgets: [] }, value).field;
     const changed = this.writeFieldAfter(resolved.fieldObjectNumber, before, after);
     return this.readBack(resolved.fieldObjectNumber, changed ?? []);
@@ -205,7 +226,13 @@ export class FormMutator {
     const resolved = resolveFieldRef(this.runtime, model, ref);
     this.assertWritable(resolved);
     const docPtr = this.session.requireDocPtr();
-    const field = readFieldAt(this.runtime, model, resolved.fieldIndex, docPtr);
+    const field = readFieldAt(
+      this.runtime,
+      model,
+      resolved.fieldIndex,
+      docPtr,
+      fieldLocksOf(this.runtime, this.session),
+    );
     if (field.kind !== 'text' && field.kind !== 'combobox') {
       throw new EngineError(
         EngineErrorCode.InvalidArg,
@@ -298,7 +325,13 @@ export class FormMutator {
     const targets: FormField<PdfCoordinates>[] = [];
     const count = this.runtime.fn.EPDFForm_CountFields(model);
     for (let index = 0; index < count; index++) {
-      const field = readFieldAt(this.runtime, model, index, docPtr);
+      const field = readFieldAt(
+        this.runtime,
+        model,
+        index,
+        docPtr,
+        fieldLocksOf(this.runtime, this.session),
+      );
       if (!VALUE_FAMILIES.has(field.kind) || field.ref.kind !== 'objectNumber') continue;
       if (locks?.(field.name)) continue;
       targets.push(field);
@@ -313,7 +346,13 @@ export class FormMutator {
     const targets: FormField<PdfCoordinates>[] = [];
     for (const ref of refs) {
       const resolved = resolveFieldRef(this.runtime, model, ref);
-      const field = readFieldAt(this.runtime, model, resolved.fieldIndex, docPtr);
+      const field = readFieldAt(
+        this.runtime,
+        model,
+        resolved.fieldIndex,
+        docPtr,
+        fieldLocksOf(this.runtime, this.session),
+      );
       if (!VALUE_FAMILIES.has(field.kind) || seen.has(resolved.fieldObjectNumber)) continue;
       this.assertWritable(resolved);
       seen.add(resolved.fieldObjectNumber);
@@ -375,14 +414,15 @@ export class FormMutator {
     const pageIndexes = placements.map((placement) => this.preflightPlacement(placement));
     const onStates = placements.map((placement) => onStateOf(draft.kind, placement));
     // The default is checked against the draft before anything is written,
-    // and so are who fills it in, the purpose and the format.
+    // and so are who fills it in, the purpose, the placeholder, the format
+    // and whether it takes an image.
     defaultEntryOfDraft(draft);
-    const forAnyone = checkedForAnyone(draft.forAnyone, {
-      kind: draft.kind,
-      groupId: draft.groupId ?? null,
-    });
+    const assignment = draftAssignment(draft);
     const purpose = checkedPurpose(draft.purpose);
+    const placeholder = checkedPlaceholder(draft.placeholder);
     const format = formatWriteOf(draft, draft.kind) ?? null;
+    const takesImage = takesImageWriteOf(draft, draft.kind);
+    assertTakesImageDraft(takesImage, placements);
     if ('maxLength' in draft && draft.maxLength !== undefined) {
       if (!Number.isInteger(draft.maxLength) || draft.maxLength <= 0) {
         throw new EngineError(
@@ -419,18 +459,26 @@ export class FormMutator {
       );
     }
     stampFieldCreation(this.runtime, docPtr, fieldObjectNumber, actor);
-    // A draft that names no group (`null`, or nothing) leaves the field in none.
-    if (draft.groupId !== undefined && draft.groupId !== null) {
-      writeFieldGroup(this.runtime, docPtr, fieldObjectNumber, draft.groupId);
+    // An unassigned field holds neither entry.
+    if (assignment.kind === 'group') {
+      writeFieldGroup(this.runtime, docPtr, fieldObjectNumber, assignment.groupId);
     }
-    if (forAnyone) writeFieldForAnyone(this.runtime, docPtr, fieldObjectNumber, true);
+    if (assignment.kind === 'anyone') {
+      writeFieldForAnyone(this.runtime, docPtr, fieldObjectNumber, true);
+    }
     if (purpose !== null) writeFieldPurpose(this.runtime, docPtr, fieldObjectNumber, purpose);
+    if (placeholder !== null) {
+      writeFieldPlaceholder(this.runtime, docPtr, fieldObjectNumber, placeholder);
+    }
     placements.forEach((placement, at) => {
       const widgetObjectNumber = createUnattachedWidget(
         this.runtime,
         docPtr,
         pageIndexes[at]!,
-        placement,
+        // An image field is the import-icon script on each widget's press.
+        takesImage
+          ? { ...placement, actions: imageFieldWidgetActions(placement.actions) }
+          : placement,
         widgetObjectNumbers?.[at],
         fontWriteContext(this.runtime, this.session, this.fonts),
       );
@@ -566,7 +614,13 @@ export class FormMutator {
     const model = acquireFormModel(this.runtime, this.session);
     const resolved = resolveFieldRef(this.runtime, model, ref);
     this.assertWritable(resolved);
-    const before = readFieldAt(this.runtime, model, resolved.fieldIndex, docPtr);
+    const before = readFieldAt(
+      this.runtime,
+      model,
+      resolved.fieldIndex,
+      docPtr,
+      fieldLocksOf(this.runtime, this.session),
+    );
     if (before.kind !== 'signature') {
       throw new EngineError(
         EngineErrorCode.InvalidArg,
@@ -623,7 +677,13 @@ export class FormMutator {
     const model = acquireFormModel(this.runtime, this.session);
     const resolved = resolveFieldRef(this.runtime, model, ref);
     this.assertWritable(resolved);
-    const before = readFieldAt(this.runtime, model, resolved.fieldIndex, docPtr);
+    const before = readFieldAt(
+      this.runtime,
+      model,
+      resolved.fieldIndex,
+      docPtr,
+      fieldLocksOf(this.runtime, this.session),
+    );
     if (before.kind !== 'pushbutton') {
       throw new EngineError(
         EngineErrorCode.InvalidArg,
@@ -667,19 +727,28 @@ export class FormMutator {
       model,
       resolved.fieldIndex,
       this.session.requireDocPtr(),
+      fieldLocksOf(this.runtime, this.session),
     );
     assertPatchFitsFamily(patch, before.kind);
-    // Checked on the field as the patch leaves it: one in a group is no one else's.
-    const forAnyone = checkedForAnyone(
-      patch.forAnyone,
-      { kind: before.kind, groupId: patch.groupId !== undefined ? patch.groupId : before.groupId },
-      before.forAnyone,
-    );
+    // Who fills the field in: `assignment`, or the `groupId` shorthand, from any assignment.
+    const assignment = assignmentAfter(patch, before);
+    const groupId = groupIdOfAssignment(assignment);
+    const forAnyone = assignment.kind === 'anyone';
     // The entry as stored, read before any write: one another tool left beside
     // a group reads as `false`, and goes once the field is taken out of it.
     const storedForAnyone = readForAnyoneEntry(this.runtime, model, resolved.fieldIndex);
     const purpose = patch.purpose === undefined ? undefined : checkedPurpose(patch.purpose);
+    const placeholder =
+      patch.placeholder === undefined ? undefined : checkedPlaceholder(patch.placeholder);
     const format = formatWriteOf(patch, before.kind);
+    // Each widget's press, read before any write: `true` is refused while one
+    // of them runs another action, or can't be reached.
+    const takesImage = takesImageWriteOf(patch, before.kind);
+    const presses = takesImage === undefined ? [] : this.pressesOf(before);
+    if (takesImage) {
+      const placed = presses.filter((press) => press !== null);
+      assertTakesImage(placed, presses.length - placed.length);
+    }
     // Checked against the field as the patch leaves it, before anything is written.
     if ('defaultValue' in patch && patch.defaultValue !== undefined) {
       formFieldAfter({ field: before, widgets: [] }, patch);
@@ -726,13 +795,16 @@ export class FormMutator {
         'mapping name rejected',
       );
     }
-    if (patch.groupId !== undefined && patch.groupId !== before.groupId) {
-      writeFieldGroup(this.runtime, docPtr, fieldObjectNumber, patch.groupId);
+    if (groupId !== before.groupId) {
+      writeFieldGroup(this.runtime, docPtr, fieldObjectNumber, groupId);
     }
     if (forAnyone !== storedForAnyone)
       writeFieldForAnyone(this.runtime, docPtr, fieldObjectNumber, forAnyone);
     if (purpose !== undefined && purpose !== before.purpose) {
       writeFieldPurpose(this.runtime, docPtr, fieldObjectNumber, purpose);
+    }
+    if (placeholder !== undefined && placeholder !== before.placeholder) {
+      writeFieldPlaceholder(this.runtime, docPtr, fieldObjectNumber, placeholder);
     }
     // A format replaces the field's format and keystroke scripts, and `null`
     // removes both. The format the field already has is no change, so its
@@ -759,6 +831,17 @@ export class FormMutator {
     if (patch.actions) {
       writeFieldScripts(this.runtime, docPtr, fieldObjectNumber, before.actions, patch.actions);
     }
+    // An image field is the import-icon script on each widget's press: `true`
+    // writes it where the press is free, `false` takes it off where the press
+    // is exactly it. A widget that has what the write asks is left alone.
+    if (takesImage !== undefined) {
+      before.widgets.forEach((widget, at) => {
+        const press = presses[at];
+        if (!press || !widget.ref) return;
+        const write = pressWriteOf(press, takesImage);
+        if (write.kind !== 'keep') writeWidgetPress(this.runtime, this.session, widget.ref, write);
+      });
+    }
     const calculationOrder = this.followCalculateScript(
       fieldObjectNumber,
       patch.actions?.calculate,
@@ -766,6 +849,17 @@ export class FormMutator {
 
     this.session.invalidateDerived();
     return { field: this.readBackField(fieldObjectNumber), calculationOrder };
+  }
+
+  /** Each widget's press as it reads now, in the field's widget order; `null` for one that can't be opened. */
+  private pressesOf(field: FormField<PdfCoordinates>): ReturnType<typeof readButtonPresses> {
+    const docPtr = this.session.requireDocPtr();
+    return readButtonPresses(
+      this.runtime,
+      docPtr,
+      field.widgets,
+      new PageIndexLookup(this.runtime, docPtr),
+    );
   }
 
   /**
@@ -847,6 +941,7 @@ export class FormMutator {
       model,
       resolved.fieldIndex,
       this.session.requireDocPtr(),
+      fieldLocksOf(this.runtime, this.session),
     );
     const removedWidgets = before.widgets.map((w) => formWidget(w.objectNumber, w.page));
 
@@ -880,7 +975,8 @@ export class FormMutator {
    * after the first write rolls the page and the form back. A push button's
    * new place gets the field's image, as a text field's shows its value;
    * its layout is the placement's, so a caption box holds the image
-   * without showing it.
+   * without showing it. An image field's new place gets the import-icon
+   * script as its press too (`imageFieldWidgetActions`), so the field stays one.
    */
   addWidget(
     ref: FormFieldRef,
@@ -899,8 +995,18 @@ export class FormMutator {
     const model = acquireFormModel(this.runtime, this.session);
     const resolved = resolveFieldRef(this.runtime, model, ref);
     this.assertWritable(resolved);
-    const before = readFieldAt(this.runtime, model, resolved.fieldIndex, docPtr);
-    const fitted = placedWidgetOf(fitWidgetToFamily(before.kind, placement));
+    const before = readFieldAt(
+      this.runtime,
+      model,
+      resolved.fieldIndex,
+      docPtr,
+      fieldLocksOf(this.runtime, this.session),
+    );
+    const placed = placedWidgetOf(fitWidgetToFamily(before.kind, placement));
+    const fitted =
+      before.kind === 'pushbutton' && before.takesImage
+        ? { ...placed, actions: imageFieldWidgetActions(placed.actions) }
+        : placed;
     const pageIndex = this.preflightPlacement(fitted);
     const onState = onStateOf(before.kind, fitted);
     // Read before a merged field splits below: the drawing is its own object
@@ -1048,7 +1154,13 @@ export class FormMutator {
     if (fieldIndex < 0) {
       throw new EngineError(EngineErrorCode.Unknown, 'form field vanished after write');
     }
-    return readFieldAt(this.runtime, fresh, fieldIndex, this.session.requireDocPtr());
+    return readFieldAt(
+      this.runtime,
+      fresh,
+      fieldIndex,
+      this.session.requireDocPtr(),
+      fieldLocksOf(this.runtime, this.session),
+    );
   }
 
   private assertWritable(resolved: ResolvedField): void {
@@ -1174,6 +1286,7 @@ export class FormMutator {
       fresh,
       fieldIndex,
       this.session.requireDocPtr(),
+      fieldLocksOf(this.runtime, this.session),
     );
     const changedSet = new Set(changedObjNums);
     const changedWidgets: FormWidget[] = field.widgets
@@ -1205,8 +1318,9 @@ const PATCH_BASE_MEMBERS = [
   'alternateName',
   'mappingName',
   'groupId',
-  'forAnyone',
+  'assignment',
   'purpose',
+  'placeholder',
   'actions',
 ];
 
@@ -1216,6 +1330,7 @@ const PATCH_FAMILY_MEMBERS: Partial<Record<FormFieldKind, readonly string[]>> = 
   radio: ['radiosInUnison', 'noToggleToOff'],
   combobox: ['edit', 'defaultValue', 'options', 'format'],
   listbox: ['multiSelect', 'options', 'defaultValue'],
+  pushbutton: ['takesImage'],
 };
 
 /**

@@ -91,6 +91,7 @@ export const fr: Locale = {
       },
       annotate: {
         cancelCreation: 'Annuler le dessin',
+        disarmStamp: 'Annuler le tampon',
         highlight: 'Surligner',
         strikeout: 'Barrer',
         underline: 'Souligner',
@@ -150,6 +151,18 @@ export const fr: Locale = {
         signature: 'Champ de signature',
         // The Form mode's design switch, which opens the form designer's sidebar.
         design: 'Conception de formulaire',
+      },
+      // The field tools the viewer has no command of its own for, as the form plugin names them
+      // (`tool:<id>`): what a button an app adds for one is called.
+      tool: {
+        'signer-signature': 'Champ de signature',
+        'signer-name': 'Champ de nom',
+        'signer-email': 'Champ d’e-mail',
+        'signer-organization': 'Champ d’organisation',
+        'signer-organization-title': 'Champ de fonction',
+        'signer-date-signed': 'Champ de date de signature',
+        'signer-initials': 'Champ d’initiales',
+        'form-image': 'Champ d’image',
       },
       redact: {
         mark: 'Marquer pour biffage',
@@ -476,13 +489,33 @@ export const fr: Locale = {
     },
     // A form field's settings, as the form plugin names them (`labelKey`).
     form: {
+      // What an empty form field shows for its purpose: the form plugin's strings, here so they
+      // read the same in every language the viewer has.
+      purposes: {
+        name: 'Nom',
+        email: 'E-mail',
+        organization: 'Organisation',
+        'organization-title': 'Fonction',
+        'date-signed': 'Date de signature',
+        signature: 'Signature',
+        initials: 'Initiales',
+      },
+      // What the day of signing tells the person whose date it is, as its tooltip: the form
+      // plugin's string, here so it reads the same in every language the viewer has.
+      hints: { 'date-signed': 'Rempli lors de la signature' },
+      // What a field anyone fills in reads as after its name: the form plugin's string too.
+      anyone: 'N’importe qui',
       settings: {
         name: 'Nom',
         tooltip: 'Info-bulle',
+        placeholder: 'Espace réservé',
         required: 'Obligatoire',
         readOnly: 'Lecture seule',
         noExport: 'Ne pas exporter',
         group: 'À remplir par',
+        assignment: 'À remplir par',
+        purpose: 'Finalité',
+        format: 'Format',
         defaultValue: 'Valeur par défaut',
         maxLength: 'Longueur maximale',
         multiline: 'Multiligne',

@@ -20,7 +20,7 @@ export const de: EmbedpdfStrings = {
       rotateCounterclockwise: 'Gegen den Uhrzeigersinn drehen',
     },
     selection: { copy: 'Kopieren' },
-    annotation: { delete: 'Löschen' },
+    annotation: { delete: 'Löschen', disarmStamp: 'Stempel abbrechen' },
     history: { undo: 'Rückgängig', redo: 'Wiederholen' },
     document: { download: 'Herunterladen', print: 'Drucken' },
     snapshot: { copy: 'Kopieren', save: 'Bild speichern', clear: 'Schnappschuss verwerfen' },
@@ -61,7 +61,31 @@ export const de: EmbedpdfStrings = {
       'form-combobox': 'Dropdown-Liste',
       'form-listbox': 'Listenfeld',
       'form-signature': 'Unterschriftsfeld',
+      'signer-signature': 'Unterschriftsfeld',
+      'signer-name': 'Namensfeld',
+      'signer-email': 'E-Mail-Feld',
+      'signer-organization': 'Organisationsfeld',
+      'signer-organization-title': 'Positionsfeld',
+      'signer-date-signed': 'Feld für das Unterschriftsdatum',
+      'signer-initials': 'Initialenfeld',
+      'form-image': 'Bildfeld',
     },
+  },
+  // What an empty form field shows for its purpose, and what a settings panel lists it as.
+  form: {
+    purposes: {
+      name: 'Name',
+      email: 'E-Mail',
+      organization: 'Organisation',
+      'organization-title': 'Position',
+      'date-signed': 'Unterschriftsdatum',
+      signature: 'Unterschrift',
+      initials: 'Initialen',
+    },
+    // What the day of signing tells the person whose date it is, as its tooltip.
+    hints: { 'date-signed': 'Wird beim Unterschreiben ausgefüllt' },
+    // What a field anyone fills in reads as after its name, as a group's label does.
+    anyone: 'Jede Person',
   },
   outline: { untitled: 'Unbenannt' },
 };

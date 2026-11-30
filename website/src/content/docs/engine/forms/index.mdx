@@ -41,9 +41,11 @@ Every field has these:
 | `required`      | `true` when PDF apps ask for a value before the form is submitted.                                                                  |
 | `noExport`      | `true` when the field is left out when the form is submitted.                                                                       |
 | `alternateName` | The tooltip PDF apps show, also read by screen readers, or `null`.                                                                  |
-| `groupId`       | The group the field belongs to: who fills it in, such as `'buyer'`, or `null`. See [Signers and groups](/docs/engine/forms/groups). |
+| `groupId`       | The group the field belongs to, such as `'buyer'`, or `null`. See [Signers and groups](/docs/engine/forms/groups).                  |
 | `purpose`       | What the value means, such as `'email'`, or `null`. See [Purpose](/docs/engine/forms/authoring#purpose).                            |
-| `forAnyone`        | `true` when every signer may fill it in. See [Fields anyone fills in](/docs/engine/forms/groups#fields-anyone-fills-in).            |
+| `placeholder`   | The text its author wrote to show while the field is empty, kept with the field, or `null`.                                         |
+| `assignment`    | Who fills it in: one group, anyone, or no one in particular. See [Who fills a field in](/docs/engine/forms/groups#who-fills-a-field-in). |
+| `lockedBy`      | The signature that locked it, `{ signatureIndex, source }`, or `null`. See [Lock fields](/docs/engine/forms/signatures#lock-fields). |
 | `widgets`       | Where the field shows on the pages (see [Widgets](#widgets)).                                                                       |
 
 A document without a form returns an empty `fields`. The list's `formKind` says what the document
@@ -71,14 +73,15 @@ if (field.kind === 'listbox') console.log(field.selectedValues); // string[]
 | `radio`      | `value`: the export value of the chosen button, or `'Off'`         | `noToggleToOff`, `radiosInUnison`                                                                |
 | `combobox`   | `value`                                                            | `options`, `edit` (free text allowed), `defaultValue`, `format`                                  |
 | `listbox`    | `selectedValues`, in option order                                  | `options`, `multiSelect`, `defaultValue` (option values), `topIndex` (the option in its top row) |
-| `pushbutton` | none: a button runs an action, or shows an image                   | `hasImage`; each widget's `caption` and `layout`, on its row in `widgets`                        |
+| `pushbutton` | none: a button runs an action, or shows an image                   | `hasImage`, `takesImage`; each widget's `caption` and `layout`, on its row in `widgets`          |
 | `signature`  | none here: see [Digital signatures](/docs/engine/forms/signatures) |                                                                                                  |
 
 Each option of a dropdown (`combobox`) or list is `{ label, value, selected }`. `label` is what the
 user sees; `value` is what the form stores, and what you pass when you fill the field in.
 
-A push button's `hasImage` is `true` when it holds an image, and each of its widgets' `layout`
-says where it shows its caption and its image; see
+A push button's `hasImage` is `true` when it holds an image, its `takesImage` is `true` when it
+is an image field, which a person fills with a picture, and each of its widgets' `layout` says
+where it shows its caption and its image; see
 [A button with an image](/docs/engine/forms/authoring#a-button-with-an-image).
 
 A text field's or a dropdown's `format` is the shape its value has: a date

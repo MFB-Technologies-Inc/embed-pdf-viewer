@@ -51,8 +51,10 @@ function textField(
     mappingName: null,
     valueEntry: { kind: 'scalar', value: `${name} value` },
     defaultValueEntry: { kind: 'none' },
-    forAnyone: false,
+    assignment: { kind: 'unassigned' },
+    lockedBy: null,
     purpose: null,
+    placeholder: null,
     createdBy: 'alice',
     createdAt: '2026-10-08T10:42:00Z',
     filledBy: 'alice',
@@ -140,6 +142,27 @@ function plan(
 }
 
 describe('planFormImport', () => {
+  test("a create carries the field's placeholder, and leaves out one no write takes", () => {
+    const hinted = textField('iban', 10, [11], { placeholder: 'NL12 ABCD 0123 4567 89' });
+    const plain = textField('plain', 12, [13]);
+    // An entry another tool left, with space around it: a create would refuse it.
+    const padded = textField('padded', 14, [15], { placeholder: ' padded ' });
+    const { creates, dropped } = plan(
+      bundleOf(
+        [hinted, plain, padded],
+        [widgetRow(11, hinted.ref), widgetRow(13, plain.ref), widgetRow(15, padded.ref)],
+      ),
+    );
+    expect(dropped).toEqual([]);
+    expect(creates.map((create) => [create.draft.name, create.draft.placeholder])).toEqual([
+      ['iban', 'NL12 ABCD 0123 4567 89'],
+      ['plain', undefined],
+      ['padded', undefined],
+    ]);
+    // It is the author's text, never the value the create sets.
+    expect(creates[0]!.value).toEqual({ value: 'iban value' });
+  });
+
   test('makes a create per field, with its widgets placed and its value', () => {
     const name = textField('customer.name', 10, [11]);
     const { creates, dropped } = plan(bundleOf([name], [widgetRow(11, name.ref)]));
@@ -205,6 +228,67 @@ describe('planFormImport', () => {
     // Without its calculate script, the copy has no place in the order.
     expect(calculationOrder).toEqual([]);
     expect(plan(bundle).calculationOrder).toEqual([0]);
+  });
+
+  test('an image field travels as the fact: no right to write scripts, and the script written once', () => {
+    const imports = tree({ type: 'javascript', script: 'event.target.buttonImportIcon();' });
+    const button = (name: string, number: number, widgets: number[], takesImage?: boolean) =>
+      ({
+        ...textField(name, number, widgets),
+        kind: 'pushbutton',
+        valueEntry: { kind: 'none' },
+        hasImage: false,
+        ...(takesImage === undefined ? {} : { takesImage }),
+      }) as unknown as FormField;
+    const photo = button('photo', 10, [11, 12], true);
+    // Exported by a version older than the fact: the rows say it.
+    const older = button('older', 20, [21]);
+    const half = button('half', 30, [31, 32], false);
+    const bundle = bundleOf(
+      [photo, older, half],
+      [
+        widgetRow(11, photo.ref, { actions: { activate: imports }, layout: 'image' }),
+        widgetRow(12, photo.ref, { actions: { mouseUp: imports }, layout: 'image' }),
+        widgetRow(21, older.ref, { actions: { activate: imports }, layout: 'image' }),
+        widgetRow(31, half.ref, { actions: { activate: imports }, layout: 'image' }),
+        widgetRow(32, half.ref, { layout: 'image' }),
+      ],
+    );
+    const pressOf = (create: { draft: { widgets?: { actions?: unknown }[] } }) =>
+      create.draft.widgets!.map((widget) => widget.actions);
+
+    const bare = plan(bundle, { mayScript: false });
+    expect(bare.creates.map(({ draft }) => [draft.name, 'takesImage' in draft])).toEqual([
+      ['photo', true],
+      ['older', true],
+      ['half', false],
+    ]);
+    expect(bare.creates[0]!.draft).toMatchObject({ kind: 'pushbutton', takesImage: true });
+    expect(bare.creates.flatMap(pressOf)).toEqual([
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+    ]);
+    // The one script that is no fact is left out, and said.
+    expect(bare.dropped).toEqual([
+      {
+        ref: half.ref,
+        widget: widgetRef(31),
+        field: 'actions.activate',
+        reason: 'script-not-allowed',
+      },
+    ]);
+
+    // With the right, each press comes along as it stands and no create names the fact.
+    const scripted = plan(bundle);
+    expect(scripted.dropped).toEqual([]);
+    expect(scripted.creates.some(({ draft }) => 'takesImage' in draft)).toBe(false);
+    expect(pressOf(scripted.creates[0]!)).toEqual([
+      { activate: { type: 'javascript', script: 'event.target.buttonImportIcon();' } },
+      { mouseUp: { type: 'javascript', script: 'event.target.buttonImportIcon();' } },
+    ]);
   });
 
   test('refuses a field whose data a create would refuse, naming it', () => {
@@ -284,6 +368,7 @@ describe('formExportRowsOf', () => {
         ...textField(name, number, [], { noExport }),
         kind: 'pushbutton',
         hasImage: true,
+        takesImage: false,
       }) as unknown as FormField;
     const { fields } = formExportRowsOf(
       snapshotOf([button('photo', 10, true), button('logo', 20, false)], []),
@@ -362,22 +447,47 @@ describe('a form bundle through the file', () => {
     expect(same.fields[0]!.data.purpose).toBe('date-signed');
   });
 
-  test('a file from before fields anyone fills in reads forAnyone: false, and one is kept', async () => {
+  test('a file from before a field had a placeholder reads with none, and one is kept', async () => {
+    const hebrew = '\u05e9\u05dd \u05de\u05dc\u05d0';
     const now = bundleOf(
-      [textField('ref', 10, [20], { forAnyone: true }), textField('plain', 11, [21])],
+      [textField('who', 10, [20], { placeholder: hebrew }), textField('plain', 11, [21])],
+      [10, 11].map((field, at) => widgetRow(20 + at, refOf(field))),
+    );
+    // The file as the version before wrote it: the same rows without the member.
+    const older = JSON.parse(FormTransfer.stringify(now)) as {
+      fields: { data: Record<string, unknown> }[];
+    };
+    for (const row of older.fields) delete row.data.placeholder;
+    const read = await FormTransfer.parse(JSON.stringify(older));
+    expect(read.fields.map(({ data }) => [data.name, data.placeholder])).toEqual([
+      ['who', null],
+      ['plain', null],
+    ]);
+    // A file of this version comes back as it is, its placeholder kept as written.
+    const same = await FormTransfer.parse(FormTransfer.stringify(now));
+    expect(same.fields.map(({ data }) => data.placeholder)).toEqual([hebrew, null]);
+  });
+
+  test("a file from before assignments reads each field's from its group, and one is kept", async () => {
+    const dana = { kind: 'group', groupId: 'dana' } as const;
+    const now = bundleOf(
+      [
+        textField('ref', 10, [20], { assignment: { kind: 'anyone' } }),
+        textField('dana', 11, [21], { groupId: 'dana', assignment: dana }),
+      ],
       [10, 11].map((field, at) => widgetRow(20 + at, refOf(field))),
     );
     const older = JSON.parse(FormTransfer.stringify(now)) as {
       fields: { data: Record<string, unknown> }[];
     };
-    for (const row of older.fields) delete row.data.forAnyone;
+    for (const row of older.fields) delete row.data.assignment;
     const read = await FormTransfer.parse(JSON.stringify(older));
-    expect(read.fields.map(({ data }) => [data.name, data.forAnyone])).toEqual([
-      ['ref', false],
-      ['plain', false],
+    expect(read.fields.map(({ data }) => [data.name, data.assignment])).toEqual([
+      ['ref', { kind: 'unassigned' }],
+      ['dana', dana],
     ]);
     const same = await FormTransfer.parse(FormTransfer.stringify(now));
-    expect(same.fields.map(({ data }) => data.forAnyone)).toEqual([true, false]);
+    expect(same.fields.map(({ data }) => data.assignment)).toEqual([{ kind: 'anyone' }, dana]);
   });
 
   test("refuses another family's file, and one past a limit", async () => {

@@ -7,7 +7,7 @@ export const zhCN: EmbedpdfStrings = {
     page: { next: '下一页', previous: '上一页', first: '第一页', last: '最后一页' },
     view: { rotateClockwise: '顺时针旋转', rotateCounterclockwise: '逆时针旋转' },
     selection: { copy: '复制' },
-    annotation: { delete: '删除' },
+    annotation: { delete: '删除', disarmStamp: '取消图章' },
     history: { undo: '撤销', redo: '重做' },
     document: { download: '下载', print: '打印' },
     snapshot: { copy: '复制', save: '保存图像', clear: '清除快照' },
@@ -48,7 +48,31 @@ export const zhCN: EmbedpdfStrings = {
       'form-combobox': '下拉列表',
       'form-listbox': '列表框',
       'form-signature': '签名字段',
+      'signer-signature': '签名字段',
+      'signer-name': '姓名字段',
+      'signer-email': '电子邮件字段',
+      'signer-organization': '组织字段',
+      'signer-organization-title': '职位字段',
+      'signer-date-signed': '签署日期字段',
+      'signer-initials': '姓名首字母字段',
+      'form-image': '图像字段',
     },
+  },
+  // What an empty form field shows for its purpose, and what a settings panel lists it as.
+  form: {
+    purposes: {
+      name: '姓名',
+      email: '电子邮件',
+      organization: '组织',
+      'organization-title': '职位',
+      'date-signed': '签署日期',
+      signature: '签名',
+      initials: '姓名缩写',
+    },
+    // What the day of signing tells the person whose date it is, as its tooltip.
+    hints: { 'date-signed': '签名时填写' },
+    // What a field anyone fills in reads as after its name, as a group's label does.
+    anyone: '任何人',
   },
   outline: { untitled: '无标题' },
 };

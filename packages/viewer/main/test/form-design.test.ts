@@ -4,8 +4,8 @@
  * the design sidebar lists them by page. A field selected, from the list or by a click on it,
  * shows its settings there, and its look in the Style sidebar. A radio group's Add a button
  * adds its next choice in line, a checkbox's Add a box a box that checks with it. A field tool
- * switches design on too, and design stays on after the field is placed; pressing Form design
- * again, or leaving the Form mode, ends it.
+ * switches design on too, one the Form bar has no button for as well, and design stays on after
+ * the field is placed; pressing Form design again, or leaving the Form mode, ends it.
  *
  * Runs against the built snippet (`pnpm build` first).
  */
@@ -227,6 +227,118 @@ describe.skipIf(!existsSync(join(dist, 'embedpdf.js')))('designing a form', () =
     await tab.mouse.click(second!.x, second!.y);
     await frames(tab);
     expect(await selectedField(tab)).toBe(second!.name);
+  });
+
+  it('writes a placeholder as it is typed, without the space around it, and takes it away when emptied', async () => {
+    const name = (await selectedField(tab))!;
+    // The selected field's Placeholder, next to its Tooltip: Playwright looks into the shadow root.
+    const input = tab
+      .locator('[data-epdf-panel="form-design"] section', { hasText: 'Placeholder' })
+      .locator('input');
+    const held = () =>
+      tab.evaluate(
+        (field) =>
+          window.element.viewer.get('form').get({ kind: 'fqn', name: field })?.placeholder ?? null,
+        name,
+      );
+    /** Whether a field on the page shows `text` as its placeholder: what the layer paints. */
+    const painted = (text: string) =>
+      tab.evaluate(
+        (words) =>
+          [...window.element.shadowRoot!.querySelectorAll('[data-epdf-placeholder]')].some(
+            (element) => element.textContent === words,
+          ),
+        text,
+      );
+    expect(await held()).toBe(null);
+    expect(await input.inputValue()).toBe('');
+
+    await input.fill('  Family name, as in your passport  ');
+    await input.press('Enter');
+    await until(
+      tab,
+      () => window.element.viewer.get('form').getSelectedField()?.placeholder !== null,
+      'the placeholder',
+    );
+    expect(await held()).toBe('Family name, as in your passport');
+    await frames(tab);
+    // The input shows what was written, and the field shows it while it is designed.
+    expect(await input.inputValue()).toBe('Family name, as in your passport');
+    expect(await painted('Family name, as in your passport')).toBe(true);
+
+    // Only space typed in changes nothing, and the input goes back to what the field has.
+    await input.fill('   Family name, as in your passport ');
+    await input.press('Enter');
+    await frames(tab);
+    expect(await input.inputValue()).toBe('Family name, as in your passport');
+    expect(await held()).toBe('Family name, as in your passport');
+
+    // Emptied, the field has none.
+    await input.fill('  ');
+    await input.press('Enter');
+    await until(
+      tab,
+      () => window.element.viewer.get('form').getSelectedField()?.placeholder === null,
+      'no placeholder',
+    );
+    await frames(tab);
+    expect(await input.inputValue()).toBe('');
+    expect(await painted('Family name, as in your passport')).toBe(false);
+    // One step back for each write: the placeholder is there again.
+    await execute(tab, 'history:undo');
+    await until(
+      tab,
+      () => window.element.viewer.get('form').getSelectedField()?.placeholder !== null,
+      'the placeholder again',
+    );
+    expect(await held()).toBe('Family name, as in your passport');
+    await execute(tab, 'history:undo');
+    await until(
+      tab,
+      () => window.element.viewer.get('form').getSelectedField()?.placeholder === null,
+      'the field as it was',
+    );
+  });
+
+  it('stops the Placeholder input at the most characters one takes, and saves a longer paste cut to it', async () => {
+    const input = tab
+      .locator('[data-epdf-panel="form-design"] section', { hasText: 'Placeholder' })
+      .locator('input');
+    // The limit the form plugin's description names for this field's placeholder.
+    const limit = await tab.evaluate(() => {
+      const form = window.element.viewer.get('form');
+      const setting = form
+        .getFieldSettings(form.getSelectedField().ref)
+        .properties.find((each: { key: string }) => each.key === 'placeholder');
+      return setting.maxLength as number;
+    });
+    expect(limit).toBeGreaterThan(0);
+    expect(await input.evaluate((element: HTMLInputElement) => element.maxLength)).toBe(limit);
+
+    // Text put in at once at the caret, as a paste arrives: the browser keeps what fits.
+    await input.focus();
+    await tab.keyboard.insertText('a'.repeat(limit + 44));
+    expect(await input.inputValue()).toBe('a'.repeat(limit));
+    await input.press('Enter');
+    await until(
+      tab,
+      () => window.element.viewer.get('form').getSelectedField()?.placeholder !== null,
+      'the placeholder',
+    );
+    expect(
+      await tab.evaluate(() => window.element.viewer.get('form').getSelectedField().placeholder),
+    ).toBe('a'.repeat(limit));
+    // Typing on changes nothing: the input is full.
+    await input.press('End');
+    await tab.keyboard.type('bcd');
+    expect(await input.inputValue()).toBe('a'.repeat(limit));
+
+    await execute(tab, 'history:undo');
+    await until(
+      tab,
+      () => window.element.viewer.get('form').getSelectedField()?.placeholder === null,
+      'the field as it was',
+    );
   });
 
   it("shows the field's look in the Style sidebar, and its settings only in Form design", async () => {
@@ -486,6 +598,59 @@ describe.skipIf(!existsSync(join(dist, 'embedpdf.js')))('designing a form', () =
     expect(
       await tab.evaluate(() => window.element.viewer.get('interaction').getActiveToolId()),
     ).toBe('form-text');
+    expect(await designing(tab)).toBe(true);
+  });
+
+  it('counts a field tool the Form bar has no button for: the switch reads on, the list keeps the tool, and a press ends design', async () => {
+    const activeTool = () =>
+      tab.evaluate(() => window.element.viewer.get('interaction').getActiveToolId());
+    // The form plugin's image field tool: a field tool with no command in the viewer, which an
+    // app switches to from its own code or its own button.
+    const pickImageTool = () =>
+      tab.evaluate(() => window.element.viewer.get('interaction').activateTool('form-image'));
+    await pickImageTool();
+    await frames(tab);
+    expect(await activeTool()).toBe('form-image');
+    expect(await designing(tab)).toBe(true);
+
+    // A field picked from the list is selected under the tool in hand: design is on already.
+    await tab.evaluate(() => {
+      const { viewer } = window.element;
+      viewer.get('annotation').selection.select([]);
+      viewer.get('shell').open('form-design');
+    });
+    await until(
+      tab,
+      () =>
+        window.element
+          .shadowRoot!.querySelector('[data-epdf-panel="form-design"]')
+          ?.textContent?.includes('Page 1'),
+      'the field list',
+    );
+    const name = await tab.evaluate(() => {
+      const row = window.element.shadowRoot!.querySelector<HTMLButtonElement>(
+        '[data-epdf-panel="form-design"] li button',
+      )!;
+      const text = row.textContent!;
+      row.click();
+      return text;
+    });
+    await frames(tab);
+    expect(name).toContain((await selectedField(tab))!);
+    expect(await activeTool()).toBe('form-image');
+
+    // Form design, pressed while it reads on, ends design: the pointer, and the sidebar closed.
+    await execute(tab, 'form:design');
+    await frames(tab);
+    expect(await designing(tab)).toBe(false);
+    expect(await activeTool()).toBe('pointer');
+    expect(await tab.evaluate(() => window.element.viewer.get('shell').isOpen('form-design'))).toBe(
+      false,
+    );
+
+    // Design on again under the tool, as the next test finds it.
+    await pickImageTool();
+    await frames(tab);
     expect(await designing(tab)).toBe(true);
   });
 

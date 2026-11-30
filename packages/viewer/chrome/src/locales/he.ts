@@ -91,6 +91,7 @@ export const he: Locale = {
       },
       annotate: {
         cancelCreation: 'בטל ציור',
+        disarmStamp: 'בטל חותמת',
         highlight: 'הדגשה',
         strikeout: 'קו חוצה',
         underline: 'קו תחתון',
@@ -150,6 +151,18 @@ export const he: Locale = {
         signature: 'שדה חתימה',
         // The Form mode's design switch, which opens the form designer's sidebar.
         design: 'עיצוב טופס',
+      },
+      // The field tools the viewer has no command of its own for, as the form plugin names them
+      // (`tool:<id>`): what a button an app adds for one is called.
+      tool: {
+        'signer-signature': 'שדה חתימה',
+        'signer-name': 'שדה שם',
+        'signer-email': 'שדה אימייל',
+        'signer-organization': 'שדה ארגון',
+        'signer-organization-title': 'שדה תפקיד',
+        'signer-date-signed': 'שדה תאריך חתימה',
+        'signer-initials': 'שדה ראשי תיבות',
+        'form-image': 'שדה תמונה',
       },
       redact: {
         mark: 'סמן להשחרה',
@@ -470,13 +483,33 @@ export const he: Locale = {
     },
     // A form field's settings, as the form plugin names them (`labelKey`).
     form: {
+      // What an empty form field shows for its purpose: the form plugin's strings, here so they
+      // read the same in every language the viewer has.
+      purposes: {
+        name: 'שם',
+        email: 'אימייל',
+        organization: 'ארגון',
+        'organization-title': 'תפקיד',
+        'date-signed': 'תאריך החתימה',
+        signature: 'חתימה',
+        initials: 'ראשי תיבות',
+      },
+      // What the day of signing tells the person whose date it is, as its tooltip: the form
+      // plugin's string, here so it reads the same in every language the viewer has.
+      hints: { 'date-signed': 'ממולא בעת החתימה' },
+      // What a field anyone fills in reads as after its name: the form plugin's string too.
+      anyone: 'כל אחד',
       settings: {
         name: 'שם',
         tooltip: 'תיאור כלי',
+        placeholder: 'מציין מיקום',
         required: 'חובה',
         readOnly: 'לקריאה בלבד',
         noExport: 'אל תייצא',
         group: 'למילוי על ידי',
+        assignment: 'למילוי על ידי',
+        purpose: 'מטרה',
+        format: 'פורמט',
         defaultValue: 'ערך ברירת מחדל',
         maxLength: 'אורך מרבי',
         multiline: 'מספר שורות',

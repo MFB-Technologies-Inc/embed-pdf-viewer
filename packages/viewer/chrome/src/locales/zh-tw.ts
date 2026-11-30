@@ -92,6 +92,7 @@ export const zhTW: Locale = {
       },
       annotate: {
         cancelCreation: '取消繪製',
+        disarmStamp: '取消圖章',
         highlight: '螢光標示',
         strikeout: '刪除線',
         underline: '底線',
@@ -151,6 +152,18 @@ export const zhTW: Locale = {
         signature: '簽名欄位',
         // The Form mode's design switch, which opens the form designer's sidebar.
         design: '表單設計',
+      },
+      // The field tools the viewer has no command of its own for, as the form plugin names them
+      // (`tool:<id>`): what a button an app adds for one is called.
+      tool: {
+        'signer-signature': '簽名欄位',
+        'signer-name': '姓名欄位',
+        'signer-email': '電子郵件欄位',
+        'signer-organization': '組織欄位',
+        'signer-organization-title': '職稱欄位',
+        'signer-date-signed': '簽署日期欄位',
+        'signer-initials': '姓名縮寫欄位',
+        'form-image': '影像欄位',
       },
       redact: {
         mark: '標記為要編修',
@@ -471,13 +484,33 @@ export const zhTW: Locale = {
     },
     // A form field's settings, as the form plugin names them (`labelKey`).
     form: {
+      // What an empty form field shows for its purpose: the form plugin's strings, here so they
+      // read the same in every language the viewer has.
+      purposes: {
+        name: '姓名',
+        email: '電子郵件',
+        organization: '組織',
+        'organization-title': '職稱',
+        'date-signed': '簽署日期',
+        signature: '簽名',
+        initials: '姓名縮寫',
+      },
+      // What the day of signing tells the person whose date it is, as its tooltip: the form
+      // plugin's string, here so it reads the same in every language the viewer has.
+      hints: { 'date-signed': '簽署時填入' },
+      // What a field anyone fills in reads as after its name: the form plugin's string too.
+      anyone: '任何人',
       settings: {
         name: '名稱',
         tooltip: '工具提示',
+        placeholder: '預留位置',
         required: '必填',
         readOnly: '唯讀',
         noExport: '不匯出',
         group: '填寫人',
+        assignment: '填寫人',
+        purpose: '用途',
+        format: '格式',
         defaultValue: '預設值',
         maxLength: '長度上限',
         multiline: '多行',

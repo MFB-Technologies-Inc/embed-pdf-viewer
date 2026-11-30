@@ -27,8 +27,10 @@ const BUTTON = {
   valueEntry: { kind: 'none' },
   defaultValueEntry: { kind: 'none' },
   groupId: null,
-  forAnyone: false,
+  assignment: { kind: 'unassigned' },
+  lockedBy: null,
   purpose: null,
+  placeholder: null,
   createdBy: null,
   createdAt: null,
   filledBy: null,
@@ -36,6 +38,7 @@ const BUTTON = {
   filledAt: null,
   importedBy: null,
   hasImage: true,
+  takesImage: false,
   widgets: [],
 } as const;
 
