@@ -2,7 +2,10 @@
 //! `WasmKernel` (CU-C8): the groups the app names and the events they fire,
 //! the design group, a fill item's frame, turn, group and accent, a field's
 //! purpose and format, a widget's anchor and focus, and a move into a group,
-//! over a stub engine whose form has one turned, grouped text field.
+//! over a stub engine whose form has one turned, grouped text field. The
+//! 2026-11-30 catch-up (#1166, #1173, #1168): the field row carries its
+//! `assignment`, `lockedBy` and `placeholder`, and the design event its
+//! `assignment`.
 
 use epdf_web::exports::WasmKernel;
 use epdf_web::runtime::reset;
@@ -28,7 +31,8 @@ const field = {
   ref: { kind: 'objectNumber', objectNumber: 1 }, name: 'name', origin: 'acroform',
   readOnly: false, required: true, noExport: false, alternateName: null, mappingName: null,
   valueEntry: { kind: 'scalar', value: 'Ada' }, defaultValueEntry: { kind: 'none' },
-  groupId: 'dana', purpose: 'date-signed', format: { kind: 'date', pattern: 'yyyy-mm-dd' },
+  groupId: 'dana', assignment: { kind: 'group', groupId: 'dana' }, lockedBy: null,
+  placeholder: null, purpose: 'date-signed', format: { kind: 'date', pattern: 'yyyy-mm-dd' },
   createdBy: null, createdAt: null, filledBy: null, filledByName: null, filledAt: null,
   importedBy: null, widgets: [{ ref: widgetRef, objectNumber: 101, page }],
   kind: 'text', value: 'Ada', defaultValue: '', maxLength: null, multiline: false,
@@ -203,7 +207,10 @@ async fn groups_are_named_announced_designed_for_and_moved_into() {
         calls,
         [
             ("groups".to_string(), json!([{ "groups": groups }])),
-            ("design".to_string(), json!([{ "groupId": "ari" }])),
+            (
+                "design".to_string(),
+                json!([{ "groupId": "ari", "assignment": { "kind": "group", "groupId": "ari" } }]),
+            ),
         ]
     );
     let moved = settle(
