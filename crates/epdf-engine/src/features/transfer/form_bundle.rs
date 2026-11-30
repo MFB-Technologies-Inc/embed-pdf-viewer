@@ -41,8 +41,8 @@ const KIND: BundleKind = BundleKind::Form;
 /// them: each gets both, as a read gives them (`withPurposeAndFormat`), its
 /// `assignment` from its group when it is older than that too
 /// (`withAssignment`), and no lock when it names none (`withLockedBy`). One
-/// written before a push button had `hasImage` and a widget its `layout`
-/// gets those as such a read gives them too (`withButtonImage`,
+/// written before a push button had `hasImage` or `takesImage` and a widget
+/// its `layout` gets those as such a read gives them too (`withButtonImage`,
 /// `withWidgetLayout`), and one written before a field had a `placeholder`
 /// gets none (`withPlaceholder`). A row that has them all is left as it is.
 pub fn complete_form_bundle(manifest: &mut Map<String, Value>) {
@@ -85,10 +85,13 @@ fn with_purpose_and_format(field: &mut Map<String, Value>) {
     field.insert("format".into(), serde_json::to_value(format).unwrap_or(Value::Null));
 }
 
-/// `withButtonImage`: a push button from before `hasImage` holds no image.
+/// `withButtonImage`: a push button from before `hasImage` holds no image,
+/// and one from before `takesImage` (#1177) takes none. Each is filled in
+/// on its own.
 fn with_button_image(field: &mut Map<String, Value>) {
     if field.get("kind").and_then(Value::as_str) == Some("pushbutton") {
         field.entry("hasImage").or_insert(Value::Bool(false));
+        field.entry("takesImage").or_insert(Value::Bool(false));
     }
 }
 

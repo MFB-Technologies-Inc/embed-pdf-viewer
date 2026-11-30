@@ -22,6 +22,7 @@ use crate::features::forms::format::{
     FormFieldFormat, checked_format, format_of_actions, is_field_purpose, is_keystroke_of_format,
 };
 use crate::features::forms::snapshot::FieldActions;
+use crate::features::forms::takes_image::{press_imports_icon, press_of_actions, rows_take_image};
 use crate::features::forms::value::FormFieldValue;
 use crate::identity::PageRef;
 use crate::page_space::destinations::PageDestination;
@@ -112,10 +113,12 @@ pub fn plan_form_import(input: FormPlanInput<'_>) -> Result<FormImportPlan, Engi
     let mut creates = Vec::new();
 
     for (index, row) in input.fields.iter().enumerate() {
-        let field = &row["data"];
+        let data = &row["data"];
         let rows: Vec<usize> =
-            field["widgets"].as_array().into_iter().flatten().filter_map(row_of).collect();
+            data["widgets"].as_array().into_iter().flatten().filter_map(row_of).collect();
         owned.extend(rows.iter().copied());
+        let field =
+            &field_of_rows(data, &rows.iter().map(|at| widget_data[*at]).collect::<Vec<_>>());
         if field["kind"] == "unknown" {
             dropped.push(json!({ "ref": field["ref"], "reason": "unsupported-kind" }));
             continue;
@@ -277,7 +280,7 @@ pub fn plan_form_copy(input: FormCopyInput<'_>) -> Result<FormCopyPlan, EngineEr
     let mut sources: Vec<&Value> = Vec::new();
     let mut copied: HashSet<String> = HashSet::new();
     for (index, reference) in input.fields.iter().enumerate() {
-        let field = form_fields
+        let source = form_fields
             .iter()
             .find(|candidate| super::form_export::field_matches(candidate, reference))
             .ok_or_else(|| {
@@ -290,7 +293,7 @@ pub fn plan_form_copy(input: FormCopyInput<'_>) -> Result<FormCopyPlan, EngineEr
                 )
                 .with_details(json!({ "item": index }))
             })?;
-        let rows: Vec<&Value> = field["widgets"]
+        let rows: Vec<&Value> = source["widgets"]
             .as_array()
             .into_iter()
             .flatten()
@@ -302,6 +305,7 @@ pub fn plan_form_copy(input: FormCopyInput<'_>) -> Result<FormCopyPlan, EngineEr
                 })
             })
             .collect();
+        let field = &field_of_rows(source, &rows);
         for row in &rows {
             if let Some(key) = annotation_key_of(&row["ref"]) {
                 copied.insert(key);
@@ -346,7 +350,7 @@ pub fn plan_form_copy(input: FormCopyInput<'_>) -> Result<FormCopyPlan, EngineEr
             .flatten();
         let label = format!("copy: field {index}");
         let draft = field_draft_of(field, &name, actions, widgets, &label)?;
-        sources.push(field);
+        sources.push(source);
         creates.push(PlannedFieldCopy {
             source: index,
             draft,
@@ -530,8 +534,26 @@ fn field_actions_of(
     actions
 }
 
+/// `fieldOfRows`: `field` with `takesImage` as the rows it is made again
+/// from say it: a push button takes an image when every one of `rows` has
+/// the import-icon script as its press. So a field an older version
+/// exported has it too, and a copy of some of a button's widgets is what
+/// those widgets make it.
+fn field_of_rows(field: &Value, rows: &[&Value]) -> Value {
+    if field["kind"] != "pushbutton" {
+        return field.clone();
+    }
+    let takes_image = rows_take_image(rows);
+    let mut field = field.clone();
+    if field.get("takesImage") != Some(&Value::Bool(takes_image)) {
+        field["takesImage"] = Value::Bool(takes_image);
+    }
+    field
+}
+
 /// A widget row as a create places it: on its mapped page, with its look
-/// and actions (`placementOf`).
+/// and actions (`placementOf`). Without the right to write scripts, an
+/// image field's press still comes along as the create's `takesImage`.
 fn placement_of(
     field: &Value,
     row: &Value,
@@ -540,10 +562,20 @@ fn placement_of(
     dropped: &mut Vec<Value>,
 ) -> Value {
     let mut actions = Map::new();
+    // Without the right to write scripts, an image field's press still comes
+    // along, as the create's `takesImage` (`field_draft_of`): the
+    // import-icon script is then no loss to report.
+    let as_fact = !may_script
+        && field["kind"] == "pushbutton"
+        && field["takesImage"] == true
+        && press_imports_icon(Some(&press_of_actions(row.get("actions"))));
     for event in WIDGET_ACTION_EVENTS {
         let Some(tree) = row.pointer(&format!("/actions/{event}")).filter(|t| !t.is_null()) else {
             continue;
         };
+        if as_fact && matches!(event, "activate" | "mouseUp") {
+            continue;
+        }
         let write = serde_json::from_value::<ActionTree<PageDestination>>(tree.clone())
             .ok()
             .and_then(|tree| action_write_of(&tree));
@@ -716,7 +748,22 @@ fn field_draft_of(
                 draft.insert("defaultValue".into(), field["defaultValue"].clone());
             }
         }
-        "checkbox" | "pushbutton" | "signature" => {
+        "pushbutton" => {
+            draft.insert("kind".into(), json!(family));
+            // The press scripts are carried or left out together, so a create
+            // never gets `takesImage` beside a press action of one of its
+            // widgets.
+            let placed = draft["widgets"].as_array().cloned().unwrap_or_default();
+            let press_free = placed.iter().all(|widget| {
+                ["activate", "mouseUp"]
+                    .iter()
+                    .all(|event| widget.pointer(&format!("/actions/{event}")).is_none())
+            });
+            if field["takesImage"] == true && !placed.is_empty() && press_free {
+                draft.insert("takesImage".into(), Value::Bool(true));
+            }
+        }
+        "checkbox" | "signature" => {
             draft.insert("kind".into(), json!(family));
         }
         _ => {
@@ -754,6 +801,7 @@ fn family_members(family: &str) -> &'static [&'static str] {
         "radio" => &["radiosInUnison", "noToggleToOff"],
         "combobox" => &["edit", "options", "defaultValue", "format"],
         "listbox" => &["multiSelect", "options", "defaultValue"],
+        "pushbutton" => &["takesImage"],
         _ => &[],
     }
 }
@@ -1212,6 +1260,186 @@ mod tests {
         assert_eq!(plan(&bundle, &[], true, true).unwrap().calculation_order, [0]);
     }
 
+    /// A push button as a read returns it, built on [`text_field`] as the
+    /// TypeScript tests build it.
+    fn button(name: &str, number: u64, widgets: &[u64], takes_image: Option<bool>) -> Value {
+        let mut field = with(
+            text_field(name, number, widgets, json!({})),
+            json!({ "kind": "pushbutton", "valueEntry": { "kind": "none" }, "hasImage": false }),
+        );
+        if let Some(takes_image) = takes_image {
+            field["takesImage"] = json!(takes_image);
+        }
+        field
+    }
+
+    fn imports() -> Value {
+        tree(json!({ "type": "javascript", "script": "event.target.buttonImportIcon();" }))
+    }
+
+    fn imports_write() -> Value {
+        json!({ "type": "javascript", "script": "event.target.buttonImportIcon();" })
+    }
+
+    /// Each create's widgets' `actions`, `null` for a widget without.
+    fn presses_of(draft: &Map<String, Value>) -> Vec<Value> {
+        draft["widgets"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|widget| widget.get("actions").cloned().unwrap_or(Value::Null))
+            .collect()
+    }
+
+    /// `formTransfer.test.ts` (#1177).
+    #[test]
+    fn an_image_field_travels_as_the_fact_without_the_right_and_the_script_written_once() {
+        let photo = button("photo", 10, &[11, 12], Some(true));
+        // Exported by a version older than the fact: the rows say it.
+        let older = button("older", 20, &[21], None);
+        let half = button("half", 30, &[31, 32], Some(false));
+        let bundle = rows(
+            &[photo.clone(), older.clone(), half.clone()],
+            &[
+                widget_row(
+                    11,
+                    photo["ref"].clone(),
+                    json!({ "actions": { "activate": imports() }, "layout": "image" }),
+                ),
+                widget_row(
+                    12,
+                    photo["ref"].clone(),
+                    json!({ "actions": { "mouseUp": imports() }, "layout": "image" }),
+                ),
+                widget_row(
+                    21,
+                    older["ref"].clone(),
+                    json!({ "actions": { "activate": imports() }, "layout": "image" }),
+                ),
+                widget_row(
+                    31,
+                    half["ref"].clone(),
+                    json!({ "actions": { "activate": imports() }, "layout": "image" }),
+                ),
+                widget_row(32, half["ref"].clone(), json!({ "layout": "image" })),
+            ],
+            &[],
+        );
+        let bare = plan(&bundle, &[], false, true).unwrap();
+        let facts: Vec<(Value, bool)> = bare
+            .creates
+            .iter()
+            .map(|c| (c.draft["name"].clone(), c.draft.contains_key("takesImage")))
+            .collect();
+        assert_eq!(facts, [(json!("photo"), true), (json!("older"), true), (json!("half"), false)]);
+        assert_eq!(bare.creates[0].draft["takesImage"], true);
+        assert_eq!(bare.creates[0].draft["kind"], "pushbutton");
+        let presses: Vec<Value> = bare.creates.iter().flat_map(|c| presses_of(&c.draft)).collect();
+        assert_eq!(presses, vec![Value::Null; 5]);
+        // The one script that is no fact is left out, and said.
+        assert_eq!(
+            bare.dropped,
+            [json!({ "ref": half["ref"], "widget": widget_ref(31), "field": "actions.activate",
+                "reason": "script-not-allowed" })]
+        );
+
+        // With the right, each press comes along as it stands and no create
+        // names the fact.
+        let scripted = plan(&bundle, &[], true, true).unwrap();
+        assert!(scripted.dropped.is_empty(), "{:?}", scripted.dropped);
+        assert!(scripted.creates.iter().all(|c| !c.draft.contains_key("takesImage")));
+        assert_eq!(
+            presses_of(&scripted.creates[0].draft),
+            [json!({ "activate": imports_write() }), json!({ "mouseUp": imports_write() })]
+        );
+    }
+
+    /// `formCopy.test.ts` (#1177).
+    #[test]
+    fn an_image_field_is_copied_as_the_fact_without_the_right_and_as_its_scripts_with_it() {
+        use crate::features::forms::snapshot::FormFieldRef;
+        let photo = button("photo", 10, &[11, 12], Some(true));
+        let half = button("half", 20, &[21, 22], Some(false));
+        let form = json!({
+            "fields": [photo, half],
+            "widgets": [
+                widget_row(11, ref_of(10), json!({ "actions": { "activate": imports() }, "layout": "image" })),
+                widget_row(12, ref_of(10), json!({ "actions": { "mouseUp": imports(), "focus": imports() }, "layout": "image" })),
+                widget_row(21, ref_of(20), json!({ "actions": { "activate": imports() }, "layout": "image" })),
+                widget_row(22, ref_of(20), json!({ "layout": "image" })),
+            ],
+            "calculationOrder": [],
+        });
+        let field = |number: u32| FormFieldRef::ObjectNumber { field: number };
+        let copy = |form: &Value,
+                    fields: &[FormFieldRef],
+                    widgets: Option<&[crate::identity::AnnotationRef]>,
+                    may_script: bool| {
+            plan_form_copy(FormCopyInput {
+                form,
+                fields,
+                widgets,
+                page: None,
+                offset: (0.0, 0.0),
+                values: true,
+                may_script,
+            })
+            .unwrap()
+        };
+
+        // Without the right: the fact, and no press action; a script that is
+        // no fact is left out.
+        let bare = copy(&form, &[field(10), field(20)], None, false);
+        assert_eq!(
+            (&bare.creates[0].draft["kind"], &bare.creates[0].draft["takesImage"]),
+            (&json!("pushbutton"), &json!(true))
+        );
+        let photo_presses = presses_of(&bare.creates[0].draft);
+        assert_eq!(photo_presses[0], Value::Null);
+        // Another event's script is a script like any other.
+        assert_eq!(photo_presses[1], Value::Null);
+        assert!(!bare.creates[1].draft.contains_key("takesImage"));
+        let dropped: Vec<(Value, Value)> =
+            bare.dropped.iter().map(|d| (d["field"].clone(), d["reason"].clone())).collect();
+        assert_eq!(
+            dropped,
+            [
+                (json!("actions.focus"), json!("script-not-allowed")),
+                (json!("actions.activate"), json!("script-not-allowed")),
+            ]
+        );
+
+        // With it: each press as it stands, and the fact left to them.
+        let scripted = copy(&form, &[field(10)], None, true);
+        assert!(!scripted.creates[0].draft.contains_key("takesImage"));
+        assert_eq!(
+            presses_of(&scripted.creates[0].draft),
+            [
+                json!({ "activate": imports_write() }),
+                json!({ "mouseUp": imports_write(), "focus": imports_write() }),
+            ]
+        );
+        assert!(scripted.dropped.is_empty());
+
+        // One widget of a button with a widget without the script, copied
+        // alone, makes an image field.
+        let widget: crate::identity::AnnotationRef =
+            serde_json::from_value(widget_ref(21)).unwrap();
+        let one = copy(&form, &[field(20)], Some(&[widget]), false);
+        assert_eq!(one.creates[0].draft["takesImage"], true);
+        assert!(one.dropped.is_empty());
+        // The fact is read from the rows: a field that says it and whose rows
+        // don't is a button.
+        let lying = json!({
+            "fields": [button("logo", 30, &[31], Some(true))],
+            "widgets": [widget_row(31, ref_of(30), json!({ "layout": "image" }))],
+            "calculationOrder": [],
+        });
+        assert!(
+            !copy(&lying, &[field(30)], None, false).creates[0].draft.contains_key("takesImage")
+        );
+    }
+
     #[test]
     fn refuses_a_field_whose_data_a_create_would_refuse_naming_it() {
         let bad = text_field("bad", 10, &[], json!({ "maxLength": -1 }));
@@ -1362,8 +1590,7 @@ mod tests {
         let through_the_file = |manifest: Value| {
             let bundle =
                 Bundle { manifest: manifest.as_object().unwrap().clone(), resources: Vec::new() };
-            let text =
-                codec::stringify(BundleKind::Form, &bundle, &DEFAULT_BUNDLE_LIMITS).unwrap();
+            let text = codec::stringify(BundleKind::Form, &bundle, &DEFAULT_BUNDLE_LIMITS).unwrap();
             codec::parse(BundleKind::Form, &text, &DEFAULT_BUNDLE_LIMITS).unwrap()
         };
         // The file as the version before wrote it: the same rows without the member.
@@ -1398,6 +1625,9 @@ mod tests {
         assert!(fields[2]["data"].get("format").is_none());
         assert_eq!(fields[2]["data"]["hasImage"], false);
         assert!(fields[1]["data"].get("hasImage").is_none());
+        // Older than `takesImage` too (#1177): a push button takes none.
+        assert_eq!(fields[2]["data"]["takesImage"], false);
+        assert!(fields[1]["data"].get("takesImage").is_none());
         let layouts: Vec<&Value> = read.manifest["widgets"]
             .as_array()
             .unwrap()
@@ -1441,8 +1671,7 @@ mod tests {
         let placeholders = |manifest: Value| -> Vec<Value> {
             let bundle =
                 Bundle { manifest: manifest.as_object().unwrap().clone(), resources: Vec::new() };
-            let text =
-                codec::stringify(BundleKind::Form, &bundle, &DEFAULT_BUNDLE_LIMITS).unwrap();
+            let text = codec::stringify(BundleKind::Form, &bundle, &DEFAULT_BUNDLE_LIMITS).unwrap();
             let read = codec::parse(BundleKind::Form, &text, &DEFAULT_BUNDLE_LIMITS).unwrap();
             read.manifest["fields"]
                 .as_array()
@@ -1462,7 +1691,8 @@ mod tests {
     #[test]
     fn a_create_carries_the_fields_placeholder_and_leaves_out_one_no_write_takes() {
         // `formTransfer.test.ts` (#1173).
-        let hinted = text_field("iban", 10, &[11], json!({ "placeholder": "NL12 ABCD 0123 4567 89" }));
+        let hinted =
+            text_field("iban", 10, &[11], json!({ "placeholder": "NL12 ABCD 0123 4567 89" }));
         let plain = text_field("plain", 12, &[13], json!({}));
         // An entry another tool left, with space around it: a create would refuse it.
         let padded = text_field("padded", 14, &[15], json!({ "placeholder": " padded " }));

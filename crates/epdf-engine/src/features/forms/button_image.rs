@@ -10,6 +10,7 @@
 use pdfium::{Annotation, Document, MkIcon};
 
 use super::snapshot::{FormWidgetRef, PageIndexLookup};
+use super::takes_image::{PressAction, PressWrite, WidgetPress, press_patch_of, takes_image_of};
 use crate::error::{EngineError, EngineErrorCode};
 use crate::features::annotation::write::stamp::{
     DrawingIndex, drawing_for_format, picture_format_of,
@@ -22,10 +23,11 @@ pub const IMPORT_ICON_SCRIPT: &str = "event.target.buttonImportIcon();";
 /// `isImportIconScript`: Acrobat's import-icon call and nothing else: white
 /// space wherever a script allows it, and one `;` after it or none.
 /// `regex` runs in linear time, so a long script from the file reads in one
-/// pass.
+/// pass. The white space is JavaScript's `\s`, named one by one: Rust's
+/// `\s` also takes U+0085, which JavaScript's doesn't.
 pub fn is_import_icon_script(script: &str) -> bool {
     static CALL: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
-        let s = r"[\s\x{FEFF}]*";
+        let s = r"[\t\n\x0B\x0C\r \x{A0}\x{1680}\x{2000}-\x{200A}\x{2028}\x{2029}\x{202F}\x{205F}\x{3000}\x{FEFF}]*";
         regex::Regex::new(&format!(
             r"^{s}event{s}\.{s}target{s}\.{s}buttonImportIcon{s}\({s}\){s}(?:;{s})?$"
         ))
@@ -34,19 +36,17 @@ pub fn is_import_icon_script(script: &str) -> bool {
     CALL.is_match(script)
 }
 
-/// A widget's press as `readButtonPresses` reads it: each of its two press
-/// events (`activate`, `mouseUp`) that holds an action, as `Some` of the
-/// lone script it is (`None` for any other action, an unreadable one too).
-type Press = Vec<Option<String>>;
-
-/// `readButtonPresses`: each widget's press, opened from its page's
-/// `/Annots` without loading the page; `None` for a widget that can't be
-/// opened that way.
-fn read_button_presses(
+/// `readButtonPresses`: each widget's press, its activation action (`/A`)
+/// and its mouse-up action (`/AA /U`), the two a click runs, in `widgets`
+/// order; `None` for a widget that can't be opened from its page's
+/// `/Annots` without loading the page (one on no page, or stored inline).
+/// Each widget has a read budget of its own; an action past it, or one that
+/// can't be read, is held and is no script.
+pub fn read_button_presses(
     document: &Document,
     widgets: &[FormWidgetRef],
     pages: &mut PageIndexLookup,
-) -> Vec<Option<Press>> {
+) -> Vec<Option<WidgetPress>> {
     use crate::features::actions::reader::read_action_model;
     use crate::features::actions::vocabulary::ActionReadBudgetTracker;
     use pdfium::AnnotationActionEvent;
@@ -61,18 +61,16 @@ fn read_button_presses(
                 .raw_annotation_index_by_object_number(page_index, widget.annot_object_number)
                 .and_then(|index| document.raw_annotation(page_index, index))?;
             let mut budget = ActionReadBudgetTracker::default();
-            let mut press = Vec::new();
-            for event in [AnnotationActionEvent::Activate, AnnotationActionEvent::MouseUp] {
-                let Some(model) = document.annotation_action_model(&annotation, event) else {
-                    continue;
-                };
-                // An action that can't be read is held, and is no script.
-                let script = read_action_model(&model, &mut budget)
-                    .ok()
-                    .and_then(|tree| super::format::lone_script_of(&tree).map(str::to_owned));
-                press.push(script);
-            }
-            Some(press)
+            let mut read = |event| {
+                let model = document.annotation_action_model(&annotation, event)?;
+                let imports = read_action_model(&model, &mut budget).ok().is_some_and(|tree| {
+                    super::format::lone_script_of(&tree).is_some_and(is_import_icon_script)
+                });
+                Some(if imports { PressAction::ImportsIcon } else { PressAction::Other })
+            };
+            let activate = read(AnnotationActionEvent::Activate);
+            let mouse_up = read(AnnotationActionEvent::MouseUp);
+            Some(WidgetPress { activate, mouse_up })
         })
         .collect()
 }
@@ -86,12 +84,28 @@ pub fn read_button_takes_image(
     widgets: &[FormWidgetRef],
     pages: &mut PageIndexLookup,
 ) -> bool {
-    let presses = read_button_presses(document, widgets, pages);
-    !presses.is_empty()
-        && presses.iter().all(|press| match press.as_deref() {
-            Some([Some(script)]) => is_import_icon_script(script),
-            _ => false,
-        })
+    takes_image_of(&read_button_presses(document, widgets, pages))
+}
+
+/// `writeWidgetPress`: what a `takesImage` write does to one widget
+/// (`pressWriteOf`): the import-icon script as its activation action, or
+/// the event that holds the script emptied. Its other actions are left
+/// alone, and a widget the write keeps is not opened.
+pub fn write_widget_press(
+    document: &Document,
+    pages: &mut PageIndexLookup,
+    widget: &FormWidgetRef,
+    write: PressWrite,
+) -> Result<(), EngineError> {
+    if write == PressWrite::Keep {
+        return Ok(());
+    }
+    let annotation = open_widget_raw(document, pages, widget)?;
+    crate::features::actions::write::write_widget_actions(
+        document,
+        &annotation,
+        Some(&press_patch_of(write)),
+    )
 }
 
 /// What a push button's image is called in a refusal (`pictureFormatOf`'s

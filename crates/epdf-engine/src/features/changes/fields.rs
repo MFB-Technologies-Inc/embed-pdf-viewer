@@ -302,9 +302,10 @@ fn order_step(OrderChange { before, after }: OrderChange) -> ReverseStep {
 /// `revertProperties`: the second chance of a field update's undo: each
 /// property that still holds what the update set goes back, through an
 /// ordinary update. A rename goes back only while no sibling has taken the
-/// old name, the scripts only when all of them can. Who fills the field in
-/// is one property, `assignment`: a field another update gave to someone
-/// since stays theirs.
+/// old name, the scripts only when all of them can, and an image field only
+/// while every widget's press is free for its script ([`can_take_image`]).
+/// Who fills the field in is one property, `assignment`: a field another
+/// update gave to someone since stays theirs.
 pub fn revert_properties(
     ctx: &mut ChangeContext<'_>,
     object_number: u32,
@@ -328,6 +329,9 @@ pub fn revert_properties(
                         restore.get("name").and_then(Value::as_str).unwrap_or_default(),
                     ))
                 && (*key != "actions" || scripts_can_go_back(left.get(*key), restore.get(*key)))
+                && (*key != "takesImage"
+                    || restore.get(*key) != Some(&Value::Bool(true))
+                    || can_take_image(ctx, &current))
         })
         .collect();
     let kept = holds;
@@ -357,6 +361,21 @@ fn scripts_can_go_back(left: Option<&Value>, restore: Option<&Value>) -> bool {
         |value: Option<&Value>| value.and_then(Value::as_object).cloned().unwrap_or_default();
     let (left, restore) = (events(left), events(restore));
     left.keys().all(|event| restore.contains_key(event))
+}
+
+/// `canTakeImage`: whether a push button can be made an image field again:
+/// no widget's press runs another action since, and each can be reached. An
+/// update that says so is refused otherwise, and its undo would fail where
+/// it should leave the property alone.
+fn can_take_image(ctx: &ChangeContext<'_>, target: &ReadField) -> bool {
+    let Ok(owned) = ctx.session.document() else { return false };
+    let widgets: Vec<_> = target.field.widgets().copied().collect();
+    let presses = crate::features::forms::button_image::read_button_presses(
+        owned.document(),
+        &widgets,
+        &mut crate::features::forms::snapshot::PageIndexLookup::default(),
+    );
+    crate::features::forms::takes_image::assert_takes_image_read(&presses).is_ok()
 }
 
 /// `nameIsFree`: whether the field `full_name` could be renamed to
@@ -999,10 +1018,7 @@ pub fn properties_of(field: &FormFieldDto) -> Map<String, Value> {
     // What an op may expect; an undo puts `assignment` back, which says the
     // group too.
     out.insert("groupId".into(), serde_json::json!(base.group_id));
-    out.insert(
-        "assignment".into(),
-        serde_json::to_value(&base.assignment).unwrap_or(Value::Null),
-    );
+    out.insert("assignment".into(), serde_json::to_value(&base.assignment).unwrap_or(Value::Null));
     out.insert("purpose".into(), serde_json::json!(base.purpose));
     out.insert("placeholder".into(), serde_json::json!(base.placeholder));
     out.insert(
@@ -1058,6 +1074,9 @@ pub fn properties_of(field: &FormFieldDto) -> Map<String, Value> {
                 if has_default { serde_json::json!(default_value) } else { Value::Null },
             );
             out.insert("options".into(), options(list));
+        }
+        FormFieldKind::Pushbutton { takes_image, .. } => {
+            out.insert("takesImage".into(), Value::Bool(*takes_image));
         }
         _ => {}
     }
