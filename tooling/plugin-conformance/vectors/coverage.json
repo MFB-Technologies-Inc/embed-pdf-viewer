@@ -1,7 +1,7 @@
 {
   "total": {
-    "statements": "81995/86697",
-    "branches": "15941/17580",
+    "statements": "82005/86697",
+    "branches": "15966/17598",
     "unsnapshottedOnlyLines": 1920,
     "unloadedFiles": 42
   },
@@ -707,7 +707,7 @@
     },
     "packages/core/annotation/src/placement.ts": {
       "statements": "161/161",
-      "branches": "37/39",
+      "branches": "38/40",
       "uncoveredLines": [],
       "uncoveredBranches": [
         "111:37#0",
@@ -1102,7 +1102,7 @@
     },
     "packages/core/annotation/src/view.ts": {
       "statements": "855/869",
-      "branches": "256/267",
+      "branches": "258/268",
       "uncoveredLines": [
         143,
         633,
@@ -1121,7 +1121,6 @@
       ],
       "uncoveredBranches": [
         "142:72#0",
-        "185:13#0",
         "347:50#0",
         "371:59#0",
         "372:19#0",
@@ -4608,7 +4607,7 @@
     },
     "packages/plugin/actions/src/scripting/realm.ts": {
       "statements": "71/71",
-      "branches": "21/22",
+      "branches": "22/23",
       "uncoveredLines": [],
       "uncoveredBranches": [
         "45:24#0"
@@ -4817,11 +4816,9 @@
     },
     "packages/plugin/annotation/src/commands.ts": {
       "statements": "48/48",
-      "branches": "9/10",
+      "branches": "12/12",
       "uncoveredLines": [],
-      "uncoveredBranches": [
-        "45:58#0"
-      ]
+      "uncoveredBranches": []
     },
     "packages/plugin/annotation/src/comments/comments.ts": {
       "statements": "205/207",
@@ -4888,7 +4885,7 @@
     },
     "packages/plugin/annotation/src/model.ts": {
       "statements": "170/181",
-      "branches": "26/31",
+      "branches": "28/32",
       "uncoveredLines": [
         98,
         129,
@@ -4906,7 +4903,6 @@
         "92:25#0",
         "97:6#0",
         "128:6#0",
-        "171:51#0",
         "181:47#0"
       ]
     },
@@ -5205,7 +5201,7 @@
     },
     "packages/plugin/annotation/src/read/view.ts": {
       "statements": "382/392",
-      "branches": "96/110",
+      "branches": "98/111",
       "uncoveredLines": [
         161,
         162,
@@ -5228,7 +5224,6 @@
         "214:58#0",
         "236:36#0",
         "237:8#0",
-        "240:21#0",
         "285:27#0",
         "336:19#0",
         "346:54#0",
@@ -5673,32 +5668,19 @@
       "uncoveredBranches": []
     },
     "packages/plugin/annotation/src/tools/ghost.ts": {
-      "statements": "273/286",
-      "branches": "45/54",
+      "statements": "283/286",
+      "branches": "59/65",
       "uncoveredLines": [
         46,
         47,
-        229,
-        230,
-        231,
-        232,
-        233,
-        234,
-        235,
-        236,
-        237,
-        238,
         252
       ],
       "uncoveredBranches": [
-        "43:6#0",
-        "43:58#0",
         "45:2#0",
         "131:19#0",
         "144:15#0",
         "151:27#0",
-        "228:17#0",
-        "240:32#0",
+        "234:73#0",
         "251:12#0"
       ]
     },
