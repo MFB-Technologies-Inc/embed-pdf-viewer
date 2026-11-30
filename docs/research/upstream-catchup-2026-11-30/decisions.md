@@ -1,0 +1,68 @@
+# Decisions: upstream catch-up 2026-11-30
+
+Every decision that resolved an ambiguity in this catch-up, one line each. Manager decisions are
+`D-n` (the plan's "Decisions", ruled by the user on 2026-11-30); a job's decisions are `CU-Cn-Dn`,
+with the full text (reason, cost, how to reverse) in [`decisions/`](decisions/).
+
+Targets: upstream viewer `2011f746d182701e92b04327a04580b86daf9583`, upstream runtime `a0b1daa34`
+(fork merge `571ae44f4`). Starting points: plugins `4fd07c5f4`, runtime pin `9472117ed`.
+
+## NEW DIVERGENCE
+
+None. CU-C1 to CU-C3 changed no Rust and no file under `packages/`. Failures at both `4fd07c5f4` and
+the merge, upstream-owned and so not divergences: the 2 `current-suites.test.ts` evidence failures
+(the kept M27 NaN divergence) and the 2 `@embedpdf/core-signature` OCSP fixtures that expired
+`2026-11-25T00:00:00Z`.
+
+## Manager decisions
+
+- D-1. `forAnyone` in the wrappers follows upstream: `assignment` as a three-case enum, `groupId`
+  kept, no shim. The core still reads and writes `/ForAnyone`.
+- D-2. Port every plugin-layer change in a package with a Rust crate; framework and viewer-chrome
+  arrive by the merge and need every plugin member they call reachable through `core-wasm`.
+- D-3. Port #1181's script realm.
+- D-4. Nothing pushes, fast-forwards or releases without the user's go-ahead.
+
+## CU-C1
+
+- [CU-C1-D1](decisions/CU-C1.md#cu-c1-d1-make-the-runtime-merge-in-the-containers-clone-then-bundle-it-to-the-host).
+  The runtime merge `571ae44f4` was made in the container's clone and bundled to the host.
+- [CU-C1-D2](decisions/CU-C1.md#cu-c1-d2-no-fork-ledger-or-sync-note-for-this-merge). No fork
+  ledger or sync note; cost: the fork's docs don't mention this merge.
+- [CU-C1-D3](decisions/CU-C1.md#cu-c1-d3-linux-arm64-pdfium-from-upstreams-release-not-a-fork-build).
+  linux-arm64 from upstream's `a0b1daa34` release; cost: not built from the merge.
+- [CU-C1-D4](decisions/CU-C1.md#cu-c1-d4-wasm32-eh-build-from-a-merge-only-bundle-cloning-the-fork).
+  wasm32-eh built from a merge-only bundle; cost: the build needs network access.
+- [CU-C1-D5](decisions/CU-C1.md#cu-c1-d5-the-probe-keeps-2026-11-27s-calls). The probe keeps
+  2026-11-27's calls; cost: it doesn't exercise #135.
+
+## CU-C2
+
+- [CU-C2-D1](decisions/CU-C2.md#cu-c2-d1-the-branch-starts-at-the-plan-tip-not-at-plugins). The
+  branch starts at the plan tip `85e7e86e5`; cost: it carries the plan's doc commits.
+- [CU-C2-D2](decisions/CU-C2.md#cu-c2-d2-the-merge-ran-in-the-container-with-the-runtime-merge-fetched-from-the-bundle-first).
+  `sync-upstream.sh` ran in the container after the submodule fetched the merge from the bundle;
+  cost: the submodule branch names a commit only this machine has.
+- [CU-C2-D3](decisions/CU-C2.md#cu-c2-d3-pnpm-lockyaml-stays-as-merged-no-re-resolve-commit). The
+  lockfile stays as merged.
+- [CU-C2-D4](decisions/CU-C2.md#cu-c2-d4-the-image-is-reused-the-clang-shim-stays-on-path). No image
+  rebuild; the clang shim stays.
+- [CU-C2-D5](decisions/CU-C2.md#cu-c2-d5-each-checkout-gets-its-own-wasm32-eh-archive-through-wasm32_eh_pin).
+  `prep.sh` takes the wasm32-eh pin from `WASM32_EH_PIN`.
+- [CU-C2-D6](decisions/CU-C2.md#cu-c2-d6-the-4fd07c5f4-baseline-is-measured-fresh). The baseline is
+  measured fresh; cost: one more suite run.
+
+## CU-C3
+
+- [CU-C3-D1](decisions/CU-C3.md#cu-c3-d1-the-generators-follow-upstream-before-the-regeneration).
+  Three generator files follow upstream (`1a8969b9e`); cost: `changes/kinds.json` drops
+  `anyoneFieldsSince` before Rust does.
+- [CU-C3-D2](decisions/CU-C3.md#cu-c3-d2-the-anyone-fields-change-cases-are-regenerated-as-they-are-and-rewritten-in-cu-c4).
+  The `af:*` change cases are regenerated as they are and rewritten in CU-C4; cost: until then 15
+  cases record `forAnyone` being ignored.
+- [CU-C3-D3](decisions/CU-C3.md#cu-c3-d3-the-five-start-state-change_ops-failures-are-runtime-135-and-the-regeneration-closes-them).
+  The five start-state failures are runtime #135; no Rust change.
+- [CU-C3-D4](decisions/CU-C3.md#cu-c3-d4-work-is-routed-by-crate-and-pr-with-the-plans-jobs-as-the-frame).
+  The work order routes by crate and PR; cost: CU-C4 and CU-C5 share the field row code.
+- [CU-C3-D5](decisions/CU-C3.md#cu-c3-d5-the-evidence-archives-are-not-re-pinned-here). The evidence
+  archives are re-pinned in CU-C6; cost: 24 extra evidence failures until then.
