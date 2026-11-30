@@ -305,6 +305,8 @@ pub fn read_value_of(name: &str, value: &Value, current: Option<&Value>) -> Valu
             }
             Value::Object(out)
         }
+        // A widget's, the one kind that writes its actions: each event as a read gives it.
+        "actions" => super::text::widget_actions_after(current.filter(|c| !c.is_null()), value),
         _ => value.clone(),
     }
 }

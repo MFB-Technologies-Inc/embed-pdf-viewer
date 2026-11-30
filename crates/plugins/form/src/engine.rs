@@ -1134,11 +1134,7 @@ fn widget_row_of_placement(
     };
     let row = epdf_annotation_core::engine::resolve::annotation_of_draft(&look, &context)
         .map_err(|e| Error::new(e.to_string()))?;
-    let mut row = Value::Object(row);
-    // A placement's actions read as a read gives them (`widgetActionsAfter`).
-    if let Some(actions) = get(placement, "actions").filter(|a| !epdf_kernel::is_undefined(a)) {
-        row["actions"] = widget_actions_after(None, actions);
-    }
+    let row = Value::Object(row);
     let family = str_of(draft, "kind").unwrap_or("");
     let toggle = family == "checkbox" || family == "radio";
     let rect = standing_rect_of(get(&row, "box").unwrap_or(&Value::Null), get(&row, "rotation"));
@@ -1284,7 +1280,25 @@ fn lone_script_of(tree: &Value) -> Option<&str> {
 /// `isImportIconScript`: `event.target.buttonImportIcon()` and nothing else,
 /// white space wherever a script allows it and one `;` after it or none.
 fn is_import_icon_script(script: &str) -> bool {
-    let space = |c: char| c.is_whitespace() || c == '\u{FEFF}';
+    // JavaScript's `\s`: not Rust's `char::is_whitespace`, which also takes U+0085.
+    let space = |c: char| {
+        matches!(
+            c,
+            '\t' | '\n'
+                | '\u{0B}'
+                | '\u{0C}'
+                | '\r'
+                | ' '
+                | '\u{A0}'
+                | '\u{1680}'
+                | '\u{2028}'
+                | '\u{2029}'
+                | '\u{202F}'
+                | '\u{205F}'
+                | '\u{3000}'
+                | '\u{FEFF}'
+        ) || ('\u{2000}'..='\u{200A}').contains(&c)
+    };
     let mut rest = script.trim_start_matches(space);
     for token in ["event", ".", "target", ".", "buttonImportIcon", "(", ")"] {
         let Some(after) = rest.strip_prefix(token) else { return false };
@@ -1538,12 +1552,7 @@ pub fn widget_after_patch(row: &Value, patch: &Value) -> Result<Value, Error> {
     let after =
         epdf_annotation_core::engine::resolve::apply_annotation_patch(&current, &full, None)
             .map_err(|e| Error::new(e.to_string()))?;
-    let mut after = Value::Object(after);
-    // A widget's actions, each event as a read gives it (`widgetActionsAfter`).
-    if let Some(actions) = fitted.get("actions").filter(|a| !epdf_kernel::is_undefined(a)) {
-        after["actions"] =
-            widget_actions_after(get(row, "actions").filter(|a| !a.is_null()), actions);
-    }
+    let after = Value::Object(after);
     let placed = ["box", "rect", "rotation"].iter().any(|k| fitted.get(k).is_some());
     if !placed {
         return Ok(after);
@@ -1672,95 +1681,8 @@ fn press_patch_of(press: Option<&Value>, takes_image: bool) -> Result<Value, Err
     Ok(json!({ "activate": import_icon_action() }))
 }
 
-/// `nodeReadOf(action)`: a written action as a read gives it. A submit's
-/// payload is the one shape a form plugin never writes here: it is read as
-/// it was written.
-fn node_read_of(action: &Value) -> Value {
-    let kind = str_of(action, "type").unwrap_or("");
-    let subtype = match kind {
-        "javascript" => "JavaScript",
-        "goto" => "GoTo",
-        "uri" => "URI",
-        "named" => "Named",
-        "hide" => "Hide",
-        "reset-form" => "ResetForm",
-        "submit-form" => "SubmitForm",
-        _ => "",
-    };
-    let member = |key: &str| get(action, key).cloned().unwrap_or(Value::Null);
-    let mut node = Map::new();
-    node.insert("type".into(), json!(kind));
-    match kind {
-        "javascript" => {
-            node.insert("script".into(), member("script"));
-        }
-        "goto" => {
-            node.insert("destination".into(), member("destination"));
-        }
-        "uri" => {
-            node.insert("uri".into(), member("uri"));
-            node.insert("isMap".into(), json!(false));
-        }
-        "named" => {
-            node.insert("name".into(), member("name"));
-        }
-        "hide" => {
-            node.insert("targets".into(), member("targets"));
-            node.insert("hide".into(), member("hide"));
-        }
-        "reset-form" => {
-            node.insert("fields".into(), member("fields"));
-            node.insert("exclude".into(), member("exclude"));
-        }
-        _ => {
-            for (key, value) in action.as_object().into_iter().flatten() {
-                if key != "type" && key != "next" {
-                    node.insert(key.clone(), value.clone());
-                }
-            }
-        }
-    }
-    node.insert("subtype".into(), json!(subtype));
-    node.insert(
-        "next".into(),
-        Value::Array(items(action, "next").iter().map(node_read_of).collect()),
-    );
-    Value::Object(node)
-}
-
-/// `widgetActionsAfter(current, patch)`: a widget's actions after a write of
-/// `patch`, as a read gives them. An action sets its event's tree, `null`
-/// removes it, an event left out keeps what the widget has, a read's own
-/// tree is never written; `null` when no event is left.
-pub fn widget_actions_after(current: Option<&Value>, patch: &Value) -> Value {
-    if patch.is_null() {
-        return Value::Null;
-    }
-    let mut after = current.and_then(Value::as_object).cloned().unwrap_or_default();
-    let mut changed = false;
-    for event in copy::WIDGET_ACTION_EVENTS {
-        let Some(written) = get(patch, event).filter(|w| !epdf_kernel::is_undefined(w)) else {
-            continue;
-        };
-        if written.is_null() {
-            if after.shift_remove(event).is_some() {
-                changed = true;
-            }
-        } else if get(written, "root").is_none() {
-            after.insert(
-                event.into(),
-                json!({ "root": node_read_of(written), "incomplete": false, "warnings": [] }),
-            );
-            changed = true;
-        }
-    }
-    let result = if changed {
-        after
-    } else {
-        current.and_then(Value::as_object).cloned().unwrap_or_default()
-    };
-    if result.is_empty() { Value::Null } else { Value::Object(result) }
-}
+/// `widgetActionsAfter(current, patch)`, annotation-core's.
+pub use epdf_annotation_core::engine::text::widget_actions_after;
 
 /// `withTakesImage(current, takesImage)`: a push button after a
 /// `takesImage` write: the fact, and each widget's press as the write

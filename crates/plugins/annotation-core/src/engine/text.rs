@@ -201,3 +201,116 @@ pub fn action_tree_of(target: &Object) -> Value {
         ("warnings", Value::Array(Vec::new())),
     ]))
 }
+
+/// `WIDGET_ACTION_EVENTS`: every event a widget's actions run on.
+const WIDGET_ACTION_EVENTS: [&str; 11] = [
+    "activate",
+    "cursorEnter",
+    "cursorExit",
+    "mouseDown",
+    "mouseUp",
+    "focus",
+    "blur",
+    "pageOpen",
+    "pageClose",
+    "pageVisible",
+    "pageInvisible",
+];
+
+/// `nodeReadOf(action)`: a written action as a read gives it. A submit's
+/// payload is the one shape a form plugin never writes here: it is read as
+/// it was written.
+pub fn node_read_of(action: &Value) -> Value {
+    let kind = action.get("type").and_then(Value::as_str).unwrap_or("");
+    let subtype = match kind {
+        "javascript" => "JavaScript",
+        "goto" => "GoTo",
+        "uri" => "URI",
+        "named" => "Named",
+        "hide" => "Hide",
+        "reset-form" => "ResetForm",
+        "submit-form" => "SubmitForm",
+        _ => "",
+    };
+    let member = |key: &str| action.get(key).cloned().unwrap_or(Value::Null);
+    let mut node = serde_json::Map::new();
+    node.insert("type".into(), serde_json::json!(kind));
+    match kind {
+        "javascript" => {
+            node.insert("script".into(), member("script"));
+        }
+        "goto" => {
+            node.insert("destination".into(), member("destination"));
+        }
+        "uri" => {
+            node.insert("uri".into(), member("uri"));
+            node.insert("isMap".into(), serde_json::json!(false));
+        }
+        "named" => {
+            node.insert("name".into(), member("name"));
+        }
+        "hide" => {
+            node.insert("targets".into(), member("targets"));
+            node.insert("hide".into(), member("hide"));
+        }
+        "reset-form" => {
+            node.insert("fields".into(), member("fields"));
+            node.insert("exclude".into(), member("exclude"));
+        }
+        _ => {
+            for (key, value) in action.as_object().into_iter().flatten() {
+                if key != "type" && key != "next" {
+                    node.insert(key.clone(), value.clone());
+                }
+            }
+        }
+    }
+    node.insert("subtype".into(), serde_json::json!(subtype));
+    node.insert(
+        "next".into(),
+        Value::Array(
+            action
+                .get("next")
+                .and_then(Value::as_array)
+                .map_or(&[][..], Vec::as_slice)
+                .iter()
+                .map(node_read_of)
+                .collect(),
+        ),
+    );
+    Value::Object(node)
+}
+
+/// `widgetActionsAfter(current, patch)`: a widget's actions after a write of
+/// `patch`, as a read gives them. An action sets its event's tree, `null`
+/// removes it, an event left out keeps what the widget has, a read's own
+/// tree is never written; `null` when no event is left.
+pub fn widget_actions_after(current: Option<&Value>, patch: &Value) -> Value {
+    if patch.is_null() {
+        return Value::Null;
+    }
+    let mut after = current.and_then(Value::as_object).cloned().unwrap_or_default();
+    let mut changed = false;
+    for event in WIDGET_ACTION_EVENTS {
+        let Some(written) = patch.get(event).filter(|w| !epdf_kernel::is_undefined(w)) else {
+            continue;
+        };
+        if written.is_null() {
+            if after.shift_remove(event).is_some() {
+                changed = true;
+            }
+        } else if written.get("root").is_none() {
+            after.insert(
+                event.into(),
+                serde_json::json!({ "root": node_read_of(written), "incomplete": false, "warnings": [] }),
+            );
+            changed = true;
+        }
+    }
+    let result = if changed {
+        after
+    } else {
+        current.and_then(Value::as_object).cloned().unwrap_or_default()
+    };
+    if result.is_empty() { Value::Null } else { Value::Object(result) }
+}

@@ -305,7 +305,7 @@ pub fn formats_equal(left: &Value, right: &Value) -> bool {
 /// `scriptTreeOf(script)`: one JavaScript action, as a read gives it.
 fn script_tree_of(script: String) -> Value {
     json!({
-        "root": { "type": "javascript", "subtype": "JavaScript", "script": script, "next": [] },
+        "root": { "type": "javascript", "script": script, "subtype": "JavaScript", "next": [] },
         "incomplete": false,
         "warnings": [],
     })
