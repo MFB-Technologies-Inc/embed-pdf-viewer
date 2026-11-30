@@ -292,7 +292,7 @@ pub fn widget_actions_after(current: Option<&Value>, patch: &Value) -> Value {
     let mut after = current.and_then(Value::as_object).cloned().unwrap_or_default();
     let mut changed = false;
     for event in WIDGET_ACTION_EVENTS {
-        let Some(written) = patch.get(event).filter(|w| !epdf_kernel::is_undefined(w)) else {
+        let Some(written) = patch.get(event).filter(|w| !json::undefined(Some(w))) else {
             continue;
         };
         if written.is_null() {
