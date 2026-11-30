@@ -7,7 +7,7 @@ links the job's own record for the rest.
 
 Targets: upstream viewer `ed064e0c867e7688234ad36c0350377544ef93f9`, upstream runtime
 `aa59ce554aab55879b728dbb86714e13e5cb327f`. The ledger is
-[`multiplatform-upstream-catchup-2026-11-12.md`](../../../multiplatform-upstream-catchup-2026-11-12.md).
+[`multiplatform-upstream-catchup-2026-11-12.md`](../upstream-catchup-plans/multiplatform-upstream-catchup-2026-11-12.md).
 
 ## NEW DIVERGENCE
 

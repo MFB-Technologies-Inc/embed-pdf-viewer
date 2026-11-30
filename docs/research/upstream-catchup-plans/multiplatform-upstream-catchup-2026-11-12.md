@@ -56,7 +56,7 @@ The container layout and the PDFium libraries are in the CU-C1 report.
 `catchup/2026-11-12-runtime` at `17d8073d4` merges upstream runtime `aa59ce554` into `3c6e02297`
 with no conflicts. Upstream adds 5 `EPDF*` exports (the raw viewport API) and removes none.
 linux-arm64 PDFium comes from upstream's `runtime-aa59ce554` release; `wasm32-eh` was built from
-`17d8073d4`. See [`reports/CU-C1.md`](docs/research/upstream-catchup-2026-11-12/reports/CU-C1.md).
+`17d8073d4`. See [`reports/CU-C1.md`](../upstream-catchup-2026-11-12/reports/CU-C1.md).
 
 ### Impl (CU-C2)
 
@@ -76,7 +76,7 @@ vector group is byte-identical to impl's committed vectors (two runs). `wire:che
 
 As in the earlier catch-ups (manager decision D-03), impl's Rust stays red on vector shape and the
 port happens on plugins. Report, decisions and the grouped failure list:
-[`reports/CU-C2.md`](docs/research/upstream-catchup-2026-11-12/reports/CU-C2.md).
+[`reports/CU-C2.md`](../upstream-catchup-2026-11-12/reports/CU-C2.md).
 
 ### Plugins (CU-C3)
 
@@ -99,7 +99,7 @@ once-per-change command derivations (`7af98f4df`). `3b8cf99eb` regenerates every
 
 The failures by crate and cause, the coverage gaps in upstream's new code, and the new engine
 behaviour that still needs engine cases (CU-C4) are in
-[`reports/CU-C3.md`](docs/research/upstream-catchup-2026-11-12/reports/CU-C3.md). The port jobs
+[`reports/CU-C3.md`](../upstream-catchup-2026-11-12/reports/CU-C3.md). The port jobs
 CU-C4 to CU-C6 start from this branch.
 
 ### Port (CU-C4 to CU-C6)
@@ -108,9 +108,9 @@ Three jobs ported upstream `074a190c9..ed064e0c8` from CU-C3's tip, each on its 
 
 | Job | Branch tip | Result |
 |---|---|---|
-| CU-C4 | `4fffe696b` | New engine group `changes` (41 kinds, viewports, scale, rename, widget rename, annotation and form copy) and the `epdf-engine`/`pdfium` port that replays it. [Report](docs/research/upstream-catchup-2026-11-12/reports/CU-C4.md) |
-| CU-C5 | `756b8cf16` | Annotation, form, measurement, stamp and signature crates, annotation and form-field duplicate, four kernel changes. Evidence 679 of 679. [Report](docs/research/upstream-catchup-2026-11-12/reports/CU-C5.md) |
-| CU-C6 | `063eb2285` | Kernel, stage (wheel, scroll chaining, coasting) and the remaining plugins; CU-C5's kernel commits taken as cherry-picks. [Report](docs/research/upstream-catchup-2026-11-12/reports/CU-C6.md) |
+| CU-C4 | `4fffe696b` | New engine group `changes` (41 kinds, viewports, scale, rename, widget rename, annotation and form copy) and the `epdf-engine`/`pdfium` port that replays it. [Report](../upstream-catchup-2026-11-12/reports/CU-C4.md) |
+| CU-C5 | `756b8cf16` | Annotation, form, measurement, stamp and signature crates, annotation and form-field duplicate, four kernel changes. Evidence 679 of 679. [Report](../upstream-catchup-2026-11-12/reports/CU-C5.md) |
+| CU-C6 | `063eb2285` | Kernel, stage (wheel, scroll chaining, coasting) and the remaining plugins; CU-C5's kernel commits taken as cherry-picks. [Report](../upstream-catchup-2026-11-12/reports/CU-C6.md) |
 
 None made a NEW DIVERGENCE or changed `packages/**`.
 
@@ -121,9 +121,9 @@ conflicted, and it was regenerated. CU-C7 then fixed the one cargo failure and t
 failures the merge exposed, matched upstream for `labelParams` that aren't finite, added a commands
 case for the translated refusal sentences, fixed the payload script to use emsdk 4's own toolchain,
 built the Rust-core `wasm32` payload and ran `core-wasm`, `epdf-web` and the `platforms/` wrappers
-against the starting plugins tip. [Report](docs/research/upstream-catchup-2026-11-12/reports/CU-C7.md).
+against the starting plugins tip. [Report](../upstream-catchup-2026-11-12/reports/CU-C7.md).
 Every decision of the catch-up, NEW DIVERGENCE first (there are none), is in
-[`decisions.md`](docs/research/upstream-catchup-2026-11-12/decisions.md).
+[`decisions.md`](../upstream-catchup-2026-11-12/decisions.md).
 
 ## Final state
 
