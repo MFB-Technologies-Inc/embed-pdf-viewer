@@ -24,6 +24,8 @@
  * | `picture-buttons.json` | a push button's picture and a widget's layout: reads, writes, refusals, undo, rights, new places, copies (7d5691a5a, bfbaac1f2, #1165) |
  * | `field-placeholder.json` | a field's placeholder: reads, writes, refusals, fills, undo, `expect`, copies, rights (#1173) |
  * | `field-locks.json` | a field a signed signature locked: `lockedBy` on a read, a fill refused (#1168, #1180) |
+ * | `image-fields.json` | a push button's `takesImage`: reads, writes, refusals, rights, new places, undo, `expect`, copies (#1177) |
+ * | `form-prediction.json` | every test of `runFormPredictionConformance.ts` as the worker saw it, one fresh document each (#1177) |
  *
  * # What is recorded
  *
@@ -95,6 +97,16 @@ import {
 import { FIELD_GROUPS_PDF } from '../../../packages/engine/core/src/conformance/runFieldGroupsConformance';
 import { FIELD_LOCKS_PDF } from '../../../packages/engine/core/src/conformance/runFieldLocksConformance';
 import {
+  IMAGE_FIELD_PDF,
+  IMAGE_FIELD_SIGNED_PDF,
+  IMAGE_FIELD_TOKENS,
+} from '../../../packages/engine/core/src/conformance/runImageFieldConformance';
+import { PREDICTION_FIXTURE_PDF } from '../../../packages/engine/core/src/conformance/runAnnotationPredictionConformance';
+import { runFormPredictionConformance } from '../../../packages/engine/core/src/conformance/runFormPredictionConformance';
+import type { ConformanceTestRunner } from '../../../packages/engine/core/src/conformance/runMetadataConformance';
+import type { Engine } from '../../../packages/engine/core/src/engine/Engine';
+import { isDeepStrictEqual } from 'node:util';
+import {
   FIELD_PLACEHOLDER_PDF,
   FIELD_PLACEHOLDER_SIGNED_PDF,
   FIELD_PLACEHOLDER_TOKENS,
@@ -148,6 +160,8 @@ type Step =
       /** The first widget of field `widgetOf`, found by a `forms.list` the step records too. */
       readonly call: 'forms.updateWidget';
       readonly widgetOf: string;
+      /** Which of its widgets, when not the first. */
+      readonly widgetAt?: number;
       /** `'$rect'` for a member stands for the widget's `rect` as the list reads it. */
       readonly patch: Record<string, unknown>;
       readonly opId: string;
@@ -169,6 +183,8 @@ type Step =
       readonly call: 'forms.copy';
       readonly fields: readonly unknown[];
       readonly opId: string;
+      /** The widgets to copy, when not every widget of the fields. */
+      readonly widgets?: readonly unknown[];
       readonly offset?: { readonly x: number; readonly y: number };
       readonly values?: boolean;
     };
@@ -754,7 +770,7 @@ async function callStep(doc: Awaited<ReturnType<LocalEngine['open']>>, group: Gr
       return forms.update!(step.field, step.patch, options);
     case 'forms.updateWidget': {
       const { fields, widgets } = await doc.forms.list();
-      const ref = fields.find((f) => f.name === step.widgetOf)!.widgets[0]!.ref!;
+      const ref = fields.find((f) => f.name === step.widgetOf)!.widgets[step.widgetAt ?? 0]!.ref!;
       const row = widgets.find((w) => JSON.stringify(w.ref) === JSON.stringify(ref))!;
       const patch = Object.fromEntries(
         Object.entries(step.patch).map(([key, value]) => [key, value === '$rect' ? row.rect : value]),
@@ -772,6 +788,7 @@ async function callStep(doc: Awaited<ReturnType<LocalEngine['open']>>, group: Gr
         ...options,
         ...(step.offset ? { offset: step.offset } : {}),
         ...(step.values === undefined ? {} : { values: step.values }),
+        ...(step.widgets === undefined ? {} : { widgets: step.widgets }),
       });
   }
 }
@@ -2034,6 +2051,397 @@ const PICTURE_BUTTON_CASES: readonly Case[] = [
   },
 ];
 
+/** `IMAGE_FIELD_TOKENS`, as a case opens with them. */
+const IF: Record<keyof typeof IMAGE_FIELD_TOKENS, Open> = {
+  everything: { scope: IMAGE_FIELD_TOKENS.everything, identity: {} },
+  designer: { scope: IMAGE_FIELD_TOKENS.designer, identity: {} },
+  filler: { scope: IMAGE_FIELD_TOKENS.filler, identity: {} },
+  reader: { scope: IMAGE_FIELD_TOKENS.reader, identity: {} },
+};
+/** A free box in the right column of `IMAGE_FIELD_PDF`, as the runner places one. */
+const ifBox = (row: number) => ({ x: 300, y: 40 + row * 40, width: 90, height: 30 });
+/** A new image field with a widget per row given, icon only (the runner's `imageField`). */
+const imageField = (opId: string, name: string, rows: readonly number[]): Step =>
+  create(opId, {
+    kind: 'pushbutton',
+    name,
+    takesImage: true,
+    widgets: rows.map((row) => ({ page: toPageRef(3), box: ifBox(row), layout: 'image' })),
+  });
+const IF_NEXT_PAGE = { type: 'named', name: 'NextPage' } as const;
+const IF_IMPORT = { type: 'javascript', script: 'event.target.buttonImportIcon();' } as const;
+/** `IMAGE_FIELD_PDF`'s fields, by object number: the first is 7 (`FIRST_FIELD`), and kids follow their field. */
+const IF_MIXED_FIRST_WIDGET = 18;
+
+/**
+ * `runImageFieldConformance.ts`: the tests one session runs, on
+ * `IMAGE_FIELD_PDF` (#1177). What a saved file holds, an export carried
+ * into another document, and the signed page are
+ * `crates/epdf-engine/tests/image_fields.rs`'s; it opens the signed page and
+ * the blank one from `fixtures`.
+ */
+const IMAGE_FIELD_CASES: readonly Case[] = [
+  {
+    name: 'a-push-button-reads-the-fact-from-its-widgets-press',
+    covers:
+      "Each push button reads takesImage from its widgets' press, as Acrobat decides it; a logo holds an image and takes none; another kind has no such fact.",
+    open: IF.reader,
+    steps: [FORMS_LIST],
+  },
+  {
+    name: 'a-create-writes-the-script-on-every-widget',
+    covers: 'A create with takesImage writes the script as each widget\'s activation action; left out or false, a button has no press.',
+    open: IF.designer,
+    steps: [
+      imageField('if:c1', 'photo', [0, 1]),
+      create('if:c2', { kind: 'pushbutton', name: 'plain_1', widgets: [{ page: toPageRef(3), box: ifBox(2), layout: 'image' }] }),
+      create('if:c3', {
+        kind: 'pushbutton',
+        name: 'plain_2',
+        takesImage: false,
+        widgets: [{ page: toPageRef(3), box: ifBox(2), layout: 'image' }],
+      }),
+      FORMS_LIST,
+    ],
+  },
+  {
+    name: 'an-update-makes-a-button-an-image-field',
+    covers:
+      'true makes a button an image field and leaves a logo its picture; a field that is one keeps its press where it is; other events stay; a widget without the script gets it; a write that leaves it out keeps it.',
+    open: IF.designer,
+    steps: [
+      update('if:u1', 'plain_button', { takesImage: true }),
+      update('if:u2', 'logo', { takesImage: true }),
+      update('if:u3', 'on_mouse_up', { takesImage: true }),
+      update('if:u4', 'other_events', { takesImage: true }),
+      update('if:u5', 'mixed_boxes', { takesImage: true }),
+      update('if:u6', 'plain_button', { required: true }),
+      FORMS_LIST,
+    ],
+  },
+  {
+    name: 'false-takes-the-script-off-where-the-press-is-exactly-it',
+    covers:
+      "false takes the script off where the press is exactly it, leaves a widget's other events, and leaves any other press: another action, the script and more, the script on both events.",
+    open: IF.designer,
+    steps: [
+      ...['Image10_af_image', 'on_mouse_up', 'spaced_script', 'two_boxes', 'other_events'].map((name, at) =>
+        update(`if:f${at}`, name, { takesImage: false }),
+      ),
+      ...['submit_icon', 'other_script', 'more_statements', 'chained', 'both_events', 'mixed_boxes'].map(
+        (name, at) => update(`if:g${at}`, name, { takesImage: false }),
+      ),
+      FORMS_LIST,
+    ],
+  },
+  {
+    name: 'it-follows-the-image',
+    covers: 'An image field made a button keeps the picture it holds.',
+    open: IF.designer,
+    steps: [update('if:i1', 'logo', { takesImage: true }), update('if:i2', 'logo', { takesImage: false }), FORMS_LIST],
+  },
+  {
+    name: 'true-is-refused-while-a-press-runs-another-action',
+    covers:
+      "true is refused while a widget's press runs another action, by update and as a change; one widget in the way refuses the whole write; with the action gone, it is free.",
+    open: IF.everything,
+    steps: [
+      ...['submit_icon', 'other_script', 'more_statements', 'chained', 'both_events'].flatMap((name, at) => [
+        update(`if:r${at}a`, name, { takesImage: true }),
+        applyUpdate(`if:r${at}b`, name, { takesImage: true }),
+      ]),
+      create('if:r5', {
+        kind: 'pushbutton',
+        name: 'half',
+        widgets: [
+          { page: toPageRef(3), box: ifBox(0), layout: 'image' },
+          { page: toPageRef(3), box: ifBox(1), layout: 'image', actions: { activate: IF_NEXT_PAGE } },
+        ],
+      }),
+      update('if:r6', 'half', { takesImage: true }),
+      FORMS_LIST,
+      { call: 'forms.updateWidget', widgetOf: 'half', widgetAt: 1, patch: { actions: { activate: null } }, opId: 'if:r7' },
+      update('if:r8', 'half', { takesImage: true }),
+      FORMS_LIST,
+    ],
+  },
+  {
+    name: 'a-button-with-no-widget-has-nowhere-to-keep-it',
+    covers: 'A button with no widget refuses true and takes false; placed, it can be one; a create of one with none is refused.',
+    open: IF.designer,
+    steps: [
+      create('if:w1', { kind: 'pushbutton', name: 'no_box' }),
+      update('if:w2', 'no_box', { takesImage: true }),
+      update('if:w3', 'no_box', { takesImage: false }),
+      { call: 'forms.addWidget', field: fqn('no_box'), placement: { page: toPageRef(3), box: ifBox(0), layout: 'image' }, opId: 'if:w4' },
+      update('if:w5', 'no_box', { takesImage: true }),
+      create('if:w6', { kind: 'pushbutton', name: 'never_made', takesImage: true }),
+      FORMS_LIST,
+    ],
+  },
+  {
+    name: 'one-write-has-one-author-for-each-press',
+    covers: 'The fact beside a press action of a placement is refused, true or false; another event of the widget goes beside it.',
+    open: IF.everything,
+    steps: [
+      ...[true, false].flatMap((takesImage) =>
+        [{ activate: IF_NEXT_PAGE }, { mouseUp: IF_NEXT_PAGE }, { activate: null }, { activate: IF_IMPORT }].map(
+          (actions, at): Step =>
+            create(`if:a${takesImage ? 't' : 'f'}${at}`, {
+              kind: 'pushbutton',
+              name: 'never_made',
+              takesImage,
+              widgets: [{ page: toPageRef(3), box: ifBox(0), layout: 'image', actions }],
+            }),
+        ),
+      ),
+      create('if:a9', {
+        kind: 'pushbutton',
+        name: 'with_focus',
+        takesImage: true,
+        widgets: [{ page: toPageRef(3), box: ifBox(0), layout: 'image', actions: { focus: IF_NEXT_PAGE } }],
+      }),
+      FORMS_LIST,
+    ],
+  },
+  {
+    name: 'it-goes-on-a-push-button-only-as-true-or-false',
+    covers: 'The fact on another kind is refused by update, as a change and on create; a value that is not true or false is refused.',
+    open: IF.everything,
+    steps: [
+      ...[true, false].flatMap((takesImage, at): Step[] => [
+        update(`if:k${at}a`, 'text_field', { takesImage }),
+        applyUpdate(`if:k${at}b`, 'text_field', { takesImage }),
+        create(`if:k${at}c`, { kind: 'text', name: 'never_made', takesImage }),
+      ]),
+      ...['yes', 1, null, {}].map((takesImage, at) => update(`if:v${at}`, 'plain_button', { takesImage })),
+      FORMS_LIST,
+    ],
+  },
+  {
+    name: 'it-takes-form-design-and-no-right-to-write-scripts',
+    covers: 'Form design writes the fact without the right to write scripts; the same script written as an action is a script.',
+    open: IF.designer,
+    steps: [
+      imageField('if:d1', 'photo', [0]),
+      create('if:d2', {
+        kind: 'pushbutton',
+        name: 'never_made',
+        widgets: [{ page: toPageRef(3), box: ifBox(1), actions: { activate: IF_IMPORT } }],
+      }),
+      FORMS_LIST,
+    ],
+  },
+  {
+    name: 'a-filler-writes-no-fact',
+    covers: 'The fact is form design: a filler is refused it both ways and as a change.',
+    open: IF.filler,
+    steps: [
+      update('if:d3', 'plain_button', { takesImage: true }),
+      update('if:d4', 'Image10_af_image', { takesImage: false }),
+      applyUpdate('if:d5', 'plain_button', { takesImage: true }),
+      FORMS_LIST,
+    ],
+  },
+  {
+    name: 'a-widget-added-to-an-image-field-gets-the-script',
+    covers: "A widget added to an image field gets the script, to a button none; one that names a press of its own keeps it and the field is a button.",
+    open: IF.designer,
+    steps: [
+      { call: 'forms.addWidget', field: fqn('Image10_af_image'), placement: { page: toPageRef(3), box: ifBox(0), layout: 'image' }, opId: 'if:n1' },
+      { call: 'forms.addWidget', field: fqn('logo'), placement: { page: toPageRef(3), box: ifBox(1) }, opId: 'if:n2' },
+      {
+        call: 'forms.addWidget',
+        field: fqn('on_mouse_up'),
+        placement: { page: toPageRef(3), box: ifBox(2), actions: { activate: IF_NEXT_PAGE } },
+        opId: 'if:n3',
+      },
+      FORMS_LIST,
+    ],
+  },
+  {
+    name: 'it-is-one-change-an-undo-takes-the-script-off-again',
+    covers:
+      'One forms.updated; the undo takes the script off where the update wrote it and its undo puts it back; taking it off undone puts it back where it was; a create and an added widget undone.',
+    open: IF.designer,
+    steps: [
+      apply('fact-1', { ops: [{ type: 'forms.update', field: fqn('mixed_boxes'), patch: { takesImage: true } }] }),
+      undo('if:o1', 'fact-1'),
+      FORMS_LIST,
+      undo('if:o2', 'if:o1'),
+      FORMS_LIST,
+      update('fact-2', 'on_mouse_up', { takesImage: false }),
+      undo('if:o3', 'fact-2'),
+      apply('fact-3', {
+        ops: [
+          {
+            type: 'forms.create',
+            draft: { kind: 'pushbutton', name: 'photo', takesImage: true, widgets: [{ page: toPageRef(3), box: ifBox(0), layout: 'image' }] },
+          },
+        ],
+      }),
+      undo('if:o4', 'fact-3'),
+      { call: 'forms.addWidget', field: fqn('Image10_af_image'), placement: { page: toPageRef(3), box: ifBox(1), layout: 'image' }, opId: 'fact-4' },
+      undo('if:o5', 'fact-4'),
+      FORMS_LIST,
+    ],
+  },
+  {
+    name: 'an-update-expects-the-fact-and-an-undo-that-cannot-hold-leaves-it',
+    covers:
+      "An update that expects takesImage applies only to a field that has it; made a button, then given another press, the undo leaves the fact alone.",
+    open: IF.everything,
+    steps: [
+      applyUpdate('if:e1', 'plain_button', { required: true }, { takesImage: true }),
+      applyUpdate('if:e2', 'plain_button', { required: true }, { takesImage: false }),
+      update('off', 'Image10_af_image', { takesImage: false }),
+      { call: 'forms.updateWidget', widgetOf: 'Image10_af_image', patch: { actions: { activate: IF_NEXT_PAGE } }, opId: 'if:e3' },
+      undo('if:e4', 'off'),
+      FORMS_LIST,
+    ],
+  },
+  ...(['designer', 'everything'] as const).map(
+    (token): Case => ({
+      name: `a-copy-is-an-image-field-too-${token}`,
+      covers: `A copy of an image field is one, with the ${token === 'designer' ? 'designer\'s' : 'whole'} scope; a logo's copy is a button.`,
+      open: IF[token],
+      steps: [
+        { call: 'forms.copy', fields: [fqn('Image10_af_image'), fqn('on_mouse_up')], offset: { x: 260, y: 0 }, opId: 'if:p1' },
+        { call: 'forms.copy', fields: [fqn('logo')], offset: { x: 260, y: 0 }, opId: 'if:p2' },
+        FORMS_LIST,
+      ],
+    }),
+  ),
+  {
+    name: 'a-copy-without-the-right-leaves-a-script-that-is-no-fact',
+    covers:
+      'Without the right to write scripts, a script that is not the fact is left out and listed; one widget of a button, copied alone, is what that widget makes it.',
+    open: IF.designer,
+    steps: [
+      { call: 'forms.copy', fields: [fqn('more_statements'), fqn('mixed_boxes')], offset: { x: 260, y: 0 }, opId: 'if:q1' },
+      {
+        call: 'forms.copy',
+        fields: [fqn('mixed_boxes')],
+        widgets: [annot(IF_MIXED_FIRST_WIDGET)],
+        offset: { x: 260, y: 40 },
+        opId: 'if:q2',
+      },
+      FORMS_LIST,
+    ],
+  },
+];
+
+/** `BLANK_PDF` of `runImageFieldConformance.ts`: a page with no form, where a bundle is imported. */
+const IMAGE_FIELD_BLANK_PDF = pdfOf([
+  '<< /Type /Catalog /Pages 2 0 R >>',
+  '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+  '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << >> >>',
+  '<< /Length 0 >>\nstream\n\nendstream',
+]);
+
+// --- `runFormPredictionConformance.ts`, recorded -----------------------------
+
+/** A runner test's name as a case name. */
+const caseNameOf = (test: string) =>
+  test
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '');
+
+/**
+ * Every test of `runFormPredictionConformance.ts`, as the worker saw it
+ * (#1177). The runner itself runs, its assertions included, so a
+ * prediction that disagrees with the TypeScript engine stops the
+ * generator; each test gets a document of its own (the runner's
+ * `beforeAll` runs before each, its `afterAll` after), and what crossed the
+ * worker boundary while it ran is its one step. The Rust runner replays it:
+ * what the Rust engine answers to the writes and reads a prediction is held
+ * to.
+ */
+/** A UUID of version 4: the op id the forms service makes up for a write that names none. */
+const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+
+/**
+ * `exchanges` with each op id the forms service made up, in its requests and
+ * in the answers that name it, as `pred-op-<n>` in the order they first
+ * appear: the runner names none, and the vector must be the same on every
+ * run.
+ */
+function withFixedOpIds(exchanges: Exchange[]): Exchange[] {
+  const fixed = new Map<string, string>();
+  const walk = (value: unknown): unknown => {
+    if (typeof value === 'string' && UUID_V4.test(value)) {
+      if (!fixed.has(value)) fixed.set(value, `pred-op-${fixed.size + 1}`);
+      return fixed.get(value);
+    }
+    if (Array.isArray(value)) return value.map(walk);
+    if (value === null || typeof value !== 'object') return value;
+    return Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, walk(entry)]));
+  };
+  return exchanges.map((exchange) => walk(exchange) as Exchange);
+}
+
+async function recordFormPrediction(): Promise<unknown[]> {
+  const tests: { name: string; body: () => void | Promise<void> }[] = [];
+  let before: (() => void | Promise<void>) | undefined;
+  let after: (() => void | Promise<void>) | undefined;
+  const fail = (message: string) => {
+    throw new Error(`form prediction: ${message}`);
+  };
+  const json = (value: unknown) => JSON.parse(JSON.stringify(value ?? null)) as unknown;
+  const expect = ((actual: unknown) => ({
+    toBe: (expected: unknown) => {
+      if (!Object.is(actual, expected)) fail(`${JSON.stringify(actual)} is not ${JSON.stringify(expected)}`);
+    },
+    toEqual: (expected: unknown) => {
+      if (!isDeepStrictEqual(json(actual), json(expected))) {
+        fail(`${JSON.stringify(actual)} does not equal ${JSON.stringify(expected)}`);
+      }
+    },
+  })) as unknown as ConformanceTestRunner['expect'];
+  const runner: ConformanceTestRunner = {
+    describe: (_name, body) => body(),
+    test: (name, body) => void tests.push({ name, body }),
+    beforeAll: (body) => void (before = body),
+    afterAll: (body) => void (after = body),
+    expect,
+  };
+  let take: () => Exchange[] = () => [];
+  runFormPredictionConformance(runner, {
+    label: 'recorded',
+    makeEngine: () => {
+      const recording = recordingEngine();
+      take = recording.take;
+      // The main thread's engine, whose handles are the core's by another declaration.
+      return recording.engine as unknown as Engine;
+    },
+    open: (engine) =>
+      engine.open(
+        { kind: 'bytes', id: 'form-prediction', bytes: PREDICTION_FIXTURE_PDF.slice() },
+        { scope: ['*'] },
+      ),
+  });
+  const cases: unknown[] = [];
+  const names = new Set<string>();
+  for (const test of tests) {
+    const name = caseNameOf(test.name);
+    if (names.has(name)) throw new Error(`form-prediction.json: duplicate case ${name}`);
+    names.add(name);
+    await before!();
+    // The open and the runner's own page list are the Rust runner's to do.
+    take();
+    try {
+      await test.body();
+    } catch (error) {
+      throw new Error(`form prediction: ${test.name}: ${error instanceof Error ? error.message : String(error)}`);
+    }
+    const exchanges = withFixedOpIds(take());
+    await after!();
+    cases.push({ name, covers: test.name, steps: [{ exchanges }] });
+  }
+  return cases;
+}
+
 const CATCHUP_GROUPS: readonly Group[] = [
   {
     file: 'field-purpose-format.json',
@@ -2088,7 +2496,23 @@ const CATCHUP_GROUPS: readonly Group[] = [
     fixture: { name: 'FIELD_LOCKS_PDF', bytes: FIELD_LOCKS_PDF },
     cases: FIELD_LOCK_CASES,
   },
+  {
+    file: 'image-fields.json',
+    kind: 'forms.imageFields',
+    fixture: { name: 'IMAGE_FIELD_PDF', bytes: IMAGE_FIELD_PDF },
+    // The signed page and the blank one `crates/epdf-engine/tests/image_fields.rs` opens.
+    fixtures: { signed: IMAGE_FIELD_SIGNED_PDF, blank: IMAGE_FIELD_BLANK_PDF },
+    cases: IMAGE_FIELD_CASES,
+  },
 ];
+
+/** The group `recordFormPrediction` fills: its cases are the runner's tests. */
+const FORM_PREDICTION_GROUP: Group = {
+  file: 'form-prediction.json',
+  kind: 'forms.prediction',
+  fixture: { name: 'PREDICTION_FIXTURE_PDF', bytes: PREDICTION_FIXTURE_PDF },
+  cases: [],
+};
 
 // --- Change kinds -----------------------------------------------------------
 
@@ -2183,6 +2607,9 @@ async function main(): Promise<void> {
     for (const entry of group.cases) cases.push(await runCase(group, entry));
     differs = (await emit(group.file, serialize(group, cases), check)) || differs;
   }
+  differs =
+    (await emit(FORM_PREDICTION_GROUP.file, serialize(FORM_PREDICTION_GROUP, await recordFormPrediction()), check)) ||
+    differs;
   differs = (await emit('kinds.json', `${JSON.stringify(kindsVector(), null, 2)}\n`, check)) || differs;
   if (differs) {
     process.stderr.write(

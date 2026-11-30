@@ -41,13 +41,17 @@ use crate::features::forms::format::{
 use pdfium::{CreatableFieldFamily, Document};
 
 use super::assignment::{FieldAssignment, assignment_after, draft_assignment};
-use super::placeholder::checked_placeholder;
 use super::calculation::{
     OrderChange, read_calculation_order, same_order, write_calculation_order,
 };
+use super::placeholder::checked_placeholder;
 use super::snapshot::{
     FormFieldDto, FormFieldFamily, FormFieldKind, FormFieldOption, FormFieldRef, FormValueEntry,
     FormWidgetRef, KEY_FOR_ANYONE, read_for_anyone_entry,
+};
+use super::takes_image::{
+    assert_takes_image_draft, assert_takes_image_read, image_field_widget_actions, press_write_of,
+    takes_image_write_of,
 };
 use super::write::{FormMutator, load_model, read_at, read_field_back, resolve};
 use crate::access::OwnedDocument;
@@ -263,6 +267,12 @@ pub struct FormFieldDraft<C: Coordinates = PdfCoordinates> {
     /// [`format_write_of`]. Left out or `null`, the field has none.
     #[serde(default, skip_serializing_if = "Patch::is_keep")]
     pub format: Patch<Value>,
+    /// A push button's: make it an image field (#1177), as sent: checked by
+    /// [`takes_image_write_of`]. The engine writes Acrobat's import-icon
+    /// script as each widget's activation action, so it takes no
+    /// `doc.forms.script`.
+    #[serde(default, skip_serializing_if = "Patch::is_keep")]
+    pub takes_image: Patch<Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub actions: Option<FieldActionsPatch>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -330,6 +340,12 @@ pub struct FormFieldPatch {
     /// format and keystroke scripts.
     #[serde(skip_serializing_if = "Patch::is_keep")]
     pub format: Patch<Value>,
+    /// A push button's: whether it is an image field (#1177), as sent:
+    /// checked by [`takes_image_write_of`]. `true` writes the import-icon
+    /// script on each widget whose press is free, `false` takes it off each
+    /// widget whose press is exactly it.
+    #[serde(skip_serializing_if = "Patch::is_keep")]
+    pub takes_image: Patch<Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub actions: Option<FieldActionsPatch>,
     #[serde(skip_serializing_if = "Patch::is_keep")]
@@ -385,6 +401,7 @@ fn patch_family_members(family: FormFieldFamily) -> &'static [&'static str] {
         FormFieldFamily::Radio => &["radiosInUnison", "noToggleToOff"],
         FormFieldFamily::Combobox => &["edit", "defaultValue", "options", "format"],
         FormFieldFamily::Listbox => &["multiSelect", "options", "defaultValue"],
+        FormFieldFamily::Pushbutton => &["takesImage"],
         _ => &[],
     }
 }
@@ -948,6 +965,19 @@ pub fn plan_create(
     let purpose = checked_purpose(draft.purpose.as_ref())?;
     let placeholder = checked_placeholder(draft.placeholder.as_ref())?;
     let format = format_write_of(&draft.format, draft.actions.as_ref(), family)?.flatten();
+    // An image field is its widgets' press script, checked against the
+    // placements: one write has one author for each press.
+    let takes_image = takes_image_write_of(&draft.takes_image, family)?;
+    let placed_actions: Vec<_> =
+        draft.widgets.iter().flatten().map(|placement| placement.actions.as_ref()).collect();
+    assert_takes_image_draft(takes_image, &placed_actions)?;
+    if takes_image == Some(true) {
+        // An image field's widget is placed with the import-icon script as
+        // its press.
+        for (placed, _, _) in &mut placements {
+            placed.actions = Some(image_field_widget_actions(placed.actions.take()));
+        }
+    }
     if let Some(limit) = draft.max_length
         && (limit.fract() != 0.0 || limit <= 0.0 || !limit.is_finite())
     {
@@ -1350,6 +1380,21 @@ pub fn update_field(
         Patch::Set(placeholder) => Some(checked_placeholder(Some(placeholder))?),
     };
     let format = format_write_of(&patch.format, patch.actions.as_ref(), before.base.family)?;
+    // Each widget's press, read before any write: `true` is refused while
+    // one of them runs another action, or can't be reached.
+    let takes_image = takes_image_write_of(&patch.takes_image, before.base.family)?;
+    let button_widgets: Vec<FormWidgetRef> = before.widgets().copied().collect();
+    let presses = match takes_image {
+        None => Vec::new(),
+        Some(_) => super::button_image::read_button_presses(
+            document,
+            &button_widgets,
+            &mut super::snapshot::PageIndexLookup::default(),
+        ),
+    };
+    if takes_image == Some(true) {
+        assert_takes_image_read(&presses)?;
+    }
     // Checked against the field as the patch leaves it, before anything is
     // written.
     let after = form_field_after(&before, patch)?;
@@ -1444,6 +1489,18 @@ pub fn update_field(
     }
     if let Some(actions) = &patch.actions {
         write_field_scripts(document, object_number, before.base.actions.as_ref(), actions)?;
+    }
+    // An image field is the import-icon script on each widget's press:
+    // `true` writes it where the press is free, `false` takes it off where
+    // the press is exactly it. A widget that has what the write asks is left
+    // alone.
+    if let Some(takes_image) = takes_image {
+        let mut pages = super::snapshot::PageIndexLookup::default();
+        for (widget, press) in button_widgets.iter().zip(&presses) {
+            let Some(press) = press else { continue };
+            let write = press_write_of(Some(press), takes_image)?;
+            super::button_image::write_widget_press(document, &mut pages, widget, write)?;
+        }
     }
     let calculation_order = follow_calculate_script(
         document,
@@ -1608,7 +1665,12 @@ pub fn plan_add_widget(
     placement: &WidgetPlacement,
 ) -> Result<PlannedWidget, EngineError> {
     let FoundField { object_number, field: before } = found_writable(mutator, reference)?;
-    let placed = placed_widget_of(before.base.family, placement)?;
+    let mut placed = placed_widget_of(before.base.family, placement)?;
+    // An image field's new place gets the import-icon script as its press
+    // too, so the field stays one.
+    if matches!(before.kind, FormFieldKind::Pushbutton { takes_image: true, .. }) {
+        placed.actions = Some(image_field_widget_actions(placed.actions.take()));
+    }
     let page_index = preflight_placement(owned, &placed)?;
     let on_state = on_state_of(before.base.family, &placed)?;
     // A merged field/widget splits: its widget half becomes a new widget, at
@@ -1618,11 +1680,13 @@ pub fn plan_add_widget(
         .find(|widget| widget.annot_object_number == object_number)
         .and_then(|widget| PageObjectNumber::new(widget.page_object_number).ok());
     let image = match &before.kind {
-        FormFieldKind::Pushbutton { has_image: true, widgets, .. } => super::button_image::image_of(
-            owned.document(),
-            &mut super::snapshot::PageIndexLookup::default(),
-            widgets,
-        )?,
+        FormFieldKind::Pushbutton { has_image: true, widgets, .. } => {
+            super::button_image::image_of(
+                owned.document(),
+                &mut super::snapshot::PageIndexLookup::default(),
+                widgets,
+            )?
+        }
         _ => None,
     };
     Ok(PlannedWidget { object_number, placed, page_index, on_state, merged_page, image })

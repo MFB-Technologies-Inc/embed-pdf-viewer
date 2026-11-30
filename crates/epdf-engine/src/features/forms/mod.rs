@@ -35,6 +35,7 @@ pub mod field;
 pub mod format;
 pub mod placeholder;
 pub mod snapshot;
+pub mod takes_image;
 pub mod transfer;
 pub mod value;
 pub mod widgets;

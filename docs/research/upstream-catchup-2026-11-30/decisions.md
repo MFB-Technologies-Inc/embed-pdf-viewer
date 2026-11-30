@@ -9,8 +9,8 @@ Targets: upstream viewer `2011f746d182701e92b04327a04580b86daf9583`, upstream ru
 
 ## NEW DIVERGENCE
 
-None. CU-C1 to CU-C3 changed no Rust and no file under `packages/`; CU-C4 changed Rust and port
-tooling only, and adds none. Failures at both `4fd07c5f4` and
+None. CU-C1 to CU-C3 changed no Rust and no file under `packages/`; CU-C4 and CU-C5 changed Rust
+and port tooling only, and add none. Failures at both `4fd07c5f4` and
 the merge, upstream-owned and so not divergences: the 2 `current-suites.test.ts` evidence failures
 (the kept M27 NaN divergence) and the 2 `@embedpdf/core-signature` OCSP fixtures that expired
 `2026-11-25T00:00:00Z`.
@@ -87,6 +87,28 @@ the merge, upstream-owned and so not divergences: the 2 `current-suites.test.ts`
   bundle; cost: `FormFieldBaseRead` repeats the base.
 - [CU-C4-D6](decisions/CU-C4.md#cu-c4-d6-the-engines-own-form_field_after-doesnt-predict-the-assignment).
   The engine's `form_field_after` predicts no assignment; the plugin's does.
+
+## CU-C5
+
+- [CU-C5-D1](decisions/CU-C5.md#cu-c5-d1-form-predictionjson-records-the-prediction-runner-itself).
+  `form-prediction.json` records the whole prediction runner, 183 cases, op ids fixed; cost: a
+  1.9 MB vector that checks engine answers only.
+- [CU-C5-D2](decisions/CU-C5.md#cu-c5-d2-actionreadof-and-widgetactionsafter-live-in-epdf-engine-with-no-engine-caller).
+  `actionReadOf` and `widgetActionsAfter` in `epdf-engine` for the plugins to be held to; cost: two
+  functions the engine never runs.
+- [CU-C5-D3](decisions/CU-C5.md#cu-c5-d3-the-engines-form_field_after-predicts-no-takesimage).
+  The engine's `form_field_after` predicts no `takesImage`; the form plugin's will (CU-C6b).
+- [CU-C5-D4](decisions/CU-C5.md#cu-c5-d4-the-image-field-runner-is-a-vector-where-one-session-runs-it-rust-tests-where-it-hands-on).
+  Image-field runner split into 17 vector cases and 5 Rust tests; cost: the Rust tests check
+  against the runner's expectations, not a recorded answer.
+- [CU-C5-D5](decisions/CU-C5.md#cu-c5-d5-1184-and-1185-are-rust-round-trips-not-vectors).
+  #1184 and #1185 as Rust round trips; cost: they pass on the pre-job code too, and older round
+  trips compare no looks.
+- [CU-C5-D6](decisions/CU-C5.md#cu-c5-d6-the-import-icon-pattern-names-javascripts-white-space).
+  The import-icon pattern takes JavaScript's white space, not U+0085; cost: the form plugin's
+  matcher still differs.
+- [CU-C5-D7](decisions/CU-C5.md#cu-c5-d7-cu-c4s-unformatted-files-get-a-commit-of-their-own).
+  `cargo fmt` of CU-C4's files committed alone (`6d674ca32`).
 
 ## CU-C6a
 

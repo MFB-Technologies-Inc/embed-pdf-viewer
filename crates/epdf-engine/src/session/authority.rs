@@ -22,11 +22,11 @@
 //! So after open, PDFium is not enforcing anything. This is what is.
 
 use crate::auth::scope::{
-    Capabilities, CollabAction, CollabEntity, CollabTarget, DocCapability,
-    FieldGroupRight, FieldRights, FieldWriteAction, IdentityClaims, InvalidScope, ParsedScope,
-    PdfPermissionFlags, check_any_field_action, check_capability, check_collab,
-    check_field_action_for, check_plugin_permission, check_set_every_group, check_set_group,
-    expanded_capabilities, field_rights_of, parse_all,
+    Capabilities, CollabAction, CollabEntity, CollabTarget, DocCapability, FieldGroupRight,
+    FieldRights, FieldWriteAction, IdentityClaims, InvalidScope, ParsedScope, PdfPermissionFlags,
+    check_any_field_action, check_capability, check_collab, check_field_action_for,
+    check_plugin_permission, check_set_every_group, check_set_group, expanded_capabilities,
+    field_rights_of, parse_all,
 };
 use crate::error::EngineError;
 use crate::features::forms::assignment::FieldAssignment;

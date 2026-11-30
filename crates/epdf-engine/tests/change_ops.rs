@@ -420,6 +420,24 @@ fn a_push_button_holds_a_picture() {
     replay_file("picture-buttons.json", "forms.pictureButtons", 19);
 }
 
+/// `image-fields.json`: the tests of `runImageFieldConformance.ts` one
+/// session runs (#1177): a push button's `takesImage`, read from its
+/// widgets' press and written as Acrobat's import-icon script. A save and a
+/// reopen, an export imported elsewhere and the signed page are in
+/// `image_fields.rs`.
+#[test]
+fn a_push_button_takes_an_image() {
+    replay_file("image-fields.json", "forms.imageFields", 17);
+}
+
+/// `form-prediction.json`: every test of `runFormPredictionConformance.ts`
+/// as the worker saw it, a fresh document each (#1177): the writes a
+/// prediction is held to, and the reads it is compared with.
+#[test]
+fn a_form_write_reads_back_as_the_prediction_has_it() {
+    replay_file("form-prediction.json", "forms.prediction", 183);
+}
+
 /// `kinds.json`: the version each change kind arrived in, which kinds an
 /// older or newer side lacks, and `lacksWhatArrivedIn` itself (a4805a492).
 #[test]
@@ -427,8 +445,8 @@ fn every_change_kind_has_the_version_it_arrived_in() {
     use epdf_engine::features::changes::kinds::{
         API_VERSION, BUTTON_IMAGE_AND_LAYOUT_SINCE, CHANGE_KIND_SINCE, CHANGE_KINDS,
         FIELD_ASSIGNMENT_SINCE, FIELD_PLACEHOLDER_SINCE, FIELD_PURPOSE_AND_FORMAT_SINCE,
-        MARK_IMAGE_OR_NONE_SINCE,
-        VALIDATION_INFO_SINCE, change_kind_since, change_kinds_unknown_to, lacks_what_arrived_in,
+        MARK_IMAGE_OR_NONE_SINCE, VALIDATION_INFO_SINCE, change_kind_since,
+        change_kinds_unknown_to, lacks_what_arrived_in,
     };
     let path = test_support::corpus::vectors_dir("changes").join("kinds.json");
     let text = std::fs::read_to_string(&path).expect("kinds.json");

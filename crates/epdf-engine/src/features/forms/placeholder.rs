@@ -65,9 +65,14 @@ mod tests {
         assert_eq!(FIELD_PLACEHOLDER_MAX_LENGTH, 256);
         let longest = format!("{EMOJI}{HEBREW}").repeat(32);
         assert_eq!(longest.encode_utf16().count(), 256);
-        for placeholder in
-            ["e.g. NL12 ABCD 0123 4567 89", "name@example.com", "x", &"p".repeat(256), HEBREW, &longest]
-        {
+        for placeholder in [
+            "e.g. NL12 ABCD 0123 4567 89",
+            "name@example.com",
+            "x",
+            &"p".repeat(256),
+            HEBREW,
+            &longest,
+        ] {
             assert!(is_field_placeholder(placeholder), "{placeholder}");
             assert_eq!(
                 checked_placeholder(Some(&json!(placeholder))).unwrap().as_deref(),
@@ -93,11 +98,15 @@ mod tests {
         let mut older = json!({ "name": "a" }).as_object().unwrap().clone();
         with_placeholder(&mut older);
         with_locked_by(&mut older);
-        assert_eq!(Value::Object(older), json!({ "name": "a", "placeholder": null, "lockedBy": null }));
-        let mut whole = json!({ "placeholder": "x", "lockedBy": { "signatureIndex": 0, "source": "lock" } })
-            .as_object()
-            .unwrap()
-            .clone();
+        assert_eq!(
+            Value::Object(older),
+            json!({ "name": "a", "placeholder": null, "lockedBy": null })
+        );
+        let mut whole =
+            json!({ "placeholder": "x", "lockedBy": { "signatureIndex": 0, "source": "lock" } })
+                .as_object()
+                .unwrap()
+                .clone();
         let before = whole.clone();
         with_placeholder(&mut whole);
         with_locked_by(&mut whole);
