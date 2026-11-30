@@ -1048,23 +1048,35 @@ impl DocumentSecurity for NativeSecurity {
         self.state.allows(capability)
     }
 
-    /// `allowsField(action, target)`: `canSetFieldGroup` for `set-group`,
-    /// else `canFieldWrite(field, action)`, the field its group and whether
-    /// anyone fills it in (b45d916cb).
+    /// `allowsField(action, target)` (`LocalDocumentSecurityService`):
+    /// `canSetFieldGroup` for `set-group`; else no, when the target names a
+    /// field (`name`) a signed signature's lock refuses the action on
+    /// (`fieldLockRefusing`: a signing under any policy, a fill under
+    /// `protect`); else `canFieldWrite` on its `assignment`, or its `groupId`
+    /// alone (#1166, #1168, #1180).
     fn allows_field(&self, action: &str, target: &Value) -> bool {
+        use epdf_engine::features::forms::assignment::FieldAssignment;
         let group = target.get("groupId").and_then(Value::as_str);
-        let field = epdf_engine::auth::scope::FieldAssignment {
-            group_id: group,
-            for_anyone: target.get("forAnyone").and_then(Value::as_bool).unwrap_or(false),
-        };
         let authority = self.state.authority.borrow();
-        self.open()
-            && match action {
-                "set-group" => authority.allows_field_group(group.unwrap_or("")),
-                "fill" => authority.allows_field_write_for(FieldWriteAction::Fill, field),
-                "sign" => authority.allows_field_write_for(FieldWriteAction::Sign, field),
-                _ => false,
-            }
+        if !self.open() {
+            return false;
+        }
+        let write = match action {
+            "set-group" => return authority.allows_field_group(group.unwrap_or("")),
+            "fill" => FieldWriteAction::Fill,
+            "sign" => FieldWriteAction::Sign,
+            _ => return false,
+        };
+        if let Some(name) = target.get("name").and_then(Value::as_str)
+            && authority.field_lock_refusing(write, name).is_some()
+        {
+            return false;
+        }
+        let field = target
+            .get("assignment")
+            .and_then(|assignment| serde_json::from_value(assignment.clone()).ok())
+            .unwrap_or_else(|| FieldAssignment::of_group(group));
+        authority.allows_field_write_for(write, &field)
     }
 
     /// `ScopeGuard.targetForSelfCreate`: the caller's own identity.
@@ -1289,9 +1301,9 @@ mod tests {
 
     /// `runAnyoneFieldsConformance.ts`'s "every token that may fill in some
     /// field fills one in": `allowsField('fill', field)` reads the field's
-    /// `forAnyone` beside its group (b45d916cb), so any fill right fills in a
-    /// field anyone fills in and a group's token fills in its own group's
-    /// fields alone, as the engine's write does.
+    /// `assignment` (b45d916cb, #1166), so any fill right fills in a field
+    /// anyone fills in and a group's token fills in its own group's fields
+    /// alone, as the engine's write does.
     #[test]
     fn a_group_token_fills_in_a_field_anyone_fills_in() {
         use epdf_kernel::engine::DocumentSecurity;
@@ -1322,13 +1334,13 @@ mod tests {
             ),
             ("everything", vec!["*"], [true; 4]),
         ];
-        // `reference` (anyone), `dana_name`, `ada_name`, `sender_note` (in
-        // no group, not for anyone).
+        // `reference` (anyone), `dana_name`, `ada_name`, `sender_note`
+        // (unassigned).
         let targets = [
-            json!({ "groupId": null, "forAnyone": true }),
-            json!({ "groupId": "dana", "forAnyone": false }),
-            json!({ "groupId": "ada", "forAnyone": false }),
-            json!({ "groupId": null, "forAnyone": false }),
+            json!({ "groupId": null, "assignment": { "kind": "anyone" } }),
+            json!({ "groupId": "dana", "assignment": { "kind": "group", "groupId": "dana" } }),
+            json!({ "groupId": "ada", "assignment": { "kind": "group", "groupId": "ada" } }),
+            json!({ "groupId": null, "assignment": { "kind": "unassigned" } }),
         ];
         for (token, scope, fills) in tokens {
             let scope: Vec<String> = scope.into_iter().map(str::to_owned).collect();
@@ -1350,6 +1362,46 @@ mod tests {
                 .unwrap();
             assert_eq!(answers, fills, "{token}");
         }
+    }
+
+    /// `runFieldLocksConformance.ts`'s "the fill and sign checks answer as
+    /// the write does" (#1168, #1180): `allowsField` says no to a fill of a
+    /// field a signed signature's lock covers, and to a signing of one,
+    /// named by the field's `name`; a target that names no field reaches no
+    /// lock.
+    #[test]
+    fn the_fill_and_sign_checks_answer_as_the_write_does() {
+        use epdf_kernel::engine::DocumentSecurity;
+        let worker = EngineWorker::spawn();
+        let thread =
+            KernelThread::spawn(move |post| Ok(NativeEngine::new(worker, post, None))).unwrap();
+        let answers = futures::executor::block_on(thread.call(move |engine: &mut NativeEngine| {
+            let state = Rc::new(super::NativeDocumentState::new(
+                "field-locks".into(),
+                engine.inner.clone(),
+                json!({ "encryptionRequiresPassword": false }),
+            ));
+            // `FIELD_LOCKS_PDF`'s seal: its FieldMDP locks `text` and `open_sig`.
+            state.take_protection(&json!({
+                "enforced": null, "judged": "annotate", "certification": null,
+                "fieldLocks": [{ "signatureIndex": 0, "source": "fieldmdp",
+                    "spec": { "action": "include", "fields": ["text", "open_sig"] } }],
+                "policyVersion": 6 }));
+            let security = super::NativeSecurity { state };
+            let unassigned = json!({ "kind": "unassigned" });
+            let field = |name: &str| {
+                json!({ "name": name, "groupId": null, "assignment": unassigned.clone() })
+            };
+            [
+                security.allows_field("fill", &field("text")),
+                security.allows_field("fill", &field("free")),
+                security.allows_field("sign", &field("open_sig")),
+                security.allows_field("sign", &field("free_sig")),
+                security.allows_field("fill", &json!({ "groupId": null })),
+            ]
+        }))
+        .unwrap();
+        assert_eq!(answers, [false, true, false, true, true]);
     }
 
     struct Versioned {
