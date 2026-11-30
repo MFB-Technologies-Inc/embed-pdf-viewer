@@ -348,6 +348,106 @@ fn node_write_of<D: Clone>(node: &ActionNode<D>) -> Option<ActionWrite<D>> {
     Some(ActionWrite { kind, next: (!next.is_empty()).then_some(next) })
 }
 
+/// The `/S` name the engine writes for each type a write makes: what a
+/// read reports as `subtype` (`WRITTEN_SUBTYPE`).
+fn written_subtype<D>(kind: &ActionWriteKind<D>) -> &'static str {
+    match kind {
+        ActionWriteKind::Javascript { .. } => "JavaScript",
+        ActionWriteKind::Goto { .. } => "GoTo",
+        ActionWriteKind::Uri { .. } => "URI",
+        ActionWriteKind::Named { .. } => "Named",
+        ActionWriteKind::Hide { .. } => "Hide",
+        ActionWriteKind::ResetForm { .. } => "ResetForm",
+        ActionWriteKind::SubmitForm { .. } => "SubmitForm",
+    }
+}
+
+/// `actionReadOf` (#1177): the tree a read gives once the engine wrote
+/// `action`, the inverse of [`action_write_of`]. Every node has the
+/// `subtype` the engine writes, a `uri` is no map, and a submit's payload
+/// holds every flag, the ones the write left out as their defaults. The
+/// tree is complete and has no warnings.
+pub fn action_read_of<D: Clone>(action: &ActionWrite<D>) -> ActionTree<D> {
+    ActionTree { root: Some(node_read_of(action)), incomplete: false, warnings: Vec::new() }
+}
+
+fn node_read_of<D: Clone>(action: &ActionWrite<D>) -> ActionNode<D> {
+    let kind = match &action.kind {
+        ActionWriteKind::Javascript { script } => {
+            ActionNodeKind::Javascript { script: script.clone() }
+        }
+        ActionWriteKind::Goto { destination } => {
+            ActionNodeKind::Goto { destination: destination.clone() }
+        }
+        ActionWriteKind::Uri { uri } => ActionNodeKind::Uri { uri: uri.clone(), is_map: false },
+        ActionWriteKind::Named { name } => ActionNodeKind::Named { name: name.clone() },
+        ActionWriteKind::Hide { targets, hide } => {
+            ActionNodeKind::Hide { targets: targets.clone(), hide: *hide }
+        }
+        ActionWriteKind::ResetForm { fields, exclude } => {
+            ActionNodeKind::ResetForm { fields: fields.clone(), exclude: *exclude }
+        }
+        ActionWriteKind::SubmitForm { url, fields, flags } => ActionNodeKind::SubmitForm {
+            payload: Some(super::reader::SubmitFormPayload {
+                url: url.clone(),
+                fields: fields.clone(),
+                flags: super::submit_flags::decode_submit_form_flags(encode_submit_form_flags(
+                    flags,
+                )),
+                char_set: None,
+            }),
+        },
+    };
+    ActionNode {
+        kind,
+        subtype: written_subtype(&action.kind).to_owned(),
+        next: action.next().iter().map(node_read_of).collect(),
+    }
+}
+
+/// Each event's tree of a widget's read actions, in
+/// [`WIDGET_ACTION_EVENTS`] order, to write.
+fn events_mut<D>(actions: &mut AnnotationActions<D>) -> [&mut Option<ActionTree<D>>; 11] {
+    [
+        &mut actions.activate,
+        &mut actions.cursor_enter,
+        &mut actions.cursor_exit,
+        &mut actions.mouse_down,
+        &mut actions.mouse_up,
+        &mut actions.focus,
+        &mut actions.blur,
+        &mut actions.page_open,
+        &mut actions.page_close,
+        &mut actions.page_visible,
+        &mut actions.page_invisible,
+    ]
+}
+
+/// `widgetActionsAfter` (#1177): a widget's actions after a write of
+/// `patch`, as a read gives them. An action sets its event's tree
+/// ([`action_read_of`]), `Clear` removes it, and an event left out keeps
+/// what the widget has; a `None` patch (`null`) removes every event. A
+/// read's own tree sent back in a patch is never written: a widget update's
+/// preparation leaves it out before the patch is read, so its event keeps
+/// what the widget has. `None` when no event is left, as a widget without
+/// actions reads.
+pub fn widget_actions_after<D: Clone>(
+    current: Option<&AnnotationActions<D>>,
+    patch: Option<&WidgetActionsPatch<D>>,
+) -> Option<AnnotationActions<D>> {
+    let patch = patch?;
+    let mut after = current.cloned().unwrap_or_default();
+    for (tree, write) in events_mut(&mut after).into_iter().zip(patch.events()) {
+        match write {
+            Patch::Keep => {}
+            Patch::Clear => *tree = None,
+            Patch::Set(action) => *tree = Some(action_read_of(action)),
+        }
+    }
+    let empty = events_mut(&mut after).iter().all(|tree| tree.is_none());
+    (!empty).then_some(after)
+}
+
 /// `widgetActionsOf`: a widget's read actions as a patch writes them:
 /// `null` for an event without one. An event whose actions a write can't
 /// make is left out, so writing the patch back never removes it.
@@ -663,6 +763,189 @@ mod tests {
         let unknown =
             serde_json::from_value::<WidgetActionsPatch>(serde_json::json!({ "click": null }));
         assert!(unknown.is_err(), "an event no widget has is refused");
+    }
+
+    fn write(value: serde_json::Value) -> ActionWrite<serde_json::Value> {
+        serde_json::from_value(value).unwrap()
+    }
+
+    fn tree_json(tree: &ActionTree<serde_json::Value>) -> serde_json::Value {
+        serde_json::to_value(tree).unwrap()
+    }
+
+    /// `actionRead.test.ts`: one write of every type a write makes, with the
+    /// root a read gives for it.
+    fn writes() -> Vec<(serde_json::Value, serde_json::Value)> {
+        use serde_json::json;
+        let spot = json!({ "kind": "xyz", "page": { "kind": "objectNumber", "objectNumber": 3 },
+            "x": 10, "y": 20, "zoom": null });
+        let no_flags =
+            serde_json::to_value(super::super::submit_flags::decode_submit_form_flags(0)).unwrap();
+        let mut payload = no_flags.as_object().unwrap().clone();
+        payload.insert("url".into(), json!("https://example.com/in"));
+        payload.insert("fields".into(), json!(null));
+        vec![
+            (
+                json!({ "type": "javascript", "script": "run();" }),
+                json!({ "type": "javascript", "subtype": "JavaScript", "script": "run();", "next": [] }),
+            ),
+            (
+                json!({ "type": "goto", "destination": spot }),
+                json!({ "type": "goto", "subtype": "GoTo", "destination": spot, "next": [] }),
+            ),
+            (
+                json!({ "type": "uri", "uri": "https://example.com/terms" }),
+                json!({ "type": "uri", "subtype": "URI", "uri": "https://example.com/terms",
+                    "isMap": false, "next": [] }),
+            ),
+            (
+                json!({ "type": "named", "name": "NextPage" }),
+                json!({ "type": "named", "subtype": "Named", "name": "NextPage", "next": [] }),
+            ),
+            (
+                json!({ "type": "hide", "targets": [{ "kind": "name", "name": "other" },
+                    { "kind": "objectNumber", "objectNumber": 42 }], "hide": false }),
+                json!({ "type": "hide", "subtype": "Hide", "targets": [
+                    { "kind": "name", "name": "other" }, { "kind": "objectNumber", "objectNumber": 42 }],
+                    "hide": false, "next": [] }),
+            ),
+            (
+                json!({ "type": "reset-form", "fields": [{ "kind": "name", "name": "kept" }],
+                    "exclude": true }),
+                json!({ "type": "reset-form", "subtype": "ResetForm",
+                    "fields": [{ "kind": "name", "name": "kept" }], "exclude": true, "next": [] }),
+            ),
+            (
+                json!({ "type": "submit-form", "url": "https://example.com/in", "fields": null }),
+                json!({ "type": "submit-form", "subtype": "SubmitForm", "payload": payload,
+                    "next": [] }),
+            ),
+        ]
+    }
+
+    #[test]
+    fn every_type_a_write_makes_reads_with_the_subtype_the_engine_writes() {
+        for (written, root) in writes() {
+            let tree = action_read_of(&write(written.clone()));
+            assert_eq!(
+                tree_json(&tree),
+                serde_json::json!({ "root": root, "incomplete": false, "warnings": [] }),
+                "{written}"
+            );
+            // It is a tree a read can be, and the inverse of the write of a read.
+            let read: ActionTree<serde_json::Value> =
+                serde_json::from_value(tree_json(&tree)).unwrap();
+            assert_eq!(read, tree);
+            let back = action_write_of(&tree).unwrap();
+            assert_eq!(action_read_of(&back), tree, "{written}");
+        }
+    }
+
+    #[test]
+    fn a_submits_payload_holds_every_flag_the_ones_left_out_as_their_defaults() {
+        use serde_json::json;
+        let partial = tree_json(&action_read_of(&write(json!({ "type": "submit-form",
+            "url": "https://example.com/in", "fields": [{ "kind": "name", "name": "secret" }],
+            "exclude": true, "format": "xfdf", "includeNoValueFields": true }))));
+        let payload = &partial["root"]["payload"];
+        assert_eq!(
+            (&payload["exclude"], &payload["format"], &payload["includeNoValueFields"]),
+            (&json!(true), &json!("xfdf"), &json!(true))
+        );
+        assert_eq!(payload["submitCoordinates"], false, "{payload}");
+        // A flag only some formats have reads as the file's bits say: `get`
+        // goes with HTML and PDF.
+        let fdf_by_get = tree_json(&action_read_of(&write(json!({ "type": "submit-form",
+            "url": "https://example.com/in", "fields": null, "method": "get" }))));
+        assert_eq!(
+            (&fdf_by_get["root"]["payload"]["format"], &fdf_by_get["root"]["payload"]["method"]),
+            (&json!("fdf"), &json!("post"))
+        );
+        let html_by_get = tree_json(&action_read_of(&write(json!({ "type": "submit-form",
+            "url": "https://example.com/in", "fields": null, "format": "html", "method": "get" }))));
+        assert_eq!(
+            (&html_by_get["root"]["payload"]["format"], &html_by_get["root"]["payload"]["method"]),
+            (&json!("html"), &json!("get"))
+        );
+    }
+
+    #[test]
+    fn what_runs_after_an_action_is_read_after_it_in_order_and_to_any_depth() {
+        use serde_json::json;
+        let tree = tree_json(&action_read_of(&write(json!({ "type": "javascript",
+            "script": "first();", "next": [{ "type": "named", "name": "NextPage" },
+                { "type": "javascript", "script": "third();", "next": [
+                    { "type": "reset-form", "fields": null, "exclude": false }] }] }))));
+        assert_eq!(
+            tree["root"],
+            json!({ "type": "javascript", "subtype": "JavaScript", "script": "first();", "next": [
+                { "type": "named", "subtype": "Named", "name": "NextPage", "next": [] },
+                { "type": "javascript", "subtype": "JavaScript", "script": "third();", "next": [
+                    { "type": "reset-form", "subtype": "ResetForm", "fields": null,
+                        "exclude": false, "next": [] }] }] })
+        );
+        // An empty list of next actions is none.
+        assert_eq!(
+            action_read_of(&write(json!({ "type": "named", "name": "NextPage", "next": [] }))),
+            action_read_of(&write(json!({ "type": "named", "name": "NextPage" })))
+        );
+    }
+
+    fn read_actions() -> AnnotationActions<serde_json::Value> {
+        use serde_json::json;
+        AnnotationActions {
+            activate: Some(action_read_of(&write(json!({ "type": "named", "name": "NextPage" })))),
+            focus: Some(action_read_of(&write(
+                json!({ "type": "javascript", "script": "focused();" }),
+            ))),
+            ..AnnotationActions::default()
+        }
+    }
+
+    fn patch(value: serde_json::Value) -> WidgetActionsPatch<serde_json::Value> {
+        serde_json::from_value(value).unwrap()
+    }
+
+    #[test]
+    fn a_write_sets_its_event_and_an_event_left_out_keeps_what_it_has() {
+        use serde_json::json;
+        let read = read_actions();
+        let reset = json!({ "type": "reset-form", "fields": null, "exclude": false });
+        let left = json!({ "type": "javascript", "script": "left();" });
+        let after = widget_actions_after(
+            Some(&read),
+            Some(&patch(json!({ "focus": reset, "blur": left }))),
+        )
+        .unwrap();
+        assert_eq!(after.activate, read.activate);
+        assert_eq!(after.focus, Some(action_read_of(&write(reset))));
+        assert_eq!(after.blur, Some(action_read_of(&write(left))));
+        let next_page = patch(json!({ "activate": { "type": "named", "name": "NextPage" } }));
+        assert_eq!(widget_actions_after(None, Some(&next_page)).unwrap().activate, read.activate);
+    }
+
+    #[test]
+    fn null_removes_an_event_and_no_event_left_reads_as_a_widget_without_actions() {
+        use serde_json::json;
+        let read = read_actions();
+        let after = widget_actions_after(Some(&read), Some(&patch(json!({ "activate": null }))));
+        assert_eq!(after, Some(AnnotationActions { activate: None, ..read.clone() }));
+        let none = patch(json!({ "activate": null, "focus": null }));
+        assert_eq!(widget_actions_after(Some(&read), Some(&none)), None);
+        assert_eq!(widget_actions_after(Some(&read), None), None);
+        assert_eq!(widget_actions_after::<serde_json::Value>(None, None), None);
+        assert_eq!(widget_actions_after(None, Some(&patch(json!({})))), None);
+        assert_eq!(
+            widget_actions_after(Some(&AnnotationActions::default()), Some(&patch(json!({})))),
+            None
+        );
+        assert_eq!(widget_actions_after(None, Some(&patch(json!({ "blur": null })))), None);
+        // A patch that changes nothing gives the actions it had.
+        assert_eq!(widget_actions_after(Some(&read), Some(&patch(json!({})))), Some(read.clone()));
+        assert_eq!(
+            widget_actions_after(Some(&read), Some(&patch(json!({ "blur": null })))),
+            Some(read)
+        );
     }
 
     #[test]
