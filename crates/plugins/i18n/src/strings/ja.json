@@ -20,7 +20,8 @@
       "copy": "コピー"
     },
     "annotation": {
-      "delete": "削除"
+      "delete": "削除",
+      "disarmStamp": "スタンプをキャンセル"
     },
     "history": {
       "undo": "元に戻す",
@@ -71,8 +72,31 @@
       "form-radio": "ラジオボタン",
       "form-combobox": "ドロップダウン",
       "form-listbox": "リストボックス",
-      "form-signature": "署名フィールド"
+      "form-signature": "署名フィールド",
+      "signer-signature": "署名フィールド",
+      "signer-name": "氏名フィールド",
+      "signer-email": "メールフィールド",
+      "signer-organization": "組織フィールド",
+      "signer-organization-title": "役職フィールド",
+      "signer-date-signed": "署名日フィールド",
+      "signer-initials": "イニシャルフィールド",
+      "form-image": "画像フィールド"
     }
+  },
+  "form": {
+    "purposes": {
+      "name": "氏名",
+      "email": "メールアドレス",
+      "organization": "組織",
+      "organization-title": "役職",
+      "date-signed": "署名日",
+      "signature": "署名",
+      "initials": "イニシャル"
+    },
+    "hints": {
+      "date-signed": "署名時に入力されます"
+    },
+    "anyone": "誰でも"
   },
   "outline": {
     "untitled": "無題"

@@ -67,6 +67,19 @@ const WIDGET_TEXT_FIELDS: [&str; 8] = [
     "fontColor",
     "textAlign",
 ];
+/// A push button's: its text, and where it shows its caption and its image
+/// (an image field's `image`).
+const WIDGET_BUTTON_FIELDS: [&str; 9] = [
+    "color",
+    "interiorColor",
+    "strokeWidth",
+    "borderStyle",
+    "fontFamily",
+    "fontSize",
+    "fontColor",
+    "textAlign",
+    "layout",
+];
 
 fn draft_defaults(subtype: &str) -> Vec<&'static str> {
     field_names(subtype).into_iter().filter(|name| !NOT_DEFAULTS.contains(name)).collect()
@@ -80,7 +93,8 @@ pub fn tool_default_fields(kind: &str) -> Option<Vec<&'static str>> {
         | "highlight" | "underline" | "strikeout" | "squiggly" | "caret" | "redact" | "stamp"
         | "link" | "text" | "file-attachment" => draft_defaults(kind),
         "free-text-callout" => draft_defaults("free-text"),
-        "widget-text" | "widget-choice" | "widget-button" => WIDGET_TEXT_FIELDS.to_vec(),
+        "widget-text" | "widget-choice" => WIDGET_TEXT_FIELDS.to_vec(),
+        "widget-button" => WIDGET_BUTTON_FIELDS.to_vec(),
         "widget-toggle" | "widget-radio" | "widget-box" => WIDGET_BOX_FIELDS.to_vec(),
         _ => return None,
     })

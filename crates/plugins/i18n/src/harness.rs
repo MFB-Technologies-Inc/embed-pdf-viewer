@@ -352,6 +352,15 @@ fn f_negotiate(args: &[Value]) -> Result<Value, Error> {
     Ok(json!(negotiate_locale(&available, &requested)))
 }
 
+/// `embedpdfStringsFor(code)`: the bundled strings, `undefined` for none.
+fn f_embedpdf_strings_for(args: &[Value]) -> Result<Value, Error> {
+    let code = arg(args, 0).and_then(Value::as_str).unwrap_or_default();
+    match crate::strings::embedpdf_strings_for(code) {
+        Some(strings) => to_json(strings),
+        None => Ok(undefined()),
+    }
+}
+
 fn f_initial(_args: &[Value]) -> Result<Value, Error> {
     to_json(&initial_i18n_state())
 }
@@ -496,6 +505,7 @@ pub fn functions() -> FunctionTable {
         ("seedFromSettings", f_seed),
         ("mergeTranslations", f_merge),
         ("nestKeys", f_nest),
+        ("embedpdfStringsFor", f_embedpdf_strings_for),
         ("setLocale", f_set_locale),
         ("registerLocale", f_register),
         ("unregisterLocale", f_unregister),

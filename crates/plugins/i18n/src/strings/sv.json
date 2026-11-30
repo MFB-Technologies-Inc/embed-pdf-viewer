@@ -20,7 +20,8 @@
       "copy": "Kopiera"
     },
     "annotation": {
-      "delete": "Ta bort"
+      "delete": "Ta bort",
+      "disarmStamp": "Avbryt stämpeln"
     },
     "history": {
       "undo": "Ångra",
@@ -71,8 +72,31 @@
       "form-radio": "Alternativknapp",
       "form-combobox": "Rullgardinsmeny",
       "form-listbox": "Listruta",
-      "form-signature": "Signaturfält"
+      "form-signature": "Signaturfält",
+      "signer-signature": "Signaturfält",
+      "signer-name": "Namnfält",
+      "signer-email": "E-postfält",
+      "signer-organization": "Organisationsfält",
+      "signer-organization-title": "Befattningsfält",
+      "signer-date-signed": "Fält för signeringsdatum",
+      "signer-initials": "Initialfält",
+      "form-image": "Bildfält"
     }
+  },
+  "form": {
+    "purposes": {
+      "name": "Namn",
+      "email": "E-post",
+      "organization": "Organisation",
+      "organization-title": "Befattning",
+      "date-signed": "Signeringsdatum",
+      "signature": "Signatur",
+      "initials": "Initialer"
+    },
+    "hints": {
+      "date-signed": "Fylls i när du skriver under"
+    },
+    "anyone": "Vem som helst"
   },
   "outline": {
     "untitled": "Namnlös"

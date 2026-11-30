@@ -18,7 +18,6 @@ use crate::geometry::{
 use crate::group::group_caps;
 use crate::hit::{is_selectable, painted_records};
 use crate::json::{self, Object};
-use crate::kinds::blend_for;
 use crate::measurement::{
     MeasurementAppearance, distance_handles, distance_layout, measurement_of,
 };
@@ -36,6 +35,7 @@ use crate::types::{
     Point, PolyShape, QuadsShape, Rect, RedactLabel, RenderItem, RotateGuidesNode, RotationAnchor,
     Shape, Style, ViewEnv,
 };
+use crate::types::{LentScene, Painter, RecordAccent, RecordOutline, RecordPlaceholder};
 use crate::update::draw::{ShapeDraft, draft_placement};
 use crate::update::{
     callout_box, callout_upright_rot, line_endings_of, rotate_draft_delta, tool_annotation,
@@ -154,7 +154,55 @@ impl crate::flags::FlagBearer for AnnotationOnly<'_> {
     }
 }
 
-/// `unmadeItem(id, annotation, shape, source, view, measure)`.
+/// `LentPaint`: what a lender paints over a record it lends, and over what
+/// one of its tools would place: its live drawing, its accent, its
+/// placeholder and its outline.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct LentPaint {
+    pub painter: Painter,
+    pub accent: Option<RecordAccent>,
+    pub placeholder: Option<RecordPlaceholder>,
+    pub outline: Option<RecordOutline>,
+}
+
+/// What `lentPaintOf(lent, box)` puts on a render item.
+struct ItemPaint {
+    lent_scene: LentScene,
+    accent: Option<RecordAccent>,
+    placeholder: Option<RecordPlaceholder>,
+    outline: Option<RecordOutline>,
+}
+
+/// `lentPaintOf(lent, box)`: a lender's paint as a render item carries it,
+/// its drawing made in `box`: the same for a lent record and for the ghost of
+/// a lender's tool, so a field and the ghost of the tool that places it can't
+/// be painted two ways.
+fn lent_paint_of(
+    painter: &Painter,
+    accent: Option<&RecordAccent>,
+    placeholder: Option<&RecordPlaceholder>,
+    outline: Option<&RecordOutline>,
+    box_: Rect,
+) -> ItemPaint {
+    // A lent record's lender draws it where it is now, a gesture included.
+    let lent = painter.0.clone().map(|paint| {
+        let made: std::rc::Rc<std::cell::OnceCell<Vec<crate::types::SceneNode>>> =
+            Default::default();
+        let f: std::rc::Rc<dyn Fn() -> Vec<crate::types::SceneNode>> =
+            std::rc::Rc::new(move || made.get_or_init(|| paint(box_)).clone());
+        f
+    });
+    ItemPaint {
+        lent_scene: LentScene(lent),
+        accent: accent.cloned(),
+        placeholder: placeholder.cloned(),
+        outline: outline.cloned(),
+    }
+}
+
+/// `unmadeItem(id, annotation, shape, source, view, measure, lent)`: `lent`
+/// is what a lender paints over what its tool places (a form field's look,
+/// tint, outline and placeholder), as it paints over the made one.
 pub fn unmade_item(
     id: &str,
     annotation: &Object,
@@ -162,19 +210,34 @@ pub fn unmade_item(
     source: ItemSource,
     view: Option<&ViewEnv>,
     measure: Option<&MeasurementAppearance>,
+    lent: Option<&LentPaint>,
 ) -> RenderItem {
     let mode = anchor_mode_of(&AnnotationOnly(annotation));
     let geometry = anchored_geom(shape, mode.as_ref(), view);
     let style = eff_style(annotation, view);
     let distance = measure.and_then(|m| measurement_layout(&geometry, m, &style));
     let rot = geom_rotation(&geometry);
+    let box_ = distance
+        .map_or_else(|| geom_visual_bounds(&geometry, style.stroke()), |d| d.visual_bounds());
+    let paint = lent.map(|l| {
+        lent_paint_of(
+            &l.painter,
+            l.accent.as_ref(),
+            l.placeholder.as_ref(),
+            l.outline.as_ref(),
+            box_,
+        )
+    });
+    let (lent_scene, accent, placeholder, outline) = match paint {
+        Some(p) => (p.lent_scene, p.accent, p.placeholder, p.outline),
+        None => (LentScene::default(), None, None, None),
+    };
     let item = RenderItem {
         id: id.into(),
         reference: Some(Value::Null),
         annotation: None,
         subtype: kind_of(annotation).name.clone(),
-        box_: distance
-            .map_or_else(|| geom_visual_bounds(&geometry, style.stroke()), |d| d.visual_bounds()),
+        box_,
         geometry,
         ap_box: None,
         text: text_of(annotation),
@@ -183,22 +246,39 @@ pub fn unmade_item(
         measure: measure.map(|m| m.0.clone()),
         source,
         picture_version: None,
-        lent_scene: Default::default(),
-        accent: None,
+        lent_scene,
+        accent,
+        placeholder,
+        outline,
         ghost_opacity: None,
         selected: false,
         hovered: None,
         rot: Some(rot),
         ap_rot: None,
-        blend: blend_for(&style),
+        blend: None,
         style,
         frame: None,
         raster: None,
         order: Default::default(),
     }
     .ordered(&[
-        "id", "ref", "subtype", "geometry", "box", "style", "text", "icon", "label", "measure",
-        "source", "selected", "rot", "blend",
+        "id",
+        "ref",
+        "subtype",
+        "geometry",
+        "box",
+        "style",
+        "text",
+        "icon",
+        "label",
+        "measure",
+        "lentScene",
+        "accent",
+        "placeholder",
+        "outline",
+        "source",
+        "selected",
+        "rot",
     ]);
     placed(item, anchored_scale(mode.as_ref(), view))
 }
@@ -223,13 +303,13 @@ pub fn page_items(model: &Model, page: &PageRef, view: Option<&ViewEnv>) -> Vec<
         let distance = measure.as_ref().and_then(|m| measurement_layout(&geometry, m, &style));
         let box_ = distance
             .map_or_else(|| geom_visual_bounds(&geometry, style.stroke()), |d| d.visual_bounds());
-        let lent = record.painter.0.clone().map(|paint| {
-            let made: std::rc::Rc<std::cell::OnceCell<Vec<crate::types::SceneNode>>> =
-                Default::default();
-            let f: std::rc::Rc<dyn Fn() -> Vec<crate::types::SceneNode>> =
-                std::rc::Rc::new(move || made.get_or_init(|| paint(box_)).clone());
-            f
-        });
+        let paint = lent_paint_of(
+            &record.painter,
+            record.accent.as_ref(),
+            record.placeholder.as_ref(),
+            record.outline.as_ref(),
+            box_,
+        );
         let rot = geom_rotation(&geometry);
         let item = RenderItem {
             id: id.clone(),
@@ -245,14 +325,16 @@ pub fn page_items(model: &Model, page: &PageRef, view: Option<&ViewEnv>) -> Vec<
             measure: measure.map(|m| m.0),
             source: source_during_as(model, id, dragged).into(),
             picture_version: Some(record.picture_version.unwrap_or(0.0)),
-            lent_scene: crate::types::LentScene(lent),
-            accent: record.accent.clone(),
+            lent_scene: paint.lent_scene,
+            accent: paint.accent,
+            placeholder: paint.placeholder,
+            outline: paint.outline,
             ghost_opacity: None,
             selected: model.is_selected(id),
             hovered: (model.hovered.as_deref() == Some(id.as_str())).then_some(true),
             rot: Some(rot),
             ap_rot: ap.rot,
-            blend: blend_for(&style),
+            blend: None,
             style,
             frame: None,
             raster: None,
@@ -275,11 +357,12 @@ pub fn page_items(model: &Model, page: &PageRef, view: Option<&ViewEnv>) -> Vec<
             "pictureVersion",
             "lentScene",
             "accent",
+            "placeholder",
+            "outline",
             "selected",
             "hovered",
             "rot",
             "apRot",
-            "blend",
         ]);
         items.push(placed(item, anchored_scale(anchor_mode_of(record).as_ref(), view)));
     }
@@ -296,7 +379,15 @@ pub fn page_items(model: &Model, page: &PageRef, view: Option<&ViewEnv>) -> Vec<
             if let Some(shape) =
                 draft_placement(ShapeDraft::Rect(d), None).and_then(|p| placed_shape(&tool, &p))
             {
-                items.push(unmade_item(DRAFT_ID, &tool, &shape, ItemSource::Draft, view, None));
+                items.push(unmade_item(
+                    DRAFT_ID,
+                    &tool,
+                    &shape,
+                    ItemSource::Draft,
+                    view,
+                    None,
+                    None,
+                ));
             }
         }
         Some(Draft::CreateLine(d))
@@ -317,6 +408,7 @@ pub fn page_items(model: &Model, page: &PageRef, view: Option<&ViewEnv>) -> Vec<
                     ItemSource::Draft,
                     view,
                     measure.as_ref(),
+                    None,
                 ));
             }
         }
@@ -395,6 +487,8 @@ pub fn page_items(model: &Model, page: &PageRef, view: Option<&ViewEnv>) -> Vec<
             picture_version: None,
             lent_scene: Default::default(),
             accent: None,
+            placeholder: None,
+            outline: None,
             ghost_opacity: None,
             selected: false,
             hovered: None,
@@ -452,6 +546,8 @@ pub fn page_items(model: &Model, page: &PageRef, view: Option<&ViewEnv>) -> Vec<
             picture_version: None,
             lent_scene: Default::default(),
             accent: None,
+            placeholder: None,
+            outline: None,
             ghost_opacity: None,
             selected: false,
             hovered: None,
@@ -490,6 +586,8 @@ pub fn page_items(model: &Model, page: &PageRef, view: Option<&ViewEnv>) -> Vec<
             picture_version: None,
             lent_scene: Default::default(),
             accent: None,
+            placeholder: None,
+            outline: None,
             ghost_opacity: None,
             selected: false,
             hovered: None,
@@ -578,6 +676,8 @@ pub fn selected_items(model: &Model, view: Option<&ViewEnv>) -> Vec<RenderItem> 
             picture_version: None,
             lent_scene: Default::default(),
             accent: None,
+            placeholder: None,
+            outline: None,
             ghost_opacity: None,
             selected: true,
             hovered: None,

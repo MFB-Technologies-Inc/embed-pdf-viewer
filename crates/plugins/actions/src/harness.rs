@@ -388,6 +388,7 @@ const MEMBERS: &[&str] = &[
     "isScriptingEnabled",
     "scriptRealm",
     "createDetachedScriptRealm",
+    "createScratchScriptRealm",
     "surfaceScriptResult",
     "surfaceScriptCommit",
     "reportPageState",
@@ -449,6 +450,20 @@ fn call_actions(
             )
         }
         "isScriptingEnabled" => Outcome::Returned(json!(cap.is_scripting_enabled())),
+        // A scratch realm as the TypeScript returns it: `transaction` and
+        // `destroy` refs and the `budget`; absent with scripting off.
+        "createScratchScriptRealm" => match cap.create_scratch_script_realm() {
+            Some(scratch) => {
+                let realm = DetachedScriptRealm { port: scratch.port.clone() };
+                Outcome::Returned(realm_json(
+                    h,
+                    scratch.port.clone(),
+                    scratch.budget().clone(),
+                    Some(realm),
+                ))
+            }
+            None => not_a_function("createScratchScriptRealm"),
+        },
         "executeNamed" => {
             let name = arg(args, 0).and_then(Value::as_str).unwrap_or_default().to_string();
             Outcome::Promise(untyped(cap.execute_named(&name, partial_context(args, 1)?, None)))
@@ -660,7 +675,9 @@ impl HarnessPlugin for Actions {
                 "detachedTransaction",
                 "dispose",
                 "mint",
+                "mintScratch",
                 "run",
+                "runOwn",
             ]);
         }
         let cap = capability.downcast_ref::<ActionsCapability>()?;
@@ -669,7 +686,15 @@ impl HarnessPlugin for Actions {
             MEMBERS
                 .iter()
                 .copied()
-                .filter(|m| scripting || !matches!(*m, "scriptRealm" | "createDetachedScriptRealm"))
+                .filter(|m| {
+                    scripting
+                        || !matches!(
+                            *m,
+                            "scriptRealm"
+                                | "createDetachedScriptRealm"
+                                | "createScratchScriptRealm"
+                        )
+                })
                 .collect(),
         )
     }
@@ -784,6 +809,17 @@ impl DetachedRealmDriver {
                 Outcome::undefined()
             }
             "mint" => Outcome::from_result(self.mint(h)),
+            "mintScratch" => Outcome::from_result(self.mint_scratch(h)),
+            "runOwn" => {
+                let program = arg(args, 0).and_then(Value::as_str).unwrap_or_default();
+                match &self.document_realm {
+                    Some(realm) => Outcome::Promise(run_in(realm, program.to_string())),
+                    None => Outcome::Threw(Error::named(
+                        "TypeError",
+                        "Cannot read properties of undefined (reading 'transaction')",
+                    )),
+                }
+            }
             "run" => {
                 let program = arg(args, 0).and_then(Value::as_str).unwrap_or_default();
                 match self.run(program.to_string()) {
@@ -832,18 +868,39 @@ impl DetachedRealmDriver {
         Ok(realm_json(h, realm.port.clone(), realm.budget().clone(), Some(realm)))
     }
 
+    /// `mintScratch()`: a scratch realm of this driver's own document, in
+    /// place of the realm it holds.
+    fn mint_scratch(&self, h: &Harness) -> Result<Value, Error> {
+        let Some(actions) = self.cx.try_get(&ACTIONS)? else { return Ok(Value::Null) };
+        let Some(scratch) = actions.create_scratch_script_realm() else {
+            return Ok(Value::Null);
+        };
+        if let Some(previous) = self.realm.borrow_mut().take() {
+            previous.destroy();
+        }
+        // The driver holds either kind as the realm it runs in and disposes.
+        let realm = DetachedScriptRealm { port: scratch.port.clone() };
+        *self.realm.borrow_mut() = Some(realm.clone());
+        Ok(realm_json(h, scratch.port.clone(), scratch.budget().clone(), Some(realm)))
+    }
+
     fn run(&self, program: String) -> Result<Promise<Value>, Error> {
         let realm = self.realm.borrow().clone().ok_or_else(|| {
             Error::named("TypeError", "Cannot read properties of null (reading 'transaction')")
         })?;
-        Ok(realm.transaction(move |txn: ScriptTransaction| {
-            Ok(Promise::spawn(async move {
-                let boot = txn.boot(empty_world(), None).await?;
-                let run = txn.run(&program, empty_world(), None).await?;
-                Ok(json!({ "boot": to_json(&boot), "run": to_json(&run) }))
-            }))
-        }))
+        Ok(run_in(&realm.port, program))
     }
+}
+
+/// Boot and run one program in a single transaction over an empty world.
+fn run_in(realm: &ScriptRealmPort, program: String) -> Promise<Value> {
+    realm.transaction(move |txn: ScriptTransaction| {
+        Ok(Promise::spawn(async move {
+            let boot = txn.boot(empty_world(), None).await?;
+            let run = txn.run(&program, empty_world(), None).await?;
+            Ok(json!({ "boot": to_json(&boot), "run": to_json(&run) }))
+        }))
+    })
 }
 
 fn detached_realm_plugin(config: &Value, h: &Harness) -> Result<AnyPlugin, Error> {

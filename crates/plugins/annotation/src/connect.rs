@@ -63,11 +63,17 @@ impl Core {
             // it was made with.
             core.finish_ink_draft()?;
             core.cancel();
+            // A ghost belongs to the tool that showed it, and so does one a
+            // sibling put in a box.
             core.clear_ghost();
+            core.hover_ghost_in(None);
             core.prune_engaged_selection();
+            // Leaving the armed stamp's own tool drops the payload, and the
+            // tool picked stays (the disarm goes back to the tool from before
+            // the arm only while the stamp tool is active).
             let active = i.get_active_tool();
             if active.id != ARMED_STAMP_TOOL_ID && !active.enables("annotation-stamp") {
-                core.stamps_disarm();
+                core.stamps_disarm()?;
             }
             Ok(())
         });

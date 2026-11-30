@@ -439,7 +439,10 @@ impl StampCapability {
     pub fn disarm(&self, document_id: Option<&str>) {
         let Some(id) = self.document_id_of(document_id) else { return };
         if let Ok(Some(annotation)) = self.cx().try_for_document(&ANNOTATION, &id) {
-            annotation.stamps_disarm();
+            // The annotation plugin's disarm goes back to the tool from before
+            // the arm; it errs only when that switch does, which a tool it
+            // checked is there can't, so this one keeps its `()`.
+            let _ = annotation.stamps_disarm();
         }
         self.update_state(|s| disarm_documents(s, &[id]));
     }

@@ -309,7 +309,7 @@ impl Core {
     /// `view.pageModel(pageObjectNumber)`.
     pub(crate) fn page_model(&self, page: f64) -> Rc<Model> {
         let whole = self.model();
-        self.view.page_model(&whole, page)
+        self.view.page_model(&whole, page, || self.model())
     }
 }
 

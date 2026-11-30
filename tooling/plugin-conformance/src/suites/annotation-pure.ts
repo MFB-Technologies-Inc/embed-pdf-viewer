@@ -372,6 +372,12 @@ cases.push(
     page: pr(1),
     point: { x: 2.5, y: 4 },
   }),
+  transition('set-ghost-in', 'setGhostIn', state, {
+    page: pr(1),
+    box: { x: 10, y: 20, width: 30, height: 15 },
+    rot: 90,
+    into: { kind: 'objectNumber', page: pr(1), annotObjectNumber: 41 },
+  }),
   transition('set-text-selection', 'setTextSelection', state, { id: 'obj:1', start: 1, end: 3 }),
 );
 migration.push({ before: 'initialAnnotationState/configured', after: 'mergeSettings/configured' });
@@ -877,6 +883,7 @@ export const suites: Suite[] = [
       withSnap: annotationModel.withSnap as never,
       withSession: annotationModel.withSession as never,
       setGhostAt: annotationModel.setGhostAt as never,
+      setGhostIn: annotationModel.setGhostIn as never,
       setTextSelection: annotationModel.setTextSelection as never,
       buildCommentThreads: buildCommentThreads as never,
       sniffBinaryMetadata: ((b: Uint8Array) =>

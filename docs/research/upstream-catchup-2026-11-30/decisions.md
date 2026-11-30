@@ -87,3 +87,20 @@ the merge, upstream-owned and so not divergences: the 2 `current-suites.test.ts`
   bundle; cost: `FormFieldBaseRead` repeats the base.
 - [CU-C4-D6](decisions/CU-C4.md#cu-c4-d6-the-engines-own-form_field_after-doesnt-predict-the-assignment).
   The engine's `form_field_after` predicts no assignment; the plugin's does.
+
+## CU-C6a
+
+- [CU-C6a-D1](decisions/CU-C6a.md#cu-c6a-d1-the-stamp-plugins-disarm-drops-the-annotation-disarms-error).
+  The stamp plugin's `disarm` keeps `()` and drops an error that can't happen; cost: one TS throw
+  path unported until CU-C6b.
+- [CU-C6a-D2](decisions/CU-C6a.md#cu-c6a-d2-the-kernels-allowsfield-memo-keys-on-the-whole-field).
+  `allowsField` sends and memoizes the whole field; cost: one engine crossing per field, not per group.
+- [CU-C6a-D3](decisions/CU-C6a.md#cu-c6a-d3-three-plugins-turn-tests-take-the-rust-ports-turns-over-the-measured-mirror).
+  Attachment, outline and metadata turn tests take the Rust turns over the tsx-measured mirror;
+  cost: not measured again on those TS plugins.
+- [CU-C6a-D4](decisions/CU-C6a.md#cu-c6a-d4-generator-cases-for-the-new-plugin-code). New
+  generator cases in six suites and harness support; cost: `page_model` reads the model twice, as TS does.
+- [CU-C6a-D5](decisions/CU-C6a.md#cu-c6a-d5-the-armed-stamps-place-is-kept-as-the-callers-json).
+  `ghostIn` is the caller's JSON; cost: no typed struct for CU-C6b and CU-C8 yet.
+- [CU-C6a-D6](decisions/CU-C6a.md#cu-c6a-d6-work-left-for-cu-c6b-and-later-jobs). Form, signature,
+  `today()`, FFI and evidence work left for CU-C6b and CU-C8; cost: 27 failures until then.

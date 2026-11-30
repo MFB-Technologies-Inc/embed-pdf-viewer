@@ -419,15 +419,19 @@ fn heard_on<E: 'static>(
 /// page's file) over the conformance fake engine (`createFakeEngine`, whose
 /// answers are already settled, with the case entropy), with the counter
 /// above and `promise.then(() => at = turn)`, under `tsx
-/// --conditions=development`. A fresh `ensureLoaded` reacts on 10 (its
-/// `onResynced` on 5), a ready one on 1, `refresh` after a load on 10. An
+/// --conditions=development`. A fresh `ensureLoaded` reacts on 7 (its
+/// `onResynced` on 5), a ready one on 1, `refresh` after a load on 7. An
 /// `add` of one file reacts on 5 (its `onChanged` on 1), `add([])` on 1, a
 /// nameless file rejects on 2, a cancelled add on 1, and an add before the
-/// first read on 14 (its `onChanged` on 10). `remove` of an attachment
+/// first read on 11 (its `onChanged` on 7). `remove` of an attachment
 /// reacts on 4 (`onChanged` on 0), of a key the list lacks on 1, a refused
 /// one on 4; of a page's file, through the annotation plugin, on 7, and
 /// without the annotation plugin on 1. `download` of an attachment reacts
 /// on 5, a cancelled one on 1. A page's file has its own test below.
+/// The full-load turns follow upstream #1179 (`2011f746d`): a mirror's
+/// `refresh` now settles through `whenLoaded()` three turns sooner than
+/// through the old `.finally`, as tsx measured on the TypeScript mirror
+/// (`epdf-kernel`'s `a_refresh_settles_after_its_finally_as_typescript_chains_it`).
 #[test]
 fn reads_and_writes_settle_on_the_typescripts_turns() {
     let rig = Rig::new(vec![read()]);
@@ -435,7 +439,7 @@ fn reads_and_writes_settle_on_the_typescripts_turns() {
     let (resynced, _off) = heard_on(|l| rig.attachment.on_resynced(l), &turn);
     let fresh = reacts_on(rig.attachment.ensure_loaded(none()), &turn);
     rt::run_until_stalled();
-    assert_eq!((fresh.get(), resynced.get()), (10, 5));
+    assert_eq!((fresh.get(), resynced.get()), (7, 5));
     let turn = turn_counter();
     let ready = reacts_on(rig.attachment.ensure_loaded(none()), &turn);
     rt::run_until_stalled();
@@ -443,7 +447,7 @@ fn reads_and_writes_settle_on_the_typescripts_turns() {
     let turn = turn_counter();
     let refreshed = reacts_on(rig.attachment.refresh(none()), &turn);
     rt::run_until_stalled();
-    assert_eq!(refreshed.get(), 10);
+    assert_eq!(refreshed.get(), 7);
 
     let rig = Rig::loaded(vec![read(), created(1, "c.txt")]);
     let turn = turn_counter();
@@ -473,7 +477,7 @@ fn reads_and_writes_settle_on_the_typescripts_turns() {
     let (changed, _off) = heard_on(|l| rig.attachment.on_changed(l), &turn);
     let early = reacts_on(rig.attachment.create(vec![file_source(b"hi", "c.txt")], none()), &turn);
     rt::run_until_stalled();
-    assert_eq!((early.get(), changed.get()), (14, 10));
+    assert_eq!((early.get(), changed.get()), (11, 7));
 
     let rig = Rig::loaded(vec![read(), removed(1, "a.txt"), refused()]);
     let turn = turn_counter();

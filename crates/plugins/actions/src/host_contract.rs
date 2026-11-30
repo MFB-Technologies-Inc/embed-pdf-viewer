@@ -240,6 +240,30 @@ impl DetachedScriptRealm {
     }
 }
 
+/// A realm of this document's with a sandbox of its own: the caller owns its
+/// lifetime.
+#[derive(Clone)]
+pub struct ScratchScriptRealm {
+    pub port: ScriptRealmPort,
+}
+
+impl ScratchScriptRealm {
+    pub fn transaction<T: Clone + 'static>(
+        &self,
+        body: impl FnOnce(ScriptTransaction) -> Result<Promise<T>, Error> + 'static,
+    ) -> Promise<T> {
+        self.port.transaction(body)
+    }
+
+    pub fn budget(&self) -> &ScriptBudget {
+        &self.port.budget
+    }
+
+    pub fn destroy(&self) {
+        self.port.host.destroy();
+    }
+}
+
 /// The form plugin's dataset resolver. `diagnose` is the per-entry
 /// observability channel.
 pub type SubmitResolver = Rc<

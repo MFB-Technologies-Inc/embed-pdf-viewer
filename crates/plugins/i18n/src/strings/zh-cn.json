@@ -20,7 +20,8 @@
       "copy": "复制"
     },
     "annotation": {
-      "delete": "删除"
+      "delete": "删除",
+      "disarmStamp": "取消图章"
     },
     "history": {
       "undo": "撤销",
@@ -71,8 +72,31 @@
       "form-radio": "单选按钮",
       "form-combobox": "下拉列表",
       "form-listbox": "列表框",
-      "form-signature": "签名字段"
+      "form-signature": "签名字段",
+      "signer-signature": "签名字段",
+      "signer-name": "姓名字段",
+      "signer-email": "电子邮件字段",
+      "signer-organization": "组织字段",
+      "signer-organization-title": "职位字段",
+      "signer-date-signed": "签署日期字段",
+      "signer-initials": "姓名首字母字段",
+      "form-image": "图像字段"
     }
+  },
+  "form": {
+    "purposes": {
+      "name": "姓名",
+      "email": "电子邮件",
+      "organization": "组织",
+      "organization-title": "职位",
+      "date-signed": "签署日期",
+      "signature": "签名",
+      "initials": "姓名缩写"
+    },
+    "hints": {
+      "date-signed": "签名时填写"
+    },
+    "anyone": "任何人"
   },
   "outline": {
     "untitled": "无标题"

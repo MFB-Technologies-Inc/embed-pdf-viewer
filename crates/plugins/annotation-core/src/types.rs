@@ -356,6 +356,12 @@ js_object! {
         /// A lent record's accent, from its lender ([`RecordAccent`]); `None`
         /// for a record without one.
         "accent" => pub accent: Option<RecordAccent>,
+        /// What a lent record shows while it holds nothing, from its lender
+        /// ([`RecordPlaceholder`]); `None` for a record without one.
+        "placeholder" => pub placeholder: Option<RecordPlaceholder>,
+        /// A lent record's edge when it has no border and no accent, from its
+        /// lender ([`RecordOutline`]); `None` for a record without one.
+        "outline" => pub outline: Option<RecordOutline>,
         "authority" => pub authority: Option<Authority>,
         "annotation" => pub annotation: Annotation,
     }
@@ -371,6 +377,40 @@ js_object! {
         "color" => pub color: String,
         /// How strong the fill shows: from `0`, not at all, to `1`.
         "strength" => pub strength: f64,
+        /// The setting the color is the value of, by its path (a form's
+        /// `'form.fields.tintColor'`), for a color that is one and not one the
+        /// lender worked out (a group's): a renderer lets what overrides that
+        /// setting win over the color, as the setting's CSS variable does on
+        /// the web.
+        "setting" => pub setting: Option<String>,
+    }
+}
+
+js_object! {
+    /// `RecordOutline`: the edge a lent record shows when it has no border of
+    /// its own and no accent, from its lender (a form field in design mode),
+    /// so a record with no look of its own shows: a renderer draws it around
+    /// the record's box. It is never part of the record itself.
+    pub struct RecordOutline {
+        /// A CSS color, or `null` for the lender's default edge (a form's: the
+        /// viewer's accent at 55%).
+        "color" => pub color: Nullable<String>,
+    }
+}
+
+js_object! {
+    /// `RecordPlaceholder`: what a lent record shows while it holds nothing,
+    /// from its lender (what an empty form field is for): a renderer writes it
+    /// in the record's box, over its drawing. It is never part of the record
+    /// itself.
+    pub struct RecordPlaceholder {
+        /// A few words.
+        "text" => pub text: String,
+        /// The color they are written in: a CSS color.
+        "color" => pub color: String,
+        /// Where they sit across the box (`left`, `center` or `right`); left
+        /// out, where the record aligns its text.
+        "align" => pub align: Option<String>,
     }
 }
 
@@ -1579,14 +1619,22 @@ js_object! {
         /// A lent record's accent (`ModelAnnotation.accent`), drawn over its
         /// frame; `None` for a record without one.
         "accent" => pub accent: Option<RecordAccent>,
+        /// What a lent record shows while it holds nothing
+        /// (`ModelAnnotation.placeholder`), drawn in its frame.
+        "placeholder" => pub placeholder: Option<RecordPlaceholder>,
+        /// A lent record's edge (`ModelAnnotation.outline`), drawn around its frame.
+        "outline" => pub outline: Option<RecordOutline>,
         "ghostOpacity" => pub ghost_opacity: Option<f64>,
         "selected" => pub selected: bool,
         "hovered" => pub hovered: Option<bool>,
         "rot" => pub rot: Option<f64>,
         "apRot" => pub ap_rot: Option<f64>,
-        "blend" => pub blend: Option<String>,
         "frame" => pub frame: Option<Frame>,
         "raster" => pub raster: Option<Nullable<Raster>>,
+        /// The mix-blend-mode the item composites with against the page, from
+        /// its style (`placed` sets it for every item, made or not made yet),
+        /// for whatever is drawn in its frame. A painter puts it on the frame.
+        "blend" => pub blend: Option<String>,
     }
 }
 

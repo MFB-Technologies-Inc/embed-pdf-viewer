@@ -331,13 +331,20 @@ fn reacts_on<T: Clone + 'static>(promise: Promise<T>, turn: &Rc<Cell<u32>>) -> R
 /// plugin over the conformance fake engine (`createFakeEngine`, whose
 /// answers are already settled), with the counter above and
 /// `promise.then(() => at = turn)`, run under `tsx --conditions=development`.
-/// A fresh `ensureLoaded` reacts on 12 (both `onResynced` fire on 5), 13
-/// with a signal; a loaded one on 3; `refresh` after a load on 10 (its
-/// `onResynced` on 5), `custom.refresh` on 10; `update` on 5 (the fake
+/// A fresh `ensureLoaded` reacts on 9 (both `onResynced` fire on 5), 10
+/// with a signal; a loaded one on 3; `refresh` after a load on 7 (its
+/// `onResynced` on 5), `custom.refresh` on 7; `update` on 5 (the fake
 /// emits its confirmed event during the call, so `onUpdated` fires on 0);
 /// an `update` whose signal already fired rejects on 1. With `ensureLoaded`
-/// then two `refresh` calls, the refreshes react on 16 and `ensureLoaded`
-/// on 18, after one queued reread.
+/// then two `refresh` calls, the refreshes react on 14 and `ensureLoaded`
+/// on 16, after one queued reread.
+///
+/// The full-load turns follow upstream #1179 (`2011f746d`): a mirror's
+/// `refresh` settles through `whenLoaded()` three turns sooner than through
+/// the old `.finally`, as tsx measured on the TypeScript mirror
+/// (`epdf-kernel`'s `a_refresh_settles_after_its_finally_as_typescript_chains_it`).
+/// The numbers here are the Rust port's over that mirror, not measured again
+/// on the TypeScript plugin.
 #[test]
 fn loads_and_writes_settle_on_the_typescripts_turns() {
     let rig = Rig::new(answers(), json!("*"));
@@ -354,14 +361,14 @@ fn loads_and_writes_settle_on_the_typescripts_turns() {
     });
     let fresh = reacts_on(rig.metadata.ensure_loaded(none()), &turn);
     rt::run_until_stalled();
-    assert_eq!((fresh.get(), resynced.get(), custom_resynced.get()), (12, 5, 5));
+    assert_eq!((fresh.get(), resynced.get(), custom_resynced.get()), (9, 5, 5));
 
     let rig = Rig::new(answers(), json!("*"));
     let turn = turn_counter();
     let signal = OperationOptions { signal: Some(AbortSignal::new()) };
     let signalled = reacts_on(rig.metadata.ensure_loaded(signal), &turn);
     rt::run_until_stalled();
-    assert_eq!(signalled.get(), 13);
+    assert_eq!(signalled.get(), 10);
 
     let rig = Rig::new(answers(), json!("*"));
     settled(&rig.metadata.ensure_loaded(none())).unwrap().unwrap();
@@ -381,14 +388,14 @@ fn loads_and_writes_settle_on_the_typescripts_turns() {
     });
     let refreshed = reacts_on(rig.metadata.refresh(none()), &turn);
     rt::run_until_stalled();
-    assert_eq!((refreshed.get(), resynced.get()), (10, 5));
+    assert_eq!((refreshed.get(), resynced.get()), (7, 5));
 
     let rig = Rig::new(answers(), json!("*"));
     settled(&rig.metadata.ensure_loaded(none())).unwrap().unwrap();
     let turn = turn_counter();
     let refreshed = reacts_on(rig.metadata.custom().refresh(none()), &turn);
     rt::run_until_stalled();
-    assert_eq!(refreshed.get(), 10);
+    assert_eq!(refreshed.get(), 7);
 
     let rig = Rig::new(answers(), json!("*"));
     settled(&rig.metadata.ensure_loaded(none())).unwrap().unwrap();
@@ -417,6 +424,6 @@ fn loads_and_writes_settle_on_the_typescripts_turns() {
     let _second = rig.metadata.refresh(none());
     let (loaded, refreshed) = (reacts_on(loading, &turn), reacts_on(first, &turn));
     rt::run_until_stalled();
-    assert_eq!((refreshed.get(), loaded.get()), (16, 18));
+    assert_eq!((refreshed.get(), loaded.get()), (14, 16));
     assert_eq!(rig.calls("metadata.get"), 2);
 }

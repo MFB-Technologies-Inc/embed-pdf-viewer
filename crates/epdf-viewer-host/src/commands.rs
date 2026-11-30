@@ -247,9 +247,12 @@ pub fn standard_commands(
             StandardCommandList::Selection => {
                 out.extend(create_selection_commands(platform.clone()).into_iter().map(Into::into))
             }
+            // The annotation plugin's list as it was at 3.2: its Escape for an
+            // armed stamp came later (`standard.ts`).
             StandardCommandList::Annotation => out.extend(
                 epdf_plugin_annotation::commands::create_annotation_commands()
                     .into_iter()
+                    .filter(|command| command.id == "annotation:delete")
                     .map(Into::into),
             ),
             StandardCommandList::History => out.extend(

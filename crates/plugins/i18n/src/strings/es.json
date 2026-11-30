@@ -20,7 +20,8 @@
       "copy": "Copiar"
     },
     "annotation": {
-      "delete": "Eliminar"
+      "delete": "Eliminar",
+      "disarmStamp": "Cancelar sello"
     },
     "history": {
       "undo": "Deshacer",
@@ -71,8 +72,31 @@
       "form-radio": "Botón de opción",
       "form-combobox": "Lista desplegable",
       "form-listbox": "Cuadro de lista",
-      "form-signature": "Campo de firma"
+      "form-signature": "Campo de firma",
+      "signer-signature": "Campo de firma",
+      "signer-name": "Campo de nombre",
+      "signer-email": "Campo de correo electrónico",
+      "signer-organization": "Campo de organización",
+      "signer-organization-title": "Campo de cargo",
+      "signer-date-signed": "Campo de fecha de firma",
+      "signer-initials": "Campo de iniciales",
+      "form-image": "Campo de imagen"
     }
+  },
+  "form": {
+    "purposes": {
+      "name": "Nombre",
+      "email": "Correo electrónico",
+      "organization": "Organización",
+      "organization-title": "Cargo",
+      "date-signed": "Fecha de firma",
+      "signature": "Firma",
+      "initials": "Iniciales"
+    },
+    "hints": {
+      "date-signed": "Se rellena al firmar"
+    },
+    "anyone": "Cualquiera"
   },
   "outline": {
     "untitled": "Sin título"

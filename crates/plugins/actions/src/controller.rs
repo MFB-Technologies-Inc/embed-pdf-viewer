@@ -26,7 +26,7 @@ use crate::contract::{
     OpenSequenceCompletedEvent, ScriptFailedEvent,
 };
 use crate::dispatch::triggers::LifecycleReads;
-use crate::host_contract::PageStateReport;
+use crate::host_contract::{PageStateReport, ScriptRealmTarget};
 use crate::lifecycle::page_lifecycle::LastEmitted;
 use crate::scripting::environment::ScriptRealmFactory;
 use crate::services::ports::Ports;
@@ -60,6 +60,8 @@ pub(crate) struct Inner {
     pub(crate) print_latch: Cell<bool>,
     // ── scripting/realm ──
     pub(crate) realms: Option<ScriptRealmFactory>,
+    /// What this document's realms are minted for: its own and each scratch realm.
+    pub(crate) own: Option<ScriptRealmTarget>,
     pub(crate) script_host: Option<ScriptHost>,
     // ── dispatch/triggers ──
     pub(crate) lifecycle_reads: RefCell<LifecycleReads>,
@@ -200,7 +202,10 @@ pub(crate) fn create_actions_controller(
         let realms = enabled
             .then(|| ScriptRealmFactory::new(&cx, &environment, table.clone(), settings.clone()))
             .flatten();
-        let script_host = realms.as_ref().map(|realms| realms.own_realm(&cx, weak.clone()));
+        // What a realm of this document is minted for: its own, and each scratch realm.
+        let own = realms.as_ref().map(|realms| realms.own_target(&cx, weak.clone()));
+        let script_host =
+            realms.as_ref().zip(own.clone()).map(|(realms, own)| realms.realm_for(own));
         Inner {
             cx: cx.clone(),
             settings,
@@ -214,6 +219,7 @@ pub(crate) fn create_actions_controller(
             document_print: DocumentPrint::new(&cx),
             print_latch: Cell::new(false),
             realms,
+            own,
             script_host,
             lifecycle_reads: RefCell::new(LifecycleReads::default()),
             barrier_open: Cell::new(false),

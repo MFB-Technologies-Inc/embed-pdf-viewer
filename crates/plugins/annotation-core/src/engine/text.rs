@@ -169,27 +169,29 @@ pub fn standard_state_model_of(state: &str) -> Option<&'static str> {
     }
 }
 
-/// `actionTreeOf(target)`: a writable link target as the `/A` tree a read gives.
+/// `actionTreeOf(target)`: a writable link target as the `/A` tree a read
+/// gives, through `actionReadOf` (`PdfAction.ts`): the node's own members, then
+/// the `subtype` the engine writes and `next`.
 pub fn action_tree_of(target: &Object) -> Value {
     let kind = json::get_str(target, "kind").unwrap_or("");
     let root = match kind {
         "uri" => json::object([
             ("type", Value::String("uri".into())),
-            ("subtype", Value::String("URI".into())),
             ("uri", target.get("uri").cloned().unwrap_or(Value::Null)),
             ("isMap", Value::Bool(false)),
+            ("subtype", Value::String("URI".into())),
             ("next", Value::Array(Vec::new())),
         ]),
         "goto" => json::object([
             ("type", Value::String("goto".into())),
-            ("subtype", Value::String("GoTo".into())),
             ("destination", target.get("destination").cloned().unwrap_or(Value::Null)),
+            ("subtype", Value::String("GoTo".into())),
             ("next", Value::Array(Vec::new())),
         ]),
         _ => json::object([
             ("type", Value::String("named".into())),
-            ("subtype", Value::String("Named".into())),
             ("name", target.get("name").cloned().unwrap_or(Value::Null)),
+            ("subtype", Value::String("Named".into())),
             ("next", Value::Array(Vec::new())),
         ]),
     };

@@ -18,8 +18,10 @@ use epdf_annotation_core::appearance::{drawn_after, source_of_confirmed, source_
 use epdf_annotation_core::engine::resolve::annotation_patch_between;
 use epdf_annotation_core::record::from_dto;
 use epdf_annotation_core::types::{
-    Authority, ById, Id, Model, ModelAnnotation, RecordAccent, Session, Source,
+    Authority, ById, Id, Model, ModelAnnotation, RecordAccent, RecordOutline, RecordPlaceholder,
+    Session, Source,
 };
+use epdf_annotation_core::view::LentPaint;
 use serde_json::Value;
 
 use crate::js::{Object, key_of};
@@ -65,16 +67,38 @@ impl ViewInputs {
 pub trait LentDrawing {
     fn picture_version(&self, reference: &Value) -> f64;
     fn authority(&self, record: &Object) -> Authority;
-    fn painter(&self, record: &Rc<Object>) -> epdf_annotation_core::types::Painter;
+    /// `paintOf(shown, lender)`: everything the lender paints over a record.
+    fn paint_of(&self, record: &Rc<Object>) -> LentPaint;
     fn pending(&self, reference: &Value) -> bool;
-    fn accent_of(&self, record: &Object) -> Option<RecordAccent>;
 }
 
-/// `sameAccent(left, right)`: none on both sides, or the same color as strong.
+/// `sameAccent(left, right)`: none on both sides, or the same color as
+/// strong, of the same setting.
 fn same_accent(left: Option<&RecordAccent>, right: Option<&RecordAccent>) -> bool {
     match (left, right) {
         (None, None) => true,
-        (Some(l), Some(r)) => l.color == r.color && l.strength == r.strength,
+        (Some(l), Some(r)) => {
+            l.color == r.color && l.strength == r.strength && l.setting == r.setting
+        }
+        _ => false,
+    }
+}
+
+/// `sameOutline(left, right)`: none on both sides, or the same color.
+fn same_outline(left: Option<&RecordOutline>, right: Option<&RecordOutline>) -> bool {
+    match (left, right) {
+        (None, None) => true,
+        (Some(l), Some(r)) => l.color == r.color,
+        _ => false,
+    }
+}
+
+/// `samePlaceholder(left, right)`: none on both sides, or the same words in
+/// the same color and place.
+fn same_placeholder(left: Option<&RecordPlaceholder>, right: Option<&RecordPlaceholder>) -> bool {
+    match (left, right) {
+        (None, None) => true,
+        (Some(l), Some(r)) => l.text == r.text && l.color == r.color && l.align == r.align,
         _ => false,
     }
 }
@@ -117,12 +141,13 @@ impl PageParts {
 }
 
 /// A cached lent record: its shown row (held weakly, as a `WeakMap` key is),
-/// the confirmed row it was made from, the accent its lender gives it, and
-/// the record.
+/// the confirmed row it was made from, everything its lender paints over it
+/// (the drawing, the accent, the placeholder and the outline), and the
+/// record. The drawing is a function, so it is the same one or another one.
 struct LentEntry {
     shown: std::rc::Weak<Value>,
     truth: Option<Rc<Value>>,
-    accent: Option<RecordAccent>,
+    paint: LentPaint,
     record: Rc<ModelAnnotation>,
 }
 
@@ -243,7 +268,8 @@ impl View {
     ) -> Option<Rc<ModelAnnotation>> {
         static EMPTY: std::sync::OnceLock<Object> = std::sync::OnceLock::new();
         let shown_object = shown_row.as_object().unwrap_or_else(|| EMPTY.get_or_init(Object::new));
-        let accent = lender.accent_of(shown_object);
+        let shown_dto = Rc::new(shown_object.clone());
+        let paint = lender.paint_of(&shown_dto);
         let cache_key = Rc::as_ptr(shown_row);
         if let Some(entry) = self.lent.borrow().get(&cache_key)
             && entry.shown.upgrade().is_some_and(|s| Rc::ptr_eq(&s, shown_row))
@@ -252,13 +278,15 @@ impl View {
                 (Some(a), Some(b)) => Rc::ptr_eq(a, b),
                 _ => false,
             }
-            && same_accent(entry.accent.as_ref(), accent.as_ref())
+            && entry.paint.painter == paint.painter
+            && same_accent(entry.paint.accent.as_ref(), paint.accent.as_ref())
+            && same_placeholder(entry.paint.placeholder.as_ref(), paint.placeholder.as_ref())
+            && same_outline(entry.paint.outline.as_ref(), paint.outline.as_ref())
         {
             return Some(entry.record.clone());
         }
         let shown: &Value = shown_row;
         let truth: Option<&Value> = truth_row.map(|t| &**t);
-        let shown_dto = Rc::new(shown_object.clone());
         let reference = shown.get("ref").cloned().unwrap_or(Value::Null);
         let record = match truth {
             None => {
@@ -272,7 +300,7 @@ impl View {
                 };
                 record.picture_version = Some(lender.picture_version(&reference));
                 record.authority = Some(lender.authority(&shown_dto));
-                record.painter = lender.painter(&shown_dto);
+                record.painter = paint.painter.clone();
                 record
             }
             Some(truth) => {
@@ -282,7 +310,7 @@ impl View {
                 base.picture_version =
                     Some(lender.picture_version(&truth.get("ref").cloned().unwrap_or(Value::Null)));
                 base.authority = Some(lender.authority(&truth_dto));
-                base.painter = lender.painter(&shown_dto);
+                base.painter = paint.painter.clone();
                 // `shown === truth`: the same row object.
                 let mut record = if truth_row.is_some_and(|t| Rc::ptr_eq(t, shown_row)) {
                     base
@@ -311,8 +339,14 @@ impl View {
             }
         };
         let mut record = record;
-        if accent.is_some() {
-            record.accent = accent.clone();
+        if paint.accent.is_some() {
+            record.accent = paint.accent.clone();
+        }
+        if paint.placeholder.is_some() {
+            record.placeholder = paint.placeholder.clone();
+        }
+        if paint.outline.is_some() {
+            record.outline = paint.outline.clone();
         }
         let record = Rc::new(record);
         let mut lent = self.lent.borrow_mut();
@@ -322,7 +356,7 @@ impl View {
             LentEntry {
                 shown: Rc::downgrade(shown_row),
                 truth: truth_row.cloned(),
-                accent,
+                paint,
                 record: record.clone(),
             },
         );
@@ -423,15 +457,22 @@ impl View {
     }
 
     /// `pageModel(pageObjectNumber)`: one page's slice of the model, the same
-    /// object while nothing on the page changed.
-    pub fn page_model(&self, whole: &Rc<Model>, page: f64) -> Rc<Model> {
+    /// object while nothing on the page changed. `model` is `model()`: the
+    /// page's records come from `recordsByPage()`, which reads the model
+    /// again, as the TypeScript's memo does.
+    pub fn page_model(
+        &self,
+        whole: &Rc<Model>,
+        page: f64,
+        model: impl FnOnce() -> Rc<Model>,
+    ) -> Rc<Model> {
         let key = page_key(page);
         if let Some((w, _, model)) = self.page_slices.borrow().get(&key)
             && std::ptr::eq(w.as_ptr(), Rc::as_ptr(whole))
         {
             return model.clone();
         }
-        let records = self.records_by_page(whole).get(&key).cloned().unwrap_or_default();
+        let records = self.records_by_page(&model()).get(&key).cloned().unwrap_or_default();
         let on_page = |id: &str| whole.by_id.get(id).is_some_and(|r| r.page_number() == Some(page));
         let draft = whole.draft.clone().filter(|draft| match draft.page() {
             Some(p) => p.object_number == page,

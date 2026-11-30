@@ -25,6 +25,7 @@ import {
   negotiateLocale,
 } from '../../../../packages/plugin/i18n/src/index';
 import { translate, type TranslationSources } from '../../../../packages/plugin/i18n/src/translate';
+import { embedpdfStringsFor } from '../../../../packages/plugin/i18n/src/strings';
 import * as model from '../../../../packages/plugin/i18n/src/model';
 import { initialI18nModel as initialI18nState, seedFromSettings } from '../../../../packages/plugin/i18n/src/model';
 import {
@@ -177,6 +178,7 @@ type PureFunctions = typeof transitions &
     plurals: typeof plurals;
     mergeTranslations: typeof model.mergeTranslations;
     nestKeys: typeof model.nestKeys;
+    embedpdfStringsFor: typeof embedpdfStringsFor;
   };
 const fnCase = <K extends keyof PureFunctions>(
   name: string,
@@ -223,6 +225,19 @@ const seeded = (
   config: Partial<Parameters<typeof seedFromSettings>[1]>,
 ): FunctionCase =>
   fnCase(name, 'seedFromSettings', [initialI18nState(), { ...I18N_DEFAULTS, ...config }]);
+
+/**
+ * EmbedPDF's own strings in every language, as `strings/<code>.ts` has them:
+ * no other case reads every key, so these are what says the Rust copies
+ * (`crates/plugins/i18n/src/strings/<code>.json`) are out of date.
+ */
+const stringsCases: FunctionCase[] = [
+  ...['en', 'nl', 'de', 'fr', 'es', 'zh-CN', 'sv', 'ja'].map((code) =>
+    fnCase(`embedpdf-strings-${code}`, 'embedpdfStringsFor', [code]),
+  ),
+  fnCase('embedpdf-strings-by-negotiation', 'embedpdfStringsFor', ['nl-BE']),
+  fnCase('embedpdf-strings-none', 'embedpdfStringsFor', ['xx']),
+];
 
 const coreCases: FunctionCase[] = [
   // translate
@@ -1455,10 +1470,11 @@ export const suites: Suite[] = [
       seedFromSettings,
       mergeTranslations: model.mergeTranslations,
       nestKeys: model.nestKeys,
+      embedpdfStringsFor,
       ...transitions,
       ...predicates,
     },
-    cases: coreCases,
+    cases: [...coreCases, ...stringsCases],
   },
   {
     kind: 'function',
