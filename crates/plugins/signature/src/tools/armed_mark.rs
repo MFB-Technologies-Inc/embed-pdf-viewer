@@ -131,7 +131,7 @@ impl ArmedMarkHandler {
             signed || value_kind != Some("none")
         };
         signature_taken
-            || self.item_of(page, hit).map_or(true, |item| item.get("disabled").is_some_and(truthy))
+            || self.item_of(page, hit).is_none_or(|item| item.get("disabled").is_some_and(truthy))
     }
 
     /// `markFieldAt(sample)`: the person's armed mark and the field box under

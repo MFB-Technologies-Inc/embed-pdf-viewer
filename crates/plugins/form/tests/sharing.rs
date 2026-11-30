@@ -600,3 +600,56 @@ fn shown_widgets_follow_lending() {
     assert_eq!(again.len(), 2);
     assert_eq!(*again, *filling);
 }
+
+/// A lent widget's look crosses the conformance harness, which is how
+/// `core-wasm` hands page items to JavaScript, as a function that answers
+/// the scene its lender paints, as the TypeScript item's `lentScene()` does:
+/// the renderer spreads what it returns
+/// (`packages/core/annotation/src/scene.ts:332`). It answered `undefined`
+/// before, and the viewer threw on every page while a form was designed
+/// (2026-11-30 catch-up, CU-C7).
+#[test]
+fn a_lent_widgets_scene_crosses_the_harness_as_a_function_that_answers_it() {
+    use std::any::Any;
+    use std::collections::HashMap;
+
+    use epdf_annotation_core::object::Json;
+    use epdf_plugin_annotation::ANNOTATION;
+    use epdf_plugin_annotation::harness::Annotation;
+    use epdf_plugin_interaction::INTERACTION;
+    use plugin_conformance::{Harness, Outcome};
+
+    let (kernel, _fake) = kernel_on(snapshot(2), vec![page_row()], true);
+    let interaction = kernel.capability(&INTERACTION, Some("a")).expect("interaction");
+    interaction.activate_tool("form-text").expect("the tool");
+    rt::run_until_stalled();
+    let annotation = kernel.capability(&ANNOTATION, Some("a")).expect("the annotation capability");
+    let page = object_ref(1);
+    let (items, scenes) = annotation.page_items_with_scenes(&page, None);
+    let items = items.as_array().expect("the items").clone();
+    assert_eq!(items.len(), scenes.len());
+    let lent: Vec<usize> =
+        (0..items.len()).filter(|&n| items[n].get("lentScene").is_some()).collect();
+    assert_eq!(lent.len(), 2, "both widgets are lent: {items:?}");
+
+    let harness = Harness::new(vec![Rc::new(Annotation)], HashMap::new());
+    let capability: Rc<dyn Any> = Rc::new(annotation.clone());
+    let listed = match harness.call(&capability, "listPageItems", vec![page.clone()]) {
+        Outcome::Returned(listed) => listed,
+        _ => panic!("listPageItems returns the items, with a ref for each lent scene"),
+    };
+    for n in lent {
+        let id = listed[n]["lentScene"]["$ref"].as_u64().expect("a ref") as usize;
+        let call = harness.ref_fn(id).expect("the ref is live");
+        let answered = match call(vec![]) {
+            Outcome::Returned(scene) => scene,
+            _ => panic!("the ref answers the scene"),
+        };
+        let paint = scenes[n].0.as_ref().expect("the lender paints the widget");
+        let expected: Vec<Value> = paint().iter().map(Json::json).collect();
+        // These rows have no border, so their lender paints nothing; an
+        // array still, where the ref answered `undefined` before.
+        assert!(answered.is_array(), "{answered}");
+        assert_eq!(answered, Value::Array(expected));
+    }
+}

@@ -1,0 +1,285 @@
+[
+  {
+    "n": 1,
+    "name": "placeholder",
+    "file": "placeholder.pdf",
+    "pass": true,
+    "details": {
+      "placeholders": [
+        "NL12 ABCD 0123 4567 89",
+        "name@example.com",
+        "שם מלא",
+        "Pick a day",
+        "Sign here"
+      ],
+      "fields": [
+        {
+          "name": "iban",
+          "placeholder": "NL12 ABCD 0123 4567 89"
+        },
+        {
+          "name": "email",
+          "placeholder": "name@example.com"
+        },
+        {
+          "name": "plain",
+          "placeholder": "missing"
+        },
+        {
+          "name": "spaced",
+          "placeholder": "missing"
+        },
+        {
+          "name": "choice",
+          "placeholder": "Pick a day"
+        },
+        {
+          "name": "sign_here",
+          "placeholder": "Sign here"
+        }
+      ],
+      "afterTyping": "email placeholder gone"
+    },
+    "errors": [],
+    "ms": 1398,
+    "screenshot": "1-placeholder.png"
+  },
+  {
+    "n": 2,
+    "name": "image-field-picture",
+    "file": "image-field.pdf",
+    "pass": true,
+    "details": {
+      "before": {
+        "hasImage": false,
+        "takesImage": true
+      },
+      "labels": [
+        "Menu",
+        "Thumbnails",
+        "View Controls",
+        "Zoom",
+        "Zoom Out",
+        "Zoom In",
+        "Pan",
+        "Pointer",
+        "View",
+        "Annotate",
+        "Shapes",
+        "Insert",
+        "Search",
+        "Comments",
+        "Menu",
+        "Thumbnails",
+        "View Controls",
+        "Zoom",
+        "Zoom Out",
+        "Zoom In",
+        "Zoom",
+        "Pan",
+        "Pointer",
+        "View",
+        "Annotate",
+        "Shapes",
+        "Insert",
+        "Search",
+        "Comments",
+        "More",
+        "Image10_af_image",
+        "on_mouse_up",
+        "spaced_script",
+        "other_events",
+        "logo",
+        "submit_icon",
+        "other_script",
+        "more_statements",
+        "chained",
+        "both_events",
+        "mixed_boxes",
+        "mixed_boxes",
+        "two_boxes",
+        "two_boxes",
+        "plain_button",
+        "More"
+      ],
+      "target": {
+        "target": {
+          "kind": "objectNumber",
+          "objectNumber": 7
+        },
+        "own": {
+          "kind": "objectNumber",
+          "objectNumber": 7
+        }
+      },
+      "after": {
+        "result": true,
+        "now": true
+      },
+      "drawn": true
+    },
+    "errors": [],
+    "ms": 1583,
+    "screenshot": "2-image-field-picture.png"
+  },
+  {
+    "n": 3,
+    "name": "armed-mark",
+    "file": "image-field.pdf",
+    "pass": true,
+    "details": {
+      "armed": {
+        "asset": "stamp-lib-mx3uk2rj-0:initials",
+        "armed": "stamp-lib-mx3uk2rj-0:initials"
+      },
+      "box": {
+        "x": 285.328125,
+        "y": 182.65625,
+        "width": 120,
+        "height": 40
+      },
+      "after": {
+        "hasImage": true,
+        "filled": [
+          {
+            "kind": "objectNumber",
+            "objectNumber": 8
+          }
+        ],
+        "armed": null
+      }
+    },
+    "errors": [],
+    "ms": 1515,
+    "screenshot": "3-armed-mark.png"
+  },
+  {
+    "n": 4,
+    "name": "signer-tool",
+    "file": "image-field.pdf",
+    "pass": true,
+    "details": {
+      "before": {
+        "fields": 14,
+        "tool": "signer-name",
+        "designing": true
+      },
+      "placed": {
+        "name": "text_1",
+        "kind": "text",
+        "purpose": "name",
+        "required": true,
+        "count": 15
+      }
+    },
+    "errors": [],
+    "ms": 1239,
+    "screenshot": "4-signer-tool.png"
+  },
+  {
+    "n": 5,
+    "name": "form-check",
+    "file": "required.pdf",
+    "pass": true,
+    "details": {
+      "first": {
+        "valid": false,
+        "required": [
+          "full_name",
+          "city"
+        ],
+        "missing": [
+          "full_name"
+        ],
+        "values": {
+          "valid": false,
+          "missing": [
+            "full_name"
+          ],
+          "invalid": [
+            {
+              "field": {
+                "ref": {
+                  "kind": "objectNumber",
+                  "objectNumber": 6
+                },
+                "name": "amount",
+                "kind": "text",
+                "origin": "acroform",
+                "readOnly": false,
+                "required": false,
+                "noExport": false,
+                "alternateName": null,
+                "mappingName": null,
+                "valueEntry": {
+                  "kind": "scalar",
+                  "value": "12abc"
+                },
+                "defaultValueEntry": {
+                  "kind": "none"
+                },
+                "actions": {
+                  "keystroke": {
+                    "root": {
+                      "type": "javascript",
+                      "subtype": "JavaScript",
+                      "script": "AFNumber_Keystroke(0, 0, 0, 0, \"\", true);",
+                      "next": []
+                    },
+                    "incomplete": false,
+                    "warnings": []
+                  }
+                },
+                "groupId": null,
+                "assignment": {
+                  "kind": "unassigned"
+                },
+                "lockedBy": null,
+                "purpose": null,
+                "placeholder": null,
+                "createdBy": null,
+                "createdAt": null,
+                "importedBy": null,
+                "filledBy": null,
+                "filledByName": null,
+                "filledAt": null,
+                "widgets": [
+                  {
+                    "ref": {
+                      "kind": "objectNumber",
+                      "page": {
+                        "kind": "objectNumber",
+                        "objectNumber": 3
+                      },
+                      "objectNumber": 6
+                    },
+                    "objectNumber": 6,
+                    "page": {
+                      "kind": "objectNumber",
+                      "objectNumber": 3
+                    }
+                  }
+                ],
+                "value": "12abc",
+                "defaultValue": "",
+                "maxLength": null,
+                "multiline": false,
+                "password": false,
+                "comb": false,
+                "format": null
+              },
+              "message": "The value entered does not match the format of the field [ amount ]"
+            }
+          ]
+        }
+      },
+      "second": {
+        "valid": true,
+        "value": "A. Signer"
+      }
+    },
+    "errors": [],
+    "ms": 1580,
+    "screenshot": "5-form-check.png"
+  }
+]

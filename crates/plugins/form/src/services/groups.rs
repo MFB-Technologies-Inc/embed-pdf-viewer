@@ -146,7 +146,8 @@ impl crate::controller::Core {
     fn named_tint(&self, color_key: &str, setting: &str) -> Value {
         let color = self.field_setting(color_key);
         let strength = self.field_setting("tint").as_f64().unwrap_or(f64::NAN);
-        if color.is_null() || !(strength > 0.0) {
+        // Not above 0, NaN included, as TS `!(strength > 0)`.
+        if color.is_null() || strength.partial_cmp(&0.0) != Some(std::cmp::Ordering::Greater) {
             return Value::Null;
         }
         json!({ "color": color, "strength": crate::value::number(strength), "setting": setting })

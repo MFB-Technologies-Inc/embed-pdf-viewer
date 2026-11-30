@@ -25,7 +25,7 @@ use epdf_annotation_core::placement::{
     GestureForm, PlacementFrame, gesture_placement, is_drag, placed_shape, resolve_click_placement,
 };
 use epdf_annotation_core::types::{
-    ClickCreate, ClickPolicy, Draft, ItemSource, Model, Placement, Point, Shape, ViewEnv,
+    ClickCreate, ClickPolicy, Draft, ItemSource, LentScene, Model, Placement, Point, Shape, ViewEnv,
 };
 use epdf_annotation_core::view::{LentPaint, unmade_item};
 use epdf_geometry::Size;
@@ -157,7 +157,7 @@ impl Core {
         page: f64,
         model: &Model,
         view: Option<&ViewEnv>,
-    ) -> Vec<Value> {
+    ) -> Vec<(Value, LentScene)> {
         let state = self.state();
         let mut items = Vec::new();
         let ghost_tool = state.ghost_at.as_ref().and_then(|g| self.tool(&g.tool_id));
@@ -181,7 +181,7 @@ impl Core {
             );
             let mut value = item.json();
             value["ghostOpacity"] = tool.ghost_opacity();
-            items.push(value);
+            items.push((value, item.lent_scene));
         }
         if let Some(placing) = &state.placing
             && page_object_number(&placing.page) == page
@@ -206,18 +206,16 @@ impl Core {
             let shape = placement.and_then(|p| placed_shape(&annotation, &p));
             let lent = self.tool_lent_paint(&tool, &placing.page);
             if let Some(shape) = shape {
-                items.push(
-                    unmade_item(
-                        PLACING_ID,
-                        &annotation,
-                        &shape,
-                        ItemSource::Draft,
-                        view,
-                        None,
-                        lent.as_ref(),
-                    )
-                    .json(),
+                let item = unmade_item(
+                    PLACING_ID,
+                    &annotation,
+                    &shape,
+                    ItemSource::Draft,
+                    view,
+                    None,
+                    lent.as_ref(),
                 );
+                items.push((item.json(), item.lent_scene));
             }
         }
         items

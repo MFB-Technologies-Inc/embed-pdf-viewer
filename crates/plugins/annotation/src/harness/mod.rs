@@ -20,7 +20,7 @@ use std::rc::Rc;
 
 use epdf_annotation_core::object::Json;
 use epdf_annotation_core::types::{
-    Authority, Effect, Model, Painter, Point, RecordAccent, ViewEnv,
+    Authority, Effect, LentScene, Model, Painter, Point, RecordAccent, ViewEnv,
 };
 use epdf_kernel::rt::Promise;
 use epdf_kernel::signal::AbortSignal;
@@ -889,9 +889,9 @@ fn call_capability(a: &AnnotationCapability, method: &str, args: &[Value], h: &H
         // ── render ──
         "listPageItems" => {
             let page = value(args, 0);
-            let items = a.list_page_items(&page, view_env(args, 1));
+            let (items, scenes) = a.page_items_with_scenes(&page, view_env(args, 1));
             if any_carries(&items, has_lent_scene) {
-                Outcome::Returned(lent_scenes(h, (*items).clone()))
+                Outcome::Returned(lent_scenes(h, (*items).clone(), &scenes))
             } else {
                 Outcome::Text(a.printed.page("listPageItems", &page, &items))
             }
@@ -1249,14 +1249,24 @@ fn program_loads(h: &Harness, mut items: Value) -> Value {
     items
 }
 
-/// A page item's `lentScene` prints as a ref, a function the item carries.
-fn lent_scenes(h: &Harness, items: Value) -> Value {
+/// A page item's `lentScene` prints as a ref, a function the item carries,
+/// that answers the scene the item's lender paints (`scenes`, in the items'
+/// order), as the TypeScript item's `lentScene()` does.
+fn lent_scenes(h: &Harness, items: Value, scenes: &[LentScene]) -> Value {
     match items {
         Value::Array(list) => Value::Array(
             list.into_iter()
-                .map(|mut item| {
+                .enumerate()
+                .map(|(at, mut item)| {
                     if item.get("lentScene").is_some_and(|s| s.get("$function").is_some()) {
-                        item["lentScene"] = function_ref(h);
+                        item["lentScene"] = match scenes.get(at).and_then(|s| s.0.clone()) {
+                            Some(scene) => h.register_fn(Rc::new(move |_| {
+                                Outcome::Returned(Value::Array(
+                                    scene().iter().map(Json::json).collect(),
+                                ))
+                            })),
+                            None => function_ref(h),
+                        };
                     }
                     item
                 })

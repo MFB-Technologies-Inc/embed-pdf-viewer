@@ -14,7 +14,7 @@ use epdf_annotation_core::flags::viewable;
 use epdf_annotation_core::object::Json;
 use epdf_annotation_core::plane::is_substrate_only;
 use epdf_annotation_core::record::{group_of, shape_of};
-use epdf_annotation_core::types::{Model, ModelAnnotation, Shape, Source, ViewEnv};
+use epdf_annotation_core::types::{LentScene, Model, ModelAnnotation, Shape, Source, ViewEnv};
 use epdf_annotation_core::view::page_items;
 use epdf_kernel::rt::Promise;
 use epdf_kernel::signal::AbortSignal;
@@ -31,9 +31,14 @@ use crate::text_item::{TextItemFonts, build_text_items};
 type ItemsKey =
     (Rc<Model>, Option<Rc<GhostPointer>>, Option<Rc<ForeignPlacement>>, Option<(f64, f64)>);
 
+/// A page's items as `listPageItems` gives them, and each one's lent scene
+/// beside it, in the same order: the function the JSON prints as
+/// `{"$function": true}`.
+type PageItems = (Rc<Value>, Rc<Vec<LentScene>>);
+
 #[derive(Default)]
 pub struct RenderState {
-    items: RefCell<HashMap<String, (ItemsKey, Rc<Value>)>>,
+    items: RefCell<HashMap<String, (ItemsKey, PageItems)>>,
     texts: RefCell<HashMap<String, (Rc<Model>, Option<(f64, f64)>, Rc<Value>)>>,
     links: RefCell<HashMap<String, (Rc<Model>, Rc<Value>)>>,
     /// The engine's part of each page's epoch, per page model. Kept only
@@ -112,6 +117,18 @@ fn drawn_of(engine: &[AppearanceItem]) -> String {
 impl Core {
     /// `listPageItems(page, view)`.
     pub fn list_page_items(&self, page: &Value, view: Option<ViewEnv>) -> Rc<Value> {
+        self.page_items_with_scenes(page, view).0
+    }
+
+    /// `listPageItems(page, view)` and each item's `lentScene`, in the same
+    /// order: what a host that hands the items to JavaScript calls when the
+    /// renderer calls an item's `lentScene()`. The same objects as
+    /// `list_page_items` while nothing they depend on changes.
+    pub fn page_items_with_scenes(
+        &self,
+        page: &Value,
+        view: Option<ViewEnv>,
+    ) -> (Rc<Value>, Rc<Vec<LentScene>>) {
         let number = page_object_number(page);
         let model = self.page_model(number);
         let state = self.state();
@@ -126,12 +143,16 @@ impl Core {
         {
             return v.clone();
         }
-        let mut items: Vec<Value> =
-            page_items(&model, &core_page(page), view.as_ref()).iter().map(Json::json).collect();
-        items.extend(self.ghost_items_on(number, &model, view.as_ref()));
-        let value = Rc::new(Value::Array(items));
-        self.render.items.borrow_mut().insert(page_key(number), (key, value.clone()));
-        value
+        let made = page_items(&model, &core_page(page), view.as_ref());
+        let mut scenes: Vec<LentScene> = made.iter().map(|item| item.lent_scene.clone()).collect();
+        let mut items: Vec<Value> = made.iter().map(Json::json).collect();
+        for (item, scene) in self.ghost_items_on(number, &model, view.as_ref()) {
+            items.push(item);
+            scenes.push(scene);
+        }
+        let made = (Rc::new(Value::Array(items)), Rc::new(scenes));
+        self.render.items.borrow_mut().insert(page_key(number), (key, made.clone()));
+        made
     }
 
     /// `listTextItems(page, view)`.

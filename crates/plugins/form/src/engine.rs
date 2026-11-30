@@ -1783,7 +1783,7 @@ mod tests {
     #[test]
     fn a_write_leaves_the_placeholder_and_the_assignment_it_names() {
         let refused = |result: Result<FieldWithWidgets, Error>| {
-            let error = result.err().expect("refused");
+            let error = result.expect_err("refused");
             (error.code().map(str::to_owned), error.member("details").cloned())
         };
         let context = FieldDraftContext { object_number: 9.0, widgets: Vec::new() };
