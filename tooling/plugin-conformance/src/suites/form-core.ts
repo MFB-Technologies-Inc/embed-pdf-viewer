@@ -194,6 +194,7 @@ const picture: PageWidget = {
   box: box(1, 2),
   rotation: 0,
   rect: box(1, 2),
+  hasMark: false,
   look: {
     border: null,
     borderWidth: 1,

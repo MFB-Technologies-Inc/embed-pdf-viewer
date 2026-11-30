@@ -68,9 +68,10 @@ import {
 import { createInlineTransport } from '../../../packages/engine/main/src/transport/InlineTransport';
 import type { Change } from '../../../packages/engine/core/src/mutation/Change';
 import {
-  ANYONE_FIELDS_SINCE,
   API_VERSION,
   BUTTON_IMAGE_AND_LAYOUT_SINCE,
+  FIELD_ASSIGNMENT_SINCE,
+  FIELD_PLACEHOLDER_SINCE,
   FIELD_PURPOSE_AND_FORMAT_SINCE,
   lacksWhatArrivedIn,
   MARK_IMAGE_OR_NONE_SINCE,
@@ -1823,8 +1824,9 @@ function kindsVector(): unknown {
     // A signature mark as an image, or none, and a field's purpose and format (fcb69611f, 833b40015).
     markImageOrNoneSince: MARK_IMAGE_OR_NONE_SINCE,
     fieldPurposeAndFormatSince: FIELD_PURPOSE_AND_FORMAT_SINCE,
-    // A field anyone fills in (b45d916cb).
-    anyoneFieldsSince: ANYONE_FIELDS_SINCE,
+    // A field's assignment, anyone among them, and its placeholder (#1166, #1173).
+    fieldAssignmentSince: FIELD_ASSIGNMENT_SINCE,
+    fieldPlaceholderSince: FIELD_PLACEHOLDER_SINCE,
     // A push button's image and a widget's layout (7d5691a5a).
     buttonImageAndLayoutSince: BUTTON_IMAGE_AND_LAYOUT_SINCE,
     since: Object.fromEntries(kinds.map((kind) => [kind, changeKindSince(kind as ChangeKind)])),

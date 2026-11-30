@@ -1,6 +1,8 @@
 /** Current form read records. Inputs are complete engine DTOs before invocation. */
 import {
+  assignmentOfGroup,
   formWidget,
+  type FieldAssignment,
   type FormField,
   type FormFieldRef,
   type FormSnapshot,
@@ -47,6 +49,17 @@ export const fqn = (name: string): FormFieldRef => ({ kind: 'fqn', name });
 export const placed = (objectNumber: number, page: number | null = 1): FormWidget =>
   formWidget(objectNumber, page === null ? null : pr(page));
 
+/**
+ * A fixture's overrides with who the field is for said whole, as upstream's
+ * `packages/plugin/form/test/helpers/grouped.ts`: one that names only a group
+ * gets that group's assignment, one that names an assignment keeps it.
+ */
+const grouped = <Over extends { groupId?: string | null; assignment?: FieldAssignment }>(
+  over: Over,
+): Over & { assignment: FieldAssignment } => ({
+  ...over,
+  assignment: over.assignment ?? assignmentOfGroup(over.groupId ?? null),
+});
 const base = (n: number, name: string, widgets: FormWidget[]) => ({
   ref: n > 0 ? ref(n) : fqn(name),
   name,
@@ -59,8 +72,10 @@ const base = (n: number, name: string, widgets: FormWidget[]) => ({
   valueEntry: { kind: 'none' as const },
   defaultValueEntry: { kind: 'none' as const },
   groupId: null,
-  forAnyone: false,
+  assignment: { kind: 'unassigned' } as FieldAssignment,
+  lockedBy: null,
   purpose: null,
+  placeholder: null,
   createdBy: null,
   createdAt: null,
   filledBy: null,
@@ -86,7 +101,7 @@ export const text = (
   comb: false,
   format: null,
   valueEntry: value === '' ? { kind: 'none' } : { kind: 'scalar', value },
-  ...over,
+  ...grouped(over),
 });
 export const checkbox = (
   n: number,
@@ -100,7 +115,7 @@ export const checkbox = (
   exportValue: 'Yes',
   widgets: [{ ...placed(n + 100), onState: 'Yes', exportValue: 'Yes', checked }],
   valueEntry: checked ? { kind: 'scalar', value: 'Yes' } : { kind: 'none' },
-  ...over,
+  ...grouped(over),
 });
 export const radio = (
   n: number,
@@ -114,7 +129,7 @@ export const radio = (
   value: 'Off',
   radiosInUnison: false,
   noToggleToOff: false,
-  ...over,
+  ...grouped(over),
 });
 export const OPTIONS = [
   { label: 'Red', value: 'r', selected: false },
@@ -134,7 +149,7 @@ export const combobox = (
   options: OPTIONS.map((option) => ({ ...option, selected: option.value === value })),
   format: null,
   valueEntry: value === '' ? { kind: 'none' } : { kind: 'scalar', value },
-  ...over,
+  ...grouped(over),
 });
 export const listbox = (
   n: number,
@@ -153,7 +168,7 @@ export const listbox = (
   })),
   topIndex: 0,
   valueEntry: selectedValues.length ? { kind: 'array', values: selectedValues } : { kind: 'none' },
-  ...over,
+  ...grouped(over),
 });
 export const pushbutton = (
   n: number,
@@ -163,7 +178,8 @@ export const pushbutton = (
   ...base(n, name, [placed(n + 100)]),
   kind: 'pushbutton',
   hasImage: false,
-  ...over,
+  takesImage: false,
+  ...grouped(over),
 });
 export const signature = (
   n: number,
@@ -172,7 +188,7 @@ export const signature = (
 ): SignatureField => ({
   ...base(n, name, [placed(n + 100)]),
   kind: 'signature',
-  ...over,
+  ...grouped(over),
 });
 export const unknown = (
   n: number,
@@ -182,7 +198,7 @@ export const unknown = (
   ...base(n, name, [placed(n + 100)]),
   kind: 'unknown',
   rawValue: '',
-  ...over,
+  ...grouped(over),
 });
 export const row = (
   n: number,
