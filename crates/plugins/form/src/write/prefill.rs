@@ -1,0 +1,68 @@
+//! `write/prefill.ts`: the values the app already has: `prefill()` writes
+//! them into the session's own empty fields, by each field's purpose
+//! (`services/purposes.rs`). One change, so one step to undo. A text field
+//! and a dropdown take such a value; another kind of field has none to
+//! prefill. A field anyone fills in is left (`'for-anyone'`): a name or an
+//! address is one signer's.
+
+use epdf_kernel::rt::Promise;
+use epdf_kernel::signal::AbortSignal;
+use serde_json::{Value, json};
+
+use crate::read::fields::is_empty_in;
+use crate::services::purposes::PurposeValue;
+use crate::value::{get, str_of};
+use crate::write::cancelled::throw_if_cancelled;
+
+impl crate::controller::Core {
+    /// `prefill(options)`: fill in the session's own empty fields whose
+    /// purpose the app has a value for, as one change and one step to undo.
+    /// Resolves `{ applied, skipped, failed }`.
+    pub fn prefill(&self, signal: Option<AbortSignal>) -> Promise<Value> {
+        let me = self.rc();
+        Promise::spawn(async move {
+            throw_if_cancelled(signal.as_ref())?;
+            if me.view().snapshot.is_none() {
+                me.fields.settled().await?;
+            }
+            let mut entries: Vec<(Value, Value)> = Vec::new();
+            let mut skipped: Vec<Value> = Vec::new();
+            let index = me.view();
+            for field in index.fields() {
+                if !matches!(str_of(field, "kind"), Some("text" | "combobox")) {
+                    continue;
+                }
+                // Another person's field is theirs to fill in.
+                if !me.may_fill(field) {
+                    continue;
+                }
+                let value = me.purpose_value_for(field);
+                if value == PurposeValue::NoSource {
+                    continue;
+                }
+                let reference = get(field, "ref").cloned().unwrap_or(Value::Null);
+                let anyone =
+                    get(field, "assignment").and_then(|a| str_of(a, "kind")) == Some("anyone");
+                if anyone {
+                    skipped.push(json!({ "ref": reference, "reason": "for-anyone" }));
+                } else if !is_empty_in(&index, field) {
+                    skipped.push(json!({ "ref": reference, "reason": "filled" }));
+                } else {
+                    match value {
+                        PurposeValue::Text(text) if !text.is_empty() => {
+                            entries.push((reference, json!({ "value": text })));
+                        }
+                        _ => skipped.push(json!({ "ref": reference, "reason": "no-value" })),
+                    }
+                }
+            }
+            if entries.is_empty() {
+                return Ok(json!({ "applied": [], "skipped": skipped, "failed": [] }));
+            }
+            let plain = me.fill_plain(entries, signal, "form.prefill").await?;
+            let failed: Vec<Value> =
+                plain.failed.into_iter().map(|(r, e)| json!({ "ref": r, "error": e })).collect();
+            Ok(json!({ "applied": plain.applied, "skipped": skipped, "failed": failed }))
+        })
+    }
+}

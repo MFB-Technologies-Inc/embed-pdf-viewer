@@ -8,8 +8,14 @@
 //! A widget's `label` is its accessible name. A radio button's names its
 //! option too (`Plan: monthly`), and each says where it comes in its group
 //! (`inGroup`). A field of a group the app gave a label says whose it is
-//! last: `Signature, Dana Smith`. A widget's `accent` is its group's color,
-//! and how strongly it shows, while the session fills the field in.
+//! last: `Signature, Dana Smith`; a field anyone fills in says so the same
+//! way: `Return by, Anyone`.
+//!
+//! A field is `yours` while the user fills it in: the session may, the box
+//! takes input, and the field still takes a value. The viewer paints only
+//! such a box: its tint (`accent`), an edge where it has no border of its
+//! own, and its placeholder (`placeholderOf`: the field's own, else its
+//! purpose's label). None of it is ever written into the PDF.
 
 use serde_json::{Map, Value, json};
 
@@ -39,13 +45,90 @@ fn owned_label(name: &str, owner: Option<&str>) -> String {
     }
 }
 
-/// `takesValue(field)`: it holds a value (a push button doesn't), it isn't
-/// read-only, nor a signed signature.
-fn takes_value(field: &Value) -> bool {
+/// `showsPlaceholder(field)`: whether a field's box has room for a few
+/// words, so it shows a placeholder while it is empty: a text field, a
+/// dropdown, a signature field and an image field.
+pub fn shows_placeholder(field: &Value) -> bool {
+    matches!(str_of(field, "kind"), Some("text" | "combobox" | "signature"))
+        || crate::model::is_image_field(field)
+}
+
+/// `placeholderOf(field, purposeLabel, marked)`: what a box shows while its
+/// field is empty: the field's own placeholder, as written; else the label
+/// of its purpose; else nothing. `None` too for a field that holds
+/// something, and a kind of field that shows none.
+pub fn placeholder_of(field: &Value, purpose_label: Option<&str>, marked: bool) -> Option<String> {
+    let text = match get(field, "placeholder") {
+        Some(Value::String(own)) => Some(own.clone()),
+        Some(Value::Null) | None => purpose_label.map(str::to_string),
+        Some(other) if epdf_kernel::is_undefined(other) => purpose_label.map(str::to_string),
+        Some(other) => Some(crate::value::string_of(Some(other))),
+    }?;
+    if !is_empty(field, marked) {
+        return None;
+    }
+    shows_placeholder(field).then_some(text)
+}
+
+/// `placeholderAlignOf(field, textAlign)`: where a box's placeholder sits
+/// across it: a signature field and an image field centre it, any other
+/// keeps its own alignment (`None`: design mode's, which passes none).
+pub fn placeholder_align_of(field: &Value, text_align: Option<Value>) -> Option<Value> {
+    if str_of(field, "kind") == Some("signature") || crate::model::is_image_field(field) {
+        Some(json!("center"))
+    } else {
+        text_align
+    }
+}
+
+/// `takesValue(field)`: it holds a value (a push button doesn't, but an
+/// image field holds its image), it isn't read-only, nor a signed signature.
+pub fn takes_value(field: &Value) -> bool {
     let kind = str_of(field, "kind");
     let signed = kind == Some("signature")
         && get(field, "valueEntry").and_then(|e| str_of(e, "kind")) != Some("none");
-    kind != Some("pushbutton") && !truthy(get(field, "readOnly")) && !signed
+    (kind != Some("pushbutton") || crate::model::is_image_field(field))
+        && !truthy(get(field, "readOnly"))
+        && !signed
+}
+
+/// `WidgetDress`: what a box says beside its field and its place, each
+/// from the form's services.
+#[derive(Clone, Debug, Default)]
+pub struct WidgetDress {
+    /// A mark is drawn in one of the field's boxes. `None`: the box's own
+    /// mark counts.
+    pub marked: Option<bool>,
+    /// Where a radio button comes among its group's buttons.
+    pub in_group: Option<Value>,
+    /// Who fills the field in, for people: its group's label, or Anyone's.
+    pub owner: Option<String>,
+    /// The field's tint, shown while the field is `yours` (`null` for none).
+    pub tint: Option<Value>,
+    /// The label of the field's purpose.
+    pub purpose_label: Option<String>,
+    /// What the day of signing tells the person whose date it is.
+    pub signing_date_hint: Option<String>,
+    /// An armed stamp's preview sits in this box: no placeholder under it.
+    pub previewed: bool,
+}
+
+impl WidgetDress {
+    /// A dress as a scripted caller passes it (`{ marked, inGroup, owner,
+    /// tint, purposeLabel, signingDateHint, previewed }`).
+    pub fn read(value: Option<&Value>) -> WidgetDress {
+        let Some(value) = value.filter(|v| v.is_object()) else { return WidgetDress::default() };
+        let text = |key: &str| value.get(key).and_then(Value::as_str).map(str::to_string);
+        WidgetDress {
+            marked: value.get("marked").and_then(Value::as_bool),
+            in_group: value.get("inGroup").filter(|v| !v.is_null()).cloned(),
+            owner: text("owner"),
+            tint: value.get("tint").filter(|v| !v.is_null()).cloned(),
+            purpose_label: text("purposeLabel"),
+            signing_date_hint: text("signingDateHint"),
+            previewed: value.get("previewed") == Some(&Value::Bool(true)),
+        }
+    }
 }
 
 /// A field's name as people read it: its tooltip, else its full name.
@@ -58,20 +141,23 @@ fn shown_name(field: &Value) -> String {
 }
 
 /// `projectWidget(field, annotObjectNumber, widget, fillable, canFill,
-/// inGroup, group)`: `fillable`, people fill the field in by hand, which the
-/// box is `disabled` without; `canFill`, the session's permission alone;
-/// `inGroup`, where a radio button comes among its group's; `group`, how the
-/// field's group shows, `None` for a field in none.
+/// dress)`: `fillable`, people fill the field in by hand, which the box is
+/// `disabled` and not `yours` without; `canFill`, the session's permission
+/// and no lock on the field; `dress`, what the box shows beside its field.
 pub fn project_widget(
     field: &Value,
     annot_object_number: f64,
     widget: &PageWidget,
     fillable: bool,
     can_fill: bool,
-    in_group: Option<Value>,
-    group: Option<&GroupLook>,
+    dress: &WidgetDress,
 ) -> Option<Value> {
-    let owner = group.and_then(|g| g.label.as_deref());
+    let owner = dress.owner.as_deref();
+    let in_group = dress.in_group.clone();
+    let marked = dress.marked.unwrap_or_else(|| widget.marked());
+    // `fillable` holds `canFill`: the session may fill it in, and people do by hand.
+    let yours = fillable && takes_value(field);
+    let or_undefined = |key: &str| get(field, key).cloned().unwrap_or_else(epdf_kernel::undefined);
     let mut item = Map::new();
     let mut put = |key: &str, value: Value| {
         item.insert(key.to_string(), value);
@@ -87,17 +173,43 @@ pub fn project_widget(
     );
     put("ref", widget.reference.clone());
     put("groupId", get(field, "groupId").cloned().unwrap_or(Value::Null));
+    put("assignment", or_undefined("assignment"));
     put("canFill", json!(can_fill));
+    put("yours", json!(yours));
     put("required", get(field, "required").cloned().unwrap_or(Value::Null));
-    put("empty", json!(is_empty(field)));
+    put("empty", json!(is_empty(field, marked)));
+    put("purpose", or_undefined("purpose"));
     put(
-        "accent",
-        if can_fill && takes_value(field) {
-            group.map_or(Value::Null, |g| g.accent.clone())
+        "format",
+        if matches!(str_of(field, "kind"), Some("text" | "combobox")) {
+            or_undefined("format")
         } else {
             Value::Null
         },
     );
+    put(
+        "placeholder",
+        if yours && !dress.previewed {
+            placeholder_of(field, dress.purpose_label.as_deref(), marked)
+                .map_or(Value::Null, Value::String)
+        } else {
+            Value::Null
+        },
+    );
+    put(
+        "placeholderAlign",
+        placeholder_align_of(field, widget.look.get("textAlign").cloned())
+            .unwrap_or_else(epdf_kernel::undefined),
+    );
+    put(
+        "hint",
+        if can_fill && str_of(field, "purpose") == Some("date-signed") {
+            dress.signing_date_hint.clone().map_or(Value::Null, Value::String)
+        } else {
+            Value::Null
+        },
+    );
+    put("accent", if yours { dress.tint.clone().unwrap_or(Value::Null) } else { Value::Null });
     put("box", widget.place.bx.clone());
     put("rotation", widget.place.rotation.clone());
     put("rect", widget.place.rect.clone());
@@ -164,6 +276,10 @@ pub fn project_widget(
             put("options", member("options"));
             put("selected", member("selectedValues"));
         }
+        Some("pushbutton") if crate::model::is_image_field(field) => {
+            put("control", json!("image"));
+            put("hasImage", member("hasImage"));
+        }
         Some("pushbutton") => put("control", json!("button")),
         Some("signature") => {
             put("control", json!("signature"));
@@ -179,19 +295,52 @@ fn member_of(v: &Value, key: &str) -> Value {
     v.get(key).cloned().unwrap_or(Value::Null)
 }
 
+/// `WidgetDressSources`: where each box's dress comes from, each asked per
+/// field or widget.
+#[derive(Default)]
+pub struct WidgetDressSources<'a> {
+    /// Where a radio button comes among its group's buttons, by its widget's
+    /// object number.
+    pub group_position_of: Option<&'a dyn Fn(f64) -> Option<Value>>,
+    /// How a group shows: its label.
+    pub group_look_of: Option<&'a dyn Fn(&str) -> Option<GroupLook>>,
+    /// A field's tint, by who fills it in.
+    pub tint_of: Option<&'a dyn Fn(&Value) -> Value>,
+    /// What a field anyone fills in reads as after its name.
+    pub anyone_label: Option<String>,
+    /// The label of a purpose.
+    pub purpose_label_of: Option<&'a dyn Fn(Option<&str>) -> Option<String>>,
+    /// What the day of signing tells the person whose date it is.
+    pub signing_date_hint: Option<String>,
+    /// The widget an armed stamp's preview sits in on this page.
+    pub previewed_widget: Option<f64>,
+}
+
+/// `ownerOf(field, sources)`: who fills a field in, for people: its group's
+/// label, or Anyone's.
+fn owner_of(field: &Value, sources: &WidgetDressSources) -> Option<String> {
+    let assignment = get(field, "assignment");
+    match assignment.and_then(|a| str_of(a, "kind")) {
+        Some("group") => {
+            let group = assignment.and_then(|a| str_of(a, "groupId")).unwrap_or("");
+            sources.group_look_of.and_then(|look_of| look_of(group)).and_then(|look| look.label)
+        }
+        Some("anyone") => sources.anyone_label.clone(),
+        _ => None,
+    }
+}
+
 /// `fillItems(index, pageObjectNumber, widgets, mayFillByHand, mayFill,
-/// groupPositionOf, groupLookOf)`: each widget disabled when people don't
-/// fill its field in by hand, each saying whether the session may fill it
-/// in (its permissions alone), each radio button with where it comes in its
-/// group, and each with how its field's group shows.
+/// sources)`: each widget disabled when people don't fill its field in by
+/// hand, each saying whether the session may fill it in (its permissions,
+/// and no lock on the field), and each dressed from `sources`.
 pub fn fill_items(
     index: &FieldIndex,
     page: f64,
     widgets: Option<&PageWidgets>,
     may_fill_by_hand: &dyn Fn(&Value) -> bool,
     may_fill: &dyn Fn(&Value) -> bool,
-    group_position_of: &dyn Fn(f64) -> Option<Value>,
-    group_look_of: &dyn Fn(&str) -> Option<GroupLook>,
+    sources: &WidgetDressSources,
 ) -> Vec<Value> {
     let (Some(_), Some(widgets)) = (&index.snapshot, widgets) else { return Vec::new() };
     let mut out = Vec::new();
@@ -205,16 +354,21 @@ pub fn fill_items(
             }
             let n = get(widget, "objectNumber").and_then(Value::as_f64).unwrap_or(f64::NAN);
             let Some(placed) = widgets.get(&crate::value::number_key(n)) else { continue };
-            let look = get(field, "groupId").and_then(Value::as_str).and_then(group_look_of);
-            if let Some(item) = project_widget(
-                field,
-                n,
-                placed,
-                may_fill_by_hand(field),
-                may_fill(field),
-                group_position_of(n),
-                look.as_ref(),
-            ) {
+            let dress = WidgetDress {
+                // The field's boxes on every page: a mark on another page fills the field in too.
+                marked: Some(crate::model::holds_mark(index, field)),
+                in_group: sources.group_position_of.and_then(|of| of(n)),
+                owner: owner_of(field, sources),
+                tint: sources.tint_of.map(|of| of(field)),
+                purpose_label: sources
+                    .purpose_label_of
+                    .and_then(|of| of(get(field, "purpose").and_then(Value::as_str))),
+                signing_date_hint: sources.signing_date_hint.clone(),
+                previewed: sources.previewed_widget == Some(n),
+            };
+            if let Some(item) =
+                project_widget(field, n, placed, may_fill_by_hand(field), may_fill(field), &dress)
+            {
                 out.push(item);
             }
         }

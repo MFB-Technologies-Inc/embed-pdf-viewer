@@ -82,6 +82,7 @@ pub fn form_plugin(config: Option<Value>) -> AnyPlugin {
         .optional(ACTIONS.any())
         .optional(RENDER.any())
         .optional(STAGE.any())
+        .optional(epdf_plugin_i18n::I18N.any())
         .initial_state(model::initial_form_state)
         .settings(SettingsDeclaration {
             defaults: form_defaults(),

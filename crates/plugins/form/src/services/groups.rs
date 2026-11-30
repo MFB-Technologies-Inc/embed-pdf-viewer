@@ -21,6 +21,26 @@ pub const GROUP_COLORS: [&str; 8] =
 
 const MODIFY: &str = "doc.forms.modify";
 
+/// `ANYONE_LABEL`: what a field anyone fills in reads as, in English: the
+/// fallback of `form.anyone`.
+const ANYONE_LABEL: &str = "Anyone";
+
+/// The two tint settings, by their paths: what a tint that is one of them
+/// says it is.
+const TINT_COLOR_SETTING: &str = "form.fields.tintColor";
+const ANYONE_TINT_COLOR_SETTING: &str = "form.fields.anyoneTintColor";
+
+/// `checkedAssignment(assignment)`: `assignment` as the engine reads it, by
+/// the engine's own rule, or `invalid-input` for anything else (a misspelt
+/// kind, `null`). Whether a field of some kind may have it is the caller's.
+pub fn checked_assignment(assignment: &Value) -> Result<Value, Error> {
+    // A text field takes every assignment. `null` for none given: no assignment either.
+    let given =
+        if epdf_kernel::is_undefined(assignment) { Value::Null } else { assignment.clone() };
+    crate::engine::checked_assignment(None, Some(&given), "text", crate::model::unassigned())
+        .map_err(|error| epdf_kernel::error::to_plugin_error(CAPABILITY, &error))
+}
+
 /// `GroupLook`: a field's group as its boxes show it: who it is, and the
 /// accent its fields show in (`RecordAccent`, `{ color, strength }`), `null`
 /// while `fields.tint` is `0`.
@@ -116,6 +136,112 @@ impl crate::controller::Core {
         })
     }
 
+    /// A setting of `fields`, as JSON.
+    fn field_setting(&self, key: &str) -> Value {
+        self.settings_now().get("fields").and_then(|f| f.get(key)).cloned().unwrap_or(Value::Null)
+    }
+
+    /// A tint that names its setting (`baseTint`, `anyoneTint`): `null` when
+    /// the color is `null` or the tint is `0`.
+    fn named_tint(&self, color_key: &str, setting: &str) -> Value {
+        let color = self.field_setting(color_key);
+        let strength = self.field_setting("tint").as_f64().unwrap_or(f64::NAN);
+        if color.is_null() || !(strength > 0.0) {
+            return Value::Null;
+        }
+        json!({ "color": color, "strength": crate::value::number(strength), "setting": setting })
+    }
+
+    /// `groups.tintOf(field)`: the tint a field shows in, by who fills it in:
+    /// its group's color, else `fields.anyoneTintColor` for a field anyone
+    /// fills in, else `fields.tintColor`. `null` while the tint is `0`, and
+    /// when the setting it falls to is `null`.
+    pub(crate) fn tint_of(&self, assignment: &Value) -> Value {
+        match assignment.get("kind").and_then(Value::as_str) {
+            Some("group") => self
+                .group_look_of(assignment.get("groupId").and_then(Value::as_str))
+                .map_or(Value::Null, |look| look.accent),
+            Some("anyone") if !self.field_setting("anyoneTintColor").is_null() => {
+                self.named_tint("anyoneTintColor", ANYONE_TINT_COLOR_SETTING)
+            }
+            _ => self.named_tint("tintColor", TINT_COLOR_SETTING),
+        }
+    }
+
+    /// The viewer's translator, when the i18n plugin is there.
+    pub(crate) fn translate(&self, key: &str, fallback: &str) -> String {
+        match self.cx.try_get(&epdf_plugin_i18n::I18N).ok().flatten() {
+            Some(i18n) => i18n.t(
+                key,
+                Some(&epdf_plugin_i18n::TranslateOptions {
+                    fallback: Some(fallback.into()),
+                    ..Default::default()
+                }),
+            ),
+            None => fallback.to_string(),
+        }
+    }
+
+    /// `groups.anyoneLabel()`: what a field anyone fills in reads as after
+    /// its name, "Anyone" in the viewer's language.
+    pub(crate) fn anyone_label(&self) -> String {
+        self.translate("form.anyone", ANYONE_LABEL)
+    }
+
+    /// `maySetEveryGroup()`: `fieldRights().setGroup.all`.
+    fn may_set_every_group(&self) -> bool {
+        self.doc().is_some_and(|doc| {
+            doc.security().field_rights()["setGroup"]["all"] == Value::Bool(true)
+        })
+    }
+
+    /// `groups.mayAssign(assignment)`, `canAssign()`: a group as `maySet()`
+    /// says; anyone when the session may design the form and put a field in
+    /// every group; nobody when it may design the form. `false` for what is
+    /// no assignment.
+    pub fn can_assign(&self, assignment: &Value) -> bool {
+        let Ok(named) = checked_assignment(assignment) else { return false };
+        self.allows(MODIFY)
+            && match named["kind"].as_str() {
+                Some("group") => self.may_set_group(named["groupId"].as_str().unwrap_or("")),
+                Some("anyone") => self.may_set_every_group(),
+                _ => true,
+            }
+    }
+
+    /// `groups.assertMayAssign(assignment, operation)`.
+    pub(crate) fn assert_may_assign(
+        &self,
+        assignment: &Value,
+        operation: &str,
+    ) -> Result<(), Error> {
+        self.assert_allowed(MODIFY, operation)?;
+        let named = checked_assignment(assignment)?;
+        let refused = |permission: String| {
+            plugin_error(
+                "permission-denied",
+                CAPABILITY,
+                format!("{operation} requires {permission}"),
+                None,
+                None,
+            )
+            .with("permission", permission)
+        };
+        match named["kind"].as_str() {
+            Some("group") => {
+                let group = named["groupId"].as_str().unwrap_or("");
+                if !self.may_set_group(group) {
+                    return Err(refused(format!("fields:set-group:group={group}")));
+                }
+            }
+            Some("anyone") if !self.may_set_every_group() => {
+                return Err(refused("fields:set-group:all".into()));
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
     /// `maySetGroup(groupId)`: the engine's own answer.
     fn may_set_group(&self, group_id: &str) -> bool {
         self.cx.allows_field("set-group", &json!({ "groupId": group_id }))
@@ -155,9 +281,12 @@ impl crate::controller::Core {
         let weak = self.weak();
         self.cx.on_state_change(move |next, previous| {
             let Some(core) = weak.upgrade() else { return Ok(()) };
-            if next.get("designGroup") != previous.get("designGroup") {
-                let group = next.get("designGroup").cloned().unwrap_or(Value::Null);
-                core.events.design_group_changed.emit(&json!({ "groupId": group }));
+            if next.get("designAssignment") != previous.get("designAssignment") {
+                let assignment = next.get("designAssignment").cloned().unwrap_or(Value::Null);
+                core.events.design_group_changed.emit(&json!({
+                    "groupId": crate::model::group_id_of_assignment(&assignment),
+                    "assignment": assignment,
+                }));
             }
             if next.get("groups") != previous.get("groups") {
                 let groups = core.list_groups();

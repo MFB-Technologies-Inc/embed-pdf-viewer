@@ -108,8 +108,12 @@ pub fn write_of_plain_value(field: &Value, value: &Value) -> Option<Value> {
     }
 }
 
-/// `isEmpty(field)`: whether a field holds nothing a required check would accept.
-pub(crate) fn is_empty(field: &Value) -> bool {
+/// `isEmpty(field, marked)`: whether a field holds nothing a required check
+/// would accept: the one rule for what is filled in. A signature field is
+/// filled in once it is signed, or once a mark is drawn in one of its boxes
+/// (`marked`). An image field is empty while it holds no image; any other
+/// push button holds no value at all, so it never is.
+pub(crate) fn is_empty(field: &Value, marked: bool) -> bool {
     let member = |key: &str| get(field, key);
     match str_of(field, "kind") {
         Some("text" | "combobox") => member("value") == Some(&json!("")),
@@ -119,10 +123,19 @@ pub(crate) fn is_empty(field: &Value) -> bool {
         }
         Some("listbox") => items(field, "selectedValues").is_empty(),
         Some("signature") => {
-            get(field, "valueEntry").and_then(|e| str_of(e, "kind")) == Some("none")
+            get(field, "valueEntry").and_then(|e| str_of(e, "kind")) == Some("none") && !marked
+        }
+        Some("pushbutton") => {
+            crate::model::is_image_field(field) && !truthy(get(field, "hasImage"))
         }
         _ => false,
     }
+}
+
+/// `isEmptyIn(index, field)`: [`is_empty`] for a field of the form, whose
+/// boxes say whether a mark is drawn in them.
+pub(crate) fn is_empty_in(index: &FieldIndex, field: &Value) -> bool {
+    is_empty(field, crate::model::holds_mark(index, field))
 }
 
 impl crate::controller::Core {
@@ -291,10 +304,48 @@ impl crate::controller::Core {
         (page, y, x)
     }
 
-    /// `validate()`: the required fields you may fill in that are empty, in
-    /// page order. The same answer while the form, the document's record
-    /// and the session's rights stay the same (`memo`), each compared by
-    /// identity as the TypeScript compares them.
+    /// `inPageOrder(list)`: fields by page, then top to bottom, then left
+    /// to right. `Array#sort` is stable; a NaN difference counts as equal.
+    pub(crate) fn in_page_order(&self, index: &FieldIndex, list: Vec<Rc<Value>>) -> Vec<Rc<Value>> {
+        let mut placed: Vec<(Rc<Value>, (f64, f64, f64))> = list
+            .into_iter()
+            .map(|f| {
+                let place = self.place_of(index, &f);
+                (f, place)
+            })
+            .collect();
+        placed.sort_by(|(_, a), (_, b)| {
+            let difference = |l: f64, r: f64| {
+                let d = l - r;
+                if d.is_nan() { std::cmp::Ordering::Equal } else { d.partial_cmp(&0.0).unwrap() }
+            };
+            difference(a.0, b.0).then(difference(a.1, b.1)).then(difference(a.2, b.2))
+        });
+        placed.into_iter().map(|(f, _)| f).collect()
+    }
+
+    /// `validationOf(index)`: the required-field check of one form. Only the
+    /// user's own fields count: the ones the session may fill in, and the
+    /// signature fields it may sign. The day of signing never counts.
+    pub(crate) fn validation_of(&self, index: &FieldIndex) -> FormValidation {
+        let required = self.in_page_order(
+            index,
+            index
+                .fields()
+                .iter()
+                .filter(|f| crate::model::asks_for_value(f) && self.may_fill_or_sign(f))
+                .cloned()
+                .collect(),
+        );
+        let missing: Vec<Rc<Value>> =
+            required.iter().filter(|f| is_empty_in(index, f)).cloned().collect();
+        FormValidation { valid: missing.is_empty(), missing, required }
+    }
+
+    /// `validate()`: the required fields of yours, in page order, and the
+    /// empty ones among them. The same answer while the form, the
+    /// document's record and the session's rights stay the same (`memo`),
+    /// each compared by identity as the TypeScript compares them.
     pub fn validate(&self) -> Rc<FormValidation> {
         let index = self.view();
         let document = self.cx.document_rc();
@@ -307,22 +358,7 @@ impl crate::controller::Core {
             return answer.clone();
         }
         computed();
-        let mut missing: Vec<(Rc<Value>, (f64, f64, f64))> = index
-            .fields()
-            .iter()
-            .filter(|f| truthy(get(f, "required")) && is_empty(f) && self.may_fill(f))
-            .map(|f| (f.clone(), self.place_of(&index, f)))
-            .collect();
-        // `Array#sort` is stable; a NaN difference counts as equal.
-        missing.sort_by(|(_, a), (_, b)| {
-            let difference = |l: f64, r: f64| {
-                let d = l - r;
-                if d.is_nan() { std::cmp::Ordering::Equal } else { d.partial_cmp(&0.0).unwrap() }
-            };
-            difference(a.0, b.0).then(difference(a.1, b.1)).then(difference(a.2, b.2))
-        });
-        let missing: Vec<Rc<Value>> = missing.into_iter().map(|(f, _)| f).collect();
-        let answer = Rc::new(FormValidation { valid: missing.is_empty(), missing });
+        let answer = Rc::new(self.validation_of(&index));
         *self.reads.validation.borrow_mut() = Some((index, document, rights, answer.clone()));
         answer
     }
@@ -414,14 +450,18 @@ impl crate::controller::Core {
 pub struct FormValidation {
     pub valid: bool,
     pub missing: Vec<Rc<Value>>,
+    /// Every required field of yours, empty or not, in page order.
+    pub required: Vec<Rc<Value>>,
 }
 
 impl FormValidation {
-    /// As the TypeScript object prints: `{ valid, missing }`.
+    /// As the TypeScript object prints: `{ valid, missing, required }`.
     pub fn to_json(&self) -> Value {
+        let list = |fields: &[Rc<Value>]| fields.iter().map(|f| (**f).clone()).collect::<Vec<_>>();
         json!({
             "valid": self.valid,
-            "missing": self.missing.iter().map(|f| (**f).clone()).collect::<Vec<_>>(),
+            "missing": list(&self.missing),
+            "required": list(&self.required),
         })
     }
 }

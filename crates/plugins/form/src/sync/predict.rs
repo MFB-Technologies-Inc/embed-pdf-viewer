@@ -108,6 +108,15 @@ fn predict_once(index: &Rc<FieldIndex>, op: &Value) -> Result<Rc<FieldIndex>, ep
             }
             None => index.clone(),
         },
+        // The engine predicts no image; the field holds one, or none, as the
+        // op says. The picture shows once the engine has drawn it.
+        "forms.setButtonImage" => match field_by_ref(index, get(op, "field").unwrap_or(&none)) {
+            Some(field) if str_of(field, "kind") == Some("pushbutton") => {
+                let holds = get(op, "image") != Some(&Value::Null);
+                upsert_fields(index, &[crate::value::spread(field, [("hasImage", json!(holds))])])
+            }
+            _ => index.clone(),
+        },
         "forms.restore" => {
             let part = FieldWithWidgets {
                 field: get(op, "field").cloned().unwrap_or(Value::Null),
@@ -152,7 +161,11 @@ fn predict_once(index: &Rc<FieldIndex>, op: &Value) -> Result<Rc<FieldIndex>, ep
         "forms.updateWidget" => match row_of_ref(index, get(op, "widget").unwrap_or(&none)) {
             Some(row) => {
                 let patch = get(op, "patch").cloned().unwrap_or(Value::Null);
-                upsert_widgets(index, &[widget_after_patch(row, &patch)?])
+                let field = field_for_widget(index, widget_number(row)).cloned();
+                crate::model::with_takes_image_read(
+                    &upsert_widgets(index, &[widget_after_patch(row, &patch)?]),
+                    field.as_ref(),
+                )
             }
             None => index.clone(),
         },
@@ -176,9 +189,12 @@ fn predict_once(index: &Rc<FieldIndex>, op: &Value) -> Result<Rc<FieldIndex>, ep
                         .filter(|w| get(w, "objectNumber").and_then(Value::as_f64) != Some(number))
                         .cloned()
                         .collect();
-                    upsert_fields(
-                        &gone,
-                        &[crate::value::spread(&field, [("widgets", Value::Array(widgets))])],
+                    crate::model::with_takes_image_read(
+                        &upsert_fields(
+                            &gone,
+                            &[crate::value::spread(&field, [("widgets", Value::Array(widgets))])],
+                        ),
+                        Some(&field),
                     )
                 }
             }
@@ -398,6 +414,16 @@ fn added_widget(index: &Rc<FieldIndex>, op: &Value) -> Result<Rc<FieldIndex>, ep
         return Ok(index.clone());
     }
     let placement = get(op, "placement").cloned().unwrap_or(Value::Null);
+    // An image field's new widget gets the press its others have, unless its
+    // placement names a press of its own: then the button takes no image.
+    let placement = if crate::model::is_image_field(&field) {
+        crate::value::spread(
+            &placement,
+            [("actions", crate::engine::image_field_widget_actions(get(&placement, "actions")))],
+        )
+    } else {
+        placement
+    };
     let mut draft = serde_json::Map::new();
     draft.insert("kind".into(), get(&field, "kind").cloned().unwrap_or(Value::Null));
     draft.insert("name".into(), get(&field, "name").cloned().unwrap_or(Value::Null));
@@ -430,7 +456,10 @@ fn added_widget(index: &Rc<FieldIndex>, op: &Value) -> Result<Rc<FieldIndex>, ep
     let mut widgets = items(&field, "widgets").to_vec();
     widgets.push(widget);
     let grown = crate::value::spread(&field, [("widgets", Value::Array(widgets))]);
-    Ok(upsert_widgets(&upsert_fields(index, &[grown]), &[row]))
+    Ok(crate::model::with_takes_image_read(
+        &upsert_widgets(&upsert_fields(index, &[grown]), &[row]),
+        Some(&field),
+    ))
 }
 
 /// `fieldsNamedBy(index, ops)`: the fields a change's ops write a value or
@@ -444,7 +473,10 @@ pub fn fields_named_by(index: &FieldIndex, ops: &[Value]) -> Vec<Value> {
     };
     for op in ops {
         match str_of(op, "type").unwrap_or("") {
-            "forms.setValue" | "forms.setDisplay" | "forms.setAppearanceText" => {
+            "forms.setValue"
+            | "forms.setDisplay"
+            | "forms.setAppearanceText"
+            | "forms.setButtonImage" => {
                 add(field_by_ref(index, get(op, "field").unwrap_or(&Value::Null)));
             }
             "forms.reset" => match get(op, "fields").filter(|f| truthy(Some(f))) {

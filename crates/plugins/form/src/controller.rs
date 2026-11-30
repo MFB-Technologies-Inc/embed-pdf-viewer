@@ -73,6 +73,11 @@ pub struct Core {
     pub(crate) tab_order: RefCell<Option<crate::services::tab_order::TabOrderMemo>>,
     /// Keyboard order derived from the field view, pages, fill rights and settings.
     pub(crate) focus_order_cache: RefCell<Option<crate::write::focus::FocusOrderCache>>,
+    /// The field tools: the built-in ones as the `tools` setting left them,
+    /// and the app's own, read once when the document opens.
+    pub(crate) tools: Rc<crate::tools::definitions::FormTools>,
+    /// `purposes.list()`'s memo.
+    pub(crate) purposes_memo: RefCell<Option<Rc<Vec<Value>>>>,
     /// The widget hover pump, made on first use.
     pub(crate) widget_pump: RefCell<Option<epdf_plugin_actions::HoverPump>>,
     /// The conformance adapter's printed answers.
@@ -216,6 +221,10 @@ pub fn create_form_controller(
     let fields = crate::sync::fields::create_fields_mirror(&cx, &events, &indexes)?;
     let formatted = Rc::new(FormattedTexts::default());
     let queue = cx.serial_queue("writes");
+    // Read once: a tool is registered with the hub and the annotation plugin when the document opens.
+    let tool_entries =
+        settings.get().get("tools").and_then(Value::as_array).cloned().unwrap_or_default();
+    let tools = Rc::new(crate::tools::definitions::resolve_form_tools(&tool_entries)?);
     let core = Rc::new_cyclic(|me| Core {
         me: me.clone(),
         cx: cx.clone(),
@@ -236,6 +245,8 @@ pub fn create_form_controller(
         shown_widgets: RefCell::new(HashMap::new()),
         picture_items: RefCell::new(HashMap::new()),
         widget_pump: RefCell::new(None),
+        tools,
+        purposes_memo: RefCell::new(None),
         cursor: Default::default(),
         tab_order: RefCell::new(None),
         focus_order_cache: RefCell::new(None),

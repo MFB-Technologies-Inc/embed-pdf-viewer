@@ -16,7 +16,7 @@ use serde_json::{Value, json};
 
 use crate::contract::FormCommitStatus;
 use crate::controller::Core;
-use crate::tools::definitions::{FORM_TOOLS, PLACE_TAGS};
+use crate::tools::definitions::{FORM_DESIGN_TAG, PLACE_TAGS};
 use crate::tools::handlers::create_place_handler;
 use crate::value::{get, str_of};
 use crate::write::lending::FormLender;
@@ -34,11 +34,15 @@ impl Core {
             RegisterToolOptions::default(),
         )?;
         self.cx.cleanup_fn(move || off.call());
-        // Design mode's resting tool: without 'form-fill' the widget
-        // behavior disengages, and widgets select, move and resize like any
-        // annotation.
+        // Design mode's resting tool: it carries 'form-design', so the
+        // widgets are lent, and without 'form-fill' they select, move and
+        // resize like any annotation.
         let off = interaction.register_tool(
-            Tool::new("form-edit", "default", ["annotation-edit", "annotation-marquee"]),
+            Tool::new(
+                "form-edit",
+                "default",
+                ["annotation-edit", "annotation-marquee", FORM_DESIGN_TAG],
+            ),
             RegisterToolOptions::default(),
         )?;
         self.cx.cleanup_fn(move || off.call());
@@ -46,11 +50,11 @@ impl Core {
         // The field palette: with the annotation plugin the tools join its
         // registry; without it they are plain hub tools. Either way the form
         // place handler commits them.
-        for tool in FORM_TOOLS.iter() {
+        for tool in self.tools.values() {
             match &annotation {
                 Some(annotation) => {
                     let off = annotation.tools_register(json!({
-                        "id": tool.id,
+                        "id": &tool.id,
                         "subtype": tool.visual_kind,
                         "cursor": tool.cursor,
                         "enables": PLACE_TAGS,
@@ -64,14 +68,15 @@ impl Core {
                 }
                 None => {
                     let off = interaction.register_tool(
-                        Tool::new(tool.id, tool.cursor, PLACE_TAGS),
+                        Tool::new(&tool.id, &tool.cursor, PLACE_TAGS),
                         RegisterToolOptions::default(),
                     )?;
                     self.cx.cleanup_fn(move || off.call());
                 }
             }
         }
-        let handler = create_place_handler(self, interaction.clone(), annotation.clone());
+        let handler =
+            create_place_handler(self, interaction.clone(), annotation.clone(), self.tools.clone());
         let off = interaction.register_handler(handler, RegisterHandlerOptions::default());
         self.cx.cleanup_fn(move || off.call());
 

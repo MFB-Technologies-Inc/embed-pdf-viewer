@@ -102,12 +102,15 @@ const MEMBERS: &[&str] = &[
     "getWidgetAnchor",
     "isWidgetFocused",
     "getFieldSettings",
+    "validateValues",
     "setValue",
     "setValues",
     "importValues",
     "draftText",
     "commitDraftText",
     "discardDraftText",
+    "prefill",
+    "setButtonImage",
     "reset",
     "resetFormAction",
     "create",
@@ -115,6 +118,7 @@ const MEMBERS: &[&str] = &[
     "duplicate",
     "duplicateWidgets",
     "moveToGroup",
+    "assign",
     "update",
     "reorderCalculations",
     "delete",
@@ -125,8 +129,11 @@ const MEMBERS: &[&str] = &[
     "listGroups",
     "setGroups",
     "getDesignGroup",
+    "getDesignAssignment",
     "setDesignGroup",
+    "setDesignAssignment",
     "canSetGroup",
+    "canAssign",
     "export",
     "import",
     "activateWidget",
@@ -142,6 +149,9 @@ const MEMBERS: &[&str] = &[
     "canRead",
     "canFill",
     "canDesign",
+    "isDesigning",
+    "getLayerMode",
+    "listPurposes",
     "canRestoreAttribution",
     "canWriteScripts",
     "onValueChanged",
@@ -298,6 +308,30 @@ fn call_form(
             Outcome::undefined()
         }
         "getDesignGroup" => Outcome::Returned(json!(cap.get_design_group())),
+        "getDesignAssignment" => Outcome::Returned(cap.get_design_assignment()),
+        "setDesignAssignment" => {
+            match cap.set_design_assignment(&arg(args, 0).cloned().unwrap_or_else(undefined)) {
+                Ok(()) => Outcome::undefined(),
+                Err(error) => Outcome::Threw(error),
+            }
+        }
+        "canAssign" => {
+            Outcome::Returned(json!(cap.can_assign(&arg(args, 0).cloned().unwrap_or(Value::Null))))
+        }
+        "assign" => {
+            let refs = arg(args, 0).and_then(Value::as_array).cloned().unwrap_or_default();
+            let assignment = arg(args, 1).cloned().unwrap_or_else(undefined);
+            Outcome::Promise(cap.assign(refs, assignment, None))
+        }
+        "isDesigning" => Outcome::Returned(json!(cap.is_designing())),
+        "getLayerMode" => Outcome::Returned(json!(cap.get_layer_mode())),
+        "listPurposes" => Outcome::Returned(Value::Array((*cap.list_purposes()).clone())),
+        "validateValues" => Outcome::Promise(cap.validate_values(None)),
+        "prefill" => Outcome::Promise(cap.prefill(None)),
+        "setButtonImage" => {
+            let image = arg(args, 1).filter(|i| !i.is_null()).cloned();
+            Outcome::Promise(cap.set_button_image(value(args, 0), image, None))
+        }
         "setDesignGroup" => match cap.set_design_group(arg(args, 0).and_then(Value::as_str)) {
             Ok(()) => Outcome::undefined(),
             Err(error) => Outcome::Threw(error),

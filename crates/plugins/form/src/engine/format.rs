@@ -330,3 +330,106 @@ pub fn format_actions(current: Option<&Value>, format: &Value) -> Option<Value> 
     actions.extend(kept);
     Some(Value::Object(actions))
 }
+
+/// `STANDARD_DATE_PATTERNS`: the patterns `AFDate_Format(n)` names by
+/// number, in order.
+pub const STANDARD_DATE_PATTERNS: [&str; 14] = [
+    "m/d",
+    "m/d/yy",
+    "mm/dd/yy",
+    "mm/yy",
+    "d-mmm",
+    "d-mmm-yy",
+    "dd-mmm-yy",
+    "yy-mm-dd",
+    "mmm-yy",
+    "mmmm-yy",
+    "mmm d, yyyy",
+    "mmmm d, yyyy",
+    "m/d/yy h:MM tt",
+    "m/d/yy HH:MM",
+];
+
+/// `STANDARD_TIME_PATTERNS`: the patterns `AFTime_Format(n)` names by
+/// number, in order.
+pub const STANDARD_TIME_PATTERNS: [&str; 4] = ["HH:MM", "h:MM tt", "HH:MM:ss", "h:MM:ss tt"];
+
+/// `takesFormat(kind)`, for the plugin: a text field and a dropdown.
+pub fn kind_takes_format(kind: &str) -> bool {
+    takes_format(kind)
+}
+
+/// `isWritableFormat(format)`: a date or a time, as a read gives it.
+pub fn is_writable_format(format: Option<&Value>) -> bool {
+    format.is_some_and(|f| f.is_object() && f.get("kind").and_then(Value::as_str) != Some("other"))
+}
+
+/// `loneScriptOf(tree)`: a complete tree that is one JavaScript action and
+/// nothing after it, as its script.
+fn lone_script_of(tree: &Value) -> Option<&str> {
+    if tree.get("incomplete") != Some(&Value::Bool(false)) {
+        return None;
+    }
+    let root = tree.get("root")?;
+    if root.get("type").and_then(Value::as_str) != Some("javascript") {
+        return None;
+    }
+    if !root.get("next").and_then(Value::as_array).is_some_and(Vec::is_empty) {
+        return None;
+    }
+    root.get("script").and_then(Value::as_str)
+}
+
+/// `patternOfCall(script, kind, byPattern, byNumber)`: the pattern of
+/// `kind` that `script` names when it is exactly one call of `by_pattern`
+/// with a string that is one, or of `by_number` with a number of the kind's
+/// standard list; `None` for any other script.
+fn pattern_of_call(script: &str, kind: &str, by_pattern: &str, by_number: &str) -> Option<String> {
+    let mut source = script.trim_matches(js_space);
+    if let Some(rest) = source.strip_suffix(';') {
+        source = rest.trim_end_matches(js_space);
+    }
+    // `^([A-Za-z_]+)\(\s*(?:(["'])([^"'\\]*)\2|(\d{1,2}))\s*\)$`
+    let open = source.find('(')?;
+    let name = &source[..open];
+    if name.is_empty() || !name.chars().all(|c| c.is_ascii_alphabetic() || c == '_') {
+        return None;
+    }
+    let inner = source[open + 1..].strip_suffix(')')?;
+    let inner = inner.trim_matches(js_space);
+    let (is_pattern, standard): (fn(&str) -> bool, &[&str]) = if kind == "date" {
+        (is_date_pattern, &STANDARD_DATE_PATTERNS)
+    } else {
+        (is_time_pattern, &STANDARD_TIME_PATTERNS)
+    };
+    let quote = inner.chars().next()?;
+    if quote == '"' || quote == '\'' {
+        let body = inner.strip_prefix(quote)?.strip_suffix(quote)?;
+        if body.contains(['"', '\'', '\\']) {
+            return None;
+        }
+        return (name == by_pattern && is_pattern(body)).then(|| body.to_string());
+    }
+    if (1..=2).contains(&inner.len()) && inner.chars().all(|c| c.is_ascii_digit()) {
+        if name != by_number {
+            return None;
+        }
+        let number: usize = inner.parse().ok()?;
+        return standard.get(number).map(|p| p.to_string());
+    }
+    None
+}
+
+/// `isKeystrokeOfFormat(format, keystroke)`: whether a field's keystroke
+/// script is the one its date or time format goes with.
+pub fn is_keystroke_of_format(format: &Value, keystroke: Option<&Value>) -> bool {
+    let Some(script) = keystroke.and_then(lone_script_of) else { return false };
+    let pattern = format.get("pattern").and_then(Value::as_str);
+    if format.get("kind").and_then(Value::as_str) == Some("time") {
+        if pattern_of_call(script, "time", "", "AFTime_Keystroke").is_some() {
+            return true;
+        }
+        return pattern_of_call(script, "time", "AFTime_KeystrokeEx", "").as_deref() == pattern;
+    }
+    pattern_of_call(script, "date", "AFDate_KeystrokeEx", "AFDate_Keystroke").as_deref() == pattern
+}

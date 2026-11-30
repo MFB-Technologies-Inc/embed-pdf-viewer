@@ -2,7 +2,10 @@
 //! engine's own answer per field (`ctx.allowsField`), so a control gated on
 //! it never disagrees with the write. A field's group decides: a
 //! `fields:fill` (`fields:sign`) permission for its group, or
-//! `doc.forms.fill` (`doc.sign`) for every field.
+//! `doc.forms.fill` (`doc.sign`) for every field. A field anyone fills in
+//! takes any of them. A field a signed signature locked (`lockedBy`) takes
+//! none: the engine finds the lock by the field's name, so every check here
+//! takes the whole field.
 
 use std::rc::Rc;
 
@@ -41,41 +44,45 @@ impl crate::controller::Core {
         self.cx.allows_field("sign", field)
     }
 
-    /// `rights.key()`: what the session may fill in and sign, per group
-    /// (`null` among them), as a key that changes when that does: for memos.
+    /// `rights.key()`: what the session's permissions let it fill in and
+    /// sign, by who the form's fields are for, as a key that changes when
+    /// they do: for memos. By assignment alone, with no field's name: the
+    /// permissions' answer, whatever is locked.
     pub(crate) fn rights_key(&self) -> String {
-        self.groups()
+        self.assignments()
             .iter()
-            .map(|group| {
-                let grouped = serde_json::json!({ "groupId": group });
+            .map(|field| {
                 format!(
                     "{}{}",
-                    u8::from(self.may_fill(&grouped)),
-                    u8::from(self.may_sign(&grouped))
+                    u8::from(self.cx.allows_field("fill", field)),
+                    u8::from(self.cx.allows_field("sign", field))
                 )
             })
             .collect()
     }
 
-    /// The form's groups, `null` (no group) among them: memoized on the
-    /// view, as the TypeScript's `memo(() => [fields.view()], ...)` is.
-    fn groups(&self) -> Rc<Vec<Value>> {
+    /// Who the form's fields are for, each once (`{ groupId, assignment }`):
+    /// their groups, anyone and nobody, memoized on the view, as the
+    /// TypeScript's `memo(() => [fields.view()], ...)` is.
+    fn assignments(&self) -> Rc<Vec<Value>> {
         let index = self.view();
-        if let Some((seen, groups)) = &*self.rights_groups.borrow()
+        if let Some((seen, assignments)) = &*self.rights_groups.borrow()
             && Rc::ptr_eq(seen, &index)
         {
-            return groups.clone();
+            return assignments.clone();
         }
-        let mut groups: Vec<Value> = Vec::new();
+        let mut seen: indexmap::IndexMap<String, Value> = indexmap::IndexMap::new();
         for field in index.fields() {
-            let group = field.get("groupId").unwrap_or(&Value::Null);
-            if !groups.iter().any(|g| crate::value::strict_eq(Some(g), Some(group))) {
-                groups.push(group.clone());
-            }
+            let assignment = field.get("assignment").cloned().unwrap_or(Value::Null);
+            let group = field.get("groupId").cloned().unwrap_or(Value::Null);
+            seen.insert(
+                crate::value::json_stringify(&assignment),
+                serde_json::json!({ "groupId": group, "assignment": assignment }),
+            );
         }
-        let groups = Rc::new(groups);
-        *self.rights_groups.borrow_mut() = Some((index, groups.clone()));
-        groups
+        let assignments = Rc::new(seen.into_values().collect::<Vec<_>>());
+        *self.rights_groups.borrow_mut() = Some((index, assignments.clone()));
+        assignments
     }
 
     /// `rights.assertMayFill(field, operation)`.

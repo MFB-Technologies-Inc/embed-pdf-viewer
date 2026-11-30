@@ -142,6 +142,138 @@ impl FormScripts {
     pub fn recalculate(&self, form: Rc<Value>) -> Promise<FormScriptResult> {
         Promise::spawn(run(self.inner.clone(), self.txn.clone(), form, None, None, None))
     }
+
+    /// `check(form, ref)`: a field's keystroke and validate scripts on the
+    /// value it holds in `form`, as entering that value would run them.
+    /// Nothing is changed, and what the scripts ask of the UI is dropped but
+    /// for the refusing rule's message.
+    pub fn check(&self, form: Rc<Value>, field: Value) -> Promise<FormValueCheck> {
+        Promise::spawn(check(self.inner.clone(), self.txn.clone(), form, field))
+    }
+}
+
+/// `FormValueCheck`: what a field's own rules make of the value it holds,
+/// with nothing written.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FormValueCheck {
+    /// `accepted`: no rule refuses the value. `rejected`: the field's
+    /// keystroke or validate script does. `failed`: a script couldn't run
+    /// to its end.
+    pub status: ScriptStatus,
+    /// What the refusing rule said, the message of its alert; `None` when it
+    /// raised none.
+    pub message: Option<String>,
+    pub error: Option<ScriptExecutionError>,
+}
+
+/// The message of the first alert a script run raised.
+fn alert_of(output: &ScriptOutput) -> Option<String> {
+    output.ui_effects.iter().find_map(|effect| match effect {
+        epdf_acrojs::ScriptUiEffect::Alert { message, .. } => Some(message.clone()),
+        _ => None,
+    })
+}
+
+/// `this.check(txn, snapshot, asked)`: the field's keystroke script on its
+/// value as it stands (the pass that commits a value), then as typing the
+/// whole value would be, then its validate script. The first pass that
+/// refuses the value ends the check. A script that throws refuses nothing,
+/// as in a write.
+async fn check(
+    inner: Rc<Inner>,
+    txn: ScriptTransaction,
+    snapshot: Rc<Value>,
+    asked: Value,
+) -> Result<FormValueCheck, Error> {
+    let failed = |error: ScriptExecutionError| FormValueCheck {
+        status: ScriptStatus::Failed,
+        message: None,
+        error: Some(error),
+    };
+    let Some(target) = snapshot_field(&snapshot, &asked).cloned() else {
+        return Ok(failed(script_error(format!(
+            "Form field '{}' no longer exists",
+            ref_key(&asked)
+        ))));
+    };
+    let field_ref = get(&target, "ref").cloned().unwrap_or(Value::Null);
+    let fields = script_fields_from_snapshot(&snapshot)?;
+    let Some(held) = field_index(&fields, &field_ref) else {
+        return Ok(failed(script_error(format!(
+            "Form field '{}' has no script view",
+            ref_key(&field_ref)
+        ))));
+    };
+    let held_value = fields[held].value.clone();
+    let actions = get(&target, "actions");
+    let tree_of =
+        |key: &str| actions.and_then(|a| get(a, key)).filter(|t| truthy(Some(t))).cloned();
+    let mut passes: Vec<(Value, ScriptEventInput)> = Vec::new();
+    if crate::value::str_of(&target, "kind") == Some("text")
+        && let Some(keystroke) = tree_of("keystroke")
+    {
+        let text = string_or_empty(held_value.as_ref());
+        let typed = |value: String, change: String, will_commit: bool| {
+            let mut e = event(ScriptEventKind::FieldKeystroke);
+            e.target = Some(field_ref.clone());
+            e.source = Some(field_ref.clone());
+            e.value = Some(json!(value));
+            e.change = Some(change);
+            e.sel_start = Some(0.0);
+            e.sel_end = Some(0.0);
+            e.will_commit = Some(will_commit);
+            e
+        };
+        passes.push((keystroke.clone(), typed(text.clone(), String::new(), true)));
+        passes.push((keystroke, typed(String::new(), text, false)));
+    }
+    if let Some(validate) = tree_of("validate") {
+        let mut e = event(ScriptEventKind::FieldValidate);
+        e.target = Some(field_ref.clone());
+        e.source = Some(field_ref.clone());
+        e.value = held_value.clone();
+        e.will_commit = Some(true);
+        passes.push((validate, e));
+    }
+
+    let meta = (inner.document)();
+    // Each field's check has the time one write has.
+    let mut pass = Pass {
+        txn,
+        page_number: page_number_for(meta.as_ref(), &target),
+        budget: inner.budget.clone().unwrap_or(DEFAULT_SCRIPT_BUDGET),
+        execution_ms: 0.0,
+        aggregate_output_size: 0,
+        ui_effects: Vec::new(),
+        diagnostics: Vec::new(),
+    };
+    for (tree, e) in passes {
+        let program = match program_of(&tree) {
+            Ok(program) => program,
+            Err(error) => return Ok(failed(error)),
+        };
+        if program.is_empty() {
+            continue;
+        }
+        let world = pass.world(&fields, e);
+        match rt::returned(pass.run(&program, world)).await {
+            Run::Error(error) if error.kind != ScriptExecutionErrorKind::Exception => {
+                return Ok(failed(error));
+            }
+            // Fault ladder: a broken rule refuses nothing.
+            Run::Error(_) => continue,
+            Run::Output(output) => {
+                if !output.event.rc {
+                    return Ok(FormValueCheck {
+                        status: ScriptStatus::Rejected,
+                        message: alert_of(&output),
+                        error: None,
+                    });
+                }
+            }
+        }
+    }
+    Ok(FormValueCheck { status: ScriptStatus::Accepted, message: None, error: None })
 }
 
 impl FormScriptingController {
@@ -650,7 +782,23 @@ async fn run(
         if has_proposed_value {
             e.source = Some(field_ref.clone());
         }
-        e.value = overlay.fields[oi].value.clone();
+        // A dropdown's format script is given what the dropdown shows, the
+        // chosen option's label, and its field keeps the value the option
+        // exports.
+        let overlay_field = &overlay.fields[oi];
+        e.value = match (field.and_then(|f| crate::value::str_of(f, "kind")), &overlay_field.value)
+        {
+            (Some("combobox"), Some(Value::String(value))) => {
+                let options: Vec<Value> = overlay_field
+                    .options
+                    .iter()
+                    .flatten()
+                    .map(|o| json!({ "label": o.label, "value": o.value }))
+                    .collect();
+                Some(json!(crate::model::shown_text_of(&options, value)))
+            }
+            _ => overlay_field.value.clone(),
+        };
         let world = pass.world(&overlay.fields, e);
         match rt::returned(pass.run(&program, world)).await {
             Run::Error(error) if error.kind != ScriptExecutionErrorKind::Exception => {

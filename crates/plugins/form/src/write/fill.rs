@@ -34,6 +34,7 @@ use crate::services::scripting::Surfaced;
 use crate::sync::predict::{fields_named_by, with_fields_from};
 use crate::sync::predict::{predict_form_op, undo_look_of};
 use crate::value::{get, json_stringify};
+use crate::write::own_format::OwnFormatOutcome;
 
 /// The scripts a fill runs before it is sent, when the document's scripts run.
 #[derive(Clone, Debug)]
@@ -83,6 +84,9 @@ struct Begun {
 #[derive(Clone)]
 struct Sent {
     script: Option<FormScriptResult>,
+    /// `false` when `script` is the plugin's own check of a format, and no
+    /// script ran.
+    scripted: Option<bool>,
     /// The changes it was sent as: one, or two when the hold went first.
     changes: Vec<PendingChange>,
     after: Rc<FieldIndex>,
@@ -180,18 +184,23 @@ impl crate::controller::Core {
             if let Some(hold) = &begun.hold {
                 hold.cancel();
             }
-            return Ok(Sent { script, changes: Vec::new(), after: self.view() });
+            return Ok(Sent { script, scripted: None, changes: Vec::new(), after: self.view() });
         }
         let Some(hold) = &begun.hold else {
             let label = self.label_of(&begun.request, &self.view(), &ops);
             let undo = undo_look_of(&self.base_of(begun), &ops);
             let change = changes.stage(staged(label, ops, undo, true))?;
-            return Ok(Sent { script, changes: vec![change], after: self.view() });
+            return Ok(Sent { script, scripted: None, changes: vec![change], after: self.view() });
         };
         if hold.open() {
             hold.set(ops.clone(), undo_look_of(&self.base_of(begun), &ops));
             let change = hold.send();
-            return Ok(Sent { script, changes: change.into_iter().collect(), after: self.view() });
+            return Ok(Sent {
+                script,
+                scripted: None,
+                changes: change.into_iter().collect(),
+                after: self.view(),
+            });
         }
         // Something sent the hold with the user's ops while the scripts ran
         // (another plugin's change, a download): the rest is a change of
@@ -206,7 +215,7 @@ impl crate::controller::Core {
             let undo = undo_look_of(&self.view(), &rest);
             out.push(changes.stage(staged(label, rest, undo, true))?);
         }
-        Ok(Sent { script, changes: out, after: self.view() })
+        Ok(Sent { script, scripted: None, changes: out, after: self.view() })
     }
 
     /// `takeBack(begun)`: the user's ops went on their own and the scripts
@@ -278,21 +287,129 @@ impl crate::controller::Core {
         })
     }
 
+    /// `finishUnscripted(begun, plan)`: steps 2 and 3 for a value whose
+    /// scripts don't run, though the form's checks are on: the field's own
+    /// date or time check stands in for its keystroke and format scripts.
+    fn finish_unscripted(&self, begun: &Begun, plan: &FillScripts) -> Result<Sent, Error> {
+        let checks =
+            self.settings_now().get("validation").and_then(Value::as_str) == Some("scripts");
+        let FillScripts::Commit { field: reference, value } = plan else {
+            return self.send(begun, begun.request.ops.clone(), None);
+        };
+        let base = self.base_of(begun);
+        let field =
+            if checks { crate::model::field_by_ref(&base, reference).cloned() } else { None };
+        let today = crate::write::own_format::today_of(self.cx.clock().today());
+        let own = field
+            .as_ref()
+            .and_then(|field| crate::write::own_format::own_format_of(field, value, &today));
+        let (Some(field), Some(own)) = (field, own) else {
+            return self.send(begun, begun.request.ops.clone(), None);
+        };
+        match own {
+            OwnFormatOutcome::Accepted { ops } => {
+                // The value under the field's own ref, then what it shows: the
+                // ops its scripts would make.
+                let set =
+                    json!({ "type": "forms.setValue", "field": field["ref"], "value": value });
+                self.send(begun, std::iter::once(set).chain(ops).collect(), None)
+            }
+            OwnFormatOutcome::Rejected { message, diagnostic } => {
+                self.refuse(begun, message, diagnostic)
+            }
+        }
+    }
+
+    /// `refuse(begun, own)`: a value the field's own check refuses, told as a
+    /// script's refusal is: nothing is written.
+    fn refuse(
+        &self,
+        begun: &Begun,
+        message: String,
+        diagnostic: epdf_acrojs::ScriptDiagnostic,
+    ) -> Result<Sent, Error> {
+        let early = Self::sent_early(begun);
+        if let Some(hold) = &begun.hold {
+            hold.cancel();
+        }
+        if early {
+            self.take_back(begun)?;
+        }
+        let script = FormScriptResult {
+            status: ScriptStatus::Rejected,
+            effects: Vec::new(),
+            boot_effects: Vec::new(),
+            ui_effects: vec![crate::contract::FormUiEffect {
+                effect: epdf_acrojs::ScriptUiEffect::Alert { message, icon: 0.0, title: None },
+                phase: epdf_plugin_actions::ScriptPhase::User,
+                origin: None,
+            }],
+            diagnostics: vec![diagnostic],
+            error: None,
+        };
+        self.surface(
+            Surfaced {
+                ui_effects: &script.ui_effects,
+                diagnostics: &script.diagnostics,
+                error: script.error.as_ref(),
+            },
+            begun.request.origin,
+        )?;
+        Ok(Sent {
+            script: Some(script),
+            scripted: Some(false),
+            changes: Vec::new(),
+            after: self.view(),
+        })
+    }
+
+    /// `refusedByOwnRule(begun, plan)`: the refusal of a value by a rule the
+    /// pipeline doesn't run, though the document's scripts do: a dropdown's
+    /// date or time rule (`standsInForKeystroke`). `None` for any other
+    /// value.
+    fn refused_by_own_rule(
+        &self,
+        begun: &Begun,
+        plan: &FillScripts,
+    ) -> Option<Result<Sent, Error>> {
+        let FillScripts::Commit { field: reference, value } = plan else { return None };
+        let base = self.base_of(begun);
+        let field = crate::model::field_by_ref(&base, reference)?;
+        if !crate::write::own_format::stands_in_for_keystroke(field) {
+            return None;
+        }
+        let today = crate::write::own_format::today_of(self.cx.clock().today());
+        match crate::write::own_format::own_format_of(field, value, &today)? {
+            OwnFormatOutcome::Rejected { message, diagnostic } => {
+                Some(self.refuse(begun, message, diagnostic))
+            }
+            OwnFormatOutcome::Accepted { .. } => None,
+        }
+    }
+
     /// Steps 2 and 3, when the fill's turn comes.
     fn finish(&self, begun: Begun) -> Promise<Sent> {
         let me = self.rc();
         Promise::spawn(async move {
-            let plan = begun.request.scripts.clone();
-            let pipeline = match &plan {
-                None => None,
-                Some(FillScripts::Activate { .. }) => me.script_controller(),
-                Some(_) => me.scripts_for(&me.view()),
-            };
-            let (Some(plan), Some(pipeline)) = (plan, pipeline) else {
+            let Some(plan) = begun.request.scripts.clone() else {
                 return me.send(&begun, begun.request.ops.clone(), None);
             };
+            // What checks a value is the form's to say (its scripts, a
+            // field's own format): a form not read yet says nothing, so it is
+            // read before the check is chosen.
             if me.view().snapshot.is_none() {
                 me.fields.settled().await?;
+            }
+            // A widget's action runs its own script; a value's scripts are the form's fields'.
+            let pipeline = match &plan {
+                FillScripts::Activate { .. } => me.script_controller(),
+                _ => me.scripts_for(&me.view()),
+            };
+            let Some(pipeline) = pipeline else {
+                return me.finish_unscripted(&begun, &plan);
+            };
+            if let Some(refused) = me.refused_by_own_rule(&begun, &plan) {
+                return refused;
             }
             let body_me = me.clone();
             let body_begun = begun.clone();
@@ -333,6 +450,7 @@ impl crate::controller::Core {
                         }
                         return Ok(Sent {
                             script: Some(script),
+                            scripted: None,
                             changes: Vec::new(),
                             after: me.view(),
                         });
@@ -344,6 +462,7 @@ impl crate::controller::Core {
                         let change = begun.hold.as_ref().and_then(HeldChange::change);
                         return Ok(Sent {
                             script: Some(script),
+                            scripted: None,
                             changes: change.into_iter().collect(),
                             after: me.view(),
                         });
@@ -376,7 +495,7 @@ impl crate::controller::Core {
             let outcome = |status: FormCommitStatus| FillOutcome {
                 result: FormCommitResult {
                     status,
-                    scripted: script.is_some(),
+                    scripted: sent.scripted.unwrap_or(script.is_some()),
                     ui_effects: script.as_ref().map(|s| s.ui_effects.clone()).unwrap_or_default(),
                     diagnostics: script.as_ref().map(|s| s.diagnostics.clone()).unwrap_or_default(),
                     error: script.as_ref().and_then(|s| s.error.clone()),

@@ -20,8 +20,7 @@ use crate::model::{
     page_widgets_json, page_widgets_of, page_widgets_of_json, remove_widgets, upsert_fields,
     upsert_widgets, widget_at, widget_row_of,
 };
-use crate::read::fill_items::{fill_items, project_widget};
-use crate::services::groups::GroupLook;
+use crate::read::fill_items::{WidgetDress, WidgetDressSources, fill_items, project_widget};
 use crate::sync::predict::{fields_named_by, predict_form_op, undo_look_of};
 use crate::tools::definitions::{FORM_TOOLS, PLACE_TAGS, form_tool_by_id};
 use crate::value::{get, string_of, truthy};
@@ -104,18 +103,13 @@ fn widget_row_of_fn(args: &[Value]) -> Result<Value, Error> {
 
 fn project_widget_fn(args: &[Value]) -> Result<Value, Error> {
     let widget = PageWidget::read(&value(args, 2));
-    let group = arg(args, 6).filter(|g| !g.is_null()).map(|g| GroupLook {
-        label: g.get("label").and_then(Value::as_str).map(str::to_string),
-        accent: g.get("accent").cloned().unwrap_or(Value::Null),
-    });
     let item = project_widget(
         &value(args, 0),
         number(args, 1),
         &widget,
         truthy(arg(args, 3)),
         truthy(arg(args, 4)),
-        arg(args, 5).cloned(),
-        group.as_ref(),
+        &WidgetDress::read(arg(args, 5)),
     );
     Ok(item.unwrap_or(Value::Null))
 }
@@ -164,8 +158,7 @@ fn fill_items_allowed_fn(args: &[Value]) -> Result<Value, Error> {
         widgets.as_ref(),
         &|_| true,
         &|_| true,
-        &|_| None,
-        &|_| None,
+        &WidgetDressSources::default(),
     )))
 }
 

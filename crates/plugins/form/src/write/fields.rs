@@ -23,7 +23,7 @@ use crate::write::next_in_line::next_in_line;
 
 /// `LOOK`: a widget's look, as `addWidget()` copies it from the field's
 /// last widget onto the new one.
-const LOOK: [&str; 12] = [
+const LOOK: [&str; 13] = [
     "color",
     "interiorColor",
     "strokeWidth",
@@ -35,6 +35,7 @@ const LOOK: [&str; 12] = [
     "textAlign",
     "caption",
     "checkStyle",
+    "layout",
     "rotation",
 ];
 
@@ -72,7 +73,45 @@ fn export_value_for(field: &Value) -> Option<Value> {
 const MODIFY: &str = "doc.forms.modify";
 const SCRIPT: &str = "doc.forms.script";
 
+/// `get(write, key)`, `None` for a member that is `undefined`.
+fn named<'a>(write: &'a Value, key: &str) -> Option<&'a Value> {
+    get(write, key).filter(|v| !epdf_kernel::is_undefined(v))
+}
+
 impl crate::controller::Core {
+    /// `checkFacts(write, kind)`: refuse, before anything shows, a write
+    /// whose purpose, placeholder or format the engine would refuse for what
+    /// it says (`invalid-input`). `kind` is `None` for a field the form
+    /// doesn't show yet, which is the engine's to answer.
+    fn check_facts(&self, write: &Value, kind: Option<&str>) -> Result<(), Error> {
+        let checked = (|| -> Result<(), Error> {
+            crate::engine::format::checked_purpose(named(write, "purpose"))?;
+            crate::engine::format::checked_placeholder(named(write, "placeholder"))?;
+            if let Some(kind) = kind {
+                crate::engine::format::format_write_of(write, kind)?;
+            }
+            Ok(())
+        })();
+        checked.map_err(|error| to_plugin_error(CAPABILITY, &error))
+    }
+
+    /// `assertTakesAnyone(field, assignment)`: refuse, before anything
+    /// shows, a field that would be for anyone and can't be: a signature
+    /// field, or the day of signing.
+    fn assert_takes_anyone(
+        &self,
+        kind: &str,
+        purpose: Option<&str>,
+        assignment: Option<&Value>,
+    ) -> Result<(), Error> {
+        if assignment.and_then(|a| str_of(a, "kind")) != Some("anyone")
+            || crate::model::takes_anyone(kind, purpose)
+        {
+            return Ok(());
+        }
+        Err(self.error(code::INVALID_INPUT, crate::model::anyone_refusal_of(kind)))
+    }
+
     /// `allow(operation, scripts)`.
     fn allow(&self, operation: &str, scripts: bool) -> Result<(), Error> {
         self.assert_allowed(MODIFY, operation)?;
@@ -253,6 +292,13 @@ impl crate::controller::Core {
             if let Some(group) = get(&draft, "groupId").and_then(Value::as_str) {
                 me.assert_may_set_group(group, "form.create")?;
             }
+            let assignment = named(&draft, "assignment");
+            if let Some(assignment) = assignment {
+                me.assert_may_assign(assignment, "form.create")?;
+            }
+            let kind = str_of(&draft, "kind").unwrap_or("").to_string();
+            me.check_facts(&draft, Some(&kind))?;
+            me.assert_takes_anyone(&kind, str_of(&draft, "purpose"), assignment)?;
             // The field, then each widget, in the draft's order.
             let count = 1 + items(&draft, "widgets").len();
             let numbers = match me.take_numbers_now(count)? {
@@ -420,15 +466,41 @@ impl crate::controller::Core {
         let me = self.rc();
         Promise::spawn(async move {
             me.allow("form.update", writes_scripts(get(&patch, "actions")))?;
-            // A field's own group, given back unchanged, is no change, and
-            // taking it out of its group (`null`) takes form design alone,
-            // checked above.
+            let index = me.view();
+            let field = field_by_ref(&index, &reference).cloned();
+            // A field's own group or assignment, given back unchanged, is no
+            // change, and nobody's takes form design alone, checked above.
             if let Some(group) = get(&patch, "groupId").and_then(Value::as_str) {
-                let index = me.view();
-                let own = field_by_ref(&index, &reference).and_then(|f| get(f, "groupId"));
+                let own = field.as_ref().and_then(|f| get(f, "groupId"));
                 if own.and_then(Value::as_str) != Some(group) {
                     me.assert_may_set_group(group, "form.update")?;
                 }
+            }
+            if let Some(assignment) = named(&patch, "assignment") {
+                let named_assignment = crate::services::groups::checked_assignment(assignment)?;
+                let own = field.as_ref().and_then(|f| get(f, "assignment"));
+                if !own.is_some_and(|own| crate::model::assignments_equal(own, &named_assignment)) {
+                    me.assert_may_assign(&named_assignment, "form.update")?;
+                }
+            }
+            let kind = field.as_ref().and_then(|f| str_of(f, "kind")).map(str::to_string);
+            me.check_facts(&patch, kind.as_deref())?;
+            // Who it is for and what it is for, as the patch leaves them: one
+            // that names neither changes neither, so a file that has such a
+            // field can still be put right.
+            if let Some(field) = &field
+                && (named(&patch, "assignment").is_some() || named(&patch, "purpose").is_some())
+            {
+                let purpose = match named(&patch, "purpose") {
+                    Some(purpose) => purpose.as_str(),
+                    None => str_of(field, "purpose"),
+                };
+                let assignment = match named(&patch, "assignment") {
+                    Some(assignment) => Some(assignment),
+                    None if named(&patch, "groupId").is_none() => get(field, "assignment"),
+                    None => None,
+                };
+                me.assert_takes_anyone(str_of(field, "kind").unwrap_or(""), purpose, assignment)?;
             }
             let op = json!({ "type": "forms.update", "field": reference, "patch": patch });
             let change = me.stage_design("update", op)?;
@@ -437,27 +509,70 @@ impl crate::controller::Core {
         })
     }
 
-    /// `moveToGroup(refs, groupId, options)`: put fields in a group, or with
-    /// `None` take them out of theirs, in one step to undo: each field not
-    /// already there gets it as its `groupId`. Resolves `{ fields }`, the
-    /// fields as they are now, in the order given. Rejects
-    /// `permission-denied` without `doc.forms.modify` or for a group the
-    /// session may not put a field in, `not-found` for a field the form
-    /// doesn't have.
-    pub fn move_to_group(
+    /// `reassign(moved, moves, patch)`: change who fills fields in, as one
+    /// change and one step to undo: each field `moves` says has something
+    /// to change gets `patch`, once however often it is named. Resolves the
+    /// fields as they are now, in the order given.
+    async fn reassign(
         &self,
+        moved: Vec<Value>,
+        moves: impl Fn(&Value) -> bool,
+        patch: Value,
+        signal: Option<AbortSignal>,
+    ) -> Result<Value, Error> {
+        let mut moving: Vec<(String, Value)> = Vec::new();
+        for field in &moved {
+            let key = crate::model::field_key_of(field);
+            if moves(field) && !moving.iter().any(|(k, _)| *k == key) {
+                moving.push((key, field.clone()));
+            }
+        }
+        if moving.is_empty() {
+            return Ok(json!({ "fields": moved }));
+        }
+        let ops: Vec<Value> = moving
+            .iter()
+            .map(|(_, field)| json!({ "type": "forms.update", "field": field["ref"], "patch": patch }))
+            .collect();
+        let change = self.stage_all("update", ops)?;
+        let result = match self.cancellable(signal, change.result()).await {
+            Ok(result) => result,
+            Err(error) => return Err(to_plugin_error(CAPABILITY, &error)),
+        };
+        let mut answered: Vec<(String, Value)> = Vec::new();
+        for item in items(&result, "items") {
+            if get(item, "type").and_then(Value::as_str) == Some("forms.update") {
+                let field = get(item, "field").cloned().unwrap_or(Value::Null);
+                answered.push((crate::model::field_key_of(&field), field));
+            }
+        }
+        let fields: Vec<Value> = moved
+            .into_iter()
+            .map(|field| {
+                let key = crate::model::field_key_of(&field);
+                answered.iter().rev().find(|(k, _)| *k == key).map_or(field, |(_, f)| f.clone())
+            })
+            .collect();
+        Ok(json!({ "fields": fields }))
+    }
+
+    /// `assignAs(operation, refs, assignment, patch)`: give fields an
+    /// assignment, as one change and one step to undo: `assign()`, and
+    /// `moveToGroup()` with its group's. Nobody's takes form design alone,
+    /// checked first; a field that has it already has nothing to change.
+    /// Each op carries `patch`, what the caller named, as it was named.
+    fn assign_as(
+        &self,
+        operation: &'static str,
         refs: Vec<Value>,
-        group_id: Option<String>,
+        assignment: Value,
+        patch: Value,
         signal: Option<AbortSignal>,
     ) -> Promise<Value> {
         let me = self.rc();
         Promise::spawn(async move {
-            me.allow("form.moveToGroup", false)?;
-            // Out of every group (`null`) takes form design alone, checked above.
-            if let Some(group) = &group_id {
-                me.assert_may_set_group(group, "form.moveToGroup")?;
-            }
-            let group = group_id.map_or(Value::Null, Value::String);
+            me.allow(operation, false)?;
+            me.assert_may_assign(&assignment, operation)?;
             let index = me.view();
             let mut moved: Vec<Value> = Vec::new();
             for reference in &refs {
@@ -466,49 +581,58 @@ impl crate::controller::Core {
                 };
                 moved.push(field.clone());
             }
-            // A field already in the group has nothing to change; a field
-            // named twice moves once.
-            let mut moving: Vec<(String, Value)> = Vec::new();
             for field in &moved {
-                let key = crate::model::field_key_of(field);
-                if get(field, "groupId").unwrap_or(&Value::Null) != &group
-                    && !moving.iter().any(|(k, _)| *k == key)
-                {
-                    moving.push((key, field.clone()));
-                }
+                me.assert_takes_anyone(
+                    str_of(field, "kind").unwrap_or(""),
+                    str_of(field, "purpose"),
+                    Some(&assignment),
+                )?;
             }
-            if moving.is_empty() {
-                return Ok(json!({ "fields": moved }));
-            }
-            // One change, so one step to undo.
-            let ops: Vec<Value> = moving
-                .iter()
-                .map(|(_, field)| {
-                    json!({ "type": "forms.update", "field": field["ref"],
-                        "patch": { "groupId": group } })
-                })
-                .collect();
-            let change = me.stage_all("update", ops)?;
-            let result = match me.cancellable(signal, change.result()).await {
-                Ok(result) => result,
-                Err(error) => return Err(to_plugin_error(CAPABILITY, &error)),
+            let moves = |field: &Value| {
+                !get(field, "assignment")
+                    .is_some_and(|own| crate::model::assignments_equal(own, &assignment))
             };
-            let mut answered: Vec<(String, Value)> = Vec::new();
-            for item in items(&result, "items") {
-                if get(item, "type").and_then(Value::as_str) == Some("forms.update") {
-                    let field = get(item, "field").cloned().unwrap_or(Value::Null);
-                    answered.push((crate::model::field_key_of(&field), field));
-                }
-            }
-            let fields: Vec<Value> = moved
-                .into_iter()
-                .map(|field| {
-                    let key = crate::model::field_key_of(&field);
-                    answered.iter().rev().find(|(k, _)| *k == key).map_or(field, |(_, f)| f.clone())
-                })
-                .collect();
-            Ok(json!({ "fields": fields }))
+            me.reassign(moved, moves, patch, signal).await
         })
+    }
+
+    /// `moveToGroup(refs, groupId, options)`: put fields in a group, or with
+    /// `None` take them out of theirs, in one step to undo: the same as
+    /// `assign()` with the group's assignment, or nobody's for `None`.
+    /// Resolves `{ fields }`, the fields as they are now, in the order given.
+    pub fn move_to_group(
+        &self,
+        refs: Vec<Value>,
+        group_id: Option<String>,
+        signal: Option<AbortSignal>,
+    ) -> Promise<Value> {
+        let named = match crate::services::groups::checked_assignment(
+            &crate::model::assignment_of_group(group_id.as_deref()),
+        ) {
+            Ok(named) => named,
+            Err(error) => return Promise::rejected(error),
+        };
+        let patch = json!({ "groupId": group_id });
+        self.assign_as("form.moveToGroup", refs, named, patch, signal)
+    }
+
+    /// `assign(refs, assignment, options)`: say who fields are for, in one
+    /// step to undo. Rejects `permission-denied` for an assignment the user
+    /// may not give (`canAssign`), `invalid-input` for anyone on a field
+    /// that can't be anyone's, `not-found` for a field the form doesn't
+    /// have. Nothing changes when it rejects.
+    pub fn assign(
+        &self,
+        refs: Vec<Value>,
+        assignment: Value,
+        signal: Option<AbortSignal>,
+    ) -> Promise<Value> {
+        let named = match crate::services::groups::checked_assignment(&assignment) {
+            Ok(named) => named,
+            Err(error) => return Promise::rejected(error),
+        };
+        let patch = json!({ "assignment": named });
+        self.assign_as("form.assign", refs, named, patch, signal)
     }
 
     /// `reorderCalculations(fields, position, options)`.

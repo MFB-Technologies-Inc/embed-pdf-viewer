@@ -719,8 +719,10 @@ fn fold_form_facts(index: &Rc<FieldIndex>, event: &Value) -> Folded {
             upsert_widgets(&base, widgets)
         }
         "forms.widgetUpdated" => {
+            // The event carries the box alone, and a box's press is part of what its button is.
             let widget = get(event, "widget").cloned().unwrap_or(Value::Null);
-            upsert_widgets(index, &[widget])
+            let field = field_for_widget(index, widget_number(&widget)).cloned();
+            with_takes_image_read(&upsert_widgets(index, &[widget]), field.as_ref())
         }
         "forms.widgetsReordered" => reorder_widget_rows(
             index,
@@ -900,12 +902,16 @@ impl WidgetPlace {
     }
 }
 
-/// `PageWidget`: `{ ref, box, rotation, rect, look }`.
+/// `PageWidget`: `{ ref, box, rotation, rect, look, hasMark }`: one widget on
+/// its page, its address, where it is, its look, and whether a mark is drawn
+/// in the box (a signature field's, drawn without signing).
 #[derive(Clone, Debug, PartialEq)]
 pub struct PageWidget {
     pub reference: Value,
     pub place: WidgetPlace,
     pub look: Value,
+    /// `row.hasMark` as the row has it (`undefined` for a row without one).
+    pub has_mark: Value,
 }
 
 impl PageWidget {
@@ -914,6 +920,9 @@ impl PageWidget {
         out.insert("ref".into(), self.reference.clone());
         self.place.put(&mut out);
         out.insert("look".into(), self.look.clone());
+        if !epdf_kernel::is_undefined(&self.has_mark) {
+            out.insert("hasMark".into(), self.has_mark.clone());
+        }
         Value::Object(out)
     }
 
@@ -922,7 +931,13 @@ impl PageWidget {
             reference: get(value, "ref").cloned().unwrap_or(Value::Null),
             place: WidgetPlace::read(value),
             look: get(value, "look").cloned().unwrap_or(Value::Null),
+            has_mark: get(value, "hasMark").cloned().unwrap_or_else(epdf_kernel::undefined),
         }
+    }
+
+    /// `widget.hasMark`, as a condition.
+    pub fn marked(&self) -> bool {
+        self.has_mark == Value::Bool(true)
     }
 }
 
@@ -985,6 +1000,7 @@ pub fn page_widgets_of(index: &FieldIndex, page: f64) -> PageWidgets {
                 reference: reference.clone(),
                 place: WidgetPlace::of(row),
                 look: look_of_row(row),
+                has_mark: get(row, "hasMark").cloned().unwrap_or_else(epdf_kernel::undefined),
             },
         );
     }
@@ -1053,6 +1069,10 @@ pub struct WidgetHit {
     pub annot_object_number: f64,
     pub field: Value,
     pub place: WidgetPlace,
+    /// The box is an image field's: its button takes an image (the field's
+    /// `takesImage`). Every box of such a button is one, and no box of any
+    /// other button.
+    pub image_box: bool,
 }
 
 impl WidgetHit {
@@ -1061,6 +1081,7 @@ impl WidgetHit {
         out.insert("annotObjectNumber".into(), number(self.annot_object_number));
         out.insert("field".into(), self.field.clone());
         self.place.put(&mut out);
+        out.insert("imageBox".into(), json!(self.image_box));
         Value::Object(out)
     }
 }
@@ -1097,6 +1118,7 @@ pub fn widget_at(
                     annot_object_number: number,
                     field: field.clone(),
                     place: widget.place.clone(),
+                    image_box: is_image_field(field),
                 },
                 area,
             ));
@@ -1105,10 +1127,106 @@ pub fn widget_at(
     best.map(|(hit, _)| hit)
 }
 
-/// `initialFormState()`: no widget has the cursor yet, no design group, and
-/// no groups the app named.
+/// `UNASSIGNED`: nobody's, the assignment of a field in no group, and where
+/// the design assignment starts.
+pub fn unassigned() -> Value {
+    json!({ "kind": "unassigned" })
+}
+
+/// `ANYONE`: anyone's, every signer may fill the field in.
+pub fn anyone() -> Value {
+    json!({ "kind": "anyone" })
+}
+
+/// `isSigningDate(field)`: whether the field is the day its signer signed
+/// (the purpose `date-signed`). Nobody types it.
+pub fn is_signing_date(field: &Value) -> bool {
+    str_of(field, "purpose") == Some("date-signed")
+}
+
+/// `asksForValue(field)`: its Required flag, on any field but the day of
+/// signing, which nobody types. What `validate()` counts and what
+/// `focusNext({ required: true })` goes to.
+pub fn asks_for_value(field: &Value) -> bool {
+    truthy(get(field, "required")) && !is_signing_date(field)
+}
+
+/// `takesAnyone({ kind, purpose })`: whether a field can be one anyone fills
+/// in: neither a signature field nor the day of signing.
+pub fn takes_anyone(kind: &str, purpose: Option<&str>) -> bool {
+    kind != "signature" && purpose != Some("date-signed")
+}
+
+/// `anyoneRefusalOf({ kind })`: why [`takes_anyone`] says no.
+pub fn anyone_refusal_of(kind: &str) -> &'static str {
+    if kind == "signature" {
+        "a signature field is signed by one signer, so it is never for anyone"
+    } else {
+        "the day of signing is one signer\u{2019}s, so a `date-signed` field is never for anyone"
+    }
+}
+
+/// `isImageField(field)`: a push button that takes an image (`takesImage`),
+/// the engine's reading of its boxes' press. The one rule: never by a box's
+/// layout, the field's name, or whether it holds an image.
+pub fn is_image_field(field: &Value) -> bool {
+    str_of(field, "kind") == Some("pushbutton") && truthy(get(field, "takesImage"))
+}
+
+/// `holdsMark(index, field)`: a mark is drawn in one of the field's boxes (a
+/// box's `hasMark`): a signature field's, drawn without signing.
+pub fn holds_mark(index: &FieldIndex, field: &Value) -> bool {
+    items(field, "widgets").iter().any(|widget| {
+        let number = get(widget, "objectNumber").and_then(Value::as_f64).unwrap_or(f64::NAN);
+        widget_row_of(index, number).and_then(|row| get(row, "hasMark")) == Some(&Value::Bool(true))
+    })
+}
+
+/// `shownTextOf(options, value)`: what a dropdown shows for a value: the
+/// label of the option that exports it, or the value itself when it is none
+/// of the options. No value shows nothing.
+pub fn shown_text_of(options: &[Value], value: &str) -> String {
+    if value.is_empty() {
+        return String::new();
+    }
+    match options.iter().find(|option| str_of(option, "value") == Some(value)) {
+        Some(option) => crate::value::string_of(get(option, "label")),
+        None => value.to_string(),
+    }
+}
+
+/// `withTakesImageRead(index, field)`: `index` with a push button's
+/// `takesImage` as the engine reads it from the button's boxes
+/// (`takesImageOf`): each box's press, by its row. A box no row shows takes
+/// none.
+pub fn with_takes_image_read(index: &Rc<FieldIndex>, field: Option<&Value>) -> Rc<FieldIndex> {
+    // The field as `index` holds it: the caller may name it from the form before the change.
+    let Some(held) = field.and_then(|field| field_by_key(index, &field_key_of(field))) else {
+        return index.clone();
+    };
+    if str_of(held, "kind") != Some("pushbutton") {
+        return index.clone();
+    }
+    let rows: Vec<Value> = items(held, "widgets")
+        .iter()
+        .map(|widget| {
+            let number = get(widget, "objectNumber").and_then(Value::as_f64).unwrap_or(f64::NAN);
+            let actions = widget_row_of(index, number).and_then(|row| get(row, "actions"));
+            json!({ "actions": actions.cloned().unwrap_or(Value::Null) })
+        })
+        .collect();
+    let takes_image = crate::engine::takes_image_of(&rows);
+    if get(held, "takesImage") == Some(&Value::Bool(takes_image)) {
+        return index.clone();
+    }
+    let updated = crate::value::spread(held, [("takesImage", json!(takes_image))]);
+    upsert_fields(index, &[updated])
+}
+
+/// `initialFormModel()`: no widget has the cursor yet, fields placed with a
+/// tool are nobody's, and the app named no groups.
 pub fn initial_form_state() -> Value {
-    json!({ "focused": null, "designGroup": null, "groups": [] })
+    json!({ "focused": null, "designAssignment": unassigned(), "groups": [] })
 }
 
 /// `setGroups(state, groups)`: name this document's groups, the whole list.
@@ -1122,15 +1240,37 @@ pub fn set_groups(state: Rc<Value>, groups: Vec<Value>) -> Rc<Value> {
     Rc::new(next)
 }
 
-/// `setDesignGroup(state, groupId)`: the group fields placed with a tool go
-/// in; the same group changes nothing.
-pub fn set_design_group(state: Rc<Value>, group_id: Option<&str>) -> Rc<Value> {
-    let group = group_id.map_or(Value::Null, |g| json!(g));
-    if state.get("designGroup") == Some(&group) {
+/// `assignmentsEqual(left, right)`.
+pub fn assignments_equal(left: &Value, right: &Value) -> bool {
+    group_id_of_assignment(left) == group_id_of_assignment(right)
+        && get(left, "kind") == get(right, "kind")
+}
+
+/// `groupIdOfAssignment(assignment)`: its group's id, else `null`.
+pub fn group_id_of_assignment(assignment: &Value) -> Value {
+    if str_of(assignment, "kind") == Some("group") {
+        get(assignment, "groupId").cloned().unwrap_or(Value::Null)
+    } else {
+        Value::Null
+    }
+}
+
+/// `assignmentOfGroup(groupId)`: that group, or nobody's for none.
+pub fn assignment_of_group(group_id: Option<&str>) -> Value {
+    match group_id {
+        Some(group) => json!({ "kind": "group", "groupId": group }),
+        None => unassigned(),
+    }
+}
+
+/// `setDesignAssignment(state, assignment)`: who fields placed with a tool
+/// are for; the same assignment changes nothing.
+pub fn set_design_assignment(state: Rc<Value>, assignment: Value) -> Rc<Value> {
+    if state.get("designAssignment").is_some_and(|held| assignments_equal(held, &assignment)) {
         return state;
     }
     let mut next = (*state).clone();
-    next["designGroup"] = group;
+    next["designAssignment"] = assignment;
     Rc::new(next)
 }
 

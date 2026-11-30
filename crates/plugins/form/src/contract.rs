@@ -8,13 +8,28 @@ use serde::ser::SerializeMap;
 use serde::{Serialize, Serializer};
 use serde_json::{Value, json};
 
+/// `WELL_KNOWN_PURPOSES`: the purposes the form plugin knows: the four values
+/// the session's identity has, the day of signing, and the two marks.
+pub const WELL_KNOWN_PURPOSES: [&str; 7] =
+    ["name", "email", "organization", "organization-title", "date-signed", "signature", "initials"];
+
 /// `FORM_DEFAULTS`: the settings when the app registers none.
 pub fn form_defaults() -> Value {
     json!({
         "validation": "scripts",
         "focus": { "color": null },
-        "fields": { "border": null, "background": "rgb(255 255 255 / 0.92)", "color": "#1f2a44", "tint": 0.16 },
+        "fields": {
+            "border": null,
+            "background": "rgb(255 255 255 / 0.92)",
+            "color": "#1f2a44",
+            "tint": 0.16,
+            "tintColor": null,
+            "anyoneTintColor": "#0891b2",
+            "placeholder": "rgb(31 42 68 / 0.55)",
+            "required": null,
+        },
         "fillable": true,
+        "tools": [],
     })
 }
 

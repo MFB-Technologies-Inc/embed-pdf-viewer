@@ -88,6 +88,55 @@ impl crate::controller::Core {
         self.script_controller()
     }
 
+    /// `scripting.checker(form)`: whether one check of this form's values
+    /// (`validateValues()`) runs the script pipeline: whenever JavaScript is
+    /// on and a field has a script. The `validation` setting says what a
+    /// write runs; a check is asked for by name, so the setting doesn't
+    /// switch it off. The check runs in a realm of its own
+    /// ([`Core::in_own_realm`]).
+    pub(crate) fn has_checker(&self, form: &FieldIndex) -> bool {
+        form.snapshot.is_some()
+            && self.actions().is_some_and(|actions| actions.can_create_scratch_script_realm())
+            && form_has_scripts(form)
+    }
+
+    /// The checker's run: a scripts engine started for the check, with the
+    /// document's open scripts run on the form as `snapshot` has it, and
+    /// thrown away when `body` is done. Nothing a rule does there reaches
+    /// the realm the writes run in.
+    pub(crate) fn in_own_realm<T: Clone + 'static>(
+        &self,
+        snapshot: Rc<Value>,
+        body: impl FnOnce(
+            crate::scripting::controller::FormScripts,
+        ) -> Result<epdf_kernel::rt::Promise<T>, Error>
+        + 'static,
+    ) -> epdf_kernel::rt::Promise<T> {
+        let Some(realm) = self.actions().and_then(|actions| actions.create_scratch_script_realm())
+        else {
+            return epdf_kernel::rt::Promise::rejected(Error::new("[form] scripting is off"));
+        };
+        let port = realm.port.clone();
+        let transaction: TransactionPort =
+            Rc::new(move |body: TransactionBody| port.transaction::<Rc<dyn Any>>(body));
+        let cx = self.cx.clone();
+        let scripts = FormScriptingController::new(FormScriptingControllerOptions {
+            document: Rc::new(move || cx.document()),
+            transaction,
+            budget: Some(realm.budget().clone()),
+        });
+        epdf_kernel::rt::Promise::spawn(async move {
+            // The open scripts have a budget of their own: no field's rule pays for them.
+            let outcome = match scripts.warm(snapshot).await {
+                Ok(()) => scripts.transaction(body).await,
+                Err(error) => Err(error),
+            };
+            scripts.destroy();
+            realm.destroy();
+            outcome
+        })
+    }
+
     /// `scripting.warm(form)`: start the realm before the first write needs
     /// it, once, when the form has scripts.
     pub(crate) fn warm_scripts(&self, form: &FieldIndex) {

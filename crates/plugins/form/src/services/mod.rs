@@ -13,6 +13,7 @@ pub mod index_cache;
 pub mod looks;
 pub mod object_numbers;
 pub mod pictures;
+pub mod purposes;
 pub mod rights;
 pub mod scripting;
 pub mod siblings;

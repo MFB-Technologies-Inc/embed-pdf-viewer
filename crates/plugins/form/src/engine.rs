@@ -1042,6 +1042,10 @@ pub fn form_field_after(
         }
     }
     let after = FieldWithWidgets { field, widgets: current.widgets.clone() };
+    let family = str_of(&after.field, "kind").unwrap_or("").to_string();
+    if let Some(takes_image) = takes_image_write_of(patch, &family)? {
+        return with_takes_image(after, takes_image);
+    }
     Ok(if redraw { redrawn(after.field.clone(), &after) } else { after })
 }
 
@@ -1130,7 +1134,11 @@ fn widget_row_of_placement(
     };
     let row = epdf_annotation_core::engine::resolve::annotation_of_draft(&look, &context)
         .map_err(|e| Error::new(e.to_string()))?;
-    let row = Value::Object(row);
+    let mut row = Value::Object(row);
+    // A placement's actions read as a read gives them (`widgetActionsAfter`).
+    if let Some(actions) = get(placement, "actions").filter(|a| !epdf_kernel::is_undefined(a)) {
+        row["actions"] = widget_actions_after(None, actions);
+    }
     let family = str_of(draft, "kind").unwrap_or("");
     let toggle = family == "checkbox" || family == "radio";
     let rect = standing_rect_of(get(&row, "box").unwrap_or(&Value::Null), get(&row, "rotation"));
@@ -1172,7 +1180,7 @@ fn widget_row_of_placement(
 /// Refused with `InvalidArg` (`details.field` naming the member): both
 /// members in one write, an assignment that isn't one of the three (a
 /// group's id is 1 to 256 characters), and `anyone` on a signature field.
-fn checked_assignment(
+pub fn checked_assignment(
     group_id: Option<&Value>,
     assignment: Option<&Value>,
     family: &str,
@@ -1202,10 +1210,8 @@ fn checked_assignment(
         match assignment.get("kind").and_then(Value::as_str) {
             Some(kind @ ("anyone" | "unassigned")) => json!({ "kind": kind }),
             Some("group") => {
-                let group = checked_group(
-                    assignment.get("groupId").unwrap_or(&Value::Null),
-                    "assignment",
-                )?;
+                let group =
+                    checked_group(assignment.get("groupId").unwrap_or(&Value::Null), "assignment")?;
                 json!({ "kind": "group", "groupId": group })
             }
             _ => {
@@ -1247,7 +1253,7 @@ fn group_id_of_assignment(assignment: &Value) -> Value {
 /// image when it has a widget and every widget's press (`activate`,
 /// `mouseUp`) is Acrobat's import-icon script alone. `rows` are the widget
 /// rows, with the actions a read gives them.
-fn takes_image_of(rows: &[Value]) -> bool {
+pub fn takes_image_of(rows: &[Value]) -> bool {
     let imports_icon = |row: &Value| {
         let actions = get(row, "actions");
         let held: Vec<&Value> = ["activate", "mouseUp"]
@@ -1302,13 +1308,25 @@ pub fn form_field_of_draft(
     context: &FieldDraftContext,
 ) -> Result<FieldWithWidgets, Error> {
     let placements = items(draft, "widgets");
+    // An image field is its widgets' press script, which a read gives back.
+    let takes_image = takes_image_write_of(draft, str_of(draft, "kind").unwrap_or(""))?;
+    assert_takes_image_draft(takes_image, placements)?;
     let rows = placements
         .iter()
         .enumerate()
         .map(|(at, placement)| {
+            // An image field's widget is placed with the import-icon script as its press.
+            let placement = if takes_image == Some(true) {
+                crate::value::spread(
+                    placement,
+                    [("actions", image_field_widget_actions(get(placement, "actions")))],
+                )
+            } else {
+                placement.clone()
+            };
             widget_row_of_placement(
                 draft,
-                placement,
+                &placement,
                 context.widgets.get(at).unwrap_or(&Value::Null),
                 context.object_number,
                 None,
@@ -1520,7 +1538,12 @@ pub fn widget_after_patch(row: &Value, patch: &Value) -> Result<Value, Error> {
     let after =
         epdf_annotation_core::engine::resolve::apply_annotation_patch(&current, &full, None)
             .map_err(|e| Error::new(e.to_string()))?;
-    let after = Value::Object(after);
+    let mut after = Value::Object(after);
+    // A widget's actions, each event as a read gives it (`widgetActionsAfter`).
+    if let Some(actions) = fitted.get("actions").filter(|a| !epdf_kernel::is_undefined(a)) {
+        after["actions"] =
+            widget_actions_after(get(row, "actions").filter(|a| !a.is_null()), actions);
+    }
     let placed = ["box", "rect", "rotation"].iter().any(|k| fitted.get(k).is_some());
     if !placed {
         return Ok(after);
@@ -1528,6 +1551,267 @@ pub fn widget_after_patch(row: &Value, patch: &Value) -> Result<Value, Error> {
     let rect =
         standing_rect_of(get(&after, "box").unwrap_or(&Value::Null), get(&after, "rotation"));
     Ok(crate::value::spread(&after, [("rect", rect)]))
+}
+
+// ── image fields (`forms/takesImage.ts`, #1177) ─────────────────────────────
+
+/// `IMPORT_ICON_SCRIPT`: the script an image field's press runs, as
+/// Acrobat's image field tool writes it.
+pub const IMPORT_ICON_SCRIPT: &str = "event.target.buttonImportIcon();";
+
+/// `PRESS_EVENTS`: the two events a press runs.
+pub const PRESS_EVENTS: [&str; 2] = ["activate", "mouseUp"];
+
+fn takes_image_invalid(message: &str) -> Error {
+    Error::engine("InvalidArg", message.to_string())
+        .with("details", json!({ "field": "takesImage" }))
+}
+
+/// `pressHasAction(press)`: one of its two events holds an action.
+fn press_has_action(press: Option<&Value>) -> bool {
+    PRESS_EVENTS.iter().any(|event| press.and_then(|p| get(p, event)).is_some_and(|t| !t.is_null()))
+}
+
+/// `pressImportsIcon(press)`: one of its two press events holds the
+/// import-icon script alone and the other holds nothing.
+fn press_imports_icon(press: Option<&Value>) -> bool {
+    takes_image_of(&[json!({ "actions": press.cloned().unwrap_or(Value::Null) })])
+}
+
+/// `importIconAction()`: the import-icon script as a write of a widget's
+/// activation action.
+pub fn import_icon_action() -> Value {
+    json!({ "type": "javascript", "script": IMPORT_ICON_SCRIPT })
+}
+
+/// `imageFieldWidgetActions(actions)`: the actions a widget added to an
+/// image field is placed with: its own, and the import-icon script as its
+/// activation action. A placement that names a press action of its own
+/// (`null` too) keeps it, and the script stays out.
+pub fn image_field_widget_actions(actions: Option<&Value>) -> Value {
+    let names_press = PRESS_EVENTS.iter().any(|event| {
+        actions.and_then(|a| get(a, event)).is_some_and(|t| !epdf_kernel::is_undefined(t))
+    });
+    if names_press {
+        return actions.cloned().unwrap_or_else(|| json!({}));
+    }
+    let mut out = actions.and_then(Value::as_object).cloned().unwrap_or_default();
+    out.insert("activate".into(), import_icon_action());
+    Value::Object(out)
+}
+
+/// `takesImageWriteOf(write, kind)`: the fact a write gives a field of
+/// `kind`, checked, or `None` when it names none.
+pub fn takes_image_write_of(write: &Value, kind: &str) -> Result<Option<bool>, Error> {
+    let Some(takes_image) = get(write, "takesImage").filter(|v| !epdf_kernel::is_undefined(v))
+    else {
+        return Ok(None);
+    };
+    if kind != "pushbutton" {
+        return Err(takes_image_invalid(&format!("'takesImage' does not apply to a {kind} field")));
+    }
+    match takes_image {
+        Value::Bool(b) => Ok(Some(*b)),
+        _ => Err(takes_image_invalid("'takesImage' is true or false")),
+    }
+}
+
+fn no_widget() -> Error {
+    takes_image_invalid(
+        "'takesImage' needs a widget: the script that makes an image field is its widgets' press",
+    )
+}
+
+/// `assertTakesImageDraft(takesImage, placements)`.
+pub fn assert_takes_image_draft(
+    takes_image: Option<bool>,
+    placements: &[Value],
+) -> Result<(), Error> {
+    let Some(takes_image) = takes_image else { return Ok(()) };
+    for placement in placements {
+        for event in PRESS_EVENTS {
+            if get(placement, "actions")
+                .and_then(|a| get(a, event))
+                .is_some_and(|t| !epdf_kernel::is_undefined(t))
+            {
+                return Err(takes_image_invalid(&format!(
+                    "'takesImage' writes each widget's press: name it or a widget's actions.{event}, not both"
+                )));
+            }
+        }
+    }
+    if takes_image && placements.is_empty() {
+        return Err(no_widget());
+    }
+    Ok(())
+}
+
+/// `pressWriteOf(press, takesImage)` as the patch `pressPatchOf` makes of it:
+/// the script as the activation action, the event that holds it emptied,
+/// or nothing (`{}`).
+fn press_patch_of(press: Option<&Value>, takes_image: bool) -> Result<Value, Error> {
+    if !takes_image {
+        if !press_imports_icon(press) {
+            return Ok(json!({}));
+        }
+        let event = if press.and_then(|p| get(p, "activate")).is_some_and(|t| !t.is_null()) {
+            "activate"
+        } else {
+            "mouseUp"
+        };
+        return Ok(json!({ event: null }));
+    }
+    if press_imports_icon(press) {
+        return Ok(json!({}));
+    }
+    if press_has_action(press) {
+        return Err(takes_image_invalid(
+            "'takesImage' can't be set: a widget's press already runs another action, which is never overwritten. Remove it first (updateWidget, actions.activate and actions.mouseUp)",
+        ));
+    }
+    Ok(json!({ "activate": import_icon_action() }))
+}
+
+/// `nodeReadOf(action)`: a written action as a read gives it. A submit's
+/// payload is the one shape a form plugin never writes here: it is read as
+/// it was written.
+fn node_read_of(action: &Value) -> Value {
+    let kind = str_of(action, "type").unwrap_or("");
+    let subtype = match kind {
+        "javascript" => "JavaScript",
+        "goto" => "GoTo",
+        "uri" => "URI",
+        "named" => "Named",
+        "hide" => "Hide",
+        "reset-form" => "ResetForm",
+        "submit-form" => "SubmitForm",
+        _ => "",
+    };
+    let member = |key: &str| get(action, key).cloned().unwrap_or(Value::Null);
+    let mut node = Map::new();
+    node.insert("type".into(), json!(kind));
+    match kind {
+        "javascript" => {
+            node.insert("script".into(), member("script"));
+        }
+        "goto" => {
+            node.insert("destination".into(), member("destination"));
+        }
+        "uri" => {
+            node.insert("uri".into(), member("uri"));
+            node.insert("isMap".into(), json!(false));
+        }
+        "named" => {
+            node.insert("name".into(), member("name"));
+        }
+        "hide" => {
+            node.insert("targets".into(), member("targets"));
+            node.insert("hide".into(), member("hide"));
+        }
+        "reset-form" => {
+            node.insert("fields".into(), member("fields"));
+            node.insert("exclude".into(), member("exclude"));
+        }
+        _ => {
+            for (key, value) in action.as_object().into_iter().flatten() {
+                if key != "type" && key != "next" {
+                    node.insert(key.clone(), value.clone());
+                }
+            }
+        }
+    }
+    node.insert("subtype".into(), json!(subtype));
+    node.insert(
+        "next".into(),
+        Value::Array(items(action, "next").iter().map(node_read_of).collect()),
+    );
+    Value::Object(node)
+}
+
+/// `widgetActionsAfter(current, patch)`: a widget's actions after a write of
+/// `patch`, as a read gives them. An action sets its event's tree, `null`
+/// removes it, an event left out keeps what the widget has, a read's own
+/// tree is never written; `null` when no event is left.
+pub fn widget_actions_after(current: Option<&Value>, patch: &Value) -> Value {
+    if patch.is_null() {
+        return Value::Null;
+    }
+    let mut after = current.and_then(Value::as_object).cloned().unwrap_or_default();
+    let mut changed = false;
+    for event in copy::WIDGET_ACTION_EVENTS {
+        let Some(written) = get(patch, event).filter(|w| !epdf_kernel::is_undefined(w)) else {
+            continue;
+        };
+        if written.is_null() {
+            if after.shift_remove(event).is_some() {
+                changed = true;
+            }
+        } else if get(written, "root").is_none() {
+            after.insert(
+                event.into(),
+                json!({ "root": node_read_of(written), "incomplete": false, "warnings": [] }),
+            );
+            changed = true;
+        }
+    }
+    let result = if changed {
+        after
+    } else {
+        current.and_then(Value::as_object).cloned().unwrap_or_default()
+    };
+    if result.is_empty() { Value::Null } else { Value::Object(result) }
+}
+
+/// `withTakesImage(current, takesImage)`: a push button after a
+/// `takesImage` write: the fact, and each widget's press as the write
+/// leaves it. `true` is checked against every widget first.
+fn with_takes_image(
+    current: FieldWithWidgets,
+    takes_image: bool,
+) -> Result<FieldWithWidgets, Error> {
+    if str_of(&current.field, "kind") != Some("pushbutton") {
+        return Ok(current);
+    }
+    let own: Vec<f64> = items(&current.field, "widgets")
+        .iter()
+        .filter_map(|w| get(w, "objectNumber").and_then(Value::as_f64))
+        .collect();
+    let is_own =
+        |row: &Value| own.contains(&object_number_of(get(row, "ref").unwrap_or(&Value::Null)));
+    let rows: Vec<&Value> = current.widgets.iter().filter(|r| is_own(r)).collect();
+    if takes_image {
+        let unplaced = items(&current.field, "widgets").len().saturating_sub(rows.len());
+        if rows.is_empty() && unplaced == 0 {
+            return Err(no_widget());
+        }
+        if unplaced > 0 {
+            return Err(takes_image_invalid(
+                "'takesImage' can't be set: a widget of the button is on no page, so its press can't be written",
+            ));
+        }
+        for row in &rows {
+            press_patch_of(get(row, "actions"), true)?;
+        }
+    }
+    let widgets = current
+        .widgets
+        .iter()
+        .map(|row| {
+            if !is_own(row) {
+                return Ok(row.clone());
+            }
+            let held = get(row, "actions").filter(|a| !a.is_null());
+            let patch = press_patch_of(held, takes_image)?;
+            let actions = widget_actions_after(held, &patch);
+            Ok(if Some(&actions) == held || (actions.is_null() && held.is_none()) {
+                row.clone()
+            } else {
+                crate::value::spread(row, [("actions", actions)])
+            })
+        })
+        .collect::<Result<Vec<_>, Error>>()?;
+    let field = crate::value::spread(&current.field, [("takesImage", json!(takes_image))]);
+    Ok(FieldWithWidgets { field, widgets })
 }
 
 pub mod copy;
@@ -1592,7 +1876,10 @@ mod tests {
         assert_eq!(field["lockedBy"], Value::Null);
         assert_eq!(field["value"], "");
         let field = made(json!({ "assignment": { "kind": "anyone" } })).unwrap().field;
-        assert_eq!((&field["groupId"], &field["assignment"]), (&Value::Null, &json!({ "kind": "anyone" })));
+        assert_eq!(
+            (&field["groupId"], &field["assignment"]),
+            (&Value::Null, &json!({ "kind": "anyone" }))
+        );
         assert_eq!(made(json!({})).unwrap().field["placeholder"], Value::Null);
         assert_eq!(
             refused(made(json!({ "placeholder": " hint" }))),
@@ -1608,15 +1895,27 @@ mod tests {
             widgets: Vec::new(),
         };
         let after = |patch: Value| form_field_after(&current, &patch);
-        assert_eq!(after(json!({ "placeholder": "\u{1f642}" })).unwrap().field["placeholder"], "\u{1f642}");
+        assert_eq!(
+            after(json!({ "placeholder": "\u{1f642}" })).unwrap().field["placeholder"],
+            "\u{1f642}"
+        );
         let kept = after(json!({ "required": true })).unwrap().field;
         assert_eq!((&kept["placeholder"], &kept["required"]), (&json!("NL12"), &json!(true)));
-        assert_eq!(after(json!({ "placeholder": null })).unwrap().field["placeholder"], Value::Null);
+        assert_eq!(
+            after(json!({ "placeholder": null })).unwrap().field["placeholder"],
+            Value::Null
+        );
         let purposed = after(json!({ "purpose": "iban" })).unwrap().field;
-        assert_eq!((&purposed["purpose"], &purposed["placeholder"]), (&json!("iban"), &json!("NL12")));
+        assert_eq!(
+            (&purposed["purpose"], &purposed["placeholder"]),
+            (&json!("iban"), &json!("NL12"))
+        );
         // From a group to anyone, and the shorthand back to unassigned.
         let anyone = after(json!({ "assignment": { "kind": "anyone" } })).unwrap().field;
-        assert_eq!((&anyone["groupId"], &anyone["assignment"]), (&Value::Null, &json!({ "kind": "anyone" })));
+        assert_eq!(
+            (&anyone["groupId"], &anyone["assignment"]),
+            (&Value::Null, &json!({ "kind": "anyone" }))
+        );
         let unassigned = after(json!({ "groupId": null })).unwrap().field;
         assert_eq!(unassigned["assignment"], json!({ "kind": "unassigned" }));
         assert_eq!(

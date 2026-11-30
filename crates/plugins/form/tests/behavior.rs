@@ -412,10 +412,11 @@ fn the_fields_mirror_cell_dumps_the_whole_field_index() {
 
 #[test]
 fn the_form_starts_with_no_focused_widget() {
-    // And with no design group and no groups the app named (d6d7c25e2).
+    // And with fields placed for nobody and no groups the app named
+    // (d6d7c25e2; the design assignment, #1166 and #1171).
     assert_eq!(
         epdf_plugin_form::model::initial_form_state(),
-        json!({ "focused": null, "designGroup": null, "groups": [] })
+        json!({ "focused": null, "designAssignment": { "kind": "unassigned" }, "groups": [] })
     );
 }
 

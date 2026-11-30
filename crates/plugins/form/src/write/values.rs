@@ -4,7 +4,7 @@
 //! recalculation, as a script's `field.value` assignments do in Acrobat.
 
 use epdf_kernel::Error;
-use epdf_kernel::error::{code, plugin_error, to_plugin_error};
+use epdf_kernel::error::{code, to_plugin_error};
 use epdf_kernel::rt::Promise;
 use epdf_kernel::signal::AbortSignal;
 use epdf_plugin_actions::ActionOrigin;
@@ -18,19 +18,7 @@ use crate::read::fields::write_of_plain_value;
 use crate::value::get;
 use crate::write::fill::{FillRequest, FillScripts, failed_fill};
 
-/// `throwIfCancelled(options)`: a batch that stops when its caller cancels it.
-fn throw_if_cancelled(signal: Option<&AbortSignal>) -> Result<(), Error> {
-    match signal.filter(|s| s.aborted()) {
-        Some(signal) => Err(plugin_error(
-            code::OPERATION_CANCELLED,
-            CAPABILITY,
-            "operation cancelled",
-            signal.reason().map(|e| e.to_canonical()),
-            None,
-        )),
-        None => Ok(()),
-    }
-}
+pub(crate) use crate::write::cancelled::throw_if_cancelled;
 
 fn set_value_op(field: &Value, value: &Value) -> Value {
     json!({ "type": "forms.setValue", "field": field, "value": value })
@@ -60,7 +48,13 @@ impl crate::controller::Core {
     ) -> Promise<Value> {
         let me = self.rc();
         Promise::spawn(async move {
-            // A field the form doesn't show yet is the engine's to answer.
+            // Who may write a value, and what checks it (the form's scripts,
+            // the field's own format), is in the form's fields: a write made
+            // before they are read waits for them, as a batch does.
+            if me.view().snapshot.is_none() {
+                me.fields.settled().await?;
+            }
+            // A field the form doesn't have is the engine's to answer.
             if let Some(known) = field_by_ref(&me.view(), &reference) {
                 me.assert_may_fill(&known.clone(), operation)?;
             }
@@ -108,6 +102,7 @@ impl crate::controller::Core {
         &self,
         entries: Vec<(Value, Value)>,
         signal: Option<AbortSignal>,
+        operation: &'static str,
     ) -> Promise<Plain> {
         let me = self.rc();
         Promise::spawn(async move {
@@ -122,7 +117,7 @@ impl crate::controller::Core {
                     let Some(field) = field_by_ref(&index, &reference) else {
                         return Err(me.error(code::NOT_FOUND, "no form field has this ref"));
                     };
-                    me.assert_may_fill(field, "form.setValues")?;
+                    me.assert_may_fill(field, operation)?;
                     field_value_write_of(field, &value)?;
                     Ok(get(field, "ref").cloned().unwrap_or(Value::Null))
                 })();
@@ -170,7 +165,7 @@ impl crate::controller::Core {
         let me = self.rc();
         Promise::spawn(async move {
             throw_if_cancelled(signal.as_ref())?;
-            let plain = me.fill_plain(entries, signal).await?;
+            let plain = me.fill_plain(entries, signal, "form.setValues").await?;
             let failed: Vec<Value> =
                 plain.failed.into_iter().map(|(r, e)| json!({ "ref": r, "error": e })).collect();
             Ok(json!({ "applied": plain.applied, "skipped": [], "failed": failed }))
@@ -215,7 +210,7 @@ impl crate::controller::Core {
                 names.push((crate::value::json_stringify(&own), name.clone()));
                 entries.push((own, value));
             }
-            let plain = me.fill_plain(entries, signal).await?;
+            let plain = me.fill_plain(entries, signal, "form.setValues").await?;
             let failed: Vec<Value> = plain
                 .failed
                 .into_iter()

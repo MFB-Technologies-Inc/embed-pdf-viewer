@@ -21,7 +21,7 @@ use crate::{
         FieldIndex, field_by_ref, field_key_of, shared_field_by_key, shared_field_by_ref,
         shared_field_for_widget, widget_row_of,
     },
-    read::fields::{is_empty, widget_object_of},
+    read::fields::{is_empty_in, widget_object_of},
     services::cursor::CursorMove,
     value::str_of,
 };
@@ -54,6 +54,7 @@ pub(crate) struct FocusOrderCache {
 struct Step {
     backward: bool,
     empty: bool,
+    required: bool,
     wrap: bool,
 }
 
@@ -181,7 +182,7 @@ impl Core {
     /// stop. `passed` are the stops this move already asked for and that
     /// came in holding nothing to focus.
     fn step(&self, from: Option<f64>, how: Step, passed: Rc<HashSet<String>>) -> bool {
-        let Step { backward, empty, wrap } = how;
+        let Step { backward, empty, required, wrap } = how;
         let index = self.view();
         let order = self.focus_order();
         let field = from.and_then(|n| shared_field_for_widget(&index, n)).cloned();
@@ -202,7 +203,10 @@ impl Core {
         let candidates: Vec<usize> = (0..order.stops.len())
             .filter(|&i| {
                 let stop = &order.stops[i];
-                (!empty || is_empty(&stop.field))
+                // `empty` and `required` by `validate()`'s rules: what is
+                // filled in, what the form asks for.
+                (!empty || is_empty_in(&index, &stop.field))
+                    && (!required || crate::model::asks_for_value(&stop.field))
                     && Some(i) != group
                     && !passed.contains(&key(widget_object_of(&stop.row["ref"])))
             })
@@ -274,6 +278,7 @@ impl Core {
             Step {
                 backward: options["backward"].as_bool().unwrap_or(false),
                 empty: options["empty"].as_bool().unwrap_or(false),
+                required: options["required"].as_bool().unwrap_or(false),
                 wrap: options["wrap"].as_bool().unwrap_or(false),
             },
             Rc::new(HashSet::new()),

@@ -3,7 +3,11 @@
 //! field's family has, how each is edited, and its value. `update()`
 //! writes them. While the document has groups, a field's group is one of
 //! them: the choices are the groups the user may put a field in, and the
-//! one the field is in.
+//! one the field is in. So are what the field is for (its purpose: the ones
+//! the plugin knows, and the field's own) and, for a text field and a
+//! dropdown, the shape of its value (its format: a date or a time with a
+//! pattern). A field whose box shows a placeholder has that too, beside its
+//! tooltip: the text its author wants shown while it is empty.
 
 use serde_json::{Map, Value, json};
 
@@ -14,15 +18,106 @@ fn setting(key: &str, control: &str, label: &str, label_key: &str) -> Value {
     json!({ "key": key, "control": control, "label": label, "labelKey": label_key })
 }
 
-/// What every field has.
-fn common() -> Vec<Value> {
-    vec![
+/// `FIELD_PLACEHOLDER_MAX_LENGTH`: the most characters the engine keeps in
+/// a placeholder.
+const FIELD_PLACEHOLDER_MAX_LENGTH: u32 = 256;
+
+/// What every field has (`COMMON`), and for a field whose box shows a
+/// placeholder, that too, next to its tooltip (`COMMON_WITH_PLACEHOLDER`).
+/// `update()` refuses text with white space at an end, an empty one, and
+/// one longer than the engine keeps, so the setting says how a panel writes
+/// what was typed (`trimmed`) and where its input stops (`maxLength`).
+fn common(placeholder: bool) -> Vec<Value> {
+    let mut settings = vec![
         setting("name", "text", "Name", "form.settings.name"),
         setting("alternateName", "text", "Tooltip", "form.settings.tooltip"),
+    ];
+    if placeholder {
+        settings.push(json!({
+            "key": "placeholder", "control": "text", "label": "Placeholder",
+            "labelKey": "form.settings.placeholder", "trimmed": true,
+            "maxLength": FIELD_PLACEHOLDER_MAX_LENGTH,
+        }));
+    }
+    settings.extend([
         setting("required", "flag", "Required", "form.settings.required"),
         setting("readOnly", "flag", "Read-only", "form.settings.readOnly"),
         setting("noExport", "flag", "Don't export", "form.settings.noExport"),
-    ]
+    ]);
+    settings
+}
+
+/// `assignmentSetting(field, groups, mayAssign)`: who fills the field in,
+/// whole: nobody, each of the document's groups, and anyone, those the user
+/// may give it, and the field's own; anyone never on a field that can't be
+/// anyone's. Nothing while there is no other to choose.
+fn assignment_setting(
+    field: &Value,
+    groups: &[Value],
+    may_assign: &dyn Fn(&Value) -> bool,
+) -> Vec<Value> {
+    let own = get(field, "assignment").cloned().unwrap_or(Value::Null);
+    let kind = str_of(field, "kind").unwrap_or("");
+    let mut candidates = vec![crate::model::unassigned()];
+    candidates
+        .extend(groups.iter().map(|group| json!({ "kind": "group", "groupId": group["id"] })));
+    if crate::model::takes_anyone(kind, str_of(field, "purpose")) {
+        candidates.push(crate::model::anyone());
+    }
+    let mut options: Vec<Value> = candidates
+        .into_iter()
+        .filter(|a| crate::model::assignments_equal(a, &own) || may_assign(a))
+        .collect();
+    if !options.iter().any(|a| crate::model::assignments_equal(a, &own)) {
+        options.push(own);
+    }
+    if options.len() < 2 {
+        return Vec::new();
+    }
+    vec![json!({
+        "key": "assignment", "control": "assignment", "label": "Filled in by",
+        "labelKey": "form.settings.assignment", "options": options,
+    })]
+}
+
+/// `purposeSetting(field, purposes)`: what the field is for, among the
+/// purposes the plugin knows, and the field's own when it is another word.
+/// A field anyone fills in isn't offered the day of signing.
+fn purpose_setting(field: &Value, purposes: &[Value]) -> Vec<Value> {
+    let anyone = get(field, "assignment").and_then(|a| str_of(a, "kind")) == Some("anyone");
+    let kind = str_of(field, "kind").unwrap_or("");
+    let mut options: Vec<Value> = purposes
+        .iter()
+        .filter_map(|p| p["id"].as_str())
+        .filter(|id| !anyone || crate::model::takes_anyone(kind, Some(id)))
+        .map(|id| json!(id))
+        .collect();
+    if let Some(own) =
+        get(field, "purpose").filter(|p| !p.is_null() && !epdf_kernel::is_undefined(p))
+        && !options.contains(own)
+    {
+        options.push(own.clone());
+    }
+    vec![json!({
+        "key": "purpose", "control": "choice", "label": "Purpose",
+        "labelKey": "form.settings.purpose", "options": options, "free": false,
+    })]
+}
+
+/// `formatSetting(field)`: the shape of a text field's or a dropdown's
+/// value: a date or a time, with the patterns Acrobat offers for each.
+fn format_setting(field: &Value) -> Vec<Value> {
+    if !crate::engine::format::kind_takes_format(str_of(field, "kind").unwrap_or("")) {
+        return Vec::new();
+    }
+    vec![json!({
+        "key": "format", "control": "format", "label": "Format",
+        "labelKey": "form.settings.format", "kinds": ["date", "time"],
+        "patterns": {
+            "date": crate::engine::format::STANDARD_DATE_PATTERNS,
+            "time": crate::engine::format::STANDARD_TIME_PATTERNS,
+        },
+    })]
 }
 
 fn options_setting() -> Value {
@@ -128,9 +223,13 @@ impl crate::controller::Core {
     pub fn get_field_settings(&self, reference: &Value) -> Option<Value> {
         let index = self.view();
         let field = field_by_key(&index, &canonical_key(&index, reference))?;
-        let mut properties = common();
-        properties.extend(group_setting(field, &self.list_groups(), &|id| self.can_set_group(id)));
+        let groups = self.list_groups();
+        let mut properties = common(crate::read::fill_items::shows_placeholder(field));
+        properties.extend(group_setting(field, &groups, &|id| self.can_set_group(id)));
+        properties.extend(assignment_setting(field, &groups, &|a| self.can_assign(a)));
+        properties.extend(purpose_setting(field, &self.list_purposes()));
         properties.extend(family_settings(field));
+        properties.extend(format_setting(field));
         let values = values_of(field, &properties);
         Some(json!({ "properties": properties, "values": values }))
     }

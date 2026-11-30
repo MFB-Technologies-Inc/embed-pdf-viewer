@@ -33,7 +33,7 @@ use serde_json::{Map, Value, json};
 
 use crate::controller::Core;
 use crate::model::Box;
-use crate::tools::definitions::{FormToolDefinition, form_tool_by_id};
+use crate::tools::definitions::{FormToolDefinition, FormTools};
 use crate::value::{get, items};
 
 /// `nextFieldName(kind, taken)`: `text_1`, `text_2`, ..., the first one
@@ -83,27 +83,64 @@ pub fn placed_on_page(rect: Box, rot: f64, page: Box) -> Option<(Box, Option<f64
     Some((standing(stands, turn), (turn != 0.0).then_some(turn)))
 }
 
-/// `toolDraft(tool, name, widget, groupId)`: the field a palette tool
-/// places, in `groupId` when the palette places for a group (the form's
-/// design group); without one it is in no group.
+/// `toolLookOf(tool, annotation)`: how a field placed with `tool` looks:
+/// the tool's live defaults when the annotation plugin holds them (the user
+/// may have restyled the tool), else the tool table's. The place handler
+/// and the tool's ghost both read it.
+pub fn tool_look_of(
+    tool: &FormToolDefinition,
+    annotation: Option<&AnnotationCapability>,
+) -> Map<String, Value> {
+    let defaults = match annotation {
+        Some(annotation) => annotation.tools_get_defaults(&tool.id),
+        None => tool.defaults.clone(),
+    };
+    widget_appearance_of(defaults.as_object().unwrap_or(&Map::new()))
+}
+
+/// `toolDraft(tool, name, widget, assignment)`: the field a palette tool
+/// places: one widget at `widget`, named like `text_1`, for `assignment`,
+/// who the palette places for (the form's design assignment): a group's or
+/// anyone's, said as it is, but never anyone's for a field that can't be
+/// one. Nobody's names none. What the tool gives its fields (`tool.field`)
+/// goes over what its kind starts with.
 pub fn tool_draft(
     tool: &FormToolDefinition,
     name: &str,
     widget: Value,
-    group_id: Option<&str>,
+    assignment: &Value,
 ) -> Value {
     let mut draft = kind_draft(tool, name, widget);
-    if let (Some(group), Some(object)) = (group_id, draft.as_object_mut()) {
-        object.insert("groupId".into(), json!(group));
+    if let (Some(object), Some(field)) =
+        (draft.as_object_mut(), tool.field.as_ref().and_then(Value::as_object))
+    {
+        for (key, value) in field {
+            object.insert(key.clone(), value.clone());
+        }
     }
-    draft
+    match assignment.get("kind").and_then(Value::as_str) {
+        Some("unassigned") | None => draft,
+        Some("anyone") if !places_for_anyone(tool) => draft,
+        _ => {
+            if let Some(object) = draft.as_object_mut() {
+                object.insert("assignment".into(), assignment.clone());
+            }
+            draft
+        }
+    }
+}
+
+/// `placesForAnyone(tool)`: whether a tool's field may be one anyone fills
+/// in: any but a signature field and the day of signing.
+pub fn places_for_anyone(tool: &FormToolDefinition) -> bool {
+    crate::model::takes_anyone(&tool.field_kind, tool.purpose())
 }
 
 /// `kindDraft(tool, name, widget)`: [`tool_draft`]'s field, as the tool's
 /// kind starts one.
 fn kind_draft(tool: &FormToolDefinition, name: &str, widget: Value) -> Value {
     let with = |key: &'static str, value: Value| crate::value::spread(&widget, [(key, value)]);
-    match tool.field_kind {
+    match tool.field_kind.as_str() {
         "radio" => json!({
             "kind": "radio", "name": name, "widgets": [with("exportValue", json!("Choice1"))],
         }),
@@ -114,9 +151,20 @@ fn kind_draft(tool: &FormToolDefinition, name: &str, widget: Value) -> Value {
                 { "label": "Option 2", "value": "Option 2" },
             ],
         }),
-        "pushbutton" => json!({
-            "kind": "pushbutton", "name": name, "widgets": [with("caption", json!("Button"))],
-        }),
+        "pushbutton" => {
+            // A caption says what a press does. An image field's press takes a
+            // picture, and a box that shows its image alone would show no
+            // caption: neither gets one.
+            let takes_image = tool
+                .field
+                .as_ref()
+                .and_then(|f| f.get("takesImage"))
+                .is_some_and(|t| *t == Value::Bool(true));
+            let captioned =
+                !takes_image && widget.get("layout").and_then(Value::as_str) != Some("image");
+            let widget = if captioned { with("caption", json!("Button")) } else { widget.clone() };
+            json!({ "kind": "pushbutton", "name": name, "widgets": [widget] })
+        }
         kind => json!({ "kind": kind, "name": name, "widgets": [widget] }),
     }
 }
@@ -133,20 +181,32 @@ pub struct PlaceHandler {
     form: Weak<Core>,
     interaction: InteractionCapability,
     annotation: Option<AnnotationCapability>,
+    /// The field tools: the built-in ones unless the document's are given.
+    tools: Rc<FormTools>,
     origin: RefCell<Option<Gesture>>,
 }
 
 impl PlaceHandler {
+    /// `placingTool()`: the active tool, when it is a field tool and the user
+    /// may design the form. While fields are placed for anyone, the tools
+    /// whose field can't be anyone's are off.
+    fn placing_tool(&self) -> Option<FormToolDefinition> {
+        let tool = self.tools.get(&self.interaction.get_active_tool_id())?;
+        let form = self.form.upgrade()?;
+        if !form.can_design() {
+            return None;
+        }
+        let anyone =
+            form.get_design_assignment().get("kind").and_then(Value::as_str) == Some("anyone");
+        (!(anyone && !places_for_anyone(tool))).then(|| tool.clone())
+    }
+
     fn end_gesture(&self) {
         *self.origin.borrow_mut() = None;
         if let Some(annotation) = &self.annotation {
             annotation.clear_placement_preview();
             annotation.clear_ghost();
         }
-    }
-
-    fn can_design(&self) -> bool {
-        self.form.upgrade().is_some_and(|form| form.can_design())
     }
 }
 
@@ -156,7 +216,7 @@ fn place(
     form: Rc<Core>,
     interaction: InteractionCapability,
     annotation: Option<AnnotationCapability>,
-    tool: &'static FormToolDefinition,
+    tool: FormToolDefinition,
     page: PageRef,
     (bx, rot): (Box, f64),
 ) -> Promise<()> {
@@ -167,16 +227,10 @@ fn place(
         else {
             return Ok(());
         };
-        // Style from the tool's live defaults when the annotation plugin
-        // holds them; without it, the tool table's.
-        let defaults = match &annotation {
-            Some(annotation) => annotation.tools_get_defaults(tool.id),
-            None => tool.defaults.clone(),
-        };
-        let look = widget_appearance_of(defaults.as_object().unwrap_or(&Map::new()));
+        let look = tool_look_of(&tool, annotation.as_ref());
         let taken =
             form.list(None).iter().map(|f| crate::value::string_of(get(f, "name"))).collect();
-        let name = next_field_name(tool.field_kind, &taken);
+        let name = next_field_name(&tool.field_kind, &taken);
         let mut widget = Map::new();
         widget.insert("page".into(), page_json.clone());
         widget.insert("box".into(), frame.to_json());
@@ -186,9 +240,9 @@ fn place(
         widget.extend(look);
         // The new field shows at once when the document holds the numbers
         // it takes: then it is selected in the same frame.
-        let group = form.get_design_group();
+        let assignment = form.get_design_assignment();
         let created =
-            form.create(tool_draft(tool, &name, Value::Object(widget), group.as_deref()), None);
+            form.create(tool_draft(&tool, &name, Value::Object(widget), &assignment), None);
         let field = match form.get(&json!({ "kind": "fqn", "name": name })) {
             Some(field) => field,
             None => Rc::new(get(&created.clone().await?, "field").cloned().unwrap_or(Value::Null)),
@@ -237,15 +291,14 @@ impl InteractionHandler for PlaceHandler {
 
     fn on_hover(&self, sample: &PointerSample) {
         let Some(annotation) = &self.annotation else { return };
-        let tool_id = self.interaction.get_active_tool_id();
-        match &sample.page {
-            Some(hit)
-                if form_tool_by_id(&tool_id).is_some()
-                    && self.can_design()
-                    && !self.interaction.has_cursor_claim() =>
-            {
+        let tool = match &sample.page {
+            Some(_) if !self.interaction.has_cursor_claim() => self.placing_tool(),
+            _ => None,
+        };
+        match (&sample.page, tool) {
+            (Some(hit), Some(tool)) => {
                 annotation.hover_ghost_at(
-                    &tool_id,
+                    &tool.id,
                     &hit.page.to_json(),
                     hit.point,
                     hit.rotation.map(|r| r.0),
@@ -260,10 +313,7 @@ impl InteractionHandler for PlaceHandler {
         // No capture without a page, a known palette tool, or design
         // permission: declining lets editing, panning or selection take it.
         let Some(hit) = &sample.page else { return false };
-        if form_tool_by_id(&self.interaction.get_active_tool_id()).is_none() {
-            return false;
-        }
-        if !self.can_design() {
+        if self.placing_tool().is_none() {
             return false;
         }
         *self.origin.borrow_mut() = Some(Gesture {
@@ -298,7 +348,9 @@ impl InteractionHandler for PlaceHandler {
     fn on_pointer_up(&self, sample: &PointerSample) {
         let Some(gesture) = self.origin.borrow_mut().take() else { return };
         self.end_gesture();
-        let Some(tool) = form_tool_by_id(&self.interaction.get_active_tool_id()) else { return };
+        let Some(tool) = self.tools.get(&self.interaction.get_active_tool_id()).cloned() else {
+            return;
+        };
         // The up sample is the final point; a release over the gap falls
         // back to the last resolved point.
         let end = sample_point_on(sample, gesture.page).unwrap_or(gesture.last);
@@ -318,7 +370,7 @@ impl InteractionHandler for PlaceHandler {
         let upright = self
             .annotation
             .as_ref()
-            .and_then(|a| a.get_resolved_tool(tool.id))
+            .and_then(|a| a.get_resolved_tool(&tool.id))
             .map_or(tool.upright, |t| t.upright);
         let frame = PlacementFrame {
             page_box,
@@ -355,11 +407,18 @@ impl InteractionHandler for PlaceHandler {
     }
 }
 
-/// `createPlaceHandler(form, interaction, annotation)`.
+/// `createPlaceHandler(form, interaction, annotation, tools)`.
 pub fn create_place_handler(
     form: &Core,
     interaction: InteractionCapability,
     annotation: Option<AnnotationCapability>,
+    tools: Rc<FormTools>,
 ) -> Rc<PlaceHandler> {
-    Rc::new(PlaceHandler { form: form.weak(), interaction, annotation, origin: RefCell::new(None) })
+    Rc::new(PlaceHandler {
+        form: form.weak(),
+        interaction,
+        annotation,
+        tools,
+        origin: RefCell::new(None),
+    })
 }

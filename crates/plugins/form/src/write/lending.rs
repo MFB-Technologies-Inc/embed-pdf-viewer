@@ -1,11 +1,20 @@
 //! `write/lending.ts`: design mode, the form's widgets lent to the
 //! annotation plugin (`AnnotationLender`, its host contract). While the
-//! session may design and the active tool doesn't fill, the annotation
+//! session may design and the active tool is one of the form's design tools
+//! (it carries `form-design`, `services/design.rs`), the annotation
 //! plugin shows the widgets among its records and edits them with its
 //! tools: select, move, resize, restyle, reorder, delete. Each edit comes
 //! back here as the form's ops, in the same change as the rest of it. A
 //! widget of no size is never lent: nobody can see it, so nobody should be
 //! able to select it by hand.
+//!
+//! Each lent widget carries its tint as its accent, `fields.tint` strong:
+//! its field's group's color, else `fields.anyoneTintColor` for a field
+//! anyone fills in, else `fields.tintColor` for a field in no group that
+//! takes a value. One with no border of its own and no tint carries an
+//! outline in `fields.border`, and an empty one its placeholder. The lender
+//! says all of it in one call (`paintOf`); a field tool's ghost is painted
+//! the same way (`toolPaintOf`).
 
 use std::cell::RefCell;
 use std::rc::{Rc, Weak};
@@ -13,7 +22,10 @@ use std::rc::{Rc, Weak};
 use epdf_annotation_core::json::Object;
 use epdf_annotation_core::object::Json;
 use epdf_annotation_core::record::ref_of;
-use epdf_annotation_core::types::{Authority, Effect, Model, Painter, RecordAccent};
+use epdf_annotation_core::types::{
+    Authority, Effect, Model, RecordAccent, RecordOutline, RecordPlaceholder,
+};
+use epdf_annotation_core::view::LentPaint;
 use epdf_kernel::Error;
 use epdf_kernel::rt::Promise;
 use epdf_kernel::signal::AbortSignal;
@@ -44,7 +56,11 @@ struct LentKey {
     confirmed: Rc<FieldIndex>,
     shown: Rc<FieldIndex>,
     groups: Rc<Vec<Value>>,
-    tint: Value,
+    /// `fields.tint`, `tintColor`, `anyoneTintColor`, `border` and
+    /// `placeholder`: the records' accents, outlines and placeholders are
+    /// read again when they change.
+    looks: Value,
+    purposes: Rc<Vec<Value>>,
 }
 
 impl LentKey {
@@ -53,9 +69,15 @@ impl LentKey {
             && Rc::ptr_eq(&self.confirmed, &other.confirmed)
             && Rc::ptr_eq(&self.shown, &other.shown)
             && Rc::ptr_eq(&self.groups, &other.groups)
-            && self.tint == other.tint
+            && self.looks == other.looks
+            && Rc::ptr_eq(&self.purposes, &other.purposes)
     }
 }
+
+/// `TOOL_FIELD`, `TOOL_WIDGET`: the object numbers of the field a tool's
+/// ghost draws, and its box: never a real object's.
+const TOOL_FIELD: f64 = -1.0;
+const TOOL_WIDGET: f64 = -2.0;
 
 /// The form plugin's lender. The lent lists keep their identity while the
 /// form, the lending, the groups and the tint don't change, as the
@@ -81,6 +103,70 @@ fn rows(index: &FieldIndex) -> Rc<Vec<Rc<Value>>> {
 }
 
 impl Core {
+    /// `tintIn(field)`: a field's tint while it is designed: its group's
+    /// color, else `fields.anyoneTintColor` for a field anyone fills in,
+    /// else `fields.tintColor` for a field that takes a value; `null` for
+    /// none.
+    fn tint_in(&self, field: &Value) -> Option<RecordAccent> {
+        let assignment = get(field, "assignment").unwrap_or(&Value::Null);
+        let unassigned = str_of(assignment, "kind") == Some("unassigned");
+        if !unassigned || crate::read::fill_items::takes_value(field) {
+            let tint = self.tint_of(assignment);
+            if tint.is_null() { None } else { RecordAccent::from_json(Some(&tint)).ok() }
+        } else {
+            None
+        }
+    }
+
+    /// `outlineIn(row, tint)`: the `fields.border` edge of a box with no
+    /// border of its own and no tint, so it shows.
+    fn outline_in(&self, row: &Value, tint: Option<&RecordAccent>) -> Option<RecordOutline> {
+        if tint.is_some() || get(row, "color").is_some_and(|c| !c.is_null()) {
+            return None;
+        }
+        let border = self
+            .settings_now()
+            .get("fields")
+            .and_then(|f| f.get("border"))
+            .cloned()
+            .unwrap_or(Value::Null);
+        RecordOutline::from_json(Some(&json!({ "color": border }))).ok()
+    }
+
+    /// `placeholderIn(field, row)`: what an empty box shows, in the
+    /// placeholder color, centred in a signature field and an image field.
+    /// A mark in any box of the field fills it in: `row`'s own, for a
+    /// tool's ghost, whose field the form doesn't have.
+    fn placeholder_in(&self, field: &Value, row: &Value) -> Option<RecordPlaceholder> {
+        let marked = crate::value::truthy(get(row, "hasMark"))
+            || crate::model::holds_mark(&self.view(), field);
+        let label = self.purpose_label_of(get(field, "purpose").and_then(Value::as_str));
+        let text = crate::read::fill_items::placeholder_of(field, label.as_deref(), marked)?;
+        let color = self
+            .settings_now()
+            .get("fields")
+            .and_then(|f| f.get("placeholder"))
+            .cloned()
+            .unwrap_or(Value::Null);
+        let mut placeholder = serde_json::Map::new();
+        placeholder.insert("text".into(), json!(text));
+        placeholder.insert("color".into(), color);
+        if let Some(align) = crate::read::fill_items::placeholder_align_of(field, None) {
+            placeholder.insert("align".into(), align);
+        }
+        RecordPlaceholder::from_json(Some(&Value::Object(placeholder))).ok()
+    }
+
+    /// `paintOver(field, row)`: everything the lender paints over a box: a
+    /// placed field's, and a tool's ghost's.
+    fn paint_over(&self, field: &Value, row: &Value) -> LentPaint {
+        let tint = self.tint_in(field);
+        let painter = self.painter_in(row, field);
+        let outline = self.outline_in(row, tint.as_ref());
+        let placeholder = self.placeholder_in(field, row);
+        LentPaint { painter, accent: tint, outline, placeholder }
+    }
+
     /// `deleteOps(deleted)`: deleted widgets as the form's ops: a widget
     /// leaves its field, and a field whose every widget goes is deleted whole.
     fn delete_ops(&self, deleted: &[Value]) -> Vec<Value> {
@@ -127,17 +213,21 @@ impl AnnotationLender for FormLender {
 
     fn records(&self) -> Option<LentRecords> {
         let core = self.core()?;
+        let fields = core.settings_now().get("fields").cloned().unwrap_or(Value::Null);
+        let field = |key: &str| fields.get(key).cloned().unwrap_or(Value::Null);
         let key = LentKey {
             lending: core.lending(),
             confirmed: core.truth(),
             shown: core.view(),
             groups: core.list_groups(),
-            tint: core
-                .settings_now()
-                .get("fields")
-                .and_then(|f| f.get("tint"))
-                .cloned()
-                .unwrap_or(Value::Null),
+            looks: json!([
+                field("tint"),
+                field("tintColor"),
+                field("anyoneTintColor"),
+                field("border"),
+                field("placeholder"),
+            ]),
+            purposes: core.list_purposes(),
         };
         if let Some((seen, records)) = &*self.memo.borrow()
             && seen.same(&key)
@@ -225,26 +315,52 @@ impl AnnotationLender for FormLender {
         self.core().is_some_and(|core| core.widget_is_pending(reference))
     }
 
-    /// `accentOf(record)`: the accent of the group of the record's field,
-    /// `fields.tint` strong; `None` for a widget in no group, and at tint 0.
-    fn accent_of(&self, record: &Object) -> Option<RecordAccent> {
-        let core = self.core()?;
-        let index = core.view();
-        let reference = record.get("ref").unwrap_or(&Value::Null);
-        let group_id = field_for_widget(&index, object_number_of(reference))
-            .and_then(|field| get(field, "groupId"))
-            .and_then(Value::as_str)
-            .map(str::to_string);
-        let look = core.group_look_of(group_id.as_deref())?;
-        RecordAccent::from_json(Some(&look.accent)).ok()
+    /// `paintOf(record)`: everything the lender paints over a lent box.
+    fn paint_of(&self, record: &Rc<Object>) -> LentPaint {
+        let Some(core) = self.core() else { return LentPaint::default() };
+        let view = core.view();
+        let number = object_number_of(record.get("ref").unwrap_or(&Value::Null));
+        match (field_for_widget(&view, number), crate::model::widget_row_of(&view, number)) {
+            (Some(field), Some(row)) => core.paint_over(field, row),
+            _ => LentPaint::default(),
+        }
     }
 
-    fn painter(&self, record: &Rc<Object>) -> Painter {
-        let Some(core) = self.core() else { return Painter(None) };
-        if record.get("subtype").and_then(Value::as_str) != Some("widget") {
-            return Painter(None);
-        }
-        core.painter_of(&Value::Object((**record).clone()))
+    /// `toolPaintOf(toolId, page)`: the field the tool's click places, as the
+    /// place handler drafts it and `forms.create` makes it, painted as the
+    /// field once placed.
+    fn tool_paint_of(&self, tool_id: &str, page: &Value) -> Option<LentPaint> {
+        let core = self.core()?;
+        let tool = core.tools.get(tool_id)?;
+        let bx = json!({
+            "x": 0,
+            "y": 0,
+            "width": crate::value::number(tool.click_create.0),
+            "height": crate::value::number(tool.click_create.1),
+        });
+        let mut widget = serde_json::Map::new();
+        widget.insert("page".into(), page.clone());
+        widget.insert("rect".into(), bx);
+        widget.extend(crate::tools::handlers::tool_look_of(tool, core.annotation().as_ref()));
+        // The name never shows.
+        let draft = crate::tools::handlers::tool_draft(
+            tool,
+            &tool.field_kind,
+            Value::Object(widget),
+            &core.get_design_assignment(),
+        );
+        let made = crate::engine::form_field_of_draft(
+            &draft,
+            &crate::engine::FieldDraftContext {
+                object_number: TOOL_FIELD,
+                widgets: vec![
+                    json!({ "kind": "objectNumber", "page": page, "objectNumber": TOOL_WIDGET }),
+                ],
+            },
+        )
+        .ok()?;
+        let row = made.widgets.first()?;
+        Some(core.paint_over(&made.field, row))
     }
 
     fn render_appearances(

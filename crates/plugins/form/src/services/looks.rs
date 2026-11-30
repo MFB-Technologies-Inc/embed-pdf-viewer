@@ -22,8 +22,7 @@ use epdf_geometry::Rect;
 use serde_json::{Value, json};
 
 use crate::model::{
-    FieldIndex, ShownWidget, field_for_widget, picture_version_of, shown_widgets_of, widget_number,
-    widget_row_of,
+    FieldIndex, ShownWidget, field_for_widget, picture_version_of, shown_widgets_of, widget_row_of,
 };
 use crate::value::{get, items, json_stringify, number_key, str_of, truthy};
 
@@ -189,6 +188,18 @@ impl crate::controller::Core {
     fn paint(&self, row: &Value, bx: Rect, rotation: Option<f64>) -> Option<Vec<SceneNode>> {
         let view = self.view();
         let field = field_for_widget(&view, number_of(get(row, "ref").unwrap_or(&Value::Null)))?;
+        self.paint_in(row, field, bx, rotation)
+    }
+
+    /// `paintIn(row, field, box, rotation)`: [`Self::paint`] with the field
+    /// given: one the view has, or one a tool would place.
+    fn paint_in(
+        &self,
+        row: &Value,
+        field: &Value,
+        bx: Rect,
+        rotation: Option<f64>,
+    ) -> Option<Vec<SceneNode>> {
         let text = self.formatted.text_of(field);
         let mut widget: WidgetRow = decoded(row)?;
         widget.box_ = Some(bx);
@@ -209,20 +220,21 @@ impl crate::controller::Core {
         self.paint(&row, bx, rotation).map(|scene| WidgetPainting { scene })
     }
 
-    /// `looks.painterOf(row)`: how the painter draws a widget row live,
-    /// upright in a box; `None` for one whose field it doesn't draw, or with
-    /// a mark in it, which only its picture shows.
-    pub(crate) fn painter_of(&self, row: &Value) -> Painter {
-        let view = self.view();
-        let Some(field) = field_for_widget(&view, widget_number(row)) else { return Painter(None) };
+    /// `looks.painterIn(row, field)`: how the painter draws `row` of `field`
+    /// live, upright in a box: a placed widget and its field, or the ones a
+    /// tool would place. `None` for a field it doesn't draw, or a mark in
+    /// the box, which only its picture shows.
+    pub(crate) fn painter_in(&self, row: &Value, field: &Value) -> Painter {
         let Some(facts) = decoded::<FieldFacts>(field) else { return Painter(None) };
         if !paints(facts.family()) || truthy(get(row, "hasMark")) {
             return Painter(None);
         }
         let me = self.weak();
-        let row = row.clone();
+        let (row, field) = (row.clone(), field.clone());
         Painter(Some(Rc::new(move |bx: Rect| {
-            me.upgrade().and_then(|core| core.paint(&row, bx, Some(0.0))).unwrap_or_default()
+            me.upgrade()
+                .and_then(|core| core.paint_in(&row, &field, bx, Some(0.0)))
+                .unwrap_or_default()
         })))
     }
 
