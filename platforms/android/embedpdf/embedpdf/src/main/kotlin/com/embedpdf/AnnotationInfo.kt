@@ -73,6 +73,19 @@ public class AnnotationInfo(
     public val accent: RecordAccent? get() = record.accent
 
     /**
+     * What a lent record shows while it holds nothing, from its lender: an
+     * empty form widget's placeholder while the annotation plugin edits it.
+     * `null` for every other record.
+     */
+    public val placeholder: RecordPlaceholder? get() = record.placeholder
+
+    /**
+     * A lent record's edge when it has no border and no accent, from its
+     * lender: a form widget in design mode. `null` for every other record.
+     */
+    public val outline: RecordOutline? get() = record.outline
+
+    /**
      * `/BM` on the appearance, or `null` when the record names none this
      * reads.
      */

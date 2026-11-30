@@ -47,7 +47,39 @@ public typealias FormGroupPosition = uniffi.epdf_plugin_form.FormGroupPosition
 /** Where UI attaches to one box of a field: its page and where the box stands. */
 public typealias FormWidgetAnchor = uniffi.epdf_plugin_form.FormWidgetAnchor
 
-/** A record's group color and how strongly it shows; never written into the PDF. */
+/** Who fills a field in: one group's signers, every signer, or no one in particular. */
+public typealias FormFieldAssignment = uniffi.epdf_plugin_form.FormFieldAssignment
+public typealias FormFieldAssignmentGroup = uniffi.epdf_plugin_form.FormFieldAssignment.Group
+public typealias FormFieldAssignmentAnyone = uniffi.epdf_plugin_form.FormFieldAssignment.Anyone
+public typealias FormFieldAssignmentUnassigned = uniffi.epdf_plugin_form.FormFieldAssignment.Unassigned
+
+/** The signed signature that locked a field, and which of its locks covers it. */
+public typealias FormFieldSignatureLock = uniffi.epdf_plugin_form.FormFieldSignatureLock
+public typealias FormFieldLockSource = uniffi.epdf_plugin_form.FormFieldLockSource
+
+/** What [FormCapability.validateValues] found: the required fields, and the values a rule refuses. */
+public typealias FormValuesValidation = uniffi.epdf_plugin_form.FormValuesValidation
+public typealias FormInvalidValue = uniffi.epdf_plugin_form.FormInvalidValue
+
+/** What [FormCapability.prefill] did, and why it left each field it left. */
+public typealias FormPrefillResult = uniffi.epdf_plugin_form.FormPrefillResult
+public typealias FormPrefillSkip = uniffi.epdf_plugin_form.FormPrefillSkip
+public typealias FormPrefillSkipReason = uniffi.epdf_plugin_form.FormPrefillSkipReason
+
+/** A purpose the form plugin knows, with its label in the viewer's language. */
+public typealias FormPurpose = uniffi.epdf_plugin_form.FormPurpose
+
+/** What the form layer does now: fill, design or show. */
+public typealias FormLayerMode = uniffi.epdf_plugin_form.FormLayerMode
+
+/** Where a placeholder sits across its box. */
+public typealias FormPlaceholderAlign = uniffi.epdf_plugin_form.FormPlaceholderAlign
+
+/** What a lent record shows while it holds nothing, and its edge in design mode; never written into the PDF. */
+public typealias RecordPlaceholder = uniffi.epdf_ffi.RecordPlaceholder
+public typealias RecordOutline = uniffi.epdf_ffi.RecordOutline
+
+/** A record's tint and how strongly it shows; never written into the PDF. */
 public typealias RecordAccent = uniffi.epdf_ffi.RecordAccent
 public typealias FormFieldDetail = uniffi.epdf_plugin_form.FormFieldDetail
 public typealias FormFieldDetailText = uniffi.epdf_plugin_form.FormFieldDetail.Text
@@ -89,6 +121,7 @@ public typealias FormFillControlToggle = uniffi.epdf_plugin_form.FormFillControl
 public typealias FormFillControlChoice = uniffi.epdf_plugin_form.FormFillControl.Choice
 public typealias FormFillControlButton = uniffi.epdf_plugin_form.FormFillControl.Button
 public typealias FormFillControlSignature = uniffi.epdf_plugin_form.FormFillControl.Signature
+public typealias FormFillControlImage = uniffi.epdf_plugin_form.FormFillControl.Image
 public typealias FormWidgetHit = uniffi.epdf_plugin_form.FormWidgetHit
 public typealias FormWidgetPlacement = uniffi.epdf_plugin_form.FormWidgetPlacement
 public typealias FormWidgetAdded = uniffi.epdf_plugin_form.FormWidgetAdded
@@ -245,6 +278,37 @@ public class FormCapability internal constructor(
      */
     public suspend fun setButtonImage(field: FormFieldRef, image: ByteArray?): FormFieldUpdateResult =
         viewer.callCancellable { token -> handle.setButtonImage(field, image, token) }
+
+    /**
+     * Puts a picture (a PNG, a JPEG or a one-page PDF) into an image field, or with `null` takes
+     * it out: the plugin's `setButtonImage`. It is filling in: one change, one step to undo,
+     * gated by the right to fill the field in. Refused with `invalid-input` for a push button
+     * that takes no image ([FormFieldDetailPushbutton.takesImage]) and any other kind,
+     * `permission-denied` for a field the session may not fill or a signature locked, and
+     * `not-found` for a field the form doesn't have. [setButtonImage] is the engine's verb for
+     * any push button.
+     */
+    public suspend fun setFieldImage(field: FormFieldRef, image: ByteArray?): FormField =
+        viewer.callCancellable { token -> handle.setFieldImage(field, image, token) }
+
+    /**
+     * What [validate] finds, and every value of yours one of its field's own rules refuses: the
+     * format, validate and keystroke scripts run in a script realm of their own.
+     */
+    public suspend fun validateValues(): FormValuesValidation =
+        viewer.callCancellable { token -> handle.validateValues(token) }
+
+    /** Fills in the session's own empty fields whose purpose the app has a value for, as one change. */
+    public suspend fun prefill(): FormPrefillResult = viewer.callCancellable { token -> handle.prefill(token) }
+
+    /** The purposes the form plugin knows, each with its label in the viewer's language. */
+    public suspend fun purposes(): List<FormPurpose> = viewer.call { handle.purposes() }
+
+    /** Whether the form is in design mode: its widgets are lent under a form design tool. */
+    public suspend fun isDesigning(): Boolean = viewer.call { handle.isDesigning() }
+
+    /** What the form layer does now. */
+    public suspend fun layerMode(): FormLayerMode = viewer.call { handle.layerMode() }
 
     public suspend fun value(ref: FormFieldRef): FormValueInput? = viewer.call { handle.value(ref) }
 
@@ -405,6 +469,29 @@ public class FormCapability internal constructor(
 
     /** Whether the session may design the form and put a field in [groupId]. */
     public suspend fun canSetGroup(groupId: String): Boolean = viewer.call { handle.canSetGroup(groupId) }
+
+    /** Who fields placed with a tool are for: [FormFieldAssignmentUnassigned] where it starts. */
+    public suspend fun designAssignment(): FormFieldAssignment = viewer.call { handle.designAssignment() }
+
+    /**
+     * A field placed with a tool gets [assignment]. Emits [FormEventDesignGroupChanged]. Throws
+     * `permission-denied` for one the session may not give.
+     */
+    public suspend fun setDesignAssignment(assignment: FormFieldAssignment) {
+        viewer.call { handle.setDesignAssignment(assignment) }
+    }
+
+    /** Whether the session may design the form and give a field [assignment]. */
+    public suspend fun canAssign(assignment: FormFieldAssignment): Boolean = viewer.call { handle.canAssign(assignment) }
+
+    /**
+     * Says who [fields] are for, as one step to undo; answers the fields as they are now, in the
+     * order given. Throws `permission-denied` for an assignment the session may not give,
+     * `invalid-input` for anyone on a field that can't be anyone's, and `not-found` for a field
+     * the form doesn't have. Nothing changes when it throws.
+     */
+    public suspend fun assign(fields: List<FormFieldRef>, assignment: FormFieldAssignment): List<FormField> =
+        viewer.callCancellable { token -> handle.assign(fields, assignment, token) }
 
     /**
      * Puts [fields] in a group, or with `null` takes them out of theirs, as

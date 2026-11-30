@@ -85,7 +85,18 @@ class AnnotationInfoTest {
                 author = null, createdAt = null, modifiedAt = null, groupId = null, inReplyTo = null,
                 canUpdate = true, canDelete = true, accent = RecordAccent("#0055aa", 0.16), fieldsJson = "{}",
             ),
+            // So do a tint setting's accent, a placeholder and an outline (CU-C8, 2026-11-30).
+            AnnotationRecord(
+                annotationRef = ref, page = page, subtype = "widget", rect = Rect(0.0, 0.0, 0.0, 0.0), contents = null,
+                author = null, createdAt = null, modifiedAt = null, groupId = null, inReplyTo = null,
+                canUpdate = true, canDelete = true,
+                accent = RecordAccent("#0891b2", 0.16, setting = "form.fields.anyoneTintColor"),
+                placeholder = RecordPlaceholder("Your initials", "gray", "center"), outline = RecordOutline(null),
+                fieldsJson = "{}",
+            ),
         )
+        assertEquals("Your initials", AnnotationInfo(records.last()).placeholder?.text)
+        assertEquals(RecordOutline(null), AnnotationInfo(records.last()).outline)
         for (record in records) {
             val info = AnnotationInfo(record)
             assertEquals(record, info.record)

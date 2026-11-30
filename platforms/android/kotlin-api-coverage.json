@@ -235,6 +235,20 @@
     },
     {
       "crate": "actions",
+      "path": "crates/plugins/actions/src/scripting/realm.rs",
+      "owner": "ActionsCapability",
+      "symbol": "create_scratch_script_realm",
+      "exclusion": "Excluded in platforms/apple/swift-api-coverage.json, which gives the reason."
+    },
+    {
+      "crate": "actions",
+      "path": "crates/plugins/actions/src/scripting/realm.rs",
+      "owner": "ActionsCapability",
+      "symbol": "can_create_scratch_script_realm",
+      "exclusion": "Excluded in platforms/apple/swift-api-coverage.json, which gives the reason."
+    },
+    {
+      "crate": "actions",
       "path": "crates/plugins/actions/src/scripting/surface.rs",
       "owner": "ActionsCapability",
       "symbol": "surface_script_result",
@@ -785,6 +799,13 @@
         "path": "platforms/android/embedpdf/embedpdf/src/main/kotlin/com/embedpdf/Annotation.kt",
         "symbol": "clearPlacementPreview"
       }
+    },
+    {
+      "crate": "annotation",
+      "path": "crates/plugins/annotation/src/tools/ghost.rs",
+      "owner": "Core",
+      "symbol": "hover_ghost_in",
+      "exclusion": "Excluded in platforms/apple/swift-api-coverage.json, which gives the reason."
     },
     {
       "crate": "annotation",
@@ -2253,6 +2274,16 @@
     },
     {
       "crate": "form",
+      "path": "crates/plugins/form/src/read/value_checks.rs",
+      "owner": "Core",
+      "symbol": "validate_values",
+      "kotlin": {
+        "path": "platforms/android/embedpdf/embedpdf/src/main/kotlin/com/embedpdf/Form.kt",
+        "symbol": "validateValues"
+      }
+    },
+    {
+      "crate": "form",
       "path": "crates/plugins/form/src/read/widgets.rs",
       "owner": "Core",
       "symbol": "ensure_loaded",
@@ -2337,6 +2368,26 @@
     },
     {
       "crate": "form",
+      "path": "crates/plugins/form/src/services/design.rs",
+      "owner": "Core",
+      "symbol": "is_designing",
+      "kotlin": {
+        "path": "platforms/android/embedpdf/embedpdf/src/main/kotlin/com/embedpdf/Form.kt",
+        "symbol": "isDesigning"
+      }
+    },
+    {
+      "crate": "form",
+      "path": "crates/plugins/form/src/services/design.rs",
+      "owner": "Core",
+      "symbol": "get_layer_mode",
+      "kotlin": {
+        "path": "platforms/android/embedpdf/embedpdf/src/main/kotlin/com/embedpdf/Form.kt",
+        "symbol": "layerMode"
+      }
+    },
+    {
+      "crate": "form",
       "path": "crates/plugins/form/src/services/groups.rs",
       "owner": "Core",
       "symbol": "list_groups",
@@ -2353,6 +2404,16 @@
       "kotlin": {
         "path": "platforms/android/embedpdf/embedpdf/src/main/kotlin/com/embedpdf/Form.kt",
         "symbol": "canSetGroup"
+      }
+    },
+    {
+      "crate": "form",
+      "path": "crates/plugins/form/src/services/groups.rs",
+      "owner": "Core",
+      "symbol": "can_assign",
+      "kotlin": {
+        "path": "platforms/android/embedpdf/embedpdf/src/main/kotlin/com/embedpdf/Form.kt",
+        "symbol": "canAssign"
       }
     },
     {
@@ -2403,6 +2464,16 @@
       "owner": "Core",
       "symbol": "picture_version_of_ref",
       "exclusion": "Excluded in platforms/apple/swift-api-coverage.json, which gives the reason."
+    },
+    {
+      "crate": "form",
+      "path": "crates/plugins/form/src/services/purposes.rs",
+      "owner": "Core",
+      "symbol": "list_purposes",
+      "kotlin": {
+        "path": "platforms/android/embedpdf/embedpdf/src/main/kotlin/com/embedpdf/Form.kt",
+        "symbol": "purposes"
+      }
     },
     {
       "crate": "form",
@@ -2584,6 +2655,16 @@
     },
     {
       "crate": "form",
+      "path": "crates/plugins/form/src/write/fields.rs",
+      "owner": "Core",
+      "symbol": "assign",
+      "kotlin": {
+        "path": "platforms/android/embedpdf/embedpdf/src/main/kotlin/com/embedpdf/Form.kt",
+        "symbol": "assign"
+      }
+    },
+    {
+      "crate": "form",
       "path": "crates/plugins/form/src/write/focus.rs",
       "owner": "Core",
       "symbol": "focus",
@@ -2654,6 +2735,36 @@
     },
     {
       "crate": "form",
+      "path": "crates/plugins/form/src/write/groups.rs",
+      "owner": "Core",
+      "symbol": "get_design_assignment",
+      "kotlin": {
+        "path": "platforms/android/embedpdf/embedpdf/src/main/kotlin/com/embedpdf/Form.kt",
+        "symbol": "designAssignment"
+      }
+    },
+    {
+      "crate": "form",
+      "path": "crates/plugins/form/src/write/groups.rs",
+      "owner": "Core",
+      "symbol": "set_design_assignment",
+      "kotlin": {
+        "path": "platforms/android/embedpdf/embedpdf/src/main/kotlin/com/embedpdf/Form.kt",
+        "symbol": "setDesignAssignment"
+      }
+    },
+    {
+      "crate": "form",
+      "path": "crates/plugins/form/src/write/images.rs",
+      "owner": "Core",
+      "symbol": "set_button_image",
+      "kotlin": {
+        "path": "platforms/android/embedpdf/embedpdf/src/main/kotlin/com/embedpdf/Form.kt",
+        "symbol": "setFieldImage"
+      }
+    },
+    {
+      "crate": "form",
       "path": "crates/plugins/form/src/write/interchange.rs",
       "owner": "Core",
       "symbol": "export",
@@ -2670,6 +2781,16 @@
       "kotlin": {
         "path": "platforms/android/embedpdf/embedpdf/src/main/kotlin/com/embedpdf/Form.kt",
         "symbol": "import"
+      }
+    },
+    {
+      "crate": "form",
+      "path": "crates/plugins/form/src/write/prefill.rs",
+      "owner": "Core",
+      "symbol": "prefill",
+      "kotlin": {
+        "path": "platforms/android/embedpdf/embedpdf/src/main/kotlin/com/embedpdf/Form.kt",
+        "symbol": "prefill"
       }
     },
     {

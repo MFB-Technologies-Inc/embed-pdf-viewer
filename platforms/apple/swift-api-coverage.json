@@ -448,6 +448,22 @@
     },
     {
       "crate": "actions",
+      "path": "crates/plugins/actions/src/scripting/realm.rs",
+      "owner": "ActionsCapability",
+      "symbol": "create_scratch_script_realm",
+      "exclusion": "Sibling scripting/lifecycle host port; actions owns this integration with form/annotation and native script factories.",
+      "classification": "host-presentation"
+    },
+    {
+      "crate": "actions",
+      "path": "crates/plugins/actions/src/scripting/realm.rs",
+      "owner": "ActionsCapability",
+      "symbol": "can_create_scratch_script_realm",
+      "exclusion": "Sibling scripting/lifecycle host port; actions owns this integration with form/annotation and native script factories.",
+      "classification": "host-presentation"
+    },
+    {
+      "crate": "actions",
       "path": "crates/plugins/actions/src/scripting/surface.rs",
       "owner": "ActionsCapability",
       "symbol": "surface_script_result",
@@ -1167,6 +1183,14 @@
         "path": "platforms/apple/EmbedPDF/Sources/EmbedPDF/Plugins/Annotation.swift",
         "symbol": "clearPlacementPreview"
       }
+    },
+    {
+      "crate": "annotation",
+      "path": "crates/plugins/annotation/src/tools/ghost.rs",
+      "owner": "Core",
+      "symbol": "hover_ghost_in",
+      "exclusion": "Annotation host rendering, text-editor or pointer/tool integration; native facade currently supports document CRUD, drafts, selection and threads, not the web chrome adapter.",
+      "classification": "host-presentation"
     },
     {
       "crate": "annotation",
@@ -3178,6 +3202,17 @@
     },
     {
       "crate": "form",
+      "path": "crates/plugins/form/src/read/value_checks.rs",
+      "owner": "Core",
+      "symbol": "validate_values",
+      "export": {
+        "path": "crates/plugins/form/src/ffi.rs",
+        "symbol": "validate_values"
+      },
+      "pending": "CU-C9"
+    },
+    {
+      "crate": "form",
       "path": "crates/plugins/form/src/read/widgets.rs",
       "owner": "Core",
       "symbol": "ensure_loaded",
@@ -3292,6 +3327,28 @@
     },
     {
       "crate": "form",
+      "path": "crates/plugins/form/src/services/design.rs",
+      "owner": "Core",
+      "symbol": "is_designing",
+      "export": {
+        "path": "crates/plugins/form/src/ffi.rs",
+        "symbol": "is_designing"
+      },
+      "pending": "CU-C9"
+    },
+    {
+      "crate": "form",
+      "path": "crates/plugins/form/src/services/design.rs",
+      "owner": "Core",
+      "symbol": "get_layer_mode",
+      "export": {
+        "path": "crates/plugins/form/src/ffi.rs",
+        "symbol": "layer_mode"
+      },
+      "pending": "CU-C9"
+    },
+    {
+      "crate": "form",
       "path": "crates/plugins/form/src/services/groups.rs",
       "owner": "Core",
       "symbol": "list_groups",
@@ -3317,6 +3374,17 @@
         "path": "platforms/apple/EmbedPDF/Sources/EmbedPDF/Plugins/Form.swift",
         "symbol": "canSetGroup"
       }
+    },
+    {
+      "crate": "form",
+      "path": "crates/plugins/form/src/services/groups.rs",
+      "owner": "Core",
+      "symbol": "can_assign",
+      "export": {
+        "path": "crates/plugins/form/src/ffi.rs",
+        "symbol": "can_assign"
+      },
+      "pending": "CU-C9"
     },
     {
       "crate": "form",
@@ -3373,6 +3441,17 @@
       "symbol": "picture_version_of_ref",
       "exclusion": "Form host presentation, scripting or draft-editor integration; native facade supports typed fields, values, focus and widget activation, not the web widget painter.",
       "classification": "host-presentation"
+    },
+    {
+      "crate": "form",
+      "path": "crates/plugins/form/src/services/purposes.rs",
+      "owner": "Core",
+      "symbol": "list_purposes",
+      "export": {
+        "path": "crates/plugins/form/src/ffi.rs",
+        "symbol": "purposes"
+      },
+      "pending": "CU-C9"
     },
     {
       "crate": "form",
@@ -3646,6 +3725,17 @@
     },
     {
       "crate": "form",
+      "path": "crates/plugins/form/src/write/fields.rs",
+      "owner": "Core",
+      "symbol": "assign",
+      "export": {
+        "path": "crates/plugins/form/src/ffi.rs",
+        "symbol": "assign"
+      },
+      "pending": "CU-C9"
+    },
+    {
+      "crate": "form",
       "path": "crates/plugins/form/src/write/focus.rs",
       "owner": "Core",
       "symbol": "focus",
@@ -3744,6 +3834,39 @@
     },
     {
       "crate": "form",
+      "path": "crates/plugins/form/src/write/groups.rs",
+      "owner": "Core",
+      "symbol": "get_design_assignment",
+      "export": {
+        "path": "crates/plugins/form/src/ffi.rs",
+        "symbol": "design_assignment"
+      },
+      "pending": "CU-C9"
+    },
+    {
+      "crate": "form",
+      "path": "crates/plugins/form/src/write/groups.rs",
+      "owner": "Core",
+      "symbol": "set_design_assignment",
+      "export": {
+        "path": "crates/plugins/form/src/ffi.rs",
+        "symbol": "set_design_assignment"
+      },
+      "pending": "CU-C9"
+    },
+    {
+      "crate": "form",
+      "path": "crates/plugins/form/src/write/images.rs",
+      "owner": "Core",
+      "symbol": "set_button_image",
+      "export": {
+        "path": "crates/plugins/form/src/ffi.rs",
+        "symbol": "set_field_image"
+      },
+      "pending": "CU-C9"
+    },
+    {
+      "crate": "form",
       "path": "crates/plugins/form/src/write/interchange.rs",
       "owner": "Core",
       "symbol": "export",
@@ -3769,6 +3892,17 @@
         "path": "platforms/apple/EmbedPDF/Sources/EmbedPDF/Plugins/Form.swift",
         "symbol": "import"
       }
+    },
+    {
+      "crate": "form",
+      "path": "crates/plugins/form/src/write/prefill.rs",
+      "owner": "Core",
+      "symbol": "prefill",
+      "export": {
+        "path": "crates/plugins/form/src/ffi.rs",
+        "symbol": "prefill"
+      },
+      "pending": "CU-C9"
     },
     {
       "crate": "form",

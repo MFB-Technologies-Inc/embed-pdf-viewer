@@ -403,7 +403,9 @@ public final class com/embedpdf/AnnotationInfo {
 	public final fun getLink ()Lcom/embedpdf/AnnotationInfo$Link;
 	public final fun getModifiedAt ()Ljava/lang/Long;
 	public final fun getNote ()Lcom/embedpdf/AnnotationInfo$Note;
+	public final fun getOutline ()Luniffi/epdf_ffi/RecordOutline;
 	public final fun getPage ()Luniffi/epdf_ffi/PageRef;
+	public final fun getPlaceholder ()Luniffi/epdf_ffi/RecordPlaceholder;
 	public final fun getPolygon ()Lcom/embedpdf/AnnotationInfo$Polygon;
 	public final fun getPolyline ()Lcom/embedpdf/AnnotationInfo$Polyline;
 	public final fun getRawCreatedAt ()Ljava/lang/String;
@@ -1845,7 +1847,9 @@ public final class com/embedpdf/FormCapability {
 	public final fun activate (Luniffi/epdf_ffi/AnnotationRef;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun addWidget (Luniffi/epdf_ffi/FormFieldRef;Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun addWidget (Luniffi/epdf_ffi/FormFieldRef;Luniffi/epdf_plugin_form/FormWidgetPlacement;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun assign (Ljava/util/List;Luniffi/epdf_plugin_form/FormFieldAssignment;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun attachFocusTarget (Luniffi/epdf_ffi/AnnotationRef;Luniffi/epdf_plugin_form/FormFocusTarget;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun canAssign (Luniffi/epdf_plugin_form/FormFieldAssignment;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun canDesign (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun canFill (Luniffi/epdf_ffi/FormFieldRef;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun canRead (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
@@ -1856,6 +1860,7 @@ public final class com/embedpdf/FormCapability {
 	public final fun create (Luniffi/epdf_plugin_form/FormCreateFieldInput;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun delete (Luniffi/epdf_ffi/FormFieldRef;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun deleteWidget (Luniffi/epdf_ffi/AnnotationRef;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun designAssignment (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun designGroup (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun duplicate (Ljava/util/List;Luniffi/epdf_plugin_form/FormDuplicateOptions;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static synthetic fun duplicate$default (Lcom/embedpdf/FormCapability;Ljava/util/List;Luniffi/epdf_plugin_form/FormDuplicateOptions;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
@@ -1879,13 +1884,17 @@ public final class com/embedpdf/FormCapability {
 	public final fun import (Ljava/lang/String;Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static synthetic fun import$default (Lcom/embedpdf/FormCapability;Ljava/lang/String;Ljava/lang/String;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public final fun importValues (Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun isDesigning (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun isWidgetFocused (Luniffi/epdf_ffi/AnnotationRef;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun layerMode (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun moveInGroup (Luniffi/epdf_ffi/AnnotationRef;ZLkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static synthetic fun moveInGroup$default (Lcom/embedpdf/FormCapability;Luniffi/epdf_ffi/AnnotationRef;ZLkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public final fun moveToGroup (Ljava/util/List;Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun notifyWidgetEvent (Luniffi/epdf_ffi/FormFieldRef;Luniffi/epdf_ffi/AnnotationRef;Luniffi/epdf_plugin_form/FormWidgetEvent;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun observeEvents ()Lkotlinx/coroutines/flow/Flow;
 	public final fun pageBox (Luniffi/epdf_ffi/PageRef;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun prefill (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun purposes (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun refresh (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun removeWidget (Luniffi/epdf_ffi/AnnotationRef;Luniffi/epdf_ffi/FormFieldRef;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun reorderCalculations (Ljava/util/List;Luniffi/epdf_plugin_form/FormCalculationPosition;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
@@ -1897,7 +1906,9 @@ public final class com/embedpdf/FormCapability {
 	public final fun selectedField (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun selectedFields (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun setButtonImage (Luniffi/epdf_ffi/FormFieldRef;[BLkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun setDesignAssignment (Luniffi/epdf_plugin_form/FormFieldAssignment;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun setDesignGroup (Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun setFieldImage (Luniffi/epdf_ffi/FormFieldRef;[BLkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun setGroups (Ljava/util/List;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun setValue (Luniffi/epdf_plugin_form/FormValueInput;Luniffi/epdf_ffi/FormFieldRef;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun setValues (Ljava/util/List;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
@@ -1909,6 +1920,7 @@ public final class com/embedpdf/FormCapability {
 	public final fun updateSettings (Luniffi/epdf_plugin_form/FormSettingsPatch;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun updateWidget (Luniffi/epdf_ffi/AnnotationRef;Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun validate (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun validateValues (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun value (Luniffi/epdf_ffi/FormFieldRef;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun widget (Luniffi/epdf_ffi/AnnotationRef;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun widget (Luniffi/epdf_ffi/Point;Luniffi/epdf_ffi/PageRef;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;

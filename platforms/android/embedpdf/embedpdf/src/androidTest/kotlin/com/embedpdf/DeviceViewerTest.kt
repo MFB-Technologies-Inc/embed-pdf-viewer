@@ -190,9 +190,12 @@ class DeviceViewerTest {
         val form = viewer.form(document)
         form.refresh()
         val initials = form.create(
-            FormCreateFieldInput(FormFieldFamily.TEXT, "initials_1", page, Rect(40.0, 60.0, 90.0, 30.0), forAnyone = true),
+            FormCreateFieldInput(
+                FormFieldFamily.TEXT, "initials_1", page, Rect(40.0, 60.0, 90.0, 30.0),
+                assignment = FormFieldAssignmentAnyone,
+            ),
         )
-        assertTrue(initials.forAnyone)
+        assertEquals(FormFieldAssignmentAnyone, initials.assignment)
         val button = form.create(
             FormCreateFieldInput(
                 FormFieldFamily.PUSHBUTTON, "stamp", page, Rect(40.0, 120.0, 90.0, 30.0),
@@ -202,8 +205,48 @@ class DeviceViewerTest {
         assertEquals(FormWidgetLayout.IMAGE, form.widget(button.widgets[0].annotationRef!!)?.layout)
         val filled = form.setButtonImage(button.fieldRef, PNG_HEX.chunked(2).map { it.toInt(16).toByte() }.toByteArray())
         Log.i(TAG, "picture button: ${filled.field.detail}, ${filled.widgets.map { it.layout }}")
-        assertEquals(FormFieldDetailPushbutton(true), filled.field.detail)
-        assertEquals(FormFieldDetailPushbutton(false), form.setButtonImage(button.fieldRef, null).field.detail)
+        assertEquals(FormFieldDetailPushbutton(true, false), filled.field.detail)
+        assertEquals(FormFieldDetailPushbutton(false, false), form.setButtonImage(button.fieldRef, null).field.detail)
+        viewer.destroy()
+    }
+
+    /**
+     * The 2026-11-30 form surface through the device's library (CU-C8): an
+     * assignment and a placeholder written and read, an image field filled
+     * through the plugin, assigning, the design assignment, the layer's mode,
+     * the purposes, the value checks and prefill.
+     */
+    @Test
+    fun assignmentPlaceholderAndImageFieldsWork() = onDevice {
+        val viewer = PdfViewer(ViewerConfig(interaction = true, annotation = "", form = FormConfig()))
+        viewer.start()
+        val document = viewer.open(DeviceFixture.bytes("report"), name = "report.pdf")
+        val page = viewer.pages(document)[0].page
+        val form = viewer.form(document)
+        form.refresh()
+        val initials = form.create(
+            FormCreateFieldInput(
+                FormFieldFamily.TEXT, "initials", page, Rect(40.0, 60.0, 120.0, 24.0),
+                assignment = FormFieldAssignmentAnyone, placeholder = "Your initials",
+            ),
+        )
+        assertEquals("Your initials", initials.placeholder)
+        val item = form.widgets(page).single { it.fieldRef == initials.fieldRef }
+        assertEquals("Your initials", item.placeholder)
+        val photo = form.create(
+            FormCreateFieldInput(
+                FormFieldFamily.PUSHBUTTON, "photo", page, Rect(40.0, 200.0, 90.0, 90.0), takesImage = true,
+            ),
+        )
+        val bytes = PNG_HEX.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+        assertEquals(FormFieldDetailPushbutton(true, true), form.setFieldImage(photo.fieldRef, bytes).detail)
+        val assigned = form.assign(listOf(initials.fieldRef), FormFieldAssignmentGroup("ari"))
+        assertEquals(FormFieldAssignmentGroup("ari"), assigned.single().assignment)
+        form.setDesignAssignment(FormFieldAssignmentAnyone)
+        assertEquals(FormFieldAssignmentAnyone, form.designAssignment())
+        assertEquals(FormLayerMode.FILL, form.layerMode())
+        assertEquals(7, form.purposes().size)
+        Log.i(TAG, "validate values: ${form.validateValues().valid}, prefill: ${form.prefill().applied.size}")
         viewer.destroy()
     }
 
