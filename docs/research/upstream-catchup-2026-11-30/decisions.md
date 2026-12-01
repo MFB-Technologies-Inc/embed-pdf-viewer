@@ -11,7 +11,8 @@ Targets: upstream viewer `2011f746d182701e92b04327a04580b86daf9583`, upstream ru
 
 None. CU-C1 to CU-C3 changed no Rust and no file under `packages/`; CU-C4, CU-C5, CU-C6a,
 CU-C6b and CU-C7 changed Rust and port tooling only, and add none; CU-C8 changed the FFI
-records and the wrappers, and adds none; CU-C9 changed the Swift wrapper only, and adds none. Failures at both `4fd07c5f4` and
+records and the wrappers, and adds none; CU-C9 changed the Swift wrapper only, and adds none; CU-C9b's five fixes bring Rust back to the
+TypeScript, and add none. Failures at both `4fd07c5f4` and
 the merge, upstream-owned and so not divergences: the 2 `current-suites.test.ts` evidence failures
 (the kept M27 NaN divergence) and the 2 `@embedpdf/core-signature` OCSP fixtures that expired
 `2026-11-25T00:00:00Z`.
@@ -19,33 +20,36 @@ the merge, upstream-owned and so not divergences: the 2 `current-suites.test.ts`
 ## Final results
 
 One row per check, made by [`scripts/final-table.py`](scripts/final-table.py) from the reports'
-results tables. The final column is the last job that measured the row. CU-C7's rows are at
-`81ce0a512` and were not rerun after CU-C8's FFI changes; CU-C8 reran `cargo test` on the
-workspace and `clippy` on the crates it touched, at `c7c9f500b`. A Swift cell is
+results tables. The final column is the last job that measured the row. CU-C9b reran every
+Rust and Node row at `b5f518b9b`, after the review's fixes, and `rust-coverage:check` with the
+record `5783cbc9a` regenerated. One row is from before CU-C8: TS `turbo run test`, at
+`3cad9f3a5`, and no file under `packages/` changed after it. The Kotlin, .NET and Swift rows ran
+on engines built before CU-C9b's fixes; the FFI did not change (CU-C9b-D8). A Swift cell is
 `EmbedPDFTests`, `EmbedPDFModelsTests`, `EmbedPDFUITests`.
 
 | Check | Base `4fd07c5f4` | Final | Measured by | Receipt |
 |---|---|---|---|---|
-| `cargo test --workspace --no-fail-fast` | 3,704 passed, 0 failed, 2 ignored (CU-C2) | 3,767 passed, 0 failed, 2 ignored | CU-C8 (`c7c9f500b`) | [CU-C2](reports/CU-C2.md), [CU-C7](reports/CU-C7.md), [CU-C8](reports/CU-C8.md) |
-| `cargo +1.100.0 clippy --workspace --all-targets` | exit 0, 2 diagnostics: unused dependency `uniffi` in `epdf-uniffi-bindgen-cs` | exit 0, the same 2 (9 at `3cad9f3a5`, CU-C7-D4) | CU-C7 (`81ce0a512`) | [CU-C7](reports/CU-C7.md) |
+| `cargo test --workspace --no-fail-fast` | 3,704 passed, 0 failed, 2 ignored (CU-C2) | 3,773 passed, 0 failed, 2 ignored | CU-C9b (`b5f518b9b`) | [CU-C2](reports/CU-C2.md), [CU-C7](reports/CU-C7.md), [CU-C9b](reports/CU-C9b.md) |
+| `cargo +1.100.0 clippy --workspace --all-targets` | exit 0, 2 diagnostics: unused dependency `uniffi` in `epdf-uniffi-bindgen-cs` | exit 0, 2 diagnostics: unused dependency `uniffi` in `epdf-uniffi-bindgen-cs` | CU-C9b (`b5f518b9b`) | [CU-C7](reports/CU-C7.md), [CU-C9b](reports/CU-C9b.md) |
+| `cargo +1.100.0 fmt --all --check` | exit 1, 5 hunks | exit 1, the same 5 hunks in `crates/epdf-node/src/lib.rs` and `crates/pdfium/tests/documents.rs` | CU-C9b (`b5f518b9b`) | [CU-C9b](reports/CU-C9b.md) |
 | `fmt --check` and `clippy` on CU-C8's touched crates | not run | exit 0, 0; no warning | CU-C8 | [CU-C8](reports/CU-C8.md) |
-| engine `:check` scripts | 36 of 36 (CU-C2) | 36 of 36 (`engconf.all` `27a10bbd`, as at the start) | CU-C7 | [CU-C2](reports/CU-C2.md), [CU-C7](reports/CU-C7.md) |
-| plugin `vectors:check`, `coverage:check`, `test:harness`, `typecheck` | 4 of 4 (CU-C2) | 4 of 4 | CU-C7 | [CU-C2](reports/CU-C2.md), [CU-C7](reports/CU-C7.md) |
-| plugin `replay:check` | pass: 124 files, 16,076 cases | pass: 125 files, 16,109 cases | CU-C7 | [CU-C7](reports/CU-C7.md) |
-| plugin evidence tests | 769 of 771 (CU-C3) | 771 of 773, the same 2 failing | CU-C7 | [CU-C3](reports/CU-C3.md), [CU-C7](reports/CU-C7.md) |
+| engine `:check` scripts | 36 of 36 (CU-C2) | 36 of 36 | CU-C9b (`b5f518b9b`) | [CU-C2](reports/CU-C2.md), [CU-C7](reports/CU-C7.md), [CU-C9b](reports/CU-C9b.md) |
+| plugin `vectors:check`, `coverage:check`, `test:harness`, `typecheck` | 4 of 4 (CU-C2) | 4 of 4 | CU-C9b (`b5f518b9b`) | [CU-C2](reports/CU-C2.md), [CU-C7](reports/CU-C7.md), [CU-C9b](reports/CU-C9b.md) |
+| plugin `replay:check` | pass: 124 files, 16,076 cases | pass: 125 files, 16,109 cases | CU-C9b (`b5f518b9b`) | [CU-C7](reports/CU-C7.md), [CU-C9b](reports/CU-C9b.md) |
+| plugin evidence tests | 769 of 771 (CU-C3) | 771 of 773, 2 failing in `current-suites.test.ts` | CU-C9b (`b5f518b9b`) | [CU-C3](reports/CU-C3.md), [CU-C7](reports/CU-C7.md), [CU-C9b](reports/CU-C9b.md) |
 | TS `turbo run test` over `packages/**`, `--force` | 97 of 98 tasks; 9,369 passed, 2 failed, 15 skipped (CU-C2) | 97 of 98 tasks, `--force`; 10,930 passed, 2 failed, 22 skipped | CU-C7 (`3cad9f3a5`) | [CU-C2](reports/CU-C2.md), [CU-C7](reports/CU-C7.md) |
-| Rust-core `wasm32-eh` payload | built; 1,070 bound functions match | built; 1,070 bound functions match | CU-C7 | [CU-C7](reports/CU-C7.md) |
-| `verify-rust-core.mjs` | ok | ok | CU-C7 | [CU-C7](reports/CU-C7.md) |
-| Rust-core plain `wasm32` payload | does not link: `undefined symbol: __cpp_exception` | does not link: `undefined symbol: __cpp_exception` | CU-C7 | [CU-C7](reports/CU-C7.md) |
-| `core-wasm` vitest | 131 of 131 (13 files) | 131 of 131 (13 files) | CU-C7 | [CU-C7](reports/CU-C7.md) |
-| `core-wasm` `test:gc` | 13 of 13 | 13 of 13 | CU-C7 | [CU-C7](reports/CU-C7.md) |
-| `core-wasm` `typecheck` | pass | pass | CU-C7 | [CU-C7](reports/CU-C7.md) |
-| `epdf-web` wasm tests | 67 passed, 0 failed | 71 passed, 12 binaries | CU-C8 | [CU-C7](reports/CU-C7.md), [CU-C8](reports/CU-C8.md) |
-| `epdf-node` addon | 6 checks passed (CU-C7-D10) | 6 checks passed | CU-C7 | [CU-C7](reports/CU-C7.md) |
-| `rust-viewer-bundle` `build:all` | not run | exit 0 | CU-C7 | [CU-C7](reports/CU-C7.md) |
-| `rust-viewer-bundle` `typecheck` | 1 error, `TS7016` at `packages/engine/main/src/index.ts:499` | the same 1 error (CU-C7-D11) | CU-C7 | [CU-C7](reports/CU-C7.md) |
-| `rust-coverage:check` | not run; the record it holds: 67,236 of 117,651 (57.15%), 38,231, 708 files | exit 1, stale, at `81ce0a512`; exit 0 at `4f0ef3ad6`: replay reaches 69,275 of 120,518 lines (57.48%), 38,885 only other tests reach, 717 files | CU-C7 (`4f0ef3ad6`) | [CU-C7](reports/CU-C7.md) |
-| Rust viewer UI checks | none | 5 of 5 | CU-C7 | [CU-C7](reports/CU-C7.md) |
+| Rust-core `wasm32-eh` payload | built; 1,070 bound functions match | built; 1,070 bound functions match | CU-C9b (`b5f518b9b`) | [CU-C7](reports/CU-C7.md), [CU-C9b](reports/CU-C9b.md) |
+| `verify-rust-core.mjs` | ok | ok | CU-C9b (`b5f518b9b`) | [CU-C7](reports/CU-C7.md), [CU-C9b](reports/CU-C9b.md) |
+| Rust-core plain `wasm32` payload | does not link: `undefined symbol: __cpp_exception` | does not link: `undefined symbol: __cpp_exception` | CU-C9b (`b5f518b9b`) | [CU-C7](reports/CU-C7.md), [CU-C9b](reports/CU-C9b.md) |
+| `core-wasm` vitest | 131 of 131 (13 files) | 131 of 131 (13 files) | CU-C9b (`b5f518b9b`) | [CU-C7](reports/CU-C7.md), [CU-C9b](reports/CU-C9b.md) |
+| `core-wasm` `test:gc` | 13 of 13 | 13 of 13 | CU-C9b (`b5f518b9b`) | [CU-C7](reports/CU-C7.md), [CU-C9b](reports/CU-C9b.md) |
+| `core-wasm` `typecheck` | pass | pass | CU-C9b (`b5f518b9b`) | [CU-C7](reports/CU-C7.md), [CU-C9b](reports/CU-C9b.md) |
+| `epdf-web` wasm tests | 67 passed, 0 failed | 71 passed, 0 failed, 12 binaries | CU-C9b (`b5f518b9b`) | [CU-C7](reports/CU-C7.md), [CU-C8](reports/CU-C8.md), [CU-C9b](reports/CU-C9b.md) |
+| `epdf-node` addon | 6 checks passed (CU-C7-D10) | 6 checks passed | CU-C9b (`b5f518b9b`) | [CU-C7](reports/CU-C7.md), [CU-C9b](reports/CU-C9b.md) |
+| `rust-viewer-bundle` `build:all` | not run | exit 0 | CU-C9b (`b5f518b9b`) | [CU-C7](reports/CU-C7.md), [CU-C9b](reports/CU-C9b.md) |
+| `rust-viewer-bundle` `typecheck` | 1 error, `TS7016` at `packages/engine/main/src/index.ts:499` | 1 error, `TS7016` at `packages/engine/main/src/index.ts:499` | CU-C9b (`b5f518b9b`) | [CU-C7](reports/CU-C7.md), [CU-C9b](reports/CU-C9b.md) |
+| `rust-coverage:check` | not run; the record it holds: 67,236 of 117,651 (57.15%), 38,231, 708 files | exit 1, stale, at `b5f518b9b`; exit 0 once regenerated: replay reaches 69,318 of 120,562 lines (57.50%), 38,942 only other tests reach, 717 files | CU-C9b (`5783cbc9a`) | [CU-C7](reports/CU-C7.md), [CU-C9b](reports/CU-C9b.md) |
+| Rust viewer UI checks | none | 5 of 5 | CU-C9b (`b5f518b9b`) | [CU-C7](reports/CU-C7.md), [CU-C9b](reports/CU-C9b.md) |
 | .NET `EmbedPDF.Tests`, linux-arm64 | 36 of 36 each | 36 of 36 each | CU-C8 | [CU-C8](reports/CU-C8.md) |
 | .NET `EmbedPDF.Viewer.Tests`, linux-arm64 | 1,165 passed, 4 skipped of 1,169 each | 1,171 passed, 4 skipped of 1,175 each | CU-C8 | [CU-C8](reports/CU-C8.md) |
 | .NET `EmbedPDF.Models.Tests`, linux-arm64 | 163 passed, 1 skipped each | 163 passed, 1 skipped each | CU-C8 | [CU-C8](reports/CU-C8.md) |
@@ -85,9 +89,10 @@ no Windows host. The plain `wasm32` Rust-core payload does not link at either co
 .NET finals ran on engines only this machine has built (CU-C8-D11, CU-C9-D4), and neither package
 resolves against its pin until CU-C10 publishes.
 
-Engines CU-C10 must publish and pin: Apple `apple-engine-ea2965b0e5754566`, .NET
-`0.0.0-engine.b22fb3ccbd1eac5f`; CU-C8's report gives no Android hash, so CU-C10 takes it from
-`platforms/android/check-android-engine.sh` on the `571ae44f4` slices (CU-C8-D2).
+Engines CU-C10 must publish and pin, at `5783cbc9a` (CU-C9b's report, "Engine hashes"): Apple
+`apple-engine-94e28771f5a881c0`, .NET `0.0.0-engine.7643382728463156`, Android
+`android-engine-2447aa12b8d05a1f`, on the `571ae44f4` slices (CU-C8-D2). The Apple and .NET
+hashes CU-C8 and CU-C9 measured were for trees before CU-C9b's fixes.
 
 ## Manager decisions
 
@@ -292,3 +297,24 @@ Engines CU-C10 must publish and pin: Apple `apple-engine-ea2965b0e5754566`, .NET
   doesn't compile against its pin until CU-C10 publishes `apple-engine-ea2965b0e5754566`.
 - [CU-C9-D5](decisions/CU-C9.md#cu-c9-d5-a-head-run-is-counted-when-all-three-destinations-pass-in-one-run).
   The head column is the third run, the first two kept; cost: two extra runs.
+
+## CU-C9b
+
+- [CU-C9b-D1](decisions/CU-C9b.md#cu-c9b-d1-a-predicted-submit-reads-as-the-engine-reads-it-checked-against-the-prediction-vector).
+  A predicted submit nests its `payload`, ported in JSON and checked against `form-prediction.json`;
+  cost: one Rust test, not `replay:check`, holds the plugin to that vector.
+- [CU-C9b-D2](decisions/CU-C9b.md#cu-c9b-d2-the-painter-memo-is-keyed-by-the-rows-rc-and-holds-the-row-and-field-weakly).
+  `painter_in` memoized by the row's `Rc`, row and field held weakly; cost: dead entries linger
+  until the next miss.
+- [CU-C9b-D3](decisions/CU-C9b.md#cu-c9b-d3-takes_image_of-uses-the-format-modules-lone_script_of).
+  `takes_image_of` uses `engine/format.rs`'s `lone_script_of`; cost: none.
+- [CU-C9b-D4](decisions/CU-C9b.md#cu-c9b-d4-finding-4-is-wrong-the-typescript-doesnt-bump-the-cache-sequence-on-open).
+  No cache bump on open, as the TypeScript; only the comment changes; cost: none.
+- [CU-C9b-D5](decisions/CU-C9b.md#cu-c9b-d5-finding-5-diverged-a-draft-the-ghosts-tool-refuses-now-throws-from-the-page-items).
+  A refused ghost draft throws from `list_page_items`; cost: three Rust signatures change, no FFI.
+- [CU-C9b-D6](decisions/CU-C9b.md#cu-c9b-d6-the-first-final-run-is-discarded). The first suite and
+  clippy run are discarded; cost: a second run.
+- [CU-C9b-D7](decisions/CU-C9b.md#cu-c9b-d7-the-worktrees-runtime-src-comes-from-the-containers-runtime-clone).
+  `runtime-src` from `/workspaces/runtime`; cost: none.
+- [CU-C9b-D8](decisions/CU-C9b.md#cu-c9b-d8-kotlin-net-and-swift-are-not-rerun-on-the-new-engines).
+  No platform rerun on the new engines; needs the user: whether CU-C10 reruns them.

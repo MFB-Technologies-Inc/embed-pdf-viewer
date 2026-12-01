@@ -73,6 +73,8 @@ def cell(report, key, column, pattern=None):
 C7_BASE, C7_NOW = "Start", "Now"
 C8_BASE, C8_NOW = "Base", "Now"
 C9_BASE, C9_NOW = "Base", "Head"
+C9B_NOW = "Final"
+C9B = "CU-C9b (`b5f518b9b`)"
 
 
 def c7(key, base_pat=None, now_pat=None):
@@ -88,39 +90,46 @@ def c9(key):
     return (cell("CU-C9", key, C9_BASE), cell("CU-C9", key, C9_NOW))
 
 
+def c9b(key, base_report="CU-C7", base_column=C7_BASE):
+    """A row CU-C9b reran: its base as `base_report` gives it, its final from CU-C9b."""
+    return (cell(base_report, key, base_column), cell("CU-C9b", key, C9B_NOW))
+
+
 X64 = "`dotnet test`, parity, packaging"
 ROWS = [
     # (check, (base, final), job, receipts)
-    ("`cargo test --workspace --no-fail-fast`",
-     (cell("CU-C7", "`cargo test --workspace", C7_BASE),
-      cell("CU-C8", "`cargo test --workspace", C8_NOW)),
-     "CU-C8 (`c7c9f500b`)", "CU-C2, CU-C7, CU-C8"),
-    ("`cargo +1.100.0 clippy --workspace --all-targets`",
-     c7("`cargo +1.100.0 clippy"), "CU-C7 (`81ce0a512`)", "CU-C7"),
+    ("`cargo test --workspace --no-fail-fast`", c9b("`cargo test --workspace"),
+     C9B, "CU-C2, CU-C7, CU-C9b"),
+    ("`cargo +1.100.0 clippy --workspace --all-targets`", c9b("`cargo +1.100.0 clippy"),
+     C9B, "CU-C7, CU-C9b"),
+    ("`cargo +1.100.0 fmt --all --check`",
+     (cell("CU-C9b", "`cargo +1.100.0 fmt", C9B_NOW, r"\(at `[0-9a-f]+`: (exit \d+, \d+ hunks)\)$"),
+      cell("CU-C9b", "`cargo +1.100.0 fmt", C9B_NOW, r"^(.*) \(at ")),
+     C9B, "CU-C9b"),
     ("`fmt --check` and `clippy` on CU-C8's touched crates",
      c8("`cargo +1.100.0 fmt", base_pat=""), "CU-C8", "CU-C8"),
-    ("engine `:check` scripts", c7("engine `:check`"), "CU-C7", "CU-C2, CU-C7"),
+    ("engine `:check` scripts", c9b("engine `:check`"), C9B, "CU-C2, CU-C7, CU-C9b"),
     ("plugin `vectors:check`, `coverage:check`, `test:harness`, `typecheck`",
-     c7("plugin `vectors:check`"), "CU-C7", "CU-C2, CU-C7"),
-    ("plugin `replay:check`", c7("plugin `replay:check`"), "CU-C7", "CU-C7"),
-    ("plugin evidence tests", c7("plugin evidence"), "CU-C7", "CU-C3, CU-C7"),
+     c9b("plugin `vectors:check`"), C9B, "CU-C2, CU-C7, CU-C9b"),
+    ("plugin `replay:check`", c9b("plugin `replay:check`"), C9B, "CU-C7, CU-C9b"),
+    ("plugin evidence tests", c9b("plugin evidence"), C9B, "CU-C3, CU-C7, CU-C9b"),
     ("TS `turbo run test` over `packages/**`, `--force`",
      c7("TS `turbo run test`"), "CU-C7 (`3cad9f3a5`)", "CU-C2, CU-C7"),
-    ("Rust-core `wasm32-eh` payload", c7("Rust-core `wasm32-eh`"), "CU-C7", "CU-C7"),
-    ("`verify-rust-core.mjs`", c7("`verify-rust-core.mjs`"), "CU-C7", "CU-C7"),
-    ("Rust-core plain `wasm32` payload", c7("Rust-core plain `wasm32`"), "CU-C7", "CU-C7"),
-    ("`core-wasm` vitest", c7("`core-wasm` vitest"), "CU-C7", "CU-C7"),
-    ("`core-wasm` `test:gc`", c7("`core-wasm` `test:gc`"), "CU-C7", "CU-C7"),
-    ("`core-wasm` `typecheck`", c7("`core-wasm` `typecheck`"), "CU-C7", "CU-C7"),
-    ("`epdf-web` wasm tests",
-     (cell("CU-C7", "`epdf-web` wasm tests", C7_BASE),
-      cell("CU-C8", "`epdf-web` wasm tests", C8_NOW)),
-     "CU-C8", "CU-C7, CU-C8"),
-    ("`epdf-node` addon", c7("`epdf-node` addon"), "CU-C7", "CU-C7"),
-    ("`rust-viewer-bundle` `build:all`", c7("`rust-viewer-bundle` `build:all`"), "CU-C7", "CU-C7"),
-    ("`rust-viewer-bundle` `typecheck`", c7("`rust-viewer-bundle` `typecheck`"), "CU-C7", "CU-C7"),
-    ("`rust-coverage:check`", c7("`rust-coverage:check`"), "CU-C7 (`4f0ef3ad6`)", "CU-C7"),
-    ("Rust viewer UI checks", c7("Rust viewer UI checks"), "CU-C7", "CU-C7"),
+    ("Rust-core `wasm32-eh` payload", c9b("Rust-core `wasm32-eh`"), C9B, "CU-C7, CU-C9b"),
+    ("`verify-rust-core.mjs`", c9b("`verify-rust-core.mjs`"), C9B, "CU-C7, CU-C9b"),
+    ("Rust-core plain `wasm32` payload", c9b("Rust-core plain `wasm32`"), C9B, "CU-C7, CU-C9b"),
+    ("`core-wasm` vitest", c9b("`core-wasm` vitest"), C9B, "CU-C7, CU-C9b"),
+    ("`core-wasm` `test:gc`", c9b("`core-wasm` `test:gc`"), C9B, "CU-C7, CU-C9b"),
+    ("`core-wasm` `typecheck`", c9b("`core-wasm` `typecheck`"), C9B, "CU-C7, CU-C9b"),
+    ("`epdf-web` wasm tests", c9b("`epdf-web` wasm tests"), C9B, "CU-C7, CU-C8, CU-C9b"),
+    ("`epdf-node` addon", c9b("`epdf-node` addon"), C9B, "CU-C7, CU-C9b"),
+    ("`rust-viewer-bundle` `build:all`", c9b("`rust-viewer-bundle` `build:all`"), C9B,
+     "CU-C7, CU-C9b"),
+    ("`rust-viewer-bundle` `typecheck`", c9b("`rust-viewer-bundle` `typecheck`"), C9B,
+     "CU-C7, CU-C9b"),
+    ("`rust-coverage:check`", c9b("`rust-coverage:check`"), "CU-C9b (`5783cbc9a`)",
+     "CU-C7, CU-C9b"),
+    ("Rust viewer UI checks", c9b("Rust viewer UI checks"), C9B, "CU-C7, CU-C9b"),
     (".NET `EmbedPDF.Tests`, linux-arm64", c8("`dotnet test` `EmbedPDF.Tests`"), "CU-C8", "CU-C8"),
     (".NET `EmbedPDF.Viewer.Tests`, linux-arm64", c8("`dotnet test` `EmbedPDF.Viewer.Tests`"),
      "CU-C8", "CU-C8"),
