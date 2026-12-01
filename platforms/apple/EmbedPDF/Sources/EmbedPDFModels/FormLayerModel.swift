@@ -19,10 +19,13 @@ import Observation
 /// with ``commitText(_:for:)``. The committed text stays in
 /// ``committedText(for:)`` until the page image shows it, which the view
 /// tells with ``pageRendered(_:)``, so the control can keep drawing it in the
-/// meantime. Unloading a page commits its pending drafts.
+/// meantime. Unloading a page commits its pending drafts, whatever ``mode``
+/// is by then: the mode keeps new input out, not text already typed. A
+/// commit that fails puts its text back as the widget's draft.
 ///
-/// A failed read or write leaves the model as it was; a cancelled one is
-/// expected whenever a view goes away.
+/// A failed read leaves the model as it was. A failed write leaves it as it
+/// was too, and lands in ``error``; a cancelled read or write is expected
+/// whenever a view goes away, and lands nowhere.
 @MainActor
 @Observable
 public final class FormLayerModel {
@@ -32,6 +35,9 @@ public final class FormLayerModel {
   /// The latest write the form's validation refused; a write it takes
   /// clears it.
   public private(set) var lastRejection: FormSetValueResult?
+  /// The latest write that failed, cancellation aside: a value, a widget's
+  /// action or a signature target. A value the form takes clears it.
+  public private(set) var error: PDFError?
   private var itemsByPage: [PageRef: [FormFillItem]] = [:]
   private var drafts: [WidgetKey: String] = [:]
   private var committedTexts: [WidgetKey: CommittedText] = [:]
@@ -39,10 +45,18 @@ public final class FormLayerModel {
   private let form: FormCapability
   @ObservationIgnored
   private let signature: SignatureCapability?
-  /// Bumped by each read of a page and by its unload, so an older read
-  /// never overwrites a newer one or brings back an unloaded page.
+  /// The number of each page's latest read, removed by its unload, so an
+  /// older read never overwrites a newer one or brings back an unloaded page.
   @ObservationIgnored
   private var pageReads: [PageRef: UInt64] = [:]
+  /// Numbers every page read; never reset, so a page loaded again after an
+  /// unload never takes the number of a read still in flight.
+  @ObservationIgnored
+  private var reads: UInt64 = 0
+  /// Runs after each read of a page's widgets and before it is applied or
+  /// dropped. Tests unload pages here.
+  @ObservationIgnored
+  package var widgetsRead: (@MainActor (PageRef) async -> Void)?
   @ObservationIgnored
   private var observation: UInt64 = 0
 
@@ -65,6 +79,7 @@ public final class FormLayerModel {
     do {
       try await form.ensureLoaded(page)
       let items = try await form.widgets(on: page)
+      await widgetsRead?(page)
       guard pageReads[page] == read, !Task.isCancelled else { return }
       itemsByPage[page] = items
     } catch {
@@ -73,12 +88,13 @@ public final class FormLayerModel {
     }
   }
 
-  /// Drops `page`'s widgets, committing any draft typed on it first.
+  /// Drops `page`'s widgets, committing any draft typed on it first, in
+  /// any ``mode``.
   public func unload(_ page: PageRef) {
     let items = itemsByPage[page] ?? []
     for item in items {
       guard let text = drafts[WidgetKey(item)] else { continue }
-      Task { await self.commitText(text, for: item) }
+      Task { await self.commit(text, for: item) }
     }
     for item in items {
       drafts[WidgetKey(item)] = nil
@@ -89,8 +105,9 @@ public final class FormLayerModel {
   }
 
   /// A tap on a widget. A checkbox or radio takes its new value, then its
-  /// action runs (`activate` runs the action only); a disabled one only runs
-  /// the action. A button runs its action. A signature or image box becomes
+  /// action runs (`activate` runs the action only), whether the value took
+  /// or not, as the web's `pressToggle` does; a disabled one only runs the
+  /// action. A button runs its action. A signature or image box becomes
   /// the target of the next picked mark or picture.
   public func press(_ item: FormFillItem) async {
     guard mode == .fill else { return }
@@ -98,13 +115,13 @@ public final class FormLayerModel {
     case let .toggle(radio, checked, exportValue, _):
       if !item.disabled {
         let value: FormValueInput = radio ? .value(value: exportValue) : .checked(checked: !checked)
-        guard await write(value, for: item) else { return }
+        _ = await write(value, for: item)
       }
       await activate(item)
     case .button:
       await activate(item)
     case .signature, .image:
-      do { try await signature?.setTarget(item.fieldRef) } catch {}
+      do { try await signature?.setTarget(item.fieldRef) } catch { fail(error) }
     case .text, .choice:
       break
     }
@@ -112,17 +129,24 @@ public final class FormLayerModel {
 
   /// Writes a text field's value; an empty text clears it. Clears the
   /// widget's draft, and holds the text in ``committedText(for:)`` until the
-  /// page is drawn again, unless the form refused it.
+  /// page is drawn again, unless the form refused it. A write that fails
+  /// puts the text back as the draft.
   public func commitText(_ text: String, for item: FormFillItem) async {
     guard mode == .fill else { return }
+    await commit(text, for: item)
+  }
+
+  /// ``commitText(_:for:)`` in any mode, for drafts typed before it changed.
+  private func commit(_ text: String, for item: FormFillItem) async {
     let key = WidgetKey(item)
     drafts[key] = nil
     // Held before the write, since the page can be drawn again before the
     // write returns; dropped again when the write fails or is refused.
     let held = page(of: key).map { CommittedText(page: $0, text: text) }
     committedTexts[key] = held
-    let written = await write(.value(value: text.isEmpty ? nil : text), for: item)
-    if !written || lastRejection != nil, committedTexts[key] == held { committedTexts[key] = nil }
+    let status = await write(.value(value: text.isEmpty ? nil : text), for: item)
+    if status == nil || status == .rejected, committedTexts[key] == held { committedTexts[key] = nil }
+    if status == nil, drafts[key] == nil { drafts[key] = text }
   }
 
   /// Writes a choice: a dropdown takes the first value, a list box all of them.
@@ -199,42 +223,58 @@ public final class FormLayerModel {
     } catch {}
   }
 
-  /// Writes `value` and reads the loaded pages again. `false` when the write
-  /// failed.
-  private func write(_ value: FormValueInput, for item: FormFillItem) async -> Bool {
+  /// Writes `value` and reads the loaded pages again. The write's status,
+  /// `nil` when it failed.
+  private func write(_ value: FormValueInput, for item: FormFillItem) async -> FormSetValueStatus? {
+    let result: FormSetValueResult
     do {
-      let result = try await form.setValue(value, for: item.fieldRef)
-      lastRejection = result.status == .rejected ? result : nil
+      result = try await form.setValue(value, for: item.fieldRef)
     } catch {
-      return false
+      fail(error)
+      return nil
     }
+    lastRejection = result.status == .rejected ? result : nil
+    error = nil
     // Performance: each write reads every loaded page again, a bridge read
     // per page, though a value most often changes one page. A calculated
     // field elsewhere can change with it, so reading only the item's page
     // would need the form to tell which pages a write touched.
     await reloadLoadedPages()
-    return true
+    return result.status
   }
 
   private func activate(_ item: FormFillItem) async {
     guard let widget = item.annotationRef else { return }
-    do { _ = try await form.activate(widget) } catch { return }
+    do { _ = try await form.activate(widget) } catch {
+      fail(error)
+      return
+    }
     await reloadLoadedPages()
   }
 
   private func reloadLoadedPages() async {
     for page in itemsByPage.keys {
+      // An unload while an earlier page was read leaves this one out.
+      guard itemsByPage[page] != nil else { continue }
       let read = nextRead(of: page)
-      guard let items = try? await form.widgets(on: page), pageReads[page] == read, !Task.isCancelled
-      else { continue }
+      let items = try? await form.widgets(on: page)
+      await widgetsRead?(page)
+      guard let items, pageReads[page] == read, !Task.isCancelled else { continue }
       if itemsByPage[page] != items { itemsByPage[page] = items }
     }
   }
 
   private func nextRead(of page: PageRef) -> UInt64 {
-    let read = (pageReads[page] ?? 0) &+ 1
-    pageReads[page] = read
-    return read
+    reads &+= 1
+    pageReads[page] = reads
+    return reads
+  }
+
+  /// Publishes a failed write, unless it was cancelled.
+  private func fail(_ error: any Error) {
+    let error = controlError(error)
+    guard error.code != .operationCancelled, !Task.isCancelled else { return }
+    self.error = error
   }
 
   private func page(of key: WidgetKey) -> PageRef? {

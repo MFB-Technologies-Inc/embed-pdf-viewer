@@ -206,4 +206,127 @@ struct FormLayerModelTests {
     expectNoDifference(opened.model.committedText(for: name), nil)
     try await opened.viewer.destroy()
   }
+
+  /// Waits for `field`'s value to become `expected`: an unload commits in a
+  /// task of its own.
+  func expectValue(_ expected: FormValueInput, of field: FormFieldRef, in opened: Opened) async throws {
+    let deadline = ContinuousClock.now + .seconds(5)
+    while try await opened.form.value(of: field) != expected, ContinuousClock.now < deadline {
+      try await Task.sleep(for: .milliseconds(20))
+    }
+    #expect(try await opened.form.value(of: field) == expected)
+  }
+
+  /// The mode keeps new input out, not a draft typed before it changed.
+  @Test
+  func unloadCommitsPendingDraftOutsideFill() async throws {
+    let opened = try await opened()
+    await opened.model.load(opened.page0)
+    let name = try await item("billing.name", in: opened)
+    opened.model.setDraft("Drafted", for: name)
+    try await opened.viewer.interaction(for: opened.document).activateTool("zoom")
+    let observing = try await started(opened)
+    defer { observing.cancel() }
+    expectNoDifference(opened.model.mode, .show)
+    opened.model.unload(opened.page0)
+    try await expectValue(.value(value: "Drafted"), of: name.fieldRef, in: opened)
+    try await opened.viewer.destroy()
+  }
+
+  @Test
+  func aFailedCommitPublishesTheErrorAndKeepsTheDraft() async throws {
+    let opened = try await opened()
+    await opened.model.load(opened.page0)
+    let name = try await item("billing.name", in: opened)
+    opened.model.setDraft("ACME", for: name)
+    try await opened.viewer.destroy()
+    await opened.model.commitText("ACME", for: name)
+    expectNoDifference(opened.model.error?.code, .instanceClosed)
+    expectNoDifference(opened.model.draft(for: name), "ACME")
+    expectNoDifference(opened.model.committedText(for: name), nil)
+  }
+
+  /// `btn-reset` in `action_buttons_form.pdf` resets every field but `alpha`
+  /// and `log` (its `/Flags 1` excludes the fields it names). Given
+  /// a checkbox's control, its press writes a checkbox value the button
+  /// can't take, and its action must still run.
+  @Test
+  func aTogglesActionRunsAfterAFailedWrite() async throws {
+    let viewer = try PDFViewer(
+      ViewerConfig(
+        interaction: true, annotation: "", form: FormConfig(validation: .none),
+        actions: .forCurrentTimeZone(openSequence: .off)))
+    try await viewer.start()
+    let document = try await viewer.open(pluginFixture("action_buttons_form"))
+    let form = try await viewer.form(for: document)
+    try await form.refresh()
+    let page0 = try #require(try await viewer.pages(of: document).first).page
+    let model = FormLayerModel(form: form, signature: nil)
+    await model.load(page0)
+    let fields = Dictionary(uniqueKeysWithValues: try await form.fields().map { ($0.name, $0.fieldRef) })
+    let beta = try #require(fields["beta"])
+    let reset = try #require(fields["btn-reset"])
+    var box = try #require(model.items(on: page0).first { $0.fieldRef == reset })
+    box.control = .toggle(radio: false, checked: false, exportValue: "Yes", inGroup: nil)
+    #expect(try await form.value(of: beta) == .value(value: "filled-b"))
+    await model.press(box)
+    #expect(model.error?.code == .invalidInput)
+    #expect(try await form.value(of: beta) == .value(value: "default-b"))
+    try await viewer.destroy()
+  }
+
+  /// A reload reads the loaded pages one by one; a page unloaded while an
+  /// earlier one is read stays out.
+  @Test
+  func anUnloadDuringAReloadKeepsThePageOut() async throws {
+    let viewer = try PDFViewer(ViewerConfig(interaction: true, form: FormConfig(validation: .none)))
+    try await viewer.start()
+    let document = try await viewer.open(pluginFixture("report"))
+    let form = try await viewer.form(for: document)
+    try await form.refresh()
+    let pages = try await viewer.pages(of: document).prefix(2).map(\.page)
+    for (index, page) in pages.enumerated() {
+      _ = try await form.create(
+        FormCreateFieldInput(
+          family: .text, name: "field\(index)", page: page, bounds: Rect(x: 40, y: 40, width: 90, height: 30)))
+    }
+    let model = FormLayerModel(form: form, signature: nil)
+    for page in pages { await model.load(page) }
+    #expect(pages.allSatisfy { !model.items(on: $0).isEmpty })
+    var unloaded: PageRef?
+    model.widgetsRead = { read in
+      guard unloaded == nil, let other = pages.first(where: { $0 != read }) else { return }
+      unloaded = other
+      model.unload(other)
+    }
+    let item = try #require(model.items(on: pages[0]).first)
+    await model.commitText("Typed", for: item)
+    let gone = try #require(unloaded)
+    expectNoDifference(model.items(on: gone), [])
+    try await viewer.destroy()
+  }
+
+  /// Load, unload, load again while the first read is still out: the first
+  /// read is older, so it must not land over the second.
+  @Test
+  func aReadOlderThanAnUnloadAndReloadIsDropped() async throws {
+    let opened = try await opened()
+    let field = try #require(try await opened.form.fields().first { $0.name == "billing.name" })
+    var reentered = false
+    opened.model.widgetsRead = { page in
+      guard !reentered else { return }
+      reentered = true
+      opened.model.unload(page)
+      _ = try? await opened.form.setValue(.value(value: "Newer"), for: field.fieldRef)
+      await opened.model.load(page)
+    }
+    await opened.model.load(opened.page0)
+    let name = try await item("billing.name", in: opened)
+    guard case let .text(value, _, _, _, _) = name.control else {
+      Issue.record("not a text control")
+      return
+    }
+    expectNoDifference(value, "Newer")
+    try await opened.viewer.destroy()
+  }
 }
