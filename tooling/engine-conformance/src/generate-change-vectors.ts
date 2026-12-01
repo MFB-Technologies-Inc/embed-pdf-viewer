@@ -2719,7 +2719,7 @@ const FORM_REPEAT_GROUP: Group = {
 // --- Change kinds -----------------------------------------------------------
 
 /** The sides `changeKindsUnknownTo` is asked about: none said, older, this one, newer. */
-const VERSIONS = [null, '2.9', '3.0', '3.1', '3.2', '3.3', '3.4', '4.0'] as const;
+const VERSIONS = [null, '2.9', '3.0', '3.1', '3.2', '3.3', '3.4', '3.5', '4.0'] as const;
 
 function kindsVector(): unknown {
   const kinds = [...CHANGE_KINDS];

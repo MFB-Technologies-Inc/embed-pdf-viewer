@@ -208,6 +208,12 @@
       ]
     },
     {
+      "version": "3.5",
+      "unknown": [
+        "pages.someKindFromANewerServer"
+      ]
+    },
+    {
       "version": "4.0",
       "unknown": []
     }
@@ -420,6 +426,36 @@
     },
     {
       "version": "3.4",
+      "since": "3.4",
+      "lacks": false
+    },
+    {
+      "version": "3.5",
+      "since": null,
+      "lacks": true
+    },
+    {
+      "version": "3.5",
+      "since": "3.0",
+      "lacks": false
+    },
+    {
+      "version": "3.5",
+      "since": "3.1",
+      "lacks": false
+    },
+    {
+      "version": "3.5",
+      "since": "3.2",
+      "lacks": false
+    },
+    {
+      "version": "3.5",
+      "since": "3.3",
+      "lacks": false
+    },
+    {
+      "version": "3.5",
       "since": "3.4",
       "lacks": false
     },
