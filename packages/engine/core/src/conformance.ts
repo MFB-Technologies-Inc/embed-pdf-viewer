@@ -27,6 +27,11 @@ export { runAnnotationExportConformance } from './conformance/runAnnotationExpor
 export { runAnnotationImportConformance } from './conformance/runAnnotationImportConformance';
 export { runAnnotationCopyConformance } from './conformance/runAnnotationCopyConformance';
 export { runFormCopyConformance } from './conformance/runFormCopyConformance';
+export {
+  REPEAT_PAGES_PDF,
+  runFormRepeatConformance,
+  type FormRepeatConformanceOptions,
+} from './conformance/runFormRepeatConformance';
 export { runAnnotationTransferConformance } from './conformance/runAnnotationTransferConformance';
 export type { AnnotationTransferConformanceOptions } from './conformance/runAnnotationTransferConformance';
 export { creatables, iconRect, type Creatable } from './conformance/creatables';
@@ -253,6 +258,11 @@ export {
   type FieldLocksConformanceOptions,
   type FieldLocksSigning,
 } from './conformance/runFieldLocksConformance';
+export {
+  runSigningFlowConformance,
+  type SigningFlowConformanceOptions,
+  type SigningFlowSigning,
+} from './conformance/runSigningFlowConformance';
 export {
   FIELD_PLACEHOLDER_PDF,
   FIELD_PLACEHOLDER_SIGNED_PDF,
