@@ -871,6 +871,12 @@ hitCases.push(
   ...hc('union-of-substrate-only', ['reply', 'reply2'], PON, v(200, 180), CG, 6),
   ...hc('locked-knob', ['locked'], PON, v(130, 626), CG, 6),
   ...hc('note-knob', ['note'], PON, v(30, -4), CG, 6),
+  // #1186 (CU-C6a): with handles drawn 12 wide, a 60-high box is small: its inside moves it,
+  // its corner handles stand outside it, and so do a small group's.
+  ...hc('small-box-inside', ['sq'], PON, v(140, 130), { ...CG, handleSize: 12 }, 6),
+  ...hc('small-box-corner-outside', ['sq'], PON, v(95, 95), { ...CG, handleSize: 12 }, 6),
+  ...hc('small-group-inside', ['sq', 'filled'], PON, v(240, 130), { ...CG, handleSize: 12 }, 6),
+  ...hc('small-group-corner', ['sq', 'filled'], PON, v(95, 95), { ...CG, handleSize: 12 }, 6),
 );
 function g2knob(): Vec {
   // the rotated stamp's knob: the top-edge midpoint pushed out along the tilted normal

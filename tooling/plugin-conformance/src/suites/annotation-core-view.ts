@@ -52,8 +52,14 @@ type Table<T> = Record<string, T>;
 
 export const viewFns: Record<string, Fn> = {
   pageItems: (m: Model, page: PageRef, view?: ViewEnv) => vw.pageItems(m, page, view),
-  chrome: (m: Model, page: PageRef, pageBox?: Rect, knobOffset?: number, view?: ViewEnv) =>
-    vw.chrome(m, page, pageBox, knobOffset, view),
+  chrome: (
+    m: Model,
+    page: PageRef,
+    pageBox?: Rect,
+    knobOffset?: number,
+    view?: ViewEnv,
+    handleSize?: number,
+  ) => vw.chrome(m, page, pageBox, knobOffset, view, handleSize),
   selectedItems: (m: Model, view?: ViewEnv) => vw.selectedItems(m, view),
   textBoxes: (m: Model, page: PageRef, view?: ViewEnv) => vw.textBoxes(m, page, view),
   selectionBoundsOnPage: (m: Model, page: PageRef, view?: ViewEnv) =>
@@ -583,6 +589,29 @@ viewCases.push(
   // appearance.ts (23741e3fd, #1118): a widget's raster fills the rect its turned box stands in.
   c('pageItems', 'widgets-accent-and-turn', WIDGETS, PON),
   c('chrome', 'sel-sq-default-offset', S({ selected: ['sq'] }), PON),
+  // #1186 (CU-C6a): a box shorter than six drawn handles shows its four corners outside it,
+  // and a side handle held in a drag stays shown, on a single box and on a group's.
+  c('chrome', 'small-box-at-rest', S({ selected: ['sq'] }), PON, PAGE, 24, undefined, 12),
+  c(
+    'chrome',
+    'small-box-side-drag',
+    drive(S({ selected: ['sq'] }), [ptr('down', 180, 130), ptr('move', 200, 130)]),
+    PON,
+    PAGE,
+    24,
+    undefined,
+    12,
+  ),
+  c(
+    'chrome',
+    'small-group-side-drag',
+    drive(S({ selected: ['sq', 'ln', 'ink'] }), [ptr('down', 550, 200), ptr('move', 560, 200)]),
+    PON,
+    PAGE,
+    24,
+    undefined,
+    50,
+  ),
   c('selectedItems', 'group', S({ selected: ['sq', 'ghost', 'ln'] })),
   c('textBoxes', 'editing', S({ editing: 'ft' }), PON),
   c('selectionBoundsOnPage', 'none', S(), PON),

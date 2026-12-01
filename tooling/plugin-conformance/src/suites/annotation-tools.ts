@@ -1171,6 +1171,54 @@ const cases: ScenarioCase[] = [
     ],
   },
   {
+    name: 'a-fixed-stamp-tool-shows-its-ghost',
+    covers:
+      "#1189 (CU-C6a): a stamp tool with fixed bytes reads them at the first hover, once per source, and its ghost shows once they are read, with a preview that renders the image; a source that can't be read is logged and shows no ghost. With the stamp tool's ghost off, an armed stamp in a sibling's box shows none either.",
+    plugins: [
+      { factory: 'interaction' },
+      {
+        factory: 'annotation-live',
+        config: {
+          tools: [{ id: 'stamp', enables: ['annotation-stamp', 'annotation-edit'], ghost: false }],
+        },
+      },
+    ],
+    engine: { documents: { a: doc([hydrate()]) } },
+    snapshot: SNAP,
+    awaitCalls: true,
+    steps: [
+      ...boot,
+      call('tools.register', [
+        {
+          id: 'approved',
+          extends: 'stamp',
+          source: { kind: 'bytes', source: PNG },
+          ghost: { opacity: 0.5 },
+        },
+      ]),
+      tool('approved'),
+      hover(300, 300),
+      call('getImageGhost', [pr(1)]),
+      { op: 'call', target: { ref: 1 }, args: [200] },
+      { op: 'drain' },
+      call('getImageGhost', [pr(1)]),
+      hover(310, 300),
+      call('getImageGhost', [pr(1)]),
+      call('tools.register', [
+        { id: 'broken', extends: 'stamp', source: { kind: 'bytes', source: { data: 5 } } },
+      ]),
+      tool('broken'),
+      hover(300, 300),
+      { op: 'drain' },
+      call('getImageGhost', [pr(1)]),
+      tool('square'),
+      call('stamps.arm', [{ source: PNG }]),
+      call('hoverGhostIn', [{ page: pr(1), box: { x: 0, y: 0, width: 10, height: 10 }, rot: 0 }]),
+      call('getImageGhost', [pr(1)]),
+      call('stamps.disarm'),
+    ],
+  },
+  {
     name: 'armed-stamps-need-the-stamp-tag',
     covers:
       'The tool-change callback keeps an armed payload on the stamp tool stamps.arm activates, and on any tool carrying the annotation-stamp tag (here the stamp tool is reconfigured with it, and a flat-stamp preset extending it inherits it); the pointer tool disarms. Armed: hover draws the image ghost, a click places it, a page without a crop declines, the preview is readable.',
