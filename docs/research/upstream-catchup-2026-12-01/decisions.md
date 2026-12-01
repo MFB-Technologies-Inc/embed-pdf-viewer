@@ -22,3 +22,13 @@ Full text (reason, cost, how to reverse) in [`decisions/`](decisions/).
 - CU-C1-D4: wasm32-eh is built for the merge and again for `571ae44f4`, because 2026-11-30's `571ae44f4` host copy is gone.
 - CU-C1-D5: the probe adds `EPDFForm_HasFieldValuesList` and the six-argument `EPDFForm_AttachWidget`; a negative control against the `571ae44f4` archive fails to link.
 - CU-C1-D6: CU-C0 and CU-C1 records are committed on `research/catchup-2026-12-01-plugins` in `/workspaces/wt/CU-C2`, reaching the host as a bundle.
+- CU-C2-D1: the merge `14cb72da6` sits on the records commit `6808164e3`; `runtime-src` fetched `42f70f654` from embedpdf/runtime and the merge `b1b66a3f9` from CU-C1's bundle before `sync-upstream.sh` ran.
+- CU-C2-D2: `attach_widget` takes runtime#139's export value as `Option<&str>`; every caller passes `None` (`486f1a7b1`); the `/Opt` value paths of #1190 go to CU-C4.
+- CU-C2-D3: no safe wrapper for `EPDFForm_HasFieldValuesList` yet; CU-C4 adds it with `hasValuesList`.
+- CU-C2-D4: `pnpm-lock.yaml` stays as merged (9 lines from upstream, frozen install passes).
+- CU-C2-D5: the `8981b9b5d` baseline is measured fresh in `/workspaces/wt/base` on its own pins.
+- CU-C3-D1: the plugin generators follow upstream (`bd824d12e`): `repeat` in the fake forms service, `hasValuesList` on toggle fixtures, signature fills answered through `apply`; the default answer names Sig2 even for Sig4's fill.
+- CU-C3-D2: the undo of an added widget is regenerated as #1190 records it (`image-fields`, `picture-buttons`); CU-C4 ports it.
+- CU-C3-D3: the evidence archives are not re-pinned (762 of 773 after the regeneration, 771 at `8981b9b5d`); CU-C6 re-pins.
+- CU-C3-D4: the work order routes engine repeat to CU-C4, signing facts and `afterPrepare` to CU-C5, plugin crates to CU-C6, wrappers to CU-C7 and CU-C8.
+- CU-C3-D5: .NET's `forms.repeat` goes through the form plugin's UniFFI records, not `epdf-capi`, which has no form call.
