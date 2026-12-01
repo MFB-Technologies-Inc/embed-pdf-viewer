@@ -34,8 +34,35 @@ public typealias FormGroupPosition = EmbedPDFBindings.FormGroupPosition
 /// Where UI attaches to one box of a field: its page and where the box
 /// stands.
 public typealias FormWidgetAnchor = EmbedPDFBindings.FormWidgetAnchor
-/// A record's group color and how strongly it shows; never written into
-/// the PDF.
+/// Who fills a field in: one group's signers (`.group(groupId:)`), every
+/// signer (`.anyone`), or no one in particular (`.unassigned`).
+public typealias FormFieldAssignment = EmbedPDFBindings.FormFieldAssignment
+/// The signed signature that locked a field, and which of its locks covers
+/// it.
+public typealias FormFieldSignatureLock = EmbedPDFBindings.FormFieldSignatureLock
+public typealias FormFieldLockSource = EmbedPDFBindings.FormFieldLockSource
+/// What `FormCapability.validateValues()` found: the required fields, and
+/// the values a rule refuses.
+public typealias FormValuesValidation = EmbedPDFBindings.FormValuesValidation
+public typealias FormInvalidValue = EmbedPDFBindings.FormInvalidValue
+/// What `FormCapability.prefill()` did, and why it left each field it left.
+public typealias FormPrefillResult = EmbedPDFBindings.FormPrefillResult
+public typealias FormPrefillSkip = EmbedPDFBindings.FormPrefillSkip
+public typealias FormPrefillSkipReason = EmbedPDFBindings.FormPrefillSkipReason
+/// A purpose the form plugin knows, with its label in the viewer's
+/// language.
+public typealias FormPurpose = EmbedPDFBindings.FormPurpose
+/// What the form layer does now: fill, design or show.
+public typealias FormLayerMode = EmbedPDFBindings.FormLayerMode
+/// Where a placeholder sits across its box.
+public typealias FormPlaceholderAlign = EmbedPDFBindings.FormPlaceholderAlign
+/// What a lent record shows while it holds nothing (an empty form widget's
+/// placeholder); never written into the PDF.
+public typealias RecordPlaceholder = EmbedPDFBindings.RecordPlaceholder
+/// A lent record's edge when it has no border and no accent (a form widget
+/// in design mode); never written into the PDF.
+public typealias RecordOutline = EmbedPDFBindings.RecordOutline
+/// A record's tint and how strongly it shows; never written into the PDF.
 public typealias RecordAccent = EmbedPDFBindings.RecordAccent
 public typealias FormFieldDetail = EmbedPDFBindings.FormFieldDetail
 public typealias FormWidget = EmbedPDFBindings.FormWidget
@@ -230,6 +257,52 @@ public struct FormCapability: Sendable {
     try await bridgedCancellable { token in
       try await handle.setButtonImage(fieldRef: field, image: image, cancel: token)
     }
+  }
+
+  /// Puts `image` (a PNG, a JPEG or a one-page PDF) into an image field, or
+  /// with `nil` takes it out: the plugin's `setButtonImage`. It is filling
+  /// in: one change, one step to undo, gated by the right to fill the field
+  /// in. Throws `invalid-input` for a push button that takes no image
+  /// (`.pushbutton(takesImage: false, ...)`) and any other family,
+  /// `permission-denied` for a field the session may not fill or a signature
+  /// locked, `not-found` for one the form doesn't have.
+  /// `setButtonImage(_:image:)` is the engine's verb for any push button.
+  @discardableResult
+  public func setFieldImage(_ field: FormFieldRef, image: Data?) async throws(PDFError) -> FormField {
+    try await bridgedCancellable { token in
+      try await handle.setFieldImage(fieldRef: field, image: image, cancel: token)
+    }
+  }
+
+  /// What `validate()` finds, and every value of yours one of its field's
+  /// own rules refuses: the format, validate and keystroke scripts run in a
+  /// script realm of their own.
+  public func validateValues() async throws(PDFError) -> FormValuesValidation {
+    try await bridgedCancellable { token in try await handle.validateValues(cancel: token) }
+  }
+
+  /// Fills in the session's own empty fields whose purpose the app has a
+  /// value for, as one change and one step to undo.
+  @discardableResult
+  public func prefill() async throws(PDFError) -> FormPrefillResult {
+    try await bridgedCancellable { token in try await handle.prefill(cancel: token) }
+  }
+
+  /// The purposes the form plugin knows, each with its label in the
+  /// viewer's language.
+  public func purposes() async throws(PDFError) -> [FormPurpose] {
+    try await bridged { try await handle.purposes() }
+  }
+
+  /// Whether the form is in design mode: its widgets are lent to the
+  /// annotation plugin under a form design tool.
+  public func isDesigning() async throws(PDFError) -> Bool {
+    try await bridged { try await handle.isDesigning() }
+  }
+
+  /// What the form layer does now.
+  public func layerMode() async throws(PDFError) -> FormLayerMode {
+    try await bridged { try await handle.layerMode() }
   }
 
   public func value(of ref: FormFieldRef) async throws(PDFError) -> FormValueInput? {
@@ -431,6 +504,38 @@ public struct FormCapability: Sendable {
   /// Whether the session may design the form and put a field in `groupID`.
   public func canSetGroup(_ groupID: String) async throws(PDFError) -> Bool {
     try await bridged { try await handle.canSetGroup(groupId: groupID) }
+  }
+
+  /// Who fields placed with a tool are for: `.unassigned` where it starts.
+  public func designAssignment() async throws(PDFError) -> FormFieldAssignment {
+    try await bridged { try await handle.designAssignment() }
+  }
+
+  /// A field placed with a tool gets `assignment`. Emits
+  /// `.designGroupChanged`. Throws `permission-denied` for one the session
+  /// may not give.
+  public func setDesignAssignment(_ assignment: FormFieldAssignment) async throws(PDFError) {
+    try await bridged { try await handle.setDesignAssignment(assignment: assignment) }
+  }
+
+  /// Whether the session may design the form and give a field
+  /// `assignment`.
+  public func canAssign(_ assignment: FormFieldAssignment) async throws(PDFError) -> Bool {
+    try await bridged { try await handle.canAssign(assignment: assignment) }
+  }
+
+  /// Says who `fields` are for, as one step to undo; answers the fields as
+  /// they are now, in the order given. Throws `permission-denied` for an
+  /// assignment the session may not give, `invalid-input` for `.anyone` on
+  /// a field that can't be anyone's, `not-found` for a field the form
+  /// doesn't have. Nothing changes when it throws.
+  @discardableResult
+  public func assign(_ fields: [FormFieldRef], to assignment: FormFieldAssignment) async throws(PDFError)
+    -> [FormField]
+  {
+    try await bridgedCancellable { token in
+      try await handle.assign(fields: fields, assignment: assignment, cancel: token)
+    }
   }
 
   /// Puts `fields` in a group, or with `nil` takes them out of theirs, as

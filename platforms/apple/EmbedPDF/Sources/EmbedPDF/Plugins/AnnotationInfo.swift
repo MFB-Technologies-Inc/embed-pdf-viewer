@@ -42,6 +42,12 @@ public struct AnnotationInfo: Sendable, Hashable, Identifiable {
   /// while the annotation plugin edits it, not part of the record itself.
   /// `nil` for every other record.
   public let accent: RecordAccent?
+  /// What a lent record shows while it holds nothing, from its lender: an
+  /// empty form widget's placeholder. `nil` for every other record.
+  public let placeholder: RecordPlaceholder?
+  /// A lent record's edge when it has no border and no accent, from its
+  /// lender: a form widget in design mode. `nil` for every other record.
+  public let outline: RecordOutline?
   /// `/BM` on the appearance, or `nil` when the record names none this
   /// reads.
   public let blendMode: AnnotationBlendMode?
@@ -68,6 +74,8 @@ public struct AnnotationInfo: Sendable, Hashable, Identifiable {
     canUpdate = record.canUpdate
     canDelete = record.canDelete
     accent = record.accent
+    placeholder = record.placeholder
+    outline = record.outline
     fieldsJSON = record.fieldsJson
     details = Details(subtype: subtype, fieldsJSON: record.fieldsJson)
     blendMode = (try? JSONDecoder().decode(BlendModeField.self, from: Data(record.fieldsJson.utf8)))?
@@ -80,7 +88,7 @@ public struct AnnotationInfo: Sendable, Hashable, Identifiable {
       annotationRef: annotationRef, page: page, subtype: subtype.rawValue, rect: rect,
       contents: contents, author: author, createdAt: rawCreatedAt, modifiedAt: rawModifiedAt,
       groupId: groupID, inReplyTo: inReplyTo, canUpdate: canUpdate, canDelete: canDelete,
-      accent: accent, fieldsJson: fieldsJSON)
+      accent: accent, placeholder: placeholder, outline: outline, fieldsJson: fieldsJSON)
   }
 
   /// `annotationRef`, so `ForEach(annotations)` needs no `id:`.

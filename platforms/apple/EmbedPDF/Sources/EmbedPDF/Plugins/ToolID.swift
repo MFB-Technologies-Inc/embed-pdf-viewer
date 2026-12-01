@@ -41,6 +41,17 @@ public struct ToolID: RawRepresentable, Hashable, Sendable, Codable,
   public static let formListbox = ToolID("form-listbox")
   public static let formButton = ToolID("form-button")
   public static let formSignature = ToolID("form-signature")
+  /// An image field: a push button that takes a picture and shows it alone.
+  public static let formImage = ToolID("form-image")
+  // The form plugin's signing tools: each places a required field with the
+  // purpose its id names, but the day of signing, which is not required.
+  public static let signerSignature = ToolID("signer-signature")
+  public static let signerInitials = ToolID("signer-initials")
+  public static let signerDateSigned = ToolID("signer-date-signed")
+  public static let signerName = ToolID("signer-name")
+  public static let signerEmail = ToolID("signer-email")
+  public static let signerOrganization = ToolID("signer-organization")
+  public static let signerOrganizationTitle = ToolID("signer-organization-title")
   // The annotation plugin's.
   public static let square = ToolID("square")
   public static let circle = ToolID("circle")
@@ -70,7 +81,9 @@ public struct ToolID: RawRepresentable, Hashable, Sendable, Codable,
   /// Every constant this type names.
   public static let named: [ToolID] = [
     .pointer, .pan, .zoom, .snapshot, .formFill, .formEdit, .formText, .formCheckbox, .formRadio,
-    .formCombobox, .formListbox, .formButton, .formSignature, .square, .circle, .line, .distance,
+    .formCombobox, .formListbox, .formButton, .formSignature, .formImage, .signerSignature,
+    .signerInitials, .signerDateSigned, .signerName, .signerEmail, .signerOrganization,
+    .signerOrganizationTitle, .square, .circle, .line, .distance,
     .calibrate, .polygon, .polyline, .perimeter, .area, .ink, .inkHighlight, .freeText,
     .freeTextCallout, .highlight, .redact, .underline, .strikeout, .squiggly, .insertText,
     .replaceText, .stamp, .link, .note, .attachment,
