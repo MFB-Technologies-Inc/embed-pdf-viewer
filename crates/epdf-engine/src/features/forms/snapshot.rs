@@ -814,6 +814,12 @@ pub fn read_field_with(
     Ok(FormFieldDto { base, kind })
 }
 
+/// A field's `/V` as one string (`entryScalar(readValueEntry(…))`): an
+/// array's first member, an absent or unreadable one empty.
+pub(crate) fn read_value_scalar(field: &FormField<'_>) -> Result<String, EngineError> {
+    Ok(read_value_entry(field, false)?.scalar())
+}
+
 fn read_value_entry(
     field: &FormField<'_>,
     is_default: bool,

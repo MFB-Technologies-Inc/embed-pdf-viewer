@@ -206,6 +206,44 @@ fn every_family_the_reader_models_appears_in_the_corpus() {
     }
 }
 
+/// `readFieldValueFacts` (#1187): the facts read alone are the facts of the
+/// whole read, field by field, in every family the corpus has, and on the
+/// signing-flow forms a vector pins only through what a signing locks.
+#[test]
+fn the_value_facts_read_alone_are_those_of_the_whole_read() {
+    use epdf_engine::features::forms::holds_value::{
+        FieldValueFacts, field_holds_value, field_value_facts_of, read_field_value_facts,
+    };
+    use epdf_engine::features::forms::snapshot::PageIndexLookup;
+    let file = load();
+    let mut seen = std::collections::HashSet::new();
+    let mut holding = 0;
+    for case in &file.cases {
+        let document = open(case);
+        let Some(model) = document.form_model() else { continue };
+        let snapshot = read_form_fields(&model, None, &CancelToken::never()).expect("read");
+        let mut pages = PageIndexLookup::default();
+        for (index, read) in snapshot.fields.iter().enumerate() {
+            let field = model.field(index as u32).expect("a field");
+            let facts = read_field_value_facts(&document, &field, &mut pages).expect("facts");
+            assert_eq!(facts, field_value_facts_of(read), "{}: {}", case.name, read.base.name);
+            seen.insert(std::mem::discriminant(&facts));
+            holding += usize::from(field_holds_value(&facts));
+        }
+    }
+    for kind in [
+        FieldValueFacts::Text { value: String::new() },
+        FieldValueFacts::Checkbox { checked: false },
+        FieldValueFacts::Radio { checked: false },
+        FieldValueFacts::Combobox { value: String::new() },
+        FieldValueFacts::Listbox { selected: false },
+        FieldValueFacts::Pushbutton { has_image: false },
+    ] {
+        assert!(seen.contains(&std::mem::discriminant(&kind)), "no {kind:?} in the corpus");
+    }
+    assert!(holding > 0, "no field in the corpus holds a value");
+}
+
 #[test]
 fn a_radio_group_is_one_field_with_several_widgets() {
     // The shape that separates the field plane from the widget plane. The

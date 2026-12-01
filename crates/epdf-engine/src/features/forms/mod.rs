@@ -33,6 +33,7 @@ pub mod button_image;
 pub mod calculation;
 pub mod field;
 pub mod format;
+pub mod holds_value;
 pub mod placeholder;
 pub mod snapshot;
 pub mod takes_image;

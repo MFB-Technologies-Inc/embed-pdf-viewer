@@ -452,45 +452,29 @@ fn group_lock_fields(
 /// `filledAnyoneFields`: the fields anyone fills in that hold a value now, by
 /// full name: what a signer's signing locks besides their group when it
 /// names no lock. Read at the signing, so a value the sender put in counts,
-/// and a field still empty stays open for the next signer.
+/// and a field still empty stays open for the next signer. "Holds a value"
+/// is `fieldHoldsValue`, read from the value facts alone
+/// (`readFieldValueFacts`), the rule a viewer works a lock out with too.
 fn filled_anyone_fields(session: &DocumentSession) -> Result<Vec<String>, EngineError> {
-    let model = load_model(session.document()?.document())?;
+    use crate::features::forms::holds_value::{field_holds_value, read_field_value_facts};
+    let document = session.document()?.document();
+    let model = load_model(document)?;
+    let mut pages = crate::features::forms::snapshot::PageIndexLookup::default();
     let mut names = Vec::new();
     for index in 0..model.field_count() {
-        // The fact first, from the field's own entry, as upstream reads it:
-        // a field nobody marked is never read whole, so it can't fail the
-        // signing.
         let Some(raw) = model.field(index) else { continue };
         if !crate::features::forms::snapshot::read_field_assignment(&raw)?.is_anyone() {
             continue;
         }
-        // Perf: a whole read where upstream's `fieldHoldsValue` reads the
-        // value alone; it runs for fields anyone fills in only.
-        let field = read_at(&model, index, None)?;
-        if !field_holds_value(&field) {
+        if !field_holds_value(&read_field_value_facts(document, &raw, &mut pages)?) {
             continue;
         }
-        if !field.base.name.is_empty() {
-            names.push(field.base.name);
+        let name = crate::features::forms::snapshot::text(raw.name())?.unwrap_or_default();
+        if !name.is_empty() {
+            names.push(name);
         }
     }
     Ok(names)
-}
-
-/// `fieldHoldsValue`: whether a field holds a value, as a read of it says:
-/// text that isn't empty (a text field, a dropdown), a checkbox or radio
-/// button that is on, an option that is selected (a list), a push button
-/// that holds a picture (`hasImage`). A signature field and a field of a
-/// kind the engine doesn't model hold none.
-pub(crate) fn field_holds_value(field: &crate::features::forms::snapshot::FormFieldDto) -> bool {
-    use crate::features::forms::snapshot::FormFieldKind as K;
-    match &field.kind {
-        K::Pushbutton { has_image, .. } => *has_image,
-        K::Text { value, .. } | K::Combobox { value, .. } => !value.is_empty(),
-        K::Checkbox { widgets, .. } | K::Radio { widgets, .. } => widgets.iter().any(|w| w.checked),
-        K::Listbox { options, .. } => options.iter().any(|o| o.selected),
-        K::Signature { .. } | K::Unknown { .. } => false,
-    }
 }
 
 /// `defaultLock`: what a signing that names no lock locks: nobody changes
