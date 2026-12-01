@@ -65,7 +65,7 @@ internal fun formFieldChromeOf(
     val look = FormWidgetLookPart.of(item.lookJson)
     // Not gated on `yours`: the engine leaves `accent` null on a box that isn't the user's.
     val tintEdge = item.accent?.let { cssColor(it.color) }
-    val tintFill = item.accent?.let { accent -> tintEdge?.copy(alpha = tintEdge.alpha * accent.strength.toFloat()) }
+    val tintFill = item.accent?.let { accent -> tintEdge?.copy(alpha = fillAlpha(tintEdge.alpha, accent.strength)) }
     val required = if (item.yours && item.required && item.empty) settings.required?.let(::cssColor) else null
     val border = if (item.yours && look.border == null) settings.border?.let(::cssColor) else null
     val edge = required ?: tintEdge ?: border
@@ -80,6 +80,18 @@ internal fun formFieldChromeOf(
         placeholderAlign = item.placeholderAlign,
     )
 }
+
+/**
+ * The alpha of a tint's fill: the color's own [alpha] times [strength],
+ * clamped to 0..1 as SwiftUI's `opacity` and CSS's `color-mix` clamp. The
+ * engine checks only that `fields.tint` is finite and a group's strength is
+ * above 0, so a strength above 1 can arrive here. The clamp is ours rather
+ * than left to `Color.copy`, whose handling of an alpha outside 0..1 is
+ * Compose's to change. A strength that is not finite counts as 0: no fill,
+ * the edge stays.
+ */
+private fun fillAlpha(alpha: Float, strength: Double): Float =
+    if (strength.isFinite()) (alpha * strength.toFloat()).coerceIn(0f, 1f) else 0f
 
 /**
  * The two members of the widget's look (`FormWidgetLook`, `lookJson`) the

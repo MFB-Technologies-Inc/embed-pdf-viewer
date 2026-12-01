@@ -71,6 +71,29 @@ class FormFieldChromeTest {
     }
 
     @Test
+    fun aStrengthAboveOneClampsTheFillToTheFullColor() {
+        val c = chrome(item(yours = true, accent = RecordAccent(color = "#ff0000", strength = 1.5, setting = null)))
+        assertEquals(red, c.fill)
+        assertEquals(red, c.edge)
+    }
+
+    @Test
+    fun aNegativeStrengthClampsTheFillToClear() {
+        val c = chrome(item(yours = true, accent = RecordAccent(color = "#ff0000", strength = -0.5, setting = null)))
+        assertEquals(red.copy(alpha = 0f), c.fill)
+        assertEquals(red, c.edge)
+    }
+
+    @Test
+    fun aStrengthThatIsNotFiniteCountsAsZero() {
+        for (strength in listOf(Double.NaN, Double.POSITIVE_INFINITY)) {
+            val c = chrome(item(yours = true, accent = RecordAccent(color = "#ff0000", strength = strength, setting = null)))
+            assertEquals(red.copy(alpha = 0f), c.fill)
+            assertEquals(red, c.edge)
+        }
+    }
+
+    @Test
     fun requiredEmptyYoursTakesRequiredEdge() {
         val c = chrome(item(yours = true, required = true, empty = true, accent = redAccent))
         assertEquals(red.copy(alpha = 0.25f), c.fill)
