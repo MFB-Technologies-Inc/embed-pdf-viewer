@@ -136,11 +136,12 @@ public sealed class ActionsTests
     sealed class RecordingCompletion : uniffi.epdf_plugin_actions.IActionExecutorCompletion, IDisposable
     {
         public readonly TaskCompletionSource<string> Answer = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        public bool Disposed;
+        /// <summary>Completes on dispose, which the adapter does after it answers, so tests await it.</summary>
+        public readonly TaskCompletionSource Disposed = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public void Executed() => Answer.TrySetResult("executed");
         public void Failed(string error) => Answer.TrySetResult("failed " + error);
         public void Inert(string reason) => Answer.TrySetResult("inert " + reason);
-        public void Dispose() => Disposed = true;
+        public void Dispose() => Disposed.TrySetResult();
     }
 
     static uniffi.epdf_plugin_actions.PdfActionNode GotoNode() => uniffi.epdf_plugin_actions.PdfActionNode.FromJson(
@@ -160,7 +161,7 @@ public sealed class ActionsTests
         Assert.Throws<ObjectDisposedException>(() => node.Json());
         Assert.Equal("executed", await completion.Answer.Task.WaitAsync(TimeSpan.FromSeconds(10)));
         Assert.Equal(["goto"], executor.Types);
-        Assert.True(completion.Disposed);
+        await completion.Disposed.Task.WaitAsync(TimeSpan.FromSeconds(10));
     }
 
     [Fact]
@@ -174,7 +175,7 @@ public sealed class ActionsTests
         new ActionsCapability.ExecutorAdapter(executor, new RecordingLogger()).Start(node, ApiContext(), completion);
         Assert.StartsWith("failed", await completion.Answer.Task.WaitAsync(TimeSpan.FromSeconds(10)));
         Assert.Empty(executor.Types);
-        Assert.True(completion.Disposed);
+        await completion.Disposed.Task.WaitAsync(TimeSpan.FromSeconds(10));
     }
 
     [Fact]
