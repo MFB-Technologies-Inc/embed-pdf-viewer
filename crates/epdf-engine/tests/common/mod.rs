@@ -3,6 +3,7 @@
 
 #![allow(dead_code)]
 
+pub mod recorded;
 pub mod replay;
 
 use epdf_engine::host::Host;
