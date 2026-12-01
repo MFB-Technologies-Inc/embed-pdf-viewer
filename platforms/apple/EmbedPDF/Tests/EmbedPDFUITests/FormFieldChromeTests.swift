@@ -17,12 +17,12 @@ import Testing
   func item(
     yours: Bool, required: Bool = false, empty: Bool = true, accent: RecordAccent? = nil,
     lookJson: String = ##"{"border":"#000000","fontSize":null}"##,
-    bounds: Rect = Rect(x: 100, y: 50, width: 40, height: 20), rotation: Double = 0,
+    bounds: Rect = Rect(x: 100, y: 50, width: 40, height: 20), frame: Rect? = nil, rotation: Double = 0,
     placeholder: String? = "Name"
   ) -> FormFillItem {
     FormFillItem(
       fieldRef: .objectNumber(fieldObjectNumber: 7), annotObjectNumber: 8, annotationRef: nil,
-      bounds: bounds, frame: bounds, rotation: rotation, groupId: nil, assignment: .anyone,
+      bounds: bounds, frame: frame ?? bounds, rotation: rotation, groupId: nil, assignment: .anyone,
       canFill: yours, yours: yours, required: required, empty: empty, purpose: nil, format: nil,
       placeholder: placeholder, placeholderAlign: .center, hint: nil, accent: accent,
       lookJson: lookJson, disabled: !yours, label: "Name",
@@ -154,5 +154,28 @@ import Testing
     #expect(abs(local.minY - expected.minY) < 0.001)
     #expect(abs(local.width - expected.width) < 0.001)
     #expect(abs(local.height - expected.height) < 0.001)
+  }
+
+  /// A widget turned a quarter: its `bounds` (20 wide, 40 tall) hold the
+  /// turned frame (40 wide, 20 tall). `bounds` lands on the page as it is,
+  /// and the placeholder is capped by the frame's height, not by the
+  /// height of `bounds`.
+  @Test func aTurnedWidgetCapsByItsFrameAndLandsOnItsBounds() {
+    let info = PageInfo(page: PageRef(pageObjectNumber: 1), index: 0, width: 612, height: 792, rotation: 0)
+    let widget = item(
+      yours: true, lookJson: #"{"border":null,"fontSize":24}"#,
+      bounds: Rect(x: 110, y: 40, width: 20, height: 40),
+      frame: Rect(x: 100, y: 50, width: 40, height: 20), rotation: 90)
+    let viewScale: CGFloat = 1
+    let local = visiblePage(info, rotation: 0).localRect(widget.bounds, info: info)
+    #expect(abs(local.minX - 110) < 0.001)
+    #expect(abs(local.minY - 40) < 0.001)
+    #expect(abs(local.width - 20) < 0.001)
+    #expect(abs(local.height - 40) < 0.001)
+
+    let c = FormFieldChrome.of(
+      widget, settings: s, boxHeight: widget.frame.height * viewScale, viewScale: viewScale)
+    // 0.7 of the frame's 20, where the bounds' 40 would allow the full 24.
+    #expect(abs(c.placeholderSize - 14) < 0.0001)
   }
 }

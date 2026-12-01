@@ -33,8 +33,13 @@ package struct FormFieldChrome: Equatable, Sendable {
   /// Where `placeholder` sits across the box.
   package var placeholderAlign: FormPlaceholderAlign
 
-  /// The chrome of `item` in a box `boxHeight` view points tall, drawn at
-  /// `viewScale` view points per page point.
+  /// The chrome of `item`, drawn at `viewScale` view points per page point.
+  ///
+  /// `boxHeight` is the height of `item.frame` in view points: the unturned
+  /// box the contents are laid out in, before the widget's `rotation`. It is
+  /// not the height of `item.bounds`, which on a widget turned 90 or 270
+  /// degrees is the frame's width. The web caps the placeholder by the same
+  /// unturned frame, which CSS then rotates.
   ///
   /// The placeholder is the field's own text size (`fontSize` in its look),
   /// 12 points for a field with none, times `viewScale`, and never more than
