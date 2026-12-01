@@ -69,3 +69,13 @@ Full text (reason, cost, how to reverse) in [`decisions/`](decisions/).
 - CU-C6c-D4: five vector cases and one core-wasm test pin the fixes; each failed before its fix.
 - CU-C6c-D5: `/workspaces/wt/CU-C2/target` is a symlink to `/workspaces/target` for the epdf-web build.
 - CU-C6c-D6: i18n `getSettings` and `onSettingsChanged` still throw by design through the harness; left for the controller.
+- CU-C7-D1: `research/catchup-2026-12-01-platforms` is a new worktree `/workspaces/wt/CU-C7` from `85b890d07`; edits come from the host worktree `c7-edit`; Kotlin and linux-x64 run in the amd64 container `cu-c7-x64-1201` with `/workspaces/target-x64`.
+- CU-C7-D2: the Android slices are built locally at `b1b66a3f9` (`4d510b06...`, `e1259128...`); the slice runner now builds in the container that ran the setup.
+- CU-C7-D3: the uniffi repeat option is `repeat_as` (Kotlin `repeatAs`, .NET `As`), not `as_`; .NET's page-list case is `FormRepeatPages.Listed`.
+- CU-C7-D4: `FormRepeatResult` carries the plugin's `{ fields, widgets, dropped }`, not the engine item's `as`.
+- CU-C7-D5: `HasValuesList` is a positional member of .NET's `Checkbox` and `Radio` records.
+- CU-C7-D6: coverage rows for CU-C6a's members: `repeat`/`can_repeat` mapped (Swift pending CU-C8), `finish`/`can_finish` pending CU-C8 in Swift, `phase-2-finish` in Kotlin, `no-export` in C#; the form host lens excluded.
+- CU-C7-D7: no wrapper reads the open answer's protection (CU-C5-D7); no change.
+- CU-C7-D8: the browser's finish test stops at the missing-key refusal.
+- CU-C7-D9: native-engine tests read `has_values_list` false only; `true` is covered by decode tests.
+- CU-C7-D10: .NET's `SignatureMode` gains `Finish` (`Ask` 2 to 3); `EnumMirrorTests` failed on it at `85b890d07`.
