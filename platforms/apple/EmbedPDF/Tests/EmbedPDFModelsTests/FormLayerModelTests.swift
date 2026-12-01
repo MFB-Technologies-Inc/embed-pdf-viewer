@@ -1,0 +1,607 @@
+import CustomDump
+import EmbedPDF
+import EmbedPDFModels
+import Foundation
+import Testing
+
+@MainActor
+@Suite(.serialized, .timeLimit(.minutes(1)))
+struct FormLayerModelTests {
+  struct Opened {
+    let viewer: PDFViewer
+    let document: DocumentInfo
+    let form: FormCapability
+    let model: FormLayerModel
+    let page0: PageRef
+  }
+
+  /// `form_fields.pdf` with the form plugin, read, and a model over it.
+  func opened(validation: FormValidation = .none) async throws -> Opened {
+    let viewer = try PDFViewer(ViewerConfig(interaction: true, form: FormConfig(validation: validation)))
+    try await viewer.start()
+    let document = try await viewer.open(pluginFixture("form_fields"))
+    let form = try await viewer.form(for: document)
+    try await form.refresh()
+    let page0 = try #require(try await viewer.pages(of: document).first).page
+    return Opened(
+      viewer: viewer, document: document, form: form, model: FormLayerModel(form: form, signature: nil),
+      page0: page0)
+  }
+
+  /// Runs `start()` and waits for its first read: a field setting the test
+  /// changed first shows in `settings`.
+  func started(_ opened: Opened) async throws -> Task<Void, Never> {
+    try await opened.form.updateSettings(FormSettingsPatch(fields: FormFieldSettingsPatch(tint: 0.5)))
+    var observing: Task<Void, Never>?
+    try await expectObserved({ opened.model.settings.tint }, equals: 0.5) {
+      observing = Task { await opened.model.start() }
+    }
+    return try #require(observing)
+  }
+
+  /// The item of the field named `name` on page 0, as the model holds it now.
+  func item(_ name: String, in opened: Opened) async throws -> FormFillItem {
+    let field = try #require(try await opened.form.fields().first { $0.name == name })
+    return try #require(opened.model.items(on: opened.page0).first { $0.fieldRef == field.fieldRef })
+  }
+
+  @Test
+  func loadsOneItemPerWidgetOnPageZero() async throws {
+    let opened = try await opened()
+    #expect(opened.model.items(on: opened.page0).isEmpty)
+    await opened.model.load(opened.page0)
+    let labels = opened.model.items(on: opened.page0).map(\.label)
+    // A label is the field's alternate name when it has one, and a radio's
+    // adds its own name.
+    expectNoDifference(
+      labels,
+      [
+        "Your full name", "notes", "subscribe", "colour: Red", "colour: Blue", "country", "languages", "submit",
+        "quantity", "signature", "orphan",
+      ])
+    try await opened.viewer.destroy()
+  }
+
+  @Test
+  func pressingACheckboxTogglesItOnceEachTime() async throws {
+    let opened = try await opened()
+    await opened.model.load(opened.page0)
+    let box = try await item("subscribe", in: opened)
+    #expect(try await opened.form.value(of: box.fieldRef) == .checked(checked: true))
+    await opened.model.press(box)
+    #expect(try await opened.form.value(of: box.fieldRef) == .checked(checked: false))
+    await opened.model.press(try await item("subscribe", in: opened))
+    #expect(try await opened.form.value(of: box.fieldRef) == .checked(checked: true))
+    try await opened.viewer.destroy()
+  }
+
+  @Test
+  func pressingARadioSelectsItsExportValue() async throws {
+    let opened = try await opened()
+    await opened.model.load(opened.page0)
+    let field = try #require(try await opened.form.fields().first { $0.name == "colour" })
+    let radios = opened.model.items(on: opened.page0).filter { $0.fieldRef == field.fieldRef }
+    let other = try #require(
+      radios.first { if case let .toggle(true, _, exportValue, _) = $0.control { exportValue != "Blue" } else { false } })
+    guard case let .toggle(_, _, otherValue, _) = other.control else { Issue.record("no toggle"); return }
+    await opened.model.press(other)
+    #expect(try await opened.form.value(of: field.fieldRef) == .value(value: otherValue))
+    let blue = try #require(
+      opened.model.items(on: opened.page0).first {
+        if case let .toggle(true, _, exportValue, _) = $0.control { exportValue == "Blue" } else { false }
+      })
+    await opened.model.press(blue)
+    #expect(try await opened.form.value(of: field.fieldRef) == .value(value: "Blue"))
+    try await opened.viewer.destroy()
+  }
+
+  @Test
+  func commitTextWritesAndEmptyClears() async throws {
+    let opened = try await opened()
+    await opened.model.load(opened.page0)
+    let name = try await item("billing.name", in: opened)
+    await opened.model.commitText("ACME", for: name)
+    #expect(try await opened.form.value(of: name.fieldRef) == .value(value: "ACME"))
+    await opened.model.commitText("", for: try await item("billing.name", in: opened))
+    // The form reads a cleared text back as an empty one.
+    #expect(try await opened.form.value(of: name.fieldRef) == .value(value: ""))
+    #expect(try await item("billing.name", in: opened).empty)
+    expectNoDifference(opened.model.lastRejection, nil)
+    try await opened.viewer.destroy()
+  }
+
+  @Test
+  func selectWritesComboAndList() async throws {
+    let opened = try await opened()
+    await opened.model.load(opened.page0)
+    let country = try await item("country", in: opened)
+    await opened.model.select(["DE"], for: country)
+    #expect(try await opened.form.value(of: country.fieldRef) == .value(value: "DE"))
+    let languages = try await item("languages", in: opened)
+    await opened.model.select(["fr", "ja"], for: languages)
+    #expect(try await opened.form.value(of: languages.fieldRef) == .selectedValues(values: ["fr", "ja"]))
+    try await opened.viewer.destroy()
+  }
+
+  /// No form setting turns the layer to `.show`; the active tool does: one
+  /// that doesn't enable `form-fill`, as the built-in zoom tool.
+  @Test
+  func showModeIgnoresPress() async throws {
+    let opened = try await opened()
+    let interaction = try await opened.viewer.interaction(for: opened.document)
+    try await interaction.activateTool("zoom")
+    #expect(try await opened.form.layerMode() == .show)
+    let observing = try await started(opened)
+    defer { observing.cancel() }
+    expectNoDifference(opened.model.mode, .show)
+    await opened.model.load(opened.page0)
+    let box = try await item("subscribe", in: opened)
+    await opened.model.press(box)
+    #expect(try await opened.form.value(of: box.fieldRef) == .checked(checked: true))
+    try await opened.viewer.destroy()
+  }
+
+  /// `form_fields.pdf` has no scripts, and `MaxLen` is no check the form
+  /// runs: a date format given to `billing.name` is, under `.scripts`.
+  @Test
+  func rejectedWritePublishesLastRejection() async throws {
+    let opened = try await opened(validation: .scripts)
+    let field = try #require(try await opened.form.fields().first { $0.name == "billing.name" })
+    _ = try await opened.form.update(field.fieldRef, FormFieldPatch(format: .date(pattern: "yyyy-mm-dd")))
+    await opened.model.load(opened.page0)
+    let name = try await item("billing.name", in: opened)
+    await opened.model.commitText("not a date", for: name)
+    expectNoDifference(opened.model.lastRejection?.status, .rejected)
+    expectNoDifference(opened.model.committedText(for: name), nil)
+    #expect(try await opened.form.value(of: field.fieldRef) == .value(value: "Ada Lovelace"))
+    await opened.model.commitText("2026-12-01", for: try await item("billing.name", in: opened))
+    expectNoDifference(opened.model.lastRejection, nil)
+    try await opened.viewer.destroy()
+  }
+
+  @Test
+  func itemsRefreshAfterAnExternalSetValue() async throws {
+    let opened = try await opened()
+    await opened.model.load(opened.page0)
+    let notes = try await item("notes", in: opened)
+    #expect(notes.empty)
+    let observing = try await started(opened)
+    defer { observing.cancel() }
+    try await expectObserved(
+      { opened.model.items(on: opened.page0).first { $0.fieldRef == notes.fieldRef }?.empty }, equals: false
+    ) {
+      _ = try await opened.form.setValue(.value(value: "From elsewhere"), for: notes.fieldRef)
+    }
+    try await opened.viewer.destroy()
+  }
+
+  @Test
+  func unloadCommitsPendingDraft() async throws {
+    let opened = try await opened()
+    await opened.model.load(opened.page0)
+    let name = try await item("billing.name", in: opened)
+    opened.model.setDraft("Drafted", for: name)
+    expectNoDifference(opened.model.draft(for: name), "Drafted")
+    opened.model.unload(opened.page0)
+    #expect(opened.model.items(on: opened.page0).isEmpty)
+    expectNoDifference(opened.model.draft(for: name), nil)
+    let deadline = ContinuousClock.now + .seconds(5)
+    while try await opened.form.value(of: name.fieldRef) != .value(value: "Drafted"), ContinuousClock.now < deadline {
+      try await Task.sleep(for: .milliseconds(20))
+    }
+    #expect(try await opened.form.value(of: name.fieldRef) == .value(value: "Drafted"))
+    try await opened.viewer.destroy()
+  }
+
+  @Test
+  func pageRenderedClearsCommittedText() async throws {
+    let opened = try await opened()
+    await opened.model.load(opened.page0)
+    let name = try await item("billing.name", in: opened)
+    opened.model.setDraft("ACME", for: name)
+    await opened.model.commitText("ACME", for: name)
+    expectNoDifference(opened.model.draft(for: name), nil)
+    expectNoDifference(opened.model.committedText(for: name), "ACME")
+    opened.model.pageRendered(opened.page0)
+    expectNoDifference(opened.model.committedText(for: name), nil)
+    try await opened.viewer.destroy()
+  }
+
+  /// Waits for `field`'s value to become `expected`: an unload commits in a
+  /// task of its own.
+  func expectValue(_ expected: FormValueInput, of field: FormFieldRef, in opened: Opened) async throws {
+    let deadline = ContinuousClock.now + .seconds(5)
+    while try await opened.form.value(of: field) != expected, ContinuousClock.now < deadline {
+      try await Task.sleep(for: .milliseconds(20))
+    }
+    #expect(try await opened.form.value(of: field) == expected)
+  }
+
+  /// The mode keeps new input out, not a draft typed before it changed.
+  @Test
+  func unloadCommitsPendingDraftOutsideFill() async throws {
+    let opened = try await opened()
+    await opened.model.load(opened.page0)
+    let name = try await item("billing.name", in: opened)
+    opened.model.setDraft("Drafted", for: name)
+    try await opened.viewer.interaction(for: opened.document).activateTool("zoom")
+    let observing = try await started(opened)
+    defer { observing.cancel() }
+    expectNoDifference(opened.model.mode, .show)
+    opened.model.unload(opened.page0)
+    try await expectValue(.value(value: "Drafted"), of: name.fieldRef, in: opened)
+    try await opened.viewer.destroy()
+  }
+
+  /// An editor that closes because a tool was picked mid-edit: the zoom
+  /// tool turns the layer to `.show`, and the text typed before still lands.
+  /// New text does not.
+  @Test
+  func commitDraftWritesTheDraftOutsideFill() async throws {
+    let opened = try await opened()
+    await opened.model.load(opened.page0)
+    let name = try await item("billing.name", in: opened)
+    opened.model.setDraft("Drafted", for: name)
+    try await opened.viewer.interaction(for: opened.document).activateTool("zoom")
+    let observing = try await started(opened)
+    defer { observing.cancel() }
+    expectNoDifference(opened.model.mode, .show)
+    await opened.model.commitDraft(for: name)
+    #expect(try await opened.form.value(of: name.fieldRef) == .value(value: "Drafted"))
+    expectNoDifference(opened.model.draft(for: name), nil)
+    await opened.model.commitText("Typed after", for: try await item("billing.name", in: opened))
+    #expect(try await opened.form.value(of: name.fieldRef) == .value(value: "Drafted"))
+    try await opened.viewer.destroy()
+  }
+
+  @Test
+  func commitDraftsWritesEveryDraftBeforeItReturns() async throws {
+    let opened = try await opened()
+    await opened.model.load(opened.page0)
+    let name = try await item("billing.name", in: opened)
+    let notes = try await item("notes", in: opened)
+    opened.model.setDraft("Drafted", for: name)
+    opened.model.setDraft("Noted", for: notes)
+    try await opened.viewer.interaction(for: opened.document).activateTool("zoom")
+    let observing = try await started(opened)
+    defer { observing.cancel() }
+    await opened.model.commitDrafts()
+    #expect(try await opened.form.value(of: name.fieldRef) == .value(value: "Drafted"))
+    #expect(try await opened.form.value(of: notes.fieldRef) == .value(value: "Noted"))
+    expectNoDifference(opened.model.draft(for: name), nil)
+    expectNoDifference(opened.model.error, nil)
+    try await opened.viewer.destroy()
+  }
+
+  /// An unload commits in a task of its own; ``FormLayerModel/commitDrafts()``
+  /// returns after that write too.
+  @Test
+  func commitDraftsWaitsForAnUnloadsCommit() async throws {
+    let opened = try await opened()
+    await opened.model.load(opened.page0)
+    let name = try await item("billing.name", in: opened)
+    opened.model.setDraft("Drafted", for: name)
+    opened.model.unload(opened.page0)
+    await opened.model.commitDrafts()
+    #expect(try await opened.form.value(of: name.fieldRef) == .value(value: "Drafted"))
+    try await opened.viewer.destroy()
+  }
+
+  /// No invalidation follows a write that changes nothing, so the page is
+  /// not drawn again and a held text would hide the box's tint for good.
+  @Test
+  func anUnchangedCommitHoldsNoText() async throws {
+    let opened = try await opened()
+    await opened.model.load(opened.page0)
+    let name = try await item("billing.name", in: opened)
+    #expect(try await opened.form.value(of: name.fieldRef) == .value(value: "Ada Lovelace"))
+    await opened.model.commitText("Ada Lovelace", for: name)
+    expectNoDifference(opened.model.committedText(for: name), nil)
+    expectNoDifference(opened.model.error, nil)
+    try await opened.viewer.destroy()
+  }
+
+  @Test
+  func aFailedCommitPublishesTheErrorAndKeepsTheDraft() async throws {
+    let opened = try await opened()
+    await opened.model.load(opened.page0)
+    let name = try await item("billing.name", in: opened)
+    opened.model.setDraft("ACME", for: name)
+    try await opened.viewer.destroy()
+    await opened.model.commitText("ACME", for: name)
+    expectNoDifference(opened.model.error?.code, .instanceClosed)
+    expectNoDifference(opened.model.draft(for: name), "ACME")
+    expectNoDifference(opened.model.committedText(for: name), nil)
+  }
+
+  /// `btn-reset` in `action_buttons_form.pdf` resets every field but `alpha`
+  /// and `log` (its `/Flags 1` excludes the fields it names). Given
+  /// a checkbox's control, its press writes a checkbox value the button
+  /// can't take, and its action must still run.
+  @Test
+  func aTogglesActionRunsAfterAFailedWrite() async throws {
+    let viewer = try PDFViewer(
+      ViewerConfig(
+        interaction: true, annotation: "", form: FormConfig(validation: .none),
+        actions: .forCurrentTimeZone(openSequence: .off)))
+    try await viewer.start()
+    let document = try await viewer.open(pluginFixture("action_buttons_form"))
+    let form = try await viewer.form(for: document)
+    try await form.refresh()
+    let page0 = try #require(try await viewer.pages(of: document).first).page
+    let model = FormLayerModel(form: form, signature: nil)
+    await model.load(page0)
+    let fields = Dictionary(uniqueKeysWithValues: try await form.fields().map { ($0.name, $0.fieldRef) })
+    let beta = try #require(fields["beta"])
+    let reset = try #require(fields["btn-reset"])
+    var box = try #require(model.items(on: page0).first { $0.fieldRef == reset })
+    box.control = .toggle(radio: false, checked: false, exportValue: "Yes", inGroup: nil)
+    #expect(try await form.value(of: beta) == .value(value: "filled-b"))
+    await model.press(box)
+    #expect(model.error?.code == .invalidInput)
+    #expect(try await form.value(of: beta) == .value(value: "default-b"))
+    try await viewer.destroy()
+  }
+
+  /// `action_buttons_form.pdf`'s `btn-reset` box, which resets the form, as
+  /// a text field's box (`disabled` as given), and the `beta` field the
+  /// reset puts back to `default-b`.
+  func resetBoxAsText(disabled: Bool) async throws
+    -> (viewer: PDFViewer, form: FormCapability, model: FormLayerModel, box: FormFillItem, beta: FormFieldRef)
+  {
+    let viewer = try PDFViewer(
+      ViewerConfig(
+        interaction: true, annotation: "", form: FormConfig(validation: .none),
+        actions: .forCurrentTimeZone(openSequence: .off)))
+    try await viewer.start()
+    let document = try await viewer.open(pluginFixture("action_buttons_form"))
+    let form = try await viewer.form(for: document)
+    try await form.refresh()
+    let page0 = try #require(try await viewer.pages(of: document).first).page
+    let model = FormLayerModel(form: form, signature: nil)
+    await model.load(page0)
+    let fields = Dictionary(uniqueKeysWithValues: try await form.fields().map { ($0.name, $0.fieldRef) })
+    let beta = try #require(fields["beta"])
+    let reset = try #require(fields["btn-reset"])
+    var box = try #require(model.items(on: page0).first { $0.fieldRef == reset })
+    box.control = .text(value: "", multiline: false, password: false, maxLength: nil, comb: false)
+    box.disabled = disabled
+    #expect(try await form.value(of: beta) == .value(value: "filled-b"))
+    return (viewer, form, model, box, beta)
+  }
+
+  /// A press on a text field's box runs the widget's action, as a click on
+  /// the web's box does, and writes no value.
+  @Test(arguments: [false, true])
+  func pressingATextBoxRunsItsActionAndWritesNothing(disabled: Bool) async throws {
+    let (viewer, form, model, box, beta) = try await resetBoxAsText(disabled: disabled)
+    await model.press(box)
+    #expect(try await form.value(of: beta) == .value(value: "default-b"))
+    // A value written to the push button would fail and land here.
+    expectNoDifference(model.error, nil)
+    expectNoDifference(model.lastRejection, nil)
+    try await viewer.destroy()
+  }
+
+  /// A press on a choice field's box runs the widget's action too.
+  @Test
+  func pressingAChoiceBoxRunsItsAction() async throws {
+    var (viewer, form, model, box, beta) = try await resetBoxAsText(disabled: false)
+    box.control = .choice(list: false, edit: false, multi: false, options: [], selected: [])
+    await model.press(box)
+    #expect(try await form.value(of: beta) == .value(value: "default-b"))
+    expectNoDifference(model.error, nil)
+    try await viewer.destroy()
+  }
+
+  /// A reload reads the loaded pages one by one; a page unloaded while an
+  /// earlier one is read stays out.
+  @Test
+  func anUnloadDuringAReloadKeepsThePageOut() async throws {
+    let viewer = try PDFViewer(ViewerConfig(interaction: true, form: FormConfig(validation: .none)))
+    try await viewer.start()
+    let document = try await viewer.open(pluginFixture("report"))
+    let form = try await viewer.form(for: document)
+    try await form.refresh()
+    let pages = try await viewer.pages(of: document).prefix(2).map(\.page)
+    for (index, page) in pages.enumerated() {
+      _ = try await form.create(
+        FormCreateFieldInput(
+          family: .text, name: "field\(index)", page: page, bounds: Rect(x: 40, y: 40, width: 90, height: 30)))
+    }
+    let model = FormLayerModel(form: form, signature: nil)
+    for page in pages { await model.load(page) }
+    #expect(pages.allSatisfy { !model.items(on: $0).isEmpty })
+    var unloaded: PageRef?
+    model.widgetsRead = { read in
+      guard unloaded == nil, let other = pages.first(where: { $0 != read }) else { return }
+      unloaded = other
+      model.unload(other)
+    }
+    let item = try #require(model.items(on: pages[0]).first)
+    await model.commitText("Typed", for: item)
+    let gone = try #require(unloaded)
+    expectNoDifference(model.items(on: gone), [])
+    try await viewer.destroy()
+  }
+
+  /// Load, unload, load again while the first read is still out: the first
+  /// read is older, so it must not land over the second.
+  @Test
+  func aReadOlderThanAnUnloadAndReloadIsDropped() async throws {
+    let opened = try await opened()
+    let field = try #require(try await opened.form.fields().first { $0.name == "billing.name" })
+    var reentered = false
+    opened.model.widgetsRead = { page in
+      guard !reentered else { return }
+      reentered = true
+      opened.model.unload(page)
+      _ = try? await opened.form.setValue(.value(value: "Newer"), for: field.fieldRef)
+      await opened.model.load(page)
+    }
+    await opened.model.load(opened.page0)
+    let name = try await item("billing.name", in: opened)
+    guard case let .text(value, _, _, _, _) = name.control else {
+      Issue.record("not a text control")
+      return
+    }
+    expectNoDifference(value, "Newer")
+    try await opened.viewer.destroy()
+  }
+
+
+  /// The field after `name` in `fields`, the document's order, that takes
+  /// the cursor: a text, choice or toggle the user may fill in.
+  static func fillable(after name: String, in fields: [FormField]) -> FormField? {
+    guard let at = fields.firstIndex(where: { $0.name == name }) else { return nil }
+    let families: Set<FormFieldFamily> = [.text, .checkbox, .radio, .combobox, .listbox]
+    return fields[(at + 1)...].first { families.contains($0.family) && !$0.readOnly }
+  }
+
+  /// The item of the widget the cursor is in, on page 0.
+  func focusedItem(in opened: Opened) -> FormFillItem? {
+    opened.model.focusedWidget.flatMap { widget in
+      opened.model.items(on: opened.page0).first { $0.annotationRef == widget }
+    }
+  }
+
+  /// Puts the cursor in "Your full name" as a tap does: the form moves it
+  /// there, and the control tells the form it took it.
+  func focusName(in opened: Opened) async throws -> FormFillItem {
+    let name = try await item("billing.name", in: opened)
+    try await expectObserved({ opened.model.focusedWidget }, equals: name.annotationRef) {
+      #expect(await opened.model.focus(name))
+    }
+    await opened.model.controlFocused(name)
+    return name
+  }
+
+  @Test
+  func focusNextMovesToTheNextFillableField() async throws {
+    let opened = try await opened()
+    await opened.model.load(opened.page0)
+    let next = try #require(Self.fillable(after: "billing.name", in: try await opened.form.fields()))
+    _ = try await focusName(in: opened)
+    try await expectObserved({ focusedItem(in: opened)?.fieldRef }, equals: next.fieldRef) {
+      #expect(await opened.model.focusNext(backward: false))
+    }
+    try await opened.viewer.destroy()
+  }
+
+  @Test
+  func aDisabledFieldRegistersNoTarget() async throws {
+    let opened = try await opened()
+    let fields = try await opened.form.fields()
+    let skipped = try #require(Self.fillable(after: "billing.name", in: fields))
+    _ = try await opened.form.update(skipped.fieldRef, FormFieldPatch(readOnly: true))
+    // Only a text box takes the cursor here.
+    let next = try #require(Self.textField(after: "billing.name", in: try await opened.form.fields()))
+    #expect(next.fieldRef != skipped.fieldRef)
+    await opened.model.load(opened.page0)
+    let disabled = opened.model.items(on: opened.page0).filter { $0.fieldRef == skipped.fieldRef }
+    #expect(!disabled.isEmpty && disabled.allSatisfy(\.disabled))
+    let targets = opened.model.focusTargets
+    #expect(disabled.allSatisfy { $0.annotationRef.map { !targets.contains($0) } ?? true })
+    _ = try await focusName(in: opened)
+    try await expectObserved({ focusedItem(in: opened)?.fieldRef }, equals: next.fieldRef) {
+      #expect(await opened.model.focusNext(backward: false))
+    }
+    try await opened.viewer.destroy()
+  }
+
+  @Test
+  func unloadDropsTheTargets() async throws {
+    let opened = try await opened()
+    await opened.model.load(opened.page0)
+    #expect(!opened.model.focusTargets.isEmpty)
+    let name = try await focusName(in: opened)
+    opened.model.unload(opened.page0)
+    expectNoDifference(opened.model.focusTargets, [])
+    // With no stage to bring a page in, a box with no control lent is out
+    // of the cursor's reach.
+    #expect(!(await opened.model.focusNext(backward: false)))
+    #expect(!(try await opened.form.focus(name.fieldRef)))
+    expectNoDifference(opened.model.focusedWidget, name.annotationRef)
+    try await opened.viewer.destroy()
+  }
+
+
+  /// SwiftUI moves the cursor in two steps: the left editor loses it, then
+  /// the next one opens and takes it. The form drops its cursor on the
+  /// first; that must not close the editor the cursor is going to.
+  @Test
+  func theBoxTheCursorMovesIntoKeepsItWhileTheLeftBoxBlurs() async throws {
+    let opened = try await opened()
+    let observing = try await started(opened)
+    defer { observing.cancel() }
+    await opened.model.load(opened.page0)
+    let name = try await focusName(in: opened)
+    let next = try #require(Self.fillable(after: "billing.name", in: try await opened.form.fields()))
+    try await expectObserved({ focusedItem(in: opened)?.fieldRef }, equals: next.fieldRef) {
+      #expect(await opened.model.focusNext(backward: false))
+    }
+    await opened.model.controlBlurred(name)
+    let deadline = ContinuousClock.now + .seconds(5)
+    while try await opened.form.focusedField() != nil, ContinuousClock.now < deadline {
+      try await Task.sleep(for: .milliseconds(10))
+    }
+    #expect(try await opened.form.focusedField() == nil)
+    // A later event reaches the model after the dropped cursor's.
+    let subscribe = try await item("subscribe", in: opened)
+    let checked = { @MainActor @Sendable () -> Bool? in
+      let box = opened.model.items(on: opened.page0).first { $0.fieldRef == subscribe.fieldRef }
+      guard case let .toggle(_, checked, _, _) = box?.control else { return nil }
+      return checked
+    }
+    try await expectObserved(checked, equals: false) {
+      _ = try await opened.form.setValue(.checked(checked: false), for: subscribe.fieldRef)
+    }
+    expectNoDifference(focusedItem(in: opened)?.fieldRef, next.fieldRef)
+    try await opened.viewer.destroy()
+  }
+
+
+  /// The field after `name` in `fields` whose box holds an editor: a text
+  /// field the user may fill in.
+  static func textField(after name: String, in fields: [FormField]) -> FormField? {
+    guard let at = fields.firstIndex(where: { $0.name == name }) else { return nil }
+    return fields[(at + 1)...].first { $0.family == .text && !$0.readOnly }
+  }
+
+  /// Only a text box's editor takes the cursor on a touch screen: Next from
+  /// `notes` passes over the checkbox, the radios and the choice boxes.
+  @Test
+  func focusNextSkipsTogglesAndChoices() async throws {
+    let opened = try await opened()
+    await opened.model.load(opened.page0)
+    let fields = try await opened.form.fields()
+    let next = try #require(Self.textField(after: "notes", in: fields))
+    let skipped = try #require(Self.fillable(after: "notes", in: fields))
+    #expect(skipped.family != .text)
+    let notes = try await item("notes", in: opened)
+    try await expectObserved({ opened.model.focusedWidget }, equals: notes.annotationRef) {
+      #expect(await opened.model.focus(notes))
+    }
+    await opened.model.controlFocused(notes)
+    try await expectObserved({ focusedItem(in: opened)?.fieldRef }, equals: next.fieldRef) {
+      #expect(await opened.model.focusNext(backward: false))
+    }
+    try await opened.viewer.destroy()
+  }
+
+  /// A toggle's, a choice's, a button's and a signature box's target is
+  /// lent, and declines the cursor.
+  @Test
+  func aBoxWithNoEditorDeclinesTheCursor() async throws {
+    let opened = try await opened()
+    await opened.model.load(opened.page0)
+    for name in ["subscribe", "country", "languages", "submit", "signature"] {
+      let box = try await item(name, in: opened)
+      #expect(box.annotationRef.map(opened.model.focusTargets.contains) == true, "\(name) lent no target")
+      #expect(!(await opened.model.focus(box)), "\(name) took the cursor")
+      #expect(!(try await opened.form.focus(box.fieldRef)), "\(name) took the cursor")
+    }
+    expectNoDifference(opened.model.focusedWidget, nil)
+    try await opened.viewer.destroy()
+  }
+}

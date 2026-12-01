@@ -1,0 +1,695 @@
+package com.embedpdf.models
+
+import com.embedpdf.ActionsConfig
+import com.embedpdf.DocumentInfo
+import com.embedpdf.Fixture
+import com.embedpdf.FormCapability
+import com.embedpdf.FormConfig
+import com.embedpdf.FormCreateFieldInput
+import com.embedpdf.FormField
+import com.embedpdf.FormFieldFamily
+import com.embedpdf.FormFieldFormatDate
+import com.embedpdf.FormFieldPatch
+import com.embedpdf.FormFieldRef
+import com.embedpdf.FormFieldSettingsPatch
+import com.embedpdf.FormFillControlChoice
+import com.embedpdf.FormFillControlText
+import com.embedpdf.FormFillControlToggle
+import com.embedpdf.FormFillItem
+import com.embedpdf.FormLayerMode
+import com.embedpdf.FormSetValueStatus
+import com.embedpdf.FormSettingsPatch
+import com.embedpdf.FormValidation
+import com.embedpdf.FormValueInput
+import com.embedpdf.FormValueInputChecked
+import com.embedpdf.FormValueInputSelectedValues
+import com.embedpdf.FormValueInputValue
+import com.embedpdf.OpenSequence
+import com.embedpdf.PageRef
+import com.embedpdf.PdfException
+import com.embedpdf.PdfViewer
+import com.embedpdf.Rect
+import com.embedpdf.ToolId
+import com.embedpdf.ViewerConfig
+import com.embedpdf.forCurrentTimeZone
+import com.embedpdf.form
+import com.embedpdf.interaction
+import com.embedpdf.started
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+
+class FormLayerModelTest {
+    @get:Rule
+    val main = MainThreadRule()
+
+    private class Opened(
+        val viewer: PdfViewer,
+        val document: DocumentInfo,
+        val form: FormCapability,
+        val model: FormLayerModel,
+        val page0: PageRef,
+    )
+
+    /** `form_fields.pdf` with the form plugin, read, and a model over it. */
+    private suspend fun CoroutineScope.opened(validation: FormValidation = FormValidation.NONE): Opened {
+        val viewer = started(ViewerConfig(interaction = true, form = FormConfig(validation = validation)))
+        val document = viewer.open(Fixture.bytes("form_fields"))
+        val form = viewer.form(document)
+        form.refresh()
+        val page0 = viewer.pages(document).first().page
+        return Opened(viewer, document, form, FormLayerModel(form, null, this), page0)
+    }
+
+    /**
+     * Runs `start()` and waits for its first read: a field setting the test
+     * changed first shows in `settings`.
+     */
+    private suspend fun observing(opened: Opened): Job {
+        opened.form.updateSettings(FormSettingsPatch(fields = FormFieldSettingsPatch(tint = 0.5)))
+        var observing: Job? = null
+        expectObserved({ opened.model.settings.value.tint }, 0.5) { observing = opened.model.start() }
+        return observing!!
+    }
+
+    /** The item of the field named [name] on page 0, as the model holds it now. */
+    private suspend fun item(name: String, opened: Opened): FormFillItem {
+        val field = opened.form.fields().first { it.name == name }
+        return opened.model.items(opened.page0).value.first { it.fieldRef == field.fieldRef }
+    }
+
+    /** Waits up to five seconds for [field]'s value to become [expected]. */
+    private suspend fun expectValue(expected: FormValueInput, field: FormFieldRef, form: FormCapability) {
+        withTimeoutOrNull(5_000) {
+            while (form.value(field) != expected) delay(20)
+        }
+        assertEquals(expected, form.value(field))
+    }
+
+    @Test
+    fun loadsOneItemPerWidgetOnPageZero() = mainTest {
+        val opened = opened()
+        assertTrue(opened.model.items(opened.page0).value.isEmpty())
+        opened.model.load(opened.page0)
+        // A label is the field's alternate name when it has one, and a
+        // radio's adds its own name.
+        assertEquals(
+            listOf(
+                "Your full name", "notes", "subscribe", "colour: Red", "colour: Blue", "country", "languages", "submit",
+                "quantity", "signature", "orphan",
+            ),
+            opened.model.items(opened.page0).value.map { it.label },
+        )
+        opened.viewer.destroy()
+    }
+
+    /**
+     * One flow per page, so a view that collects `items(page)` on each
+     * recomposition keeps its collector rather than starting a new one.
+     */
+    @Test
+    fun itemsGivesOneFlowPerPage() = mainTest {
+        val opened = opened()
+        val flow = opened.model.items(opened.page0)
+        assertSame(flow, opened.model.items(opened.page0))
+        opened.model.load(opened.page0)
+        assertSame(flow, opened.model.items(opened.page0))
+        assertTrue(flow.value.isNotEmpty())
+        opened.model.unload(opened.page0)
+        assertSame(flow, opened.model.items(opened.page0))
+        assertTrue(flow.value.isEmpty())
+        opened.viewer.destroy()
+    }
+
+    @Test
+    fun pressingACheckboxTogglesItOnceEachTime() = mainTest {
+        val opened = opened()
+        opened.model.load(opened.page0)
+        val box = item("subscribe", opened)
+        assertEquals(FormValueInputChecked(true), opened.form.value(box.fieldRef))
+        opened.model.press(box)
+        assertEquals(FormValueInputChecked(false), opened.form.value(box.fieldRef))
+        opened.model.press(item("subscribe", opened))
+        assertEquals(FormValueInputChecked(true), opened.form.value(box.fieldRef))
+        opened.viewer.destroy()
+    }
+
+    @Test
+    fun pressingARadioSelectsItsExportValue() = mainTest {
+        val opened = opened()
+        opened.model.load(opened.page0)
+        val field = opened.form.fields().first { it.name == "colour" }
+        fun radio(blue: Boolean): FormFillItem = opened.model.items(opened.page0).value.first {
+            val control = it.control
+            it.fieldRef == field.fieldRef && control is FormFillControlToggle && control.radio &&
+                (control.exportValue == "Blue") == blue
+        }
+        val other = radio(blue = false)
+        opened.model.press(other)
+        assertEquals(FormValueInputValue((other.control as FormFillControlToggle).exportValue), opened.form.value(field.fieldRef))
+        opened.model.press(radio(blue = true))
+        assertEquals(FormValueInputValue("Blue"), opened.form.value(field.fieldRef))
+        opened.viewer.destroy()
+    }
+
+    @Test
+    fun commitTextWritesAndEmptyClears() = mainTest {
+        val opened = opened()
+        opened.model.load(opened.page0)
+        val name = item("billing.name", opened)
+        opened.model.commitText("ACME", name)
+        assertEquals(FormValueInputValue("ACME"), opened.form.value(name.fieldRef))
+        opened.model.commitText("", item("billing.name", opened))
+        // The form reads a cleared text back as an empty one.
+        assertEquals(FormValueInputValue(""), opened.form.value(name.fieldRef))
+        assertTrue(item("billing.name", opened).empty)
+        assertNull(opened.model.lastRejection.value)
+        opened.viewer.destroy()
+    }
+
+    @Test
+    fun selectWritesComboAndList() = mainTest {
+        val opened = opened()
+        opened.model.load(opened.page0)
+        val country = item("country", opened)
+        opened.model.select(listOf("DE"), country)
+        assertEquals(FormValueInputValue("DE"), opened.form.value(country.fieldRef))
+        val languages = item("languages", opened)
+        opened.model.select(listOf("fr", "ja"), languages)
+        assertEquals(FormValueInputSelectedValues(listOf("fr", "ja")), opened.form.value(languages.fieldRef))
+        opened.viewer.destroy()
+    }
+
+    /**
+     * No form setting turns the layer to `SHOW`; the active tool does: one
+     * that doesn't enable `form-fill`, as the built-in zoom tool.
+     */
+    @Test
+    fun showModeIgnoresPress() = mainTest {
+        val opened = opened()
+        opened.viewer.interaction(opened.document).activateTool(ToolId.ZOOM)
+        assertEquals(FormLayerMode.SHOW, opened.form.layerMode())
+        val observing = observing(opened)
+        assertEquals(FormLayerMode.SHOW, opened.model.mode.value)
+        opened.model.load(opened.page0)
+        val box = item("subscribe", opened)
+        opened.model.press(box)
+        assertEquals(FormValueInputChecked(true), opened.form.value(box.fieldRef))
+        observing.cancel()
+        opened.viewer.destroy()
+    }
+
+    /** The mode follows a tool switch, which sends no form event. */
+    @Test
+    fun modeFollowsTheActiveTool() = mainTest {
+        val opened = opened()
+        val observing = observing(opened)
+        assertEquals(FormLayerMode.FILL, opened.model.mode.value)
+        expectObserved(opened.model.mode, FormLayerMode.SHOW) {
+            opened.viewer.interaction(opened.document).activateTool(ToolId.ZOOM)
+        }
+        observing.cancel()
+        opened.viewer.destroy()
+    }
+
+    /**
+     * `form_fields.pdf` has no scripts, and `MaxLen` is no check the form
+     * runs: a date format given to `billing.name` is, under `SCRIPTS`.
+     */
+    @Test
+    fun rejectedWritePublishesLastRejection() = mainTest {
+        val opened = opened(validation = FormValidation.SCRIPTS)
+        val field = opened.form.fields().first { it.name == "billing.name" }
+        opened.form.update(field.fieldRef, FormFieldPatch(format = FormFieldFormatDate("yyyy-mm-dd")))
+        opened.model.load(opened.page0)
+        val name = item("billing.name", opened)
+        opened.model.commitText("not a date", name)
+        assertEquals(FormSetValueStatus.REJECTED, opened.model.lastRejection.value?.status)
+        assertNull(opened.model.committedText(name))
+        assertEquals(FormValueInputValue("Ada Lovelace"), opened.form.value(field.fieldRef))
+        opened.model.commitText("2026-12-01", item("billing.name", opened))
+        assertNull(opened.model.lastRejection.value)
+        opened.viewer.destroy()
+    }
+
+    @Test
+    fun itemsRefreshAfterAnExternalSetValue() = mainTest {
+        val opened = opened()
+        opened.model.load(opened.page0)
+        val notes = item("notes", opened)
+        assertTrue(notes.empty)
+        val observing = observing(opened)
+        expectObserved({ opened.model.items(opened.page0).value.first { it.fieldRef == notes.fieldRef }.empty }, false) {
+            opened.form.setValue(FormValueInputValue("From elsewhere"), notes.fieldRef)
+        }
+        observing.cancel()
+        opened.viewer.destroy()
+    }
+
+    @Test
+    fun unloadCommitsPendingDraft() = mainTest {
+        val opened = opened()
+        opened.model.load(opened.page0)
+        val name = item("billing.name", opened)
+        opened.model.setDraft("Drafted", name)
+        assertEquals("Drafted", opened.model.draft(name))
+        assertEquals(mapOf(FormWidgetKey(name) to "Drafted"), opened.model.drafts.value)
+        opened.model.unload(opened.page0)
+        assertTrue(opened.model.items(opened.page0).value.isEmpty())
+        assertNull(opened.model.draft(name))
+        expectValue(FormValueInputValue("Drafted"), name.fieldRef, opened.form)
+        opened.viewer.destroy()
+    }
+
+    @Test
+    fun pageRenderedClearsCommittedText() = mainTest {
+        val opened = opened()
+        opened.model.load(opened.page0)
+        val name = item("billing.name", opened)
+        opened.model.setDraft("ACME", name)
+        opened.model.commitText("ACME", name)
+        assertNull(opened.model.draft(name))
+        assertEquals("ACME", opened.model.committedText(name))
+        assertEquals(mapOf(FormWidgetKey(name) to "ACME"), opened.model.committedTexts.value)
+        opened.model.pageRendered(opened.page0)
+        assertNull(opened.model.committedText(name))
+        opened.viewer.destroy()
+    }
+
+    /** The mode keeps new input out, not a draft typed before it changed. */
+    @Test
+    fun unloadCommitsPendingDraftOutsideFill() = mainTest {
+        val opened = opened()
+        opened.model.load(opened.page0)
+        val name = item("billing.name", opened)
+        opened.model.setDraft("Drafted", name)
+        opened.viewer.interaction(opened.document).activateTool(ToolId.ZOOM)
+        val observing = observing(opened)
+        assertEquals(FormLayerMode.SHOW, opened.model.mode.value)
+        opened.model.unload(opened.page0)
+        expectValue(FormValueInputValue("Drafted"), name.fieldRef, opened.form)
+        observing.cancel()
+        opened.viewer.destroy()
+    }
+
+    /**
+     * An editor that closes because a tool was picked mid-edit: the zoom
+     * tool turns the layer to `SHOW`, and the text typed before still lands.
+     * New text does not.
+     */
+    @Test
+    fun commitDraftWritesTheDraftOutsideFill() = mainTest {
+        val opened = opened()
+        opened.model.load(opened.page0)
+        val name = item("billing.name", opened)
+        opened.model.setDraft("Drafted", name)
+        opened.viewer.interaction(opened.document).activateTool(ToolId.ZOOM)
+        val observing = observing(opened)
+        assertEquals(FormLayerMode.SHOW, opened.model.mode.value)
+        opened.model.commitDraft(name)
+        assertEquals(FormValueInputValue("Drafted"), opened.form.value(name.fieldRef))
+        assertNull(opened.model.draft(name))
+        opened.model.commitText("Typed after", item("billing.name", opened))
+        assertEquals(FormValueInputValue("Drafted"), opened.form.value(name.fieldRef))
+        observing.cancel()
+        opened.viewer.destroy()
+    }
+
+    @Test
+    fun commitDraftsWritesEveryDraftBeforeItReturns() = mainTest {
+        val opened = opened()
+        opened.model.load(opened.page0)
+        val name = item("billing.name", opened)
+        val notes = item("notes", opened)
+        opened.model.setDraft("Drafted", name)
+        opened.model.setDraft("Noted", notes)
+        opened.viewer.interaction(opened.document).activateTool(ToolId.ZOOM)
+        val observing = observing(opened)
+        opened.model.commitDrafts()
+        assertEquals(FormValueInputValue("Drafted"), opened.form.value(name.fieldRef))
+        assertEquals(FormValueInputValue("Noted"), opened.form.value(notes.fieldRef))
+        assertNull(opened.model.draft(name))
+        assertNull(opened.model.error.value)
+        observing.cancel()
+        opened.viewer.destroy()
+    }
+
+    /** An unload commits in a coroutine of its own; [FormLayerModel.commitDrafts] returns after that write too. */
+    @Test
+    fun commitDraftsWaitsForAnUnloadsCommit() = mainTest {
+        val opened = opened()
+        opened.model.load(opened.page0)
+        val name = item("billing.name", opened)
+        opened.model.setDraft("Drafted", name)
+        opened.model.unload(opened.page0)
+        opened.model.commitDrafts()
+        assertEquals(FormValueInputValue("Drafted"), opened.form.value(name.fieldRef))
+        opened.viewer.destroy()
+    }
+
+    /**
+     * No invalidation follows a write that changes nothing, so the page is
+     * not drawn again and a held text would hide the box's tint for good.
+     */
+    @Test
+    fun anUnchangedCommitHoldsNoText() = mainTest {
+        val opened = opened()
+        opened.model.load(opened.page0)
+        val name = item("billing.name", opened)
+        assertEquals(FormValueInputValue("Ada Lovelace"), opened.form.value(name.fieldRef))
+        opened.model.commitText("Ada Lovelace", name)
+        assertNull(opened.model.committedText(name))
+        assertNull(opened.model.error.value)
+        opened.viewer.destroy()
+    }
+
+    @Test
+    fun aFailedCommitPublishesTheErrorAndKeepsTheDraft() = mainTest {
+        val opened = opened()
+        opened.model.load(opened.page0)
+        val name = item("billing.name", opened)
+        opened.model.setDraft("ACME", name)
+        opened.viewer.destroy()
+        opened.model.commitText("ACME", name)
+        assertEquals(PdfException.Code.INSTANCE_CLOSED, opened.model.error.value?.code)
+        assertEquals("ACME", opened.model.draft(name))
+        assertNull(opened.model.committedText(name))
+    }
+
+    private class ResetBox(
+        val viewer: PdfViewer,
+        val form: FormCapability,
+        val model: FormLayerModel,
+        val box: FormFillItem,
+        val beta: FormFieldRef,
+    )
+
+    /**
+     * `action_buttons_form.pdf`'s `btn-reset` box, which resets every field
+     * but `alpha` and `log` (its `/Flags 1` excludes the fields it names),
+     * and the `beta` field the reset puts back to `default-b`.
+     */
+    private suspend fun CoroutineScope.resetBox(): ResetBox {
+        val viewer = started(
+            ViewerConfig(
+                interaction = true,
+                annotation = "",
+                form = FormConfig(validation = FormValidation.NONE),
+                actions = ActionsConfig.forCurrentTimeZone(openSequence = OpenSequence.OFF),
+            ),
+        )
+        val document = viewer.open(Fixture.bytes("action_buttons_form"))
+        val form = viewer.form(document)
+        form.refresh()
+        val page0 = viewer.pages(document).first().page
+        val model = FormLayerModel(form, null, this)
+        model.load(page0)
+        val fields = form.fields().associate { it.name to it.fieldRef }
+        val beta = fields.getValue("beta")
+        val reset = fields.getValue("btn-reset")
+        val box = model.items(page0).value.first { it.fieldRef == reset }
+        assertEquals(FormValueInputValue("filled-b"), form.value(beta))
+        return ResetBox(viewer, form, model, box, beta)
+    }
+
+    /**
+     * Given a checkbox's control, the reset button's press writes a checkbox
+     * value the button can't take, and its action must still run.
+     */
+    @Test
+    fun aTogglesActionRunsAfterAFailedWrite() = mainTest {
+        val reset = resetBox()
+        val box = reset.box.copy(control = FormFillControlToggle(radio = false, checked = false, exportValue = "Yes", inGroup = null))
+        reset.model.press(box)
+        assertEquals(PdfException.Code.INVALID_INPUT, reset.model.error.value?.code)
+        assertEquals(FormValueInputValue("default-b"), reset.form.value(reset.beta))
+        reset.viewer.destroy()
+    }
+
+    /**
+     * A press on a text field's box runs the widget's action, as a click on
+     * the web's box does, and writes no value, disabled or not.
+     */
+    @Test
+    fun pressingATextBoxRunsItsActionAndWritesNothing() = mainTest {
+        for (disabled in listOf(false, true)) {
+            val reset = resetBox()
+            val box = reset.box.copy(
+                control = FormFillControlText(value = "", multiline = false, password = false, maxLength = null, comb = false),
+                disabled = disabled,
+            )
+            reset.model.press(box)
+            assertEquals("disabled=$disabled", FormValueInputValue("default-b"), reset.form.value(reset.beta))
+            // A value written to the push button would fail and land here.
+            assertNull("disabled=$disabled", reset.model.error.value)
+            assertNull("disabled=$disabled", reset.model.lastRejection.value)
+            reset.viewer.destroy()
+        }
+    }
+
+    /** A press on a choice field's box runs the widget's action too. */
+    @Test
+    fun pressingAChoiceBoxRunsItsAction() = mainTest {
+        val reset = resetBox()
+        val box = reset.box.copy(
+            control = FormFillControlChoice(list = false, edit = false, multi = false, options = emptyList(), selected = emptyList()),
+        )
+        reset.model.press(box)
+        assertEquals(FormValueInputValue("default-b"), reset.form.value(reset.beta))
+        assertNull(reset.model.error.value)
+        reset.viewer.destroy()
+    }
+
+    /**
+     * A reload reads the loaded pages one by one; a page unloaded while an
+     * earlier one is read stays out.
+     */
+    @Test
+    fun anUnloadDuringAReloadKeepsThePageOut() = mainTest {
+        val viewer = started(ViewerConfig(interaction = true, form = FormConfig(validation = FormValidation.NONE)))
+        val document = viewer.open(Fixture.bytes("report"))
+        val form = viewer.form(document)
+        form.refresh()
+        val pages = viewer.pages(document).take(2).map { it.page }
+        pages.forEachIndexed { index, page ->
+            form.create(
+                FormCreateFieldInput(
+                    family = FormFieldFamily.TEXT,
+                    name = "field$index",
+                    page = page,
+                    bounds = Rect(x = 40.0, y = 40.0, width = 90.0, height = 30.0),
+                ),
+            )
+        }
+        val model = FormLayerModel(form, null, this)
+        for (page in pages) model.load(page)
+        assertTrue(pages.all { model.items(it).value.isNotEmpty() })
+        var unloaded: PageRef? = null
+        model.widgetsRead = { read ->
+            val other = pages.firstOrNull { it != read }
+            if (unloaded == null && other != null) {
+                unloaded = other
+                model.unload(other)
+            }
+        }
+        val item = model.items(pages[0]).value.first()
+        model.commitText("Typed", item)
+        val gone = unloaded
+        assertNotNull(gone)
+        assertEquals(emptyList<FormFillItem>(), model.items(gone!!).value)
+        viewer.destroy()
+    }
+
+    /**
+     * Load, unload, load again while the first read is still out: the first
+     * read is older, so it must not land over the second.
+     */
+    @Test
+    fun aReadOlderThanAnUnloadAndReloadIsDropped() = mainTest {
+        val opened = opened()
+        val field = opened.form.fields().first { it.name == "billing.name" }
+        var reentered = false
+        opened.model.widgetsRead = { page ->
+            if (!reentered) {
+                reentered = true
+                opened.model.unload(page)
+                opened.form.setValue(FormValueInputValue("Newer"), field.fieldRef)
+                opened.model.load(page)
+            }
+        }
+        opened.model.load(opened.page0)
+        val control = item("billing.name", opened).control
+        assertTrue("not a text control: $control", control is FormFillControlText)
+        assertEquals("Newer", (control as FormFillControlText).value)
+        opened.viewer.destroy()
+    }
+
+
+    /**
+     * The field after [name] in [fields], the document's order, that takes
+     * the cursor: a text, choice or toggle the user may fill in.
+     */
+    private fun fillableAfter(name: String, fields: List<FormField>): FormField? {
+        val at = fields.indexOfFirst { it.name == name }
+        if (at < 0) return null
+        val families = setOf(
+            FormFieldFamily.TEXT, FormFieldFamily.CHECKBOX, FormFieldFamily.RADIO, FormFieldFamily.COMBOBOX,
+            FormFieldFamily.LISTBOX,
+        )
+        return fields.drop(at + 1).firstOrNull { it.family in families && !it.readOnly }
+    }
+
+    /** The item of the widget the cursor is in, on page 0. */
+    private fun focusedItem(opened: Opened): FormFillItem? {
+        val widget = opened.model.focusedWidget.value ?: return null
+        return opened.model.items(opened.page0).value.firstOrNull { it.annotationRef == widget }
+    }
+
+    /**
+     * Puts the cursor in "Your full name" as a tap does: the form moves it
+     * there, and the control tells the form it took it.
+     */
+    private suspend fun focusName(opened: Opened): FormFillItem {
+        val name = item("billing.name", opened)
+        expectObserved(opened.model.focusedWidget, name.annotationRef) {
+            assertTrue(opened.model.focus(name))
+        }
+        opened.model.controlFocused(name)
+        return name
+    }
+
+    @Test
+    fun focusNextMovesToTheNextFillableField() = mainTest {
+        val opened = opened()
+        opened.model.load(opened.page0)
+        val next = requireNotNull(fillableAfter("billing.name", opened.form.fields()))
+        focusName(opened)
+        expectObserved({ focusedItem(opened)?.fieldRef }, next.fieldRef) {
+            assertTrue(opened.model.focusNext(backward = false))
+        }
+        opened.viewer.destroy()
+    }
+
+    @Test
+    fun aDisabledFieldRegistersNoTarget() = mainTest {
+        val opened = opened()
+        val skipped = requireNotNull(fillableAfter("billing.name", opened.form.fields()))
+        opened.form.update(skipped.fieldRef, FormFieldPatch(readOnly = true))
+        // Only a text box takes the cursor here.
+        val next = requireNotNull(textFieldAfter("billing.name", opened.form.fields()))
+        assertNotEquals(skipped.fieldRef, next.fieldRef)
+        opened.model.load(opened.page0)
+        val items = opened.model.items(opened.page0).value
+        val disabled = items.filter { it.fieldRef == skipped.fieldRef }
+        assertTrue(disabled.isNotEmpty() && disabled.all { it.disabled })
+        val targets = opened.model.focusTargets
+        assertTrue(disabled.none { it.annotationRef in targets })
+        focusName(opened)
+        expectObserved({ focusedItem(opened)?.fieldRef }, next.fieldRef) {
+            assertTrue(opened.model.focusNext(backward = false))
+        }
+        opened.viewer.destroy()
+    }
+
+    @Test
+    fun unloadDropsTheTargets() = mainTest {
+        val opened = opened()
+        opened.model.load(opened.page0)
+        assertTrue(opened.model.focusTargets.isNotEmpty())
+        val name = focusName(opened)
+        opened.model.unload(opened.page0)
+        assertEquals(emptySet<Any>(), opened.model.focusTargets)
+        // With no stage to bring a page in, a box with no control lent is
+        // out of the cursor's reach.
+        assertFalse(opened.model.focusNext(backward = false))
+        assertFalse(opened.form.focus(name.fieldRef))
+        assertEquals(name.annotationRef, opened.model.focusedWidget.value)
+        opened.viewer.destroy()
+    }
+
+    /**
+     * The view moves the cursor in two steps: the left editor loses it, then
+     * the next one opens and takes it. The form drops its cursor on the
+     * first; that must not close the editor the cursor is going to.
+     */
+    @Test
+    fun theBoxTheCursorMovesIntoKeepsItWhileTheLeftBoxBlurs() = mainTest {
+        val opened = opened()
+        observing(opened)
+        opened.model.load(opened.page0)
+        val name = focusName(opened)
+        val next = requireNotNull(fillableAfter("billing.name", opened.form.fields()))
+        expectObserved({ focusedItem(opened)?.fieldRef }, next.fieldRef) {
+            assertTrue(opened.model.focusNext(backward = false))
+        }
+        opened.model.controlBlurred(name)
+        expectObserved({ opened.form.focusedField() }, null)
+        // A later event reaches the model after the dropped cursor's.
+        val subscribe = item("subscribe", opened)
+        val checked = {
+            (opened.model.items(opened.page0).value.first { it.fieldRef == subscribe.fieldRef }.control as? FormFillControlToggle)?.checked
+        }
+        expectObserved({ checked() }, false) {
+            opened.form.setValue(FormValueInputChecked(false), subscribe.fieldRef)
+        }
+        assertEquals(next.fieldRef, focusedItem(opened)?.fieldRef)
+        opened.viewer.destroy()
+    }
+
+
+    /** The field after [name] in [fields] whose box holds an editor: a text field the user may fill in. */
+    private fun textFieldAfter(name: String, fields: List<FormField>): FormField? {
+        val at = fields.indexOfFirst { it.name == name }
+        if (at < 0) return null
+        return fields.drop(at + 1).firstOrNull { it.family == FormFieldFamily.TEXT && !it.readOnly }
+    }
+
+    /**
+     * Only a text box's editor takes the cursor on a touch screen: Next from
+     * `notes` passes over the checkbox, the radios, the choice boxes and the
+     * button.
+     */
+    @Test
+    fun focusNextSkipsTogglesAndChoices() = mainTest {
+        val opened = opened()
+        opened.model.load(opened.page0)
+        val fields = opened.form.fields()
+        val next = requireNotNull(textFieldAfter("notes", fields))
+        val skipped = requireNotNull(fillableAfter("notes", fields))
+        assertNotEquals(FormFieldFamily.TEXT, skipped.family)
+        val notes = item("notes", opened)
+        expectObserved(opened.model.focusedWidget, notes.annotationRef) {
+            assertTrue(opened.model.focus(notes))
+        }
+        opened.model.controlFocused(notes)
+        expectObserved({ focusedItem(opened)?.fieldRef }, next.fieldRef) {
+            assertTrue(opened.model.focusNext(backward = false))
+        }
+        opened.viewer.destroy()
+    }
+
+    /** A toggle's, a choice's, a button's and a signature box's target is lent, and declines the cursor. */
+    @Test
+    fun aBoxWithNoEditorDeclinesTheCursor() = mainTest {
+        val opened = opened()
+        opened.model.load(opened.page0)
+        for (name in listOf("subscribe", "country", "languages", "submit", "signature")) {
+            val box = item(name, opened)
+            assertTrue("$name lent no target", box.annotationRef in opened.model.focusTargets)
+            assertFalse("$name took the cursor", opened.model.focus(box))
+            assertFalse("$name took the cursor", opened.form.focus(box.fieldRef))
+        }
+        assertNull(opened.model.focusedWidget.value)
+        opened.viewer.destroy()
+    }
+}

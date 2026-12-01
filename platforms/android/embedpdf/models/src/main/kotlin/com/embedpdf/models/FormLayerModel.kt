@@ -1,0 +1,689 @@
+package com.embedpdf.models
+
+import com.embedpdf.FormCapability
+import com.embedpdf.FormEvent
+import com.embedpdf.FormEventDesignGroupChanged
+import com.embedpdf.FormEventFieldCreated
+import com.embedpdf.FormEventFieldDeleted
+import com.embedpdf.FormEventFieldUpdated
+import com.embedpdf.FormEventFocusChanged
+import com.embedpdf.FormEventGroupsChanged
+import com.embedpdf.FormEventResynced
+import com.embedpdf.FormEventValidationRejected
+import com.embedpdf.FormEventValueChanged
+import com.embedpdf.FormFieldRef
+import com.embedpdf.FormFieldSettings
+import com.embedpdf.FormFillControlButton
+import com.embedpdf.FormFillControlChoice
+import com.embedpdf.FormFillControlImage
+import com.embedpdf.FormFillControlSignature
+import com.embedpdf.FormFillControlText
+import com.embedpdf.FormFillControlToggle
+import com.embedpdf.FormFillItem
+import com.embedpdf.FormFocusNextOptions
+import com.embedpdf.FormFocusOptions
+import com.embedpdf.FormFocusTarget
+import com.embedpdf.FormLayerMode
+import com.embedpdf.FormSetValueResult
+import com.embedpdf.FormSetValueStatus
+import com.embedpdf.FormValueInput
+import com.embedpdf.FormValueInputChecked
+import com.embedpdf.FormValueInputSelectedValues
+import com.embedpdf.FormValueInputValue
+import com.embedpdf.FormWidgetEvent
+import com.embedpdf.AnnotationRef
+import com.embedpdf.PageRef
+import com.embedpdf.PdfException
+import com.embedpdf.Registration
+import com.embedpdf.SignatureCapability
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.joinAll
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.util.concurrent.atomic.AtomicReference
+import kotlin.coroutines.cancellation.CancellationException
+
+/**
+ * An observable model of a document's form layer: the widgets a native
+ * overlay draws on each page it has loaded, and the writes its controls make.
+ *
+ * [items] holds the widgets of each page [load] read, until [unload]. A write
+ * reads every loaded page again once it lands, so a control that reads its
+ * item right after shows the new value. While [start]'s observation runs, a
+ * confirmed change made elsewhere reads them again too, and [mode],
+ * [settings] and [focusedWidget] follow the form and the active tool.
+ *
+ * While [mode] is `SHOW` or `DESIGN`, [press], [commitText] and [select] do
+ * nothing: the fields take no input then. [mode] is `FILL` until [start]
+ * first reads it.
+ *
+ * A text control types into a draft ([setDraft]) and commits it with
+ * [commitText]. The committed text stays in [committedText] until the page
+ * image shows it, which the view tells with [pageRendered], so the control
+ * can keep drawing it in the meantime. [commitDraft], [commitDrafts] and
+ * unloading a page commit pending drafts whatever [mode] is by then: the
+ * mode keeps new input out, not text already typed. Those commits run in
+ * [scope] and finish even when it is cancelled. A commit that fails puts its
+ * text back as the widget's draft.
+ *
+ * The model lends the form a cursor target for each loaded widget that isn't
+ * `disabled`, so [focus] and [focusNext] move the cursor: the form asks the
+ * target, and the model publishes the widget as [focusedWidget]. Only a text
+ * box takes the cursor, and only while [mode] is `FILL`: every other box's
+ * target (a toggle, a choice, a button, a signature or image box) declines
+ * it, so focus, Tab and [focusNext] pass over them. On a touch screen only a
+ * text box's editor holds the keyboard; any other box taking the cursor
+ * would close the keyboard with nothing shown where the cursor went. A
+ * page's targets go with its [unload], and every target goes when [start]'s
+ * observation ends. The view tells the form where the cursor is with
+ * [controlFocused] and [controlBlurred], so the next move starts from there.
+ *
+ * A failed read leaves the model as it was. A failed write leaves it as it
+ * was too, and lands in [error]; a cancelled read or write is expected
+ * whenever a view goes away, and lands nowhere.
+ *
+ * The state lives on the main thread: every suspending call switches to
+ * `Dispatchers.Main.immediate` itself. Call [items], [unload], [setDraft],
+ * [draft], [committedText] and [pageRendered] on the main thread.
+ */
+public class FormLayerModel(
+    private val form: FormCapability,
+    private val signature: SignatureCapability?,
+    /** Where [start] observes and where pending drafts commit. */
+    private val scope: CoroutineScope,
+) {
+    private val _mode = MutableStateFlow(FormLayerMode.FILL)
+    private val _settings = MutableStateFlow(DEFAULT_SETTINGS)
+    private val _focusedWidget = MutableStateFlow<AnnotationRef?>(null)
+    private val _lastRejection = MutableStateFlow<FormSetValueResult?>(null)
+    private val _error = MutableStateFlow<PdfException?>(null)
+    private val _drafts = MutableStateFlow<Map<FormWidgetKey, String>>(emptyMap())
+    private val _committedTexts = MutableStateFlow<Map<FormWidgetKey, String>>(emptyMap())
+
+    public val mode: StateFlow<FormLayerMode> = _mode.asStateFlow()
+    public val settings: StateFlow<FormFieldSettings> = _settings.asStateFlow()
+    public val focusedWidget: StateFlow<AnnotationRef?> = _focusedWidget.asStateFlow()
+
+    /** The latest write the form's validation refused; a write it takes clears it. */
+    public val lastRejection: StateFlow<FormSetValueResult?> = _lastRejection.asStateFlow()
+
+    /**
+     * The latest write that failed, cancellation aside: a value, a widget's
+     * action or a signature target. A value the form takes clears it.
+     */
+    public val error: StateFlow<PdfException?> = _error.asStateFlow()
+
+    /** The text typed into each widget and not yet committed. */
+    public val drafts: StateFlow<Map<FormWidgetKey, String>> = _drafts.asStateFlow()
+
+    /** The text [commitText] wrote to each widget that its page image may not show yet. */
+    public val committedTexts: StateFlow<Map<FormWidgetKey, String>> = _committedTexts.asStateFlow()
+
+    /** The widgets of each loaded page, by page. A page's key is there once a read of it lands. */
+    private val itemsByPage = LinkedHashMap<PageRef, List<FormFillItem>>()
+    private val itemFlows = HashMap<PageRef, MutableStateFlow<List<FormFillItem>>>()
+
+    /** [items]' read-only view of each page's flow, made once so a view collects the same flow each time. */
+    private val readOnlyItemFlows = HashMap<PageRef, StateFlow<List<FormFillItem>>>()
+
+    /** The page of each text in [committedTexts]. */
+    private val committedPages = HashMap<FormWidgetKey, PageRef>()
+
+    /**
+     * The number of each page's latest read, removed by its unload, so an
+     * older read never overwrites a newer one or brings back an unloaded page.
+     */
+    private val pageReads = HashMap<PageRef, Long>()
+
+    /**
+     * Numbers every page read; never reset, so a page loaded again after an
+     * unload never takes the number of a read still in flight.
+     */
+    private var reads = 0L
+
+    /**
+     * Runs after each read of a page's widgets and before it is applied or
+     * dropped. Tests unload pages here.
+     */
+    internal var widgetsRead: (suspend (PageRef) -> Unit)? = null
+    private var observation = 0L
+
+    /** The cursor target lent for each loaded widget that isn't disabled. */
+    private val targets = HashMap<AnnotationRef, Registration>()
+
+    /** The commits [startCommit] started that may not have landed. */
+    private val commits = ArrayList<Job>()
+
+    /** Widgets whose target is being lent, so a second sync lends none. */
+    private val lending = HashSet<AnnotationRef>()
+
+    /**
+     * The text box the form moved the cursor into, until the form says the
+     * cursor is in a box: its editor takes the cursor only once it opens.
+     */
+    private var awaitedCursor: AnnotationRef? = null
+
+    /** The widgets whose box takes the cursor now, as the kernel thread reads them: text boxes only. */
+    private val cursorBoxes = AtomicReference<Set<AnnotationRef>>(emptySet())
+
+    /** The widgets the model has lent the form a cursor target for. */
+    internal val focusTargets: Set<AnnotationRef> get() = targets.keys.toSet()
+
+    /**
+     * One item per widget on [page], empty until [load] has read it and again
+     * after [unload]. Each call for a page returns the same flow.
+     */
+    public fun items(page: PageRef): StateFlow<List<FormFillItem>> =
+        readOnlyItemFlows.getOrPut(page) { itemFlow(page).asStateFlow() }
+
+    /** Reads [page]'s widgets once the form has read the page. */
+    public suspend fun load(page: PageRef): Unit = onMain {
+        val read = nextRead(page)
+        val items = try {
+            form.ensureLoaded(page)
+            form.widgets(page)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // A failed read keeps what the page showed; a cancelled one
+            // belongs to a view that went away.
+            return@onMain
+        }
+        widgetsRead?.invoke(page)
+        if (pageReads[page] != read || !currentCoroutineContext().isActive) return@onMain
+        apply(page, items)
+        syncTargets()
+    }
+
+    /** Drops [page]'s widgets, committing any draft typed on it first, in any [mode]. */
+    public fun unload(page: PageRef) {
+        val items = itemsByPage[page].orEmpty()
+        val drafts = _drafts.value
+        for (item in items) {
+            val text = drafts[FormWidgetKey(item)] ?: continue
+            startCommit(text, item)
+        }
+        val keys = items.map(::FormWidgetKey).toSet()
+        _drafts.value = drafts - keys
+        dropCommitted(keys)
+        if (items.any { it.annotationRef != null && it.annotationRef == awaitedCursor }) awaitedCursor = null
+        pageReads.remove(page)
+        itemsByPage.remove(page)
+        itemFlows[page]?.value = emptyList()
+        releaseUnwantedTargets()
+    }
+
+    /**
+     * A tap on a widget. A checkbox or radio takes its new value, then its
+     * action runs (`activate` runs the action only), whether the value took
+     * or not, as the web's `pressToggle` does; a disabled one only runs the
+     * action. A button, a text field's box and a choice field's box run
+     * their action and write no value, disabled or not, as a click on the
+     * web's box does. A signature or image box becomes the target of the
+     * next picked mark or picture.
+     */
+    public suspend fun press(item: FormFillItem): Unit = onMain {
+        if (_mode.value != FormLayerMode.FILL) return@onMain
+        when (val control = item.control) {
+            is FormFillControlToggle -> {
+                if (!item.disabled) {
+                    val value = if (control.radio) FormValueInputValue(control.exportValue) else FormValueInputChecked(!control.checked)
+                    write(value, item)
+                }
+                activate(item)
+            }
+            is FormFillControlButton, is FormFillControlText, is FormFillControlChoice -> activate(item)
+            is FormFillControlSignature, is FormFillControlImage -> attempt { signature?.setTarget(item.fieldRef) }
+        }
+    }
+
+    /**
+     * Writes a text field's value; an empty text clears it. Clears the
+     * widget's draft, and holds the text in [committedText] until the page is
+     * drawn again, unless the form refused it or it changed nothing. A write
+     * that fails puts the text back as the draft.
+     */
+    public suspend fun commitText(text: String, item: FormFillItem): Unit = onMain {
+        if (_mode.value != FormLayerMode.FILL) return@onMain
+        commit(text, item)
+    }
+
+    /** [commitText] in any mode, for drafts typed before it changed. Runs on the main thread. */
+    private suspend fun commit(text: String, item: FormFillItem) {
+        val key = FormWidgetKey(item)
+        _drafts.value = _drafts.value - key
+        // Held before the write, since the page can be drawn again before
+        // the write returns; dropped again when the write fails or is refused.
+        val page = pageOf(key)
+        if (page != null) {
+            committedPages[key] = page
+            _committedTexts.value = _committedTexts.value + (key to text)
+        } else {
+            dropCommitted(setOf(key))
+        }
+        var status: FormSetValueStatus? = null
+        try {
+            status = write(FormValueInputValue(text.ifEmpty { null }), item)
+        } finally {
+            // A cancelled write lands here too, and keeps its text as a draft.
+            val held = page != null && _committedTexts.value[key] == text && committedPages[key] == page
+            // An unchanged value is not drawn again, so nothing would drop the hold.
+            if (status != FormSetValueStatus.APPLIED && held) dropCommitted(setOf(key))
+            if (status == null && key !in _drafts.value) _drafts.value = _drafts.value + (key to text)
+        }
+    }
+
+    /**
+     * Writes [item]'s draft, if it has one, in any [mode]: the mode keeps new
+     * input out, not text already typed. An editor that closes calls this,
+     * even when it closes because a tool was picked mid-edit.
+     */
+    public suspend fun commitDraft(item: FormFillItem): Unit = onMain {
+        val text = _drafts.value[FormWidgetKey(item)] ?: return@onMain
+        startCommit(text, item).join()
+    }
+
+    /**
+     * Writes every draft typed on a loaded page, in any [mode], and returns
+     * once those writes have landed, along with any an [unload] started.
+     * Call it before saving or exporting the document, so text still in an
+     * open editor is in the file.
+     */
+    public suspend fun commitDrafts(): Unit = onMain {
+        val drafts = _drafts.value
+        for (item in itemsByPage.values.flatten()) {
+            val text = drafts[FormWidgetKey(item)] ?: continue
+            startCommit(text, item)
+        }
+        while (commits.isNotEmpty()) {
+            val started = commits.toList()
+            started.joinAll()
+            commits.removeAll(started.toSet())
+        }
+    }
+
+    /**
+     * Commits [text] in [scope], started even when the scope is ending and
+     * not cancelled with it: the text was typed before the view went away.
+     * [commitDrafts] waits for it. Clears the draft now, so no second commit
+     * starts for it. Runs on the main thread.
+     */
+    private fun startCommit(text: String, item: FormFillItem): Job {
+        _drafts.value = _drafts.value - FormWidgetKey(item)
+        commits.removeAll { it.isCompleted }
+        val job = scope.launch(start = CoroutineStart.ATOMIC) {
+            withContext(NonCancellable + Dispatchers.Main.immediate) { commit(text, item) }
+        }
+        commits += job
+        return job
+    }
+
+    /** Writes a choice: a dropdown takes the first value, a list box all of them. */
+    public suspend fun select(values: List<String>, item: FormFillItem): Unit = onMain {
+        val control = item.control
+        if (_mode.value != FormLayerMode.FILL || control !is FormFillControlChoice) return@onMain
+        write(if (control.list) FormValueInputSelectedValues(values) else FormValueInputValue(values.firstOrNull()), item)
+    }
+
+    /** Sets the text typed into a widget and not yet committed. */
+    public fun setDraft(text: String, item: FormFillItem) {
+        _drafts.value = _drafts.value + (FormWidgetKey(item) to text)
+    }
+
+    /** The text typed into [item] and not yet committed. */
+    public fun draft(item: FormFillItem): String? = _drafts.value[FormWidgetKey(item)]
+
+    /** Text [commitText] wrote to [item] that the page image may not show yet. */
+    public fun committedText(item: FormFillItem): String? = _committedTexts.value[FormWidgetKey(item)]
+
+    /** The page image of [page] was drawn again, so it shows every value committed on it. */
+    public fun pageRendered(page: PageRef) {
+        dropCommitted(committedPages.filterValues { it == page }.keys)
+    }
+
+    /**
+     * Asks the widget's control for the cursor. Whether a control took it;
+     * [focusedWidget] follows on the main thread.
+     */
+    public suspend fun focus(item: FormFillItem): Boolean = onMain {
+        var took = false
+        quietly { took = form.focus(item.fieldRef, FormFocusOptions(widget = item.annotationRef)) }
+        took
+    }
+
+    /**
+     * Moves the cursor to the next field in Tab's order, or the previous one.
+     * Whether a control took it; `false` when the cursor leaves the form.
+     * [focusedWidget] follows on the main thread.
+     */
+    public suspend fun focusNext(backward: Boolean): Boolean = onMain {
+        var took = false
+        quietly { took = form.focusNext(FormFocusNextOptions(backward = backward)) }
+        took
+    }
+
+    /** The view's control took the cursor: the form's next move starts from [item]. */
+    public suspend fun controlFocused(item: FormFillItem): Unit = notify(FormWidgetEvent.FOCUS, item)
+
+    /** The view's control lost the cursor. */
+    public suspend fun controlBlurred(item: FormFillItem): Unit = notify(FormWidgetEvent.BLUR, item)
+
+    private suspend fun notify(event: FormWidgetEvent, item: FormFillItem) {
+        val widget = item.annotationRef ?: return
+        onMain { quietly { form.notifyWidgetEvent(item.fieldRef, widget, event) } }
+    }
+
+    /** The widgets on loaded pages whose box gets a target. */
+    private fun wantedTargets(): Set<AnnotationRef> =
+        itemsByPage.values.flatten().filter(::lendsTarget).mapNotNullTo(HashSet()) { it.annotationRef }
+
+    /**
+     * Lends a target for each loaded widget that isn't disabled, and takes
+     * back the others'. Only a text box's target takes the cursor. Runs on
+     * the main thread.
+     *
+     * Performance: each target is a bridge call of its own, and the wanted
+     * set is read again after each, so a page of many widgets lends them one
+     * by one; the binding has no call that lends several at once.
+     */
+    private suspend fun syncTargets() {
+        releaseUnwantedTargets()
+        for (widget in wantedTargets()) {
+            if (widget in targets || widget in lending) continue
+            lending += widget
+            val registration = try {
+                form.attachFocusTarget(widget, BoxTarget(widget))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                null
+            } finally {
+                lending -= widget
+            }
+            if (registration == null) continue
+            // The page may have gone while the target was lent.
+            if (widget !in targets && widget in wantedTargets()) {
+                targets[widget] = registration
+            } else {
+                registration.unregister()
+            }
+        }
+    }
+
+    /**
+     * Takes back the targets of widgets no longer loaded or no longer taking
+     * the cursor, and publishes which boxes take it now.
+     */
+    private fun releaseUnwantedTargets() {
+        val wanted = wantedTargets()
+        val unwanted = targets.keys - wanted
+        for (widget in unwanted) targets.remove(widget)?.let(::release)
+        publishCursorBoxes(wanted)
+    }
+
+    private fun releaseAllTargets() {
+        targets.values.forEach(::release)
+        targets.clear()
+    }
+
+    /** Takes a target back; a closed document has taken it back already. */
+    private fun release(registration: Registration) {
+        try {
+            registration.unregister()
+        } catch (e: Exception) {
+            // Gone with the document.
+        }
+    }
+
+    /** Publishes the boxes that take the cursor now: the text boxes among the lent targets, while the fields take input. */
+    private fun publishCursorBoxes(wanted: Set<AnnotationRef> = wantedTargets()) {
+        if (_mode.value != FormLayerMode.FILL) return cursorBoxes.set(emptySet())
+        val textBoxes = itemsByPage.values.flatten().mapNotNullTo(HashSet()) { item ->
+            item.annotationRef?.takeIf { item.control is FormFillControlText && it in wanted }
+        }
+        cursorBoxes.set(textBoxes)
+    }
+
+    /** The form moved the cursor into [widget]'s box. Runs on the main thread. */
+    private fun cursorRequested(widget: AnnotationRef) {
+        val item = itemsByPage.values.flatten().firstOrNull { it.annotationRef == widget }
+        awaitedCursor = if (item?.control is FormFillControlText) widget else null
+        _focusedWidget.value = widget
+    }
+
+    /**
+     * A widget's cursor target. The form calls it on the kernel thread, so it
+     * reads [cursorBoxes] and hands the move to the main thread without
+     * waiting for it.
+     */
+    private inner class BoxTarget(private val widget: AnnotationRef) : FormFocusTarget {
+        override fun takesCursor(): Boolean = widget in cursorBoxes.get()
+
+        /**
+         * Takes the cursor when the box is a text box that takes input now; a
+         * toggle, a choice, a button or a signature or image box declines it.
+         * `true` before the view has moved it: the view does that once the
+         * main thread runs the request. `select` is not followed; a text
+         * box's editor opens with its cursor at the end.
+         */
+        override fun focus(select: Boolean): Boolean {
+            if (widget !in cursorBoxes.get()) return false
+            scope.launch(Dispatchers.Main) { cursorRequested(widget) }
+            return true
+        }
+    }
+
+    /**
+     * Follows the form in [scope] until the returned job or the scope is
+     * cancelled, or the document closes. A second call takes over from the
+     * first.
+     */
+    public fun start(): Job = scope.launch {
+        onMain {
+            val session = ++observation
+            try {
+                observe(session)
+            } finally {
+                // The session is over: the form gets no cursor from this
+                // model until a page loads or a session starts again.
+                if (observation == session) releaseAllTargets()
+            }
+        }
+    }
+
+    private suspend fun observe(session: Long) {
+        observeCapability(
+            viewer = form.viewer,
+            events = form.observeEvents(),
+            initial = {
+                if (observation == session) {
+                    refreshLayer()
+                    syncTargets()
+                }
+            },
+            // Performance: a revision is often a scroll or a zoom, and
+            // each one costs two bridge reads here. The layer mode follows
+            // the active tool, which sends no form event; an interaction
+            // tool event, if the model took one, would let it read only
+            // then.
+            refresh = { if (observation == session) refreshLayer() },
+            receive = { event -> if (observation == session) receive(event) },
+        )
+    }
+
+    private suspend fun receive(event: FormEvent) {
+        when (event) {
+            is FormEventFocusChanged -> {
+                // The editor the cursor left lets go of it before the next
+                // one opens and takes it; the form drops its cursor in
+                // between.
+                if (event.widget != null || awaitedCursor == null) {
+                    awaitedCursor = null
+                    _focusedWidget.value = event.widget
+                }
+            }
+            is FormEventValueChanged, is FormEventFieldCreated, is FormEventFieldUpdated, is FormEventFieldDeleted,
+            is FormEventResynced, is FormEventGroupsChanged,
+            -> reloadLoadedPages()
+            is FormEventValidationRejected, is FormEventDesignGroupChanged -> Unit
+        }
+        refreshLayer()
+    }
+
+    private suspend fun refreshLayer() {
+        quietly {
+            val mode = form.layerMode()
+            val settings = form.settings().fields
+            if (!currentCoroutineContext().isActive) return@quietly
+            // A state flow keeps a value equal to the one it holds.
+            val changed = _mode.value != mode
+            _mode.value = mode
+            _settings.value = settings
+            if (changed) publishCursorBoxes()
+        }
+    }
+
+    /**
+     * Writes [value] and reads the loaded pages again. The write's status,
+     * `null` when it failed.
+     */
+    private suspend fun write(value: FormValueInput, item: FormFillItem): FormSetValueStatus? {
+        val result = try {
+            form.setValue(value, item.fieldRef)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            fail(e)
+            return null
+        }
+        _lastRejection.value = if (result.status == FormSetValueStatus.REJECTED) result else null
+        _error.value = null
+        // Performance: each write reads every loaded page again, a bridge
+        // read per page, though a value most often changes one page. A
+        // calculated field elsewhere can change with it, so reading only the
+        // item's page would need the form to tell which pages a write touched.
+        reloadLoadedPages()
+        return result.status
+    }
+
+    private suspend fun activate(item: FormFillItem) {
+        val widget = item.annotationRef ?: return
+        if (attempt { form.activate(widget) }) reloadLoadedPages()
+    }
+
+    private suspend fun reloadLoadedPages() {
+        for (page in itemsByPage.keys.toList()) {
+            // An unload while an earlier page was read leaves this one out.
+            if (page !in itemsByPage) continue
+            val read = nextRead(page)
+            val items = try {
+                form.widgets(page)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                null
+            }
+            widgetsRead?.invoke(page)
+            if (items == null || pageReads[page] != read || !currentCoroutineContext().isActive) continue
+            apply(page, items)
+        }
+        syncTargets()
+    }
+
+    private fun apply(page: PageRef, items: List<FormFillItem>) {
+        itemsByPage[page] = items
+        itemFlow(page).value = items
+    }
+
+    private fun itemFlow(page: PageRef): MutableStateFlow<List<FormFillItem>> =
+        itemFlows.getOrPut(page) { MutableStateFlow(itemsByPage[page].orEmpty()) }
+
+    private fun nextRead(page: PageRef): Long {
+        reads++
+        pageReads[page] = reads
+        return reads
+    }
+
+    /** Runs [action], putting a failure in [error]. Whether it succeeded. */
+    private suspend fun attempt(action: suspend () -> Unit): Boolean = try {
+        action()
+        true
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        fail(e)
+        false
+    }
+
+    /** Runs [action] and drops a failure: a read or a focus nobody waits on. */
+    private suspend fun quietly(action: suspend () -> Unit) {
+        try {
+            action()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Left as it was.
+        }
+    }
+
+    /** Publishes a failed write, unless it was cancelled. */
+    private suspend fun fail(error: Throwable) {
+        val failure = controlError(error)
+        if (failure.code == PdfException.Code.OPERATION_CANCELLED || !currentCoroutineContext().isActive) return
+        _error.value = failure
+    }
+
+    private fun dropCommitted(keys: Set<FormWidgetKey>) {
+        if (keys.isEmpty()) return
+        committedPages.keys.removeAll(keys)
+        _committedTexts.value = _committedTexts.value - keys
+    }
+
+    private fun pageOf(key: FormWidgetKey): PageRef? =
+        itemsByPage.entries.firstOrNull { (_, items) -> items.any { FormWidgetKey(it) == key } }?.key
+
+    internal companion object {
+        /**
+         * Whether [item]'s box gets a target: any box that isn't disabled.
+         * The form stops at every field the user may fill in, buttons and
+         * signature boxes too, and a stop with no target lent waits for a
+         * control to come (or, with no stage, ends the move). Only a text
+         * box's target takes the cursor ([publishCursorBoxes]); the others
+         * decline, so the form passes over them.
+         */
+        fun lendsTarget(item: FormFillItem): Boolean = !item.disabled && item.annotationRef != null
+
+        /** The plugin's `FORM_DEFAULTS.fields`, until [start] reads the setting. */
+        val DEFAULT_SETTINGS = FormFieldSettings(
+            border = null,
+            background = "rgb(255 255 255 / 0.92)",
+            color = "#1f2a44",
+            tint = 0.16,
+            tintColor = null,
+            anyoneTintColor = "#0891b2",
+            placeholder = "rgb(31 42 68 / 0.55)",
+            required = null,
+        )
+    }
+}
+
+/**
+ * A widget across reads of its page: its [FormFillItem]'s other fields change
+ * with its value, so [FormLayerModel.drafts] and
+ * [FormLayerModel.committedTexts] key by this.
+ */
+public data class FormWidgetKey(
+    public val fieldRef: FormFieldRef,
+    public val annotObjectNumber: UInt,
+) {
+    public constructor(item: FormFillItem) : this(item.fieldRef, item.annotObjectNumber)
+}

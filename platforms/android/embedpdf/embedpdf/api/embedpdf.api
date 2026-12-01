@@ -1880,6 +1880,7 @@ public final class com/embedpdf/FormCapability {
 	public final fun focusNext (Luniffi/epdf_plugin_form/FormFocusNextOptions;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static synthetic fun focusNext$default (Lcom/embedpdf/FormCapability;Luniffi/epdf_plugin_form/FormFocusNextOptions;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public final fun focusedField (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun getViewer ()Lcom/embedpdf/PdfViewer;
 	public final fun groups (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun import (Ljava/lang/String;Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static synthetic fun import$default (Lcom/embedpdf/FormCapability;Ljava/lang/String;Ljava/lang/String;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;

@@ -43,10 +43,14 @@ public final class PDFReaderModel {
     /// Links: a tap on one activates it, and the outcome arrives on the
     /// session reader's `linkActivations`.
     public static let links = Features(rawValue: 1 << 3)
+    /// Form fields: ``Session/form``. Installs the form plugin and the
+    /// signature plugin, so a tap on a signature or image box makes it the
+    /// target of the next mark or picture. Not part of ``all``.
+    public static let forms = Features(rawValue: 1 << 4)
     public static let all: Features = [.search, .selection, .tools, .links]
 
     /// Whether any of these features needs the pointer hub.
-    var needsInteraction: Bool { !isDisjoint(with: [.selection, .tools, .links]) }
+    var needsInteraction: Bool { !isDisjoint(with: [.selection, .tools, .links, .forms]) }
 
     /// A builder with the plugins these features need, over the render and
     /// stage plugins every reader has.
@@ -57,6 +61,7 @@ public final class PDFReaderModel {
       if contains(.selection) { builder = builder.selection() }
       if contains(.tools) { builder = builder.annotation() }
       if contains(.links) { builder = builder.link() }
+      if contains(.forms) { builder = builder.form(FormConfig()).signature(SignatureConfig()) }
       return builder
     }
   }
@@ -92,6 +97,9 @@ public final class PDFReaderModel {
     public let selection: TextSelectionModel?
     /// `nil` without ``Features/tools``.
     public let tools: ToolModel?
+    /// `nil` without ``Features/forms``. `PDFReaderView` runs its
+    /// ``FormLayerModel/start()`` while the document shows.
+    public let form: FormLayerModel?
 
     /// The `PageInfo` of a page the stage shows, or `nil` for a page added
     /// after the document opened.
@@ -158,16 +166,17 @@ public final class PDFReaderModel {
     self.configure = configure
   }
 
-  /// Opens PDF bytes, closing the document that was open. Ends in
-  /// ``Phase/ready(_:)``, in ``Phase/locked(_:)`` for a protected document
-  /// opened with no password or a wrong one, or in ``Phase/failed(_:)``, as
-  /// for bytes that are not a PDF.
+  /// Opens PDF bytes, closing the document that was open once the text
+  /// typed into its form fields is written. Ends in ``Phase/ready(_:)``, in
+  /// ``Phase/locked(_:)`` for a protected document opened with no password
+  /// or a wrong one, or in ``Phase/failed(_:)``, as for bytes that are not a
+  /// PDF.
   public func open(_ data: Data, name: String? = nil, password: String? = nil) async {
     await load(.data(data, name: name, password: password))
   }
 
   /// Opens the PDF at `url`, a file or a remote address, closing the
-  /// document that was open. Ends as ``open(_:name:password:)`` does; a
+  /// document that was open as ``open(_:name:password:)`` does. Ends as ``open(_:name:password:)`` does; a
   /// download that fails ends in ``Phase/failed(_:)``.
   public func open(_ url: URL, name: String? = nil) async {
     await load(.url(url, name: name))
@@ -183,23 +192,46 @@ public final class PDFReaderModel {
     await calls.enqueue { await self.applyUnlock(password, as: mine) }.value
   }
 
-  /// Closes the document and destroys the viewer. ``phase`` is
-  /// ``Phase/idle`` at once, and the engine has shut down when this returns
+  /// Closes the document and destroys the viewer, after writing the text
+  /// typed into its form fields (``FormLayerModel/commitDrafts()``).
+  /// ``phase`` is ``Phase/idle`` at once, and the engine has shut down when this returns
   /// unless an open made before the close ran superseded it: the close then
   /// returns with the viewer still running, and that open uses it. An open
   /// made after the close has run starts a new viewer.
   public func close() async {
+    let form = shownForm
     let mine = supersede()
     phase = .idle
-    await run { await self.applyClose(as: mine) }
+    await run {
+      await Self.commitDrafts(of: form)
+      await self.applyClose(as: mine)
+    }
   }
 
   private func load(_ source: Source) async {
+    let form = shownForm
     let mine = supersede()
     // Drops the session before its document closes, so no view draws from a
     // closed document.
     phase = .loading
-    await run { await self.applyOpen(source, as: mine) }
+    await run {
+      await Self.commitDrafts(of: form)
+      await self.applyOpen(source, as: mine)
+    }
+  }
+
+  /// The form layer of the session ``phase`` holds.
+  private var shownForm: FormLayerModel? {
+    if case let .ready(session) = phase { session.form } else { nil }
+  }
+
+  /// Writes the text typed into `form`'s fields while its document is still
+  /// open. The views unload their pages only after the session has gone,
+  /// and a draft left to them would reach a closed document. Not cancelled
+  /// with the call: a later open still waits for it in the queue.
+  private static func commitDrafts(of form: FormLayerModel?) async {
+    guard let form else { return }
+    await Task { await form.commitDrafts() }.value
   }
 
   /// Makes the calls before this one stale and returns this one's
@@ -304,7 +336,7 @@ public final class PDFReaderModel {
 
   private func session(for document: DocumentInfo, in viewer: PDFViewer) async throws(PDFError) -> Session {
     // Performance: each accessor below is its own trip to the engine, made
-    // one after another: up to eight per open with every feature on. They do
+    // one after another: up to ten per open with every feature on. They do
     // not depend on each other, so `async let` runs them together if
     // opening shows up in a profile.
     let stage = try await viewer.stage(for: document)
@@ -319,6 +351,13 @@ public final class PDFReaderModel {
     let search = features.contains(.search) ? SearchModel(search: try await viewer.search(for: document)) : nil
     let selection = features.contains(.selection)
       ? TextSelectionModel(selection: try await viewer.selection(for: document)) : nil
+    let form = features.contains(.forms)
+      ? FormLayerModel(
+        form: try await viewer.form(for: document),
+        signature: try await optionalCapability { () async throws(PDFError) in
+          try await viewer.signatures(for: document)
+        })
+      : nil
     // Performance: every page's `PageInfo` crosses the bridge here, at each
     // open and after each unlock: a payload that grows with the page count
     // and delays the first frame of a document with thousands of pages. The
@@ -330,7 +369,21 @@ public final class PDFReaderModel {
       viewer: viewer, document: document, pages: pages,
       reader: StageReaderModel(stage: stage, render: render, interaction: interaction, link: link),
       search: search, selection: selection,
-      tools: features.contains(.tools) ? interaction.map { ToolModel(interaction: $0) } : nil)
+      tools: features.contains(.tools) ? interaction.map { ToolModel(interaction: $0) } : nil,
+      form: form)
+  }
+
+  /// The capability `read` returns, or `nil` when a `configure` left its
+  /// plugin out.
+  private func optionalCapability<Capability>(
+    _ read: () async throws(PDFError) -> Capability
+  ) async throws(PDFError) -> Capability? {
+    do {
+      return try await read()
+    } catch {
+      guard error.code == .unsupported else { throw error }
+      return nil
+    }
   }
 
   /// Ends in ``Phase/failed(_:)`` with nothing left open, unless a later

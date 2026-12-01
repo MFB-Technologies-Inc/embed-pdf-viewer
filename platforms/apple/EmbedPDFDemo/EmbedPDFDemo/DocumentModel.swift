@@ -23,7 +23,11 @@ final class DocumentModel {
 
   /// Opens, unlocks and shows the document. `PDFReaderView` draws its phase.
   /// The four plugins the reader's features leave out are for the panels.
-  let reader = PDFReaderModel(configure: { $0.metadata().history().outline().attachment() })
+  /// `--form-fields` adds the form layer and opens `form_fields.pdf`; the
+  /// other runs leave it out, so the profiled scenario pays nothing for it.
+  let reader = PDFReaderModel(
+    features: DocumentModel.showsFormFields ? [.all, .forms] : .all,
+    configure: { $0.metadata().history().outline().attachment() })
   private(set) var panels: Panels?
   var error: PDFError?
   private(set) var canAddNote = false
@@ -32,6 +36,8 @@ final class DocumentModel {
   /// The last link activation the reader reported.
   private(set) var linkActivation: LinkActivation?
   @ObservationIgnored private var started = false
+
+  private static let showsFormFields = ProcessInfo.processInfo.arguments.contains("--form-fields")
 
   /// The open document's session, or `nil` in every phase but ready.
   var session: PDFReaderModel.Session? {
@@ -49,7 +55,28 @@ final class DocumentModel {
         self.error = PDFError(.operationFailed, detail: error.localizedDescription, name: "FileError")
       }
     }
-    await open(bundled: "report")
+    await open(bundled: Self.showsFormFields ? "form_fields" : "report")
+    if ProcessInfo.processInfo.arguments.contains("--abutting-fields") { await addAbuttingCheckboxes() }
+  }
+
+  /// `--abutting-fields`, with `--form-fields`: a grid of three by three
+  /// checkboxes, 20 points square, each touching its neighbours, below the
+  /// fixture's own fields on the first page. No tap area reaches past them,
+  /// so a UI test can tap boxes that get none.
+  private func addAbuttingCheckboxes() async {
+    guard let session, let page = session.pages.first?.page else { return }
+    do {
+      let form = try await session.viewer.form(for: session.document)
+      for row in 0..<3 {
+        for column in 0..<3 {
+          let bounds = Rect(x: 72 + 20 * Double(column), y: 500 + 20 * Double(row), width: 20, height: 20)
+          _ = try await form.create(
+            FormCreateFieldInput(family: .checkbox, name: "grid_\(row)_\(column)", page: page, bounds: bounds))
+        }
+      }
+    } catch {
+      self.error = error
+    }
   }
 
   func sampleButtonTapped(_ name: String) async {

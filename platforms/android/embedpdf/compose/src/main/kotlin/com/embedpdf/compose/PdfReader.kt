@@ -74,6 +74,7 @@ import com.embedpdf.models.SearchModel
 import com.embedpdf.models.ThumbnailModel
 import com.embedpdf.outline
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.launch
 
 /**
@@ -99,7 +100,8 @@ import kotlinx.coroutines.launch
  * outline plugin, attachments when it has the attachment plugin (add them
  * with the model's `configure`). The reader scrolls to each hit the search
  * bar reports active, and a [SearchHighlightOverlay] on each page draws the
- * hits in the search settings' colors. On a window at least 600 dp wide an open panel sits
+ * hits in the search settings' colors. With forms on, each page also shows
+ * a [FormLayer] between the text selection and the app's overlay. On a window at least 600 dp wide an open panel sits
  * beside the pages; on a narrower one it is a modal bottom sheet. Under the
  * pages sits a [ToolPicker] for [tools] when the session has tools and
  * [tools] is not empty, and [HistoryControls] when the viewer has the
@@ -109,14 +111,16 @@ import kotlinx.coroutines.launch
  * a double tap zooms. With selection, a long press and then a drag selects
  * text. A tap follows a link with links on. While a tool other than the
  * default is active, a drag goes to that tool instead of the pan and text
- * selection is off. With selection the reader sets the stage reader's
+ * selection is off. With forms on, a tap on a field's box goes to the field,
+ * unless a tool other than the default is active: the form layer then
+ * passes every touch on. With selection the reader sets the stage reader's
  * `panBeginsOnMovement`, so a pan begins once the finger has moved 10 dp.
  *
  * [pageOverlay] is laid over each visible page, above the search
- * highlights and the text selection, in the page's frame. [onLinkActivation] receives each link activation
+ * highlights, the text selection and the form fields, in the page's frame. [onLinkActivation] receives each link activation
  * while a document shows, from the pages and from the bookmarks; opening a
- * `Uri` is the app's job. The reader runs the session's models; an app does
- * not run them again.
+ * `Uri` is the app's job. The reader runs the session's models, the form
+ * layer's `start()` included; an app does not run them again.
  */
 @Composable
 public fun PdfReader(
@@ -368,7 +372,7 @@ private fun ThumbnailPanel(
     }
 }
 
-/** The pages, with search highlights under text selection, both under the app's overlay. */
+/** The pages, with search highlights under text selection under the form fields, all under the app's overlay. */
 @Composable
 private fun ReaderStage(
     session: PdfReaderModel.Session,
@@ -378,12 +382,26 @@ private fun ReaderStage(
 ) {
     val selection = session.selection
     val search = session.search
+    val form = session.form
     val forwardsDrags by session.reader.forwardsDrags.collectAsState()
+    val revisions by session.reader.revisions.revisions.collectAsState()
     // A long press delays the stage's drag to the first move or the lift, so
     // a tap that moves a few dp must not start a pan: it would cancel the
     // double tap's zoom or the link's scroll that the same tap started.
     LaunchedEffect(session.reader) { session.reader.panBeginsOnMovement = selection != null }
     if (selection != null) LaunchedEffect(selection) { selection.run() }
+    // Follows the form while this document shows; the session's scope ends
+    // it too when the document goes.
+    if (form != null) {
+        LaunchedEffect(form) {
+            val following = form.start()
+            try {
+                awaitCancellation()
+            } finally {
+                following.cancel()
+            }
+        }
+    }
     StageReader(session.reader, modifier, onLinkActivation) { page ->
         Box(Modifier.fillMaxSize()) {
             val info = session.pageInfo(page)
@@ -395,6 +413,17 @@ private fun ReaderStage(
             // reader forwards: the long press would take them from it.
             if (selection != null && !forwardsDrags && info != null) {
                 TextSelectionOverlay(selection, page, info, Modifier.fillMaxSize(), activation = TextSelectionActivation.LONG_PRESS)
+            }
+            // Passes every touch on while the reader forwards drags to a tool.
+            if (form != null && info != null) {
+                FormLayer(
+                    form,
+                    page,
+                    info,
+                    revision = revisions[page.page] ?: 0L,
+                    passesTouches = forwardsDrags,
+                    modifier = Modifier.fillMaxSize(),
+                )
             }
             pageOverlay(page, session)
         }

@@ -2,11 +2,16 @@ package com.embedpdf.models
 
 import com.embedpdf.DocumentStatus
 import com.embedpdf.Fixture
+import com.embedpdf.FormFillControlText
+import com.embedpdf.FormValueInputChecked
 import com.embedpdf.PdfException
+import com.embedpdf.ViewerConfigBuilder
 import com.embedpdf.expectCode
+import com.embedpdf.form
 import com.embedpdf.interaction
 import com.embedpdf.link
 import com.embedpdf.metadata
+import com.embedpdf.signatures
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
@@ -138,6 +143,105 @@ class PdfReaderModelTest {
         assertNull(session.tools)
         session.viewer.link(session.document)
         model.close()
+    }
+
+    @Test
+    fun formsFeatureBuildsAFormLayerModel() = mainTest {
+        val model = PdfReaderModel(features = setOf(PdfReaderModel.Feature.FORMS))
+        model.open(Fixture.bytes("form_fields"))
+        val session = session(model)
+        val form = session.form ?: run { fail("expected a form model"); return@mainTest }
+        val page = session.pages.first().page
+        form.load(page)
+        assertTrue(form.items(page).value.isNotEmpty())
+        // The signature plugin comes with the form, for signature and image boxes.
+        session.viewer.signatures(session.document)
+        assertNull(session.search)
+        model.close()
+    }
+
+    @Test
+    fun theSessionsFormTakesATap() = mainTest {
+        val model = PdfReaderModel(features = PdfReaderModel.Feature.entries.toSet())
+        model.open(Fixture.bytes("form_fields"))
+        val session = session(model)
+        val form = session.form ?: run { fail("expected a form model"); return@mainTest }
+        val page = session.pages.first().page
+        form.load(page)
+        val capability = session.viewer.form(session.document)
+        val field = capability.fields().first { it.name == "subscribe" }
+        val box = form.items(page).value.first { it.fieldRef == field.fieldRef }
+        assertEquals(FormValueInputChecked(true), capability.value(box.fieldRef))
+        form.press(box)
+        assertNull(form.error.value)
+        assertNull(form.lastRejection.value)
+        assertEquals(FormValueInputChecked(false), capability.value(box.fieldRef))
+        model.close()
+    }
+
+    @Test
+    fun noFormsFeatureMeansNoFormModel() = mainTest {
+        val model = PdfReaderModel()
+        assertTrue(PdfReaderModel.Feature.FORMS !in model.features)
+        model.open(Fixture.bytes("form_fields"))
+        val session = session(model)
+        assertNull(session.form)
+        expectCode(PdfException.Code.UNSUPPORTED) { session.viewer.form(session.document) }
+        model.close()
+    }
+
+    @Test
+    fun formsWithoutTheSignaturePluginStillOpen() = mainTest {
+        val model = PdfReaderModel(
+            features = setOf(PdfReaderModel.Feature.FORMS),
+            configure = { ViewerConfigBuilder(it.build().copy(signature = null)) },
+        )
+        model.open(Fixture.bytes("form_fields"))
+        assertNotNull(session(model).form)
+        model.close()
+    }
+
+    /**
+     * The reader's views unload the old session's pages only after the next
+     * document opens; a draft left for them to commit would reach a closed
+     * document.
+     */
+    @Test
+    fun theFormsDraftsCommitBeforeAnotherDocumentOpens() = draftsCommitBeforeTheDocumentCloses(closes = false)
+
+    @Test
+    fun theFormsDraftsCommitBeforeTheReaderCloses() = draftsCommitBeforeTheDocumentCloses(closes = true)
+
+    private fun draftsCommitBeforeTheDocumentCloses(closes: Boolean) = mainTest {
+        val model = PdfReaderModel(features = setOf(PdfReaderModel.Feature.FORMS))
+        model.open(Fixture.bytes("form_fields"))
+        val session = session(model)
+        val form = session.form ?: run { fail("expected a form model"); return@mainTest }
+        val page = session.pages.first().page
+        form.load(page)
+        val box = form.items(page).value.first { it.control is FormFillControlText }
+        form.setDraft("Drafted", box)
+        if (closes) model.close() else model.open(Fixture.bytes("features"))
+        form.unload(page)
+        form.commitDrafts()
+        assertNull(form.error.value)
+        assertNull(form.draft(box))
+        model.close()
+    }
+
+    @Test
+    fun theFormStopsFollowingWhenItsSessionGoesAway() = mainTest {
+        val model = PdfReaderModel(features = setOf(PdfReaderModel.Feature.FORMS))
+        model.open(Fixture.bytes("form_fields"))
+        val first = session(model).form ?: run { fail("expected a form model"); return@mainTest }
+        val following = first.start()
+        model.open(Fixture.bytes("form_fields"))
+        assertTrue(following.isCancelled)
+        val second = session(model).form ?: run { fail("expected a form model"); return@mainTest }
+        assertNotSame(first, second)
+        val again = second.start()
+        model.close()
+        assertTrue(again.isCancelled)
     }
 
     @Test

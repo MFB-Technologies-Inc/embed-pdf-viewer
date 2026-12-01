@@ -180,7 +180,11 @@ public typealias FormWidgetEvent = uniffi.epdf_plugin_form.FormWidgetEvent
  */
 public class FormCapability internal constructor(
     private val handle: FormHandle,
-    internal val viewer: PdfViewer,
+    /**
+     * The viewer this capability belongs to. A model that follows the
+     * capability reads the viewer's state revisions through it.
+     */
+    public val viewer: PdfViewer,
 ) {
     /** Current settings shared by every document using this plugin registration. */
     public suspend fun settings(): FormSettings = viewer.call { handle.settings() }
@@ -436,7 +440,12 @@ public class FormCapability internal constructor(
     public suspend fun repair(bakeAppearances: Boolean = false): String =
         viewer.callCancellable { token -> handle.repair(bakeAppearances, token) }
 
-    /** A tap on a widget: toggles a checkbox, runs a pushbutton's action. */
+    /**
+     * Runs the widget's action, as a click on it does: its activation
+     * action, or the field's scripts when it has none. Writes no value, so
+     * it toggles no checkbox; a tap on a checkbox or radio is [setValue] and
+     * then this.
+     */
     public suspend fun activate(widget: AnnotationRef): FormActivationResult =
         viewer.callCancellable { token -> handle.activateWidget(widget, token) }
 

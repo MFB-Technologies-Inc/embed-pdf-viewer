@@ -689,6 +689,67 @@ other than the Porter-Duff ones falls back to multiply. The overlay has no
 semantics and takes no touches. The cost: the model reads the settings on
 every state revision, one more engine round trip per scroll step.
 
+## Form fields
+
+`PdfReaderModel(features = PdfReaderModel.Feature.entries.toSet())` gives a
+reader that takes form input. `Feature.FORMS` is not in the default features.
+It installs the form plugin, the signature plugin and the pointer hub, and the
+ready `Session` gets a `FormLayerModel` in `form`. Without `FORMS`,
+`session.form` is `null`. A `configure` that leaves the signature plugin out
+still opens: the model then has no signature capability, and a tap on a
+signature or image box does nothing.
+
+`PdfReader` lays a `FormLayer` over each page, above the text selection and
+under your `pageOverlay`, and runs the model's `start()` while the document
+shows. The model also cancels that observation when the session goes away, at
+the next open or `close()`. The page image paints the fields. The layer draws
+only the viewer's highlighting over each widget (its tint, edge and
+placeholder) and a control over its box. A tap toggles a checkbox or radio,
+runs a button's action, opens an editor on a text box, a menu on a dropdown
+and a dialog on a list box. Typed text commits on the keyboard's Next or Done,
+or when the editor loses focus. A tap on a signature or image box makes it the
+target of the next mark or picture. For TalkBack each box carries the field's
+label, and a text or choice box its value.
+
+Four things differ from iOS. A box takes a tap over at least 48 dp each way,
+where iOS uses 44 points. It still never reaches more than halfway to its
+neighbour: `neighboursShareTheGapBetweenThem` in
+`embedpdf/compose/src/test/kotlin/com/embedpdf/compose/FormLayerTest.kt` pins
+that. Compose's own touch target enlargement is off inside the layer, so the
+only tap area a box has is the one `FormLayer` gives it, and two boxes never
+compete for a tap. The cost: a touch up to 24 dp outside a box, less half the
+box's own size, lands on the box instead of the page under it. For the
+"subscribe" checkbox of `form_fields.pdf`, about 12 dp square at a 360 dp
+wide phone's fitted zoom, that is about 18 dp each way. In a single-line box
+the keyboard's action is Next, which commits and moves on to the next field;
+on iOS, Return there ends the edit. Last, a text edit also ends on a tap
+outside every box, on the keyboard hiding (Back hides it and leaves the
+focus, and a multiline box's keyboard has no Done), and on input turning
+off. Each of those commits the draft, and so does picking a tool mid-edit.
+While a tool other than the default is active, the layer passes every touch
+on to the tool.
+
+The layer shows no errors. Read them from the model. `session.form?.error`
+holds the latest write that failed, and `session.form?.lastRejection` the
+latest value the form's validation refused. A signature or image target
+arrives as a `SignatureEventTargetChanged` on
+`session.viewer.signatures(session.document)`'s events. The cost of the
+layer is engine reads: each write reads every loaded page's widgets again,
+and each stage revision, a scroll included, reads the layer mode and
+settings.
+
+Text in an editor that is still open is a draft the document does not hold
+yet. Call `session.form?.commitDrafts()` from a coroutine before `save` or an
+export. It writes every pending draft and returns once the writes land. The
+reader does the same before the next `open` or `close()` closes the
+document. Each draft it writes costs a value write and a read of every loaded
+page.
+
+`DeviceFormLayerTest` in `embedpdf/compose/src/androidTest` opens
+`form_fields.pdf` in `PdfReader` with `FORMS`, taps "subscribe" and checks that
+the page image under the box changes once the page renders again. It runs on a
+device or emulator only (see Device runs below).
+
 ## The demo app
 
 `platforms/android/EmbedPDFDemo` is a Compose app at parity with
@@ -846,6 +907,11 @@ annotation, where Robolectric needed two.
 of the 1,704 pixels sampled inside it. Its 515 dark text pixels stay dark,
 so the fill multiplies rather than covers. Before the overlay existed the
 demo found the same 416 hits and drew none of them.
+
+`DeviceFormLayerTest` (1 test), 2026-12-01 on the same `Pixel_4` AVD:
+`PdfReader` with `Feature.FORMS` opens `form_fields.pdf`, and a tap on
+"subscribe" unchecks it. The page's render revision goes from 0 to 1, and the
+pixels inside the box change once the page draws again.
 
 The run found two crashes no JVM test could. Both are JNA running a nested
 callback on a native thread and detaching that thread when the inner callback

@@ -16,14 +16,17 @@ import SwiftUI
 /// `.search`; the reader scrolls to each hit the bar reports active, and
 /// not again when the view comes back with the same hit. Each page shows the
 /// search's hits with a `SearchHighlightOverlay`, under the text selection
-/// and the app's page overlay.
+/// and the app's page overlay. With `.forms` each page also shows a
+/// `FormLayer` between the text selection and the app's page overlay.
 ///
 /// Touch on a ready document divides this way. A drag pans, a pinch zooms
 /// and a double tap zooms. With `.selection`, a long press and then a drag
 /// selects text. A tap follows a link with `.links`, and clears the text
 /// selection with `.selection`. While a tool other than the default is
 /// active (`.tools`), a drag goes to that tool instead of the pan and text
-/// selection is off.
+/// selection is off. With `.forms` a tap on a field's box goes to the field,
+/// unless a tool other than the default is active: the form layer then
+/// passes every touch on.
 ///
 /// With `.selection` the view sets the reader's `panBeginsOnMovement`, so a
 /// pan begins once the finger has moved more than 10 points. The first 10
@@ -33,7 +36,8 @@ import SwiftUI
 ///
 /// The view shows no tool picker: which tools to offer is the app's choice.
 /// Give `Session.tools` to a `ToolPicker`. The view runs the reader's and
-/// the search bar's `task()`; an app does not run them again.
+/// the search bar's `task()` and the form layer's `start()`; an app does
+/// not run them again.
 @MainActor
 public struct PDFReaderView<Overlay: View>: View {
   let model: PDFReaderModel
@@ -104,6 +108,9 @@ public struct PDFReaderView<Overlay: View>: View {
         .task(id: ObjectIdentifier(session.reader)) {
           session.reader.panBeginsOnMovement = session.selection != nil
         }
+        // Follows the form while this document shows; the next session's
+        // model takes over when the document changes.
+        .task(id: session.form.map(ObjectIdentifier.init)) { await session.form?.start() }
     }
   }
 }
@@ -117,7 +124,8 @@ extension PDFReaderView where Overlay == EmptyView {
 }
 
 /// What a ready `PDFReaderView` lays over one page, bottom to top: the
-/// search's hits, the text selection and the app's `overlay`.
+/// search's hits, the text selection, the form fields and the app's
+/// `overlay`.
 @MainActor
 struct ReaderPageOverlay<Overlay: View>: View {
   let session: PDFReaderModel.Session
@@ -134,6 +142,12 @@ struct ReaderPageOverlay<Overlay: View>: View {
       // reader forwards: the long press would take them from it.
       if let selection = session.selection, !session.reader.forwardsDrags, let info {
         TextSelectionOverlay(model: selection, visiblePage: page, info: info, activation: .longPress)
+      }
+      // Passes every touch on while the reader forwards drags to a tool.
+      if let form = session.form, let info {
+        FormLayer(
+          info: info, model: form, passesTouches: session.reader.forwardsDrags,
+          revision: session.reader.renderRevision(for: page.page), visiblePage: page)
       }
       overlay
     }

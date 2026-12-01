@@ -1,0 +1,350 @@
+import CoreGraphics
+import CustomDump
+import EmbedPDF
+import EmbedPDFModels
+import EmbedPDFUI
+import SwiftUI
+import Testing
+
+/// The form layer of `form_fields.pdf`'s first page, drawn by itself.
+@MainActor
+@Suite(.serialized, .timeLimit(.minutes(1)))
+struct FormLayerTests {
+  struct Opened {
+    let document: DocumentInfo
+    let form: FormCapability
+    let info: PageInfo
+    let model: FormLayerModel
+    let viewer: PDFViewer
+  }
+
+  /// The renderers a test drew with, kept until it ends: a renderer that
+  /// goes away takes the layer off screen, and the layer unloads its page.
+  @MainActor
+  final class Kept {
+    var renderers: [AnyObject] = []
+  }
+
+  /// `image` as 8-bit premultiplied sRGBA rows, from the top left.
+  func bitmap(of image: CGImage) throws -> [UInt8] {
+    let sRGB = try #require(CGColorSpace(name: CGColorSpace.sRGB))
+    let context = try #require(
+      CGContext(
+        data: nil, width: image.width, height: image.height, bitsPerComponent: 8,
+        bytesPerRow: image.width * 4, space: sRGB,
+        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+    context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+    let bytes = try #require(context.data).assumingMemoryBound(to: UInt8.self)
+    return Array(UnsafeBufferPointer(start: bytes, count: image.height * context.bytesPerRow))
+  }
+
+  /// The item of the field named `name` on page 0, as the model holds it now.
+  func item(_ name: String, in opened: Opened) async throws -> FormFillItem {
+    let field = try #require(try await opened.form.fields().first { $0.name == name })
+    return try #require(opened.model.items(on: opened.info.page).first { $0.fieldRef == field.fieldRef })
+  }
+
+  /// `form_fields.pdf` with the form plugin, read, and a model over it.
+  /// `annotation` adds the annotation plugin, which design mode needs.
+  func opened(annotation: Bool = false) async throws -> Opened {
+    let viewer = try PDFViewer(
+      ViewerConfig(interaction: true, annotation: annotation ? "" : nil, form: FormConfig()))
+    try await viewer.start()
+    let document = try await viewer.open(pluginFixture("form_fields"))
+    let form = try await viewer.form(for: document)
+    try await form.refresh()
+    let info = try #require(try await viewer.pages(of: document).first)
+    return Opened(
+      document: document, form: form, info: info, model: FormLayerModel(form: form, signature: nil),
+      viewer: viewer)
+  }
+
+  /// The pixel at `(x, y)`, counted from the top left, in 8-bit sRGBA.
+  func pixel(in bytes: [UInt8], width: Int, x: Int, y: Int) -> RGBA {
+    let offset = y * width * 4 + x * 4
+    return RGBA(
+      red: Int(bytes[offset]), green: Int(bytes[offset + 1]), blue: Int(bytes[offset + 2]),
+      alpha: Int(bytes[offset + 3]))
+  }
+
+  /// A renderer of `layer` over `background`, at one pixel per view point.
+  func renderer(
+    _ layer: FormLayer, on page: StageVisiblePage, background: Color = .white
+  ) -> ImageRenderer<some View> {
+    let renderer = ImageRenderer(content: scene(layer, on: page, background: background))
+    renderer.scale = 1
+    return renderer
+  }
+
+  /// `layer` over `background`, sized to the page.
+  func scene(_ layer: FormLayer, on page: StageVisiblePage, background: Color = .white) -> some View {
+    ZStack {
+      background
+      layer
+    }
+    .frame(width: page.transform.viewWidth, height: page.transform.viewHeight)
+  }
+
+  /// The image of a renderer `makeRenderer` builds, once two renderers in a
+  /// row draw the same pixels; as `SearchHighlightOverlayTests` waits out a
+  /// renderer that slipped.
+  func settledImage<Content: View>(
+    keeping kept: Kept, sourceLocation: SourceLocation = #_sourceLocation,
+    _ makeRenderer: () -> ImageRenderer<Content>
+  ) async throws -> CGImage {
+    func render() throws -> CGImage {
+      let renderer = makeRenderer()
+      kept.renderers.append(renderer)
+      return try #require(renderer.cgImage, sourceLocation: sourceLocation)
+    }
+    var image = try render()
+    var pixels = try bitmap(of: image)
+    let deadline = ContinuousClock.now + .seconds(10)
+    while ContinuousClock.now < deadline {
+      let next = try render()
+      let nextPixels = try bitmap(of: next)
+      if nextPixels == pixels { return next }
+      image = next
+      pixels = nextPixels
+      try await Task.sleep(for: .milliseconds(20))
+    }
+    Issue.record("no two renders in a row drew the same pixels for 10 seconds", sourceLocation: sourceLocation)
+    return image
+  }
+
+  /// The page drawn at `scale` view points per PDF point, turned `rotation`
+  /// degrees by the stage.
+  func visiblePage(_ info: PageInfo, rotation: Double = 0, scale: Double = 1) -> StageVisiblePage {
+    let turned = rotation == 90 || rotation == 270
+    let viewWidth = (turned ? info.height : info.width) * scale
+    let viewHeight = (turned ? info.width : info.height) * scale
+    return StageVisiblePage(
+      page: info.page, pageIndex: info.index, x: 0, y: 0, width: viewWidth, height: viewHeight,
+      rotation: rotation, contentScale: scale, screenX: 0, screenY: 0,
+      transform: StagePageTransform(
+        rotation: rotation, viewWidth: viewWidth, viewHeight: viewHeight,
+        contentWidth: info.width, contentHeight: info.height, deviceWidth: viewWidth,
+        deviceHeight: viewHeight, renderScale: scale, viewScale: scale, baseScale: scale, zoom: 1),
+      visibleRect: Rect(x: 0, y: 0, width: info.width, height: info.height))
+  }
+
+  struct RGBA: Equatable {
+    var red: Int
+    var green: Int
+    var blue: Int
+    var alpha: Int
+
+    /// Dark enough to be text in the form's `fields.color`, `#1f2a44`, and
+    /// not the field's tint or its edge.
+    var isInk: Bool { alpha > 200 && red < 110 && green < 110 && blue < 130 }
+  }
+
+  /// A widget turned a quarter (`bounds` 20 wide and 40 tall hold its
+  /// frame, 40 wide and 20 tall) lays its control out in the frame, turned
+  /// with the widget and the page, and caps its placeholder by the frame's
+  /// height in view points.
+  @Test(arguments: [0.0, 90.0])
+  func aTurnedWidgetLaysOutInItsFrame(pageTurn: Double) async throws {
+    let info = PageInfo(page: PageRef(pageObjectNumber: 1), index: 0, width: 612, height: 792, rotation: 0)
+    let widget = FormFillItem(
+      fieldRef: .objectNumber(fieldObjectNumber: 7), annotObjectNumber: 8, annotationRef: nil,
+      bounds: Rect(x: 110, y: 40, width: 20, height: 40), frame: Rect(x: 100, y: 50, width: 40, height: 20),
+      rotation: 90, groupId: nil, assignment: .anyone, canFill: true, yours: true, required: false,
+      empty: true, purpose: nil, format: nil, placeholder: "Name", placeholderAlign: .center, hint: nil,
+      accent: nil, lookJson: #"{"border":null,"fontSize":24}"#, disabled: false, label: "Name",
+      control: .text(value: "", multiline: false, password: false, maxLength: nil, comb: false))
+    let page = visiblePage(info, rotation: pageTurn, scale: 2)
+    let placement = FormLayer.placement(of: widget, on: page, info: info)
+    expectNoDifference(placement.size, CGSize(width: 80, height: 40))
+    expectNoDifference(placement.angle, (90 + pageTurn).truncatingRemainder(dividingBy: 360))
+    let bounds = page.localRect(widget.bounds, info: info)
+    expectNoDifference(placement.center, CGPoint(x: bounds.midX, y: bounds.midY))
+    let chrome = FormLayer.chrome(of: widget, settings: FormLayerModel.defaultSettings, placement: placement)
+    // 0.7 of the frame's 40 view points, where the bounds' 80 would allow
+    // the full 24 × 2.
+    #expect(abs(chrome.placeholderSize - 28) < 0.0001)
+  }
+
+  /// The tap area of `placement`, a box turned by a multiple of 90 degrees,
+  /// in the layer: the box reaching `outset` past each unturned side.
+  func hitRect(_ placement: FormLayer.Placement, _ outset: CGSize) -> CGRect {
+    let turned = Int(placement.angle.rounded()) % 180 != 0
+    let width = (turned ? placement.size.height : placement.size.width) + 2 * (turned ? outset.height : outset.width)
+    let height = (turned ? placement.size.width : placement.size.height) + 2 * (turned ? outset.width : outset.height)
+    return CGRect(x: placement.center.x - width / 2, y: placement.center.y - height / 2, width: width, height: height)
+  }
+
+  func box(x: CGFloat, y: CGFloat, width: CGFloat, height: CGFloat, angle: Double = 0) -> FormLayer.Placement {
+    FormLayer.Placement(angle: angle, center: CGPoint(x: x, y: y), scale: 1, size: CGSize(width: width, height: height))
+  }
+
+  /// A 13-point checkbox takes a tap over 44 points, centred on it.
+  @Test
+  func aSmallBoxAloneReachesTheMinimumTapSize() {
+    let outsets = FormLayer.hitOutsets(of: [box(x: 50, y: 50, width: 13, height: 13)])
+    expectNoDifference(outsets, [CGSize(width: 15.5, height: 15.5)])
+  }
+
+  /// A box already 44 points along a side reaches no further along it.
+  @Test
+  func aWideBoxGrowsOnlyAcross() {
+    let outsets = FormLayer.hitOutsets(of: [box(x: 100, y: 100, width: 146, height: 20)])
+    expectNoDifference(outsets, [CGSize(width: 0, height: 12)])
+  }
+
+  /// Two radios 6 points apart each reach half the gap, so their tap areas
+  /// meet and never overlap.
+  @Test
+  func neighboursShareTheGapBetweenThem() {
+    let red = box(x: 56.5, y: 50, width: 13, height: 13)
+    let blue = box(x: 75.5, y: 50, width: 13, height: 13)
+    let outsets = FormLayer.hitOutsets(of: [red, blue])
+    expectNoDifference(outsets, [CGSize(width: 3, height: 3), CGSize(width: 3, height: 3)])
+    #expect(!hitRect(red, outsets[0]).intersection(hitRect(blue, outsets[1])).width.isNormal)
+  }
+
+  /// A quarter-turned box grows along its own unturned sides: its unturned
+  /// width runs down the layer.
+  @Test
+  func aTurnedBoxGrowsAlongItsOwnSides() {
+    let outsets = FormLayer.hitOutsets(of: [box(x: 50, y: 50, width: 30, height: 10, angle: 90)])
+    expectNoDifference(outsets, [CGSize(width: 7, height: 17)])
+  }
+
+  /// Every box of `form_fields.pdf`'s first page at the size a phone fits
+  /// it to: no two tap areas overlap, and none is smaller than its box.
+  @Test
+  func theFixturesTapAreasNeverOverlap() async throws {
+    let opened = try await opened()
+    await opened.model.load(opened.info.page)
+    let page = visiblePage(opened.info, rotation: 0, scale: 0.64)
+    let placements = opened.model.items(on: opened.info.page).map {
+      FormLayer.placement(of: $0, on: page, info: opened.info)
+    }
+    #expect(placements.count > 5)
+    let outsets = FormLayer.hitOutsets(of: placements)
+    let rects = zip(placements, outsets).map { hitRect($0, $1) }
+    for i in rects.indices {
+      #expect(outsets[i].width >= 0 && outsets[i].height >= 0)
+      for j in rects.indices where j > i {
+        let overlap = rects[i].intersection(rects[j])
+        #expect(overlap.isNull || overlap.width * overlap.height < 0.0001, "boxes \(i) and \(j) overlap")
+      }
+    }
+    try await opened.viewer.destroy()
+  }
+
+  @Test
+  func drawsNothingInDesignMode() async throws {
+    let kept = Kept()
+    let opened = try await opened(annotation: true)
+    try await opened.form.updateSettings(
+      FormSettingsPatch(
+        fields: FormFieldSettingsPatch(tint: 1, tintColor: "#00ff00", clearAnyoneTintColor: true)))
+    let interaction = try await opened.viewer.interaction(for: opened.document)
+    try await interaction.activateTool(.formEdit)
+    var observing: Task<Void, Never>?
+    try await expectObserved({ opened.model.mode }, equals: .design) {
+      observing = Task { await opened.model.start() }
+    }
+    defer { observing?.cancel() }
+    await opened.model.load(opened.info.page)
+    #expect(!opened.model.items(on: opened.info.page).isEmpty)
+    let page = visiblePage(opened.info)
+    let layer = FormLayer(info: opened.info, model: opened.model, passesTouches: false, revision: 1, visiblePage: page)
+    let image = try await settledImage(keeping: kept) { renderer(layer, on: page, background: .clear) }
+    let bytes = try bitmap(of: image)
+    #expect(bytes.allSatisfy { $0 == 0 })
+    withExtendedLifetime(kept) {}
+    try await opened.viewer.destroy()
+  }
+
+  @Test
+  func drawsTintInsideAYoursBox() async throws {
+    let kept = Kept()
+    let opened = try await opened()
+    try await opened.form.updateSettings(
+      FormSettingsPatch(
+        fields: FormFieldSettingsPatch(tint: 1, tintColor: "#00ff00", clearAnyoneTintColor: true)))
+    await opened.model.load(opened.info.page)
+    let name = try await item("billing.name", in: opened)
+    #expect(name.yours)
+    let page = visiblePage(opened.info)
+    let layer = FormLayer(info: opened.info, model: opened.model, passesTouches: false, revision: 1, visiblePage: page)
+    let image = try await settledImage(keeping: kept) { renderer(layer, on: page) }
+    let box = page.localRect(name.bounds, info: opened.info)
+    let bytes = try bitmap(of: image)
+    let middle = pixel(in: bytes, width: image.width, x: Int(box.midX), y: Int(box.midY))
+    expectNoDifference(middle, RGBA(red: 0, green: 255, blue: 0, alpha: 255))
+    withExtendedLifetime(kept) {}
+    try await opened.viewer.destroy()
+  }
+
+  /// Review Focus 2: a committed text stays drawn in its box until the page
+  /// image is drawn again, which a new `revision` says.
+  @Test
+  func editorStaysUntilRevisionMoves() async throws {
+    let kept = Kept()
+    let opened = try await opened()
+    await opened.model.load(opened.info.page)
+    let name = try await item("billing.name", in: opened)
+    await opened.model.commitText("WWWWWWWW", for: name)
+    #expect(opened.model.committedText(for: name) == "WWWWWWWW")
+    let page = visiblePage(opened.info)
+    let box = page.localRect(name.bounds, info: opened.info)
+    let before = try await settledImage(keeping: kept) {
+      renderer(
+        FormLayer(info: opened.info, model: opened.model, passesTouches: false, revision: 1, visiblePage: page),
+        on: page)
+    }
+    #expect(try hasInk(in: before, rect: box))
+
+    // One renderer whose content moves on to the same revision, then to
+    // revision 2: the layer tells the model the page was drawn again only
+    // when the revision moves.
+    let renderer = ImageRenderer(
+      content: scene(
+        FormLayer(info: opened.info, model: opened.model, passesTouches: false, revision: 1, visiblePage: page),
+        on: page))
+    renderer.scale = 1
+    kept.renderers.append(renderer)
+    _ = renderer.cgImage
+    renderer.content = scene(
+      FormLayer(info: opened.info, model: opened.model, passesTouches: false, revision: 1, visiblePage: page),
+      on: page)
+    _ = renderer.cgImage
+    await Task.yield()
+    #expect(opened.model.committedText(for: name) == "WWWWWWWW")
+    renderer.content = scene(
+      FormLayer(info: opened.info, model: opened.model, passesTouches: false, revision: 2, visiblePage: page),
+      on: page)
+    _ = renderer.cgImage
+    await Task.yield()
+    #expect(opened.model.committedText(for: name) == nil)
+    // The page stays loaded: the text went because the page was drawn
+    // again, not because the layer went away.
+    #expect(!opened.model.items(on: opened.info.page).isEmpty)
+    let after = try await settledImage(keeping: kept) {
+      self.renderer(
+        FormLayer(info: opened.info, model: opened.model, passesTouches: false, revision: 2, visiblePage: page),
+        on: page)
+    }
+    #expect(try !hasInk(in: after, rect: box))
+    withExtendedLifetime(kept) {}
+    try await opened.viewer.destroy()
+  }
+
+  /// Whether any pixel of `rect`, inset by 2 so the box's edge is left out,
+  /// is ink.
+  func hasInk(in image: CGImage, rect: CGRect) throws -> Bool {
+    let bytes = try bitmap(of: image)
+    let inner = rect.insetBy(dx: 2, dy: 2)
+    for y in Int(inner.minY.rounded(.up))..<Int(inner.maxY) {
+      for x in Int(inner.minX.rounded(.up))..<Int(inner.maxX)
+      where pixel(in: bytes, width: image.width, x: x, y: y).isInk {
+        return true
+      }
+    }
+    return false
+  }
+}

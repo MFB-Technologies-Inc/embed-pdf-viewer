@@ -134,7 +134,7 @@ public struct SearchHighlightOverlay: View {
   /// `text` as a CSS color: hex in 3, 4, 6 or 8 digits, `rgb()` or `rgba()`
   /// with commas or spaces and an optional `/ alpha`, channels as numbers
   /// or percentages, or one of the named colors. `nil` for anything else.
-  static func cssColor(_ text: String) -> CSSColor? {
+  nonisolated static func cssColor(_ text: String) -> CSSColor? {
     let css = text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
     if css.hasPrefix("#") { return hexColor(css.dropFirst()) }
     if let named = namedColors[css] { return named }
@@ -165,7 +165,7 @@ public struct SearchHighlightOverlay: View {
   }
 
   /// A channel: a number up to `max`, or a percentage of it, clamped.
-  private static func channel(_ text: some StringProtocol, max: Double) -> Double? {
+  private nonisolated static func channel(_ text: some StringProtocol, max: Double) -> Double? {
     let value = text.hasSuffix("%")
       ? Double(text.dropLast()).map { $0 / 100 * max }
       : Double(text)
@@ -173,7 +173,7 @@ public struct SearchHighlightOverlay: View {
     return min(Swift.max(value, 0), max)
   }
 
-  private static func hexColor(_ hex: Substring) -> CSSColor? {
+  private nonisolated static func hexColor(_ hex: Substring) -> CSSColor? {
     guard hex.allSatisfy(\.isHexDigit) else { return nil }
     let full: String
     switch hex.count {
@@ -188,7 +188,7 @@ public struct SearchHighlightOverlay: View {
     return CSSColor(red: byte(24), green: byte(16), blue: byte(8), opacity: byte(0))
   }
 
-  private static let namedColors: [String: CSSColor] = [
+  private nonisolated static let namedColors: [String: CSSColor] = [
     "black": CSSColor(0x000000),
     "silver": CSSColor(0xc0c0c0),
     "gray": CSSColor(0x808080),

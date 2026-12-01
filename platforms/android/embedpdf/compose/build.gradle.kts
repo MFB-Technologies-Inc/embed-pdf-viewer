@@ -96,6 +96,7 @@ dependencies {
 // read their fixtures from the test APK's assets, under `fixtures/`.
 val deviceFixtures = tasks.register<Sync>("deviceFixtures") {
     from(repoRoot.resolve("pdfium-multiplatform-prototype/fixtures")) { include("report.pdf", "encrypted-hello.pdf") }
+    from(repoRoot.resolve("tooling/engine-conformance/fixtures")) { include("form_fields.pdf") }
     into(layout.buildDirectory.dir("generated/deviceFixtures/fixtures"))
 }
 android.sourceSets.getByName("androidTest").assets.srcDir(layout.buildDirectory.dir("generated/deviceFixtures").get().asFile)

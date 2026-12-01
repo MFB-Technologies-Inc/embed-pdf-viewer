@@ -17,6 +17,10 @@ public final class com/embedpdf/compose/BridgesKt {
 	public static final fun toImageBitmap (Lcom/embedpdf/PageImage;)Landroidx/compose/ui/graphics/ImageBitmap;
 }
 
+public final class com/embedpdf/compose/FormLayerKt {
+	public static final fun FormLayer (Lcom/embedpdf/models/FormLayerModel;Luniffi/epdf_plugin_stage/StageVisiblePage;Luniffi/epdf_ffi/PageInfo;JZLandroidx/compose/ui/Modifier;Landroidx/compose/runtime/Composer;II)V
+}
+
 public final class com/embedpdf/compose/HapticsKt {
 	public static final fun rememberHapticFeedback (Landroidx/compose/runtime/Composer;I)Lcom/embedpdf/HapticFeedback;
 }
