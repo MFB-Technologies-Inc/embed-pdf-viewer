@@ -302,6 +302,38 @@ fn an_undo_brings_back_the_drawing_a_widget_had() {
     }
 }
 
+/// `ROUND_TRIPS['forms.repeat']` (#1190): the name field on the empty page.
+/// It is stored as one object with its widget, so the new widget splits it;
+/// the undo puts it back whole where its widget stood, and the undo's undo
+/// splits it again, as the facts and the looks both show.
+#[test]
+fn a_repeat_undoes_to_the_state_before_and_redoes_to_the_state_after() {
+    let mut doc = Doc::open();
+    let before = doc.state();
+
+    let applied = doc.apply(json!({ "ops": [{ "type": "forms.repeat", "field": name(),
+        "pages": [page(SECOND)] }] }));
+    assert_eq!(applied["meta"]["undoable"], true, "{applied}");
+    assert_eq!(item_types(&applied), ["forms.repeat"]);
+    let after = doc.state();
+    assert_ne!(after, before);
+
+    let undo = doc.apply(json!({ "undoOf": applied["meta"]["opId"] }));
+    assert_eq!(undo["meta"]["undoable"], true, "{undo}");
+    assert!(
+        undo["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|item| item.get("skipped").is_none() && item["type"] != "skipped"),
+        "{undo}"
+    );
+    assert_eq!(doc.state(), before, "the undo");
+
+    doc.apply(json!({ "undoOf": undo["meta"]["opId"] }));
+    assert_eq!(doc.state(), after, "the undo's undo");
+}
+
 /// #1185: nothing drew the first page before its delete; after the undo
 /// brings it back, its square, notes and field are drawn from memory for the
 /// first time. That is a read, so the page is still as the undo left it, and

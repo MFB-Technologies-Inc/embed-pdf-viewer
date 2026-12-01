@@ -5,8 +5,10 @@
 //!   pnpm --filter @embedpdf/tooling-engine-conformance run changes
 //!
 //! A group whose fixture a suite builds in memory carries it as hex, a case
-//! may name the scope and identity it opens with, and bytes inside a
-//! recorded request (`{ "$hex" }`) go as payloads.
+//! may name the scope and identity it opens with, and a fixture of its own
+//! (`fixtureHex`), and bytes inside a recorded request (`{ "$hex" }`) go as
+//! payloads. A save whose answer is `{ "$savedFacts" }` is compared by what
+//! the runner reads of the file ([`saved_facts_of`]), not byte for byte.
 //!
 //! Each case is a list of steps against a freshly opened fixture, and each
 //! step records the worker requests one call of the TypeScript API sent,
@@ -44,6 +46,9 @@ struct Case {
     /// The scope and identity the case opens its fixture with.
     #[serde(default)]
     open: Option<Value>,
+    /// A fixture of the case's own, as hex, in place of the file's.
+    #[serde(default, rename = "fixtureHex")]
+    fixture_hex: Option<String>,
     steps: Vec<Step>,
 }
 
@@ -193,9 +198,9 @@ fn differences(actual: &Value, expected: &Value, at: &str, out: &mut Vec<String>
 /// be given.
 fn open(vectors: &VectorFile, case: &Case, doc_id: &str) -> Replay {
     let mut host = epdf_engine::host::Host::new();
-    let bytes = match &vectors.fixture_hex {
-        Some(hex) => unhex(hex),
-        None => test_support::fixture(&vectors.fixture),
+    let bytes = match (&case.fixture_hex, &vectors.fixture_hex) {
+        (Some(hex), _) | (None, Some(hex)) => unhex(hex),
+        (None, None) => test_support::fixture(&vectors.fixture),
     };
     let mut request = json!({ "kind": "open.fatMem", "effect": "open", "jobId": 1,
         "docId": doc_id, "password": null, "reserveObjectNumbers": 64 });
@@ -210,6 +215,117 @@ fn open(vectors: &VectorFile, case: &Case, doc_id: &str) -> Replay {
     let envelope: Value = serde_json::from_str(&response.json).expect("the open answers JSON");
     assert!(envelope.get("error").is_none(), "{} would not open: {envelope}", vectors.fixture);
     Replay::adopt(host, doc_id)
+}
+
+/// What `runFormRepeatConformance.ts` reads of a saved file
+/// (`savedArrayOf`, `savedValuesListOf`), for every object its text holds,
+/// by its last version: an array object's refs and those of them the file
+/// has no object for, and a dictionary's list of values (`/Opt`). The
+/// generator's `savedFactsOf`, which records the TypeScript save's.
+fn saved_facts_of(bytes: &[u8]) -> Value {
+    let text: String = bytes.iter().map(|b| char::from(*b)).collect();
+    let digits_before = |at: usize| -> Option<(usize, u64)> {
+        let head = &text[..at];
+        let start = head.trim_end_matches(|c: char| c.is_ascii_digit()).len();
+        (start < at).then(|| (start, head[start..].parse().unwrap_or(u64::MAX)))
+    };
+    // `(\d+) 0 obj`: every object the file has.
+    let mut present = std::collections::BTreeSet::new();
+    for (at, _) in text.match_indices(" 0 obj") {
+        if let Some((_, number)) = digits_before(at) {
+            present.insert(number);
+        }
+    }
+    // `(?:^|\s)(\d+) 0 obj([\s\S]*?)endobj`: each object's last version.
+    let mut last: std::collections::BTreeMap<u64, &str> = std::collections::BTreeMap::new();
+    let mut from = 0;
+    while let Some(found) = text[from..].find(" 0 obj") {
+        let at = from + found;
+        let body_start = at + " 0 obj".len();
+        let starts = digits_before(at).filter(|(start, _)| {
+            *start == 0 || text[..*start].chars().next_back().is_some_and(char::is_whitespace)
+        });
+        match (starts, text[body_start..].find("endobj")) {
+            (Some((_, number)), Some(end)) => {
+                last.insert(number, &text[body_start..body_start + end]);
+                from = body_start + end + "endobj".len();
+            }
+            _ => from = body_start,
+        }
+    }
+    let refs_in = |inner: &str| -> Vec<u64> {
+        let mut refs = Vec::new();
+        for (at, _) in inner.match_indices(" 0 R") {
+            let head = &inner[..at];
+            let start = head.trim_end_matches(|c: char| c.is_ascii_digit()).len();
+            if start < at {
+                refs.push(head[start..].parse().unwrap_or(u64::MAX));
+            }
+        }
+        refs
+    };
+    let mut arrays = Map::new();
+    let mut lists = Map::new();
+    for (number, body) in &last {
+        if let Some(rest) = body.trim_start().strip_prefix('[')
+            && let Some(end) = rest.find(']')
+        {
+            let refs = refs_in(&rest[..end]);
+            let missing: Vec<u64> = refs.iter().copied().filter(|r| !present.contains(r)).collect();
+            arrays.insert(number.to_string(), json!({ "refs": refs, "missing": missing }));
+        }
+        if let Some(at) = body.find("/Opt") {
+            let rest = body[at + "/Opt".len()..].trim_start();
+            if let Some(rest) = rest.strip_prefix('[')
+                && let Some(end) = rest.find(']')
+            {
+                lists.insert(number.to_string(), json!(values_list_entries(&rest[..end])));
+            }
+        }
+    }
+    json!({ "arrays": arrays, "valuesLists": lists })
+}
+
+/// The entries of a list of values, each as written between its
+/// parentheses or angle brackets.
+fn values_list_entries(list: &str) -> Vec<String> {
+    let chars: Vec<char> = list.chars().collect();
+    let mut entries = Vec::new();
+    let mut at = 0;
+    while at < chars.len() {
+        match chars[at] {
+            '(' => {
+                let mut entry = String::new();
+                at += 1;
+                while at < chars.len() && chars[at] != ')' {
+                    if chars[at] == '(' {
+                        break;
+                    }
+                    if chars[at] == '\\' && at + 1 < chars.len() {
+                        entry.push(chars[at]);
+                        at += 1;
+                    }
+                    entry.push(chars[at]);
+                    at += 1;
+                }
+                if chars.get(at) == Some(&')') {
+                    entries.push(entry);
+                }
+                at += 1;
+            }
+            '<' => {
+                let end = chars[at..].iter().position(|c| *c == '>').map(|e| at + e);
+                if let Some(end) = end {
+                    entries.push(chars[at + 1..end].iter().collect());
+                    at = end + 1;
+                } else {
+                    at += 1;
+                }
+            }
+            _ => at += 1,
+        }
+    }
+    entries
 }
 
 fn unhex(text: &str) -> Vec<u8> {
@@ -248,6 +364,21 @@ fn replay_file(file: &str, kind: &str, cases: usize) {
             for exchange in &step.exchanges {
                 let what = format!("{} step {s} {}", case.name, exchange.request["kind"]);
                 let (request, payloads) = with_payloads(&exchange.request);
+                if let Some(facts) = exchange.answer.pointer("/resolve/bytes/$savedFacts") {
+                    let answer = replay.send(&request, payloads);
+                    let actual = match (answer.outcome, answer.payloads.first()) {
+                        (Ok(_), Some(bytes)) => saved_facts_of(bytes),
+                        (outcome, _) => json!({ "refused": format!("{outcome:?}") }),
+                    };
+                    if actual != *facts {
+                        failures.push(format!(
+                            "{what}: the saved file reads {actual}, expected {facts}; {}",
+                            case.covers
+                        ));
+                        break 'steps;
+                    }
+                    continue;
+                }
                 let answer = replay.send(&request, payloads).outcome;
                 match (exchange.answer.get("resolve"), exchange.answer.get("reject")) {
                     (Some(resolve), None) => match answer {
@@ -334,6 +465,16 @@ fn replay_file(file: &str, kind: &str, cases: usize) {
         failures.len(),
         failures.join("\n")
     );
+}
+
+/// `form-repeat.json`: every test of `runFormRepeatConformance.ts` as the
+/// worker saw it, a session for each document a test opens (#1190): a field
+/// repeated on more pages as boxes or as fields, one undo and redo across
+/// every page, a split field back where its widget stands, a list of values
+/// (`/Opt`) kept in step, and the refusals.
+#[test]
+fn a_field_repeats_on_more_pages() {
+    replay_file("form-repeat.json", "forms.repeat", 20);
 }
 
 #[test]
