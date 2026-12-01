@@ -11,7 +11,7 @@ Targets: upstream viewer `2011f746d182701e92b04327a04580b86daf9583`, upstream ru
 
 None. CU-C1 to CU-C3 changed no Rust and no file under `packages/`; CU-C4, CU-C5, CU-C6a,
 CU-C6b and CU-C7 changed Rust and port tooling only, and add none; CU-C8 changed the FFI
-records and the wrappers, and adds none. Failures at both `4fd07c5f4` and
+records and the wrappers, and adds none; CU-C9 changed the Swift wrapper only, and adds none. Failures at both `4fd07c5f4` and
 the merge, upstream-owned and so not divergences: the 2 `current-suites.test.ts` evidence failures
 (the kept M27 NaN divergence) and the 2 `@embedpdf/core-signature` OCSP fixtures that expired
 `2026-11-25T00:00:00Z`.
@@ -204,3 +204,18 @@ the merge, upstream-owned and so not divergences: the 2 `current-suites.test.ts`
   `clippy` on 1.100.0; cost: 1.100.0's lints.
 - [CU-C8-D11](decisions/CU-C8.md#cu-c8-d11-the-net-engine-hash-moves-the-pin-does-not). The .NET
   engine hash moves, the pin stays for CU-C10.
+
+## CU-C9
+
+- [CU-C9-D1](decisions/CU-C9.md#cu-c9-d1-the-apple-slices-are-built-in-shell-from-a-clone-of-the-9472117ed-fork-tree).
+  Apple slices built in shell at `571ae44f4` from a clone of the `9472117ed` fork tree; cost: the
+  tested framework uses slices only this machine has.
+- [CU-C9-D2](decisions/CU-C9.md#cu-c9-d2-swift-names-for-the-ten-form-calls). CU-C8's names for
+  the ten calls, `assign(_:to:)`; cost: a label Kotlin and .NET don't have.
+- [CU-C9-D3](decisions/CU-C9.md#cu-c9-d3-toolid-names-form-image-and-the-seven-signer-tools).
+  `ToolID` names `form-image` and the seven signer tools; cost: eight more public constants.
+- [CU-C9-D4](decisions/CU-C9.md#cu-c9-d4-the-base-runs-on-the-pinned-engine-the-head-on-the-local-framework-the-pin-stays).
+  Base on the pinned engine, head on the local framework, the pin unchanged; cost: the package
+  doesn't compile against its pin until CU-C10 publishes `apple-engine-ea2965b0e5754566`.
+- [CU-C9-D5](decisions/CU-C9.md#cu-c9-d5-a-head-run-is-counted-when-all-three-destinations-pass-in-one-run).
+  The head column is the third run, the first two kept; cost: two extra runs.
