@@ -289,6 +289,30 @@ Controls: `BasicTextField` (with `PasswordVisualTransformation` when `password`,
 
 ---
 
+---
+
+## Both platforms
+
+### Task 9: Engine focus targets (added during execution, ruling R3)
+
+Tasks 1, 3, 5 and 7 call `focusNext`, but the cursor never moves: the engine moves focus by calling a focus target that a control registered with `attachFocusTarget`, and tells the layer through `focusChanged`. Nothing registers one. The TS layer does it in `bindFieldFocus` (`packages/framework/web/src/field-focus.ts:91-138`).
+
+**Files:**
+- Modify: `platforms/apple/EmbedPDF/Sources/EmbedPDFModels/FormLayerModel.swift`, `platforms/apple/EmbedPDF/Sources/EmbedPDFUI/FormLayer.swift`
+- Modify: `platforms/android/embedpdf/models/src/main/kotlin/com/embedpdf/models/FormLayerModel.kt`, `platforms/android/embedpdf/compose/src/main/kotlin/com/embedpdf/compose/FormLayer.kt`
+- Test: the matching `FormLayerModelTests.swift`, `FormLayerModelTest.kt`, `FormLayerTest.kt` (Compose), and the Swift demo `EmbedPDFDemoUITests/FormLayerTests.swift`
+
+**Interfaces:**
+- The model registers one `FormFocusTarget` per loaded widget whose box takes input (fill mode, not `disabled`, control is text, choice or toggle) when its page loads, and drops the `Registration` when the page unloads or the items reload without it. `takesCursor()` is true for those. `focus(select:)` runs on the kernel thread: it hands the widget to the main actor / main dispatcher as the requested focus and returns `true`.
+- The model publishes that request (`focusedWidget` set from the target call, as well as from `focusChanged`).
+- The view tells the engine when a control gains or loses the cursor: `notifyWidgetEvent(field, widget, .focus / .blur)`, so `focusNext` starts from the right field.
+
+- [ ] **Step 1: Write the failing tests.** Model, both platforms: `focusNextMovesToTheNextFillableField` (load page 0 of `form_fields.pdf`, focus "Your full name", `focusNext(backward: false)`, expect `focusedWidget` to be the next field in the document's order, read from `form.fields()`); `aDisabledFieldRegistersNoTarget`; `unloadDropsTheTargets` (after `unload`, `focusNext` doesn't land on that page's widgets). Compose: IME Next from "Your full name" puts Compose focus in the next text box. Swift demo: tap "Your full name", tap "Next" in the keyboard toolbar, expect the next field's editor to have keyboard focus.
+- [ ] **Step 2: Run to verify they fail.**
+- [ ] **Step 3: Implement** both platforms.
+- [ ] **Step 4: Run to verify they pass**, plus the full Swift package and Kotlin `:models`/`:compose` suites once, and `apiDump`.
+- [ ] **Step 5: Commit** one commit per platform: `feat(apple): form fields register engine focus targets`, `feat(android): form fields register engine focus targets`.
+
 ## Not in this plan
 
 - Hover preview of an armed mark inside a field (`hoverGhostIn`). Touch has no hover; the drop itself works through the interaction plugin (Review Focus 1).
