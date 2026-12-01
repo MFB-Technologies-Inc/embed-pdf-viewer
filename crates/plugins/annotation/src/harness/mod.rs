@@ -903,6 +903,17 @@ fn call_capability(a: &AnnotationCapability, method: &str, args: &[Value], h: &H
             a.settings.store.reset_settings();
             undefined_outcome()
         }
+        "onSettingsChanged" => {
+            let callback = h.callback(&value(args, 0));
+            let off = a.settings.events.on(move |event| {
+                let event = json!({ "settings": &*event.settings, "changedKeys": event.changed });
+                match callback.call(vec![event]) {
+                    Answer::Throws(error) => Err(error),
+                    _ => Ok(()),
+                }
+            });
+            Outcome::Returned(remover(h, off))
+        }
         // ── reads ──
         "get" => Outcome::Returned(opt_value(a.get(&value(args, 0)))),
         "list" => {

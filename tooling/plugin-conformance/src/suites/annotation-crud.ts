@@ -429,6 +429,17 @@ const cases: ScenarioCase[] = [
     [hydrate([square(1)])],
   ),
   scenario(
+    'settings-announced',
+    'onSettingsChanged hears an update with the settings and the keys it changed, a change to the same values announces nothing, and resetSettings announces the way back.',
+    [
+      call('onSettingsChanged', [{ $fn: 'settingsChanged' }]),
+      call('updateSettings', [{ snap: { rotationThresholdDeg: 10 } }]),
+      call('updateSettings', [{ snap: { rotationThresholdDeg: 10 } }]),
+      call('resetSettings'),
+    ],
+    [hydrate([square(1)])],
+  ),
+  scenario(
     'render-projections',
     'Current page/link projections retain attached refs and hide excluded links; creation anchor uses draft.get in page space.',
     [
