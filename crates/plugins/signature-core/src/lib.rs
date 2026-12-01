@@ -67,8 +67,8 @@ pub use oids::Digest;
 pub use parse::{CmsContent, ParseError, ParsedCms, parse_detached_cms};
 pub use revocation::http_source::{HttpRevocationSourceOptions, http_revocation_source};
 pub use revocation::source::{RevocationRequest, RevocationSource};
-pub use sign::{CmsSignRequest, CmsSigner, SignerPort, profile_for, sign, signing_refused};
 pub use sign::{AfterPrepare, TimestampOptions, complete_signature, sign_after_prepare, sign_with};
+pub use sign::{CmsSignRequest, CmsSigner, SignerPort, profile_for, sign, signing_refused};
 pub use signers::{TestTimestampAuthority, create_test_timestamp_authority};
 pub use timestamp::{TimestampInfo, build_timestamp_token, read_timestamp_info};
 pub use timestamp_http::{

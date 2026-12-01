@@ -21,17 +21,29 @@ use crate::features::forms::snapshot::{
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FieldValueFacts {
     /// A text field: its text.
-    Text { value: String },
+    Text {
+        value: String,
+    },
     /// A dropdown: the value its chosen option exports, or typed text.
-    Combobox { value: String },
+    Combobox {
+        value: String,
+    },
     /// Whether one of its widgets is on, whatever that widget exports.
-    Checkbox { checked: bool },
+    Checkbox {
+        checked: bool,
+    },
     /// Whether one of its buttons is on, whatever that button exports.
-    Radio { checked: bool },
+    Radio {
+        checked: bool,
+    },
     /// Whether one of its options is selected.
-    Listbox { selected: bool },
+    Listbox {
+        selected: bool,
+    },
     /// Whether it holds a picture, whether or not it takes one.
-    Pushbutton { has_image: bool },
+    Pushbutton {
+        has_image: bool,
+    },
     Signature,
     Unknown,
 }

@@ -22,8 +22,7 @@
 mod common;
 
 use common::recorded::{
-    HOST_ONLY, differences, distinct_uuids, event_init, expected_result, mask, unhex,
-    with_payloads,
+    HOST_ONLY, differences, distinct_uuids, event_init, expected_result, mask, unhex, with_payloads,
 };
 use common::replay::Replay;
 use serde::Deserialize;

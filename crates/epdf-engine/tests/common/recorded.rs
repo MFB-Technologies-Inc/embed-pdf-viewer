@@ -93,7 +93,13 @@ pub fn expected_result(resolve: &Value, actual: &Value) -> Value {
 pub const HOST_ONLY: [&str; 3] = ["events", "event", "mutationSequence"];
 
 /// The paths where `actual` and `expected` differ, up to `limit`.
-pub fn differences(actual: &Value, expected: &Value, at: &str, out: &mut Vec<String>, limit: usize) {
+pub fn differences(
+    actual: &Value,
+    expected: &Value,
+    at: &str,
+    out: &mut Vec<String>,
+    limit: usize,
+) {
     if out.len() >= limit || actual == expected {
         return;
     }

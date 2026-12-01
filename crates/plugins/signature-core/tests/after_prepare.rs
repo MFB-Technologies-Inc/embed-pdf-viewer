@@ -88,7 +88,8 @@ impl DocumentHandle for Doc {
         true
     }
     fn call(&self, path: &str, _: Option<u32>, args: Vec<Value>) -> EngineCall<Value> {
-        let pending = || Promise::rejected(Error::engine("SigningPending", "a signing is prepared"));
+        let pending =
+            || Promise::rejected(Error::engine("SigningPending", "a signing is prepared"));
         match path {
             "signatures.prepare" if self.pending.get() => pending(),
             "signatures.prepare" => {
@@ -171,12 +172,14 @@ fn after_prepare_runs_between_the_prepare_and_the_key_the_document_takes_no_chan
                 let id = prepared["signingId"].as_str().unwrap_or_default().to_owned();
                 seen.borrow_mut().extend([json!(!id.is_empty()), json!(signed.get())]);
                 // What is read now is what the signature covers, and nothing changes it.
-                seen.borrow_mut().push(note_of(&doc).await);
+                let read = note_of(&doc).await;
+                seen.borrow_mut().push(read);
                 let write = doc
                     .call("forms.setValue", None, vec![note(), json!({ "value": "too late" })])
                     .await;
                 seen.borrow_mut().push(outcome(write));
-                seen.borrow_mut().push(note_of(&doc).await);
+                let read = note_of(&doc).await;
+                seen.borrow_mut().push(read);
                 Ok(())
             })
         })
@@ -223,8 +226,13 @@ fn after_prepare_that_rejects_stops_the_signing_the_key_signs_nothing_and_nothin
         doc2.call("forms.setValue", None, vec![note(), json!({ "value": "changed after" })]).await
     });
     assert_eq!(outcome(write), json!("written"));
-    block_on(sign_with(handle, field_input(), counting(signed.clone()), TimestampOptions::default()))
-        .unwrap();
+    block_on(sign_with(
+        handle,
+        field_input(),
+        counting(signed.clone()),
+        TimestampOptions::default(),
+    ))
+    .unwrap();
     assert!(doc.signed.get());
     assert_eq!(signed.get(), 1);
 }

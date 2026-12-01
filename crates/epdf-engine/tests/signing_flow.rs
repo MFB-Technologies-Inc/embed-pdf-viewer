@@ -129,7 +129,12 @@ impl Flow {
     /// name it binds as this engine's value, and the bytes it names (`$hex`
     /// or `$bytes`) as payloads.
     fn request(&mut self, recorded: &Value, doc: &str) -> Result<(Value, Vec<Vec<u8>>), String> {
-        fn walk(flow: &Flow, value: &mut Value, payloads: &mut Vec<Vec<u8>>, missing: &mut Vec<String>) {
+        fn walk(
+            flow: &Flow,
+            value: &mut Value,
+            payloads: &mut Vec<Vec<u8>>,
+            missing: &mut Vec<String>,
+        ) {
             match value {
                 Value::String(s) if is_name(s) => {
                     if let Some(bound) = flow.names.get(s.as_str()) {
@@ -206,7 +211,7 @@ impl Flow {
                     && let Some(pixels) = a.get("raster").and_then(|r| pixels_of(r, payloads))
                 {
                     let key = json!([a.get("ref"), a.get("mode")]).to_string();
-                    let max_alpha = pixels.chunks_exact(4).map(|p| p[3]).max().unwrap_or(0);
+                    let max_alpha = pixels.iter().skip(3).step_by(4).copied().max().unwrap_or(0);
                     let same = self.rasters.iter().position(|(k, p)| *k == key && *p == pixels);
                     self.rasters.push((key, pixels));
                     let raster = a["raster"].as_object_mut().expect("a raster");
@@ -302,7 +307,10 @@ impl Flow {
                     let mut found = BTreeSet::new();
                     distinct_uuids(&actual, &mut found);
                     if found.len() != count {
-                        return Err(format!("{} distinct made-up names, expected {count}", found.len()));
+                        return Err(format!(
+                            "{} distinct made-up names, expected {count}",
+                            found.len()
+                        ));
                     }
                 }
                 let actual = test_support::canonical_numbers(&mask(&actual));
@@ -402,7 +410,8 @@ fn a_signer_finishes_and_the_next_signer_finishes_the_same_way() {
                 }
             }
             if let Err(how) = outcome {
-                let kind = step.exchanges.first().map_or(json!("open"), |e| e.request["kind"].clone());
+                let kind =
+                    step.exchanges.first().map_or(json!("open"), |e| e.request["kind"].clone());
                 failures.push(format!("{} step {s} {kind}: {}\n    {how}", case.name, case.covers));
                 break;
             }
