@@ -32,6 +32,7 @@ pub mod limits;
 pub mod page_refs;
 pub mod plan_annotation;
 pub mod plan_form;
+pub mod plan_form_repeat;
 pub mod resources;
 
 pub use bundle::{Bundle, BundleImportPages, BundleImportTarget, BundleKind, BundlePage};

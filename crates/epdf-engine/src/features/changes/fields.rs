@@ -98,8 +98,9 @@ pub fn create_field(
         )?
     };
     let field = written.field;
-    let left = to_value(&field)?;
-    let object_number = field.base.field_object_number();
+    // Its undo deletes the field, which takes it out of the calculation
+    // order too.
+    let reverse = vec![remove_step_of(ctx, &field, None)?];
     let (field, widgets, meta) = field_result(ctx, field)?;
     Ok(Done {
         item: ChangeItem::FormsCreate {
@@ -108,12 +109,60 @@ pub fn create_field(
             calculation_order: order_result(written.calculation_order.as_ref()),
             meta,
         },
-        reverse: vec![ReverseStep::FieldRemove(FieldRemoveStep {
-            object_number,
-            left,
-            rights: None,
-        })],
+        reverse,
     })
+}
+
+/// The step that deletes `field` again, a field a write just made: it and
+/// its widgets as they are now (`removeStepOf`).
+pub(super) fn remove_step_of(
+    ctx: &ChangeContext<'_>,
+    field: &FormFieldDto,
+    rights: Option<StepRights>,
+) -> Result<ReverseStep, EngineError> {
+    let widgets: Vec<FormWidgetRef> = field.widgets().copied().collect();
+    Ok(ReverseStep::FieldRemove(FieldRemoveStep {
+        object_number: field.base.field_object_number(),
+        left: to_value(field)?,
+        widgets: widget_guards(ctx, &widgets)?,
+        rights,
+    }))
+}
+
+/// Each widget as it is now, the guard a step compares with before it
+/// writes (`widgetGuards`).
+pub(super) fn widget_guards(
+    ctx: &ChangeContext<'_>,
+    widgets: &[FormWidgetRef],
+) -> Result<Vec<super::record::CapturedObject>, EngineError> {
+    let pending = widgets
+        .iter()
+        .map(|widget| PendingCapture {
+            object_number: widget.annot_object_number,
+            deep: Vec::new(),
+            before: None,
+        })
+        .collect();
+    capture_after(ctx.session.document()?.document(), pending)
+}
+
+/// The full name of every field of the form, read by name alone
+/// (`fieldNamesOf`).
+pub(super) fn field_names_of(
+    ctx: &ChangeContext<'_>,
+) -> Result<std::collections::HashSet<String>, EngineError> {
+    let model = load_model(ctx.session.document()?.document())?;
+    let mut names = std::collections::HashSet::new();
+    for index in 0..model.field_count() {
+        if let Some(name) = model
+            .field(index)
+            .and_then(|field| field.name().ok().flatten())
+            .filter(|n| !n.is_empty())
+        {
+            names.insert(name);
+        }
+    }
+    Ok(names)
 }
 
 /// `newFieldAssignment`: who a new field is for, as its source was: checked
@@ -148,7 +197,7 @@ fn with_draft_assignment(draft: &mut Map<String, Value>, assignment: &FieldAssig
 }
 
 /// The structural writer, over the session's document.
-fn field_writer<'a>(ctx: &'a ChangeContext<'_>) -> Result<FieldWriter<'a>, EngineError> {
+pub(super) fn field_writer<'a>(ctx: &'a ChangeContext<'_>) -> Result<FieldWriter<'a>, EngineError> {
     let ids = ctx.ids;
     let clock = ctx.clock;
     Ok(FieldWriter {
@@ -295,7 +344,7 @@ fn order_result(order: Option<&OrderChange>) -> Option<Vec<FormFieldRef>> {
         .map(|order| order.after.iter().map(|n| FormFieldRef::ObjectNumber { field: *n }).collect())
 }
 
-fn order_step(OrderChange { before, after }: OrderChange) -> ReverseStep {
+pub(super) fn order_step(OrderChange { before, after }: OrderChange) -> ReverseStep {
     ReverseStep::CalculationsRestore(CalculationOrderStep { before, after })
 }
 
@@ -479,7 +528,9 @@ pub fn remove_field(
     let Some(current) = try_read_field_by_number(ctx, step.object_number) else {
         return left_alone(ctx, "forms.delete");
     };
-    if !values_equal(Some(&to_value(&current.field)?), Some(&step.left)) {
+    if !values_equal(Some(&to_value(&current.field)?), Some(&step.left))
+        || !unchanged_since(ctx.session.document()?.document(), &step.widgets)
+    {
         return left_alone(ctx, "forms.delete");
     }
     write_delete(ctx, &current, step.rights)
@@ -495,7 +546,8 @@ pub fn restore_field(
     if step.rights.is_some() {
         ctx.authority.require(DocCapability::DocFormsImport)?;
     }
-    if try_read_field(ctx, &FormFieldRef::Fqn { name: step.name.clone() }).is_some() {
+    // A name another field has, or one it sits under or above, is taken.
+    if crate::features::transfer::plan_form::field_name_taken(&field_names_of(ctx)?, &step.name) {
         return left_alone(ctx, "forms.restore");
     }
     for page in &step.pages {
@@ -511,21 +563,15 @@ pub fn restore_field(
         ));
     }
     let field = read_field_by_number(ctx, step.object_number)?.field;
-    let left = to_value(&field)?;
+    let reverse = vec![remove_step_of(ctx, &field, step.rights)?];
     let (field, widgets, meta) = field_result(ctx, field)?;
-    Ok(Done {
-        item: ChangeItem::FormsRestore { field, widgets, meta },
-        reverse: vec![ReverseStep::FieldRemove(FieldRemoveStep {
-            object_number: step.object_number,
-            left,
-            rights: step.rights,
-        })],
-    })
+    Ok(Done { item: ChangeItem::FormsRestore { field, widgets, meta }, reverse })
 }
 
-/// `forms.addWidget`. Its reverse puts back the field and the pages the
-/// widget went onto, which leaves the new widget (and a merged field's split
-/// one) reaching nothing (`addWidget`).
+/// `forms.addWidget`. Its reverse is one step
+/// ([`super::repeat::added_widgets_back`]): the new widget leaves its page,
+/// a field it split takes its widget's place again, and the field's
+/// dictionary goes back as it was (`addWidget`).
 pub fn add_widget(
     ctx: &mut ChangeContext<'_>,
     reference: &FormFieldRef,
@@ -546,15 +592,6 @@ pub fn add_widget(
         ctx.authority.require(DocCapability::DocFormsScript)?;
     }
     let before = read_field(ctx, reference)?;
-    let mut pages = vec![placement.page.get()];
-    for widget in before.field.widgets() {
-        if widget.annot_object_number == before.object_number
-            && widget.page_object_number > 0
-            && !pages.contains(&widget.page_object_number)
-        {
-            pages.push(widget.page_object_number);
-        }
-    }
     let plan = f::plan_add_widget(ctx.session.document()?, &mutator(ctx)?, reference, &placement)?;
     let object_number = object_number.map(super::annotations::object_number_of).transpose()?;
     // The split number is used only when the field is merged.
@@ -570,32 +607,37 @@ pub fn add_widget(
         ctx.session.claim_object_number(number)?;
     }
     ctx.cancel.check()?;
-    let document = ctx.session.document()?.document();
-    let mut wanted = objects_of(&before);
-    for page in &pages {
-        wanted.push((*page, &[]));
-    }
-    let pending = capture_before(document, &wanted);
-    let (field, _) = {
+    let (merged, merged_entry) = super::repeat::split_ahead(ctx, &before)?;
+    let pending =
+        capture_before(ctx.session.document()?.document(), &[(before.object_number, WIDGET_KEYS)]);
+    let (field, widget) = {
         let writer = field_writer(ctx)?;
         f::add_widget(&writer, &plan, object_number, split, ctx.cancel)?
     };
     // The new widget, and a merged field's widget half at its new number:
-    // both are new to the field, and both are the answer's widgets.
+    // both are new to the field, and both are the answer's widgets, so a
+    // reader knows where the split one went.
     let known: Vec<u32> = before.field.widgets().map(|w| w.annot_object_number).collect();
     let added: Vec<MetaWidget> = MetaWidget::of_field(&field)
         .into_iter()
-        .filter(|widget| !known.contains(&widget.widget().annot_object_number))
+        .filter(|w| !known.contains(&w.widget().annot_object_number))
         .collect();
-    let made: Vec<PendingCapture> = added
+    let split_widget = added
         .iter()
-        .map(|widget| PendingCapture {
-            object_number: widget.widget().annot_object_number,
-            deep: WIDGET_KEYS.iter().map(|key| (*key).to_owned()).collect(),
-            before: None,
-        })
-        .collect();
-    let objects = capture_after(document, pending.into_iter().chain(made).collect())?;
+        .find(|w| w.widget().annot_object_number != widget.annot_object_number)
+        .cloned();
+    let step = super::repeat::added_widgets_step(
+        ctx,
+        super::record::AddedWidgetsOp::AddWidget,
+        before.object_number,
+        pending,
+        added
+            .iter()
+            .filter(|w| w.widget().annot_object_number == widget.annot_object_number)
+            .cloned()
+            .collect(),
+        merged.zip(merged_entry).zip(split_widget),
+    )?;
     let meta = form_mutation_meta(
         &ctx.session.write_stamp()?,
         vec![field.base.field_ref.clone()],
@@ -603,10 +645,7 @@ pub fn add_widget(
         None,
     );
     let item = field_item(ctx, "forms.addWidget", FieldWriteResult { field, meta })?;
-    Ok(Done {
-        item,
-        reverse: vec![revert_step("forms.removeWidget", objects, vec![before.object_number])],
-    })
+    Ok(Done { item, reverse: vec![ReverseStep::WidgetsAdded(step)] })
 }
 
 /// `forms.removeWidget`; its reverse attaches the widget again, as it was
@@ -1272,13 +1311,7 @@ pub fn import_form(
     let reverse = read
         .iter()
         .rev()
-        .map(|field| {
-            Ok(ReverseStep::FieldRemove(FieldRemoveStep {
-                object_number: field.base.field_object_number(),
-                left: to_value(field)?,
-                rights,
-            }))
-        })
+        .map(|field| remove_step_of(ctx, field, rights))
         .collect::<Result<_, EngineError>>()?;
     let calculation_order = (!same_order(&order_before, &order_after))
         .then(|| order_after.iter().map(|n| FormFieldRef::ObjectNumber { field: *n }).collect());
@@ -1367,11 +1400,87 @@ pub fn copy_fields(
         .with_details(serde_json::json!({ "field": "objectNumbers" })));
     }
 
+    let CreatedCopies { read, order_before, order_after } = create_planned_copies(
+        ctx,
+        &plan.creates,
+        &plan.calculation_order,
+        object_numbers,
+        values,
+        |planned| format!("copy: field {}", planned.source),
+    )?;
+
+    let meta = form_mutation_meta(
+        &ctx.session.write_stamp()?,
+        read.iter().map(|field| field.base.field_ref.clone()).collect(),
+        read.iter().flat_map(MetaWidget::of_field).collect(),
+        None,
+    );
+    let rows = rows(ctx, &meta)?;
+    let form_fields = form["fields"].as_array().cloned().unwrap_or_default();
+    let ref_map = plan
+        .creates
+        .iter()
+        .zip(&read)
+        .map(|(planned, field)| {
+            let from = form_fields
+                .iter()
+                .find(|candidate| {
+                    crate::features::transfer::form_export::field_matches(
+                        candidate,
+                        &references[planned.source],
+                    )
+                })
+                .map_or(Value::Null, |source| source["ref"].clone());
+            Ok(serde_json::json!({ "from": from, "to": to_value(&field.base.field_ref)? }))
+        })
+        .collect::<Result<_, EngineError>>()?;
+    let reverse = read
+        .iter()
+        .rev()
+        .map(|field| remove_step_of(ctx, field, None))
+        .collect::<Result<_, EngineError>>()?;
+    let calculation_order = (!same_order(&order_before, &order_after))
+        .then(|| order_after.iter().map(|n| FormFieldRef::ObjectNumber { field: *n }).collect());
+    Ok(Done {
+        item: ChangeItem::FormsCopy {
+            fields: read.iter().map(to_value).collect::<Result<_, _>>()?,
+            widgets: rows,
+            ref_map,
+            dropped: plan.dropped,
+            calculation_order,
+            meta,
+        },
+        reverse,
+    })
+}
+
+/// What [`create_planned_copies`] made: each field read back, in the order
+/// of the creates, and the calculation order before and after.
+pub(super) struct CreatedCopies {
+    pub read: Vec<FormFieldDto>,
+    pub order_before: Vec<u32>,
+    pub order_after: Vec<u32>,
+}
+
+/// The fields of a copy's or a repeat's plan (`createPlannedFields`): each
+/// with its widgets on their pages and their flags, for whom the caller may
+/// give its source's assignment, with its value when it has one; then the
+/// calculation order among them, appended to the form's in the order
+/// planned. `object_numbers`: for each create, its own number, then one for
+/// each of its widgets. `label` names a create in a refusal.
+pub(super) fn create_planned_copies(
+    ctx: &mut ChangeContext<'_>,
+    creates: &[crate::features::transfer::plan_form::PlannedFieldCopy],
+    calculation_order: &[usize],
+    object_numbers: Option<&[u32]>,
+    values: bool,
+    label: impl Fn(&crate::features::transfer::plan_form::PlannedFieldCopy) -> String,
+) -> Result<CreatedCopies, EngineError> {
     let identity = ctx.authority.identity.clone();
     let order_before = f::calculation_order_now(ctx.session.document()?.document())?;
-    let mut created = Vec::with_capacity(plan.creates.len());
+    let mut created = Vec::with_capacity(creates.len());
     let mut taken = 0;
-    for planned in &plan.creates {
+    for planned in creates {
         ctx.cancel.check()?;
         let count = 1 + planned.draft["widgets"].as_array().map_or(0, Vec::len);
         let numbers = object_numbers.map(|numbers| &numbers[taken..taken + count]);
@@ -1389,7 +1498,7 @@ pub fn copy_fields(
         let draft: FormFieldDraft = serde_json::from_value(Value::Object(draft)).map_err(|e| {
             EngineError::with_message(
                 EngineErrorCode::InvalidArg,
-                format!("copy: field {}: {e}", planned.source),
+                format!("{}: {e}", label(planned)),
             )
         })?;
         // A push button's image is its value: each copied widget places the
@@ -1429,8 +1538,7 @@ pub fn copy_fields(
     }
     // Each create with a calculate script joined the order at its end; the
     // form's order among their sources is put back there.
-    let calculating: Vec<FormFieldRef> = plan
-        .calculation_order
+    let calculating: Vec<FormFieldRef> = calculation_order
         .iter()
         .map(|at| FormFieldRef::ObjectNumber { field: created[*at] })
         .collect();
@@ -1443,60 +1551,11 @@ pub fn copy_fields(
         )?;
     }
     let order_after = f::calculation_order_now(ctx.session.document()?.document())?;
-
     let read: Vec<FormFieldDto> = created
         .iter()
         .map(|object_number| read_field_by_number(ctx, *object_number).map(|read| read.field))
         .collect::<Result<_, _>>()?;
-    let meta = form_mutation_meta(
-        &ctx.session.write_stamp()?,
-        read.iter().map(|field| field.base.field_ref.clone()).collect(),
-        read.iter().flat_map(MetaWidget::of_field).collect(),
-        None,
-    );
-    let rows = rows(ctx, &meta)?;
-    let form_fields = form["fields"].as_array().cloned().unwrap_or_default();
-    let ref_map = plan
-        .creates
-        .iter()
-        .zip(&read)
-        .map(|(planned, field)| {
-            let from = form_fields
-                .iter()
-                .find(|candidate| {
-                    crate::features::transfer::form_export::field_matches(
-                        candidate,
-                        &references[planned.source],
-                    )
-                })
-                .map_or(Value::Null, |source| source["ref"].clone());
-            Ok(serde_json::json!({ "from": from, "to": to_value(&field.base.field_ref)? }))
-        })
-        .collect::<Result<_, EngineError>>()?;
-    let reverse = read
-        .iter()
-        .rev()
-        .map(|field| {
-            Ok(ReverseStep::FieldRemove(FieldRemoveStep {
-                object_number: field.base.field_object_number(),
-                left: to_value(field)?,
-                rights: None,
-            }))
-        })
-        .collect::<Result<_, EngineError>>()?;
-    let calculation_order = (!same_order(&order_before, &order_after))
-        .then(|| order_after.iter().map(|n| FormFieldRef::ObjectNumber { field: *n }).collect());
-    Ok(Done {
-        item: ChangeItem::FormsCopy {
-            fields: read.iter().map(to_value).collect::<Result<_, _>>()?,
-            widgets: rows,
-            ref_map,
-            dropped: plan.dropped,
-            calculation_order,
-            meta,
-        },
-        reverse,
-    })
+    Ok(CreatedCopies { read, order_before, order_after })
 }
 
 /// A restoring import's rights, checked: `doc.forms.import`, which its undo
@@ -1648,24 +1707,13 @@ fn place_images(
 }
 
 /// A new widget's flags, as its row in the bundle has them: a create writes
-/// none (`writeFlags`).
+/// none (`writeWidgetFlags`).
 fn write_widget_flags(
     ctx: &ChangeContext<'_>,
     widget: &FormWidgetRef,
     flags: &[Option<bool>; 10],
 ) -> Result<(), EngineError> {
-    let Ok(page) = PageObjectNumber::new(widget.page_object_number) else { return Ok(()) };
-    let owned = ctx.session.document()?;
-    let page_index = owned.page_index(page)?;
-    let document = owned.document();
-    let reference = AnnotationRef::ObjectNumber { page, annot: widget.annot_object_number };
-    let index = crate::features::annotation::write::resolve::resolve_annotation_index_raw(
-        document, page_index, &reference,
-    )?;
-    let annotation = document.raw_annotation(page_index, index).ok_or_else(|| {
-        EngineError::with_message(EngineErrorCode::Unknown, "a created widget is not where it was")
-    })?;
-    crate::features::annotation::write::primitives::set_flags(&annotation, flags)
+    f::write_widget_flags(ctx.session.document()?, widget, flags)
 }
 
 #[cfg(test)]

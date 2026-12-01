@@ -695,6 +695,8 @@ pub fn change_op_in_file_space(
         // to.
         | ChangeOp::AnnotationsCopy { .. }
         | ChangeOp::FormsCopy { .. }
+        // A repeat names a field and pages, and measures the same way.
+        | ChangeOp::FormsRepeat { .. }
         | ChangeOp::PagesRotate { .. }
         // Each page takes the scale on its own visible box as it's written
         // (`scaleChanges.ts`).
@@ -791,6 +793,26 @@ pub fn change_item_in_page_space(
                 meta,
             })
         }
+        ChangeItem::FormsRepeat {
+            as_,
+            fields,
+            widgets,
+            dropped,
+            calculation_order,
+            meta,
+            undone,
+        } => Ok(ChangeItem::FormsRepeat {
+            as_,
+            fields: fields
+                .into_iter()
+                .map(|field| super::forms::page_form_field_value(field, box_of))
+                .collect::<Result<_, _>>()?,
+            widgets: page_widgets(widgets, box_of)?,
+            dropped,
+            calculation_order,
+            meta,
+            undone,
+        }),
         ChangeItem::FormsImportValues { fields, widgets, dropped, meta } => {
             Ok(ChangeItem::FormsImportValues {
                 fields: fields

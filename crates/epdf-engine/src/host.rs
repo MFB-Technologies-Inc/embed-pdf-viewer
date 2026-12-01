@@ -3632,6 +3632,7 @@ fn strip_item(
         | ChangeItem::AnnotationsCopy { .. }
         | ChangeItem::FormsImport { .. }
         | ChangeItem::FormsCopy { .. }
+        | ChangeItem::FormsRepeat { .. }
         | ChangeItem::FormsImportValues { .. }) => {
             let mut result = value(&item)?;
             if let Some(fields) = result.as_object_mut() {

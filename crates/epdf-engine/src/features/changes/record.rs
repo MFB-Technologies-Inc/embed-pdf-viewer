@@ -61,6 +61,10 @@ pub enum ReverseStep {
     WidgetRestore(WidgetRestoreStep),
     #[serde(rename = "widget.delete")]
     WidgetDelete(WidgetDeleteStep),
+    #[serde(rename = "widgets.added")]
+    WidgetsAdded(AddedWidgetsStep),
+    #[serde(rename = "fields.repeat")]
+    FieldsRepeat(RepeatedFieldsStep),
     #[serde(rename = "calculations.restore")]
     CalculationsRestore(CalculationOrderStep),
     #[serde(rename = "outline.remove")]
@@ -157,6 +161,10 @@ pub enum StepRights {
 pub struct FieldRemoveStep {
     pub object_number: u32,
     pub left: serde_json::Value,
+    /// Its widgets as the change left them (#1190); a record from before
+    /// they were kept has none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub widgets: Vec<CapturedObject>,
     /// The rights it takes: a restoring import's (see [`StepRights`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rights: Option<StepRights>,
@@ -198,6 +206,135 @@ pub struct WidgetRestoreStep {
     /// The field's dictionary and the widget's, before and after it left
     /// the field.
     pub detached: Vec<CapturedObject>,
+}
+
+/// Which way a step of an added widget or a repeat goes: `Remove` takes
+/// what the op made away (its undo), `Restore` brings it back (its redo).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum StepDirection {
+    Remove,
+    Restore,
+}
+
+/// The op an [`AddedWidgetsStep`] reverses: its undo reports
+/// `forms.removeWidget` or a repeat undone, its redo the op.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum AddedWidgetsOp {
+    #[serde(rename = "forms.addWidget")]
+    AddWidget,
+    #[serde(rename = "forms.repeat")]
+    Repeat,
+}
+
+/// Takes away the widgets an op added to a field (its undo), or brings them
+/// back (its redo), as one step however many there are: `forms.addWidget`'s
+/// one, or a repeat's on every page (`AddedWidgetsStep`, #1190). Each widget
+/// leaves or joins its page through the page's list of annotations,
+/// wherever the file keeps that list, and the field's dictionary goes back
+/// to what it was before or after. A field stored as one object with its
+/// widget was split by the add: the undo puts the field back in the
+/// widget's place on its page, and the redo splits it again. Left alone when
+/// the field, or any widget the add made, changed since.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AddedWidgetsStep {
+    pub reports: AddedWidgetsOp,
+    pub direction: StepDirection,
+    pub field_object_number: u32,
+    /// The widgets the op added, in the order it added them.
+    pub added: Vec<crate::features::forms::write::MetaWidget>,
+    /// The split of a field stored as one object with its widget, when the
+    /// op split it.
+    pub split: Option<SplitWidget>,
+    /// The field's dictionary: before, and as the step before this one left
+    /// it.
+    pub objects: Vec<CapturedObject>,
+    /// For a remove: each widget the op made (the split one, then the added
+    /// ones), as the op left it.
+    pub guards: Vec<CapturedObject>,
+    /// The field's widgets, by object number, as the step before left them:
+    /// a list of widgets kept as an object of its own changes without the
+    /// field's dictionary changing, so the guard compares the list too.
+    pub kids: Vec<u32>,
+    /// Each widget the op made, in the same order: the on-state it joins
+    /// the field with again.
+    pub states: Vec<String>,
+    /// Each widget the op made, in the same order: its value, which goes
+    /// back in a list of values in the field (`/Opt`) as it joins again;
+    /// empty for a kind without one.
+    pub values: Vec<String>,
+    /// For a restore: each widget the op made as the undo found it, to put
+    /// back exactly.
+    pub widgets: Vec<CapturedWidget>,
+    /// For a restore: each page's added widgets as the undo took them, with
+    /// their places in its list.
+    pub captures: Vec<PageCapture>,
+}
+
+/// A widget's dictionary as an undo found it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CapturedWidget {
+    pub object_number: u32,
+    #[serde(with = "hex_vec")]
+    pub capture: Vec<u8>,
+}
+
+/// A page's entries as an undo took them off it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PageCapture {
+    pub page: crate::identity::PageRef,
+    #[serde(with = "hex_vec")]
+    pub capture: Vec<u8>,
+}
+
+/// A field stored as one object with its widget, split by an add: the
+/// widget half got a number of its own (`SplitWidget`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SplitWidget {
+    /// The field's own entry on its page, as it was before the split: where
+    /// the undo puts it back.
+    pub merged: crate::features::forms::write::MetaWidget,
+    #[serde(with = "hex_vec")]
+    pub merged_entry: Vec<u8>,
+    /// The widget the split made. For a restore: its entry as the undo took
+    /// it off the page.
+    pub widget: crate::features::forms::write::MetaWidget,
+    #[serde(with = "crate::features::files::attachments::hex_bytes", default)]
+    pub widget_entry: Option<Vec<u8>>,
+}
+
+/// Takes away the fields a repeat made (its undo), or brings them back (its
+/// redo), as one step however many pages there are: the form is read once,
+/// not once for each field (`RepeatedFieldsStep`, #1190). A field that
+/// changed since stays, as a single field's does; so does one whose name
+/// another field took, or whose page is gone, when they come back.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RepeatedFieldsStep {
+    pub direction: StepDirection,
+    /// For a remove: each field as the step before left it, page by page.
+    pub left: Vec<serde_json::Value>,
+    /// For a remove: each field's widgets as the step before left them, in
+    /// `left`'s order.
+    pub guards: Vec<Vec<CapturedObject>>,
+    /// For a restore: each field as its delete removed it, with its name and
+    /// its widgets' pages.
+    pub captures: Vec<RepeatedFieldCapture>,
+}
+
+/// A field a repeat's undo deleted, as the delete removed it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RepeatedFieldCapture {
+    pub object_number: u32,
+    pub name: String,
+    pub pages: Vec<crate::identity::PageRef>,
+    #[serde(with = "hex_vec")]
+    pub capture: Vec<u8>,
 }
 
 /// Deletes a widget a restore brought back, when nobody changed it since:
@@ -566,6 +703,12 @@ pub struct MetadataRevertStep {
 /// guard and capture, an annotation restore, a page restore and a form
 /// write's revert hold theirs.
 pub fn record_bytes(record: &ChangeRecord) -> usize {
+    let objects = |objects: &[CapturedObject]| -> usize {
+        objects
+            .iter()
+            .map(|object| object.before.as_ref().map_or(0, Vec::len) + object.after.len())
+            .sum()
+    };
     record
         .steps
         .iter()
@@ -596,10 +739,23 @@ pub fn record_bytes(record: &ChangeRecord) -> usize {
             ReverseStep::PagesRestore(step) => {
                 step.pages.iter().map(|page| page.capture.len()).sum()
             }
-            // As upstream counts them: a widget's restore and the guards
-            // of a field's remove hold no counted capture.
-            ReverseStep::FieldRemove(_)
-            | ReverseStep::WidgetDelete(_)
+            ReverseStep::WidgetsAdded(step) => {
+                objects(&step.objects)
+                    + objects(&step.guards)
+                    + step.widgets.iter().map(|w| w.capture.len()).sum::<usize>()
+                    + step.captures.iter().map(|c| c.capture.len()).sum::<usize>()
+                    + step.split.as_ref().map_or(0, |split| {
+                        split.merged_entry.len() + split.widget_entry.as_ref().map_or(0, Vec::len)
+                    })
+            }
+            ReverseStep::FieldsRepeat(step) => {
+                step.guards.iter().map(|guards| objects(guards)).sum::<usize>()
+                    + step.captures.iter().map(|c| c.capture.len()).sum::<usize>()
+            }
+            ReverseStep::FieldRemove(step) => objects(&step.widgets),
+            // As upstream counts them: a widget's restore holds no counted
+            // capture.
+            ReverseStep::WidgetDelete(_)
             | ReverseStep::WidgetRestore(_)
             | ReverseStep::CalculationsRestore(_) => 0,
             ReverseStep::FieldRestore(step) => step.capture.len(),

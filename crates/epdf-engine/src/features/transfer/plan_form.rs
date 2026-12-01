@@ -137,7 +137,7 @@ pub fn plan_form_import(input: FormPlanInput<'_>) -> Result<FormImportPlan, Engi
         let label = format!("import: field {index}");
         let name = field["name"].as_str().unwrap_or_default();
         let draft = field_draft_of(field, name, actions, placements, &label)?;
-        checked_field_draft(&draft, &label, index)?;
+        checked_field_draft(&draft, &label, Some(index))?;
         let value = (input.values && holds_value(field)).then(|| field_value_of(field)).flatten();
         creates.push(PlannedFormField {
             field: index,
@@ -372,7 +372,7 @@ pub fn plan_form_copy(input: FormCopyInput<'_>) -> Result<FormCopyPlan, EngineEr
         checked_field_draft(
             &create.draft,
             &format!("copy: field {}", create.source),
-            create.source,
+            Some(create.source),
         )?;
     }
 
@@ -498,7 +498,7 @@ fn writable_format_of(field: &Value) -> Option<FormFieldFormat> {
 /// format still comes along, as the create's `format`: its format script,
 /// and a keystroke script that is the format's own, are then no loss to
 /// report.
-fn field_actions_of(
+pub(super) fn field_actions_of(
     field: &Value,
     may_script: bool,
     dropped: &mut Vec<Value>,
@@ -539,7 +539,7 @@ fn field_actions_of(
 /// the import-icon script as its press. So a field an older version
 /// exported has it too, and a copy of some of a button's widgets is what
 /// those widgets make it.
-fn field_of_rows(field: &Value, rows: &[&Value]) -> Value {
+pub(super) fn field_of_rows(field: &Value, rows: &[&Value]) -> Value {
     if field["kind"] != "pushbutton" {
         return field.clone();
     }
@@ -554,7 +554,7 @@ fn field_of_rows(field: &Value, rows: &[&Value]) -> Value {
 /// A widget row as a create places it: on its mapped page, with its look
 /// and actions (`placementOf`). Without the right to write scripts, an
 /// image field's press still comes along as the create's `takesImage`.
-fn placement_of(
+pub(super) fn placement_of(
     field: &Value,
     row: &Value,
     map: &PageMap,
@@ -651,13 +651,13 @@ fn placement_of(
 }
 
 /// A widget's flags, as its row has them (`flagsOf`).
-fn flags_of(row: &Value) -> [Option<bool>; 10] {
+pub(super) fn flags_of(row: &Value) -> [Option<bool>; 10] {
     WIDGET_FLAG_NAMES.map(|name| row[name].as_bool())
 }
 
 /// The create a field becomes under `name`, not yet checked against the
 /// create schema (`fieldDraftOf`); `label` names it in a refusal.
-fn field_draft_of(
+pub(super) fn field_draft_of(
     field: &Value,
     name: &str,
     actions: Map<String, Value>,
@@ -777,14 +777,17 @@ fn field_draft_of(
 }
 
 /// `draft` checked against the create schema (`checkedFieldDraft`).
-fn checked_field_draft(
+pub(super) fn checked_field_draft(
     draft: &Map<String, Value>,
     label: &str,
-    item: usize,
+    item: Option<usize>,
 ) -> Result<(), EngineError> {
     check_field_draft(draft).map_err(|(path, message)| {
         let at = if path.is_empty() { String::new() } else { format!(" member '{path}'") };
-        let mut details = json!({ "item": item });
+        let mut details = match item {
+            Some(item) => json!({ "item": item }),
+            None => json!({}),
+        };
         if !path.is_empty() {
             details["field"] = json!(path);
         }

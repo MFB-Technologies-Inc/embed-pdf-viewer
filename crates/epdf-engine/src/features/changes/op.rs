@@ -28,6 +28,31 @@ pub struct CopyOffset {
     pub y: f64,
 }
 
+/// What each page of a repeat gets (`FormRepeatAs`): one more widget of the
+/// field, or a new field.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum FormRepeatAs {
+    Boxes,
+    Fields,
+}
+
+/// `'all'`, the one word a repeat's `pages` takes in place of a list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum AllPages {
+    All,
+}
+
+/// The pages a repeat goes on: every page of the document, read when the op
+/// is applied, or the ones named (at least one).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum FormRepeatPages {
+    All(AllPages),
+    Pages(Vec<PageRef>),
+}
+
 /// One change (`Change`): its ops in order, all of them or none; or the
 /// reverse of an earlier change, named by its `opId`.
 #[derive(Debug, Clone, PartialEq)]
@@ -153,6 +178,22 @@ pub enum ChangeOp {
         offset: Option<CopyOffset>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         values: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        object_numbers: Option<Vec<u32>>,
+    },
+    /// A field shown at the same place on more pages (`doc.forms.repeat`,
+    /// #1190): every page for `all`, or the pages named. `as` says what each
+    /// page gets, one more widget of the field or a new field; left out, it
+    /// follows what the field holds. `objectNumbers` names the copies: as
+    /// boxes one for each new widget, then one more for a field whose
+    /// dictionary is its widget's too; as fields, for each page the new
+    /// field's own, then one for each of its widgets.
+    #[serde(rename = "forms.repeat", rename_all = "camelCase")]
+    FormsRepeat {
+        field: FormFieldRef,
+        pages: FormRepeatPages,
+        #[serde(default, rename = "as", skip_serializing_if = "Option::is_none")]
+        as_: Option<FormRepeatAs>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         object_numbers: Option<Vec<u32>>,
     },
@@ -746,6 +787,7 @@ pub fn resolve_payloads(change: &mut Change, payloads: &[Vec<u8>]) -> Result<(),
             | ChangeOp::AnnotationsReorder { .. }
             | ChangeOp::AnnotationsCopy { .. }
             | ChangeOp::FormsCopy { .. }
+            | ChangeOp::FormsRepeat { .. }
             | ChangeOp::PagesRotate { .. }
             | ChangeOp::PagesSetScale { .. }
             | ChangeOp::PagesReorder { .. }
@@ -811,6 +853,7 @@ impl ChangeOp {
             Self::AnnotationsReorder { .. } => "annotations.reorder",
             Self::AnnotationsCopy { .. } => "annotations.copy",
             Self::FormsCopy { .. } => "forms.copy",
+            Self::FormsRepeat { .. } => "forms.repeat",
             Self::PagesRotate { .. } => "pages.rotate",
             Self::PagesSetScale { .. } => "pages.setScale",
             Self::PagesReorder { .. } => "pages.reorder",
@@ -928,6 +971,11 @@ pub fn parse_op(at: usize, op: &serde_json::Value) -> Result<ChangeOp, EngineErr
         ChangeOp::MetadataUpdate { keys, .. } | ChangeOp::MetadataUpdateCustom { keys, .. } => {
             *keys = PatchKeys::of(op);
         }
+        // `z.array(PageRefSchema).min(1)`: a list names at least one page.
+        ChangeOp::FormsRepeat { pages: FormRepeatPages::Pages(pages), .. } if pages.is_empty() => {
+            return Err(malformed(format!("op {at} (forms.repeat) names no page")));
+        }
+        ChangeOp::FormsRepeat { .. } => {}
         ChangeOp::AttachmentsCreate { .. }
         | ChangeOp::AttachmentsDelete { .. }
         | ChangeOp::AnnotationsCreate { .. }
@@ -1166,6 +1214,7 @@ mod tests {
             "annotations.reorder",
             "annotations.copy",
             "forms.copy",
+            "forms.repeat",
             "pages.rotate",
             "pages.setScale",
             "pages.reorder",

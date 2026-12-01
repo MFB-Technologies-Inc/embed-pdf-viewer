@@ -324,6 +324,25 @@ pub enum ChangeItem {
         calculation_order: Option<Vec<crate::features::forms::snapshot::FormFieldRef>>,
         meta: FormMutationMeta,
     },
+    /// `FormRepeatResult` (#1190): what each page got, the field as it is now
+    /// (as boxes) or the fields made (as fields), the new widgets' rows,
+    /// what was left out, and the calculation order when it changed.
+    /// `undone` marks an undo of a repeat: as boxes `meta.changedWidgets`
+    /// names the widgets that went; as fields `fields` holds the fields that
+    /// went, each as it was.
+    #[serde(rename = "forms.repeat", rename_all = "camelCase")]
+    FormsRepeat {
+        #[serde(rename = "as")]
+        as_: super::op::FormRepeatAs,
+        fields: Vec<serde_json::Value>,
+        widgets: Vec<serde_json::Value>,
+        dropped: Vec<serde_json::Value>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        calculation_order: Option<Vec<crate::features::forms::snapshot::FormFieldRef>>,
+        meta: FormMutationMeta,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        undone: Option<bool>,
+    },
     /// `FormValuesImportResult`: the fields a values import filled, the
     /// rows of the widgets whose look changed, and what it left out.
     #[serde(rename = "forms.importValues")]
@@ -414,6 +433,7 @@ impl ChangeItem {
             | Self::FormsReorderCalculations { meta, .. }
             | Self::FormsImport { meta, .. }
             | Self::FormsCopy { meta, .. }
+            | Self::FormsRepeat { meta, .. }
             | Self::FormsImportValues { meta, .. }
             | Self::FormsUpdateWidget { meta, .. } => &meta.meta,
             Self::OutlineCreate { meta, .. }
@@ -465,6 +485,7 @@ impl ChangeItem {
             | Self::FormsReorderCalculations { meta, .. }
             | Self::FormsImport { meta, .. }
             | Self::FormsCopy { meta, .. }
+            | Self::FormsRepeat { meta, .. }
             | Self::FormsImportValues { meta, .. }
             | Self::FormsUpdateWidget { meta, .. } => &mut meta.meta,
             Self::OutlineCreate { meta, .. }
@@ -486,6 +507,8 @@ impl ChangeItem {
             Self::FormsImport { fields, .. }
             | Self::FormsCopy { fields, .. }
             | Self::FormsImportValues { fields, .. } => !fields.is_empty(),
+            // No page that got anything: no field was written.
+            Self::FormsRepeat { meta, .. } => !meta.changed_fields.is_empty(),
             _ => true,
         }
     }
@@ -549,6 +572,7 @@ impl ChangeItem {
                     self,
                 )?));
             }
+            Self::FormsRepeat { .. } => return self.repeat_events(),
             // One `forms.valueSet` per field filled (`formValuesImportFacts`).
             Self::FormsImportValues { .. } => {
                 return Ok(crate::features::transfer::plan_form::form_values_import_facts(
@@ -662,6 +686,44 @@ impl ChangeItem {
 }
 
 impl ChangeItem {
+    /// A repeat's events (`itemEvents`' `forms.repeat`). As fields, one
+    /// `forms.created` per field made, as a copy publishes; once undone, one
+    /// `forms.deleted` per field that went. As boxes, one event for the
+    /// field: `forms.widgetAdded` with its new widgets' rows, or, once
+    /// undone, `forms.widgetRemoved`. None when no page got anything.
+    fn repeat_events(&self) -> Result<Vec<serde_json::Value>, EngineError> {
+        let Self::FormsRepeat { as_, fields, widgets, meta, undone, .. } = self else {
+            return Ok(Vec::new());
+        };
+        let undone = undone.unwrap_or(false);
+        if *as_ == super::op::FormRepeatAs::Fields {
+            let mut result = to_value(self)?;
+            if let Some(object) = result.as_object_mut() {
+                object.insert("refMap".into(), serde_json::json!([]));
+                object.insert("dropped".into(), serde_json::json!([]));
+            }
+            let facts = crate::features::transfer::plan_form::form_import_facts(&result);
+            if !undone {
+                return Ok(facts);
+            }
+            return Ok(facts
+                .into_iter()
+                .map(|mut fact| {
+                    let object = fact.as_object_mut().expect("a fact is an object");
+                    let field = object.remove("field").unwrap_or_default();
+                    object.remove("widgets");
+                    object.insert("type".into(), serde_json::json!("forms.deleted"));
+                    object.insert("deleted".into(), field["ref"].clone());
+                    fact
+                })
+                .collect());
+        }
+        let Some(field) = fields.first() else { return Ok(Vec::new()) };
+        let event = if undone { "forms.widgetRemoved" } else { "forms.widgetAdded" };
+        Ok(vec![serde_json::json!({ "type": event, "field": field, "widgets": widgets,
+            "meta": to_value(meta)? })])
+    }
+
     /// A field or widget op's one event (`itemEvents`): the item without its
     /// `type` and `skipped`, under the event's type; a delete names the field
     /// it removed (`deletedFieldOf`).

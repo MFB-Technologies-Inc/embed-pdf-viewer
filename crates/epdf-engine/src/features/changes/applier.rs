@@ -510,6 +510,9 @@ fn run_op(ctx: &mut ChangeContext<'_>, op: &ChangeOp, at: usize) -> Result<Done,
                 object_numbers.as_deref(),
             )
         }
+        ChangeOp::FormsRepeat { field, pages, as_, object_numbers } => {
+            super::repeat::repeat_field(ctx, field, pages, *as_, object_numbers.as_deref())
+        }
         ChangeOp::AnnotationsCopy { refs, page, offset, object_numbers } => {
             super::annotations::copy_annotations(
                 ctx,
@@ -650,6 +653,8 @@ fn run_step(ctx: &mut ChangeContext<'_>, step: &ReverseStep) -> Result<Done, Eng
         ReverseStep::FieldRestore(step) => super::fields::restore_field(ctx, step),
         ReverseStep::WidgetRestore(step) => super::fields::restore_widget(ctx, step),
         ReverseStep::WidgetDelete(step) => super::fields::delete_restored_widget(ctx, step),
+        ReverseStep::WidgetsAdded(step) => super::repeat::added_widgets_back(ctx, step),
+        ReverseStep::FieldsRepeat(step) => super::repeat::repeat_fields_back(ctx, step),
         ReverseStep::CalculationsRestore(step) => {
             super::fields::restore_calculation_order(ctx, step)
         }
