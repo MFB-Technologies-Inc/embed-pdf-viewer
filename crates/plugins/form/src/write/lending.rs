@@ -330,9 +330,11 @@ impl AnnotationLender for FormLender {
     /// `toolPaintOf(toolId, page)`: the field the tool's click places, as the
     /// place handler drafts it and `forms.create` makes it, painted as the
     /// field once placed.
-    fn tool_paint_of(&self, tool_id: &str, page: &Value) -> Option<LentPaint> {
-        let core = self.core()?;
-        let tool = core.tools.get(tool_id)?;
+    /// What `formFieldOfDraft` refuses, this throws, as the TypeScript does: an
+    /// app tool's `field` can name an assignment the tool's checks let by.
+    fn tool_paint_of(&self, tool_id: &str, page: &Value) -> Result<Option<LentPaint>, Error> {
+        let Some(core) = self.core() else { return Ok(None) };
+        let Some(tool) = core.tools.get(tool_id) else { return Ok(None) };
         let bx = json!({
             "x": 0,
             "y": 0,
@@ -358,12 +360,11 @@ impl AnnotationLender for FormLender {
                     json!({ "kind": "objectNumber", "page": page, "objectNumber": TOOL_WIDGET }),
                 ],
             },
-        )
-        .ok()?;
+        )?;
         // A ghost's field and row are made afresh on every call, as the
         // TypeScript's are, so its painter is too.
-        let row = Rc::new(made.widgets.first()?.clone());
-        Some(core.paint_over(&Rc::new(made.field), &row))
+        let Some(row) = made.widgets.first() else { return Ok(None) };
+        Ok(Some(core.paint_over(&Rc::new(made.field), &Rc::new(row.clone()))))
     }
 
     fn render_appearances(

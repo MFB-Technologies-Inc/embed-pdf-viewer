@@ -115,9 +115,14 @@ fn drawn_of(engine: &[AppearanceItem]) -> String {
 }
 
 impl Core {
-    /// `listPageItems(page, view)`.
-    pub fn list_page_items(&self, page: &Value, view: Option<ViewEnv>) -> Rc<Value> {
-        self.page_items_with_scenes(page, view).0
+    /// `listPageItems(page, view)`. It throws what a lender throws for its
+    /// tool's ghost (`toolPaintOf`).
+    pub fn list_page_items(
+        &self,
+        page: &Value,
+        view: Option<ViewEnv>,
+    ) -> Result<Rc<Value>, epdf_kernel::Error> {
+        Ok(self.page_items_with_scenes(page, view)?.0)
     }
 
     /// `listPageItems(page, view)` and each item's `lentScene`, in the same
@@ -128,7 +133,7 @@ impl Core {
         &self,
         page: &Value,
         view: Option<ViewEnv>,
-    ) -> (Rc<Value>, Rc<Vec<LentScene>>) {
+    ) -> Result<(Rc<Value>, Rc<Vec<LentScene>>), epdf_kernel::Error> {
         let number = page_object_number(page);
         let model = self.page_model(number);
         let state = self.state();
@@ -141,18 +146,18 @@ impl Core {
             && opt_ptr(&k.2, &key.2)
             && k.3 == key.3
         {
-            return v.clone();
+            return Ok(v.clone());
         }
         let made = page_items(&model, &core_page(page), view.as_ref());
         let mut scenes: Vec<LentScene> = made.iter().map(|item| item.lent_scene.clone()).collect();
         let mut items: Vec<Value> = made.iter().map(Json::json).collect();
-        for (item, scene) in self.ghost_items_on(number, &model, view.as_ref()) {
+        for (item, scene) in self.ghost_items_on(number, &model, view.as_ref())? {
             items.push(item);
             scenes.push(scene);
         }
         let made = (Rc::new(Value::Array(items)), Rc::new(scenes));
         self.render.items.borrow_mut().insert(page_key(number), (key, made.clone()));
-        made
+        Ok(made)
     }
 
     /// `listTextItems(page, view)`.

@@ -532,7 +532,7 @@ fn a_write_failed_listener_can_reenter_the_pointer_and_leaves_the_record_publicl
     assert!(!cap.can_update(&square_ref(10001)));
     assert!(!cap.can_delete(&square_ref(10001)));
     assert!(cap.list(None).is_empty());
-    assert_eq!(*cap.list_page_items(&page(), None), json!([]));
+    assert_eq!(*cap.list_page_items(&page(), None).unwrap(), json!([]));
     assert_eq!(*cap.list_chrome_nodes(&page(), None, None, None), json!([]));
     assert!(cap.draft_get().is_null());
 
@@ -729,9 +729,9 @@ fn list_page_items_shared_on_hit() {
     let (kernel, _fake) =
         kernel(vec![square(7, 100.0, 100.0), square(8, 300.0, 300.0)], Vec::new());
     let cap = annotation(&kernel);
-    let items = cap.list_page_items(&page(), None);
+    let items = cap.list_page_items(&page(), None).unwrap();
     assert_eq!(items.as_array().map(Vec::len), Some(2));
-    assert!(Rc::ptr_eq(&items, &cap.list_page_items(&page(), None)));
+    assert!(Rc::ptr_eq(&items, &cap.list_page_items(&page(), None).unwrap()));
     let texts = cap.list_text_items(&page(), None);
     assert!(Rc::ptr_eq(&texts, &cap.list_text_items(&page(), None)));
     let links = cap.list_link_items(&page());
@@ -762,7 +762,7 @@ fn list_page_items_shared_on_hit() {
     let before = printed(call("listPageItems", vec![page()]));
     let selected = printed(call("selection.getSelected", vec![]));
     cap.selection_set(&[square_ref(7)]);
-    let items_after = cap.list_page_items(&page(), None);
+    let items_after = cap.list_page_items(&page(), None).unwrap();
     assert!(!Rc::ptr_eq(&items, &items_after));
     let after = printed(call("listPageItems", vec![page()]));
     assert!(!Rc::ptr_eq(&before, &after));

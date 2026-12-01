@@ -1003,7 +1003,12 @@ fn a_native_drag_preview_lays_out_by_the_pages_display_rotation() {
         ))
         .unwrap();
         let items = block_on(thread.call(|k| {
-            k.capability(&ANNOTATION).unwrap().list_page_items(&page_json(), None).as_ref().clone()
+            k.capability(&ANNOTATION)
+                .unwrap()
+                .list_page_items(&page_json(), None)
+                .unwrap()
+                .as_ref()
+                .clone()
         }))
         .unwrap();
         let placing: Vec<Value> = items.as_array().unwrap().to_vec();

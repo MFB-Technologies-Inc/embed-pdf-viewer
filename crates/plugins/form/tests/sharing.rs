@@ -174,6 +174,16 @@ fn kernel_over(form: Value) -> (Kernel, Rc<FakeEngine>) {
 /// A kernel whose document has these pages and this form, holds every
 /// write, and has the annotation plugin when `annotation` is set.
 fn kernel_on(form: Value, pages: Vec<Value>, annotation: bool) -> (Kernel, Rc<FakeEngine>) {
+    kernel_configured(form, pages, annotation, None)
+}
+
+/// [`kernel_on`], with the form plugin's config.
+fn kernel_configured(
+    form: Value,
+    pages: Vec<Value>,
+    annotation: bool,
+    config: Option<Value>,
+) -> (Kernel, Rc<FakeEngine>) {
     rt::reset();
     let fake = FakeEngine::new(json!({
         "documents": { "a": {
@@ -192,10 +202,10 @@ fn kernel_on(form: Value, pages: Vec<Value>, annotation: bool) -> (Kernel, Rc<Fa
             vec![
                 interaction_plugin(InteractionConfig::default()),
                 annotation_plugin(None),
-                form_plugin(None),
+                form_plugin(config),
             ]
         } else {
-            vec![interaction_plugin(InteractionConfig::default()), form_plugin(None)]
+            vec![interaction_plugin(InteractionConfig::default()), form_plugin(config)]
         },
         KernelOptions {
             report: None,
@@ -625,7 +635,7 @@ fn a_lent_widgets_scene_crosses_the_harness_as_a_function_that_answers_it() {
     rt::run_until_stalled();
     let annotation = kernel.capability(&ANNOTATION, Some("a")).expect("the annotation capability");
     let page = object_ref(1);
-    let (items, scenes) = annotation.page_items_with_scenes(&page, None);
+    let (items, scenes) = annotation.page_items_with_scenes(&page, None).expect("the items");
     let items = items.as_array().expect("the items").clone();
     assert_eq!(items.len(), scenes.len());
     let lent: Vec<usize> =
@@ -680,4 +690,44 @@ fn a_lent_widgets_record_is_kept_across_an_unrelated_recompute() {
     rt::run_until_stalled();
     assert!(!Rc::ptr_eq(&two, &record(2)), "the typed field's widget, a new record");
     assert!(Rc::ptr_eq(&one, &record(1)), "the other widget's record is kept");
+}
+
+/// `toolPaintOf` (`write/lending.ts`) makes the tool's field with
+/// `formFieldOfDraft` and catches nothing, and the annotation plugin's ghost
+/// asks it while it lists a page's items, so what the draft refuses
+/// `listPageItems` throws. A tool's checks (`checkField`) let a `groupId`
+/// by, and `draftAssignment` refuses an empty one.
+#[test]
+fn a_ghost_whose_field_the_draft_refuses_makes_the_page_items_throw() {
+    use std::any::Any;
+    use std::collections::HashMap;
+
+    use epdf_annotation_core::types::Point;
+    use epdf_plugin_annotation::ANNOTATION;
+    use epdf_plugin_annotation::harness::Annotation;
+    use epdf_plugin_interaction::INTERACTION;
+    use plugin_conformance::{Harness, Outcome};
+
+    let tools = json!({ "tools": [
+        { "id": "form-text-grouped", "extends": "form-text", "field": { "groupId": "" } },
+    ] });
+    let (kernel, _fake) = kernel_configured(snapshot(1), vec![page_row()], true, Some(tools));
+    let interaction = kernel.capability(&INTERACTION, Some("a")).expect("interaction");
+    interaction.activate_tool("form-text-grouped").expect("the tool");
+    rt::run_until_stalled();
+    let annotation = kernel.capability(&ANNOTATION, Some("a")).expect("the annotation capability");
+    let page = object_ref(1);
+    annotation.hover_ghost_at("form-text-grouped", &page, Point { x: 300.0, y: 300.0 }, None, None);
+    rt::run_until_stalled();
+    let error = annotation.list_page_items(&page, None).expect_err("the draft is refused");
+    assert!(error.to_string().contains("groupId is 1 to 256 characters"), "{error}");
+    let harness = Harness::new(vec![Rc::new(Annotation)], HashMap::new());
+    let capability: Rc<dyn Any> = Rc::new(annotation.clone());
+    assert!(matches!(
+        harness.call(&capability, "listPageItems", vec![page.clone()]),
+        Outcome::Threw(_)
+    ));
+    annotation.clear_ghost();
+    rt::run_until_stalled();
+    assert!(annotation.list_page_items(&page, None).is_ok(), "no ghost, no draft");
 }

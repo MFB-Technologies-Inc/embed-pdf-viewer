@@ -6,6 +6,7 @@ use std::rc::Rc;
 
 use epdf_annotation_core::types::{Authority, Effect, Model, Painter, RecordAccent};
 use epdf_annotation_core::view::LentPaint;
+use epdf_kernel::Error;
 use epdf_kernel::rt::Promise;
 use epdf_kernel::signal::AbortSignal;
 use serde_json::Value;
@@ -90,9 +91,10 @@ pub trait AnnotationLender {
     /// live defaults), accent, outline and placeholder. The tool's ghost and
     /// the drag that places one paint it, so a placed record and its tool's
     /// ghost can't look two ways. `None` for a tool the lender doesn't place
-    /// (and for a lender without the member).
-    fn tool_paint_of(&self, _tool_id: &str, _page: &Value) -> Option<LentPaint> {
-        None
+    /// (and for a lender without the member). What the lender throws, the
+    /// page's items throw.
+    fn tool_paint_of(&self, _tool_id: &str, _page: &Value) -> Result<Option<LentPaint>, Error> {
+        Ok(None)
     }
     /// How the lender draws the record live, for a lender without
     /// [`paint_of`](Self::paint_of), which says it as its `painter`: one that

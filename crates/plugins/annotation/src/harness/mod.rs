@@ -428,9 +428,12 @@ impl AnnotationLender for ScriptedLender {
         &self,
         tool_id: &str,
         page: &Value,
-    ) -> Option<epdf_annotation_core::view::LentPaint> {
-        let tool_paint_of = self.tool_paint_of.as_ref()?;
-        lent_paint_of(answer_value(tool_paint_of.call(vec![json!(tool_id), page.clone()])))
+    ) -> Result<Option<epdf_annotation_core::view::LentPaint>, Error> {
+        let Some(tool_paint_of) = self.tool_paint_of.as_ref() else { return Ok(None) };
+        match tool_paint_of.call(vec![json!(tool_id), page.clone()]) {
+            Answer::Throws(error) => Err(error),
+            answer => Ok(lent_paint_of(answer_value(answer))),
+        }
     }
     fn painter(&self, record: &Rc<Object>) -> Painter {
         if let Some(painter) = &self.painter {
@@ -889,7 +892,10 @@ fn call_capability(a: &AnnotationCapability, method: &str, args: &[Value], h: &H
         // ── render ──
         "listPageItems" => {
             let page = value(args, 0);
-            let (items, scenes) = a.page_items_with_scenes(&page, view_env(args, 1));
+            let (items, scenes) = match a.page_items_with_scenes(&page, view_env(args, 1)) {
+                Ok(made) => made,
+                Err(error) => return Outcome::Threw(error),
+            };
             if any_carries(&items, has_lent_scene) {
                 Outcome::Returned(lent_scenes(h, (*items).clone(), &scenes))
             } else {

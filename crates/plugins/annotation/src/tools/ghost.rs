@@ -85,8 +85,15 @@ impl Core {
 
     /// `lentPaintOf(tool, page)`: what the lender paints over what `tool`
     /// places on `page`, when the tool is one of its own.
-    fn tool_lent_paint(&self, tool: &ResolvedTool, page: &Value) -> Option<LentPaint> {
-        self.lending.lender()?.tool_paint_of(&tool.id, page)
+    fn tool_lent_paint(
+        &self,
+        tool: &ResolvedTool,
+        page: &Value,
+    ) -> Result<Option<LentPaint>, epdf_kernel::Error> {
+        match self.lending.lender() {
+            Some(lender) => lender.tool_paint_of(&tool.id, page),
+            None => Ok(None),
+        }
     }
 
     /// Whether a click with `tool` places something.
@@ -151,13 +158,14 @@ impl Core {
         placed_shape(&annotation, &placement)
     }
 
-    /// `itemsOn(page, model, view)`: what the ghost and a sibling's placement paint on a page.
+    /// `itemsOn(page, model, view)`: what the ghost and a sibling's placement
+    /// paint on a page. What the lender throws for its tool's paint, this throws.
     pub(crate) fn ghost_items_on(
         &self,
         page: f64,
         model: &Model,
         view: Option<&ViewEnv>,
-    ) -> Vec<(Value, LentScene)> {
+    ) -> Result<Vec<(Value, LentScene)>, epdf_kernel::Error> {
         let state = self.state();
         let mut items = Vec::new();
         let ghost_tool = state.ghost_at.as_ref().and_then(|g| self.tool(&g.tool_id));
@@ -169,7 +177,7 @@ impl Core {
             && let Some(shape) = self.click_shape(tool, ghost_at, model)
         {
             let annotation = annotation_of_tool(model, tool);
-            let lent = self.tool_lent_paint(tool, &ghost_at.page);
+            let lent = self.tool_lent_paint(tool, &ghost_at.page)?;
             let item = unmade_item(
                 GHOST_ID,
                 &annotation,
@@ -204,7 +212,7 @@ impl Core {
             );
             let annotation = annotation_of_tool(model, &tool);
             let shape = placement.and_then(|p| placed_shape(&annotation, &p));
-            let lent = self.tool_lent_paint(&tool, &placing.page);
+            let lent = self.tool_lent_paint(&tool, &placing.page)?;
             if let Some(shape) = shape {
                 let item = unmade_item(
                     PLACING_ID,
@@ -218,7 +226,7 @@ impl Core {
                 items.push((item.json(), item.lent_scene));
             }
         }
-        items
+        Ok(items)
     }
 
     /// `getImageGhost(page)`: the armed stamp's ghost: its image in the box
