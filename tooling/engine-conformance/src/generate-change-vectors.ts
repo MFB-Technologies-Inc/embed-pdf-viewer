@@ -25,6 +25,7 @@
  * | `field-placeholder.json` | a field's placeholder: reads, writes, refusals, fills, undo, `expect`, copies, rights (#1173) |
  * | `field-locks.json` | a field a signed signature locked: `lockedBy` on a read, a fill refused (#1168, #1180) |
  * | `image-fields.json` | a push button's `takesImage`: reads, writes, refusals, rights, new places, undo, `expect`, copies (#1177) |
+ * | `form-repeat.json` | `runFormRepeatConformance.ts` as the worker saw it, a session per document each test opens (#1190) |
  * | `form-prediction.json` | every test of `runFormPredictionConformance.ts` as the worker saw it, one fresh document each (#1177) |
  *
  * # What is recorded
@@ -103,6 +104,10 @@ import {
 } from '../../../packages/engine/core/src/conformance/runImageFieldConformance';
 import { PREDICTION_FIXTURE_PDF } from '../../../packages/engine/core/src/conformance/runAnnotationPredictionConformance';
 import { runFormPredictionConformance } from '../../../packages/engine/core/src/conformance/runFormPredictionConformance';
+import {
+  REPEAT_PAGES_PDF,
+  runFormRepeatConformance,
+} from '../../../packages/engine/core/src/conformance/runFormRepeatConformance';
 import type { ConformanceTestRunner } from '../../../packages/engine/core/src/conformance/runMetadataConformance';
 import type { Engine } from '../../../packages/engine/core/src/engine/Engine';
 import { isDeepStrictEqual } from 'node:util';
@@ -2514,6 +2519,203 @@ const FORM_PREDICTION_GROUP: Group = {
   cases: [],
 };
 
+// --- Form repeat (#1190) ----------------------------------------------------
+
+/** Whether `actual` has every member `shape` names, at any depth, as vitest's `toMatchObject` reads it. */
+function matchesShape(actual: unknown, shape: unknown): boolean {
+  if (Array.isArray(shape)) {
+    return (
+      Array.isArray(actual) &&
+      actual.length === shape.length &&
+      shape.every((entry, at) => matchesShape(actual[at], entry))
+    );
+  }
+  if (shape !== null && typeof shape === 'object') {
+    if (actual === null || typeof actual !== 'object') return false;
+    return Object.entries(shape).every(([key, entry]) =>
+      matchesShape((actual as Record<string, unknown>)[key], entry),
+    );
+  }
+  return Object.is(actual, shape);
+}
+
+/**
+ * What the runner reads of a saved file (`savedArrayOf`, `savedValuesListOf`
+ * in `runFormRepeatConformance.ts`), for every object the file's text holds,
+ * by its last version: an array object's refs and those of them the file has
+ * no object for, and a dictionary's list of values (`/Opt`). A save's bytes
+ * carry a fresh `/ID` and date each run; these don't.
+ */
+function savedFactsOf(bytes: Uint8Array): unknown {
+  const text = new TextDecoder('latin1').decode(bytes);
+  const present = new Set([...text.matchAll(/(\d+) 0 obj/g)].map((match) => Number(match[1])));
+  const last = new Map<number, string>();
+  for (const match of text.matchAll(/(?:^|\s)(\d+) 0 obj([\s\S]*?)endobj/g)) {
+    last.set(Number(match[1]), match[2]!);
+  }
+  const arrays: Record<string, unknown> = {};
+  const valuesLists: Record<string, string[]> = {};
+  for (const [objectNumber, body] of [...last].sort(([a], [b]) => a - b)) {
+    const array = /^\s*\[([^\]]*)\]/.exec(body);
+    if (array) {
+      const refs = [...array[1]!.matchAll(/(\d+) 0 R/g)].map((match) => Number(match[1]));
+      arrays[objectNumber] = { refs, missing: refs.filter((ref) => !present.has(ref)) };
+    }
+    const list = /\/Opt\s*\[([^\]]*)\]/.exec(body);
+    if (list) {
+      valuesLists[objectNumber] = [
+        ...list[1]!.matchAll(/\(((?:[^()\\]|\\.)*)\)|<([0-9A-Fa-f\s]*)>/g),
+      ].map((entry) => entry[1] ?? entry[2]!);
+    }
+  }
+  return { arrays, valuesLists };
+}
+
+/** `exchange` with a save's bytes as what the runner reads of them ({@link savedFactsOf}). */
+function withSavedFacts(exchange: Exchange): Exchange {
+  const answer = exchange.answer as { resolve?: { bytes?: { $hex?: string } } } | undefined;
+  const saved = answer?.resolve?.bytes?.$hex;
+  if ((exchange.request as { kind?: unknown }).kind !== 'document.saveBuffer' || saved === undefined) {
+    return exchange;
+  }
+  const { size: _size, ...resolve } = answer!.resolve as Record<string, unknown>;
+  return {
+    ...exchange,
+    answer: { resolve: { ...resolve, bytes: { $savedFacts: savedFactsOf(Buffer.from(saved, 'hex')) } } },
+  };
+}
+
+/** The worker requests a session's close sends: the Rust runner's to do, as the open is. */
+const CLOSE_KINDS = new Set(['close', 'document.close']);
+
+/**
+ * `runFormRepeatConformance.ts`: every test run against the recording
+ * engine, its own `expect`s checked here, and recorded as the worker saw it.
+ * A test that opens several documents gives a case for each, named with its
+ * place (`-1`, `-2`), its fixture carried as the case's `fixtureHex`. Each
+ * exchange is a step of its own, so a change's step carries the events it
+ * published (`changeEvents`), and a save answers what the runner reads of
+ * the file ({@link savedFactsOf}). Op ids the client made up are fixed as in
+ * `form-prediction.json`.
+ */
+async function recordFormRepeat(): Promise<unknown[]> {
+  const tests: { name: string; body: () => void | Promise<void> }[] = [];
+  let before: (() => void | Promise<void>) | undefined;
+  let after: (() => void | Promise<void>) | undefined;
+  const fail = (message: string) => {
+    throw new Error(`form repeat: ${message}`);
+  };
+  const json = (value: unknown) => JSON.parse(JSON.stringify(value ?? null)) as unknown;
+  const show = (value: unknown) => JSON.stringify(value);
+  const matchers = (actual: unknown) => ({
+    toBe: (expected: unknown) => {
+      if (!Object.is(actual, expected)) fail(`${show(actual)} is not ${show(expected)}`);
+    },
+    toEqual: (expected: unknown) => {
+      if (!isDeepStrictEqual(json(actual), json(expected))) {
+        fail(`${show(actual)} does not equal ${show(expected)}`);
+      }
+    },
+    toMatchObject: (shape: unknown) => {
+      if (!matchesShape(json(actual), json(shape))) fail(`${show(actual)} does not match ${show(shape)}`);
+    },
+    toHaveLength: (length: number) => {
+      if ((actual as { length?: unknown })?.length !== length) fail(`${show(actual)} has not length ${length}`);
+    },
+    toContain: (expected: unknown) => {
+      if (!(actual as unknown[]).includes(expected)) fail(`${show(actual)} does not contain ${show(expected)}`);
+    },
+    rejects: {
+      toMatchObject: async (shape: unknown) => {
+        let error: unknown;
+        try {
+          await (actual as Promise<unknown>);
+        } catch (caught) {
+          error = caught;
+        }
+        if (error === undefined) fail('a call that should be refused resolved');
+        if (!matchesShape({ code: (error as { code?: unknown }).code }, shape)) {
+          fail(`${String(error)} does not match ${show(shape)}`);
+        }
+      },
+    },
+  });
+  const runner: ConformanceTestRunner = {
+    describe: (_name, body) => body(),
+    test: (name, body) => void tests.push({ name, body }),
+    beforeAll: (body) => void (before = body),
+    afterAll: (body) => void (after = body),
+    expect: matchers as unknown as ConformanceTestRunner['expect'],
+  };
+  let take: () => Exchange[] = () => [];
+  const sessions: { fixture: Uint8Array; exchanges: Exchange[] }[] = [];
+  const flush = () => {
+    const taken = take();
+    sessions.at(-1)?.exchanges.push(...taken);
+  };
+  runFormRepeatConformance(runner, {
+    label: 'recorded',
+    makeEngine: () => {
+      const recording = recordingEngine();
+      take = recording.take;
+      // The main thread's engine, whose handles are the core's by another declaration.
+      return recording.engine as unknown as Engine;
+    },
+    open: async (engine, pdf) => {
+      flush();
+      sessions.push({ fixture: pdf.slice(), exchanges: [] });
+      const doc = await engine.open({ kind: 'bytes', id: 'form-repeat', bytes: pdf }, { scope: ['*'] });
+      // The open is the Rust runner's to do.
+      take();
+      return doc;
+    },
+  });
+  const cases: unknown[] = [];
+  const names = new Set<string>();
+  for (const test of tests) {
+    await before!();
+    take();
+    sessions.length = 0;
+    try {
+      await test.body();
+    } catch (error) {
+      throw new Error(`form repeat: ${test.name}: ${error instanceof Error ? error.message : String(error)}`);
+    }
+    flush();
+    for (const [at, session] of sessions.entries()) {
+      const name = `${caseNameOf(test.name)}${sessions.length > 1 ? `-${at + 1}` : ''}`;
+      if (names.has(name)) throw new Error(`form-repeat.json: duplicate case ${name}`);
+      names.add(name);
+      const exchanges = withFixedOpIds(
+        session.exchanges
+          .filter((exchange) => !CLOSE_KINDS.has(String((exchange.request as { kind?: unknown }).kind)))
+          .map(withSavedFacts),
+      );
+      const steps = exchanges.map((exchange) => {
+        const answer = exchange.answer as { resolve?: { result?: { items?: unknown } } } | undefined;
+        const kind = (exchange.request as { kind?: unknown }).kind;
+        const result = answer?.resolve?.result;
+        const events =
+          kind === 'document.apply' && result?.items
+            ? { events: plain(changeEvents(result as unknown as ChangeResult)) }
+            : {};
+        return { exchanges: [exchange], ...events };
+      });
+      cases.push({ name, covers: test.name, fixtureHex: hex(session.fixture), steps });
+    }
+    await after!();
+  }
+  return cases;
+}
+
+/** The group `recordFormRepeat` fills: a case per session, each with its own fixture. */
+const FORM_REPEAT_GROUP: Group = {
+  file: 'form-repeat.json',
+  kind: 'forms.repeat',
+  fixture: { name: 'REPEAT_PAGES_PDF', bytes: REPEAT_PAGES_PDF },
+  cases: [],
+};
+
 // --- Change kinds -----------------------------------------------------------
 
 /** The sides `changeKindsUnknownTo` is asked about: none said, older, this one, newer. */
@@ -2609,6 +2811,9 @@ async function main(): Promise<void> {
   }
   differs =
     (await emit(FORM_PREDICTION_GROUP.file, serialize(FORM_PREDICTION_GROUP, await recordFormPrediction()), check)) ||
+    differs;
+  differs =
+    (await emit(FORM_REPEAT_GROUP.file, serialize(FORM_REPEAT_GROUP, await recordFormRepeat()), check)) ||
     differs;
   differs = (await emit('kinds.json', `${JSON.stringify(kindsVector(), null, 2)}\n`, check)) || differs;
   if (differs) {
