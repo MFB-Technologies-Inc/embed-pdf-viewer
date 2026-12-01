@@ -1,8 +1,8 @@
 {
   "total": {
-    "statements": "83615/88162",
-    "branches": "16283/17971",
-    "unsnapshottedOnlyLines": 1993,
+    "statements": "83965/88162",
+    "branches": "16513/18205",
+    "unsnapshottedOnlyLines": 2164,
     "unloadedFiles": 42
   },
   "unloaded": [
@@ -239,11 +239,9 @@
       "uncoveredBranches": []
     },
     "packages/core/annotation/src/hit.ts": {
-      "statements": "491/492",
-      "branches": "143/152",
-      "uncoveredLines": [
-        420
-      ],
+      "statements": "492/492",
+      "branches": "146/155",
+      "uncoveredLines": [],
       "uncoveredBranches": [
         "219:4#0",
         "244:66#0",
@@ -253,11 +251,7 @@
         "358:31#0",
         "359:34#0",
         "359:83#0",
-        "419:17#0"
-      ],
-      "unsnapshottedOnly": [
-        "236-248",
-        "355-360"
+        "420:65#0"
       ]
     },
     "packages/core/annotation/src/icons.ts": {
@@ -814,10 +808,9 @@
     },
     "packages/core/annotation/src/rect.ts": {
       "statements": "413/413",
-      "branches": "102/105",
+      "branches": "104/106",
       "uncoveredLines": [],
       "uncoveredBranches": [
-        "108:13#0",
         "115:61#0",
         "260:51#0"
       ]
@@ -1118,15 +1111,13 @@
       "uncoveredBranches": []
     },
     "packages/core/annotation/src/view.ts": {
-      "statements": "895/912",
-      "branches": "261/272",
+      "statements": "898/912",
+      "branches": "267/278",
       "uncoveredLines": [
         152,
         651,
         653,
         654,
-        729,
-        757,
         843,
         844,
         845,
@@ -1136,8 +1127,7 @@
         849,
         850,
         851,
-        852,
-        888
+        852
       ],
       "uncoveredBranches": [
         "151:72#0",
@@ -1149,7 +1139,7 @@
         "652:4#0",
         "763:50#0",
         "820:15#0",
-        "887:2#0",
+        "888:33#0",
         "909:15#0"
       ]
     },
@@ -1448,7 +1438,7 @@
     },
     "packages/core/main/src/kernel.ts": {
       "statements": "1615/1915",
-      "branches": "410/461",
+      "branches": "412/463",
       "uncoveredLines": [
         208,
         209,
@@ -2125,7 +2115,7 @@
     },
     "packages/core/main/src/settle.ts": {
       "statements": "59/60",
-      "branches": "7/10",
+      "branches": "8/11",
       "uncoveredLines": [
         51
       ],
@@ -3111,7 +3101,7 @@
     },
     "packages/core/signature/src/sign.ts": {
       "statements": "251/268",
-      "branches": "43/50",
+      "branches": "44/50",
       "uncoveredLines": [
         82,
         83,
@@ -3135,7 +3125,6 @@
         "81:4#0",
         "107:39#0",
         "122:8#0",
-        "127:10#0",
         "176:4#0",
         "230:35#0",
         "258:31#0"
@@ -5686,12 +5675,11 @@
       "uncoveredBranches": []
     },
     "packages/plugin/annotation/src/tools/ghost.ts": {
-      "statements": "303/307",
-      "branches": "63/70",
+      "statements": "304/307",
+      "branches": "66/72",
       "uncoveredLines": [
         46,
         47,
-        252,
         273
       ],
       "uncoveredBranches": [
@@ -5699,7 +5687,6 @@
         "138:19#0",
         "153:15#0",
         "160:27#0",
-        "251:80#0",
         "259:47#0",
         "272:12#0"
       ]
@@ -6030,8 +6017,8 @@
       ]
     },
     "packages/plugin/annotation/src/write/stamps.ts": {
-      "statements": "510/522",
-      "branches": "127/137",
+      "statements": "508/522",
+      "branches": "130/140",
       "uncoveredLines": [
         192,
         219,
@@ -6044,22 +6031,21 @@
         413,
         414,
         415,
-        416
+        416,
+        422,
+        423
       ],
       "uncoveredBranches": [
         "81:72#0",
         "190:54#0",
         "191:4#0",
-        "237:11#0",
-        "237:26#0",
+        "237:63#0",
         "298:38#0",
         "299:64#0",
         "348:30#0",
         "410:17#0",
+        "421:21#0",
         "485:44#0"
-      ],
-      "unsnapshottedOnly": [
-        "422-423"
       ]
     },
     "packages/plugin/annotation/src/write/text-editing.ts": {
@@ -6415,11 +6401,10 @@
       ]
     },
     "packages/plugin/form/src/read/fields.ts": {
-      "statements": "272/280",
-      "branches": "106/124",
+      "statements": "273/280",
+      "branches": "107/124",
       "uncoveredLines": [
         60,
-        66,
         93,
         94,
         95,
@@ -6430,7 +6415,6 @@
       "uncoveredBranches": [
         "59:4#0",
         "62:38#0",
-        "65:4#0",
         "86:38#0",
         "87:52#0",
         "92:4#0",
@@ -6446,6 +6430,9 @@
         "237:23#0",
         "237:74#0",
         "267:44#0"
+      ],
+      "unsnapshottedOnly": [
+        "66"
       ]
     },
     "packages/plugin/form/src/read/fill-items.ts": {
@@ -6505,8 +6492,8 @@
       ]
     },
     "packages/plugin/form/src/read/value-checks.ts": {
-      "statements": "166/194",
-      "branches": "24/36",
+      "statements": "180/194",
+      "branches": "36/45",
       "uncoveredLines": [
         76,
         77,
@@ -6521,35 +6508,18 @@
         138,
         139,
         170,
-        171,
-        175,
-        176,
-        177,
-        178,
-        179,
-        180,
-        181,
-        182,
-        183,
-        184,
-        185,
-        186,
-        187,
-        188
+        171
       ],
       "uncoveredBranches": [
         "50:20#0",
         "75:4#0",
         "91:23#0",
-        "99:71#0",
         "109:15#0",
         "122:44#0",
         "123:15#0",
         "133:42#0",
         "153:35#0",
-        "155:8#0",
-        "169:4#0",
-        "166:48#0"
+        "169:4#0"
       ]
     },
     "packages/plugin/form/src/read/widgets.ts": {
@@ -6723,7 +6693,7 @@
     },
     "packages/plugin/form/src/services/formatted.ts": {
       "statements": "55/55",
-      "branches": "11/18",
+      "branches": "12/19",
       "uncoveredLines": [],
       "uncoveredBranches": [
         "26:17#0",
@@ -6754,7 +6724,7 @@
     },
     "packages/plugin/form/src/services/index.ts": {
       "statements": "90/90",
-      "branches": "2/2",
+      "branches": "3/3",
       "uncoveredLines": [],
       "uncoveredBranches": []
     },
@@ -6887,7 +6857,7 @@
     },
     "packages/plugin/form/src/services/purposes.ts": {
       "statements": "114/114",
-      "branches": "28/35",
+      "branches": "29/36",
       "uncoveredLines": [],
       "uncoveredBranches": [
         "46:43#0",
@@ -6901,7 +6871,7 @@
     },
     "packages/plugin/form/src/services/scripting.ts": {
       "statements": "104/114",
-      "branches": "23/29",
+      "branches": "27/31",
       "uncoveredLines": [
         47,
         48,
@@ -6915,8 +6885,6 @@
         105
       ],
       "uncoveredBranches": [
-        "27:38#0",
-        "28:16#0",
         "46:20#0",
         "46:84#0",
         "99:36#0",
@@ -6951,8 +6919,8 @@
       ]
     },
     "packages/plugin/form/src/sync/predict.ts": {
-      "statements": "464/528",
-      "branches": "92/129",
+      "statements": "466/528",
+      "branches": "94/129",
       "uncoveredLines": [
         85,
         129,
@@ -6966,7 +6934,6 @@
         151,
         152,
         153,
-        163,
         188,
         189,
         190,
@@ -7005,7 +6972,6 @@
         406,
         446,
         465,
-        477,
         497,
         498,
         499,
@@ -7026,7 +6992,6 @@
         "135:6#0",
         "145:75#0",
         "148:6#0",
-        "162:6#0",
         "181:18#0",
         "187:6#0",
         "218:2#0",
@@ -7054,7 +7019,6 @@
         "422:43#0",
         "445:33#0",
         "464:33#0",
-        "476:4#0",
         "486:47#0",
         "496:4#0"
       ]
@@ -7129,7 +7093,7 @@
     },
     "packages/plugin/form/src/write/cancelled.ts": {
       "statements": "10/14",
-      "branches": "2/4",
+      "branches": "3/5",
       "uncoveredLines": [
         10,
         11,
@@ -7137,7 +7101,7 @@
         13
       ],
       "uncoveredBranches": [
-        "9:6#0",
+        "9:15#0",
         "9:32#0"
       ]
     },
@@ -7159,8 +7123,8 @@
       ]
     },
     "packages/plugin/form/src/write/fields.ts": {
-      "statements": "497/597",
-      "branches": "107/135",
+      "statements": "546/597",
+      "branches": "135/165",
       "uncoveredLines": [
         197,
         198,
@@ -7194,55 +7158,6 @@
         250,
         251,
         252,
-        347,
-        348,
-        349,
-        350,
-        351,
-        352,
-        355,
-        356,
-        357,
-        358,
-        359,
-        360,
-        361,
-        362,
-        363,
-        364,
-        365,
-        366,
-        367,
-        368,
-        369,
-        370,
-        371,
-        372,
-        373,
-        374,
-        375,
-        376,
-        377,
-        378,
-        379,
-        380,
-        381,
-        382,
-        383,
-        384,
-        385,
-        386,
-        387,
-        388,
-        391,
-        392,
-        393,
-        394,
-        395,
-        396,
-        397,
-        398,
-        399,
         435,
         436,
         522,
@@ -7287,6 +7202,8 @@
         "304:19#0",
         "319:56#0",
         "319:86#0",
+        "347:48#0",
+        "361:19#0",
         "433:37#0",
         "434:4#0",
         "513:59#0",
@@ -7295,8 +7212,8 @@
       ]
     },
     "packages/plugin/form/src/write/fill.ts": {
-      "statements": "352/421",
-      "branches": "75/103",
+      "statements": "354/421",
+      "branches": "78/105",
       "uncoveredLines": [
         105,
         108,
@@ -7364,9 +7281,7 @@
         391,
         398,
         399,
-        400,
-        405,
-        406
+        400
       ],
       "uncoveredBranches": [
         "121:34#0",
@@ -7392,7 +7307,6 @@
         "304:12#0",
         "304:41#0",
         "360:4#0",
-        "364:27#0",
         "395:42#0",
         "396:30#0",
         "397:4#0",
@@ -7592,7 +7506,7 @@
     },
     "packages/plugin/form/src/write/own-format.ts": {
       "statements": "93/93",
-      "branches": "12/18",
+      "branches": "14/20",
       "uncoveredLines": [],
       "uncoveredBranches": [
         "41:32#0",
@@ -7604,34 +7518,18 @@
       ]
     },
     "packages/plugin/form/src/write/prefill.ts": {
-      "statements": "66/85",
-      "branches": "17/21",
-      "uncoveredLines": [
-        61,
-        62,
-        63,
-        64,
-        65,
-        66,
-        67,
-        68,
-        69,
-        70,
-        71,
-        72,
-        73,
-        74,
-        75,
-        76,
-        77,
-        78,
-        79
-      ],
+      "statements": "85/85",
+      "branches": "32/40",
+      "uncoveredLines": [],
       "uncoveredBranches": [
         "39:33#0",
         "43:40#0",
         "46:34#0",
-        "55:30#0"
+        "55:30#0",
+        "62:33#0",
+        "65:48#0",
+        "68:34#0",
+        "70:37#0"
       ]
     },
     "packages/plugin/form/src/write/reset.ts": {
@@ -7654,96 +7552,29 @@
       ]
     },
     "packages/plugin/form/src/write/typing.ts": {
-      "statements": "131/193",
-      "branches": "4/5",
-      "uncoveredLines": [
-        76,
-        77,
-        78,
-        79,
-        85,
-        86,
-        98,
-        99,
-        100,
-        101,
-        102,
-        103,
-        104,
-        114,
-        115,
-        116,
-        117,
-        118,
-        119,
-        120,
-        121,
-        122,
-        123,
-        124,
-        125,
-        129,
-        130,
-        131,
-        132,
-        133,
-        134,
-        135,
-        136,
-        137,
-        138,
-        139,
-        140,
-        144,
-        145,
-        146,
-        147,
-        148,
-        149,
-        150,
-        151,
-        152,
-        153,
-        162,
-        163,
-        164,
-        165,
-        166,
-        167,
-        174,
-        175,
-        176,
-        177,
-        178,
-        184,
-        185,
-        189,
-        190
-      ],
+      "statements": "193/193",
+      "branches": "46/51",
+      "uncoveredLines": [],
       "uncoveredBranches": [
-        "108:39#0"
+        "49:72#0",
+        "78:65#0",
+        "81:74#0",
+        "101:14#0",
+        "164:61#0"
       ]
     },
     "packages/plugin/form/src/write/values.ts": {
-      "statements": "168/177",
-      "branches": "31/37",
+      "statements": "175/177",
+      "branches": "35/40",
       "uncoveredLines": [
-        115,
-        116,
-        117,
-        118,
-        119,
-        120,
         159,
-        160,
-        170
+        160
       ],
       "uncoveredBranches": [
         "51:33#0",
         "65:16#0",
         "86:33#0",
         "112:38#0",
-        "114:4#0",
         "131:33#0"
       ]
     },
@@ -7995,7 +7826,7 @@
     },
     "packages/plugin/interaction/src/controller.ts": {
       "statements": "310/361",
-      "branches": "115/119",
+      "branches": "114/118",
       "uncoveredLines": [
         144,
         145,
@@ -9232,7 +9063,7 @@
     },
     "packages/plugin/signature/src/model.ts": {
       "statements": "152/152",
-      "branches": "38/43",
+      "branches": "39/44",
       "uncoveredLines": [],
       "uncoveredBranches": [
         "47:28#0",
@@ -9256,15 +9087,17 @@
       ]
     },
     "packages/plugin/signature/src/read/signatures.ts": {
-      "statements": "125/127",
-      "branches": "56/58",
+      "statements": "126/127",
+      "branches": "59/61",
       "uncoveredLines": [
-        67,
         79
       ],
       "uncoveredBranches": [
         "78:6#0",
         "94:68#0"
+      ],
+      "unsnapshottedOnly": [
+        "67"
       ]
     },
     "packages/plugin/signature/src/services/authority.ts": {
@@ -9426,198 +9259,43 @@
       ]
     },
     "packages/plugin/signature/src/write/finish.ts": {
-      "statements": "187/366",
-      "branches": "3/3",
-      "uncoveredLines": [
-        101,
-        102,
-        107,
-        108,
-        109,
-        110,
-        111,
-        112,
-        113,
-        114,
-        117,
-        121,
-        122,
-        123,
-        124,
-        125,
-        126,
-        127,
-        128,
-        155,
-        156,
-        157,
-        158,
-        159,
-        160,
-        161,
-        162,
-        163,
-        164,
-        165,
-        166,
-        167,
-        177,
-        178,
-        179,
-        180,
-        181,
-        182,
-        183,
-        184,
-        185,
-        186,
-        187,
-        188,
-        189,
-        190,
-        191,
-        192,
-        193,
-        200,
-        201,
-        202,
-        203,
-        204,
-        205,
-        206,
-        207,
-        208,
-        215,
-        216,
-        217,
-        218,
-        219,
-        220,
-        221,
-        235,
-        236,
-        237,
-        238,
-        239,
-        240,
-        241,
-        242,
-        243,
-        244,
-        245,
-        246,
-        253,
-        254,
-        255,
-        256,
-        257,
-        258,
-        259,
-        260,
-        261,
-        262,
-        263,
-        264,
-        265,
-        266,
-        267,
-        268,
-        269,
-        277,
-        278,
-        279,
-        280,
-        281,
-        282,
-        283,
-        284,
-        285,
-        286,
-        287,
-        288,
-        289,
-        290,
-        291,
-        292,
-        293,
-        294,
-        295,
-        296,
-        297,
-        298,
-        299,
-        300,
-        301,
-        302,
-        303,
-        304,
-        307,
-        308,
-        309,
-        310,
-        311,
-        312,
-        313,
-        314,
-        315,
-        316,
-        317,
-        318,
-        319,
-        320,
-        321,
-        322,
-        323,
-        324,
-        325,
-        326,
-        327,
-        328,
-        329,
-        330,
-        331,
-        332,
-        333,
-        334,
-        335,
-        336,
-        337,
-        338,
-        339,
-        340,
-        341,
-        342,
-        343,
-        344,
-        345,
-        346,
-        347,
-        348,
-        349,
-        350,
-        351,
-        352,
-        353,
-        354,
-        355,
-        356,
-        357,
-        358,
-        359,
-        360,
-        361,
-        362,
-        363
+      "statements": "366/366",
+      "branches": "84/95",
+      "uncoveredLines": [],
+      "uncoveredBranches": [
+        "239:44#0",
+        "244:62#0",
+        "245:74#0",
+        "260:14#0",
+        "285:38#0",
+        "286:18#0",
+        "309:8#0",
+        "309:25#0",
+        "311:21#0",
+        "312:29#0",
+        "345:71#0"
       ],
-      "uncoveredBranches": []
+      "unsnapshottedOnly": [
+        "101-102",
+        "107-114",
+        "117",
+        "121-128",
+        "155-167",
+        "177-193",
+        "200-208",
+        "215-221",
+        "235-246",
+        "253-269",
+        "277-304",
+        "307-363"
+      ]
     },
     "packages/plugin/signature/src/write/place.ts": {
-      "statements": "130/139",
-      "branches": "29/34",
+      "statements": "131/139",
+      "branches": "29/33",
       "uncoveredLines": [
         93,
         94,
-        97,
         104,
         105,
         106,
@@ -9629,19 +9307,17 @@
         "32:72#0",
         "87:18#0",
         "92:24#0",
-        "96:6#0",
         "103:29#0"
       ],
       "unsnapshottedOnly": [
         "74-92",
-        "95-96",
-        "98-103",
+        "95-103",
         "110-136"
       ]
     },
     "packages/plugin/signature/src/write/sign.ts": {
-      "statements": "282/305",
-      "branches": "45/64",
+      "statements": "292/305",
+      "branches": "53/69",
       "uncoveredLines": [
         74,
         75,
@@ -9655,27 +9331,14 @@
         94,
         95,
         96,
-        139,
-        140,
-        141,
-        142,
-        143,
-        144,
-        187,
-        188,
-        189,
-        190,
         272
       ],
       "uncoveredBranches": [
         "87:4#0",
-        "138:4#0",
-        "164:19#0",
-        "186:22#0",
-        "198:36#0",
         "199:10#0",
-        "200:10#0",
         "169:39#0",
+        "188:16#0",
+        "188:33#0",
         "211:8#0",
         "211:34#0",
         "220:19#0",
@@ -9687,6 +9350,10 @@
         "264:85#0",
         "282:6#0",
         "288:30#0"
+      ],
+      "unsnapshottedOnly": [
+        "139-144",
+        "187-190"
       ]
     },
     "packages/plugin/signature/src/write/validation-info.ts": {
