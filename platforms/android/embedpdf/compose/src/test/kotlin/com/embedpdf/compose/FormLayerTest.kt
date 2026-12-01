@@ -21,6 +21,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
@@ -592,6 +593,37 @@ class FormLayerTest {
             compose.pumpFor(200)
             compose.onNodeWithContentDescription("notes").assertIsFocused()
             assertEquals(notes.annotationRef, f.model.focusedWidget.value)
+        } finally {
+            observing?.cancel()
+            f.destroy()
+        }
+    }
+
+    /**
+     * Next from the multiline `notes` (its accessibility action: the
+     * keyboard of a multiline box has no Next) passes over the checkbox,
+     * the radios, the choice boxes and the button: the `quantity` editor
+     * takes the focus.
+     */
+    @Test
+    fun nextFromNotesSkipsToTheNextTextBox() {
+        val f = form(annotation = true)
+        var observing: Job? = null
+        try {
+            observing = f.model.start()
+            f.show()
+            val notes = f.item("notes")
+            val quantity = f.item("quantity")
+            compose.onNodeWithContentDescription("notes").performClick()
+            compose.pumpUntil(message = { "cursor is ${f.model.focusedWidget.value}" }) { f.model.focusedWidget.value == notes.annotationRef }
+            compose.pumpFor(50)
+            val editor = compose.onNodeWithContentDescription("notes")
+            editor.assertIsFocused()
+            val next = editor.fetchSemanticsNode().config[SemanticsActions.CustomActions].first { it.label == "Next field" }
+            compose.runOnIdle { next.action() }
+            compose.pumpUntil(message = { "cursor is ${f.model.focusedWidget.value}" }) { f.model.focusedWidget.value == quantity.annotationRef }
+            compose.pumpFor(200)
+            compose.onNodeWithContentDescription("quantity").assertIsFocused()
         } finally {
             observing?.cancel()
             f.destroy()

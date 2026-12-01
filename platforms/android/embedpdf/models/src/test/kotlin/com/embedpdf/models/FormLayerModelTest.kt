@@ -12,10 +12,7 @@ import com.embedpdf.FormFieldFormatDate
 import com.embedpdf.FormFieldPatch
 import com.embedpdf.FormFieldRef
 import com.embedpdf.FormFieldSettingsPatch
-import com.embedpdf.FormFillControlButton
 import com.embedpdf.FormFillControlChoice
-import com.embedpdf.FormFillControlImage
-import com.embedpdf.FormFillControlSignature
 import com.embedpdf.FormFillControlText
 import com.embedpdf.FormFillControlToggle
 import com.embedpdf.FormFillItem
@@ -517,7 +514,8 @@ class FormLayerModelTest {
         val opened = opened()
         val skipped = requireNotNull(fillableAfter("billing.name", opened.form.fields()))
         opened.form.update(skipped.fieldRef, FormFieldPatch(readOnly = true))
-        val next = requireNotNull(fillableAfter("billing.name", opened.form.fields()))
+        // Only a text box takes the cursor here.
+        val next = requireNotNull(textFieldAfter("billing.name", opened.form.fields()))
         assertNotEquals(skipped.fieldRef, next.fieldRef)
         opened.model.load(opened.page0)
         val items = opened.model.items(opened.page0).value
@@ -525,13 +523,6 @@ class FormLayerModelTest {
         assertTrue(disabled.isNotEmpty() && disabled.all { it.disabled })
         val targets = opened.model.focusTargets
         assertTrue(disabled.none { it.annotationRef in targets })
-        // A button, a signature and an image box take no cursor either.
-        val others = items.filter {
-            it.control is FormFillControlButton || it.control is FormFillControlSignature ||
-                it.control is FormFillControlImage
-        }
-        assertTrue(others.isNotEmpty())
-        assertTrue(others.none { it.annotationRef in targets })
         focusName(opened)
         expectObserved({ focusedItem(opened)?.fieldRef }, next.fieldRef) {
             assertTrue(opened.model.focusNext(backward = false))
@@ -581,6 +572,53 @@ class FormLayerModelTest {
             opened.form.setValue(FormValueInputChecked(false), subscribe.fieldRef)
         }
         assertEquals(next.fieldRef, focusedItem(opened)?.fieldRef)
+        opened.viewer.destroy()
+    }
+
+
+    /** The field after [name] in [fields] whose box holds an editor: a text field the user may fill in. */
+    private fun textFieldAfter(name: String, fields: List<FormField>): FormField? {
+        val at = fields.indexOfFirst { it.name == name }
+        if (at < 0) return null
+        return fields.drop(at + 1).firstOrNull { it.family == FormFieldFamily.TEXT && !it.readOnly }
+    }
+
+    /**
+     * Only a text box's editor takes the cursor on a touch screen: Next from
+     * `notes` passes over the checkbox, the radios, the choice boxes and the
+     * button.
+     */
+    @Test
+    fun focusNextSkipsTogglesAndChoices() = mainTest {
+        val opened = opened()
+        opened.model.load(opened.page0)
+        val fields = opened.form.fields()
+        val next = requireNotNull(textFieldAfter("notes", fields))
+        val skipped = requireNotNull(fillableAfter("notes", fields))
+        assertNotEquals(FormFieldFamily.TEXT, skipped.family)
+        val notes = item("notes", opened)
+        expectObserved(opened.model.focusedWidget, notes.annotationRef) {
+            assertTrue(opened.model.focus(notes))
+        }
+        opened.model.controlFocused(notes)
+        expectObserved({ focusedItem(opened)?.fieldRef }, next.fieldRef) {
+            assertTrue(opened.model.focusNext(backward = false))
+        }
+        opened.viewer.destroy()
+    }
+
+    /** A toggle's, a choice's, a button's and a signature box's target is lent, and declines the cursor. */
+    @Test
+    fun aBoxWithNoEditorDeclinesTheCursor() = mainTest {
+        val opened = opened()
+        opened.model.load(opened.page0)
+        for (name in listOf("subscribe", "country", "languages", "submit", "signature")) {
+            val box = item(name, opened)
+            assertTrue("$name lent no target", box.annotationRef in opened.model.focusTargets)
+            assertFalse("$name took the cursor", opened.model.focus(box))
+            assertFalse("$name took the cursor", opened.form.focus(box.fieldRef))
+        }
+        assertNull(opened.model.focusedWidget.value)
         opened.viewer.destroy()
     }
 }

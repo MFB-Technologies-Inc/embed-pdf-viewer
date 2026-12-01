@@ -73,11 +73,14 @@ import kotlin.coroutines.cancellation.CancellationException
  * already typed. Those commits run in [scope] and finish even when it is
  * cancelled. A commit that fails puts its text back as the widget's draft.
  *
- * The model lends the form a cursor target for each loaded widget whose box
- * takes input (not `disabled`; a text, choice or toggle control), so [focus]
- * and [focusNext] move the cursor: the form asks the target, and the model
- * publishes the widget as [focusedWidget]. A box takes the cursor only while
- * [mode] is `FILL`. A page's targets go with its [unload], and every target
+ * The model lends the form a cursor target for each loaded widget that isn't
+ * `disabled`, so [focus] and [focusNext] move the cursor: the form asks the
+ * target, and the model publishes the widget as [focusedWidget]. Only a text
+ * box takes the cursor, and only while [mode] is `FILL`: every other box's
+ * target (a toggle, a choice, a button, a signature or image box) declines
+ * it, so focus, Tab and [focusNext] pass over them. On a touch screen only a
+ * text box's editor holds the keyboard; any other box taking the cursor
+ * would close the keyboard with nothing shown where the cursor went. A page's targets go with its [unload], and every target
  * goes when [start]'s observation ends. The view tells the form where the
  * cursor is with [controlFocused] and [controlBlurred], so the next move
  * starts from there.
@@ -164,7 +167,7 @@ public class FormLayerModel(
      */
     private var awaitedCursor: AnnotationRef? = null
 
-    /** The widgets whose box takes the cursor now, as the kernel thread reads them. */
+    /** The widgets whose box takes the cursor now, as the kernel thread reads them: text boxes only. */
     private val cursorBoxes = AtomicReference<Set<AnnotationRef>>(emptySet())
 
     /** The widgets the model has lent the form a cursor target for. */
@@ -332,9 +335,9 @@ public class FormLayerModel(
         onMain { quietly { form.notifyWidgetEvent(item.fieldRef, widget, event) } }
     }
 
-    /** The widgets on loaded pages whose box takes the cursor. */
+    /** The widgets on loaded pages whose box gets a target. */
     private fun wantedTargets(): Set<AnnotationRef> =
-        itemsByPage.values.flatten().filter(::takesCursor).mapNotNullTo(HashSet()) { it.annotationRef }
+        itemsByPage.values.flatten().filter(::lendsTarget).mapNotNullTo(HashSet()) { it.annotationRef }
 
     /**
      * Lends a target for each loaded widget whose box takes the cursor, and
@@ -393,8 +396,13 @@ public class FormLayerModel(
         }
     }
 
+    /** Publishes the boxes that take the cursor now: the text boxes among the lent targets, while the fields take input. */
     private fun publishCursorBoxes(wanted: Set<AnnotationRef> = wantedTargets()) {
-        cursorBoxes.set(if (_mode.value == FormLayerMode.FILL) wanted else emptySet())
+        if (_mode.value != FormLayerMode.FILL) return cursorBoxes.set(emptySet())
+        val textBoxes = itemsByPage.values.flatten().mapNotNullTo(HashSet()) { item ->
+            item.annotationRef?.takeIf { item.control is FormFillControlText && it in wanted }
+        }
+        cursorBoxes.set(textBoxes)
     }
 
     /** The form moved the cursor into [widget]'s box. Runs on the main thread. */
@@ -413,8 +421,9 @@ public class FormLayerModel(
         override fun takesCursor(): Boolean = widget in cursorBoxes.get()
 
         /**
-         * Takes the cursor when the box takes input now. `true` before the
-         * view has moved it: the view does that once the main thread runs
+         * Takes the cursor when the box is a text box that takes input now; a
+         * toggle, a choice, a button or a signature or image box declines it.
+         * `true` before the view has moved it: the view does that once the main thread runs
          * the request. `select` is not followed; a text box's editor opens
          * with its cursor at the end.
          */
@@ -596,15 +605,14 @@ public class FormLayerModel(
 
     internal companion object {
         /**
-         * Whether the cursor can go into [item]'s box: a text, choice or
-         * toggle that isn't disabled. A button, a signature box and an image
-         * box take taps only.
+         * Whether [item]'s box gets a target: any box that isn't disabled.
+         * The form stops at every field the user may fill in, buttons and
+         * signature boxes too, and a stop with no target lent waits for a
+         * control to come (or, with no stage, ends the move). Only a text
+         * box's target takes the cursor ([publishCursorBoxes]); the others
+         * decline, so the form passes over them.
          */
-        fun takesCursor(item: FormFillItem): Boolean = !item.disabled && item.annotationRef != null &&
-            when (item.control) {
-                is FormFillControlText, is FormFillControlChoice, is FormFillControlToggle -> true
-                is FormFillControlButton, is FormFillControlSignature, is FormFillControlImage -> false
-            }
+        fun lendsTarget(item: FormFillItem): Boolean = !item.disabled && item.annotationRef != null
 
         /** The plugin's `FORM_DEFAULTS.fields`, until [start] reads the setting. */
         val DEFAULT_SETTINGS = FormFieldSettings(
