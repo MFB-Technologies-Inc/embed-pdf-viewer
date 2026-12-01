@@ -32,3 +32,8 @@ Full text (reason, cost, how to reverse) in [`decisions/`](decisions/).
 - CU-C3-D3: the evidence archives are not re-pinned (762 of 773 after the regeneration, 771 at `8981b9b5d`); CU-C6 re-pins.
 - CU-C3-D4: the work order routes engine repeat to CU-C4, signing facts and `afterPrepare` to CU-C5, plugin crates to CU-C6, wrappers to CU-C7 and CU-C8.
 - CU-C3-D5: .NET's `forms.repeat` goes through the form plugin's UniFFI records, not `epdf-capi`, which has no form call.
+- CU-C4-D1: CU-C4 commits in `/workspaces/wt/CU-C2`, where the branch is checked out; no new worktree.
+- CU-C4-D2: `EPDFForm_HasFieldValuesList` is wrapped as `pdfium::FormField::has_values_list`, a form-model read.
+- CU-C4-D3: `form-repeat.json` records `runFormRepeatConformance.ts` itself, a case per opened document, saves held to the arrays and `/Opt` lists the runner reads.
+- CU-C4-D4: a repeat as fields reads each new field back twice (the copy loop's `create_field`); `PERF` note at `18edb375c`.
+- CU-C4-D5: `epdf-plugin-form` `engine_cross_check` fixtures lack `hasValuesList`; 3 failures left for CU-C6 under the plugin-crate ruling.
