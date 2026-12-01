@@ -5,8 +5,12 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -55,7 +59,13 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEvent
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.node.PointerInputModifierNode
+import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalViewConfiguration
@@ -217,6 +227,17 @@ public fun FormLayer(
         editing = next
     }
 
+    // Input turning off (`passesTouches`, or the mode leaving FILL) ends the
+    // edit and closes a list box's dialog. The editor leaves the composition
+    // with the focus, so its text commits as on any lost focus.
+    LaunchedEffect(takesInput) {
+        if (!takesInput) {
+            editing?.let(::commit)
+            editing = null
+            listing = null
+        }
+    }
+
     val items = if (mode == FormLayerMode.DESIGN) emptyList() else loaded
     val textColor = cssColor(settings.color) ?: Color.Black
     val viewConfiguration = LocalViewConfiguration.current
@@ -229,6 +250,10 @@ public fun FormLayer(
         )
         val placements = remember(items, visiblePage, info, frame) { items.map { formBoxPlacement(it, visiblePage, info, frame) } }
         val outsets = remember(placements) { formHitOutsets(placements) }
+        // While an editor is open, a press on the page outside every box ends
+        // the edit. Under the boxes, so only a press none of them takes
+        // reaches it.
+        if (takesInput && editing != null) Spacer(Modifier.fillMaxSize().pressOutsideBoxes { focusManager.clearFocus() })
         CompositionLocalProvider(LocalViewConfiguration provides noTouchExpansion) {
             items.forEachIndexed { index, item ->
                 val widget = FormWidgetKey(item)
@@ -392,6 +417,7 @@ private fun FormBox(
 }
 
 /** A text box's editor, framed to the box, opaque white, typing into the model's draft. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun TextEditor(
     item: FormFillItem,
@@ -413,6 +439,18 @@ private fun TextEditor(
     val previous = stringResource(R.string.embedpdf_form_previous)
     val next = stringResource(R.string.embedpdf_form_next)
     val done = stringResource(R.string.embedpdf_form_done)
+    // The keyboard going away ends the edit: Back hides it but leaves the
+    // focus, and a multiline box's keyboard has no Done.
+    val keyboardShows = WindowInsets.isImeVisible
+    val keyboardShown = remember { BooleanArray(1) }
+    LaunchedEffect(keyboardShows) {
+        if (keyboardShows) {
+            keyboardShown[0] = true
+        } else if (keyboardShown[0] && focused) {
+            keyboardShown[0] = false
+            actions.done()
+        }
+    }
     BasicTextField(
         value = value,
         onValueChange = { typed ->
@@ -567,6 +605,30 @@ private fun Modifier.chrome(chrome: FormFieldChrome, showsPlaceholder: Boolean, 
             }
         }
     }
+}
+
+/**
+ * Calls [pressed] when a pointer goes down on this node. It consumes
+ * nothing, so a stage whose gestures sit around the layer, as
+ * [StageReader]'s do, still gets the press.
+ */
+private fun Modifier.pressOutsideBoxes(pressed: () -> Unit): Modifier = this then PressOutsideElement(pressed)
+
+private class PressOutsideElement(val pressed: () -> Unit) : ModifierNodeElement<PressOutsideNode>() {
+    override fun create() = PressOutsideNode(pressed)
+    override fun update(node: PressOutsideNode) {
+        node.pressed = pressed
+    }
+    override fun equals(other: Any?) = other is PressOutsideElement && other.pressed === pressed
+    override fun hashCode() = pressed.hashCode()
+}
+
+private class PressOutsideNode(var pressed: () -> Unit) : Modifier.Node(), PointerInputModifierNode {
+    override fun onPointerEvent(pointerEvent: PointerEvent, pass: PointerEventPass, bounds: IntSize) {
+        if (pass == PointerEventPass.Initial && pointerEvent.changes.any { it.changedToDownIgnoreConsumed() }) pressed()
+    }
+
+    override fun onCancelPointerInput() {}
 }
 
 /**

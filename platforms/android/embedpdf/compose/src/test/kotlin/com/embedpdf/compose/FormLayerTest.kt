@@ -4,6 +4,8 @@ import android.graphics.Bitmap
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
@@ -14,6 +16,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -25,6 +28,7 @@ import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -103,7 +107,9 @@ class FormLayerTest {
     ) {
         var revision by mutableLongStateOf(1L)
         var shown by mutableStateOf(true)
+        var passesTouches by mutableStateOf(false)
         var stageTaps = 0
+        var stagePresses = 0
 
         fun destroy() {
             scope.cancel()
@@ -146,12 +152,24 @@ class FormLayerTest {
      * stage under it that counts the taps it gets, and waits for the page's
      * widgets.
      */
-    private fun Form.show(scale: Double = 1.0, passesTouches: Boolean = false, stage: Boolean = true) {
+    private fun Form.show(scale: Double = 1.0, passesTouches: Boolean = false, stage: Boolean = true, stageAround: Boolean = false) {
+        this.passesTouches = passesTouches
         val page = visiblePage(info, scale = scale)
         compose.setContent {
-            Box(Modifier.size(page.transform.viewWidth.dp, page.transform.viewHeight.dp).background(Color.White).testTag("page")) {
-                if (stage) Box(Modifier.matchParentSize().clickable { stageTaps++ })
-                if (shown) FormLayer(model, page, info, revision, passesTouches, Modifier.fillMaxSize())
+            // A stage around the layer, as `StageReader`'s gestures are, counts every press.
+            val around = if (stageAround) {
+                Modifier.pointerInput(Unit) {
+                    awaitEachGesture {
+                        awaitFirstDown(requireUnconsumed = false)
+                        stagePresses++
+                    }
+                }
+            } else {
+                Modifier
+            }
+            Box(Modifier.size(page.transform.viewWidth.dp, page.transform.viewHeight.dp).background(Color.White).testTag("page").then(around)) {
+                if (stage && !stageAround) Box(Modifier.matchParentSize().clickable { stageTaps++ })
+                if (shown) FormLayer(model, page, info, revision, this@show.passesTouches, Modifier.fillMaxSize())
             }
         }
         compose.pumpUntil { model.items(info.page).value.isNotEmpty() }
@@ -424,6 +442,61 @@ class FormLayerTest {
             f.shown = false
             f.expectValue(FormValueInputValue("Grace"), name)
             assertNull(f.model.draft(name))
+        } finally {
+            f.destroy()
+        }
+    }
+
+    /** Opens the `notes` editor, a multiline box with no IME action, and types [text] into it. */
+    private fun Form.typeIntoNotes(text: String): FormFillItem {
+        val notes = item("notes")
+        compose.onNodeWithContentDescription("notes").performClick()
+        compose.pumpFor(50)
+        val editor = compose.onNodeWithContentDescription("notes")
+        editor.assertIsFocused()
+        editor.performTextInput(text)
+        assertEquals(text, model.draft(notes))
+        return notes
+    }
+
+    /**
+     * A tap on the page outside every box ends the edit: the multiline
+     * draft is written and the editor closes. The stage around the layer
+     * still gets the press. A tap inside the editor does not end it.
+     */
+    @Test
+    fun aTapOutsideTheEditorCommitsAMultilineDraft() {
+        val f = form()
+        try {
+            f.show(stageAround = true)
+            val notes = f.typeIntoNotes("Line one")
+            val density = compose.density.density
+            val box = localRect(notes.bounds, LocalSize(f.info.width.toFloat(), f.info.height.toFloat()), f.info.geometry)
+            compose.onNodeWithTag("page").performTouchInput { click(Offset(box.center.x * density, box.center.y * density)) }
+            compose.pumpFor(200)
+            assertEquals("Line one", f.model.draft(notes))
+            val presses = f.stagePresses
+            // Far below every box on the page.
+            compose.onNodeWithTag("page").performTouchInput { click(Offset(20f * density, 780f * density)) }
+            f.expectValue(FormValueInputValue("Line one"), notes)
+            assertEquals(presses + 1, f.stagePresses)
+            compose.onAllNodes(isFocused()).assertCountEquals(0)
+        } finally {
+            f.destroy()
+        }
+    }
+
+    /** Input turning off while an editor is open (here `passesTouches`) commits its draft and closes it. */
+    @Test
+    fun inputTurningOffCommitsTheOpenEditor() {
+        val f = form()
+        try {
+            f.show()
+            val notes = f.typeIntoNotes("Kept")
+            f.passesTouches = true
+            f.expectValue(FormValueInputValue("Kept"), notes)
+            compose.onAllNodes(isFocused()).assertCountEquals(0)
+            compose.onAllNodes(hasClickAction()).assertCountEquals(1)
         } finally {
             f.destroy()
         }
