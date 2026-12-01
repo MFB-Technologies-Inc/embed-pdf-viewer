@@ -1057,7 +1057,7 @@ pub fn create_field(
         let widget = create_unattached_widget(writer, *page_index, placed, number)?;
         // A new field is never merged, so no split number is needed.
         let adopted = document
-            .attach_widget(created, widget, on_state, 0)
+            .attach_widget(created, widget, on_state, None, 0)
             .map_err(|_| rejected("the export value is not a name a PDF can hold"))?;
         if !adopted {
             return Err(EngineError::with_message(
@@ -1714,7 +1714,7 @@ pub fn add_widget(
     let widget = create_unattached_widget(writer, plan.page_index, &plan.placed, object_number)?;
     let split = if plan.splits() { split_object_number.unwrap_or(0) } else { 0 };
     let adopted = document
-        .attach_widget(plan.object_number, widget, &plan.on_state, split)
+        .attach_widget(plan.object_number, widget, &plan.on_state, None, split)
         .map_err(|_| rejected("the export value is not a name a PDF can hold"))?;
     if !adopted {
         return Err(rejected("the widget could not join the field"));

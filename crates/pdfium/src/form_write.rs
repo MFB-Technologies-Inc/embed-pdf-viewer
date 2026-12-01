@@ -181,26 +181,34 @@ impl Document {
     /// (`EPDFForm_AttachWidget`).
     ///
     /// `on_state` names the appearance a toggle turns on with, and is empty
-    /// for the families that have none. A merged field splits: its widget
-    /// half becomes a new kid at `split_object_number` (0: the next free
-    /// one), which needs a layer transaction when it is not 0.
+    /// for the families that have none. `export_value` is the widget's entry
+    /// in a toggle field's list of values (`/Opt`); `None` makes the value
+    /// the on-state name, and a field with such a list refuses an empty one.
+    /// A merged field splits: its widget half becomes a new kid at
+    /// `split_object_number` (0: the next free one), which needs a layer
+    /// transaction when it is not 0.
     pub fn attach_widget(
         &self,
         field_object_number: u32,
         widget_object_number: u32,
         on_state: &str,
+        export_value: Option<&str>,
         split_object_number: u32,
     ) -> Result<bool, PdfiumError> {
         let state = CString::new(on_state).map_err(|_| PdfiumError::InvalidArgument("on state"))?;
         // A family with no state takes none.
         let state_ptr = if on_state.is_empty() { std::ptr::null() } else { state.as_ptr() };
-        // SAFETY: the handle is live and the string outlives the call.
+        let value: Option<Vec<u16>> =
+            export_value.map(|value| value.encode_utf16().chain(std::iter::once(0)).collect());
+        let value_ptr = value.as_ref().map_or(std::ptr::null(), |value| value.as_ptr());
+        // SAFETY: the handle is live and both strings outlive the call.
         Ok(unsafe {
             pdfium_sys::EPDFForm_AttachWidget(
                 self.as_raw(),
                 field_object_number,
                 widget_object_number,
                 state_ptr,
+                value_ptr,
                 split_object_number,
             ) != 0
         })

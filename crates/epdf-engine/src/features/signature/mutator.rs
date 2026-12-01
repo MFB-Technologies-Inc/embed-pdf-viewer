@@ -1076,7 +1076,7 @@ fn create_timestamp_field(candidate: &Document) -> Result<(u32, String), EngineE
         };
         let attached = widget_object_number > 0
             && candidate
-                .attach_widget(field_object_number, widget_object_number, "", 0)
+                .attach_widget(field_object_number, widget_object_number, "", None, 0)
                 .unwrap_or(false);
         if !attached {
             return Err(EngineError::with_message(
