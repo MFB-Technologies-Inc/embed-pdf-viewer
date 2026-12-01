@@ -6,12 +6,16 @@ import com.embedpdf.Fixture
 import com.embedpdf.FormCapability
 import com.embedpdf.FormConfig
 import com.embedpdf.FormCreateFieldInput
+import com.embedpdf.FormField
 import com.embedpdf.FormFieldFamily
 import com.embedpdf.FormFieldFormatDate
 import com.embedpdf.FormFieldPatch
 import com.embedpdf.FormFieldRef
 import com.embedpdf.FormFieldSettingsPatch
+import com.embedpdf.FormFillControlButton
 import com.embedpdf.FormFillControlChoice
+import com.embedpdf.FormFillControlImage
+import com.embedpdf.FormFillControlSignature
 import com.embedpdf.FormFillControlText
 import com.embedpdf.FormFillControlToggle
 import com.embedpdf.FormFillItem
@@ -39,6 +43,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
@@ -457,6 +463,124 @@ class FormLayerModelTest {
         val control = item("billing.name", opened).control
         assertTrue("not a text control: $control", control is FormFillControlText)
         assertEquals("Newer", (control as FormFillControlText).value)
+        opened.viewer.destroy()
+    }
+
+
+    /**
+     * The field after [name] in [fields], the document's order, that takes
+     * the cursor: a text, choice or toggle the user may fill in.
+     */
+    private fun fillableAfter(name: String, fields: List<FormField>): FormField? {
+        val at = fields.indexOfFirst { it.name == name }
+        if (at < 0) return null
+        val families = setOf(
+            FormFieldFamily.TEXT, FormFieldFamily.CHECKBOX, FormFieldFamily.RADIO, FormFieldFamily.COMBOBOX,
+            FormFieldFamily.LISTBOX,
+        )
+        return fields.drop(at + 1).firstOrNull { it.family in families && !it.readOnly }
+    }
+
+    /** The item of the widget the cursor is in, on page 0. */
+    private fun focusedItem(opened: Opened): FormFillItem? {
+        val widget = opened.model.focusedWidget.value ?: return null
+        return opened.model.items(opened.page0).value.firstOrNull { it.annotationRef == widget }
+    }
+
+    /**
+     * Puts the cursor in "Your full name" as a tap does: the form moves it
+     * there, and the control tells the form it took it.
+     */
+    private suspend fun focusName(opened: Opened): FormFillItem {
+        val name = item("billing.name", opened)
+        expectObserved(opened.model.focusedWidget, name.annotationRef) {
+            assertTrue(opened.model.focus(name))
+        }
+        opened.model.controlFocused(name)
+        return name
+    }
+
+    @Test
+    fun focusNextMovesToTheNextFillableField() = mainTest {
+        val opened = opened()
+        opened.model.load(opened.page0)
+        val next = requireNotNull(fillableAfter("billing.name", opened.form.fields()))
+        focusName(opened)
+        expectObserved({ focusedItem(opened)?.fieldRef }, next.fieldRef) {
+            assertTrue(opened.model.focusNext(backward = false))
+        }
+        opened.viewer.destroy()
+    }
+
+    @Test
+    fun aDisabledFieldRegistersNoTarget() = mainTest {
+        val opened = opened()
+        val skipped = requireNotNull(fillableAfter("billing.name", opened.form.fields()))
+        opened.form.update(skipped.fieldRef, FormFieldPatch(readOnly = true))
+        val next = requireNotNull(fillableAfter("billing.name", opened.form.fields()))
+        assertNotEquals(skipped.fieldRef, next.fieldRef)
+        opened.model.load(opened.page0)
+        val items = opened.model.items(opened.page0).value
+        val disabled = items.filter { it.fieldRef == skipped.fieldRef }
+        assertTrue(disabled.isNotEmpty() && disabled.all { it.disabled })
+        val targets = opened.model.focusTargets
+        assertTrue(disabled.none { it.annotationRef in targets })
+        // A button, a signature and an image box take no cursor either.
+        val others = items.filter {
+            it.control is FormFillControlButton || it.control is FormFillControlSignature ||
+                it.control is FormFillControlImage
+        }
+        assertTrue(others.isNotEmpty())
+        assertTrue(others.none { it.annotationRef in targets })
+        focusName(opened)
+        expectObserved({ focusedItem(opened)?.fieldRef }, next.fieldRef) {
+            assertTrue(opened.model.focusNext(backward = false))
+        }
+        opened.viewer.destroy()
+    }
+
+    @Test
+    fun unloadDropsTheTargets() = mainTest {
+        val opened = opened()
+        opened.model.load(opened.page0)
+        assertTrue(opened.model.focusTargets.isNotEmpty())
+        val name = focusName(opened)
+        opened.model.unload(opened.page0)
+        assertEquals(emptySet<Any>(), opened.model.focusTargets)
+        // With no stage to bring a page in, a box with no control lent is
+        // out of the cursor's reach.
+        assertFalse(opened.model.focusNext(backward = false))
+        assertFalse(opened.form.focus(name.fieldRef))
+        assertEquals(name.annotationRef, opened.model.focusedWidget.value)
+        opened.viewer.destroy()
+    }
+
+    /**
+     * The view moves the cursor in two steps: the left editor loses it, then
+     * the next one opens and takes it. The form drops its cursor on the
+     * first; that must not close the editor the cursor is going to.
+     */
+    @Test
+    fun theBoxTheCursorMovesIntoKeepsItWhileTheLeftBoxBlurs() = mainTest {
+        val opened = opened()
+        observing(opened)
+        opened.model.load(opened.page0)
+        val name = focusName(opened)
+        val next = requireNotNull(fillableAfter("billing.name", opened.form.fields()))
+        expectObserved({ focusedItem(opened)?.fieldRef }, next.fieldRef) {
+            assertTrue(opened.model.focusNext(backward = false))
+        }
+        opened.model.controlBlurred(name)
+        expectObserved({ opened.form.focusedField() }, null)
+        // A later event reaches the model after the dropped cursor's.
+        val subscribe = item("subscribe", opened)
+        val checked = {
+            (opened.model.items(opened.page0).value.first { it.fieldRef == subscribe.fieldRef }.control as? FormFillControlToggle)?.checked
+        }
+        expectObserved({ checked() }, false) {
+            opened.form.setValue(FormValueInputChecked(false), subscribe.fieldRef)
+        }
+        assertEquals(next.fieldRef, focusedItem(opened)?.fieldRef)
         opened.viewer.destroy()
     }
 }

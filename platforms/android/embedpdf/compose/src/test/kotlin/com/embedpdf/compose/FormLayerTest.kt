@@ -565,6 +565,39 @@ class FormLayerTest {
         }
     }
 
+    /**
+     * The keyboard's Next in "Your full name" moves the cursor to the field
+     * after it in the document's order, the multiline `notes`: its editor
+     * opens and keeps the focus, and the name's text commits.
+     */
+    @Test
+    fun imeNextMovesTheCursorToTheNextTextBox() {
+        val f = form(annotation = true)
+        var observing: Job? = null
+        try {
+            observing = f.model.start()
+            f.show()
+            val name = f.item("billing.name")
+            val notes = f.item("notes")
+            compose.onNodeWithContentDescription("Your full name").performClick()
+            compose.pumpFor(50)
+            val editor = compose.onNodeWithContentDescription("Your full name")
+            editor.assertIsFocused()
+            editor.performTextClearance()
+            editor.performTextInput("Ada")
+            editor.performImeAction()
+            compose.pumpUntil(message = { "cursor is ${f.model.focusedWidget.value}" }) { f.model.focusedWidget.value == notes.annotationRef }
+            f.expectValue(FormValueInputValue("Ada"), name)
+            // Long enough for the form to drop the name's cursor and take the notes'.
+            compose.pumpFor(200)
+            compose.onNodeWithContentDescription("notes").assertIsFocused()
+            assertEquals(notes.annotationRef, f.model.focusedWidget.value)
+        } finally {
+            observing?.cancel()
+            f.destroy()
+        }
+    }
+
     @Test
     fun eachBoxNamesItselfAndItsState() {
         val f = form()

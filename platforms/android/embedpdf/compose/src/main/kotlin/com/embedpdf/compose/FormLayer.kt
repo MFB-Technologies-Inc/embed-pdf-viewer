@@ -132,7 +132,9 @@ import com.embedpdf.Rect as PageRect
  * over the box that writes through [model]. A text field shows an editor
  * once tapped, a [BasicTextField] that types into the model's draft, and
  * commits its text on the keyboard's Next, on the Done action or when it
- * loses focus. The committed text stays drawn in the box, opaque, until
+ * loses focus. The editor tells the form when it gains and loses the focus,
+ * so the keyboard's Next and Previous move the cursor on from there, into
+ * the next editor; the model lends the form the boxes it moves it into. The committed text stays drawn in the box, opaque, until
  * [revision] moves, which says the page image was drawn again with the new
  * value. A checkbox, a radio, a button and a signature or image box press
  * on a tap; a dropdown opens a menu of its options and a list box a dialog.
@@ -290,9 +292,12 @@ public fun FormLayer(
                             select = { values -> scope.launch { model.select(values, item) } },
                             draft = { text -> model.setDraft(text, item) },
                             draftNow = { model.draft(item) },
+                            // The form's next move starts from where the cursor is.
+                            focused = { scope.launch { model.controlFocused(item) } },
                             blurred = {
                                 commit(widget)
                                 if (editing == widget) editing = null
+                                scope.launch { model.controlBlurred(item) }
                             },
                             next = { backward ->
                                 commit(widget)
@@ -319,6 +324,8 @@ private class BoxActions(
     val draft: (String) -> Unit,
     /** The box's draft as the model holds it now. */
     val draftNow: () -> String?,
+    /** The editor took the focus. */
+    val focused: () -> Unit,
     /** The editor lost the focus. */
     val blurred: () -> Unit,
     /** Moves the cursor on, or back when `true`. */
@@ -477,6 +484,7 @@ private fun TextEditor(
             .background(Color.White)
             .focusRequester(requester)
             .onFocusChanged { state ->
+                if (!focused && state.isFocused) actions.focused()
                 if (focused && !state.isFocused) actions.blurred()
                 focused = state.isFocused
             }

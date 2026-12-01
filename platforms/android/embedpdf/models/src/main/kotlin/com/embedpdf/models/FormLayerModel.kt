@@ -22,6 +22,7 @@ import com.embedpdf.FormFillControlToggle
 import com.embedpdf.FormFillItem
 import com.embedpdf.FormFocusNextOptions
 import com.embedpdf.FormFocusOptions
+import com.embedpdf.FormFocusTarget
 import com.embedpdf.FormLayerMode
 import com.embedpdf.FormSetValueResult
 import com.embedpdf.FormSetValueStatus
@@ -29,9 +30,11 @@ import com.embedpdf.FormValueInput
 import com.embedpdf.FormValueInputChecked
 import com.embedpdf.FormValueInputSelectedValues
 import com.embedpdf.FormValueInputValue
+import com.embedpdf.FormWidgetEvent
 import com.embedpdf.AnnotationRef
 import com.embedpdf.PageRef
 import com.embedpdf.PdfException
+import com.embedpdf.Registration
 import com.embedpdf.SignatureCapability
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -45,6 +48,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.coroutines.cancellation.CancellationException
 
 /**
@@ -68,6 +72,15 @@ import kotlin.coroutines.cancellation.CancellationException
  * drafts, whatever [mode] is by then: the mode keeps new input out, not text
  * already typed. Those commits run in [scope] and finish even when it is
  * cancelled. A commit that fails puts its text back as the widget's draft.
+ *
+ * The model lends the form a cursor target for each loaded widget whose box
+ * takes input (not `disabled`; a text, choice or toggle control), so [focus]
+ * and [focusNext] move the cursor: the form asks the target, and the model
+ * publishes the widget as [focusedWidget]. A box takes the cursor only while
+ * [mode] is `FILL`. A page's targets go with its [unload], and every target
+ * goes when [start]'s observation ends. The view tells the form where the
+ * cursor is with [controlFocused] and [controlBlurred], so the next move
+ * starts from there.
  *
  * A failed read leaves the model as it was. A failed write leaves it as it
  * was too, and lands in [error]; a cancelled read or write is expected
@@ -139,6 +152,24 @@ public class FormLayerModel(
     internal var widgetsRead: (suspend (PageRef) -> Unit)? = null
     private var observation = 0L
 
+    /** The cursor target lent for each widget whose box takes input. */
+    private val targets = HashMap<AnnotationRef, Registration>()
+
+    /** Widgets whose target is being lent, so a second sync lends none. */
+    private val lending = HashSet<AnnotationRef>()
+
+    /**
+     * The text box the form moved the cursor into, until the form says the
+     * cursor is in a box: its editor takes the cursor only once it opens.
+     */
+    private var awaitedCursor: AnnotationRef? = null
+
+    /** The widgets whose box takes the cursor now, as the kernel thread reads them. */
+    private val cursorBoxes = AtomicReference<Set<AnnotationRef>>(emptySet())
+
+    /** The widgets the model has lent the form a cursor target for. */
+    internal val focusTargets: Set<AnnotationRef> get() = targets.keys.toSet()
+
     /**
      * One item per widget on [page], empty until [load] has read it and again
      * after [unload]. Each call for a page returns the same flow.
@@ -162,6 +193,7 @@ public class FormLayerModel(
         widgetsRead?.invoke(page)
         if (pageReads[page] != read || !currentCoroutineContext().isActive) return@onMain
         apply(page, items)
+        syncTargets()
     }
 
     /** Drops [page]'s widgets, committing any draft typed on it first, in any [mode]. */
@@ -179,9 +211,11 @@ public class FormLayerModel(
         val keys = items.map(::FormWidgetKey).toSet()
         _drafts.value = drafts - keys
         dropCommitted(keys)
+        if (items.any { it.annotationRef != null && it.annotationRef == awaitedCursor }) awaitedCursor = null
         pageReads.remove(page)
         itemsByPage.remove(page)
         itemFlows[page]?.value = emptyList()
+        releaseUnwantedTargets()
     }
 
     /**
@@ -266,14 +300,129 @@ public class FormLayerModel(
         dropCommitted(committedPages.filterValues { it == page }.keys)
     }
 
-    /** Asks the widget's control for the cursor. */
-    public suspend fun focus(item: FormFillItem): Unit = onMain {
-        quietly { form.focus(item.fieldRef, FormFocusOptions(widget = item.annotationRef)) }
+    /**
+     * Asks the widget's control for the cursor. Whether a control took it;
+     * [focusedWidget] follows on the main thread.
+     */
+    public suspend fun focus(item: FormFillItem): Boolean = onMain {
+        var took = false
+        quietly { took = form.focus(item.fieldRef, FormFocusOptions(widget = item.annotationRef)) }
+        took
     }
 
-    /** Moves the cursor to the next field in Tab's order, or the previous one. */
-    public suspend fun focusNext(backward: Boolean): Unit = onMain {
-        quietly { form.focusNext(FormFocusNextOptions(backward = backward)) }
+    /**
+     * Moves the cursor to the next field in Tab's order, or the previous one.
+     * Whether a control took it; `false` when the cursor leaves the form.
+     * [focusedWidget] follows on the main thread.
+     */
+    public suspend fun focusNext(backward: Boolean): Boolean = onMain {
+        var took = false
+        quietly { took = form.focusNext(FormFocusNextOptions(backward = backward)) }
+        took
+    }
+
+    /** The view's control took the cursor: the form's next move starts from [item]. */
+    public suspend fun controlFocused(item: FormFillItem): Unit = notify(FormWidgetEvent.FOCUS, item)
+
+    /** The view's control lost the cursor. */
+    public suspend fun controlBlurred(item: FormFillItem): Unit = notify(FormWidgetEvent.BLUR, item)
+
+    private suspend fun notify(event: FormWidgetEvent, item: FormFillItem) {
+        val widget = item.annotationRef ?: return
+        onMain { quietly { form.notifyWidgetEvent(item.fieldRef, widget, event) } }
+    }
+
+    /** The widgets on loaded pages whose box takes the cursor. */
+    private fun wantedTargets(): Set<AnnotationRef> =
+        itemsByPage.values.flatten().filter(::takesCursor).mapNotNullTo(HashSet()) { it.annotationRef }
+
+    /**
+     * Lends a target for each loaded widget whose box takes the cursor, and
+     * takes back the others'. Runs on the main thread.
+     *
+     * Performance: each target is a bridge call of its own, and the wanted
+     * set is read again after each, so a page of many widgets lends them one
+     * by one; the binding has no call that lends several at once.
+     */
+    private suspend fun syncTargets() {
+        releaseUnwantedTargets()
+        for (widget in wantedTargets()) {
+            if (widget in targets || widget in lending) continue
+            lending += widget
+            val registration = try {
+                form.attachFocusTarget(widget, BoxTarget(widget))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                null
+            } finally {
+                lending -= widget
+            }
+            if (registration == null) continue
+            // The page may have gone while the target was lent.
+            if (widget !in targets && widget in wantedTargets()) {
+                targets[widget] = registration
+            } else {
+                registration.unregister()
+            }
+        }
+    }
+
+    /**
+     * Takes back the targets of widgets no longer loaded or no longer taking
+     * the cursor, and publishes which boxes take it now.
+     */
+    private fun releaseUnwantedTargets() {
+        val wanted = wantedTargets()
+        val unwanted = targets.keys - wanted
+        for (widget in unwanted) targets.remove(widget)?.let(::release)
+        publishCursorBoxes(wanted)
+    }
+
+    private fun releaseAllTargets() {
+        targets.values.forEach(::release)
+        targets.clear()
+    }
+
+    /** Takes a target back; a closed document has taken it back already. */
+    private fun release(registration: Registration) {
+        try {
+            registration.unregister()
+        } catch (e: Exception) {
+            // Gone with the document.
+        }
+    }
+
+    private fun publishCursorBoxes(wanted: Set<AnnotationRef> = wantedTargets()) {
+        cursorBoxes.set(if (_mode.value == FormLayerMode.FILL) wanted else emptySet())
+    }
+
+    /** The form moved the cursor into [widget]'s box. Runs on the main thread. */
+    private fun cursorRequested(widget: AnnotationRef) {
+        val item = itemsByPage.values.flatten().firstOrNull { it.annotationRef == widget }
+        awaitedCursor = if (item?.control is FormFillControlText) widget else null
+        _focusedWidget.value = widget
+    }
+
+    /**
+     * A widget's cursor target. The form calls it on the kernel thread, so it
+     * reads [cursorBoxes] and hands the move to the main thread without
+     * waiting for it.
+     */
+    private inner class BoxTarget(private val widget: AnnotationRef) : FormFocusTarget {
+        override fun takesCursor(): Boolean = widget in cursorBoxes.get()
+
+        /**
+         * Takes the cursor when the box takes input now. `true` before the
+         * view has moved it: the view does that once the main thread runs
+         * the request. `select` is not followed; a text box's editor opens
+         * with its cursor at the end.
+         */
+        override fun focus(select: Boolean): Boolean {
+            if (widget !in cursorBoxes.get()) return false
+            scope.launch(Dispatchers.Main) { cursorRequested(widget) }
+            return true
+        }
     }
 
     /**
@@ -284,24 +433,47 @@ public class FormLayerModel(
     public fun start(): Job = scope.launch {
         onMain {
             val session = ++observation
-            observeCapability(
-                viewer = form.viewer,
-                events = form.observeEvents(),
-                initial = { if (observation == session) refreshLayer() },
-                // Performance: a revision is often a scroll or a zoom, and
-                // each one costs two bridge reads here. The layer mode follows
-                // the active tool, which sends no form event; an interaction
-                // tool event, if the model took one, would let it read only
-                // then.
-                refresh = { if (observation == session) refreshLayer() },
-                receive = { event -> if (observation == session) receive(event) },
-            )
+            try {
+                observe(session)
+            } finally {
+                // The session is over: the form gets no cursor from this
+                // model until a page loads or a session starts again.
+                if (observation == session) releaseAllTargets()
+            }
         }
+    }
+
+    private suspend fun observe(session: Long) {
+        observeCapability(
+            viewer = form.viewer,
+            events = form.observeEvents(),
+            initial = {
+                if (observation == session) {
+                    refreshLayer()
+                    syncTargets()
+                }
+            },
+            // Performance: a revision is often a scroll or a zoom, and
+            // each one costs two bridge reads here. The layer mode follows
+            // the active tool, which sends no form event; an interaction
+            // tool event, if the model took one, would let it read only
+            // then.
+            refresh = { if (observation == session) refreshLayer() },
+            receive = { event -> if (observation == session) receive(event) },
+        )
     }
 
     private suspend fun receive(event: FormEvent) {
         when (event) {
-            is FormEventFocusChanged -> _focusedWidget.value = event.widget
+            is FormEventFocusChanged -> {
+                // The editor the cursor left lets go of it before the next
+                // one opens and takes it; the form drops its cursor in
+                // between.
+                if (event.widget != null || awaitedCursor == null) {
+                    awaitedCursor = null
+                    _focusedWidget.value = event.widget
+                }
+            }
             is FormEventValueChanged, is FormEventFieldCreated, is FormEventFieldUpdated, is FormEventFieldDeleted,
             is FormEventResynced, is FormEventGroupsChanged,
             -> reloadLoadedPages()
@@ -316,8 +488,10 @@ public class FormLayerModel(
             val settings = form.settings().fields
             if (!currentCoroutineContext().isActive) return@quietly
             // A state flow keeps a value equal to the one it holds.
+            val changed = _mode.value != mode
             _mode.value = mode
             _settings.value = settings
+            if (changed) publishCursorBoxes()
         }
     }
 
@@ -365,6 +539,7 @@ public class FormLayerModel(
             if (items == null || pageReads[page] != read || !currentCoroutineContext().isActive) continue
             apply(page, items)
         }
+        syncTargets()
     }
 
     private fun apply(page: PageRef, items: List<FormFillItem>) {
@@ -420,6 +595,17 @@ public class FormLayerModel(
         itemsByPage.entries.firstOrNull { (_, items) -> items.any { FormWidgetKey(it) == key } }?.key
 
     internal companion object {
+        /**
+         * Whether the cursor can go into [item]'s box: a text, choice or
+         * toggle that isn't disabled. A button, a signature box and an image
+         * box take taps only.
+         */
+        fun takesCursor(item: FormFillItem): Boolean = !item.disabled && item.annotationRef != null &&
+            when (item.control) {
+                is FormFillControlText, is FormFillControlChoice, is FormFillControlToggle -> true
+                is FormFillControlButton, is FormFillControlSignature, is FormFillControlImage -> false
+            }
+
         /** The plugin's `FORM_DEFAULTS.fields`, until [start] reads the setting. */
         val DEFAULT_SETTINGS = FormFieldSettings(
             border = null,
