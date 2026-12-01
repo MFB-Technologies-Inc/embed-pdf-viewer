@@ -371,7 +371,7 @@ pub(super) fn added_widgets_step(
     // Each widget's on-state and value, which joining the field again takes
     // (empty for a kind without them).
     let field = read_field_by_number(ctx, field_object_number)?.field;
-    let toggles = toggles_of(&field);
+    let toggles = widget_toggles_of(&field);
     let made = made_of(&step);
     step.guards = widget_guards(ctx, &made.iter().map(|w| *w.widget()).collect::<Vec<_>>())?;
     step.kids = field.widgets().map(|widget| widget.annot_object_number).collect();
@@ -385,7 +385,7 @@ pub(super) fn added_widgets_step(
 }
 
 /// A field's checkbox or radio widgets: object number, on-state, value.
-fn toggles_of(field: &FormFieldDto) -> Vec<(u32, String, String)> {
+fn widget_toggles_of(field: &FormFieldDto) -> Vec<(u32, String, String)> {
     match &field.kind {
         FormFieldKind::Checkbox { widgets, .. } | FormFieldKind::Radio { widgets, .. } => widgets
             .iter()
@@ -657,7 +657,7 @@ pub fn added_widgets_back(
     changed.extend(step.added.iter().cloned());
     let item = match step.reports {
         AddedWidgetsOp::Repeat => repeated_boxes(ctx, field, changed, Vec::new(), removes)?,
-        AddedWidgetsOp::AddWidget => link_item(ctx, leaves, field, changed)?,
+        AddedWidgetsOp::AddWidget => link_item(ctx, removes, field, changed)?,
     };
     let guards = if removes {
         Vec::new()
@@ -689,11 +689,12 @@ pub fn added_widgets_back(
     })
 }
 
-/// A `forms.addWidget` or `forms.removeWidget` item: the field, and the rows
-/// of `widgets` a page shows (`linkItem`).
+/// A `forms.addWidget` item, or a `forms.removeWidget` one for an add
+/// undone (`removed`): the field, and the rows of `widgets` a page shows
+/// (`linkItem`).
 fn link_item(
     ctx: &ChangeContext<'_>,
-    reports: &str,
+    removed: bool,
     field_object_number: u32,
     widgets: Vec<MetaWidget>,
 ) -> Result<ChangeItem, EngineError> {
@@ -706,10 +707,10 @@ fn link_item(
     );
     let rows = rows(ctx, &meta)?;
     let field = to_value(&field)?;
-    Ok(if reports == "forms.addWidget" {
-        ChangeItem::FormsAddWidget { field, widgets: rows, meta }
-    } else {
+    Ok(if removed {
         ChangeItem::FormsRemoveWidget { field, widgets: rows, meta }
+    } else {
+        ChangeItem::FormsAddWidget { field, widgets: rows, meta }
     })
 }
 
