@@ -612,6 +612,8 @@ public enum SignatureMode
     Sign,
     /// <summary>Draw the mark into the field without sealing.</summary>
     Visual,
+    /// <summary>Draw the mark in without sealing, in a flow that seals with <c>finish()</c> (on the browser and Swift).</summary>
+    Finish,
     /// <summary>Neither: SignRequested fires and the app decides.</summary>
     Ask,
 }

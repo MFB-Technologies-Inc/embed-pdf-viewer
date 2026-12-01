@@ -313,10 +313,17 @@ public abstract record FormFieldDetail
     public sealed record Text(string Value, string DefaultValue, int? MaxLength, bool Multiline, bool Password, bool Comb) : FormFieldDetail;
 
     /// <summary>A checkbox.</summary>
-    public sealed record Checkbox(bool Checked, string ExportValue) : FormFieldDetail;
+    /// <param name="Checked">Whether it is on.</param>
+    /// <param name="ExportValue">The value it has when on.</param>
+    /// <param name="HasValuesList">Whether the field names its values in a list (<c>/Opt</c>) rather than by its buttons' on-states.</param>
+    public sealed record Checkbox(bool Checked, string ExportValue, bool HasValuesList) : FormFieldDetail;
 
     /// <summary>A radio group.</summary>
-    public sealed record Radio(string Value, bool RadiosInUnison, bool NoToggleToOff) : FormFieldDetail;
+    /// <param name="Value">The value of the button that is on.</param>
+    /// <param name="RadiosInUnison">Whether buttons of one value go on together.</param>
+    /// <param name="NoToggleToOff">Whether one button always stays on.</param>
+    /// <param name="HasValuesList">Whether the field names its values in a list (<c>/Opt</c>) rather than by its buttons' on-states.</param>
+    public sealed record Radio(string Value, bool RadiosInUnison, bool NoToggleToOff, bool HasValuesList) : FormFieldDetail;
 
     /// <summary>A combo box.</summary>
     public sealed record Combobox(string Value, string DefaultValue, bool Edit, IReadOnlyList<FormChoiceOption> Options) : FormFieldDetail;
@@ -781,6 +788,45 @@ public sealed record FormDuplicateOptions
 /// <param name="WidgetsJson">The new widgets as the engine wrote them, a JSON array in the same order.</param>
 /// <param name="DroppedJson">What was left out and why, as JSON.</param>
 public sealed record FormDuplicateResult(IReadOnlyList<FormField> Fields, IReadOnlyList<AnnotationRef> Widgets, string WidgetsJson, string DroppedJson);
+
+/// <summary>The pages <see cref="FormCapability.RepeatAsync"/> puts a field on.</summary>
+public abstract record FormRepeatPages
+{
+    private protected FormRepeatPages() { }
+
+    /// <summary>Every page of the document.</summary>
+    public sealed record All : FormRepeatPages;
+
+    /// <summary>These pages, in this order.</summary>
+    /// <param name="Pages">The pages.</param>
+    public sealed record Listed(IReadOnlyList<PageRef> Pages) : FormRepeatPages;
+}
+
+/// <summary>What each page gets from <see cref="FormCapability.RepeatAsync"/>.</summary>
+public enum FormRepeatAs
+{
+    /// <summary>One more widget of the field.</summary>
+    Boxes,
+    /// <summary>A new field of its own, named as a copy is, with no value.</summary>
+    Fields,
+}
+
+/// <summary>How <see cref="FormCapability.RepeatAsync"/> repeats a field.</summary>
+public sealed record FormRepeatOptions
+{
+    /// <summary>The pages the field goes on. Left out, every page.</summary>
+    public FormRepeatPages Pages { get; init; } = new FormRepeatPages.All();
+
+    /// <summary>What each page gets. Left out, what the field holds says which.</summary>
+    public FormRepeatAs? As { get; init; }
+}
+
+/// <summary>What a repeat made.</summary>
+/// <param name="Fields">As boxes, the field as it is now; as fields, the new fields, page by page. Empty when no page got anything.</param>
+/// <param name="Widgets">The new widgets, page by page.</param>
+/// <param name="WidgetsJson">The new widgets as the engine wrote them, a JSON array in the same order.</param>
+/// <param name="DroppedJson">What was left out and why, as JSON.</param>
+public sealed record FormRepeatResult(IReadOnlyList<FormField> Fields, IReadOnlyList<AnnotationRef> Widgets, string WidgetsJson, string DroppedJson);
 
 /// <summary>What an import created.</summary>
 /// <param name="Fields">The new fields.</param>

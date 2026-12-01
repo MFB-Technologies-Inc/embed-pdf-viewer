@@ -355,6 +355,38 @@ public sealed class FormCapability : IDisposable
         return Ffi.ToPublic(await viewer.RunCancellable(token => handle.DuplicateWidgets([.. list.Select(Ffi.ToFfi)], Ffi.ToFfi(options), token), cancellationToken).ConfigureAwait(false));
     }
 
+    /// <summary>
+    /// Shows <paramref name="field"/> at the same place on more pages, as one
+    /// step to undo: as <see cref="FormRepeatAs.Boxes"/> one more widget of the
+    /// field on each page, as <see cref="FormRepeatAs.Fields"/> a new field of
+    /// its own on each, named as a copy is and with no value. Without
+    /// <see cref="FormRepeatOptions.As"/>, what the field holds says which. A
+    /// page the field already shows on is left alone. Throws
+    /// <see cref="PdfErrorCode.PermissionDenied"/> without <c>doc.forms.modify</c>,
+    /// <see cref="PdfErrorCode.NotFound"/> for a field or page the document
+    /// lacks, and <see cref="PdfErrorCode.InvalidInput"/> for a signature field
+    /// or a field on no page.
+    /// </summary>
+    public async Task<FormRepeatResult> RepeatAsync(FormFieldRef field, FormRepeatOptions? options = null, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(field);
+        var ffiField = Ffi.ToFfi(field);
+        var ffiOptions = Ffi.ToFfi(options);
+        return Ffi.ToPublic(await viewer.RunCancellable(token => handle.Repeat(ffiField, ffiOptions, token), cancellationToken).ConfigureAwait(false));
+    }
+
+    /// <summary>
+    /// Whether <see cref="RepeatAsync"/> takes <paramref name="field"/>:
+    /// <c>doc.forms.modify</c>, and the field shows on a page and is no
+    /// signature field. <see langword="false"/> for a field the form doesn't have.
+    /// </summary>
+    public Task<bool> CanRepeatAsync(FormFieldRef field, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(field);
+        var ffi = Ffi.ToFfi(field);
+        return viewer.Run(() => handle.CanRepeat(ffi), cancellationToken);
+    }
+
     /// <summary>Copies a bundle in, with the engine's import options JSON.</summary>
     public async Task<FormImportResult> ImportAsync(string bundleJson, string optionsJson = "{}", CancellationToken cancellationToken = default)
     {

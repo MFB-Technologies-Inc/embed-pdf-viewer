@@ -94,8 +94,8 @@ internal static partial class Ffi
     internal static FormFieldDetail ToPublic(GO.FormFieldDetail d) => d switch
     {
         GO.FormFieldDetail.Text t => new FormFieldDetail.Text(t.Value, t.DefaultValue, t.MaxLength is { } m ? WireInteger.ToInt(m, "max length") : null, t.Multiline, t.Password, t.Comb),
-        GO.FormFieldDetail.Checkbox c => new FormFieldDetail.Checkbox(c.Checked, c.ExportValue),
-        GO.FormFieldDetail.Radio r => new FormFieldDetail.Radio(r.Value, r.RadiosInUnison, r.NoToggleToOff),
+        GO.FormFieldDetail.Checkbox c => new FormFieldDetail.Checkbox(c.Checked, c.ExportValue, c.HasValuesList),
+        GO.FormFieldDetail.Radio r => new FormFieldDetail.Radio(r.Value, r.RadiosInUnison, r.NoToggleToOff, r.HasValuesList),
         GO.FormFieldDetail.Combobox c => new FormFieldDetail.Combobox(c.Value, c.DefaultValue, c.Edit, Options(c.Options)),
         GO.FormFieldDetail.Listbox l => new FormFieldDetail.Listbox(l.SelectedValues, l.MultiSelect, Options(l.Options)),
         GO.FormFieldDetail.Pushbutton p => new FormFieldDetail.Pushbutton(p.HasImage, p.TakesImage),
@@ -230,6 +230,18 @@ internal static partial class Ffi
         new(o?.Page is { } page ? ToFfi(page) : null, o?.Offset is { } offset ? ToFfiOffset(offset) : null, o?.Values ?? false);
 
     internal static FormDuplicateResult ToPublic(GO.FormDuplicateResult r) =>
+        new(Fields(r.Fields), [.. r.Widgets.Select(ToPublic)], r.WidgetsJson, r.DroppedJson);
+
+    internal static GO.FormRepeatOptions ToFfi(FormRepeatOptions? o) => new(
+        (o?.Pages ?? new FormRepeatPages.All()) switch
+        {
+            FormRepeatPages.All => new GO.FormRepeatPages.All(),
+            FormRepeatPages.Listed l => new GO.FormRepeatPages.Pages([.. (l.Pages ?? throw new ArgumentException("Listed pages are required.")).Select(ToFfi)]),
+            var other => throw new ArgumentException($"Unknown repeat pages: {other}."),
+        },
+        o?.As is { } a ? (GO.FormRepeatAs)(int)Defined(a, "repeat as") : null);
+
+    internal static FormRepeatResult ToPublic(GO.FormRepeatResult r) =>
         new(Fields(r.Fields), [.. r.Widgets.Select(ToPublic)], r.WidgetsJson, r.DroppedJson);
 
     internal static FormImportResult ToPublic(GO.FormImportResult r) => new(Fields(r.Fields), r.RefMapJson, r.DroppedJson);

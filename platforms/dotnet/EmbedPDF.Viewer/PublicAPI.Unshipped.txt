@@ -2548,6 +2548,7 @@ EmbedPDF.FormCapability.CanAssignAsync(EmbedPDF.FormFieldAssignment! assignment,
 EmbedPDF.FormCapability.CanDesignAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
 EmbedPDF.FormCapability.CanFillAsync(EmbedPDF.FormFieldRef! field, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
 EmbedPDF.FormCapability.CanReadAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
+EmbedPDF.FormCapability.CanRepeatAsync(EmbedPDF.FormFieldRef! field, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
 EmbedPDF.FormCapability.CanRestoreAttributionAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
 EmbedPDF.FormCapability.CanSetGroupAsync(string! groupId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
 EmbedPDF.FormCapability.CanWriteScriptsAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
@@ -2598,6 +2599,7 @@ EmbedPDF.FormCapability.RefreshAsync(System.Threading.CancellationToken cancella
 EmbedPDF.FormCapability.RemoveWidgetAsync(EmbedPDF.AnnotationRef! widget, EmbedPDF.FormFieldRef! field, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<EmbedPDF.FormField!>!
 EmbedPDF.FormCapability.ReorderCalculationsAsync(System.Collections.Generic.IEnumerable<EmbedPDF.FormFieldRef!>! fields, EmbedPDF.FormCalculationPosition! position, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<EmbedPDF.FormFieldRef?>!>!
 EmbedPDF.FormCapability.RepairAsync(bool bakeAppearances = false, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<string!>!
+EmbedPDF.FormCapability.RepeatAsync(EmbedPDF.FormFieldRef! field, EmbedPDF.FormRepeatOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<EmbedPDF.FormRepeatResult!>!
 EmbedPDF.FormCapability.ResetAsync(System.Collections.Generic.IEnumerable<EmbedPDF.FormFieldRef!>? fields = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<EmbedPDF.FormField!>!>!
 EmbedPDF.FormCapability.ResetSettingsAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
 EmbedPDF.FormCapability.SetButtonImageAsync(EmbedPDF.FormFieldRef! field, System.ReadOnlyMemory<byte>? image, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<EmbedPDF.FormFieldUpdateResult!>!
@@ -2835,13 +2837,15 @@ EmbedPDF.FormFieldAssignment.Unassigned.Equals(EmbedPDF.FormFieldAssignment.Unas
 EmbedPDF.FormFieldAssignment.Unassigned.Unassigned() -> void
 EmbedPDF.FormFieldDetail
 EmbedPDF.FormFieldDetail.Checkbox
-EmbedPDF.FormFieldDetail.Checkbox.Checkbox(bool Checked, string! ExportValue) -> void
+EmbedPDF.FormFieldDetail.Checkbox.Checkbox(bool Checked, string! ExportValue, bool HasValuesList) -> void
 EmbedPDF.FormFieldDetail.Checkbox.Checked.get -> bool
 EmbedPDF.FormFieldDetail.Checkbox.Checked.init -> void
-EmbedPDF.FormFieldDetail.Checkbox.Deconstruct(out bool Checked, out string! ExportValue) -> void
+EmbedPDF.FormFieldDetail.Checkbox.Deconstruct(out bool Checked, out string! ExportValue, out bool HasValuesList) -> void
 EmbedPDF.FormFieldDetail.Checkbox.Equals(EmbedPDF.FormFieldDetail.Checkbox? other) -> bool
 EmbedPDF.FormFieldDetail.Checkbox.ExportValue.get -> string!
 EmbedPDF.FormFieldDetail.Checkbox.ExportValue.init -> void
+EmbedPDF.FormFieldDetail.Checkbox.HasValuesList.get -> bool
+EmbedPDF.FormFieldDetail.Checkbox.HasValuesList.init -> void
 EmbedPDF.FormFieldDetail.Combobox
 EmbedPDF.FormFieldDetail.Combobox.Combobox(string! Value, string! DefaultValue, bool Edit, System.Collections.Generic.IReadOnlyList<EmbedPDF.FormChoiceOption!>! Options) -> void
 EmbedPDF.FormFieldDetail.Combobox.Deconstruct(out string! Value, out string! DefaultValue, out bool Edit, out System.Collections.Generic.IReadOnlyList<EmbedPDF.FormChoiceOption!>! Options) -> void
@@ -2874,11 +2878,13 @@ EmbedPDF.FormFieldDetail.Pushbutton.Pushbutton(bool HasImage, bool TakesImage) -
 EmbedPDF.FormFieldDetail.Pushbutton.TakesImage.get -> bool
 EmbedPDF.FormFieldDetail.Pushbutton.TakesImage.init -> void
 EmbedPDF.FormFieldDetail.Radio
-EmbedPDF.FormFieldDetail.Radio.Deconstruct(out string! Value, out bool RadiosInUnison, out bool NoToggleToOff) -> void
+EmbedPDF.FormFieldDetail.Radio.Deconstruct(out string! Value, out bool RadiosInUnison, out bool NoToggleToOff, out bool HasValuesList) -> void
 EmbedPDF.FormFieldDetail.Radio.Equals(EmbedPDF.FormFieldDetail.Radio? other) -> bool
+EmbedPDF.FormFieldDetail.Radio.HasValuesList.get -> bool
+EmbedPDF.FormFieldDetail.Radio.HasValuesList.init -> void
 EmbedPDF.FormFieldDetail.Radio.NoToggleToOff.get -> bool
 EmbedPDF.FormFieldDetail.Radio.NoToggleToOff.init -> void
-EmbedPDF.FormFieldDetail.Radio.Radio(string! Value, bool RadiosInUnison, bool NoToggleToOff) -> void
+EmbedPDF.FormFieldDetail.Radio.Radio(string! Value, bool RadiosInUnison, bool NoToggleToOff, bool HasValuesList) -> void
 EmbedPDF.FormFieldDetail.Radio.RadiosInUnison.get -> bool
 EmbedPDF.FormFieldDetail.Radio.RadiosInUnison.init -> void
 EmbedPDF.FormFieldDetail.Radio.Value.get -> string!
@@ -3336,6 +3342,41 @@ EmbedPDF.FormPurpose.Id.get -> string!
 EmbedPDF.FormPurpose.Id.init -> void
 EmbedPDF.FormPurpose.Label.get -> string!
 EmbedPDF.FormPurpose.Label.init -> void
+EmbedPDF.FormRepeatAs
+EmbedPDF.FormRepeatAs.Boxes = 0 -> EmbedPDF.FormRepeatAs
+EmbedPDF.FormRepeatAs.Fields = 1 -> EmbedPDF.FormRepeatAs
+EmbedPDF.FormRepeatOptions
+EmbedPDF.FormRepeatOptions.<Clone>$() -> EmbedPDF.FormRepeatOptions!
+EmbedPDF.FormRepeatOptions.As.get -> EmbedPDF.FormRepeatAs?
+EmbedPDF.FormRepeatOptions.As.init -> void
+EmbedPDF.FormRepeatOptions.Equals(EmbedPDF.FormRepeatOptions? other) -> bool
+EmbedPDF.FormRepeatOptions.FormRepeatOptions() -> void
+EmbedPDF.FormRepeatOptions.Pages.get -> EmbedPDF.FormRepeatPages!
+EmbedPDF.FormRepeatOptions.Pages.init -> void
+EmbedPDF.FormRepeatPages
+EmbedPDF.FormRepeatPages.All
+EmbedPDF.FormRepeatPages.All.All() -> void
+EmbedPDF.FormRepeatPages.All.Equals(EmbedPDF.FormRepeatPages.All? other) -> bool
+EmbedPDF.FormRepeatPages.FormRepeatPages(EmbedPDF.FormRepeatPages! original) -> void
+EmbedPDF.FormRepeatPages.Listed
+EmbedPDF.FormRepeatPages.Listed.Deconstruct(out System.Collections.Generic.IReadOnlyList<EmbedPDF.PageRef>! Pages) -> void
+EmbedPDF.FormRepeatPages.Listed.Equals(EmbedPDF.FormRepeatPages.Listed? other) -> bool
+EmbedPDF.FormRepeatPages.Listed.Listed(System.Collections.Generic.IReadOnlyList<EmbedPDF.PageRef>! Pages) -> void
+EmbedPDF.FormRepeatPages.Listed.Pages.get -> System.Collections.Generic.IReadOnlyList<EmbedPDF.PageRef>!
+EmbedPDF.FormRepeatPages.Listed.Pages.init -> void
+EmbedPDF.FormRepeatResult
+EmbedPDF.FormRepeatResult.<Clone>$() -> EmbedPDF.FormRepeatResult!
+EmbedPDF.FormRepeatResult.Deconstruct(out System.Collections.Generic.IReadOnlyList<EmbedPDF.FormField!>! Fields, out System.Collections.Generic.IReadOnlyList<EmbedPDF.AnnotationRef!>! Widgets, out string! WidgetsJson, out string! DroppedJson) -> void
+EmbedPDF.FormRepeatResult.DroppedJson.get -> string!
+EmbedPDF.FormRepeatResult.DroppedJson.init -> void
+EmbedPDF.FormRepeatResult.Equals(EmbedPDF.FormRepeatResult? other) -> bool
+EmbedPDF.FormRepeatResult.Fields.get -> System.Collections.Generic.IReadOnlyList<EmbedPDF.FormField!>!
+EmbedPDF.FormRepeatResult.Fields.init -> void
+EmbedPDF.FormRepeatResult.FormRepeatResult(System.Collections.Generic.IReadOnlyList<EmbedPDF.FormField!>! Fields, System.Collections.Generic.IReadOnlyList<EmbedPDF.AnnotationRef!>! Widgets, string! WidgetsJson, string! DroppedJson) -> void
+EmbedPDF.FormRepeatResult.Widgets.get -> System.Collections.Generic.IReadOnlyList<EmbedPDF.AnnotationRef!>!
+EmbedPDF.FormRepeatResult.Widgets.init -> void
+EmbedPDF.FormRepeatResult.WidgetsJson.get -> string!
+EmbedPDF.FormRepeatResult.WidgetsJson.init -> void
 EmbedPDF.FormSetValueResult
 EmbedPDF.FormSetValueResult.<Clone>$() -> EmbedPDF.FormSetValueResult!
 EmbedPDF.FormSetValueResult.Deconstruct(out EmbedPDF.FormField! Field, out EmbedPDF.FormSetValueStatus Status) -> void
@@ -7535,7 +7576,8 @@ EmbedPDF.SignatureMark.Source.Deconstruct(out System.ReadOnlyMemory<byte> Bytes)
 EmbedPDF.SignatureMark.Source.Equals(EmbedPDF.SignatureMark.Source? other) -> bool
 EmbedPDF.SignatureMark.Source.Source(System.ReadOnlyMemory<byte> Bytes) -> void
 EmbedPDF.SignatureMode
-EmbedPDF.SignatureMode.Ask = 2 -> EmbedPDF.SignatureMode
+EmbedPDF.SignatureMode.Ask = 3 -> EmbedPDF.SignatureMode
+EmbedPDF.SignatureMode.Finish = 2 -> EmbedPDF.SignatureMode
 EmbedPDF.SignatureMode.Sign = 0 -> EmbedPDF.SignatureMode
 EmbedPDF.SignatureMode.Visual = 1 -> EmbedPDF.SignatureMode
 EmbedPDF.SignatureModificationLevel
@@ -9367,6 +9409,7 @@ abstract EmbedPDF.FormFieldFormat.<Clone>$() -> EmbedPDF.FormFieldFormat!
 abstract EmbedPDF.FormFieldRef.<Clone>$() -> EmbedPDF.FormFieldRef!
 abstract EmbedPDF.FormFillControl.<Clone>$() -> EmbedPDF.FormFillControl!
 abstract EmbedPDF.FormFillable.<Clone>$() -> EmbedPDF.FormFillable!
+abstract EmbedPDF.FormRepeatPages.<Clone>$() -> EmbedPDF.FormRepeatPages!
 abstract EmbedPDF.FormSubmissionValue.<Clone>$() -> EmbedPDF.FormSubmissionValue!
 abstract EmbedPDF.FormValueInput.<Clone>$() -> EmbedPDF.FormValueInput!
 abstract EmbedPDF.HistoryEvent.<Clone>$() -> EmbedPDF.HistoryEvent!
@@ -10400,6 +10443,23 @@ override EmbedPDF.FormPrefillSkip.ToString() -> string!
 override EmbedPDF.FormPurpose.Equals(object? obj) -> bool
 override EmbedPDF.FormPurpose.GetHashCode() -> int
 override EmbedPDF.FormPurpose.ToString() -> string!
+override EmbedPDF.FormRepeatOptions.Equals(object? obj) -> bool
+override EmbedPDF.FormRepeatOptions.GetHashCode() -> int
+override EmbedPDF.FormRepeatOptions.ToString() -> string!
+override EmbedPDF.FormRepeatPages.All.<Clone>$() -> EmbedPDF.FormRepeatPages.All!
+override EmbedPDF.FormRepeatPages.All.Equals(object? obj) -> bool
+override EmbedPDF.FormRepeatPages.All.GetHashCode() -> int
+override EmbedPDF.FormRepeatPages.All.ToString() -> string!
+override EmbedPDF.FormRepeatPages.Equals(object? obj) -> bool
+override EmbedPDF.FormRepeatPages.GetHashCode() -> int
+override EmbedPDF.FormRepeatPages.Listed.<Clone>$() -> EmbedPDF.FormRepeatPages.Listed!
+override EmbedPDF.FormRepeatPages.Listed.Equals(object? obj) -> bool
+override EmbedPDF.FormRepeatPages.Listed.GetHashCode() -> int
+override EmbedPDF.FormRepeatPages.Listed.ToString() -> string!
+override EmbedPDF.FormRepeatPages.ToString() -> string!
+override EmbedPDF.FormRepeatResult.Equals(object? obj) -> bool
+override EmbedPDF.FormRepeatResult.GetHashCode() -> int
+override EmbedPDF.FormRepeatResult.ToString() -> string!
 override EmbedPDF.FormSetValueResult.Equals(object? obj) -> bool
 override EmbedPDF.FormSetValueResult.GetHashCode() -> int
 override EmbedPDF.FormSetValueResult.ToString() -> string!
@@ -12295,6 +12355,8 @@ override sealed EmbedPDF.FormFillControl.Toggle.Equals(EmbedPDF.FormFillControl?
 override sealed EmbedPDF.FormFillable.All.Equals(EmbedPDF.FormFillable? other) -> bool
 override sealed EmbedPDF.FormFillable.Kinds.Equals(EmbedPDF.FormFillable? other) -> bool
 override sealed EmbedPDF.FormFillable.None.Equals(EmbedPDF.FormFillable? other) -> bool
+override sealed EmbedPDF.FormRepeatPages.All.Equals(EmbedPDF.FormRepeatPages? other) -> bool
+override sealed EmbedPDF.FormRepeatPages.Listed.Equals(EmbedPDF.FormRepeatPages? other) -> bool
 override sealed EmbedPDF.FormSubmissionValue.List.Equals(EmbedPDF.FormSubmissionValue? other) -> bool
 override sealed EmbedPDF.FormSubmissionValue.NameOnly.Equals(EmbedPDF.FormSubmissionValue? other) -> bool
 override sealed EmbedPDF.FormSubmissionValue.Text.Equals(EmbedPDF.FormSubmissionValue? other) -> bool
@@ -13172,6 +13234,16 @@ static EmbedPDF.FormPrefillSkip.operator !=(EmbedPDF.FormPrefillSkip? left, Embe
 static EmbedPDF.FormPrefillSkip.operator ==(EmbedPDF.FormPrefillSkip? left, EmbedPDF.FormPrefillSkip? right) -> bool
 static EmbedPDF.FormPurpose.operator !=(EmbedPDF.FormPurpose? left, EmbedPDF.FormPurpose? right) -> bool
 static EmbedPDF.FormPurpose.operator ==(EmbedPDF.FormPurpose? left, EmbedPDF.FormPurpose? right) -> bool
+static EmbedPDF.FormRepeatOptions.operator !=(EmbedPDF.FormRepeatOptions? left, EmbedPDF.FormRepeatOptions? right) -> bool
+static EmbedPDF.FormRepeatOptions.operator ==(EmbedPDF.FormRepeatOptions? left, EmbedPDF.FormRepeatOptions? right) -> bool
+static EmbedPDF.FormRepeatPages.All.operator !=(EmbedPDF.FormRepeatPages.All? left, EmbedPDF.FormRepeatPages.All? right) -> bool
+static EmbedPDF.FormRepeatPages.All.operator ==(EmbedPDF.FormRepeatPages.All? left, EmbedPDF.FormRepeatPages.All? right) -> bool
+static EmbedPDF.FormRepeatPages.Listed.operator !=(EmbedPDF.FormRepeatPages.Listed? left, EmbedPDF.FormRepeatPages.Listed? right) -> bool
+static EmbedPDF.FormRepeatPages.Listed.operator ==(EmbedPDF.FormRepeatPages.Listed? left, EmbedPDF.FormRepeatPages.Listed? right) -> bool
+static EmbedPDF.FormRepeatPages.operator !=(EmbedPDF.FormRepeatPages? left, EmbedPDF.FormRepeatPages? right) -> bool
+static EmbedPDF.FormRepeatPages.operator ==(EmbedPDF.FormRepeatPages? left, EmbedPDF.FormRepeatPages? right) -> bool
+static EmbedPDF.FormRepeatResult.operator !=(EmbedPDF.FormRepeatResult? left, EmbedPDF.FormRepeatResult? right) -> bool
+static EmbedPDF.FormRepeatResult.operator ==(EmbedPDF.FormRepeatResult? left, EmbedPDF.FormRepeatResult? right) -> bool
 static EmbedPDF.FormSetValueResult.operator !=(EmbedPDF.FormSetValueResult? left, EmbedPDF.FormSetValueResult? right) -> bool
 static EmbedPDF.FormSetValueResult.operator ==(EmbedPDF.FormSetValueResult? left, EmbedPDF.FormSetValueResult? right) -> bool
 static EmbedPDF.FormSettingProperty.operator !=(EmbedPDF.FormSettingProperty? left, EmbedPDF.FormSettingProperty? right) -> bool
@@ -14375,6 +14447,9 @@ virtual EmbedPDF.FormFillControl.PrintMembers(System.Text.StringBuilder! builder
 virtual EmbedPDF.FormFillable.EqualityContract.get -> System.Type!
 virtual EmbedPDF.FormFillable.Equals(EmbedPDF.FormFillable? other) -> bool
 virtual EmbedPDF.FormFillable.PrintMembers(System.Text.StringBuilder! builder) -> bool
+virtual EmbedPDF.FormRepeatPages.EqualityContract.get -> System.Type!
+virtual EmbedPDF.FormRepeatPages.Equals(EmbedPDF.FormRepeatPages? other) -> bool
+virtual EmbedPDF.FormRepeatPages.PrintMembers(System.Text.StringBuilder! builder) -> bool
 virtual EmbedPDF.FormSubmissionValue.EqualityContract.get -> System.Type!
 virtual EmbedPDF.FormSubmissionValue.Equals(EmbedPDF.FormSubmissionValue? other) -> bool
 virtual EmbedPDF.FormSubmissionValue.PrintMembers(System.Text.StringBuilder! builder) -> bool
