@@ -127,6 +127,10 @@ pub struct ResolvedTool {
     pub flags: Option<Object>,
     /// `StampSourceSpec`, as JSON.
     pub source: Option<Rc<Value>>,
+    /// The `source` of a `{ kind: 'bytes' }` spec, by identity: the stamp
+    /// read of `write/stamps.rs` is kept per source, as the TypeScript keys
+    /// a `WeakMap` by it. A tool that inherits its base's spec shares it.
+    pub stamp_bytes: Option<Rc<Value>>,
     /// `SelectionAuthoring`, as JSON.
     pub selection: Option<Value>,
     /// `InkAuthoringOptions`, as JSON.
@@ -432,6 +436,11 @@ fn tool_from(
         source: present(definition, "source")
             .map(|source| Rc::new(source.clone()))
             .or_else(|| base.and_then(|b| b.source.clone())),
+        stamp_bytes: match present(definition, "source") {
+            Some(spec) => (spec.get("kind").and_then(Value::as_str) == Some("bytes"))
+                .then(|| Rc::new(spec.get("source").cloned().unwrap_or(Value::Null))),
+            None => base.and_then(|b| b.stamp_bytes.clone()),
+        },
         selection: present(definition, "selection")
             .cloned()
             .or_else(|| base.and_then(|b| b.selection.clone())),

@@ -54,7 +54,7 @@ pub struct ArmedStamp {
     pub subject: Option<Value>,
 }
 
-/// A read of a tool's fixed bytes, by the spec it was read for (a
+/// A read of a tool's fixed bytes, by the source it was read for (a
 /// `WeakMap` keyed by the source in the TypeScript).
 type ToolRead = (std::rc::Weak<Value>, Promise<Option<Rc<StampPayload>>>);
 /// What such a read gave, once it is done.
@@ -262,9 +262,10 @@ impl Core {
         })
     }
 
-    /// The fixed bytes spec of `tool` (`{ kind: 'bytes', source }`), if any.
+    /// The `source` of `tool`'s fixed bytes spec (`{ kind: 'bytes', source }`),
+    /// by identity, if it has one: what its reads are kept by.
     fn bytes_spec(tool: &ResolvedTool) -> Option<&Rc<Value>> {
-        tool.source.as_ref().filter(|s| s.get("kind").and_then(Value::as_str) == Some("bytes"))
+        tool.stamp_bytes.as_ref()
     }
 
     /// `readToolStamp(tool)`: read a tool's fixed bytes as arming reads them,
@@ -287,7 +288,7 @@ impl Core {
         let (read, resolver) = Promise::pending();
         let key = Rc::downgrade(spec);
         self.stamps.tool_reads.borrow_mut().push((key.clone(), read.clone()));
-        let asked = self.read_stamp_source(spec.get("source").unwrap_or(&Value::Null));
+        let asked = self.read_stamp_source(spec);
         let me = self.weak();
         epdf_kernel::rt::spawn(async move {
             let outcome = asked.await;
