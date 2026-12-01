@@ -109,7 +109,10 @@ const MEMBERS: &[&str] = &[
     "draftText",
     "commitDraftText",
     "discardDraftText",
+    "commitDraftTexts",
     "prefill",
+    "setSigningDate",
+    "validateConfirmed",
     "setButtonImage",
     "reset",
     "resetFormAction",
@@ -330,6 +333,9 @@ fn call_form(
         "listPurposes" => Outcome::Returned(Value::Array((*cap.list_purposes()).clone())),
         "validateValues" => Outcome::Promise(cap.validate_values(None)),
         "prefill" => Outcome::Promise(cap.prefill(None)),
+        "setSigningDate" => Outcome::Promise(cap.set_signing_date(None)),
+        "validateConfirmed" => Outcome::Promise(cap.validate_confirmed(None)),
+        "commitDraftTexts" => Outcome::Promise(cap.commit_draft_texts()),
         "setButtonImage" => {
             let image = arg(args, 1).filter(|i| !i.is_null()).cloned();
             Outcome::Promise(cap.set_button_image(value(args, 0), image, None))

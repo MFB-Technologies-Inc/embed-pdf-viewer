@@ -15,6 +15,12 @@
 //! A form that could not be read, or whose last read failed by then, has no
 //! answer: the check reads it again, rejects when that fails, and never
 //! calls it valid.
+//!
+//! `validateConfirmed()` is the same check of another form: the one the
+//! engine holds, read from it for the check, with nothing of this session's
+//! pending changes in it. It is for a caller that has made the engine refuse
+//! changes (the signature plugin, with a signing prepared) and must judge
+//! exactly what is about to be sealed.
 
 use std::rc::Rc;
 
@@ -26,7 +32,7 @@ use epdf_kernel::signal::AbortSignal;
 use serde_json::{Value, json};
 
 use crate::controller::CAPABILITY;
-use crate::model::{FieldIndex, is_signing_date};
+use crate::model::{FieldIndex, Snapshot, empty_field_index, index_loaded_fields, is_signing_date};
 use crate::read::fields::{is_empty_in, value_of};
 use crate::scripting::controller::{FormScripts, ScriptStatus};
 use crate::value::get;
@@ -200,6 +206,37 @@ impl crate::controller::Core {
                     signal.clone(),
                 );
                 me.cancellable(signal.clone(), queued).await
+            };
+            checked.await.map_err(|error| to_plugin_error(CAPABILITY, &error))
+        })
+    }
+
+    /// `validateConfirmed(options)`: `validateValues()` of the form as the
+    /// engine holds it, read from the engine for this check, with none of
+    /// this session's pending changes in it, and with the form that was
+    /// read (`snapshot`). It takes no turn on the queue: a fill on its way
+    /// is no part of this form.
+    pub fn validate_confirmed(&self, signal: Option<AbortSignal>) -> Promise<Value> {
+        let me = self.rc();
+        Promise::spawn(async move {
+            let checked = async {
+                throw_if_cancelled(signal.as_ref())?;
+                let Some(doc) = me.doc() else {
+                    return Err(Error::new("[form] no document to read"));
+                };
+                let read = doc.call("forms.list", None, Vec::new());
+                let snapshot = me.cancellable(signal.clone(), read).await?;
+                let index = index_loaded_fields(
+                    &empty_field_index(),
+                    Rc::new(Snapshot::new(snapshot.clone())),
+                );
+                let required = me.validation_of(&index);
+                let invalid = me.check_values(&index, signal.clone()).await?;
+                let mut answer = required.to_json();
+                answer["valid"] = json!(required.valid && invalid.is_empty());
+                answer["invalid"] = Value::Array(invalid);
+                answer["snapshot"] = snapshot;
+                Ok(answer)
             };
             checked.await.map_err(|error| to_plugin_error(CAPABILITY, &error))
         })

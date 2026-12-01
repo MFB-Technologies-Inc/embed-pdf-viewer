@@ -53,7 +53,10 @@ pub struct Core {
     /// A recalculation after a refused fill is on its way.
     pub(crate) recalculating: Cell<bool>,
     /// The text typed in each field and not written yet, by field key.
-    pub(crate) drafts: RefCell<IndexMap<String, (Value, String)>>,
+    pub(crate) drafts: RefCell<IndexMap<String, Rc<crate::write::typing::Draft>>>,
+    /// The last write of each field's typed text that hasn't ended yet, by
+    /// field key.
+    pub(crate) writing: RefCell<HashMap<String, Rc<crate::write::typing::Writing>>>,
     /// `rights.key()`'s group list and the view it was read from.
     pub(crate) rights_groups: RefCell<Option<(Rc<FieldIndex>, Rc<Vec<Value>>)>>,
     /// The field reads' identity memos.
@@ -240,6 +243,7 @@ pub fn create_form_controller(
         scripting: ScriptingSeam::default(),
         recalculating: Cell::new(false),
         drafts: RefCell::new(IndexMap::new()),
+        writing: RefCell::new(HashMap::new()),
         rights_groups: RefCell::new(None),
         reads: Default::default(),
         group_memo: Default::default(),
