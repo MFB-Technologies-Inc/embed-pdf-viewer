@@ -37,3 +37,9 @@ Full text (reason, cost, how to reverse) in [`decisions/`](decisions/).
 - CU-C4-D3: `form-repeat.json` records `runFormRepeatConformance.ts` itself, a case per opened document, saves held to the arrays and `/Opt` lists the runner reads.
 - CU-C4-D4: a repeat as fields reads each new field back twice (the copy loop's `create_field`); `PERF` note at `18edb375c`.
 - CU-C4-D5: `epdf-plugin-form` `engine_cross_check` fixtures lack `hasValuesList`; 3 failures left for CU-C6 under the plugin-crate ruling.
+- CU-C5-D1: `signing-flow.json` records `runSigningFlowConformance.ts` on one engine; bytes, file-version SHA-256s and signing ids are names bound to each engine's own values, appearances are size, largest alpha and equality, an analysis drops its object changes.
+- CU-C5-D2: the plugins' facts helper is `epdf_signature_core::holds_value` over the wire field; the engine keeps a typed copy with `read_field_value_facts`.
+- CU-C5-D3: a read without the fact its kind is judged by holds nothing (JavaScript would hold or throw on such out-of-type input).
+- CU-C5-D4: `afterPrepare` is `sign_after_prepare`, not a `TimestampOptions` member, whose struct literals are in CU-C6's crate.
+- CU-C5-D5: the recorded-vector replay helpers move to `tests/common/recorded.rs`; `collectingRunner` is shared by the two recorders.
+- CU-C5-D6: `signing_flow.rs` reads a save's bytes from its payload and a result-less close as the worker's tag-only answer, the `Host`'s existing shapes.
