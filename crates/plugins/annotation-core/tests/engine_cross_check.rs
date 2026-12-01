@@ -206,3 +206,60 @@ fn a_malformed_measure_the_typescript_throws_on_reads_loosely_in_both_copies() {
         assert_eq!(canonical(theirs(&dimension)), canonical(rust), "{name}: the engine");
     }
 }
+
+/// Submit-form writes: none, some and every flag, a format and method pair a
+/// read keeps and one it drops, a falsy flag, `next`.
+fn submit_writes() -> Vec<Value> {
+    vec![
+        json!({ "type": "submit-form", "url": "https://example.test/a", "fields": null }),
+        json!({
+            "type": "submit-form", "url": "https://example.test/b",
+            "fields": [{ "kind": "name", "name": "full_name" }],
+            "exclude": true, "format": "html", "method": "get", "embedForm": true,
+        }),
+        json!({
+            "type": "submit-form", "url": "u", "fields": [],
+            "format": "xfdf", "method": "get", "includeAnnotations": false,
+            "includeNoValueFields": true, "submitCoordinates": true,
+            "includeAppendSaves": true, "canonicalFormat": true,
+            "exclNonUserAnnots": true, "exclFKey": true,
+        }),
+        json!({
+            "type": "submit-form", "url": "u", "fields": null, "format": "pdf", "method": "get",
+            "next": [{ "type": "submit-form", "url": "v", "fields": null, "format": "html" }],
+        }),
+    ]
+}
+
+#[test]
+fn a_submit_forms_read_nests_its_payload_with_every_flag() {
+    use epdf_annotation_core::engine::text::node_read_of;
+    let read = node_read_of(&submit_writes()[1]);
+    assert_eq!(
+        read,
+        json!({
+            "type": "submit-form",
+            "payload": {
+                "url": "https://example.test/b",
+                "fields": [{ "kind": "name", "name": "full_name" }],
+                "exclude": true, "includeNoValueFields": false, "format": "html",
+                "method": "get", "submitCoordinates": false, "includeAppendSaves": false,
+                "includeAnnotations": false, "canonicalFormat": false,
+                "exclNonUserAnnots": false, "exclFKey": false, "embedForm": true,
+            },
+            "subtype": "SubmitForm",
+            "next": [],
+        })
+    );
+}
+
+#[test]
+fn a_submit_forms_read_is_the_engines_in_both_copies() {
+    use epdf_annotation_core::engine::text::node_read_of;
+    use epdf_engine::features::actions::write::{ActionWrite, action_read_of};
+    for written in submit_writes() {
+        let engine: ActionWrite<Value> = serde_json::from_value(written.clone()).unwrap();
+        let theirs = serde_json::to_value(action_read_of(&engine)).unwrap();
+        assert_eq!(node_read_of(&written), theirs["root"], "{written}");
+    }
+}

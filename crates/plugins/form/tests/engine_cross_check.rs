@@ -461,3 +461,46 @@ fn keyboard_order_agrees_with_the_engine_rule() {
         );
     }
 }
+
+/// Each `forms.updateWidget` that writes `actions` in the engine's prediction
+/// vector (`changes/form-prediction.json`), with the widget's row as the last
+/// answer before it left it: the form's `widget_after_patch` predicts the
+/// actions the engine read back. Every submit-form write in the vector is
+/// among them.
+#[test]
+fn a_widgets_written_actions_predict_as_the_prediction_vector_reads_them() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../tooling/engine-conformance/vectors/changes/form-prediction.json");
+    let vector: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    let (mut checked, mut submits) = (0, 0);
+    for case in vector["cases"].as_array().unwrap() {
+        let mut rows: std::collections::HashMap<u64, Value> = std::collections::HashMap::new();
+        for exchange in case["steps"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|s| s.get("exchanges").and_then(Value::as_array).into_iter().flatten())
+        {
+            let request = &exchange["request"];
+            let Some(result) = exchange.pointer("/answer/resolve/result") else { continue };
+            let patch = &request["patch"];
+            if request["kind"] == "forms.updateWidget" && patch.get("actions").is_some() {
+                let number = request["widget"]["objectNumber"].as_u64().unwrap();
+                let before = rows.get(&number).unwrap_or_else(|| panic!("{}", case["name"]));
+                let predicted = engine::widget_after_patch(before, patch).unwrap();
+                // Members compare unordered: a read prints `subtype` second, and
+                // `nodeReadOf`, which the prediction follows, prints it after the payload.
+                assert_eq!(predicted["actions"], result["widget"]["actions"], "{}", case["name"]);
+                checked += 1;
+                submits += usize::from(patch.to_string().contains("\"submit-form\""));
+            }
+            let answered = result.get("widgets").and_then(Value::as_array).into_iter().flatten();
+            for row in answered.chain(result.get("widget")) {
+                if let Some(n) = row.pointer("/ref/objectNumber").and_then(Value::as_u64) {
+                    rows.insert(n, row.clone());
+                }
+            }
+        }
+    }
+    assert!(checked > 0 && submits == 6, "{checked} writes, {submits} submits");
+}

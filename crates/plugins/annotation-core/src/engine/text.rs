@@ -218,8 +218,9 @@ const WIDGET_ACTION_EVENTS: [&str; 11] = [
 ];
 
 /// `nodeReadOf(action)`: a written action as a read gives it. A submit's
-/// payload is the one shape a form plugin never writes here: it is read as
-/// it was written.
+/// URL, fields and flags go into its `payload`, every flag the write left
+/// out at its default (`decodeSubmitFormFlags(encodeSubmitFormFlags(action))`),
+/// as `epdf-engine`'s `features/actions/write.rs` `node_read_of` reads it.
 pub fn node_read_of(action: &Value) -> Value {
     let kind = action.get("type").and_then(Value::as_str).unwrap_or("");
     let subtype = match kind {
@@ -257,6 +258,13 @@ pub fn node_read_of(action: &Value) -> Value {
             node.insert("fields".into(), member("fields"));
             node.insert("exclude".into(), member("exclude"));
         }
+        "submit-form" => {
+            let mut payload = serde_json::Map::new();
+            payload.insert("url".into(), member("url"));
+            payload.insert("fields".into(), member("fields"));
+            payload.extend(submit_flags_read_of(action));
+            node.insert("payload".into(), Value::Object(payload));
+        }
         _ => {
             for (key, value) in action.as_object().into_iter().flatten() {
                 if key != "type" && key != "next" {
@@ -279,6 +287,33 @@ pub fn node_read_of(action: &Value) -> Value {
         ),
     );
     Value::Object(node)
+}
+
+/// `decodeSubmitFormFlags(encodeSubmitFormFlags(flags))`: a write's named
+/// flags as a read gives them back. A flag the write left out (or set to a
+/// falsy value) is off, a format other than `html`, `xfdf` or `pdf` is
+/// `fdf`, and `get` holds only for `html` and `pdf`.
+fn submit_flags_read_of(flags: &Value) -> serde_json::Map<String, Value> {
+    let on = |key: &str| json::truthy(flags.get(key));
+    let format = match flags.get("format").and_then(Value::as_str) {
+        Some(f @ ("pdf" | "xfdf" | "html")) => f,
+        _ => "fdf",
+    };
+    let get = flags.get("method").and_then(Value::as_str) == Some("get")
+        && matches!(format, "html" | "pdf");
+    json::object([
+        ("exclude", Value::Bool(on("exclude"))),
+        ("includeNoValueFields", Value::Bool(on("includeNoValueFields"))),
+        ("format", Value::String(format.into())),
+        ("method", Value::String(if get { "get" } else { "post" }.into())),
+        ("submitCoordinates", Value::Bool(on("submitCoordinates"))),
+        ("includeAppendSaves", Value::Bool(on("includeAppendSaves"))),
+        ("includeAnnotations", Value::Bool(on("includeAnnotations"))),
+        ("canonicalFormat", Value::Bool(on("canonicalFormat"))),
+        ("exclNonUserAnnots", Value::Bool(on("exclNonUserAnnots"))),
+        ("exclFKey", Value::Bool(on("exclFKey"))),
+        ("embedForm", Value::Bool(on("embedForm"))),
+    ])
 }
 
 /// `widgetActionsAfter(current, patch)`: a widget's actions after a write of
