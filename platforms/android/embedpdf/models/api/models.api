@@ -193,6 +193,7 @@ public final class com/embedpdf/models/PdfReaderModel {
 }
 
 public final class com/embedpdf/models/PdfReaderModel$Feature : java/lang/Enum {
+	public static final field FORMS Lcom/embedpdf/models/PdfReaderModel$Feature;
 	public static final field LINKS Lcom/embedpdf/models/PdfReaderModel$Feature;
 	public static final field SEARCH Lcom/embedpdf/models/PdfReaderModel$Feature;
 	public static final field SELECTION Lcom/embedpdf/models/PdfReaderModel$Feature;
@@ -254,6 +255,7 @@ public final class com/embedpdf/models/PdfReaderModel$Phase$Ready : com/embedpdf
 
 public final class com/embedpdf/models/PdfReaderModel$Session {
 	public final fun getDocument ()Luniffi/epdf_viewer_host/DocumentInfo;
+	public final fun getForm ()Lcom/embedpdf/models/FormLayerModel;
 	public final fun getPages ()Ljava/util/List;
 	public final fun getReader ()Lcom/embedpdf/models/StageReaderModel;
 	public final fun getSearch ()Lcom/embedpdf/models/SearchModel;

@@ -2,22 +2,29 @@ package com.embedpdf.models
 
 import com.embedpdf.DocumentInfo
 import com.embedpdf.DocumentStatus
+import com.embedpdf.FormConfig
 import com.embedpdf.PageInfo
 import com.embedpdf.PdfException
 import com.embedpdf.PdfViewer
 import com.embedpdf.RenderConfig
 import com.embedpdf.SearchConfig
+import com.embedpdf.SignatureConfig
 import com.embedpdf.StageConfig
 import com.embedpdf.StageVisiblePage
 import com.embedpdf.ViewerConfigBuilder
+import com.embedpdf.form
 import com.embedpdf.interaction
 import com.embedpdf.link
 import com.embedpdf.render
 import com.embedpdf.search
 import com.embedpdf.selection
+import com.embedpdf.signatures
 import com.embedpdf.stage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -50,13 +57,16 @@ import java.net.URL
  * Each session's [StageReaderModel], and its [TextSelectionModel] when it
  * has one, wants its `run()` running while a view shows it; with an
  * `actionScope` their calls that return at once still go out without it.
+ * Its [FormLayerModel], with [Feature.FORMS], wants its `start()` running
+ * while a view shows it. The model cancels that observation when the
+ * session goes away.
  *
  * The state lives on the main thread: every call switches to
  * `Dispatchers.Main.immediate` itself.
  */
 public class PdfReaderModel(
-    /** The features the model was made with. */
-    public val features: Set<Feature> = Feature.entries.toSet(),
+    /** The features the model was made with: every feature but [Feature.FORMS] by default. */
+    public val features: Set<Feature> = Feature.entries.toSet() - Feature.FORMS,
     /**
      * Changes the features' viewer configuration before a viewer starts. It
      * gets the builder the model has prepared, with the render and stage
@@ -89,6 +99,13 @@ public class PdfReaderModel(
 
         /** Links: a tap on one activates it, and the outcome arrives on the reader's `linkActivations`. */
         LINKS,
+
+        /**
+         * Form fields: [Session.form]. Installs the form plugin and the
+         * signature plugin, so a tap on a signature or image box makes it the
+         * target of the next mark or picture. Not in the default features.
+         */
+        FORMS,
     }
 
     /** Where the reader stands. */
@@ -126,6 +143,13 @@ public class PdfReaderModel(
         public val selection: TextSelectionModel?,
         /** `null` without [Feature.TOOLS]. */
         public val tools: ToolModel?,
+        /**
+         * `null` without [Feature.FORMS]. `PdfReader` runs its
+         * [FormLayerModel.start] while the document shows.
+         */
+        public val form: FormLayerModel?,
+        /** Where [form] observes and commits drafts; cancelled when the session goes away. */
+        internal val scope: CoroutineScope,
     ) {
         /** The [PageInfo] of a page the stage shows, or `null` for a page added after the document opened. */
         public fun pageInfo(visiblePage: StageVisiblePage): PageInfo? {
@@ -164,8 +188,11 @@ public class PdfReaderModel(
     /** The newest open's or close's call, cancelled when the next supersedes it. */
     private var newest: SerialCalls.Call<Unit>? = null
 
+    /** The scope of the session [phase] holds, cancelled when the next open or [close] replaces it. */
+    private var sessionScope: CoroutineScope? = null
+
     private val needsInteraction: Boolean
-        get() = features.any { it == Feature.SELECTION || it == Feature.TOOLS || it == Feature.LINKS }
+        get() = features.any { it == Feature.SELECTION || it == Feature.TOOLS || it == Feature.LINKS || it == Feature.FORMS }
 
     /** A builder with the plugins the features need, over the render and stage plugins every reader has. */
     internal fun builder(): ViewerConfigBuilder {
@@ -175,6 +202,7 @@ public class PdfReaderModel(
         if (Feature.SELECTION in features) builder = builder.selection()
         if (Feature.TOOLS in features) builder = builder.annotation()
         if (Feature.LINKS in features) builder = builder.link()
+        if (Feature.FORMS in features) builder = builder.form(FormConfig()).signature(SignatureConfig())
         return builder
     }
 
@@ -229,6 +257,9 @@ public class PdfReaderModel(
     private fun supersede(): Int {
         generation += 1
         newest?.cancel()
+        // The session's models stop following a document about to close.
+        sessionScope?.cancel()
+        sessionScope = null
         _unlockError.value = null
         return generation
     }
@@ -338,7 +369,12 @@ public class PdfReaderModel(
             DocumentStatus.LOCKED -> _phase.value = Phase.Locked(document)
             DocumentStatus.READY -> {
                 val session = session(document, viewer)
-                if (generation == mine) _phase.value = Phase.Ready(session)
+                if (generation == mine) {
+                    sessionScope = session.scope
+                    _phase.value = Phase.Ready(session)
+                } else {
+                    session.scope.cancel()
+                }
             }
             else -> throw PdfException(
                 document.error?.code?.let { PdfException.Code(it) } ?: PdfException.Code.OPERATION_FAILED,
@@ -349,7 +385,7 @@ public class PdfReaderModel(
 
     private suspend fun session(document: DocumentInfo, viewer: PdfViewer): Session {
         // Performance: each accessor below is its own trip to the engine, made
-        // one after another: up to eight per open with every feature on.
+        // one after another: up to ten per open with every feature on.
         val stage = viewer.stage(document)
         val render = viewer.render(document)
         val interaction = if (needsInteraction) viewer.interaction(document) else null
@@ -360,10 +396,14 @@ public class PdfReaderModel(
         }
         val search = if (Feature.SEARCH in features) SearchModel(viewer.search(document), searchStrings) else null
         val selection = if (Feature.SELECTION in features) TextSelectionModel(viewer.selection(document), actionScope) else null
+        val form = if (Feature.FORMS in features) viewer.form(document) else null
+        // A `configure` that leaves the signature plugin out keeps the form.
+        val signature = if (form != null) optionalCapability { viewer.signatures(document) } else null
         // Performance: every page's `PageInfo` crosses the bridge here, at
         // each open and after each unlock: a payload that grows with the page
         // count.
         val pages = viewer.pages(document)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         return Session(
             viewer = viewer,
             document = document,
@@ -372,7 +412,17 @@ public class PdfReaderModel(
             search = search,
             selection = selection,
             tools = if (Feature.TOOLS in features) interaction?.let { ToolModel(it) } else null,
+            form = form?.let { FormLayerModel(it, signature, scope) },
+            scope = scope,
         )
+    }
+
+    /** [read]'s capability, or `null` when the viewer refuses it as `unsupported`, as for a plugin a `configure` left out. */
+    private suspend fun <T> optionalCapability(read: suspend () -> T): T? = try {
+        read()
+    } catch (e: PdfException) {
+        if (e.code != PdfException.Code.UNSUPPORTED) throw e
+        null
     }
 
     /** Ends in [Phase.Failed] with nothing left open, unless a later call has taken over. */
