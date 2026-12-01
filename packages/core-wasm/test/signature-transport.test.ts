@@ -610,6 +610,33 @@ async function refusal(promise: Promise<unknown>): Promise<Error> {
   throw new Error('expected a refusal');
 }
 
+describe('the Rust signature plugin settings through the capability', () => {
+  test('updateSettings changes the mode and the key while the app runs, and onSettingsChanged hears it', async () => {
+    const signature = await signatureKernel();
+    const heard: (readonly string[])[] = [];
+    const off = signature.onSettingsChanged((event) => heard.push(event.changedKeys));
+    expect(signature.getMode()).toBe('visual');
+
+    signature.updateSettings({ mode: 'finish' });
+    expect(signature.getMode()).toBe('finish');
+    expect(signature.getSettings().mode).toBe('finish');
+    expect(signature.canFinish()).toBe(true);
+
+    signature.updateSettings({ mode: null, signingKey: await signingKey() });
+    expect(signature.getMode()).toBe('sign');
+    expect(signature.getSettings().signingKey).not.toBeNull();
+
+    signature.resetSettings();
+    expect(signature.getMode()).toBe('visual');
+    expect(signature.getSettings().signingKey).toBeNull();
+
+    off();
+    signature.updateSettings({ allowCertify: true });
+    expect(signature.canCertify()).toBe(true);
+    expect(heard).toEqual([['mode'], ['signingKey', 'mode'], ['signingKey']]);
+  });
+});
+
 describe('the Rust signature plugin over the transport', () => {
   test('a Uint8Array body crosses to the transport and back while signing with a timestamp', async () => {
     const authority = await stampingAuthority();
