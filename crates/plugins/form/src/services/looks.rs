@@ -11,7 +11,9 @@
 //! `listShownWidgets` is memoized as the TypeScript's `shownOn` is, by its
 //! inputs' identities; the other reads are computed when asked.
 
-use std::rc::Rc;
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::rc::{Rc, Weak};
 
 use epdf_annotation_core::types::Painter;
 use epdf_form_core::{
@@ -34,6 +36,19 @@ pub(crate) struct ShownOn {
     formatted: u64,
     lending: bool,
     shown: Rc<Vec<ShownWidget>>,
+}
+
+/// `drawings`: each row's live drawing and the field it draws the row of,
+/// by the row's identity, as the TypeScript's `WeakMap` keeps them. An
+/// entry holds both weakly, so it keeps neither alive; one whose row is gone
+/// is dropped when the next drawing is kept.
+#[derive(Default)]
+pub(crate) struct Drawings(RefCell<HashMap<*const Value, Drawing>>);
+
+struct Drawing {
+    row: Weak<Value>,
+    field: Weak<Value>,
+    painter: Painter,
 }
 
 /// `WidgetPainting`: a widget as the painter draws it, its scene on the page.
@@ -223,19 +238,39 @@ impl crate::controller::Core {
     /// `looks.painterIn(row, field)`: how the painter draws `row` of `field`
     /// live, upright in a box: a placed widget and its field, or the ones a
     /// tool would place. `None` for a field it doesn't draw, or a mark in
-    /// the box, which only its picture shows.
-    pub(crate) fn painter_in(&self, row: &Value, field: &Value) -> Painter {
+    /// the box, which only its picture shows. The same painter while the row
+    /// and its field are the ones it was made for (`drawings`): the
+    /// annotation plugin reads another painter as another drawing, and makes
+    /// the lent record again.
+    pub(crate) fn painter_in(&self, row: &Rc<Value>, field: &Rc<Value>) -> Painter {
         let Some(facts) = decoded::<FieldFacts>(field) else { return Painter(None) };
         if !paints(facts.family()) || truthy(get(row, "hasMark")) {
             return Painter(None);
         }
+        let mut drawings = self.drawings.0.borrow_mut();
+        if let Some(kept) = drawings.get(&Rc::as_ptr(row))
+            && Weak::ptr_eq(&kept.row, &Rc::downgrade(row))
+            && Weak::ptr_eq(&kept.field, &Rc::downgrade(field))
+        {
+            return kept.painter.clone();
+        }
         let me = self.weak();
-        let (row, field) = (row.clone(), field.clone());
-        Painter(Some(Rc::new(move |bx: Rect| {
+        let (shown, of) = (Value::clone(row), Value::clone(field));
+        let painter = Painter(Some(Rc::new(move |bx: Rect| {
             me.upgrade()
-                .and_then(|core| core.paint_in(&row, &field, bx, Some(0.0)))
+                .and_then(|core| core.paint_in(&shown, &of, bx, Some(0.0)))
                 .unwrap_or_default()
-        })))
+        })));
+        drawings.retain(|_, kept| kept.row.strong_count() > 0);
+        drawings.insert(
+            Rc::as_ptr(row),
+            Drawing {
+                row: Rc::downgrade(row),
+                field: Rc::downgrade(field),
+                painter: painter.clone(),
+            },
+        );
+        painter
     }
 
     /// `getTextEditorLayout(widget, text)`: where a text field's editor

@@ -159,7 +159,7 @@ impl Core {
 
     /// `paintOver(field, row)`: everything the lender paints over a box: a
     /// placed field's, and a tool's ghost's.
-    fn paint_over(&self, field: &Value, row: &Value) -> LentPaint {
+    fn paint_over(&self, field: &Rc<Value>, row: &Rc<Value>) -> LentPaint {
         let tint = self.tint_in(field);
         let painter = self.painter_in(row, field);
         let outline = self.outline_in(row, tint.as_ref());
@@ -320,7 +320,8 @@ impl AnnotationLender for FormLender {
         let Some(core) = self.core() else { return LentPaint::default() };
         let view = core.view();
         let number = object_number_of(record.get("ref").unwrap_or(&Value::Null));
-        match (field_for_widget(&view, number), crate::model::widget_row_of(&view, number)) {
+        let field = crate::model::shared_field_for_widget(&view, number);
+        match (field, crate::model::shared_widget_row_of(&view, number)) {
             (Some(field), Some(row)) => core.paint_over(field, row),
             _ => LentPaint::default(),
         }
@@ -359,8 +360,10 @@ impl AnnotationLender for FormLender {
             },
         )
         .ok()?;
-        let row = made.widgets.first()?;
-        Some(core.paint_over(&made.field, row))
+        // A ghost's field and row are made afresh on every call, as the
+        // TypeScript's are, so its painter is too.
+        let row = Rc::new(made.widgets.first()?.clone());
+        Some(core.paint_over(&Rc::new(made.field), &row))
     }
 
     fn render_appearances(

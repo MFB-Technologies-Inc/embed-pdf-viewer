@@ -653,3 +653,31 @@ fn a_lent_widgets_scene_crosses_the_harness_as_a_function_that_answers_it() {
         assert_eq!(answered, Value::Array(expected));
     }
 }
+
+/// `painterIn` is the same painter while a row and its field are the ones it
+/// was made for, as the TypeScript's `drawings` `WeakMap` keeps it, so the
+/// annotation plugin keeps a lent widget's record while a change to another
+/// field recomputes the view; the changed field's widget gets a new one.
+#[test]
+fn a_lent_widgets_record_is_kept_across_an_unrelated_recompute() {
+    use epdf_annotation_core::record::annotation_key;
+    use epdf_plugin_annotation::ANNOTATION;
+    use epdf_plugin_interaction::INTERACTION;
+    let (kernel, _fake) = kernel_on(snapshot(2), vec![page_row()], true);
+    let form = kernel.capability(&FORM, Some("a")).expect("the form capability");
+    let interaction = kernel.capability(&INTERACTION, Some("a")).expect("interaction");
+    interaction.activate_tool("form-edit").expect("design mode lends the widgets");
+    rt::run_until_stalled();
+    let annotation = kernel.capability(&ANNOTATION, Some("a")).expect("annotation");
+    let record = |n: usize| {
+        let key = annotation_key(&widget_ref(n)).expect("a key");
+        annotation.model().by_id.get(&key).cloned().expect("the lent widget")
+    };
+    let (one, two) = (record(1), record(2));
+    assert!(one.painter.is_some(), "the form paints a text field");
+    assert!(Rc::ptr_eq(&one, &record(1)), "nothing changed, the same record");
+    let _pending = form.set_value(object_ref(2), json!({ "value": "typed" }), None);
+    rt::run_until_stalled();
+    assert!(!Rc::ptr_eq(&two, &record(2)), "the typed field's widget, a new record");
+    assert!(Rc::ptr_eq(&one, &record(1)), "the other widget's record is kept");
+}

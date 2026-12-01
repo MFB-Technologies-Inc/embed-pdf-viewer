@@ -64,6 +64,8 @@ pub struct Core {
     pub(crate) widget_items: RefCell<HashMap<String, crate::read::widgets::WidgetItems>>,
     /// `listShownWidgets`' memo, by page: the list it made, and from what.
     pub(crate) shown_widgets: RefCell<HashMap<String, crate::services::looks::ShownOn>>,
+    /// `painterIn`'s memo: each row's live drawing, by the row's identity.
+    pub(crate) drawings: crate::services::looks::Drawings,
     /// `getAppearanceEpoch`'s memo, by page: the items and epoch it made,
     /// and the confirmed form it read.
     pub(crate) picture_items: RefCell<HashMap<String, crate::services::pictures::ItemsOn>>,
@@ -243,6 +245,7 @@ pub fn create_form_controller(
         group_memo: Default::default(),
         widget_items: RefCell::new(HashMap::new()),
         shown_widgets: RefCell::new(HashMap::new()),
+        drawings: Default::default(),
         picture_items: RefCell::new(HashMap::new()),
         widget_pump: RefCell::new(None),
         tools,
