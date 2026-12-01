@@ -24,36 +24,43 @@ Cost: `epdf-signature-core` keeps two entry points, `sign_with` and `sign_after_
 Reverse: add `after_prepare: Option<AfterPrepare>` to an options struct and drop
 `sign_after_prepare`.
 
-## CU-C6a-D3. A tool's fixed stamp bytes are read once per spec, by the spec's `Rc`
+## CU-C6a-D3. A tool's fixed stamp bytes are read once per source
 
-Decision: `ResolvedTool.source` is `Option<Rc<Value>>`, so a preset that extends a base shares the
-base's spec, and `read_tool_stamp` keys its reads and results by that `Rc` (a `Weak` beside each
-entry), as `write/stamps.ts` keys a `WeakMap` by the source object.
-Reason: identity is what the TypeScript keys on; the JSON value is not.
-Cost: a definition the TypeScript caller registers twice as the same object reads once there and
-twice here, since each `tools.register` call decodes a new value. That is one extra read and one
-extra `notify()`, no difference in what a click places or a ghost shows.
-Reverse: key by the spec's JSON text instead.
+Decision: `ResolvedTool.stamp_bytes` holds the `source` of a `{ kind: 'bytes' }` spec as an
+`Rc<Value>`, shared with the base a tool inherits its spec from, and `read_tool_stamp` keys its
+reads and results by it (a `Weak` beside each entry), as `write/stamps.ts` keys a `WeakMap` by
+`spec.source`. Fix round 1 (`429fa9d27`) moved the key from the spec to its source; the first round
+keyed by the spec's `Rc`.
+Reason: the source is what the TypeScript keys on.
+Cost: a value decoded from JSON has no identity beyond the `Rc` made for it, so two definitions
+that each carry their own copy of the same bytes read twice, as two distinct objects do in the
+TypeScript.
+Reverse: key by the spec again.
 
-## CU-C6a-D4. The image ghost's `preview` is a function beside the JSON
+## CU-C6a-D4. The image ghost's `preview` is a function beside the JSON, one per stamp on a live harness
 
 Decision: `get_image_ghost` returns `Option<ImageGhost>`: `value`, the ghost's members in the
 TypeScript's order, and `preview`, the `StampPreviewProvider`. The annotation harness prints
-`preview` last, a ref per call (`image_ghost_value`), or `null`. The form plugin's
-`previewed_widget_on` reads `value`.
-Reason: a function can't ride in a `serde_json::Value`, and the TypeScript harness registers a new
-ref for each function it hands out, which is what the vectors record.
-Cost: a live harness (`core-wasm`) hands out a new function each call, where the TypeScript keeps
-the same one while the stamp is the same. CU-C6b should check what that does to the layers that
-key on `preview` (`packages/framework/react/src/annotation.tsx:398` and its Vue, Svelte and Angular
-twins).
-Reverse: memoize the ref per provider in the live harness.
+`preview` last. A scripted harness registers a ref per answer, as the TypeScript harness does and
+the vectors record. A live harness (`core-wasm`) hands out one pinned ref per provider and frees the
+one before when the stamp changes (`preview_ref`, fix round 1, `a66c71bcd`), so a caller gets the
+same function while the ghost shows the same stamp. The form plugin's `previewed_widget_on` reads
+`value`.
+Reason: a function can't ride in a `serde_json::Value`. The first round registered a new ref on
+every live call, and `packages/core-wasm/src/proxy.ts` reuses an answer only when its text is
+unchanged, which a hover's moving box never is, so the React layer
+(`packages/framework/react/src/annotation.tsx:404-415`) loaded the preview again on every pointer
+move. The review ruled it an avoidable divergence.
+Cost: the shim keeps a pinned function per stamp the session showed, a few bytes each; the kernel
+frees the provider behind it when the stamp changes.
+Reverse: revert `a66c71bcd`.
 
 ## CU-C6a-D5. The signature suite's fills get their own answers
 
 Decision: `bee9f04f2` gives `the-sign-here-target` an `apply` answer about Sig4 for its fill of
 Sig4 and one about Sig2 for the fill after it, and gives `place-by-mode-visual` an answer for its
-fill ahead of the two placements' answers.
+fill ahead of the two placements' answers. Fix round 1 (`ce38447b0`) has those placement answers
+name writes 2 and 3, as the plugin sends them.
 Reason: CU-C3-D1's default answer named Sig2 for every `apply`. In `place-by-mode-visual` the fill
 used the first placement's answer, so the second placement was refused ("the stamp could not be
 placed"), a fixture artefact, not upstream behaviour. Both cases now say what they cover, and the
@@ -73,12 +80,14 @@ Rust tests in `crates/plugins/signature/tests/behavior.rs` (`65fc16a3b`), one ch
 control.
 Reason: the work order asks for generator cases where a vector can pin the behaviour; where it
 can't, a Rust test pins it.
-Cost: 9 of the 342 lines stay uncovered (`scripts/cu-c3/gaps.py`): `write/fill.ts:55-58` (the
-signal, pinned by the Rust test), `core/annotation/src/shapes/index.ts:59` (the chosen family's
-`handleLayout`, which nothing calls: `geomHandleLayout` asks the shape's own family) and
-`plugin/annotation/src/write/stamps.ts:219-222` (a fixed stamp read that rejects: a string source
-resolves to bytes that are no picture, and `null` did not reach the handler either). The signal
-paths are checked against the TypeScript by reading, not by a vector.
+Cost: 5 of the 342 lines stay uncovered (`scripts/cu-c3/gaps.py`): `write/fill.ts:55-58` (the
+signal, pinned by the Rust test) and `core/annotation/src/shapes/index.ts:59` (the chosen family's
+`handleLayout`, which nothing calls: `geomHandleLayout` asks the shape's own family). The first round
+also left `plugin/annotation/src/write/stamps.ts:219-222` and called it out of reach; the review
+found why: the broken tool inherited the stamp tool's `ghost: false`, so a hover never read it. Fix
+round 1 (`ce38447b0`) gives it a ghost of its own and the source `{}`, and the read's rejection is
+logged and replayed. The signal paths are checked against the TypeScript by reading, not by a
+vector.
 Reverse: revert the four commits.
 
 ## CU-C6a-D7. `SignatureMode::Finish` reaches the FFI record; `has_values_list` waits for CU-C7

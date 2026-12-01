@@ -110,3 +110,50 @@ For CU-C7: `SignatureMode::Finish` is in the UniFFI record (CU-C6a-D7). `FormFie
   placements are writes 2 and 3; the plugin doesn't read them.
 - `rust-coverage:check` was not run.
 - `current-suites.test.ts` fails 2 tests, as it did at the catch-up's start.
+
+## Fix round 1
+
+After review: two Important findings and three Minor ones, each fixed; the controller ruled that an
+avoidable divergence is fixed, not listed.
+
+`a66c71bcd` gives a live harness one pinned `preview` ref per provider (CU-C6a-D4). The first round
+registered a new ref on every `getImageGhost`, and `packages/core-wasm/src/proxy.ts` reuses an answer
+only when its text is unchanged, so the React layer loaded the preview again on every pointer move.
+`a_live_ghost_keeps_its_preview_while_the_stamp_is_the_same` in
+`crates/plugins/annotation/tests/behavior.rs` failed before the fix (`$ref` 0, then 1) and passes
+after; a new arm gets a new ref and frees the old one. A scripted harness still registers a ref per
+answer, as the vectors record. The same commit moves two doc comments back to their functions
+(`update/edit.rs`, `harness/mod.rs`).
+
+`429fa9d27` keys a fixed stamp read by the spec's `source`, as the TypeScript's `WeakMap` is
+(CU-C6a-D3). `ce38447b0` corrects `a-fixed-stamp-tool-shows-its-ghost`: the broken tool inherited the
+stamp tool's `ghost: false`, so a hover never read it. With a ghost of its own and the source `{}`,
+the read rejects and is logged at the hover, and Rust's error arm now replays it. The same commit has
+`place-by-mode-visual`'s placement answers name writes 2 and 3. `80ead5b08` regenerates
+`coverage.json` and names the new log in `test/annotation-live-ii-refusals.ts`.
+
+Commands, in the container:
+
+```
+plugregen2x.sh /workspaces/wt/CU-C2 fix1      # plugin deterministic=yes, 129 files; coverage deterministic=yes
+cu-c3/gaps.py                                  # 5 uncovered lines (was 9): fill.ts:55-58, shapes/index.ts:59
+cargo test -p epdf-plugin-annotation --test behavior a_live_ghost   # before a66c71bcd: left {"$ref":0} right {"$ref":1}, FAILED
+after.sh /workspaces/wt/CU-C2 fix1-final
+evrun.sh /workspaces/wt/CU-C2 fix1-final
+pnpm --filter @embedpdf/core-wasm run build:wasm; vitest run; vitest run -c vitest.gc.config.ts
+```
+
+| Check | Fix round 1 |
+|---|---|
+| `cargo test --workspace --no-fail-fast` | 3,798 passed, 0 failed, 2 ignored (`fix1-final/cargo.log`, `91b26171`) |
+| `replay:check` | 125 files, 16,135 cases, all replayed (`0f08a08e`) |
+| `vectors:check`, `coverage:check`, `test:harness`, `typecheck` | 4 of 4 (`cf0bfd16`) |
+| engine `:check` | 36 of 36 (`27a10bbd`) |
+| evidence tests | 772 of 774, the same 2 `current-suites.test.ts` failures as at `8981b9b5d` (`ce152b5f`) |
+| `packages/core-wasm` vitest, `test:gc` | 131 of 131 in 13 files, 13 of 13 |
+| clippy `-D warnings`, rustfmt, the touched crates | clean |
+
+`build.sh` reads the wasm from the checkout's `target/`; the run linked
+`target/wasm32-unknown-unknown` to `/workspaces/target` for the build and removed the link after.
+No `core-wasm` test reads a ghost's `preview`; the identity is pinned by the Rust test, and CU-C6b's
+browser check is still the end-to-end one.

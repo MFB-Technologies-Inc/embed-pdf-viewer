@@ -46,9 +46,9 @@ Full text (reason, cost, how to reverse) in [`decisions/`](decisions/).
 - CU-C5-D7: an unsigned document opens with the empty protection, not `null`, as `WorkerHost.probeProtection` answers: a pre-existing parity bug the open answer in `signing-flow.json` found, fixed in `cc5711625`.
 - CU-C6a-D1: CU-C6a commits in `/workspaces/wt/CU-C2`, as CU-C4 and CU-C5 did.
 - CU-C6a-D2: `seal()` calls `sign_after_prepare` directly; `afterPrepare` does not join `TimestampOptions` (settles CU-C5-D4).
-- CU-C6a-D3: a tool's fixed stamp bytes are read once per spec `Rc` (`ResolvedTool.source: Option<Rc<Value>>`), the TypeScript's `WeakMap` by source.
-- CU-C6a-D4: `get_image_ghost` returns the members and `preview` apart; the harness prints `preview` as a ref per call; a live harness's identity is CU-C6b's to check.
+- CU-C6a-D3: a tool's fixed stamp bytes are read once per source (`ResolvedTool.stamp_bytes`), the TypeScript's `WeakMap` by `spec.source` (fix round 1).
+- CU-C6a-D4: `get_image_ghost` returns the members and `preview` apart; a scripted harness prints a ref per call, a live one one pinned ref per stamp (fix round 1).
 - CU-C6a-D5: `the-sign-here-target` and `place-by-mode-visual` get their own `apply` answers (`bee9f04f2`), settling CU-C3-D1's cost.
-- CU-C6a-D6: 26 generator cases for the uncovered lines (342 to 9 left); the signal paths are Rust tests, a scenario carries no signal.
+- CU-C6a-D6: 26 generator cases for the uncovered lines (342 to 5 left after fix round 1); the signal paths are Rust tests, a scenario carries no signal.
 - CU-C6a-D7: `SignatureMode::Finish` joins the UniFFI record; `FormFieldDetail.has_values_list` waits for CU-C7.
 - CU-C6a-D8: evidence re-pinned by the 2026-11-30 sequence (`3070fac5c`), 26 additions recorded, three witnesses follow upstream; 772 of 774 pass, the 2 left fail at `8981b9b5d` too.
