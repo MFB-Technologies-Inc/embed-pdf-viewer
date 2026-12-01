@@ -156,6 +156,12 @@
       "dependencyDashboardApproval": true
     },
     {
+      "description": "crates/uniffi-bindgen-cs pins a commit on the generator fork's epdf/v0.12.0-v0.32.0 branch. Renovate compares git revs against the default branch (main), which is behind that branch, so its digest updates are downgrades (#63). The rev moves by hand.",
+      "matchManagers": ["cargo"],
+      "matchPackageNames": ["uniffi-bindgen-cs"],
+      "enabled": false
+    },
+    {
       "description": "A Rust toolchain bump touches the Xcode nm workaround and the published engine binaries.",
       "matchManagers": ["rust-toolchain"],
       "dependencyDashboardApproval": true
