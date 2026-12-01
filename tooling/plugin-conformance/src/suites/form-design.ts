@@ -254,10 +254,11 @@ const repeatAnswer = (
         origin: { ...LOCAL, transaction: { id: meta.opId, index, count: fields.length } },
       }) as DocumentEvent,
   );
+  // The item as the engine answers it; `Answer` types `dropped` as `FormImportDrop[]`.
   return {
-    value: { items: [{ type: 'forms.repeat', fields, widgets, dropped: [], meta }], meta },
+    value: { items: [{ type: 'forms.repeat' as const, fields, widgets, dropped: [], meta }], meta },
     events,
-  };
+  } as never;
 };
 
 const cases: ScenarioCase[] = [
@@ -275,12 +276,12 @@ const cases: ScenarioCase[] = [
       call('repeat', [ref(20), { pages: [0, pr(2)] }]),
       call('repeat', [ref(22), { pages: [pr(2)] }]),
       call('repeat', [ref(20), { pages: [1], as: 'fields' }]),
-      call('repeat', [ref(20), { pages: 'some' }]),
-      call('repeat', [ref(20), { pages: 'all', as: 'copies' }]),
+      call('repeat', [ref(20), { pages: 'some' } as never]),
+      call('repeat', [ref(20), { pages: 'all', as: 'copies' } as never]),
       call('repeat', [ref(20), { pages: [pr(9)] }]),
       call('repeat', [ref(99), { pages: 'all' }]),
       call('repeat', [ref(21), { pages: 'all' }]),
-      call('repeat', [ref(20)]),
+      call('repeat', [ref(20)] as never),
       call('list'),
     ],
     R_FORM,

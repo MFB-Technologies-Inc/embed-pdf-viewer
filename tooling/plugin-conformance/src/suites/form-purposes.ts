@@ -337,8 +337,24 @@ const cases: ScenarioCase[] = [
   ),
   withPlugins(
     scenario(
+      'validate-confirmed-passes-on-a-failed-read',
+      'A read of the form the engine refuses rejects validateConfirmed with it, as a PluginError.',
+      [call('validateConfirmed')],
+      DATES,
+      [
+        // `scenario` answers the first read (the load) with DATES, once.
+        {
+          path: 'forms.list',
+          error: { name: 'EngineError', message: 'the form is gone', code: 'NotFound' },
+        },
+      ],
+    ),
+    SCRIPTS_ON_FORM_ONLY,
+  ),
+  withPlugins(
+    scenario(
       'drafts-are-written-for-a-signing',
-      "commitDraftTexts (#1187) writes every field's typed text: text the form takes leaves, text its own rules refuse stays and is told each time, and is asked again while its box may hold the cursor. Once its box was left (commitDraftText) the refusal is told without a write, until its field takes another value, which drops it. A discarded draft is nothing to write. A write that fails keeps a draft whose box may hold the cursor, to be written again, and drops one whose box was left. Who asks while a write is on its way shares it. A download asks about each draft once and leaves a refused one.",
+      "commitDraftTexts (#1187) writes every field's typed text: text the form takes leaves, text its own rules refuse stays and is told each time, and is asked again while its box may hold the cursor. Once its box was left (commitDraftText) the refusal is told without a write, until its field takes another value, which drops it. A discarded draft is nothing to write. A write that fails keeps a draft whose box may hold the cursor, to be written again, and drops one whose box was left. Who asks while a write is on its way shares it. A download asks about each draft once and leaves a refused one. Leaving the box of refused text whose field took another value since writes nothing.",
       [
         call('onValidationRejected', [fnSpec('validationRejected')]),
         call('draftText', [ref(1), '13/45/2020']),
@@ -369,6 +385,9 @@ const cases: ScenarioCase[] = [
         download,
         call('getValue', [ref(4)]),
         call('commitDraftTexts'),
+        call('commitDraftText', [ref(1)]),
+        call('setValue', [ref(1), { value: '3/4/2020' }]),
+        call('commitDraftText', [ref(1)]),
       ],
       DATES,
       [
@@ -379,6 +398,7 @@ const cases: ScenarioCase[] = [
         refusedWrite(),
         deferred(valuesAnswer(6, [valued(OTHER, 'w3')]), 'shared'),
         apply(valuesAnswer(7, [valued(OTHER, 'w4')])),
+        apply(valuesAnswer(8, [valued(DAY, '3/4/2020')])),
         { path: 'download', value: { $bytes: 'JVBERi0xLjcKJSVFT0YK' } },
       ],
     ),

@@ -1879,6 +1879,58 @@ const finishing: ScenarioCase[] = [
     steps: [...boot, sig('finish')],
   },
   {
+    name: 'finish-in-a-group-and-a-key-that-refuses',
+    covers:
+      "A signature field in a group takes the engine's lock: finish() asks for none. A key that refuses to sign rejects finish() with what it rejects with, the prepared signing cancelled.",
+    plugins: FORM_SIG({ signer: CMS_SIGNER }),
+    engine: {
+      documents: {
+        a: finishDoc(
+          [FIELDS[0]!, sigField(2, 'Sig2', { groupId: 'buyer' }), F_NAME, FIELDS[3]!],
+          [PREPARE, CANCELLED],
+        ),
+      },
+    },
+    ...UNSNAPSHOTTED,
+    awaitCalls: true,
+    steps: [
+      ...boot,
+      drain,
+      sig('finish', {
+        signingKey: fn('call.resolve', {
+          resolves: { kind: 'cms', sign: fn('call.sign', { rejects: { message: 'card removed' } }) },
+        }),
+      }),
+      drain,
+    ],
+  },
+  {
+    name: 'a-second-finish-while-one-runs',
+    covers:
+      'While a finish() waits for the day of signing to be written, isBusy is true and a second finish() rejects conflict; the first then resolves.',
+    plugins: FORM_SIG({ signer: CMS_SIGNER }),
+    engine: {
+      documents: {
+        a: docOf({
+          responses: [
+            { path: 'apply', times: 1, defer: 'date', events: valuesAnswer(1, [F_SIGNED_ON_TODAY]).events },
+            list(finishForm([...F_BASE, F_SIGNED_ON], false), { times: 1 }),
+            list(finishForm([...F_BASE, F_SIGNED_ON_TODAY], false)),
+          ],
+        }),
+      },
+    },
+    ...UNSNAPSHOTTED,
+    steps: [
+      ...boot,
+      sig('finish'),
+      sig('isBusy'),
+      sig('finish'),
+      settle('date', valuesAnswer(1, [F_SIGNED_ON_TODAY]).value),
+      sig('isBusy'),
+    ],
+  },
+  {
     name: 'finish-mode-fills',
     covers: "In 'finish' mode a mark placed in a field is drawn in and seals nothing, as in visual mode, even with a key set.",
     plugins: FORM_SIG({ signer: CMS_SIGNER, mode: 'finish' }),

@@ -62,7 +62,7 @@ fn purposes_assignment_and_image_fields_match_the_typescript() {
     scenarios("plugins/form-purposes.json");
 }
 
-/// The eight files hold 267 cases, every one replayed: a regenerated vector
+/// The eight files hold 268 cases, every one replayed: a regenerated vector
 /// that drops one is noticed.
 #[test]
 fn every_form_case_replays() {
@@ -88,9 +88,9 @@ fn every_form_case_replays() {
             ("plugins/form-design.json", 35),
             ("plugins/form-fill.json", 31),
             ("plugins/form-groups.json", 14),
-            ("plugins/form-purposes.json", 21),
+            ("plugins/form-purposes.json", 22),
             ("plugins/form-scripting.json", 46),
         ]
     );
-    assert_eq!(counts.iter().map(|(_, n)| n).sum::<usize>(), 267);
+    assert_eq!(counts.iter().map(|(_, n)| n).sum::<usize>(), 268);
 }
