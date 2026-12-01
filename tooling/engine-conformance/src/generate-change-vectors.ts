@@ -2774,6 +2774,38 @@ function withoutObjectChanges(answer: unknown): unknown {
 /** A SHA-256 as hex: a file version the engine answers, new every run when the file is. */
 const SHA256_HEX = /^[0-9a-f]{64}$/;
 
+/**
+ * `runSigningFlowConformance.ts`, recorded: every test run against the
+ * recording engine with its own `expect`s checked, and the contract its
+ * `beforeAll` builds as the first case. All of it is one engine with
+ * several documents open, so each step names its document (`doc`), and a
+ * step that opens one (`open`) carries the request the engine sent, its
+ * scope and identity among it, and the engine's answer (`answer`): the
+ * document's security and the protection its signatures put on it, which
+ * every later request's authority carries, with the moment the security
+ * was probed (a clock reading) as `"<probed>"`.
+ *
+ * A signed file is new bytes every run (the signing time, the digest, the
+ * file's `/ID`), and the suite opens what an earlier step answered. So
+ * bytes an answer carries are recorded as a name (`{ "$bytes": "b3" }`),
+ * and an open of those bytes names them; the Rust runner opens what its own
+ * engine answered under that name. Bytes no answer carried (the suite's
+ * blank page) are the open's `$hex`. For the same reason a file version's
+ * SHA-256 is a name (`"<sha:2>"`), and so is a signing's id, which the
+ * engine makes up (`"pred-op-2"`, as `withFixedOpIds` names it): the Rust
+ * runner takes the value its engine answered where the name first appears,
+ * holds every later answer to it, and sends it where a request names it.
+ * An analysis is recorded without its steps' object by object `changes`
+ * ({@link withoutObjectChanges}).
+ *
+ * A form's appearance is recorded as what the suite reads of its pixels:
+ * its size, the largest alpha, and the earlier raster of the same widget it
+ * is pixel for pixel (`same`, numbered in the case's order), not the
+ * pixels, which two builds of the rasterizer may draw a bit apart
+ * (`crates/epdf-engine/tests/annotation_appearance.rs`). A `forms.list`
+ * records, by field, what `fieldHoldsValue(fieldValueFactsOf(field))` says
+ * of the field as it was read (`holdsValue`).
+ */
 async function recordSigningFlow(): Promise<unknown[]> {
   const { runner, tests, hooks } = collectingRunner('signing flow');
   let take: () => Exchange[] = () => [];
@@ -2890,7 +2922,10 @@ async function recordSigningFlow(): Promise<unknown[]> {
         }
         return Object.fromEntries(Object.entries(record).map(([key, entry]) => [key, walk(entry)]));
       };
-      steps.push({ doc, open: walk(first.request) });
+      const answer = JSON.parse(JSON.stringify(first.answer ?? null), (key, value: unknown) =>
+        key === 'securityProbedAt' && typeof value === 'number' ? '<probed>' : value,
+      ) as unknown;
+      steps.push({ doc, open: walk(first.request), answer });
       for (const exchange of rest) {
         steps.push({ doc: docOf(exchange), exchanges: [{ ...exchange, answer: recordedAnswer(exchange.answer) }] });
       }

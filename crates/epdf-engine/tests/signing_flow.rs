@@ -9,7 +9,8 @@
 //! opens what an earlier one answered (the contract its `beforeAll` builds,
 //! a signed file, a signed revision). So the replay is one `Host`, its
 //! documents named as the vector names them (`d1`, `d2`, ...), the cases in
-//! order. What changes every run is a name in the vector: bytes an answer
+//! order, each open's answer (the document's security and protection)
+//! compared like any other. What changes every run is a name in the vector: bytes an answer
 //! carries (`{ "$bytes": "b3" }`), a file version's SHA-256 (`"<sha:2>"`)
 //! and a signing's id (`"pred-op-2"`). The first answer that carries a name
 //! gives it this engine's value; every later answer is held to that value,
@@ -65,6 +66,9 @@ struct Step {
     /// The open request the engine sent, when the step opens `doc`.
     #[serde(default)]
     open: Option<Value>,
+    /// What the open answered: the document's security and its protection.
+    #[serde(default)]
+    answer: Option<Value>,
     #[serde(default)]
     exchanges: Vec<Exchange>,
     /// What the change published (`changeEvents` over its answer).
@@ -198,7 +202,11 @@ impl Flow {
                 match self.names.get(name.as_str()) {
                     Some(bound) if bound == actual => *actual = expected.clone(),
                     Some(_) => {}
-                    None if !name.starts_with("<sha:") || is_sha256(value) => {
+                    // One to one: a value already bound to another name is
+                    // left for the comparison to report.
+                    None if (!name.starts_with("<sha:") || is_sha256(value))
+                        && !self.names.values().any(|bound| bound == actual) =>
+                    {
                         self.names.insert(name.clone(), actual.clone());
                         *actual = expected.clone();
                     }
@@ -238,14 +246,40 @@ impl Flow {
     }
 
     /// Open `doc` as the recorded `open` request does, with the bytes it names.
-    fn open(&mut self, doc: &str, recorded: &Value) -> Result<(), String> {
+    /// The answer, when one is recorded, is compared too: the document's
+    /// security and the protection its signatures put on it, which every
+    /// later request's authority carries, with the moment the security was
+    /// probed as `"<probed>"`.
+    fn open(&mut self, doc: &str, recorded: &Value, answer: Option<&Value>) -> Result<(), String> {
         let (request, payloads) = self.request(recorded, doc)?;
         let response = self.host.call_filled(&request.to_string(), payloads);
-        let envelope: Value = serde_json::from_str(&response.json).expect("the open answers JSON");
-        match envelope.get("error") {
-            Some(error) => Err(format!("{doc} would not open: {error}")),
-            None => Ok(()),
+        let mut envelope: Value =
+            serde_json::from_str(&response.json).expect("the open answers JSON");
+        if let Some(error) = envelope.get("error") {
+            return Err(format!("{doc} would not open: {error}"));
         }
+        let Some(resolve) = answer.and_then(|answer| answer.get("resolve")) else {
+            return answer.map_or(Ok(()), |a| Err(format!("{doc} opened, expected {a}")));
+        };
+        let mut actual = envelope.get_mut("result").map(Value::take).unwrap_or(Value::Null);
+        if let Some(fields) = actual.as_object_mut() {
+            for key in HOST_ONLY {
+                fields.remove(key);
+            }
+        }
+        if let Some(probed) = actual.pointer_mut("/security/securityProbedAt")
+            && probed.is_number()
+        {
+            *probed = json!("<probed>");
+        }
+        let actual = test_support::canonical_numbers(&mask(&actual));
+        let expected = test_support::canonical_numbers(&expected_result(resolve, &actual));
+        if actual != expected {
+            let mut found = Vec::new();
+            differences(&actual, &expected, "", &mut found, 8);
+            return Err(found.join("\n    "));
+        }
+        Ok(())
     }
 
     /// Send one recorded exchange and compare its answer; `Err` says how
@@ -381,7 +415,7 @@ fn a_signer_finishes_and_the_next_signer_finishes_the_same_way() {
         for (s, step) in case.steps.iter().enumerate() {
             let mut published = None;
             let mut outcome = match &step.open {
-                Some(open) => flow.open(&step.doc, open),
+                Some(open) => flow.open(&step.doc, open, step.answer.as_ref()),
                 None => Ok(()),
             };
             for exchange in &step.exchanges {
