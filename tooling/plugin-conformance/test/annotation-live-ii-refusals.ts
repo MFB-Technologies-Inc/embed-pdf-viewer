@@ -18,6 +18,10 @@ export const expectedRefusals: Readonly<
     [6, 'settled', ['intended denied ungroup']],
     [11, 'settled', ['intended group refusal']],
   ],
+  // upstream #1189 (CU-C6a): a fixed stamp source that can't be read is logged at the hover.
+  'a-fixed-stamp-tool-shows-its-ghost': [
+    [13, 'callbacks', ["Cannot read properties of undefined (reading 'arrayBuffer')"]],
+  ],
   'malformed-stamp-source-inputs': [
     [2, 'settled', ["Cannot read properties of undefined (reading 'arrayBuffer')"]],
     [3, 'settled', ["Cannot destructure property 'data' of 'source' as it is null."]],

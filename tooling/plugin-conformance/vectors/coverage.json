@@ -1,7 +1,7 @@
 {
   "total": {
-    "statements": "83965/88162",
-    "branches": "16513/18205",
+    "statements": "83969/88162",
+    "branches": "16516/18207",
     "unsnapshottedOnlyLines": 2164,
     "unloadedFiles": 42
   },
@@ -6017,14 +6017,10 @@
       ]
     },
     "packages/plugin/annotation/src/write/stamps.ts": {
-      "statements": "508/522",
-      "branches": "130/140",
+      "statements": "512/522",
+      "branches": "133/142",
       "uncoveredLines": [
         192,
-        219,
-        220,
-        221,
-        222,
         300,
         411,
         412,
@@ -6039,7 +6035,6 @@
         "81:72#0",
         "190:54#0",
         "191:4#0",
-        "237:63#0",
         "298:38#0",
         "299:64#0",
         "348:30#0",
