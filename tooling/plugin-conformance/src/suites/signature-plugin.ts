@@ -64,7 +64,14 @@ import { AnnotationToken } from '../../../../packages/plugin/annotation/src/cont
 import { InteractionToken } from '../../../../packages/plugin/interaction/src/host-contract';
 import { StampToken } from '../../../../packages/plugin/stamp/src/contract';
 
-import { fieldAnswer, deleteAnswer, mutationMeta, LOCAL } from './form-live-fixtures';
+import {
+  apply,
+  fieldAnswer,
+  deleteAnswer,
+  mutationMeta,
+  valuesAnswer,
+  LOCAL,
+} from './form-live-fixtures';
 import { signature as currentSignatureField } from './form-current-fixtures';
 import {
   materialize,
@@ -1644,6 +1651,243 @@ const signing: ScenarioCase[] = [
   },
 ];
 
+// ── finish(): sealing as the last step (#1187, CU-C6a) ──────────────────────────
+
+/** A form plugin call on document a. */
+const fm = (method: string, ...args: unknown[]): Step => ({
+  op: 'call',
+  target: { token: 'form', doc: 'a' },
+  method,
+  args,
+});
+const F_NAME = text(3, 'Name', 'Ann');
+const F_CITY = text(5, 'City');
+const F_CITY_FILLED = text(5, 'City', 'Paris');
+const F_WHEN = text(6, 'When', '', { format: { kind: 'date', pattern: 'mm/dd/yyyy' } });
+const F_SIGNED_ON = text(7, 'Signed on', '', { purpose: 'date-signed' });
+const F_SIGNED_ON_TODAY = text(7, 'Signed on', '1970-01-01', { purpose: 'date-signed' });
+const F_BASE = [FIELDS[0]!, FIELDS[1]!, F_NAME, FIELDS[3]!];
+/** The form rows: the widgets the annotation list has, Sig2's holding a mark or not. */
+const finishRows = (fields: readonly FormField[], marked: boolean) =>
+  fields.map((field, index) =>
+    widget(101 + index, field.kind, {
+      field: field.ref,
+      rect: { x: 100, y: 168 + index * 100, width: 160, height: 24 },
+      ...(field.kind === 'signature' ? { fieldKind: 'signature' } : {}),
+      ...(marked && field.name === 'Sig2' ? { hasMark: true } : {}),
+    }),
+  );
+const finishForm = (fields: FormField[], marked = true) =>
+  formSnapshot(fields, finishRows(fields, marked));
+/** A document whose form is `forms` in turn, the last of them from then on. */
+const finishDoc = (forms: FormField[][] | FormField[], more: ResponseSpec[] = [], o: DocOptions = {}) => {
+  const list_ = (Array.isArray(forms[0]) ? forms : [forms]) as FormField[][];
+  return docOf({
+    ...o,
+    responses: [
+      ...more,
+      ...list_.map((fields, at) =>
+        list(finishForm(fields), at < list_.length - 1 ? { times: 1 } : {}),
+      ),
+    ],
+  });
+};
+const SIGNED_AFTER = [listed([SIG1, SIG2], {}, { times: 2 }), listed(BOTH_SIGNED), PREPARE, COMPLETE];
+const CANCELLED: ResponseSpec = {
+  path: 'signatures.cancel',
+  value: { status: 'cancelled' },
+  events: [{ type: 'signatures.cancelled', signingId: 'signing-1', origin: ORIGIN }],
+};
+
+const finishing: ScenarioCase[] = [
+  {
+    name: 'finish-refuses-before-anything-is-written',
+    covers:
+      "finish() (#1187) rejects before anything is checked or written: conflict for a signed field, not-found for a field that is no signature field, conflict while a signing prepared in two steps is pending. canFinish says there is a field to sign.",
+    plugins: FORM_SIG({ signer: CMS_SIGNER }),
+    engine: { documents: { a: docOf({ responses: [PREPARE] }) } },
+    ...UNSNAPSHOTTED,
+    steps: [
+      ...boot,
+      sig('canFinish'),
+      sig('finish', { field: ref(1) }),
+      sig('finish', { field: ref(3) }),
+      sig('prepareSignature', { field: ref(2), mark: MARK }),
+      sig('finish'),
+    ],
+  },
+  {
+    name: 'finish-refuses-a-certification-without-the-permission',
+    covers: 'finish() asks for doc.sign.certify to certify, before anything is checked.',
+    plugins: FORM_SIG({ signer: CMS_SIGNER }),
+    engine: {
+      documents: {
+        a: docOf({ allows: ['doc.forms.read', 'doc.forms.fill', 'doc.sign', 'doc.sign.read'] }),
+      },
+    },
+    ...UNSNAPSHOTTED,
+    steps: [...boot, sig('finish', { certify: { permission: 2 } })],
+  },
+  {
+    name: 'finish-without-a-key',
+    covers: 'With no key set and none passed, finish() rejects invalid-input before anything is checked; canFinish says nothing of the key.',
+    plugins: FORM_SIG(),
+    engine: { documents: { a: docOf() } },
+    ...UNSNAPSHOTTED,
+    steps: [...boot, sig('canFinish'), sig('finish')],
+  },
+  {
+    name: 'finish-with-no-field-left',
+    covers: 'With every signature field signed, canFinish is false and finish() rejects not-found.',
+    plugins: FORM_SIG({ signer: CMS_SIGNER }),
+    engine: { documents: { a: docOf({ signatures: BOTH_SIGNED }) } },
+    ...UNSNAPSHOTTED,
+    steps: [...boot, sig('canFinish'), sig('finish')],
+  },
+  {
+    name: 'finish-says-what-is-missing',
+    covers:
+      'finish() resolves incomplete, nothing asked of the key, with the required fields that are empty and the signature field while it holds no mark.',
+    plugins: FORM_SIG({ signer: CMS_SIGNER }),
+    engine: {
+      documents: {
+        a: finishDoc([FIELDS[0]!, FIELDS[1]!, text(3, 'Name', '', { required: true }), FIELDS[3]!]),
+      },
+    },
+    ...UNSNAPSHOTTED,
+    steps: [...boot, sig('isBusy'), sig('finish'), sig('isBusy')],
+  },
+  {
+    name: 'finish-signs-the-signers-part',
+    covers:
+      "finish() writes the day of signing first (once: the second write finds today's date), checks the form, asks for the key, prepares the signing with the lock of the fields in no group that hold a value, checks the form the engine prepared, and seals: it resolves signed with the field and what sign() resolves.",
+    plugins: FORM_SIG({ signer: CMS_SIGNER }),
+    engine: {
+      documents: {
+        a: finishDoc(
+          [
+            [...F_BASE, F_SIGNED_ON],
+            [...F_BASE, F_SIGNED_ON_TODAY],
+          ],
+          [...SIGNED_AFTER, apply(valuesAnswer(1, [F_SIGNED_ON_TODAY]))],
+        ),
+      },
+    },
+    ...UNSNAPSHOTTED,
+    awaitCalls: true,
+    steps: [...boot, drain, sig('finish', { signer: { reason: 'approve' } }), drain],
+  },
+  {
+    name: 'finish-prepares-again-when-the-lock-changed',
+    covers:
+      'A field filled in after the lock was chosen is in the form the engine prepared: the signing is cancelled before the key signs and prepared again with the lock of that form, then sealed.',
+    plugins: FORM_SIG({ signer: CMS_SIGNER }),
+    engine: {
+      documents: {
+        a: finishDoc(
+          [
+            [...F_BASE, F_CITY],
+            [...F_BASE, F_CITY_FILLED],
+          ],
+          [...SIGNED_AFTER, CANCELLED],
+        ),
+      },
+    },
+    ...UNSNAPSHOTTED,
+    awaitCalls: true,
+    steps: [...boot, drain, sig('finish'), drain],
+  },
+  {
+    name: 'finish-gives-up-when-the-form-keeps-changing',
+    covers:
+      'A lock that changes at each of three prepares rejects conflict, with nothing signed.',
+    plugins: FORM_SIG({ signer: CMS_SIGNER }),
+    engine: {
+      documents: {
+        a: finishDoc(
+          [
+            [...F_BASE, F_CITY],
+            [...F_BASE, F_CITY_FILLED],
+            [...F_BASE, F_CITY],
+            [...F_BASE, F_CITY_FILLED],
+          ],
+          [PREPARE, CANCELLED],
+        ),
+      },
+    },
+    ...UNSNAPSHOTTED,
+    awaitCalls: true,
+    steps: [...boot, drain, sig('finish'), drain],
+  },
+  {
+    name: 'finish-stops-when-the-prepared-form-is-incomplete',
+    covers:
+      'A mark the form showed and the engine no longer holds once the signing is prepared makes it incomplete: the signing is cancelled and the key signs nothing. A lock of the call is taken as it is.',
+    plugins: FORM_SIG({ signer: CMS_SIGNER }),
+    engine: {
+      documents: {
+        a: docOf({
+          responses: [
+            PREPARE,
+            CANCELLED,
+            list(finishForm(F_BASE), { times: 1 }),
+            list(finishForm(F_BASE, false)),
+          ],
+        }),
+      },
+    },
+    ...UNSNAPSHOTTED,
+    awaitCalls: true,
+    steps: [...boot, drain, sig('finish', { lock: { action: 'all' } }), drain],
+  },
+  {
+    name: 'finish-and-sign-with-refused-typing',
+    covers:
+      "Typed text the form's own rules refuse makes finish() incomplete before the key is asked for, the field invalid with no message; sign() and prepareSignature() reject invalid-input naming the field, with nothing prepared. A key function that rejects rejects finish() with what it rejects with, once the typing is given up.",
+    plugins: FORM_SIG({ signer: CMS_SIGNER }),
+    engine: { documents: { a: finishDoc([...F_BASE, F_WHEN]) } },
+    ...UNSNAPSHOTTED,
+    awaitCalls: true,
+    steps: [
+      ...boot,
+      drain,
+      fm('draftText', ref(6), '13/45/2020'),
+      sig('finish'),
+      sig('sign', { field: ref(2), mark: MARK }),
+      sig('prepareSignature', { field: ref(2), mark: MARK }),
+      fm('discardDraftText', ref(6)),
+      sig('finish', {
+        signingKey: fn('call.resolve', { rejects: { message: 'no card in the reader' } }),
+      }),
+      drain,
+    ],
+  },
+  {
+    name: 'finish-rejects-when-the-day-cannot-be-written',
+    covers:
+      'A write of the day of signing the engine refuses rejects finish() with its error and the field in details: nothing is checked or signed.',
+    plugins: FORM_SIG({ signer: CMS_SIGNER }),
+    engine: {
+      documents: {
+        a: finishDoc(
+          [...F_BASE, F_SIGNED_ON],
+          [{ path: 'apply', times: 1, error: { name: 'EngineError', message: 'no', code: 'Refused' } }],
+        ),
+      },
+    },
+    ...UNSNAPSHOTTED,
+    steps: [...boot, sig('finish')],
+  },
+  {
+    name: 'finish-mode-fills',
+    covers: "In 'finish' mode a mark placed in a field is drawn in and seals nothing, as in visual mode, even with a key set.",
+    plugins: FORM_SIG({ signer: CMS_SIGNER, mode: 'finish' }),
+    engine: { documents: { a: docOf() } },
+    ...UNSNAPSHOTTED,
+    steps: [...boot, sig('getMode'), sig('placeMark', MARK, { field: ref(2) })],
+  },
+];
+
 // ── the destination rule ──────────────────────────────────────────────────────
 
 const placementAnswer = (
@@ -2080,6 +2324,7 @@ export const suites: Suite[] = [
       ...events,
       ...fills,
       ...signing,
+      ...finishing,
       ...placement,
       ...armed,
       ...imageFields,
