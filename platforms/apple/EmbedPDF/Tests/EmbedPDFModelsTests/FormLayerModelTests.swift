@@ -275,6 +275,57 @@ struct FormLayerModelTests {
     try await viewer.destroy()
   }
 
+  /// `action_buttons_form.pdf`'s `btn-reset` box, which resets the form, as
+  /// a text field's box (`disabled` as given), and the `beta` field the
+  /// reset puts back to `default-b`.
+  func resetBoxAsText(disabled: Bool) async throws
+    -> (viewer: PDFViewer, form: FormCapability, model: FormLayerModel, box: FormFillItem, beta: FormFieldRef)
+  {
+    let viewer = try PDFViewer(
+      ViewerConfig(
+        interaction: true, annotation: "", form: FormConfig(validation: .none),
+        actions: .forCurrentTimeZone(openSequence: .off)))
+    try await viewer.start()
+    let document = try await viewer.open(pluginFixture("action_buttons_form"))
+    let form = try await viewer.form(for: document)
+    try await form.refresh()
+    let page0 = try #require(try await viewer.pages(of: document).first).page
+    let model = FormLayerModel(form: form, signature: nil)
+    await model.load(page0)
+    let fields = Dictionary(uniqueKeysWithValues: try await form.fields().map { ($0.name, $0.fieldRef) })
+    let beta = try #require(fields["beta"])
+    let reset = try #require(fields["btn-reset"])
+    var box = try #require(model.items(on: page0).first { $0.fieldRef == reset })
+    box.control = .text(value: "", multiline: false, password: false, maxLength: nil, comb: false)
+    box.disabled = disabled
+    #expect(try await form.value(of: beta) == .value(value: "filled-b"))
+    return (viewer, form, model, box, beta)
+  }
+
+  /// A press on a text field's box runs the widget's action, as a click on
+  /// the web's box does, and writes no value.
+  @Test(arguments: [false, true])
+  func pressingATextBoxRunsItsActionAndWritesNothing(disabled: Bool) async throws {
+    let (viewer, form, model, box, beta) = try await resetBoxAsText(disabled: disabled)
+    await model.press(box)
+    #expect(try await form.value(of: beta) == .value(value: "default-b"))
+    // A value written to the push button would fail and land here.
+    expectNoDifference(model.error, nil)
+    expectNoDifference(model.lastRejection, nil)
+    try await viewer.destroy()
+  }
+
+  /// A press on a choice field's box runs the widget's action too.
+  @Test
+  func pressingAChoiceBoxRunsItsAction() async throws {
+    var (viewer, form, model, box, beta) = try await resetBoxAsText(disabled: false)
+    box.control = .choice(list: false, edit: false, multi: false, options: [], selected: [])
+    await model.press(box)
+    #expect(try await form.value(of: beta) == .value(value: "default-b"))
+    expectNoDifference(model.error, nil)
+    try await viewer.destroy()
+  }
+
   /// A reload reads the loaded pages one by one; a page unloaded while an
   /// earlier one is read stays out.
   @Test

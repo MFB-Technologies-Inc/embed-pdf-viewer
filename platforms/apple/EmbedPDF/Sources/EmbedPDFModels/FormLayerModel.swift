@@ -107,8 +107,10 @@ public final class FormLayerModel {
   /// A tap on a widget. A checkbox or radio takes its new value, then its
   /// action runs (`activate` runs the action only), whether the value took
   /// or not, as the web's `pressToggle` does; a disabled one only runs the
-  /// action. A button runs its action. A signature or image box becomes
-  /// the target of the next picked mark or picture.
+  /// action. A button, a text field's box and a choice field's box run
+  /// their action and write no value, disabled or not, as a click on the
+  /// web's box does. A signature or image box becomes the target of the
+  /// next picked mark or picture.
   public func press(_ item: FormFillItem) async {
     guard mode == .fill else { return }
     switch item.control {
@@ -118,12 +120,10 @@ public final class FormLayerModel {
         _ = await write(value, for: item)
       }
       await activate(item)
-    case .button:
+    case .button, .text, .choice:
       await activate(item)
     case .signature, .image:
       do { try await signature?.setTarget(item.fieldRef) } catch { fail(error) }
-    case .text, .choice:
-      break
     }
   }
 

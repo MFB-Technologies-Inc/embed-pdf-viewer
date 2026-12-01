@@ -271,7 +271,11 @@ private struct FormBox: View {
         } else {
           Button {
             editing = id
-            Task { await model.focus(item) }
+            // The click runs the widget's action too, as on the web.
+            Task {
+              await model.focus(item)
+              await model.press(item)
+            }
           } label: {
             ZStack {
               Color.clear
@@ -317,7 +321,12 @@ private struct FormBox: View {
     .menuStyle(.button)
     .buttonStyle(.plain)
     .menuIndicator(.hidden)
-    .simultaneousGesture(TapGesture().onEnded { focus.wrappedValue = nil })
+    // Opening the menu is the box's click: it runs the widget's action.
+    .simultaneousGesture(
+      TapGesture().onEnded {
+        focus.wrappedValue = nil
+        Task { await model.press(item) }
+      })
     .labelled(item)
   }
 
@@ -363,6 +372,7 @@ private struct FormBox: View {
     return Button {
       focus.wrappedValue = nil
       listing = id
+      Task { await model.press(item) }
     } label: {
       Color.clear.contentShape(Rectangle())
     }
