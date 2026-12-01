@@ -124,6 +124,8 @@ pub enum SignatureMode {
     Sign,
     /// Draw the mark into the field without sealing.
     Visual,
+    /// Draw the mark in without sealing, in a flow that seals with `finish()`.
+    Finish,
     /// Neither: `SignRequested` fires and the app decides.
     Ask,
 }
@@ -133,6 +135,7 @@ impl From<crate::SignatureMode> for SignatureMode {
         match m {
             crate::SignatureMode::Sign => SignatureMode::Sign,
             crate::SignatureMode::Visual => SignatureMode::Visual,
+            crate::SignatureMode::Finish => SignatureMode::Finish,
             crate::SignatureMode::Ask => SignatureMode::Ask,
         }
     }
@@ -143,6 +146,7 @@ impl From<SignatureMode> for crate::SignatureMode {
         match m {
             SignatureMode::Sign => crate::SignatureMode::Sign,
             SignatureMode::Visual => crate::SignatureMode::Visual,
+            SignatureMode::Finish => crate::SignatureMode::Finish,
             SignatureMode::Ask => crate::SignatureMode::Ask,
         }
     }

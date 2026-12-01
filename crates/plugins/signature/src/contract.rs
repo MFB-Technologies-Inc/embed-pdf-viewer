@@ -34,6 +34,10 @@ pub enum SignatureMode {
     Sign,
     /// Draw the mark into the field without sealing.
     Visual,
+    /// Draw the mark into the field without sealing, as `Visual` does, in a
+    /// flow that seals as its last step: `finish()` signs once, keeping the
+    /// mark.
+    Finish,
     /// Neither: `onSignRequested` fires so the chrome can decide.
     Ask,
 }
@@ -43,6 +47,7 @@ impl SignatureMode {
         match self {
             SignatureMode::Sign => "sign",
             SignatureMode::Visual => "visual",
+            SignatureMode::Finish => "finish",
             SignatureMode::Ask => "ask",
         }
     }
@@ -52,6 +57,7 @@ impl SignatureMode {
         match name {
             "sign" => Some(SignatureMode::Sign),
             "visual" => Some(SignatureMode::Visual),
+            "finish" => Some(SignatureMode::Finish),
             "ask" => Some(SignatureMode::Ask),
             _ => None,
         }

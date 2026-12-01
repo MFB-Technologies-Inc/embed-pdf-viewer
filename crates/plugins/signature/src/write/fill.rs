@@ -1,13 +1,17 @@
 //! `write/fill.ts`: visual fills. The mark becomes the widget's appearance;
-//! nothing is sealed; a clear takes it out. An image field (a push button
+//! nothing is sealed; a clear takes it out. Each is one change on the
+//! document's change queue (the op `forms.setSignatureAppearance`), so it is
+//! one step of the history: an undo takes a placed mark out again, or brings
+//! back the one a clear or another mark replaced. An image field (a push button
 //! that takes an image) takes the mark as its picture, through the form
 //! plugin's `setButtonImage()`: filling in, with the right to fill it in,
 //! and one step to undo. That write refuses any other push button.
 
 use epdf_kernel::bytes::Bytes;
+use epdf_kernel::changes::StagedChange;
 use epdf_kernel::error::{code, plugin_error};
 use epdf_kernel::rt::Promise;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use crate::contract::{Mark, OperationOptions, SignatureClearedEvent, SignatureFilledEvent};
 use crate::controller::SignatureCapability;
@@ -48,12 +52,25 @@ impl SignatureCapability {
                     None,
                 ));
             }
-            let call = doc.call(
-                "forms.setSignatureAppearance",
-                None,
-                vec![field, mark.map_or(Value::Null, |bytes| Bytes(bytes).to_json())],
-            );
-            this.cancellable(options.signal, call).await?;
+            // A call cancelled while its mark was read stages nothing.
+            if let Some(signal) = options.signal.as_ref().filter(|s| s.aborted()) {
+                return Err(plugin_error(
+                    code::OPERATION_CANCELLED,
+                    "signature",
+                    "cancelled",
+                    signal.reason_value(),
+                    None,
+                ));
+            }
+            let key = if mark.is_some() { "signature.fillField" } else { "signature.clearField" };
+            let op = json!({
+                "type": "forms.setSignatureAppearance",
+                "field": field,
+                "appearance": mark.map_or(Value::Null, |bytes| Bytes(bytes).to_json()),
+            });
+            let change =
+                this.cx().changes()?.stage(StagedChange::ops(json!({ "key": key }), vec![op]))?;
+            this.cancellable(options.signal, change.result()).await?;
             Ok(())
         })
     }

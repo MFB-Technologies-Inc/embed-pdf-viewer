@@ -140,6 +140,20 @@ impl SignatureCapability {
         self.lists().2
     }
 
+    /// `listOwnUnsigned()`: the signature fields that are the session's to
+    /// sign and aren't signed, in document order: what `finish()` picks
+    /// from. Another signer's fields, and a field an earlier signature
+    /// locked, are left out (`canSign`).
+    pub(crate) fn list_own_unsigned(&self) -> Vec<Value> {
+        self.lists().2.iter().filter(|field| self.can_sign(field)).cloned().collect()
+    }
+
+    /// `canFinish()`: whether `finish()` has a field to sign: a signature
+    /// field you may sign that isn't signed yet.
+    pub fn can_finish(&self) -> bool {
+        !self.list_own_unsigned().is_empty()
+    }
+
     /// `getSignature(address)`: one signature field's facts and verdict,
     /// signed or not, by its ref or its widget's, or `None`: the same value
     /// `listSignatures()` holds for a signed one.

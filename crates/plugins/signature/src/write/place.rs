@@ -153,7 +153,9 @@ impl SignatureCapability {
                         this.sign_raw(SignFieldInput::new(field.clone(), mark), options).await?;
                     Ok(PlaceMarkResult::Signed { field, result })
                 }
-                SignatureMode::Visual => {
+                // Drawn in and not sealed, as in `visual`: `finish()` seals
+                // later, with the mark in it.
+                SignatureMode::Visual | SignatureMode::Finish => {
                     this.fill_field_raw(field.clone(), mark, options).await?;
                     Ok(PlaceMarkResult::Filled { field })
                 }

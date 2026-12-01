@@ -145,8 +145,10 @@ fn a_refused_fill_and_a_failed_signer_clean_up() {
         assert_eq!(refused["rejected"]["$error"]["code"], code, "step {step}");
         assert!(paths(&fills[step]).is_empty(), "step {step} wrote nothing");
     }
-    // The fill after the refusals still lands: the busy bracket closed.
-    assert_eq!(paths(&fills[19]), ["forms.setSignatureAppearance"]);
+    // The fill after the refusals still lands: the busy bracket closed. It
+    // is one change on the queue (#1187), so the engine sees an `apply`.
+    assert_eq!(paths(&fills[19]), ["apply"]);
+    assert_eq!(fills[19]["engine"][0]["args"][0]["ops"][0]["type"], "forms.setSignatureAppearance");
 
     let signing = replay("sign-with-a-raw-signer");
     for step in 3..=5 {

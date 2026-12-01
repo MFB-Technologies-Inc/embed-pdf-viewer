@@ -49,6 +49,7 @@ use crate::contract::*;
 use crate::controller::SignatureCapability;
 use crate::model::{SignatureState, set_busy, set_target, set_verdicts};
 use crate::services::settings::PortTable;
+use crate::write::finish::SignatureFinishOptions;
 use crate::{initial_signature_state, same_field_ref, signature_plugin, signature_plugin_with};
 
 /// The adapter.
@@ -82,6 +83,7 @@ pub const MEMBERS: &[&str] = &[
     "isBusy",
     "getMode",
     "getTarget",
+    "canFinish",
     "refresh",
     "validate",
     "validateField",
@@ -97,6 +99,7 @@ pub const MEMBERS: &[&str] = &[
     "fillField",
     "clearField",
     "placeMark",
+    "finish",
     "canSign",
     "canFill",
     "canCertify",
@@ -373,6 +376,25 @@ fn sign_input(value: &Value, h: &Harness) -> Result<SignFieldInput, Error> {
     })
 }
 
+fn finish_options(value: Option<&Value>, h: &Harness) -> Result<SignatureFinishOptions, Error> {
+    let Some(value) = value else { return Ok(SignatureFinishOptions::default()) };
+    let lock = match value.get("lock") {
+        None => None,
+        Some(lock) if is_undefined(lock) => None,
+        Some(Value::Null) => Some(None),
+        Some(lock) => Some(Some(lock.clone())),
+    };
+    Ok(SignatureFinishOptions {
+        field: defined(value.get("field")),
+        signing_key: present(value.get("signingKey")).map(|k| call_key(k, h)).transpose()?,
+        timestamp_authority: call_authority(value.get("timestampAuthority"), h)?,
+        signer: defined(value.get("signer")),
+        certify: defined(value.get("certify")),
+        lock,
+        signal: None,
+    })
+}
+
 fn prepare_input(value: &Value, h: &Harness) -> Result<PrepareSignatureInput, Error> {
     Ok(PrepareSignatureInput {
         field: value.get("field").cloned().unwrap_or_else(undefined),
@@ -517,6 +539,8 @@ fn call_signature(
             };
             value_promise(cap.place_mark(mark, target, none()), PlaceMarkResult::to_json)
         }
+        "finish" => Outcome::Promise(cap.finish(finish_options(arg(0), h)?)),
+        "canFinish" => Outcome::Returned(json!(cap.can_finish())),
         "canSign" => Outcome::Returned(json!(cap.can_sign(&field()))),
         "canFill" => Outcome::Returned(json!(cap.can_fill(&field()))),
         "canCertify" => Outcome::Returned(json!(cap.can_certify())),

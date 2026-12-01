@@ -59,6 +59,7 @@ pub use model::{
 };
 pub use services::settings::PortTable;
 pub use tools::armed_mark::ArmedMarkHandler;
+pub use write::finish::SignatureFinishOptions;
 
 use services::settings::{defaults_json, register};
 

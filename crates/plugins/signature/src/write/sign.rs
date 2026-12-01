@@ -18,7 +18,9 @@ use epdf_kernel::rt::{self, Promise};
 use epdf_kernel::signal::AbortSignal;
 use epdf_kernel::{Error, Unsubscribe};
 use epdf_signature_core::signers::certificate_common_name;
-use epdf_signature_core::{SignerPort, TimestampOptions, complete_signature, sign_with};
+use epdf_signature_core::{
+    AfterPrepare, SignerPort, TimestampOptions, complete_signature, sign_after_prepare,
+};
 use serde_json::{Map, Value, json};
 
 use crate::contract::{Mark, OperationOptions, PrepareSignatureInput, SignFieldInput};
@@ -28,9 +30,19 @@ use crate::promise::adopt;
 use crate::services::errors::verb;
 use crate::sync::validation::import_module;
 
+/// The steps `seal()` runs around the engine's prepare.
+#[derive(Default)]
+pub(crate) struct SealSteps {
+    /// Runs with the key and the mark in hand, right before the prepare.
+    pub before_prepare: Option<Box<dyn FnOnce() -> Promise<()>>>,
+    /// Runs once the engine has prepared, before the key signs; a rejection
+    /// cancels the signing.
+    pub after_prepare: Option<Rc<dyn Fn() -> Promise<()>>>,
+}
+
 /// `cancelled(signal)`: `operation-cancelled`, the signal's reason as the
 /// cause.
-fn cancelled(signal: &AbortSignal) -> Error {
+pub(crate) fn cancelled(signal: &AbortSignal) -> Error {
     plugin_error(
         code::OPERATION_CANCELLED,
         "signature",
@@ -152,7 +164,7 @@ impl SignatureCapability {
     /// `assertMaySign(input, operation)`: refused before anything starts:
     /// signing the field (`doc.sign`, or `fields:sign` for its group), and
     /// `doc.sign.certify` for a certification.
-    fn assert_may_sign(
+    pub(crate) fn assert_may_sign(
         &self,
         field: &Value,
         certify: Option<&Value>,
@@ -185,6 +197,168 @@ impl SignatureCapability {
         })
     }
 
+    /// `writeTyping()`: write what the person is still typing, and send
+    /// every change that is held back. Resolves the fields whose typed text
+    /// the form's own rules refused, which kept the value they had: text
+    /// refused now, and text refused when its box was left and not dealt
+    /// with since.
+    pub(crate) fn write_typing(&self) -> Promise<Vec<Value>> {
+        if let Ok(changes) = self.cx().changes() {
+            changes.send_holds();
+        }
+        let written = self.form().commit_draft_texts();
+        Promise::spawn(async move {
+            let written = written.await?;
+            Ok(written
+                .as_array()
+                .map(Vec::as_slice)
+                .unwrap_or_default()
+                .iter()
+                .filter(|write| write.get("status").and_then(Value::as_str) == Some("rejected"))
+                .map(|write| write.get("field").cloned().unwrap_or(Value::Null))
+                .collect())
+        })
+    }
+
+    /// `requireTypingWritten()`: [`write_typing`](Self::write_typing) for a
+    /// signing that has no way to say the form is incomplete: typed text the
+    /// form refuses rejects it, before anything is prepared.
+    fn require_typing_written(&self) -> Promise<()> {
+        let refused = self.write_typing();
+        Promise::spawn(async move {
+            let refused = refused.await?;
+            if refused.is_empty() {
+                return Ok(());
+            }
+            let names: Vec<String> = refused
+                .iter()
+                .map(|field| format!("'{}'", crate::js::template(field.get("name"))))
+                .collect();
+            let refs: Vec<Value> = refused
+                .iter()
+                .map(|field| field.get("ref").cloned().unwrap_or_else(epdf_kernel::undefined))
+                .collect();
+            Err(plugin_error(
+                code::INVALID_INPUT,
+                "signature",
+                format!(
+                    "the form refuses what is typed in {}; nothing is signed",
+                    names.join(", ")
+                ),
+                None,
+                Some(json!({ "fields": refs })),
+            ))
+        })
+    }
+
+    /// `seal(input, options, steps)`: one-shot signing, without the busy
+    /// bracket and the permission check: `sign()` and `finish()` both seal
+    /// through it, each after its own refusals. `before_prepare` runs with
+    /// the key and the mark in hand, so nothing waits between it and the
+    /// engine's prepare. `after_prepare` runs once the engine has prepared
+    /// the signing and refuses every change, before the key signs: what
+    /// rejects there cancels the signing and comes out of `seal()` as it is.
+    /// A signal that fires while the key or the mark is waited for rejects
+    /// at once; nothing is written after it, and the key isn't used.
+    pub(crate) fn seal(
+        &self,
+        input: SignFieldInput,
+        options: OperationOptions,
+        steps: SealSteps,
+    ) -> Promise<Value> {
+        let this = self.clone();
+        Promise::spawn(async move {
+            let signal = options.signal.clone();
+            let doc = this.seal_unless_cancelled(signal.as_ref())?;
+            // The cryptography loads the first time someone signs.
+            let import = Promise::spawn(async {
+                import_module().await;
+                Ok(())
+            });
+            this.cancellable(signal.clone(), import).await?;
+            let key = this
+                .cancellable(signal.clone(), this.resolve_key(input.signing_key.clone()))
+                .await?;
+            // The certificate's subject is the default /Name; the caller's
+            // facts win.
+            let subject = match &key {
+                SignerPort::Raw(raw) => match raw.certificate_chain.first() {
+                    Some(first) => certificate_common_name(first)?,
+                    None => None,
+                },
+                SignerPort::Cms(_) => None,
+            };
+            let mut signer = Map::new();
+            if let Some(subject) = subject.filter(|s| !s.is_empty()) {
+                signer.insert("name".into(), json!(subject));
+            }
+            if let Some(Value::Object(given)) = &input.signer {
+                for (k, v) in given {
+                    signer.insert(k.clone(), v.clone());
+                }
+            }
+            // The appearance is the mark: the engine draws it into the
+            // widget. With none, the engine draws nothing, and the widget
+            // keeps the appearance it has.
+            let appearance = this
+                .cancellable(
+                    signal.clone(),
+                    this.appearance_of(input.mark.as_ref(), input.appearance.as_ref()),
+                )
+                .await?;
+            let timestamp_authority =
+                this.resolve_timestamp_authority(input.timestamp_authority.clone());
+            if let Some(before) = steps.before_prepare {
+                before().await?;
+            }
+            // With a signal, a look at it once the engine has prepared: a
+            // signing cancelled while it was prepared is given up there,
+            // before the key signs.
+            let after_prepare: Option<AfterPrepare> =
+                if signal.is_some() || steps.after_prepare.is_some() {
+                    let (signal, step) = (signal.clone(), steps.after_prepare.clone());
+                    Some(Rc::new(move |_prepared: Value| {
+                        let (signal, step) = (signal.clone(), step.clone());
+                        Promise::spawn(async move {
+                            if let Some(signal) = signal.as_ref().filter(|s| s.aborted()) {
+                                return Err(cancelled(signal));
+                            }
+                            if let Some(step) = step {
+                                step().await?;
+                            }
+                            Ok(())
+                        })
+                    }))
+                } else {
+                    None
+                };
+            let mut request = Map::new();
+            request.insert("field".into(), input.field.clone());
+            request.insert("signer".into(), Value::Object(signer));
+            if let Some(certify) = &input.certify {
+                request.insert("certify".into(), certify.clone());
+            }
+            if let Some(lock) = &input.lock {
+                request.insert("lock".into(), lock.clone());
+            }
+            if appearance.is_some() {
+                request.insert("appearance".into(), appearance_json(appearance));
+            }
+            let timestamp = match timestamp_authority {
+                Some(authority) => TimestampOptions {
+                    timestamp_authority: Some(authority),
+                    timestamp_trust: this.timestamp_trust(),
+                },
+                None => TimestampOptions::default(),
+            };
+            let result =
+                rt::returned(sign_after_prepare(doc, request, key, timestamp, after_prepare))
+                    .await?;
+            this.clear_if_target(&input.field);
+            Ok(this.after_seal(result, signal).await)
+        })
+    }
+
     /// `sign(input, options)`, unwrapped: the placement rule calls it as it
     /// is.
     pub(crate) fn sign_raw(
@@ -199,59 +373,12 @@ impl SignatureCapability {
                 return Err(cancelled(signal));
             }
             let busy = this.clone();
-            adopt(this.with_busy(move || {
-                Promise::spawn(async move {
-                    let doc = busy.seal_unless_cancelled(options.signal.as_ref())?;
-                    // The cryptography loads the first time someone signs.
-                    import_module().await;
-                    let key = busy.resolve_key(input.signing_key.clone()).await?;
-                    // The certificate's subject is the default /Name; the
-                    // caller's facts win.
-                    let subject = match &key {
-                        SignerPort::Raw(raw) => match raw.certificate_chain.first() {
-                            Some(first) => certificate_common_name(first)?,
-                            None => None,
-                        },
-                        SignerPort::Cms(_) => None,
-                    };
-                    let mut signer = Map::new();
-                    if let Some(subject) = subject.filter(|s| !s.is_empty()) {
-                        signer.insert("name".into(), json!(subject));
-                    }
-                    if let Some(Value::Object(given)) = &input.signer {
-                        for (k, v) in given {
-                            signer.insert(k.clone(), v.clone());
-                        }
-                    }
-                    // The appearance is the mark: the engine draws it into the
-                    // widget by the engine.
-                    let appearance =
-                        busy.appearance_of(input.mark.as_ref(), input.appearance.as_ref()).await?;
-                    let timestamp_authority =
-                        busy.resolve_timestamp_authority(input.timestamp_authority.clone());
-                    let mut request = Map::new();
-                    request.insert("field".into(), input.field.clone());
-                    request.insert("signer".into(), Value::Object(signer));
-                    if let Some(certify) = &input.certify {
-                        request.insert("certify".into(), certify.clone());
-                    }
-                    if let Some(lock) = &input.lock {
-                        request.insert("lock".into(), lock.clone());
-                    }
-                    request.insert("appearance".into(), appearance_json(appearance));
-                    let timestamp = match timestamp_authority {
-                        Some(authority) => TimestampOptions {
-                            timestamp_authority: Some(authority),
-                            timestamp_trust: busy.timestamp_trust(),
-                        },
-                        None => TimestampOptions::default(),
-                    };
-                    let result = rt::returned(sign_with(doc, request, key, timestamp)).await?;
-                    busy.clear_if_target(&input.field);
-                    Ok(busy.after_seal(result, options.signal.clone()).await)
-                })
-            }))
-            .await
+            let typing = this.clone();
+            let steps = SealSteps {
+                before_prepare: Some(Box::new(move || typing.require_typing_written())),
+                after_prepare: None,
+            };
+            adopt(this.with_busy(move || busy.seal(input, options, steps))).await
         })
     }
 
@@ -282,14 +409,25 @@ impl SignatureCapability {
                 input.certify.as_ref(),
                 "signature.prepareSignature",
             )?;
+            let signal = options.signal.clone();
+            if let Some(signal) = signal.as_ref().filter(|s| s.aborted()) {
+                return Err(cancelled(signal));
+            }
             let busy = this.clone();
             adopt(this.with_busy(move || {
                 Promise::spawn(async move {
                     let doc = busy.require_signatures()?;
-                    let appearance =
-                        busy.appearance_of(input.mark.as_ref(), input.appearance.as_ref()).await?;
+                    // The mark's bytes may take their time: cancelled
+                    // meanwhile, nothing is written.
+                    let appearance = busy
+                        .cancellable(
+                            signal.clone(),
+                            busy.appearance_of(input.mark.as_ref(), input.appearance.as_ref()),
+                        )
+                        .await?;
                     let timestamp_authority =
                         busy.resolve_timestamp_authority(input.timestamp_authority.clone());
+                    busy.require_typing_written().await?;
                     let mut request = Map::new();
                     request.insert("field".into(), input.field.clone());
                     for (key, value) in [
@@ -314,7 +452,7 @@ impl SignatureCapability {
                     }
                     let pending =
                         doc.call("signatures.prepare", None, vec![Value::Object(request)]);
-                    let result = busy.cancellable(options.signal, pending).await?;
+                    let result = busy.cancellable(signal, pending).await?;
                     let signing_id = crate::js::template(result.get("signingId"));
                     busy.0
                         .prepared

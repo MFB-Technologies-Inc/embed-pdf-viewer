@@ -12,16 +12,28 @@ use crate::controller::SignatureCapability;
 use crate::model::set_busy;
 
 impl SignatureCapability {
-    /// `withBusy(work)`: busy while `work` runs, whatever it answers.
+    /// `withBusy(work)`: busy while `work` runs, whatever it answers, and
+    /// until every signing and fill that overlaps it has ended.
     pub(crate) fn with_busy<T: Clone + 'static>(
         &self,
         work: impl FnOnce() -> Promise<T> + 'static,
     ) -> Promise<T> {
         let this = self.clone();
         Promise::spawn(async move {
-            this.update_state(|s| set_busy(s, true));
+            let running = this.0.running.get();
+            this.0.running.set(running + 1);
+            if running == 0 {
+                this.update_state(|s| set_busy(s, true));
+            }
             let outcome = work().await;
-            this.update_state(|s| set_busy(s, false));
+            // One that ends while another still runs, such as a mark
+            // replaced while `finish()` waits for its key, leaves `busy` as
+            // it is.
+            let running = this.0.running.get() - 1;
+            this.0.running.set(running);
+            if running == 0 {
+                this.update_state(|s| set_busy(s, false));
+            }
             outcome
         })
     }

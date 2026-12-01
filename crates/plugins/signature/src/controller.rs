@@ -5,7 +5,7 @@
 //! [`SignatureCapability`], whose private state sits in [`Core`] by the
 //! TypeScript file that owns it.
 
-use std::cell::{OnceCell, RefCell};
+use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
@@ -51,6 +51,12 @@ pub struct Core {
     /// complete against, and the timestamp authority it was prepared with
     /// room for.
     pub(crate) prepared: RefCell<HashMap<String, (Value, Option<epdf_signature_core::CmsSigner>)>>,
+    // services/store: how many signings and fills are running now; `busy`
+    // is true while any of them is.
+    pub(crate) running: Cell<usize>,
+    // write/finish: whether a `finish()` of this session is between its
+    // checks and its seal.
+    pub(crate) finishing: Cell<bool>,
     /// The conformance adapter's printed answers.
     #[cfg(feature = "harness")]
     pub(crate) printed: crate::harness::Printed,
@@ -87,6 +93,8 @@ pub fn create_signature_controller(
         cancel_revalidate: RefCell::new(None),
         lists: RefCell::new(None),
         prepared: RefCell::default(),
+        running: Cell::new(0),
+        finishing: Cell::new(false),
         #[cfg(feature = "harness")]
         printed: crate::harness::Printed::default(),
     }));
