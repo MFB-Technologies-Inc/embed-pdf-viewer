@@ -1205,7 +1205,7 @@ const cases: ScenarioCase[] = [
       hover(310, 300),
       call('getImageGhost', [pr(1)]),
       call('tools.register', [
-        { id: 'broken', extends: 'stamp', source: { kind: 'bytes', source: 'not bytes' } },
+        { id: 'broken', extends: 'stamp', source: { kind: 'bytes', source: null } },
       ]),
       tool('broken'),
       hover(300, 300),
