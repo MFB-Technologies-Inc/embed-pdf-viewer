@@ -864,3 +864,103 @@ fn anyone_fields_and_a_picture_button_survive_save_and_reopen() {
         Some(FormWidgetLayout::CaptionBelow)
     );
 }
+
+#[test]
+fn a_field_repeats_onto_every_page_as_boxes_and_undoes_and_an_image_field_repeats_as_fields() {
+    use epdf_plugin_form::ffi::{
+        FormFieldDetail, FormRepeatAs, FormRepeatOptions, FormRepeatPages,
+    };
+    let host = host(ViewerConfig { history: true, ..config() });
+    let document =
+        block_on(host.open_document(test_support::fixture(test_support::REPORT), options()))
+            .unwrap();
+    let form = block_on(host.form(document.id.clone())).unwrap();
+    let history = block_on(host.history(document.id.clone())).unwrap();
+    block_on(form.refresh(CancelToken::new())).unwrap();
+    let pages: Vec<_> =
+        block_on(host.pages(document.id.clone())).unwrap().iter().map(|p| p.page).collect();
+    assert!(pages.len() > 2, "{pages:?}");
+    let create = |family, name: &str, y, takes_image| {
+        block_on(form.create(
+            FormCreateFieldInput {
+                family,
+                name: name.into(),
+                page: pages[0],
+                bounds: Rect { x: 40.0, y, width: 90.0, height: 30.0 },
+                options: None,
+                export_value: (family == FormFieldFamily::Radio).then(|| "A".to_string()),
+                purpose: None,
+                format: None,
+                group_id: None,
+                assignment: None,
+                placeholder: None,
+                takes_image,
+                layout: None,
+            },
+            CancelToken::new(),
+        ))
+        .unwrap()
+    };
+    let text = create(FormFieldFamily::Text, "repeat_me", 60.0, None);
+    let photo = create(FormFieldFamily::Pushbutton, "photo", 100.0, Some(true));
+    let signature = create(FormFieldFamily::Signature, "sign_here", 140.0, None);
+    let radio = create(FormFieldFamily::Radio, "choice", 180.0, None);
+    // A field made here names its values by its buttons' on-states.
+    assert!(
+        matches!(radio.detail, FormFieldDetail::Radio { has_values_list: false, .. }),
+        "{radio:?}"
+    );
+    assert!(block_on(form.can_repeat(text.field_ref.clone())).unwrap());
+    assert!(!block_on(form.can_repeat(signature.field_ref.clone())).unwrap());
+    let refused = block_on(form.repeat(
+        signature.field_ref.clone(),
+        FormRepeatOptions { pages: FormRepeatPages::All, repeat_as: None },
+        CancelToken::new(),
+    ))
+    .unwrap_err();
+    assert!(
+        matches!(&refused, ViewerError::Kernel { code: Some(code), .. } if code == "invalid-input"),
+        "{refused:?}"
+    );
+
+    // As boxes onto every page: one more widget on each page but the first.
+    let boxes = block_on(form.repeat(
+        text.field_ref.clone(),
+        FormRepeatOptions { pages: FormRepeatPages::All, repeat_as: Some(FormRepeatAs::Boxes) },
+        CancelToken::new(),
+    ))
+    .unwrap();
+    assert_eq!(boxes.widgets.len(), pages.len() - 1, "{boxes:?}");
+    assert_eq!(boxes.fields.len(), 1, "{boxes:?}");
+    assert_eq!(boxes.fields[0].widgets.len(), pages.len(), "{boxes:?}");
+    assert_eq!(boxes.dropped_json, "[]");
+    let widgets = |field| block_on(form.field(field)).unwrap().unwrap().widgets.len();
+    assert_eq!(widgets(text.field_ref.clone()), pages.len());
+    block_on(history.undo()).unwrap();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while widgets(text.field_ref.clone()) != 1 && std::time::Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert_eq!(widgets(text.field_ref.clone()), 1);
+
+    // An image field as fields onto two pages: a new field on each, no value.
+    let fields = block_on(form.repeat(
+        photo.field_ref.clone(),
+        FormRepeatOptions {
+            pages: FormRepeatPages::Pages { pages: vec![pages[1], pages[2]] },
+            repeat_as: Some(FormRepeatAs::Fields),
+        },
+        CancelToken::new(),
+    ))
+    .unwrap();
+    assert_eq!(fields.fields.len(), 2, "{fields:?}");
+    assert_eq!(fields.widgets.len(), 2, "{fields:?}");
+    for (field, page) in fields.fields.iter().zip([pages[1], pages[2]]) {
+        assert_ne!(field.field_ref, photo.field_ref);
+        assert_eq!(field.widgets[0].page, Some(page), "{field:?}");
+        assert!(
+            matches!(field.detail, FormFieldDetail::Pushbutton { takes_image: true, .. }),
+            "{field:?}"
+        );
+    }
+}

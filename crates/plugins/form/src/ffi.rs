@@ -199,14 +199,19 @@ pub enum FormFieldDetail {
         password: bool,
         comb: bool,
     },
+    /// `has_values_list` when the field names its values in a list (`/Opt`)
+    /// rather than by its buttons' on-states.
     Checkbox {
         checked: bool,
         export_value: String,
+        has_values_list: bool,
     },
+    /// `has_values_list` as for a checkbox.
     Radio {
         value: String,
         radios_in_unison: bool,
         no_toggle_to_off: bool,
+        has_values_list: bool,
     },
     Combobox {
         value: String,
@@ -499,6 +504,8 @@ struct FieldDto {
     #[serde(default)]
     no_toggle_to_off: bool,
     #[serde(default)]
+    has_values_list: bool,
+    #[serde(default)]
     edit: bool,
     #[serde(default)]
     options: Vec<FormChoiceOption>,
@@ -527,11 +534,13 @@ impl FormField {
             FormFieldFamily::Checkbox => FormFieldDetail::Checkbox {
                 checked: dto.checked,
                 export_value: dto.export_value.clone().unwrap_or_default(),
+                has_values_list: dto.has_values_list,
             },
             FormFieldFamily::Radio => FormFieldDetail::Radio {
                 value: text(&dto.value),
                 radios_in_unison: dto.radios_in_unison,
                 no_toggle_to_off: dto.no_toggle_to_off,
+                has_values_list: dto.has_values_list,
             },
             FormFieldFamily::Combobox => FormFieldDetail::Combobox {
                 value: text(&dto.value),
@@ -1521,6 +1530,66 @@ fn duplicate_result(result: &Value) -> Result<FormDuplicateResult, ViewerError> 
     })
 }
 
+/// The pages a repeat goes on (`'all' | PageRef[]`).
+#[derive(Clone, Debug, PartialEq, uniffi::Enum)]
+pub enum FormRepeatPages {
+    /// Every page of the document.
+    All,
+    /// These pages, in this order.
+    Pages { pages: Vec<PageRef> },
+}
+
+/// What each page gets (`FormRepeatAs`): one more widget of the field, or a
+/// new field of its own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum FormRepeatAs {
+    Boxes,
+    Fields,
+}
+
+/// How to repeat a field (`repeat`'s options). With no `repeat_as`, what
+/// the field holds says which (`as` upstream, renamed as no binding may
+/// take it for a member).
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct FormRepeatOptions {
+    pub pages: FormRepeatPages,
+    #[uniffi(default = None)]
+    pub repeat_as: Option<FormRepeatAs>,
+}
+
+impl FormRepeatOptions {
+    fn to_json(&self) -> Value {
+        let pages = match &self.pages {
+            FormRepeatPages::All => json!("all"),
+            FormRepeatPages::Pages { pages } => {
+                Value::Array(pages.iter().map(|p| page_json(*p)).collect())
+            }
+        };
+        let mut options = json!({ "pages": pages });
+        if let Some(as_) = self.repeat_as {
+            options["as"] = json!(match as_ {
+                FormRepeatAs::Boxes => "boxes",
+                FormRepeatAs::Fields => "fields",
+            });
+        }
+        options
+    }
+}
+
+/// What a repeat made (`repeat`'s `{ fields, widgets, dropped }`).
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct FormRepeatResult {
+    /// As boxes, the field as it is now; as fields, the new fields, page by
+    /// page. Empty when no page got anything.
+    pub fields: Vec<FormField>,
+    /// The new widgets, page by page.
+    pub widgets: Vec<AnnotationRef>,
+    /// The new widgets as the engine wrote them, a JSON array in the same order.
+    pub widgets_json: String,
+    /// What was left out, and why, as JSON.
+    pub dropped_json: String,
+}
+
 /// What `import` did (`FormImportResult`).
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct FormImportResult {
@@ -2183,6 +2252,46 @@ impl FormHandle {
             .await?
     }
 
+    /// Show a field at the same place on more pages (`repeat`), as one more
+    /// widget of the field on each page or a new field on each, as one step
+    /// to undo. A page the field already shows on is left alone. Rejects
+    /// `permission-denied` without `doc.forms.modify`, `not-found` for a
+    /// field or page the document lacks, `invalid-input` for a signature
+    /// field or a field on no page.
+    pub async fn repeat(
+        &self,
+        field: FormFieldRef,
+        options: FormRepeatOptions,
+        cancel: Arc<CancelToken>,
+    ) -> Result<FormRepeatResult, ViewerError> {
+        self.cap
+            .call_promise_cancellable(
+                cancel,
+                move |c| {
+                    let reference = field_ref_json(&field);
+                    let c = open(c)?;
+                    let options = options.to_json();
+                    epdf_ffi::signalled(|signal| Ok(c.repeat(reference, options, Some(signal))))
+                },
+                |result| {
+                    duplicate_result(&result).map(|r| FormRepeatResult {
+                        fields: r.fields,
+                        widgets: r.widgets,
+                        widgets_json: r.widgets_json,
+                        dropped_json: r.dropped_json,
+                    })
+                },
+            )
+            .await?
+    }
+
+    /// Whether `repeat` would take this field (`canRepeat`):
+    /// `doc.forms.modify`, and the field shows on a page and is no signature
+    /// field. `false` for a field the form doesn't have.
+    pub async fn can_repeat(&self, field: FormFieldRef) -> Result<bool, ViewerError> {
+        self.cap.call(move |c| Ok(open(c)?.can_repeat(&field_ref_json(&field)))).await
+    }
+
     /// Fix a form other apps read differently. Resolves the repair's result
     /// as JSON (`FormRepairResult`).
     pub async fn repair(
@@ -2674,6 +2783,55 @@ mod tests {
                 error: None,
             }
         );
+    }
+
+    /// A checkbox or radio row says whether the field names its values in a
+    /// list (`hasValuesList`); an older row without it reads `false`.
+    #[test]
+    fn a_toggle_row_reads_has_values_list() {
+        let row = |kind: &str, list: Option<bool>| {
+            let mut row = json!({
+                "ref": { "kind": "objectNumber", "objectNumber": 7 }, "name": "choice",
+                "kind": kind, "origin": "acroform", "readOnly": false, "required": false,
+                "noExport": false, "value": "B", "checked": true, "exportValue": "B",
+            });
+            if let Some(list) = list {
+                row["hasValuesList"] = json!(list);
+            }
+            FormField::from_json(&row).unwrap().detail
+        };
+        assert!(matches!(
+            row("radio", Some(true)),
+            FormFieldDetail::Radio { has_values_list: true, .. }
+        ));
+        assert!(matches!(
+            row("radio", None),
+            FormFieldDetail::Radio { has_values_list: false, .. }
+        ));
+        assert!(matches!(
+            row("checkbox", Some(true)),
+            FormFieldDetail::Checkbox { has_values_list: true, .. }
+        ));
+    }
+
+    /// Repeat options go to the plugin as `{ pages, as? }`.
+    #[test]
+    fn repeat_options_are_written_as_the_plugin_reads_them() {
+        let all = FormRepeatOptions { pages: FormRepeatPages::All, repeat_as: None };
+        assert_eq!(all.to_json(), json!({ "pages": "all" }));
+        let some = FormRepeatOptions {
+            pages: FormRepeatPages::Pages {
+                pages: vec![PageRef { page_object_number: 4 }, PageRef { page_object_number: 9 }],
+            },
+            repeat_as: Some(FormRepeatAs::Fields),
+        };
+        assert_eq!(
+            some.to_json(),
+            json!({ "pages": [{ "kind": "objectNumber", "objectNumber": 4 },
+                { "kind": "objectNumber", "objectNumber": 9 }], "as": "fields" })
+        );
+        let boxes = FormRepeatOptions { repeat_as: Some(FormRepeatAs::Boxes), ..all };
+        assert_eq!(boxes.to_json()["as"], "boxes");
     }
 
     /// `FormSnapshot::from_json` as it decoded a copy of the whole value.
