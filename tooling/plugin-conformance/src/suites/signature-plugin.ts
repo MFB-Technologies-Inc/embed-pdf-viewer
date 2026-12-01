@@ -1970,8 +1970,10 @@ const placementAnswer = (
   n: number,
   box: { x: number; y: number; width: number; height: number },
   name?: string,
+  /** Which write of the case it is: by default the first for annotation 60. */
+  op = n - 59,
 ) =>
-  write(n - 59, [
+  write(op, [
     {
       item: currentCreated(
         materialize(n, {
@@ -2004,8 +2006,8 @@ const placement: ScenarioCase[] = [
       PLACE_DOC({
         responses: [
           markApply(),
-          placementAnswer(60, { x: 75, y: 87.5, width: 50, height: 25 }, 'Logo'),
-          placementAnswer(61, { x: 75, y: 87.5, width: 50, height: 25 }),
+          placementAnswer(60, { x: 75, y: 87.5, width: 50, height: 25 }, 'Logo', 2),
+          placementAnswer(61, { x: 75, y: 87.5, width: 50, height: 25 }, undefined, 3),
         ],
       }),
     ),

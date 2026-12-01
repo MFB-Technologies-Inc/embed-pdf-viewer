@@ -1204,8 +1204,14 @@ const cases: ScenarioCase[] = [
       call('getImageGhost', [pr(1)]),
       hover(310, 300),
       call('getImageGhost', [pr(1)]),
+      // Its own ghost: the stamp tool's is off, and a tool without one reads nothing at a hover.
       call('tools.register', [
-        { id: 'broken', extends: 'stamp', source: { kind: 'bytes', source: null } },
+        {
+          id: 'broken',
+          extends: 'stamp',
+          source: { kind: 'bytes', source: {} },
+          ghost: { opacity: 0.5 },
+        },
       ]),
       tool('broken'),
       hover(300, 300),
