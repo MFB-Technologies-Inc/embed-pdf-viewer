@@ -1962,6 +1962,56 @@ const finishing: ScenarioCase[] = [
     ...UNSNAPSHOTTED,
     steps: [...boot, sig('getMode'), sig('placeMark', MARK, { field: ref(2) })],
   },
+  {
+    name: 'update-settings-mode-and-key',
+    covers:
+      "updateSettings changes the settings while the app runs: 'finish' set over a registered key makes a mark placed in a field a fill that seals nothing; a null key and a null mode read as visual; a per-call key set later reads as sign again; resetSettings goes back to the registered key and no mode.",
+    plugins: FORM_SIG({ signer: CMS_SIGNER }),
+    engine: { documents: { a: docOf() } },
+    ...UNSNAPSHOTTED,
+    steps: [
+      ...boot,
+      sig('getMode'),
+      sig('updateSettings', { mode: 'finish' }),
+      sig('getMode'),
+      sig('canFinish'),
+      sig('placeMark', MARK, { field: ref(2) }),
+      drain,
+      sig('updateSettings', { signingKey: null, mode: null }),
+      sig('getMode'),
+      sig('updateSettings', {
+        signingKey: fn('call.resolve', {
+          resolves: { kind: 'cms', sign: fn('call.sign', { resolves: cmsArg('rsaCades') }) },
+        }),
+      }),
+      sig('getMode'),
+      sig('resetSettings'),
+      sig('getMode'),
+    ],
+  },
+  {
+    name: 'update-settings-announces',
+    covers:
+      'updateSettings with no key registered: onSettingsChanged hears the settings and the keys that changed, getSettings and the gates read the new values, an empty change and a change to the same value announce nothing, and resetSettings announces the way back.',
+    plugins: FORM_SIG(),
+    engine: { documents: { a: docOf() } },
+    ...UNSNAPSHOTTED,
+    steps: [
+      ...boot,
+      sig('onSettingsChanged', fn('settingsChanged')),
+      sig('getSettings'),
+      sig('canCertify'),
+      sig('updateSettings', { mode: 'ask', allowCertify: true, documentTimestamp: true }),
+      sig('getSettings'),
+      sig('getMode'),
+      sig('canCertify'),
+      sig('updateSettings', {}),
+      sig('updateSettings', { mode: 'ask' }),
+      sig('resetSettings'),
+      sig('getSettings'),
+      sig('getMode'),
+    ],
+  },
 ];
 
 // ── the destination rule ──────────────────────────────────────────────────────

@@ -348,6 +348,37 @@ fn config_of(spec: &Value, h: &Harness) -> Result<SignatureConfig, Error> {
     })
 }
 
+/// `updateSettings(changes)`'s argument: only the settings it names, each
+/// `null` for none. A key is a per-call key ([`call_key`]), `trust` a port
+/// whose `anchors` is a `$fn`, and an authority or a revocation source is
+/// read as the registration reads one. The plain settings read as
+/// [`config_of`] reads them.
+fn changes_of(value: Option<&Value>, h: &Harness) -> Result<SignatureConfig, Error> {
+    let Some(changes) = present(value) else { return Ok(SignatureConfig::default()) };
+    let member = |name: &str| defined(changes.get(name));
+    let nullable = |name: &str| member(name).map(|v| (!v.is_null()).then_some(v));
+    Ok(SignatureConfig {
+        signing_key: nullable("signingKey")
+            .map(|k| k.map(|k| call_key(&k, h)).transpose())
+            .transpose()?,
+        mode: member("mode").map(|m| m.as_str().and_then(SignatureMode::from_name)),
+        timestamp_authority: nullable("timestampAuthority")
+            .map(|a| a.map(|a| timestamp_authority_of(&a, h)).transpose())
+            .transpose()?,
+        revocation: nullable("revocation")
+            .map(|r| r.map(|r| revocation_source_of(&r, h)).transpose())
+            .transpose()?,
+        document_timestamp: changes.get("documentTimestamp").and_then(Value::as_bool),
+        trust: nullable("trust").map(|t| {
+            t.map(|t| {
+                let anchors = h.callback(t.get("anchors").unwrap_or(&Value::Null));
+                Rc::new(ScriptedTrust(anchors)) as Rc<dyn TrustPort>
+            })
+        }),
+        allow_certify: changes.get("allowCertify").and_then(Value::as_bool),
+    })
+}
+
 // ── arguments ─────────────────────────────────────────────────────────────────
 
 fn mark_of(value: Option<&Value>) -> Option<Mark> {
@@ -473,6 +504,10 @@ fn call_signature(
     let field = || arg(0).cloned().unwrap_or_else(undefined);
     Ok(match method {
         "getSettings" => Outcome::Text(cap.0.printed.settings.get_or_print(&cap.settings_json())),
+        "updateSettings" => {
+            cap.update_settings(&changes_of(arg(0), h)?);
+            Outcome::undefined()
+        }
         "resetSettings" => {
             cap.reset_settings();
             Outcome::undefined()
@@ -549,7 +584,7 @@ fn call_signature(
         "onSettingsChanged" => {
             let callback = h.callback(arg(0).unwrap_or(&Value::Null));
             let off = cap.on_settings_changed_json(move |settings, changed| {
-                match callback.call(vec![json!({ "settings": settings, "changed": changed })]) {
+                match callback.call(vec![json!({ "settings": settings, "changedKeys": changed })]) {
                     Answer::Throws(error) => Err(error),
                     _ => Ok(()),
                 }
