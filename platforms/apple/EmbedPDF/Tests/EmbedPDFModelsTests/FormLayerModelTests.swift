@@ -426,22 +426,14 @@ struct FormLayerModelTests {
     let fields = try await opened.form.fields()
     let skipped = try #require(Self.fillable(after: "billing.name", in: fields))
     _ = try await opened.form.update(skipped.fieldRef, FormFieldPatch(readOnly: true))
-    let next = try #require(Self.fillable(after: "billing.name", in: try await opened.form.fields()))
+    // Only a text box takes the cursor here.
+    let next = try #require(Self.textField(after: "billing.name", in: try await opened.form.fields()))
     #expect(next.fieldRef != skipped.fieldRef)
     await opened.model.load(opened.page0)
     let disabled = opened.model.items(on: opened.page0).filter { $0.fieldRef == skipped.fieldRef }
     #expect(!disabled.isEmpty && disabled.allSatisfy(\.disabled))
     let targets = opened.model.focusTargets
     #expect(disabled.allSatisfy { $0.annotationRef.map { !targets.contains($0) } ?? true })
-    // A button, a signature and an image box take no cursor either.
-    let others = opened.model.items(on: opened.page0).filter {
-      switch $0.control {
-      case .button, .signature, .image: true
-      default: false
-      }
-    }
-    #expect(!others.isEmpty)
-    #expect(others.allSatisfy { $0.annotationRef.map { !targets.contains($0) } ?? true })
     _ = try await focusName(in: opened)
     try await expectObserved({ focusedItem(in: opened)?.fieldRef }, equals: next.fieldRef) {
       #expect(await opened.model.focusNext(backward: false))
@@ -497,6 +489,51 @@ struct FormLayerModelTests {
       _ = try await opened.form.setValue(.checked(checked: false), for: subscribe.fieldRef)
     }
     expectNoDifference(focusedItem(in: opened)?.fieldRef, next.fieldRef)
+    try await opened.viewer.destroy()
+  }
+
+
+  /// The field after `name` in `fields` whose box holds an editor: a text
+  /// field the user may fill in.
+  static func textField(after name: String, in fields: [FormField]) -> FormField? {
+    guard let at = fields.firstIndex(where: { $0.name == name }) else { return nil }
+    return fields[(at + 1)...].first { $0.family == .text && !$0.readOnly }
+  }
+
+  /// Only a text box's editor takes the cursor on a touch screen: Next from
+  /// `notes` passes over the checkbox, the radios and the choice boxes.
+  @Test
+  func focusNextSkipsTogglesAndChoices() async throws {
+    let opened = try await opened()
+    await opened.model.load(opened.page0)
+    let fields = try await opened.form.fields()
+    let next = try #require(Self.textField(after: "notes", in: fields))
+    let skipped = try #require(Self.fillable(after: "notes", in: fields))
+    #expect(skipped.family != .text)
+    let notes = try await item("notes", in: opened)
+    try await expectObserved({ opened.model.focusedWidget }, equals: notes.annotationRef) {
+      #expect(await opened.model.focus(notes))
+    }
+    await opened.model.controlFocused(notes)
+    try await expectObserved({ focusedItem(in: opened)?.fieldRef }, equals: next.fieldRef) {
+      #expect(await opened.model.focusNext(backward: false))
+    }
+    try await opened.viewer.destroy()
+  }
+
+  /// A toggle's, a choice's, a button's and a signature box's target is
+  /// lent, and declines the cursor.
+  @Test
+  func aBoxWithNoEditorDeclinesTheCursor() async throws {
+    let opened = try await opened()
+    await opened.model.load(opened.page0)
+    for name in ["subscribe", "country", "languages", "submit", "signature"] {
+      let box = try await item(name, in: opened)
+      #expect(box.annotationRef.map(opened.model.focusTargets.contains) == true, "\(name) lent no target")
+      #expect(!(await opened.model.focus(box)), "\(name) took the cursor")
+      #expect(!(try await opened.form.focus(box.fieldRef)), "\(name) took the cursor")
+    }
+    expectNoDifference(opened.model.focusedWidget, nil)
     try await opened.viewer.destroy()
   }
 }

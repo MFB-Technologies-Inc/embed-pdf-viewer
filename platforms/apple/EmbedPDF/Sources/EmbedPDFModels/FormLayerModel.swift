@@ -23,11 +23,16 @@ import Observation
 /// is by then: the mode keeps new input out, not text already typed. A
 /// commit that fails puts its text back as the widget's draft.
 ///
-/// The model lends the form a cursor target for each loaded widget whose
-/// box takes input (not `disabled`; a text, choice or toggle control), so
+/// The model lends the form a cursor target for each loaded widget that
+/// isn't `disabled`, so
 /// ``focus(_:)`` and ``focusNext(backward:)`` move the cursor: the form asks
-/// the target, and the model publishes the widget as ``focusedWidget``. A
-/// box takes the cursor only while ``mode`` is `.fill`. A page's targets go
+/// the target, and the model publishes the widget as ``focusedWidget``. Only
+/// a text box takes the cursor, and only while ``mode`` is `.fill`: every
+/// other box's target (a toggle, a choice, a button, a signature or image
+/// box) declines it, so focus, Tab and ``focusNext(backward:)`` pass over
+/// them. On a touch screen only a text box's editor holds the keyboard; any
+/// other box taking the cursor would close the keyboard with nothing shown
+/// where the cursor went. A page's targets go
 /// with its ``unload(_:)``, and every target goes when ``start()`` returns.
 /// The view tells the form where the cursor is with ``controlFocused(_:)``
 /// and ``controlBlurred(_:)``, so the next move starts from there.
@@ -237,20 +242,19 @@ public final class FormLayerModel {
     do { try await form.notifyWidgetEvent(item.fieldRef, widget: widget, event: event) } catch {}
   }
 
-  /// Whether the cursor can go into `item`'s box: a text, choice or toggle
-  /// that isn't disabled. A button, a signature box and an image box take
-  /// taps only.
-  private static func takesCursor(_ item: FormFillItem) -> Bool {
-    guard !item.disabled, item.annotationRef != nil else { return false }
-    switch item.control {
-    case .text, .choice, .toggle: return true
-    case .button, .signature, .image: return false
-    }
+  /// Whether `item`'s box gets a target: any box that isn't disabled. The
+  /// form stops at every field the user may fill in, buttons and signature
+  /// boxes too, and a stop with no target lent waits for a control to come
+  /// (or, with no stage, ends the move). Only a text box's target takes the
+  /// cursor (``publishCursorBoxes(_:)``); the others decline, so the form
+  /// passes over them.
+  private static func lendsTarget(_ item: FormFillItem) -> Bool {
+    !item.disabled && item.annotationRef != nil
   }
 
-  /// The widgets on loaded pages whose box takes the cursor.
+  /// The widgets on loaded pages whose box gets a target.
   private var wantedTargets: Set<AnnotationRef> {
-    Set(itemsByPage.values.joined().filter(Self.takesCursor).compactMap(\.annotationRef))
+    Set(itemsByPage.values.joined().filter(Self.lendsTarget).compactMap(\.annotationRef))
   }
 
   /// Lends a target for each loaded widget whose box takes the cursor, and
@@ -295,8 +299,16 @@ public final class FormLayerModel {
     targets = [:]
   }
 
+  /// Publishes the boxes that take the cursor now: the text boxes among
+  /// the lent targets, while the fields take input.
   private func publishCursorBoxes(_ wanted: Set<AnnotationRef>? = nil) {
-    cursorBoxes.set(mode == .fill ? wanted ?? wantedTargets : [])
+    guard mode == .fill else { return cursorBoxes.set([]) }
+    let wanted = wanted ?? wantedTargets
+    let textBoxes = itemsByPage.values.joined().compactMap { item -> AnnotationRef? in
+      guard case .text = item.control, let widget = item.annotationRef, wanted.contains(widget) else { return nil }
+      return widget
+    }
+    cursorBoxes.set(Set(textBoxes))
   }
 
   /// The form moved the cursor into `widget`'s box.
@@ -438,7 +450,7 @@ public final class FormLayerModel {
 }
 
 /// The widgets whose box takes the cursor now, as the form's kernel thread
-/// reads them.
+/// reads them: text boxes only.
 private final class CursorBoxes: @unchecked Sendable {
   private let lock = NSLock()
   private var widgets: Set<AnnotationRef> = []
@@ -464,8 +476,9 @@ private final class BoxTarget: FormFocusTarget {
 
   func takesCursor() -> Bool { boxes.contains(widget) }
 
-  /// Takes the cursor when the box takes input now. `true` before the view
-  /// has moved it: the view does that once the main actor runs the request.
+  /// Takes the cursor when the box is a text box that takes input now; a
+  /// toggle, a choice, a button or a signature or image box declines it. `true` before the view has moved it:
+  /// the view does that once the main actor runs the request.
   /// `select` is not followed; a text box's editor opens with its cursor
   /// at the end.
   func focus(select: Bool) -> Bool {

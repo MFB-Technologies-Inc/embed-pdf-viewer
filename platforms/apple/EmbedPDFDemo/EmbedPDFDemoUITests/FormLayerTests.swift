@@ -54,7 +54,9 @@ final class FormLayerTests: XCTestCase {
   }
 
   /// The keyboard toolbar's Next moves the cursor from "Your full name" to
-  /// the field after it in the document's order, the multiline `notes`.
+  /// the field after it in the document's order, the multiline `notes`, and
+  /// from there past the checkbox, the radios, the choice boxes and the
+  /// button to the next text box, `quantity`.
   @MainActor
   func testNextMovesTheCursorToTheNextField() throws {
     let app = launched()
@@ -65,14 +67,24 @@ final class FormLayerTests: XCTestCase {
     XCTAssertTrue(editor.waitForExistence(timeout: 10))
     waitUntil("the name's editor has the keyboard") { editor.hasKeyboardFocus }
     app.buttons["Next"].tap()
-    // A multiline editor is a text view; a single-line one a text field.
-    let notes = app.descendants(matching: .any).matching(
-      NSPredicate(format: "label == %@ AND (elementType == %d OR elementType == %d)", "notes",
-                  XCUIElement.ElementType.textView.rawValue, XCUIElement.ElementType.textField.rawValue)
-    ).firstMatch
+    let notes = openEditor(labelled: "notes", in: app)
     XCTAssertTrue(notes.waitForExistence(timeout: 10), "the next field's editor never opened")
     waitUntil("the next field's editor has the keyboard") { notes.hasKeyboardFocus }
     XCTAssertFalse(app.textFields["Your full name"].exists, "the name's editor stayed open")
+
+    app.buttons["Next"].tap()
+    let quantity = openEditor(labelled: "quantity", in: app)
+    XCTAssertTrue(quantity.waitForExistence(timeout: 10), "Next from notes never reached quantity")
+    waitUntil("quantity's editor has the keyboard") { quantity.hasKeyboardFocus }
+  }
+
+  /// A text box's open editor: a text view when multiline, else a text field.
+  private func openEditor(labelled label: String, in app: XCUIApplication) -> XCUIElement {
+    app.descendants(matching: .any).matching(
+      NSPredicate(
+        format: "label == %@ AND (elementType == %d OR elementType == %d)", label,
+        XCUIElement.ElementType.textView.rawValue, XCUIElement.ElementType.textField.rawValue)
+    ).firstMatch
   }
 
   @MainActor
