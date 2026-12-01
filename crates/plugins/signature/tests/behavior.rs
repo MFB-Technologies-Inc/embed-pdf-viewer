@@ -353,6 +353,84 @@ fn a_signal_that_fires_before_the_seal_leaves_nothing_signed() {
     assert!(rig.logged(from).is_empty());
 }
 
+/// `engine` with its `signatures.prepare` answer held until `label` settles.
+fn with_prepare_deferred(mut engine: Value, label: &str) -> Value {
+    for response in engine["documents"]["a"]["responses"].as_array_mut().expect("responses") {
+        if response["path"] == "signatures.prepare" {
+            response["defer"] = json!(label);
+        }
+    }
+    engine
+}
+
+#[test]
+fn a_signal_that_fires_while_the_engine_prepares_stops_before_the_key_signs() {
+    // #1187: once the engine has prepared, `afterPrepare` looks at the
+    // signal first (`write/sign.ts`); a signing cancelled while it was
+    // prepared is given up there, and the key is never asked to sign.
+    let signed = Rc::new(std::cell::Cell::new(false));
+    let saw = signed.clone();
+    let config = SignatureConfig {
+        signing_key: Some(Some(cms_key(move || saw.set(true)))),
+        ..Default::default()
+    };
+    let rig = Rig::open(config, with_prepare_deferred(engine_of("sign-one-shot"), "prep"));
+    let signal = AbortSignal::new();
+    let from = rig.mark();
+    let options = OperationOptions { signal: Some(signal.clone()) };
+    let signing = rig.signature.sign(SignFieldInput::new(field(2), mark()), options);
+    rt::run_until_stalled();
+    assert!(rig.logged(from).contains(&"signatures.prepare".to_string()));
+    signal.abort(Error::new("stop"));
+    let prepared = case("sign-one-shot")["engine"]["documents"]["a"]["responses"]
+        .as_array()
+        .expect("responses")
+        .iter()
+        .find(|r| r["path"] == "signatures.prepare")
+        .expect("a prepare answer")["value"]
+        .clone();
+    assert!(rig.fake.settle("prep", Ok(prepared)));
+    let error = failure(&signing);
+    assert!(error.is_plugin_error(Some(code::OPERATION_CANCELLED)), "{error:?}");
+    let calls = rig.logged(from);
+    assert!(calls.contains(&"signatures.cancel".to_string()), "given up: {calls:?}");
+    assert!(!calls.contains(&"signatures.complete".to_string()), "nothing sealed: {calls:?}");
+    assert!(!signed.get(), "the key signs nothing");
+    assert!(!rig.signature.is_busy());
+}
+
+#[test]
+fn a_fill_cancelled_while_its_mark_is_read_stages_nothing() {
+    // #1187: `setAppearance` asks the signal once the mark's bytes are read,
+    // before it stages the change (`write/fill.ts`).
+    let rig = Rig::open(SignatureConfig::default(), engine_of("the-sign-here-target"));
+    let signal = AbortSignal::new();
+    let from = rig.mark();
+    let options = OperationOptions { signal: Some(signal.clone()) };
+    let filling = rig.signature.fill_field(field(2), mark(), options);
+    signal.abort(Error::new("stop"));
+    let error = failure(&filling);
+    assert!(error.is_plugin_error(Some(code::OPERATION_CANCELLED)), "{error:?}");
+    assert_eq!(error.message, "cancelled");
+    assert!(!rig.logged(from).contains(&"apply".to_string()), "nothing staged");
+    assert!(!rig.signature.is_busy());
+}
+
+#[test]
+fn finish_with_a_signal_that_already_fired_leaves_everything_as_it_was() {
+    let config =
+        SignatureConfig { signing_key: Some(Some(cms_key(|| {}))), ..Default::default() };
+    let rig = Rig::open(config, engine_of("sign-one-shot"));
+    let signal = AbortSignal::new();
+    signal.abort(Error::new("stop"));
+    let from = rig.mark();
+    let options = SignatureFinishOptions { signal: Some(signal), ..Default::default() };
+    let error = failure(&rig.signature.finish(options));
+    assert!(error.is_plugin_error(Some(code::OPERATION_CANCELLED)), "{error:?}");
+    assert!(rig.logged(from).is_empty());
+    assert!(!rig.signature.is_busy());
+}
+
 fn prepared_event(signing_id: &str) -> Value {
     json!({
         "type": "signatures.prepared",
