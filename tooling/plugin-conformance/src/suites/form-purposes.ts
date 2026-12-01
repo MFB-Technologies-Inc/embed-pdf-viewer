@@ -32,6 +32,7 @@ import {
   ix,
   tool,
   sample,
+  settle,
   LOCAL,
 } from './form-live-fixtures';
 import { PNG } from './annotation-live-fixtures';
@@ -241,7 +242,148 @@ const IMAGES = snapshot(
 const placedAnswer = (field: FormField, rect: typeof BOX, over: Record<string, unknown> = {}) =>
   apply(fieldAnswer('forms.create', 1, field, [row(10002, field.ref, 1, rect, over)]));
 
+// ── the signing lens (#1187, CU-C6a) ─────────────────────────────────────────
+
+const valued = (field: FormField, value: string): FormField =>
+  ({ ...field, value, valueEntry: { kind: 'scalar', value } }) as FormField;
+/** An `apply` for one value, answered when `label` settles. */
+const deferred = (answer: { value: unknown; events: unknown }, label: string): ResponseSpec =>
+  ({ path: 'apply', times: 1, defer: label, events: answer.events }) as ResponseSpec;
+const refusedWrite = (): ResponseSpec => ({
+  path: 'apply',
+  times: 1,
+  error: { name: 'EngineError', message: 'intended refusal', code: 'Refused' },
+});
+const download: Step = { op: 'call', target: 'documents', method: 'download', args: ['a'] };
+
+const SD_US = text(1, 'sd_us', '', {
+  purpose: 'date-signed',
+  format: { kind: 'date', pattern: 'mm/dd/yyyy' },
+});
+const SD_ISO = text(2, 'sd_iso', '1970-01-01', { purpose: 'date-signed' });
+const SD_ANYONE = text(3, 'sd_anyone', '', { purpose: 'date-signed', assignment: ANYONE });
+const SD_GROUP = text(4, 'sd_group', '', { purpose: 'date-signed', groupId: 'seller' });
+const SD_BOX = checkbox(5, 'sd_box', false, { purpose: 'date-signed' });
+const SD_NAME = text(6, 'sd_name', '', { purpose: 'name' });
+const SD_OLD = text(7, 'sd_old', '12/31/1969', {
+  purpose: 'date-signed',
+  format: { kind: 'date', pattern: 'mm/dd/yyyy' },
+});
+const SIGNING_DAY = snapshot(
+  [SD_US, SD_ISO, SD_ANYONE, SD_GROUP, SD_BOX, SD_NAME, SD_OLD],
+  [SD_US, SD_ISO, SD_ANYONE, SD_GROUP, SD_BOX, SD_NAME, SD_OLD].map((field, index) =>
+    row(101 + index, field.ref, 1, at(20 + index * 40)),
+  ),
+);
+const SIGNING_SECURITY = {
+  security: {
+    allows: ['doc.forms.read', 'doc.forms.fill', 'doc.forms.modify'],
+    allowsField: { fill: true },
+    identity: IDENTITY,
+  },
+};
+
 const cases: ScenarioCase[] = [
+  scenario(
+    'set-signing-date-writes-today-into-the-own-date-fields',
+    "setSigningDate (#1187) writes today's date into the session's own date-signed fields whatever they hold, in each field's own date pattern else ISO's, as one change: an empty one and one that holds another day. One that holds today's date already is skipped as filled, one anyone fills in as for-anyone; a field of a group the session may fill in is written too; another kind of field and another purpose are left out. A second call the same day writes nothing.",
+    [
+      call('onValueChanged', [fnSpec('valueChanged')]),
+      call('setSigningDate'),
+      call('setSigningDate'),
+    ],
+    SIGNING_DAY,
+    [
+      apply(
+        valuesAnswer(1, [
+          valued(SD_US, '01/01/1970'),
+          valued(SD_GROUP, '1970-01-01'),
+          valued(SD_OLD, '01/01/1970'),
+        ]),
+      ),
+    ],
+    SIGNING_SECURITY,
+  ),
+  scenario(
+    'set-signing-date-reports-a-refused-write',
+    'A write of the day of signing the engine refuses is in failed, each field with the error, and nothing is written.',
+    [call('setSigningDate')],
+    SIGNING_DAY,
+    [refusedWrite()],
+    SIGNING_SECURITY,
+  ),
+  scenario(
+    'set-signing-date-without-a-date-field-writes-nothing',
+    'A form with no field for the day of signing has nothing to write: nothing is applied, skipped or failed, and the engine is not asked.',
+    [call('setSigningDate')],
+    snapshot([SD_NAME], [row(106, SD_NAME.ref, 1, at(20))]),
+    [],
+    SIGNING_SECURITY,
+  ),
+  withPlugins(
+    scenario(
+      'validate-confirmed-checks-the-form-the-engine-holds',
+      'validateConfirmed (#1187) reads the form from the engine for the check, with none of the pending changes in it: a required field filled by a write still on its way is missing there, and a value its own date rule refuses is invalid. It answers the snapshot it read; validateValues checks the form as it shows once the write is answered.',
+      [
+        call('setValue', [ref(3), { value: 'now' }]),
+        call('validateConfirmed'),
+        settle('fill', valuesAnswer(1, [valued(MUST, 'now')]).value),
+        call('validateValues'),
+      ],
+      DATES,
+      [deferred(valuesAnswer(1, [valued(MUST, 'now')]), 'fill')],
+    ),
+    SCRIPTS_ON_FORM_ONLY,
+  ),
+  withPlugins(
+    scenario(
+      'drafts-are-written-for-a-signing',
+      "commitDraftTexts (#1187) writes every field's typed text: text the form takes leaves, text its own rules refuse stays and is told each time, and is asked again while its box may hold the cursor. Once its box was left (commitDraftText) the refusal is told without a write, until its field takes another value, which drops it. A discarded draft is nothing to write. A write that fails keeps a draft whose box may hold the cursor, to be written again, and drops one whose box was left. Who asks while a write is on its way shares it. A download asks about each draft once and leaves a refused one.",
+      [
+        call('onValidationRejected', [fnSpec('validationRejected')]),
+        call('draftText', [ref(1), '13/45/2020']),
+        call('draftText', [ref(4), 'better']),
+        call('commitDraftTexts'),
+        call('commitDraftTexts'),
+        call('commitDraftText', [ref(1)]),
+        call('commitDraftTexts'),
+        call('setValue', [ref(1), { value: '1/2/2020' }]),
+        call('commitDraftTexts'),
+        call('draftText', [ref(1), 'x']),
+        call('discardDraftText', [ref(1)]),
+        call('commitDraftText', [ref(1)]),
+        call('draftText', [ref(4), 'w1']),
+        call('commitDraftTexts'),
+        call('commitDraftTexts'),
+        call('draftText', [ref(4), 'w2']),
+        call('commitDraftText', [ref(4)]),
+        call('commitDraftTexts'),
+        call('draftText', [ref(4), 'w3']),
+        call('commitDraftTexts'),
+        call('commitDraftText', [ref(4)]),
+        call('commitDraftTexts'),
+        settle('shared', valuesAnswer(6, [valued(OTHER, 'w3')]).value),
+        call('draftText', [ref(1), '99/99/2020']),
+        call('commitDraftTexts'),
+        call('draftText', [ref(4), 'w4']),
+        download,
+        call('getValue', [ref(4)]),
+        call('commitDraftTexts'),
+      ],
+      DATES,
+      [
+        apply(valuesAnswer(1, [valued(OTHER, 'better')])),
+        apply(valuesAnswer(2, [valued(DAY, '1/2/2020')])),
+        refusedWrite(),
+        apply(valuesAnswer(4, [valued(OTHER, 'w1')])),
+        refusedWrite(),
+        deferred(valuesAnswer(6, [valued(OTHER, 'w3')]), 'shared'),
+        apply(valuesAnswer(7, [valued(OTHER, 'w4')])),
+        { path: 'download', value: { $bytes: 'JVBERi0xLjcKJSVFT0YK' } },
+      ],
+    ),
+    SCRIPTS_ON_FORM_ONLY,
+  ),
   scenario(
     'the-design-assignment-names-who-placed-fields-are-for',
     'getDesignAssignment starts nobody; setDesignAssignment takes a group, anyone with the right to set every group, or nobody, firing onDesignGroupChanged with the group id and the assignment; getDesignGroup reads null for anyone; canAssign asks the engine and says no to a misspelt kind; setDesignAssignment refuses what is no assignment.',

@@ -16,6 +16,7 @@ import {
   combobox,
   listbox,
   signature,
+  pushbutton,
   row,
   placed,
   ref,
@@ -210,7 +211,100 @@ const PICKED_COPY = row(10003, PICK.ref, 1, { ...BOX, x: 300, y: BOX.y + 40 }, {
 });
 const ORPHAN = row(111, null, 1, { ...BOX, x: 500 });
 const CHOICE = combobox(14, 'choice_list', '', { widgets: [placed(114)] });
+// ── repeat (#1190, CU-C6a) ────────────────────────────────────────────────────
+
+const R_NAME = text(20, 'r_name', 'Ann');
+const R_SIG = signature(21, 'r_sig');
+const R_PHOTO = pushbutton(22, 'r_photo', { takesImage: true });
+const R_NOWHERE = text(23, 'r_nowhere', '', {}, []);
+const R_FORM = snapshot(
+  [R_NAME, R_SIG, R_PHOTO, R_NOWHERE],
+  [
+    row(120, R_NAME.ref, 1, BOX),
+    row(121, R_SIG.ref, 1, BOX, { fieldKind: 'signature' }),
+    row(122, R_PHOTO.ref, 1, BOX, { fieldKind: 'pushbutton' }),
+  ],
+);
+const R_ON_2 = row(10001, R_NAME.ref, 2, BOX);
+const R_NAME_GROWN = { ...R_NAME, widgets: [...R_NAME.widgets, placed(10001, 2)] } as FormField;
+const R_PHOTO_2 = {
+  ...pushbutton(10002, 'r_photo_2', { takesImage: true }),
+  widgets: [placed(10003, 2)],
+} as FormField;
+const R_NAME_2 = text(10004, 'r_name_2', '', {}, [placed(10005, 2)]);
+/** What the engine answers for a `forms.repeat`: the one item, and a fact per field it touched. */
+const repeatAnswer = (
+  n: number,
+  fields: FormField[],
+  widgets: WidgetAnnotation[],
+  type: 'forms.widgetAdded' | 'forms.created',
+) => {
+  const meta = mutationMeta(n, fields, widgets);
+  const events = fields.map(
+    (field, index): DocumentEvent =>
+      ({
+        type,
+        field,
+        widgets: widgets.filter((w) =>
+          field.widgets.some(
+            (own) => w.ref.kind === 'objectNumber' && own.objectNumber === w.ref.objectNumber,
+          ),
+        ),
+        meta,
+        origin: { ...LOCAL, transaction: { id: meta.opId, index, count: fields.length } },
+      }) as DocumentEvent,
+  );
+  return {
+    value: { items: [{ type: 'forms.repeat', fields, widgets, dropped: [], meta }], meta },
+    events,
+  };
+};
+
 const cases: ScenarioCase[] = [
+  scenario(
+    'repeat-a-field-on-more-pages',
+    "repeat (#1190) asks the engine's rule first and stages one forms.repeat op, whatever the number of pages: a text field on every page as boxes, an image field as a new field per page by default, a list of pages by index and by ref. A page the field shows on gets nothing, and with no page to go on nothing is staged. canRepeat is true for a field on a page, false for a signature field, a field on no page and one the form lacks. pages that is no list, an as that is neither boxes nor fields, a page the document lacks, a field the form lacks and a signature field each reject before anything is staged; no options at all is a TypeError.",
+    [
+      call('onFieldUpdated', [fnSpec('fieldUpdated')]),
+      call('canRepeat', [ref(20)]),
+      call('canRepeat', [ref(21)]),
+      call('canRepeat', [ref(23)]),
+      call('canRepeat', [ref(99)]),
+      call('repeat', [ref(20), { pages: 'all' }]),
+      call('getWidgets', [ref(20)]),
+      call('repeat', [ref(20), { pages: [0, pr(2)] }]),
+      call('repeat', [ref(22), { pages: [pr(2)] }]),
+      call('repeat', [ref(20), { pages: [1], as: 'fields' }]),
+      call('repeat', [ref(20), { pages: 'some' }]),
+      call('repeat', [ref(20), { pages: 'all', as: 'copies' }]),
+      call('repeat', [ref(20), { pages: [pr(9)] }]),
+      call('repeat', [ref(99), { pages: 'all' }]),
+      call('repeat', [ref(21), { pages: 'all' }]),
+      call('repeat', [ref(20)]),
+      call('list'),
+    ],
+    R_FORM,
+    [
+      apply(repeatAnswer(1, [R_NAME_GROWN], [R_ON_2], 'forms.widgetAdded')),
+      apply(
+        repeatAnswer(
+          2,
+          [R_PHOTO_2],
+          [row(10003, R_PHOTO_2.ref, 2, BOX, { fieldKind: 'pushbutton' })],
+          'forms.created',
+        ),
+      ),
+      apply(repeatAnswer(3, [R_NAME_2], [row(10005, R_NAME_2.ref, 2, BOX)], 'forms.created')),
+    ],
+  ),
+  scenario(
+    'repeat-needs-form-design',
+    'Without doc.forms.modify canRepeat is false and repeat rejects permission-denied, before anything is read or staged.',
+    [call('canRepeat', [ref(20)]), call('repeat', [ref(20), { pages: 'all' }])],
+    R_FORM,
+    [],
+    { security: { allows: ['doc.forms.read', 'doc.forms.fill'] } },
+  ),
   scenario(
     'init-without-annotation',
     'Current connect registers fill/edit and all seven palette tools on the actual interaction hub.',
