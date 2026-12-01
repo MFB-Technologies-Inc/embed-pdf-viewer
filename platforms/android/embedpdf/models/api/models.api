@@ -44,6 +44,44 @@ public final class com/embedpdf/models/BitmapPoolKt {
 	public static final fun toBitmap (Lcom/embedpdf/PageImage;Lcom/embedpdf/models/BitmapPool;)Landroid/graphics/Bitmap;
 }
 
+public final class com/embedpdf/models/FormLayerModel {
+	public fun <init> (Lcom/embedpdf/FormCapability;Lcom/embedpdf/SignatureCapability;Lkotlinx/coroutines/CoroutineScope;)V
+	public final fun commitText (Ljava/lang/String;Luniffi/epdf_plugin_form/FormFillItem;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun committedText (Luniffi/epdf_plugin_form/FormFillItem;)Ljava/lang/String;
+	public final fun draft (Luniffi/epdf_plugin_form/FormFillItem;)Ljava/lang/String;
+	public final fun focus (Luniffi/epdf_plugin_form/FormFillItem;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun focusNext (ZLkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun getCommittedTexts ()Lkotlinx/coroutines/flow/StateFlow;
+	public final fun getDrafts ()Lkotlinx/coroutines/flow/StateFlow;
+	public final fun getError ()Lkotlinx/coroutines/flow/StateFlow;
+	public final fun getFocusedWidget ()Lkotlinx/coroutines/flow/StateFlow;
+	public final fun getLastRejection ()Lkotlinx/coroutines/flow/StateFlow;
+	public final fun getMode ()Lkotlinx/coroutines/flow/StateFlow;
+	public final fun getSettings ()Lkotlinx/coroutines/flow/StateFlow;
+	public final fun items (Luniffi/epdf_ffi/PageRef;)Lkotlinx/coroutines/flow/StateFlow;
+	public final fun load (Luniffi/epdf_ffi/PageRef;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun pageRendered (Luniffi/epdf_ffi/PageRef;)V
+	public final fun press (Luniffi/epdf_plugin_form/FormFillItem;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun select (Ljava/util/List;Luniffi/epdf_plugin_form/FormFillItem;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun setDraft (Ljava/lang/String;Luniffi/epdf_plugin_form/FormFillItem;)V
+	public final fun start ()Lkotlinx/coroutines/Job;
+	public final fun unload (Luniffi/epdf_ffi/PageRef;)V
+}
+
+public final class com/embedpdf/models/FormWidgetKey {
+	public synthetic fun <init> (Luniffi/epdf_ffi/FormFieldRef;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Luniffi/epdf_plugin_form/FormFillItem;)V
+	public final fun component1 ()Luniffi/epdf_ffi/FormFieldRef;
+	public final fun component2-pVg5ArA ()I
+	public final fun copy-Qn1smSk (Luniffi/epdf_ffi/FormFieldRef;I)Lcom/embedpdf/models/FormWidgetKey;
+	public static synthetic fun copy-Qn1smSk$default (Lcom/embedpdf/models/FormWidgetKey;Luniffi/epdf_ffi/FormFieldRef;IILjava/lang/Object;)Lcom/embedpdf/models/FormWidgetKey;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getAnnotObjectNumber-pVg5ArA ()I
+	public final fun getFieldRef ()Luniffi/epdf_ffi/FormFieldRef;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
 public final class com/embedpdf/models/HistoryModel {
 	public fun <init> (Lcom/embedpdf/PdfViewer;Lcom/embedpdf/HistoryCapability;Lcom/embedpdf/I18nCapability;Lcom/embedpdf/models/HistoryStrings;)V
 	public synthetic fun <init> (Lcom/embedpdf/PdfViewer;Lcom/embedpdf/HistoryCapability;Lcom/embedpdf/I18nCapability;Lcom/embedpdf/models/HistoryStrings;ILkotlin/jvm/internal/DefaultConstructorMarker;)V

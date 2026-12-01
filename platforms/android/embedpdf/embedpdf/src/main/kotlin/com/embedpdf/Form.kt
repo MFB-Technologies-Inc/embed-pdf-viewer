@@ -180,7 +180,11 @@ public typealias FormWidgetEvent = uniffi.epdf_plugin_form.FormWidgetEvent
  */
 public class FormCapability internal constructor(
     private val handle: FormHandle,
-    internal val viewer: PdfViewer,
+    /**
+     * The viewer this capability belongs to. A model that follows the
+     * capability reads the viewer's state revisions through it.
+     */
+    public val viewer: PdfViewer,
 ) {
     /** Current settings shared by every document using this plugin registration. */
     public suspend fun settings(): FormSettings = viewer.call { handle.settings() }
