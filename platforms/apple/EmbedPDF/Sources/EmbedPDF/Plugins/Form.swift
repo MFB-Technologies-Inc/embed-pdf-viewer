@@ -158,7 +158,7 @@ public struct FormCapability: Sendable {
   }
 
   let handle: FormHandle
-  let viewer: PDFViewer
+  package let viewer: PDFViewer
 
   /// Reveal a fillable field and ask its mounted control for the cursor.
   public func focus(_ field: FormFieldRef, options: FormFocusOptions? = nil) async throws(PDFError) -> Bool {
