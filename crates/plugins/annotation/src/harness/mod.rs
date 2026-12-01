@@ -271,6 +271,25 @@ fn answer_value(answer: Answer) -> Value {
 }
 
 /// A function, printed as a ref that answers `undefined`.
+/// An `ImageGhost` as the TypeScript hands it out: its `preview` last, a
+/// function (a ref the caller may call with a device pixel width) or `null`.
+fn image_ghost_value(h: &Harness, ghost: Option<crate::tools::ghost::ImageGhost>) -> Value {
+    let Some(ghost) = ghost else { return Value::Null };
+    let mut value = ghost.value;
+    let preview = match ghost.preview {
+        Some(preview) => h.register_fn(Rc::new(move |args: Vec<Value>| {
+            promise(
+                preview(num(&args, 0).unwrap_or(f64::NAN)).map(|v| Ok(v.unwrap_or(Value::Null))),
+            )
+        })),
+        None => Value::Null,
+    };
+    if let Some(object) = value.as_object_mut() {
+        object.insert("preview".into(), preview);
+    }
+    value
+}
+
 fn function_ref(h: &Harness) -> Value {
     h.register_fn(Rc::new(|_| Outcome::undefined()))
 }
@@ -1099,7 +1118,9 @@ fn call_capability(a: &AnnotationCapability, method: &str, args: &[Value], h: &H
             a.clear_placement_preview();
             undefined_outcome()
         }
-        "getImageGhost" => Outcome::Returned(a.get_image_ghost(&value(args, 0))),
+        "getImageGhost" => {
+            Outcome::Returned(image_ghost_value(h, a.get_image_ghost(&value(args, 0))))
+        }
         "placeAt" => Outcome::Returned(json!(a.place_at(
             crate::js::page_object_number(&value(args, 0)),
             point(args, 1),

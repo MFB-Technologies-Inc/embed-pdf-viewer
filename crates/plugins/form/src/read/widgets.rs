@@ -51,8 +51,8 @@ impl crate::controller::Core {
     /// ghost says it goes into (`into`). That box shows no placeholder.
     fn previewed_widget_on(&self, page_object_number: f64) -> Option<f64> {
         let annotation = self.annotation()?;
-        let ghost = annotation.get_image_ghost(&json!({ "objectNumber": page_object_number }));
-        let into = ghost.get("into").filter(|i| crate::value::truthy(Some(i)))?;
+        let ghost = annotation.get_image_ghost(&json!({ "objectNumber": page_object_number }))?;
+        let into = ghost.value.get("into").filter(|i| crate::value::truthy(Some(i)))?;
         Some(crate::read::fields::widget_object_of(into))
     }
 

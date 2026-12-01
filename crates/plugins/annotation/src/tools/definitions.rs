@@ -126,7 +126,7 @@ pub struct ResolvedTool {
     /// `/F` seed for created annotations.
     pub flags: Option<Object>,
     /// `StampSourceSpec`, as JSON.
-    pub source: Option<Value>,
+    pub source: Option<Rc<Value>>,
     /// `SelectionAuthoring`, as JSON.
     pub selection: Option<Value>,
     /// `InkAuthoringOptions`, as JSON.
@@ -188,7 +188,7 @@ impl ResolvedTool {
             out.insert("flags".into(), Value::Object(f.clone()));
         }
         if let Some(s) = &self.source {
-            out.insert("source".into(), s.clone());
+            out.insert("source".into(), (**s).clone());
         }
         if let Some(s) = &self.selection {
             out.insert("selection".into(), s.clone());
@@ -427,8 +427,10 @@ fn tool_from(
             base.and_then(|b| b.flags.clone()),
             object_of(present(definition, "flags")),
         ),
+        // The definition's spec, or its base's: one value, by identity, so a
+        // tool's fixed bytes are read once however many tools share them.
         source: present(definition, "source")
-            .cloned()
+            .map(|source| Rc::new(source.clone()))
             .or_else(|| base.and_then(|b| b.source.clone())),
         selection: present(definition, "selection")
             .cloned()

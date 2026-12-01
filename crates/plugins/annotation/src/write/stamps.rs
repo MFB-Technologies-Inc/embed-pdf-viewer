@@ -27,23 +27,46 @@ use crate::js::{Object, num, number};
 use crate::model::{set_ghost_at, set_ghost_in};
 use crate::services::staging::StoreChange;
 use crate::services::store::Applied;
-use crate::tools::definitions::ARMED_STAMP_TOOL_ID;
+use crate::tools::definitions::{ARMED_STAMP_TOOL_ID, ResolvedTool};
 use crate::write::outcomes::applied_annotation_of;
 
-/// The armed stamp-tool payload: the bytes the next click places, and its
-/// placement size.
-pub struct ArmedStamp {
-    pub source: Value,
+/// `StampPayload`: stamp bytes read for a click, the bytes it places and
+/// the PDF-point placement size. `bytes` are the bytes as they were read: the
+/// size and the preview come from them, so the click places them, not the
+/// caller's source. `preview` is the browser-paintable render for the hover
+/// ghost, and the look of each stamp it places until the engine's picture of
+/// it exists. Each request gets a value of its own.
+pub struct StampPayload {
+    pub bytes: Rc<Vec<u8>>,
+    /// The desired placement size (PDF points, pre page-clamp).
     pub width: f64,
     pub height: f64,
+    /// Resolution-aware ghost source, one render per bucket; `None` = no ghost.
     pub preview: Option<StampPreviewProvider>,
+}
+
+/// The armed payload: the bytes `stamps.arm()` read, and the stamp's
+/// identity. The payload is its own `Rc`, so the armed stamp and a tool's
+/// fixed bytes are one kind of click stamp ([`Core::click_stamp`]).
+pub struct ArmedStamp {
+    pub payload: Rc<StampPayload>,
     pub name: Option<Value>,
     pub subject: Option<Value>,
 }
 
+/// A read of a tool's fixed bytes, by the spec it was read for (a
+/// `WeakMap` keyed by the source in the TypeScript).
+type ToolRead = (std::rc::Weak<Value>, Promise<Option<Rc<StampPayload>>>);
+/// What such a read gave, once it is done.
+type ToolStamp = (std::rc::Weak<Value>, Option<Rc<StampPayload>>);
+
 #[derive(Default)]
 pub struct StampsState {
     pub(crate) armed: RefCell<Option<Rc<ArmedStamp>>>,
+    /// The reads of the tools' fixed bytes (`{ kind: 'bytes' }`), one per source.
+    tool_reads: RefCell<Vec<ToolRead>>,
+    /// What those reads gave, once they are done.
+    tool_stamps: RefCell<Vec<ToolStamp>>,
     /// The look of each stamp this session placed whose create the engine hasn't answered.
     looks: RefCell<HashMap<Id, StampPreviewProvider>>,
     armed_info: RefCell<Option<Value>>,
@@ -62,16 +85,9 @@ fn not_a_picture() -> Error {
     )
 }
 
-/// The bytes of a stamp source; its declared type and name don't matter.
-fn bytes_of(source: &Value) -> Value {
-    if Bytes::from_json(source).is_some() || source.get("data").is_none() {
-        source.clone()
-    } else {
-        source["data"].clone()
-    }
-}
-
-/// Fixed bytes as a provider: the same image at every size.
+/// Fixed bytes as a provider: the same image at every size, a copy per
+/// request (`ownedCopy`: each answer is a value of its own, which the caller
+/// may keep or hand on).
 fn fixed_preview(bytes: Vec<u8>, mime_type: Option<String>) -> StampPreviewProvider {
     let mut preview = Map::new();
     preview.insert("bytes".into(), Bytes(bytes).to_json());
@@ -82,7 +98,8 @@ fn fixed_preview(bytes: Vec<u8>, mime_type: Option<String>) -> StampPreviewProvi
     Rc::new(move |_| Promise::resolved(Some(preview.clone())))
 }
 
-/// `provider`, asked once per size bucket. A render that fails is logged, and is none.
+/// `provider`, asked once per size bucket, each request getting a copy of the
+/// bucket's render. A render that fails is logged, and is none.
 fn cached_preview(
     provider: StampPreviewProvider,
     log: Rc<dyn Fn(&str, Value)>,
@@ -222,6 +239,102 @@ impl Core {
         self.cx.notify();
     }
 
+    /// `readStampSource(source)`: a stamp source read at its own size, or
+    /// `None` for bytes that aren't a picture (logged).
+    fn read_stamp_source(&self, source: &Value) -> Promise<Option<Rc<StampPayload>>> {
+        let resolved = resolve_binary_source(source);
+        let me = self.weak();
+        Promise::spawn(async move {
+            let resolved = resolved.await?;
+            let core = me.upgrade().ok_or_else(|| Error::new("closed"))?;
+            let Some(meta) = sniff_binary_metadata(&resolved.bytes) else {
+                core.log_error("[annotation]", json!(not_a_picture().message));
+                return Ok(None);
+            };
+            let preview = core.preview_of(None, &resolved.bytes, meta.mime_type).await?;
+            let (width, height) = desired_stamp_size(&meta, None, None);
+            Ok(Some(Rc::new(StampPayload {
+                bytes: Rc::new(resolved.bytes),
+                width,
+                height,
+                preview,
+            })))
+        })
+    }
+
+    /// The fixed bytes spec of `tool` (`{ kind: 'bytes', source }`), if any.
+    fn bytes_spec(tool: &ResolvedTool) -> Option<&Rc<Value>> {
+        tool.source.as_ref().filter(|s| s.get("kind").and_then(Value::as_str) == Some("bytes"))
+    }
+
+    /// `readToolStamp(tool)`: read a tool's fixed bytes as arming reads them,
+    /// once per source: its click places them and its ghost shows them.
+    /// Readers wake when the read is done. Resolves `None` for a tool without
+    /// fixed bytes, and for bytes that aren't a picture; a source that fails
+    /// to load is read again at the next ask.
+    pub(crate) fn read_tool_stamp(&self, tool: &ResolvedTool) -> Promise<Option<Rc<StampPayload>>> {
+        let Some(spec) = Self::bytes_spec(tool) else { return Promise::resolved(None) };
+        let same = |key: &std::rc::Weak<Value>| std::ptr::eq(key.as_ptr(), Rc::as_ptr(spec));
+        {
+            let mut reads = self.stamps.tool_reads.borrow_mut();
+            reads.retain(|(key, _)| key.strong_count() > 0);
+            if let Some((_, read)) = reads.iter().find(|(key, _)| same(key)) {
+                return read.clone();
+            }
+        }
+        // The read is kept before it runs, as the TypeScript keeps it before
+        // its `then` runs: a read that settles at once still finds itself.
+        let (read, resolver) = Promise::pending();
+        let key = Rc::downgrade(spec);
+        self.stamps.tool_reads.borrow_mut().push((key.clone(), read.clone()));
+        let asked = self.read_stamp_source(spec.get("source").unwrap_or(&Value::Null));
+        let me = self.weak();
+        epdf_kernel::rt::spawn(async move {
+            let outcome = asked.await;
+            let Some(core) = me.upgrade() else { return resolver.settle(Ok(None)) };
+            match outcome {
+                Ok(stamp) => {
+                    {
+                        let mut stamps = core.stamps.tool_stamps.borrow_mut();
+                        stamps.retain(|(k, _)| k.strong_count() > 0);
+                        stamps.push((key, stamp.clone()));
+                    }
+                    core.cx.notify();
+                    resolver.settle(Ok(stamp));
+                }
+                Err(error) => {
+                    core.stamps
+                        .tool_reads
+                        .borrow_mut()
+                        .retain(|(k, _)| !std::ptr::eq(k.as_ptr(), key.as_ptr()));
+                    core.log_error(
+                        "[annotation] stamp bytes could not be read:",
+                        error.to_canonical(),
+                    );
+                    resolver.settle(Ok(None));
+                }
+            }
+        });
+        read
+    }
+
+    /// `clickStamp(tool)`: the stamp a click with `tool` places, as far as it
+    /// is known now: the armed one, else the tool's fixed bytes once
+    /// [`read_tool_stamp`](Self::read_tool_stamp) has read them. `None` while
+    /// they are read, and for a tool whose click asks for its bytes.
+    pub(crate) fn click_stamp(&self, tool: &ResolvedTool) -> Option<Rc<StampPayload>> {
+        if let Some(armed) = &*self.stamps.armed.borrow() {
+            return Some(armed.payload.clone());
+        }
+        let spec = Self::bytes_spec(tool)?;
+        self.stamps
+            .tool_stamps
+            .borrow()
+            .iter()
+            .find(|(key, _)| std::ptr::eq(key.as_ptr(), Rc::as_ptr(spec)))
+            .and_then(|(_, stamp)| stamp.clone())
+    }
+
     /// `stamps.arm(stamp, options)`.
     pub fn stamps_arm(&self, input: StampInput, signal: Option<AbortSignal>) -> Promise<()> {
         let resolved = self.cancellable(signal, resolve_binary_source(&input.source));
@@ -234,11 +347,15 @@ impl Core {
                 core.preview_of(input.preview.as_ref(), &resolved.bytes, meta.mime_type).await?;
             let (width, height) =
                 desired_stamp_size(&meta, input.target_width, input.intrinsic_size);
+            // The click places the bytes read here, which its size and
+            // preview come from.
             *core.stamps.armed.borrow_mut() = Some(Rc::new(ArmedStamp {
-                source: input.source.clone(),
-                width,
-                height,
-                preview,
+                payload: Rc::new(StampPayload {
+                    bytes: Rc::new(resolved.bytes),
+                    width,
+                    height,
+                    preview,
+                }),
                 name: input.name.clone(),
                 subject: input.subject.clone(),
             }));
@@ -305,7 +422,7 @@ impl Core {
         &self,
         page: f64,
         point: Point,
-        source: &Value,
+        bytes: &[u8],
         desired: (f64, f64),
         look: Option<StampPreviewProvider>,
         rot_cw: f64,
@@ -339,7 +456,7 @@ impl Core {
             vec![StoreChange::Create {
                 page: to_page_ref(page),
                 draft,
-                resources: Some(json!({ "appearance": bytes_of(source) })),
+                resources: Some(json!({ "appearance": Bytes(bytes.to_vec()).to_json() })),
             }],
             select,
         );
@@ -365,7 +482,7 @@ impl Core {
         &self,
         page: f64,
         point: Point,
-        source: &Value,
+        bytes: &[u8],
         desired: (f64, f64),
         look: Option<StampPreviewProvider>,
         rot_cw: f64,
@@ -373,7 +490,7 @@ impl Core {
         subject: Option<Value>,
     ) -> bool {
         let Some(placed) =
-            self.create_stamp_at(page, point, source, desired, look, rot_cw, name, subject, false)
+            self.create_stamp_at(page, point, bytes, desired, look, rot_cw, name, subject, false)
         else {
             return false;
         };
@@ -433,7 +550,7 @@ impl Core {
             let placed = core.create_stamp_at(
                 number,
                 center,
-                &input.source,
+                &resolved.bytes,
                 desired_stamp_size(&meta, target, input.intrinsic_size),
                 look,
                 rotation,
@@ -479,59 +596,70 @@ impl Core {
         point: Point,
         display_rotation: Option<f64>,
     ) -> bool {
-        let Some(payload) = self.stamps.armed.borrow().clone() else { return false };
+        let Some(armed) = self.stamps.armed.borrow().clone() else { return false };
+        let payload = &armed.payload;
         self.stage_stamp_at(
             page,
             point,
-            &payload.source,
+            &payload.bytes,
             (payload.width, payload.height),
             payload.preview.clone(),
             self.upright_rot_for(display_rotation),
-            payload.name.clone(),
-            payload.subject.clone(),
+            armed.name.clone(),
+            armed.subject.clone(),
         )
     }
 
-    /// `placeStampSource(page, point, source, rotCW, targetWidth)`.
-    fn place_stamp_source(&self, page: f64, point: Point, source: Value, rot_cw: f64) {
-        let resolved = resolve_binary_source(&source);
-        let me = self.weak();
-        epdf_kernel::rt::spawn(async move {
-            let Ok(resolved) = resolved.await else { return };
-            let Some(core) = me.upgrade() else { return };
-            let Some(meta) = sniff_binary_metadata(&resolved.bytes) else {
-                core.log_error("[annotation]", json!(not_a_picture().message));
-                return;
-            };
-            let Ok(look) = core.preview_of(None, &resolved.bytes, meta.mime_type).await else {
-                return;
-            };
-            core.stage_stamp_at(
+    /// `placeStampPayload(page, point, stamp, rotCW)`: place read stamp bytes
+    /// at their own size (fit to the page in `createStampAt`).
+    fn place_stamp_payload(
+        &self,
+        page: f64,
+        point: Point,
+        stamp: Option<Rc<StampPayload>>,
+        rot_cw: f64,
+    ) {
+        if let Some(stamp) = stamp {
+            self.stage_stamp_at(
                 page,
                 point,
-                &source,
-                desired_stamp_size(&meta, None, None),
-                look,
+                &stamp.bytes,
+                (stamp.width, stamp.height),
+                stamp.preview.clone(),
                 rot_cw,
                 None,
                 None,
             );
+        }
+    }
+
+    /// Place what `read` gives once it is done; a read that fails places nothing.
+    fn place_when_read(
+        &self,
+        read: Promise<Option<Rc<StampPayload>>>,
+        page: f64,
+        point: Point,
+        rot_cw: f64,
+    ) {
+        let me = self.weak();
+        epdf_kernel::rt::spawn(async move {
+            let Ok(stamp) = read.await else { return };
+            if let Some(core) = me.upgrade() {
+                core.place_stamp_payload(page, point, stamp, rot_cw);
+            }
         });
     }
 
     /// `requestStampAt(page, point, displayRotation)`: click-to-place by the
-    /// active tool's source spec.
+    /// active tool's source spec. Fixed `bytes` place once read (read once
+    /// per source, as the ghost shows them); a `'prompt'` source asks the
+    /// installed provider, then places on resolve.
     pub fn request_stamp_at(&self, page: f64, point: Point, display_rotation: Option<f64>) -> bool {
         let Some(tool) = self.active_tool() else { return false };
         let Some(spec) = tool.source.clone() else { return false };
         let rot_cw = self.upright_rot_for(if tool.upright { display_rotation } else { None });
         if spec.get("kind").and_then(Value::as_str) == Some("bytes") {
-            self.place_stamp_source(
-                page,
-                point,
-                spec.get("source").cloned().unwrap_or(Value::Null),
-                rot_cw,
-            );
+            self.place_when_read(self.read_tool_stamp(&tool), page, point, rot_cw);
             return true;
         }
         let me = self.weak();
@@ -541,12 +669,8 @@ impl Core {
             point,
             Rc::new(move |picked: Value| {
                 if let Some(core) = me.upgrade() {
-                    core.place_stamp_source(
-                        page,
-                        point,
-                        picked.get("data").cloned().unwrap_or(Value::Null),
-                        rot_cw,
-                    );
+                    let source = picked.get("data").cloned().unwrap_or(Value::Null);
+                    core.place_when_read(core.read_stamp_source(&source), page, point, rot_cw);
                 }
             }),
         )
@@ -560,7 +684,7 @@ impl Core {
     /// `renderArmedStampPreview(devicePixelWidth)`.
     pub fn render_armed_stamp_preview(&self, width: Option<f64>) -> Promise<Option<Value>> {
         let armed = self.stamps.armed.borrow().clone();
-        match armed.and_then(|a| a.preview.clone()) {
+        match armed.and_then(|a| a.payload.preview.clone()) {
             Some(preview) => preview(width.unwrap_or(0.0)),
             None => Promise::resolved(None),
         }
