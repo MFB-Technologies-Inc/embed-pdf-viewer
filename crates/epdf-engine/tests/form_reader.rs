@@ -703,7 +703,8 @@ fn radio() -> Value {
         "ref": { "kind": "objectNumber", "objectNumber": 6 }, "name": "gender",
         "kind": "radio", "valueEntry": { "kind": "scalar", "value": "male" },
         "defaultValueEntry": { "kind": "none" }, "value": "male", "radiosInUnison": false,
-        "noToggleToOff": false, "widgets": [toggle(8, "male", true), toggle(9, "female", false)]
+        "noToggleToOff": false, "hasValuesList": false,
+        "widgets": [toggle(8, "male", true), toggle(9, "female", false)]
     }))
 }
 
@@ -759,6 +760,23 @@ fn a_field_from_a_server_older_than_assignments_reads_its_assignment_from_its_gr
     let mut unknown = radio();
     unknown["assignment"] = json!({ "kind": "everyone" });
     assert!(serde_json::from_value::<FormFieldDto>(unknown).is_err());
+}
+
+#[test]
+fn a_group_from_a_server_older_than_has_values_list_reads_as_naming_no_list() {
+    // `schema.test.ts` (#1190), as `withValuesList` reads it.
+    let read = |field: Value| -> Value {
+        let read: FormFieldDto = serde_json::from_value(field).expect("parses");
+        serde_json::to_value(&read).expect("serializes")
+    };
+    let mut older = radio();
+    older.as_object_mut().unwrap().remove("hasValuesList");
+    assert_eq!(read(older), radio());
+    let mut listed = radio();
+    listed["hasValuesList"] = json!(true);
+    assert_eq!(read(listed.clone()), listed);
+    // A field of another kind gets no such member.
+    assert_eq!(read(listbox()), listbox());
 }
 
 #[test]

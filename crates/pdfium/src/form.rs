@@ -440,6 +440,15 @@ impl FormField<'_> {
         }
     }
 
+    /// Whether a checkbox or radio group names its widgets' values in a
+    /// list (`/Opt`, its own or a parent's): each widget's export value is
+    /// then the list's entry at its place, and its on-state only a key.
+    /// False for other families (`EPDFForm_HasFieldValuesList`).
+    pub fn has_values_list(&self) -> bool {
+        // SAFETY: the model handle is live and the index is in range.
+        unsafe { pdfium_sys::EPDFForm_HasFieldValuesList(self.model.handle, self.index) != 0 }
+    }
+
     pub fn option_count(&self) -> u32 {
         // SAFETY: as above.
         u32::try_from(unsafe {

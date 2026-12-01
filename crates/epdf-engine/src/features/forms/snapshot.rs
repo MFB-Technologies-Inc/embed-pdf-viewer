@@ -452,6 +452,12 @@ pub enum FormFieldKind {
         checked: bool,
         /// What is exported while checked. `Off` is never exported.
         export_value: String,
+        /// Whether the field names its widgets' values in a list (`/Opt`):
+        /// each widget's export value is then the list's entry at its
+        /// place, and its on-state only a key. An older side's answer reads
+        /// `false` (`withValuesList`).
+        #[serde(default)]
+        has_values_list: bool,
         widgets: Vec<ToggleFieldWidget>,
     },
     Radio {
@@ -462,6 +468,12 @@ pub enum FormFieldKind {
         radios_in_unison: bool,
         /// The group cannot be cleared once a choice is made.
         no_toggle_to_off: bool,
+        /// Whether the field names its widgets' values in a list (`/Opt`):
+        /// each widget's export value is then the list's entry at its
+        /// place, and its on-state only a key. An older side's answer reads
+        /// `false` (`withValuesList`).
+        #[serde(default)]
+        has_values_list: bool,
         widgets: Vec<ToggleFieldWidget>,
     },
     Combobox {
@@ -733,6 +745,7 @@ pub fn read_field_with(
                 export_value: widgets
                     .first()
                     .map_or_else(|| "Yes".to_owned(), |w| w.export_value.clone()),
+                has_values_list: field.has_values_list(),
                 widgets,
             }
         }
@@ -745,6 +758,7 @@ pub fn read_field_with(
                     .map_or_else(|| "Off".to_owned(), |w| w.export_value.clone()),
                 radios_in_unison: raw_flags & ff::RADIOS_IN_UNISON != 0,
                 no_toggle_to_off: raw_flags & ff::NO_TOGGLE_TO_OFF != 0,
+                has_values_list: field.has_values_list(),
                 widgets,
             }
         }
