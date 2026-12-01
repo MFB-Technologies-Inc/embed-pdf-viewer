@@ -1,0 +1,358 @@
+[
+  {
+    "n": 1,
+    "name": "repeat-field",
+    "file": "repeat.pdf",
+    "pass": true,
+    "details": {
+      "before": {
+        "run": {
+          "status": "executed"
+        },
+        "widgets": 1,
+        "designing": true
+      },
+      "selectedBy": "sidebar row",
+      "status": "Now on pages 2 to 4",
+      "after": [
+        {
+          "page": {
+            "kind": "objectNumber",
+            "objectNumber": 3
+          },
+          "rect": {
+            "x": 460,
+            "y": 722,
+            "width": 100,
+            "height": 30
+          }
+        },
+        {
+          "page": {
+            "kind": "objectNumber",
+            "objectNumber": 4
+          },
+          "rect": {
+            "x": 460,
+            "y": 722,
+            "width": 100,
+            "height": 30
+          }
+        },
+        {
+          "page": {
+            "kind": "objectNumber",
+            "objectNumber": 5
+          },
+          "rect": {
+            "x": 460,
+            "y": 722,
+            "width": 100,
+            "height": 30
+          }
+        },
+        {
+          "page": {
+            "kind": "objectNumber",
+            "objectNumber": 6
+          },
+          "rect": {
+            "x": 460,
+            "y": 722,
+            "width": 100,
+            "height": 30
+          }
+        }
+      ],
+      "undoneBy": "toolbar Undo button",
+      "undone": [
+        {
+          "page": {
+            "kind": "objectNumber",
+            "objectNumber": 3
+          },
+          "rect": {
+            "x": 460,
+            "y": 722,
+            "width": 100,
+            "height": 30
+          }
+        }
+      ]
+    },
+    "errors": [],
+    "ms": 1281,
+    "screenshot": "1-repeat-field.png"
+  },
+  {
+    "n": 2,
+    "name": "finish-signing",
+    "file": "finish.pdf",
+    "pass": true,
+    "details": {
+      "first": {
+        "settings": "updateSettings threw: [scenario] \"updateSettings\" is not a function",
+        "mode": "visual",
+        "canFinish": true,
+        "status": "incomplete",
+        "missing": [
+          "full_name",
+          "sig"
+        ]
+      },
+      "armed": {
+        "asset": "stamp-lib-mx5900cd-0:signature",
+        "armed": "stamp-lib-mx5900cd-0:signature"
+      },
+      "filled": {
+        "filled": [
+          {
+            "kind": "objectNumber",
+            "objectNumber": 5
+          }
+        ]
+      },
+      "beforeFinish": {
+        "signatures": 0,
+        "canFinish": true
+      },
+      "finished": {
+        "status": "signed",
+        "field": {
+          "kind": "objectNumber",
+          "objectNumber": 5
+        },
+        "missing": null,
+        "invalid": null,
+        "signatures": [
+          {
+            "field": {
+              "kind": "objectNumber",
+              "objectNumber": 5
+            },
+            "name": null
+          }
+        ],
+        "signedEvents": 1,
+        "canFinish": false,
+        "fullNameLocked": false
+      },
+      "verdicts": [
+        [
+          "signature",
+          "integrity",
+          "cryptography",
+          "trust",
+          "trustReason",
+          "validationTime",
+          "revocation",
+          "revocationReason",
+          "modifications",
+          "summary",
+          "cms",
+          "timestamp",
+          "longTerm"
+        ]
+      ]
+    },
+    "errors": [],
+    "ms": 698,
+    "screenshot": "2-finish-signing.png"
+  },
+  {
+    "n": 3,
+    "name": "small-box-resize",
+    "file": "blank.pdf",
+    "pass": true,
+    "details": {
+      "created": {
+        "ref": {
+          "kind": "objectNumber",
+          "page": {
+            "kind": "objectNumber",
+            "objectNumber": 3
+          },
+          "objectNumber": 5
+        },
+        "box": {
+          "x": 200,
+          "y": 200,
+          "width": 12,
+          "height": 12
+        }
+      },
+      "handles": [
+        {
+          "x": 499.3229064941406,
+          "y": 375.3229064941406,
+          "width": 14.666656494140625,
+          "height": 14.66668701171875
+        },
+        {
+          "x": 498.6666564941406,
+          "y": 374.6666564941406,
+          "width": 15.999969482421875,
+          "height": 16
+        },
+        {
+          "x": 490.6666564941406,
+          "y": 366.6666564941406,
+          "width": 8,
+          "height": 8
+        },
+        {
+          "x": 514.6666259765625,
+          "y": 366.6666564941406,
+          "width": 8,
+          "height": 8
+        },
+        {
+          "x": 514.6666259765625,
+          "y": 390.6666564941406,
+          "width": 8,
+          "height": 8
+        },
+        {
+          "x": 490.6666564941406,
+          "y": 390.6666564941406,
+          "width": 8,
+          "height": 8
+        },
+        {
+          "x": 501.6666564941406,
+          "y": 337.66668701171875,
+          "width": 10,
+          "height": 10
+        }
+      ],
+      "handleSpan": {
+        "width": 20.999969482421875,
+        "height": 60.999969482421875
+      },
+      "press": {
+        "x": 521.0666259765625,
+        "y": 397.0666564941406
+      },
+      "after": {
+        "x": 200,
+        "y": 200,
+        "width": 42,
+        "height": 42
+      }
+    },
+    "errors": [],
+    "ms": 629,
+    "screenshot": "3-small-box-resize.png"
+  },
+  {
+    "n": 4,
+    "name": "stamp-ghost",
+    "file": "blank.pdf",
+    "pass": true,
+    "details": {
+      "armed": {
+        "one": {
+          "id": "stamp-lib-mx5901b0-0:bands",
+          "size": {
+            "width": 30,
+            "height": 10
+          }
+        },
+        "two": {
+          "id": "stamp-lib-mx5901b0-0:solid",
+          "size": {
+            "width": 30,
+            "height": 10
+          }
+        },
+        "armed": "stamp-lib-mx5901b0-0:bands"
+      },
+      "page": null,
+      "first": {
+        "src": "blob:http://127.0.0.1:5251/991c7ff6-b661-4302-b1da-f2c3a6cdcfb9",
+        "left": "301.333px",
+        "top": "156.444px",
+        "width": "213.333px",
+        "natural": [
+          256,
+          85
+        ],
+        "center": [
+          0,
+          255,
+          0,
+          255
+        ],
+        "objectUrls": 6,
+        "imgLoads": 0
+      },
+      "moved": {
+        "src": "blob:http://127.0.0.1:5251/991c7ff6-b661-4302-b1da-f2c3a6cdcfb9",
+        "left": "421.333px",
+        "top": "236.444px",
+        "width": "213.333px",
+        "natural": [
+          256,
+          85
+        ],
+        "center": [
+          0,
+          255,
+          0,
+          255
+        ],
+        "objectUrls": 6,
+        "imgLoads": 0
+      },
+      "reloadsWhileMoving": {
+        "objectUrls": 0,
+        "imgLoads": 0,
+        "sameSrc": true
+      },
+      "second": {
+        "src": "blob:http://127.0.0.1:5251/b96bb4e1-5a64-4816-af7a-34d2f5a21368",
+        "width": "213.333px",
+        "natural": [
+          256,
+          85
+        ],
+        "center": [
+          200,
+          30,
+          30,
+          255
+        ],
+        "armed": "stamp-lib-mx5901b0-0:solid"
+      }
+    },
+    "errors": [],
+    "ms": 3585,
+    "screenshot": "4-stamp-ghost.png"
+  },
+  {
+    "n": 5,
+    "name": "push-button-focus",
+    "file": "focus.pdf",
+    "pass": true,
+    "details": {
+      "focus": {
+        "tag": "BUTTON",
+        "label": "submit",
+        "type": "button",
+        "ring": {
+          "width": 213.328125,
+          "height": 53.328125,
+          "boxShadow": "none",
+          "outline": "rgb(59, 130, 246) solid 2px",
+          "border": "0px solid rgb(17, 24, 39)"
+        }
+      },
+      "field": {
+        "kind": "pushbutton"
+      }
+    },
+    "errors": [],
+    "ms": 522,
+    "screenshot": "5-push-button-focus.png"
+  }
+]

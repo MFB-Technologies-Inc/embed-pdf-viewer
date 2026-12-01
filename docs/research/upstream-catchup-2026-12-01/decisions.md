@@ -53,3 +53,13 @@ Full text (reason, cost, how to reverse) in [`decisions/`](decisions/).
 - CU-C6a-D6: 26 generator cases for the uncovered lines (342 to 5 left after fix round 1); the signal paths are Rust tests, a scenario carries no signal.
 - CU-C6a-D7: `SignatureMode::Finish` joins the UniFFI record; `FormFieldDetail.has_values_list` waits for CU-C7.
 - CU-C6a-D8: evidence re-pinned by the 2026-11-30 sequence (`3070fac5c`), 26 additions recorded, three witnesses follow upstream; 772 of 774 pass, the 2 left fail at `8981b9b5d` too.
+- CU-C6b-D1: no plugins tip to merge (`8981b9b5d` on the host and `fork`); records commit in `/workspaces/wt/CU-C2`.
+- CU-C6b-D2: start numbers from CU-C2 (cargo, engine `:check`, plugin checks, TS) and CU-C3 (evidence); clippy, replay, wasm and viewer rows measured here.
+- CU-C6b-D3: clippy on 1.100.0 in its own target directories, as 2026-11-30 CU-C7-D3.
+- CU-C6b-D4: the UI checks run on the prepped `wasm32` payload, as 2026-11-30 CU-C7-D7.
+- CU-C6b-D5: check 1 turns `forms.building` on through the element's `features`; the eval app leaves it off.
+- CU-C6b-D6: the Rust signature harness has no `updateSettings` arm (also at `8981b9b5d`); check 2 passes the key per `finish()`, and the gap goes to the controller with a reproduction.
+- CU-C6b-D7: the checks press, drag, type and tab on the viewer's DOM, and use the viewer's handle where the chrome has no button.
+- CU-C6b-D8: the UI fixtures, a same-size second PNG and a throwaway signing key are made by `scripts/cu-c6b/fixtures.mts`.
+- CU-C6b-D9: `rust-coverage:check` not run; not in the plan's row list.
+- CU-C6b-D10: the first UI run's 4 failures were the script's, fixed before the counted run.
