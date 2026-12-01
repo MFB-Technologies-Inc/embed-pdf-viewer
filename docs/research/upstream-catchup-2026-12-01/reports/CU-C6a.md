@@ -1,0 +1,112 @@
+# CU-C6a: plugin crates
+
+The plugin crates follow upstream `7b7201308` for #1186, #1189, #1190 and #1187's plugin half.
+`cargo test --workspace` goes from 3,783 passed and 11 failed at `cc8aa5a97` to 3,797 passed and
+none failed. `replay:check` replays all 16,135 cases. Of the 342 statement lines upstream added
+that no vector ran, 9 are left (CU-C6a-D6). The evidence archives are re-pinned (CU-C6a-D8). No
+new Rust-only divergence. Decisions are in [`../decisions/CU-C6a.md`](../decisions/CU-C6a.md).
+
+## Commits
+
+On `research/catchup-2026-12-01-plugins` from `cc8aa5a97`, made in container
+`embed-pdf-catchup1201`, worktree `/workspaces/wt/CU-C2` (CU-C6a-D1).
+
+| Commit | Summary |
+|---|---|
+| `76da16fca` | #1186: `handleLayout` on the box families, a small box's corner handles outside it and a move by its inside, the knob weighed against the nearest handle, `start` and `pointAfterTravel`, the chrome's `handleSize` |
+| `c1a10976b` | #1189: a tool's fixed stamp bytes read once per spec, `clickStamp`, the ghost's `preview` (CU-C6a-D3, D4) |
+| `59ee0a81c` | #1190: `repeat`, `canRepeat`, `engine/repeat.rs`, `withoutGoneWidgets`, the prediction's repeat arms, `hasValuesList` in `formFieldOfDraft` (CU-C4 concern 4) |
+| `aac85d828` | #1187, form: `commitDraftTexts`, `setSigningDate`, `validateConfirmed`, and `write/typing.ts`'s rules for when a draft leaves |
+| `936f34943` | #1187, signature: `finish`, `canFinish`, the `finish` mode, fills as staged changes, `seal` over `sign_after_prepare` (CU-C6a-D2), typing written before `sign` and `prepareSignature`, `busy` counted |
+| `bee9f04f2` | Generator: the Sig4 fill and the visual placement's fill get their own answers (CU-C6a-D5) |
+| `b6ccded7d` | `protection_of`'s doc comment names the empty protection (the CU-C5-D7 carry-over) |
+| `90e3715c1` | Signature FFI tests answer a fill as an `apply` |
+| `7664d9995`, `7060bfef7`, `187b74c0a`, `2481ee9ad`, `c9c209a05` | Generator cases for the uncovered lines (CU-C6a-D6) |
+| `65fc16a3b`, `e2ac4d817` | Rust tests for the three signal paths no scenario reaches, rustfmt |
+| `d7a138f39` | `coverage.json` regenerated |
+| `3070fac5c` | Evidence archives re-pinned, additions recorded (CU-C6a-D8) |
+| the commit that adds this file | Report, decisions, ledger, `scripts/cu-c6a/` |
+
+## What was ported
+
+`epdf-annotation-core` lays a box's resize handles out by `handle_layout_of`. A box with a side
+shorter than six drawn handles shows its four corners, half a handle outside, less where the
+page's edge cuts in. `hit_test` takes the nearest handle whose zone holds the press and weighs the
+rotate knob against it; inside a small box it takes only a corner drawn over it, so the inside
+moves the box. The group box follows the same rule. `chrome` takes `handle_size` and keeps a side
+handle being dragged on a box that became small. Handle and group drafts carry `start`, and a
+dragged point moves by the pointer's travel (`point_after_travel`). The annotation plugin passes
+the drawn handle size at the effective scale.
+
+`epdf-plugin-annotation` reads a stamp's bytes once and places them as read (`StampPayload`). A
+tool with fixed bytes reads them at the first hover and shows its ghost once they are read. The
+image ghost carries `preview`, a ref the caller renders at a device pixel width.
+
+`epdf-plugin-form` has `repeat` and `can_repeat` over the engine's own rule, ported from
+`transfer/formRepeat.ts` as `engine/repeat.rs`: one `forms.repeat` op whatever the number of pages,
+and nothing staged when no page gets anything. The host lens adds `commit_draft_texts`,
+`set_signing_date` and `validate_confirmed`.
+
+`epdf-plugin-signature` stages a fill or a clear as one change, writes the form's drafts before a
+signing, and rejects `invalid-input` for typing the form refused. `sign()` and `finish()` seal
+through one `seal()`. `finish()` follows `write/finish.ts` step by step: pick, date, typing, check,
+key, date, prepare, the check of the form the engine holds, and another prepare when the lock it
+chose no longer matches, three at most.
+
+## Tests
+
+All in the container, `CARGO_TARGET_DIR=/workspaces/target`, through
+[`../scripts/cu-c6a/after.sh`](../scripts/cu-c6a/after.sh) at `3070fac5c`.
+
+| Check | CU-C5 (`cc8aa5a97`) | Now |
+|---|---|---|
+| `cargo test --workspace --no-fail-fast` | 3,783 passed, 11 failed, 2 ignored | 3,797 passed, 0 failed, 2 ignored |
+| plugin `replay:check` | 48 cases in 9 files fail | 125 files, 16,135 cases, all replayed |
+| plugin vectors, two runs | | identical, 129 files (`regen3/determinism.log`) |
+| `coverage`, two runs | | identical; `coverage.json` sha256 `66f18752` |
+| `vectors:check`, `coverage:check`, `test:harness`, `typecheck` | 4 of 4 | 4 of 4 |
+| engine `:check` scripts | 36 of 36 | 36 of 36 |
+| evidence tests | 762 of 773 (CU-C3) | 772 of 774; the 2 left fail at `8981b9b5d` too (`current-suites.test.ts`) |
+| upstream lines no vector runs (`cu-c3/gaps.py`) | 342 | 9 (CU-C6a-D6) |
+| `cargo +1.100.0 clippy -D warnings`, `--all-targets --all-features`, the touched crates | | clean |
+| `cu-c3/capability-gaps.py` | | no member upstream added is missing from a harness list |
+
+## Evidence
+
+Logs in `/workspaces/logs/CU-C6a/` in the container. Hashes are sha256, first 8.
+
+| Check | Log | sha256 |
+|---|---|---|
+| Cargo | `final/cargo.log` | `9742c506` |
+| Engine `:check` | `final/engconf.all` | `27a10bbd` |
+| Plugin checks | `final/plugconf.all` | `cf0bfd16` |
+| `replay:check` | `final/plugconf.replay:check.log` | `2f0ab645` |
+| Evidence | `ev-final/summary.txt` | `ce152b5f` |
+| Regeneration, coverage | `regen3/determinism.log`, `coverage-gaps.txt` | |
+| Re-pin | `repin/*.log` | |
+| Clippy, rustfmt | `clippy.log`, `fmt.log` | |
+
+## For CU-C6b
+
+Every new member reaches `packages/core-wasm` through the Rust harness member lists that
+`core-wasm` proxies: form `repeat`, `canRepeat`, `commitDraftTexts`, `setSigningDate` and
+`validateConfirmed` (`crates/plugins/form/src/harness/mod.rs`), signature `finish` and `canFinish`
+(`crates/plugins/signature/src/harness.rs`), and the ghost's `preview`, a ref inside
+`getImageGhost`'s answer. Callers: `packages/viewer/chrome/src/ui/form-design-panel.tsx` calls
+`canRepeat` and `repeat`, and the four framework annotation layers read
+`getImageGhost(page).preview` (`packages/framework/react/src/annotation.tsx:398` and its Vue,
+Svelte and Angular twins). No framework or viewer code calls `finish` or `canFinish`; the
+`.finish(` in the annotation menus is `draft.finish()`, not the signature plugin's. Check in the
+browser that `preview` keeps its identity across reads (CU-C6a-D4): the React layer reloads its
+image when the function changes.
+
+For CU-C7: `SignatureMode::Finish` is in the UniFFI record (CU-C6a-D7). `FormFieldDetail` lacks
+`has_values_list`, and `FormHandle` lacks `repeat` and `can_repeat`, as CU-C3's table says.
+
+## Known gaps
+
+- 9 upstream lines run in no vector (CU-C6a-D6); the signal paths are pinned by Rust tests.
+- `place-by-mode-visual`'s two placement answers carry the op ids of writes 1 and 2 while the
+  placements are writes 2 and 3; the plugin doesn't read them.
+- `rust-coverage:check` was not run.
+- `current-suites.test.ts` fails 2 tests, as it did at the catch-up's start.

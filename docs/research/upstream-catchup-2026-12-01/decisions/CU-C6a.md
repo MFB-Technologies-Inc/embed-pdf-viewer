@@ -1,0 +1,110 @@
+# CU-C6a decisions
+
+No new Rust-only divergence. Each decision below has its reason, its cost and how to reverse it.
+
+## CU-C6a-D1. The port commits in `/workspaces/wt/CU-C2`
+
+Decision: as CU-C4-D1 and CU-C5, the job works in the worktree where
+`research/catchup-2026-12-01-plugins` is checked out, with `CARGO_TARGET_DIR=/workspaces/target`.
+Reason: one branch, one job at a time; a second worktree would need its own prep.
+Cost: none beyond CU-C4-D1's.
+Reverse: nothing to reverse.
+
+## CU-C6a-D2. `seal()` calls `sign_after_prepare` directly
+
+Decision: `afterPrepare` stays a parameter of `epdf_signature_core::sign_after_prepare`, not a
+member of `TimestampOptions`. The plugin's one-shot sealing, `seal()` in
+`crates/plugins/signature/src/write/sign.rs`, calls it for `sign()` and `finish()` alike;
+`sign_with` keeps its callers (`write/validation_info.rs` and the tests).
+Reason: CU-C5-D4 left the choice here, since the struct literals were in this crate.
+`TimestampOptions` holds the timestamp authority and its trust; a callback about the prepared
+form doesn't belong in it, and only `seal()` passes one. Moving it would touch every
+`TimestampOptions` literal for no caller that needs it.
+Cost: `epdf-signature-core` keeps two entry points, `sign_with` and `sign_after_prepare`.
+Reverse: add `after_prepare: Option<AfterPrepare>` to an options struct and drop
+`sign_after_prepare`.
+
+## CU-C6a-D3. A tool's fixed stamp bytes are read once per spec, by the spec's `Rc`
+
+Decision: `ResolvedTool.source` is `Option<Rc<Value>>`, so a preset that extends a base shares the
+base's spec, and `read_tool_stamp` keys its reads and results by that `Rc` (a `Weak` beside each
+entry), as `write/stamps.ts` keys a `WeakMap` by the source object.
+Reason: identity is what the TypeScript keys on; the JSON value is not.
+Cost: a definition the TypeScript caller registers twice as the same object reads once there and
+twice here, since each `tools.register` call decodes a new value. That is one extra read and one
+extra `notify()`, no difference in what a click places or a ghost shows.
+Reverse: key by the spec's JSON text instead.
+
+## CU-C6a-D4. The image ghost's `preview` is a function beside the JSON
+
+Decision: `get_image_ghost` returns `Option<ImageGhost>`: `value`, the ghost's members in the
+TypeScript's order, and `preview`, the `StampPreviewProvider`. The annotation harness prints
+`preview` last, a ref per call (`image_ghost_value`), or `null`. The form plugin's
+`previewed_widget_on` reads `value`.
+Reason: a function can't ride in a `serde_json::Value`, and the TypeScript harness registers a new
+ref for each function it hands out, which is what the vectors record.
+Cost: a live harness (`core-wasm`) hands out a new function each call, where the TypeScript keeps
+the same one while the stamp is the same. CU-C6b should check what that does to the layers that
+key on `preview` (`packages/framework/react/src/annotation.tsx:398` and its Vue, Svelte and Angular
+twins).
+Reverse: memoize the ref per provider in the live harness.
+
+## CU-C6a-D5. The signature suite's fills get their own answers
+
+Decision: `bee9f04f2` gives `the-sign-here-target` an `apply` answer about Sig4 for its fill of
+Sig4 and one about Sig2 for the fill after it, and gives `place-by-mode-visual` an answer for its
+fill ahead of the two placements' answers.
+Reason: CU-C3-D1's default answer named Sig2 for every `apply`. In `place-by-mode-visual` the fill
+used the first placement's answer, so the second placement was refused ("the stamp could not be
+placed"), a fixture artefact, not upstream behaviour. Both cases now say what they cover, and the
+second placement is annotation 61 again, as at `8981b9b5d`.
+Cost: two cases carry hand-written answers; port tooling only, `packages/**` untouched.
+Reverse: revert `bee9f04f2` and regenerate.
+
+## CU-C6a-D6. The uncovered lines get generator cases; the signal paths get Rust tests
+
+Decision: the generator gains 26 cases (`7664d9995`, `7060bfef7`, `187b74c0a`, `2481ee9ad`,
+`c9c209a05`) and three hit calls: repeat and the
+signing lens in `form-design.ts` and `form-purposes.ts`, `finish()` in `signature-plugin.ts`, the
+fixed stamp tool's ghost in `annotation-tools.ts`, the small-box chrome in `annotation-core-view.ts`
+and hit calls in `annotation-core-model.ts`. A scenario carries no `AbortSignal`, so the three
+signal paths (`write/fill.ts:55-58`, `write/sign.ts:187-190`, `finish()` with a fired signal) are
+Rust tests in `crates/plugins/signature/tests/behavior.rs` (`65fc16a3b`), one checked by a negative
+control.
+Reason: the work order asks for generator cases where a vector can pin the behaviour; where it
+can't, a Rust test pins it.
+Cost: 9 of the 342 lines stay uncovered (`scripts/cu-c3/gaps.py`): `write/fill.ts:55-58` (the
+signal, pinned by the Rust test), `core/annotation/src/shapes/index.ts:59` (the chosen family's
+`handleLayout`, which nothing calls: `geomHandleLayout` asks the shape's own family) and
+`plugin/annotation/src/write/stamps.ts:219-222` (a fixed stamp read that rejects: a string source
+resolves to bytes that are no picture, and `null` did not reach the handler either). The signal
+paths are checked against the TypeScript by reading, not by a vector.
+Reverse: revert the four commits.
+
+## CU-C6a-D7. `SignatureMode::Finish` reaches the FFI record; `has_values_list` waits for CU-C7
+
+Decision: `crates/plugins/signature/src/ffi/records.rs` gets `SignatureMode::Finish`, since the
+conversion from the crate's enum is exhaustive. `FormFieldDetail` in
+`crates/plugins/form/src/ffi.rs` does not get `has_values_list` here.
+Reason: the first is needed for the crate to build; no platform switches over `SignatureMode`
+(only typealiases in `Signature.kt` and `Signature.swift`). The second changes a record every
+platform builds and reads (`Form.kt`, `Form.swift`, the .NET tests); CU-C3's table gives that row
+to the wrappers, CU-C7 and CU-C8.
+Cost: until CU-C7, the FFI doesn't say whether a toggle field keeps a values list.
+Reverse: add the member in `ffi.rs` (`dto.has_values_list`).
+
+## CU-C6a-D8. The evidence archives are re-pinned by the 2026-11-30 sequence
+
+Decision: `scripts/cu-c6a/srcpins.py --write` (previous pin `8981b9b5d`), `owners.py --write`
+(range `2011f746d..7b7201308`), `chainpins.py`, `repin-loop.sh` on `form-live`, `form-current`,
+`form-script` and `stamp-placement`, and `chainpins.py` again (`3070fac5c`). The 26 cases this job
+added are in `historical/catchup-2026-12-01/additions.json` (`scripts/cu-c6a/additions.mjs`, start
+`8981b9b5d`, none removed) and counted through `caughtUp20261118` in `test/catchup-additions.ts`.
+Three witnesses follow upstream: `form-live.test.ts` counts form-design's two repeat cases and
+lists their refusals, `remaining-current.test.ts` finds the visual placement's applies among the
+fill's, which is now the first write, and `stamp-placement.test.ts` expects the ghost's `preview`.
+The "C-series captures" of 2026-11-30 were not needed: no capture moved.
+Reason: CU-C3-D3 left the re-pin here, after the last vector change.
+Cost: the archives move another step from the bytes they were cut from, and four test files change.
+`current-suites.test.ts` still fails 2 tests, as at `8981b9b5d` (CU-C3's `ev-base`); not this job's.
+Reverse: revert `3070fac5c`.
