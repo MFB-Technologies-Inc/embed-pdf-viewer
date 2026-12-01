@@ -228,6 +228,14 @@ extension BaseSuite {
           annotationRef: Self.ref, page: Self.page, subtype: "widget", rect: Rect(x: 0, y: 0, width: 0, height: 0),
           contents: nil, author: nil, createdAt: nil, modifiedAt: nil, groupId: nil, inReplyTo: nil,
           canUpdate: true, canDelete: true, accent: RecordAccent(color: "#0055aa", strength: 0.16), fieldsJson: "{}"),
+        // So do a tint setting's accent, a placeholder and an outline (CU-C9, 2026-11-30).
+        AnnotationRecord(
+          annotationRef: Self.ref, page: Self.page, subtype: "widget", rect: Rect(x: 0, y: 0, width: 0, height: 0),
+          contents: nil, author: nil, createdAt: nil, modifiedAt: nil, groupId: nil, inReplyTo: nil,
+          canUpdate: true, canDelete: true,
+          accent: RecordAccent(color: "#0891b2", strength: 0.16, setting: "form.fields.anyoneTintColor"),
+          placeholder: RecordPlaceholder(text: "Your initials", color: "gray", align: "center"),
+          outline: RecordOutline(color: nil), fieldsJson: "{}"),
       ]
       for record in records {
         let info = AnnotationInfo(record)

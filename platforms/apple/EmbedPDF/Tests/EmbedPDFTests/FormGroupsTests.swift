@@ -100,7 +100,7 @@ extension BaseSuite {
       for await event in events {
         switch event {
         case let .groupsChanged(changed): announced = changed
-        case let .designGroupChanged(groupID): designGroup = .some(groupID)
+        case let .designGroupChanged(groupID, _): designGroup = .some(groupID)
         default: break
         }
         if announced != nil, designGroup != nil { break }
