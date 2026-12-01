@@ -49,6 +49,15 @@ pub struct TimestampOptions {
     pub timestamp_trust: Option<Rc<dyn TrustPort>>,
 }
 
+/// `afterPrepare` of a `SignInput`: called with what `signatures.prepare`
+/// answered, once the engine has prepared the signing and before the key is
+/// asked to sign. From the prepare until the signing completes or is
+/// cancelled the engine refuses every change to the document, so what is
+/// read here is what the signature will cover: the place for a last check
+/// of it. Reject to stop the signing: the candidate is cancelled, the key
+/// signs nothing, and the signing rejects with the same error.
+pub type AfterPrepare = Rc<dyn Fn(Value) -> Promise<()>>;
+
 /// The room `sign()` reserves for a signature that will carry a token.
 const TIMESTAMPED_CONTENTS_SIZE: f64 = 16384.0;
 
@@ -116,10 +125,11 @@ fn js_string(value: &Value) -> String {
     }
 }
 
-/// `sign(doc, { ...prepareInput, key })`: `prepare` on the engine, the key
-/// turns the digest into a CMS (or a raw signature this package wraps), the
-/// gate checks the CMS matches what was prepared, `complete` installs it.
-/// Any failure after `prepare` cancels the candidate and rethrows.
+/// `sign(doc, { ...prepareInput, key })`: `prepare` on the engine,
+/// `afterPrepare` when one is given ([`sign_after_prepare`]), the key turns
+/// the digest into a CMS (or a raw signature this package wraps), the gate
+/// checks the CMS matches what was prepared, `complete` installs it. Any
+/// failure after `prepare` cancels the candidate and rethrows.
 ///
 /// `input` is `SignInput` without its `key`, as the TypeScript spreads it:
 /// the `SignaturePrepareInput` members (`field`, `kind`, `subFilter`,
@@ -142,6 +152,19 @@ pub async fn sign_with(
     input: Map<String, Value>,
     key: SignerPort,
     options: TimestampOptions,
+) -> Result<Value, Error> {
+    sign_after_prepare(doc, input, key, options, None).await
+}
+
+/// [`sign_with`] with `afterPrepare` ([`AfterPrepare`]): `after_prepare`
+/// runs between the prepare and the key, and a rejection from it cancels
+/// the candidate and is what this rejects with.
+pub async fn sign_after_prepare(
+    doc: Rc<dyn DocumentHandle>,
+    input: Map<String, Value>,
+    key: SignerPort,
+    options: TimestampOptions,
+    after_prepare: Option<AfterPrepare>,
 ) -> Result<Value, Error> {
     let timestamp = input.get("kind").and_then(Value::as_str) == Some("timestamp");
     if timestamp && !matches!(key, SignerPort::Cms(_)) {
@@ -196,6 +219,9 @@ pub async fn sign_with(
     let signing_id = member(&prepared, "signingId");
 
     let attempt = async {
+        if let Some(after_prepare) = &after_prepare {
+            after_prepare(prepared.clone()).await?;
+        }
         let cms = cms_for(&key, &prepared, &sub_filter, profile).await?;
         complete_prepared(&doc, &prepared, cms, &options).await
     };
