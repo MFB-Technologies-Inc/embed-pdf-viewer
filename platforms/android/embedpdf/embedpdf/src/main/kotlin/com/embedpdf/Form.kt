@@ -139,6 +139,12 @@ public typealias FormFieldPatchKey = uniffi.epdf_plugin_form.FormFieldPatchKey
 public typealias FormImportResult = uniffi.epdf_plugin_form.FormImportResult
 public typealias FormDuplicateOptions = uniffi.epdf_plugin_form.FormDuplicateOptions
 public typealias FormDuplicateResult = uniffi.epdf_plugin_form.FormDuplicateResult
+public typealias FormRepeatOptions = uniffi.epdf_plugin_form.FormRepeatOptions
+public typealias FormRepeatPages = uniffi.epdf_plugin_form.FormRepeatPages
+public typealias FormRepeatPagesAll = uniffi.epdf_plugin_form.FormRepeatPages.All
+public typealias FormRepeatPagesList = uniffi.epdf_plugin_form.FormRepeatPages.Pages
+public typealias FormRepeatAs = uniffi.epdf_plugin_form.FormRepeatAs
+public typealias FormRepeatResult = uniffi.epdf_plugin_form.FormRepeatResult
 public typealias FormActivationResult = uniffi.epdf_plugin_form.FormActivationResult
 public typealias FormActivationResultForm = uniffi.epdf_plugin_form.FormActivationResult.Form
 public typealias FormActivationResultDispatched = uniffi.epdf_plugin_form.FormActivationResult.Dispatched
@@ -432,6 +438,29 @@ public class FormCapability internal constructor(
         widgets: List<AnnotationRef>,
         options: FormDuplicateOptions = FormDuplicateOptions(),
     ): FormDuplicateResult = viewer.callCancellable { token -> handle.duplicateWidgets(widgets, options, token) }
+
+    /**
+     * Shows [field] at the same place on more pages, as one step to undo: as
+     * [FormRepeatAs.BOXES] one more widget of the field on each page, as
+     * [FormRepeatAs.FIELDS] a new field of its own on each, named as a copy
+     * is and with no value. Without [FormRepeatOptions.repeatAs], what the
+     * field holds says which. A page the field already shows on is left
+     * alone, and when no page gets anything nothing changes.
+     *
+     * Throws `permission-denied` without `doc.forms.modify`, `not-found` for
+     * a field or page the document lacks, and `invalid-input` for a signature
+     * field or a field on no page. A repeat that started lands even when the
+     * caller is cancelled, as every change here does.
+     */
+    public suspend fun repeat(field: FormFieldRef, options: FormRepeatOptions): FormRepeatResult =
+        viewer.callCancellable { token -> handle.repeat(field, options, token) }
+
+    /**
+     * Whether [repeat] takes [field]: `doc.forms.modify`, and the field shows
+     * on a page and is no signature field. `false` for a field the form
+     * doesn't have.
+     */
+    public suspend fun canRepeat(field: FormFieldRef): Boolean = viewer.call { handle.canRepeat(field) }
 
     /**
      * Fixes a form other apps read differently. Resolves the repair's result

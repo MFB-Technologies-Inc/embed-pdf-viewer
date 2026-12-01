@@ -3224,6 +3224,14 @@
     },
     {
       "crate": "form",
+      "path": "crates/plugins/form/src/read/value_checks.rs",
+      "owner": "Core",
+      "symbol": "validate_confirmed",
+      "exclusion": "Host lens the signature plugin calls while it signs (#1187, host-contract.ts); not part of the form plugin's public contract.",
+      "classification": "host-integration"
+    },
+    {
+      "crate": "form",
       "path": "crates/plugins/form/src/read/widgets.rs",
       "owner": "Core",
       "symbol": "ensure_loaded",
@@ -3762,6 +3770,28 @@
     },
     {
       "crate": "form",
+      "path": "crates/plugins/form/src/write/fields.rs",
+      "owner": "Core",
+      "symbol": "repeat",
+      "export": {
+        "path": "crates/plugins/form/src/ffi.rs",
+        "symbol": "repeat"
+      },
+      "pending": "CU-C8"
+    },
+    {
+      "crate": "form",
+      "path": "crates/plugins/form/src/write/fields.rs",
+      "owner": "Core",
+      "symbol": "can_repeat",
+      "export": {
+        "path": "crates/plugins/form/src/ffi.rs",
+        "symbol": "can_repeat"
+      },
+      "pending": "CU-C8"
+    },
+    {
+      "crate": "form",
       "path": "crates/plugins/form/src/write/focus.rs",
       "owner": "Core",
       "symbol": "focus",
@@ -3944,6 +3974,14 @@
     },
     {
       "crate": "form",
+      "path": "crates/plugins/form/src/write/prefill.rs",
+      "owner": "Core",
+      "symbol": "set_signing_date",
+      "exclusion": "Host lens the signature plugin calls while it signs (#1187, host-contract.ts); not part of the form plugin's public contract.",
+      "classification": "host-integration"
+    },
+    {
+      "crate": "form",
       "path": "crates/plugins/form/src/write/reset.rs",
       "owner": "Core",
       "symbol": "reset",
@@ -4003,6 +4041,14 @@
       "symbol": "commit_draft_text",
       "exclusion": "Form host presentation, scripting or draft-editor integration; native facade supports typed fields, values, focus and widget activation, not the web widget painter.",
       "classification": "host-presentation"
+    },
+    {
+      "crate": "form",
+      "path": "crates/plugins/form/src/write/typing.rs",
+      "owner": "Core",
+      "symbol": "commit_draft_texts",
+      "exclusion": "Host lens the signature plugin calls while it signs (#1187, host-contract.ts); not part of the form plugin's public contract.",
+      "classification": "host-integration"
     },
     {
       "crate": "form",
@@ -8901,6 +8947,17 @@
     },
     {
       "crate": "signature",
+      "path": "crates/plugins/signature/src/read/signatures.rs",
+      "owner": "SignatureCapability",
+      "symbol": "can_finish",
+      "export": {
+        "path": "crates/plugins/signature/src/ffi/mod.rs",
+        "symbol": "can_finish"
+      },
+      "pending": "CU-C8"
+    },
+    {
+      "crate": "signature",
       "path": "crates/plugins/signature/src/services/authority.rs",
       "owner": "SignatureCapability",
       "symbol": "get_mode",
@@ -9024,6 +9081,17 @@
         "path": "platforms/apple/EmbedPDF/Sources/EmbedPDF/Plugins/Signature.swift",
         "symbol": "clearField"
       }
+    },
+    {
+      "crate": "signature",
+      "path": "crates/plugins/signature/src/write/finish.rs",
+      "owner": "SignatureCapability",
+      "symbol": "finish",
+      "export": {
+        "path": "crates/plugins/signature/src/ffi/mod.rs",
+        "symbol": "finish"
+      },
+      "pending": "CU-C8"
     },
     {
       "crate": "signature",

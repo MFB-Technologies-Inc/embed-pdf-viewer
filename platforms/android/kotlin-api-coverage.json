@@ -2291,6 +2291,13 @@
     },
     {
       "crate": "form",
+      "path": "crates/plugins/form/src/read/value_checks.rs",
+      "owner": "Core",
+      "symbol": "validate_confirmed",
+      "exclusion": "Excluded in platforms/apple/swift-api-coverage.json, which gives the reason."
+    },
+    {
+      "crate": "form",
       "path": "crates/plugins/form/src/read/widgets.rs",
       "owner": "Core",
       "symbol": "ensure_loaded",
@@ -2672,6 +2679,26 @@
     },
     {
       "crate": "form",
+      "path": "crates/plugins/form/src/write/fields.rs",
+      "owner": "Core",
+      "symbol": "repeat",
+      "kotlin": {
+        "path": "platforms/android/embedpdf/embedpdf/src/main/kotlin/com/embedpdf/Form.kt",
+        "symbol": "repeat"
+      }
+    },
+    {
+      "crate": "form",
+      "path": "crates/plugins/form/src/write/fields.rs",
+      "owner": "Core",
+      "symbol": "can_repeat",
+      "kotlin": {
+        "path": "platforms/android/embedpdf/embedpdf/src/main/kotlin/com/embedpdf/Form.kt",
+        "symbol": "canRepeat"
+      }
+    },
+    {
+      "crate": "form",
       "path": "crates/plugins/form/src/write/focus.rs",
       "owner": "Core",
       "symbol": "focus",
@@ -2802,6 +2829,13 @@
     },
     {
       "crate": "form",
+      "path": "crates/plugins/form/src/write/prefill.rs",
+      "owner": "Core",
+      "symbol": "set_signing_date",
+      "exclusion": "Excluded in platforms/apple/swift-api-coverage.json, which gives the reason."
+    },
+    {
+      "crate": "form",
       "path": "crates/plugins/form/src/write/reset.rs",
       "owner": "Core",
       "symbol": "reset",
@@ -2850,6 +2884,13 @@
       "path": "crates/plugins/form/src/write/typing.rs",
       "owner": "Core",
       "symbol": "commit_draft_text",
+      "exclusion": "Excluded in platforms/apple/swift-api-coverage.json, which gives the reason."
+    },
+    {
+      "crate": "form",
+      "path": "crates/plugins/form/src/write/typing.rs",
+      "owner": "Core",
+      "symbol": "commit_draft_texts",
       "exclusion": "Excluded in platforms/apple/swift-api-coverage.json, which gives the reason."
     },
     {
@@ -6376,6 +6417,13 @@
     },
     {
       "crate": "signature",
+      "path": "crates/plugins/signature/src/read/signatures.rs",
+      "owner": "SignatureCapability",
+      "symbol": "can_finish",
+      "pending": "phase-2-finish"
+    },
+    {
+      "crate": "signature",
       "path": "crates/plugins/signature/src/services/authority.rs",
       "owner": "SignatureCapability",
       "symbol": "get_mode",
@@ -6463,6 +6511,13 @@
         "path": "platforms/android/embedpdf/embedpdf/src/main/kotlin/com/embedpdf/Signature.kt",
         "symbol": "clearField"
       }
+    },
+    {
+      "crate": "signature",
+      "path": "crates/plugins/signature/src/write/finish.rs",
+      "owner": "SignatureCapability",
+      "symbol": "finish",
+      "pending": "phase-2-finish"
     },
     {
       "crate": "signature",
