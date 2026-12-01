@@ -46,9 +46,12 @@ TypeScript's order, and `preview`, the `StampPreviewProvider`. The annotation ha
 `preview` last. A scripted harness registers a ref per answer, as the TypeScript harness does and
 the vectors record. A live harness (`core-wasm`) names one ref per provider again for as long as it
 lives (`preview_ref`), so a caller gets the same function while the ghost shows the same stamp. The
-ref is loose (fix round 2, `ad06f44a3`): the shim releases it once its function is collected, and
-`packages/core-wasm/src/proxy.ts` gives an id named again after its function was collected, before
-its release ran, a new function and cancels that release (it threw before). The form plugin's
+ref is loose (fix round 2, `ad06f44a3`): the shim releases it once its function is collected. It
+prints as `{"$ref": n, "reusable": true}` (fix round 3), so the shim's answer cache, which blanks a
+bare `{"$ref": n}` when it compares answers, sees a new stamp's ref as a change; and
+`packages/core-wasm/src/proxy.ts` gives only such a ref, named again after its function was
+collected and before its release ran, a new function and cancels that release. Any other loose ref
+decoded again after it was dropped still throws, as before this job. The form plugin's
 `previewed_widget_on` reads `value`.
 Reason: a function can't ride in a `serde_json::Value`. The first round registered a new ref on
 every live call, and the proxy reuses an answer only when its text is unchanged, which a hover's
@@ -56,11 +59,13 @@ moving box never is, so the React layer (`packages/framework/react/src/annotatio
 loaded the preview again on every pointer move. Fix round 1 pinned the ref, which leaked: a
 document's close unpins only its capability descriptions' refs (`crates/epdf-web/src/exports.rs`,
 `Memo::evict`), so the slot kept the provider and its renders, and the shim the function, for the
-kernel's life.
+kernel's life. Round 2's bare loose ref was blanked by the answer cache, so a mark of the same
+size armed over the same box kept the old preview (`packages/core-wasm/test/stamp-ghost.test.ts`
+failed so before `3aef235fc` and passes after).
 Cost: a layer that drops the function and reads the ghost again after a collection gets a new one,
 where the TypeScript's is the same; it loads the image again then, as it would for a new stamp. A
 closed document's preview is freed like any loose ref, when the shim's finalizer runs.
-Reverse: revert `ad06f44a3` and `a66c71bcd`.
+Reverse: revert `3aef235fc`, `ad06f44a3` and `a66c71bcd`.
 
 ## CU-C6a-D5. The signature suite's fills get their own answers
 

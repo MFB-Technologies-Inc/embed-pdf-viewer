@@ -185,3 +185,27 @@ doesn't cross the wire. It is listed first in `decisions.md`, and CU-C6a-D3 says
 | engine `:check` | 36 of 36 |
 | `packages/core-wasm` vitest, `test:gc`, `tsc` | 131 of 131, 14 of 14 (one new), clean |
 | clippy `-D warnings`, the annotation crate | clean |
+
+## Fix round 3
+
+After re-review: round 2's loose preview ref printed as a bare `{"$ref": n}`, which the shim's answer
+cache blanks when it compares answers (`REF_ID`, `packages/core-wasm/src/proxy.ts`). A mark of the
+same size armed over the same field's box gave a ghost whose only change was that id, so the cache
+kept the old decoded ghost and the layer showed the old mark while a click placed the new one.
+
+`3aef235fc` prints the ref as `{"$ref": n, "reusable": true}`, which the regex doesn't match, so the
+cache compares it as text. Only a reusable ref gets a new function when decoded again after its
+function was collected and before its release ran; any other loose ref decoded again after it was
+dropped throws, as before this job (review (b)). Round 2's release on collection and the leak fix
+stand. New tests: `packages/core-wasm/test/stamp-ghost.test.ts` arms a second 100 by 50 PNG over the
+same box and reads the new preview's bytes (it failed before the fix: the same function), and
+`release.test.ts` checks a non-reusable ref still throws. The Rust test checks the `reusable` member.
+
+| Check | Fix round 3 |
+|---|---|
+| `cargo test --workspace --no-fail-fast` | 3,798 passed, 0 failed, 2 ignored (`fix3/cargo.log`, `2dac30f7`) |
+| `replay:check` | 125 files, 16,135 cases, all replayed (`e08b2189`) |
+| `vectors:check`, `coverage:check`, `test:harness`, `typecheck` | 4 of 4 (`cf0bfd16`) |
+| engine `:check` | 36 of 36 |
+| `packages/core-wasm` vitest, `test:gc`, `tsc` | 132 of 132 in 14 files, 15 of 15, clean |
+| clippy `-D warnings`, the annotation crate | clean |
