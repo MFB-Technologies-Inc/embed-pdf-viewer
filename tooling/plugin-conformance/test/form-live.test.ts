@@ -5,10 +5,11 @@ import { suites as fill } from '../src/suites/form-fill';
 import { suites as design } from '../src/suites/form-design';
 import { runScenario } from '../src/scenario';
 
-test('all 64 fill/design scenarios use the current form boundary without throws or unmatched calls', async () => {
+test('all 66 fill/design scenarios use the current form boundary without throws or unmatched calls', async () => {
   const cases = [...fill, ...design].flatMap((s) => s.cases);
-  // 64: form-design's four duplicate cases (upstream a390171cc).
-  assert.equal(cases.length, 64);
+  // 64: form-design's four duplicate cases (upstream a390171cc); 66: its two repeat cases
+  // (upstream #1190, CU-C6a).
+  assert.equal(cases.length, 66);
   const broken: unknown[] = [];
   for (const input of cases) {
     assert.ok('steps' in input);
@@ -125,6 +126,87 @@ const denied = (verb: string) => ({
   },
 });
 const expectedRejections: Record<string, unknown[]> = {
+  // upstream #1190 (CU-C6a): every refusal of repeat() before anything is staged.
+  'repeat-a-field-on-more-pages': [
+    {
+      $error: {
+        name: 'PluginError',
+        message: "repeat: `pages` is 'all' or a list of pages",
+        code: 'invalid-input',
+        capability: 'form',
+        permission: null,
+      },
+    },
+    {
+      $error: {
+        name: 'PluginError',
+        message: "repeat: `as` is 'boxes' or 'fields'",
+        code: 'invalid-input',
+        capability: 'form',
+        permission: null,
+      },
+    },
+    {
+      $error: {
+        name: 'PluginError',
+        message: 'page 9 is not in this document',
+        code: 'not-found',
+        capability: 'form',
+        permission: null,
+      },
+    },
+    {
+      $error: {
+        name: 'PluginError',
+        message: 'repeat: no form field obj:99',
+        code: 'not-found',
+        capability: 'form',
+        permission: null,
+        cause: {
+          $error: {
+            name: 'EngineError',
+            message: 'repeat: no form field obj:99',
+            code: 'NotFound',
+          },
+        },
+      },
+    },
+    {
+      $error: {
+        name: 'PluginError',
+        message: 'repeat: a signature field shows in one place: a signer signs once',
+        code: 'invalid-input',
+        capability: 'form',
+        permission: null,
+        details: { field: 'field' },
+        cause: {
+          $error: {
+            name: 'EngineError',
+            message: 'repeat: a signature field shows in one place: a signer signs once',
+            code: 'InvalidArg',
+            details: { field: 'field' },
+          },
+        },
+      },
+    },
+    {
+      $error: {
+        name: 'TypeError',
+        message: "Cannot destructure property 'as' of 'options' as it is undefined.",
+      },
+    },
+  ],
+  'repeat-needs-form-design': [
+    {
+      $error: {
+        name: 'PluginError',
+        message: 'form.repeat requires doc.forms.modify',
+        code: 'permission-denied',
+        capability: 'form',
+        permission: 'doc.forms.modify',
+      },
+    },
+  ],
   'a-failed-write-reverts': [pluginRefusal('invalid value', 'InvalidArg', 'invalid-input')],
   'the-write-gate': [
     denied('form.setValue'),

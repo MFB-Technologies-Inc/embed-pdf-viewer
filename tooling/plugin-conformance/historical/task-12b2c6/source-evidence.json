@@ -54,7 +54,7 @@
     {
       "owner": "changes",
       "path": "packages/engine/core/src/mutation/Change.ts",
-      "sha256": "8226ad8c79cdd065d772881e7e46462dac50e4d824c1e70ec5159635ec1a6f02"
+      "sha256": "e04251e3cb6ae9c592a6ee81798c8e5ff5340f261098706ddb2d30e65cf1ff04"
     },
     {
       "owner": "actions",

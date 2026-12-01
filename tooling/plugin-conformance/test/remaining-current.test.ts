@@ -134,11 +134,17 @@ test('signature asset placement is isolated across repeated scenarios', async ()
   assert.notEqual(placementIndex, -1);
   for (const result of [first, second]) {
     assert.deepEqual(result.unmatched, []);
+    // Since #1187 the fill of Sig2 is an `apply` too (CU-C6a): the placements are the
+    // applies that create an annotation.
     const placements = result.trace
       .flatMap((entry) => entry.engine)
       .filter(
         (entry) =>
-          entry !== null && typeof entry === 'object' && 'path' in entry && entry.path === 'apply',
+          entry !== null &&
+          typeof entry === 'object' &&
+          'path' in entry &&
+          entry.path === 'apply' &&
+          JSON.stringify(entry).includes('"annotations.create"'),
       );
     assert.equal(placements.length, 2);
     assert.deepEqual(placements[0], {
@@ -163,7 +169,8 @@ test('signature asset placement is isolated across repeated scenarios', async ()
             },
           ],
         },
-        { opId: '00000000-0000-7000-8000-000000000001' },
+        // The second write: the fill was the first.
+        { opId: '00000000-0000-7000-8000-000000000002' },
       ],
     });
     const outcome = result.trace[placementIndex].outcome;

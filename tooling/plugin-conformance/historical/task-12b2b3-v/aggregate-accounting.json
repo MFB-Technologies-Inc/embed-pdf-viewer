@@ -4282,7 +4282,7 @@
     {
       "slice": "iv",
       "path": "tooling/plugin-conformance/historical/task-12b2b3-iv/accounting.json",
-      "sha256": "13e2ec951a6e7bce7500c72dd24f774a430aef78848414200fbd633a6724280d",
+      "sha256": "9310ef910333f0644f0b3b37014be198dca9de7d9ccece827d5eec970f3e2f6d",
       "original": 41,
       "current": 41,
       "mappings": [
@@ -5100,7 +5100,7 @@
     {
       "slice": "v",
       "path": "tooling/plugin-conformance/historical/task-12b2b3-v/accounting.json",
-      "sha256": "0717653a1a43f5d971a5107b9e08e9f305ec946a219a9a2d2df14cdfc27798b5",
+      "sha256": "ca5c39da4d93f9ee2c7cd46582914abbec9dba4e3d08f2d1ec0aa82b33e90c00",
       "original": 19,
       "current": 22,
       "mappings": [
@@ -5828,13 +5828,13 @@
     },
     {
       "path": "packages/plugin/annotation/src/contract.ts",
-      "sha256": "076448f07c2bb965539cf35870c834cae5431b6633cd56794a52b34cbaaf9aeb",
-      "commit": "91655c3e11a3e4d5e5e59893db8f54c6aae74d38"
+      "sha256": "a4f7c48815629ca5070ee93a8bf74c595ab57005d1c7c4741ff06b5fcecbaec6",
+      "commit": "b5219ad07e2fd47c2d9b4004b4d10307bfb9575e"
     },
     {
       "path": "packages/plugin/annotation/src/host-contract.ts",
-      "sha256": "b975579ef9eb852823a0ac52489832e6a362c0f667617fa419bb8b32707b7154",
-      "commit": "91655c3e11a3e4d5e5e59893db8f54c6aae74d38"
+      "sha256": "16cb3b376bbbbb48274eb87e76274a4c49d3dbbfea3b8ffa93c409744c92ce0b",
+      "commit": "7ab678dac8b2c0bdf4d6ee9caaf26c59fdf21a64"
     },
     {
       "path": "packages/plugin/annotation/src/services/authority.ts",
@@ -5873,8 +5873,8 @@
     },
     {
       "path": "packages/plugin/annotation/src/write/stamps.ts",
-      "sha256": "502bb346f37f7d22b13e984768892e743d81394be11b7b7a73f98cba352e8afe",
-      "commit": "82ee9d2fc48658e3347bb0d0e632132bfb81f307"
+      "sha256": "2424080730ae97c2c3ab67378aafbb881b9c7099a459690b887d1906d500c7ba",
+      "commit": "b5219ad07e2fd47c2d9b4004b4d10307bfb9575e"
     },
     {
       "path": "packages/plugin/form/src/scripting/controller.ts",

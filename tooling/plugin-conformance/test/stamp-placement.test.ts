@@ -244,6 +244,8 @@ test('ghost geometry and width bucket cache read through current host APIs', asy
     box: { x: 240, y: 370, width: 120, height: 60 },
     rot: 0,
     opacity: 0.5,
+    // upstream #1189 (CU-C6a): the ghost carries its stamp's preview, a function.
+    preview: { $ref: 0 },
   });
   assert.deepEqual(resolved(trace, 6), {
     bytes: canonical(bytes('png-100')),
@@ -1002,9 +1004,7 @@ test('aggregate accounts for all original211 and preserves every reviewed earlie
       'utf8',
     ),
   );
-  const measurementSlice = aggregate.slices.find(
-    (s) => s.path === catchUp.previousAccounting.path,
-  );
+  const measurementSlice = aggregate.slices.find((s) => s.path === catchUp.previousAccounting.path);
   assert.equal(measurementSlice?.sha256, catchUp.previousAccounting.sha256);
   const moved = new Map<string, Row | null>(
     catchUp.mappings.map((m) => [

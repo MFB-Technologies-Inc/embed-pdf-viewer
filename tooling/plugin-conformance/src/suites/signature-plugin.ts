@@ -1680,7 +1680,11 @@ const finishRows = (fields: readonly FormField[], marked: boolean) =>
 const finishForm = (fields: FormField[], marked = true) =>
   formSnapshot(fields, finishRows(fields, marked));
 /** A document whose form is `forms` in turn, the last of them from then on. */
-const finishDoc = (forms: FormField[][] | FormField[], more: ResponseSpec[] = [], o: DocOptions = {}) => {
+const finishDoc = (
+  forms: FormField[][] | FormField[],
+  more: ResponseSpec[] = [],
+  o: DocOptions = {},
+) => {
   const list_ = (Array.isArray(forms[0]) ? forms : [forms]) as FormField[][];
   return docOf({
     ...o,
@@ -1692,7 +1696,12 @@ const finishDoc = (forms: FormField[][] | FormField[], more: ResponseSpec[] = []
     ],
   });
 };
-const SIGNED_AFTER = [listed([SIG1, SIG2], {}, { times: 2 }), listed(BOTH_SIGNED), PREPARE, COMPLETE];
+const SIGNED_AFTER = [
+  listed([SIG1, SIG2], {}, { times: 2 }),
+  listed(BOTH_SIGNED),
+  PREPARE,
+  COMPLETE,
+];
 const CANCELLED: ResponseSpec = {
   path: 'signatures.cancel',
   value: { status: 'cancelled' },
@@ -1703,7 +1712,7 @@ const finishing: ScenarioCase[] = [
   {
     name: 'finish-refuses-before-anything-is-written',
     covers:
-      "finish() (#1187) rejects before anything is checked or written: conflict for a signed field, not-found for a field that is no signature field, conflict while a signing prepared in two steps is pending. canFinish says there is a field to sign.",
+      'finish() (#1187) rejects before anything is checked or written: conflict for a signed field, not-found for a field that is no signature field, conflict while a signing prepared in two steps is pending. canFinish says there is a field to sign.',
     plugins: FORM_SIG({ signer: CMS_SIGNER }),
     engine: { documents: { a: docOf({ responses: [PREPARE] }) } },
     ...UNSNAPSHOTTED,
@@ -1730,7 +1739,8 @@ const finishing: ScenarioCase[] = [
   },
   {
     name: 'finish-without-a-key',
-    covers: 'With no key set and none passed, finish() rejects invalid-input before anything is checked; canFinish says nothing of the key.',
+    covers:
+      'With no key set and none passed, finish() rejects invalid-input before anything is checked; canFinish says nothing of the key.',
     plugins: FORM_SIG(),
     engine: { documents: { a: docOf() } },
     ...UNSNAPSHOTTED,
@@ -1799,8 +1809,7 @@ const finishing: ScenarioCase[] = [
   },
   {
     name: 'finish-gives-up-when-the-form-keeps-changing',
-    covers:
-      'A lock that changes at each of three prepares rejects conflict, with nothing signed.',
+    covers: 'A lock that changes at each of three prepares rejects conflict, with nothing signed.',
     plugins: FORM_SIG({ signer: CMS_SIGNER }),
     engine: {
       documents: {
@@ -1871,7 +1880,13 @@ const finishing: ScenarioCase[] = [
       documents: {
         a: finishDoc(
           [...F_BASE, F_SIGNED_ON],
-          [{ path: 'apply', times: 1, error: { name: 'EngineError', message: 'no', code: 'Refused' } }],
+          [
+            {
+              path: 'apply',
+              times: 1,
+              error: { name: 'EngineError', message: 'no', code: 'Refused' },
+            },
+          ],
         ),
       },
     },
@@ -1898,7 +1913,10 @@ const finishing: ScenarioCase[] = [
       drain,
       sig('finish', {
         signingKey: fn('call.resolve', {
-          resolves: { kind: 'cms', sign: fn('call.sign', { rejects: { message: 'card removed' } }) },
+          resolves: {
+            kind: 'cms',
+            sign: fn('call.sign', { rejects: { message: 'card removed' } }),
+          },
         }),
       }),
       drain,
@@ -1913,7 +1931,12 @@ const finishing: ScenarioCase[] = [
       documents: {
         a: docOf({
           responses: [
-            { path: 'apply', times: 1, defer: 'date', events: valuesAnswer(1, [F_SIGNED_ON_TODAY]).events },
+            {
+              path: 'apply',
+              times: 1,
+              defer: 'date',
+              events: valuesAnswer(1, [F_SIGNED_ON_TODAY]).events,
+            },
             list(finishForm([...F_BASE, F_SIGNED_ON], false), { times: 1 }),
             list(finishForm([...F_BASE, F_SIGNED_ON_TODAY], false)),
           ],
@@ -1932,7 +1955,8 @@ const finishing: ScenarioCase[] = [
   },
   {
     name: 'finish-mode-fills',
-    covers: "In 'finish' mode a mark placed in a field is drawn in and seals nothing, as in visual mode, even with a key set.",
+    covers:
+      "In 'finish' mode a mark placed in a field is drawn in and seals nothing, as in visual mode, even with a key set.",
     plugins: FORM_SIG({ signer: CMS_SIGNER, mode: 'finish' }),
     engine: { documents: { a: docOf() } },
     ...UNSNAPSHOTTED,

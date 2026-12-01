@@ -29,17 +29,28 @@ const latest = JSON.parse(
 ) as { removed: { file: string; name: string }[]; additions: { file: string; name: string }[] };
 
 /**
+ * The 2026-12-01 catch-up's additions (`historical/catchup-2026-12-01/additions.json`): the
+ * cases its plugin job (CU-C6a) added for upstream `7b7201308`; it removed none.
+ */
+const newest = JSON.parse(
+  readFileSync(new URL('../historical/catchup-2026-12-01/additions.json', import.meta.url), 'utf8'),
+) as { removed: { file: string; name: string }[]; additions: { file: string; name: string }[] };
+
+/**
  * The names the 2026-11-18 catch-up added to `file`, in vector order, less the ones the
- * 2026-11-27 and 2026-11-30 catch-ups removed, then the ones each added.
+ * 2026-11-27, 2026-11-30 and 2026-12-01 catch-ups removed, then the ones each added.
  */
 export function caughtUp20261118(file: string): string[] {
   const gone = new Set(
-    [...later.removed, ...latest.removed].filter((r) => r.file === file).map((r) => r.name),
+    [...later.removed, ...latest.removed, ...newest.removed]
+      .filter((r) => r.file === file)
+      .map((r) => r.name),
   );
   return [
     ...archive.additions.filter((a) => a.file === file && !gone.has(a.name)).map((a) => a.name),
     ...later.additions.filter((a) => a.file === file && !gone.has(a.name)).map((a) => a.name),
     ...latest.additions.filter((a) => a.file === file).map((a) => a.name),
+    ...newest.additions.filter((a) => a.file === file).map((a) => a.name),
   ];
 }
 

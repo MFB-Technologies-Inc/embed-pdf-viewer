@@ -982,13 +982,13 @@
     },
     {
       "path": "packages/plugin/annotation/src/write/stamps.ts",
-      "sha256": "502bb346f37f7d22b13e984768892e743d81394be11b7b7a73f98cba352e8afe",
-      "commit": "82ee9d2fc48658e3347bb0d0e632132bfb81f307"
+      "sha256": "2424080730ae97c2c3ab67378aafbb881b9c7099a459690b887d1906d500c7ba",
+      "commit": "b5219ad07e2fd47c2d9b4004b4d10307bfb9575e"
     },
     {
       "path": "packages/plugin/annotation/src/contract.ts",
-      "sha256": "076448f07c2bb965539cf35870c834cae5431b6633cd56794a52b34cbaaf9aeb",
-      "commit": "91655c3e11a3e4d5e5e59893db8f54c6aae74d38"
+      "sha256": "a4f7c48815629ca5070ee93a8bf74c595ab57005d1c7c4741ff06b5fcecbaec6",
+      "commit": "b5219ad07e2fd47c2d9b4004b4d10307bfb9575e"
     },
     {
       "path": "packages/plugin/annotation/src/write/ops.ts",

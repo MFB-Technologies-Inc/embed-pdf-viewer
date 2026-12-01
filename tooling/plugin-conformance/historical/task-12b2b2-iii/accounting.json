@@ -125,7 +125,7 @@
       "after": {
         "file": "plugins/form-scripting.json",
         "name": "form-values-cross-into-the-overlay",
-        "canonicalInputSha256": "7cb5fe2c410d3ce633c766cda0d2ff911a05caabc661ccaa8c12f8af07da3801",
+        "canonicalInputSha256": "7a804e675292f5ec12f055edb1cfdadd41ec38c5cf6715efae78fad14436d216",
         "intent": "A toggle proposes its state (null as 'Off'), a combobox its scalar choice (null for none), a listbox every choice; a value whose type does not match the family fails the transaction before any run."
       },
       "disposition": "current-shipping-replacement",
@@ -148,7 +148,7 @@
       "after": {
         "file": "plugins/form-scripting.json",
         "name": "a-cleared-toggle-proposes-off",
-        "canonicalInputSha256": "39b8c85e8059e1380420ddd81a46a9e515544581142e2335d9adba3ec4edec73",
+        "canonicalInputSha256": "f061f1e2ec06508e8a5ffdbe7c08a976d2173029ede0f0ef7b74866967be093c",
         "intent": "A toggle to null reaches the validator as 'Off'."
       },
       "disposition": "current-shipping-replacement",
@@ -171,7 +171,7 @@
       "after": {
         "file": "plugins/form-scripting.json",
         "name": "validated-values-cross-back",
-        "canonicalInputSha256": "7547591c47932337cdb275d7da9fe26afeaccd34851c0b3ad28afe384897ae9c",
+        "canonicalInputSha256": "637f0a960040cf132dcabd3ac88ce57de81ec57c561b8a7d9a66a1afef61202b",
         "intent": "A validator's event.value becomes the committed value in the family's form: text String()s it (null as ''), a toggle maps null and 'Off' to a cleared state and stringifies the rest, a combobox keeps the first of a list, a listbox wraps a scalar."
       },
       "disposition": "current-shipping-replacement",
@@ -493,7 +493,7 @@
       "after": {
         "file": "plugins/form-scripting.json",
         "name": "keystroke-trees",
-        "canonicalInputSha256": "632288b43c0e263bb43035e3c0061e07b0d770f3c749ad80a7fc2fad1c0aa20e",
+        "canonicalInputSha256": "a5bdc5a44768020d547ff351d742e3d6d6a6e713b4219ae0d46993a3acf5a239",
         "intent": "An incomplete keystroke tree fails the transaction; one with no JavaScript is skipped; a keystroke on a non-text field never runs."
       },
       "disposition": "current-shipping-replacement",
@@ -1104,7 +1104,7 @@
       "after": {
         "file": "plugins/form-actions.json",
         "name": "the-reset-form-executor",
-        "canonicalInputSha256": "7e02d1b78dd17d4b7d22afc8311bfecc69a4b824127c0e92a70e24436eaa9f22",
+        "canonicalInputSha256": "6bd89988de941592764b617e018dcf027772847bc10f6aea892d189b49e737cb",
         "intent": "The real reset executor selects a name subtree, an exclusion complement, all resettable fields and an object-number field. Each reset is one current atomic op."
       },
       "disposition": "current-shipping-replacement",
@@ -1128,7 +1128,7 @@
       "after": {
         "file": "plugins/form-actions.json",
         "name": "an-inert-reset",
-        "canonicalInputSha256": "e4c7b91c5c5499e9a97d33b690251a94bcb09a39fc8d87f710851f467beedfbd",
+        "canonicalInputSha256": "e4fab5a5ea28f172dae3ff30676fe80010090df5aa2ebedc517340609dd6551a",
         "intent": "Empty or valueless selections are inert. A real atomic engine refusal fails a selected reset and leaves every public value unchanged."
       },
       "disposition": "current-shipping-replacement",
@@ -1151,7 +1151,7 @@
       "after": {
         "file": "plugins/form-actions.json",
         "name": "a-failed-reset-fails-the-node",
-        "canonicalInputSha256": "5395279a5688d64bbd392bb0282f0f4dc150a8ccaf69a16f15f9ac0bc373544a",
+        "canonicalInputSha256": "6ea5540f941e7ccfa0154b60d9ec7061d9031748d29935745e87f3a2bb35b152",
         "intent": "Atomic reset refusal fails the action node with the engine message; no selected field changes and a later refused reset remains observable."
       },
       "disposition": "current-shipping-replacement",
@@ -1174,7 +1174,7 @@
       "after": {
         "file": "plugins/form-actions.json",
         "name": "reset-form-action-door",
-        "canonicalInputSha256": "bdbdacc4d5893cba77fa2de056a5467d23a6617ce936393655749a4b883d5bd6",
+        "canonicalInputSha256": "2db73ba7979554927844534473405e9a8f92cb53b734bfa7c7eb223683674aab",
         "intent": "The host reset uses the current mirrored form, defaults origin to user and does not force engine reads. Failed atomic reset rejects and preserves confirmed fields."
       },
       "disposition": "current-shipping-replacement",
@@ -1197,7 +1197,7 @@
       "after": {
         "file": "plugins/form-actions.json",
         "name": "the-submit-resolver",
-        "canonicalInputSha256": "e895a7cec82f6470db448e17af527bfa8b53642ad8366ba38912186142a3dc79",
+        "canonicalInputSha256": "eb544dfed73e3e383641b4f0421e02cd60f9cc160e16de81308f3fbadd9c16c0",
         "intent": "SubmitForm resolves its post-fill dataset through the registered form reader. Unsupported explicit buttons and NoExport fields are diagnosed; charSet is forwarded."
       },
       "disposition": "current-shipping-replacement",
@@ -1219,7 +1219,7 @@
       "after": {
         "file": "plugins/form-actions.json",
         "name": "resolve-submit-dataset-door",
-        "canonicalInputSha256": "be15aa1b117bb17d07c70fac4c89ea433c8fbdfb13254315890f54670b90df69",
+        "canonicalInputSha256": "aa32d3a3f1f3f658124bcce359d9e2ec4f3a603d7c19f584d7787ab6fa52302e",
         "intent": "The host dataset uses current values and provenance, forwards charSet and explicit diagnostics, and reads no new engine snapshot after hydration."
       },
       "disposition": "current-shipping-replacement",
@@ -1240,7 +1240,7 @@
       "after": {
         "file": "plugins/form-actions.json",
         "name": "commit-script-form-effects",
-        "canonicalInputSha256": "841a651bcf803791d3e6202c073de56b0c1b248c1f302ccec43194890736439d",
+        "canonicalInputSha256": "68e54ffc96e809e979082ab49a17a43e12feda7c678907d94c2004fa0ab1e10f",
         "intent": "The script sink stages current ops immediately. Native refusal is reported by the queue; per-field authority refuses staging synchronously with a failed sink result."
       },
       "disposition": "current-shipping-replacement",
@@ -1264,7 +1264,7 @@
       "after": {
         "file": "plugins/form-actions.json",
         "name": "commit-sink-without-annotation",
-        "canonicalInputSha256": "3e1fcf7f99eb5c059c58200e49054944e46d87efefe3b60bf8b9eaec9bfacc75",
+        "canonicalInputSha256": "b1fe0c2134be59771463e48448239c164d7dc863208c447585220c6ae42a33d1",
         "intent": "The same native sink confirms through form events without annotation and never reloads annotation pages."
       },
       "disposition": "current-shipping-replacement",
@@ -1287,7 +1287,7 @@
       "after": {
         "file": "plugins/form-actions.json",
         "name": "activation-without-actions",
-        "canonicalInputSha256": "51eac3603e393775ba909a3d0049e18838172abc9cdf277430ecd5790270a553",
+        "canonicalInputSha256": "a9fab6454cb988a46276f7fa20b5cdf29933c8a6122381dae0372997d2782a5c",
         "intent": "Without actions the current activateWidget door resolves its field from the object-number relationship and returns an unscripted unchanged form result; DOM events are inert."
       },
       "disposition": "current-shipping-replacement",
@@ -1309,7 +1309,7 @@
       "after": {
         "file": "plugins/form-actions.json",
         "name": "activation-is-delegated",
-        "canonicalInputSha256": "dff9e64a7014876aa053036d2fb52f564a2235b01b0418464fa88b5da0d4627b",
+        "canonicalInputSha256": "908e0a729f530999cf7aa5f88e4d27529a080d1fdfe42ca07c2fb8c14ef4f702",
         "intent": "Activation dispatches the current form row action; absent or rootless actions fall back to the form owner, without extra page reads."
       },
       "disposition": "current-shipping-replacement",
@@ -1333,7 +1333,7 @@
       "after": {
         "file": "plugins/form-actions.json",
         "name": "a-refused-activation-is-dispatched",
-        "canonicalInputSha256": "6085102f7670256c50a0fb01875a8b61873da54ecbfb17bd88019327c553c142",
+        "canonicalInputSha256": "3b1ff740c89782e0eb3c6e13c32b4b9ba6c12b31e1bc59455c2fb138fb2186a1",
         "intent": "An incomplete current widget action is refused by the dispatcher and still returns kind dispatched; the form fallback never runs."
       },
       "disposition": "current-shipping-replacement",
@@ -1354,7 +1354,7 @@
       "after": {
         "file": "plugins/form-actions.json",
         "name": "the-widget-event-feed",
-        "canonicalInputSha256": "8c43a9950186b563f6a8eebf70371bc10f8ffb9b1286892b078a428d1510a0a5",
+        "canonicalInputSha256": "eeff0485da17af68ea92d3e100d5e87610a50b962ebade9c103f94b5dbbbc24f",
         "intent": "Current form rows supply hover flags and action trees. Enter, exit, down, up, focus and blur carry the real widget source through the actions queue."
       },
       "disposition": "current-shipping-replacement",
@@ -1378,7 +1378,7 @@
       "after": {
         "file": "plugins/form-actions.json",
         "name": "hover-pre-checks-the-folded-annotation",
-        "canonicalInputSha256": "a0bc48253b4edd2218a8ba1de625e6f2f58470bb39f1ba6caf55a33c70d7a57f",
+        "canonicalInputSha256": "bfdaad3cd74bcce550f6328ff0a3e0983eba3beab4eefef6e2663f70e574c171",
         "intent": "The current form-row mirror owns hover flags even with annotation lending. Rows without trees skip dispatch; an exit tree dispatches on hover exit; unknown rows read the page."
       },
       "disposition": "current-shipping-replacement",

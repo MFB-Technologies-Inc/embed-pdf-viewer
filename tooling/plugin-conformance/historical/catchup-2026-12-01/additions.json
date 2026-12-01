@@ -1,0 +1,164 @@
+{
+  "start": "8981b9b5d",
+  "upstream": "7b7201308398662b3f0b9fdb47aca99f653b01b5",
+  "head": "d7a138f39f6d23bb0d4fcdafd2cc093393c73192",
+  "removed": [],
+  "additions": [
+    {
+      "file": "core/annotation-view.json",
+      "name": "chrome/small-box-at-rest",
+      "newFile": false,
+      "covers": ""
+    },
+    {
+      "file": "core/annotation-view.json",
+      "name": "chrome/small-box-side-drag",
+      "newFile": false,
+      "covers": ""
+    },
+    {
+      "file": "core/annotation-view.json",
+      "name": "chrome/small-group-side-drag",
+      "newFile": false,
+      "covers": ""
+    },
+    {
+      "file": "plugins/annotation-tools.json",
+      "name": "a-fixed-stamp-tool-shows-its-ghost",
+      "newFile": false,
+      "covers": "#1189 (CU-C6a): a stamp tool with fixed bytes reads them at the first hover, once per source, and its ghost shows once they are read, with a preview that renders the image; a source that can't be read is logged and shows no ghost. With the stamp tool's ghost off, an armed stamp in a sibling's box shows none either."
+    },
+    {
+      "file": "plugins/form-design.json",
+      "name": "repeat-a-field-on-more-pages",
+      "newFile": false,
+      "covers": "repeat (#1190) asks the engine's rule first and stages one forms.repeat op, whatever the number of pages: a text field on every page as boxes, an image field as a new field per page by default, a list of pages by index and by ref. A page the field shows on gets nothing, and with no page to go on nothing is staged. canRepeat is true for a field on a page, false for a signature field, a field on no page and one the form lacks. pages that is no list, an as that is neither boxes nor fields, a page the document lacks, a field the form lacks and a signature field each reject before anything is staged; no options at all is a TypeError."
+    },
+    {
+      "file": "plugins/form-design.json",
+      "name": "repeat-needs-form-design",
+      "newFile": false,
+      "covers": "Without doc.forms.modify canRepeat is false and repeat rejects permission-denied, before anything is read or staged."
+    },
+    {
+      "file": "plugins/form-purposes.json",
+      "name": "set-signing-date-writes-today-into-the-own-date-fields",
+      "newFile": false,
+      "covers": "setSigningDate (#1187) writes today's date into the session's own date-signed fields whatever they hold, in each field's own date pattern else ISO's, as one change: an empty one and one that holds another day. One that holds today's date already is skipped as filled, one anyone fills in as for-anyone; a field of a group the session may fill in is written too; another kind of field and another purpose are left out. A second call the same day writes nothing."
+    },
+    {
+      "file": "plugins/form-purposes.json",
+      "name": "set-signing-date-reports-a-refused-write",
+      "newFile": false,
+      "covers": "A write of the day of signing the engine refuses is in failed, each field with the error, and nothing is written."
+    },
+    {
+      "file": "plugins/form-purposes.json",
+      "name": "set-signing-date-without-a-date-field-writes-nothing",
+      "newFile": false,
+      "covers": "A form with no field for the day of signing has nothing to write: nothing is applied, skipped or failed, and the engine is not asked."
+    },
+    {
+      "file": "plugins/form-purposes.json",
+      "name": "validate-confirmed-checks-the-form-the-engine-holds",
+      "newFile": false,
+      "covers": "validateConfirmed (#1187) reads the form from the engine for the check, with none of the pending changes in it: a required field filled by a write still on its way is missing there, and a value its own date rule refuses is invalid. It answers the snapshot it read; validateValues checks the form as it shows once the write is answered."
+    },
+    {
+      "file": "plugins/form-purposes.json",
+      "name": "validate-confirmed-passes-on-a-failed-read",
+      "newFile": false,
+      "covers": "A read of the form the engine refuses rejects validateConfirmed with it, as a PluginError."
+    },
+    {
+      "file": "plugins/form-purposes.json",
+      "name": "drafts-are-written-for-a-signing",
+      "newFile": false,
+      "covers": "commitDraftTexts (#1187) writes every field's typed text: text the form takes leaves, text its own rules refuse stays and is told each time, and is asked again while its box may hold the cursor. Once its box was left (commitDraftText) the refusal is told without a write, until its field takes another value, which drops it. A discarded draft is nothing to write. A write that fails keeps a draft whose box may hold the cursor, to be written again, and drops one whose box was left. Who asks while a write is on its way shares it. A download asks about each draft once and leaves a refused one. Leaving the box of refused text whose field took another value since writes nothing."
+    },
+    {
+      "file": "plugins/signature.json",
+      "name": "finish-refuses-before-anything-is-written",
+      "newFile": false,
+      "covers": "finish() (#1187) rejects before anything is checked or written: conflict for a signed field, not-found for a field that is no signature field, conflict while a signing prepared in two steps is pending. canFinish says there is a field to sign."
+    },
+    {
+      "file": "plugins/signature.json",
+      "name": "finish-refuses-a-certification-without-the-permission",
+      "newFile": false,
+      "covers": "finish() asks for doc.sign.certify to certify, before anything is checked."
+    },
+    {
+      "file": "plugins/signature.json",
+      "name": "finish-without-a-key",
+      "newFile": false,
+      "covers": "With no key set and none passed, finish() rejects invalid-input before anything is checked; canFinish says nothing of the key."
+    },
+    {
+      "file": "plugins/signature.json",
+      "name": "finish-with-no-field-left",
+      "newFile": false,
+      "covers": "With every signature field signed, canFinish is false and finish() rejects not-found."
+    },
+    {
+      "file": "plugins/signature.json",
+      "name": "finish-says-what-is-missing",
+      "newFile": false,
+      "covers": "finish() resolves incomplete, nothing asked of the key, with the required fields that are empty and the signature field while it holds no mark."
+    },
+    {
+      "file": "plugins/signature.json",
+      "name": "finish-signs-the-signers-part",
+      "newFile": false,
+      "covers": "finish() writes the day of signing first (once: the second write finds today's date), checks the form, asks for the key, prepares the signing with the lock of the fields in no group that hold a value, checks the form the engine prepared, and seals: it resolves signed with the field and what sign() resolves."
+    },
+    {
+      "file": "plugins/signature.json",
+      "name": "finish-prepares-again-when-the-lock-changed",
+      "newFile": false,
+      "covers": "A field filled in after the lock was chosen is in the form the engine prepared: the signing is cancelled before the key signs and prepared again with the lock of that form, then sealed."
+    },
+    {
+      "file": "plugins/signature.json",
+      "name": "finish-gives-up-when-the-form-keeps-changing",
+      "newFile": false,
+      "covers": "A lock that changes at each of three prepares rejects conflict, with nothing signed."
+    },
+    {
+      "file": "plugins/signature.json",
+      "name": "finish-stops-when-the-prepared-form-is-incomplete",
+      "newFile": false,
+      "covers": "A mark the form showed and the engine no longer holds once the signing is prepared makes it incomplete: the signing is cancelled and the key signs nothing. A lock of the call is taken as it is."
+    },
+    {
+      "file": "plugins/signature.json",
+      "name": "finish-and-sign-with-refused-typing",
+      "newFile": false,
+      "covers": "Typed text the form's own rules refuse makes finish() incomplete before the key is asked for, the field invalid with no message; sign() and prepareSignature() reject invalid-input naming the field, with nothing prepared. A key function that rejects rejects finish() with what it rejects with, once the typing is given up."
+    },
+    {
+      "file": "plugins/signature.json",
+      "name": "finish-rejects-when-the-day-cannot-be-written",
+      "newFile": false,
+      "covers": "A write of the day of signing the engine refuses rejects finish() with its error and the field in details: nothing is checked or signed."
+    },
+    {
+      "file": "plugins/signature.json",
+      "name": "finish-in-a-group-and-a-key-that-refuses",
+      "newFile": false,
+      "covers": "A signature field in a group takes the engine's lock: finish() asks for none. A key that refuses to sign rejects finish() with what it rejects with, the prepared signing cancelled."
+    },
+    {
+      "file": "plugins/signature.json",
+      "name": "a-second-finish-while-one-runs",
+      "newFile": false,
+      "covers": "While a finish() waits for the day of signing to be written, isBusy is true and a second finish() rejects conflict; the first then resolves."
+    },
+    {
+      "file": "plugins/signature.json",
+      "name": "finish-mode-fills",
+      "newFile": false,
+      "covers": "In 'finish' mode a mark placed in a field is drawn in and seals nothing, as in visual mode, even with a key set."
+    }
+  ]
+}
