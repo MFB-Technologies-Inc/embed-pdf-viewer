@@ -23,6 +23,15 @@ import Observation
 /// is by then: the mode keeps new input out, not text already typed. A
 /// commit that fails puts its text back as the widget's draft.
 ///
+/// The model lends the form a cursor target for each loaded widget whose
+/// box takes input (not `disabled`; a text, choice or toggle control), so
+/// ``focus(_:)`` and ``focusNext(backward:)`` move the cursor: the form asks
+/// the target, and the model publishes the widget as ``focusedWidget``. A
+/// box takes the cursor only while ``mode`` is `.fill`. A page's targets go
+/// with its ``unload(_:)``, and every target goes when ``start()`` returns.
+/// The view tells the form where the cursor is with ``controlFocused(_:)``
+/// and ``controlBlurred(_:)``, so the next move starts from there.
+///
 /// A failed read leaves the model as it was. A failed write leaves it as it
 /// was too, and lands in ``error``; a cancelled read or write is expected
 /// whenever a view goes away, and lands nowhere.
@@ -59,6 +68,22 @@ public final class FormLayerModel {
   package var widgetsRead: (@MainActor (PageRef) async -> Void)?
   @ObservationIgnored
   private var observation: UInt64 = 0
+  /// The cursor target lent for each widget whose box takes input.
+  @ObservationIgnored
+  private var targets: [AnnotationRef: Registration] = [:]
+  /// Widgets whose target is being lent, so a second sync lends none.
+  @ObservationIgnored
+  private var lending: Set<AnnotationRef> = []
+  /// The text box the form moved the cursor into, until the form says the
+  /// cursor is in a box: its editor takes the cursor only once it opens.
+  @ObservationIgnored
+  private var awaitedCursor: AnnotationRef?
+  /// What the targets read on the kernel thread.
+  @ObservationIgnored
+  private let cursorBoxes = CursorBoxes()
+
+  /// The widgets the model has lent the form a cursor target for.
+  package var focusTargets: Set<AnnotationRef> { Set(targets.keys) }
 
   /// The plugin's `FORM_DEFAULTS.fields`, until ``start()`` reads the setting.
   package static let defaultSettings = FormFieldSettings(
@@ -82,6 +107,7 @@ public final class FormLayerModel {
       await widgetsRead?(page)
       guard pageReads[page] == read, !Task.isCancelled else { return }
       itemsByPage[page] = items
+      await syncTargets()
     } catch {
       // A failed read keeps what the page showed; a cancelled one belongs to
       // a view that went away.
@@ -100,8 +126,12 @@ public final class FormLayerModel {
       drafts[WidgetKey(item)] = nil
       committedTexts[WidgetKey(item)] = nil
     }
+    if items.contains(where: { $0.annotationRef != nil && $0.annotationRef == awaitedCursor }) {
+      awaitedCursor = nil
+    }
     pageReads[page] = nil
     itemsByPage[page] = nil
+    releaseUnwantedTargets()
   }
 
   /// A tap on a widget. A checkbox or radio takes its new value, then its
@@ -172,14 +202,108 @@ public final class FormLayerModel {
     for key in shown { committedTexts[key] = nil }
   }
 
-  /// Asks the widget's control for the cursor.
-  public func focus(_ item: FormFillItem) async {
-    do { _ = try await form.focus(item.fieldRef, options: FormFocusOptions(widget: item.annotationRef)) } catch {}
+  /// Asks the widget's control for the cursor. Whether a control took it;
+  /// ``focusedWidget`` follows on the main actor.
+  @discardableResult
+  public func focus(_ item: FormFillItem) async -> Bool {
+    do {
+      return try await form.focus(item.fieldRef, options: FormFocusOptions(widget: item.annotationRef))
+    } catch {
+      return false
+    }
   }
 
-  /// Moves the cursor to the next field in Tab's order, or the previous one.
-  public func focusNext(backward: Bool) async {
-    do { _ = try await form.focusNext(FormFocusNextOptions(backward: backward)) } catch {}
+  /// Moves the cursor to the next field in Tab's order, or the previous
+  /// one. Whether a control took it; `false` when the cursor leaves the
+  /// form. ``focusedWidget`` follows on the main actor.
+  @discardableResult
+  public func focusNext(backward: Bool) async -> Bool {
+    do { return try await form.focusNext(FormFocusNextOptions(backward: backward)) } catch { return false }
+  }
+
+  /// The view's control took the cursor: the form's next move starts from
+  /// `item`.
+  public func controlFocused(_ item: FormFillItem) async {
+    await notify(.focus, item)
+  }
+
+  /// The view's control lost the cursor.
+  public func controlBlurred(_ item: FormFillItem) async {
+    await notify(.blur, item)
+  }
+
+  private func notify(_ event: FormWidgetEvent, _ item: FormFillItem) async {
+    guard let widget = item.annotationRef else { return }
+    do { try await form.notifyWidgetEvent(item.fieldRef, widget: widget, event: event) } catch {}
+  }
+
+  /// Whether the cursor can go into `item`'s box: a text, choice or toggle
+  /// that isn't disabled. A button, a signature box and an image box take
+  /// taps only.
+  private static func takesCursor(_ item: FormFillItem) -> Bool {
+    guard !item.disabled, item.annotationRef != nil else { return false }
+    switch item.control {
+    case .text, .choice, .toggle: return true
+    case .button, .signature, .image: return false
+    }
+  }
+
+  /// The widgets on loaded pages whose box takes the cursor.
+  private var wantedTargets: Set<AnnotationRef> {
+    Set(itemsByPage.values.joined().filter(Self.takesCursor).compactMap(\.annotationRef))
+  }
+
+  /// Lends a target for each loaded widget whose box takes the cursor, and
+  /// takes back the others'.
+  ///
+  /// Performance: each target is a bridge call of its own, and the wanted
+  /// set is read again after each, so a page of many widgets lends them one
+  /// by one; the binding has no call that lends several at once.
+  private func syncTargets() async {
+    releaseUnwantedTargets()
+    let form = form
+    for widget in wantedTargets where targets[widget] == nil && !lending.contains(widget) {
+      lending.insert(widget)
+      let target = BoxTarget(widget: widget, boxes: cursorBoxes) { [weak self] widget in
+        Task { @MainActor in self?.cursorRequested(widget) }
+      }
+      let registration = try? await form.attachFocusTarget(widget, target: target)
+      lending.remove(widget)
+      guard let registration else { continue }
+      // The page may have gone while the target was lent.
+      if targets[widget] == nil, wantedTargets.contains(widget) {
+        targets[widget] = registration
+      } else {
+        registration.unregister()
+      }
+    }
+  }
+
+  /// Takes back the targets of widgets no longer loaded or no longer taking
+  /// the cursor, and publishes which boxes take it now.
+  private func releaseUnwantedTargets() {
+    let wanted = wantedTargets
+    for (widget, registration) in targets where !wanted.contains(widget) {
+      registration.unregister()
+      targets[widget] = nil
+    }
+    publishCursorBoxes(wanted)
+  }
+
+  private func releaseAllTargets() {
+    for registration in targets.values { registration.unregister() }
+    targets = [:]
+  }
+
+  private func publishCursorBoxes(_ wanted: Set<AnnotationRef>? = nil) {
+    cursorBoxes.set(mode == .fill ? wanted ?? wantedTargets : [])
+  }
+
+  /// The form moved the cursor into `widget`'s box.
+  private func cursorRequested(_ widget: AnnotationRef) {
+    let item = itemsByPage.values.joined().first { $0.annotationRef == widget }
+    if case .text = item?.control { awaitedCursor = widget } else { awaitedCursor = nil }
+    if focusedWidget != widget { focusedWidget = widget }
   }
 
   /// Follows the form until the calling task is cancelled or the document
@@ -189,7 +313,11 @@ public final class FormLayerModel {
     let session = observation
     await observeCapability(
       viewer: form.viewer, events: form.events,
-      initial: { if self.observation == session { await self.refreshLayer() } },
+      initial: {
+        guard self.observation == session else { return }
+        await self.refreshLayer()
+        await self.syncTargets()
+      },
       // Performance: a revision is often a scroll or a zoom, and each one
       // costs two bridge reads here. The layer mode follows the active tool,
       // which sends no form event; an interaction tool event, if the model
@@ -199,11 +327,18 @@ public final class FormLayerModel {
         guard self.observation == session else { return }
         await self.receive(event)
       })
+    // The session is over: the form gets no cursor from this model until a
+    // page loads or a session starts again.
+    if observation == session { releaseAllTargets() }
   }
 
   private func receive(_ event: FormEvent) async {
     switch event {
     case let .focusChanged(_, widget):
+      // The editor the cursor left lets go of it before the next one opens
+      // and takes it; the form drops its cursor in between.
+      if widget == nil, awaitedCursor != nil { break }
+      awaitedCursor = nil
       if focusedWidget != widget { focusedWidget = widget }
     case .valueChanged, .fieldCreated, .fieldUpdated, .fieldDeleted, .resynced, .groupsChanged:
       await reloadLoadedPages()
@@ -218,7 +353,10 @@ public final class FormLayerModel {
       let mode = try await form.layerMode()
       let settings = try await form.settings().fields
       guard !Task.isCancelled else { return }
-      if self.mode != mode { self.mode = mode }
+      if self.mode != mode {
+        self.mode = mode
+        publishCursorBoxes()
+      }
       if self.settings != settings { self.settings = settings }
     } catch {}
   }
@@ -262,6 +400,7 @@ public final class FormLayerModel {
       guard let items, pageReads[page] == read, !Task.isCancelled else { continue }
       if itemsByPage[page] != items { itemsByPage[page] = items }
     }
+    await syncTargets()
   }
 
   private func nextRead(of page: PageRef) -> UInt64 {
@@ -295,5 +434,43 @@ public final class FormLayerModel {
   private struct CommittedText: Equatable {
     let page: PageRef
     let text: String
+  }
+}
+
+/// The widgets whose box takes the cursor now, as the form's kernel thread
+/// reads them.
+private final class CursorBoxes: @unchecked Sendable {
+  private let lock = NSLock()
+  private var widgets: Set<AnnotationRef> = []
+
+  func set(_ widgets: Set<AnnotationRef>) { lock.withLock { self.widgets = widgets } }
+
+  func contains(_ widget: AnnotationRef) -> Bool { lock.withLock { widgets.contains(widget) } }
+}
+
+/// A widget's cursor target. The form calls it on the kernel thread, so it
+/// reads ``CursorBoxes`` and hands the move to the main actor without
+/// waiting for it.
+private final class BoxTarget: FormFocusTarget {
+  let widget: AnnotationRef
+  let boxes: CursorBoxes
+  let request: @Sendable (AnnotationRef) -> Void
+
+  init(widget: AnnotationRef, boxes: CursorBoxes, request: @escaping @Sendable (AnnotationRef) -> Void) {
+    self.widget = widget
+    self.boxes = boxes
+    self.request = request
+  }
+
+  func takesCursor() -> Bool { boxes.contains(widget) }
+
+  /// Takes the cursor when the box takes input now. `true` before the view
+  /// has moved it: the view does that once the main actor runs the request.
+  /// `select` is not followed; a text box's editor opens with its cursor
+  /// at the end.
+  func focus(select: Bool) -> Bool {
+    guard boxes.contains(widget) else { return false }
+    request(widget)
+    return true
   }
 }

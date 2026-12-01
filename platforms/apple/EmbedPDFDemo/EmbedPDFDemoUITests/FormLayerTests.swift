@@ -53,6 +53,28 @@ final class FormLayerTests: XCTestCase {
     expectValue(of: subscribe, toBe: before == "1" ? "0" : "1")
   }
 
+  /// The keyboard toolbar's Next moves the cursor from "Your full name" to
+  /// the field after it in the document's order, the multiline `notes`.
+  @MainActor
+  func testNextMovesTheCursorToTheNextField() throws {
+    let app = launched()
+    let name = app.buttons["Your full name"]
+    XCTAssertTrue(name.waitForExistence(timeout: 30), "the form layer never showed")
+    name.tap()
+    let editor = app.textFields["Your full name"]
+    XCTAssertTrue(editor.waitForExistence(timeout: 10))
+    waitUntil("the name's editor has the keyboard") { editor.hasKeyboardFocus }
+    app.buttons["Next"].tap()
+    // A multiline editor is a text view; a single-line one a text field.
+    let notes = app.descendants(matching: .any).matching(
+      NSPredicate(format: "label == %@ AND (elementType == %d OR elementType == %d)", "notes",
+                  XCUIElement.ElementType.textView.rawValue, XCUIElement.ElementType.textField.rawValue)
+    ).firstMatch
+    XCTAssertTrue(notes.waitForExistence(timeout: 10), "the next field's editor never opened")
+    waitUntil("the next field's editor has the keyboard") { notes.hasKeyboardFocus }
+    XCTAssertFalse(app.textFields["Your full name"].exists, "the name's editor stayed open")
+  }
+
   @MainActor
   private func launched() -> XCUIApplication {
     let app = XCUIApplication()
@@ -73,4 +95,9 @@ final class FormLayerTests: XCTestCase {
       RunLoop.current.run(until: Date().addingTimeInterval(0.2))
     }
   }
+}
+
+extension XCUIElement {
+  /// Whether the keyboard types into this element.
+  fileprivate var hasKeyboardFocus: Bool { (value(forKey: "hasKeyboardFocus") as? Bool) ?? false }
 }

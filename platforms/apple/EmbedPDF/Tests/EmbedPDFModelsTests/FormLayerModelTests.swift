@@ -380,4 +380,123 @@ struct FormLayerModelTests {
     expectNoDifference(value, "Newer")
     try await opened.viewer.destroy()
   }
+
+
+  /// The field after `name` in `fields`, the document's order, that takes
+  /// the cursor: a text, choice or toggle the user may fill in.
+  static func fillable(after name: String, in fields: [FormField]) -> FormField? {
+    guard let at = fields.firstIndex(where: { $0.name == name }) else { return nil }
+    let families: Set<FormFieldFamily> = [.text, .checkbox, .radio, .combobox, .listbox]
+    return fields[(at + 1)...].first { families.contains($0.family) && !$0.readOnly }
+  }
+
+  /// The item of the widget the cursor is in, on page 0.
+  func focusedItem(in opened: Opened) -> FormFillItem? {
+    opened.model.focusedWidget.flatMap { widget in
+      opened.model.items(on: opened.page0).first { $0.annotationRef == widget }
+    }
+  }
+
+  /// Puts the cursor in "Your full name" as a tap does: the form moves it
+  /// there, and the control tells the form it took it.
+  func focusName(in opened: Opened) async throws -> FormFillItem {
+    let name = try await item("billing.name", in: opened)
+    try await expectObserved({ opened.model.focusedWidget }, equals: name.annotationRef) {
+      #expect(await opened.model.focus(name))
+    }
+    await opened.model.controlFocused(name)
+    return name
+  }
+
+  @Test
+  func focusNextMovesToTheNextFillableField() async throws {
+    let opened = try await opened()
+    await opened.model.load(opened.page0)
+    let next = try #require(Self.fillable(after: "billing.name", in: try await opened.form.fields()))
+    _ = try await focusName(in: opened)
+    try await expectObserved({ focusedItem(in: opened)?.fieldRef }, equals: next.fieldRef) {
+      #expect(await opened.model.focusNext(backward: false))
+    }
+    try await opened.viewer.destroy()
+  }
+
+  @Test
+  func aDisabledFieldRegistersNoTarget() async throws {
+    let opened = try await opened()
+    let fields = try await opened.form.fields()
+    let skipped = try #require(Self.fillable(after: "billing.name", in: fields))
+    _ = try await opened.form.update(skipped.fieldRef, FormFieldPatch(readOnly: true))
+    let next = try #require(Self.fillable(after: "billing.name", in: try await opened.form.fields()))
+    #expect(next.fieldRef != skipped.fieldRef)
+    await opened.model.load(opened.page0)
+    let disabled = opened.model.items(on: opened.page0).filter { $0.fieldRef == skipped.fieldRef }
+    #expect(!disabled.isEmpty && disabled.allSatisfy(\.disabled))
+    let targets = opened.model.focusTargets
+    #expect(disabled.allSatisfy { $0.annotationRef.map { !targets.contains($0) } ?? true })
+    // A button, a signature and an image box take no cursor either.
+    let others = opened.model.items(on: opened.page0).filter {
+      switch $0.control {
+      case .button, .signature, .image: true
+      default: false
+      }
+    }
+    #expect(!others.isEmpty)
+    #expect(others.allSatisfy { $0.annotationRef.map { !targets.contains($0) } ?? true })
+    _ = try await focusName(in: opened)
+    try await expectObserved({ focusedItem(in: opened)?.fieldRef }, equals: next.fieldRef) {
+      #expect(await opened.model.focusNext(backward: false))
+    }
+    try await opened.viewer.destroy()
+  }
+
+  @Test
+  func unloadDropsTheTargets() async throws {
+    let opened = try await opened()
+    await opened.model.load(opened.page0)
+    #expect(!opened.model.focusTargets.isEmpty)
+    let name = try await focusName(in: opened)
+    opened.model.unload(opened.page0)
+    expectNoDifference(opened.model.focusTargets, [])
+    // With no stage to bring a page in, a box with no control lent is out
+    // of the cursor's reach.
+    #expect(!(await opened.model.focusNext(backward: false)))
+    #expect(!(try await opened.form.focus(name.fieldRef)))
+    expectNoDifference(opened.model.focusedWidget, name.annotationRef)
+    try await opened.viewer.destroy()
+  }
+
+
+  /// SwiftUI moves the cursor in two steps: the left editor loses it, then
+  /// the next one opens and takes it. The form drops its cursor on the
+  /// first; that must not close the editor the cursor is going to.
+  @Test
+  func theBoxTheCursorMovesIntoKeepsItWhileTheLeftBoxBlurs() async throws {
+    let opened = try await opened()
+    let observing = try await started(opened)
+    defer { observing.cancel() }
+    await opened.model.load(opened.page0)
+    let name = try await focusName(in: opened)
+    let next = try #require(Self.fillable(after: "billing.name", in: try await opened.form.fields()))
+    try await expectObserved({ focusedItem(in: opened)?.fieldRef }, equals: next.fieldRef) {
+      #expect(await opened.model.focusNext(backward: false))
+    }
+    await opened.model.controlBlurred(name)
+    let deadline = ContinuousClock.now + .seconds(5)
+    while try await opened.form.focusedField() != nil, ContinuousClock.now < deadline {
+      try await Task.sleep(for: .milliseconds(10))
+    }
+    #expect(try await opened.form.focusedField() == nil)
+    // A later event reaches the model after the dropped cursor's.
+    let subscribe = try await item("subscribe", in: opened)
+    let checked = { @MainActor @Sendable () -> Bool? in
+      let box = opened.model.items(on: opened.page0).first { $0.fieldRef == subscribe.fieldRef }
+      guard case let .toggle(_, checked, _, _) = box?.control else { return nil }
+      return checked
+    }
+    try await expectObserved(checked, equals: false) {
+      _ = try await opened.form.setValue(.checked(checked: false), for: subscribe.fieldRef)
+    }
+    expectNoDifference(focusedItem(in: opened)?.fieldRef, next.fieldRef)
+    try await opened.viewer.destroy()
+  }
 }

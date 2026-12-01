@@ -10,7 +10,9 @@ import SwiftUI
 /// ``FormFieldChrome`` over it (its tint, its edge and its placeholder) and
 /// lays a control over the box that writes through `model`. A text field
 /// shows an editor once tapped and commits its text on Return, on Done or
-/// when it loses the cursor. The committed text stays drawn in the box,
+/// when it loses the cursor. The editor tells the form when it gains and
+/// loses the cursor, so the keyboard toolbar's Previous and Next move it
+/// from there; the model lends the form the boxes it moves it into. The committed text stays drawn in the box,
 /// opaque, until `revision` moves, which says the page image was drawn
 /// again with the new value. A checkbox, a radio, a button and a signature
 /// or image box press on a tap; a dropdown opens a menu of its options and
@@ -97,6 +99,7 @@ public struct FormLayer: View {
     .onChange(of: focus) { old, new in
       if let old, old != new { commit(old) }
       if new == nil, editing == old { editing = nil }
+      tellCursorMoved(from: old, to: new)
     }
     .onChange(of: model.focusedWidget) { _, widget in follow(widget) }
     #if os(iOS)
@@ -121,6 +124,20 @@ public struct FormLayer: View {
     Task {
       guard let text = model.draft(for: item) else { return }
       await model.commitText(text, for: item)
+    }
+  }
+
+  /// Tells the form the cursor left the editor `old` and went into `new`,
+  /// so its next move starts from where the cursor is. In order: the form
+  /// takes a lost cursor back only if no box took it since.
+  private func tellCursorMoved(from old: WidgetID?, to new: WidgetID?) {
+    guard old != new else { return }
+    let items = model.items(on: visiblePage.page)
+    let left = old.flatMap { id in items.first { $0.widgetID == id } }
+    let entered = new.flatMap { id in items.first { $0.widgetID == id } }
+    Task {
+      if let left { await model.controlBlurred(left) }
+      if let entered { await model.controlFocused(entered) }
     }
   }
 
