@@ -379,32 +379,40 @@ const FIELDS = [
   sigField(4, 'Sig4', { valueEntry: { kind: 'scalar', value: 'x' } }),
 ];
 /**
- * What `doc.apply` answers for a fill or a clear of Sig2: since #1187 a mark drawn in (or taken
- * out) is one change, the op `forms.setSignatureAppearance`, not a direct engine call.
+ * What `doc.apply` answers for a fill or a clear of a signature field (Sig2 unless another is
+ * named), as the `n`th write: since #1187 a mark drawn in (or taken out) is one change, the op
+ * `forms.setSignatureAppearance`, not a direct engine call.
  */
-const markAnswerValue = () => ({
+const markAnswerValue = (field = FIELDS[1]!, n = 1) => ({
   items: [
     {
       type: 'forms.setSignatureAppearance' as const,
-      field: FIELDS[1],
+      field,
       widgets: [],
-      meta: mutationMeta(1, [FIELDS[1]!]),
+      meta: mutationMeta(n, [field]),
     },
   ],
-  meta: mutationMeta(1, [FIELDS[1]!]),
+  meta: mutationMeta(n, [field]),
 });
-const markAnswerEvents = () => [
+const markAnswerEvents = (field = FIELDS[1]!, n = 1) => [
   {
     type: 'forms.updated' as const,
-    field: FIELDS[1],
+    field,
     widgets: [],
-    meta: mutationMeta(1, [FIELDS[1]!]),
+    meta: mutationMeta(n, [field]),
     origin: {
       ...LOCAL,
-      transaction: { id: mutationMeta(1, [FIELDS[1]!]).opId, index: 0, count: 1 },
+      transaction: { id: mutationMeta(n, [field]).opId, index: 0, count: 1 },
     },
   },
 ];
+/** One `doc.apply` answer for one fill or clear of `field`, the `n`th write (CU-C6a). */
+const markApply = (field = FIELDS[1]!, n = 1): ResponseSpec => ({
+  path: 'apply',
+  times: 1,
+  value: markAnswerValue(field, n),
+  events: markAnswerEvents(field, n),
+});
 const WIDGETS = FIELDS.map((field, index) =>
   widget(101 + index, field.kind, {
     field: field.ref,
@@ -1263,7 +1271,10 @@ const fills: ScenarioCase[] = [
     covers:
       'setTarget announces a new target; the same ref again, or null again, is no change; a name and an object number never match each other, two names match by name. A fill of another field keeps the target. requestInspection announces the field.',
     plugins: FORM_SIG(),
-    engine: { documents: { a: docOf() } },
+    // The fill of Sig4 is answered about Sig4, the fill of Sig2 after it about Sig2.
+    engine: {
+      documents: { a: docOf({ responses: [markApply(FIELDS[3]!, 1), markApply(FIELDS[1]!, 2)] }) },
+    },
     snapshot: ['signature::a'],
     steps: [
       ...boot,
@@ -1668,7 +1679,16 @@ const placement: ScenarioCase[] = [
     covers:
       'Mode visual fills the field; a free placement of an asset goes through the stamp plugin and of bytes through the annotation plugin.',
     plugins: FULL(),
-    engine: assetCreationEngine(PLACE_DOC()),
+    // The fill of Sig2 is the first write: its answer comes before the two placements'.
+    engine: assetCreationEngine(
+      PLACE_DOC({
+        responses: [
+          markApply(),
+          placementAnswer(60, { x: 75, y: 87.5, width: 50, height: 25 }, 'Logo'),
+          placementAnswer(61, { x: 75, y: 87.5, width: 50, height: 25 }),
+        ],
+      }),
+    ),
     ...UNSNAPSHOTTED,
     awaitCalls: true,
     steps: [
