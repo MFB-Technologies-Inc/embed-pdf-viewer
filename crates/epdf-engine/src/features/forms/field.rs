@@ -1629,50 +1629,200 @@ pub fn delete_field(
     Ok(DeletedField { deleted: before.base.field_ref.clone(), removed_widgets, calculation_order })
 }
 
-/// An `addWidget` checked, ready to write.
+/// What [`delete_fields`] removed: every widget of the fields, and the
+/// calculation order before and after when it changed.
+pub struct DeletedFields {
+    pub removed_widgets: Vec<FormWidgetRef>,
+    pub calculation_order: Option<OrderChange>,
+}
+
+/// `deleteFields`: several terminal fields and their widgets as one write,
+/// each as [`delete_field`] deletes one. Every field is read and checked
+/// before the first write, the calculation order is written once, and each
+/// widget leaves its page by its own entry in the page's annotations, so
+/// the form is read once however many fields go.
+pub fn delete_fields(
+    owned: &OwnedDocument,
+    mutator: &FormMutator<'_>,
+    references: &[FormFieldRef],
+    cancel: &CancelToken,
+) -> Result<DeletedFields, EngineError> {
+    cancel.check()?;
+    let document = owned.document();
+    let mut targets = Vec::with_capacity(references.len());
+    for reference in references {
+        let FoundField { object_number, field } = found_writable(mutator, reference)?;
+        targets.push((object_number, field.widgets().copied().collect::<Vec<FormWidgetRef>>()));
+    }
+    let going: Vec<u32> = targets.iter().map(|(number, _)| *number).collect();
+    let order_before = calculation_order_now(document)?;
+    let order_after: Vec<u32> =
+        order_before.iter().copied().filter(|number| !going.contains(number)).collect();
+    let calculation_order = (!same_order(&order_before, &order_after))
+        .then(|| OrderChange { before: order_before, after: order_after.clone() });
+
+    // Apply boundary: nothing after it may fail for caller input or
+    // cancellation.
+    cancel.check()?;
+    // A deleted field's calculate script runs no more: the fields leave the
+    // order first, while the order can still name them.
+    if calculation_order.is_some() {
+        super::calculation::write_calculation_order(document, &order_after)?;
+    }
+    for (object_number, _) in &targets {
+        if document.delete_field(*object_number).is_none() {
+            return Err(EngineError::with_message(
+                EngineErrorCode::InvalidArg,
+                "field cannot be deleted",
+            ));
+        }
+    }
+    // The fields are out of the tree; their widgets leave their pages, a
+    // page at a time.
+    let removed_widgets: Vec<FormWidgetRef> =
+        targets.into_iter().flat_map(|(_, widgets)| widgets).collect();
+    let mut by_page: Vec<(u32, Vec<u32>)> = Vec::new();
+    for widget in &removed_widgets {
+        // Direct or unplaced: no `/Annots` entry to remove.
+        if widget.annot_object_number == 0 || widget.page_object_number == 0 {
+            continue;
+        }
+        match by_page.iter_mut().find(|(page, _)| *page == widget.page_object_number) {
+            Some((_, numbers)) => numbers.push(widget.annot_object_number),
+            None => by_page.push((widget.page_object_number, vec![widget.annot_object_number])),
+        }
+    }
+    for (page_object_number, numbers) in by_page {
+        let page = PageObjectNumber::new(page_object_number).map_err(|_| {
+            EngineError::with_message(EngineErrorCode::Unknown, "a widget names no page")
+        })?;
+        let page_index = owned.page_index(page)?;
+        // Promotion keeps every position; the raw remove also deletes the
+        // indirect object.
+        crate::features::annotation::write::delete::promote_inline_annotations(
+            document, page_index, page,
+        )?;
+        let mut indexes: Vec<u32> = numbers
+            .iter()
+            .filter_map(|number| {
+                document.raw_annotation_index_by_object_number(page_index, *number)
+            })
+            .collect();
+        // The highest position first, so the positions still to go hold.
+        indexes.sort_unstable_by(|a, b| b.cmp(a));
+        for index in indexes {
+            if !document.remove_annotation_raw(page_index, index) {
+                return Err(EngineError::with_message(
+                    EngineErrorCode::Unknown,
+                    format!("a widget could not leave page {page_object_number}"),
+                ));
+            }
+        }
+    }
+    Ok(DeletedFields { removed_widgets, calculation_order })
+}
+
+/// One place an `addWidgets` puts a widget: where it goes and how it looks,
+/// the flags its place names, and a new checkbox's or radio button's
+/// on-state name (a repeat keeps its source's).
+#[derive(Debug, Clone)]
+pub struct WidgetPlace {
+    pub placement: WidgetPlacement,
+    pub flags: Option<[Option<bool>; 10]>,
+    pub on_state: Option<String>,
+}
+
+/// An `addWidget` or `addWidgets` checked, ready to write.
 #[derive(Debug, Clone)]
 pub struct PlannedWidget {
     object_number: u32,
-    placed: PlacedWidget,
-    page_index: u32,
-    on_state: String,
+    /// The field as it was before the write.
+    before: FormFieldDto,
+    /// Each place resolved, with its page index, in the order given.
+    placed: Vec<(PlacedWidget, u32)>,
+    /// Each new widget's export value (a checkbox's or radio button's; `''`
+    /// for other kinds) and its on-state name.
+    values: Vec<String>,
+    on_states: Vec<String>,
+    flags: Vec<Option<[Option<bool>; 10]>>,
     /// The page of the field's own widget half, when the field is merged.
     merged_page: Option<PageObjectNumber>,
-    /// A push button's image, the drawing its new place shows (`imageOf`):
+    /// A push button's image, the drawing its new places show (`imageOf`):
     /// read before a merged field splits, since the drawing is its own
     /// object and keeps its number.
     image: Option<u32>,
 }
 
 impl PlannedWidget {
-    /// Whether adding the widget splits a merged field (and so uses a split
-    /// number).
+    /// Whether adding the widgets splits a merged field (and so uses a
+    /// split number).
     pub fn splits(&self) -> bool {
         self.merged_page.is_some()
     }
 
-    /// The field it goes in.
+    /// The field they go in.
     pub fn field_object_number(&self) -> u32 {
         self.object_number
     }
+
+    /// How many widgets the write adds.
+    pub fn count(&self) -> usize {
+        self.placed.len()
+    }
 }
 
-/// `addWidget` up to the apply boundary.
+/// `addWidget` up to the apply boundary: one place.
 pub fn plan_add_widget(
     owned: &OwnedDocument,
     mutator: &FormMutator<'_>,
     reference: &FormFieldRef,
     placement: &WidgetPlacement,
 ) -> Result<PlannedWidget, EngineError> {
+    let place = WidgetPlace { placement: placement.clone(), flags: None, on_state: None };
+    plan_add_widgets(owned, mutator, reference, std::slice::from_ref(&place))
+}
+
+/// `addWidgets` up to the apply boundary: every place checked before the
+/// first write. A new checkbox or radio button gets the value its placement
+/// names and an on-state name by [`added_toggle_states`]: the one its place
+/// gives, else that of the field's widgets of its value.
+pub fn plan_add_widgets(
+    owned: &OwnedDocument,
+    mutator: &FormMutator<'_>,
+    reference: &FormFieldRef,
+    places: &[WidgetPlace],
+) -> Result<PlannedWidget, EngineError> {
     let FoundField { object_number, field: before } = found_writable(mutator, reference)?;
-    let mut placed = placed_widget_of(before.base.family, placement)?;
-    // An image field's new place gets the import-icon script as its press
-    // too, so the field stays one.
-    if matches!(before.kind, FormFieldKind::Pushbutton { takes_image: true, .. }) {
-        placed.actions = Some(image_field_widget_actions(placed.actions.take()));
+    let takes_image = matches!(before.kind, FormFieldKind::Pushbutton { takes_image: true, .. });
+    let mut fitted = Vec::with_capacity(places.len());
+    for place in places {
+        let mut placed = placed_widget_of(before.base.family, &place.placement)?;
+        // An image field's new place gets the import-icon script as its
+        // press too, so the field stays one.
+        if takes_image {
+            placed.actions = Some(image_field_widget_actions(placed.actions.take()));
+        }
+        fitted.push(placed);
     }
-    let page_index = preflight_placement(owned, &placed)?;
-    let on_state = on_state_of(before.base.family, &placed)?;
+    let mut placed = Vec::with_capacity(fitted.len());
+    for widget in fitted {
+        let page_index = preflight_placement(owned, &widget)?;
+        placed.push((widget, page_index));
+    }
+    // A checkbox's or radio button's value, and its on-state name; `''` for
+    // other kinds.
+    let values = placed
+        .iter()
+        .map(|(widget, _)| on_state_of(before.base.family, widget))
+        .collect::<Result<Vec<_>, _>>()?;
+    let toggle = matches!(before.base.family, FormFieldFamily::Checkbox | FormFieldFamily::Radio);
+    let on_states = if toggle {
+        let given: Vec<Option<String>> =
+            places.iter().map(|place| place.on_state.clone()).collect();
+        super::toggles::added_toggle_states(&before, &values, &given)
+    } else {
+        values.clone()
+    };
     // A merged field/widget splits: its widget half becomes a new widget, at
     // a new number in the same place in that page's `/Annots`.
     let merged_page = before
@@ -1689,7 +1839,16 @@ pub fn plan_add_widget(
         }
         _ => None,
     };
-    Ok(PlannedWidget { object_number, placed, page_index, on_state, merged_page, image })
+    Ok(PlannedWidget {
+        object_number,
+        before,
+        placed,
+        values,
+        on_states,
+        flags: places.iter().map(|place| place.flags).collect(),
+        merged_page,
+        image,
+    })
 }
 
 /// `addWidget` from the apply boundary: the widget where the placement
@@ -1702,7 +1861,42 @@ pub fn add_widget(
     split_object_number: Option<u32>,
     cancel: &CancelToken,
 ) -> Result<(FormFieldDto, FormWidgetRef), EngineError> {
+    let numbers = object_number.map(|number| vec![number]);
+    let (field, widgets) =
+        add_widgets(writer, plan, numbers.as_deref(), split_object_number, false, cancel)?;
+    Ok((field, widgets[0]))
+}
+
+/// `addWidgets` from the apply boundary: each widget as [`add_widget`]
+/// makes one, in the order planned, with the flags its place names, at
+/// `object_numbers` (the next free ones when absent). Only the first widget
+/// splits a merged field, its half moving to `split_object_number`.
+/// `radios_in_unison` tells a radio group to switch its buttons of one value
+/// together. The field shows one value in every place: a new checkbox or
+/// radio button is on where the ones of its value are. Answers the field
+/// read back and the new widgets.
+pub fn add_widgets(
+    writer: &FieldWriter<'_>,
+    plan: &PlannedWidget,
+    object_numbers: Option<&[u32]>,
+    split_object_number: Option<u32>,
+    radios_in_unison: bool,
+    cancel: &CancelToken,
+) -> Result<(FormFieldDto, Vec<FormWidgetRef>), EngineError> {
     cancel.check()?;
+    if let Some(numbers) = object_numbers
+        && numbers.len() != plan.placed.len()
+    {
+        return Err(EngineError::with_message(
+            EngineErrorCode::InvalidArg,
+            format!(
+                "one widget object number per widget: {} for {}",
+                numbers.len(),
+                plan.placed.len()
+            ),
+        )
+        .with_details(serde_json::json!({ "field": "objectNumbers" })));
+    }
     let document = writer.owned.document();
     if let Some(page) = plan.merged_page {
         crate::features::annotation::write::delete::promote_inline_annotations(
@@ -1711,29 +1905,115 @@ pub fn add_widget(
             page,
         )?;
     }
-    let widget = create_unattached_widget(writer, plan.page_index, &plan.placed, object_number)?;
-    let split = if plan.splits() { split_object_number.unwrap_or(0) } else { 0 };
-    let adopted = document
-        .attach_widget(plan.object_number, widget, &plan.on_state, None, split)
-        .map_err(|_| rejected("the export value is not a name a PDF can hold"))?;
-    if !adopted {
-        return Err(rejected("the widget could not join the field"));
+    let field_number = plan.object_number;
+    if radios_in_unison {
+        let (set, clear) =
+            FieldFlags { radios_in_unison: Some(true), ..FieldFlags::default() }.masks();
+        // Upstream leaves this call's answer unread.
+        let _ = document.set_field_flags(field_number, set, clear);
     }
-    let widget =
-        FormWidgetRef { annot_object_number: widget, page_object_number: plan.placed.page.get() };
-    // A push button's new place gets the field's image, as a text field's
-    // shows its value; its layout is the placement's, so a caption box holds
-    // the image without showing it (7d5691a5a).
-    if let Some(image) = plan.image {
-        super::button_image::set_widget_icon(
-            document,
-            &mut super::snapshot::PageIndexLookup::default(),
-            &widget,
-            Some(image),
-        )?;
+    let toggle =
+        matches!(plan.before.base.family, FormFieldFamily::Checkbox | FormFieldFamily::Radio);
+    let mut widgets = Vec::with_capacity(plan.placed.len());
+    for (at, (placed, page_index)) in plan.placed.iter().enumerate() {
+        let number = object_numbers.map(|numbers| numbers[at]);
+        let widget = create_unattached_widget(writer, *page_index, placed, number)?;
+        // Only the first widget splits a merged field. 0: the next free one.
+        let split = if at == 0 && plan.splits() { split_object_number.unwrap_or(0) } else { 0 };
+        // The value goes in the field's list of values (`/Opt`) when it has
+        // one.
+        let value = toggle.then_some(plan.values[at].as_str());
+        let adopted = document
+            .attach_widget(field_number, widget, &plan.on_states[at], value, split)
+            .map_err(|_| rejected("the export value is not a name a PDF can hold"))?;
+        if !adopted {
+            return Err(rejected("the widget could not join the field"));
+        }
+        let widget =
+            FormWidgetRef { annot_object_number: widget, page_object_number: placed.page.get() };
+        // A push button's new place gets the field's image, as a text field's
+        // shows its value; its layout is the placement's, so a caption box
+        // holds the image without showing it (7d5691a5a).
+        if let Some(image) = plan.image {
+            super::button_image::set_widget_icon(
+                document,
+                &mut super::snapshot::PageIndexLookup::default(),
+                &widget,
+                Some(image),
+            )?;
+        }
+        if let Some(flags) = &plan.flags[at] {
+            write_widget_flags(writer.owned, &widget, flags)?;
+        }
+        widgets.push(widget);
     }
-    let field = read_back_field(&writer.mutator, plan.object_number, cancel)?;
-    Ok((field, widget))
+    // The field shows one value in every place: a new checkbox or radio
+    // button is on where the ones of its value are.
+    let added: Vec<bool> = plan
+        .values
+        .iter()
+        .map(|value| super::toggles::added_widget_checked(&plan.before, value, radios_in_unison))
+        .collect();
+    if added.iter().any(|on| *on) {
+        let mut states: Vec<bool> = match &plan.before.kind {
+            FormFieldKind::Checkbox { widgets, .. } | FormFieldKind::Radio { widgets, .. } => {
+                widgets.iter().map(|widget| widget.checked).collect()
+            }
+            _ => Vec::new(),
+        };
+        states.extend(added);
+        if document.set_field_widgets_checked(field_number, &states).is_none() {
+            return Err(EngineError::with_message(
+                EngineErrorCode::Unknown,
+                "the new widgets could not take the field's value",
+            ));
+        }
+    }
+    let field = read_back_field(&writer.mutator, field_number, cancel)?;
+    // Each new checkbox or radio button reads back the value it was given; a
+    // write the form reads otherwise is taken back with the job.
+    if let FormFieldKind::Checkbox { widgets: read, .. }
+    | FormFieldKind::Radio { widgets: read, .. } = &field.kind
+    {
+        for (at, widget) in widgets.iter().enumerate() {
+            let Some(row) = read
+                .iter()
+                .find(|row| row.widget.annot_object_number == widget.annot_object_number)
+            else {
+                continue;
+            };
+            if row.export_value != plan.values[at] {
+                return Err(EngineError::with_message(
+                    EngineErrorCode::Unknown,
+                    format!(
+                        "a new widget of '{}' reads '{}', not '{}'",
+                        plan.before.base.name, row.export_value, plan.values[at]
+                    ),
+                ));
+            }
+        }
+    }
+    Ok((field, widgets))
+}
+
+/// A new widget's flags, as its source has them: a create writes none
+/// (`writeWidgetFlags`). A widget on no page has none to write.
+pub fn write_widget_flags(
+    owned: &OwnedDocument,
+    widget: &FormWidgetRef,
+    flags: &[Option<bool>; 10],
+) -> Result<(), EngineError> {
+    let Ok(page) = PageObjectNumber::new(widget.page_object_number) else { return Ok(()) };
+    let page_index = owned.page_index(page)?;
+    let document = owned.document();
+    let reference = AnnotationRef::ObjectNumber { page, annot: widget.annot_object_number };
+    let index = crate::features::annotation::write::resolve::resolve_annotation_index_raw(
+        document, page_index, &reference,
+    )?;
+    let annotation = document.raw_annotation(page_index, index).ok_or_else(|| {
+        EngineError::with_message(EngineErrorCode::Unknown, "a created widget is not where it was")
+    })?;
+    crate::features::annotation::write::primitives::set_flags(&annotation, flags)
 }
 
 /// `detachWidget`: the widget leaves its field and stays on its page, an
