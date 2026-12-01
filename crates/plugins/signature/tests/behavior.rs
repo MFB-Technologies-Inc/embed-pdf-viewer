@@ -418,8 +418,7 @@ fn a_fill_cancelled_while_its_mark_is_read_stages_nothing() {
 
 #[test]
 fn finish_with_a_signal_that_already_fired_leaves_everything_as_it_was() {
-    let config =
-        SignatureConfig { signing_key: Some(Some(cms_key(|| {}))), ..Default::default() };
+    let config = SignatureConfig { signing_key: Some(Some(cms_key(|| {}))), ..Default::default() };
     let rig = Rig::open(config, engine_of("sign-one-shot"));
     let signal = AbortSignal::new();
     signal.abort(Error::new("stop"));
