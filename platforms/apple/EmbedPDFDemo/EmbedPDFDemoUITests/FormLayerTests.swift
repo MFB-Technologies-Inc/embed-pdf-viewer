@@ -1,0 +1,59 @@
+import XCTest
+
+/// The reader's form layer over `form_fields.pdf`, which the demo opens with
+/// `--form-fields`: a text box, a dropdown and a checkbox take input.
+final class FormLayerTests: XCTestCase {
+  @MainActor
+  func testFillTheForm() throws {
+    let app = XCUIApplication()
+    app.launchArguments = ["--form-fields"]
+    app.launch()
+
+    let name = app.buttons["Your full name"]
+    XCTAssertTrue(name.waitForExistence(timeout: 30), "the form layer never showed")
+    name.tap()
+    let editor = app.textFields["Your full name"]
+    XCTAssertTrue(editor.waitForExistence(timeout: 10))
+    // The editor opens with the cursor after the field's "Ada Lovelace".
+    let held = editor.value as? String ?? ""
+    editor.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: held.count) + "ACME")
+    app.buttons["Done"].tap()
+    expectValue(of: name, toBe: "ACME")
+
+    let country = app.buttons["country"]
+    XCTAssertTrue(country.waitForExistence(timeout: 10))
+    country.tap()
+    let germany = app.buttons["Germany"]
+    XCTAssertTrue(germany.waitForExistence(timeout: 10), "the dropdown's menu never opened")
+    germany.tap()
+    expectValue(of: country, toBe: "Germany")
+
+    // The checkbox is 13 points square at the fitted zoom, and a tap on a
+    // box that small does not reach it. A double tap zooms in first.
+    let subscribe = app.switches["subscribe"]
+    XCTAssertTrue(subscribe.waitForExistence(timeout: 10))
+    let before = try XCTUnwrap(subscribe.value as? String)
+    subscribe.doubleTap()
+    waitUntil("the double tap zooms in") { subscribe.frame.width > 20 }
+    subscribe.tap()
+    expectValue(of: subscribe, toBe: before == "1" ? "0" : "1")
+
+    XCTAssertFalse(app.staticTexts["formError"].exists, "a write failed")
+    let screenshot = XCTAttachment(screenshot: app.screenshot())
+    screenshot.lifetime = .keepAlways
+    add(screenshot)
+  }
+
+  private func expectValue(of element: XCUIElement, toBe value: String) {
+    let matches = expectation(for: NSPredicate(format: "value == %@", value), evaluatedWith: element)
+    wait(for: [matches], timeout: 10)
+  }
+
+  private func waitUntil(_ what: String, _ condition: () -> Bool) {
+    let deadline = Date().addingTimeInterval(10)
+    while !condition() {
+      guard Date() < deadline else { return XCTFail("timed out waiting until \(what)") }
+      RunLoop.current.run(until: Date().addingTimeInterval(0.2))
+    }
+  }
+}

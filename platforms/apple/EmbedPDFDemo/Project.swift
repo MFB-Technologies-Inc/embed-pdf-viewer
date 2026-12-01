@@ -32,6 +32,8 @@ let project = Project(
       resources: [
         "../../../pdfium-multiplatform-prototype/fixtures/report.pdf",
         "../../../pdfium-multiplatform-prototype/fixtures/encrypted-hello.pdf",
+        // Opened on launch with `--form-fields`, for the form layer's UI test.
+        "../../../tooling/engine-conformance/fixtures/form_fields.pdf",
       ],
       dependencies: [
         .package(product: "EmbedPDF"),

@@ -118,6 +118,64 @@ struct PDFReaderModelTests {
     await model.close()
   }
 
+  @Test func formsFeatureBuildsAFormLayerModel() async throws {
+    let model = PDFReaderModel(features: [.forms])
+    await model.open(try pluginFixture("form_fields"))
+    let session = try Self.session(model)
+    let form = try #require(session.form)
+    let page = try #require(session.pages.first?.page)
+    await form.load(page)
+    #expect(!form.items(on: page).isEmpty)
+    // The signature plugin comes with the form, for signature and image boxes.
+    _ = try await session.viewer.signatures(for: session.document)
+    #expect(session.search == nil)
+    await model.close()
+  }
+
+  @Test func theSessionsFormTakesATap() async throws {
+    let model = PDFReaderModel(features: .all.union(.forms))
+    await model.open(try pluginFixture("form_fields"))
+    let session = try Self.session(model)
+    let form = try #require(session.form)
+    let page = try #require(session.pages.first?.page)
+    await form.load(page)
+    let capability = try await session.viewer.form(for: session.document)
+    let field = try #require(try await capability.fields().first { $0.name == "subscribe" })
+    let box = try #require(form.items(on: page).first { $0.fieldRef == field.fieldRef })
+    #expect(try await capability.value(of: box.fieldRef) == .checked(checked: true))
+    await form.press(box)
+    #expect(form.error == nil)
+    #expect(form.lastRejection == nil)
+    #expect(try await capability.value(of: box.fieldRef) == .checked(checked: false))
+    await model.close()
+  }
+
+  @Test func noFormsFeatureMeansNoFormModel() async throws {
+    let model = PDFReaderModel()
+    await model.open(try pluginFixture("form_fields"))
+    let session = try Self.session(model)
+    #expect(session.form == nil)
+    do {
+      _ = try await session.viewer.form(for: session.document)
+      Issue.record("expected no form plugin")
+    } catch {
+      expectNoDifference(error.code, .unsupported)
+    }
+    await model.close()
+  }
+
+  @Test func formsWithoutTheSignaturePluginStillOpen() async throws {
+    let model = PDFReaderModel(features: [.forms], configure: {
+      var config = $0.build()
+      config.signature = nil
+      return ViewerConfigBuilder(config)
+    })
+    await model.open(try pluginFixture("form_fields"))
+    let session = try Self.session(model)
+    #expect(session.form != nil)
+    await model.close()
+  }
+
   @Test func openingASecondDocumentClosesTheFirst() async throws {
     let model = PDFReaderModel()
     await model.open(try pluginFixture())

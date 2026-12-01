@@ -23,7 +23,11 @@ final class DocumentModel {
 
   /// Opens, unlocks and shows the document. `PDFReaderView` draws its phase.
   /// The four plugins the reader's features leave out are for the panels.
-  let reader = PDFReaderModel(configure: { $0.metadata().history().outline().attachment() })
+  /// `--form-fields` adds the form layer and opens `form_fields.pdf`; the
+  /// other runs leave it out, so the profiled scenario pays nothing for it.
+  let reader = PDFReaderModel(
+    features: DocumentModel.showsFormFields ? [.all, .forms] : .all,
+    configure: { $0.metadata().history().outline().attachment() })
   private(set) var panels: Panels?
   var error: PDFError?
   private(set) var canAddNote = false
@@ -32,6 +36,8 @@ final class DocumentModel {
   /// The last link activation the reader reported.
   private(set) var linkActivation: LinkActivation?
   @ObservationIgnored private var started = false
+
+  private static let showsFormFields = ProcessInfo.processInfo.arguments.contains("--form-fields")
 
   /// The open document's session, or `nil` in every phase but ready.
   var session: PDFReaderModel.Session? {
@@ -49,7 +55,7 @@ final class DocumentModel {
         self.error = PDFError(.operationFailed, detail: error.localizedDescription, name: "FileError")
       }
     }
-    await open(bundled: "report")
+    await open(bundled: Self.showsFormFields ? "form_fields" : "report")
   }
 
   func sampleButtonTapped(_ name: String) async {

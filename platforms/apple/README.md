@@ -704,6 +704,40 @@ type, beside the JSON entry points they sit next to. A `.goto` destination is
 in page space, measured from the top left of the destination page's visible
 box with y pointing down.
 
+## Form fields
+
+`PDFReaderModel(features: [.all, .forms])` gives a reader that takes form
+input. `.forms` is not part of `.all`. It installs the form plugin, the
+signature plugin and the pointer hub, and the ready `Session` gets a
+`FormLayerModel` in `form`. Without `.forms`, `session.form` is `nil`. A
+`configure` that leaves the signature plugin out still opens: the model then
+has no signature capability, and a tap on a signature or image box does
+nothing.
+
+`PDFReaderView` lays a `FormLayer` over each page, above the text selection
+and under your `pageOverlay`, and runs the model's `start()` while the
+document shows. The page image paints the fields. The layer draws only the
+viewer's highlighting over each widget (its tint, edge and placeholder) and a
+control over its box. A tap toggles a checkbox or radio, runs a button's
+action, opens an editor on a text box, a menu on a dropdown and a popover on
+a list box. Typed text commits on Return, on Done or when the editor loses
+the cursor. A tap on a signature or image box makes it the target of the next
+mark or picture. For VoiceOver each box carries the field's label, and a text
+or choice box its value. While a tool other than the default is active, the layer
+passes every touch on to the tool.
+
+The layer shows no errors. Read them from the model. `session.form?.error`
+holds the latest write that failed, and `session.form?.lastRejection` the
+latest value the form's validation refused. A signature or image target
+arrives as `SignatureEvent.targetChanged` on
+`session.viewer.signatures(for: session.document)`'s events. The cost of the
+layer is engine reads: each write reads every loaded page's widgets again,
+and each stage revision, a scroll included, reads the layer mode and
+settings.
+
+`EmbedPDFDemoUITests/FormLayerTests.swift` drives it in the demo, which opens
+`form_fields.pdf` with `.forms` when launched with `--form-fields`.
+
 ## What the generated Swift gives the facade
 
 Records conform to everything the facade needs to re-export them. uniffi 0.32

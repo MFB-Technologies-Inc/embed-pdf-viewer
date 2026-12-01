@@ -22,7 +22,15 @@ struct DocumentView: View {
         // Floats over the reader: a label that changed the reader's height
         // would resize the viewport while the link's reveal is animating.
         .overlay(alignment: .bottom) {
-          if let activation = model.linkActivation {
+          if let error = model.session?.form?.error {
+            Text("Form: \(error.detail)")
+              .font(.caption).lineLimit(2)
+              .padding(.horizontal, 12).padding(.vertical, 6)
+              .background(.regularMaterial, in: Capsule())
+              .padding(8)
+              .allowsHitTesting(false)
+              .accessibilityIdentifier("formError")
+          } else if let activation = model.linkActivation {
             Text("Link: \(String(describing: activation))")
               .font(.caption).lineLimit(1)
               .padding(.horizontal, 12).padding(.vertical, 6)

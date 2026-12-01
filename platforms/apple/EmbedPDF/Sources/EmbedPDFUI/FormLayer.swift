@@ -285,6 +285,7 @@ private struct FormBox: View {
           }
           .buttonStyle(.plain)
           .labelled(item)
+          .accessibilityValue(password ? "" : shown ?? value)
         }
       case let .toggle(_, checked, _, _):
         tapTarget { await model.press(item) }
@@ -321,6 +322,7 @@ private struct FormBox: View {
     .menuStyle(.button)
     .buttonStyle(.plain)
     .menuIndicator(.hidden)
+    .accessibilityValue(Self.chosenLabels(options, selected))
     // Opening the menu is the box's click: it runs the widget's action.
     .simultaneousGesture(
       TapGesture().onEnded {
@@ -378,6 +380,7 @@ private struct FormBox: View {
     }
     .buttonStyle(.plain)
     .labelled(item)
+    .accessibilityValue(Self.chosenLabels(options, selected))
     .popover(isPresented: shows) {
       ChoiceList(multi: multi, options: options, selected: Set(selected)) { values in
         listing = nil
@@ -385,6 +388,12 @@ private struct FormBox: View {
       }
       .presentationCompactAdaptation(.popover)
     }
+  }
+
+  /// The labels of a choice box's chosen values, for accessibility; a value
+  /// no option names, which an editable dropdown can hold, reads as itself.
+  private static func chosenLabels(_ options: [FormChoiceOption], _ selected: [String]) -> String {
+    selected.map { value in options.first { $0.value == value }?.label ?? value }.joined(separator: ", ")
   }
 
   /// A clear box that runs `action` on a tap, after taking the cursor from
