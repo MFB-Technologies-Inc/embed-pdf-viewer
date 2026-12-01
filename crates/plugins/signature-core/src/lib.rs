@@ -17,6 +17,9 @@
 //!   and long-term validation; [`collect`]: `addValidationInfo`.
 //! - [`attach`], [`timestamp_http`] and [`transport`]: timestamping a
 //!   signature, an authority over HTTP, and the host transport (D-1).
+//! - [`holds_value`]: whether a form field holds a value, the rule a
+//!   signing with no lock of its own locks by, from a field as a read
+//!   answers it.
 //!
 //! The crate links no PDFium. WebCrypto is the host's ([`signers::WebCrypto`]),
 //! as are trust anchors ([`trust::TrustPort`]) and key storage
@@ -30,6 +33,7 @@ pub mod collect;
 pub mod crypto;
 pub mod der;
 pub mod gate;
+pub mod holds_value;
 pub mod judgement;
 pub mod long_term;
 pub mod oids;
@@ -57,6 +61,7 @@ pub use cms::{
 };
 pub use collect::{AddValidationInfoOptions, add_validation_info};
 pub use gate::{CompletionProfile, Gate, Prepared, verify_for_completion};
+pub use holds_value::{FieldValueFacts, field_holds_value, field_value_facts_of};
 pub use judgement::Requested;
 pub use oids::Digest;
 pub use parse::{CmsContent, ParseError, ParsedCms, parse_detached_cms};
