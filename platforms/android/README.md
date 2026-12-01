@@ -711,26 +711,39 @@ or when the editor loses focus. A tap on a signature or image box makes it the
 target of the next mark or picture. For TalkBack each box carries the field's
 label, and a text or choice box its value.
 
-Three things differ from iOS. A box takes a tap over at least 48 dp each way,
+Four things differ from iOS. A box takes a tap over at least 48 dp each way,
 where iOS uses 44 points. It still never reaches more than halfway to its
 neighbour: `neighboursShareTheGapBetweenThem` in
 `embedpdf/compose/src/test/kotlin/com/embedpdf/compose/FormLayerTest.kt` pins
 that. Compose's own touch target enlargement is off inside the layer, so the
 only tap area a box has is the one `FormLayer` gives it, and two boxes never
-compete for a tap. The cost is the same as on iOS: a touch inside that 48 dp area
-but outside a small box lands on the box instead of the page under it. Last, a text edit
-also ends on a tap outside every box, on the keyboard hiding (Back hides it
-and leaves the focus, and a multiline box's keyboard has no Done), and on
-input turning off. Each of those commits the draft. While a tool other than
-the default is active, the layer passes every touch on to the tool.
+compete for a tap. The cost: a touch up to 24 dp outside a box, less half the
+box's own size, lands on the box instead of the page under it. For the
+"subscribe" checkbox of `form_fields.pdf`, about 12 dp square at a 360 dp
+wide phone's fitted zoom, that is about 18 dp each way. In a single-line box
+the keyboard's action is Next, which commits and moves on to the next field;
+on iOS, Return there ends the edit. Last, a text edit also ends on a tap
+outside every box, on the keyboard hiding (Back hides it and leaves the
+focus, and a multiline box's keyboard has no Done), and on input turning
+off. Each of those commits the draft, and so does picking a tool mid-edit.
+While a tool other than the default is active, the layer passes every touch
+on to the tool.
 
 The layer shows no errors. Read them from the model. `session.form?.error`
 holds the latest write that failed, and `session.form?.lastRejection` the
 latest value the form's validation refused. A signature or image target
 arrives as a `SignatureEventTargetChanged` on
-`session.viewer.signatures(session.document)`'s events. The cost of the layer is engine reads: each write reads every loaded
-page's widgets again, and each stage revision, a scroll included, reads the
-layer mode and settings.
+`session.viewer.signatures(session.document)`'s events. The cost of the
+layer is engine reads: each write reads every loaded page's widgets again,
+and each stage revision, a scroll included, reads the layer mode and
+settings.
+
+Text in an editor that is still open is a draft the document does not hold
+yet. Call `session.form?.commitDrafts()` from a coroutine before `save` or an
+export. It writes every pending draft and returns once the writes land. The
+reader does the same before the next `open` or `close()` closes the
+document. Each draft it writes costs a value write and a read of every loaded
+page.
 
 `DeviceFormLayerTest` in `embedpdf/compose/src/androidTest` opens
 `form_fields.pdf` in `PdfReader` with `FORMS`, taps "subscribe" and checks that

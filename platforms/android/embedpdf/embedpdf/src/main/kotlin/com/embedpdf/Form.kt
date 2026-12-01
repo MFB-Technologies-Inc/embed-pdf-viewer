@@ -440,7 +440,12 @@ public class FormCapability internal constructor(
     public suspend fun repair(bakeAppearances: Boolean = false): String =
         viewer.callCancellable { token -> handle.repair(bakeAppearances, token) }
 
-    /** A tap on a widget: toggles a checkbox, runs a pushbutton's action. */
+    /**
+     * Runs the widget's action, as a click on it does: its activation
+     * action, or the field's scripts when it has none. Writes no value, so
+     * it toggles no checkbox; a tap on a checkbox or radio is [setValue] and
+     * then this.
+     */
     public suspend fun activate(widget: AnnotationRef): FormActivationResult =
         viewer.callCancellable { token -> handle.activateWidget(widget, token) }
 
