@@ -71,3 +71,32 @@ fn named_reset_builds_signature_model_once() {
         refs.len()
     );
 }
+
+/// What an open answers as the document's protection
+/// (`WorkerHost.probeProtection`): what its signatures declare, an unsigned
+/// document's as the empty protection (nothing judged, no lock), not `null`,
+/// which is only for a document whose signature model cannot be built.
+#[test]
+fn an_open_answers_the_protection_its_signatures_declare_none_signed_or_not() {
+    let open = |fixture: &str| -> Value {
+        let mut host = epdf_engine::host::Host::new();
+        let bytes = test_support::fixture(&format!("packages/engine/main/test/fixtures/{fixture}"));
+        let response = host.call_filled(
+            &json!({ "kind": "open.fatMem", "effect": "open", "jobId": 1, "docId": "d",
+                "password": null })
+            .to_string(),
+            vec![bytes],
+        );
+        let envelope: Value = serde_json::from_str(&response.json).expect("JSON");
+        assert!(envelope.get("error").is_none(), "{fixture}: {envelope}");
+        envelope["result"]["protection"].clone()
+    };
+    assert_eq!(
+        open("unsigned_sigfield.pdf"),
+        json!({ "enforced": null, "judged": null, "certification": null, "fieldLocks": [],
+            "policyVersion": epdf_engine::features::signature::protection::SIGNATURE_POLICY_VERSION })
+    );
+    let signed = open("signed_fieldmdp.pdf");
+    assert!(signed["judged"].is_string(), "a signed document's is judged: {signed}");
+    assert!(!signed["fieldLocks"].as_array().expect("locks").is_empty(), "{signed}");
+}

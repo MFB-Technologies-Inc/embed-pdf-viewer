@@ -1334,14 +1334,15 @@ impl Drop for DocumentSession {
     }
 }
 
-/// What a document's signatures forbid, for its authority. A document
-/// whose signature model cannot be built is not known to be protected.
+/// What a document's signatures forbid, for its authority and what an open
+/// reports (`WorkerHost.probeProtection`): an unsigned document's is the
+/// empty protection (nothing judged, no lock), which removes nothing
+/// (`protected_capabilities`). `None` only for a document whose signature
+/// model cannot be built, which is not known to be protected.
 fn document_protection(
     document: &Document,
 ) -> Option<crate::features::signature::types::DocumentProtection> {
-    crate::features::signature::reader::read_protection(document)
-        .ok()
-        .filter(|p| p.judged.is_some())
+    crate::features::signature::reader::read_protection(document).ok()
 }
 
 #[cfg(test)]
