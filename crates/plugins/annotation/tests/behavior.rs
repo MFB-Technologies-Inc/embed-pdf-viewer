@@ -806,3 +806,50 @@ fn appearance_epoch_follows_the_records() {
     let epoch = cap.get_appearance_epoch(&page());
     assert!(epoch.starts_with("obj:7@0|obj:9@"), "{epoch}");
 }
+
+/// #1189 (CU-C6a fix round 1): on a live harness (`core-wasm`), the image
+/// ghost's `preview` is the same function while the ghost shows the same
+/// stamp, as `getImageGhost(page).preview` is in the TypeScript: the
+/// framework layers load the stamp's image again whenever it changes, and a
+/// hover moves the box on every pointer move. A new stamp is a new function.
+#[test]
+fn a_live_ghost_keeps_its_preview_while_the_stamp_is_the_same() {
+    use std::any::Any;
+    use std::collections::HashMap;
+
+    use epdf_plugin_annotation::harness::Annotation;
+    use epdf_plugin_annotation::tools::definitions::ARMED_STAMP_TOOL_ID;
+    use epdf_plugin_annotation::write::stamps::StampInput;
+    use plugin_conformance::{Answer, Harness, HarnessPlugin, LiveFn, Outcome};
+
+    let (kernel, _fake) = kernel(vec![], vec![]);
+    let annotation: AnnotationCapability = kernel.capability(&ANNOTATION, Some("a")).unwrap();
+    let live: LiveFn = Rc::new(|_, _| Answer::Returns(json!(null)));
+    let h = Harness::live(vec![Rc::new(Annotation)], HashMap::new(), live);
+    let cap: Rc<dyn Any> = Rc::new(annotation.clone());
+    let preview_of = || match Annotation.call(&cap, "getImageGhost", vec![page()], &h) {
+        Some(Outcome::Returned(ghost)) => (ghost["preview"].clone(), ghost["box"].clone()),
+        _ => panic!("getImageGhost answers"),
+    };
+    let png = json!({ "source": { "$bytes": "iVBORw0KGgoAAAANSUhEUgAAAGQAAAAy" } });
+    let hover = |x: f64| {
+        annotation.hover_ghost_at(ARMED_STAMP_TOOL_ID, &page(), Point { x, y: 300.0 }, None, None)
+    };
+
+    let _ = annotation.stamps_arm(StampInput::read(&png), None);
+    rt::run_until_stalled();
+    hover(300.0);
+    let (first, first_box) = preview_of();
+    hover(310.0);
+    let (second, second_box) = preview_of();
+    assert!(first["$ref"].is_u64(), "a preview: {first}");
+    assert_ne!(first_box, second_box, "the hover moved the ghost");
+    assert_eq!(first, second, "one function while the stamp is the same");
+
+    let _ = annotation.stamps_arm(StampInput::read(&png), None);
+    rt::run_until_stalled();
+    hover(300.0);
+    let (third, _) = preview_of();
+    assert_ne!(third["$ref"], first["$ref"], "a new stamp is a new function");
+    assert!(h.ref_was_released(first["$ref"].as_u64().unwrap() as u32), "the old one is freed");
+}

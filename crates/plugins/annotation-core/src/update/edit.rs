@@ -234,8 +234,6 @@ pub(super) fn missing_record() -> crate::error::CoreError {
     }
 }
 
-/// `editMove(model, input)`. A record the draft names is read only where the
-/// TypeScript reads it: a page-bound fraction with no page box never asks.
 /// `pointAfterTravel(from, start, input)`: where a dragged point that was at
 /// `from` when the press landed at `start` is now: as far from `from` as the
 /// pointer has travelled, and no further past the page's edge than `from`
@@ -254,6 +252,8 @@ fn point_after_travel(from: Point, start: Point, input: &PointerInput) -> Point 
     )
 }
 
+/// `editMove(model, input)`. A record the draft names is read only where the
+/// TypeScript reads it: a page-bound fraction with no page box never asks.
 pub fn edit_move(model: &Model, input: &PointerInput) -> CoreResult<Model> {
     let draft = model.draft().expect("a draft");
     if let Some(home) = edit_draft_page(model, draft)

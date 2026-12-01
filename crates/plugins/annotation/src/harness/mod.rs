@@ -52,6 +52,10 @@ pub(crate) struct Printed {
     selected: TextMemo<Vec<Value>>,
     settings: TextMemo<Value>,
     threads: TextMemo<Vec<Value>>,
+    /// On a live harness, the ref the image ghost's `preview` was last
+    /// handed out as, with its provider: the same function while the ghost
+    /// shows the same stamp (`image_ghost_value`).
+    preview: RefCell<Option<(crate::host_contract::StampPreviewProvider, u32)>>,
 }
 
 impl Printed {
@@ -270,18 +274,23 @@ fn answer_value(answer: Answer) -> Value {
     }
 }
 
-/// A function, printed as a ref that answers `undefined`.
 /// An `ImageGhost` as the TypeScript hands it out: its `preview` last, a
 /// function (a ref the caller may call with a device pixel width) or `null`.
-fn image_ghost_value(h: &Harness, ghost: Option<crate::tools::ghost::ImageGhost>) -> Value {
+///
+/// A scripted harness registers a ref for each answer, as the TypeScript
+/// harness registers each function it meets. A live one (`core-wasm`) hands
+/// out one pinned ref per preview provider, so the caller gets the same
+/// function while the ghost shows the same stamp, as the TypeScript's
+/// `getImageGhost(page).preview` is; the ref of the stamp before is freed.
+fn image_ghost_value(
+    h: &Harness,
+    printed: &Printed,
+    ghost: Option<crate::tools::ghost::ImageGhost>,
+) -> Value {
     let Some(ghost) = ghost else { return Value::Null };
     let mut value = ghost.value;
     let preview = match ghost.preview {
-        Some(preview) => h.register_fn(Rc::new(move |args: Vec<Value>| {
-            promise(
-                preview(num(&args, 0).unwrap_or(f64::NAN)).map(|v| Ok(v.unwrap_or(Value::Null))),
-            )
-        })),
+        Some(preview) => preview_ref(h, printed, preview),
         None => Value::Null,
     };
     if let Some(object) = value.as_object_mut() {
@@ -290,6 +299,45 @@ fn image_ghost_value(h: &Harness, ghost: Option<crate::tools::ghost::ImageGhost>
     value
 }
 
+/// `preview` as a ref: see [`image_ghost_value`].
+fn preview_ref(
+    h: &Harness,
+    printed: &Printed,
+    preview: crate::host_contract::StampPreviewProvider,
+) -> Value {
+    let register = |preview: crate::host_contract::StampPreviewProvider| {
+        h.register_fn(Rc::new(move |args: Vec<Value>| {
+            promise(
+                preview(num(&args, 0).unwrap_or(f64::NAN)).map(|v| Ok(v.unwrap_or(Value::Null))),
+            )
+        }))
+    };
+    if !h.is_live() {
+        return register(preview);
+    }
+    let mut kept = printed.preview.borrow_mut();
+    if let Some((provider, id)) = kept.as_ref()
+        && Rc::ptr_eq(provider, &preview)
+        && !h.ref_was_released(*id)
+    {
+        return json!({ "$ref": id, "pinned": true });
+    }
+    if let Some((_, old)) = kept.take() {
+        h.unpin_ref(old);
+        h.release_ref(old);
+    }
+    let printed_ref = register(preview.clone());
+    let Some(id) = printed_ref["$ref"].as_u64().and_then(|id| u32::try_from(id).ok()) else {
+        return printed_ref;
+    };
+    // Pinned on both sides: the caller keeps the function for as long as it
+    // holds it, and a ghost that comes back with the same stamp names it again.
+    h.pin_ref(id);
+    *kept = Some((preview, id));
+    json!({ "$ref": id, "pinned": true })
+}
+
+/// A function, printed as a ref that answers `undefined`.
 fn function_ref(h: &Harness) -> Value {
     h.register_fn(Rc::new(|_| Outcome::undefined()))
 }
@@ -1119,7 +1167,7 @@ fn call_capability(a: &AnnotationCapability, method: &str, args: &[Value], h: &H
             undefined_outcome()
         }
         "getImageGhost" => {
-            Outcome::Returned(image_ghost_value(h, a.get_image_ghost(&value(args, 0))))
+            Outcome::Returned(image_ghost_value(h, &a.printed, a.get_image_ghost(&value(args, 0))))
         }
         "placeAt" => Outcome::Returned(json!(a.place_at(
             crate::js::page_object_number(&value(args, 0)),
