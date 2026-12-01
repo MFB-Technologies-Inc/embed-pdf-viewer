@@ -10,7 +10,7 @@
 /// the TypeScript packages it follows, which release together.
 /// `vectors/changes/kinds.json` records theirs, and the replay checks this
 /// against it.
-pub const API_VERSION: &str = "3.4";
+pub const API_VERSION: &str = "3.5";
 
 /// `VALIDATION_INFO_SINCE` (4cb85c91e): the version long-term validation
 /// arrived in on the wire, the routes that read and store a document's
@@ -72,6 +72,7 @@ pub const CHANGE_KINDS: &[&str] = &[
     "forms.reset",
     "forms.create",
     "forms.copy",
+    "forms.repeat",
     "forms.update",
     "forms.delete",
     "forms.addWidget",
@@ -112,6 +113,7 @@ pub const CHANGE_KIND_SINCE: &[(&str, &str)] = &[
     ("annotations.copy", "3.2"),
     ("forms.copy", "3.2"),
     ("forms.setButtonImage", BUTTON_IMAGE_AND_LAYOUT_SINCE),
+    ("forms.repeat", "3.5"),
 ];
 
 /// The version every kind without a row arrived in.
