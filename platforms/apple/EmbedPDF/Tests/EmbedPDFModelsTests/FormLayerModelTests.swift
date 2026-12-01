@@ -233,6 +233,74 @@ struct FormLayerModelTests {
     try await opened.viewer.destroy()
   }
 
+  /// An editor that closes because a tool was picked mid-edit: the zoom
+  /// tool turns the layer to `.show`, and the text typed before still lands.
+  /// New text does not.
+  @Test
+  func commitDraftWritesTheDraftOutsideFill() async throws {
+    let opened = try await opened()
+    await opened.model.load(opened.page0)
+    let name = try await item("billing.name", in: opened)
+    opened.model.setDraft("Drafted", for: name)
+    try await opened.viewer.interaction(for: opened.document).activateTool("zoom")
+    let observing = try await started(opened)
+    defer { observing.cancel() }
+    expectNoDifference(opened.model.mode, .show)
+    await opened.model.commitDraft(for: name)
+    #expect(try await opened.form.value(of: name.fieldRef) == .value(value: "Drafted"))
+    expectNoDifference(opened.model.draft(for: name), nil)
+    await opened.model.commitText("Typed after", for: try await item("billing.name", in: opened))
+    #expect(try await opened.form.value(of: name.fieldRef) == .value(value: "Drafted"))
+    try await opened.viewer.destroy()
+  }
+
+  @Test
+  func commitDraftsWritesEveryDraftBeforeItReturns() async throws {
+    let opened = try await opened()
+    await opened.model.load(opened.page0)
+    let name = try await item("billing.name", in: opened)
+    let notes = try await item("notes", in: opened)
+    opened.model.setDraft("Drafted", for: name)
+    opened.model.setDraft("Noted", for: notes)
+    try await opened.viewer.interaction(for: opened.document).activateTool("zoom")
+    let observing = try await started(opened)
+    defer { observing.cancel() }
+    await opened.model.commitDrafts()
+    #expect(try await opened.form.value(of: name.fieldRef) == .value(value: "Drafted"))
+    #expect(try await opened.form.value(of: notes.fieldRef) == .value(value: "Noted"))
+    expectNoDifference(opened.model.draft(for: name), nil)
+    expectNoDifference(opened.model.error, nil)
+    try await opened.viewer.destroy()
+  }
+
+  /// An unload commits in a task of its own; ``FormLayerModel/commitDrafts()``
+  /// returns after that write too.
+  @Test
+  func commitDraftsWaitsForAnUnloadsCommit() async throws {
+    let opened = try await opened()
+    await opened.model.load(opened.page0)
+    let name = try await item("billing.name", in: opened)
+    opened.model.setDraft("Drafted", for: name)
+    opened.model.unload(opened.page0)
+    await opened.model.commitDrafts()
+    #expect(try await opened.form.value(of: name.fieldRef) == .value(value: "Drafted"))
+    try await opened.viewer.destroy()
+  }
+
+  /// No invalidation follows a write that changes nothing, so the page is
+  /// not drawn again and a held text would hide the box's tint for good.
+  @Test
+  func anUnchangedCommitHoldsNoText() async throws {
+    let opened = try await opened()
+    await opened.model.load(opened.page0)
+    let name = try await item("billing.name", in: opened)
+    #expect(try await opened.form.value(of: name.fieldRef) == .value(value: "Ada Lovelace"))
+    await opened.model.commitText("Ada Lovelace", for: name)
+    expectNoDifference(opened.model.committedText(for: name), nil)
+    expectNoDifference(opened.model.error, nil)
+    try await opened.viewer.destroy()
+  }
+
   @Test
   func aFailedCommitPublishesTheErrorAndKeepsTheDraft() async throws {
     let opened = try await opened()

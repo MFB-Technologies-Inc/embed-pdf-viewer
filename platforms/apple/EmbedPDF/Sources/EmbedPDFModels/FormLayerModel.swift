@@ -19,21 +19,22 @@ import Observation
 /// with ``commitText(_:for:)``. The committed text stays in
 /// ``committedText(for:)`` until the page image shows it, which the view
 /// tells with ``pageRendered(_:)``, so the control can keep drawing it in the
-/// meantime. Unloading a page commits its pending drafts, whatever ``mode``
-/// is by then: the mode keeps new input out, not text already typed. A
-/// commit that fails puts its text back as the widget's draft.
+/// meantime. ``commitDraft(for:)``, ``commitDrafts()`` and unloading a page
+/// commit pending drafts whatever ``mode`` is by then: the mode keeps new
+/// input out, not text already typed. A commit that fails puts its text back
+/// as the widget's draft.
 ///
 /// The model lends the form a cursor target for each loaded widget that
-/// isn't `disabled`, so
-/// ``focus(_:)`` and ``focusNext(backward:)`` move the cursor: the form asks
-/// the target, and the model publishes the widget as ``focusedWidget``. Only
-/// a text box takes the cursor, and only while ``mode`` is `.fill`: every
-/// other box's target (a toggle, a choice, a button, a signature or image
-/// box) declines it, so focus, Tab and ``focusNext(backward:)`` pass over
-/// them. On a touch screen only a text box's editor holds the keyboard; any
-/// other box taking the cursor would close the keyboard with nothing shown
-/// where the cursor went. A page's targets go
-/// with its ``unload(_:)``, and every target goes when ``start()`` returns.
+/// isn't `disabled`, so ``focus(_:)`` and ``focusNext(backward:)`` move the
+/// cursor: the form asks the target, and the model publishes the widget as
+/// ``focusedWidget``. Only a text box takes the cursor, and only while
+/// ``mode`` is `.fill`: every other box's target (a toggle, a choice, a
+/// button, a signature or image box) declines it, so focus, Tab and
+/// ``focusNext(backward:)`` pass over them. On a touch screen only a text
+/// box's editor holds the keyboard; any other box taking the cursor would
+/// close the keyboard with nothing shown where the cursor went. A page's
+/// targets go with its ``unload(_:)``, and every target goes when
+/// ``start()`` returns.
 /// The view tells the form where the cursor is with ``controlFocused(_:)``
 /// and ``controlBlurred(_:)``, so the next move starts from there.
 ///
@@ -73,9 +74,15 @@ public final class FormLayerModel {
   package var widgetsRead: (@MainActor (PageRef) async -> Void)?
   @ObservationIgnored
   private var observation: UInt64 = 0
-  /// The cursor target lent for each widget whose box takes input.
+  /// The cursor target lent for each loaded widget that isn't disabled.
   @ObservationIgnored
   private var targets: [AnnotationRef: Registration] = [:]
+  /// The commits ``startCommit(_:for:)`` started that have not landed.
+  @ObservationIgnored
+  private var commits: [UInt64: Task<Void, Never>] = [:]
+  /// Numbers every commit in `commits`.
+  @ObservationIgnored
+  private var commitCount: UInt64 = 0
   /// Widgets whose target is being lent, so a second sync lends none.
   @ObservationIgnored
   private var lending: Set<AnnotationRef> = []
@@ -125,7 +132,7 @@ public final class FormLayerModel {
     let items = itemsByPage[page] ?? []
     for item in items {
       guard let text = drafts[WidgetKey(item)] else { continue }
-      Task { await self.commit(text, for: item) }
+      startCommit(text, for: item)
     }
     for item in items {
       drafts[WidgetKey(item)] = nil
@@ -164,8 +171,8 @@ public final class FormLayerModel {
 
   /// Writes a text field's value; an empty text clears it. Clears the
   /// widget's draft, and holds the text in ``committedText(for:)`` until the
-  /// page is drawn again, unless the form refused it. A write that fails
-  /// puts the text back as the draft.
+  /// page is drawn again, unless the form refused it or it changed nothing.
+  /// A write that fails puts the text back as the draft.
   public func commitText(_ text: String, for item: FormFillItem) async {
     guard mode == .fill else { return }
     await commit(text, for: item)
@@ -180,8 +187,49 @@ public final class FormLayerModel {
     let held = page(of: key).map { CommittedText(page: $0, text: text) }
     committedTexts[key] = held
     let status = await write(.value(value: text.isEmpty ? nil : text), for: item)
-    if status == nil || status == .rejected, committedTexts[key] == held { committedTexts[key] = nil }
+    // An unchanged value is not drawn again, so nothing would drop the hold.
+    if status != .applied, committedTexts[key] == held { committedTexts[key] = nil }
     if status == nil, drafts[key] == nil { drafts[key] = text }
+  }
+
+  /// Writes `item`'s draft, if it has one, in any ``mode``: the mode keeps
+  /// new input out, not text already typed. An editor that closes calls
+  /// this, even when it closes because a tool was picked mid-edit.
+  public func commitDraft(for item: FormFillItem) async {
+    guard let text = drafts[WidgetKey(item)] else { return }
+    await startCommit(text, for: item).value
+  }
+
+  /// Writes every draft typed on a loaded page, in any ``mode``, and
+  /// returns once those writes have landed, along with any an
+  /// ``unload(_:)`` started. Call it before saving or exporting the
+  /// document, so text still in an open editor is in the file.
+  public func commitDrafts() async {
+    for item in itemsByPage.values.joined() {
+      guard let text = drafts[WidgetKey(item)] else { continue }
+      startCommit(text, for: item)
+    }
+    while let (id, commit) = commits.first {
+      await commit.value
+      commits[id] = nil
+    }
+  }
+
+  /// Commits `text` in a task of its own, which ``commitDrafts()`` waits
+  /// for. Clears the draft now, so no second commit starts for it.
+  @discardableResult
+  private func startCommit(_ text: String, for item: FormFillItem) -> Task<Void, Never> {
+    drafts[WidgetKey(item)] = nil
+    commitCount &+= 1
+    let id = commitCount
+    // Runs on the main actor once this returns, so it is in `commits`
+    // before it can remove itself.
+    let task = Task {
+      await self.commit(text, for: item)
+      self.commits[id] = nil
+    }
+    commits[id] = task
+    return task
   }
 
   /// Writes a choice: a dropdown takes the first value, a list box all of them.
@@ -257,8 +305,8 @@ public final class FormLayerModel {
     Set(itemsByPage.values.joined().filter(Self.lendsTarget).compactMap(\.annotationRef))
   }
 
-  /// Lends a target for each loaded widget whose box takes the cursor, and
-  /// takes back the others'.
+  /// Lends a target for each loaded widget that isn't disabled, and takes
+  /// back the others'. Only a text box's target takes the cursor.
   ///
   /// Performance: each target is a bridge call of its own, and the wanted
   /// set is read again after each, so a page of many widgets lends them one
@@ -477,10 +525,10 @@ private final class BoxTarget: FormFocusTarget {
   func takesCursor() -> Bool { boxes.contains(widget) }
 
   /// Takes the cursor when the box is a text box that takes input now; a
-  /// toggle, a choice, a button or a signature or image box declines it. `true` before the view has moved it:
-  /// the view does that once the main actor runs the request.
-  /// `select` is not followed; a text box's editor opens with its cursor
-  /// at the end.
+  /// toggle, a choice, a button or a signature or image box declines it.
+  /// `true` before the view has moved it: the view does that once the main
+  /// actor runs the request. `select` is not followed; a text box's editor
+  /// opens with its cursor at the end.
   func focus(select: Bool) -> Bool {
     guard boxes.contains(widget) else { return false }
     request(widget)

@@ -12,7 +12,7 @@ final class FormLayerTests: XCTestCase {
     XCTAssertTrue(subscribe.waitForExistence(timeout: 30), "the form layer never showed")
     let before = try XCTUnwrap(subscribe.value as? String)
     subscribe.tap()
-    expectValue(of: subscribe, toBe: before == "1" ? "0" : "1")
+    expectValue(of: subscribe, toBe: Self.toggled(before))
 
     let name = app.buttons["Your full name"]
     XCTAssertTrue(name.waitForExistence(timeout: 10))
@@ -50,7 +50,42 @@ final class FormLayerTests: XCTestCase {
     subscribe.doubleTap()
     waitUntil("the double tap zooms in") { subscribe.frame.width > fitted * 1.5 }
     subscribe.tap()
-    expectValue(of: subscribe, toBe: before == "1" ? "0" : "1")
+    expectValue(of: subscribe, toBe: Self.toggled(before))
+  }
+
+  /// Checkboxes 20 points square that touch their neighbours, 13 points at
+  /// the fitted zoom: no tap area reaches past them, and a tap at each one's
+  /// middle still checks it.
+  @MainActor
+  func testTapAbuttingCheckboxesAtTheFittedZoom() throws {
+    let app = launched(["--abutting-fields"])
+    for name in ["grid_1_1", "grid_0_0", "grid_0_1", "grid_2_2"] {
+      let box = app.switches[name]
+      XCTAssertTrue(box.waitForExistence(timeout: 30), "\(name) never showed")
+      XCTAssertLessThan(box.frame.width, 15, "\(name) is not at the fitted zoom")
+      let before = try XCTUnwrap(box.value as? String)
+      box.tap()
+      expectValue(of: box, toBe: Self.toggled(before))
+    }
+    XCTAssertFalse(app.staticTexts["formError"].exists, "a write failed")
+  }
+
+  /// A radio reads as selected or not, and a tap selects it.
+  @MainActor
+  func testARadioReadsAsSelected() throws {
+    let app = launched()
+    let red = app.buttons["colour: Red"]
+    let blue = app.buttons["colour: Blue"]
+    XCTAssertTrue(red.waitForExistence(timeout: 30), "the form layer never showed")
+    let target = red.value as? String == "Selected" ? blue : red
+    XCTAssertEqual(target.value as? String, "Not selected")
+    target.tap()
+    expectValue(of: target, toBe: "Selected")
+  }
+
+  /// A checkbox's state as VoiceOver reads it after a tap.
+  private static func toggled(_ value: String) -> String {
+    value == "Checked" ? "Not checked" : "Checked"
   }
 
   /// The keyboard toolbar's Next moves the cursor from "Your full name" to
@@ -88,9 +123,9 @@ final class FormLayerTests: XCTestCase {
   }
 
   @MainActor
-  private func launched() -> XCUIApplication {
+  private func launched(_ arguments: [String] = []) -> XCUIApplication {
     let app = XCUIApplication()
-    app.launchArguments = ["--form-fields"]
+    app.launchArguments = ["--form-fields"] + arguments
     app.launch()
     return app
   }

@@ -166,16 +166,17 @@ public final class PDFReaderModel {
     self.configure = configure
   }
 
-  /// Opens PDF bytes, closing the document that was open. Ends in
-  /// ``Phase/ready(_:)``, in ``Phase/locked(_:)`` for a protected document
-  /// opened with no password or a wrong one, or in ``Phase/failed(_:)``, as
-  /// for bytes that are not a PDF.
+  /// Opens PDF bytes, closing the document that was open once the text
+  /// typed into its form fields is written. Ends in ``Phase/ready(_:)``, in
+  /// ``Phase/locked(_:)`` for a protected document opened with no password
+  /// or a wrong one, or in ``Phase/failed(_:)``, as for bytes that are not a
+  /// PDF.
   public func open(_ data: Data, name: String? = nil, password: String? = nil) async {
     await load(.data(data, name: name, password: password))
   }
 
   /// Opens the PDF at `url`, a file or a remote address, closing the
-  /// document that was open. Ends as ``open(_:name:password:)`` does; a
+  /// document that was open as ``open(_:name:password:)`` does. Ends as ``open(_:name:password:)`` does; a
   /// download that fails ends in ``Phase/failed(_:)``.
   public func open(_ url: URL, name: String? = nil) async {
     await load(.url(url, name: name))
@@ -191,23 +192,46 @@ public final class PDFReaderModel {
     await calls.enqueue { await self.applyUnlock(password, as: mine) }.value
   }
 
-  /// Closes the document and destroys the viewer. ``phase`` is
-  /// ``Phase/idle`` at once, and the engine has shut down when this returns
+  /// Closes the document and destroys the viewer, after writing the text
+  /// typed into its form fields (``FormLayerModel/commitDrafts()``).
+  /// ``phase`` is ``Phase/idle`` at once, and the engine has shut down when this returns
   /// unless an open made before the close ran superseded it: the close then
   /// returns with the viewer still running, and that open uses it. An open
   /// made after the close has run starts a new viewer.
   public func close() async {
+    let form = shownForm
     let mine = supersede()
     phase = .idle
-    await run { await self.applyClose(as: mine) }
+    await run {
+      await Self.commitDrafts(of: form)
+      await self.applyClose(as: mine)
+    }
   }
 
   private func load(_ source: Source) async {
+    let form = shownForm
     let mine = supersede()
     // Drops the session before its document closes, so no view draws from a
     // closed document.
     phase = .loading
-    await run { await self.applyOpen(source, as: mine) }
+    await run {
+      await Self.commitDrafts(of: form)
+      await self.applyOpen(source, as: mine)
+    }
+  }
+
+  /// The form layer of the session ``phase`` holds.
+  private var shownForm: FormLayerModel? {
+    if case let .ready(session) = phase { session.form } else { nil }
+  }
+
+  /// Writes the text typed into `form`'s fields while its document is still
+  /// open. The views unload their pages only after the session has gone,
+  /// and a draft left to them would reach a closed document. Not cancelled
+  /// with the call: a later open still waits for it in the queue.
+  private static func commitDrafts(of form: FormLayerModel?) async {
+    guard let form else { return }
+    await Task { await form.commitDrafts() }.value
   }
 
   /// Makes the calls before this one stale and returns this one's

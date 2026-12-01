@@ -56,6 +56,27 @@ final class DocumentModel {
       }
     }
     await open(bundled: Self.showsFormFields ? "form_fields" : "report")
+    if ProcessInfo.processInfo.arguments.contains("--abutting-fields") { await addAbuttingCheckboxes() }
+  }
+
+  /// `--abutting-fields`, with `--form-fields`: a grid of three by three
+  /// checkboxes, 20 points square, each touching its neighbours, below the
+  /// fixture's own fields on the first page. No tap area reaches past them,
+  /// so a UI test can tap boxes that get none.
+  private func addAbuttingCheckboxes() async {
+    guard let session, let page = session.pages.first?.page else { return }
+    do {
+      let form = try await session.viewer.form(for: session.document)
+      for row in 0..<3 {
+        for column in 0..<3 {
+          let bounds = Rect(x: 72 + 20 * Double(column), y: 500 + 20 * Double(row), width: 20, height: 20)
+          _ = try await form.create(
+            FormCreateFieldInput(family: .checkbox, name: "grid_\(row)_\(column)", page: page, bounds: bounds))
+        }
+      }
+    } catch {
+      self.error = error
+    }
   }
 
   func sampleButtonTapped(_ name: String) async {

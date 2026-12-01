@@ -150,6 +150,31 @@ struct PDFReaderModelTests {
     await model.close()
   }
 
+  /// The reader's views unload the old session's pages only after the next
+  /// document opens; a draft left for them to commit would reach a closed
+  /// document.
+  @Test(arguments: [false, true])
+  func theFormsDraftsCommitBeforeTheDocumentCloses(closes: Bool) async throws {
+    let model = PDFReaderModel(features: [.forms])
+    await model.open(try pluginFixture("form_fields"))
+    let session = try Self.session(model)
+    let form = try #require(session.form)
+    let page = try #require(session.pages.first?.page)
+    await form.load(page)
+    let box = try #require(form.items(on: page).first { if case .text = $0.control { true } else { false } })
+    form.setDraft("Drafted", for: box)
+    if closes {
+      await model.close()
+    } else {
+      await model.open(try pluginFixture("features"))
+    }
+    form.unload(page)
+    await form.commitDrafts()
+    expectNoDifference(form.error, nil)
+    expectNoDifference(form.draft(for: box), nil)
+    await model.close()
+  }
+
   @Test func noFormsFeatureMeansNoFormModel() async throws {
     let model = PDFReaderModel()
     await model.open(try pluginFixture("form_fields"))

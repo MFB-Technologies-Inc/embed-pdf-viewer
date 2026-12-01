@@ -12,14 +12,14 @@ import SwiftUI
 /// shows an editor once tapped and commits its text on Return, on Done or
 /// when it loses the cursor. The editor tells the form when it gains and
 /// loses the cursor, so the keyboard toolbar's Previous and Next move it
-/// from there; the model lends the form the boxes it moves it into. The committed text stays drawn in the box,
-/// opaque, until `revision` moves, which says the page image was drawn
-/// again with the new value. A checkbox, a radio, a button and a signature
-/// or image box press on a tap; a dropdown opens a menu of its options and
-/// a list box a popover. A disabled box takes a tap as a press and opens no
-/// editor, menu or popover. Each box takes a tap over at least
-/// ``minimumHitSize`` points each way, short of its neighbours
-/// (``hitOutsets(of:minimum:)``).
+/// from there; the model lends the form the boxes it moves it into. The
+/// committed text stays drawn in the box, opaque, until `revision` moves,
+/// which says the page image was drawn again with the new value. A
+/// checkbox, a radio, a button and a signature or image box press on a tap;
+/// a dropdown opens a menu of its options and a list box a popover. A
+/// disabled box takes a tap as a press and opens no editor, menu or popover.
+/// Each box takes a tap over at least ``minimumHitSize`` points each way,
+/// short of its neighbours (``hitOutsets(of:minimum:)``).
 ///
 /// While the model's mode is `.show` the layer draws its chrome and takes
 /// no touches; in `.design` it draws nothing, since the annotation layer
@@ -116,15 +116,14 @@ public struct FormLayer: View {
     #endif
   }
 
-  /// Writes the draft of the text box `id`, if it has one.
+  /// Writes the draft of the text box `id`, if it has one, in any mode: a
+  /// tool picked mid-edit turns the mode to `.show` and closes the editor,
+  /// and the text typed before still lands.
   private func commit(_ id: WidgetID) {
     guard let item = model.items(on: visiblePage.page).first(where: { $0.widgetID == id }) else { return }
     // The commit clears the draft before it writes, so a second commit of
     // the same box, from Return and the lost cursor, finds none.
-    Task {
-      guard let text = model.draft(for: item) else { return }
-      await model.commitText(text, for: item)
-    }
+    Task { await model.commitDraft(for: item) }
   }
 
   /// Tells the form the cursor left the editor `old` and went into `new`,
@@ -367,10 +366,17 @@ private struct FormBox: View {
           .labelled(item)
           .accessibilityValue(password ? "" : shown ?? value)
         }
-      case let .toggle(_, checked, _, _):
-        tapTarget { await model.press(item) }
-          .accessibilityAddTraits(.isToggle)
-          .accessibilityValue(checked ? "1" : "0")
+      case let .toggle(radio, checked, _, _):
+        if radio {
+          // A radio is a button that is selected or not; tapping a selected
+          // one leaves it selected, so it is no toggle.
+          tapTarget { await model.press(item) }
+            .accessibilityValue(checked ? Text("Selected") : Text("Not selected"))
+        } else {
+          tapTarget { await model.press(item) }
+            .accessibilityAddTraits(.isToggle)
+            .accessibilityValue(checked ? Text("Checked") : Text("Not checked"))
+        }
       case let .choice(list, _, multi, options, selected):
         if list {
           listBox(options: options, selected: selected, multi: multi)
@@ -416,7 +422,9 @@ private struct FormBox: View {
     let item = item
     let model = model
     let text = Binding<String>(
-      get: { model.draft(for: item) ?? value },
+      // The text committed while the page image catches up, not the value
+      // the box held before.
+      get: { model.draft(for: item) ?? model.committedText(for: item) ?? value },
       set: { typed in
         let clamped = maxLength.map { String(typed.prefix(Int($0))) } ?? typed
         model.setDraft(clamped, for: item)
