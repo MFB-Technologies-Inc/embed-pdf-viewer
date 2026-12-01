@@ -295,10 +295,11 @@ pub fn node_read_of(action: &Value) -> Value {
 /// `fdf`, and `get` holds only for `html` and `pdf`.
 fn submit_flags_read_of(flags: &Value) -> serde_json::Map<String, Value> {
     let on = |key: &str| json::truthy(flags.get(key));
-    let format = match flags.get("format").and_then(Value::as_str) {
-        Some(f @ ("pdf" | "xfdf" | "html")) => f,
-        _ => "fdf",
-    };
+    let format = flags
+        .get("format")
+        .and_then(Value::as_str)
+        .filter(|f| matches!(*f, "pdf" | "xfdf" | "html"))
+        .unwrap_or("fdf");
     let get = flags.get("method").and_then(Value::as_str) == Some("get")
         && matches!(format, "html" | "pdf");
     json::object([
