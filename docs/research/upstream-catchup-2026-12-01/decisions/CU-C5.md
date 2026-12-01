@@ -1,6 +1,7 @@
 # CU-C5 decisions
 
-Decisions made while porting #1187's engine half. None is a Rust-only divergence.
+Decisions made while porting #1187's engine half. One is a Rust-only divergence, CU-C5-D3, on
+input outside the `FormField` type; it is listed first in [`../decisions.md`](../decisions.md).
 
 ## CU-C5-D1. The signing flow is recorded on one engine, with names for what changes every run
 
@@ -39,16 +40,21 @@ engine's facts read to the whole read across the forms corpus; the suite's "what
 test holds the engine's lock.
 Reverse: a shared crate both depend on.
 
-## CU-C5-D3. A read without its fact holds nothing
+## CU-C5-D3. A read without its fact holds nothing (Rust-only divergence)
 
-Decision: `field_value_facts_of` reads a missing `value`, `widgets`, `selectedValues` or `hasImage`
-as empty, off, none and no picture.
+Decision: `field_value_facts_of` (`crates/plugins/signature-core/src/holds_value.rs`) reads a
+missing or non-string `value` as empty, a missing `widgets` as none on, a `checked` that is not
+`true` as off, a missing `selectedValues` as none, and a `hasImage` that is not `true` as no picture.
 Reason: a field read always carries the member its kind is judged by (`FormField` types it as
-required). On JSON that lacks it, JavaScript gives a mix: a text without `value` holds one
-(`undefined !== ''`), a checkbox without `widgets` throws. Neither is an input the TypeScript type
-admits.
-Cost: none on any read the engine answers. `a_read_without_its_fact_holds_nothing` pins the choice.
-Reverse: return a `Result` for a malformed read.
+required), and the helper takes untyped JSON, so it has to answer something for the rest.
+Divergence: TypeScript's `fieldValueFactsOf` answers differently on that input. A `{kind:'text'}`
+with no `value` holds one (`undefined !== ''`), a widget whose `checked` is truthy but not `true`
+counts as on, and a checkbox with no `widgets` throws a `TypeError`. Rust says none of those holds a
+value, and throws nothing.
+Cost: none on any read the engine answers. Matching TypeScript would take a `Result` (for the throw)
+and JavaScript truthiness in the helper CU-C6's `finish()` calls. `a_read_without_its_fact_holds_nothing`
+pins the current choice. Needs the user: keep, or match TypeScript.
+Reverse: `field_value_facts_of` returning `Result<FieldValueFacts, Error>` with JavaScript's reads.
 
 ## CU-C5-D4. `afterPrepare` is a new function, not a member of `TimestampOptions`
 
@@ -80,3 +86,21 @@ Reason: both are the `Host`'s shape already (`bytes_response` in `crates/epdf-en
 which `change_ops.rs` reads the same way for a save); the TypeScript-facing wire adapts them.
 Cost: none. Not a new divergence: no `Host` answer changed.
 Reverse: none needed.
+
+## CU-C5-D7. An unsigned document opens with the empty protection
+
+Decision: `document_protection` (`crates/epdf-engine/src/session/document.rs`) keeps a protection
+nothing judged, so an open and `document.checkPasswordPermissions` answer an unsigned document's
+`{enforced:null, judged:null, certification:null, fieldLocks:[], policyVersion:6}` where they
+answered `null`. `null` is left for a signature model that cannot be built, as
+`WorkerHost.probeProtection` answers it.
+Reason: fix round 1 recorded each open's answer in `signing-flow.json`, and 11 of its 15 opens, every
+unsigned one, differed from TypeScript on this alone. It is a parity bug older than this run, and
+avoidable, so the controller ruled it fixed rather than listed.
+Cost: an embedder reading the raw open answer through `epdf-node`, `epdf-uniffi`'s `call` or
+`epdf-capi`'s open sees an object where it saw `null` for an unsigned file, as a TypeScript worker
+client always has. Inside the engine nothing changes: `protected_capabilities` removes nothing for a
+protection nothing judged, and no field lock is found in an empty list. The signature plugins'
+`protection()` (Swift, Kotlin, .NET) reads the `signatures.list` snapshot, not the open answer, and
+is unchanged.
+Reverse: filter `judged.is_none()` again, and record the open answer's protection as a divergence.

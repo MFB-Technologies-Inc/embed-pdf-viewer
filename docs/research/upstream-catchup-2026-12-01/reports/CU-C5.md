@@ -7,7 +7,7 @@ engine reading those facts alone when a signing locks what holds a value, and `a
 test), replayed by `crates/epdf-engine/tests/signing_flow.rs`. The engine needed no fix for any of
 the 8; the vector is what was missing. The 27b signature vectors still pass. `cargo test
 --workspace` goes from 3,772 passed and 11 failed to 3,782 passed and the same 11 failed (10 new
-tests, all passing). No new divergence. Decisions are in [`../decisions/CU-C5.md`](../decisions/CU-C5.md).
+tests, all passing). One Rust-only divergence, CU-C5-D3, on out-of-type input (see fix round 1). Decisions are in [`../decisions/CU-C5.md`](../decisions/CU-C5.md).
 
 ## Commits
 
@@ -98,10 +98,76 @@ Logs in `/workspaces/logs/CU-C5/after/` in the container. Hashes are sha256, fir
 - A signed file is held to what the suite reads of it, not its bytes; the analysis's object changes
   are compared by the `signature-protection` vectors, not here (CU-C5-D1).
 - `rust-coverage:check` was not run.
+- Until fix round 1 the vector kept no open answer, so the security and protection an open reports,
+  which every later request's authority carries, were never compared. Fix round 1 records and
+  compares them (`ec82604fc`).
+- CU-C5-D3 is a Rust-only divergence on input outside the `FormField` type and needs the user.
 
 ## State for CU-C6
 
 Branch `research/catchup-2026-12-01-plugins` in `/workspaces/wt/CU-C2`, tip the commit that adds
-this file. Brought to the host as `/workspaces/bundles/CU-C5.bundle`. `finish()` decides what is
+this file. Brought to the host as `/workspaces/bundles/CU-C5.bundle`, and after fix round 1 as
+`/workspaces/bundles/CU-C5-fix1.bundle`. `finish()` decides what is
 missing with `epdf_signature_core::field_value_facts_of` and `field_holds_value`, and checks the
 prepared form through `sign_after_prepare`.
+
+## Fix round 1
+
+After review. Three findings, one Important and two Minor, and one parity bug the stronger vector
+found.
+
+`ec82604fc` records each open's answer in `signing-flow.json`: the document's security and the
+protection its signatures put on it, with `securityProbedAt`, a clock reading, as `"<probed>"`.
+`signing_flow.rs` compares it like any other answer. The same commit makes a name bind one to one
+(a value already bound to another name is left for the comparison to report), and puts back
+`recordSigningFlow`'s doc comment, which `c69af69b1` had deleted by mistake.
+
+With the open answer compared, 11 of the 15 opens failed, every unsigned one: Rust answered
+`"protection": null` and TypeScript `{enforced:null, judged:null, certification:null,
+fieldLocks:[], policyVersion:6}`. `document_protection`
+(`crates/epdf-engine/src/session/document.rs`) dropped a protection nothing judged, where
+`WorkerHost.probeProtection` answers `null` only when the signature model cannot be built. The bug
+predates this run. A diagnostic copy of the vector with those 11 set to `null` passed, so the 4
+signed opens already matched, field locks and security included. On the controller's ruling it is
+fixed, not listed (CU-C5-D7, `cc5711625`), with
+`an_open_answers_the_protection_its_signatures_declare_none_signed_or_not` in
+`tests/signature_protection.rs` pinning an unsigned and a signed open; that test failed before the
+fix (`left: Null`). Inside the engine nothing else moves: `protected_capabilities` removes nothing
+for a protection nothing judged, and an empty lock list refuses no field.
+
+Who sees the open answer's protection change from `null` to an object for an unsigned file: the raw
+answer of `epdf-node`'s `call`, `epdf-uniffi`'s `call` and `epdf-capi`'s open (operation 1), as a
+TypeScript worker client always has. `epdf-web`'s engine adapter does not read it. The signature
+plugins' `protection()` in `platforms/apple` (`Signature.swift:156`), `platforms/android`
+(`Signature.kt:203`) and `platforms/dotnet` reads the `signatures.list` snapshot, not the open
+answer, and is unchanged. No wrapper was changed.
+
+CU-C5-D3 is now listed first in `decisions.md` as a divergence needing the user, and
+`decisions/CU-C5.md` says what TypeScript does on that input.
+
+Commands, in the container:
+
+```
+pnpm -s run changes            # twice, tooling/engine-conformance
+sha256sum vectors/changes/signing-flow.json
+  80689cf1...  (both runs)
+cargo test -p epdf-engine --test signature_protection an_open   # before cc5711625
+  left: Null  right: Object {"enforced": Null, ..., "policyVersion": Number(6)}   FAILED
+cargo test -p epdf-engine --test signing_flow                   # three mutated copies, then the real vector
+  locks     /protection/fieldLocks: [...] expected [...]             FAILED
+  null      /protection: {"enforced":null,...} expected null          FAILED
+  security  /security/pdfPermissionsAllAllowed: true expected false   FAILED
+  real vector                                                         ok, 1 passed
+bash docs/research/upstream-catchup-2026-12-01/scripts/cu-c5/after.sh /workspaces/wt/CU-C2 fix1
+```
+
+| Check | Before (`300a58613`) | Fix round 1 (`ec82604fc`) |
+|---|---|---|
+| `cargo test --workspace --no-fail-fast` | 3,782 passed, 11 failed, 2 ignored | 3,783 passed, 11 failed, 2 ignored, the same 11 by name |
+| engine `:check` scripts | 36 of 36 | 36 of 36 (`changes:check` among them) |
+| plugin `vectors:check`, `coverage:check`, `test:harness`, `typecheck` | 4 of 4 | 4 of 4 |
+| plugin `replay:check` | 48 cases | the same 48 (`replay-cases.tsv` `fa55388b`) |
+| `cargo +1.100.0 clippy -p epdf-engine -p epdf-signature-core --all-targets` | no warnings | no warnings |
+
+Logs in `/workspaces/logs/CU-C5/fix1/`: `cargo.log` `ab79bfb7`, `engconf.all` `27a10bbd`,
+`plugconf.all` `09dd3f6f`, `plugconf.replay:check.log` `70b814df`.

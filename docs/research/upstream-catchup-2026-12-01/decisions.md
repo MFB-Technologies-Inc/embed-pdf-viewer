@@ -4,7 +4,7 @@ New Rust-only divergences go first, newest on top. One line each, with the job a
 
 ## Divergences needing the user
 
-(none yet)
+- CU-C5-D3 (`52d8b9bcf`): `epdf_signature_core::field_value_facts_of` reads a field read that lacks the member its kind is judged by as holding nothing. TypeScript's `fieldValueFactsOf` says a `{kind:'text'}` with no `value` holds one, counts a truthy non-boolean `checked`, and throws on a checkbox with no `widgets`. Only on input outside the `FormField` type; cost of matching is a `Result` and JavaScript truthiness in the helper CU-C6 calls.
 
 ## Rulings
 
@@ -39,7 +39,8 @@ Full text (reason, cost, how to reverse) in [`decisions/`](decisions/).
 - CU-C4-D5: `epdf-plugin-form` `engine_cross_check` fixtures lack `hasValuesList`; 3 failures left for CU-C6 under the plugin-crate ruling.
 - CU-C5-D1: `signing-flow.json` records `runSigningFlowConformance.ts` on one engine; bytes, file-version SHA-256s and signing ids are names bound to each engine's own values, appearances are size, largest alpha and equality, an analysis drops its object changes.
 - CU-C5-D2: the plugins' facts helper is `epdf_signature_core::holds_value` over the wire field; the engine keeps a typed copy with `read_field_value_facts`.
-- CU-C5-D3: a read without the fact its kind is judged by holds nothing (JavaScript would hold or throw on such out-of-type input).
+- CU-C5-D3: a read without the fact its kind is judged by holds nothing; a Rust-only divergence on out-of-type input, listed above.
 - CU-C5-D4: `afterPrepare` is `sign_after_prepare`, not a `TimestampOptions` member, whose struct literals are in CU-C6's crate.
 - CU-C5-D5: the recorded-vector replay helpers move to `tests/common/recorded.rs`; `collectingRunner` is shared by the two recorders.
 - CU-C5-D6: `signing_flow.rs` reads a save's bytes from its payload and a result-less close as the worker's tag-only answer, the `Host`'s existing shapes.
+- CU-C5-D7: an unsigned document opens with the empty protection, not `null`, as `WorkerHost.probeProtection` answers: a pre-existing parity bug the open answer in `signing-flow.json` found, fixed in `cc5711625`.
