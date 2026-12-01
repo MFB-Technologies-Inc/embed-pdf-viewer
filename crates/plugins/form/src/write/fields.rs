@@ -14,6 +14,7 @@ use serde_json::{Map, Value, json};
 
 use crate::controller::CAPABILITY;
 use crate::engine::copy::CopyPlacement;
+use crate::engine::repeat::{RepeatRows, form_repeat_refusal_of, form_repeat_scope_of};
 use crate::engine::{draft_writes_scripts, writes_scripts};
 use crate::model::field_key_of;
 use crate::model::{Box, field_by_ref, widget_row_of};
@@ -268,6 +269,121 @@ impl crate::controller::Core {
                 .map_err(|error| to_plugin_error(CAPABILITY, &error))?;
             Ok(duplicate_result_of(items(&result, "items"), &copies, dropped))
         })
+    }
+
+    /// `pagesOf(pages)`: the pages a repeat is asked for, each as the
+    /// document has it: every page, or the ones named, in the order given.
+    /// `not-found` for one the document doesn't have, and `invalid-input`
+    /// for what names no pages.
+    fn repeat_pages_of(&self, pages: Option<&Value>) -> Result<Vec<Value>, Error> {
+        match pages {
+            Some(Value::String(all)) if all == "all" => {
+                Ok(self.pages().as_array().cloned().unwrap_or_default())
+            }
+            Some(Value::Array(list)) => list.iter().map(|page| self.page_of(page)).collect(),
+            _ => {
+                Err(self.error(code::INVALID_INPUT, "repeat: `pages` is 'all' or a list of pages"))
+            }
+        }
+    }
+
+    /// `repeat(ref, options)`: show a field at the same place on more pages,
+    /// as one more widget of the field on each (`'boxes'`) or a new field on
+    /// each (`'fields'`); by default what the field holds says which. One op
+    /// whatever the number of pages, and one step to undo; the copies show
+    /// when the engine answers. Resolves `{ fields, widgets, dropped }`.
+    pub fn repeat(
+        &self,
+        reference: Value,
+        options: Value,
+        signal: Option<AbortSignal>,
+    ) -> Promise<Value> {
+        let me = self.rc();
+        Promise::spawn(async move {
+            me.allow("form.repeat", false)?;
+            // `const { as } = options`: there is nothing to read `as` from.
+            if options.is_null() || epdf_kernel::is_undefined(&options) {
+                let what = if options.is_null() { "null" } else { "undefined" };
+                return Err(Error::named(
+                    "TypeError",
+                    format!("Cannot destructure property 'as' of 'options' as it is {what}."),
+                ));
+            }
+            let as_ = match named(&options, "as") {
+                None => None,
+                Some(Value::String(a)) if a == "boxes" || a == "fields" => Some(a.clone()),
+                Some(_) => {
+                    return Err(
+                        me.error(code::INVALID_INPUT, "repeat: `as` is 'boxes' or 'fields'")
+                    );
+                }
+            };
+            let view = me.view();
+            let Some(snapshot) = view.snapshot.clone() else {
+                return Err(me.error(code::NOT_READY, "the form is still loading"));
+            };
+            let wanted = get(&options, "pages");
+            let pages = me.repeat_pages_of(wanted)?;
+            // The engine's own rule says, before anything is sent, whether
+            // the field can be repeated and whether any page gets anything:
+            // counted, not planned.
+            let page_of = |page: &Value| me.get_page(page);
+            let scope = form_repeat_scope_of(
+                RepeatRows { fields: snapshot.fields(), widgets: snapshot.widgets() },
+                &reference,
+                &pages,
+                &page_of,
+                as_.as_deref(),
+            )
+            .map_err(|error| to_plugin_error(CAPABILITY, &error))?;
+            // No page to go on: nothing to stage, and no step of the history.
+            if scope.count == 0 {
+                return Ok(json!({ "fields": [], "widgets": [], "dropped": [] }));
+            }
+            // One op, whatever the number of pages: the engine makes the
+            // copies in one pass.
+            let mut op = Map::new();
+            op.insert("type".into(), json!("forms.repeat"));
+            op.insert("field".into(), get(&scope.field, "ref").cloned().unwrap_or(Value::Null));
+            let all = matches!(wanted, Some(Value::String(a)) if a == "all");
+            op.insert(
+                "pages".into(),
+                if all {
+                    json!("all")
+                } else {
+                    Value::Array(
+                        pages
+                            .iter()
+                            .map(|p| get(p, "ref").cloned().unwrap_or(Value::Null))
+                            .collect(),
+                    )
+                },
+            );
+            if let Some(as_) = as_ {
+                op.insert("as".into(), json!(as_));
+            }
+            let change = me.stage_design("repeat", Value::Object(op))?;
+            let item = me.answer(change, signal).await?;
+            let member = |k: &str| get(&item, k).cloned().unwrap_or(Value::Null);
+            Ok(json!({
+                "fields": member("fields"),
+                "widgets": member("widgets"),
+                "dropped": member("dropped"),
+            }))
+        })
+    }
+
+    /// `canRepeat(ref)`: `doc.forms.modify`, and the field shows on a page
+    /// and is no signature field. `false` for a field the form doesn't have.
+    pub fn can_repeat(&self, reference: &Value) -> bool {
+        if !self.allows(MODIFY) {
+            return false;
+        }
+        let index = self.view();
+        let Some(field) = field_by_ref(&index, reference) else { return false };
+        let Some(snapshot) = &index.snapshot else { return false };
+        let rows = RepeatRows { fields: snapshot.fields(), widgets: snapshot.widgets() };
+        form_repeat_refusal_of(rows, field).is_none()
     }
 
     /// `answer(change, options)`: the engine's answer to a staged design

@@ -1426,6 +1426,8 @@ pub fn form_field_of_draft(
                     .and_then(|t| get(t, "exportValue").cloned())
                     .unwrap_or(json!("Yes")),
             );
+            // A new field names its values by its widgets' on-states.
+            put("hasValuesList", json!(false));
             put("widgets", Value::Array(toggles));
         }
         "radio" => {
@@ -1438,6 +1440,7 @@ pub fn form_field_of_draft(
             put("value", json!("Off"));
             put("radiosInUnison", or("radiosInUnison", json!(false)));
             put("noToggleToOff", or("noToggleToOff", json!(false)));
+            put("hasValuesList", json!(false));
             put("widgets", Value::Array(toggles));
         }
         "combobox" => {
@@ -1725,6 +1728,7 @@ fn with_takes_image(
 
 pub mod copy;
 pub mod format;
+pub mod repeat;
 mod tab_order;
 pub use tab_order::{compare_structure_positions, tab_order_of};
 

@@ -117,6 +117,7 @@ const MEMBERS: &[&str] = &[
     "addWidget",
     "duplicate",
     "duplicateWidgets",
+    "repeat",
     "moveToGroup",
     "assign",
     "update",
@@ -149,6 +150,7 @@ const MEMBERS: &[&str] = &[
     "canRead",
     "canFill",
     "canDesign",
+    "canRepeat",
     "isDesigning",
     "getLayerMode",
     "listPurposes",
@@ -443,6 +445,17 @@ fn call_form(
             let options = arg(args, 1).map(without_signal).unwrap_or_else(|| json!({}));
             Outcome::Promise(cap.duplicate_widgets(refs, options, None))
         }
+        "repeat" => {
+            // `options` as given, its `signal` taken out: a missing one is
+            // the TypeScript's to refuse.
+            let options = match args.get(1) {
+                Some(Value::Object(_)) => without_signal(&args[1]),
+                Some(other) => other.clone(),
+                None => epdf_kernel::undefined(),
+            };
+            Outcome::Promise(cap.repeat(value(args, 0), options, None))
+        }
+        "canRepeat" => Outcome::Returned(json!(cap.can_repeat(&value(args, 0)))),
         "update" => Outcome::Promise(cap.update(value(args, 0), value(args, 1), None)),
         "reorderCalculations" => {
             Outcome::Promise(cap.reorder_calculations(value(args, 0), value(args, 1), None))

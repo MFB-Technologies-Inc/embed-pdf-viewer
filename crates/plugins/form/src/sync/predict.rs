@@ -135,6 +135,10 @@ fn predict_once(index: &Rc<FieldIndex>, op: &Value) -> Result<Rc<FieldIndex>, ep
         "forms.create" => created_field(index, op)?,
         "forms.copy" => copied_fields(index, op)?,
         "forms.addWidget" => added_widget(index, op)?,
+        // Where each copy stands takes its page's size and turn, which a
+        // prediction isn't given: a repeat shows when the engine answers,
+        // and so does its undo.
+        "forms.repeat" => index.clone(),
         "forms.update" => match field_by_ref(index, get(op, "field").unwrap_or(&none)) {
             Some(field) => {
                 let patch = get(op, "patch").cloned().unwrap_or(Value::Null);
@@ -557,6 +561,7 @@ fn undo_of_op(index: &FieldIndex, op: &Value) -> Vec<Value> {
                 },
             })],
         },
+        "forms.repeat" => Vec::new(),
         "forms.update" | "forms.delete" => field_by_ref(index, get(op, "field").unwrap_or(&none))
             .map(|field| vec![restore_of(index, field)])
             .unwrap_or_default(),

@@ -672,6 +672,27 @@ fn without_split_row(index: &Rc<FieldIndex>, field: &Value) -> Rc<FieldIndex> {
     }
 }
 
+/// `withoutGoneWidgets(index, event)`: the index without the rows of the
+/// widgets an event changed that no page shows any more. The event's rows
+/// are every changed widget a page still shows, so one without a row is
+/// gone: a widget taken out of its field stays on its page and has its row,
+/// and one whose adding was undone, alone or with a repeat's others, has
+/// none.
+fn without_gone_widgets(index: &Rc<FieldIndex>, event: &Value) -> Rc<FieldIndex> {
+    let shown: std::collections::HashSet<String> =
+        items(event, "widgets").iter().map(|row| number_key(widget_number(row))).collect();
+    let changed = get(event, "meta").map(|meta| items(meta, "changedWidgets")).unwrap_or(&[]);
+    let gone: Vec<Value> = changed
+        .iter()
+        .filter(|widget| {
+            let number = get(widget, "objectNumber").and_then(Value::as_f64).unwrap_or(f64::NAN);
+            !shown.contains(&number_key(number))
+        })
+        .cloned()
+        .collect();
+    remove_widgets(index, &gone)
+}
+
 fn field_of_event(event: &Value) -> Vec<Value> {
     get(event, "field").filter(|f| truthy(Some(f))).cloned().into_iter().collect()
 }
@@ -687,7 +708,11 @@ fn fold_form_facts(index: &Rc<FieldIndex>, event: &Value) -> Folded {
                 &field,
             )
         }
-        "forms.valueSet" | "forms.widgetRemoved" | "forms.restored" => {
+        "forms.widgetRemoved" => {
+            let field = get(event, "field").cloned().unwrap_or(Value::Null);
+            upsert_widgets(&without_gone_widgets(&upsert_fields(index, &[field]), event), widgets)
+        }
+        "forms.valueSet" | "forms.restored" => {
             let field = get(event, "field").cloned().unwrap_or(Value::Null);
             upsert_widgets(&upsert_fields(index, &[field]), widgets)
         }
