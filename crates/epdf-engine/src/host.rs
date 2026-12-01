@@ -3110,8 +3110,9 @@ impl Host {
         }
     }
 
-    /// What an open document's signatures forbid (`WorkerHost.probeProtection`),
-    /// `null` for a locked, unsigned or unreadable one.
+    /// What an open document's signatures forbid (`WorkerHost.probeProtection`):
+    /// the empty protection for an unsigned one, `null` for a locked or
+    /// unreadable one.
     fn protection_of(&self, key: &SessionKey) -> serde_json::Value {
         self.sessions
             .session(key)
