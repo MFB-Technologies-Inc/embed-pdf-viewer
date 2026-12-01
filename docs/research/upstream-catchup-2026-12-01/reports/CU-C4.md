@@ -109,6 +109,18 @@ Logs in `/workspaces/logs/CU-C4/after/` in the container. Hashes are sha256, fir
 - A repeat as fields reads each new field back twice (CU-C4-D4).
 - `rust-coverage:check` was not run.
 
+## Fix round 1
+
+After review, on the controller's ruling. `2e75bddf0` gives the three checkbox and radio fixtures
+of `crates/plugins/form/tests/engine_cross_check.rs` `hasValuesList: false`, which settles
+CU-C4-D5. `397f16ab8` adds `3.5` to the generator's `VERSIONS`, so `kinds.json` asks about the
+current version too; two runs of `pnpm run changes` gave the same `kinds.json` (sha256 `7fd9cff1`),
+`changes:check` passes, and `every_change_kind_has_the_version_it_arrived_in` passes.
+`b444bda8e` has `link_item` take whether the add was undone in place of a type name, and renames
+`repeat.rs`'s `toggles_of` to `widget_toggles_of`. `cargo test --workspace --no-fail-fast` at
+`b444bda8e`: 3,772 passed, 11 failed, 2 ignored, the 11 being CU-C3's plugin failures for CU-C6
+(`/workspaces/logs/CU-C4/fix1-cargo.log`).
+
 ## State for CU-C5
 
 Branch `research/catchup-2026-12-01-plugins` in `/workspaces/wt/CU-C2`, tip the commit that adds
