@@ -16,6 +16,79 @@ the merge, upstream-owned and so not divergences: the 2 `current-suites.test.ts`
 (the kept M27 NaN divergence) and the 2 `@embedpdf/core-signature` OCSP fixtures that expired
 `2026-11-25T00:00:00Z`.
 
+## Final results
+
+One row per check, made by [`scripts/final-table.py`](scripts/final-table.py) from the reports'
+results tables. The final column is the last job that measured the row. CU-C7's rows are at
+`81ce0a512` and were not rerun after CU-C8's FFI changes; CU-C8 reran `cargo test` on the
+workspace and `clippy` on the crates it touched, at `c7c9f500b`. A Swift cell is
+`EmbedPDFTests`, `EmbedPDFModelsTests`, `EmbedPDFUITests`.
+
+| Check | Base `4fd07c5f4` | Final | Measured by | Receipt |
+|---|---|---|---|---|
+| `cargo test --workspace --no-fail-fast` | 3,704 passed, 0 failed, 2 ignored (CU-C2) | 3,767 passed, 0 failed, 2 ignored | CU-C8 (`c7c9f500b`) | [CU-C2](reports/CU-C2.md), [CU-C7](reports/CU-C7.md), [CU-C8](reports/CU-C8.md) |
+| `cargo +1.100.0 clippy --workspace --all-targets` | exit 0, 2 diagnostics: unused dependency `uniffi` in `epdf-uniffi-bindgen-cs` | exit 0, the same 2 (9 at `3cad9f3a5`, CU-C7-D4) | CU-C7 (`81ce0a512`) | [CU-C7](reports/CU-C7.md) |
+| `fmt --check` and `clippy` on CU-C8's touched crates | not run | exit 0, 0; no warning | CU-C8 | [CU-C8](reports/CU-C8.md) |
+| engine `:check` scripts | 36 of 36 (CU-C2) | 36 of 36 (`engconf.all` `27a10bbd`, as at the start) | CU-C7 | [CU-C2](reports/CU-C2.md), [CU-C7](reports/CU-C7.md) |
+| plugin `vectors:check`, `coverage:check`, `test:harness`, `typecheck` | 4 of 4 (CU-C2) | 4 of 4 | CU-C7 | [CU-C2](reports/CU-C2.md), [CU-C7](reports/CU-C7.md) |
+| plugin `replay:check` | pass: 124 files, 16,076 cases | pass: 125 files, 16,109 cases | CU-C7 | [CU-C7](reports/CU-C7.md) |
+| plugin evidence tests | 769 of 771 (CU-C3) | 771 of 773, the same 2 failing | CU-C7 | [CU-C3](reports/CU-C3.md), [CU-C7](reports/CU-C7.md) |
+| TS `turbo run test` over `packages/**`, `--force` | 97 of 98 tasks; 9,369 passed, 2 failed, 15 skipped (CU-C2) | 97 of 98 tasks, `--force`; 10,930 passed, 2 failed, 22 skipped | CU-C7 (`3cad9f3a5`) | [CU-C2](reports/CU-C2.md), [CU-C7](reports/CU-C7.md) |
+| Rust-core `wasm32-eh` payload | built; 1,070 bound functions match | built; 1,070 bound functions match | CU-C7 | [CU-C7](reports/CU-C7.md) |
+| `verify-rust-core.mjs` | ok | ok | CU-C7 | [CU-C7](reports/CU-C7.md) |
+| Rust-core plain `wasm32` payload | does not link: `undefined symbol: __cpp_exception` | does not link: `undefined symbol: __cpp_exception` | CU-C7 | [CU-C7](reports/CU-C7.md) |
+| `core-wasm` vitest | 131 of 131 (13 files) | 131 of 131 (13 files) | CU-C7 | [CU-C7](reports/CU-C7.md) |
+| `core-wasm` `test:gc` | 13 of 13 | 13 of 13 | CU-C7 | [CU-C7](reports/CU-C7.md) |
+| `core-wasm` `typecheck` | pass | pass | CU-C7 | [CU-C7](reports/CU-C7.md) |
+| `epdf-web` wasm tests | 67 passed, 0 failed | 71 passed, 12 binaries | CU-C8 | [CU-C7](reports/CU-C7.md), [CU-C8](reports/CU-C8.md) |
+| `epdf-node` addon | 6 checks passed (CU-C7-D10) | 6 checks passed | CU-C7 | [CU-C7](reports/CU-C7.md) |
+| `rust-viewer-bundle` `build:all` | not run | exit 0 | CU-C7 | [CU-C7](reports/CU-C7.md) |
+| `rust-viewer-bundle` `typecheck` | 1 error, `TS7016` at `packages/engine/main/src/index.ts:499` | the same 1 error (CU-C7-D11) | CU-C7 | [CU-C7](reports/CU-C7.md) |
+| `rust-coverage:check` | not run; the record it holds: 67,236 of 117,651 (57.15%), 38,231, 708 files | exit 1, stale, at `81ce0a512`; exit 0 at `4f0ef3ad6`: replay reaches 69,275 of 120,518 lines (57.48%), 38,885 only other tests reach, 717 files | CU-C7 (`4f0ef3ad6`) | [CU-C7](reports/CU-C7.md) |
+| Rust viewer UI checks | none | 5 of 5 | CU-C7 | [CU-C7](reports/CU-C7.md) |
+| .NET `EmbedPDF.Tests`, linux-arm64 | 36 of 36 each | 36 of 36 each | CU-C8 | [CU-C8](reports/CU-C8.md) |
+| .NET `EmbedPDF.Viewer.Tests`, linux-arm64 | 1,165 passed, 4 skipped of 1,169 each | 1,171 passed, 4 skipped of 1,175 each | CU-C8 | [CU-C8](reports/CU-C8.md) |
+| .NET `EmbedPDF.Models.Tests`, linux-arm64 | 163 passed, 1 skipped each | 163 passed, 1 skipped each | CU-C8 | [CU-C8](reports/CU-C8.md) |
+| .NET parity self-test, linux-arm64 | 16 of 16 | 16 of 16 | CU-C8 | [CU-C8](reports/CU-C8.md) |
+| .NET packaging unit tests, linux-arm64 | OK | OK | CU-C8 | [CU-C8](reports/CU-C8.md) |
+| C# API coverage | 889 members (748 ported, 141 exclusions) | 903 (758 ported, 145 exclusions) | CU-C8 (`d5a4e55b0`) | [CU-C8](reports/CU-C8.md) |
+| .NET `pack.sh`, `validate.sh`, linux-arm64 | PASS | PASS | CU-C8 | [CU-C8](reports/CU-C8.md) |
+| .NET `EmbedPDF.Tests`, linux-x64 | not run | `EmbedPDF.Tests` 36 of 36 each | CU-C8 | [CU-C8](reports/CU-C8.md) |
+| .NET `EmbedPDF.Viewer.Tests`, linux-x64 | `JintScriptEngineTests` on net10.0: 20 of 21 (`ADeepRecursionIsABudgetFailure`) | `Viewer.Tests` 1,171 passed and 4 skipped of 1,175 on net11.0, 1,170 and 1 failed on net10.0 (`ADeepRecursionIsABudgetFailure`, as at base) | CU-C8 | [CU-C8](reports/CU-C8.md) |
+| .NET `EmbedPDF.Models.Tests`, linux-x64 | not run | `Models.Tests` 163 and 1 skipped each | CU-C8 | [CU-C8](reports/CU-C8.md) |
+| .NET parity, packaging, `pack.sh`, `validate.sh`, linux-x64 | not run | parity 16 of 16; packaging OK (4 skipped); C# coverage 903; pack and validate PASS | CU-C8 | [CU-C8](reports/CU-C8.md) |
+| .NET `pack.sh`, `validate.sh`, osx-arm64 | not run | PASS | CU-C8 | [CU-C8](reports/CU-C8.md) |
+| .NET `pack.sh`, `validate.sh`, osx-x64 | not run | PASS | CU-C8 | [CU-C8](reports/CU-C8.md) |
+| `check-dotnet-engine.sh` | container exit 0, `current 0.0.0-engine.1524e55c9d8cb1bf` | container exit 69 (`gh` has no token); Mac exit 1 at `d5a4e55b0`: pinned `0.0.0-engine.1524e55c9d8cb1bf`, the tree hashes to `0.0.0-engine.b22fb3ccbd1eac5f`, unpublished (CU-C8-D11) | CU-C8 (`d5a4e55b0`) | [CU-C8](reports/CU-C8.md) |
+| .NET win-x64 | not run | not run | none | [CU-C8](reports/CU-C8.md) |
+| Kotlin JVM tests, six modules | 965 tests, 0 failures, 1 skipped | 971 tests, 0 failures, 1 skipped (`FormAssignmentTest`'s 6) | CU-C8 | [CU-C8](reports/CU-C8.md) |
+| Kotlin `apiCheck` | exit 0 | exit 0 after `apiDump` | CU-C8 | [CU-C8](reports/CU-C8.md) |
+| Kotlin API coverage | 882 members (746 ported, 136 exclusions) | 896 (756 ported, 140 exclusions), on the Mac after the last row; the container's final run counted 895 before it | CU-C8 | [CU-C8](reports/CU-C8.md) |
+| Android Python unit tests | OK | OK | CU-C8 | [CU-C8](reports/CU-C8.md) |
+| `test-command-context.sh` | 1 of 1; the checksum gate rejects the corrupted copy | the same | CU-C8 | [CU-C8](reports/CU-C8.md) |
+| `build-aar.sh`, 16 KB checks | exit 0; `LOAD` alignment `0x4000` for both `.so` in both ABIs; test APK 16 KB aligned; `bindings-release.aar` 44,284,633 bytes | the same; `bindings-release.aar` 44,865,606 bytes, sha256 `9d443dc62eaac3154828c54f3b43e6023ad7d449f905519107da839371a3412f` | CU-C8 | [CU-C8](reports/CU-C8.md) |
+| Android emulator, `Pixel_4` `ps16k` | 18 tests, 1 failure (`embedpdf` 9, `javascript` 5, `compose` 4) | 19 tests, the same 1 failure (`embedpdf` 10 with the new device test) | CU-C8 | [CU-C8](reports/CU-C8.md) |
+| `check-swift-api-coverage.py` | exit 1, 7 errors; 882 members, 746 ported, 136 exclusions | exit 1, the same 7 (log byte-identical); 896 members, 756 ported, 140 exclusions, 0 pending | CU-C9 (`a47b03f3f`) | [CU-C9](reports/CU-C9.md) |
+| Swift, iOS simulator | 628, 147, 82 of 82 | 634, 147, 82 of 82 | CU-C9 (`a47b03f3f`) | [CU-C9](reports/CU-C9.md) |
+| Swift, macOS arm64 | 628, 147, 81 of 81 | 634, 147, 81 of 81 | CU-C9 (`a47b03f3f`) | [CU-C9](reports/CU-C9.md) |
+| Swift, macOS x86_64 | 628, 147, 81 of 81 | 634, 147, 81 of 81 | CU-C9 (`a47b03f3f`) | [CU-C9](reports/CU-C9.md) |
+
+Nothing that passes at `4fd07c5f4` fails at the end. The failures present at both commits are the 2
+evidence tests in `current-suites.test.ts` (the kept M27 NaN divergence), the 2
+`@embedpdf/core-signature` OCSP fixtures that expired `2026-11-25T00:00:00Z`, the Rust viewer's
+`TS7016` `typecheck` error (CU-C7-D11), the 7 Swift coverage members that predate the catch-up,
+`ADeepRecursionIsABudgetFailure` on net10.0 linux-x64 under Rosetta, and the emulator's
+`DeviceKeyStoreTest` case, which needs a lock screen the AVD lacks. win-x64 was not run: there is
+no Windows host. The plain `wasm32` Rust-core payload does not link at either commit
+(`__cpp_exception`), so only the `wasm32-eh` payload is tested. The Swift signature route tests,
+`EmbedPDFBindingsSmokeTests` and every publish (D-4) were not run either. The cost: the Swift and
+.NET finals ran on engines only this machine has built (CU-C8-D11, CU-C9-D4), and neither package
+resolves against its pin until CU-C10 publishes.
+
+Engines CU-C10 must publish and pin: Apple `apple-engine-ea2965b0e5754566`, .NET
+`0.0.0-engine.b22fb3ccbd1eac5f`; CU-C8's report gives no Android hash, so CU-C10 takes it from
+`platforms/android/check-android-engine.sh` on the `571ae44f4` slices (CU-C8-D2).
+
 ## Manager decisions
 
 - D-1. `forAnyone` in the wrappers follows upstream: `assignment` as a three-case enum, `groupId`
