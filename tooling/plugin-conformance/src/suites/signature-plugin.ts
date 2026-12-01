@@ -378,6 +378,33 @@ const FIELDS = [
   text(3, 'Name'),
   sigField(4, 'Sig4', { valueEntry: { kind: 'scalar', value: 'x' } }),
 ];
+/**
+ * What `doc.apply` answers for a fill or a clear of Sig2: since #1187 a mark drawn in (or taken
+ * out) is one change, the op `forms.setSignatureAppearance`, not a direct engine call.
+ */
+const markAnswerValue = () => ({
+  items: [
+    {
+      type: 'forms.setSignatureAppearance' as const,
+      field: FIELDS[1],
+      widgets: [],
+      meta: mutationMeta(1, [FIELDS[1]!]),
+    },
+  ],
+  meta: mutationMeta(1, [FIELDS[1]!]),
+});
+const markAnswerEvents = () => [
+  {
+    type: 'forms.updated' as const,
+    field: FIELDS[1],
+    widgets: [],
+    meta: mutationMeta(1, [FIELDS[1]!]),
+    origin: {
+      ...LOCAL,
+      transaction: { id: mutationMeta(1, [FIELDS[1]!]).opId, index: 0, count: 1 },
+    },
+  },
+];
 const WIDGETS = FIELDS.map((field, index) =>
   widget(101 + index, field.kind, {
     field: field.ref,
@@ -408,7 +435,7 @@ const docOf = (o: DocOptions = {}): FakeDocumentSpec => ({
     { path: 'page.annotations.list', pon: 1, value: { annotations: WIDGETS } },
     listed(o.signatures ?? [SIG1, SIG2]),
     PERMITTED,
-    { path: 'forms.setSignatureAppearance' },
+    { path: 'apply', value: markAnswerValue(), events: markAnswerEvents() },
     { path: 'signatures.cancel' },
     // No validation data: validation reads the security store first (67ed292a6).
     {
@@ -1199,7 +1226,7 @@ const fills: ScenarioCase[] = [
     engine: {
       documents: {
         a: docOf({
-          responses: [{ path: 'forms.setSignatureAppearance', times: 1, defer: 'draw' }],
+          responses: [{ path: 'apply', times: 1, defer: 'draw', events: markAnswerEvents() }],
         }),
       },
     },
@@ -1210,7 +1237,7 @@ const fills: ScenarioCase[] = [
       sig('setTarget', ref(2)),
       sig('fillField', ref(2), MARK),
       sig('isBusy'),
-      settle('draw'),
+      settle('draw', markAnswerValue()),
       sig('clearField', ref(2)),
       sig('fillField', ref(1), MARK),
       sig('clearField', { kind: 'fqn', name: 'Sig1' }),

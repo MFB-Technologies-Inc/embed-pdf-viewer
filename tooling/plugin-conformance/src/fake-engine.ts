@@ -189,6 +189,7 @@ const SERVICE_MEMBERS = {
     export: true,
     import: true,
     copy: true,
+    repeat: true,
     importValues: true,
     create: true,
     update: true,

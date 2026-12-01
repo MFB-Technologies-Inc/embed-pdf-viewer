@@ -113,6 +113,7 @@ export const checkbox = (
   kind: 'checkbox',
   checked,
   exportValue: 'Yes',
+  hasValuesList: false,
   widgets: [{ ...placed(n + 100), onState: 'Yes', exportValue: 'Yes', checked }],
   valueEntry: checked ? { kind: 'scalar', value: 'Yes' } : { kind: 'none' },
   ...grouped(over),
@@ -129,6 +130,7 @@ export const radio = (
   value: 'Off',
   radiosInUnison: false,
   noToggleToOff: false,
+  hasValuesList: false,
   ...grouped(over),
 });
 export const OPTIONS = [
