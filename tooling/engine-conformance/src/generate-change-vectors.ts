@@ -2744,50 +2744,16 @@ const FORM_REPEAT_GROUP: Group = {
 
 // --- Signing flow (#1187) ---------------------------------------------------
 
-/** The names of the fields a forms read answers, each with whether it holds a value ({@link fieldHoldsValue}). */
+/** The fields a `forms.list` answers, by name, each with whether it holds a value ({@link fieldHoldsValue}). */
 function holdsValueOf(answer: unknown): Record<string, boolean> | undefined {
-  const resolve = (answer as { resolve?: Record<string, unknown> } | undefined)?.resolve;
-  if (!resolve) return undefined;
-  const fields = Array.isArray(resolve.fields)
-    ? resolve.fields
-    : resolve.field && typeof resolve.field === 'object'
-      ? [resolve.field]
-      : undefined;
-  if (!fields) return undefined;
+  const fields = (answer as { resolve?: { snapshot?: { fields?: unknown } } } | undefined)?.resolve?.snapshot
+    ?.fields;
+  if (!Array.isArray(fields)) return undefined;
   return Object.fromEntries(
     (fields as FormField[]).map((each) => [each.name, fieldHoldsValue(fieldValueFactsOf(each))]),
   );
 }
 
-/**
- * `runSigningFlowConformance.ts`, recorded: every test run against the
- * recording engine with its own `expect`s checked, and the contract its
- * `beforeAll` builds as the first case. All of it is one engine with
- * several documents open, so each step names its document (`doc`), and a
- * step that opens one (`open`) carries the request the engine sent, its
- * scope and identity among it.
- *
- * A signed file is new bytes every run (the signing time, the digest, the
- * file's `/ID`), and the suite opens what an earlier step answered. So
- * bytes an answer carries are recorded as a name (`{ "$bytes": "b3" }`),
- * and an open of those bytes names them; the Rust runner opens what its own
- * engine answered under that name. Bytes no answer carried (the suite's
- * blank page) are the open's `$hex`. For the same reason a file version's
- * SHA-256 is a name (`"<sha:2>"`), and so is a signing's id, which the
- * engine makes up (`"pred-op-2"`, as `withFixedOpIds` names it): the Rust
- * runner takes the value its engine answered where the name first appears,
- * holds every later answer to it, and sends it where a request names it.
- * An analysis is recorded without its steps' object by object `changes`
- * ({@link withoutObjectChanges}).
- *
- * A form's appearance is recorded as what the suite reads of its pixels:
- * its size, the largest alpha, and the earlier raster of the same widget it
- * is pixel for pixel (`same`, numbered in the case's order), not the
- * pixels, which two builds of the rasterizer may draw a bit apart
- * (`crates/epdf-engine/tests/annotation_appearance.rs`). A forms read
- * records, by field, what `fieldHoldsValue(fieldValueFactsOf(field))` says
- * of the field as it was read (`holdsValue`).
- */
 /**
  * An analysis without each step's object by object `changes`: those quote
  * the objects themselves, a widget's made-up `/NM`, the signing's `/M` and
@@ -2870,16 +2836,26 @@ async function recordSigningFlow(): Promise<unknown[]> {
   const flush = () => {
     for (const exchange of take()) {
       const kind = (exchange.request as { kind?: unknown }).kind;
-      const answer = recordedAnswer(kind === 'signatures.analyze' ? withoutObjectChanges(exchange.answer) : exchange.answer);
+      const analysis = kind === 'signatures.analyze';
+      const answer = recordedAnswer(analysis ? withoutObjectChanges(exchange.answer) : exchange.answer);
+      let recorded: Exchange = { ...exchange, answer };
+      if (analysis) {
+        // The made-up names it counted were in the changes left out.
+        if (JSON.stringify(answer).includes('"<uuid>"')) {
+          throw new Error('signing flow: an analysis names a made-up name outside its changes');
+        }
+        const { uuids: _uuids, ...rest } = recorded;
+        recorded = rest;
+      }
       const result = (answer as { resolve?: { result?: { items?: unknown } } } | undefined)?.resolve?.result;
       const events =
         kind === 'document.apply' && result?.items
           ? { events: plain(changeEvents(result as unknown as ChangeResult)) }
           : {};
-      const holds = holdsValueOf(exchange.answer);
+      const holds = kind === 'forms.list' ? holdsValueOf(exchange.answer) : undefined;
       steps.push({
         doc: docOf(exchange),
-        exchanges: [{ ...exchange, answer }],
+        exchanges: [recorded],
         ...events,
         ...(holds ? { holdsValue: holds } : {}),
       });
