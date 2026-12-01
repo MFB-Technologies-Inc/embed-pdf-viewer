@@ -9097,7 +9097,7 @@
     },
     "packages/plugin/signature/src/services/authority.ts": {
       "statements": "72/72",
-      "branches": "27/27",
+      "branches": "26/26",
       "uncoveredLines": [],
       "uncoveredBranches": [],
       "unsnapshottedOnly": [
@@ -9287,7 +9287,7 @@
     },
     "packages/plugin/signature/src/write/place.ts": {
       "statements": "131/139",
-      "branches": "29/33",
+      "branches": "30/34",
       "uncoveredLines": [
         93,
         94,
