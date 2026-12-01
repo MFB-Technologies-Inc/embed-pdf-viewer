@@ -52,6 +52,8 @@ import com.embedpdf.FormLayerMode
 import com.embedpdf.FormPlaceholderAlign
 import com.embedpdf.FormSettingsPatch
 import com.embedpdf.FormValueInput
+import com.embedpdf.FormCreateFieldInput
+import com.embedpdf.FormFieldFamily
 import com.embedpdf.FormValueInputChecked
 import com.embedpdf.FormValueInputSelectedValues
 import com.embedpdf.FormValueInputValue
@@ -389,6 +391,43 @@ class FormLayerTest {
         }
     }
 
+    /**
+     * Checkboxes 20 points square that touch their neighbours get no tap
+     * area past their sides. At the scale a phone fits the page to, each is
+     * under 13 dp, and a tap at its middle still checks it, with no Compose
+     * touch target expansion to hand the tap to a neighbour or the stage.
+     */
+    @Test
+    fun abuttingBoxesAtAFittedScaleTakeATapAtTheirMiddle() {
+        val f = form()
+        try {
+            engine {
+                for (row in 0 until 3) {
+                    for (column in 0 until 3) {
+                        val bounds = Rect(x = 72.0 + 20 * column, y = 500.0 + 20 * row, width = 20.0, height = 20.0)
+                        f.form.create(FormCreateFieldInput(FormFieldFamily.CHECKBOX, "grid_${row}_$column", f.info.page, bounds))
+                    }
+                }
+            }
+            val scale = 360.0 / f.info.width
+            f.show(scale = scale)
+            val density = compose.density.density
+            for (name in listOf("grid_1_1", "grid_0_0", "grid_0_1", "grid_2_2")) {
+                val box = f.item(name)
+                val (placement, outset) = f.hitArea(name, scale)
+                assertEquals(LocalSize(0f, 0f), outset)
+                assertTrue("box is ${placement.size}", placement.size.width < 13f)
+                val checked = f.value(box) == FormValueInputChecked(true)
+                val middle = Offset(placement.center.x * density, placement.center.y * density)
+                compose.onNodeWithTag("page").performTouchInput { click(middle) }
+                f.expectValue(FormValueInputChecked(!checked), box)
+            }
+            assertEquals(0, f.stageTaps)
+        } finally {
+            f.destroy()
+        }
+    }
+
     @Test
     fun typingAndImeDoneCommitsText() {
         val f = form()
@@ -499,6 +538,29 @@ class FormLayerTest {
             compose.onAllNodes(isFocused()).assertCountEquals(0)
             compose.onAllNodes(hasClickAction()).assertCountEquals(1)
         } finally {
+            f.destroy()
+        }
+    }
+
+    /**
+     * A tool picked mid-edit (here the zoom tool) turns the mode to `SHOW`,
+     * which closes the editor; the text typed before still lands.
+     */
+    @Test
+    fun pickingAToolMidEditCommitsTheDraft() {
+        val f = form()
+        var observing: Job? = null
+        try {
+            observing = f.model.start()
+            f.show()
+            val notes = f.typeIntoNotes("Before the tool")
+            engine { f.o.viewer.interaction(f.o.document).activateTool(ToolId.ZOOM) }
+            compose.pumpUntil { f.model.mode.value == FormLayerMode.SHOW }
+            f.expectValue(FormValueInputValue("Before the tool"), notes)
+            assertNull(f.model.draft(notes))
+            compose.onAllNodes(isFocused()).assertCountEquals(0)
+        } finally {
+            observing?.cancel()
             f.destroy()
         }
     }

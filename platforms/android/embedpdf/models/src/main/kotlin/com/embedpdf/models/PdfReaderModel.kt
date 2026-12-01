@@ -23,6 +23,7 @@ import com.embedpdf.stage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.currentCoroutineContext
@@ -30,6 +31,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.withContext
 import java.net.URL
 
 /**
@@ -213,10 +215,10 @@ public class PdfReaderModel(
     }
 
     /**
-     * Opens PDF bytes, closing the document that was open. Ends in
-     * [Phase.Ready], in [Phase.Locked] for a protected document opened with
-     * no password or a wrong one, or in [Phase.Failed], as for bytes that are
-     * not a PDF.
+     * Opens PDF bytes, closing the document that was open once the text
+     * typed into its form fields is written. Ends in [Phase.Ready], in
+     * [Phase.Locked] for a protected document opened with no password or a
+     * wrong one, or in [Phase.Failed], as for bytes that are not a PDF.
      */
     public suspend fun open(bytes: ByteArray, name: String? = null, password: String? = null): Unit =
         load(Source.Bytes(bytes, name, password))
@@ -236,21 +238,43 @@ public class PdfReaderModel(
     }
 
     /**
-     * Closes the document and destroys the viewer. [phase] is [Phase.Idle] at
-     * once, and the engine has shut down when this returns unless an open
+     * Closes the document and destroys the viewer, after writing the text
+     * typed into its form fields ([FormLayerModel.commitDrafts]). [phase] is
+     * [Phase.Idle] at once, and the engine has shut down when this returns unless an open
      * made before the close ran superseded it.
      */
     public suspend fun close(): Unit = onMain {
+        val form = shownForm()
         val mine = supersede()
         _phase.value = Phase.Idle
-        enqueueNewest { applyClose(mine) }
+        enqueueNewest {
+            commitDrafts(form)
+            applyClose(mine)
+        }
     }
 
     private suspend fun load(source: Source): Unit = onMain {
+        val form = shownForm()
         val mine = supersede()
         // Drops the session before its document closes, so no view draws from a closed document.
         _phase.value = Phase.Loading
-        enqueueNewest { applyOpen(source, mine) }
+        enqueueNewest {
+            commitDrafts(form)
+            applyOpen(source, mine)
+        }
+    }
+
+    /** The form layer of the session [phase] holds. */
+    private fun shownForm(): FormLayerModel? = (_phase.value as? Phase.Ready)?.session?.form
+
+    /**
+     * Writes the text typed into [form]'s fields while its document is still
+     * open. The views unload their pages only after the session has gone,
+     * and a draft left to them would reach a closed document. Not cancelled
+     * with the call: a later open still waits for it in the queue.
+     */
+    private suspend fun commitDrafts(form: FormLayerModel?) {
+        if (form != null) withContext(NonCancellable) { form.commitDrafts() }
     }
 
     /** Makes the calls before this one stale and returns this one's generation. */

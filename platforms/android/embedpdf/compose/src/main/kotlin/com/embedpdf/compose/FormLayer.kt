@@ -134,11 +134,12 @@ import com.embedpdf.Rect as PageRect
  * commits its text on the keyboard's Next, on the Done action or when it
  * loses focus. The editor tells the form when it gains and loses the focus,
  * so the keyboard's Next and Previous move the cursor on from there, into
- * the next editor; the model lends the form the boxes it moves it into. The committed text stays drawn in the box, opaque, until
- * [revision] moves, which says the page image was drawn again with the new
- * value. A checkbox, a radio, a button and a signature or image box press
- * on a tap; a dropdown opens a menu of its options and a list box a dialog.
- * A disabled box takes a tap as a press and opens no editor, menu or dialog.
+ * the next editor; the model lends the form the boxes it moves it into. The
+ * committed text stays drawn in the box, opaque, until [revision] moves,
+ * which says the page image was drawn again with the new value. A
+ * checkbox, a radio, a button and a signature or image box press on a tap;
+ * a dropdown opens a menu of its options and a list box a dialog. A
+ * disabled box takes a tap as a press and opens no editor, menu or dialog.
  * Each box takes a tap over at least 48 dp each way, short of its
  * neighbours, and only there: Compose's own touch target expansion is off
  * inside the layer, so two boxes never compete for a tap.
@@ -199,7 +200,11 @@ public fun FormLayer(
         }
     }
 
-    /** Writes the draft of the text box [key], if it has one. */
+    /**
+     * Writes the draft of the text box [key], if it has one, in any mode: a
+     * tool picked mid-edit turns the mode to `SHOW` and closes the editor,
+     * and the text typed before still lands.
+     */
     @OptIn(DelicateCoroutinesApi::class)
     fun commit(key: FormWidgetKey) {
         // Not cancelled with the layer: the text was typed before it went
@@ -208,8 +213,7 @@ public fun FormLayer(
         scope.launch(start = CoroutineStart.ATOMIC) {
             withContext(NonCancellable) {
                 val item = model.items(page).value.firstOrNull { FormWidgetKey(it) == key } ?: return@withContext
-                val text = model.draft(item) ?: return@withContext
-                model.commitText(text, item)
+                model.commitDraft(item)
             }
         }
     }

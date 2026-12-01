@@ -302,6 +302,77 @@ class FormLayerModelTest {
         opened.viewer.destroy()
     }
 
+    /**
+     * An editor that closes because a tool was picked mid-edit: the zoom
+     * tool turns the layer to `SHOW`, and the text typed before still lands.
+     * New text does not.
+     */
+    @Test
+    fun commitDraftWritesTheDraftOutsideFill() = mainTest {
+        val opened = opened()
+        opened.model.load(opened.page0)
+        val name = item("billing.name", opened)
+        opened.model.setDraft("Drafted", name)
+        opened.viewer.interaction(opened.document).activateTool(ToolId.ZOOM)
+        val observing = observing(opened)
+        assertEquals(FormLayerMode.SHOW, opened.model.mode.value)
+        opened.model.commitDraft(name)
+        assertEquals(FormValueInputValue("Drafted"), opened.form.value(name.fieldRef))
+        assertNull(opened.model.draft(name))
+        opened.model.commitText("Typed after", item("billing.name", opened))
+        assertEquals(FormValueInputValue("Drafted"), opened.form.value(name.fieldRef))
+        observing.cancel()
+        opened.viewer.destroy()
+    }
+
+    @Test
+    fun commitDraftsWritesEveryDraftBeforeItReturns() = mainTest {
+        val opened = opened()
+        opened.model.load(opened.page0)
+        val name = item("billing.name", opened)
+        val notes = item("notes", opened)
+        opened.model.setDraft("Drafted", name)
+        opened.model.setDraft("Noted", notes)
+        opened.viewer.interaction(opened.document).activateTool(ToolId.ZOOM)
+        val observing = observing(opened)
+        opened.model.commitDrafts()
+        assertEquals(FormValueInputValue("Drafted"), opened.form.value(name.fieldRef))
+        assertEquals(FormValueInputValue("Noted"), opened.form.value(notes.fieldRef))
+        assertNull(opened.model.draft(name))
+        assertNull(opened.model.error.value)
+        observing.cancel()
+        opened.viewer.destroy()
+    }
+
+    /** An unload commits in a coroutine of its own; [FormLayerModel.commitDrafts] returns after that write too. */
+    @Test
+    fun commitDraftsWaitsForAnUnloadsCommit() = mainTest {
+        val opened = opened()
+        opened.model.load(opened.page0)
+        val name = item("billing.name", opened)
+        opened.model.setDraft("Drafted", name)
+        opened.model.unload(opened.page0)
+        opened.model.commitDrafts()
+        assertEquals(FormValueInputValue("Drafted"), opened.form.value(name.fieldRef))
+        opened.viewer.destroy()
+    }
+
+    /**
+     * No invalidation follows a write that changes nothing, so the page is
+     * not drawn again and a held text would hide the box's tint for good.
+     */
+    @Test
+    fun anUnchangedCommitHoldsNoText() = mainTest {
+        val opened = opened()
+        opened.model.load(opened.page0)
+        val name = item("billing.name", opened)
+        assertEquals(FormValueInputValue("Ada Lovelace"), opened.form.value(name.fieldRef))
+        opened.model.commitText("Ada Lovelace", name)
+        assertNull(opened.model.committedText(name))
+        assertNull(opened.model.error.value)
+        opened.viewer.destroy()
+    }
+
     @Test
     fun aFailedCommitPublishesTheErrorAndKeepsTheDraft() = mainTest {
         val opened = opened()

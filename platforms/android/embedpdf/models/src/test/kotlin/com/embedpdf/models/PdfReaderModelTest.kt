@@ -2,6 +2,7 @@ package com.embedpdf.models
 
 import com.embedpdf.DocumentStatus
 import com.embedpdf.Fixture
+import com.embedpdf.FormFillControlText
 import com.embedpdf.FormValueInputChecked
 import com.embedpdf.PdfException
 import com.embedpdf.ViewerConfigBuilder
@@ -197,6 +198,34 @@ class PdfReaderModelTest {
         )
         model.open(Fixture.bytes("form_fields"))
         assertNotNull(session(model).form)
+        model.close()
+    }
+
+    /**
+     * The reader's views unload the old session's pages only after the next
+     * document opens; a draft left for them to commit would reach a closed
+     * document.
+     */
+    @Test
+    fun theFormsDraftsCommitBeforeAnotherDocumentOpens() = draftsCommitBeforeTheDocumentCloses(closes = false)
+
+    @Test
+    fun theFormsDraftsCommitBeforeTheReaderCloses() = draftsCommitBeforeTheDocumentCloses(closes = true)
+
+    private fun draftsCommitBeforeTheDocumentCloses(closes: Boolean) = mainTest {
+        val model = PdfReaderModel(features = setOf(PdfReaderModel.Feature.FORMS))
+        model.open(Fixture.bytes("form_fields"))
+        val session = session(model)
+        val form = session.form ?: run { fail("expected a form model"); return@mainTest }
+        val page = session.pages.first().page
+        form.load(page)
+        val box = form.items(page).value.first { it.control is FormFillControlText }
+        form.setDraft("Drafted", box)
+        if (closes) model.close() else model.open(Fixture.bytes("features"))
+        form.unload(page)
+        form.commitDrafts()
+        assertNull(form.error.value)
+        assertNull(form.draft(box))
         model.close()
     }
 

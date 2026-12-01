@@ -46,6 +46,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.concurrent.atomic.AtomicReference
@@ -68,10 +69,11 @@ import kotlin.coroutines.cancellation.CancellationException
  * A text control types into a draft ([setDraft]) and commits it with
  * [commitText]. The committed text stays in [committedText] until the page
  * image shows it, which the view tells with [pageRendered], so the control
- * can keep drawing it in the meantime. Unloading a page commits its pending
- * drafts, whatever [mode] is by then: the mode keeps new input out, not text
- * already typed. Those commits run in [scope] and finish even when it is
- * cancelled. A commit that fails puts its text back as the widget's draft.
+ * can keep drawing it in the meantime. [commitDraft], [commitDrafts] and
+ * unloading a page commit pending drafts whatever [mode] is by then: the
+ * mode keeps new input out, not text already typed. Those commits run in
+ * [scope] and finish even when it is cancelled. A commit that fails puts its
+ * text back as the widget's draft.
  *
  * The model lends the form a cursor target for each loaded widget that isn't
  * `disabled`, so [focus] and [focusNext] move the cursor: the form asks the
@@ -80,10 +82,10 @@ import kotlin.coroutines.cancellation.CancellationException
  * target (a toggle, a choice, a button, a signature or image box) declines
  * it, so focus, Tab and [focusNext] pass over them. On a touch screen only a
  * text box's editor holds the keyboard; any other box taking the cursor
- * would close the keyboard with nothing shown where the cursor went. A page's targets go with its [unload], and every target
- * goes when [start]'s observation ends. The view tells the form where the
- * cursor is with [controlFocused] and [controlBlurred], so the next move
- * starts from there.
+ * would close the keyboard with nothing shown where the cursor went. A
+ * page's targets go with its [unload], and every target goes when [start]'s
+ * observation ends. The view tells the form where the cursor is with
+ * [controlFocused] and [controlBlurred], so the next move starts from there.
  *
  * A failed read leaves the model as it was. A failed write leaves it as it
  * was too, and lands in [error]; a cancelled read or write is expected
@@ -96,7 +98,7 @@ import kotlin.coroutines.cancellation.CancellationException
 public class FormLayerModel(
     private val form: FormCapability,
     private val signature: SignatureCapability?,
-    /** Where [start] observes and where [unload] commits pending drafts. */
+    /** Where [start] observes and where pending drafts commit. */
     private val scope: CoroutineScope,
 ) {
     private val _mode = MutableStateFlow(FormLayerMode.FILL)
@@ -155,8 +157,11 @@ public class FormLayerModel(
     internal var widgetsRead: (suspend (PageRef) -> Unit)? = null
     private var observation = 0L
 
-    /** The cursor target lent for each widget whose box takes input. */
+    /** The cursor target lent for each loaded widget that isn't disabled. */
     private val targets = HashMap<AnnotationRef, Registration>()
+
+    /** The commits [startCommit] started that may not have landed. */
+    private val commits = ArrayList<Job>()
 
     /** Widgets whose target is being lent, so a second sync lends none. */
     private val lending = HashSet<AnnotationRef>()
@@ -205,11 +210,7 @@ public class FormLayerModel(
         val drafts = _drafts.value
         for (item in items) {
             val text = drafts[FormWidgetKey(item)] ?: continue
-            // Started even when the scope is ending, and not cancelled with
-            // it: the text was typed before the view went away.
-            scope.launch(start = CoroutineStart.ATOMIC) {
-                withContext(NonCancellable + Dispatchers.Main.immediate) { commit(text, item) }
-            }
+            startCommit(text, item)
         }
         val keys = items.map(::FormWidgetKey).toSet()
         _drafts.value = drafts - keys
@@ -248,8 +249,8 @@ public class FormLayerModel(
     /**
      * Writes a text field's value; an empty text clears it. Clears the
      * widget's draft, and holds the text in [committedText] until the page is
-     * drawn again, unless the form refused it. A write that fails puts the
-     * text back as the draft.
+     * drawn again, unless the form refused it or it changed nothing. A write
+     * that fails puts the text back as the draft.
      */
     public suspend fun commitText(text: String, item: FormFillItem): Unit = onMain {
         if (_mode.value != FormLayerMode.FILL) return@onMain
@@ -275,9 +276,55 @@ public class FormLayerModel(
         } finally {
             // A cancelled write lands here too, and keeps its text as a draft.
             val held = page != null && _committedTexts.value[key] == text && committedPages[key] == page
-            if ((status == null || status == FormSetValueStatus.REJECTED) && held) dropCommitted(setOf(key))
+            // An unchanged value is not drawn again, so nothing would drop the hold.
+            if (status != FormSetValueStatus.APPLIED && held) dropCommitted(setOf(key))
             if (status == null && key !in _drafts.value) _drafts.value = _drafts.value + (key to text)
         }
+    }
+
+    /**
+     * Writes [item]'s draft, if it has one, in any [mode]: the mode keeps new
+     * input out, not text already typed. An editor that closes calls this,
+     * even when it closes because a tool was picked mid-edit.
+     */
+    public suspend fun commitDraft(item: FormFillItem): Unit = onMain {
+        val text = _drafts.value[FormWidgetKey(item)] ?: return@onMain
+        startCommit(text, item).join()
+    }
+
+    /**
+     * Writes every draft typed on a loaded page, in any [mode], and returns
+     * once those writes have landed, along with any an [unload] started.
+     * Call it before saving or exporting the document, so text still in an
+     * open editor is in the file.
+     */
+    public suspend fun commitDrafts(): Unit = onMain {
+        val drafts = _drafts.value
+        for (item in itemsByPage.values.flatten()) {
+            val text = drafts[FormWidgetKey(item)] ?: continue
+            startCommit(text, item)
+        }
+        while (commits.isNotEmpty()) {
+            val started = commits.toList()
+            started.joinAll()
+            commits.removeAll(started.toSet())
+        }
+    }
+
+    /**
+     * Commits [text] in [scope], started even when the scope is ending and
+     * not cancelled with it: the text was typed before the view went away.
+     * [commitDrafts] waits for it. Clears the draft now, so no second commit
+     * starts for it. Runs on the main thread.
+     */
+    private fun startCommit(text: String, item: FormFillItem): Job {
+        _drafts.value = _drafts.value - FormWidgetKey(item)
+        commits.removeAll { it.isCompleted }
+        val job = scope.launch(start = CoroutineStart.ATOMIC) {
+            withContext(NonCancellable + Dispatchers.Main.immediate) { commit(text, item) }
+        }
+        commits += job
+        return job
     }
 
     /** Writes a choice: a dropdown takes the first value, a list box all of them. */
@@ -340,8 +387,9 @@ public class FormLayerModel(
         itemsByPage.values.flatten().filter(::lendsTarget).mapNotNullTo(HashSet()) { it.annotationRef }
 
     /**
-     * Lends a target for each loaded widget whose box takes the cursor, and
-     * takes back the others'. Runs on the main thread.
+     * Lends a target for each loaded widget that isn't disabled, and takes
+     * back the others'. Only a text box's target takes the cursor. Runs on
+     * the main thread.
      *
      * Performance: each target is a bridge call of its own, and the wanted
      * set is read again after each, so a page of many widgets lends them one
@@ -423,9 +471,9 @@ public class FormLayerModel(
         /**
          * Takes the cursor when the box is a text box that takes input now; a
          * toggle, a choice, a button or a signature or image box declines it.
-         * `true` before the view has moved it: the view does that once the main thread runs
-         * the request. `select` is not followed; a text box's editor opens
-         * with its cursor at the end.
+         * `true` before the view has moved it: the view does that once the
+         * main thread runs the request. `select` is not followed; a text
+         * box's editor opens with its cursor at the end.
          */
         override fun focus(select: Boolean): Boolean {
             if (widget !in cursorBoxes.get()) return false

@@ -46,6 +46,8 @@ public final class com/embedpdf/models/BitmapPoolKt {
 
 public final class com/embedpdf/models/FormLayerModel {
 	public fun <init> (Lcom/embedpdf/FormCapability;Lcom/embedpdf/SignatureCapability;Lkotlinx/coroutines/CoroutineScope;)V
+	public final fun commitDraft (Luniffi/epdf_plugin_form/FormFillItem;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun commitDrafts (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun commitText (Ljava/lang/String;Luniffi/epdf_plugin_form/FormFillItem;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun committedText (Luniffi/epdf_plugin_form/FormFillItem;)Ljava/lang/String;
 	public final fun controlBlurred (Luniffi/epdf_plugin_form/FormFillItem;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
