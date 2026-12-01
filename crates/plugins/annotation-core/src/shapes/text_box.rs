@@ -16,7 +16,9 @@ use crate::shapes::boxes::{
     box_corners, box_handles, resized, rotated_about, rotation_field, scaled_about, translated,
 };
 use crate::shapes::points::stroked_outline_of;
-use crate::types::{Handle, Placement, Point, Rect, RenderNode, Stroke, TextBoxShape};
+use crate::types::{
+    Handle, HandleLayout, Placement, Point, Rect, RenderNode, Stroke, TextBoxShape,
+};
 
 pub fn place_text_box(placement: &Placement) -> Option<TextBoxShape> {
     let Placement::Box(p) = placement else { return None };
@@ -152,8 +154,10 @@ pub fn text_box_upright(shape: &TextBoxShape) -> TextBoxShape {
     end_follows(TextBoxShape { rotation: 0.0, ..shape.clone() })
 }
 
-pub fn text_box_handles(shape: &TextBoxShape) -> Vec<Handle> {
-    let mut handles = box_handles(shape.box_, shape.rotation);
+/// `textBoxHandles(shape, layout)`: the box's resize handles, laid out as
+/// `layout` says, and a callout's tip and knee.
+pub fn text_box_handles(shape: &TextBoxShape, layout: &HandleLayout) -> Vec<Handle> {
+    let mut handles = box_handles(shape.box_, shape.rotation, layout);
     if let Some(line) = shape.callout_line.as_option() {
         handles.push(Handle::new("callout-tip", line[0], "crosshair"));
         if line.len() == 3 {

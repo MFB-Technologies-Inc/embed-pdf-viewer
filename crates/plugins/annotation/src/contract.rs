@@ -58,6 +58,8 @@ pub const WHOLE_SETTINGS: [&str; 0] = [];
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ChromeNumbers {
     pub handle_hit_size: f64,
+    /// `handles.size`: the side a resize handle is drawn at, in CSS px.
+    pub handle_size: f64,
     pub knob_hit_size: f64,
     pub knob_offset: f64,
     pub rotation_handle: bool,
@@ -74,6 +76,7 @@ impl ChromeNumbers {
         };
         ChromeNumbers {
             handle_hit_size: n("/handles/hitSize"),
+            handle_size: n("/handles/size"),
             knob_hit_size: n("/rotationHandle/hitSize"),
             knob_offset: n("/rotationHandle/offset"),
             rotation_handle: b("/rotationHandle/enabled"),

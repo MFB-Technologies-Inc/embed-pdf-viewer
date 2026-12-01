@@ -15,7 +15,7 @@ use crate::hit::{can_move, hit_test};
 use crate::measurement::{distance_leader_length, measurement_of};
 use crate::measurement_shape::move_measurement_caption;
 use crate::record::{shape_of, style_of};
-use crate::rect::normalize_deg;
+use crate::rect::{normalize_deg, rect_corner_points, rect_handle_point, union_rect};
 use crate::selection::{Live, annotation_selection_frame};
 use crate::snap::compute_move_snap;
 use crate::types::{
@@ -154,6 +154,7 @@ pub fn edit_down(model: &Model, input: &PointerInput) -> Model {
                     handle: h.handle,
                     base: base.clone(),
                     current: base,
+                    start: Some(input.point),
                     view,
                     order: Default::default(),
                 }),
@@ -181,6 +182,7 @@ pub fn edit_down(model: &Model, input: &PointerInput) -> Model {
                 handle: g.handle,
                 base: g.box_,
                 current: g.box_,
+                start: Some(input.point),
                 view,
                 order: Default::default(),
             }),
@@ -234,6 +236,24 @@ pub(super) fn missing_record() -> crate::error::CoreError {
 
 /// `editMove(model, input)`. A record the draft names is read only where the
 /// TypeScript reads it: a page-bound fraction with no page box never asks.
+/// `pointAfterTravel(from, start, input)`: where a dragged point that was at
+/// `from` when the press landed at `start` is now: as far from `from` as the
+/// pointer has travelled, and no further past the page's edge than `from`
+/// itself. The travel is taken first and the point it gives is bounded
+/// after, by the page grown to hold `from`, so a gesture replayed to its
+/// press point puts everything back.
+fn point_after_travel(from: Point, start: Point, input: &PointerInput) -> Point {
+    let bound = input.page_box.map(|page| {
+        let mut corners = rect_corner_points(page).to_vec();
+        corners.push(from);
+        union_rect(&corners)
+    });
+    clamp_point_to_box(
+        Point { x: from.x + input.point.x - start.x, y: from.y + input.point.y - start.y },
+        bound,
+    )
+}
+
 pub fn edit_move(model: &Model, input: &PointerInput) -> CoreResult<Model> {
     let draft = model.draft().expect("a draft");
     if let Some(home) = edit_draft_page(model, draft)
@@ -323,10 +343,14 @@ pub fn edit_move(model: &Model, input: &PointerInput) -> CoreResult<Model> {
         }
         Draft::Handle(d) => {
             let record = model.record(&d.id);
-            let from = geom_handles(&d.base)
+            // The handle's own point on the base moves as far as the pointer
+            // has travelled since the press, so it never jumps to the
+            // pointer. A draft without the press point takes the pointer.
+            let from = geom_handles(&d.base, None)
                 .into_iter()
                 .find(|h| h.id == d.handle)
                 .map_or(point, |h| h.at);
+            let to = d.start.map_or(point, |start| point_after_travel(from, start, input));
             let dragged_by = |delta: Point| {
                 geom_drag_handle(
                     &d.base,
@@ -334,7 +358,7 @@ pub fn edit_move(model: &Model, input: &PointerInput) -> CoreResult<Model> {
                     Point { x: from.x + delta.x, y: from.y + delta.y },
                 )
             };
-            let delta = delta_on_page(input.page_box, sub(point, from), |moved| match record {
+            let delta = delta_on_page(input.page_box, sub(to, from), |moved| match record {
                 Some(record) => {
                     let live = Live { geometry: Some(dragged_by(moved)), ..Live::default() };
                     annotation_selection_frame(record, None, &live).corners.to_vec()
@@ -362,10 +386,14 @@ pub fn edit_move(model: &Model, input: &PointerInput) -> CoreResult<Model> {
         ),
         Draft::Group(d) => {
             let iso = selection_has_rotation(model, &d.ids);
+            // The handle's point on the group box moves as far as the pointer
+            // has travelled since the press, as a single box's does.
+            let from = rect_handle_point(d.base, &d.handle);
+            let to = d.start.map_or(point, |start| point_after_travel(from, start, input));
             with_draft(
                 model,
                 Draft::Group(GroupDraft {
-                    current: group_resize_box(d.base, &d.handle, point, iso),
+                    current: group_resize_box(d.base, &d.handle, to, iso),
                     ..d.clone()
                 }),
             )

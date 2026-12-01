@@ -11,8 +11,8 @@ pub mod text_box;
 
 use crate::json::{self, Object};
 use crate::painted::PaintedPiece;
-use crate::rect::rect_center;
-use crate::types::{Handle, Placement, Point, Rect, RenderNode, Shape, Stroke};
+use crate::rect::{HANDLES_ON_OUTLINE, rect_center};
+use crate::types::{Handle, HandleLayout, Placement, Point, Rect, RenderNode, Shape, Stroke};
 
 /// The family that reads a kind's shape (`ShapeFamily`, as a kind names it).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -210,10 +210,23 @@ pub fn upright(shape: &Shape, pivot: Option<Point>) -> Shape {
     }
 }
 
-pub fn handles(shape: &Shape) -> Vec<Handle> {
+/// `handleLayout(shape, handleSize, page)`: the box families' layout; `None`
+/// for a family that leaves the member out (its handles are its points, or
+/// it has none).
+pub fn handle_layout(shape: &Shape, handle_size: f64, page: Option<Rect>) -> Option<HandleLayout> {
     match shape {
-        Shape::Box(s) => boxes::box_handles(s.box_, s.rotation),
-        Shape::TextBox(s) => text_box::text_box_handles(s),
+        Shape::Box(s) => Some(boxes::box_handle_layout(s.box_, s.rotation, handle_size, page)),
+        Shape::TextBox(s) => Some(boxes::box_handle_layout(s.box_, s.rotation, handle_size, page)),
+        _ => None,
+    }
+}
+
+/// `handles(shape, layout)`: all eight on the outline when `layout` is left out.
+pub fn handles(shape: &Shape, layout: Option<&HandleLayout>) -> Vec<Handle> {
+    let layout = layout.unwrap_or(&HANDLES_ON_OUTLINE);
+    match shape {
+        Shape::Box(s) => boxes::box_handles(s.box_, s.rotation, layout),
+        Shape::TextBox(s) => text_box::text_box_handles(s, layout),
         Shape::Caret(_) | Shape::Quads(_) => Vec::new(),
         _ => points::points_handles(shape),
     }

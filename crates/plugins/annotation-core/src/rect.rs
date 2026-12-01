@@ -4,6 +4,8 @@
 
 use epdf_geometry::{Point, Rect, apply_point, js, rotate_about};
 
+use crate::types::{HandleLayout, HandleSpread};
+
 pub const MIN_SIZE: f64 = 4.0;
 
 pub const RECT_HANDLES: [&str; 8] = ["nw", "n", "ne", "e", "se", "s", "sw", "w"];
@@ -84,6 +86,89 @@ fn rect_edges(handle: &str) -> Edges {
         n: matches!(handle, "nw" | "n" | "ne"),
         s: matches!(handle, "sw" | "s" | "se"),
     }
+}
+
+/* ── handle layout ─────────────────────────────────────────────────────── */
+
+/// `NO_SPREAD`: the handles on the box's own corners and sides.
+pub const NO_SPREAD: HandleSpread = HandleSpread { left: 0.0, top: 0.0, right: 0.0, bottom: 0.0 };
+
+/// `HANDLES_ON_OUTLINE`: a big box's layout, all eight handles centred on
+/// its outline.
+pub const HANDLES_ON_OUTLINE: HandleLayout = HandleLayout { small: false, spread: NO_SPREAD };
+
+/// A small box's handles: its four corners, in the order of [`RECT_HANDLES`].
+const CORNER_HANDLES: [&str; 4] = ["nw", "ne", "se", "sw"];
+
+/// A box is small while a side of it is shorter than this many handles. Six
+/// handles is the shortest side that holds three of them, two corners and a
+/// middle, clear of each other, and leaves the inside room to be grabbed.
+const SMALL_BOX_IN_HANDLES: f64 = 6.0;
+
+/// `spreadRect(rect, spread)`: the rect grown by `spread` on each side.
+pub fn spread_rect(rect: Rect, spread: HandleSpread) -> Rect {
+    Rect {
+        x: rect.x - spread.left,
+        y: rect.y - spread.top,
+        width: rect.width + spread.left + spread.right,
+        height: rect.height + spread.top + spread.bottom,
+    }
+}
+
+/// `shownHandles(layout)`: all eight, or a small box's four corners.
+pub fn shown_handles(layout: &HandleLayout) -> &'static [&'static str] {
+    if layout.small { &CORNER_HANDLES } else { &RECT_HANDLES }
+}
+
+/// `spreadOnPage(box, rotation, out, page)`: `out` on every side of `box`,
+/// turned `rotation` about its middle; less on a side where a handle standing
+/// out that far would leave `page`.
+fn spread_on_page(bx: Rect, rotation: f64, out: f64, page: Option<Rect>) -> HandleSpread {
+    let even = HandleSpread { left: out, top: out, right: out, bottom: out };
+    let Some(page) = page else { return even };
+    let middle = rect_center(bx);
+    let corners: Vec<Point> = rect_corner_points(spread_rect(bx, even))
+        .iter()
+        .map(|corner| rotate_point(*corner, middle, rotation))
+        .collect();
+    let bounds = union_rect(&corners);
+    // How far the handles must come back to be on the page, as the page sees
+    // it, then as the box does: each side gives up its own share.
+    let back = |low: f64, high: f64| if low > 0.0 { low } else { js::min(high, 0.0) };
+    let shift = rotate_point(
+        Point {
+            x: back(page.x - bounds.x, page.x + page.width - (bounds.x + bounds.width)),
+            y: back(page.y - bounds.y, page.y + page.height - (bounds.y + bounds.height)),
+        },
+        Point { x: 0.0, y: 0.0 },
+        -rotation,
+    );
+    let less = |reach: f64| out - js::min(out, js::max(0.0, reach));
+    HandleSpread {
+        left: less(shift.x),
+        top: less(shift.y),
+        right: less(-shift.x),
+        bottom: less(-shift.y),
+    }
+}
+
+/// `handleLayoutOf(box, rotation, handleSize, page)`: how the resize handles
+/// of `box`, turned `rotation` about its middle, are laid out for handles
+/// drawn `handleSize` wide. Without a `handleSize` no box is small.
+pub fn handle_layout_of(
+    bx: Rect,
+    rotation: f64,
+    handle_size: Option<f64>,
+    page: Option<Rect>,
+) -> HandleLayout {
+    // `!handleSize || handleSize <= 0`: absent, 0, NaN or not above 0.
+    let Some(size) = handle_size.filter(|s| *s > 0.0) else { return HANDLES_ON_OUTLINE };
+    // A side within a millionth of a unit of the limit counts as reaching it.
+    let shortest = js::min(bx.width, bx.height);
+    if shortest > SMALL_BOX_IN_HANDLES * size - 1e-6 {
+        return HANDLES_ON_OUTLINE;
+    }
+    HandleLayout { small: true, spread: spread_on_page(bx, rotation, size / 2.0, page) }
 }
 
 /// `rectHandlePoint(rect, handle)`.

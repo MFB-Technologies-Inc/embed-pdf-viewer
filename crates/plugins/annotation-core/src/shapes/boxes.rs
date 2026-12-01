@@ -11,11 +11,11 @@ use crate::cloudy::{cloudy_bounds, cloudy_outline, cloudy_path};
 use crate::json::{self, Object};
 use crate::painted::PaintedPiece;
 use crate::rect::{
-    RECT_HANDLES, expand_rect, inset_rect, normalize_deg, rect_center, rect_contains,
+    expand_rect, handle_layout_of, inset_rect, normalize_deg, rect_center, rect_contains,
     rect_corner_points, rect_handle_point, resize_rotated_rect, rotate_point, rotated_aabb,
-    rotated_handle_cursor, standing_rect, transposed_about_center,
+    rotated_handle_cursor, shown_handles, spread_rect, standing_rect, transposed_about_center,
 };
-use crate::types::{BoxShape, Handle, Placement, Point, Rect, RenderNode, Stroke};
+use crate::types::{BoxShape, Handle, HandleLayout, Placement, Point, Rect, RenderNode, Stroke};
 
 /// The kinds that keep their box in `box` and turn it by `rotation`.
 pub const TURNING_KINDS: [&str; 4] = ["square", "circle", "stamp", "widget"];
@@ -160,15 +160,29 @@ pub fn scaled_about(rect: Rect, anchor: Point, sx: f64, sy: f64, min_size: f64) 
     )
 }
 
-/// The eight resize handles, on the box as the page shows it.
-pub fn box_handles(rect: Rect, rotation: f64) -> Vec<Handle> {
+/// `boxHandleLayout(shape, handleSize, page)`: how the box's resize handles
+/// are laid out for handles drawn `handleSize` wide, kept on `page`.
+pub fn box_handle_layout(
+    rect: Rect,
+    rotation: f64,
+    handle_size: f64,
+    page: Option<Rect>,
+) -> HandleLayout {
+    handle_layout_of(rect, rotation, Some(handle_size), page)
+}
+
+/// `boxHandles(shape, layout)`: the resize handles `layout` shows, on the box
+/// as the page shows it: all eight on its outline, or a small box's four
+/// corners, standing out from it. Each cursor turns with the box.
+pub fn box_handles(rect: Rect, rotation: f64, layout: &HandleLayout) -> Vec<Handle> {
     let middle = rect_center(rect);
-    RECT_HANDLES
+    let frame = spread_rect(rect, layout.spread);
+    shown_handles(layout)
         .iter()
         .map(|h| {
             Handle::maybe(
                 *h,
-                rotate_point(rect_handle_point(rect, h), middle, rotation),
+                rotate_point(rect_handle_point(frame, h), middle, rotation),
                 rotated_handle_cursor(h, rotation).map(str::to_string),
             )
         })

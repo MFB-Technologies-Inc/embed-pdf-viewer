@@ -11,9 +11,9 @@ use crate::editable::is_transformable_by_hand;
 use crate::flags::viewable;
 use crate::frame::placed;
 use crate::geometry::{
-    Knob, ROTATE_KNOB_OFFSET, chord_through, geom_handles, geom_rotate_about, geom_rotation,
-    geom_scale_about, geom_translate, geom_visual_bounds, group_resize_factors, place_rotate_knob,
-    rect_handles_for,
+    Knob, ROTATE_KNOB_OFFSET, chord_through, geom_handle_layout, geom_handles, geom_rotate_about,
+    geom_rotation, geom_scale_about, geom_translate, geom_visual_bounds, group_resize_factors,
+    place_rotate_knob, rect_handles_for,
 };
 use crate::group::group_caps;
 use crate::hit::{is_selectable, painted_records};
@@ -26,14 +26,16 @@ use crate::measurement_shape::{
 };
 use crate::placement::{GestureForm, is_drag, placed_shape};
 use crate::record::{kind_of, ref_of, shape_of, style_of, text_of};
-use crate::rect::{MIN_SIZE, cursor_on_screen, rect_from_points, rotate_point, union_rect};
+use crate::rect::{
+    MIN_SIZE, cursor_on_screen, handle_layout_of, rect_from_points, rotate_point, union_rect,
+};
 use crate::selection::{Live, SelectionFrame, annotation_selection_frame};
 use crate::shapes::text_box::callout_shape;
 use crate::types::{
-    ChromeNode, CreationDraftAnchor, Draft, GuideLine, GuideNode, HandleNode, Id, InkShape,
-    ItemSource, KnobNode, LineEndings, LinePoints, LineShape, Model, ObbNode, OutlineNode, PageRef,
-    Point, PolyShape, QuadsShape, Rect, RedactLabel, RenderItem, RotateGuidesNode, RotationAnchor,
-    Shape, Style, ViewEnv,
+    ChromeNode, CreationDraftAnchor, Draft, GuideLine, GuideNode, Handle, HandleLayout, HandleNode,
+    Id, InkShape, ItemSource, KnobNode, LineEndings, LinePoints, LineShape, Model, ObbNode,
+    OutlineNode, PageRef, Point, PolyShape, QuadsShape, Rect, RedactLabel, RenderItem,
+    RotateGuidesNode, RotationAnchor, Shape, Style, ViewEnv,
 };
 use crate::types::{LentScene, Painter, RecordAccent, RecordOutline, RecordPlaceholder};
 use crate::update::draw::{ShapeDraft, draft_placement};
@@ -821,6 +823,29 @@ pub fn selection_knob(
     )
 }
 
+/// `withDragged(handles, dragged, all)`: `handles` with the one being
+/// dragged, when the layout doesn't show it (a side's handle on a box the
+/// drag made small), so the handle held never disappears from under the
+/// pointer.
+fn with_dragged(
+    handles: Vec<Handle>,
+    dragged: Option<&str>,
+    all: impl FnOnce() -> Vec<Handle>,
+) -> Vec<Handle> {
+    let Some(dragged) = dragged else { return handles };
+    if handles.iter().any(|handle| handle.id == dragged) {
+        return handles;
+    }
+    match all().into_iter().find(|handle| handle.id == dragged) {
+        Some(held) => {
+            let mut handles = handles;
+            handles.push(held);
+            handles
+        }
+        None => handles,
+    }
+}
+
 fn handle_role(id: &str) -> &'static str {
     match id {
         "nw" | "ne" | "se" | "sw" => "corner",
@@ -829,13 +854,18 @@ fn handle_role(id: &str) -> &'static str {
     }
 }
 
-/// `chrome(model, page, pageBox, knobOffset, view)`.
+/// `chrome(model, page, pageBox, knobOffset, view, handleSize)`: the
+/// selection's chrome on `page`. `handle_size` is the side a resize handle is
+/// drawn at, in page units: with it a small box shows its four corner handles
+/// outside its corners, the layout `hitTest` reads from
+/// `ChromeGeometry.handleSize`. Left out, every box shows all eight.
 pub fn chrome(
     model: &Model,
     page: &PageRef,
     page_box: Option<Rect>,
     knob_offset: f64,
     view: Option<&ViewEnv>,
+    handle_size: Option<f64>,
 ) -> Vec<ChromeNode> {
     let mut nodes = Vec::new();
     let on_page = |p: &PageRef| p.object_number == page.object_number;
@@ -931,13 +961,20 @@ pub fn chrome(
             && is_transformable_by_hand(&model.editable, record)
             && (caps.resizable || caps.vertex_editable)
         {
-            let handles = match &distance {
-                Some(d) => distance_handles(d),
-                None => geom_handles(&geometry),
-            };
+            // The layout follows the box as it is now, a resize in progress
+            // included: a box dragged small loses its side handles at once.
+            let layout = geom_handle_layout(&geometry, handle_size, page_box);
             let dragged = match model.draft() {
                 Some(Draft::Handle(d)) if d.id == record.id => Some(d.handle.clone()),
                 _ => None,
+            };
+            let handles = match &distance {
+                Some(d) => distance_handles(d),
+                None => {
+                    with_dragged(geom_handles(&geometry, Some(&layout)), dragged.as_deref(), || {
+                        geom_handles(&geometry, Some(&HandleLayout { small: false, ..layout }))
+                    })
+                }
             };
             for handle in handles {
                 nodes.push(ChromeNode::Handle(HandleNode {
@@ -961,7 +998,14 @@ pub fn chrome(
                 Some(Draft::Group(d)) if d.op == "resize" => Some(d.handle.clone()),
                 _ => None,
             };
-            for handle in rect_handles_for(union) {
+            // The group box follows the rule of a single box, a resize in
+            // progress included.
+            let layout = handle_layout_of(union, 0.0, handle_size, page_box);
+            let handles =
+                with_dragged(rect_handles_for(union, Some(&layout)), dragged.as_deref(), || {
+                    rect_handles_for(union, Some(&HandleLayout { small: false, ..layout }))
+                });
+            for handle in handles {
                 nodes.push(ChromeNode::Handle(HandleNode {
                     at: handle.at,
                     cursor: cursor_on_screen(handle.cursor.as_deref(), screen),

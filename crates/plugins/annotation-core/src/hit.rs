@@ -8,7 +8,8 @@ use crate::anchor::{
 use crate::editable::is_transformable_by_hand;
 use crate::flags::{annot_interactive_as, viewable};
 use crate::geometry::{
-    geom_handles, geom_painted, place_rotate_knob, point_in_quad, rect_handles_for,
+    geom_handle_layout, geom_handles, geom_painted, place_rotate_knob, point_in_quad,
+    rect_handles_for,
 };
 use crate::group::group_caps;
 use crate::js;
@@ -22,12 +23,12 @@ use crate::measurement_shape::measurement_layout;
 use crate::painted::{PaintedPiece, painted_near};
 use crate::plane::is_substrate_only;
 use crate::record::{kind_of, shape_of, style_of};
-use crate::rect::{cursor_on_screen, union_rect};
+use crate::rect::{RECT_HANDLES, cursor_on_screen, handle_layout_of, rotate_point, union_rect};
 use crate::selection::{Live, annotation_selection_frame, annotation_turn_pivot};
 use crate::shapes::boxes::is_in_turned_box;
 use crate::types::{
-    ChromeGeometry, Cursor, GroupHandleTarget, HandleTarget, Id, Model, ModelAnnotation, PageRef,
-    Point, Rect, RotateTarget, Shape, Stroke, Style, Target, ViewEnv,
+    ChromeGeometry, Cursor, GroupHandleTarget, Handle, HandleTarget, Id, Model, ModelAnnotation,
+    PageRef, Point, Rect, RotateTarget, Shape, Stroke, Style, Target, ViewEnv,
 };
 
 /// A record in paint order, with its kind.
@@ -209,8 +210,76 @@ pub fn group_union_bounds(model: &Model, page: &PageRef, view: Option<&ViewEnv>)
     (!corners.is_empty()).then(|| union_rect(&corners))
 }
 
-fn within(at: Point, point: Point, tol: f64) -> bool {
-    (at.x - point.x).abs() <= tol && (at.y - point.y).abs() <= tol
+/// `nearestHandle(handles, point, tolerance)`: the handle whose square grab
+/// zone holds `point`, and the nearest of them where zones meet, never the
+/// first in the list.
+fn nearest_handle(handles: &[Handle], point: Point, tolerance: f64) -> Option<&Handle> {
+    let mut nearest = None;
+    let mut best = f64::INFINITY;
+    for handle in handles {
+        let distance = distance_in_zone(handle.at, point, tolerance);
+        if distance < best {
+            best = distance;
+            nearest = Some(handle);
+        }
+    }
+    nearest
+}
+
+/// `distanceInZone(at, point, tolerance)`: how far `point` is from a grab
+/// point `at` whose square zone holds it; infinity outside the zone.
+fn distance_in_zone(at: Point, point: Point, tolerance: f64) -> f64 {
+    let dx = (at.x - point.x).abs();
+    let dy = (at.y - point.y).abs();
+    if dx > tolerance || dy > tolerance { f64::INFINITY } else { js::hypot(dx, dy) }
+}
+
+/// `knobTakes(knobAway, handle, point)`: where both zones hold the press the
+/// nearer one takes it, the knob when they are as near.
+fn knob_takes(knob_away: f64, handle: Option<&Handle>, point: Point) -> bool {
+    knob_away != f64::INFINITY
+        && handle.is_none_or(|h| knob_away <= js::hypot(h.at.x - point.x, h.at.y - point.y))
+}
+
+/// `isInHandleBox(geometry, point)`: is `point` in the box the shape's
+/// resize handles stand around, its own box turned?
+fn is_in_handle_box(geometry: &Shape, point: Point) -> bool {
+    match geometry {
+        Shape::Box(s) => is_in_turned_box(s.box_, s.rotation, point, 0.0),
+        Shape::TextBox(s) => is_in_turned_box(s.box_, s.rotation, point, 0.0),
+        _ => false,
+    }
+}
+
+/// Slack for a point that lies exactly on a drawn handle's edge.
+const HANDLE_EDGE_SLACK: f64 = 1e-6;
+
+/// `handlesOverSmallBox(handles, point, size, rotation)`: the handles a press
+/// inside a small box can take. A point of its own, a callout's tip or knee,
+/// is taken there as anywhere; a corner handle only on the square it is
+/// drawn as (`size` wide, turned with the box, its edges left out).
+fn handles_over_small_box(
+    handles: &[Handle],
+    point: Point,
+    size: f64,
+    rotation: f64,
+) -> Vec<Handle> {
+    let reach = size / 2.0 - HANDLE_EDGE_SLACK;
+    handles
+        .iter()
+        .filter(|handle| {
+            if !RECT_HANDLES.contains(&handle.id.as_str()) {
+                return true;
+            }
+            let local = if rotation != 0.0 && !rotation.is_nan() {
+                rotate_point(point, handle.at, -rotation)
+            } else {
+                point
+            };
+            (local.x - handle.at.x).abs() < reach && (local.y - handle.at.y).abs() < reach
+        })
+        .cloned()
+        .collect()
 }
 
 fn ids_on_page(model: &Model, page: &PageRef) -> Vec<Id> {
@@ -238,20 +307,31 @@ pub fn hit_test(
     if model.selected.len() == 1 && is_selectable(model, &model.selected[0]) {
         let record = model.record(&model.selected[0]).expect("a selectable record");
         if on_page(record, page) {
-            if kind_of(&record.annotation).caps.rotatable
+            // The rotate knob, placed on the projected selection frame so it
+            // sits where the chrome drew it. It is weighed against the
+            // handles below: on a small or turned box a handle's zone and the
+            // knob's can hold the same press.
+            let mut knob_away = f64::INFINITY;
+            if rotation_handle
+                && kind_of(&record.annotation).caps.rotatable
                 && is_transformable_by_hand(&model.editable, record)
             {
                 let frame = annotation_selection_frame(record, view, &Live::default());
                 let knob = place_rotate_knob(&frame.corners, chrome.knob_offset, page_box);
-                if rotation_handle && within(knob.at, point, chrome.knob_tol) {
-                    return Target::Rotate(RotateTarget {
-                        ids: vec![record.id.clone()],
-                        pivot: annotation_turn_pivot(record, view),
-                        order: Default::default(),
-                    });
-                }
+                knob_away = distance_in_zone(knob.at, point, chrome.knob_tol);
             }
-            if has_handles(model, record) {
+            let rotate = || {
+                Target::Rotate(RotateTarget {
+                    ids: vec![record.id.clone()],
+                    pivot: annotation_turn_pivot(record, view),
+                    order: Default::default(),
+                })
+            };
+            if !has_handles(model, record) {
+                if knob_away != f64::INFINITY {
+                    return rotate();
+                }
+            } else {
                 let style = style_of(&record.annotation);
                 let measure = measurement_of(&record.annotation);
                 let geometry = hit_geom_of(record, view);
@@ -260,15 +340,39 @@ pub fn hit_test(
                     .as_ref()
                     .filter(|m| m.is_distance())
                     .and_then(|m| distance_layout(&geometry, m, stroke));
-                let mut handles = match &distance {
+                // The same layout the chrome draws, so a handle is grabbed
+                // where it shows.
+                let handle_layout = geom_handle_layout(&geometry, chrome.handle_size, page_box);
+                let handles = match &distance {
                     Some(d) => distance_handles(d),
-                    None => geom_handles(&geometry),
+                    None => geom_handles(&geometry, Some(&handle_layout)),
                 };
-                if distance.is_some() {
-                    let distance_to =
-                        |h: &crate::types::Handle| js::hypot(h.at.x - point.x, h.at.y - point.y);
-                    js::sort_by(&mut handles, |l, r| distance_to(l) - distance_to(r));
+                // A small box's handles stand outside it and are grabbed
+                // there: its inside is its body, so a press on it moves it.
+                let is_over_small_box =
+                    distance.is_none() && handle_layout.small && is_in_handle_box(&geometry, point);
+                let handle = if is_over_small_box {
+                    let rotation = match &geometry {
+                        Shape::Box(s) => s.rotation,
+                        Shape::TextBox(s) => s.rotation,
+                        _ => 0.0,
+                    };
+                    let over = handles_over_small_box(
+                        &handles,
+                        point,
+                        chrome.handle_size.unwrap_or(0.0),
+                        rotation,
+                    );
+                    nearest_handle(&over, point, chrome.handle_tol).cloned()
+                } else {
+                    nearest_handle(&handles, point, chrome.handle_tol).cloned()
+                };
+                if knob_takes(knob_away, handle.as_ref(), point) {
+                    return rotate();
                 }
+
+                // The text is the drag target. It owns no visible handle,
+                // and wins before the annotation's sticky body bounds.
                 let mut stroked = style.clone();
                 stroked.stroke_width = stroke;
                 let layout =
@@ -287,34 +391,58 @@ pub fn hit_test(
                         order: Default::default(),
                     });
                 }
-                for handle in &handles {
-                    if within(handle.at, point, chrome.handle_tol) {
-                        return Target::Handle(HandleTarget {
-                            id: record.id.clone(),
-                            handle: handle.id.clone(),
-                            cursor: cursor_on_screen(
-                                handle.cursor.as_deref(),
-                                view.map_or(0.0, |v| v.rotation),
-                            ),
-                            order: Default::default(),
-                        });
-                    }
+                if let Some(handle) = handle {
+                    return Target::Handle(HandleTarget {
+                        id: record.id.clone(),
+                        handle: handle.id.clone(),
+                        cursor: cursor_on_screen(
+                            handle.cursor.as_deref(),
+                            view.map_or(0.0, |v| v.rotation),
+                        ),
+                        order: Default::default(),
+                    });
                 }
             }
         }
     } else if model.selected.len() > 1 {
         let caps = group_caps(model, &model.selected);
-        if caps.rotatable
-            && let Some(union) = group_union_bounds(model, page, view)
-        {
-            let corners = [
-                Point { x: union.x, y: union.y },
-                Point { x: union.x + union.width, y: union.y },
-                Point { x: union.x + union.width, y: union.y + union.height },
-                Point { x: union.x, y: union.y + union.height },
-            ];
-            let knob = place_rotate_knob(&corners, chrome.knob_offset, page_box);
-            if rotation_handle && within(knob.at, point, chrome.knob_tol) {
+        let union = if caps.rotatable || caps.resizable {
+            group_union_bounds(model, page, view)
+        } else {
+            None
+        };
+        if let Some(union) = union {
+            let mut knob_away = f64::INFINITY;
+            if caps.rotatable && rotation_handle {
+                let corners = [
+                    Point { x: union.x, y: union.y },
+                    Point { x: union.x + union.width, y: union.y },
+                    Point { x: union.x + union.width, y: union.y + union.height },
+                    Point { x: union.x, y: union.y + union.height },
+                ];
+                let knob = place_rotate_knob(&corners, chrome.knob_offset, page_box);
+                knob_away = distance_in_zone(knob.at, point, chrome.knob_tol);
+            }
+            let mut handle: Option<Handle> = None;
+            if caps.resizable {
+                // The group box follows the rule of a single box: small, its
+                // handles stand outside it, and its inside moves the selection.
+                let layout = handle_layout_of(union, 0.0, chrome.handle_size, page_box);
+                let handles = rect_handles_for(union, Some(&layout));
+                handle = if layout.small && in_rect(union, point) {
+                    let over = handles_over_small_box(
+                        &handles,
+                        point,
+                        chrome.handle_size.unwrap_or(0.0),
+                        0.0,
+                    );
+                    nearest_handle(&over, point, chrome.handle_tol).cloned()
+                } else {
+                    nearest_handle(&handles, point, chrome.handle_tol).cloned()
+                };
+            }
+            // As on a single box, the knob is weighed against the handles.
+            if knob_takes(knob_away, handle.as_ref(), point) {
                 return Target::Rotate(RotateTarget {
                     ids: ids_on_page(model, page),
                     pivot: Point {
@@ -324,23 +452,17 @@ pub fn hit_test(
                     order: Default::default(),
                 });
             }
-        }
-        if caps.resizable
-            && let Some(union) = group_union_bounds(model, page, view)
-        {
-            for handle in rect_handles_for(union) {
-                if within(handle.at, point, chrome.handle_tol) {
-                    return Target::GroupHandle(GroupHandleTarget {
-                        ids: ids_on_page(model, page),
-                        handle: handle.id.clone(),
-                        cursor: cursor_on_screen(
-                            handle.cursor.as_deref(),
-                            view.map_or(0.0, |v| v.rotation),
-                        ),
-                        box_: union,
-                        order: Default::default(),
-                    });
-                }
+            if let Some(handle) = handle {
+                return Target::GroupHandle(GroupHandleTarget {
+                    ids: ids_on_page(model, page),
+                    handle: handle.id.clone(),
+                    cursor: cursor_on_screen(
+                        handle.cursor.as_deref(),
+                        view.map_or(0.0, |v| v.rotation),
+                    ),
+                    box_: union,
+                    order: Default::default(),
+                });
             }
         }
     }

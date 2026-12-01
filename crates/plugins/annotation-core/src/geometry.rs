@@ -7,11 +7,11 @@ use epdf_geometry::{Size, js};
 
 use crate::painted::{PaintedPiece, painted_near};
 use crate::rect::{
-    DEG2RAD, MIN_SIZE, RECT_HANDLES, normalize_deg, opposite_handle, point_in_poly,
-    rect_corner_points, rect_cursor, rect_handle_point, resize_rect,
+    DEG2RAD, HANDLES_ON_OUTLINE, MIN_SIZE, normalize_deg, opposite_handle, point_in_poly,
+    rect_corner_points, rect_cursor, rect_handle_point, resize_rect, shown_handles, spread_rect,
 };
 use crate::shapes;
-use crate::types::{ChromeGeometry, Handle, Point, Rect, RenderNode, Shape, Stroke};
+use crate::types::{ChromeGeometry, Handle, HandleLayout, Point, Rect, RenderNode, Shape, Stroke};
 
 /// How far the rotate knob hangs off the top edge of the box.
 pub const ROTATE_KNOB_OFFSET: f64 = 24.0;
@@ -20,6 +20,7 @@ pub const ROTATE_KNOB_OFFSET: f64 = 24.0;
 pub fn default_chrome_geometry() -> ChromeGeometry {
     ChromeGeometry {
         handle_tol: 6.0,
+        handle_size: None,
         knob_tol: 6.0,
         knob_offset: ROTATE_KNOB_OFFSET,
         rotation_handle: None,
@@ -131,11 +132,15 @@ pub fn obb_from_geom(geometry: &Shape, stroke: Stroke) -> Option<Obb> {
         .map(|corners| Obb { corners, angle: geom_rotation(geometry) })
 }
 
-/// `rectHandlesFor(rect)`: the 8 box resize handles of a plain rect.
-pub fn rect_handles_for(rect: Rect) -> Vec<Handle> {
-    RECT_HANDLES
+/// `rectHandlesFor(rect, layout)`: the resize handles of a plain rect, with
+/// their cursors, laid out as `layout` says (all eight on its outline when
+/// left out): the handles of a multi-selection's box.
+pub fn rect_handles_for(rect: Rect, layout: Option<&HandleLayout>) -> Vec<Handle> {
+    let layout = layout.unwrap_or(&HANDLES_ON_OUTLINE);
+    let frame = spread_rect(rect, layout.spread);
+    shown_handles(layout)
         .iter()
-        .map(|h| Handle::new(*h, rect_handle_point(rect, h), rect_cursor(h)))
+        .map(|h| Handle::new(*h, rect_handle_point(frame, h), rect_cursor(h)))
         .collect()
 }
 
@@ -311,9 +316,26 @@ pub fn geom_hit(geometry: &Shape, point: Point, margin: f64, filled: bool, strok
     painted_near(&geom_painted(geometry, stroke, filled), point, margin)
 }
 
-/// `geomHandles(geometry)`.
-pub fn geom_handles(geometry: &Shape) -> Vec<Handle> {
-    shapes::handles(geometry)
+/// `geomHandleLayout(geometry, handleSize, page)`: how the shape's resize
+/// handles are laid out for handles drawn `handleSize` wide, kept on `page`.
+/// A shape whose handles are its points, and any shape when `handleSize` is
+/// left out (or 0, or NaN), gets the layout of a big box.
+pub fn geom_handle_layout(
+    geometry: &Shape,
+    handle_size: Option<f64>,
+    page: Option<Rect>,
+) -> HandleLayout {
+    handle_size
+        .filter(|size| *size != 0.0 && !size.is_nan())
+        .and_then(|size| shapes::handle_layout(geometry, size, page))
+        .unwrap_or(HANDLES_ON_OUTLINE)
+}
+
+/// `geomHandles(geometry, layout)`: resize corners and sides laid out as
+/// `layout` says (all eight on the outline when left out), a callout's tip
+/// and knee, or vertices.
+pub fn geom_handles(geometry: &Shape, layout: Option<&HandleLayout>) -> Vec<Handle> {
+    shapes::handles(geometry, layout)
 }
 
 /// `geomTranslate(geometry, delta)`.

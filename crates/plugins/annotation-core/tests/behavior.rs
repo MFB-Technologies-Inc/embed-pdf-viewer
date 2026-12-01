@@ -488,7 +488,7 @@ fn a_handle_at_a_non_finite_rotation_has_no_cursor_member() {
             "kind": "box", "box": { "x": 0, "y": 0, "width": 10, "height": 10 }, "rotation": rotation, "ellipse": false,
         }))
         .expect("a shape");
-        let handles = geom_handles(&shape);
+        let handles = geom_handles(&shape, None);
         assert_eq!(handles.len(), 8);
         for handle in handles {
             let printed = handle.json();
@@ -496,7 +496,7 @@ fn a_handle_at_a_non_finite_rotation_has_no_cursor_member() {
         }
     }
     let upright = Shape::read(&json!({ "kind": "box", "box": { "x": 0, "y": 0, "width": 10, "height": 10 }, "rotation": 0, "ellipse": false })).expect("a shape");
-    assert_eq!(geom_handles(&upright)[0].json()["cursor"], "nwse-resize");
+    assert_eq!(geom_handles(&upright, None)[0].json()["cursor"], "nwse-resize");
 }
 
 // ── a destination not given in page space ───────────────────────────────────

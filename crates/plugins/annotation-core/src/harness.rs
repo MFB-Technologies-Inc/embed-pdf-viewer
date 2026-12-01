@@ -55,6 +55,7 @@ use crate::richtext::{
 };
 use crate::scene::{layout_redact_label, scene};
 use crate::selection::{Live, SelectionFrame, annotation_selection_frame};
+use crate::shapes::Family;
 use crate::shapes::caret::{caret_from_anchor, caret_rect_from_anchor};
 use crate::shapes::points::MITER_LIMIT;
 use crate::shapes::text_box::{callout_end, text_plate_inset};
@@ -232,6 +233,10 @@ fn cursor_value(cursor: Option<Cursor>) -> Value {
 }
 
 fn kind_value(kind: &AnnotationKind) -> Value {
+    // A box family lists `handleLayout` after `upright`; a family whose
+    // handles are its points leaves it out.
+    let lays_out_handles =
+        matches!(kind.family, Family::Box | Family::TextBox | Family::RedactMark);
     let family: Object = [
         "read",
         "write",
@@ -247,12 +252,14 @@ fn kind_value(kind: &AnnotationKind) -> Value {
         "rotateAbout",
         "scaleAbout",
         "upright",
+        "handleLayout",
         "handles",
         "drag",
         "painted",
         "scene",
     ]
     .iter()
+    .filter(|k| lays_out_handles || **k != "handleLayout")
     .map(|k| ((*k).to_string(), function_marker()))
     .collect();
     let mut out = json::object([
@@ -614,6 +621,40 @@ fn text_boxes_value(boxes: Vec<TextBox>) -> Value {
     Value::Array(boxes.iter().map(TextBox::to_value).collect())
 }
 
+/// A `HandleLayout` argument; `None` when left out.
+fn handle_layout_arg(a: &[Value], i: usize) -> Result<Option<HandleLayout>, Error> {
+    let Some(value) = opt(a, i) else { return Ok(None) };
+    let o = obj(value);
+    let spread = json::get(&o, "spread").map(obj).unwrap_or_default();
+    let side = |k: &str| json::get_num(&spread, k).unwrap_or(f64::NAN);
+    Ok(Some(HandleLayout {
+        small: json::get(&o, "small").and_then(Value::as_bool).unwrap_or(false),
+        spread: HandleSpread {
+            left: side("left"),
+            top: side("top"),
+            right: side("right"),
+            bottom: side("bottom"),
+        },
+    }))
+}
+
+/// A `HandleLayout` as the TypeScript prints it.
+fn handle_layout_value(layout: &HandleLayout) -> Value {
+    let spread = layout.spread;
+    Value::Object(json::object([
+        ("small", Value::Bool(layout.small)),
+        (
+            "spread",
+            Value::Object(json::object([
+                ("left", num(spread.left)),
+                ("top", num(spread.top)),
+                ("right", num(spread.right)),
+                ("bottom", num(spread.bottom)),
+            ])),
+        ),
+    ]))
+}
+
 fn knob_offset(a: &[Value], i: usize) -> Result<f64, Error> {
     Ok(arg::<Option<f64>>(a, i)?.unwrap_or(ROTATE_KNOB_OFFSET))
 }
@@ -627,7 +668,7 @@ fn view_all(
 ) -> Object {
     json::object([
         ("pageItems", page_items(m, pg, v).json()),
-        ("chrome", chrome(m, pg, page_box, offset, v).json()),
+        ("chrome", chrome(m, pg, page_box, offset, v, None).json()),
         ("selectedItems", selected_items(m, v).json()),
         ("textBoxes", text_boxes_value(text_boxes(m, pg, v))),
         (
@@ -880,7 +921,12 @@ pub fn functions() -> FunctionTable {
             };
             ok(fit_stamp_box(arg(a, 0)?, size(1)?, size(2)?, arg(a, 3)?))
         }),
-        ("rectHandlesFor", |a| ok_value(handles_value(&rect_handles_for(arg(a, 0)?)))),
+        ("rectHandlesFor", |a| {
+            ok_value(handles_value(&rect_handles_for(
+                arg(a, 0)?,
+                handle_layout_arg(a, 1)?.as_ref(),
+            )))
+        }),
         ("groupResizeAnchor", |a| ok(group_resize_anchor(arg(a, 0)?, &arg::<String>(a, 1)?))),
         ("groupResizeBox", |a| {
             ok(group_resize_box(arg(a, 0)?, &arg::<String>(a, 1)?, arg(a, 2)?, arg(a, 3)?))
@@ -919,7 +965,12 @@ pub fn functions() -> FunctionTable {
         ("turnPivotOf", |a| ok(turn_pivot_of(&arg(a, 0)?))),
         ("geomRotation", |a| ok(geom_rotation(&arg(a, 0)?))),
         ("isRotatableGeom", |a| ok(is_rotatable_geom(&arg(a, 0)?))),
-        ("geomHandles", |a| ok_value(handles_value(&geom_handles(&arg(a, 0)?)))),
+        ("geomHandleLayout", |a| {
+            ok_value(handle_layout_value(&geom_handle_layout(&arg(a, 0)?, arg(a, 1)?, arg(a, 2)?)))
+        }),
+        ("geomHandles", |a| {
+            ok_value(handles_value(&geom_handles(&arg(a, 0)?, handle_layout_arg(a, 1)?.as_ref())))
+        }),
         ("geomScene", |a| ok(geom_scene(&arg(a, 0)?, stroke(a, 1)?))),
         ("geomTranslate", |a| ok(geom_translate(&arg(a, 0)?, arg(a, 1)?))),
         ("geomRotateAbout", |a| ok(geom_rotate_about(&arg(a, 0)?, arg(a, 1)?, arg(a, 2)?))),
@@ -1166,6 +1217,7 @@ pub fn functions() -> FunctionTable {
                 arg(a, 2)?,
                 knob_offset(a, 3)?,
                 view(a, 4)?.as_ref(),
+                arg(a, 5)?,
             ))
         }),
         ("selectedItems", |a| ok(selected_items(&model(a, 0)?, view(a, 1)?.as_ref()))),

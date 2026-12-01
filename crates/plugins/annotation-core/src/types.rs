@@ -635,6 +635,10 @@ js_object! {
         "handle" => pub handle: String,
         "base" => pub base: Shape,
         "current" => pub current: Shape,
+        /// Where the press landed: the handle's point moves as far as the
+        /// pointer has travelled from here. Left out, the point goes to the
+        /// pointer.
+        "start" => pub start: Option<Point>,
         "view" => pub view: Option<ViewEnv>,
     }
 }
@@ -658,6 +662,8 @@ js_object! {
         "anchor" => pub anchor: Point,
         "base" => pub base: Rect,
         "current" => pub current: Rect,
+        /// Where the press landed, as on the `handle` draft.
+        "start" => pub start: Option<Point>,
         "view" => pub view: Option<ViewEnv>,
     }
 }
@@ -1124,6 +1130,31 @@ js_object! {
     }
 }
 
+/// How far a box's resize handles stand out from each of its sides, in the
+/// box's own frame, before its turn (`HandleSpread`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct HandleSpread {
+    pub left: f64,
+    pub top: f64,
+    pub right: f64,
+    pub bottom: f64,
+}
+
+/// How a box's resize handles are laid out (`HandleLayout`). A big box shows
+/// all eight, centred on its outline. A small box, one with a side too short
+/// on screen for the handles to sit on it without covering it, shows its four
+/// corner handles only, each outside its corner and touching it; its inside
+/// always moves it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct HandleLayout {
+    /// Whether the box is small: corner handles only, outside its corners.
+    pub small: bool,
+    /// How far the handles stand out from each side: half a handle on a
+    /// small box, less on a side where they would leave the page, and 0 on a
+    /// big box.
+    pub spread: HandleSpread,
+}
+
 impl Handle {
     pub fn new(id: impl Into<String>, at: Point, cursor: impl Into<String>) -> Self {
         Handle::maybe(id, at, Some(cursor.into()))
@@ -1138,6 +1169,9 @@ js_object! {
     /// Chrome grab-zone geometry (`ChromeGeometry`).
     pub struct ChromeGeometry {
         "handleTol" => pub handle_tol: f64,
+        /// The side of a resize handle as it is drawn. A box is small while a
+        /// side of it is shorter than six of these; left out, no box is small.
+        "handleSize" => pub handle_size: Option<f64>,
         "knobTol" => pub knob_tol: f64,
         "knobOffset" => pub knob_offset: f64,
         "rotationHandle" => pub rotation_handle: Option<bool>,

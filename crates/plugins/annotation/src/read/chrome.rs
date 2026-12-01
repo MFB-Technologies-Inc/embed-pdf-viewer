@@ -82,6 +82,10 @@ impl Core {
         };
         ChromeGeometry {
             handle_tol: (cs.handle_hit_size / 2.0 / effective) * boost,
+            // The drawn handle decides where a small box's handles sit: the
+            // same for a mouse and a finger, so a press finds them where they
+            // show.
+            handle_size: Some(cs.handle_size / effective),
             knob_tol: (cs.knob_hit_size / 2.0 / effective) * boost,
             knob_offset: cs.knob_offset / effective,
             rotation_handle: Some(cs.rotation_handle),
@@ -192,12 +196,14 @@ impl Core {
             return v.clone();
         }
         let cs = self.chrome_numbers();
+        let chrome_geometry = self.chrome_geom_at(scale, 1.0);
         let mut nodes: Vec<ChromeNode> = core_chrome(
             &model,
             &core_page(page),
             self.page_box_of(number),
-            self.chrome_geom_at(scale, 1.0).knob_offset,
+            chrome_geometry.knob_offset,
             view_env(zoom, rotation).as_ref(),
+            chrome_geometry.handle_size,
         );
         if !cs.guides {
             nodes.retain(|n| !matches!(n, ChromeNode::RotateGuides(_)));
