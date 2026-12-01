@@ -538,6 +538,21 @@ const dispatcherCases: ScenarioCase[] = [
     snapshot: snap,
   },
   {
+    name: 'settings-changes-are-announced',
+    covers:
+      'onSettingsChanged hears an update with the settings and the keys it changed, an empty patch announces nothing, and resetSettings announces the way back.',
+    plugins: current.plugins({ openSequence: 'off', policy: { uri: { hover: 'allow' } } }),
+    engine: current.engineWith(),
+    steps: [
+      ...boot,
+      cap('onSettingsChanged', { $fn: 'settingsChanged' }),
+      cap('updateSettings', { policy: { uri: { user: 'block' } } }),
+      cap('updateSettings', {}),
+      cap('resetSettings'),
+    ],
+    snapshot: snap,
+  },
+  {
     name: 'execute-named',
     covers:
       'executeNamed runs one Named verb as a user-origin api action through the same queue; a partial context overrides the origin, source or event; Print goes through the adapter door.',

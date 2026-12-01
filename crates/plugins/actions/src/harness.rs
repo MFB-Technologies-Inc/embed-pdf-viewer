@@ -444,7 +444,7 @@ fn call_actions(
                 cap.on_settings_changed(move |event| {
                     ignored(listener.call(vec![json!({
                         "settings": settings_json(&event.settings),
-                        "changed": event.changed,
+                        "changedKeys": event.changed,
                     })]))
                 }),
             )

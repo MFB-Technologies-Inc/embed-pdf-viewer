@@ -185,6 +185,17 @@ const cases: ScenarioCase[] = [
     GROUPED,
   ),
   scenario(
+    'settings-changes-are-announced',
+    'onSettingsChanged hears an update with the settings and the keys it changed, the same change again announces nothing, and resetSettings announces the way back.',
+    [
+      call('onSettingsChanged', [fnSpec('settingsChanged')]),
+      call('updateSettings', [{ fields: { tint: 0 } }]),
+      call('updateSettings', [{ fields: { tint: 0 } }]),
+      call('resetSettings'),
+    ],
+    GROUPED,
+  ),
+  scenario(
     'the-design-group-takes-a-group-the-user-may-set',
     'setDesignGroup names the group a tool places for, firing onDesignGroupChanged once per change; a group the user may not set is refused with permission-denied; canSetGroup asks the engine.',
     [

@@ -325,7 +325,7 @@ impl Core {
     ) -> epdf_kernel::Unsubscribe {
         self.settings.events.on(move |change| {
             listener(
-                &serde_json::json!({ "settings": *change.settings, "changed": change.changed }),
+                &serde_json::json!({ "settings": *change.settings, "changedKeys": change.changed }),
             )
         })
     }

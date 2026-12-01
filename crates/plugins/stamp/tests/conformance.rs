@@ -61,7 +61,7 @@ fn the_settings_verbs_replay_and_the_host_is_restored() {
     let run = plugin_conformance::scenario::run_case(&case, &registry());
     let callbacks = &run.trace[2]["callbacks"];
     assert_eq!(callbacks[0]["fn"], "changed");
-    assert_eq!(callbacks[0]["args"][0]["changed"], json!(["previewWidth", "dynamic"]));
+    assert_eq!(callbacks[0]["args"][0]["changedKeys"], json!(["previewWidth", "dynamic"]));
     let read = &run.trace[3]["outcome"]["returned"];
     assert_eq!((read["previewWidth"].as_f64(), &read["dynamic"]), (Some(96.0), &json!(false)));
     assert_eq!(
