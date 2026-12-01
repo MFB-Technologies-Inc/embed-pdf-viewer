@@ -84,21 +84,21 @@ fn fields() -> Vec<Value> {
         with(
             base(3, "agree", scalar("Off"), scalar("Yes")),
             json!({
-                "kind": "checkbox", "checked": false, "exportValue": "Yes",
+                "kind": "checkbox", "checked": false, "exportValue": "Yes", "hasValuesList": false,
                 "widgets": [widget(103, "Yes", false), widget(104, "Yes", false)],
             }),
         ),
         with(
             base(5, "size", scalar("M"), scalar("1")),
             json!({
-                "kind": "radio", "value": "M", "radiosInUnison": false, "noToggleToOff": true,
+                "kind": "radio", "value": "M", "radiosInUnison": false, "noToggleToOff": true, "hasValuesList": false,
                 "widgets": [widget(105, "S", false), widget(106, "M", true), widget(107, "M", false)],
             }),
         ),
         with(
             base(8, "unison", scalar("Off"), none.clone()),
             json!({
-                "kind": "radio", "value": "Off", "radiosInUnison": true, "noToggleToOff": false,
+                "kind": "radio", "value": "Off", "radiosInUnison": true, "noToggleToOff": false, "hasValuesList": false,
                 "widgets": [widget(108, "A", false), widget(109, "A", false), widget(110, "B", false)],
             }),
         ),
