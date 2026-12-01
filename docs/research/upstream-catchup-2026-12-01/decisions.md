@@ -63,3 +63,9 @@ Full text (reason, cost, how to reverse) in [`decisions/`](decisions/).
 - CU-C6b-D8: the UI fixtures, a same-size second PNG and a throwaway signing key are made by `scripts/cu-c6b/fixtures.mts`.
 - CU-C6b-D9: `rust-coverage:check` not run; not in the plan's row list.
 - CU-C6b-D10: the first UI run's 4 failures were the script's, fixed before the counted run.
+- CU-C6c-D1: the signature harness reads `updateSettings` changes as its registration reads config; input outside the settings type (an unknown mode, a non-boolean flag, an unknown key) is dropped, as the registration path and the stamp harness already do.
+- CU-C6c-D2: the signature, stamp and actions harnesses and the form controller print the settings event as `{settings, changedKeys}`, the kernel shape, not `{settings, changed}`.
+- CU-C6c-D3: the annotation harness gets its `onSettingsChanged` arm; metadata `custom` is a nested capability, not a gap.
+- CU-C6c-D4: five vector cases and one core-wasm test pin the fixes; each failed before its fix.
+- CU-C6c-D5: `/workspaces/wt/CU-C2/target` is a symlink to `/workspaces/target` for the epdf-web build.
+- CU-C6c-D6: i18n `getSettings` and `onSettingsChanged` still throw by design through the harness; left for the controller.
