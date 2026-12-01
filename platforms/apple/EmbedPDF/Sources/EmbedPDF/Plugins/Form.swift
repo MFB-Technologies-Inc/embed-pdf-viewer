@@ -470,7 +470,10 @@ public struct FormCapability: Sendable {
     try await bridgedCancellable { token in try await handle.repair(bakeAppearances: bakeAppearances, cancel: token) }
   }
 
-  /// A tap on a widget: toggles a checkbox, runs a pushbutton's action.
+  /// Runs the widget's action, as a click on it does: its activation
+  /// action, or the field's scripts when it has none. Writes no value, so it
+  /// toggles no checkbox; a tap on a checkbox or radio is
+  /// ``setValue(_:for:)`` and then this.
   public func activate(_ widget: AnnotationRef) async throws(PDFError) -> FormActivationResult {
     try await bridgedCancellable { token in try await handle.activateWidget(widget: widget, cancel: token) }
   }

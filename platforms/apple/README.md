@@ -721,7 +721,9 @@ viewer's highlighting over each widget (its tint, edge and placeholder) and a
 control over its box. A tap toggles a checkbox or radio, runs a button's
 action, opens an editor on a text box, a menu on a dropdown and a popover on
 a list box. Typed text commits on Return, on Done or when the editor loses
-the cursor. A tap on a signature or image box makes it the target of the next
+the cursor. In a single-line box Return ends the edit; on Android the
+keyboard's action there is Next, which moves on to the next field. Picking a
+tool mid-edit closes the editor and still commits its text. A tap on a signature or image box makes it the target of the next
 mark or picture. For VoiceOver each box carries the field's label, and a text
 or choice box its value.
 
@@ -743,6 +745,13 @@ arrives as `SignatureEvent.targetChanged` on
 layer is engine reads: each write reads every loaded page's widgets again,
 and each stage revision, a scroll included, reads the layer mode and
 settings.
+
+Text in an editor that is still open is a draft the document does not hold
+yet. Call `await session.form?.commitDrafts()` before `save(_:mode:)` or an
+export. It writes every pending draft and returns once the writes land. The
+reader does the same before the next `open` or `close()` closes the
+document. Each draft it writes costs a value write and a read of every loaded
+page.
 
 `EmbedPDFDemoUITests/FormLayerTests.swift` drives it in the demo, which opens
 `form_fields.pdf` with `.forms` when launched with `--form-fields`.
