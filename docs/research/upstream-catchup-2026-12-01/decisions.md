@@ -4,6 +4,7 @@ New Rust-only divergences go first, newest on top. One line each, with the job a
 
 ## Divergences needing the user
 
+- CU-C6a-D3 (`429fa9d27`): a fixed stamp read is kept per source by the `Rc` decoded for it, so one `Uint8Array` passed to two `tools.register` calls reads once in TypeScript and twice in Rust; the caller's object identity doesn't cross the wire, so an exact match can't be reached. Cost: one more read and `notify()`.
 - CU-C5-D3 (`52d8b9bcf`): `epdf_signature_core::field_value_facts_of` reads a field read that lacks the member its kind is judged by as holding nothing. TypeScript's `fieldValueFactsOf` says a `{kind:'text'}` with no `value` holds one, counts a truthy non-boolean `checked`, and throws on a checkbox with no `widgets`. Only on input outside the `FormField` type; cost of matching is a `Result` and JavaScript truthiness in the helper CU-C6 calls.
 
 ## Rulings
@@ -46,8 +47,8 @@ Full text (reason, cost, how to reverse) in [`decisions/`](decisions/).
 - CU-C5-D7: an unsigned document opens with the empty protection, not `null`, as `WorkerHost.probeProtection` answers: a pre-existing parity bug the open answer in `signing-flow.json` found, fixed in `cc5711625`.
 - CU-C6a-D1: CU-C6a commits in `/workspaces/wt/CU-C2`, as CU-C4 and CU-C5 did.
 - CU-C6a-D2: `seal()` calls `sign_after_prepare` directly; `afterPrepare` does not join `TimestampOptions` (settles CU-C5-D4).
-- CU-C6a-D3: a tool's fixed stamp bytes are read once per source (`ResolvedTool.stamp_bytes`), the TypeScript's `WeakMap` by `spec.source` (fix round 1).
-- CU-C6a-D4: `get_image_ghost` returns the members and `preview` apart; a scripted harness prints a ref per call, a live one one pinned ref per stamp (fix round 1).
+- CU-C6a-D3: a tool's fixed stamp bytes are read once per source (`ResolvedTool.stamp_bytes`), the TypeScript's `WeakMap` by `spec.source`; a Rust-only divergence on a shared `Uint8Array`, listed above.
+- CU-C6a-D4: `get_image_ghost` returns the members and `preview` apart; a scripted harness prints a ref per call, a live one one loose ref per stamp while it lives (fix rounds 1 and 2).
 - CU-C6a-D5: `the-sign-here-target` and `place-by-mode-visual` get their own `apply` answers (`bee9f04f2`), settling CU-C3-D1's cost.
 - CU-C6a-D6: 26 generator cases for the uncovered lines (342 to 5 left after fix round 1); the signal paths are Rust tests, a scenario carries no signal.
 - CU-C6a-D7: `SignatureMode::Finish` joins the UniFFI record; `FormFieldDetail.has_values_list` waits for CU-C7.

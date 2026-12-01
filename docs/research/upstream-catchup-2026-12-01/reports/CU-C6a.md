@@ -157,3 +157,31 @@ pnpm --filter @embedpdf/core-wasm run build:wasm; vitest run; vitest run -c vite
 `target/wasm32-unknown-unknown` to `/workspaces/target` for the build and removed the link after.
 No `core-wasm` test reads a ghost's `preview`; the identity is pinned by the Rust test, and CU-C6b's
 browser check is still the end-to-end one.
+
+## Fix round 2
+
+After re-review: one Important finding that fix round 1's pin made, and a ruling on M2.
+
+`ad06f44a3` makes the live ghost's `preview` ref loose (CU-C6a-D4). Fix round 1 pinned it, and a
+document's close unpins only its capability descriptions' refs (`crates/epdf-web/src/exports.rs`,
+`Memo::evict`), so the harness slot kept the provider and its renders, and the shim kept the
+function, for the kernel's life. Now the harness names the ref again only while it lives, and the
+shim releases it once its function is collected, a closed document's too. A loose id named again
+after its function was collected and before its release ran threw in `packages/core-wasm/src/proxy.ts`
+(`decoded again after it was dropped`); it now gets a new function and the pending release is
+cancelled (a registration token per loose ref). The new test in `packages/core-wasm/test/release.test.ts`
+failed first with that error and passes now. The Rust test now checks that the ref isn't pinned, that
+a released ref isn't named again, and that a closed document's preview is freed once released.
+
+M2 is a Rust-only divergence by the controller's ruling: one `Uint8Array` passed to two
+`tools.register` calls reads once in TypeScript and twice in Rust, since the caller's object identity
+doesn't cross the wire. It is listed first in `decisions.md`, and CU-C6a-D3 says so.
+
+| Check | Fix round 2 |
+|---|---|
+| `cargo test --workspace --no-fail-fast` | 3,798 passed, 0 failed, 2 ignored (`fix2/cargo.log`, `af37dfe0`) |
+| `replay:check` | 125 files, 16,135 cases, all replayed (`72af716c`) |
+| `vectors:check`, `coverage:check`, `test:harness`, `typecheck` | 4 of 4 (`cf0bfd16`) |
+| engine `:check` | 36 of 36 |
+| `packages/core-wasm` vitest, `test:gc`, `tsc` | 131 of 131, 14 of 14 (one new), clean |
+| clippy `-D warnings`, the annotation crate | clean |

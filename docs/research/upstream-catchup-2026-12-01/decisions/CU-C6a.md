@@ -1,6 +1,6 @@
 # CU-C6a decisions
 
-No new Rust-only divergence. Each decision below has its reason, its cost and how to reverse it.
+One Rust-only divergence, CU-C6a-D3 (fix round 2 ruling), listed first in the ledger. Each decision below has its reason, its cost and how to reverse it.
 
 ## CU-C6a-D1. The port commits in `/workspaces/wt/CU-C2`
 
@@ -32,28 +32,35 @@ reads and results by it (a `Weak` beside each entry), as `write/stamps.ts` keys 
 `spec.source`. Fix round 1 (`429fa9d27`) moved the key from the spec to its source; the first round
 keyed by the spec's `Rc`.
 Reason: the source is what the TypeScript keys on.
-Cost: a value decoded from JSON has no identity beyond the `Rc` made for it, so two definitions
-that each carry their own copy of the same bytes read twice, as two distinct objects do in the
-TypeScript.
+Cost: a Rust-only divergence (controller ruling, fix round 2). A value decoded from JSON has no
+identity beyond the `Rc` made for it, so one `Uint8Array` a caller passes to two `tools.register`
+calls reads once in the TypeScript and twice here: the caller's object identity is lost on the
+wire, so an exact match can't be reached. Two reads give the same payload; the cost is a read and a
+`notify()`.
 Reverse: key by the spec again.
 
-## CU-C6a-D4. The image ghost's `preview` is a function beside the JSON, one per stamp on a live harness
+## CU-C6a-D4. The image ghost's `preview` is a function beside the JSON, one loose ref per stamp on a live harness
 
 Decision: `get_image_ghost` returns `Option<ImageGhost>`: `value`, the ghost's members in the
 TypeScript's order, and `preview`, the `StampPreviewProvider`. The annotation harness prints
 `preview` last. A scripted harness registers a ref per answer, as the TypeScript harness does and
-the vectors record. A live harness (`core-wasm`) hands out one pinned ref per provider and frees the
-one before when the stamp changes (`preview_ref`, fix round 1, `a66c71bcd`), so a caller gets the
-same function while the ghost shows the same stamp. The form plugin's `previewed_widget_on` reads
-`value`.
+the vectors record. A live harness (`core-wasm`) names one ref per provider again for as long as it
+lives (`preview_ref`), so a caller gets the same function while the ghost shows the same stamp. The
+ref is loose (fix round 2, `ad06f44a3`): the shim releases it once its function is collected, and
+`packages/core-wasm/src/proxy.ts` gives an id named again after its function was collected, before
+its release ran, a new function and cancels that release (it threw before). The form plugin's
+`previewed_widget_on` reads `value`.
 Reason: a function can't ride in a `serde_json::Value`. The first round registered a new ref on
-every live call, and `packages/core-wasm/src/proxy.ts` reuses an answer only when its text is
-unchanged, which a hover's moving box never is, so the React layer
-(`packages/framework/react/src/annotation.tsx:404-415`) loaded the preview again on every pointer
-move. The review ruled it an avoidable divergence.
-Cost: the shim keeps a pinned function per stamp the session showed, a few bytes each; the kernel
-frees the provider behind it when the stamp changes.
-Reverse: revert `a66c71bcd`.
+every live call, and the proxy reuses an answer only when its text is unchanged, which a hover's
+moving box never is, so the React layer (`packages/framework/react/src/annotation.tsx:404-415`)
+loaded the preview again on every pointer move. Fix round 1 pinned the ref, which leaked: a
+document's close unpins only its capability descriptions' refs (`crates/epdf-web/src/exports.rs`,
+`Memo::evict`), so the slot kept the provider and its renders, and the shim the function, for the
+kernel's life.
+Cost: a layer that drops the function and reads the ghost again after a collection gets a new one,
+where the TypeScript's is the same; it loads the image again then, as it would for a new stamp. A
+closed document's preview is freed like any loose ref, when the shim's finalizer runs.
+Reverse: revert `ad06f44a3` and `a66c71bcd`.
 
 ## CU-C6a-D5. The signature suite's fills get their own answers
 
