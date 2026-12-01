@@ -1512,6 +1512,12 @@ pub(super) fn create_planned_copies(
         for number in object_number.iter().chain(widget_numbers.into_iter().flatten()) {
             ctx.session.claim_object_number(*number)?;
         }
+        // PERF: `f::create_field` reads each field back through a fresh form
+        // model, and the loop below reads every field again at the end, so a
+        // repeat as fields on N pages builds the model 2N times. Upstream's
+        // `FormMutator.writeField` (#1190) skips the per-field read; a
+        // `create_field` that answers the object number and its widgets would
+        // match it.
         let written = {
             let writer = field_writer(ctx)?;
             f::create_field(
