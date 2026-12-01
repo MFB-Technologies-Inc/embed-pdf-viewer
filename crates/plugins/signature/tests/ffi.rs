@@ -435,6 +435,22 @@ fn origin() -> Value {
         "subject": null, "at": "1970-01-01T00:00:00.000Z", "serverSequence": null })
 }
 
+/// A fill staged as one change (#1187): `doc.apply` with the op
+/// `forms.setSignatureAppearance`, answered as the engine answers it.
+fn mark_applied(args: &[Value]) -> Reply {
+    let op = &args[0]["ops"][0];
+    assert_eq!(op["type"], "forms.setSignatureAppearance", "a fill is the appearance op");
+    let field = form_field_14();
+    let op_id = args[1]["opId"].clone();
+    let meta = json!({ "affectedPages": [], "cacheDelta": null, "opId": op_id, "undoable": true,
+        "changedFields": [field["ref"]], "changedWidgets": field["widgets"], "redrawnWidgets": field["widgets"] });
+    Reply {
+        value: json!({ "items": [{ "type": "forms.setSignatureAppearance", "field": field,
+                                   "widgets": [], "meta": meta }], "meta": meta }),
+        events: vec![],
+    }
+}
+
 fn unsigned_input(s: &SignatureHandle) -> SignatureSignInput {
     block_on(s.refresh(CancelToken::new())).unwrap();
     let field = block_on(s.unsigned_fields()).unwrap()[0].field.clone();
@@ -526,9 +542,9 @@ fn a_visual_fill_reaches_the_engine() {
     let filled = Arc::new(Mutex::new(false));
     let saw = filled.clone();
     let (_thread, s) = handle_with(SignatureConfig::default, move || {
-        spec().respond("forms.setSignatureAppearance", move |_| {
+        spec().respond("apply", move |args| {
             *saw.lock().unwrap() = true;
-            Ok(Reply::value(json!({})))
+            Ok(mark_applied(args))
         })
     });
     let input = unsigned_input(&s);
@@ -545,7 +561,7 @@ fn a_visual_fill_reaches_the_engine() {
 #[test]
 fn placing_a_mark_in_visual_mode_fills_the_field() {
     let (_thread, s) = handle_with(SignatureConfig::default, || {
-        spec().respond("forms.setSignatureAppearance", |_| Ok(Reply::value(json!({}))))
+        spec().respond("apply", |args| Ok(mark_applied(args)))
     });
     let input = unsigned_input(&s);
     let artwork = repo_file("packages/engine/main/test/fixtures/signature_artwork.pdf");
