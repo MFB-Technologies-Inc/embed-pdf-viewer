@@ -1,16 +1,21 @@
 import XCTest
 
 /// The reader's form layer over `form_fields.pdf`, which the demo opens with
-/// `--form-fields`: a text box, a dropdown and a checkbox take input.
+/// `--form-fields`: a checkbox, a text box and a dropdown take input.
 final class FormLayerTests: XCTestCase {
   @MainActor
   func testFillTheForm() throws {
-    let app = XCUIApplication()
-    app.launchArguments = ["--form-fields"]
-    app.launch()
+    let app = launched()
+
+    // 13 points square at the fitted zoom: its tap area reaches past it.
+    let subscribe = app.switches["subscribe"]
+    XCTAssertTrue(subscribe.waitForExistence(timeout: 30), "the form layer never showed")
+    let before = try XCTUnwrap(subscribe.value as? String)
+    subscribe.tap()
+    expectValue(of: subscribe, toBe: before == "1" ? "0" : "1")
 
     let name = app.buttons["Your full name"]
-    XCTAssertTrue(name.waitForExistence(timeout: 30), "the form layer never showed")
+    XCTAssertTrue(name.waitForExistence(timeout: 10))
     name.tap()
     let editor = app.textFields["Your full name"]
     XCTAssertTrue(editor.waitForExistence(timeout: 10))
@@ -28,20 +33,32 @@ final class FormLayerTests: XCTestCase {
     germany.tap()
     expectValue(of: country, toBe: "Germany")
 
-    // The checkbox is 13 points square at the fitted zoom, and a tap on a
-    // box that small does not reach it. A double tap zooms in first.
-    let subscribe = app.switches["subscribe"]
-    XCTAssertTrue(subscribe.waitForExistence(timeout: 10))
-    let before = try XCTUnwrap(subscribe.value as? String)
-    subscribe.doubleTap()
-    waitUntil("the double tap zooms in") { subscribe.frame.width > 20 }
-    subscribe.tap()
-    expectValue(of: subscribe, toBe: before == "1" ? "0" : "1")
-
     XCTAssertFalse(app.staticTexts["formError"].exists, "a write failed")
     let screenshot = XCTAttachment(screenshot: app.screenshot())
     screenshot.lifetime = .keepAlways
     add(screenshot)
+  }
+
+  /// The checkbox takes a tap after a double tap has zoomed the page in.
+  @MainActor
+  func testTapACheckboxZoomedIn() throws {
+    let app = launched()
+    let subscribe = app.switches["subscribe"]
+    XCTAssertTrue(subscribe.waitForExistence(timeout: 30), "the form layer never showed")
+    let fitted = subscribe.frame.width
+    let before = try XCTUnwrap(subscribe.value as? String)
+    subscribe.doubleTap()
+    waitUntil("the double tap zooms in") { subscribe.frame.width > fitted * 1.5 }
+    subscribe.tap()
+    expectValue(of: subscribe, toBe: before == "1" ? "0" : "1")
+  }
+
+  @MainActor
+  private func launched() -> XCUIApplication {
+    let app = XCUIApplication()
+    app.launchArguments = ["--form-fields"]
+    app.launch()
+    return app
   }
 
   private func expectValue(of element: XCUIElement, toBe value: String) {

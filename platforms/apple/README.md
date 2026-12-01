@@ -723,7 +723,16 @@ action, opens an editor on a text box, a menu on a dropdown and a popover on
 a list box. Typed text commits on Return, on Done or when the editor loses
 the cursor. A tap on a signature or image box makes it the target of the next
 mark or picture. For VoiceOver each box carries the field's label, and a text
-or choice box its value. While a tool other than the default is active, the layer
+or choice box its value.
+
+A box takes a tap over at least 44 points each way, centred on it, though it
+never reaches more than halfway to its neighbour. Without that, the 13-point
+checkbox of `form_fields.pdf` at a phone's fitted zoom never took a tap: the
+touch went to the reader under it. `FormLayer.hitOutsets(of:minimum:)` sets the
+reach, and `neighboursShareTheGapBetweenThem` in
+`Tests/EmbedPDFUITests/FormLayerTests.swift` pins the halfway rule. The cost is
+that a touch up to 15.5 points outside a small box now lands on the box
+instead of the page under it. While a tool other than the default is active, the layer
 passes every touch on to the tool.
 
 The layer shows no errors. Read them from the model. `session.form?.error`

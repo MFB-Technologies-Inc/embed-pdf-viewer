@@ -165,6 +165,75 @@ struct FormLayerTests {
     #expect(abs(chrome.placeholderSize - 28) < 0.0001)
   }
 
+  /// The tap area of `placement`, a box turned by a multiple of 90 degrees,
+  /// in the layer: the box reaching `outset` past each unturned side.
+  func hitRect(_ placement: FormLayer.Placement, _ outset: CGSize) -> CGRect {
+    let turned = Int(placement.angle.rounded()) % 180 != 0
+    let width = (turned ? placement.size.height : placement.size.width) + 2 * (turned ? outset.height : outset.width)
+    let height = (turned ? placement.size.width : placement.size.height) + 2 * (turned ? outset.width : outset.height)
+    return CGRect(x: placement.center.x - width / 2, y: placement.center.y - height / 2, width: width, height: height)
+  }
+
+  func box(x: CGFloat, y: CGFloat, width: CGFloat, height: CGFloat, angle: Double = 0) -> FormLayer.Placement {
+    FormLayer.Placement(angle: angle, center: CGPoint(x: x, y: y), scale: 1, size: CGSize(width: width, height: height))
+  }
+
+  /// A 13-point checkbox takes a tap over 44 points, centred on it.
+  @Test
+  func aSmallBoxAloneReachesTheMinimumTapSize() {
+    let outsets = FormLayer.hitOutsets(of: [box(x: 50, y: 50, width: 13, height: 13)])
+    expectNoDifference(outsets, [CGSize(width: 15.5, height: 15.5)])
+  }
+
+  /// A box already 44 points along a side reaches no further along it.
+  @Test
+  func aWideBoxGrowsOnlyAcross() {
+    let outsets = FormLayer.hitOutsets(of: [box(x: 100, y: 100, width: 146, height: 20)])
+    expectNoDifference(outsets, [CGSize(width: 0, height: 12)])
+  }
+
+  /// Two radios 6 points apart each reach half the gap, so their tap areas
+  /// meet and never overlap.
+  @Test
+  func neighboursShareTheGapBetweenThem() {
+    let red = box(x: 56.5, y: 50, width: 13, height: 13)
+    let blue = box(x: 75.5, y: 50, width: 13, height: 13)
+    let outsets = FormLayer.hitOutsets(of: [red, blue])
+    expectNoDifference(outsets, [CGSize(width: 3, height: 3), CGSize(width: 3, height: 3)])
+    #expect(!hitRect(red, outsets[0]).intersection(hitRect(blue, outsets[1])).width.isNormal)
+  }
+
+  /// A quarter-turned box grows along its own unturned sides: its unturned
+  /// width runs down the layer.
+  @Test
+  func aTurnedBoxGrowsAlongItsOwnSides() {
+    let outsets = FormLayer.hitOutsets(of: [box(x: 50, y: 50, width: 30, height: 10, angle: 90)])
+    expectNoDifference(outsets, [CGSize(width: 7, height: 17)])
+  }
+
+  /// Every box of `form_fields.pdf`'s first page at the size a phone fits
+  /// it to: no two tap areas overlap, and none is smaller than its box.
+  @Test
+  func theFixturesTapAreasNeverOverlap() async throws {
+    let opened = try await opened()
+    await opened.model.load(opened.info.page)
+    let page = visiblePage(opened.info, rotation: 0, scale: 0.64)
+    let placements = opened.model.items(on: opened.info.page).map {
+      FormLayer.placement(of: $0, on: page, info: opened.info)
+    }
+    #expect(placements.count > 5)
+    let outsets = FormLayer.hitOutsets(of: placements)
+    let rects = zip(placements, outsets).map { hitRect($0, $1) }
+    for i in rects.indices {
+      #expect(outsets[i].width >= 0 && outsets[i].height >= 0)
+      for j in rects.indices where j > i {
+        let overlap = rects[i].intersection(rects[j])
+        #expect(overlap.isNull || overlap.width * overlap.height < 0.0001, "boxes \(i) and \(j) overlap")
+      }
+    }
+    try await opened.viewer.destroy()
+  }
+
   @Test
   func drawsNothingInDesignMode() async throws {
     let kept = Kept()

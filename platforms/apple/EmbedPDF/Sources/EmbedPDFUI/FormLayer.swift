@@ -15,7 +15,9 @@ import SwiftUI
 /// again with the new value. A checkbox, a radio, a button and a signature
 /// or image box press on a tap; a dropdown opens a menu of its options and
 /// a list box a popover. A disabled box takes a tap as a press and opens no
-/// editor, menu or popover.
+/// editor, menu or popover. Each box takes a tap over at least
+/// ``minimumHitSize`` points each way, short of its neighbours
+/// (``hitOutsets(of:minimum:)``).
 ///
 /// While the model's mode is `.show` the layer draws its chrome and takes
 /// no touches; in `.design` it draws nothing, since the annotation layer
@@ -70,13 +72,15 @@ public struct FormLayer: View {
     let items = mode == .design ? [] : model.items(on: page)
     let settings = model.settings
     let textColor = SearchHighlightOverlay.cssColor(settings.color)?.color ?? .black
+    let placements = items.map { Self.placement(of: $0, on: visiblePage, info: info) }
+    let outsets = Self.hitOutsets(of: placements)
+    let boxes = items.indices.map { (item: items[$0], outset: outsets[$0], placement: placements[$0]) }
     ZStack(alignment: .topLeading) {
-      ForEach(items, id: \.widgetID) { item in
-        let placement: Placement = Self.placement(of: item, on: visiblePage, info: info)
-        let chrome: FormFieldChrome = Self.chrome(of: item, settings: settings, placement: placement)
+      ForEach(boxes, id: \.item.widgetID) { box in
+        let chrome: FormFieldChrome = Self.chrome(of: box.item, settings: settings, placement: box.placement)
         FormBox(
-          chrome: chrome, item: item, model: model, placement: placement, takesInput: mode == .fill,
-          textColor: textColor, editing: $editing, listing: $listing, focus: $focus)
+          chrome: chrome, hitOutset: box.outset, item: box.item, model: model, placement: box.placement,
+          takesInput: mode == .fill, textColor: textColor, editing: $editing, listing: $listing, focus: $focus)
       }
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -145,6 +149,63 @@ public struct FormLayer: View {
     package var scale: CGFloat
     /// The box before its turn: the widget's `frame` in view points.
     package var size: CGSize
+
+    package init(angle: Double, center: CGPoint, scale: CGFloat, size: CGSize) {
+      self.angle = angle
+      self.center = center
+      self.scale = scale
+      self.size = size
+    }
+
+    /// The layer's upright rectangle around the turned box.
+    var uprightBounds: CGRect {
+      let (across, along) = turn
+      let width = size.width * across + size.height * along
+      let height = size.width * along + size.height * across
+      return CGRect(x: center.x - width / 2, y: center.y - height / 2, width: width, height: height)
+    }
+
+    /// How far the upright rectangle grows per point the unturned box grows
+    /// on every side: 1 at a quarter turn, up to √2 at an eighth.
+    var growth: CGFloat { turn.cos + turn.sin }
+
+    /// The magnitudes of the turn's cosine and sine.
+    private var turn: (cos: CGFloat, sin: CGFloat) {
+      let radians = angle * .pi / 180
+      return (abs(cos(radians)), abs(sin(radians)))
+    }
+  }
+
+  /// The smallest tap area a box gets, in view points: the 44-point minimum
+  /// of Apple's Human Interface Guidelines. A box any smaller can lose the
+  /// tap to the reader under it: in the demo, a 13-point checkbox never got
+  /// a tap at its centre, while the same box with a 17-point tap area did.
+  package static let minimumHitSize: CGFloat = 44
+
+  /// How far each box's tap area reaches past its unturned sides, `width`
+  /// past the left and right and `height` past the top and bottom, so the
+  /// area is at least `minimum` each way. A box never reaches more than half the gap
+  /// to its nearest neighbour, so two tap areas never overlap: two radios
+  /// 6 points apart reach 3 points each.
+  ///
+  /// Performance: every pair of boxes is measured, each time the layer is
+  /// laid out; a page with hundreds of widgets would want a grid instead.
+  package static func hitOutsets(of placements: [Placement], minimum: CGFloat = minimumHitSize) -> [CGSize] {
+    let bounds = placements.map(\.uprightBounds)
+    return placements.indices.map { index in
+      let placement = placements[index]
+      var room = CGFloat.infinity
+      for other in bounds.indices where other != index {
+        // The gap along the axis that separates the two; zero when they touch
+        // or overlap.
+        let dx = max(bounds[other].minX - bounds[index].maxX, bounds[index].minX - bounds[other].maxX)
+        let dy = max(bounds[other].minY - bounds[index].maxY, bounds[index].minY - bounds[other].maxY)
+        room = min(room, max(0, max(dx, dy)) / 2 / placement.growth)
+      }
+      return CGSize(
+        width: min(room, max(0, (minimum - placement.size.width) / 2)),
+        height: min(room, max(0, (minimum - placement.size.height) / 2)))
+    }
   }
 
   /// `item`'s chrome at `placement`, capped by the unturned box's height.
@@ -185,6 +246,8 @@ extension FormFillItem {
 /// One widget's box: its chrome, and its control while the fields take input.
 private struct FormBox: View {
   let chrome: FormFieldChrome
+  /// How far the tap area reaches past each unturned side.
+  let hitOutset: CGSize
   let item: FormFillItem
   let model: FormLayerModel
   let placement: FormLayer.Placement
@@ -281,7 +344,7 @@ private struct FormBox: View {
               Color.clear
               if let shown { textBox(shown) }
             }
-            .contentShape(Rectangle())
+            .contentShape(hitArea)
           }
           .buttonStyle(.plain)
           .labelled(item)
@@ -317,7 +380,7 @@ private struct FormBox: View {
         }
       }
     } label: {
-      Color.clear.contentShape(Rectangle())
+      Color.clear.contentShape(hitArea)
     }
     .menuStyle(.button)
     .buttonStyle(.plain)
@@ -376,7 +439,7 @@ private struct FormBox: View {
       listing = id
       Task { await model.press(item) }
     } label: {
-      Color.clear.contentShape(Rectangle())
+      Color.clear.contentShape(hitArea)
     }
     .buttonStyle(.plain)
     .labelled(item)
@@ -396,6 +459,13 @@ private struct FormBox: View {
     selected.map { value in options.first { $0.value == value }?.label ?? value }.joined(separator: ", ")
   }
 
+  /// The box's tap area: the box, reaching ``hitOutset`` past each side.
+  private var hitArea: Path {
+    Path(
+      CGRect(origin: .zero, size: placement.size)
+        .insetBy(dx: -hitOutset.width, dy: -hitOutset.height))
+  }
+
   /// A clear box that runs `action` on a tap, after taking the cursor from
   /// any editor so its text commits.
   private func tapTarget(_ action: @escaping @MainActor () async -> Void) -> some View {
@@ -403,7 +473,7 @@ private struct FormBox: View {
       focus.wrappedValue = nil
       Task { await action() }
     } label: {
-      Color.clear.contentShape(Rectangle())
+      Color.clear.contentShape(hitArea)
     }
     .buttonStyle(.plain)
     .labelled(item)
