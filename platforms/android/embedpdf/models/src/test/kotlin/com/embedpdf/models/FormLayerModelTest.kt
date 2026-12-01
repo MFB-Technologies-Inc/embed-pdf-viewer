@@ -41,6 +41,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -106,6 +107,24 @@ class FormLayerModelTest {
             ),
             opened.model.items(opened.page0).value.map { it.label },
         )
+        opened.viewer.destroy()
+    }
+
+    /**
+     * One flow per page, so a view that collects `items(page)` on each
+     * recomposition keeps its collector rather than starting a new one.
+     */
+    @Test
+    fun itemsGivesOneFlowPerPage() = mainTest {
+        val opened = opened()
+        val flow = opened.model.items(opened.page0)
+        assertSame(flow, opened.model.items(opened.page0))
+        opened.model.load(opened.page0)
+        assertSame(flow, opened.model.items(opened.page0))
+        assertTrue(flow.value.isNotEmpty())
+        opened.model.unload(opened.page0)
+        assertSame(flow, opened.model.items(opened.page0))
+        assertTrue(flow.value.isEmpty())
         opened.viewer.destroy()
     }
 

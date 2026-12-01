@@ -114,6 +114,9 @@ public class FormLayerModel(
     private val itemsByPage = LinkedHashMap<PageRef, List<FormFillItem>>()
     private val itemFlows = HashMap<PageRef, MutableStateFlow<List<FormFillItem>>>()
 
+    /** [items]' read-only view of each page's flow, made once so a view collects the same flow each time. */
+    private val readOnlyItemFlows = HashMap<PageRef, StateFlow<List<FormFillItem>>>()
+
     /** The page of each text in [committedTexts]. */
     private val committedPages = HashMap<FormWidgetKey, PageRef>()
 
@@ -136,8 +139,12 @@ public class FormLayerModel(
     internal var widgetsRead: (suspend (PageRef) -> Unit)? = null
     private var observation = 0L
 
-    /** One item per widget on [page], empty until [load] has read it and again after [unload]. */
-    public fun items(page: PageRef): StateFlow<List<FormFillItem>> = itemFlow(page).asStateFlow()
+    /**
+     * One item per widget on [page], empty until [load] has read it and again
+     * after [unload]. Each call for a page returns the same flow.
+     */
+    public fun items(page: PageRef): StateFlow<List<FormFillItem>> =
+        readOnlyItemFlows.getOrPut(page) { itemFlow(page).asStateFlow() }
 
     /** Reads [page]'s widgets once the form has read the page. */
     public suspend fun load(page: PageRef): Unit = onMain {

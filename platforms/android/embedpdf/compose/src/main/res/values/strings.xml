@@ -119,4 +119,10 @@
     <string name="embedpdf_reader_unlock">Unlock</string>
     <string name="embedpdf_reader_thumbnails">Thumbnails</string>
     <string name="embedpdf_reader_close_panel">Close panel</string>
+
+    <!-- FormLayer: a text field's editor moves the cursor to the next or previous field, or ends the typing. -->
+    <string name="embedpdf_form_next">Next field</string>
+    <string name="embedpdf_form_previous">Previous field</string>
+    <!-- Also the button that writes a list box's choices. -->
+    <string name="embedpdf_form_done">Done</string>
 </resources>

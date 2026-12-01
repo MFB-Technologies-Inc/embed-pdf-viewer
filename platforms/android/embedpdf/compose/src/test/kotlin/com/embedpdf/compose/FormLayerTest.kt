@@ -1,0 +1,594 @@
+package com.embedpdf.compose
+
+import android.graphics.Bitmap
+import androidx.activity.ComponentActivity
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performTextClearance
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.dp
+import com.embedpdf.FormCapability
+import com.embedpdf.FormConfig
+import com.embedpdf.FormFieldAssignmentAnyone
+import com.embedpdf.FormFieldRefObjectNumber
+import com.embedpdf.FormFieldSettings
+import com.embedpdf.FormFieldSettingsPatch
+import com.embedpdf.FormFillControlText
+import com.embedpdf.FormFillItem
+import com.embedpdf.FormLayerMode
+import com.embedpdf.FormPlaceholderAlign
+import com.embedpdf.FormSettingsPatch
+import com.embedpdf.FormValueInput
+import com.embedpdf.FormValueInputChecked
+import com.embedpdf.FormValueInputSelectedValues
+import com.embedpdf.FormValueInputValue
+import com.embedpdf.FormWidgetEvent
+import com.embedpdf.EmbedPdfTestRunner
+import com.embedpdf.PageInfo
+import com.embedpdf.PageRef
+import com.embedpdf.Rect
+import com.embedpdf.StagePageTransform
+import com.embedpdf.StageVisiblePage
+import com.embedpdf.ToolId
+import com.embedpdf.ViewerConfig
+import com.embedpdf.form
+import com.embedpdf.geometry
+import com.embedpdf.interaction
+import com.embedpdf.models.FormLayerModel
+import com.embedpdf.models.geometry
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import kotlin.math.abs
+import androidx.compose.ui.geometry.Rect as LocalRect
+import androidx.compose.ui.geometry.Size as LocalSize
+
+/**
+ * `FormLayerTests`: the form layer of `form_fields.pdf`'s first page, drawn
+ * by itself over white, with a clickable "stage" under it.
+ */
+@RunWith(EmbedPdfTestRunner::class)
+// Room for the page at 1 dp per point.
+@Config(sdk = [35], qualifiers = "w700dp-h900dp")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class FormLayerTest {
+    @get:Rule
+    val compose = createAndroidComposeRule<ComponentActivity>()
+
+    private class Form(
+        val o: Opened,
+        val form: FormCapability,
+        val model: FormLayerModel,
+        val info: PageInfo,
+        val scope: CoroutineScope,
+    ) {
+        var revision by mutableLongStateOf(1L)
+        var shown by mutableStateOf(true)
+        var stageTaps = 0
+
+        fun destroy() {
+            scope.cancel()
+            o.destroy()
+        }
+    }
+
+    /** `form_fields.pdf` with the form plugin, read, and a model over it. */
+    private fun form(annotation: Boolean = false, patch: FormFieldSettingsPatch? = null): Form {
+        val o = opened(ViewerConfig(interaction = true, annotation = if (annotation) "" else null, form = FormConfig()), "form_fields")
+        val form = engine {
+            val form = o.viewer.form(o.document)
+            form.refresh()
+            if (patch != null) form.updateSettings(FormSettingsPatch(fields = patch))
+            form
+        }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+        return Form(o, form, FormLayerModel(form, null, scope), o.pages.first(), scope)
+    }
+
+    /** The page drawn at [scale] dp per PDF point, turned [rotation] degrees by the stage. */
+    private fun visiblePage(info: PageInfo, rotation: Double = 0.0, scale: Double = 1.0): StageVisiblePage {
+        val turned = rotation == 90.0 || rotation == 270.0
+        val viewWidth = (if (turned) info.height else info.width) * scale
+        val viewHeight = (if (turned) info.width else info.height) * scale
+        return StageVisiblePage(
+            page = info.page, pageIndex = info.index, x = 0.0, y = 0.0, width = viewWidth, height = viewHeight,
+            rotation = rotation, contentScale = scale, screenX = 0.0, screenY = 0.0,
+            transform = StagePageTransform(
+                rotation = rotation, viewWidth = viewWidth, viewHeight = viewHeight, contentWidth = info.width,
+                contentHeight = info.height, deviceWidth = viewWidth, deviceHeight = viewHeight, renderScale = scale,
+                viewScale = scale, baseScale = scale, zoom = 1.0,
+            ),
+            visibleRect = Rect(0.0, 0.0, info.width, info.height),
+        )
+    }
+
+    /**
+     * Shows the layer over white at [scale] dp per point, with a clickable
+     * stage under it that counts the taps it gets, and waits for the page's
+     * widgets.
+     */
+    private fun Form.show(scale: Double = 1.0, passesTouches: Boolean = false, stage: Boolean = true) {
+        val page = visiblePage(info, scale = scale)
+        compose.setContent {
+            Box(Modifier.size(page.transform.viewWidth.dp, page.transform.viewHeight.dp).background(Color.White).testTag("page")) {
+                if (stage) Box(Modifier.matchParentSize().clickable { stageTaps++ })
+                if (shown) FormLayer(model, page, info, revision, passesTouches, Modifier.fillMaxSize())
+            }
+        }
+        compose.pumpUntil { model.items(info.page).value.isNotEmpty() }
+        compose.pumpFor(50)
+    }
+
+    /** The item of the field named [name] on page 0, as the model holds it now. */
+    private fun Form.item(name: String): FormFillItem {
+        val field = engine { form.fields().first { it.name == name } }
+        return model.items(info.page).value.first { it.fieldRef == field.fieldRef }
+    }
+
+    private fun Form.value(item: FormFillItem): FormValueInput? = engine { form.value(item.fieldRef) }
+
+    private fun Form.expectValue(expected: FormValueInput, item: FormFillItem) {
+        compose.pumpUntil(message = { "value is ${value(item)}" }) { value(item) == expected }
+    }
+
+    /** The middle of [item]'s box in a drawn image of the page. */
+    private fun Form.middle(item: FormFillItem, image: Bitmap): Offset =
+        localRect(item.bounds, LocalSize(image.width.toFloat(), image.height.toFloat()), info.geometry).center
+
+    /** Whether [image] holds ink inside [item]'s box, inset by 2 px so its edge is left out. */
+    private fun Form.inkIn(item: FormFillItem, image: Bitmap): Boolean {
+        val box = localRect(item.bounds, LocalSize(image.width.toFloat(), image.height.toFloat()), info.geometry)
+        val inner = Bitmap.createBitmap(image, box.left.toInt() + 2, box.top.toInt() + 2, box.width.toInt() - 4, box.height.toInt() - 4)
+        return inner.hasInk()
+    }
+
+    // Placement and tap areas, as `FormLayerTests` pins them.
+
+    private fun turnedWidget() = FormFillItem(
+        fieldRef = FormFieldRefObjectNumber(7u), annotObjectNumber = 8u, annotationRef = null,
+        bounds = Rect(110.0, 40.0, 20.0, 40.0), frame = Rect(100.0, 50.0, 40.0, 20.0), rotation = 90.0,
+        groupId = null, assignment = FormFieldAssignmentAnyone, canFill = true, yours = true, required = false,
+        empty = true, purpose = null, format = null, placeholder = "Name", placeholderAlign = FormPlaceholderAlign.CENTER,
+        hint = null, accent = null, lookJson = """{"border":null,"fontSize":24}""", disabled = false, label = "Name",
+        control = FormFillControlText(value = "", multiline = false, password = false, maxLength = null, comb = false),
+    )
+
+    /** The plugin's `FORM_DEFAULTS.fields`. */
+    private val settings = FormFieldSettings(
+        border = null, background = "rgb(255 255 255 / 0.92)", color = "#1f2a44", tint = 0.16, tintColor = null,
+        anyoneTintColor = "#0891b2", placeholder = "rgb(31 42 68 / 0.55)", required = null,
+    )
+
+    /**
+     * A widget turned a quarter (`bounds` 20 wide and 40 tall hold its
+     * frame, 40 wide and 20 tall) lays its control out in the frame, turned
+     * with the widget and the page, and caps its placeholder by the frame's
+     * height in dp.
+     */
+    @Test
+    fun aTurnedWidgetLaysOutInItsFrame() {
+        val info = PageInfo(page = PageRef(pageObjectNumber = 1u), index = 0u, width = 612.0, height = 792.0, rotation = 0u)
+        val widget = turnedWidget()
+        for (pageTurn in listOf(0.0, 90.0)) {
+            val page = visiblePage(info, rotation = pageTurn, scale = 2.0)
+            val frame = LocalSize(page.transform.viewWidth.toFloat(), page.transform.viewHeight.toFloat())
+            val placement = formBoxPlacement(widget, page, info, frame)
+            assertEquals(LocalSize(80f, 40f), placement.size)
+            assertEquals((90 + pageTurn) % 360, placement.angle, 0.0)
+            val bounds = localRect(widget.bounds, frame, page.geometry(info))
+            assertEquals(bounds.center, placement.center)
+            val chrome = formBoxChrome(widget, settings, placement)
+            // 0.7 of the frame's 40 dp, where the bounds' 80 would allow the full 24 × 2.
+            assertEquals(28f, chrome.placeholderSize, 0.0001f)
+        }
+    }
+
+    /** The tap area of [placement], a box turned by a multiple of 90 degrees, in the layer. */
+    private fun hitRect(placement: FormBoxPlacement, outset: LocalSize): LocalRect {
+        val turned = Math.round(placement.angle).toInt() % 180 != 0
+        val width = (if (turned) placement.size.height else placement.size.width) + 2 * (if (turned) outset.height else outset.width)
+        val height = (if (turned) placement.size.width else placement.size.height) + 2 * (if (turned) outset.width else outset.height)
+        return LocalRect(placement.center.x - width / 2, placement.center.y - height / 2, placement.center.x + width / 2, placement.center.y + height / 2)
+    }
+
+    private fun box(x: Float, y: Float, width: Float, height: Float, angle: Double = 0.0) =
+        FormBoxPlacement(angle = angle, center = Offset(x, y), scale = 1f, size = LocalSize(width, height))
+
+    /** A 13 dp checkbox takes a tap over 48 dp, centred on it. */
+    @Test
+    fun aSmallBoxAloneReachesTheMinimumTapSize() {
+        assertEquals(listOf(LocalSize(17.5f, 17.5f)), formHitOutsets(listOf(box(50f, 50f, 13f, 13f))))
+    }
+
+    /** A box already 48 dp along a side reaches no further along it. */
+    @Test
+    fun aWideBoxGrowsOnlyAcross() {
+        assertEquals(listOf(LocalSize(0f, 14f)), formHitOutsets(listOf(box(100f, 100f, 146f, 20f))))
+    }
+
+    /** Two radios 6 dp apart each reach half the gap, so their tap areas meet and never overlap. */
+    @Test
+    fun neighboursShareTheGapBetweenThem() {
+        val red = box(56.5f, 50f, 13f, 13f)
+        val blue = box(75.5f, 50f, 13f, 13f)
+        val outsets = formHitOutsets(listOf(red, blue))
+        assertEquals(listOf(LocalSize(3f, 3f), LocalSize(3f, 3f)), outsets)
+        assertFalse(hitRect(red, outsets[0]).overlaps(hitRect(blue, outsets[1])))
+    }
+
+    /** A quarter-turned box grows along its own unturned sides: its unturned width runs down the layer. */
+    @Test
+    fun aTurnedBoxGrowsAlongItsOwnSides() {
+        assertEquals(listOf(LocalSize(9f, 19f)), formHitOutsets(listOf(box(50f, 50f, 30f, 10f, angle = 90.0))))
+    }
+
+    /** Every box of the fixture's first page at the size a phone fits it to: no two tap areas overlap. */
+    @Test
+    fun theFixturesTapAreasNeverOverlap() {
+        val f = form()
+        try {
+            compose.onMain { f.model.load(f.info.page) }
+            val page = visiblePage(f.info, scale = 0.64)
+            val frame = LocalSize(page.transform.viewWidth.toFloat(), page.transform.viewHeight.toFloat())
+            val placements = f.model.items(f.info.page).value.map { formBoxPlacement(it, page, f.info, frame) }
+            assertTrue(placements.size > 5)
+            val outsets = formHitOutsets(placements)
+            val rects = placements.zip(outsets) { p, o -> hitRect(p, o) }
+            for (i in rects.indices) {
+                assertTrue(outsets[i].width >= 0 && outsets[i].height >= 0)
+                for (j in i + 1 until rects.size) {
+                    val overlap = rects[i].intersect(rects[j])
+                    assertTrue("boxes $i and $j overlap", overlap.width <= 0.0001f || overlap.height <= 0.0001f)
+                }
+            }
+        } finally {
+            f.destroy()
+        }
+    }
+
+    // Input.
+
+    @Test
+    fun tappingACheckboxChecksIt() {
+        val f = form()
+        try {
+            f.show()
+            val box = f.item("subscribe")
+            assertEquals(FormValueInputChecked(true), f.value(box))
+            compose.onNodeWithContentDescription("subscribe").performClick()
+            f.expectValue(FormValueInputChecked(false), box)
+            compose.pumpUntil { (f.item("subscribe").control as com.embedpdf.FormFillControlToggle).checked.not() }
+            compose.onNodeWithContentDescription("subscribe").performClick()
+            f.expectValue(FormValueInputChecked(true), box)
+        } finally {
+            f.destroy()
+        }
+    }
+
+    /** [name]'s placement and tap outset on the page drawn at [scale] dp per point. */
+    private fun Form.hitArea(name: String, scale: Double): Pair<FormBoxPlacement, LocalSize> {
+        val box = item(name)
+        val page = visiblePage(info, scale = scale)
+        val frame = LocalSize(page.transform.viewWidth.toFloat(), page.transform.viewHeight.toFloat())
+        val items = model.items(info.page).value
+        val placements = items.map { formBoxPlacement(it, page, info, frame) }
+        val index = items.indexOfFirst { it.fieldRef == box.fieldRef }
+        return placements[index] to formHitOutsets(placements)[index]
+    }
+
+    /**
+     * With nothing under the layer to take it, a tap past a small box's tap
+     * area is still nobody's: Compose's own touch target expansion, which
+     * would hand it to the nearest small box, is off inside the layer.
+     */
+    @Test
+    fun aTapPastTheTapAreaIsNotTheBoxs() {
+        val f = form()
+        try {
+            val scale = 360.0 / f.info.width
+            f.show(scale = scale, stage = false)
+            val box = f.item("subscribe")
+            val (placement, outset) = f.hitArea("subscribe", scale)
+            val density = compose.density.density
+            val past = Offset((placement.center.x + placement.size.width / 2 + outset.width + 4f) * density, placement.center.y * density)
+            compose.onNodeWithTag("page").performTouchInput { click(past) }
+            compose.pumpFor(300)
+            assertEquals(FormValueInputChecked(true), f.value(box))
+        } finally {
+            f.destroy()
+        }
+    }
+
+    /**
+     * The case that failed on iOS: a checkbox at the scale a phone fits the
+     * page to is under 12 dp, and a tap beside it, inside its tap area,
+     * checks it, and a tap past that area reaches the stage under the layer.
+     */
+    @Test
+    fun aSmallBoxAtAFittedScaleTakesATapBesideIt() {
+        val f = form()
+        try {
+            val scale = 360.0 / f.info.width
+            f.show(scale = scale)
+            val box = f.item("subscribe")
+            val (placement, outset) = f.hitArea("subscribe", scale)
+            assertTrue("box is ${placement.size}", placement.size.width < 12f)
+            assertTrue("outset is $outset", outset.width > 3f)
+            val density = compose.density.density
+            // Inside the tap area, 1 dp short of its right side, outside the box.
+            val beside = Offset((placement.center.x + placement.size.width / 2 + outset.width - 1f) * density, placement.center.y * density)
+            compose.onNodeWithTag("page").performTouchInput { click(beside) }
+            f.expectValue(FormValueInputChecked(false), box)
+            assertEquals(0, f.stageTaps)
+            // Past the tap area, still well inside Compose's 48 dp touch target.
+            val past = Offset((placement.center.x + placement.size.width / 2 + outset.width + 4f) * density, placement.center.y * density)
+            compose.onNodeWithTag("page").performTouchInput { click(past) }
+            compose.pumpFor(200)
+            assertEquals(1, f.stageTaps)
+            assertEquals(FormValueInputChecked(false), f.value(box))
+        } finally {
+            f.destroy()
+        }
+    }
+
+    @Test
+    fun typingAndImeDoneCommitsText() {
+        val f = form()
+        try {
+            f.show()
+            val name = f.item("billing.name")
+            compose.onNodeWithContentDescription("Your full name").performClick()
+            compose.pumpFor(50)
+            val editor = compose.onNodeWithContentDescription("Your full name")
+            editor.assertIsFocused()
+            editor.performTextClearance()
+            editor.performTextInput("ACME")
+            assertEquals("ACME", f.model.draft(name))
+            editor.performImeAction()
+            f.expectValue(FormValueInputValue("ACME"), name)
+        } finally {
+            f.destroy()
+        }
+    }
+
+    /** Review Focus 1: with `passesTouches` the layer takes no tap; the stage under it does. */
+    @Test
+    fun passesTouchesLeavesTapsToTheStage() {
+        val f = form()
+        try {
+            f.show(passesTouches = true)
+            val box = f.item("subscribe")
+            // Only the stage can be clicked.
+            compose.onAllNodes(hasClickAction()).assertCountEquals(1)
+            compose.onNodeWithContentDescription("subscribe").performClick()
+            compose.pumpFor(200)
+            assertEquals(1, f.stageTaps)
+            assertEquals(FormValueInputChecked(true), f.value(box))
+        } finally {
+            f.destroy()
+        }
+    }
+
+    /** Review Focus 3: text typed and never committed is written when the layer goes away. */
+    @Test
+    fun leavingThePageCommitsTheDraft() {
+        val f = form()
+        try {
+            f.show()
+            val name = f.item("billing.name")
+            compose.onNodeWithContentDescription("Your full name").performClick()
+            compose.pumpFor(50)
+            val editor = compose.onNodeWithContentDescription("Your full name")
+            editor.performTextClearance()
+            editor.performTextInput("Grace")
+            assertEquals("Grace", f.model.draft(name))
+            f.shown = false
+            f.expectValue(FormValueInputValue("Grace"), name)
+            assertNull(f.model.draft(name))
+        } finally {
+            f.destroy()
+        }
+    }
+
+    @Test
+    fun aDropdownSelectsAnOption() {
+        val f = form()
+        try {
+            f.show()
+            val country = f.item("country")
+            compose.onNodeWithContentDescription("country").performClick()
+            compose.pumpFor(50)
+            compose.onNodeWithText("Germany").performClick()
+            f.expectValue(FormValueInputValue("DE"), country)
+        } finally {
+            f.destroy()
+        }
+    }
+
+    @Test
+    fun aListBoxWritesItsChoicesOnDone() {
+        val f = form()
+        try {
+            f.show()
+            val languages = f.item("languages")
+            compose.onNodeWithContentDescription("languages").performClick()
+            compose.pumpFor(50)
+            compose.onNodeWithText("Japanese").performClick()
+            compose.onNodeWithText("Done").performClick()
+            f.expectValue(FormValueInputSelectedValues(listOf("en", "fr", "ja")), languages)
+        } finally {
+            f.destroy()
+        }
+    }
+
+    /**
+     * When the form's cursor moves to another text box on the page, the
+     * layer commits the open editor's text and opens the new box's editor
+     * with the focus. The cursor moves on a widget event a mounted control
+     * reports, sent here as one would. A widget has its `annotationRef`,
+     * which the cursor names, with the annotation plugin.
+     */
+    @Test
+    fun theLayerFollowsTheFormsCursor() {
+        val f = form(annotation = true)
+        var observing: Job? = null
+        try {
+            observing = f.model.start()
+            f.show()
+            val name = f.item("billing.name")
+            val notes = f.item("notes")
+            compose.onNodeWithContentDescription("Your full name").performClick()
+            compose.pumpFor(50)
+            val editor = compose.onNodeWithContentDescription("Your full name")
+            editor.performTextClearance()
+            editor.performTextInput("Ada")
+            engine { f.form.notifyWidgetEvent(notes.fieldRef, checkNotNull(notes.annotationRef), FormWidgetEvent.FOCUS) }
+            compose.pumpUntil(message = { "cursor is ${f.model.focusedWidget.value}" }) { f.model.focusedWidget.value == notes.annotationRef }
+            f.expectValue(FormValueInputValue("Ada"), name)
+            compose.pumpFor(50)
+            compose.onNodeWithContentDescription("notes").assertIsFocused()
+        } finally {
+            observing?.cancel()
+            f.destroy()
+        }
+    }
+
+    @Test
+    fun eachBoxNamesItselfAndItsState() {
+        val f = form()
+        try {
+            f.show()
+            compose.onNodeWithContentDescription("subscribe")
+                .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Checkbox))
+                .assert(SemanticsMatcher.expectValue(SemanticsProperties.ToggleableState, ToggleableState.On))
+            compose.onNodeWithContentDescription("colour: Blue")
+                .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton))
+                .assert(SemanticsMatcher.expectValue(SemanticsProperties.ToggleableState, ToggleableState.On))
+            compose.onNodeWithContentDescription("Your full name")
+                .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Ada Lovelace"))
+            compose.onNodeWithContentDescription("country")
+                .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "France"))
+            compose.onNodeWithContentDescription("languages")
+                .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "English, French"))
+        } finally {
+            f.destroy()
+        }
+    }
+
+    // Drawing.
+
+    @Test
+    fun drawsTintInsideAYoursBox() {
+        val f = form(patch = FormFieldSettingsPatch(tint = 1.0, tintColor = "#00ff00", clearAnyoneTintColor = true))
+        try {
+            f.show()
+            val name = f.item("billing.name")
+            assertTrue(name.yours)
+            val image = compose.drawnImage("page")
+            val at = f.middle(name, image)
+            assertColor(Color(0xFF00FF00), image.getPixel(at.x.toInt(), at.y.toInt()))
+        } finally {
+            f.destroy()
+        }
+    }
+
+    @Test
+    fun drawsNothingInDesignMode() {
+        val f = form(annotation = true, patch = FormFieldSettingsPatch(tint = 1.0, tintColor = "#00ff00", clearAnyoneTintColor = true))
+        var observing: Job? = null
+        try {
+            engine { f.o.viewer.interaction(f.o.document).activateTool(ToolId.FORM_EDIT) }
+            observing = f.model.start()
+            compose.pumpUntil { f.model.mode.value == FormLayerMode.DESIGN }
+            f.show()
+            val image = compose.drawnImage("page")
+            for (y in 0 until image.height step 3) {
+                for (x in 0 until image.width step 3) assertColor(Color.White, image.getPixel(x, y))
+            }
+            compose.onAllNodes(hasContentDescription("subscribe")).assertCountEquals(0)
+        } finally {
+            observing?.cancel()
+            f.destroy()
+        }
+    }
+
+    /**
+     * Review Focus 2: a committed text stays drawn in its box until the page
+     * image is drawn again, which a new `revision` says.
+     */
+    @Test
+    fun editorStaysUntilRevisionMoves() {
+        val f = form()
+        try {
+            f.show()
+            val name = f.item("billing.name")
+            compose.onMain { f.model.commitText("WWWWWWWW", name) }
+            assertEquals("WWWWWWWW", f.model.committedText(name))
+            compose.pumpFor(50)
+            assertTrue(f.inkIn(name, compose.drawnImage("page")))
+            // The same revision again draws it still.
+            f.revision = 1
+            compose.pumpFor(50)
+            assertEquals("WWWWWWWW", f.model.committedText(name))
+            f.revision = 2
+            compose.pumpFor(50)
+            assertNull(f.model.committedText(name))
+            // The page stays loaded: the text went because the page was drawn
+            // again, not because the layer went away.
+            assertTrue(f.model.items(f.info.page).value.isNotEmpty())
+            assertFalse(f.inkIn(name, compose.drawnImage("page")))
+        } finally {
+            f.destroy()
+        }
+    }
+
+    private fun assertColor(expected: Color, actual: Int) {
+        val want = android.graphics.Color.argb(
+            (expected.alpha * 255).toInt(), (expected.red * 255).toInt(), (expected.green * 255).toInt(), (expected.blue * 255).toInt(),
+        )
+        for (shift in listOf(16, 8, 0)) {
+            val a = want ushr shift and 0xff
+            val b = actual ushr shift and 0xff
+            assertTrue("expected #%06x, drew #%06x".format(want and 0xffffff, actual and 0xffffff), abs(a - b) <= 3)
+        }
+    }
+}

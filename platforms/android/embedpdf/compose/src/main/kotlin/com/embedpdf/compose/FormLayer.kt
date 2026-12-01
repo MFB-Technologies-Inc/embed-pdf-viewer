@@ -1,0 +1,693 @@
+package com.embedpdf.compose
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.platform.ViewConfiguration
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import com.embedpdf.FormChoiceOption
+import com.embedpdf.FormFieldSettings
+import com.embedpdf.FormFillControlChoice
+import com.embedpdf.FormFillControlText
+import com.embedpdf.FormFillControlToggle
+import com.embedpdf.FormFillItem
+import com.embedpdf.FormLayerMode
+import com.embedpdf.FormPlaceholderAlign
+import com.embedpdf.PageInfo
+import com.embedpdf.StageVisiblePage
+import com.embedpdf.models.FormLayerModel
+import com.embedpdf.models.FormWidgetKey
+import com.embedpdf.models.geometry
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.DelicateCoroutinesApi
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
+import kotlin.math.sin
+import androidx.compose.ui.geometry.Rect as LocalRect
+import androidx.compose.ui.geometry.Size as LocalSize
+import com.embedpdf.Rect as PageRect
+
+/**
+ * The form fields of one page a stage shows: the viewer's highlighting over
+ * each widget, and a control that takes the user's input.
+ *
+ * The page image already paints every field; the layer draws each widget's
+ * chrome over it (its tint, its edge and its placeholder) and lays a control
+ * over the box that writes through [model]. A text field shows an editor
+ * once tapped, a [BasicTextField] that types into the model's draft, and
+ * commits its text on the keyboard's Next, on the Done action or when it
+ * loses focus. The committed text stays drawn in the box, opaque, until
+ * [revision] moves, which says the page image was drawn again with the new
+ * value. A checkbox, a radio, a button and a signature or image box press
+ * on a tap; a dropdown opens a menu of its options and a list box a dialog.
+ * A disabled box takes a tap as a press and opens no editor, menu or dialog.
+ * Each box takes a tap over at least 48 dp each way, short of its
+ * neighbours, and only there: Compose's own touch target expansion is off
+ * inside the layer, so two boxes never compete for a tap.
+ *
+ * While the model's mode is `SHOW` the layer draws its chrome and takes no
+ * touches; in `DESIGN` it draws nothing, since the annotation layer draws
+ * the widgets then. With [passesTouches] it takes no touches in any mode and
+ * has no pointer input at all, so a gesture under it gets them.
+ *
+ * The layer fills its frame and maps the whole frame onto the page as the
+ * stage shows it, so size it to the page and place it over the page's
+ * image. It loads the page's widgets while it shows, and unloads them when
+ * it leaves the composition or moves to another page, which commits any
+ * text typed into them. It does not run [model]: run
+ * [FormLayerModel.start] once for the document, so the layer follows the
+ * form's mode, settings and cursor.
+ *
+ * @param model the document's form layer.
+ * @param visiblePage the page as the stage reports it.
+ * @param info the same page's [PageInfo], for its unrotated size.
+ * @param revision the page image's revision; a change says the image now
+ *   shows every value committed on the page.
+ * @param passesTouches whether every touch passes through to what is under
+ *   the layer.
+ */
+@Composable
+public fun FormLayer(
+    model: FormLayerModel,
+    visiblePage: StageVisiblePage,
+    info: PageInfo,
+    revision: Long,
+    passesTouches: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val page = visiblePage.page
+    val mode by model.mode.collectAsState()
+    val settings by model.settings.collectAsState()
+    val loaded by model.items(page).collectAsState()
+    val drafts by model.drafts.collectAsState()
+    val committed by model.committedTexts.collectAsState()
+    val focusedWidget by model.focusedWidget.collectAsState()
+    val scope = rememberCoroutineScope()
+    val focusManager = LocalFocusManager.current
+    val takesInput = mode == FormLayerMode.FILL && !passesTouches
+    // The text box whose editor shows, and the list box whose dialog shows.
+    var editing by remember(model, page) { mutableStateOf<FormWidgetKey?>(null) }
+    var listing by remember(model, page) { mutableStateOf<FormWidgetKey?>(null) }
+
+    LaunchedEffect(model, page) { model.load(page) }
+    // The model holds every draft, so unloading the page commits the text of
+    // an editor that is still open.
+    DisposableEffect(model, page) { onDispose { model.unload(page) } }
+    val drawnRevision = remember(model, page) { longArrayOf(revision) }
+    SideEffect {
+        if (drawnRevision[0] != revision) {
+            drawnRevision[0] = revision
+            model.pageRendered(page)
+        }
+    }
+
+    /** Writes the draft of the text box [key], if it has one. */
+    @OptIn(DelicateCoroutinesApi::class)
+    fun commit(key: FormWidgetKey) {
+        // Not cancelled with the layer: the text was typed before it went
+        // away. The commit clears the draft before it writes, so a second
+        // commit of the same box, from Next and the lost focus, finds none.
+        scope.launch(start = CoroutineStart.ATOMIC) {
+            withContext(NonCancellable) {
+                val item = model.items(page).value.firstOrNull { FormWidgetKey(it) == key } ?: return@withContext
+                val text = model.draft(item) ?: return@withContext
+                model.commitText(text, item)
+            }
+        }
+    }
+
+    // Opens the editor of the text box the form put the cursor in, when it
+    // is on this page, and closes this page's editor otherwise. Only a change
+    // of the cursor counts, not the cursor the layer finds when it appears.
+    val followed = remember(model, page) { arrayOf(focusedWidget) }
+    LaunchedEffect(focusedWidget) {
+        val widget = focusedWidget
+        if (widget == followed[0]) return@LaunchedEffect
+        followed[0] = widget
+        val item = widget?.let { w -> model.items(page).value.firstOrNull { it.annotationRef == w } }
+        val next = item?.takeIf { it.control is FormFillControlText && !it.disabled && takesInput }?.let(::FormWidgetKey)
+        val old = editing
+        if (old != null && old != next) commit(old)
+        editing = next
+    }
+
+    val items = if (mode == FormLayerMode.DESIGN) emptyList() else loaded
+    val textColor = cssColor(settings.color) ?: Color.Black
+    val viewConfiguration = LocalViewConfiguration.current
+    val noTouchExpansion = remember(viewConfiguration) { NoTouchTargetExpansion(viewConfiguration) }
+    BoxWithConstraints(modifier) {
+        val density = LocalDensity.current.density
+        val frame = LocalSize(
+            if (constraints.hasBoundedWidth) constraints.maxWidth / density else 0f,
+            if (constraints.hasBoundedHeight) constraints.maxHeight / density else 0f,
+        )
+        val placements = remember(items, visiblePage, info, frame) { items.map { formBoxPlacement(it, visiblePage, info, frame) } }
+        val outsets = remember(placements) { formHitOutsets(placements) }
+        CompositionLocalProvider(LocalViewConfiguration provides noTouchExpansion) {
+            items.forEachIndexed { index, item ->
+                val widget = FormWidgetKey(item)
+                key(widget) {
+                    FormBox(
+                        item = item,
+                        placement = placements[index],
+                        outset = outsets[index],
+                        chrome = formBoxChrome(item, settings, placements[index]),
+                        shown = if (item.control is FormFillControlText) drafts[widget] ?: committed[widget] else null,
+                        textColor = textColor,
+                        takesInput = takesInput,
+                        editing = takesInput && editing == widget,
+                        listing = takesInput && listing == widget,
+                        actions = BoxActions(
+                            press = {
+                                focusManager.clearFocus()
+                                scope.launch { model.press(item) }
+                            },
+                            edit = {
+                                editing = widget
+                                // The tap runs the widget's action too, as on the web.
+                                scope.launch {
+                                    model.focus(item)
+                                    model.press(item)
+                                }
+                            },
+                            openList = {
+                                focusManager.clearFocus()
+                                listing = widget
+                                scope.launch { model.press(item) }
+                            },
+                            closeList = { if (listing == widget) listing = null },
+                            select = { values -> scope.launch { model.select(values, item) } },
+                            draft = { text -> model.setDraft(text, item) },
+                            draftNow = { model.draft(item) },
+                            blurred = {
+                                commit(widget)
+                                if (editing == widget) editing = null
+                            },
+                            next = { backward ->
+                                commit(widget)
+                                scope.launch { model.focusNext(backward) }
+                            },
+                            done = { focusManager.clearFocus() },
+                        ),
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** What a box's controls do, bound to its item by the layer. */
+private class BoxActions(
+    /** A tap on a box that presses: a toggle, a button, a signature or image box, a disabled box. */
+    val press: () -> Unit,
+    /** A tap on a text box: opens its editor. */
+    val edit: () -> Unit,
+    val openList: () -> Unit,
+    val closeList: () -> Unit,
+    val select: (List<String>) -> Unit,
+    val draft: (String) -> Unit,
+    /** The box's draft as the model holds it now. */
+    val draftNow: () -> String?,
+    /** The editor lost the focus. */
+    val blurred: () -> Unit,
+    /** Moves the cursor on, or back when `true`. */
+    val next: (Boolean) -> Unit,
+    val done: () -> Unit,
+)
+
+/** One widget's box: its chrome, and its control while the fields take input. */
+@Composable
+private fun FormBox(
+    item: FormFillItem,
+    placement: FormBoxPlacement,
+    outset: LocalSize,
+    chrome: FormFieldChrome,
+    /** The text a text box holds that the page image may not show yet: its draft, else the text it committed. */
+    shown: String?,
+    textColor: Color,
+    takesInput: Boolean,
+    editing: Boolean,
+    listing: Boolean,
+    actions: BoxActions,
+) {
+    val control = item.control
+    val text = control as? FormFillControlText
+    val multiline = text?.multiline == true
+    val padding = 2 * placement.scale
+    val fontSize = with(LocalDensity.current) { chrome.placeholderSize.dp.toSp() }
+    val style = TextStyle(color = textColor, fontSize = fontSize)
+    var menu by remember { mutableStateOf(false) }
+
+    val described = Modifier.semantics {
+        contentDescription = item.label
+        when (control) {
+            is FormFillControlToggle -> {
+                role = if (control.radio) Role.RadioButton else Role.Checkbox
+                toggleableState = ToggleableState(control.checked)
+            }
+            is FormFillControlText -> stateDescription = if (control.password) "" else shown ?: control.value
+            is FormFillControlChoice -> stateDescription = chosenLabels(control.options, control.selected)
+            else -> role = Role.Button
+        }
+    }
+    val tapped = when {
+        !takesInput || editing -> Modifier
+        item.disabled -> Modifier.clickable(interactionSource = null, indication = null, onClick = actions.press)
+        control is FormFillControlText -> Modifier.clickable(interactionSource = null, indication = null, onClick = actions.edit)
+        control is FormFillControlChoice && control.list -> Modifier.clickable(interactionSource = null, indication = null, onClick = actions.openList)
+        control is FormFillControlChoice -> Modifier.clickable(interactionSource = null, indication = null) {
+            actions.press()
+            menu = true
+        }
+        else -> Modifier.clickable(interactionSource = null, indication = null, onClick = actions.press)
+    }
+
+    Box(
+        Modifier
+            .placedAt(placement, outset)
+            .graphicsLayer { rotationZ = placement.angle.toFloat() }
+            .then(if (editing) Modifier else described)
+            .then(tapped),
+    ) {
+        Box(
+            Modifier
+                .offset(outset.width.dp, outset.height.dp)
+                .size(placement.size.width.dp, placement.size.height.dp)
+                .chrome(chrome, showsPlaceholder = shown == null && !editing, multiline = multiline, padding = padding),
+        ) {
+            when {
+                editing && text != null -> TextEditor(item, text, shown, style, padding, actions)
+                shown != null -> TextBox(shown, password = text?.password == true, multiline = multiline, style = style, padding = padding)
+            }
+            if (control is FormFillControlChoice && !control.list) {
+                DropdownMenu(expanded = menu && takesInput, onDismissRequest = { menu = false }) {
+                    for (option in control.options) {
+                        val chosen = option.value in control.selected
+                        DropdownMenuItem(
+                            text = { Text(option.label) },
+                            trailingIcon = if (chosen) ({ Text("✓") }) else null,
+                            modifier = Modifier.semantics { selected = chosen },
+                            onClick = {
+                                menu = false
+                                actions.select(listOf(option.value))
+                            },
+                        )
+                    }
+                }
+            }
+            if (listing && control is FormFillControlChoice) {
+                ChoiceList(control, done = { values ->
+                    actions.closeList()
+                    actions.select(values)
+                }, cancel = actions.closeList)
+            }
+        }
+    }
+}
+
+/** A text box's editor, framed to the box, opaque white, typing into the model's draft. */
+@Composable
+private fun TextEditor(
+    item: FormFillItem,
+    control: FormFillControlText,
+    shown: String?,
+    style: TextStyle,
+    padding: Float,
+    actions: BoxActions,
+) {
+    val requester = remember { FocusRequester() }
+    // The model holds the text. This holds the cursor, and its change
+    // recomposes the editor so it reads the draft the keystroke just set.
+    var field by remember {
+        val initial = shown ?: control.value
+        mutableStateOf(TextFieldValue(initial, TextRange(initial.length)))
+    }
+    val value = field.copy(text = actions.draftNow() ?: shown ?: control.value)
+    var focused by remember { mutableStateOf(false) }
+    val previous = stringResource(R.string.embedpdf_form_previous)
+    val next = stringResource(R.string.embedpdf_form_next)
+    val done = stringResource(R.string.embedpdf_form_done)
+    BasicTextField(
+        value = value,
+        onValueChange = { typed ->
+            val limit = control.maxLength?.toInt()
+            val clamped = if (limit != null && typed.text.length > limit) typed.copy(text = typed.text.take(limit)) else typed
+            if (clamped.text != value.text) actions.draft(clamped.text)
+            field = clamped
+        },
+        textStyle = style,
+        singleLine = !control.multiline,
+        visualTransformation = if (control.password) PasswordVisualTransformation() else VisualTransformation.None,
+        keyboardOptions = KeyboardOptions(
+            keyboardType = if (control.password) KeyboardType.Password else KeyboardType.Text,
+            imeAction = if (control.multiline) ImeAction.Default else ImeAction.Next,
+        ),
+        keyboardActions = KeyboardActions(
+            onNext = { actions.next(false) },
+            onPrevious = { actions.next(true) },
+            onDone = { actions.done() },
+        ),
+        cursorBrush = SolidColor(style.color),
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.White)
+            .focusRequester(requester)
+            .onFocusChanged { state ->
+                if (focused && !state.isFocused) actions.blurred()
+                focused = state.isFocused
+            }
+            .semantics {
+                contentDescription = item.label
+                customActions = listOf(
+                    CustomAccessibilityAction(previous) { actions.next(true); true },
+                    CustomAccessibilityAction(next) { actions.next(false); true },
+                    CustomAccessibilityAction(done) { actions.done(); true },
+                )
+            },
+        decorationBox = { inner ->
+            Box(
+                Modifier.fillMaxSize().padding(horizontal = padding.dp, vertical = if (control.multiline) padding.dp else 0.dp),
+                contentAlignment = if (control.multiline) Alignment.TopStart else Alignment.CenterStart,
+            ) { inner() }
+        },
+    )
+    // Once the editor is in the composition, so the focus finds it.
+    LaunchedEffect(Unit) { requester.requestFocus() }
+}
+
+/** [text] as the box shows it until the page image does: opaque, read-only. */
+@Composable
+private fun TextBox(text: String, password: Boolean, multiline: Boolean, style: TextStyle, padding: Float) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Color.White)
+            .clipToBounds()
+            .padding(horizontal = padding.dp, vertical = if (multiline) padding.dp else 0.dp),
+        contentAlignment = if (multiline) Alignment.TopStart else Alignment.CenterStart,
+    ) {
+        BasicText(
+            if (password) "•".repeat(text.length) else text,
+            style = style,
+            maxLines = if (multiline) Int.MAX_VALUE else 1,
+            softWrap = multiline,
+            overflow = TextOverflow.Clip,
+        )
+    }
+}
+
+/** A list box's options in a dialog, one chosen at a time or several, written on Done. */
+@Composable
+private fun ChoiceList(control: FormFillControlChoice, done: (List<String>) -> Unit, cancel: () -> Unit) {
+    var chosen by remember { mutableStateOf(control.selected.toSet()) }
+    Dialog(onDismissRequest = cancel) {
+        Surface(shape = MaterialTheme.shapes.large, tonalElevation = 6.dp) {
+            Column(Modifier.widthIn(min = 220.dp).padding(vertical = 8.dp)) {
+                Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+                    for (option in control.options) {
+                        val on = option.value in chosen
+                        val pick = {
+                            chosen = when {
+                                !control.multi -> setOf(option.value)
+                                on -> chosen - option.value
+                                else -> chosen + option.value
+                            }
+                        }
+                        val row = if (control.multi) {
+                            Modifier.toggleable(value = on, role = Role.Checkbox, onValueChange = { pick() })
+                        } else {
+                            Modifier.selectable(selected = on, role = Role.RadioButton, onClick = pick)
+                        }
+                        Row(
+                            row.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            if (control.multi) Checkbox(checked = on, onCheckedChange = null) else RadioButton(selected = on, onClick = null)
+                            Text(option.label)
+                        }
+                    }
+                }
+                Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.End) {
+                    TextButton(onClick = cancel) { Text(stringResource(R.string.embedpdf_cancel)) }
+                    TextButton(onClick = { done(control.options.map { it.value }.filter { it in chosen }) }) {
+                        Text(stringResource(R.string.embedpdf_form_done))
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Draws [chrome] behind the box: its fill, its edge inside it, and its
+ * placeholder while [showsPlaceholder].
+ */
+@Composable
+private fun Modifier.chrome(chrome: FormFieldChrome, showsPlaceholder: Boolean, multiline: Boolean, padding: Float): Modifier {
+    val measurer = rememberTextMeasurer()
+    val fontSize = with(LocalDensity.current) { chrome.placeholderSize.dp.toSp() }
+    return drawWithCache {
+        val words = chrome.placeholder?.takeIf { showsPlaceholder }
+        val inset = padding * density
+        val insetY = if (multiline) inset else 0f
+        val innerWidth = max(0f, size.width - 2 * inset)
+        val layout = words?.let {
+            measurer.measure(
+                it,
+                TextStyle(color = chrome.placeholderColor ?: Color.Gray, fontSize = fontSize),
+                maxLines = if (multiline) Int.MAX_VALUE else 1,
+                softWrap = multiline,
+                overflow = TextOverflow.Clip,
+                constraints = Constraints(maxWidth = innerWidth.roundToInt()),
+            )
+        }
+        onDrawBehind {
+            chrome.fill?.let { drawRect(it) }
+            val edge = chrome.edge
+            if (edge != null && chrome.edgeWidth > 0) {
+                val width = chrome.edgeWidth * density
+                drawRect(edge, Offset(width / 2, width / 2), LocalSize(size.width - width, size.height - width), style = Stroke(width))
+            }
+            if (layout != null) {
+                val textWidth = layout.size.width.toFloat()
+                val x = when (chrome.placeholderAlign) {
+                    FormPlaceholderAlign.LEFT -> inset
+                    FormPlaceholderAlign.CENTER -> inset + (innerWidth - textWidth) / 2
+                    FormPlaceholderAlign.RIGHT -> size.width - inset - textWidth
+                }
+                val y = if (multiline) insetY else (size.height - layout.size.height) / 2
+                clipRect { drawText(layout, topLeft = Offset(x, y)) }
+            }
+        }
+    }
+}
+
+/**
+ * Places the box's tap area, [placement]'s unturned box grown by [outset]
+ * on each side, centred on the box's middle in the layer.
+ */
+private fun Modifier.placedAt(placement: FormBoxPlacement, outset: LocalSize): Modifier = layout { measurable, _ ->
+    val width = ((placement.size.width + 2 * outset.width) * density).roundToInt().coerceAtLeast(0)
+    val height = ((placement.size.height + 2 * outset.height) * density).roundToInt().coerceAtLeast(0)
+    val placeable = measurable.measure(Constraints.fixed(width, height))
+    layout(width, height) {
+        placeable.place(
+            (placement.center.x * density - width / 2f).roundToInt(),
+            (placement.center.y * density - height / 2f).roundToInt(),
+        )
+    }
+}
+
+/** The labels of a choice box's chosen values; a value no option names, which an editable dropdown can hold, reads as itself. */
+private fun chosenLabels(options: List<FormChoiceOption>, selected: List<String>): String =
+    selected.joinToString(", ") { value -> options.firstOrNull { it.value == value }?.label ?: value }
+
+/**
+ * [base] with no minimum touch target: inside the layer each box's tap
+ * area is its own ([formHitOutsets]), and Compose's expansion of a small
+ * pointer target would reach past it, over a neighbour's area or the stage.
+ */
+private class NoTouchTargetExpansion(private val base: ViewConfiguration) : ViewConfiguration by base {
+    override val minimumTouchTargetSize: DpSize get() = DpSize.Zero
+}
+
+/**
+ * Where a widget's box sits in the layer, in dp.
+ *
+ * @property angle the box's clockwise turn in degrees: the widget's own and the page's.
+ * @property center the middle of the box, from the layer's top left.
+ * @property scale dp per page point.
+ * @property size the box before its turn: the widget's `frame` in dp.
+ */
+internal data class FormBoxPlacement(
+    val angle: Double,
+    val center: Offset,
+    val scale: Float,
+    val size: LocalSize,
+) {
+    /** The layer's upright rectangle around the turned box. */
+    val uprightBounds: LocalRect
+        get() {
+            val (across, along) = turn
+            val width = size.width * across + size.height * along
+            val height = size.width * along + size.height * across
+            return LocalRect(center.x - width / 2, center.y - height / 2, center.x + width / 2, center.y + height / 2)
+        }
+
+    /** How far the upright rectangle grows per dp the unturned box grows on every side: 1 at a quarter turn, up to √2 at an eighth. */
+    val growth: Float get() = turn.first + turn.second
+
+    /** The magnitudes of the turn's cosine and sine. */
+    private val turn: Pair<Float, Float>
+        get() {
+            val radians = Math.toRadians(angle)
+            return abs(cos(radians)).toFloat() to abs(sin(radians)).toFloat()
+        }
+}
+
+/**
+ * The smallest tap area a box gets, in dp: the 48 dp minimum of Android's
+ * accessibility guidance. On iOS a 13-point checkbox at the scale a phone
+ * fits the page to never got a tap at its centre.
+ */
+internal const val FORM_MINIMUM_HIT_SIZE: Float = 48f
+
+/**
+ * How far each box's tap area reaches past its unturned sides, `width` past
+ * the left and right and `height` past the top and bottom, so the area is at
+ * least [minimum] each way. A box never reaches more than half the gap to its
+ * nearest neighbour, so two tap areas never overlap: two radios 6 dp apart
+ * reach 3 dp each.
+ *
+ * Performance: every pair of boxes is measured, each time the page's widgets
+ * or the layer's size change; a page with hundreds of widgets would want a
+ * grid instead.
+ */
+internal fun formHitOutsets(placements: List<FormBoxPlacement>, minimum: Float = FORM_MINIMUM_HIT_SIZE): List<LocalSize> {
+    val bounds = placements.map { it.uprightBounds }
+    return placements.mapIndexed { index, placement ->
+        var room = Float.POSITIVE_INFINITY
+        for (other in bounds.indices) {
+            if (other == index) continue
+            // The gap along the axis that separates the two; zero when they
+            // touch or overlap.
+            val dx = max(bounds[other].left - bounds[index].right, bounds[index].left - bounds[other].right)
+            val dy = max(bounds[other].top - bounds[index].bottom, bounds[index].top - bounds[other].bottom)
+            room = min(room, max(0f, max(dx, dy)) / 2 / placement.growth)
+        }
+        LocalSize(
+            min(room, max(0f, (minimum - placement.size.width) / 2)),
+            min(room, max(0f, (minimum - placement.size.height) / 2)),
+        )
+    }
+}
+
+/** [item]'s chrome at [placement], capped by the unturned box's height. */
+internal fun formBoxChrome(item: FormFillItem, settings: FormFieldSettings, placement: FormBoxPlacement): FormFieldChrome =
+    formFieldChromeOf(item, settings, boxHeight = placement.size.height, viewScale = placement.scale)
+
+/**
+ * Where [item]'s box sits on [visiblePage], shown in a layer of [frame] dp.
+ * The control is laid out in the widget's unturned `frame` and turned about
+ * the middle of its `bounds` by its rotation and the page's, so text runs
+ * along the field as the page paints it.
+ */
+internal fun formBoxPlacement(item: FormFillItem, visiblePage: StageVisiblePage, info: PageInfo, frame: LocalSize): FormBoxPlacement {
+    val geometry = visiblePage.geometry(info)
+    // A unit square is one scale wide and tall at any quarter turn.
+    val scale = localRect(PageRect(0.0, 0.0, 1.0, 1.0), frame, geometry).width
+    val bounds = localRect(item.bounds, frame, geometry)
+    return FormBoxPlacement(
+        angle = (item.rotation + visiblePage.transform.rotation) % 360,
+        center = bounds.center,
+        scale = scale,
+        size = LocalSize((item.frame.width * scale).toFloat(), (item.frame.height * scale).toFloat()),
+    )
+}
