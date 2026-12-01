@@ -5,7 +5,8 @@
  *   pnpm --filter @embedpdf/tooling-engine-conformance run changes
  *   pnpm --filter @embedpdf/tooling-engine-conformance run changes:check
  *
- * `crates/epdf-engine/tests/change_ops.rs` replays it.
+ * `crates/epdf-engine/tests/change_ops.rs` replays it, and
+ * `crates/epdf-engine/tests/signing_flow.rs` replays `signing-flow.json`.
  *
  * | File | Upstream |
  * |---|---|
@@ -27,6 +28,7 @@
  * | `image-fields.json` | a push button's `takesImage`: reads, writes, refusals, rights, new places, undo, `expect`, copies (#1177) |
  * | `form-repeat.json` | `runFormRepeatConformance.ts` as the worker saw it, a session per document each test opens (#1190) |
  * | `form-prediction.json` | every test of `runFormPredictionConformance.ts` as the worker saw it, one fresh document each (#1177) |
+ * | `signing-flow.json` | `runSigningFlowConformance.ts` as the worker saw it, one engine and every document it opens (#1187) |
  *
  * # What is recorded
  *
@@ -108,6 +110,12 @@ import {
   REPEAT_PAGES_PDF,
   runFormRepeatConformance,
 } from '../../../packages/engine/core/src/conformance/runFormRepeatConformance';
+import {
+  runSigningFlowConformance,
+  type SigningFlowConformanceOptions,
+} from '../../../packages/engine/core/src/conformance/runSigningFlowConformance';
+import type { FormField } from '../../../packages/engine/core/src/forms/field';
+import { fieldHoldsValue, fieldValueFactsOf } from '../../../packages/engine/core/src/forms/holdsValue';
 import type { ConformanceTestRunner } from '../../../packages/engine/core/src/conformance/runMetadataConformance';
 import type { Engine } from '../../../packages/engine/core/src/engine/Engine';
 import { isDeepStrictEqual } from 'node:util';
@@ -640,6 +648,9 @@ interface Exchange {
   uuids?: number;
 }
 
+/** The `docId` each recorded request named, before {@link plain} masked it. */
+const docIdOf = new WeakMap<Exchange, unknown>();
+
 function recordingEngine(): { engine: LocalEngine; take: () => Exchange[] } {
   let exchanges: Exchange[] = [];
   const byJob = new Map<unknown, Exchange>();
@@ -656,6 +667,7 @@ function recordingEngine(): { engine: LocalEngine; take: () => Exchange[] } {
     send(pack) {
       const request = pack.payload as WorkerRequest & { jobId?: unknown };
       const exchange: Exchange = { request: plain(request) };
+      docIdOf.set(exchange, (request as { docId?: unknown }).docId);
       takeUuids();
       exchanges.push(exchange);
       byJob.set(request.jobId, exchange);
@@ -2589,21 +2601,20 @@ function withSavedFacts(exchange: Exchange): Exchange {
 const CLOSE_KINDS = new Set(['close', 'document.close']);
 
 /**
- * `runFormRepeatConformance.ts`: every test run against the recording
- * engine, its own `expect`s checked here, and recorded as the worker saw it.
- * A test that opens several documents gives a case for each, named with its
- * place (`-1`, `-2`), its fixture carried as the case's `fixtureHex`. Each
- * exchange is a step of its own, so a change's step carries the events it
- * published (`changeEvents`), and a save answers what the runner reads of
- * the file ({@link savedFactsOf}). Op ids the client made up are fixed as in
- * `form-prediction.json`.
+ * A runner that collects a suite's tests and its `beforeAll` and `afterAll`
+ * to run here, with an `expect` of its own (`toBe`, `toEqual`,
+ * `toMatchObject`, `toHaveLength`, `toContain`, `rejects.toMatchObject`) that
+ * fails with `what` and the message.
  */
-async function recordFormRepeat(): Promise<unknown[]> {
+function collectingRunner(what: string): {
+  runner: ConformanceTestRunner;
+  tests: { name: string; body: () => void | Promise<void> }[];
+  hooks: { before?: () => void | Promise<void>; after?: () => void | Promise<void> };
+} {
   const tests: { name: string; body: () => void | Promise<void> }[] = [];
-  let before: (() => void | Promise<void>) | undefined;
-  let after: (() => void | Promise<void>) | undefined;
+  const hooks: { before?: () => void | Promise<void>; after?: () => void | Promise<void> } = {};
   const fail = (message: string) => {
-    throw new Error(`form repeat: ${message}`);
+    throw new Error(`${what}: ${message}`);
   };
   const json = (value: unknown) => JSON.parse(JSON.stringify(value ?? null)) as unknown;
   const show = (value: unknown) => JSON.stringify(value);
@@ -2643,10 +2654,25 @@ async function recordFormRepeat(): Promise<unknown[]> {
   const runner: ConformanceTestRunner = {
     describe: (_name, body) => body(),
     test: (name, body) => void tests.push({ name, body }),
-    beforeAll: (body) => void (before = body),
-    afterAll: (body) => void (after = body),
+    beforeAll: (body) => void (hooks.before = body),
+    afterAll: (body) => void (hooks.after = body),
     expect: matchers as unknown as ConformanceTestRunner['expect'],
   };
+  return { runner, tests, hooks };
+}
+
+/**
+ * `runFormRepeatConformance.ts`: every test run against the recording
+ * engine, its own `expect`s checked here, and recorded as the worker saw it.
+ * A test that opens several documents gives a case for each, named with its
+ * place (`-1`, `-2`), its fixture carried as the case's `fixtureHex`. Each
+ * exchange is a step of its own, so a change's step carries the events it
+ * published (`changeEvents`), and a save answers what the runner reads of
+ * the file ({@link savedFactsOf}). Op ids the client made up are fixed as in
+ * `form-prediction.json`.
+ */
+async function recordFormRepeat(): Promise<unknown[]> {
+  const { runner, tests, hooks } = collectingRunner('form repeat');
   let take: () => Exchange[] = () => [];
   const sessions: { fixture: Uint8Array; exchanges: Exchange[] }[] = [];
   const flush = () => {
@@ -2673,7 +2699,7 @@ async function recordFormRepeat(): Promise<unknown[]> {
   const cases: unknown[] = [];
   const names = new Set<string>();
   for (const test of tests) {
-    await before!();
+    await hooks.before!();
     take();
     sessions.length = 0;
     try {
@@ -2703,7 +2729,7 @@ async function recordFormRepeat(): Promise<unknown[]> {
       });
       cases.push({ name, covers: test.name, fixtureHex: hex(session.fixture), steps });
     }
-    await after!();
+    await hooks.after!();
   }
   return cases;
 }
@@ -2713,6 +2739,229 @@ const FORM_REPEAT_GROUP: Group = {
   file: 'form-repeat.json',
   kind: 'forms.repeat',
   fixture: { name: 'REPEAT_PAGES_PDF', bytes: REPEAT_PAGES_PDF },
+  cases: [],
+};
+
+// --- Signing flow (#1187) ---------------------------------------------------
+
+/** The names of the fields a forms read answers, each with whether it holds a value ({@link fieldHoldsValue}). */
+function holdsValueOf(answer: unknown): Record<string, boolean> | undefined {
+  const resolve = (answer as { resolve?: Record<string, unknown> } | undefined)?.resolve;
+  if (!resolve) return undefined;
+  const fields = Array.isArray(resolve.fields)
+    ? resolve.fields
+    : resolve.field && typeof resolve.field === 'object'
+      ? [resolve.field]
+      : undefined;
+  if (!fields) return undefined;
+  return Object.fromEntries(
+    (fields as FormField[]).map((each) => [each.name, fieldHoldsValue(fieldValueFactsOf(each))]),
+  );
+}
+
+/**
+ * `runSigningFlowConformance.ts`, recorded: every test run against the
+ * recording engine with its own `expect`s checked, and the contract its
+ * `beforeAll` builds as the first case. All of it is one engine with
+ * several documents open, so each step names its document (`doc`), and a
+ * step that opens one (`open`) carries the request the engine sent, its
+ * scope and identity among it.
+ *
+ * A signed file is new bytes every run (the signing time, the digest, the
+ * file's `/ID`), and the suite opens what an earlier step answered. So
+ * bytes an answer carries are recorded as a name (`{ "$bytes": "b3" }`),
+ * and an open of those bytes names them; the Rust runner opens what its own
+ * engine answered under that name. Bytes no answer carried (the suite's
+ * blank page) are the open's `$hex`. For the same reason a file version's
+ * SHA-256 is a name (`"<sha:2>"`), and so is a signing's id, which the
+ * engine makes up (`"pred-op-2"`, as `withFixedOpIds` names it): the Rust
+ * runner takes the value its engine answered where the name first appears,
+ * holds every later answer to it, and sends it where a request names it.
+ * An analysis is recorded without its steps' object by object `changes`
+ * ({@link withoutObjectChanges}).
+ *
+ * A form's appearance is recorded as what the suite reads of its pixels:
+ * its size, the largest alpha, and the earlier raster of the same widget it
+ * is pixel for pixel (`same`, numbered in the case's order), not the
+ * pixels, which two builds of the rasterizer may draw a bit apart
+ * (`crates/epdf-engine/tests/annotation_appearance.rs`). A forms read
+ * records, by field, what `fieldHoldsValue(fieldValueFactsOf(field))` says
+ * of the field as it was read (`holdsValue`).
+ */
+/**
+ * An analysis without each step's object by object `changes`: those quote
+ * the objects themselves, a widget's made-up `/NM`, the signing's `/M` and
+ * the file's `/ID` among them, which are new every run. The verdicts and
+ * findings stay.
+ */
+function withoutObjectChanges(answer: unknown): unknown {
+  const analysis = (answer as { resolve?: { analysis?: { steps?: unknown[] } } } | undefined)?.resolve?.analysis;
+  if (!analysis?.steps) return answer;
+  const steps = analysis.steps.map((step) => {
+    const { changes: _changes, ...rest } = step as Record<string, unknown>;
+    return rest;
+  });
+  const resolve = (answer as { resolve: Record<string, unknown> }).resolve;
+  return { ...(answer as object), resolve: { ...resolve, analysis: { ...analysis, steps } } };
+}
+
+/** A SHA-256 as hex: a file version the engine answers, new every run when the file is. */
+const SHA256_HEX = /^[0-9a-f]{64}$/;
+
+async function recordSigningFlow(): Promise<unknown[]> {
+  const { runner, tests, hooks } = collectingRunner('signing flow');
+  let take: () => Exchange[] = () => [];
+  /** Bytes an answer carried, by hex, under the name the vector gives them. */
+  const named = new Map<string, string>();
+  /** Each recorded document by the `docId` the engine gave it. */
+  const docs = new Map<unknown, string>();
+  let steps: unknown[] = [];
+  let rasters: { key: string; hex: string }[] = [];
+  let opened = 0;
+
+  const docOf = (exchange: Exchange) => {
+    const id = docIdOf.get(exchange);
+    const doc = docs.get(id);
+    if (doc === undefined) throw new Error(`signing flow: a request for a document never opened (${String(id)})`);
+    return doc;
+  };
+
+  /** `answer` with each appearance's pixels as what the suite reads of them, and its bytes named. */
+  const recordedAnswer = (answer: unknown): unknown => {
+    const walk = (value: unknown): unknown => {
+      if (Array.isArray(value)) return value.map(walk);
+      if (value === null || typeof value !== 'object') return value;
+      const record = value as Record<string, unknown>;
+      const raster = record.raster as
+        | { width: number; height: number; stride: number; data?: { $hex?: string } }
+        | undefined;
+      if (raster?.data?.$hex !== undefined) {
+        const bytes = Buffer.from(raster.data.$hex, 'hex');
+        const rows: Buffer[] = [];
+        for (let y = 0; y < raster.height; y++) {
+          rows.push(bytes.subarray(y * raster.stride, y * raster.stride + raster.width * 4));
+        }
+        const pixels = Buffer.concat(rows);
+        let maxAlpha = 0;
+        for (let at = 3; at < pixels.length; at += 4) maxAlpha = Math.max(maxAlpha, pixels[at]!);
+        const key = JSON.stringify([record.ref, record.mode]);
+        const hex = pixels.toString('hex');
+        const same = rasters.findIndex((each) => each.key === key && each.hex === hex);
+        rasters.push({ key, hex });
+        const { data: _data, stride: _stride, ...rest } = raster;
+        return {
+          ...Object.fromEntries(Object.entries(record).map(([k, v]) => [k, k === 'raster' ? undefined : walk(v)])),
+          raster: { ...rest, $raster: { maxAlpha, same: same < 0 ? null : same } },
+        };
+      }
+      if (Object.keys(record).length === 1 && typeof record.$hex === 'string') {
+        let name = named.get(record.$hex);
+        if (name === undefined) {
+          name = `b${named.size + 1}`;
+          named.set(record.$hex, name);
+        }
+        return { $bytes: name };
+      }
+      return Object.fromEntries(Object.entries(record).map(([key, entry]) => [key, walk(entry)]));
+    };
+    return walk(answer);
+  };
+
+  const flush = () => {
+    for (const exchange of take()) {
+      const kind = (exchange.request as { kind?: unknown }).kind;
+      const answer = recordedAnswer(kind === 'signatures.analyze' ? withoutObjectChanges(exchange.answer) : exchange.answer);
+      const result = (answer as { resolve?: { result?: { items?: unknown } } } | undefined)?.resolve?.result;
+      const events =
+        kind === 'document.apply' && result?.items
+          ? { events: plain(changeEvents(result as unknown as ChangeResult)) }
+          : {};
+      const holds = holdsValueOf(exchange.answer);
+      steps.push({
+        doc: docOf(exchange),
+        exchanges: [{ ...exchange, answer }],
+        ...events,
+        ...(holds ? { holdsValue: holds } : {}),
+      });
+    }
+  };
+
+  runSigningFlowConformance(runner, {
+    label: 'recorded',
+    makeEngine: () => {
+      const recording = recordingEngine();
+      take = recording.take;
+      // The main thread's engine, whose handles are the core's by another declaration.
+      return recording.engine as unknown as Engine;
+    },
+    open: async (engine, scope, identity, bytes) => {
+      flush();
+      const doc = `d${++opened}`;
+      const handle = await engine.open(
+        { kind: 'bytes', id: `signing-flow-${opened}`, bytes: bytes.slice() },
+        { scope: [...scope], identity },
+      );
+      const [first, ...rest] = take();
+      if (!first) throw new Error('signing flow: an open sent nothing');
+      docs.set(docIdOf.get(first), doc);
+      const walk = (value: unknown): unknown => {
+        if (Array.isArray(value)) return value.map(walk);
+        if (value === null || typeof value !== 'object') return value;
+        const record = value as Record<string, unknown>;
+        if (Object.keys(record).length === 1 && typeof record.$hex === 'string') {
+          const name = named.get(record.$hex);
+          return name === undefined ? record : { $bytes: name };
+        }
+        return Object.fromEntries(Object.entries(record).map(([key, entry]) => [key, walk(entry)]));
+      };
+      steps.push({ doc, open: walk(first.request) });
+      for (const exchange of rest) {
+        steps.push({ doc: docOf(exchange), exchanges: [{ ...exchange, answer: recordedAnswer(exchange.answer) }] });
+      }
+      return handle as unknown as Awaited<ReturnType<SigningFlowConformanceOptions['open']>>;
+    },
+  });
+
+  const cases: unknown[] = [];
+  const run = async (name: string, covers: string, body: () => void | Promise<void>) => {
+    steps = [];
+    rasters = [];
+    try {
+      await body();
+    } catch (error) {
+      throw new Error(`signing flow: ${covers}: ${error instanceof Error ? error.message : String(error)}`);
+    }
+    flush();
+    cases.push({ name, covers, steps: withNamedDigests(withFixedOpIds(steps as Exchange[])) });
+  };
+  /** A SHA-256 the engine answered, by the name the vector gives it. */
+  const digests = new Map<string, string>();
+  const withNamedDigests = (value: unknown, key?: string): unknown => {
+    if (typeof value === 'string' && key !== '$hex' && SHA256_HEX.test(value)) {
+      if (!digests.has(value)) digests.set(value, `<sha:${digests.size + 1}>`);
+      return digests.get(value);
+    }
+    if (Array.isArray(value)) return value.map((entry) => withNamedDigests(entry));
+    if (value === null || typeof value !== 'object') return value;
+    return Object.fromEntries(Object.entries(value).map(([k, entry]) => [k, withNamedDigests(entry, k)]));
+  };
+  await run('the-contract', "The runner's beforeAll: the sender places each signer's fields.", hooks.before!);
+  const names = new Set<string>();
+  for (const test of tests) {
+    const name = caseNameOf(test.name);
+    if (names.has(name)) throw new Error(`signing-flow.json: duplicate case ${name}`);
+    names.add(name);
+    await run(name, test.name, test.body);
+  }
+  await hooks.after!();
+  return cases;
+}
+
+/** The group `recordSigningFlow` fills: one engine, the cases in order, each opening what it needs. */
+const SIGNING_FLOW_GROUP: Group = {
+  file: 'signing-flow.json',
+  kind: 'signatures.signingFlow',
+  fixture: '(each open names its bytes)',
   cases: [],
 };
 
@@ -2814,6 +3063,9 @@ async function main(): Promise<void> {
     differs;
   differs =
     (await emit(FORM_REPEAT_GROUP.file, serialize(FORM_REPEAT_GROUP, await recordFormRepeat()), check)) ||
+    differs;
+  differs =
+    (await emit(SIGNING_FLOW_GROUP.file, serialize(SIGNING_FLOW_GROUP, await recordSigningFlow()), check)) ||
     differs;
   differs = (await emit('kinds.json', `${JSON.stringify(kindsVector(), null, 2)}\n`, check)) || differs;
   if (differs) {
