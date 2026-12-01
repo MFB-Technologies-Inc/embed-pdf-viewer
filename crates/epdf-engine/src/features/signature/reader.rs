@@ -236,10 +236,10 @@ pub fn read_protection(doc: &Document) -> Result<DocumentProtection, EngineError
 /// (their FieldMDP, or the `/Lock` of a signed field), whatever the
 /// session's policy: what a field read reports (`FormField.lockedBy`).
 /// `None` when there are none, or when the signature model can't be built,
-/// which is not known to be locked.
-//
-// Perf: read again for every form read and write. TypeScript caches it per
-// `cacheSeq`; a document with many signatures reads them all each time.
+/// which is not known to be locked. Reads the signatures on every call;
+/// [`crate::session::document::DocumentSession::field_locks`] keeps the answer for
+/// each `cache_sequence`, as the TypeScript's `LOCKS` does for each
+/// `cacheSeq`, and every form read and write asks it.
 pub fn field_locks_of(doc: &Document) -> Option<DocumentProtection> {
     let protection = read_protection(doc).ok()?;
     (!protection.field_locks.is_empty()).then_some(protection)
