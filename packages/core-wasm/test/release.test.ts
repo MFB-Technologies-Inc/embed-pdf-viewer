@@ -116,7 +116,7 @@ describe('a loose ref the kernel hands out again', () => {
     const wire = new Wire({ host: () => undefined, hold: () => 0 } as unknown as EngineBridge);
     const released: number[] = [];
     wire.attach({ release_ref: (id: number) => released.push(id) } as unknown as RustKernel);
-    const first = new WeakRef(wire.decode({ $ref: 7 }) as object);
+    const first = new WeakRef(wire.decode({ $ref: 7, reusable: true }) as object);
     // A turn later the function is no longer kept for the job that made it.
     await new Promise((r) => setTimeout(r, 0));
     // No `deref()` before the collection: one keeps the target for the job.
@@ -124,11 +124,25 @@ describe('a loose ref the kernel hands out again', () => {
     gc!();
     expect(first.deref()).toBeUndefined();
     // Collected, and its release not run yet: that runs in a later task.
-    const again = wire.decode({ $ref: 7 }) as () => unknown;
+    const again = wire.decode({ $ref: 7, reusable: true }) as () => unknown;
     expect(typeof again).toBe('function');
     await collectUntil(() => false);
     expect(released).toEqual([]);
     expect(typeof again).toBe('function');
+  });
+
+  test('any other loose ref decoded again after it was dropped still throws', async () => {
+    const wire = new Wire({ host: () => undefined, hold: () => 0 } as unknown as EngineBridge);
+    wire.attach({ release_ref: () => {} } as unknown as RustKernel);
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const first = new WeakRef(wire.decode({ $ref: 8 }) as object);
+    await new Promise((r) => setTimeout(r, 0));
+    gc!();
+    gc!();
+    expect(first.deref()).toBeUndefined();
+    expect(() => wire.decode({ $ref: 8 })).toThrow(
+      '[core-wasm] ref 8 decoded again after it was dropped',
+    );
   });
 });
 

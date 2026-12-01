@@ -145,7 +145,7 @@ const ANSWERS_KEPT = 4096;
 // by its answer's text (ref ids blanked) or by live state it reads afresh on
 // each call, never by which physical ref id it happens to hold.
 const REF_ID = /\{"\$ref":\d+\}/g;
-/** The same, capturing the id. A pinned ref (`"pinned":true` after the id)
+/** The same, capturing the id. A pinned or reusable ref (a member after the id)
  *  matches neither, so answer reuse compares it as text and never releases
  *  it. */
 const REF_IDS = /\{"\$ref":(\d+)\}/g;
@@ -158,7 +158,7 @@ const isThenable = (value: unknown): value is PromiseLike<unknown> =>
   (typeof value === 'object' || typeof value === 'function') &&
   typeof (value as { then?: unknown }).then === 'function';
 
-const isRef = (value: unknown): value is { $ref: number; pinned?: boolean } =>
+const isRef = (value: unknown): value is { $ref: number; pinned?: boolean; reusable?: boolean } =>
   value !== null &&
   typeof value === 'object' &&
   typeof (value as { $ref?: unknown }).$ref === 'number';
@@ -772,12 +772,14 @@ export class Wire {
 
   /** The function behind ref `id`, one per ref. `member` names it for the
    *  cache's rules and the rehydration table. An unpinned ref's function is
-   *  released once it is collected. The kernel may hand a loose id out again
-   *  while its function lives (a stamp ghost's `preview` is one ref while the
-   *  stamp is the same); once the function is collected and before its
-   *  release has run, the id gets a new function and that release is
-   *  cancelled. After the release, the kernel names the id no more. */
-  private ref(id: number, member: string, pinned: boolean): Fn {
+   *  released once it is collected; its id decoding again after that is a
+   *  bug in whoever kept the text, and throws. A `reusable` ref is one the
+   *  kernel names again while it lives (a stamp ghost's `preview`, one ref
+   *  while the stamp is the same; its `"reusable": true` also keeps answer
+   *  reuse from blanking it): decoded again once its function is collected
+   *  and before its release has run, it gets a new function and that
+   *  release is cancelled. After the release the kernel names it no more. */
+  private ref(id: number, member: string, pinned: boolean, reusable = false): Fn {
     if (pinned) {
       let fn = this.pinned.get(id);
       if (!fn) {
@@ -790,6 +792,11 @@ export class Wire {
     if (weak) {
       const live = weak.deref();
       if (live) return live;
+      if (!reusable) {
+        const error = new Error(`[core-wasm] ref ${id} decoded again after it was dropped`);
+        console.error(error);
+        throw error;
+      }
       // Collected, its release still to run: the kernel holds the ref yet.
       const pending = this.looseTokens.get(id);
       if (pending) this.released.unregister(pending);
@@ -955,7 +962,11 @@ export class Wire {
     if ('$host' in object || '$undefined' in object || '$bytes' in object || '$number' in object) {
       return undefined;
     }
-    if (isRef(object)) return { value: this.ref(object.$ref, '', object.pinned === true) };
+    if (isRef(object)) {
+      return {
+        value: this.ref(object.$ref, '', object.pinned === true, object.reusable === true),
+      };
+    }
     if (typeof object.$promise === 'number') return { value: this.promise(object.$promise) };
     if ('$kernel' in object) {
       return { value: this.marker(object.$kernel, (object.doc as string | null) ?? null) };

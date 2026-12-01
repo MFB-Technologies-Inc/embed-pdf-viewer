@@ -850,6 +850,7 @@ fn a_live_ghost_keeps_its_preview_while_the_stamp_is_the_same() {
     // Loose: the shim releases it once its function is collected, and the
     // next read hands out a new one.
     assert!(first.get("pinned").is_none(), "not pinned: {first}");
+    assert_eq!(first["reusable"], true, "the shim compares it as text: {first}");
     let id = |preview: &Value| preview["$ref"].as_u64().unwrap() as u32;
     h.release_ref(id(&first));
     assert!(h.ref_was_released(id(&first)));

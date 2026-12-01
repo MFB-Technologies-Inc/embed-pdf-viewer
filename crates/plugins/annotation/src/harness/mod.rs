@@ -283,7 +283,11 @@ fn answer_value(answer: Answer) -> Value {
 /// the caller gets the same function while the ghost shows the same stamp,
 /// as the TypeScript's `getImageGhost(page).preview` is. The ref is loose:
 /// the shim releases it once its function is collected, a closed document's
-/// too, and the next read hands out a new one.
+/// too, and the next read hands out a new one. It prints as
+/// `{"$ref": n, "reusable": true}`: the shim's answer cache blanks a bare
+/// `{"$ref": n}` when it compares answers, so a new stamp's ref in a ghost
+/// that is otherwise the same must not look like the old one, and the shim
+/// gives an id it names again after a collection a new function.
 fn image_ghost_value(
     h: &Harness,
     printed: &Printed,
@@ -322,13 +326,14 @@ fn preview_ref(
         && Rc::ptr_eq(provider, &preview)
         && !h.ref_was_released(*id)
     {
-        return json!({ "$ref": id });
+        return json!({ "$ref": id, "reusable": true });
     }
     let printed_ref = register(preview.clone());
-    if let Some(id) = printed_ref["$ref"].as_u64().and_then(|id| u32::try_from(id).ok()) {
-        *kept = Some((preview, id));
-    }
-    printed_ref
+    let Some(id) = printed_ref["$ref"].as_u64().and_then(|id| u32::try_from(id).ok()) else {
+        return printed_ref;
+    };
+    *kept = Some((preview, id));
+    json!({ "$ref": id, "reusable": true })
 }
 
 /// A function, printed as a ref that answers `undefined`.
