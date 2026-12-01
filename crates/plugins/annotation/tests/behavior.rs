@@ -811,7 +811,8 @@ fn appearance_epoch_follows_the_records() {
 /// ghost's `preview` is the same function while the ghost shows the same
 /// stamp, as `getImageGhost(page).preview` is in the TypeScript: the
 /// framework layers load the stamp's image again whenever it changes, and a
-/// hover moves the box on every pointer move. A new stamp is a new function.
+/// hover moves the box on every pointer move. A new stamp is a new function,
+/// and nothing is pinned: a closed document's preview is freed like any ref.
 #[test]
 fn a_live_ghost_keeps_its_preview_while_the_stamp_is_the_same() {
     use std::any::Any;
@@ -846,10 +847,26 @@ fn a_live_ghost_keeps_its_preview_while_the_stamp_is_the_same() {
     assert_ne!(first_box, second_box, "the hover moved the ghost");
     assert_eq!(first, second, "one function while the stamp is the same");
 
+    // Loose: the shim releases it once its function is collected, and the
+    // next read hands out a new one.
+    assert!(first.get("pinned").is_none(), "not pinned: {first}");
+    let id = |preview: &Value| preview["$ref"].as_u64().unwrap() as u32;
+    h.release_ref(id(&first));
+    assert!(h.ref_was_released(id(&first)));
+    hover(320.0);
+    let (after_release, _) = preview_of();
+    assert_ne!(after_release, first, "a released ref is not named again");
+
     let _ = annotation.stamps_arm(StampInput::read(&png), None);
     rt::run_until_stalled();
     hover(300.0);
     let (third, _) = preview_of();
-    assert_ne!(third["$ref"], first["$ref"], "a new stamp is a new function");
-    assert!(h.ref_was_released(first["$ref"].as_u64().unwrap() as u32), "the old one is freed");
+    assert_ne!(third, after_release, "a new stamp is a new function");
+
+    // A closed document's preview holds nothing for good: once the shim
+    // releases it (its function collected), the harness slot is gone.
+    let _ = kernel.documents().close("a");
+    rt::run_until_stalled();
+    h.release_ref(id(&third));
+    assert!(h.ref_was_released(id(&third)), "the closed document's preview is freed");
 }

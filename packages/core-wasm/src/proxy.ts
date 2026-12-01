@@ -279,9 +279,12 @@ export class Wire {
   /** Every other ref's function, held weakly: `released` hands the id back
    *  to the kernel once the function is collected. */
   private readonly loose = new Map<number, WeakRef<Fn>>();
+  /** Each loose ref's registration with `released`, to cancel it. */
+  private readonly looseTokens = new Map<number, object>();
   private readonly released = new FinalizationRegistry<number>((id) => {
     if (this.dead) return;
     this.loose.delete(id);
+    this.looseTokens.delete(id);
     this.attached.release_ref(id);
   });
   private readonly proxies = new Map<string, object>();
@@ -332,6 +335,7 @@ export class Wire {
     this.inFlight.clear();
     this.pinned.clear();
     this.loose.clear();
+    this.looseTokens.clear();
     this.proxies.clear();
     this.results = new Map();
     this.answers = new Map();
@@ -363,8 +367,10 @@ export class Wire {
           this.attached.release_ref(id);
           continue;
         }
+        const token = {};
         this.loose.set(id, new WeakRef(fn));
-        this.released.register(fn, id);
+        this.looseTokens.set(id, token);
+        this.released.register(fn, id, token);
       }
     }
     if (evicted.size === 0) return;
@@ -766,8 +772,11 @@ export class Wire {
 
   /** The function behind ref `id`, one per ref. `member` names it for the
    *  cache's rules and the rehydration table. An unpinned ref's function is
-   *  released once it is collected; its id decoding again after that is a
-   *  bug in whoever kept the text, and throws. */
+   *  released once it is collected. The kernel may hand a loose id out again
+   *  while its function lives (a stamp ghost's `preview` is one ref while the
+   *  stamp is the same); once the function is collected and before its
+   *  release has run, the id gets a new function and that release is
+   *  cancelled. After the release, the kernel names the id no more. */
   private ref(id: number, member: string, pinned: boolean): Fn {
     if (pinned) {
       let fn = this.pinned.get(id);
@@ -781,13 +790,15 @@ export class Wire {
     if (weak) {
       const live = weak.deref();
       if (live) return live;
-      const error = new Error(`[core-wasm] ref ${id} decoded again after it was dropped`);
-      console.error(error);
-      throw error;
+      // Collected, its release still to run: the kernel holds the ref yet.
+      const pending = this.looseTokens.get(id);
+      if (pending) this.released.unregister(pending);
     }
     const fn = (...args: unknown[]) => this.call(id, member, args);
+    const token = {};
     this.loose.set(id, new WeakRef(fn));
-    this.released.register(fn, id);
+    this.looseTokens.set(id, token);
+    this.released.register(fn, id, token);
     return fn;
   }
 

@@ -279,9 +279,11 @@ fn answer_value(answer: Answer) -> Value {
 ///
 /// A scripted harness registers a ref for each answer, as the TypeScript
 /// harness registers each function it meets. A live one (`core-wasm`) hands
-/// out one pinned ref per preview provider, so the caller gets the same
-/// function while the ghost shows the same stamp, as the TypeScript's
-/// `getImageGhost(page).preview` is; the ref of the stamp before is freed.
+/// out one ref per preview provider for as long as the caller keeps it, so
+/// the caller gets the same function while the ghost shows the same stamp,
+/// as the TypeScript's `getImageGhost(page).preview` is. The ref is loose:
+/// the shim releases it once its function is collected, a closed document's
+/// too, and the next read hands out a new one.
 fn image_ghost_value(
     h: &Harness,
     printed: &Printed,
@@ -320,21 +322,13 @@ fn preview_ref(
         && Rc::ptr_eq(provider, &preview)
         && !h.ref_was_released(*id)
     {
-        return json!({ "$ref": id, "pinned": true });
-    }
-    if let Some((_, old)) = kept.take() {
-        h.unpin_ref(old);
-        h.release_ref(old);
+        return json!({ "$ref": id });
     }
     let printed_ref = register(preview.clone());
-    let Some(id) = printed_ref["$ref"].as_u64().and_then(|id| u32::try_from(id).ok()) else {
-        return printed_ref;
-    };
-    // Pinned on both sides: the caller keeps the function for as long as it
-    // holds it, and a ghost that comes back with the same stamp names it again.
-    h.pin_ref(id);
-    *kept = Some((preview, id));
-    json!({ "$ref": id, "pinned": true })
+    if let Some(id) = printed_ref["$ref"].as_u64().and_then(|id| u32::try_from(id).ok()) {
+        *kept = Some((preview, id));
+    }
+    printed_ref
 }
 
 /// A function, printed as a ref that answers `undefined`.
