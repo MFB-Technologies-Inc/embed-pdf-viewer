@@ -1257,24 +1257,11 @@ pub fn takes_image_of(rows: &[Value]) -> bool {
             .filter_map(|event| actions.and_then(|a| get(a, event)).filter(|t| !t.is_null()))
             .collect();
         match held.as_slice() {
-            [tree] => lone_script_of(tree).is_some_and(is_import_icon_script),
+            [tree] => format::lone_script_of(tree).is_some_and(is_import_icon_script),
             _ => false,
         }
     };
     !rows.is_empty() && rows.iter().all(imports_icon)
-}
-
-/// `loneScriptOf`: a complete tree that is one JavaScript action and nothing
-/// after it, as its script.
-fn lone_script_of(tree: &Value) -> Option<&str> {
-    if get(tree, "incomplete") != Some(&Value::Bool(false)) {
-        return None;
-    }
-    let root = get(tree, "root")?;
-    if str_of(root, "type") != Some("javascript") || !items(root, "next").is_empty() {
-        return None;
-    }
-    str_of(root, "script")
 }
 
 /// `isImportIconScript`: `event.target.buttonImportIcon()` and nothing else,
@@ -1744,6 +1731,24 @@ pub use tab_order::{compare_structure_positions, tab_order_of};
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `loneScriptOf` (`forms/format.ts`): a root without a `next` array is
+    /// no lone script, so a press read that way takes no image.
+    #[test]
+    fn a_press_whose_root_has_no_next_array_takes_no_image() {
+        let press = |root: Value| {
+            json!({ "actions": { "activate": {
+                "root": root, "incomplete": false, "warnings": [],
+            } } })
+        };
+        let script = "event.target.buttonImportIcon();";
+        let lone = json!({ "type": "javascript", "script": script, "next": [] });
+        assert!(takes_image_of(&[press(lone)]));
+        let no_next = json!({ "type": "javascript", "script": script });
+        assert!(!takes_image_of(&[press(no_next)]));
+        let null_next = json!({ "type": "javascript", "script": script, "next": null });
+        assert!(!takes_image_of(&[press(null_next)]));
+    }
 
     #[test]
     fn first_characters_counts_code_points() {

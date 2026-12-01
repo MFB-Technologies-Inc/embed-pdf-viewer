@@ -365,8 +365,9 @@ pub fn is_writable_format(format: Option<&Value>) -> bool {
 }
 
 /// `loneScriptOf(tree)`: a complete tree that is one JavaScript action and
-/// nothing after it, as its script.
-fn lone_script_of(tree: &Value) -> Option<&str> {
+/// nothing after it, as its script; `None` for a root without a `next`
+/// array.
+pub(crate) fn lone_script_of(tree: &Value) -> Option<&str> {
     if tree.get("incomplete") != Some(&Value::Bool(false)) {
         return None;
     }
