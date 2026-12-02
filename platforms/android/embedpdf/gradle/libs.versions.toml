@@ -34,6 +34,8 @@ bcv = "0.18.2"
 compose-bom = "2026.06.01"
 # What the binary-compatibility validator's dump task runs on.
 asm = "9.11.1"
+# The API reference site, `./gradlew :dokkaGenerate`; Dokka Gradle plugin v2.
+dokka = "2.3.0"
 
 [libraries]
 jna = { module = "net.java.dev.jna:jna", version.ref = "jna" }
@@ -80,3 +82,4 @@ binary-compatibility-validator = { id = "org.jetbrains.kotlinx.binary-compatibil
 kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }
 kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
 kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }
+dokka = { id = "org.jetbrains.dokka", version.ref = "dokka" }

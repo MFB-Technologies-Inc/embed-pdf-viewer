@@ -138,6 +138,11 @@ tasks.matching { it.name.startsWith("compile") && it.name.endsWith("Kotlin") }.c
     dependsOn(generateLinuxBindings)
 }
 
+// Dokka reads the generated sources rather than the compiled classes.
+tasks.matching { it.name.startsWith("dokkaGenerate") }.configureEach {
+    dependsOn(generateLinuxBindings)
+}
+
 tasks.withType<Test>().configureEach {
     dependsOn(buildLinuxHost)
     // Set here rather than by the caller's shell, so a test run from any
