@@ -93,7 +93,7 @@ impl From<ActionsScriptBudget> for ScriptBudget {
 pub struct ActionsJavaScriptConfig {
     /// Whether documents run JavaScript.
     pub enabled: bool,
-    /// The engine that makes each document's realm. When absent, it gives no engine: every script
+    /// The engine that makes each document's realm. Without one, there's no engine and every script
     /// run fails.
     #[uniffi(default = None)]
     pub engine: Option<Arc<dyn ScriptEngineFactory>>,

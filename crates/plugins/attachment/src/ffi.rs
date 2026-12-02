@@ -128,10 +128,10 @@ pub struct AttachmentFileSource {
     /// document already has gets a number, `notes (2).txt`, so nothing is replaced.
     #[uniffi(default=None)]
     pub name: Option<String>,
-    /// The file's MIME type, stored as you give it. When absent, it stores none.
+    /// The file's MIME type, stored as you give it. When absent, none is stored.
     #[uniffi(default=None)]
     pub mime_type: Option<String>,
-    /// A description of the file. When absent, it stores none.
+    /// A description of the file. When absent, none is stored.
     #[uniffi(default=None)]
     pub description: Option<String>,
 }

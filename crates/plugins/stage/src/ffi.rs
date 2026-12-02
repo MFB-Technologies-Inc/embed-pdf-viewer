@@ -609,7 +609,7 @@ pub struct StageResponsiveRule {
     pub name: Option<String>,
     /// When the rule applies.
     pub when: StageBoxQuery,
-    /// The settings it asserts while it applies. When absent, it makes it a named query only.
+    /// The settings it asserts while it applies. Without them, the rule is a named query only.
     #[uniffi(default = None)]
     pub settings: Option<StageSettingsPatch>,
 }

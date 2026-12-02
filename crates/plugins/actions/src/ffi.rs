@@ -269,7 +269,7 @@ pub enum ActionTrigger {
         annotation: Arc<PdfObjectRef>,
         /// The page the annotation is on.
         page: PageRef,
-        /// What started it. When absent, it derives it from the annotation.
+        /// What started it. When absent, it's derived from the annotation.
         source: Option<ActionSource>,
     },
     /// One of an annotation's own events.
@@ -280,7 +280,7 @@ pub enum ActionTrigger {
         annotation: Arc<PdfObjectRef>,
         /// The page the annotation is on.
         page: PageRef,
-        /// What started it. When absent, it derives it from the annotation.
+        /// What started it. When absent, it's derived from the annotation.
         source: Option<ActionSource>,
     },
     /// A page event: runs the page's actions for it.

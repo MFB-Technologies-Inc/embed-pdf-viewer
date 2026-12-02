@@ -318,7 +318,7 @@ pub struct StampAddAssetInput {
     /// The subject a placed stamp gets. When absent, it uses the label.
     #[uniffi(default = None)]
     pub subject: Option<String>,
-    /// The categories to tag it with. When absent, it tags it with none.
+    /// The categories to tag it with. When absent, it gets no categories.
     #[uniffi(default = None)]
     pub categories: Option<Vec<String>>,
     /// The artwork as bytes (PDF, PNG or JPEG). Give this or `mark`.
@@ -399,7 +399,7 @@ pub struct StampCreateLibraryOptions {
     /// The library's kind (`stamps`, `signatures`, or your own). Absent means `stamps`.
     #[uniffi(default = None)]
     pub kind: Option<String>,
-    /// The categories to tag it with. When absent, it tags it with none.
+    /// The categories to tag it with. When absent, it gets no categories.
     #[uniffi(default = None)]
     pub categories: Option<Vec<String>>,
 }

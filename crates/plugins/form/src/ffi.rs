@@ -734,7 +734,7 @@ impl FormSnapshot {
 /// it); a checkbox by `Checked`; a list's option values.
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
 pub enum FormValueInput {
-    /// A text value, or a choice by export value. When absent, it clears it.
+    /// A text value, or a choice by export value. Absent clears the field.
     Value { value: Option<String> },
     /// A checkbox's state.
     Checked { checked: bool },
