@@ -3,6 +3,11 @@
 # platforms/dotnet/docs/_site, with every DocFX warning (an unresolved
 # xref, a missing file) failing the run.
 #
+# Before DocFX it builds samples/EmbedPDF.Docs.Samples, so a snippet that no
+# longer compiles fails the docs build, and runs check-regions.py, because
+# DocFX renders an include of a missing #region as an empty block with no
+# warning.
+#
 # Usage: platforms/dotnet/docs/build.sh [extra docfx arguments]
 #
 # Run platforms/dotnet/generate-bindings.sh first: DocFX loads the
@@ -20,5 +25,7 @@ cd "$DOTNET_DIR"
 # The tool manifest is platforms/dotnet/.config/dotnet-tools.json.
 dotnet tool restore
 dotnet restore EmbedPDF.sln
+dotnet build samples/EmbedPDF.Docs.Samples/EmbedPDF.Docs.Samples.csproj --no-restore
+python3 -I docs/check-regions.py docs
 rm -rf docs/api docs/_site
 dotnet docfx docs/docfx.json --warningsAsErrors "$@"
