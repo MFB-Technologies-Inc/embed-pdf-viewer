@@ -103,8 +103,11 @@ pub mod page_ref_json {
 #[cfg_attr(feature = "uniffi", derive(uniffi::Enum))]
 #[serde(rename_all = "camelCase")]
 pub enum ActionOrigin {
+    /// The user did something: a click, a key, a tap.
     User,
+    /// The pointer moved onto or off something.
     Hover,
+    /// The document or a page opened, closed, saved or printed.
     Lifecycle,
 }
 
@@ -159,11 +162,17 @@ pub enum ActionSource {
 #[cfg_attr(feature = "uniffi", derive(uniffi::Enum))]
 #[serde(rename_all = "kebab-case")]
 pub enum DocumentTriggerEvent {
+    /// The document opened.
     Open,
+    /// The document is about to be saved.
     WillSave,
+    /// The document was saved.
     DidSave,
+    /// The document is about to be printed.
     WillPrint,
+    /// The document was printed.
     DidPrint,
+    /// The document is about to close.
     WillClose,
 }
 
@@ -185,11 +194,17 @@ impl DocumentTriggerEvent {
 #[cfg_attr(feature = "uniffi", derive(uniffi::Enum))]
 #[serde(rename_all = "camelCase")]
 pub enum PdfAnnotationEventKind {
+    /// The pointer entered the annotation.
     CursorEnter,
+    /// The pointer left the annotation.
     CursorExit,
+    /// A mouse button went down over it.
     MouseDown,
+    /// A mouse button went up over it.
     MouseUp,
+    /// It took the input focus.
     Focus,
+    /// It lost the input focus.
     Blur,
 }
 
@@ -212,9 +227,13 @@ impl PdfAnnotationEventKind {
 #[cfg_attr(feature = "uniffi", derive(uniffi::Enum))]
 #[serde(rename_all = "camelCase")]
 pub enum PageEventKind {
+    /// The page opened: it became the current page.
     Open,
+    /// The page closed: another page became current.
     Close,
+    /// The page became visible.
     Visible,
+    /// The page stopped being visible.
     Invisible,
 }
 
@@ -223,9 +242,13 @@ pub enum PageEventKind {
 #[cfg_attr(feature = "uniffi", derive(uniffi::Enum))]
 #[serde(rename_all = "camelCase")]
 pub enum PdfFieldEventKind {
+    /// A keystroke in the field.
     Keystroke,
+    /// The field's value is being formatted for display.
     Format,
+    /// The field's new value is being checked.
     Validate,
+    /// The field's value is being recalculated from other fields.
     Calculate,
 }
 
@@ -246,9 +269,13 @@ impl PdfFieldEventKind {
 #[cfg_attr(feature = "uniffi", derive(uniffi::Enum))]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum ActionTriggerEvent {
+    /// A click on a link or a button.
     Activate,
+    /// One of an annotation's own events.
     Annotation { event: PdfAnnotationEventKind },
+    /// A page event.
     Page { event: PageEventKind },
+    /// A document event.
     Document { event: DocumentTriggerEvent },
 }
 
@@ -392,15 +419,22 @@ pub fn trigger_origin_of(trigger: &ActionTrigger) -> ActionOrigin {
 
 // ── results ───────────────────────────────────────────────────────────────────
 
+/// What happened to one action in a tree.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "uniffi", derive(uniffi::Enum))]
 #[serde(rename_all = "kebab-case")]
 pub enum ActionNodeStatus {
+    /// It ran.
     Executed,
+    /// The policy blocked it.
     Blocked,
+    /// Nothing is registered to run its type.
     NoExecutor,
+    /// Something could run it but declined, such as a script while scripting is off.
     Inert,
+    /// It threw or reported a failure.
     Failed,
+    /// An earlier failure in the run stopped it.
     Skipped,
 }
 
@@ -415,35 +449,58 @@ pub struct ActionNodeResult {
     pub detail: Option<String>,
 }
 
+/// What a diagnostic is about.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "uniffi", derive(uniffi::Enum))]
 #[serde(rename_all = "kebab-case")]
 pub enum ActionDiagnosticCode {
+    /// The action tree is incomplete, so it was refused.
     IncompleteTree,
+    /// The policy blocked an action.
     Blocked,
+    /// Nothing is registered to run an action's type.
     NoExecutor,
+    /// An action needed a UI handler and none is installed.
     NoAdapter,
+    /// No session handler was there to take an action's effect.
     NoSessionSink,
+    /// An action names a target that isn't there, such as a field to hide.
     UnresolvedTarget,
+    /// An executor for a type was replaced; the last one registered wins.
     DuplicateExecutor,
+    /// An executor declined to act.
     ExecutorInert,
+    /// An executor threw or reported a failure.
     ExecutorFailed,
+    /// The `triggers` setting turned this family of triggers off.
     TriggerDisabled,
+    /// A document effect had nothing registered to apply it.
     NoCommitSink,
+    /// Resolving the trigger failed. `dispatch` never throws for it.
     TriggerFailed,
+    /// Page events triggered by actions went past the round limit.
     CascadeBudget,
+    /// A second document-open trigger arrived; the sequence runs once.
     OpenSequenceReplayed,
+    /// No submit handler is installed and the document has no home to submit to.
     NoSubmitSink,
+    /// No form plugin is registered to build the submitted values.
     NoSubmitResolver,
+    /// The submit action's payload isn't available, so it did nothing.
     SubmitPayloadUnavailable,
+    /// A field the submit names has no value it can send.
     SubmitEntryUnsupported,
+    /// A print request during a document print event was suppressed.
     ReentrantPrint,
 }
 
+/// Something an action run noticed: a blocked action, a missing handler, a failure.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct ActionDiagnostic {
+    /// What it's about.
     pub code: ActionDiagnosticCode,
+    /// A message for logs, not for display.
     pub message: String,
 }
 
@@ -453,13 +510,19 @@ impl ActionDiagnostic {
     }
 }
 
+/// How a dispatch went overall.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "uniffi", derive(uniffi::Enum))]
 #[serde(rename_all = "camelCase")]
 pub enum ActionResultStatus {
+    /// Every action ran.
     Executed,
+    /// Some actions ran and some didn't. What ran stays done: document changes aren't rolled back.
     Partial,
+    /// Nothing ran.
     Inert,
+    /// It was refused before anything ran: an incomplete tree, a disabled trigger family, or a
+    /// trigger that failed to resolve.
     Refused,
     /// The caller's signal fired while the tree or trigger ran: the walk
     /// stopped before its next node and nothing deferred fired.
@@ -528,13 +591,18 @@ pub struct ActionTriggerResult {
 
 // ── policy ────────────────────────────────────────────────────────────────────
 
+/// What the policy does with an action type from one origin.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "uniffi", derive(uniffi::Enum))]
 #[serde(rename_all = "camelCase")]
 pub enum ActionPolicyDecision {
+    /// Run it.
     Allow,
+    /// Send it to its port: the UI handler, or for a form submit, the submit chain.
     Adapter,
+    /// Record it as blocked without running it.
     Report,
+    /// Refuse it.
     Block,
 }
 
@@ -549,11 +617,15 @@ impl ActionPolicyDecision {
     }
 }
 
+/// The decision for one action type, per origin.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct ActionPolicyRow {
+    /// For user actions.
     pub user: ActionPolicyDecision,
+    /// For hover.
     pub hover: ActionPolicyDecision,
+    /// For document and page lifecycle events.
     pub lifecycle: ActionPolicyDecision,
 }
 
@@ -580,29 +652,42 @@ impl ActionPolicyRow {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct PartialActionPolicyRow {
+    /// For user actions. `None` leaves it as it is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "uniffi", uniffi(default = None))]
     pub user: Option<ActionPolicyDecision>,
+    /// For hover. `None` leaves it as it is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "uniffi", uniffi(default = None))]
     pub hover: Option<ActionPolicyDecision>,
+    /// For lifecycle events. `None` leaves it as it is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "uniffi", uniffi(default = None))]
     pub lifecycle: Option<ActionPolicyDecision>,
 }
 
+/// The policy per action type and origin. Remote go-to, embedded go-to, launch and media actions
+/// never run and aren't configurable.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct ActionPolicy {
+    /// Go-to actions within the document.
     pub goto: ActionPolicyRow,
+    /// Named verbs such as `NextPage`, apart from `Print`.
     pub named: ActionPolicyRow,
+    /// Hide and show actions.
     pub hide: ActionPolicyRow,
+    /// Form reset actions.
     #[serde(rename = "reset-form")]
     pub reset_form: ActionPolicyRow,
+    /// JavaScript actions.
     pub javascript: ActionPolicyRow,
+    /// Link actions to a URI.
     pub uri: ActionPolicyRow,
     /// The Named `Print` verb.
     pub print: ActionPolicyRow,
+    /// Form submit actions. By default only user actions submit; hover and lifecycle submits stay
+    /// blocked.
     #[serde(rename = "submit-form")]
     pub submit_form: ActionPolicyRow,
 }
@@ -629,27 +714,35 @@ impl ActionPolicy {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct ActionPolicyPatch {
+    /// Changes to the go-to row. `None` leaves it as it is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "uniffi", uniffi(default = None))]
     pub goto: Option<PartialActionPolicyRow>,
+    /// Changes to the named-verb row. `None` leaves it as it is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "uniffi", uniffi(default = None))]
     pub named: Option<PartialActionPolicyRow>,
+    /// Changes to the hide row. `None` leaves it as it is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "uniffi", uniffi(default = None))]
     pub hide: Option<PartialActionPolicyRow>,
+    /// Changes to the reset-form row. `None` leaves it as it is.
     #[serde(rename = "reset-form", default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "uniffi", uniffi(default = None))]
     pub reset_form: Option<PartialActionPolicyRow>,
+    /// Changes to the JavaScript row. `None` leaves it as it is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "uniffi", uniffi(default = None))]
     pub javascript: Option<PartialActionPolicyRow>,
+    /// Changes to the URI row. `None` leaves it as it is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "uniffi", uniffi(default = None))]
     pub uri: Option<PartialActionPolicyRow>,
+    /// Changes to the print row. `None` leaves it as it is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "uniffi", uniffi(default = None))]
     pub print: Option<PartialActionPolicyRow>,
+    /// Changes to the submit-form row. `None` leaves it as it is.
     #[serde(rename = "submit-form", default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "uniffi", uniffi(default = None))]
     pub submit_form: Option<PartialActionPolicyRow>,
@@ -659,12 +752,15 @@ pub struct ActionPolicyPatch {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct TriggerGates {
+    /// Run document actions. `None` leaves it as it is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "uniffi", uniffi(default = None))]
     pub document: Option<bool>,
+    /// Run page actions. `None` leaves it as it is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "uniffi", uniffi(default = None))]
     pub page: Option<bool>,
+    /// Run annotation actions. `None` leaves it as it is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "uniffi", uniffi(default = None))]
     pub annotation: Option<bool>,
@@ -675,8 +771,11 @@ pub struct TriggerGates {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct ActionTriggers {
+    /// Run the document's own actions: open, save, print, close.
     pub document: bool,
+    /// Run pages' open and close actions.
     pub page: bool,
+    /// Run annotations' own event actions.
     pub annotation: bool,
 }
 
@@ -829,11 +928,14 @@ pub enum ActionExecutorResult {
 pub type ActionExecutor =
     Rc<dyn Fn(&PdfActionNode, &ActionContext) -> Result<Promise<ActionExecutorResult>, Error>>;
 
+/// Which kind of script asked for a UI effect.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "uniffi", derive(uniffi::Enum))]
 #[serde(rename_all = "camelCase")]
 pub enum ScriptPhase {
+    /// A document-level script run while the document opens.
     Boot,
+    /// Any other script.
     User,
 }
 
@@ -841,7 +943,9 @@ pub enum ScriptPhase {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct ActionUiContext {
+    /// Why the script ran.
     pub origin: ActionOrigin,
+    /// Which kind of script it is.
     pub phase: ScriptPhase,
 }
 
@@ -938,7 +1042,9 @@ pub type Disposer = Rc<dyn Fn()>;
 #[cfg_attr(feature = "uniffi", derive(uniffi::Enum))]
 #[serde(rename_all = "camelCase")]
 pub enum DocumentVerb {
+    /// Save the document.
     Save,
+    /// Print the document.
     Print,
 }
 

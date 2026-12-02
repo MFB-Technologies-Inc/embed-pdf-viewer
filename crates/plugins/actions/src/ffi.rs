@@ -43,11 +43,13 @@ pub struct PdfActionTree(pub(crate) Value);
 
 #[uniffi::export]
 impl PdfActionTree {
+    /// Read an action tree from its JSON. Fails with `invalid-input` when it isn't JSON.
     #[uniffi::constructor]
     pub fn from_json(json: String) -> Result<Arc<Self>, ViewerError> {
         Ok(Arc::new(PdfActionTree(parse(&json, "an action tree")?)))
     }
 
+    /// The tree as JSON, exactly as the engine extracted it.
     pub fn json(&self) -> String {
         self.0.to_string()
     }
@@ -57,6 +59,7 @@ impl PdfActionTree {
         self.0.get("root")?.get("type")?.as_str().map(str::to_string)
     }
 
+    /// `true` when the engine couldn't read the whole tree. An incomplete tree is refused, not run.
     pub fn is_incomplete(&self) -> bool {
         self.0.get("incomplete").and_then(Value::as_bool).unwrap_or(false)
     }
@@ -74,15 +77,18 @@ pub struct PdfActionNode(pub(crate) Value);
 
 #[uniffi::export]
 impl PdfActionNode {
+    /// Read a node from its JSON. Fails with `invalid-input` when it isn't JSON.
     #[uniffi::constructor]
     pub fn from_json(json: String) -> Result<Arc<Self>, ViewerError> {
         Ok(Arc::new(PdfActionNode(parse(&json, "an action node")?)))
     }
 
+    /// The node as JSON.
     pub fn json(&self) -> String {
         self.0.to_string()
     }
 
+    /// The node's type, such as `goto`, `uri` or `javascript`.
     pub fn node_type(&self) -> String {
         self.0.get("type").and_then(Value::as_str).unwrap_or_default().to_string()
     }
@@ -94,11 +100,13 @@ pub struct PdfObjectRef(pub(crate) Value);
 
 #[uniffi::export]
 impl PdfObjectRef {
+    /// Read a ref from its JSON. Fails with `invalid-input` when it isn't JSON.
     #[uniffi::constructor]
     pub fn from_json(json: String) -> Result<Arc<Self>, ViewerError> {
         Ok(Arc::new(PdfObjectRef(parse(&json, "an object ref")?)))
     }
 
+    /// The ref as JSON.
     pub fn json(&self) -> String {
         self.0.to_string()
     }
@@ -113,27 +121,42 @@ impl PdfObjectRef {
 /// Who initiated a dispatch. Provenance only: policy never reads it.
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
 pub enum ActionSource {
+    /// A form field's widget: `field` and `annotation`, on `page`.
     Widget {
+        /// The field.
         field: Arc<PdfObjectRef>,
+        /// The widget annotation.
         annotation: Arc<PdfObjectRef>,
+        /// The page.
         page: PageRef,
     },
+    /// A link annotation. Both members are `None` for a link with no annotation behind it.
     Link {
+        /// The link annotation. `None` when there's none.
         annotation: Option<Arc<PdfObjectRef>>,
+        /// The page. `None` when there's none.
         page: Option<PageRef>,
     },
     /// An outline item the user followed (its `OutlineItemRef`).
     Outline {
+        /// The outline item.
         item: Arc<PdfObjectRef>,
     },
+    /// An annotation's own event.
     Annotation {
+        /// The annotation.
         annotation: Arc<PdfObjectRef>,
+        /// The page.
         page: PageRef,
     },
+    /// A page's open or close actions.
     Page {
+        /// The page.
         page: PageRef,
     },
+    /// The document's own actions, such as the open sequence.
     Document,
+    /// Your code.
     Api,
 }
 
@@ -189,10 +212,14 @@ impl From<ActionSource> for plugin::ActionSource {
     }
 }
 
+/// What an executor knows about why its action runs.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct ActionContext {
+    /// Why the dispatch happened.
     pub origin: ActionOrigin,
+    /// What started it.
     pub source: ActionSource,
+    /// Which event fired.
     pub event: ActionTriggerEvent,
 }
 
@@ -211,10 +238,13 @@ impl From<ActionContext> for plugin::ActionContext {
 /// What `execute_named` overrides.
 #[derive(Clone, Debug, Default, PartialEq, uniffi::Record)]
 pub struct PartialActionContext {
+    /// The origin to use. `None` is user.
     #[uniffi(default = None)]
     pub origin: Option<ActionOrigin>,
+    /// The source to use. `None` is your code.
     #[uniffi(default = None)]
     pub source: Option<ActionSource>,
+    /// The event to use. `None` is a click.
     #[uniffi(default = None)]
     pub event: Option<ActionTriggerEvent>,
 }
@@ -233,22 +263,36 @@ impl From<PartialActionContext> for plugin::PartialActionContext {
 /// origin; `source` can't change it.
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
 pub enum ActionTrigger {
+    /// A click on an annotation: runs its click actions.
     Activate {
+        /// The annotation.
         annotation: Arc<PdfObjectRef>,
+        /// The page.
         page: PageRef,
+        /// What started it. `None` derives it from the annotation.
         source: Option<ActionSource>,
     },
+    /// One of an annotation's own events.
     Annotation {
+        /// The event.
         event: PdfAnnotationEventKind,
+        /// The annotation.
         annotation: Arc<PdfObjectRef>,
+        /// The page.
         page: PageRef,
+        /// What started it. `None` derives it from the annotation.
         source: Option<ActionSource>,
     },
+    /// A page event: runs the page's actions for it.
     Page {
+        /// The event.
         event: PageEventKind,
+        /// The page.
         page: PageRef,
     },
+    /// A document event: runs the document's actions for it.
     Document {
+        /// The event.
         event: DocumentTriggerEvent,
     },
 }
@@ -282,7 +326,9 @@ impl From<ActionTrigger> for plugin::ActionTrigger {
 /// The /A click tree or one /AA key.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
 pub enum ActionAnnotationTreeEvent {
+    /// The click tree (`/A`).
     Activate,
+    /// The tree for one of the annotation's own events.
     Event { kind: PdfAnnotationEventKind },
 }
 
@@ -290,24 +336,37 @@ pub enum ActionAnnotationTreeEvent {
 /// `page.annotations.list` and `forms.list` (plans 05 and 06 map them).
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
 pub enum ActionTreeSource {
+    /// An annotation's tree.
     Annotation {
+        /// The annotation.
         annotation: Arc<PdfObjectRef>,
+        /// The page.
         page: PageRef,
+        /// Which tree. `None` is the click tree.
         event: Option<ActionAnnotationTreeEvent>,
     },
+    /// A form field's script for one event.
     Field {
+        /// The field.
         field: Arc<PdfObjectRef>,
+        /// The event.
         event: PdfFieldEventKind,
     },
+    /// A page's tree.
     Page {
+        /// The page.
         page: PageRef,
+        /// The event. `None` is open.
         event: Option<PageEventKind>,
     },
+    /// The document's tree.
     Document {
+        /// The event. `None` is open.
         event: Option<DocumentTriggerEvent>,
     },
     /// An outline item's /A.
     Outline {
+        /// The outline item.
         item: Arc<PdfObjectRef>,
     },
 }
@@ -343,12 +402,16 @@ impl From<ActionTreeSource> for plugin::ActionTreeSource {
     }
 }
 
+/// What happened to one action in a tree.
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
 pub struct ActionNodeResult {
     /// Child indexes from the root: `[]` is the root, `[0]` its first `/Next`.
     pub path: Vec<u32>,
+    /// The action's type, such as `goto`.
     pub node_type: String,
+    /// What happened to it.
     pub status: ActionNodeStatus,
+    /// More about what happened. `None` when there's nothing more.
     pub detail: Option<String>,
 }
 
@@ -363,10 +426,14 @@ impl From<&plugin::ActionNodeResult> for ActionNodeResult {
     }
 }
 
+/// How one action tree's run went.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct ActionDispatchResult {
+    /// How it went overall.
     pub status: ActionResultStatus,
+    /// What happened to each action, in run order.
     pub nodes: Vec<ActionNodeResult>,
+    /// What the run noticed.
     pub diagnostics: Vec<ActionDiagnostic>,
 }
 
@@ -380,17 +447,26 @@ impl From<&plugin::ActionDispatchResult> for ActionDispatchResult {
     }
 }
 
+/// One tree's run inside a trigger.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct ActionStepResult {
+    /// What started this tree.
     pub source: ActionSource,
+    /// The tree.
     pub tree: Arc<PdfActionTree>,
+    /// How it went.
     pub result: ActionDispatchResult,
 }
 
+/// How a trigger went.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct ActionTriggerResult {
+    /// How it went overall.
     pub status: ActionResultStatus,
+    /// One entry per tree the trigger ran.
     pub steps: Vec<ActionStepResult>,
+    /// Diagnostics about the trigger itself, such as a disabled family. Each tree's own are in its
+    /// `result`.
     pub diagnostics: Vec<ActionDiagnostic>,
 }
 
@@ -415,8 +491,11 @@ impl From<&plugin::ActionTriggerResult> for ActionTriggerResult {
 /// One tree ran, whatever started it.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct ActionExecutedEvent {
+    /// The tree.
     pub tree: Arc<PdfActionTree>,
+    /// How it went.
     pub result: ActionDispatchResult,
+    /// What started it.
     pub source: ActionSource,
 }
 
@@ -424,28 +503,42 @@ pub struct ActionExecutedEvent {
 /// are `None` for a diagnostic about no one action.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct ActionDiagnosticReported {
+    /// What the diagnostic is about.
     pub code: ActionDiagnosticCode,
+    /// The action's type. `None` for a diagnostic about no one action.
     pub action: Option<String>,
+    /// What started the action. `None` for a diagnostic about no one action.
     pub source: Option<ActionSource>,
 }
 
+/// The document-open sequence ran. It runs once per document.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct OpenSequenceCompleted {
+    /// How it went.
     pub result: ActionTriggerResult,
 }
 
+/// What a script diagnostic is about.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
 pub enum ScriptDiagnosticCode {
+    /// A script tried to reach the network.
     BlockedNetwork,
+    /// A script used something the viewer doesn't support.
     UnsupportedApi,
+    /// A script set a value the field can't take.
     InvalidFieldValue,
+    /// A script threw, and it was turned into a warning so filling the form still works.
     ScriptError,
+    /// A UI effect of a script was withheld for lack of permission, such as a print request.
     UiEffectSuppressed,
 }
 
+/// A script was stopped from doing something, or used something the viewer doesn't support.
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
 pub struct ScriptDiagnostic {
+    /// What it's about.
     pub code: ScriptDiagnosticCode,
+    /// A message for logs, not for display.
     pub message: String,
 }
 
@@ -465,10 +558,14 @@ impl From<&acrojs::ScriptDiagnostic> for ScriptDiagnostic {
     }
 }
 
+/// How a script failed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
 pub enum ScriptErrorKind {
+    /// It threw.
     Exception,
+    /// It ran past its budget: time, memory, stack, effects or output.
     Budget,
+    /// Its output couldn't be read.
     InvalidOutput,
 }
 
@@ -482,10 +579,14 @@ impl From<acrojs::ScriptExecutionErrorKind> for ScriptErrorKind {
     }
 }
 
+/// A script failure.
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
 pub struct ScriptExecutionError {
+    /// How it failed.
     pub kind: ScriptErrorKind,
+    /// The error message.
     pub message: String,
+    /// The stack trace. `None` when there's none.
     pub stack: Option<String>,
 }
 
@@ -502,32 +603,48 @@ impl From<&acrojs::ScriptExecutionError> for ScriptExecutionError {
 /// A script threw. `source` is `None` for a script no action started.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct ScriptFailed {
+    /// The failure.
     pub error: ScriptExecutionError,
+    /// What started the script. `None` for a script no action started, such as a field's keystroke
+    /// script.
     pub source: Option<ActionSource>,
 }
 
+/// Something the actions plugin did.
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
 pub enum ActionsEvent {
     /// Every executed tree: dispatch-driven, verb-driven and lifecycle-driven.
     Executed {
+        /// The tree that ran.
         event: ActionExecutedEvent,
     },
+    /// An action was blocked, reported or couldn't run.
     DiagnosticReported {
+        /// The diagnostic.
         event: ActionDiagnosticReported,
     },
+    /// A script was stopped from doing something, or used something unsupported.
     ScriptDiagnosticReported {
+        /// The diagnostic.
         event: ScriptDiagnostic,
     },
+    /// A script threw.
     ScriptFailed {
+        /// The failure.
         event: ScriptFailed,
     },
+    /// The document-open sequence ran.
     OpenSequenceCompleted {
+        /// How it went.
         event: OpenSequenceCompleted,
     },
 }
 
+/// Receives the actions plugin's events for one document. Called on the viewer's thread: return
+/// quickly.
 #[uniffi::export(with_foreign)]
 pub trait ActionsEventListener: Send + Sync {
+    /// An event happened.
     fn on_event(&self, event: ActionsEvent);
     /// The document closed: no event follows. Called once, and at once for a
     /// subscription made after the close.
@@ -553,6 +670,8 @@ fn tree_or_none(value: Value) -> Option<Arc<PdfActionTree>> {
     (!value.is_null() && !epdf_kernel::is_undefined(&value)).then(|| Arc::new(PdfActionTree(value)))
 }
 
+/// The actions plugin for one open document: run action trees, dispatch triggers and query what may
+/// run. Calls fail with `instance-closed` once the document is closed.
 #[derive(uniffi::Object)]
 pub struct ActionsHandle {
     pub(crate) cap: KernelBound<ActionsCapability>,
@@ -631,6 +750,8 @@ impl ActionsHandle {
             .await
     }
 
+    /// Whether the policy would run this Named verb from `context`. `Print` also needs the right to
+    /// print.
     pub async fn can_execute_named(
         &self,
         name: String,
@@ -663,6 +784,7 @@ impl ActionsHandle {
             .await
     }
 
+    /// Whether the trigger's family is enabled in the `triggers` setting.
     pub async fn can_dispatch(&self, trigger: ActionTrigger) -> Result<bool, ViewerError> {
         self.cap.call(move |c| Ok(open(c)?.can_dispatch(&trigger.into()))).await
     }
