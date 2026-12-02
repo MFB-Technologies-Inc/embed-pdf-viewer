@@ -232,14 +232,14 @@ internal static partial class Ffi
     internal static FormDuplicateResult ToPublic(GO.FormDuplicateResult r) =>
         new(Fields(r.Fields), [.. r.Widgets.Select(ToPublic)], r.WidgetsJson, r.DroppedJson);
 
-    internal static GO.FormRepeatOptions ToFfi(FormRepeatOptions? o) => new(
-        (o?.Pages ?? new FormRepeatPages.All()) switch
+    internal static GO.FormRepeatOptions ToFfi(FormRepeatOptions o) => new(
+        (o.Pages ?? throw new ArgumentNullException(nameof(o), "Repeat options need their pages.")) switch
         {
             FormRepeatPages.All => new GO.FormRepeatPages.All(),
             FormRepeatPages.Listed l => new GO.FormRepeatPages.Pages([.. (l.Pages ?? throw new ArgumentException("Listed pages are required.")).Select(ToFfi)]),
             var other => throw new ArgumentException($"Unknown repeat pages: {other}."),
         },
-        o?.As is { } a ? (GO.FormRepeatAs)(int)Defined(a, "repeat as") : null);
+        o.As is { } a ? (GO.FormRepeatAs)(int)Defined(a, "repeat as") : null);
 
     internal static FormRepeatResult ToPublic(GO.FormRepeatResult r) =>
         new(Fields(r.Fields), [.. r.Widgets.Select(ToPublic)], r.WidgetsJson, r.DroppedJson);

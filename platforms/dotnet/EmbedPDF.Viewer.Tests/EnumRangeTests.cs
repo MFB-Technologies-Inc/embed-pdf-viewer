@@ -13,6 +13,7 @@ public sealed class EnumRangeTests
         { "trapped", () => Ffi.ToFfi(new MetadataPatch { Trapped = (DocumentMetadataTrapped)9 }) },
         { "metadata field", () => Ffi.ToFfi(new MetadataPatch { Clear = [(MetadataField)9] }) },
         { "turn", () => Ffi.ToFfi((PageEditTurn)9) },
+        { "repeat as", () => Ffi.ToFfi(new FormRepeatOptions(new FormRepeatPages.All()) { As = (FormRepeatAs)9 }) },
         { "rotation", () => Ffi.ToFfi((PageEditRotation)9) },
         { "outline patch key", () => Ffi.ToFfi(new OutlineItemPatch { Clear = [(OutlinePatchKey)9] }) },
         { "scroll behavior", () => Ffi.ToFfi(new SearchRevealOptions { Behavior = (SearchScrollBehavior)9 }) },

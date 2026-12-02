@@ -365,11 +365,15 @@ public sealed class FormCapability : IDisposable
     /// <see cref="PdfErrorCode.PermissionDenied"/> without <c>doc.forms.modify</c>,
     /// <see cref="PdfErrorCode.NotFound"/> for a field or page the document
     /// lacks, and <see cref="PdfErrorCode.InvalidInput"/> for a signature field
-    /// or a field on no page.
+    /// or a field on no page. <paramref name="options"/> and its
+    /// <see cref="FormRepeatOptions.Pages"/> are required, as upstream's
+    /// <c>pages</c> is: a null one throws <see cref="ArgumentNullException"/>.
     /// </summary>
-    public async Task<FormRepeatResult> RepeatAsync(FormFieldRef field, FormRepeatOptions? options = null, CancellationToken cancellationToken = default)
+    public async Task<FormRepeatResult> RepeatAsync(FormFieldRef field, FormRepeatOptions options, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(field);
+        ArgumentNullException.ThrowIfNull(options);
+        ArgumentNullException.ThrowIfNull(options.Pages, nameof(options));
         var ffiField = Ffi.ToFfi(field);
         var ffiOptions = Ffi.ToFfi(options);
         return Ffi.ToPublic(await viewer.RunCancellable(token => handle.Repeat(ffiField, ffiOptions, token), cancellationToken).ConfigureAwait(false));

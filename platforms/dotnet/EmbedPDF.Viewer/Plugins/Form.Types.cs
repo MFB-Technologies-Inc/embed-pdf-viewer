@@ -812,11 +812,9 @@ public enum FormRepeatAs
 }
 
 /// <summary>How <see cref="FormCapability.RepeatAsync"/> repeats a field.</summary>
-public sealed record FormRepeatOptions
+/// <param name="Pages">The pages the field goes on, required as upstream's <c>pages</c> is: <see cref="FormRepeatPages.All"/> or a list.</param>
+public sealed record FormRepeatOptions(FormRepeatPages Pages)
 {
-    /// <summary>The pages the field goes on. Left out, every page.</summary>
-    public FormRepeatPages Pages { get; init; } = new FormRepeatPages.All();
-
     /// <summary>What each page gets. Left out, what the field holds says which.</summary>
     public FormRepeatAs? As { get; init; }
 }

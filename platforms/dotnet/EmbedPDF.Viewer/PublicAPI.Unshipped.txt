@@ -2599,7 +2599,7 @@ EmbedPDF.FormCapability.RefreshAsync(System.Threading.CancellationToken cancella
 EmbedPDF.FormCapability.RemoveWidgetAsync(EmbedPDF.AnnotationRef! widget, EmbedPDF.FormFieldRef! field, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<EmbedPDF.FormField!>!
 EmbedPDF.FormCapability.ReorderCalculationsAsync(System.Collections.Generic.IEnumerable<EmbedPDF.FormFieldRef!>! fields, EmbedPDF.FormCalculationPosition! position, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<EmbedPDF.FormFieldRef?>!>!
 EmbedPDF.FormCapability.RepairAsync(bool bakeAppearances = false, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<string!>!
-EmbedPDF.FormCapability.RepeatAsync(EmbedPDF.FormFieldRef! field, EmbedPDF.FormRepeatOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<EmbedPDF.FormRepeatResult!>!
+EmbedPDF.FormCapability.RepeatAsync(EmbedPDF.FormFieldRef! field, EmbedPDF.FormRepeatOptions! options, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<EmbedPDF.FormRepeatResult!>!
 EmbedPDF.FormCapability.ResetAsync(System.Collections.Generic.IEnumerable<EmbedPDF.FormFieldRef!>? fields = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<EmbedPDF.FormField!>!>!
 EmbedPDF.FormCapability.ResetSettingsAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
 EmbedPDF.FormCapability.SetButtonImageAsync(EmbedPDF.FormFieldRef! field, System.ReadOnlyMemory<byte>? image, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<EmbedPDF.FormFieldUpdateResult!>!
@@ -3349,8 +3349,9 @@ EmbedPDF.FormRepeatOptions
 EmbedPDF.FormRepeatOptions.<Clone>$() -> EmbedPDF.FormRepeatOptions!
 EmbedPDF.FormRepeatOptions.As.get -> EmbedPDF.FormRepeatAs?
 EmbedPDF.FormRepeatOptions.As.init -> void
+EmbedPDF.FormRepeatOptions.Deconstruct(out EmbedPDF.FormRepeatPages! Pages) -> void
 EmbedPDF.FormRepeatOptions.Equals(EmbedPDF.FormRepeatOptions? other) -> bool
-EmbedPDF.FormRepeatOptions.FormRepeatOptions() -> void
+EmbedPDF.FormRepeatOptions.FormRepeatOptions(EmbedPDF.FormRepeatPages! Pages) -> void
 EmbedPDF.FormRepeatOptions.Pages.get -> EmbedPDF.FormRepeatPages!
 EmbedPDF.FormRepeatOptions.Pages.init -> void
 EmbedPDF.FormRepeatPages

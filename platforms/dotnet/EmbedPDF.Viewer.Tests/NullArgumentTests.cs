@@ -67,6 +67,8 @@ public sealed class NullArgumentTests
         _ when type == typeof(AnnotationAttachmentFile) => new AnnotationAttachmentFile(new byte[] { 1 }, "x"),
         _ when type == typeof(AnnotationTextEndAnchor) => new AnnotationTextEndAnchor("{}"),
         _ when type == typeof(FormFieldRef) => new FormFieldRef.Fqn("x"),
+        _ when type == typeof(FormRepeatOptions) => new FormRepeatOptions(new FormRepeatPages.All()),
+        _ when type == typeof(FormRepeatPages) => new FormRepeatPages.All(),
         _ when type == typeof(FormValueInput) => new FormValueInput.Value("x"),
         _ when type == typeof(FormCalculationPosition) => new FormCalculationPosition.End(),
         _ when type == typeof(FormFieldAssignment) => new FormFieldAssignment.Unassigned(),
