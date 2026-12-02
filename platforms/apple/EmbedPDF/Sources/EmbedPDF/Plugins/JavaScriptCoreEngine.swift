@@ -2,9 +2,33 @@ public import EmbedPDFBindings
 import Foundation
 import JavaScriptCore
 
+/// One JavaScript realm, whose globals persist from one evaluation to the
+/// next.
+///
+/// The viewer calls `evaluate(program:timeLimitMs:)` on the kernel thread
+/// (``ScriptEngineCheck`` calls it on its own task) and waits for the
+/// answer, so an engine must give up and return
+/// `.timedOut` once `timeLimitMs` passes. `dispose()` releases the realm and
+/// may be called more than once. ``JavaScriptCoreEngineFactory`` makes the
+/// engines this package ships.
 public typealias ScriptEngine = EmbedPDFBindings.ScriptEngine
+/// Makes a ``ScriptEngine`` for each document that runs scripts, and one
+/// for each detached realm.
+///
+/// `create()` is called on the kernel thread, or on the task of a
+/// ``ScriptEngineCheck`` run. A `HostError` it throws fails
+/// the realm with `operation-failed`.
 public typealias ScriptEngineFactory = EmbedPDFBindings.ScriptEngineFactory
+/// What one ``ScriptEngine`` evaluation came to.
+///
+/// `.value(json:)` carries the program's completion value, which was a
+/// string. `.threw(detail:)` means the program threw, or completed with
+/// something that isn't a string. `.timedOut` means it ran past its time
+/// limit, and the engine is unusable afterwards.
 public typealias ScriptEvaluation = EmbedPDFBindings.ScriptEvaluation
+/// What ``ScriptEngineCheck/run(_:source:)`` saw: the `app.alert` messages
+/// the script raised, in order, the error it ended with (`nil` when it ran
+/// clean), and `disposed`, whether the run poisoned the realm.
 public typealias ScriptCheck = EmbedPDFBindings.ScriptCheck
 
 /// PDF JavaScript in JavaScriptCore, one `JSContext` per realm. Pass it as
@@ -16,8 +40,16 @@ public typealias ScriptCheck = EmbedPDFBindings.ScriptCheck
 /// exits. Memory and stack budgets aren't enforced; JavaScriptCore's own
 /// stack limit applies.
 public final class JavaScriptCoreEngineFactory: ScriptEngineFactory, Sendable {
+  /// A factory. It holds no state, so one can serve every viewer.
   public init() {}
 
+  /// A new realm: a fresh `JSContext` on its own serial queue, where all of
+  /// the realm's evaluations run. It never throws.
+  ///
+  /// The realm's `evaluate(program:timeLimitMs:)` blocks the calling
+  /// thread until the program finishes or the limit passes. A realm that
+  /// times out is abandoned for good: later evaluations return
+  /// `.threw(detail:)` at once.
   public func create() throws -> any ScriptEngine {
     JavaScriptCoreEngine()
   }
@@ -84,6 +116,8 @@ final class JavaScriptCoreEngine: ScriptEngine, @unchecked Sendable {
   }
 }
 
+/// A way for an app to check that its ``ScriptEngineFactory`` works, before
+/// any document needs it.
 public enum ScriptEngineCheck {
   /// Runs `source` once in a fresh realm from `factory`, outside any
   /// document, with the default budget.
