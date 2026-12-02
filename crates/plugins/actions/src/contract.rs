@@ -428,7 +428,7 @@ pub enum ActionNodeStatus {
     Executed,
     /// The policy blocked it.
     Blocked,
-    /// Nothing is registered to run its type.
+    /// Nothing is registered to run its type, or it's a recognized type with no interpreter.
     NoExecutor,
     /// Something could run it but declined, such as a script while scripting is off.
     Inert,
@@ -602,7 +602,7 @@ pub enum ActionPolicyDecision {
     Adapter,
     /// Record it as blocked without running it.
     Report,
-    /// Refuse it.
+    /// Refuse it quietly, with no diagnostic (unlike `Report`).
     Block,
 }
 
