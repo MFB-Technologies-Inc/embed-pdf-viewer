@@ -17,7 +17,8 @@ plugins {
 }
 
 apiValidation {
-    // bindings is generated and versioned by engine hash; smoke is a test.
+    // bindings is generated and versioned by engine hash; smoke is a test and
+    // the documentation samples, never published.
     ignoredProjects += listOf("bindings", "smoke")
 }
 
@@ -93,6 +94,9 @@ subprojects {
         dokkaSourceSets.configureEach {
             includes.from("Module.md")
             reportUndocumented.set(published.artifactId != "embedpdf-bindings")
+            // `@sample com.embedpdf.samples.<function>` in the hand-written
+            // modules' KDoc resolves here: the compiled samples in `:smoke`.
+            if (published.artifactId != "embedpdf-bindings") samples.from(rootDir.resolve("smoke/src/main/kotlin"))
         }
     }
 
