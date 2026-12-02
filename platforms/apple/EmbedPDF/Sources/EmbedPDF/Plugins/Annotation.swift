@@ -947,8 +947,10 @@ public struct AnnotationDraftsCapability: Sendable {
   /// it; the confirmed annotation arrives as a `.created` event on
   /// ``AnnotationCapability/events``.
   ///
-  /// - Throws: A `PDFError` when the plugin can't stage the annotation, or
-  ///   ``PDFError/Code/instanceClosed`` once the document has closed.
+  /// - Throws: The annotation plugin's error, passed through unchanged,
+  ///   when it can't commit the drawing, or
+  ///   ``PDFError/Code/instanceClosed`` once the document has closed. The
+  ///   engine's later verdict on the annotation isn't thrown here.
   public func finishInkDraft() async throws(PDFError) {
     try await bridged { try await handle.finishInkDraft() }
   }
@@ -1189,9 +1191,10 @@ public struct AnnotationDraftsCapability: Sendable {
   /// active before the arm comes back (or the default tool, when that one
   /// is gone). With nothing armed, this does nothing.
   ///
-  /// - Throws: A `PDFError` when the interaction plugin refuses the tool
-  ///   change, or ``PDFError/Code/instanceClosed`` once the document has
-  ///   closed.
+  /// - Throws: ``PDFError/Code/notFound`` from the interaction plugin when
+  ///   the tool from before the arm is gone and no default tool is
+  ///   registered, or ``PDFError/Code/instanceClosed`` once the document
+  ///   has closed.
   public func disarmStamp() async throws(PDFError) {
     try await bridged { try await handle.disarmStamp() }
   }
@@ -1242,7 +1245,8 @@ public struct AnnotationDraftsCapability: Sendable {
   /// nothing. ``clearGhost()`` removes it.
   ///
   /// - Parameters:
-  ///   - toolID: The tool whose ghost to show.
+  ///   - toolID: The tool whose ghost to show. An unknown tool clears any
+  ///     ghost instead.
   ///   - point: The pointer, in page space.
   ///   - page: The page under the pointer.
   ///   - displayRotation: The page's total display rotation in degrees, so
@@ -1450,17 +1454,6 @@ public struct AnnotationThreadsCapability: Sendable {
     }
   }
 
-  /// Deletes an annotation with everything that goes with it: its replies
-  /// and theirs, grouped parts, review statuses and popups. The delete shows
-  /// at once, and the call returns when the engine has taken it.
-  ///
-  /// - Throws: ``PDFError/Code/notFound`` when the document has no such
-  ///   annotation, ``PDFError/Code/invalidInput`` for a form widget the
-  ///   form plugin lends (delete it there), or the engine's refusal, such as
-  ///   ``PDFError/Code/permissionDenied`` when the document's permissions or
-  ///   the session's scope don't allow it. Cancelling the task throws
-  ///   ``PDFError/Code/operationCancelled``; a cancel after the engine took
-  ///   the delete still throws, but the annotation is gone.
   /// Deletes one comment, with what goes with it (its own replies and
   /// popup), as `AnnotationCapability.delete(_:)` does.
   ///

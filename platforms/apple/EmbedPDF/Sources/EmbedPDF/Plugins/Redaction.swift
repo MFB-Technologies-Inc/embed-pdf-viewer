@@ -198,7 +198,8 @@ public struct RedactionCapability: Sendable {
 
   /// Marks a whole page.
   ///
-  /// - Parameter page: The page to mark.
+  /// - Parameter page: The page to mark. Each call adds a new mark, so
+  ///   marking a page twice gives it two.
   /// - Returns: The new `.area` mark, covering the page's full size.
   /// - Throws: ``PDFError/Code/permissionDenied`` without
   ///   `annotations:create`; ``PDFError/Code/notFound`` for a page that

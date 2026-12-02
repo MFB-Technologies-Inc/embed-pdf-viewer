@@ -348,7 +348,9 @@ public struct MeasurementCapability: Sendable {
   /// square, keeping each page's scale and precision.
   ///
   /// - Parameters:
-  ///   - pages: The pages to change.
+  ///   - pages: The pages to change. A page that isn't in the document
+  ///     throws ``PDFError/Code/notFound`` before any page is written, even
+  ///     in a list.
   ///   - unit: One of ``units()``.
   ///   - options: Whether to re-measure the pages' annotations.
   /// - Returns: One report per page, in page order.
@@ -368,7 +370,9 @@ public struct MeasurementCapability: Sendable {
   /// formats.
   ///
   /// - Parameters:
-  ///   - pages: The pages to change.
+  ///   - pages: The pages to change. A page that isn't in the document
+  ///     throws ``PDFError/Code/notFound`` before any page is written, even
+  ///     in a list.
   ///   - unit: One of ``areaUnits()``.
   ///   - options: Whether to re-measure the pages' annotations.
   /// - Returns: One report per page, in page order.
@@ -390,13 +394,15 @@ public struct MeasurementCapability: Sendable {
   /// `precision`.
   ///
   /// - Parameters:
-  ///   - pages: The pages to change.
+  ///   - pages: The pages to change. A page that isn't in the document
+  ///     throws ``PDFError/Code/notFound`` before any page is written, even
+  ///     in a list.
   ///   - precision: A power of ten from 1 to 1e9: 100 shows two decimals.
   ///   - options: Whether to re-measure the pages' annotations.
   /// - Returns: One report per page, in page order.
   /// - Throws: ``PDFError/Code/notReady`` when a page has no rectilinear
-  ///   scale yet; a failure for a precision that isn't a power of ten in
-  ///   range; and the other errors ``setScale(_:measure:options:)`` throws.
+  ///   scale yet; ``PDFError/Code/operationFailed`` for a precision that
+  ///   isn't a power of ten in range; and the other errors ``setScale(_:measure:options:)`` throws.
   ///   With more than one page, or `.all`, a page that fails is reported as
   ///   `.scaleFailed` instead.
   public func setPrecision(
@@ -412,7 +418,9 @@ public struct MeasurementCapability: Sendable {
   /// page's user unit.
   ///
   /// - Parameters:
-  ///   - pages: The pages to change.
+  ///   - pages: The pages to change. A page that isn't in the document
+  ///     throws ``PDFError/Code/notFound`` before any page is written, even
+  ///     in a list.
   ///   - presetId: A ``ScalePreset``'s `id`, such as `metric-100`.
   ///   - options: Whether to re-measure the pages' annotations.
   /// - Returns: One report per page, in page order.

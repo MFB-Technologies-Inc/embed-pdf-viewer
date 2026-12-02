@@ -226,6 +226,8 @@ public struct StampCapability: Sendable {
   /// Renames a library or changes its categories, and rewrites its PDF.
   ///
   /// - Throws: ``PDFError/Code/notFound`` when no library has that ID;
+  ///   ``PDFError/Code/operationFailed`` when the library's stored PDF is
+  ///   missing or the engine fails to rewrite it;
   ///   ``PDFError/Code/operationCancelled`` when the task is cancelled; or
   ///   ``PDFError/Code/instanceClosed`` once the viewer is destroyed.
   public func updateLibrary(_ id: String, _ patch: StampLibraryPatch) async throws(PDFError) {
@@ -275,6 +277,8 @@ public struct StampCapability: Sendable {
   /// changes.
   ///
   /// - Throws: ``PDFError/Code/notFound`` when no asset has that ID;
+  ///   ``PDFError/Code/operationFailed`` when its library's stored PDF is
+  ///   missing or the engine fails to rewrite it;
   ///   ``PDFError/Code/operationCancelled`` when the task is cancelled; or
   ///   ``PDFError/Code/instanceClosed`` once the viewer is destroyed.
   public func updateAsset(_ id: String, _ patch: StampAssetPatch) async throws(PDFError) {
@@ -306,6 +310,11 @@ public struct StampCapability: Sendable {
   ///     ` copy` after it.
   /// - Returns: The copy's ID.
   /// - Throws: ``PDFError/Code/notFound`` when no asset has that ID;
+  ///   ``PDFError/Code/unsupported`` for a raster asset when the asset
+  ///   engine can't flatten pages; ``PDFError/Code/invalidInput`` when the
+  ///   stored bytes no longer pass the asset checks;
+  ///   ``PDFError/Code/operationFailed`` when the library's stored PDF is
+  ///   missing or the engine fails to write the copy;
   ///   ``PDFError/Code/operationCancelled`` when the task is cancelled; or
   ///   ``PDFError/Code/instanceClosed`` once the viewer is destroyed.
   public func duplicateAsset(_ id: String, label: String? = nil) async throws(PDFError) -> String {
