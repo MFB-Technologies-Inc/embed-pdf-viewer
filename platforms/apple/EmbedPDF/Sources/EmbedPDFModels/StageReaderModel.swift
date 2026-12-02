@@ -28,6 +28,7 @@ public final class StageReaderModel {
   /// The latest failure of one of the model's calls, `nil` when the latest
   /// call of that kind succeeded. The kinds are: a read of the stage's
   /// pages and camera, ``sizeChanged(_:displayScale:)``, a drag call,
+  /// ``wheelScrolled(dx:dy:timeMs:)``,
   /// ``doubleTapped(at:)``, the tool read, the link tap registration in
   /// ``task()``, a page's link load, and a pointer sample's page lookup. A
   /// failure of any kind replaces the error. Only a later success of the
@@ -38,7 +39,7 @@ public final class StageReaderModel {
   /// cleared. Observe it to see each one.
   public private(set) var error: PDFError?
   /// The kinds of call whose failure lands in ``error``.
-  enum Call { case read, resize, drag, doubleTap, toolRead, linkTapRegistration, linkLoad, pageLookup }
+  enum Call { case read, resize, drag, wheel, doubleTap, toolRead, linkTapRegistration, linkLoad, pageLookup }
   /// The kind of call that set ``error``, `nil` while it is `nil`.
   @ObservationIgnored private var failedCall: Call?
   /// Whether the zoom is changing: a pinch is under way, or the zoom
@@ -389,6 +390,22 @@ public final class StageReaderModel {
   /// open.
   public func dragCancelled() async {
     await dragCalls.enqueue { await self.applyDragEnd(.zero) }.value
+  }
+
+  /// Scrolls by wheel deltas in points, signed like `panBy`. Pass
+  /// `timeMs` from the event's own clock. Returns `false` when the
+  /// stage leaves the wheel to the view around the reader.
+  public func wheelScrolled(dx: Double, dy: Double, timeMs: Double) async -> Bool {
+    await dragCalls.enqueue {
+      do throws(PDFError) {
+        let consumed = try await self.stage.wheelBy(dx: dx, dy: dy, timeMs: timeMs)
+        self.succeeded(.wheel)
+        return consumed
+      } catch {
+        self.failed(.wheel, error)
+        return true
+      }
+    }.value
   }
 
   private func applyDragChange(_ translation: CGSize) async {
