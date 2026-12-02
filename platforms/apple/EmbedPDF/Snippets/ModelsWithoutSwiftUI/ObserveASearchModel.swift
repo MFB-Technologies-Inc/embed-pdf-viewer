@@ -1,0 +1,37 @@
+// Drive a SearchModel from plain code and observe it with Observation, no SwiftUI.
+
+// snippet.hide
+import EmbedPDF
+import EmbedPDFModels
+import Foundation
+import Observation
+
+let data = try Data(contentsOf: URL(fileURLWithPath: "Sample.pdf"))
+// snippet.show
+
+let viewer = try PDFViewer(ViewerConfigBuilder().search(SearchConfig()))
+try await viewer.start()
+let document = try await viewer.open(data)
+
+// Models live on the main actor. A UIKit or AppKit controller owns one for its view's lifetime.
+let model = SearchModel(search: try await viewer.search(for: document))
+let updates = Task { await model.task() }
+
+@MainActor func observe() {
+  withObservationTracking {
+    _ = model.hitCount
+  } onChange: {
+    Task { @MainActor in
+      print("\(model.hitCount) hits")
+      observe()
+    }
+  }
+}
+observe()
+
+model.text = "invoice"
+await model.searchSubmitted()
+await model.nextButtonTapped()
+
+updates.cancel()
+try await viewer.destroy()
