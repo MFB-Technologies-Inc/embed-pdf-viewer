@@ -176,3 +176,76 @@ Logs: container `/workspaces/logs/CU-C8/fix1/{before,after}.log` (`476212d8`, `3
 `kotlin-fix1/summary.txt` (`9ecb3935`); Mac `tmp/cu1201/logs/CU-C8/fix1/macos-arm64-signature.log`
 (`56b446b6`). The framework was rebuilt for this run (`fix1/build-xcframework.log`, `native graph
 verified`) and deleted after it.
+
+## Final review fix wave
+
+The whole-branch review of `c351e2e3d` found two Important gaps on the new `finish()` and four
+Minors to fix before merge. All six are fixed in `c842b0598`, `c1aee041b` and `62b1b47f5`. No new
+Rust-only divergence. One new public API: `FormLayerModel.sign` (Swift and Kotlin) and
+`FormLayerModel.finish` (Swift), which the user's ruling on I2 asked for in the model that owns both
+the form layer and the signature calls. No reader or model path signed before, so this is where it
+lands; its cost is one more method per platform to keep in step with the capability.
+
+I1, `c842b0598`. A browser `finish()` aborted by its caller still went on. The harness built its
+options with `signal: None`, and the verb promise had no abort for `abort_promise` to reach. The
+`finish` arm (`crates/plugins/signature/src/harness.rs:587`) now hands the plugin an
+`AbortSignal` of its own and returns the promise `.with_abort(...)`, as
+`crates/plugins/attachment/src/ffi.rs:234` does. `sign()` and the browser `repeat` and `duplicate`
+are unchanged, as ruled. The test, `a_finish_aborted_while_the_key_is_asked_for_seals_nothing`
+(`crates/epdf-web/tests/form_repeat.rs:275`), runs `finish` through `WasmKernel` with a key function
+that holds, aborts the promise, answers the key anyway, and expects `operation-cancelled`, no
+`signatures.*` call besides `signatures.list`, no `apply`, and `canFinish` still true. On the old
+`harness.rs` it fails: the promise is still pending after 2 seconds (`{"pending":true}`), because the
+stub engine cannot complete the seal the old code goes on to start.
+
+I2, `c1aee041b`. The native form layer keeps typed text in the model, and the plugin's
+`write_typing` sees only the form plugin's drafts, so signing through the capability sealed the
+field's old value. `FormLayerModel.sign` and `finish`
+(`platforms/apple/EmbedPDF/Sources/EmbedPDFModels/FormLayerModel.swift:226, :240`) and Kotlin's
+`sign` (`platforms/android/embedpdf/models/src/main/kotlin/com/embedpdf/models/FormLayerModel.kt:326`)
+await `commitDrafts()` and then sign, as the reader already does before `open` and `close`. Swift's
+`finish` takes `SignatureFinishOptions?`, since a default built from the bindings' initializer does
+not compile in `EmbedPDFModels`. `setDraft` is not mirrored into the plugin's `draftText`, as ruled.
+The low-level `sign` and `finish` docs in `Signature.swift` and Kotlin's `Signature.kt` and both
+READMEs say a host outside the model commits first. The tests open `unsigned_sigfield.pdf`, create a
+text field, type `dana@example.com` into its box through the model, sign (Kotlin) or finish (Swift),
+and expect the signature signed, the field's value the typed text and no draft left:
+`FormLayerModelTests.finishSealsTheTextStillBeingTyped`
+(`platforms/apple/EmbedPDF/Tests/EmbedPDFModelsTests/FormLayerModelTests.swift:294`) and
+`FormLayerModelTest.signSealsTheTextStillBeingTyped`
+(`platforms/android/embedpdf/models/src/test/kotlin/com/embedpdf/models/FormLayerModelTest.kt:379`).
+The Kotlin models tests now also read `packages/engine/main/test/fixtures/signature-compat/keys`, as
+the facade's tests do, for the test-only key.
+
+Minors, `62b1b47f5`. `reports/CU-C7.md` shows `RepeatAsync(field, options, ct)` and
+`FormRepeatOptions(Pages) { As }`. The two .NET coverage rows for `finish` and `can_finish` are
+exclusions classified `decision`, a classification added to `scripts/check-api-coverage.py` for a
+member that has an export a recorded scope decision keeps out of C#. The form controller's
+`onSettingsChanged` doc names `changedKeys`. Kotlin's `repeat` doc now says what Swift's says:
+cancelling throws (the caller's `CancellationException` in Kotlin), and a cancel after the engine
+took the change still throws while the copies stay.
+
+| Check | Command | Result |
+|---|---|---|
+| I1 test, old `harness.rs` | `scripts/final-fixes/rust.sh before wasm` with `WASM_FILTER=a_finish_aborted` | 0 passed, 1 failed (`{"pending":true}`) |
+| I1 test, fixed | same, label `after` | 1 passed |
+| Rust rows | `rust.sh final "fmt clippy wasm-clippy touched wasm"`, then `rust.sh final-fmt fmt` after one line wrap | fmt 0, clippy 0, wasm32 clippy 0; touched crates 476 passed, 0 failed; epdf-web wasm 76 passed, 0 failed (75 at CU-C7) |
+| Kotlin `apiDump` | `cu-c8/kotlin.sh /workspaces/wt/CU-C8 final-apidump apidump` | exit 0; `models.api` gains `sign` and `sign$default` |
+| Kotlin JVM, six modules | `kotlin.sh ... final2 "jvm api"` | exit 0, 1,053 tests, 0 failures, 2 skipped (1,052 before) |
+| Kotlin `apiCheck` | same | exit 0 |
+| .NET coverage | `check-api-coverage.py --platform csharp`; `python3 -m unittest scripts/test_check_api_coverage.py` | exit 0, 910 members (760 ported, 0 pending, 150 exclusions); unittest OK |
+| Swift coverage | `check-api-coverage.py --platform swift` | exit 1, the same 7 errors as `coverage-head.log` (byte-identical) |
+| Swift, macOS arm64, local framework rebuilt | `scripts/final-fixes/swift-mac.sh . tmp/cu1201/logs/final-fixes macos-arm64 -only-testing:EmbedPDFTests/BaseSuite/SignatureTests -only-testing:EmbedPDFModelsTests` | exit 0; `SignatureTests` 34 passed (3 route tests skipped), `EmbedPDFModelsTests` 181 passed |
+
+The first Kotlin run (`kotlin-final`) failed only the new test, on the missing key fixture; the
+`build.gradle.kts` line above fixed it. The framework was rebuilt from the `b1b66a3f9` slice
+tarballs, staged under the scratchpad (`build-xcframework.log`, `native graph verified`,
+`package-engine-framework.sh` exit 0). The iOS simulator and macOS x86_64 were not rerun.
+
+Logs: container `/workspaces/logs/final-fixes/rust-before/wasm.log` (`d2eee74c`),
+`rust-final/summary.txt` (`3fd872fa`), `rust-final-fmt/summary.txt` (`5a19e8f2`),
+`dotnet/api-coverage.log` (`331e90b6`); Kotlin container `/workspaces/logs/CU-C8/kotlin-final2/summary.txt`
+(`56c034a6`), `kotlin-final-apidump/summary.txt` (`f15cbf58`); Mac
+`tmp/cu1201/logs/final-fixes/{build-xcframework,package,macos-arm64,coverage-swift}.log`
+(`b04fe97b`, `1bcd9ef2`, `22cbd766`, `8f2de6f8`). Scripts:
+[`../scripts/final-fixes/`](../scripts/final-fixes/).
