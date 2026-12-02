@@ -2698,6 +2698,49 @@ fn a_pending_signature_does_not_block_the_kernel_thread() {
     assert_eq!(block_on(s.pending()).unwrap(), None);
 }
 
+/// A `finish` cancelled while the signer is held (a PIN prompt) rejects
+/// `operation-cancelled` and seals nothing, even when the signer answers
+/// after the cancel.
+#[test]
+fn a_finish_cancelled_while_the_signer_is_held_seals_nothing() {
+    use epdf_plugin_signature::ffi::SignatureFinishOptions;
+    let host = signature_host();
+    let (held, signing) = mpsc::channel();
+    host.set_signature_signer(Some(Arc::new(common::HeldSigner {
+        signer: common::TestSigner::load(false),
+        held,
+    })));
+    let doc = open_signing(&host, "unsigned_sigfield.pdf");
+    let s = block_on(host.signature(doc)).unwrap();
+    block_on(s.refresh(CancelToken::new())).unwrap();
+    let field = block_on(s.unsigned_fields()).unwrap()[0].field.clone();
+    let artwork = test_support::fixture(&format!("{SIGNING}/signature_artwork.pdf"));
+    block_on(s.fill_field(field, SignatureMark::Source { bytes: artwork }, CancelToken::new()))
+        .unwrap();
+    let cancel = CancelToken::new();
+    let finished = {
+        let (s, cancel) = (s.clone(), cancel.clone());
+        let options = SignatureFinishOptions {
+            field: None,
+            signer: None,
+            certify: None,
+            lock: None,
+            timestamp_authority: None,
+        };
+        std::thread::spawn(move || block_on(s.finish(options, None, cancel)))
+    };
+    let (message, completion) = signing.recv_timeout(Duration::from_secs(5)).unwrap();
+    cancel.cancel();
+    let signature = common::TestSigner::load(false).raw_signature(&message);
+    std::thread::spawn(move || completion.finish(signature)).join().unwrap();
+    let error = finished.join().unwrap().unwrap_err();
+    assert!(format!("{error:?}").contains("operation-cancelled"), "{error:?}");
+    block_on(s.refresh(CancelToken::new())).unwrap();
+    assert!(block_on(s.signatures()).unwrap().iter().all(|info| !info.signed));
+    assert_eq!(block_on(s.pending()).unwrap(), None);
+    assert!(block_on(s.can_finish()).unwrap());
+}
+
 #[test]
 fn a_signer_completion_dropped_unanswered_fails_the_signing() {
     let host = signature_host();

@@ -442,7 +442,14 @@ impl SignatureHandle {
                         .transpose()?
                         .map(crate::SigningKey::port);
                     let authority = call_authority(options.timestamp_authority.clone(), transport);
-                    Ok(open(c)?.finish(options.into_core(key, authority)))
+                    let c = open(c)?;
+                    let mut options = options.into_core(key, authority);
+                    // The call's own signal: a cancel reaches `finish()`
+                    // while it waits for the key or the signer.
+                    epdf_ffi::signalled(|signal| {
+                        options.signal = Some(signal);
+                        Ok(c.finish(options))
+                    })
                 },
                 |v: Value| SignatureFinishResult::from_json(&v).map_err(ViewerError::from),
             )

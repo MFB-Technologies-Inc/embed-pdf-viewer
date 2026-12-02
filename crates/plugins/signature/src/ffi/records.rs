@@ -1316,7 +1316,7 @@ pub struct SignatureFinishOptions {
 
 impl SignatureFinishOptions {
     /// The plugin's `SignatureFinishOptions`, with a per-call key and the
-    /// call's authority.
+    /// call's authority. `signal` is left for `finish` to set.
     pub(crate) fn into_core(
         self,
         key: Option<crate::SigningKey>,

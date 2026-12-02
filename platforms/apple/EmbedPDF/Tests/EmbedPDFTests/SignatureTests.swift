@@ -354,6 +354,32 @@ extension BaseSuite {
       try await cancels(signatures) { try await signatures.finish() }
     }
 
+    /// A `finish` cancelled while the signer is held, as a PIN prompt holds
+    /// it, throws `operation-cancelled` and seals nothing, even when the
+    /// signer answers after the cancel.
+    @Test func aFinishCancelledWhileTheSignerIsHeldSealsNothing() async throws {
+      let (viewer, _, signatures) = try await opened("unsigned_sigfield", signer: false)
+      let (held, continuation) = AsyncStream<(Data, SignatureSignCompletion)>.makeStream()
+      let keychain = try KeychainSignerTests.testSigner()
+      viewer.setSigner(HeldSigner(keychain, held: continuation))
+      let field = try await unsignedField(signatures)
+      try await signatures.fill(field, with: .source(bytes: Fixture.data("signature_artwork")))
+      let finishing = Task { try await signatures.finish() }
+      var iterator = held.makeAsyncIterator()
+      let (message, completion) = try #require(await iterator.next())
+      finishing.cancel()
+      completion.finish(signature: try keychain.sign(message: message))
+      await #expect {
+        _ = try await finishing.value
+      } throws: {
+        ($0 as? PDFError)?.code == .operationCancelled
+      }
+      _ = try await signatures.refresh()
+      #expect(try await signatures.signatures().allSatisfy { !$0.signed })
+      #expect(try await signatures.pending() == nil)
+      #expect(try await signatures.canFinish())
+    }
+
     @Test func prepareSignatureCancelsWhenTheTaskIsCancelled() async throws {
       let (_, _, signatures) = try await opened("unsigned_sigfield")
       let field = try await unsignedField(signatures)
