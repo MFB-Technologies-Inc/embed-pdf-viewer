@@ -12,10 +12,14 @@ public struct AnnotationIntent: RawRepresentable, Hashable, Sendable, Codable,
 {
   public let rawValue: String
 
+  /// An intent from its wire string, such as `"line-arrow"`. Any string is
+  /// accepted.
   public init(rawValue: String) { self.rawValue = rawValue }
 
+  /// An intent from its wire string, without the `rawValue:` label.
   public init(_ rawValue: String) { self.rawValue = rawValue }
 
+  /// An intent written as a string literal: `"line-arrow"`.
   public init(stringLiteral rawValue: String) { self.rawValue = rawValue }
 
   public var description: String { rawValue }
@@ -56,17 +60,27 @@ extension AnnotationInfo {
   {
     public let rawValue: String
 
+    /// A style from its wire string, such as `"dashed"`. Any string is
+    /// accepted.
     public init(rawValue: String) { self.rawValue = rawValue }
 
+    /// A style from its wire string, without the `rawValue:` label.
     public init(_ rawValue: String) { self.rawValue = rawValue }
 
+    /// A style written as a string literal: `"beveled"`.
     public init(stringLiteral rawValue: String) { self.rawValue = rawValue }
 
     public var description: String { rawValue }
 
+    /// `/S /S`: a plain stroke. A border with no style, or with the
+    /// underline or cloudy style, also reads as this; a cloudy border shows
+    /// in the kind's `cloudyIntensity` instead.
     public static let solid = BorderStyle("solid")
+    /// `/S /D`: a dashed stroke, in the pattern the read's dash array gives.
     public static let dashed = BorderStyle("dashed")
+    /// `/S /B`: an embossed border that looks raised.
     public static let beveled = BorderStyle("beveled")
+    /// `/S /I`: an engraved border that looks sunk into the page.
     public static let inset = BorderStyle("inset")
   }
 }

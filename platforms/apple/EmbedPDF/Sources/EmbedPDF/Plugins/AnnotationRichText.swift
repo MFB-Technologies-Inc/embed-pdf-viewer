@@ -35,8 +35,17 @@ public struct AnnotationRichText: Codable, Sendable, Hashable {
   /// own `fontFamily`, `fontSize`, `fontColor` and `textAlign` are then
   /// applied over it.
   public var body: [String: JSONValue]?
+  /// The text, top to bottom. Each paragraph is one line of ``plainText``,
+  /// so an empty array is empty text.
   public var paragraphs: [Paragraph]
 
+  /// Rich text from its parts, to write in a draft or patch.
+  ///
+  /// - Parameters:
+  ///   - body: The body style to write whole, or `nil` to keep the
+  ///     annotation's current body. See ``body`` for what a partial body
+  ///     does.
+  ///   - paragraphs: The text, one paragraph per line.
   public init(body: [String: JSONValue]? = nil, paragraphs: [Paragraph]) {
     self.body = body
     self.paragraphs = paragraphs
@@ -60,10 +69,15 @@ public struct AnnotationRichText: Codable, Sendable, Hashable {
 
   /// One paragraph: its runs, and the paragraph properties it overrides.
   public struct Paragraph: Codable, Sendable, Hashable {
+    /// The paragraph's text in order, one ``Run`` per change of style.
+    /// Their texts join with nothing between them.
     public var runs: [Run]
     /// Every member of the paragraph's JSON object but `runs`.
     public var properties: [String: JSONValue]
 
+    /// A paragraph of `runs`, overriding the body's paragraph properties
+    /// (`align`, `lineHeight`, and so on) with `properties`. A property
+    /// named `runs` is never written.
     public init(runs: [Run], properties: [String: JSONValue] = [:]) {
       self.runs = runs
       self.properties = properties
@@ -79,6 +93,8 @@ public struct AnnotationRichText: Codable, Sendable, Hashable {
       init?(intValue: Int) { nil }
     }
 
+    /// Reads `runs`, which must be present, and keeps every other member of
+    /// the object in ``properties``.
     public init(from decoder: any Decoder) throws {
       let container = try decoder.container(keyedBy: Key.self)
       runs = try container.decode([Run].self, forKey: .runs)
@@ -112,6 +128,9 @@ public struct AnnotationRichText: Codable, Sendable, Hashable {
     /// What the run overrides of the body style, or `nil` for nothing.
     public var style: [String: JSONValue]?
 
+    /// A run of `text`, overriding the body style with `style`: for
+    /// example `["weight": .number(700)]` for bold. `nil` takes the body style
+    /// unchanged.
     public init(text: String, style: [String: JSONValue]? = nil) {
       self.text = text
       self.style = style
