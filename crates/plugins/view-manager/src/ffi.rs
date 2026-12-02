@@ -132,7 +132,8 @@ impl ViewManagerHandle {
             .await
     }
 
-    /// Gives focus to a pane. `None` takes focus away from every pane; an unknown id is ignored.
+    /// Gives focus to a pane. `None` takes focus away from every pane; an unknown id is stored as
+    /// is.
     pub async fn set_focused_pane(&self, id: Option<String>) -> Result<(), ViewerError> {
         self.cap
             .call(move |c| {

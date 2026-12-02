@@ -2011,7 +2011,8 @@ impl FormHandle {
             .await
     }
     /// Lend a widget's control while it's on screen, so `focus` and `focus_next` can put the cursor
-    /// in it. Drop the returned handle to take it back.
+    /// in it. Call `unregister()` on the returned handle to take it back; releasing the handle
+    /// doesn't.
     pub async fn attach_focus_target(
         &self,
         widget: AnnotationRef,
