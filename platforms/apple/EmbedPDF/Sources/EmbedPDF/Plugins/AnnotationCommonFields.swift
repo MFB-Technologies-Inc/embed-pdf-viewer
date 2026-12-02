@@ -27,6 +27,13 @@ public struct AnnotationReply: Codable, Sendable, Hashable {
   /// Left `nil`, the engine writes `reply`.
   public var type: AnnotationReplyType?
 
+  /// A link to `to`, on the same page as the annotation that carries it.
+  ///
+  /// - Parameters:
+  ///   - to: The annotation answered. It must be on the same page, or the
+  ///     write throws `invalid-input`.
+  ///   - type: `.reply` or `.group`; `nil` leaves the choice to the engine,
+  ///     which writes `reply`.
   public init(to: AnnotationRef, type: AnnotationReplyType? = nil) {
     self.to = to
     self.type = type

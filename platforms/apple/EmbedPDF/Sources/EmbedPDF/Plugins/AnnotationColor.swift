@@ -14,10 +14,15 @@ public import CoreGraphics
 public struct AnnotationColor: Hashable, Sendable, Codable, ExpressibleByStringLiteral,
   CustomStringConvertible
 {
+  /// The red channel, 0 to 255: the `rr` of `#rrggbb`.
   public var red: UInt8
+  /// The green channel, 0 to 255: the `gg` of `#rrggbb`.
   public var green: UInt8
+  /// The blue channel, 0 to 255: the `bb` of `#rrggbb`.
   public var blue: UInt8
 
+  /// A colour from its three 8-bit sRGB channels. Every value is valid, so
+  /// this can't fail.
   public init(red: UInt8, green: UInt8, blue: UInt8) {
     self.red = red
     self.green = green
@@ -37,6 +42,8 @@ public struct AnnotationColor: Hashable, Sendable, Codable, ExpressibleByStringL
     self.init(red: red, green: green, blue: blue)
   }
 
+  /// A colour written as a literal, `"#ff0000"`. Anything ``init(hex:)``
+  /// rejects stops the program with a precondition failure.
   public init(stringLiteral hex: String) {
     guard let color = Self(hex: hex) else {
       preconditionFailure("\"\(hex)\" isn't an annotation colour: write \"#rrggbb\"")
@@ -64,6 +71,8 @@ public struct AnnotationColor: Hashable, Sendable, Codable, ExpressibleByStringL
       srgbRed: CGFloat(red) / 255, green: CGFloat(green) / 255, blue: CGFloat(blue) / 255, alpha: 1)
   }
 
+  /// Decodes a `"#rrggbb"` string, in either case. Any other string throws
+  /// `DecodingError.dataCorrupted`.
   public init(from decoder: any Decoder) throws {
     let container = try decoder.singleValueContainer()
     let text = try container.decode(String.self)
@@ -74,6 +83,7 @@ public struct AnnotationColor: Hashable, Sendable, Codable, ExpressibleByStringL
     self = color
   }
 
+  /// Encodes ``hex``: a lowercase `"#rrggbb"` string.
   public func encode(to encoder: any Encoder) throws {
     var container = encoder.singleValueContainer()
     try container.encode(hex)

@@ -45,6 +45,9 @@ public enum AnnotationPosition: Sendable, Hashable, Codable {
   private enum Neighbour: String, CodingKey { case before, after }
   enum RefKey: String, CodingKey { case kind, page, objectNumber, baseIndex }
 
+  /// Decodes the shape ``json`` writes. A string other than `"start"` or
+  /// `"end"`, or a ref whose `kind` is neither `objectNumber` nor
+  /// `baseIndex`, throws `DecodingError.dataCorrupted`.
   public init(from decoder: any Decoder) throws {
     if let end = try? decoder.singleValueContainer().decode(String.self) {
       switch end {
@@ -64,6 +67,7 @@ public enum AnnotationPosition: Sendable, Hashable, Codable {
     }
   }
 
+  /// Encodes the same shape as ``json``.
   public func encode(to encoder: any Encoder) throws {
     switch self {
     case .start:
