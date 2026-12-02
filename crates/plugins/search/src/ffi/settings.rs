@@ -3,44 +3,65 @@
 use super::*;
 
 pub use crate::SearchBlendMode;
+/// How search hits are highlighted.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct SearchHighlightSettings {
+    /// The color of every hit but the active one, a CSS color.
     pub color: String,
+    /// The color of the active hit, a CSS color.
     pub active_color: String,
+    /// How the highlight blends with the page.
     pub blend_mode: SearchBlendMode,
 }
+/// How a hit arrives in view when you move to it.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct SearchRevealSettings {
+    /// Where the hit lands. `None` leaves both axes still.
     pub anchor: Option<SearchRevealAnchor>,
+    /// How the view moves.
     pub behavior: SearchScrollBehavior,
 }
+/// The search settings, shared by every document.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct SearchSettings {
+    /// How a hit arrives in view.
     pub reveal: SearchRevealSettings,
+    /// How hits are highlighted.
     pub highlight: SearchHighlightSettings,
 }
+/// Changes to the highlight settings. A `None` field stays as it is.
 #[derive(Clone, Debug, Default, PartialEq, uniffi::Record)]
 pub struct SearchHighlightPatch {
+    /// The new hit color, a CSS color. `None` leaves it as it is.
     #[uniffi(default = None)]
     pub color: Option<String>,
+    /// The new active hit color, a CSS color. `None` leaves it as it is.
     #[uniffi(default = None)]
     pub active_color: Option<String>,
+    /// The new blend mode. `None` leaves it as it is.
     #[uniffi(default = None)]
     pub blend_mode: Option<SearchBlendMode>,
 }
+/// Changes to the reveal settings. A `None` field stays as it is.
 #[derive(Clone, Debug, Default, PartialEq, uniffi::Record)]
 pub struct SearchRevealPatch {
+    /// The new landing place. `None` leaves it as it is.
     #[uniffi(default = None)]
     pub anchor: Option<SearchRevealAnchor>,
+    /// `true` clears the landing place, so neither axis moves. Wins over `anchor`.
     #[uniffi(default = false)]
     pub clear_anchor: bool,
+    /// The new scroll behavior. `None` leaves it as it is.
     #[uniffi(default = None)]
     pub behavior: Option<SearchScrollBehavior>,
 }
+/// Changes to the search settings. A `None` field stays as it is.
 #[derive(Clone, Debug, Default, PartialEq, uniffi::Record)]
 pub struct SearchSettingsPatch {
+    /// Changes to how hits arrive. `None` leaves them as they are.
     #[uniffi(default = None)]
     pub reveal: Option<SearchRevealPatch>,
+    /// Changes to how hits are highlighted. `None` leaves them as they are.
     #[uniffi(default = None)]
     pub highlight: Option<SearchHighlightPatch>,
 }

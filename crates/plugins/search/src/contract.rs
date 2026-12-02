@@ -29,18 +29,26 @@ pub type PageObjectNumber = u32;
 pub struct SearchQuery {
     /// The literal text, or with `regex` a pattern in the portable dialect.
     pub text: String,
+    /// Treats `text` as a regular expression. `None` is `false`: a literal match.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "uniffi", uniffi(default = None))]
     pub regex: Option<bool>,
+    /// Matches case exactly. `None` is `false`: case is ignored.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "uniffi", uniffi(default = None))]
     pub match_case: Option<bool>,
+    /// Matches only whole words. `None` is `false`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "uniffi", uniffi(default = None))]
     pub whole_word: Option<bool>,
+    /// Treats accents as significant, so "café" doesn't match "cafe". `None` is `false`. A regex
+    /// query with it set is refused.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "uniffi", uniffi(default = None))]
     pub match_diacritics: Option<bool>,
+    /// Ignores whitespace on both sides, so "invoice" finds the letter-spaced "i n v o i c e".
+    /// `None` is `false`, which collapses each run of whitespace to one space. A regex query with
+    /// it set is refused.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "uniffi", uniffi(default = None))]
     pub ignore_whitespace: Option<bool>,
@@ -78,9 +86,12 @@ pub struct SearchRequest {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct SearchSnippet {
+    /// The text before the match, whitespace flattened to spaces.
     pub before: String,
+    /// The matched text.
     #[serde(rename = "match")]
     pub matched: String,
+    /// The text after the match.
     pub after: String,
 }
 
@@ -147,10 +158,15 @@ pub struct SearchHit {
 #[cfg_attr(feature = "uniffi", derive(uniffi::Enum))]
 #[serde(rename_all = "lowercase")]
 pub enum SearchStatus {
+    /// No search has run, or it was cleared.
     Idle,
+    /// The search is walking the pages.
     Searching,
+    /// The search walked every page.
     Complete,
+    /// The search was stopped. The hits found so far stay.
     Cancelled,
+    /// The search failed. `error()` says why.
     Error,
 }
 
@@ -159,7 +175,9 @@ pub enum SearchStatus {
 #[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 #[serde(rename_all = "camelCase")]
 pub struct SearchProgress {
+    /// How many pages the search has walked so far.
     pub pages_searched: f64,
+    /// How many pages there are to walk.
     pub page_count: f64,
 }
 
@@ -180,21 +198,37 @@ pub struct SearchReveal {
 #[serde(rename_all = "kebab-case")]
 #[cfg_attr(feature = "uniffi", derive(uniffi::Enum))]
 pub enum SearchBlendMode {
+    /// The highlight's color shows as is.
     Normal,
+    /// Multiplies the highlight with the page: it darkens, as a highlighter pen does.
     Multiply,
+    /// Screens the highlight over the page: it lightens.
     Screen,
+    /// Multiplies or screens, depending on the page.
     Overlay,
+    /// Keeps the darker of the highlight and the page.
     Darken,
+    /// Keeps the lighter of the highlight and the page.
     Lighten,
+    /// Brightens the page toward the highlight's color.
     ColorDodge,
+    /// Darkens the page toward the highlight's color.
     ColorBurn,
+    /// Multiplies or screens, depending on the highlight.
     HardLight,
+    /// A softer `HardLight`.
     SoftLight,
+    /// The difference between the highlight and the page.
     Difference,
+    /// A lower-contrast `Difference`.
     Exclusion,
+    /// The highlight's hue with the page's saturation and luminosity.
     Hue,
+    /// The highlight's saturation with the page's hue and luminosity.
     Saturation,
+    /// The highlight's hue and saturation with the page's luminosity.
     Color,
+    /// The highlight's luminosity with the page's hue and saturation.
     Luminosity,
 }
 
@@ -365,8 +399,11 @@ pub struct SearchFindAllOptions {
 #[cfg_attr(feature = "uniffi", derive(uniffi::Enum))]
 #[serde(rename_all = "lowercase")]
 pub enum SearchResultStatus {
+    /// It walked every page.
     Complete,
+    /// A newer search replaced it.
     Superseded,
+    /// It was stopped. The hits found so far stay.
     Cancelled,
 }
 
@@ -407,9 +444,11 @@ impl From<SearchHit> for HitTarget {
 
 // ── events ────────────────────────────────────────────────────────────────────
 
+/// A search started.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct SearchStartedEvent {
+    /// What it searches for.
     pub query: SearchQuery,
 }
 
@@ -430,18 +469,24 @@ pub struct SearchCompletedEvent {
     pub hit_count: usize,
 }
 
+/// Why a search stopped before it finished.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "uniffi", derive(uniffi::Enum))]
 #[serde(rename_all = "lowercase")]
 pub enum SearchCancelReason {
+    /// A newer search replaced it.
     Superseded,
+    /// It was stopped with `cancel()`.
     Cancelled,
+    /// It was dropped with `clear()`.
     Cleared,
 }
 
+/// A search stopped before it finished.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct SearchCancelledEvent {
+    /// Why it stopped.
     pub reason: SearchCancelReason,
 }
 
