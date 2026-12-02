@@ -34,8 +34,6 @@
   -->
   <ItemGroup>
     <PackageReference Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" Version="5.6.0" PrivateAssets="all" />
-    <AdditionalFiles Include="PublicAPI.Shipped.txt" />
-    <AdditionalFiles Include="PublicAPI.Unshipped.txt" />
   </ItemGroup>
   <Target Name="RequireGeneratedBindings" BeforeTargets="CoreCompile">
     <Error Condition="!Exists('$(MSBuildThisFileDirectory)Generated/epdf_viewer_host.cs')" Text="Generated bindings are missing. Run platforms/dotnet/generate-bindings.sh first." />

@@ -3,3 +3,6 @@
 **/TestResults/
 artifacts/
 EmbedPDF.Viewer/Generated/
+docs/_site/
+docs/api/
+docs/obj/
