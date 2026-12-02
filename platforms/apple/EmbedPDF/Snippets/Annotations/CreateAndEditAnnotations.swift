@@ -23,7 +23,7 @@ let square = try await annotations.create(
 // A patch changes only the members you set.
 try await annotations.update(square, SquareAnnotationPatch(color: "#e5484d", strokeWidth: 2))
 
-for info in try await annotations.list() as [AnnotationInfo] {
+for info in try await annotations.list() {
   print(info)
 }
 

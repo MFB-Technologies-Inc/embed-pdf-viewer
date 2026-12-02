@@ -1,10 +1,11 @@
 // Drive a SearchModel from plain code and observe it with Observation, no SwiftUI.
 
-// snippet.hide
 import EmbedPDF
 import EmbedPDFModels
-import Foundation
 import Observation
+
+// snippet.hide
+import Foundation
 
 let data = try Data(contentsOf: URL(fileURLWithPath: "Sample.pdf"))
 // snippet.show
@@ -32,6 +33,11 @@ observe()
 model.text = "invoice"
 await model.searchSubmitted()
 await model.nextButtonTapped()
+
+// Model actions don't throw. A failure lands in error until the next good search or clear.
+if let error = model.error {
+  print(error.detail)
+}
 
 updates.cancel()
 try await viewer.destroy()

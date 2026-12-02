@@ -25,8 +25,12 @@ if document.status == .locked {
   document = try await viewer.document(id: document.id) ?? document
 }
 
-// .incremental appends your changes to the original bytes; .rewrite writes a fresh file.
-let bytes = try await viewer.save(document, mode: .incremental)
-try bytes.write(to: output)
+// A wrong password leaves the document locked, so check before saving.
+if document.status == .ready {
+  // .incremental appends your changes to the original bytes; .rewrite writes a fresh file.
+  let bytes = try await viewer.save(document, mode: .incremental)
+  try bytes.write(to: output)
+}
 
 try await viewer.close(document)
+try await viewer.destroy()

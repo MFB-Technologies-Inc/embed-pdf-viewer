@@ -1,11 +1,8 @@
 // Show a PDF with search, text selection, tools and links in one SwiftUI view.
 
-// snippet.hide
 import EmbedPDF
 import EmbedPDFUI
-import Foundation
 import SwiftUI
-// snippet.show
 
 struct ReaderScreen: View {
   let data: Data
