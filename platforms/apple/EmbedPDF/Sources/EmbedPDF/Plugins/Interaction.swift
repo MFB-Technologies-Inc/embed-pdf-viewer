@@ -38,7 +38,7 @@ public typealias InteractionCursorChangedEvent = EmbedPDFBindings.InteractionCur
 /// that handler alone. An error thrown from `onDown(sample:)` is reported
 /// and the gesture isn't taken.
 ///
-/// Every member is called on the viewer's engine thread, synchronously,
+/// Every member is called on the viewer's kernel thread, synchronously,
 /// inside the dispatch. Return quickly and never wait on the viewer: a
 /// viewer call from here queues behind the dispatch that called you.
 public typealias InteractionHandler = EmbedPDFBindings.InteractionHandler
@@ -313,7 +313,8 @@ public struct InteractionCapability: Sendable {
 
   /// The resolved cursor: the highest-priority cursor claim, else the
   /// active tool's cursor over a page or its gap cursor over a gap. The
-  /// replacements from `setToolCursor(_:cursors:)` apply to either.
+  /// replacements from `setToolCursor(_:cursors:)` apply to a claim and to
+  /// the cursor over a page, not to the gap cursor.
   ///
   /// - Throws: ``PDFError/Code/instanceClosed`` when the document is closed.
   public func cursor() async throws(PDFError) -> String {

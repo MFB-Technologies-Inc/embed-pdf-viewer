@@ -41,9 +41,10 @@ public typealias CommandContext = EmbedPDFBindings.CommandContext
 /// The hooks of a command you define. ``CommandHandler`` implements it from
 /// closures.
 ///
-/// Every method is called on the viewer's engine thread. `derive`,
-/// `iconAccent` and `locked` run on every resolve, so answer them from
-/// state you already have. A `derive` that throws answers `false`, an
+/// Every method is called on the viewer's kernel thread. `derive`,
+/// `iconAccent` and `locked` run when a command is resolved after a store
+/// change, at most once per change, so answer them from state you already
+/// have. A `derive` that throws answers `false`, an
 /// `iconAccent` that throws answers no accent, and a `locked` that throws
 /// counts as unlocked. `run` returns at once and answers through its
 /// ``CommandCompletion``, from any thread.
@@ -297,7 +298,8 @@ public struct CommandsCapability: Sendable {
     try await bridged { try await handle.setAppStateJson(appStateJson: json) }
   }
 
-  /// Whether a command with this id is registered.
+  /// Whether a command with this id is registered. It's also `true` for any
+  /// longer id under a family's prefix.
   ///
   /// - Throws: ``PDFError/Code/instanceClosed`` when the viewer is destroyed.
   public func hasCommand(_ id: String) async throws(PDFError) -> Bool {
@@ -312,7 +314,9 @@ public struct CommandsCapability: Sendable {
     try await bridged { try await handle.command(id: id) }
   }
 
-  /// Every registered command's id.
+  /// Every command's id for the active document: the defined ones in the
+  /// order they were added, then each family's names that no defined
+  /// command took.
   ///
   /// - Throws: ``PDFError/Code/instanceClosed`` when the viewer is destroyed.
   public func commandIds() async throws(PDFError) -> [String] {
@@ -320,10 +324,12 @@ public struct CommandsCapability: Sendable {
   }
 
   /// The command as a button shows it now, or `nil` for an unknown id.
-  /// Every hook runs on every call.
+  /// Its hooks are asked at most once per store change; a call with nothing
+  /// changed returns what they last answered.
   ///
   /// - Parameters:
-  ///   - id: The command's id.
+  ///   - id: The id to resolve, either a defined command's or a family
+  ///     prefix followed by a name.
   ///   - document: The document the command's hooks see. `nil` uses the
   ///     active document.
   /// - Throws: ``PDFError/Code/instanceClosed`` when the viewer is destroyed.
@@ -381,7 +387,8 @@ public struct CommandsCapability: Sendable {
   /// answer now.
   ///
   /// - Parameters:
-  ///   - id: The command's id.
+  ///   - id: The id to check, either a defined command's or a family
+  ///     prefix followed by a name.
   ///   - document: The document the command's hooks see. `nil` uses the
   ///     active document.
   /// - Throws: ``PDFError/Code/instanceClosed`` when the viewer is destroyed.

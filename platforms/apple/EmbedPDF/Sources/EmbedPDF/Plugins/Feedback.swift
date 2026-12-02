@@ -3,7 +3,7 @@ public import EmbedPDFBindings
 /// The haptics provider you hand the viewer: `selection()`, `impact(weight:)`
 /// and `notify(kind:)`.
 ///
-/// The viewer calls it on its own engine thread, not the main thread. An
+/// The viewer calls it on its own kernel thread, not the main thread. An
 /// implementation that needs the main actor, as UIKit's feedback generators
 /// do, hops there itself. `EmbedPDFUI`'s `HapticFeedback` is a ready-made one
 /// for iOS and macOS.

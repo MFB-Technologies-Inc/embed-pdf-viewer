@@ -68,7 +68,7 @@ public typealias StageFlow = EmbedPDFBindings.StageFlow
 public typealias StageLayout = EmbedPDFBindings.StageLayout
 /// Whether a move glides (`.smooth`) or jumps (`.instant`).
 public typealias StageScrollBehavior = EmbedPDFBindings.StageScrollBehavior
-/// Grid columns: `.square` (about the square root of the page count),
+/// Grid columns: `.square` (the square root of the page count, rounded up),
 /// `.auto` (as many as fit), or a fixed `.count`.
 public typealias StageGridColumns = EmbedPDFBindings.StageGridColumns
 /// Space between pages: `.world` units, which grow with zoom, or `.px`, fixed
@@ -166,7 +166,7 @@ public typealias StageZoomMode = EmbedPDFBindings.StageZoomMode
 public typealias StageZoomTarget = EmbedPDFBindings.StageZoomTarget
 /// Supplies a document's first view, such as a saved position.
 ///
-/// The stage asks its providers on the viewer's engine thread when it first
+/// The stage asks its providers on the viewer's kernel thread when it first
 /// places the document, highest priority first, and the first non-`nil`
 /// ``StageViewState`` wins. A provider that throws is reported and counts as
 /// `nil`.
@@ -257,7 +257,8 @@ public struct StageCapability: Sendable {
 
   // MARK: Read
 
-  /// Where the view is now.
+  /// The camera: the world point at the viewport's top-left corner, and the
+  /// zoom.
   ///
   /// - Throws: ``PDFError/Code/instanceClosed`` when the document is closed.
   public func camera() async throws(PDFError) -> Camera { try await bridged { try await handle.camera() } }
@@ -403,8 +404,8 @@ public struct StageCapability: Sendable {
   /// What the view is looking at on the current page, with the zoom, to pass
   /// back through ``StageGoToOptions``'s `viewpoint`.
   ///
-  /// - Throws: A ``PDFError`` when no page is under the view's anchor point,
-  ///   or ``PDFError/Code/instanceClosed`` when the document is closed.
+  /// - Throws: A ``PDFError`` when no page is laid out, or
+  ///   ``PDFError/Code/instanceClosed`` when the document is closed.
   public func viewpoint() async throws(PDFError) -> StageViewpoint { try await bridged { try await handle.viewpoint() } }
 
   // MARK: Motion
@@ -573,8 +574,7 @@ public struct StageCapability: Sendable {
   /// Steps the double-tap zoom ladder around a viewport point: automatic, fit
   /// width, then 2.5 times automatic, and around again.
   ///
-  /// - Throws: A ``PDFError`` when no page is under the point, or
-  ///   ``PDFError/Code/instanceClosed`` when the document is closed.
+  /// - Throws: ``PDFError/Code/instanceClosed`` when the document is closed.
   public func doubleTapZoom(_ point: Point) async throws(PDFError) { try await bridged { try await handle.doubleTapZoom(point: point) } }
   /// Zooms in to the next round level, around the `zoomAlign` point.
   ///
@@ -591,7 +591,8 @@ public struct StageCapability: Sendable {
   ///   - around: A viewport point that stays put. `nil` is the `zoomAlign`
   ///     point.
   ///
-  /// - Throws: ``PDFError/Code/instanceClosed`` when the document is closed.
+  /// - Throws: A ``PDFError`` when no page is laid out, or
+  ///   ``PDFError/Code/instanceClosed`` when the document is closed.
   public func zoomTo(_ target: StageZoomTarget, around: Point? = nil) async throws(PDFError) { try await bridged { try await handle.zoomTo(target: target, around: around) } }
   /// Multiplies the zoom: 1.25 is 25% closer.
   ///
@@ -600,7 +601,8 @@ public struct StageCapability: Sendable {
   ///   - around: A viewport point that stays put. `nil` is the `zoomAlign`
   ///     point.
   ///
-  /// - Throws: ``PDFError/Code/instanceClosed`` when the document is closed.
+  /// - Throws: A ``PDFError`` when no page is laid out, or
+  ///   ``PDFError/Code/instanceClosed`` when the document is closed.
   public func zoomBy(_ factor: Double, around: Point? = nil) async throws(PDFError) { try await bridged { try await handle.zoomBy(factor: factor, around: around) } }
   /// Switches to the fit-width mode, which keeps applying when the viewport
   /// resizes.
@@ -650,7 +652,8 @@ public struct StageCapability: Sendable {
   /// Applies the zoom intent to the current layout again, keeping the
   /// anchored spot. Before the first placement it does nothing.
   ///
-  /// - Throws: ``PDFError/Code/instanceClosed`` when the document is closed.
+  /// - Throws: A ``PDFError`` when no page is laid out, or
+  ///   ``PDFError/Code/instanceClosed`` when the document is closed.
   public func refit() async throws(PDFError) { try await bridged { try await handle.refit() } }
   /// Every setting and the position, as one value you can store and pass to
   /// ``applyViewState(_:)``.

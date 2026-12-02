@@ -24,8 +24,21 @@ public typealias RenderEncodingFormat = EmbedPDFBindings.RenderEncodingFormat
 /// sharpest tiles get, in device pixels a point (default 128): zooming past
 /// it stretches them. `prefetch` sets how far around the view tiles load,
 /// and `settleMs` how long a zoom rests before tiles redraw (default 150
-/// ms). `quantize`, `bleedPx` and `engageRatio` tune when and how tiles are
-/// cut.
+/// ms).
+///
+/// `quantize` sets the tile scale levels. `.exact` tiles at the exact scale
+/// at rest. `.ladder(widths:)` values are scale levels in device pixels a
+/// point, not widths. Under a lattice the lattice's advertised tile scales
+/// win; a lattice with no tiles block uses this ladder, else the pyramid 1,
+/// 2, 4, 8, 16, 32.
+///
+/// `bleedPx` is how many device pixels each tile overlaps its neighbors, to
+/// hide seams: default 1, and 0 turns it off. It's applied as
+/// `bleedPx / scale` points a side, clipped to the page.
+///
+/// `engageRatio`: tiles engage when the desired device width divided by the
+/// width the whole-page picture supplies exceeds it. `nil` is 1.0 for exact
+/// whole-page sizes, and 1.25 under a ladder or a lattice.
 public typealias RenderTilesSettings = EmbedPDFBindings.RenderTilesSettings
 /// A change to the tile plane: `.off` turns it off, and `.on` merges the
 /// ``RenderTilesOptions`` fields you set.
@@ -65,7 +78,8 @@ public typealias RenderConfig = EmbedPDFBindings.RenderConfig
 /// is `.exact`).
 public typealias RenderFullPageOptions = EmbedPDFBindings.RenderFullPageOptions
 /// How render sizes snap: `.exact` renders the size asked for, and
-/// `.ladder(widths:)` snaps to a few reusable widths.
+/// `.ladder(widths:)` snaps to a few reusable widths. For tiles, the ladder's
+/// values are scales in device pixels a point, not widths.
 public typealias RenderQuantize = EmbedPDFBindings.RenderQuantize
 /// What `RenderCapability.renderPage(_:options:)` draws, and how big.
 ///
@@ -143,7 +157,7 @@ public struct RenderedPage: @unchecked Sendable {
 public struct RenderedPageResult: Sendable {
   /// The page this entry is for.
   public let page: PageRef
-  /// Its picture.
+  /// The page's image, with its size and the transform it was drawn with.
   public let rendered: RenderedPage
 }
 
@@ -322,9 +336,10 @@ public struct RenderCapability: Sendable {
   /// Renders several pages, taking `concurrency` as a `UInt32?`. `nil` is the
   /// engine's default of 4.
   ///
-  /// - Throws: ``PDFError/Code/operationCancelled`` when the task is
-  ///   cancelled, or ``PDFError/Code/instanceClosed`` when the document is
-  ///   closed.
+  /// - Throws: ``PDFError/Code/invalidInput`` for an option out of range,
+  ///   such as a `rect` without a positive area,
+  ///   ``PDFError/Code/operationCancelled`` when the task is cancelled, or
+  ///   ``PDFError/Code/instanceClosed`` when the document is closed.
   @available(*, deprecated, message: "Pass an Int: renderPages(_:options:concurrency:) takes an Int concurrency. Leave it out for the engine's default of 4.")
   @_disfavoredOverload
   public func renderPages(
@@ -468,9 +483,11 @@ public struct RenderCapability: Sendable {
   /// render points and the whole-page budget.
   ///
   /// - Parameters:
-  ///   - page: The page to render.
+  ///   - page: The page whose width the scale converts against.
   ///   - scale: Device pixels a point.
-  /// - Throws: ``PDFError/Code/instanceClosed`` when the document is closed.
+  /// - Throws: ``PDFError/Code/notFound`` for a page the document doesn't
+  ///   have, or ``PDFError/Code/instanceClosed`` when the document is
+  ///   closed.
   public func conformViewport(_ page: PageRef, scale: Double) async throws(PDFError) -> RenderViewport {
     try await bridged { try await handle.conformViewport(page: page, scale: scale) }
   }
