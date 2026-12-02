@@ -518,7 +518,9 @@ struct FieldDto {
 }
 
 impl FormField {
-    pub(crate) fn from_json(value: &Value) -> Result<Self, Error> {
+    /// A field row as the plugin answers it. Public for the plugins whose
+    /// answers carry the form's fields (the signature plugin's `finish`).
+    pub fn from_json(value: &Value) -> Result<Self, Error> {
         let dto: FieldDto = decode_ref(value)?;
         let family = FormFieldFamily::parse(&dto.family);
         let text = |v: &Value| v.as_str().unwrap_or_default().to_string();

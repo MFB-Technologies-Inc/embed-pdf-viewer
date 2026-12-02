@@ -21,7 +21,7 @@ harness = [
   "epdf-plugin-stamp/harness",
 ]
 # The uniffi exports (`ffi` module), for `epdf-viewer-host`.
-uniffi = ["dep:uniffi", "dep:epdf-ffi", "dep:epdf-annotation-core"]
+uniffi = ["dep:uniffi", "dep:epdf-ffi", "dep:epdf-annotation-core", "epdf-plugin-form/uniffi"]
 
 [dependencies]
 epdf-kernel = { path = "../../epdf-kernel" }

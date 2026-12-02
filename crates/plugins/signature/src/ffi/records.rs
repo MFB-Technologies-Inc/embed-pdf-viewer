@@ -1282,6 +1282,115 @@ impl SignaturePrepareInput {
     }
 }
 
+/// What `finish` locks over the signer's part (`lock: FieldLockSpec |
+/// null`). Left out of [`SignatureFinishOptions`], it is the signer's part.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum SignatureFinishLock {
+    /// `null`: no lock of `finish`'s own; the signing locks what `sign`
+    /// locks by itself.
+    Without,
+    /// This lock.
+    Fields { lock: SignatureFieldLock },
+}
+
+/// `finish`'s input (`SignatureFinishOptions`): which field to sign, and
+/// what `sign` takes about the signature. Everything can be left out.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct SignatureFinishOptions {
+    /// The signature field to sign; `None` is the first one in document
+    /// order that you may sign and haven't signed.
+    #[uniffi(default = None)]
+    pub field: Option<FormFieldRef>,
+    #[uniffi(default = None)]
+    pub signer: Option<SignatureSignerInput>,
+    /// The DocMDP permission (1, 2 or 3) to certify with.
+    #[uniffi(default = None)]
+    pub certify: Option<u8>,
+    /// `None` locks the signer's part.
+    #[uniffi(default = None)]
+    pub lock: Option<SignatureFinishLock>,
+    /// This call's timestamp authority. `None` is the setting.
+    #[uniffi(default = None)]
+    pub timestamp_authority: Option<SignatureCallAuthority>,
+}
+
+impl SignatureFinishOptions {
+    /// The plugin's `SignatureFinishOptions`, with a per-call key and the
+    /// call's authority.
+    pub(crate) fn into_core(
+        self,
+        key: Option<crate::SigningKey>,
+        timestamp_authority: Option<Option<epdf_signature_core::CmsSigner>>,
+    ) -> crate::SignatureFinishOptions {
+        crate::SignatureFinishOptions {
+            field: self.field.as_ref().map(field_json),
+            signing_key: key,
+            timestamp_authority,
+            signer: self.signer.map(|s| s.to_json()),
+            certify: self.certify.map(|p| json!({ "permission": p })),
+            lock: self.lock.map(|lock| match lock {
+                SignatureFinishLock::Without => None,
+                SignatureFinishLock::Fields { lock } => Some(lock.to_json()),
+            }),
+            signal: None,
+        }
+    }
+}
+
+/// What `finish` resolves (`SignatureFinishResult`). The signed case
+/// carries a whole completion, as `SignaturePlaceResult` does; uniffi takes
+/// no `Box` here.
+#[allow(clippy::large_enum_variant)]
+#[derive(Clone, Debug, PartialEq, uniffi::Enum)]
+pub enum SignatureFinishResult {
+    /// The field it signed, and everything `sign` resolves.
+    Signed { field: FormFieldRef, result: SignatureCompletion },
+    /// Nothing was signed. `missing` and `invalid` are what the form's
+    /// `validate_values` lists; `missing` also holds the signature field
+    /// while no mark is drawn in it, required or not.
+    Incomplete {
+        missing: Vec<epdf_plugin_form::ffi::FormField>,
+        invalid: Vec<epdf_plugin_form::ffi::FormInvalidValue>,
+    },
+}
+
+impl SignatureFinishResult {
+    pub(crate) fn from_json(value: &Value) -> Result<Self, Error> {
+        use epdf_plugin_form::ffi::{FormField, FormInvalidValue};
+        let list =
+            |key: &str| value.get(key).and_then(Value::as_array).map_or(&[][..], Vec::as_slice);
+        match value.get("status").and_then(Value::as_str) {
+            Some("signed") => Ok(SignatureFinishResult::Signed {
+                field: field_from_json(value.get("field").unwrap_or(&Value::Null))?,
+                result: SignatureCompletion::from_json(
+                    value.get("result").unwrap_or(&Value::Null),
+                )?,
+            }),
+            Some("incomplete") => Ok(SignatureFinishResult::Incomplete {
+                missing: list("missing")
+                    .iter()
+                    .map(FormField::from_json)
+                    .collect::<Result<_, _>>()?,
+                invalid: list("invalid")
+                    .iter()
+                    .map(|entry| {
+                        Ok(FormInvalidValue {
+                            field: FormField::from_json(
+                                entry.get("field").unwrap_or(&Value::Null),
+                            )?,
+                            message: entry
+                                .get("message")
+                                .and_then(Value::as_str)
+                                .map(str::to_string),
+                        })
+                    })
+                    .collect::<Result<_, Error>>()?,
+            }),
+            _ => Err(invalid_state("a finish result", value)),
+        }
+    }
+}
+
 /// Phase one of an external signing: the digest to sign elsewhere.
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
 pub struct SignaturePrepared {
@@ -1411,6 +1520,61 @@ impl TryFrom<crate::PlaceMarkResult> for SignaturePlaceResult {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `finish`'s `incomplete` answer decodes its fields and refused
+    /// values; an unknown status is `invalid-state`; the options are
+    /// written as the plugin reads them, `Without` as no lock of its own.
+    #[test]
+    fn a_finish_answer_and_its_options_cross_as_the_plugin_has_them() {
+        let row = |name: &str, kind: &str| {
+            json!({
+                "ref": { "kind": "objectNumber", "objectNumber": 7 }, "name": name,
+                "kind": kind, "origin": "acroform", "readOnly": false, "required": true,
+                "noExport": false, "value": "",
+            })
+        };
+        let answer = json!({
+            "status": "incomplete",
+            "missing": [row("Sig1", "signature")],
+            "invalid": [{ "field": row("email", "text"), "message": null }],
+        });
+        match SignatureFinishResult::from_json(&answer).unwrap() {
+            SignatureFinishResult::Incomplete { missing, invalid } => {
+                assert_eq!(missing.len(), 1);
+                assert_eq!(missing[0].name, "Sig1");
+                assert_eq!(invalid.len(), 1);
+                assert_eq!(invalid[0].field.name, "email");
+                assert_eq!(invalid[0].message, None);
+            }
+            other => panic!("{other:?}"),
+        }
+        let error = SignatureFinishResult::from_json(&json!({ "status": "done" })).unwrap_err();
+        assert_eq!(error.name, "InvalidState");
+
+        let field = FormFieldRef::Fqn { name: "Sig1".into() };
+        let core = SignatureFinishOptions {
+            field: Some(field),
+            signer: None,
+            certify: Some(2),
+            lock: Some(SignatureFinishLock::Without),
+            timestamp_authority: None,
+        }
+        .into_core(None, None);
+        assert_eq!(core.field, Some(json!({ "kind": "fqn", "name": "Sig1" })));
+        assert_eq!(core.certify, Some(json!({ "permission": 2 })));
+        assert_eq!(core.lock, Some(None));
+        assert!(core.signing_key.is_none() && core.timestamp_authority.is_none());
+        let left_out = SignatureFinishOptions {
+            field: None,
+            signer: None,
+            certify: None,
+            lock: None,
+            timestamp_authority: None,
+        }
+        .into_core(None, None);
+        assert_eq!(left_out.lock, None);
+        assert_eq!(left_out.field, None);
+    }
 
     /// Read in place, a record decodes as a copy of it did: the same value,
     /// and the same refusal word for word.

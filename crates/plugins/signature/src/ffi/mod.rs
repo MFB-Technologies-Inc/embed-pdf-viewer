@@ -417,6 +417,44 @@ impl SignatureHandle {
             .await?
     }
 
+    /// Seal your part as the last step, with one signature (`finish`): pick
+    /// the field, write the day of signing and what is still typed, check
+    /// the form, ask `signer` (or the `key` setting) for the key, prepare,
+    /// check the form the engine holds, and seal. Resolves `Incomplete`,
+    /// with nothing signed, when something is missing or invalid at either
+    /// check. Fails before anything is written for no field to sign, a field
+    /// you may not sign, another `finish` running, a pending two-step
+    /// signing, or no key.
+    pub async fn finish(
+        &self,
+        options: SignatureFinishOptions,
+        signer: Option<Arc<dyn SignatureSigner>>,
+        cancel: Arc<CancelToken>,
+    ) -> Result<SignatureFinishResult, ViewerError> {
+        let post = self.post.clone();
+        let transport = (self.transport.clone(), self.post.clone());
+        self.cap
+            .call_promise_cancellable(
+                cancel,
+                move |c| {
+                    let key = signer
+                        .map(|signer| ports::signer_port(signer, post))
+                        .transpose()?
+                        .map(crate::SigningKey::port);
+                    let authority = call_authority(options.timestamp_authority.clone(), transport);
+                    Ok(open(c)?.finish(options.into_core(key, authority)))
+                },
+                |v: Value| SignatureFinishResult::from_json(&v).map_err(ViewerError::from),
+            )
+            .await?
+    }
+
+    /// Whether `finish` has a field to sign: one of yours that is unsigned
+    /// and that you may sign (`canFinish`).
+    pub async fn can_finish(&self) -> Result<bool, ViewerError> {
+        self.cap.call(|c| Ok(open(c)?.can_finish())).await
+    }
+
     /// Phase one of an external signing: the digest to sign elsewhere. The
     /// document is read-only until `complete_signature` or `cancel_pending`.
     pub async fn prepare_signature(

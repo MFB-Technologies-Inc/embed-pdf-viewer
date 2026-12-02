@@ -2477,6 +2477,132 @@ fn a_document_signs_and_validates_over_pdfium() {
     assert!(verdict.signature.signer.name.is_some());
 }
 
+/// `finish` through uniffi (D-2): a field with no mark is `Incomplete`, with
+/// the field missing and nothing signed; once a mark is drawn in it,
+/// `finish` seals it, and `can_finish` goes from true to false.
+#[test]
+fn finish_lists_a_markless_field_then_seals_it_over_pdfium() {
+    use epdf_plugin_signature::ffi::{SignatureFinishOptions, SignatureFinishResult};
+    let host = signature_host();
+    host.set_signature_signer(Some(Arc::new(common::TestSigner::load(false))));
+    let doc = open_signing(&host, "unsigned_sigfield.pdf");
+    let s = block_on(host.signature(doc)).unwrap();
+    block_on(s.refresh(CancelToken::new())).unwrap();
+    assert!(block_on(s.can_finish()).unwrap());
+    let field = block_on(s.unsigned_fields()).unwrap()[0].field.clone();
+    let options = SignatureFinishOptions {
+        field: None,
+        signer: None,
+        certify: None,
+        lock: None,
+        timestamp_authority: None,
+    };
+    match block_on(s.finish(options.clone(), None, CancelToken::new())).unwrap() {
+        SignatureFinishResult::Incomplete { missing, invalid } => {
+            assert!(invalid.is_empty(), "{invalid:?}");
+            assert_eq!(missing.len(), 1, "{missing:?}");
+            assert_eq!(missing[0].field_ref, field);
+        }
+        other => panic!("expected incomplete, got {other:?}"),
+    }
+    assert_eq!(block_on(s.pending()).unwrap(), None);
+    assert!(block_on(s.signatures()).unwrap().iter().all(|info| !info.signed));
+    let artwork = test_support::fixture(&format!("{SIGNING}/signature_artwork.pdf"));
+    block_on(s.fill_field(
+        field.clone(),
+        SignatureMark::Source { bytes: artwork },
+        CancelToken::new(),
+    ))
+    .unwrap();
+    match block_on(s.finish(options, None, CancelToken::new())).unwrap() {
+        SignatureFinishResult::Signed { field: signed, result } => {
+            assert_eq!(signed, field);
+            assert!(result.signature.signed);
+        }
+        other => panic!("expected signed, got {other:?}"),
+    }
+    assert!(!block_on(s.can_finish()).unwrap());
+}
+
+/// `finish` checks the form first: a required text field left empty is
+/// `Incomplete` with that field missing; filled, and with a mark drawn,
+/// the same call signs.
+#[test]
+fn finish_lists_a_required_empty_field_then_signs_once_it_is_filled() {
+    use epdf_ffi::FormFieldFamily;
+    use epdf_plugin_form::ffi::{FormCreateFieldInput, FormFieldPatch};
+    use epdf_plugin_signature::ffi::{SignatureFinishOptions, SignatureFinishResult};
+    let host = signature_host();
+    host.set_signature_signer(Some(Arc::new(common::TestSigner::load(false))));
+    let doc = open_signing(&host, "unsigned_sigfield.pdf");
+    let s = block_on(host.signature(doc.clone())).unwrap();
+    let form = block_on(host.form(doc.clone())).unwrap();
+    block_on(s.refresh(CancelToken::new())).unwrap();
+    block_on(form.refresh(CancelToken::new())).unwrap();
+    let page = block_on(host.pages(doc)).unwrap()[0].page;
+    let email = block_on(form.create(
+        FormCreateFieldInput {
+            family: FormFieldFamily::Text,
+            name: "email".into(),
+            page,
+            bounds: epdf_ffi::Rect { x: 40.0, y: 60.0, width: 160.0, height: 24.0 },
+            options: None,
+            export_value: None,
+            purpose: None,
+            format: None,
+            group_id: None,
+            assignment: None,
+            placeholder: None,
+            takes_image: None,
+            layout: None,
+        },
+        CancelToken::new(),
+    ))
+    .unwrap();
+    block_on(form.update(
+        email.field_ref.clone(),
+        FormFieldPatch { required: Some(true), ..Default::default() },
+        CancelToken::new(),
+    ))
+    .unwrap();
+    let field = block_on(s.unsigned_fields()).unwrap()[0].field.clone();
+    let artwork = test_support::fixture(&format!("{SIGNING}/signature_artwork.pdf"));
+    block_on(s.fill_field(
+        field.clone(),
+        SignatureMark::Source { bytes: artwork },
+        CancelToken::new(),
+    ))
+    .unwrap();
+    let options = SignatureFinishOptions {
+        field: Some(field.clone()),
+        signer: None,
+        certify: None,
+        lock: None,
+        timestamp_authority: None,
+    };
+    match block_on(s.finish(options.clone(), None, CancelToken::new())).unwrap() {
+        SignatureFinishResult::Incomplete { missing, .. } => {
+            let names: Vec<_> = missing.iter().map(|f| f.name.as_str()).collect();
+            assert_eq!(names, ["email"], "{missing:?}");
+        }
+        other => panic!("expected incomplete, got {other:?}"),
+    }
+    assert!(block_on(s.can_finish()).unwrap());
+    block_on(form.set_value(
+        email.field_ref,
+        FormValueInput::Value { value: Some("dana@example.com".into()) },
+        CancelToken::new(),
+    ))
+    .unwrap();
+    match block_on(s.finish(options, None, CancelToken::new())).unwrap() {
+        SignatureFinishResult::Signed { field: signed, result } => {
+            assert_eq!(signed, field);
+            assert!(result.signature.signed);
+        }
+        other => panic!("expected signed, got {other:?}"),
+    }
+}
+
 #[test]
 fn the_test_certificate_as_an_anchor_is_trusted() {
     let host = signature_host();
