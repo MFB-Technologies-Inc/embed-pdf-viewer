@@ -666,8 +666,8 @@ pub struct PartialActionPolicyRow {
     pub lifecycle: Option<ActionPolicyDecision>,
 }
 
-/// The policy per action type and origin. Remote go-to, embedded go-to, launch and media actions
-/// never run and aren't configurable.
+/// The policy per action type and origin. Remote go-to, embedded go-to, launch, media and
+/// import-data actions never run and aren't configurable.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct ActionPolicy {

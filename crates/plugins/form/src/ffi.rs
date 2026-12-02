@@ -379,9 +379,9 @@ impl FormFieldFormat {
 pub enum FormFieldAssignment {
     /// The signers of one group.
     Group { group_id: String },
-    /// Every signer.
+    /// Everyone who may fill in some field: each signer, and the sender.
     Anyone,
-    /// No one in particular.
+    /// Only those who may fill in every field: the sender.
     Unassigned,
 }
 
@@ -1055,7 +1055,8 @@ pub struct FormFillItem {
     /// don't take input.
     pub disabled: bool,
     /// The widget's accessible name: the field's tooltip, else its full name, then whose field it
-    /// is when its group has a label.
+    /// is when its group has a label. A radio button's name is its group's name, a colon, then its
+    /// export value, as in `Size: Large`.
     pub label: String,
     /// The control to draw.
     pub control: FormFillControl,

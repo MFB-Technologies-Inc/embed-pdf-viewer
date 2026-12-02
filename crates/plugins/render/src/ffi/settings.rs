@@ -77,7 +77,8 @@ pub struct RenderTilesSettings {
     #[uniffi(default = None)]
     pub bleed_px: Option<f64>,
     /// How much sharper the view must be than the whole-page picture before tiles take over. `None`
-    /// is 1.0, or 1.25 under a server's render sizes.
+    /// is 1.25 whenever whole-page renders snap to fixed widths (a ladder or a server's render
+    /// sizes), else 1.0.
     #[uniffi(default = None)]
     pub engage_ratio: Option<f64>,
     /// The prefetch ring. `None` uses the defaults.
