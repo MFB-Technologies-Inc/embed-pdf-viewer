@@ -450,82 +450,86 @@ impl TryFrom<StageSettings> for crate::StageSettings {
 /// Some settings: `None` leaves a key alone.
 #[derive(Clone, Debug, Default, PartialEq, uniffi::Record)]
 pub struct StageSettingsPatch {
-    /// Continuous scroll, or one item at a time.
+    /// Continuous scroll, or one item at a time. When absent, it stays as it is.
     #[uniffi(default = None)]
     pub flow: Option<StageFlow>,
-    /// How items are arranged.
+    /// How items are arranged. When absent, it stays as it is.
     #[uniffi(default = None)]
     pub layout: Option<StageLayout>,
-    /// Whether pages sit alone or in spreads.
+    /// Whether pages sit alone or in spreads. When absent, it stays as it is.
     #[uniffi(default = None)]
     pub spread: Option<StageSpreadMode>,
-    /// Pages at their true sizes, or matched across.
+    /// Pages at their true sizes, or matched across. When absent, it stays as it is.
     #[uniffi(default = None)]
     pub sizing: Option<StageSizingMode>,
-    /// The column policy, for the grid layout only.
+    /// The column policy, for the grid layout only. When absent, it stays as it is.
     #[uniffi(default = None)]
     pub columns: Option<StageGridColumns>,
-    /// `true` keeps the camera on the content.
+    /// `true` keeps the camera on the content. When absent, it stays as it is.
     #[uniffi(default = None)]
     pub bounded: Option<bool>,
-    /// Room around the content on every side, in screen points.
+    /// Room around the content on every side, in screen points. When absent, it stays as it is.
     #[uniffi(default = None)]
     pub padding: Option<f64>,
-    /// Space between items.
+    /// Space between items. When absent, it stays as it is.
     #[uniffi(default = None)]
     pub gap: Option<StageGap>,
-    /// Room around each page for your own chrome, in screen points.
+    /// Room around each page for your own chrome, in screen points. When absent, it stays as it is.
     #[uniffi(default = None)]
     pub page_frame: Option<PageFrameInsets>,
-    /// Reading direction.
+    /// Reading direction. When absent, it stays as it is.
     #[uniffi(default = None)]
     pub direction: Option<StageDirection>,
-    /// Where content rests on an axis the camera can't travel.
+    /// Where content rests on an axis the camera can't travel. When absent, it stays as it is.
     #[uniffi(default = None)]
     pub fit_align: Option<StageAlignment>,
-    /// Where navigation lands the target page.
+    /// Where navigation lands the target page. When absent, it stays as it is.
     #[uniffi(default = None)]
     pub arrival_align: Option<StageArrivalAlignment>,
-    /// The point a zoom without a pointer holds still.
+    /// The point a zoom without a pointer holds still. When absent, it stays as it is.
     #[uniffi(default = None)]
     pub zoom_align: Option<StageAlignmentValue>,
-    /// The viewport point that holds still when the view reframes.
+    /// The viewport point that holds still when the view reframes. When absent, it stays as it is.
     #[uniffi(default = None)]
     pub anchor_align: Option<StageAlignmentValue>,
-    /// The view rotation, in degrees clockwise: 0, 90, 180 or 270.
+    /// The view rotation, in degrees clockwise: 0, 90, 180 or 270. When absent, it stays as it is.
     #[uniffi(default = None)]
     pub view_rotation: Option<f64>,
-    /// A fit mode or a fixed zoom level.
+    /// A fit mode or a fixed zoom level. When absent, it stays as it is.
     #[uniffi(default = None)]
     pub zoom: Option<ZoomSpec>,
-    /// The lowest zoom this view allows (1 is 100%).
+    /// The lowest zoom this view allows (1 is 100%). When absent, it stays as it is.
     #[uniffi(default = None)]
     pub min_zoom: Option<f64>,
-    /// The highest zoom this view allows (1 is 100%).
+    /// The highest zoom this view allows (1 is 100%). When absent, it stays as it is.
     #[uniffi(default = None)]
     pub max_zoom: Option<f64>,
-    /// How navigation moves by default.
+    /// How navigation moves by default. When absent, it stays as it is.
     #[uniffi(default = None)]
     pub scroll_behavior: Option<StageScrollBehavior>,
-    /// Whether this view's pointer input reaches the interaction plugin.
+    /// Whether this view's pointer input reaches the interaction plugin. When absent, it stays as
+    /// it is.
     #[uniffi(default = None)]
     pub interaction: Option<bool>,
-    /// With `interaction`: a drag between pages pans whatever the tool.
+    /// With `interaction`: a drag between pages pans whatever the tool. When absent, it stays as it
+    /// is.
     #[uniffi(default = None)]
     pub pan_fallback: Option<bool>,
-    /// Whether a pinch or a zoom wheel zooms this view.
+    /// Whether a pinch or a zoom wheel zooms this view. When absent, it stays as it is.
     #[uniffi(default = None)]
     pub zoom_gestures: Option<bool>,
-    /// With `flow` paged: whether scrolling past a page's edge turns the page.
+    /// With `flow` paged: whether scrolling past a page's edge turns the page. When absent, it
+    /// stays as it is.
     #[uniffi(default = None)]
     pub turn_gestures: Option<bool>,
     /// Whether a scroll that starts where the view can't scroll further goes to the view around it.
+    /// When absent, it stays as it is.
     #[uniffi(default = None)]
     pub scroll_chaining: Option<bool>,
     /// The colors it names; the ones left `None` follow the accent.
     #[uniffi(default = None)]
     pub zoom_box: Option<StageZoomBoxLook>,
-    /// View points per PDF point: the platform's unit factor.
+    /// View points per PDF point: the platform's unit factor. When absent, it stays as it is.
     #[uniffi(default = None)]
     pub view_units_per_point: Option<f64>,
 }
