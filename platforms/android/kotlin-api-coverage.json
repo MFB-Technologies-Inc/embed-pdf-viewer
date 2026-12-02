@@ -6420,7 +6420,10 @@
       "path": "crates/plugins/signature/src/read/signatures.rs",
       "owner": "SignatureCapability",
       "symbol": "can_finish",
-      "pending": "phase-2-finish"
+      "kotlin": {
+        "path": "platforms/android/embedpdf/embedpdf/src/main/kotlin/com/embedpdf/Signature.kt",
+        "symbol": "canFinish"
+      }
     },
     {
       "crate": "signature",
@@ -6517,7 +6520,10 @@
       "path": "crates/plugins/signature/src/write/finish.rs",
       "owner": "SignatureCapability",
       "symbol": "finish",
-      "pending": "phase-2-finish"
+      "kotlin": {
+        "path": "platforms/android/embedpdf/embedpdf/src/main/kotlin/com/embedpdf/Signature.kt",
+        "symbol": "finish"
+      }
     },
     {
       "crate": "signature",

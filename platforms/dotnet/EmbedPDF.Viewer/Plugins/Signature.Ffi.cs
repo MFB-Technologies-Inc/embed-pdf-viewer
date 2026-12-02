@@ -1,4 +1,5 @@
 using GF = uniffi.epdf_ffi;
+using GO = uniffi.epdf_plugin_form;
 using GS = uniffi.epdf_plugin_search;
 using GSg = uniffi.epdf_plugin_signature;
 
@@ -19,6 +20,23 @@ internal static partial class Ffi
     internal static SignatureChangeFinding ToPublic(GSg.SignatureChangeFinding r) => new(r.Rule, (SignatureFindingVerdict)(int)r.Verdict, WireInteger.ToInt(r.ObjectNumber, "object number"), r.Detail);
 
     internal static SignatureCompletion ToPublic(GSg.SignatureCompletion r) => new((SignatureCompletionStatus)(int)r.Status, ToPublic(r.Signature), ToPublic(r.Version), ToPublic(r.Previous), ToPublic(r.Protection), r.ValidationInfo is null ? null : ToPublic(r.ValidationInfo), r.ValidationInfoError is null ? null : ToPublic(r.ValidationInfoError));
+
+    internal static GSg.SignatureFinishOptions ToFfi(SignatureFinishOptions? r) => r is null ? new() : new(Field: r.Field is null ? null : ToFfi(r.Field), Signer: r.Signer is null ? null : ToFfi(r.Signer), Certify: r.Certify is { } certify ? WireInteger.ToByte(certify, "certify") : null, Lock: r.Lock is null ? null : ToFfi(r.Lock), TimestampAuthority: r.TimestampAuthority is null ? null : ToFfi(r.TimestampAuthority));
+
+    internal static GSg.SignatureFinishLock ToFfi(SignatureFinishLock u) => u switch
+    {
+        SignatureFinishLock.Without => new GSg.SignatureFinishLock.Without(),
+        SignatureFinishLock.Fields c => new GSg.SignatureFinishLock.Fields(ToFfi(c.Lock)),
+        null => throw new ArgumentException("A signature finish lock is required."),
+        _ => throw Unknown(u),
+    };
+
+    internal static SignatureFinishResult ToPublic(GSg.SignatureFinishResult u) => u switch
+    {
+        GSg.SignatureFinishResult.Signed c => new SignatureFinishResult.Signed(ToPublic(c.Field), ToPublic(c.Result)),
+        GSg.SignatureFinishResult.Incomplete c => new SignatureFinishResult.Incomplete(Fields(c.Missing), [.. c.Invalid.Select(i => new FormInvalidValue(ToPublic(i.Field), i.Message))]),
+        _ => throw Unknown(u),
+    };
 
     internal static SignatureFailure ToPublic(GSg.SignatureFailure r) => new(r.Name, r.Code, r.Detail);
 

@@ -1,14 +1,17 @@
 package com.embedpdf
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 
 class SignatureTest {
@@ -33,6 +36,73 @@ class SignatureTest {
      */
     private fun signInput(field: FormFieldRef): SignatureSignInput =
         SignatureSignInput(field = field, mark = SignatureMarkSource(Fixture.bytes("signature_artwork")))
+
+    /**
+     * `finish` (D-2): with no mark drawn the field is missing and nothing is
+     * signed; with a mark drawn the same call seals it, and `canFinish` goes
+     * from true to false.
+     */
+    @Test
+    fun finishListsAMarklessFieldThenSealsIt() = viewerTest {
+        val (viewer, _, signatures) = opened("unsigned_sigfield")
+        assertTrue(signatures.canFinish())
+        val field = unsignedField(signatures)
+        val incomplete = signatures.finish() as SignatureFinishResultIncomplete
+        assertEquals(listOf(field), incomplete.missing.map { it.fieldRef })
+        assertTrue(incomplete.invalid.isEmpty())
+        assertNull(signatures.pending())
+        assertTrue(signatures.signatures().none { it.signed })
+        signatures.fill(field, SignatureMarkSource(Fixture.bytes("signature_artwork")))
+        val signed = signatures.finish() as SignatureFinishResultSigned
+        assertEquals(field, signed.field)
+        assertTrue(signed.result.signature.signed)
+        assertFalse(signatures.canFinish())
+        viewer.destroy()
+    }
+
+    /** Without a key, `finish` throws before it writes anything. */
+    @Test
+    fun finishWithoutAKeyThrowsInvalidInput() = viewerTest {
+        val (viewer, _, signatures) = opened("unsigned_sigfield", signer = false)
+        val field = unsignedField(signatures)
+        signatures.fill(field, SignatureMarkSource(Fixture.bytes("signature_artwork")))
+        expectCode(PdfException.Code.INVALID_INPUT) { signatures.finish() }
+        assertTrue(signatures.signatures().none { it.signed })
+        viewer.destroy()
+    }
+
+    /**
+     * A `finish` cancelled while the signer is held, as a PIN prompt holds
+     * it, throws the caller's `CancellationException` and seals nothing, even
+     * when the signer answers after the cancel has reached the call.
+     */
+    @Test
+    fun aFinishCancelledWhileTheSignerIsHeldSealsNothing() = viewerTest {
+        val (viewer, _, signatures) = opened("unsigned_sigfield", signer = false)
+        val signer = TestSigner()
+        val held = HeldSigner(signer)
+        viewer.setSigner(held)
+        val field = unsignedField(signatures)
+        signatures.fill(field, SignatureMarkSource(Fixture.bytes("signature_artwork")))
+        val finishing = async { signatures.finish() }
+        val (message, completion) = withTimeout(10_000) { held.held.receive() }
+        finishing.cancel()
+        // The cancel reaches the call when its coroutine next runs here, on
+        // runBlocking's loop; the signer answers after that.
+        yield()
+        completion.finish(signer.sign(message))
+        try {
+            finishing.await()
+            fail("expected the finish to be cancelled")
+        } catch (e: CancellationException) {
+            assertTrue(finishing.isCancelled)
+        }
+        signatures.refresh()
+        assertTrue(signatures.signatures().none { it.signed })
+        assertNull(signatures.pending())
+        assertTrue(signatures.canFinish())
+        viewer.destroy()
+    }
 
     @Test
     fun twoApprovalsAreListed() = viewerTest {
@@ -299,6 +369,13 @@ class SignatureTest {
         val (viewer, _, signatures) = opened("unsigned_sigfield")
         val field = unsignedField(signatures)
         cancels(signatures) { signatures.sign(signInput(field)) }
+        viewer.destroy()
+    }
+
+    @Test
+    fun finishCancelsWhenTheCallerIsCancelled() = viewerTest {
+        val (viewer, _, signatures) = opened("unsigned_sigfield")
+        cancels(signatures) { signatures.finish() }
         viewer.destroy()
     }
 

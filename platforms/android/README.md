@@ -747,9 +747,13 @@ page.
 
 Signing needs the same flush. The signature plugin writes only the form
 plugin's drafts before it seals, and the layer's drafts are not among them,
-so `SignatureCapability.sign` called directly seals the value the field held
-before the editor opened. Sign through `session.form?.sign(input, signer)`
-instead: it calls `commitDrafts()` and then signs.
+so `SignatureCapability.sign` or `finish` called directly seals the value the
+field held before the editor opened. Sign through
+`session.form?.sign(input, signer)` or `session.form?.finish(options, signer)`
+instead: each calls `commitDrafts()` and then signs. A draft that does not
+land stops the signing before anything is sealed. Text the form refuses
+throws `invalid-input` and shows in `lastRejection`; a write that fails throws
+its own error, shows in `error`, and keeps the text as the draft.
 
 `DeviceFormLayerTest` in `embedpdf/compose/src/androidTest` opens
 `form_fields.pdf` in `PdfReader` with `FORMS`, taps "subscribe" and checks that

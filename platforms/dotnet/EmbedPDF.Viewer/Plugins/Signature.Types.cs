@@ -223,6 +223,54 @@ public sealed record SignatureSignInput(FormFieldRef Field)
     public SignatureCallAuthority? TimestampAuthority { get; init; }
 }
 
+/// <summary>
+/// What <see cref="SignatureCapability.FinishAsync"/> takes: which field to
+/// sign, and what <see cref="SignatureCapability.SignAsync"/> takes about the
+/// signature. Everything can be left out.
+/// </summary>
+public sealed record SignatureFinishOptions
+{
+    /// <summary>The signature field to sign; <see langword="null"/> is the first one in document order that you may sign and haven't signed.</summary>
+    public FormFieldRef? Field { get; init; }
+    /// <summary>The signer.</summary>
+    public SignatureSignerInput? Signer { get; init; }
+    /// <summary>The DocMDP permission (1, 2 or 3) to certify with.</summary>
+    public int? Certify { get; init; }
+    /// <summary>What to lock over the signer's part; <see langword="null"/> locks the signer's part.</summary>
+    public SignatureFinishLock? Lock { get; init; }
+    /// <summary>This call's timestamp authority. <see langword="null"/> is the setting.</summary>
+    public SignatureCallAuthority? TimestampAuthority { get; init; }
+}
+
+/// <summary>What <see cref="SignatureCapability.FinishAsync"/> locks over the signer's part. Left out, it is the signer's part.</summary>
+public abstract record SignatureFinishLock
+{
+    private protected SignatureFinishLock() { }
+
+    /// <summary>No lock of the finish's own; the signing locks what a sign locks by itself.</summary>
+    public sealed record Without : SignatureFinishLock;
+
+    /// <summary>This lock.</summary>
+    /// <param name="Lock">The lock.</param>
+    public sealed record Fields(SignatureFieldLock Lock) : SignatureFinishLock;
+}
+
+/// <summary>What <see cref="SignatureCapability.FinishAsync"/> resolves.</summary>
+public abstract record SignatureFinishResult
+{
+    private protected SignatureFinishResult() { }
+
+    /// <summary>The field it signed, and everything a sign resolves.</summary>
+    /// <param name="Field">The field it signed.</param>
+    /// <param name="Result">The completion.</param>
+    public sealed record Signed(FormFieldRef Field, SignatureCompletion Result) : SignatureFinishResult;
+
+    /// <summary>Nothing was signed.</summary>
+    /// <param name="Missing">What the form's values check lists as missing; it also holds the signature field while no mark is drawn in it, required or not.</param>
+    /// <param name="Invalid">The values the form refuses.</param>
+    public sealed record Incomplete(IReadOnlyList<FormField> Missing, IReadOnlyList<FormInvalidValue> Invalid) : SignatureFinishResult;
+}
+
 /// <summary>What the signer claimed. None of it is verified.</summary>
 /// <param name="Name">The name.</param>
 /// <param name="Reason">The reason.</param>
@@ -612,7 +660,7 @@ public enum SignatureMode
     Sign,
     /// <summary>Draw the mark into the field without sealing.</summary>
     Visual,
-    /// <summary>Draw the mark in without sealing, in a flow that seals with <c>finish()</c> (on the browser and Swift).</summary>
+    /// <summary>Draw the mark in without sealing, in a flow that seals with <see cref="SignatureCapability.FinishAsync"/>.</summary>
     Finish,
     /// <summary>Neither: SignRequested fires and the app decides.</summary>
     Ask,

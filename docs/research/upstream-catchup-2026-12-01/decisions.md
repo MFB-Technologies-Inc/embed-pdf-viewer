@@ -4,13 +4,15 @@ New Rust-only divergences go first, newest on top. One line each, with the job a
 
 ## Divergences needing the user
 
-- CU-C6a-D3 (`429fa9d27`): a fixed stamp read is kept per source by the `Rc` decoded for it, so one `Uint8Array` passed to two `tools.register` calls reads once in TypeScript and twice in Rust; the caller's object identity doesn't cross the wire, so an exact match can't be reached. Cost: one more read and `notify()`.
-- CU-C5-D3 (`52d8b9bcf`): `epdf_signature_core::field_value_facts_of` reads a field read that lacks the member its kind is judged by as holding nothing. TypeScript's `fieldValueFactsOf` says a `{kind:'text'}` with no `value` holds one, counts a truthy non-boolean `checked`, and throws on a checkbox with no `widgets`. Only on input outside the `FormField` type; cost of matching is a `Result` and JavaScript truthiness in the helper CU-C6 calls.
+None open. The user accepted both entries below as Rust-only divergences on 2026-12-01, at the approval gate.
+
+- CU-C6a-D3 (accepted 2026-12-01) (`429fa9d27`): a fixed stamp read is kept per source by the `Rc` decoded for it, so one `Uint8Array` passed to two `tools.register` calls reads once in TypeScript and twice in Rust; the caller's object identity doesn't cross the wire, so an exact match can't be reached. Cost: one more read and `notify()`.
+- CU-C5-D3 (accepted 2026-12-01) (`52d8b9bcf`): `epdf_signature_core::field_value_facts_of` reads a field read that lacks the member its kind is judged by as holding nothing. TypeScript's `fieldValueFactsOf` says a `{kind:'text'}` with no `value` holds one, counts a truthy non-boolean `checked`, and throws on a checkbox with no `widgets`. Only on input outside the `FormField` type; cost of matching is a `Result` and JavaScript truthiness in the helper CU-C6 calls.
 
 ## Rulings
 
 - D-1 (controller, 2026-12-01): `forms.repeat` goes into the Rust core and all four wrappers, as the plan recommends. Provisional until the user confirms; cost if wrong is about two days of wrapper work dropped from CU-C7 and CU-C8.
-- D-2 (controller, 2026-12-01): signing `finish()` is ported into the plugin crates and exposed in the browser and Swift only. Provisional until the user confirms.
+- D-2 (controller, 2026-12-01; revised by the user at the approval gate, 2026-12-01): signing `finish()` is ported into the plugin crates and exposed on all four wrappers. The controller's ruling put it in the browser and Swift only; the user revised that, so Kotlin gets `finish` and `canFinish` (and `FormLayerModel.finish`) and .NET gets `FinishAsync` and `CanFinishAsync`, over the uniffi `SignatureHandle::finish` and `can_finish` from `0fa0d2ade`. See the "Gate fixes" section of [`reports/CU-C8.md`](reports/CU-C8.md).
 - D-3: no push, merge or release without the user's go-ahead.
 
 ## Job decisions

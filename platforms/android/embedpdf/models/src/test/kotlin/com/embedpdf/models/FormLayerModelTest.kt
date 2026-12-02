@@ -31,6 +31,9 @@ import com.embedpdf.PdfViewer
 import com.embedpdf.Rect
 import com.embedpdf.SignatureCompletionStatus
 import com.embedpdf.SignatureConfig
+import com.embedpdf.SignatureCapability
+import com.embedpdf.SignatureFinishOptions
+import com.embedpdf.SignatureFinishResultSigned
 import com.embedpdf.SignatureDigest
 import com.embedpdf.SignatureKeyAlgorithm
 import com.embedpdf.SignatureMarkSource
@@ -407,6 +410,125 @@ class FormLayerModelTest {
         assertNull(model.draft(box))
         assertNull(model.error.value)
         viewer.destroy()
+    }
+
+    /** [FormLayerModel.finish] commits the typed text first too, then seals. */
+    @Test
+    fun finishSealsTheTextStillBeingTyped() = mainTest {
+        val signing = signing()
+        signing.model.setDraft("dana@example.com", signing.box)
+        val done = signing.model.finish(SignatureFinishOptions(field = signing.field), PemSigner())
+        assertTrue(done is SignatureFinishResultSigned)
+        assertEquals(signing.field, (done as SignatureFinishResultSigned).field)
+        assertTrue(done.result.signature.signed)
+        assertEquals(FormValueInputValue("dana@example.com"), signing.form.value(signing.box.fieldRef))
+        assertNull(signing.model.draft(signing.box))
+        assertNull(signing.model.error.value)
+        signing.viewer.destroy()
+    }
+
+    private class Signing(
+        val viewer: PdfViewer,
+        val form: FormCapability,
+        val signatures: SignatureCapability,
+        val model: FormLayerModel,
+        /** The `email` text field's box, which the tests type into. */
+        val box: FormFillItem,
+        /** The signature field, its mark drawn. */
+        val field: FormFieldRef,
+    )
+
+    /**
+     * `unsigned_sigfield.pdf` with an `email` text field made on page 0, a
+     * mark drawn in the signature field, and a model with both plugins over
+     * it. With [dateOnly] the form runs its checks and the field takes only
+     * a date, so other text is refused.
+     */
+    private suspend fun CoroutineScope.signing(dateOnly: Boolean = false): Signing {
+        val validation = if (dateOnly) FormValidation.SCRIPTS else FormValidation.NONE
+        val viewer = started(
+            ViewerConfig(interaction = true, annotation = "", form = FormConfig(validation = validation), signature = SignatureConfig()),
+        )
+        val document = viewer.open(Fixture.bytes("unsigned_sigfield"))
+        val form = viewer.form(document)
+        form.refresh()
+        val signatures = viewer.signatures(document)
+        signatures.refresh()
+        val page0 = viewer.pages(document).first().page
+        val email = form.create(
+            FormCreateFieldInput(
+                family = FormFieldFamily.TEXT,
+                name = "email",
+                page = page0,
+                bounds = Rect(x = 40.0, y = 60.0, width = 160.0, height = 24.0),
+            ),
+        )
+        if (dateOnly) form.update(email.fieldRef, FormFieldPatch(format = FormFieldFormatDate("yyyy-mm-dd")))
+        val field = signatures.unsignedFields().first().field
+        signatures.fill(field, SignatureMarkSource(Fixture.bytes("signature_artwork")))
+        val model = FormLayerModel(form, signatures, this)
+        model.load(page0)
+        val box = model.items(page0).value.first { it.fieldRef == email.fieldRef }
+        return Signing(viewer, form, signatures, model, box, field)
+    }
+
+    /** Signs through the model: [FormLayerModel.finish] when [finishing], else [FormLayerModel.sign]. */
+    private suspend fun Signing.signThroughTheModel(finishing: Boolean) {
+        if (finishing) {
+            model.finish(SignatureFinishOptions(field = field), PemSigner())
+        } else {
+            model.sign(SignatureSignInput(field = field, mark = SignatureMarkSource(Fixture.bytes("signature_artwork"))), PemSigner())
+        }
+    }
+
+    /** What [block] throws, failing the test when it returns. */
+    private suspend fun thrown(block: suspend () -> Unit): PdfException {
+        try {
+            block()
+        } catch (e: PdfException) {
+            return e
+        }
+        throw AssertionError("expected a PdfException")
+    }
+
+    /**
+     * Text the form refuses is not sealed and the old value is not either:
+     * `sign` and `finish` throw `invalid-input` before signing, as the
+     * plugin's `sign` does for its own drafts.
+     */
+    @Test
+    fun aRefusedDraftSignsNothing() = mainTest {
+        for (finishing in listOf(false, true)) {
+            val signing = signing(dateOnly = true)
+            signing.model.setDraft("not a date", signing.box)
+            val error = thrown { signing.signThroughTheModel(finishing) }
+            assertEquals(PdfException.Code.INVALID_INPUT, error.code)
+            assertTrue(error.message.orEmpty(), error.message.orEmpty().contains("'email'"))
+            assertEquals(FormSetValueStatus.REJECTED, signing.model.lastRejection.value?.status)
+            assertTrue(signing.signatures.signatures().none { it.signed })
+            assertTrue(signing.signatures.canFinish())
+            signing.viewer.destroy()
+        }
+    }
+
+    /**
+     * A draft whose write fails stays a draft, and `sign` and `finish` throw
+     * the write's error before signing. The field is deleted behind the
+     * model's back, so its box is still loaded and the write finds no field.
+     */
+    @Test
+    fun aFailedDraftWriteSignsNothing() = mainTest {
+        for (finishing in listOf(false, true)) {
+            val signing = signing()
+            signing.form.delete(signing.box.fieldRef)
+            signing.model.setDraft("dana@example.com", signing.box)
+            val error = thrown { signing.signThroughTheModel(finishing) }
+            assertSame(error, signing.model.error.value)
+            assertEquals("dana@example.com", signing.model.draft(signing.box))
+            assertTrue(signing.signatures.signatures().none { it.signed })
+            assertTrue(signing.signatures.canFinish())
+            signing.viewer.destroy()
+        }
     }
 
     /** Signs with the test-only key the facade's signature tests use, on a thread of its own. */

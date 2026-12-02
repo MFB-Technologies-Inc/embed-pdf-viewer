@@ -3431,12 +3431,15 @@ public final class com/embedpdf/SignatureCapability {
 	public final fun canAddValidationInfo (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun canCertify (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun canFill (Luniffi/epdf_ffi/FormFieldRef;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun canFinish (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun canReadRevision (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun canSign (Luniffi/epdf_ffi/FormFieldRef;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun cancelPending (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun clearField (Luniffi/epdf_ffi/FormFieldRef;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun completeSignature (Ljava/lang/String;[BLkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun fill (Luniffi/epdf_ffi/FormFieldRef;Luniffi/epdf_plugin_signature/SignatureMark;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun finish (Luniffi/epdf_plugin_signature/SignatureFinishOptions;Luniffi/epdf_plugin_signature/SignatureSigner;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static synthetic fun finish$default (Lcom/embedpdf/SignatureCapability;Luniffi/epdf_plugin_signature/SignatureFinishOptions;Luniffi/epdf_plugin_signature/SignatureSigner;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public final fun isBusy (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun mode (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun observeEvents ()Lkotlinx/coroutines/flow/Flow;

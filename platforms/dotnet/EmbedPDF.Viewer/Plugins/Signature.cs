@@ -163,6 +163,36 @@ public sealed class SignatureCapability : IDisposable
         return viewer.RunCancellable(async token => Ffi.ToPublic(await handle.Sign(Ffi.ToFfi(input), adapter, token).ConfigureAwait(false)), cancellationToken);
     }
 
+    /// <summary>
+    /// Seals your part as the last step, with one signature: picks the field
+    /// (the first one in document order you may sign and haven't, unless
+    /// <see cref="SignatureFinishOptions.Field"/> names one), writes the day
+    /// of signing and what is still typed, checks the form, asks
+    /// <paramref name="signer"/> (or the viewer's) for the key, prepares,
+    /// checks the form the engine holds, and seals. Resolves
+    /// <see cref="SignatureFinishResult.Incomplete"/>, with nothing signed,
+    /// when something is missing or invalid at either check; its
+    /// <c>Missing</c> also holds the signature field while no mark is drawn
+    /// in it.
+    /// </summary>
+    /// <remarks>
+    /// Throws before anything is written for no field to sign, a field you
+    /// may not sign, another finish running, a pending two-step signing, or
+    /// no key (<see cref="PdfErrorCode.InvalidInput"/>). Cancelling
+    /// <paramref name="cancellationToken"/> throws
+    /// <see cref="OperationCanceledException"/> and seals nothing, even when
+    /// the signer answers after the cancel.
+    /// </remarks>
+    public Task<SignatureFinishResult> FinishAsync(SignatureFinishOptions? options = null, ISignatureSigner? signer = null, CancellationToken cancellationToken = default)
+    {
+        var ffiOptions = Ffi.ToFfi(options);
+        var adapter = signer is null ? null : new SignerAdapter(signer, viewer.Mark, viewer.Logger);
+        return viewer.RunCancellable(async token => Ffi.ToPublic(await handle.Finish(ffiOptions, adapter, token).ConfigureAwait(false)), cancellationToken);
+    }
+
+    /// <summary>Whether <see cref="FinishAsync"/> has a field to sign: a signature field you may sign that isn't signed yet.</summary>
+    public Task<bool> CanFinishAsync(CancellationToken cancellationToken = default) => viewer.Run(() => handle.CanFinish(), cancellationToken);
+
     /// <summary>Phase one of an external signing: the digest to sign elsewhere. The document is read-only until phase two.</summary>
     public Task<SignaturePrepared> PrepareSignatureAsync(SignaturePrepareInput input, CancellationToken cancellationToken = default)
     {

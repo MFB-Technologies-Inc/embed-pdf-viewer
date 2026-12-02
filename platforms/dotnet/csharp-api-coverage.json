@@ -11064,8 +11064,17 @@
       "path": "crates/plugins/signature/src/read/signatures.rs",
       "owner": "SignatureCapability",
       "symbol": "can_finish",
-      "exclusion": "D-2 of the 2026-12-01 catch-up: finish() goes to the browser and Swift only. The uniffi SignatureHandle exports it since 0fa0d2ade; the C# facade leaves it out.",
-      "classification": "decision"
+      "export": {
+        "path": "crates/plugins/signature/src/ffi/mod.rs",
+        "symbol": "can_finish"
+      },
+      "csharp": {
+        "type": "EmbedPDF.SignatureCapability",
+        "member": "CanFinishAsync",
+        "parameters": [
+          "System.Threading.CancellationToken"
+        ]
+      }
     },
     {
       "crate": "signature",
@@ -11213,8 +11222,19 @@
       "path": "crates/plugins/signature/src/write/finish.rs",
       "owner": "SignatureCapability",
       "symbol": "finish",
-      "exclusion": "D-2 of the 2026-12-01 catch-up: finish() goes to the browser and Swift only. The uniffi SignatureHandle exports it since 0fa0d2ade; the C# facade leaves it out.",
-      "classification": "decision"
+      "export": {
+        "path": "crates/plugins/signature/src/ffi/mod.rs",
+        "symbol": "finish"
+      },
+      "csharp": {
+        "type": "EmbedPDF.SignatureCapability",
+        "member": "FinishAsync",
+        "parameters": [
+          "EmbedPDF.SignatureFinishOptions",
+          "EmbedPDF.ISignatureSigner",
+          "System.Threading.CancellationToken"
+        ]
+      }
     },
     {
       "crate": "signature",

@@ -249,3 +249,101 @@ Logs: container `/workspaces/logs/final-fixes/rust-before/wasm.log` (`d2eee74c`)
 `tmp/cu1201/logs/final-fixes/{build-xcframework,package,macos-arm64,coverage-swift}.log`
 (`b04fe97b`, `1bcd9ef2`, `22cbd766`, `8f2de6f8`). Scripts:
 [`../scripts/final-fixes/`](../scripts/final-fixes/).
+
+## Gate fixes
+
+The user ruled on three items at the approval gate on 2026-12-01: fix I3 of the re-review, give
+Kotlin and .NET signing `finish` (D-2 revised), and accept CU-C5-D3 and CU-C6a-D3 as Rust-only
+divergences. All three are in the commit that adds this section. No Rust file changed, so no new
+Rust-only divergence and no Rust rerun.
+
+A, I3. The form layer's `sign` and `finish` no longer seal after a draft that did not land. Before,
+the model awaited `commitDrafts()`, dropped what each commit returned, and signed: text the form
+refused went to `lastRejection`, a failed write stayed a draft and went to `error`, and the
+document was sealed with the old value. The plugin's own `sign` refuses that case through
+`require_typing_written` (`crates/plugins/signature/src/write/sign.rs:226`). Each commit now returns
+what it could not write, and a private `commitAll()` collects those for every commit it waits on
+(`platforms/apple/EmbedPDF/Sources/EmbedPDFModels/FormLayerModel.swift:222`,
+`platforms/android/embedpdf/models/src/main/kotlin/com/embedpdf/models/FormLayerModel.kt:323`).
+`commitBeforeSigning()` (`FormLayerModel.swift:245`, `FormLayerModel.kt:354`) throws before the
+capability is called: a failed write rethrows that write's `PDFError` or `PdfException`, and refused
+text throws `invalid-input` with the plugin's message, "the form refuses what is typed in 'email';
+nothing is signed". The failed write wins when both happen, as `write_typing`'s `?` comes before the
+refusal check upstream. Both `finish` paths throw rather than return `.incomplete`: the model has
+the field's name but not the `FormField` record `Incomplete` carries, and a throw is the shape
+`sign` already uses. The cost is that a host reading `finish`'s result sees a refused draft as an
+error, not in `invalid`. `commitDrafts()` keeps its signature. A Kotlin commit whose job was
+cancelled mid-write counts as a failed one (`operation-cancelled`). Kotlin `sign`'s doc now says
+what happens to a refused draft (the re-review's minor), and both READMEs say it too.
+
+The tests make the write fail without closing the viewer: the field is deleted through
+`FormCapability.delete` after the page is loaded, so the model still holds its box and the write
+finds no field. Text is refused by giving `email` a date format under `FormValidation.scripts`.
+Swift: `aRefusedDraftSignsNothing(finishing:)` and `aFailedDraftWriteSignsNothing(finishing:)`
+(`platforms/apple/EmbedPDF/Tests/EmbedPDFModelsTests/FormLayerModelTests.swift:367, :392`), each
+run for `sign` and for `finish`. Kotlin: `aRefusedDraftSignsNothing` and
+`aFailedDraftWriteSignsNothing` (`platforms/android/embedpdf/models/src/test/kotlin/com/embedpdf/models/FormLayerModelTest.kt:500, :520`),
+each looping over `sign` and `finish`. Every case checks the error, that nothing is signed and that
+`canFinish` is still true; the refused case checks `lastRejection`, the failed case checks that
+`error` is the thrown error and the draft is kept. On the old code each case signs, so each would
+fail; that is from reading the old path, not from a before run.
+
+B, D-2 revised. Kotlin gets `SignatureCapability.finish(options, signer)` and `canFinish()`
+(`platforms/android/embedpdf/embedpdf/src/main/kotlin/com/embedpdf/Signature.kt:328`), with type
+aliases for `SignatureFinishOptions`, `SignatureFinishLock` (`Without`, `Fields`) and
+`SignatureFinishResult` (`Signed`, `Incomplete`), and `FormLayerModel.finish`
+(`FormLayerModel.kt:391`), which commits first with the I3 behaviour. Cancellation is `sign`'s:
+`callCancellable`, the caller's `CancellationException`. .NET gets `FinishAsync(options, signer,
+ct)` and `CanFinishAsync(ct)` (`platforms/dotnet/EmbedPDF.Viewer/Plugins/Signature.cs:186, :194`)
+with hand-written `SignatureFinishOptions`, `SignatureFinishLock` and `SignatureFinishResult`
+records in `Signature.Types.cs`, their converters in `Signature.Ffi.cs`, XML docs, and 96 lines in
+`PublicAPI.Unshipped.txt` taken from the analyzer's RS0016 list. `SignatureMode.Finish`'s doc now
+points at `FinishAsync`. The coverage rows for `finish` and `can_finish` are ported in both
+manifests: Kotlin's two `phase-2-finish` rows and .NET's two `decision` exclusions. No row is
+classified `decision` now; the classification stays in `scripts/check-api-coverage.py`.
+
+Tests, mirroring Swift's `SignatureTests`: `finishListsAMarklessFieldThenSealsIt` (incomplete with
+the markless field missing, then signed, `canFinish` true then false),
+`finishWithoutAKeyThrowsInvalidInput`, and `aFinishCancelledWhileTheSignerIsHeldSealsNothing`, in
+`platforms/android/embedpdf/embedpdf/src/test/kotlin/com/embedpdf/SignatureTest.kt:46, :65, :80` and
+`platforms/dotnet/EmbedPDF.Viewer.Tests/SignatureTests.cs:143, :163, :180`. Kotlin adds
+`finishCancelsWhenTheCallerIsCancelled` (`SignatureTest.kt:376`) and .NET adds `FinishAsync` to
+`EveryCancellableMemberCancelsBeforeItStarts`. The Kotlin model also gets
+`finishSealsTheTextStillBeingTyped` (`FormLayerModelTest.kt:417`).
+
+The first Kotlin run failed the held-cancel test: the signature was sealed. Kotlin's cancel is
+cooperative. `bridgedCancellable` fires the kernel's cancel token only when the cancelled caller's
+coroutine next runs, and the test answered the signer on the same `runBlocking` loop before that.
+The test now yields once between the cancel and the answer, and the `finish` doc says the cancel
+reaches the call when the caller's coroutine next runs on its dispatcher. Swift
+(`withTaskCancellationHandler`) and .NET (token registration) fire at once and need no yield. A
+Kotlin signer that answers on another thread in that window still gets its signature sealed; that
+is the facade's existing cancellation model, shared by `sign`, not something this change adds.
+
+C. `decisions.md` records that the user accepted CU-C5-D3 and CU-C6a-D3 as Rust-only divergences
+on 2026-12-01, and D-2 now says the user revised it at the gate.
+
+| Check | Command | Result |
+|---|---|---|
+| .NET PublicAPI | `scripts/gate-fixes/dotnet.sh api1 "host api"` | first build exit 1 on RS0016 only, 96 added, 0 removed; second build exit 0, 0 warnings |
+| .NET builds | `dotnet.sh gate1 "build test coverage"`, `build` row | `EmbedPDF.Viewer` and `EmbedPDF.Viewer.Tests` exit 0, 0 warnings, 0 errors |
+| .NET `EmbedPDF.Viewer.Tests`, linux-arm64 | `test` row | net10.0 and net11.0 each 1,181 passed, 4 skipped of 1,185, 0 failed (1,178 at CU-C7 fix round 1) |
+| C# coverage | `coverage` row | exit 0, 910 members (762 ported, 0 pending, 148 exclusions); unittest OK |
+| Kotlin coverage and `apiDump` | `cu-c8/kotlin.sh /workspaces/wt/CU-C8 gate1 "coverage apidump jvm api"` | coverage exit 0, 903 members (760 ported, 0 pending, 143 exclusions); unittest exit 0; `apiDump` adds `canFinish`, `finish`, `finish$default` to `embedpdf.api` and `finish`, `finish$default` to `models.api` |
+| Kotlin JVM, first run | same, `jvm` row | exit 1: 1,060 tests, 1 failure (`aFinishCancelledWhileTheSignerIsHeldSealsNothing`, above), 2 skipped |
+| Kotlin JVM and `apiCheck`, after the yield | `kotlin.sh ... gate2 "coverage jvm api"` | exit 0; 1,060 tests, 0 failures, 2 skipped (1,053 before; `models` 217); `apiCheck` exit 0 |
+| Swift coverage | `check-api-coverage.py --platform swift` | exit 1, the same 7 errors, byte-identical to `final-fixes/coverage-swift.log` |
+| Swift, macOS arm64, local framework rebuilt | `final-fixes/swift-mac.sh . tmp/cu1201/logs/gate-fixes macos-arm64 -only-testing:EmbedPDFTests/BaseSuite/SignatureTests -only-testing:EmbedPDFModelsTests` | exit 0; `SignatureTests` 34 passed, `EmbedPDFModelsTests` 183 passed (181 before; the two new tests run 2 cases each) |
+| Rust fmt, clippy, touched crates | not rerun | no Rust file changed since `rust-final` |
+
+The framework was rebuilt from the `b1b66a3f9` slice tarballs (SHA256SUMS checked), staged under
+the scratchpad, with `EMBEDPDF_NM` Rust 1.100.0's `llvm-nm` (`build-xcframework.log`, `native graph
+verified`, `package-engine-framework.sh` exit 0), then deleted with `platforms/apple/.build` and
+`target`. The iOS simulator and macOS x86_64 were not rerun.
+
+Logs: container `/workspaces/logs/gate-fixes/dotnet-api1/summary.txt` (`e94f378f`),
+`dotnet-gate1/summary.txt` (`f4e6fca6`), `dotnet-gate1/viewer-test.log` (`291f2e42`); Kotlin container
+`/workspaces/logs/CU-C8/kotlin-gate1/summary.txt` (`c1622786`), `kotlin-gate2/summary.txt` (`eeeea8c7`); Mac
+`tmp/cu1201/logs/gate-fixes/{build-xcframework,package,macos-arm64,coverage-swift}.log`
+(`538ec16a`, `1620ae30`, `beedb8a7`, `8f2de6f8`). Scripts: [`../scripts/gate-fixes/`](../scripts/gate-fixes/)
+and [`../scripts/final-fixes/swift-mac.sh`](../scripts/final-fixes/swift-mac.sh).

@@ -322,6 +322,97 @@ struct FormLayerModelTests {
     try await viewer.destroy()
   }
 
+  struct Signing {
+    let viewer: PDFViewer
+    let form: FormCapability
+    let signatures: SignatureCapability
+    let model: FormLayerModel
+    /// The `email` text field's box, which the tests type into.
+    let box: FormFillItem
+    /// The signature field, its mark drawn.
+    let field: FormFieldRef
+  }
+
+  /// `unsigned_sigfield.pdf` with an `email` text field made on page 0, a
+  /// mark drawn in the signature field, and a model with both plugins over
+  /// it. Under `.scripts` the field takes only a date, so other text is
+  /// refused.
+  func signing(dateOnly: Bool = false) async throws -> Signing {
+    let viewer = try PDFViewer(
+      ViewerConfig(
+        interaction: true, annotation: "", form: FormConfig(validation: dateOnly ? .scripts : FormValidation.none),
+        signature: SignatureConfig()))
+    try await viewer.start()
+    let document = try await viewer.open(pluginFixture("unsigned_sigfield"))
+    let form = try await viewer.form(for: document)
+    try await form.refresh()
+    let signatures = try await viewer.signatures(for: document)
+    _ = try await signatures.refresh()
+    let page0 = try #require(try await viewer.pages(of: document).first).page
+    let email = try await form.create(
+      FormCreateFieldInput(family: .text, name: "email", page: page0, bounds: Rect(x: 40, y: 60, width: 160, height: 24)))
+    if dateOnly { _ = try await form.update(email.fieldRef, FormFieldPatch(format: .date(pattern: "yyyy-mm-dd"))) }
+    let field = try #require(try await signatures.unsignedFields().first).field
+    try await signatures.fill(field, with: .source(bytes: pluginFixture("signature_artwork")))
+    let model = FormLayerModel(form: form, signature: signatures)
+    await model.load(page0)
+    let box = try #require(model.items(on: page0).first { $0.fieldRef == email.fieldRef })
+    return Signing(viewer: viewer, form: form, signatures: signatures, model: model, box: box, field: field)
+  }
+
+  /// Text the form refuses is not sealed and the old value is not either:
+  /// `sign` and `finish` throw `invalid-input` before signing, as the
+  /// plugin's `sign` does for its own drafts.
+  @Test(arguments: [false, true])
+  func aRefusedDraftSignsNothing(finishing: Bool) async throws {
+    let signing = try await signing(dateOnly: true)
+    signing.model.setDraft("not a date", for: signing.box)
+    await #expect {
+      if finishing {
+        _ = try await signing.model.finish(SignatureFinishOptions(field: signing.field), with: try Self.testSigner())
+      } else {
+        _ = try await signing.model.sign(
+          SignatureSignInput(field: signing.field, mark: .source(bytes: pluginFixture("signature_artwork"))),
+          with: try Self.testSigner())
+      }
+    } throws: { error in
+      let error = error as? PDFError
+      return error?.code == .invalidInput && error?.detail.contains("'email'") == true
+    }
+    expectNoDifference(signing.model.lastRejection?.status, .rejected)
+    #expect(try await signing.signatures.signatures().allSatisfy { !$0.signed })
+    #expect(try await signing.signatures.canFinish())
+    try await signing.viewer.destroy()
+  }
+
+  /// A draft whose write fails stays a draft, and `sign` and `finish` throw
+  /// the write's error before signing. The field is deleted behind the
+  /// model's back, so its box is still loaded and the write finds no field.
+  @Test(arguments: [false, true])
+  func aFailedDraftWriteSignsNothing(finishing: Bool) async throws {
+    let signing = try await signing()
+    try await signing.form.delete(signing.box.fieldRef)
+    signing.model.setDraft("dana@example.com", for: signing.box)
+    var thrown: PDFError?
+    do {
+      if finishing {
+        _ = try await signing.model.finish(SignatureFinishOptions(field: signing.field), with: try Self.testSigner())
+      } else {
+        _ = try await signing.model.sign(
+          SignatureSignInput(field: signing.field, mark: .source(bytes: pluginFixture("signature_artwork"))),
+          with: try Self.testSigner())
+      }
+    } catch {
+      thrown = error as? PDFError
+    }
+    let error = try #require(thrown)
+    expectNoDifference(signing.model.error, error)
+    expectNoDifference(signing.model.draft(for: signing.box), "dana@example.com")
+    #expect(try await signing.signatures.signatures().allSatisfy { !$0.signed })
+    #expect(try await signing.signatures.canFinish())
+    try await signing.viewer.destroy()
+  }
+
   /// The test-only key and certificate the facade's signature tests sign with.
   static func testSigner() throws -> KeychainSigner {
     func pem(_ name: String) throws -> String {

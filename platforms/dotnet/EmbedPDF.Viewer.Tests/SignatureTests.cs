@@ -134,6 +134,69 @@ public sealed class SignatureTests
         Assert.Equal(SignatureSummary.Valid, verdict.Summary);
     }
 
+    /// <summary>
+    /// Finish (D-2): with no mark drawn the field is missing and nothing is
+    /// signed; with a mark drawn the same call seals it, and CanFinishAsync
+    /// goes from true to false.
+    /// </summary>
+    [Fact]
+    public async Task FinishListsAMarklessFieldThenSealsIt()
+    {
+        var (viewer, _, signatures) = await Opened("unsigned_sigfield");
+        await using var _v = viewer;
+        Assert.True(await signatures.CanFinishAsync());
+        var field = await UnsignedField(signatures);
+        var incomplete = Assert.IsType<SignatureFinishResult.Incomplete>(await signatures.FinishAsync());
+        Assert.Equal(new[] { field }, incomplete.Missing.Select(f => f.FieldRef));
+        Assert.Empty(incomplete.Invalid);
+        Assert.Null(await signatures.GetPendingAsync());
+        Assert.All(await signatures.GetSignaturesAsync(), s => Assert.False(s.Signed));
+        await signatures.FillAsync(field, Artwork());
+        var signed = Assert.IsType<SignatureFinishResult.Signed>(await signatures.FinishAsync());
+        Assert.Equal(field, signed.Field);
+        Assert.True(signed.Result.Signature.Signed);
+        Assert.False(await signatures.CanFinishAsync());
+    }
+
+    /// <summary>Without a key, FinishAsync throws before it writes anything.</summary>
+    [Fact]
+    public async Task FinishWithoutAKeyThrowsInvalidInput()
+    {
+        var (viewer, _, signatures) = await Opened("unsigned_sigfield", signer: false);
+        await using var _v = viewer;
+        var field = await UnsignedField(signatures);
+        await signatures.FillAsync(field, Artwork());
+        var error = await Assert.ThrowsAsync<PdfException>(() => signatures.FinishAsync(new SignatureFinishOptions { Field = field }));
+        Assert.Equal(PdfErrorCode.InvalidInput, error.Code);
+        Assert.All(await signatures.GetSignaturesAsync(), s => Assert.False(s.Signed));
+    }
+
+    /// <summary>
+    /// A finish cancelled while the signer is held, as a PIN prompt holds
+    /// it, throws <see cref="OperationCanceledException"/> and seals nothing,
+    /// even when the signer answers after the cancel.
+    /// </summary>
+    [Fact]
+    public async Task AFinishCancelledWhileTheSignerIsHeldSealsNothing()
+    {
+        var (viewer, _, signatures) = await Opened("unsigned_sigfield", signer: false);
+        await using var _v = viewer;
+        var held = new HeldSigner(TestKeys.Signer());
+        viewer.SetSigner(held);
+        var field = await UnsignedField(signatures);
+        await signatures.FillAsync(field, Artwork());
+        using var cancel = new CancellationTokenSource();
+        var finishing = signatures.FinishAsync(null, null, cancel.Token);
+        var message = await held.Message.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await cancel.CancelAsync();
+        held.Answer.SetResult(await TestKeys.Signer().SignAsync(message));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => finishing);
+        await signatures.RefreshAsync();
+        Assert.All(await signatures.GetSignaturesAsync(), s => Assert.False(s.Signed));
+        Assert.Null(await signatures.GetPendingAsync());
+        Assert.True(await signatures.CanFinishAsync());
+    }
+
     [Fact]
     public async Task ACancelledSignerLeavesNothingPending()
     {
@@ -312,6 +375,7 @@ public sealed class SignatureTests
             () => signatures.AnalyzeChangesAsync(0, SignatureModificationsBasis.WorkingCopy, Cancelled),
             () => signatures.ReadRevisionAsync(field, Cancelled),
             () => signatures.SignAsync(SignInput(field), null, Cancelled),
+            () => signatures.FinishAsync(null, null, Cancelled),
             () => signatures.PrepareSignatureAsync(new SignaturePrepareInput(field), Cancelled),
             () => signatures.CompleteSignatureAsync("none", new byte[] { 0x30, 0 }, Cancelled),
             () => signatures.CancelPendingAsync(Cancelled),

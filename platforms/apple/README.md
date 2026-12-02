@@ -758,7 +758,10 @@ plugin's drafts before it seals, and the layer's drafts are not among them,
 so `SignatureCapability.sign(_:with:)` or `finish(_:with:)` called directly
 seals the value the field held before the editor opened. Sign through
 `session.form?.sign(_:with:)` or `session.form?.finish(_:with:)` instead:
-each awaits `commitDrafts()` and then signs.
+each awaits `commitDrafts()` and then signs. A draft that does not land stops
+the signing before anything is sealed. Text the form refuses throws
+`invalid-input` and shows in `lastRejection`; a write that fails throws its
+own error, shows in `error`, and keeps the text as the draft.
 
 `EmbedPDFDemoUITests/FormLayerTests.swift` drives it in the demo, which opens
 `form_fields.pdf` with `.forms` when launched with `--form-fields`.

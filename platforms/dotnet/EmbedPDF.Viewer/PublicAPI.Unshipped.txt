@@ -7281,6 +7281,7 @@ EmbedPDF.SignatureCapability.AnalyzeChangesAsync(int since, EmbedPDF.SignatureMo
 EmbedPDF.SignatureCapability.CanAddValidationInfoAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
 EmbedPDF.SignatureCapability.CanCertifyAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
 EmbedPDF.SignatureCapability.CanFillAsync(EmbedPDF.FormFieldRef! field, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
+EmbedPDF.SignatureCapability.CanFinishAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
 EmbedPDF.SignatureCapability.CanReadRevisionAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
 EmbedPDF.SignatureCapability.CanSignAsync(EmbedPDF.FormFieldRef! field, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
 EmbedPDF.SignatureCapability.CancelPendingAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
@@ -7288,6 +7289,7 @@ EmbedPDF.SignatureCapability.ClearFieldAsync(EmbedPDF.FormFieldRef! field, Syste
 EmbedPDF.SignatureCapability.CompleteSignatureAsync(string! signingId, System.ReadOnlyMemory<byte> cms, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<EmbedPDF.SignatureCompletion!>!
 EmbedPDF.SignatureCapability.Dispose() -> void
 EmbedPDF.SignatureCapability.FillAsync(EmbedPDF.FormFieldRef! field, EmbedPDF.SignatureMark! mark, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+EmbedPDF.SignatureCapability.FinishAsync(EmbedPDF.SignatureFinishOptions? options = null, EmbedPDF.ISignatureSigner? signer = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<EmbedPDF.SignatureFinishResult!>!
 EmbedPDF.SignatureCapability.GetModeAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<EmbedPDF.SignatureMode>!
 EmbedPDF.SignatureCapability.GetPendingAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<EmbedPDF.SignaturePending?>!
 EmbedPDF.SignatureCapability.GetProtectionAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<EmbedPDF.DocumentProtection?>!
@@ -7481,6 +7483,49 @@ EmbedPDF.SignatureFindingVerdict
 EmbedPDF.SignatureFindingVerdict.Forbidden = 1 -> EmbedPDF.SignatureFindingVerdict
 EmbedPDF.SignatureFindingVerdict.Incomplete = 2 -> EmbedPDF.SignatureFindingVerdict
 EmbedPDF.SignatureFindingVerdict.Permitted = 0 -> EmbedPDF.SignatureFindingVerdict
+EmbedPDF.SignatureFinishLock
+EmbedPDF.SignatureFinishLock.Fields
+EmbedPDF.SignatureFinishLock.Fields.Deconstruct(out EmbedPDF.SignatureFieldLock! Lock) -> void
+EmbedPDF.SignatureFinishLock.Fields.Equals(EmbedPDF.SignatureFinishLock.Fields? other) -> bool
+EmbedPDF.SignatureFinishLock.Fields.Fields(EmbedPDF.SignatureFieldLock! Lock) -> void
+EmbedPDF.SignatureFinishLock.Fields.Lock.get -> EmbedPDF.SignatureFieldLock!
+EmbedPDF.SignatureFinishLock.Fields.Lock.init -> void
+EmbedPDF.SignatureFinishLock.SignatureFinishLock(EmbedPDF.SignatureFinishLock! original) -> void
+EmbedPDF.SignatureFinishLock.Without
+EmbedPDF.SignatureFinishLock.Without.Equals(EmbedPDF.SignatureFinishLock.Without? other) -> bool
+EmbedPDF.SignatureFinishLock.Without.Without() -> void
+EmbedPDF.SignatureFinishOptions
+EmbedPDF.SignatureFinishOptions.<Clone>$() -> EmbedPDF.SignatureFinishOptions!
+EmbedPDF.SignatureFinishOptions.Certify.get -> int?
+EmbedPDF.SignatureFinishOptions.Certify.init -> void
+EmbedPDF.SignatureFinishOptions.Equals(EmbedPDF.SignatureFinishOptions? other) -> bool
+EmbedPDF.SignatureFinishOptions.Field.get -> EmbedPDF.FormFieldRef?
+EmbedPDF.SignatureFinishOptions.Field.init -> void
+EmbedPDF.SignatureFinishOptions.Lock.get -> EmbedPDF.SignatureFinishLock?
+EmbedPDF.SignatureFinishOptions.Lock.init -> void
+EmbedPDF.SignatureFinishOptions.SignatureFinishOptions() -> void
+EmbedPDF.SignatureFinishOptions.Signer.get -> EmbedPDF.SignatureSignerInput?
+EmbedPDF.SignatureFinishOptions.Signer.init -> void
+EmbedPDF.SignatureFinishOptions.TimestampAuthority.get -> EmbedPDF.SignatureCallAuthority?
+EmbedPDF.SignatureFinishOptions.TimestampAuthority.init -> void
+EmbedPDF.SignatureFinishResult
+EmbedPDF.SignatureFinishResult.Incomplete
+EmbedPDF.SignatureFinishResult.Incomplete.Deconstruct(out System.Collections.Generic.IReadOnlyList<EmbedPDF.FormField!>! Missing, out System.Collections.Generic.IReadOnlyList<EmbedPDF.FormInvalidValue!>! Invalid) -> void
+EmbedPDF.SignatureFinishResult.Incomplete.Equals(EmbedPDF.SignatureFinishResult.Incomplete? other) -> bool
+EmbedPDF.SignatureFinishResult.Incomplete.Incomplete(System.Collections.Generic.IReadOnlyList<EmbedPDF.FormField!>! Missing, System.Collections.Generic.IReadOnlyList<EmbedPDF.FormInvalidValue!>! Invalid) -> void
+EmbedPDF.SignatureFinishResult.Incomplete.Invalid.get -> System.Collections.Generic.IReadOnlyList<EmbedPDF.FormInvalidValue!>!
+EmbedPDF.SignatureFinishResult.Incomplete.Invalid.init -> void
+EmbedPDF.SignatureFinishResult.Incomplete.Missing.get -> System.Collections.Generic.IReadOnlyList<EmbedPDF.FormField!>!
+EmbedPDF.SignatureFinishResult.Incomplete.Missing.init -> void
+EmbedPDF.SignatureFinishResult.SignatureFinishResult(EmbedPDF.SignatureFinishResult! original) -> void
+EmbedPDF.SignatureFinishResult.Signed
+EmbedPDF.SignatureFinishResult.Signed.Deconstruct(out EmbedPDF.FormFieldRef! Field, out EmbedPDF.SignatureCompletion! Result) -> void
+EmbedPDF.SignatureFinishResult.Signed.Equals(EmbedPDF.SignatureFinishResult.Signed? other) -> bool
+EmbedPDF.SignatureFinishResult.Signed.Field.get -> EmbedPDF.FormFieldRef!
+EmbedPDF.SignatureFinishResult.Signed.Field.init -> void
+EmbedPDF.SignatureFinishResult.Signed.Result.get -> EmbedPDF.SignatureCompletion!
+EmbedPDF.SignatureFinishResult.Signed.Result.init -> void
+EmbedPDF.SignatureFinishResult.Signed.Signed(EmbedPDF.FormFieldRef! Field, EmbedPDF.SignatureCompletion! Result) -> void
 EmbedPDF.SignatureInfo
 EmbedPDF.SignatureInfo.<Clone>$() -> EmbedPDF.SignatureInfo!
 EmbedPDF.SignatureInfo.ByteRange.get -> System.Collections.Generic.IReadOnlyList<long>?
@@ -9454,6 +9499,8 @@ abstract EmbedPDF.SelectionInput.<Clone>$() -> EmbedPDF.SelectionInput!
 abstract EmbedPDF.ShellEvent.<Clone>$() -> EmbedPDF.ShellEvent!
 abstract EmbedPDF.SignatureCallAuthority.<Clone>$() -> EmbedPDF.SignatureCallAuthority!
 abstract EmbedPDF.SignatureEvent.<Clone>$() -> EmbedPDF.SignatureEvent!
+abstract EmbedPDF.SignatureFinishLock.<Clone>$() -> EmbedPDF.SignatureFinishLock!
+abstract EmbedPDF.SignatureFinishResult.<Clone>$() -> EmbedPDF.SignatureFinishResult!
 abstract EmbedPDF.SignatureMark.<Clone>$() -> EmbedPDF.SignatureMark!
 abstract EmbedPDF.SignaturePlaceResult.<Clone>$() -> EmbedPDF.SignaturePlaceResult!
 abstract EmbedPDF.SignaturePlaceTarget.<Clone>$() -> EmbedPDF.SignaturePlaceTarget!
@@ -11683,6 +11730,31 @@ override EmbedPDF.SignatureFailure.ToString() -> string!
 override EmbedPDF.SignatureFieldLock.Equals(object? obj) -> bool
 override EmbedPDF.SignatureFieldLock.GetHashCode() -> int
 override EmbedPDF.SignatureFieldLock.ToString() -> string!
+override EmbedPDF.SignatureFinishLock.Equals(object? obj) -> bool
+override EmbedPDF.SignatureFinishLock.Fields.<Clone>$() -> EmbedPDF.SignatureFinishLock.Fields!
+override EmbedPDF.SignatureFinishLock.Fields.Equals(object? obj) -> bool
+override EmbedPDF.SignatureFinishLock.Fields.GetHashCode() -> int
+override EmbedPDF.SignatureFinishLock.Fields.ToString() -> string!
+override EmbedPDF.SignatureFinishLock.GetHashCode() -> int
+override EmbedPDF.SignatureFinishLock.ToString() -> string!
+override EmbedPDF.SignatureFinishLock.Without.<Clone>$() -> EmbedPDF.SignatureFinishLock.Without!
+override EmbedPDF.SignatureFinishLock.Without.Equals(object? obj) -> bool
+override EmbedPDF.SignatureFinishLock.Without.GetHashCode() -> int
+override EmbedPDF.SignatureFinishLock.Without.ToString() -> string!
+override EmbedPDF.SignatureFinishOptions.Equals(object? obj) -> bool
+override EmbedPDF.SignatureFinishOptions.GetHashCode() -> int
+override EmbedPDF.SignatureFinishOptions.ToString() -> string!
+override EmbedPDF.SignatureFinishResult.Equals(object? obj) -> bool
+override EmbedPDF.SignatureFinishResult.GetHashCode() -> int
+override EmbedPDF.SignatureFinishResult.Incomplete.<Clone>$() -> EmbedPDF.SignatureFinishResult.Incomplete!
+override EmbedPDF.SignatureFinishResult.Incomplete.Equals(object? obj) -> bool
+override EmbedPDF.SignatureFinishResult.Incomplete.GetHashCode() -> int
+override EmbedPDF.SignatureFinishResult.Incomplete.ToString() -> string!
+override EmbedPDF.SignatureFinishResult.Signed.<Clone>$() -> EmbedPDF.SignatureFinishResult.Signed!
+override EmbedPDF.SignatureFinishResult.Signed.Equals(object? obj) -> bool
+override EmbedPDF.SignatureFinishResult.Signed.GetHashCode() -> int
+override EmbedPDF.SignatureFinishResult.Signed.ToString() -> string!
+override EmbedPDF.SignatureFinishResult.ToString() -> string!
 override EmbedPDF.SignatureInfo.Equals(object? obj) -> bool
 override EmbedPDF.SignatureInfo.GetHashCode() -> int
 override EmbedPDF.SignatureInfo.ToString() -> string!
@@ -12517,6 +12589,10 @@ override sealed EmbedPDF.SignatureEvent.SignRequested.Equals(EmbedPDF.SignatureE
 override sealed EmbedPDF.SignatureEvent.Signed.Equals(EmbedPDF.SignatureEvent? other) -> bool
 override sealed EmbedPDF.SignatureEvent.TargetChanged.Equals(EmbedPDF.SignatureEvent? other) -> bool
 override sealed EmbedPDF.SignatureEvent.Validated.Equals(EmbedPDF.SignatureEvent? other) -> bool
+override sealed EmbedPDF.SignatureFinishLock.Fields.Equals(EmbedPDF.SignatureFinishLock? other) -> bool
+override sealed EmbedPDF.SignatureFinishLock.Without.Equals(EmbedPDF.SignatureFinishLock? other) -> bool
+override sealed EmbedPDF.SignatureFinishResult.Incomplete.Equals(EmbedPDF.SignatureFinishResult? other) -> bool
+override sealed EmbedPDF.SignatureFinishResult.Signed.Equals(EmbedPDF.SignatureFinishResult? other) -> bool
 override sealed EmbedPDF.SignatureMark.Asset.Equals(EmbedPDF.SignatureMark? other) -> bool
 override sealed EmbedPDF.SignatureMark.Source.Equals(EmbedPDF.SignatureMark? other) -> bool
 override sealed EmbedPDF.SignaturePlaceResult.Filled.Equals(EmbedPDF.SignaturePlaceResult? other) -> bool
@@ -13987,6 +14063,20 @@ static EmbedPDF.SignatureFailure.operator !=(EmbedPDF.SignatureFailure? left, Em
 static EmbedPDF.SignatureFailure.operator ==(EmbedPDF.SignatureFailure? left, EmbedPDF.SignatureFailure? right) -> bool
 static EmbedPDF.SignatureFieldLock.operator !=(EmbedPDF.SignatureFieldLock? left, EmbedPDF.SignatureFieldLock? right) -> bool
 static EmbedPDF.SignatureFieldLock.operator ==(EmbedPDF.SignatureFieldLock? left, EmbedPDF.SignatureFieldLock? right) -> bool
+static EmbedPDF.SignatureFinishLock.Fields.operator !=(EmbedPDF.SignatureFinishLock.Fields? left, EmbedPDF.SignatureFinishLock.Fields? right) -> bool
+static EmbedPDF.SignatureFinishLock.Fields.operator ==(EmbedPDF.SignatureFinishLock.Fields? left, EmbedPDF.SignatureFinishLock.Fields? right) -> bool
+static EmbedPDF.SignatureFinishLock.Without.operator !=(EmbedPDF.SignatureFinishLock.Without? left, EmbedPDF.SignatureFinishLock.Without? right) -> bool
+static EmbedPDF.SignatureFinishLock.Without.operator ==(EmbedPDF.SignatureFinishLock.Without? left, EmbedPDF.SignatureFinishLock.Without? right) -> bool
+static EmbedPDF.SignatureFinishLock.operator !=(EmbedPDF.SignatureFinishLock? left, EmbedPDF.SignatureFinishLock? right) -> bool
+static EmbedPDF.SignatureFinishLock.operator ==(EmbedPDF.SignatureFinishLock? left, EmbedPDF.SignatureFinishLock? right) -> bool
+static EmbedPDF.SignatureFinishOptions.operator !=(EmbedPDF.SignatureFinishOptions? left, EmbedPDF.SignatureFinishOptions? right) -> bool
+static EmbedPDF.SignatureFinishOptions.operator ==(EmbedPDF.SignatureFinishOptions? left, EmbedPDF.SignatureFinishOptions? right) -> bool
+static EmbedPDF.SignatureFinishResult.Incomplete.operator !=(EmbedPDF.SignatureFinishResult.Incomplete? left, EmbedPDF.SignatureFinishResult.Incomplete? right) -> bool
+static EmbedPDF.SignatureFinishResult.Incomplete.operator ==(EmbedPDF.SignatureFinishResult.Incomplete? left, EmbedPDF.SignatureFinishResult.Incomplete? right) -> bool
+static EmbedPDF.SignatureFinishResult.Signed.operator !=(EmbedPDF.SignatureFinishResult.Signed? left, EmbedPDF.SignatureFinishResult.Signed? right) -> bool
+static EmbedPDF.SignatureFinishResult.Signed.operator ==(EmbedPDF.SignatureFinishResult.Signed? left, EmbedPDF.SignatureFinishResult.Signed? right) -> bool
+static EmbedPDF.SignatureFinishResult.operator !=(EmbedPDF.SignatureFinishResult? left, EmbedPDF.SignatureFinishResult? right) -> bool
+static EmbedPDF.SignatureFinishResult.operator ==(EmbedPDF.SignatureFinishResult? left, EmbedPDF.SignatureFinishResult? right) -> bool
 static EmbedPDF.SignatureInfo.operator !=(EmbedPDF.SignatureInfo? left, EmbedPDF.SignatureInfo? right) -> bool
 static EmbedPDF.SignatureInfo.operator ==(EmbedPDF.SignatureInfo? left, EmbedPDF.SignatureInfo? right) -> bool
 static EmbedPDF.SignatureLongTermGap.operator !=(EmbedPDF.SignatureLongTermGap? left, EmbedPDF.SignatureLongTermGap? right) -> bool
@@ -14568,6 +14658,12 @@ virtual EmbedPDF.SignatureCallAuthority.PrintMembers(System.Text.StringBuilder! 
 virtual EmbedPDF.SignatureEvent.EqualityContract.get -> System.Type!
 virtual EmbedPDF.SignatureEvent.Equals(EmbedPDF.SignatureEvent? other) -> bool
 virtual EmbedPDF.SignatureEvent.PrintMembers(System.Text.StringBuilder! builder) -> bool
+virtual EmbedPDF.SignatureFinishLock.EqualityContract.get -> System.Type!
+virtual EmbedPDF.SignatureFinishLock.Equals(EmbedPDF.SignatureFinishLock? other) -> bool
+virtual EmbedPDF.SignatureFinishLock.PrintMembers(System.Text.StringBuilder! builder) -> bool
+virtual EmbedPDF.SignatureFinishResult.EqualityContract.get -> System.Type!
+virtual EmbedPDF.SignatureFinishResult.Equals(EmbedPDF.SignatureFinishResult? other) -> bool
+virtual EmbedPDF.SignatureFinishResult.PrintMembers(System.Text.StringBuilder! builder) -> bool
 virtual EmbedPDF.SignatureMark.EqualityContract.get -> System.Type!
 virtual EmbedPDF.SignatureMark.Equals(EmbedPDF.SignatureMark? other) -> bool
 virtual EmbedPDF.SignatureMark.PrintMembers(System.Text.StringBuilder! builder) -> bool

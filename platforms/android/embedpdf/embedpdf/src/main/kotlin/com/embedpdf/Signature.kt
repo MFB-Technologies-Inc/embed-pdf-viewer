@@ -60,6 +60,27 @@ public typealias SignatureVersionRef = uniffi.epdf_plugin_signature.SignatureVer
 public typealias SignatureBaseVersion = uniffi.epdf_plugin_signature.SignatureBaseVersion
 public typealias SignatureCompletion = uniffi.epdf_plugin_signature.SignatureCompletion
 public typealias SignatureCompletionStatus = uniffi.epdf_plugin_signature.SignatureCompletionStatus
+/**
+ * What [SignatureCapability.finish] takes: which field to sign, and what
+ * [SignatureCapability.sign] takes about the signature. Everything can be
+ * left out.
+ */
+public typealias SignatureFinishOptions = uniffi.epdf_plugin_signature.SignatureFinishOptions
+/**
+ * What [SignatureCapability.finish] locks over the signer's part:
+ * [SignatureFinishLockWithout], no lock of its own, or
+ * [SignatureFinishLockFields]. Left out, it is the signer's part.
+ */
+public typealias SignatureFinishLock = uniffi.epdf_plugin_signature.SignatureFinishLock
+public typealias SignatureFinishLockWithout = uniffi.epdf_plugin_signature.SignatureFinishLock.Without
+public typealias SignatureFinishLockFields = uniffi.epdf_plugin_signature.SignatureFinishLock.Fields
+/**
+ * What [SignatureCapability.finish] resolves: [SignatureFinishResultSigned],
+ * or [SignatureFinishResultIncomplete] with nothing signed.
+ */
+public typealias SignatureFinishResult = uniffi.epdf_plugin_signature.SignatureFinishResult
+public typealias SignatureFinishResultSigned = uniffi.epdf_plugin_signature.SignatureFinishResult.Signed
+public typealias SignatureFinishResultIncomplete = uniffi.epdf_plugin_signature.SignatureFinishResult.Incomplete
 public typealias SignaturePlaceTarget = uniffi.epdf_plugin_signature.SignaturePlaceTarget
 public typealias SignaturePlaceTargetField = uniffi.epdf_plugin_signature.SignaturePlaceTarget.Field
 public typealias SignaturePlaceTargetFree = uniffi.epdf_plugin_signature.SignaturePlaceTarget.Free
@@ -281,6 +302,36 @@ public class SignatureCapability internal constructor(
      */
     public suspend fun sign(input: SignatureSignInput, signer: SignatureSigner? = null): SignatureCompletion =
         viewer.callCancellable { token -> handle.sign(input, signer, token) }
+
+    /**
+     * Seals your part as the last step, with one signature: picks the field
+     * (the first one in document order you may sign and haven't, unless
+     * `options.field` names one), writes the day of signing and what is still
+     * typed, checks the form, asks [signer] (or the viewer's) for the key,
+     * prepares, checks the form the engine holds, and seals. Resolves
+     * [SignatureFinishResultIncomplete], with nothing signed, when something
+     * is missing or invalid at either check; `missing` also holds the
+     * signature field while no mark is drawn in it.
+     *
+     * Throws before anything is written for no field to sign, a field you
+     * may not sign, another `finish` running, a pending two-step signing, or
+     * no key. Cancelling the caller throws its `CancellationException`. The
+     * cancel reaches the call when the caller's coroutine next runs on its
+     * dispatcher; from then on nothing is sealed, even when the signer
+     * answers after it.
+     *
+     * "What is still typed" is the form plugin's drafts. The native form
+     * layer (`FormLayerModel` in the models module) keeps its own: finish
+     * through `FormLayerModel.finish`, or call its `commitDrafts()` first, or
+     * the field's value from before the editor opened is sealed.
+     */
+    public suspend fun finish(
+        options: SignatureFinishOptions = SignatureFinishOptions(),
+        signer: SignatureSigner? = null,
+    ): SignatureFinishResult = viewer.callCancellable { token -> handle.finish(options, signer, token) }
+
+    /** Whether [finish] has a field to sign: a signature field you may sign that isn't signed yet. */
+    public suspend fun canFinish(): Boolean = viewer.call { handle.canFinish() }
 
     /** Phase one of an external signing: the digest to sign elsewhere. */
     public suspend fun prepareSignature(input: SignaturePrepareInput): SignaturePrepared =

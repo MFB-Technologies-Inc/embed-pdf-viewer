@@ -53,6 +53,8 @@ public final class com/embedpdf/models/FormLayerModel {
 	public final fun controlBlurred (Luniffi/epdf_plugin_form/FormFillItem;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun controlFocused (Luniffi/epdf_plugin_form/FormFillItem;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun draft (Luniffi/epdf_plugin_form/FormFillItem;)Ljava/lang/String;
+	public final fun finish (Luniffi/epdf_plugin_signature/SignatureFinishOptions;Luniffi/epdf_plugin_signature/SignatureSigner;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static synthetic fun finish$default (Lcom/embedpdf/models/FormLayerModel;Luniffi/epdf_plugin_signature/SignatureFinishOptions;Luniffi/epdf_plugin_signature/SignatureSigner;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public final fun focus (Luniffi/epdf_plugin_form/FormFillItem;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun focusNext (ZLkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun getCommittedTexts ()Lkotlinx/coroutines/flow/StateFlow;
