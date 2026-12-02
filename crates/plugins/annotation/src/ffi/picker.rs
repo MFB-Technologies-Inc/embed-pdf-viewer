@@ -9,11 +9,15 @@ use serde_json::{Value, json};
 /// What the picker is asked for: a file for `tool_id` at a page point.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct AnnotationFilePromptRequest {
+    /// The tool asking for the file.
     pub tool_id: String,
+    /// The kind of annotation it places, such as `stamp`.
     pub subtype: String,
     /// A MIME filter (`image/png,image/jpeg,application/pdf`), when the tool has one.
     pub accept: Option<String>,
+    /// The page clicked.
     pub page: PageRef,
+    /// The point clicked, in page space.
     pub point: Point,
 }
 
@@ -33,10 +37,14 @@ impl AnnotationFilePromptRequest {
     }
 }
 
+/// The file the user picked.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct AnnotationPickedFile {
+    /// The file's bytes.
     pub bytes: Vec<u8>,
+    /// The file name. `None` when you don't have one.
     pub name: Option<String>,
+    /// The file's type, such as `image/png`. `None` when you don't know it.
     pub mime_type: Option<String>,
 }
 
@@ -45,6 +53,7 @@ pub struct AnnotationPickedFile {
 #[uniffi::export(with_foreign)]
 #[async_trait::async_trait]
 pub trait AnnotationFilePicker: Send + Sync {
+    /// Ask the user for a file. Return `None` when they cancel.
     async fn pick(&self, request: AnnotationFilePromptRequest) -> Option<AnnotationPickedFile>;
 }
 
