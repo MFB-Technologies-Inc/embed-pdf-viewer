@@ -14,6 +14,8 @@ use epdf_kernel::signal::AbortSignal;
 /// thread; dropping an unanswered completion fails the open.
 #[uniffi::export(with_foreign)]
 pub trait DocumentFetcher: Send + Sync {
+    /// Starts loading `url` and returns at once. Answer through `completion` from any thread;
+    /// return an object that cancels the request.
     fn fetch(
         &self,
         url: String,
@@ -24,6 +26,7 @@ pub trait DocumentFetcher: Send + Sync {
 /// Cancels the transport when its loading document closes. Must not block.
 #[uniffi::export(with_foreign)]
 pub trait DocumentFetchCancellation: Send + Sync {
+    /// Stops the request. Don't block; answering the completion afterwards does nothing.
     fn cancel(&self);
 }
 
@@ -42,6 +45,7 @@ impl DocumentFetchCompletion {
             .settle(move || Ok(Rc::new(Response { status, bytes }) as Rc<dyn FetchResponse>));
     }
 
+    /// Fails the open with your error, keeping its name and code.
     pub fn fail_with(&self, failure: HostFailure) {
         self.settle.fail(failure, "documents");
     }

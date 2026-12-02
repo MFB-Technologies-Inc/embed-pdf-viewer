@@ -78,10 +78,12 @@ pub struct StandardCommandCompletion {
 
 #[uniffi::export]
 impl StandardCommandCompletion {
+    /// Reports that the copy succeeded.
     pub fn finish(&self) {
         self.settle.settle(|| Ok(undefined()));
     }
 
+    /// Fails the command with `detail` as its message.
     pub fn fail(&self, detail: String) {
         self.settle.settle(move || Err(Error::new(detail)));
     }

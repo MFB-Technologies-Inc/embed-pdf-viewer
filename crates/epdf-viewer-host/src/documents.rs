@@ -83,6 +83,7 @@ impl ViewerHost {
         .await
     }
 
+    /// Changes a document's tab name.
     pub async fn rename_document(
         &self,
         document_id: String,
@@ -94,6 +95,7 @@ impl ViewerHost {
         })
         .await
     }
+    /// Closes every document, one after another in tab order.
     pub async fn close_all_documents(&self) -> Result<(), ViewerError> {
         self.call_promise(|s| Ok(s.kernel.documents().close_all()), |()| ()).await
     }
@@ -107,18 +109,23 @@ impl ViewerHost {
         })
         .await
     }
+    /// Whether the viewer holds a document with this id, in any state.
     pub async fn has_document(&self, document_id: String) -> Result<bool, ViewerError> {
         self.call(move |s| Ok(s.kernel.documents().has(&document_id))).await
     }
+    /// How many documents the viewer holds, in any state.
     pub async fn document_count(&self) -> Result<u64, ViewerError> {
         self.call(|s| Ok(s.kernel.documents().get_count() as u64)).await
     }
+    /// The active document. `None` when no document is open.
     pub async fn active_document(&self) -> Result<Option<DocumentInfo>, ViewerError> {
         self.call(|s| Ok(s.kernel.documents().get_active().map(Into::into))).await
     }
+    /// The active document's id. `None` when no document is open.
     pub async fn active_document_id(&self) -> Result<Option<String>, ViewerError> {
         self.call(|s| Ok(s.kernel.documents().get_active_id())).await
     }
+    /// Makes a document the active one. An id the viewer doesn't hold is ignored.
     pub async fn set_active_document(&self, document_id: String) -> Result<(), ViewerError> {
         self.call(move |s| {
             s.kernel.documents().set_active(&document_id);
@@ -126,12 +133,17 @@ impl ViewerHost {
         })
         .await
     }
+    /// The ids of every document, in tab order.
     pub async fn document_order(&self) -> Result<Vec<String>, ViewerError> {
         self.call(|s| Ok(s.kernel.documents().get_order())).await
     }
+    /// Puts the tabs in a new order. `document_ids` must hold every current id once; anything else
+    /// fails with `invalid-input`.
     pub async fn set_document_order(&self, document_ids: Vec<String>) -> Result<(), ViewerError> {
         self.call(move |s| s.kernel.documents().set_order(&document_ids)).await
     }
+    /// Moves a document to `to_index` in the tab order, clamped to the ends. An id the viewer
+    /// doesn't hold is ignored.
     pub async fn move_document(
         &self,
         document_id: String,
@@ -143,6 +155,7 @@ impl ViewerHost {
         })
         .await
     }
+    /// Swaps two documents in the tab order. Ids the viewer doesn't hold are ignored.
     pub async fn swap_documents(&self, first: String, second: String) -> Result<(), ViewerError> {
         self.call(move |s| {
             s.kernel.documents().swap(&first, &second);
@@ -166,6 +179,8 @@ impl ViewerHost {
         })
         .await
     }
+    /// The page at `index` (from 0) in a document. `None` selects the active document. A missing
+    /// document or an index out of range answers `None`.
     pub async fn page_at(
         &self,
         index: i64,
@@ -196,6 +211,9 @@ impl ViewerHost {
     pub async fn page_revision(&self, document_id: Option<String>) -> Result<i64, ViewerError> {
         self.call(move |s| Ok(s.kernel.documents().get_revision(document_id.as_deref()))).await
     }
+    /// Whether the session holds `capability`, a permission such as `doc.print` or `doc.download`,
+    /// on a document. `None` selects the active document. Use it to decide which controls to show;
+    /// the viewer checks every call anyway.
     pub async fn allows(
         &self,
         capability: String,
@@ -204,6 +222,8 @@ impl ViewerHost {
         self.call(move |s| Ok(s.kernel.documents().allows(&capability, document_id.as_deref())))
             .await
     }
+    /// Whether the session may download the document (`doc.download`). `None` selects the active
+    /// document.
     pub async fn can_download(&self, document_id: Option<String>) -> Result<bool, ViewerError> {
         self.call(move |s| Ok(s.kernel.documents().can_download(document_id.as_deref()))).await
     }
@@ -293,6 +313,7 @@ impl ViewerHost {
         })
         .await
     }
+    /// Puts the viewer settings back to the values the viewer was created with.
     pub async fn reset_viewer_settings(&self) -> Result<(), ViewerError> {
         self.call(|s| {
             s.kernel.reset_settings();

@@ -135,12 +135,17 @@ pub struct ViewerConfig {
     pub signature: Option<epdf_plugin_signature::ffi::SignatureConfig>,
 }
 
+/// How to open a document.
 #[derive(Debug, uniffi::Record)]
 pub struct OpenDocumentOptions {
+    /// The tab's name. `None` leaves the document unnamed.
     #[uniffi(default = None)]
     pub name: Option<String>,
+    /// The document's password. `None` opens a protected document as a locked tab, which
+    /// `unlock_document` opens.
     #[uniffi(default = None)]
     pub password: Option<String>,
+    /// Whether the new document becomes the active one. Defaults to `true`.
     #[uniffi(default = true)]
     pub activate: bool,
 }
@@ -166,11 +171,16 @@ impl SaveMode {
     }
 }
 
+/// A document the viewer holds (a tab), in whatever state it's in.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct DocumentInfo {
+    /// The document's id in this viewer. Pass it to every call that takes a `document_id`.
     pub id: String,
+    /// The tab's name. `None` when it was opened without one.
     pub name: Option<String>,
+    /// How many pages the document has. 0 until it's ready.
     pub page_count: u32,
+    /// Whether the document is loading, locked, ready or failed.
     pub status: DocumentStatus,
     /// `Failed` only: why the open failed, as the kernel's
     /// `toPluginErrorInfo` reports it. A wrong password leads the message
@@ -181,8 +191,11 @@ pub struct DocumentInfo {
 /// Where a tab is, as the kernel's `DocInfo.status` reports it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
 pub enum DocumentStatus {
+    /// The document is being opened.
     Loading,
+    /// The document needs a password: call `unlock_document`.
     Locked,
+    /// The document is open, and its pages and plugins are available.
     Ready,
     /// The kernel's `error`: the open failed, and `error` says why.
     Failed,
@@ -206,22 +219,37 @@ impl From<DocStatus> for DocumentStatus {
 /// unlock it.
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
 pub enum DocumentEvent {
+    /// A document finished opening.
     Opened { document: DocumentInfo },
+    /// A document failed to open. `error` says why; the tab stays until you close it or retry.
     OpenFailed { document_id: String, error: PluginErrorInfo },
+    /// A document needs a password. `password_provided` is `false` when the open had none and
+    /// `true` when the one given was wrong.
     Locked { document_id: String, password_provided: bool },
+    /// A document was closed.
     Closed { document_id: String },
+    /// The active document changed. `None` when no document is active.
     ActiveChanged { document_id: Option<String> },
+    /// A document's pages changed: inserted, deleted, moved or rotated. Read `pages` again.
     PagesChanged { document_id: String },
 }
 
+/// Receives the viewer's document events. Called on the viewer's own thread: return quickly and
+/// move work elsewhere.
 #[uniffi::export(with_foreign)]
 pub trait DocumentEventListener: Send + Sync {
+    /// One document event happened.
     fn on_event(&self, event: DocumentEvent);
 }
 
+/// Receives the viewer's state changes and the failures nothing else reports. Called on the
+/// viewer's own thread: return quickly and move work elsewhere.
 #[uniffi::export(with_foreign)]
 pub trait ViewerDelegate: Send + Sync {
+    /// The viewer's state changed. `revision` grows with each change; compare it with
+    /// `state_revision()` to skip work you've already done.
     fn state_changed(&self, revision: u64);
+    /// A failure no call can return, such as a native port your app implements failing.
     fn report(&self, error: ViewerError);
 }
 
@@ -322,15 +350,22 @@ impl Lifecycle {
 /// the native app chooses how to paint them. They do not change engine authority.
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
 pub struct ViewerSettings {
+    /// The accent color, a CSS color string. `None` when unset.
     pub accent: Option<String>,
+    /// The color behind each page, a CSS color string. `None` when unset.
     pub page_background: Option<String>,
+    /// The shadow around each page, a CSS `box-shadow` value. `None` when unset.
     pub page_shadow: Option<String>,
 }
 
+/// A viewer setting a patch can clear.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
 pub enum ViewerSettingsField {
+    /// The accent color.
     Accent,
+    /// The page background color.
     PageBackground,
+    /// The page shadow.
     PageShadow,
 }
 
@@ -338,12 +373,16 @@ pub enum ViewerSettingsField {
 /// the same field is `invalid-input`. Reset restores registration values.
 #[derive(Clone, Debug, Default, uniffi::Record)]
 pub struct ViewerSettingsPatch {
+    /// The new accent color, a CSS color string. `None` leaves it as it is.
     #[uniffi(default = None)]
     pub accent: Option<String>,
+    /// The new page background color, a CSS color string. `None` leaves it as it is.
     #[uniffi(default = None)]
     pub page_background: Option<String>,
+    /// The new page shadow, a CSS `box-shadow` value. `None` leaves it as it is.
     #[uniffi(default = None)]
     pub page_shadow: Option<String>,
+    /// The settings to clear. A setting can't be both set and cleared in one patch.
     #[uniffi(default = [])]
     pub clear: Vec<ViewerSettingsField>,
 }

@@ -69,6 +69,9 @@ uniffi::setup_scaffolding!();
 /// ```
 #[derive(Debug, thiserror::Error, uniffi::Error)]
 pub enum PdfError {
+    /// The engine refused or failed the call. `code` is the engine's error code, the same one the
+    /// web engine reports (`NotFound`, `DocPasswordIncorrect` and the like), and the value to
+    /// branch on. `detail` is a message for people and can change between releases.
     #[error("{code}: {detail}")]
     Engine { code: String, detail: String },
 }
@@ -89,7 +92,9 @@ pub struct PdfPageInfo {
     pub index: u32,
     /// The PDF indirect object number, which is the durable key.
     pub object_number: u32,
+    /// The page's width in points (1/72 inch), before its rotation.
     pub width_points: f32,
+    /// The page's height in points, before its rotation.
     pub height_points: f32,
 }
 
@@ -102,9 +107,13 @@ pub struct PdfPageInfo {
 /// outlives the document, which the plan requires of the platform facades.
 #[derive(Debug, uniffi::Record)]
 pub struct PdfBitmap {
+    /// The image's width in pixels.
     pub width: u32,
+    /// The image's height in pixels.
     pub height: u32,
+    /// Bytes per row. It can be more than `width * 4`, so step through rows by it.
     pub stride: u32,
+    /// The pixels, row by row from the top, four bytes each (red, green, blue, alpha).
     pub rgba: Vec<u8>,
 }
 
@@ -156,6 +165,7 @@ impl Shared {
 pub struct PdfRequest {
     /// UTF-8 JSON: the wire envelope, `{ kind, docId, ... }`.
     pub json: String,
+    /// The binary arguments, in the order the request names them.
     pub payloads: Vec<Vec<u8>>,
 }
 
@@ -166,7 +176,9 @@ pub struct PdfRequest {
 /// tell a refused operation from a crashed engine.
 #[derive(Debug, uniffi::Record)]
 pub struct PdfResponse {
+    /// UTF-8 JSON: `{"result": ...}` when the request succeeded, `{"error": ...}` when it failed.
     pub json: String,
+    /// The binary results, in the order the response names them.
     pub payloads: Vec<Vec<u8>>,
 }
 
@@ -256,6 +268,7 @@ impl PdfEngine {
         self.shared.owner.lock().expect("owner").close();
     }
 
+    /// Whether `close()` was called. A closed engine refuses every call.
     pub fn is_closed(&self) -> bool {
         self.shared.owner.lock().expect("owner").is_closed()
     }
