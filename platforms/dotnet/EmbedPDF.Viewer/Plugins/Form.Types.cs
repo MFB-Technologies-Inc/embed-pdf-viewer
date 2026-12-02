@@ -411,7 +411,7 @@ public sealed record FormFieldSignatureLock(int SignatureIndex, FormFieldLockSou
 /// <summary>A form field.</summary>
 /// <param name="FieldRef">The reference the field calls take for it.</param>
 /// <param name="Name">Its fully qualified name, such as <c>billing.name</c>.</param>
-/// <param name="Family">Which kind of control it is: text, checkbox, radio group, combo box, list box, push button or signature.</param>
+/// <param name="Family">Which kind of control it is: text, checkbox, radio group, combo box, list box, push button, signature, or a type this build doesn't model.</param>
 /// <param name="Recovered">The field was found only through a page's <c>/Annots</c>, not the form's field tree.</param>
 /// <param name="ReadOnly">The field's read-only flag is set.</param>
 /// <param name="Required">The field's required flag is set.</param>

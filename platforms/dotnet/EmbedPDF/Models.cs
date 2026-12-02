@@ -248,8 +248,8 @@ public sealed record SearchOptions(string Text)
     /// <see langword="null"/> for the first page. When <see cref="Cursor"/>
     /// is set the cursor decides where the scan resumes, but
     /// <see cref="PdfDocument.SearchLiteralAsync"/> still checks this page
-    /// first and throws <see cref="ArgumentOutOfRangeException"/> for one past
-    /// the last page.
+    /// first and throws <see cref="ArgumentOutOfRangeException"/> for a page
+    /// past the last.
     /// </summary>
     public PageIndex? StartingPage { get; init; }
     /// <summary>The previous slice's <see cref="SearchSlice.NextCursor"/>, or <see langword="null"/> to start a new scan. A cursor only continues the query and document it came from.</summary>
@@ -349,10 +349,13 @@ public sealed record StartupFont(string Key, ReadOnlyMemory<byte> Bytes)
 public sealed record NativeLimits
 {
     /// <summary>
-    /// Jobs the native engine holds at once. A submit past it fails with
-    /// <see cref="PdfException.NativeStatus"/> 5 and the code <c>InvalidArg</c>.
-    /// <see cref="PdfEngineOptions.MaxPendingRequests"/> catches a full queue
-    /// first, as <c>Busy</c>, unless you set it higher than this.
+    /// Jobs the native engine holds at once. This package keeps one native job
+    /// in flight at a time (it submits, waits and releases before the next), so
+    /// any positive value is never reached; queueing is
+    /// <see cref="PdfEngineOptions.MaxPendingRequests"/>'s job. Past it, the
+    /// native side would refuse a submit with
+    /// <see cref="PdfException.NativeStatus"/> 5 and the code
+    /// <c>InvalidArg</c>.
     /// </summary>
     public uint MaxPendingJobs { get; init; } = 16;
     /// <summary>The largest JSON argument a request may carry, in bytes.</summary>
@@ -444,7 +447,7 @@ public sealed class PdfException : Exception
 {
     /// <summary>The failure's name, such as <c>Busy</c> or <c>DocPasswordIncorrect</c>. Match on this, not on the message.</summary>
     public string Code { get; }
-    /// <summary>The C ABI status number when the native call returned one (2 for an invalid argument, 6 for a budget), or <see langword="null"/> when a finished request answered with an error and no status. The managed <c>Busy</c> uses 5.</summary>
+    /// <summary>The C ABI status number when the native call returned one (2 for an invalid argument, 6 for a budget), or <see langword="null"/> when a finished request answered with an error and no status, and for the binding's own <c>AbiMismatch</c> and <c>InvalidHandle</c>. The managed <c>Busy</c> uses 5.</summary>
     public uint? NativeStatus { get; }
     internal PdfException(string code, string message, uint? status = null) : base(message) { Code = code; NativeStatus = status; }
 }
