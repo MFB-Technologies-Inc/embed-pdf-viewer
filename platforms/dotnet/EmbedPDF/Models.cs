@@ -351,9 +351,9 @@ public sealed record NativeLimits
     /// <summary>
     /// Jobs the native engine holds at once. This package keeps one native job
     /// in flight at a time (it submits, waits and releases before the next), so
-    /// any positive value is never reached; queueing is
-    /// <see cref="PdfEngineOptions.MaxPendingRequests"/>'s job. Past it, the
-    /// native side would refuse a submit with
+    /// no positive value is ever reached; queueing is
+    /// <see cref="PdfEngineOptions.MaxPendingRequests"/>'s job. Past
+    /// <see cref="MaxPendingJobs"/>, the native side would refuse a submit with
     /// <see cref="PdfException.NativeStatus"/> 5 and the code
     /// <c>InvalidArg</c>.
     /// </summary>

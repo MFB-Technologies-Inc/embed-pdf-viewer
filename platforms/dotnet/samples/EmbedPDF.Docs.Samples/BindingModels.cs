@@ -119,7 +119,7 @@ public static class BindingModels
         using var shown = new CancellationTokenSource();
         var following = model.RunAsync(shown.Token);
 
-        // The button's click.
+        // The button's click. Enable the button only while CanUndo is true.
         await model.UndoAsync();
 
         // When the view goes away. RunAsync returns without throwing.

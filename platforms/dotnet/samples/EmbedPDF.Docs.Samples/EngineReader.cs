@@ -23,6 +23,22 @@ public static class EngineReader
         #endregion
     }
 
+    public static async Task StartupFonts(byte[] pdf)
+    {
+        #region startup-font
+        // The Linux packages bundle DejaVu Sans as 000-DejaVuSans.ttf beside your app. The engine
+        // registers no font on its own: pass the ones you want when you create it.
+        var font = await File.ReadAllBytesAsync(Path.Combine(AppContext.BaseDirectory, "000-DejaVuSans.ttf"));
+        await using var engine = await PdfEngine.CreateAsync(new PdfEngineOptions
+        {
+            StartupFonts = [new StartupFont("parity-dejavu", font) { FamilyName = "DejaVu Sans", Weight = 400, Fallback = true }],
+        });
+
+        await using var document = await engine.OpenAsync(pdf);
+        var image = await document.RenderAsync(new PageIndex(0), new RenderOptions { Scale = 1.5 });
+        #endregion
+    }
+
     public static async Task Geometry(PdfDocument document)
     {
         #region geometry

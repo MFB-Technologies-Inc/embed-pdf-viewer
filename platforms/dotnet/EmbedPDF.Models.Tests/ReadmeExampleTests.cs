@@ -5,8 +5,8 @@ using EmbedPDF.Models;
 namespace EmbedPDF.Models.Tests;
 
 /// <summary>
-/// The example in <c>platforms/dotnet/README.md</c>, "Binding the models to a
-/// UI". <see cref="Example"/> is the README's code block line for line, which
+/// The example in <c>platforms/dotnet/docs/articles/binding-models.md</c>,
+/// "The whole picture". <see cref="Example"/> is the article's code block line for line, which
 /// <see cref="TheReadmeBlockIsTheExample"/> checks, so the two cannot drift.
 /// It runs on a UI-like thread and with no context at all. The example writes
 /// to <see cref="Console"/>, so these tests run alone.
@@ -80,8 +80,8 @@ public class ReadmeExampleTests
 
     static List<string> ReadmeLines()
     {
-        var readme = File.ReadAllText(Path.Combine(RepositoryRoot(), "platforms/dotnet/README.md"));
-        var section = readme[readme.IndexOf("## Binding the models to a UI", StringComparison.Ordinal)..];
+        var readme = File.ReadAllText(Path.Combine(RepositoryRoot(), "platforms/dotnet/docs/articles/binding-models.md")).ReplaceLineEndings("\n");
+        var section = readme[readme.IndexOf("## The whole picture", StringComparison.Ordinal)..];
         var start = section.IndexOf("```csharp\n", StringComparison.Ordinal) + "```csharp\n".Length;
         var block = section[start..section.IndexOf("\n```", start, StringComparison.Ordinal)];
         // The block's namespace directives are the test file's own.
