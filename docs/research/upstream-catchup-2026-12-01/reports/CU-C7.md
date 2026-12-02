@@ -141,3 +141,31 @@ Container logs are in `/workspaces/logs/CU-C7/` (`rust-head/`, `dotnet-{base,hea
 `cu-c7-x64-1201`, the volume `cu-c7-android`, the host worktrees `.claude/worktrees/c7-edit` and
 `c7-base-mac`, the Mac's scratch target dir and .NET installs, and the bundle. The slice archives stay
 in `~/repos/embed-pdf-runtime-builds/c1201-b1b66a3f9/android/` for CU-C9.
+
+## Fix round 1
+
+The review's I1: .NET repeated a field onto every page when the caller named none, because
+`RepeatAsync` took `options = null` and `FormRepeatOptions.Pages` started as `All`. Upstream's
+`pages` is required (`packages/plugin/form/src/contract.ts:548`), the Rust plugin refuses missing
+options or pages (`crates/plugins/form/src/write/fields.rs`), and uniffi and Kotlin have no
+default. Now `FormRepeatOptions(FormRepeatPages Pages)` is a positional record with no parameterless
+constructor, `RepeatAsync(FormFieldRef field, FormRepeatOptions options, CancellationToken)` has no
+default for the options, and a null options or null `Pages` throws `ArgumentNullException` before
+anything is sent (`platforms/dotnet/EmbedPDF.Viewer/Plugins/Form.cs`, `Form.Types.cs`, `Form.Ffi.cs`;
+`PublicAPI.Unshipped.txt` 3 lines added, 2 removed by `scripts/cu-c7/dotnet-api.sh fix1-api`).
+The review's M1 is also done: `FormRepeatAs` is in `EnumMirrorTests` and `EnumRangeTests`.
+
+Covering tests, in `platforms/dotnet/EmbedPDF.Viewer.Tests/`: `FormRepeatTests.RepeatNeedsItsPagesNamed`
+(the method's options parameter has no default; `FormRepeatOptions` has no parameterless constructor,
+only one taking `FormRepeatPages`), `FormRepeatTests.RepeatWithoutPagesThrowsBeforeAnythingIsSent`
+(null options and null pages throw `ArgumentNullException`; the field keeps its one widget), the
+three earlier `FormRepeatTests` with explicit pages, `EnumMirrorTests.CasesMatchInOrder` for
+`FormRepeatAs`, `EnumRangeTests` "repeat as", and the null-argument sweep with `FormRepeatOptions`
+and `FormRepeatPages` values.
+
+Command, in the arm64 container on `/workspaces/wt/CU-C7`: `dotnet test
+platforms/dotnet/EmbedPDF.Viewer.Tests/EmbedPDF.Viewer.Tests.csproj` (log
+`/workspaces/logs/CU-C7/fix1/viewer-test.log`): 1,178 passed, 4 skipped of 1,182 on net10.0 and on
+net11.0, 0 failed (before the fix: 1,174 and 4 skipped of 1,178). The analyzer build
+(`fix1-api/build2.log`) exits 0; `check-api-coverage.py --platform csharp` exits 0 with 910
+members. The native surface is unchanged, so pack and validate were not rerun.
