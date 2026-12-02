@@ -1,0 +1,12 @@
+<Project>
+  <!--
+    A package that ships an assembly ships its XML documentation file, so
+    NuGet consumers get IntelliSense and a missing doc comment (CS1591) fails
+    the build. Directory.Build.props turns the file on by project name, so a
+    new packable project is undocumented until someone adds it there. This
+    target fails its pack instead of letting it ship without docs.
+  -->
+  <Target Name="RequireDocumentationFile" BeforeTargets="GenerateNuspec" Condition="'$(IsPackable)' == 'true' and '$(IncludeBuildOutput)' != 'false' and '$(GenerateDocumentationFile)' != 'true'">
+    <Error Text="$(MSBuildProjectName) is packable but writes no XML documentation file. Add it to the GenerateDocumentationFile list in platforms/dotnet/Directory.Build.props." />
+  </Target>
+</Project>
