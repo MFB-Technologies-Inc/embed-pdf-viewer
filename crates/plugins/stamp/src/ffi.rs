@@ -128,6 +128,7 @@ fn placement(
 
 // ── config ──────────────────────────────────────────────────────────────────
 
+/// The stamp plugin's options.
 #[derive(Clone, Debug, Default, PartialEq, uniffi::Record)]
 pub struct StampConfig {
     /// Cached preview width in device pixels. `None` is 256.
@@ -157,12 +158,15 @@ impl StampConfig {
 pub struct StampLibrary {
     /// Stable while the title is editable.
     pub id: String,
+    /// The library's name.
     pub name: String,
     /// `stamps`, `signatures`, or an embedder's own.
     pub kind: String,
     /// Asset ids in display order.
     pub asset_ids: Vec<String>,
+    /// The library's language, such as `en`. `None` when it has none.
     pub locale: Option<String>,
+    /// The categories the library is tagged with. `None` when it has none.
     pub categories: Option<Vec<String>>,
 }
 
@@ -179,19 +183,26 @@ impl From<crate::StampLibrary> for StampLibrary {
     }
 }
 
+/// One stamp, signature or set of initials in a library: a page of the library's PDF.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct StampAsset {
     /// `libraryId:name`, stable.
     pub id: String,
+    /// The library it belongs to.
     pub library_id: String,
+    /// What kind of mark it is.
     pub kind: StampAssetKind,
+    /// Its identifier, the `/Name` a placed stamp carries.
     pub name: String,
+    /// The text a picker shows for it.
     pub label: String,
     /// Intrinsic size in PDF points.
     pub size: Size,
     /// The library page that is this asset.
     pub page: PageRef,
+    /// The subject a placed stamp gets. `None` uses the label.
     pub subject: Option<String>,
+    /// The categories it's tagged with. `None` when it has none.
     pub categories: Option<Vec<String>>,
 }
 
@@ -215,7 +226,9 @@ impl From<crate::StampAsset> for StampAsset {
 /// none.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct StampAssetPreview {
+    /// The image's bytes. `None` when there's no image.
     pub bytes: Option<Vec<u8>>,
+    /// The image's MIME type, such as `image/png`. `None` when there's no image.
     pub mime_type: Option<String>,
 }
 
@@ -233,23 +246,34 @@ impl From<crate::StampAssetPreview> for StampAssetPreview {
 pub enum StampMark {
     /// Strokes in PDF points.
     Ink {
+        /// The strokes, each a list of points in points from the artwork's top-left, y down.
         strokes: Vec<Vec<Point>>,
+        /// The ink color, a CSS hex color. `None` uses the default.
         color: Option<String>,
+        /// The stroke width in points. `None` uses the default.
         stroke_width: Option<f64>,
     },
+    /// Text set in a font.
     Text {
+        /// The text.
         text: String,
+        /// The font family to set it in.
         font_family: String,
+        /// The text color, a CSS hex color. `None` uses the default.
         color: Option<String>,
+        /// The font size in points. `None` uses the default.
         font_size: Option<f64>,
     },
     /// PNG or JPEG bytes.
     Image {
+        /// The image's bytes.
         bytes: Vec<u8>,
     },
     /// One page of a PDF.
     Pdf {
+        /// The PDF's bytes.
         bytes: Vec<u8>,
+        /// The page to take, from 0. `None` takes the first.
         page_index: Option<u32>,
     },
 }
@@ -276,27 +300,37 @@ impl From<StampMark> for MarkSource {
     }
 }
 
+/// A new asset.
 #[derive(Clone, Debug, Default, PartialEq, uniffi::Record)]
 pub struct StampAddAssetInput {
+    /// The library to add it to. `None` makes a new library of one asset, named after it.
     #[uniffi(default = None)]
     pub library_id: Option<String>,
+    /// Its identifier, the `/Name` a placed stamp carries. `None` makes a fresh one.
     #[uniffi(default = None)]
     pub name: Option<String>,
+    /// The text a picker shows for it. `None` uses `name`.
     #[uniffi(default = None)]
     pub label: Option<String>,
+    /// What kind of mark it is. `None` is `Stamp`.
     #[uniffi(default = None)]
     pub kind: Option<StampAssetKind>,
+    /// The subject a placed stamp gets. `None` uses the label.
     #[uniffi(default = None)]
     pub subject: Option<String>,
+    /// The categories to tag it with. `None` tags it with none.
     #[uniffi(default = None)]
     pub categories: Option<Vec<String>>,
     /// The artwork as bytes (PDF, PNG or JPEG). Give this or `mark`.
     #[uniffi(default = None)]
     pub source: Option<Vec<u8>>,
+    /// The artwork, drawn from strokes, text, an image or a PDF page. Give this or `source`.
     #[uniffi(default = None)]
     pub mark: Option<StampMark>,
+    /// A ready-made thumbnail (PNG or JPEG). `None` renders one.
     #[uniffi(default = None)]
     pub preview: Option<Vec<u8>>,
+    /// The size in points. `None` uses the artwork's own size.
     #[uniffi(default = None)]
     pub size: Option<Size>,
 }
@@ -325,10 +359,15 @@ pub struct StampImportOptions {
     /// Fallback name when the PDF has no `/Title`. `None` is `Stamps`.
     #[uniffi(default = None)]
     pub name: Option<String>,
+    /// The categories to tag the library with. `None` uses the file's.
     #[uniffi(default = None)]
     pub categories: Option<Vec<String>>,
+    /// The kind every asset of the library gets. `None` reads each asset's kind from the file, else
+    /// `Stamp`.
     #[uniffi(default = None)]
     pub kind: Option<StampAssetKind>,
+    /// The library's kind (`stamps`, `signatures`, or your own). `None` reads it from the file,
+    /// else `stamps`.
     #[uniffi(default = None)]
     pub library_kind: Option<String>,
     /// The library's id, over the one the file names; a fresh one when
@@ -351,20 +390,27 @@ impl From<StampImportOptions> for ImportLibraryOptions {
     }
 }
 
+/// How to create a library.
 #[derive(Clone, Debug, Default, PartialEq, uniffi::Record)]
 pub struct StampCreateLibraryOptions {
+    /// The library's id. `None`, or one that's taken, gets a fresh one.
     #[uniffi(default = None)]
     pub id: Option<String>,
+    /// The library's kind (`stamps`, `signatures`, or your own). `None` is `stamps`.
     #[uniffi(default = None)]
     pub kind: Option<String>,
+    /// The categories to tag it with. `None` tags it with none.
     #[uniffi(default = None)]
     pub categories: Option<Vec<String>>,
 }
 
+/// Changes to a library. A `None` field stays as it is.
 #[derive(Clone, Debug, Default, PartialEq, uniffi::Record)]
 pub struct StampLibraryPatch {
+    /// The new name. `None` leaves it as it is.
     #[uniffi(default = None)]
     pub name: Option<String>,
+    /// The new categories. `None` leaves them as they are.
     #[uniffi(default = None)]
     pub categories: Option<Vec<String>>,
 }
@@ -372,43 +418,60 @@ pub struct StampLibraryPatch {
 /// `clear_subject` removes the subject override; `subject` sets it.
 #[derive(Clone, Debug, Default, PartialEq, uniffi::Record)]
 pub struct StampAssetPatch {
+    /// The new label. `None` leaves it as it is.
     #[uniffi(default = None)]
     pub label: Option<String>,
+    /// The new subject. `None` leaves it as it is.
     #[uniffi(default = None)]
     pub subject: Option<String>,
+    /// `true` removes the subject, so placed stamps use the label. Wins over `subject`.
     #[uniffi(default = false)]
     pub clear_subject: bool,
+    /// The new categories. `None` leaves them as they are.
     #[uniffi(default = None)]
     pub categories: Option<Vec<String>>,
 }
 
+/// Which assets to list. A `None` field doesn't filter.
 #[derive(Clone, Debug, Default, PartialEq, uniffi::Record)]
 pub struct StampAssetFilter {
+    /// Only the assets of this library.
     #[uniffi(default = None)]
     pub library_id: Option<String>,
+    /// Only assets of this kind.
     #[uniffi(default = None)]
     pub kind: Option<StampAssetKind>,
+    /// Only assets tagged with this category.
     #[uniffi(default = None)]
     pub category: Option<String>,
 }
 
+/// Why a placement on one page failed.
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
 pub struct StampErrorInfo {
+    /// The stable error code.
     pub code: String,
+    /// A message for people.
     pub detail: String,
 }
 
+/// A page a batch placement failed on.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct StampBatchFailure {
+    /// The page.
     pub page: PageRef,
+    /// Why it failed.
     pub error: StampErrorInfo,
 }
 
+/// What a placement on several pages did.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct StampBatchResult {
     /// The placed annotations' refs.
     pub applied: Vec<AnnotationRef>,
+    /// Pages passed over.
     pub skipped: Vec<PageRef>,
+    /// Pages the placement failed on, with why.
     pub failed: Vec<StampBatchFailure>,
 }
 
@@ -437,41 +500,65 @@ impl TryFrom<crate::BatchResult> for StampBatchResult {
 
 // ── events ──────────────────────────────────────────────────────────────────
 
+/// Something the stamp plugin reports. Shared by every document.
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
 pub enum StampEvent {
     /// A library's canonical bytes changed: persist it.
     LibraryChanged {
+        /// The library's id.
         library_id: String,
+        /// Why it changed.
         reason: StampLibraryChangeReason,
     },
+    /// A library was created or imported.
     LibraryCreated {
+        /// The library's id.
         library_id: String,
+        /// The library. `None` when it's gone again by the time the event is delivered.
         library: Option<StampLibrary>,
     },
+    /// A library's name or categories changed.
     LibraryUpdated {
+        /// The library's id.
         library_id: String,
+        /// The library. `None` when it's gone again by the time the event is delivered.
         library: Option<StampLibrary>,
     },
+    /// A library was deleted.
     LibraryDeleted {
+        /// The library's id.
         library_id: String,
     },
+    /// An asset was added.
     AssetCreated {
+        /// The asset's id.
         asset_id: String,
+        /// Its library's id.
         library_id: String,
+        /// The asset. `None` when it's gone again by the time the event is delivered.
         asset: Option<StampAsset>,
     },
+    /// An asset changed.
     AssetUpdated {
+        /// The asset's id.
         asset_id: String,
+        /// Its library's id.
         library_id: String,
+        /// The asset. `None` when it's gone again by the time the event is delivered.
         asset: Option<StampAsset>,
     },
+    /// An asset was removed.
     AssetDeleted {
+        /// The asset's id.
         asset_id: String,
+        /// Its library's id.
         library_id: String,
     },
     /// A stamp was armed on the document, or disarmed (`None`).
     ArmChanged {
+        /// The document it's armed on.
         document_id: String,
+        /// The armed asset. `None` when the stamp was disarmed.
         asset: Option<StampAsset>,
     },
 }
@@ -480,14 +567,18 @@ pub enum StampEvent {
 /// viewer is destroyed.
 #[uniffi::export(with_foreign)]
 pub trait StampEventListener: Send + Sync {
+    /// One event happened.
     fn on_event(&self, event: StampEvent);
 }
 
 // ── persistence port ────────────────────────────────────────────────────────
 
+/// One library as your store keeps it.
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
 pub struct StoredStampLibrary {
+    /// The library's id.
     pub id: String,
+    /// The library's PDF.
     pub bytes: Vec<u8>,
 }
 
@@ -497,8 +588,11 @@ pub struct StoredStampLibrary {
 /// that one write (for `put` and `delete`), as `persistence.ts` does.
 #[uniffi::export(with_foreign)]
 pub trait StampLibraryStore: Send + Sync {
+    /// Every library the store holds.
     fn list(&self) -> Result<Vec<StoredStampLibrary>, HostError>;
+    /// Saves a library's PDF under its id, replacing what's there.
     fn put(&self, id: String, bytes: Vec<u8>) -> Result<(), HostError>;
+    /// Removes a library.
     fn delete(&self, id: String) -> Result<(), HostError>;
 }
 
@@ -528,6 +622,8 @@ impl CoreStore for ForeignStore {
 
 // ── the handle ──────────────────────────────────────────────────────────────
 
+/// The viewer's stamp libraries: their assets, making and editing them, and placing them on pages.
+/// Shared by every document.
 #[derive(uniffi::Object)]
 pub struct StampHandle {
     cap: KernelBound<StampCapability>,
@@ -556,10 +652,12 @@ impl StampHandle {
             .await
     }
 
+    /// The library with this id. `None` when there's no such library.
     pub async fn library(&self, id: String) -> Result<Option<StampLibrary>, ViewerError> {
         self.cap.call(move |c| Ok(c.get_library(&id).map(Into::into))).await
     }
 
+    /// The assets that pass `filter`, every asset for `None`, in each library's display order.
     pub async fn assets(
         &self,
         filter: Option<StampAssetFilter>,
@@ -576,6 +674,7 @@ impl StampHandle {
             .await
     }
 
+    /// The asset with this id. `None` when there's no such asset.
     pub async fn asset(&self, id: String) -> Result<Option<StampAsset>, ViewerError> {
         self.cap.call(move |c| Ok(c.get_asset(&id).map(Into::into))).await
     }
@@ -634,6 +733,8 @@ impl StampHandle {
         self.cap.call(move |c| Ok(c.can_create_from_annotations(document_id.as_deref()))).await
     }
 
+    /// Whether a library PDF can be imported: `true` until an import finds the viewer has no local
+    /// engine to read stamps with.
     pub async fn can_import(&self) -> Result<bool, ViewerError> {
         self.cap.call(|c| Ok(c.can_import())).await
     }
@@ -662,6 +763,7 @@ impl StampHandle {
             .await
     }
 
+    /// Changes a library's name or categories.
     pub async fn update_library(
         &self,
         id: String,
@@ -697,6 +799,7 @@ impl StampHandle {
             .await
     }
 
+    /// Deletes a library and its assets.
     pub async fn delete_library(
         &self,
         id: String,
@@ -750,6 +853,7 @@ impl StampHandle {
             .await
     }
 
+    /// Changes an asset's label, subject or categories.
     pub async fn update_asset(
         &self,
         id: String,
@@ -771,6 +875,7 @@ impl StampHandle {
             .await
     }
 
+    /// Removes an asset from its library.
     pub async fn delete_asset(
         &self,
         id: String,
@@ -797,6 +902,7 @@ impl StampHandle {
             .await
     }
 
+    /// Copies an asset within its library. Returns the copy's id.
     pub async fn duplicate_asset(
         &self,
         id: String,
@@ -894,6 +1000,7 @@ impl StampHandle {
             .await?
     }
 
+    /// Disarms the stamp armed on a document, so the next tap does nothing special.
     pub async fn disarm(&self, document_id: String) -> Result<(), ViewerError> {
         self.cap
             .call(move |c| {
@@ -903,6 +1010,7 @@ impl StampHandle {
             .await
     }
 
+    /// The asset armed on a document. `None` when none is.
     pub async fn armed_asset(
         &self,
         document_id: String,
