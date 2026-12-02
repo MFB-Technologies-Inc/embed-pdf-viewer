@@ -71,18 +71,21 @@ public static class EngineReader
     {
         #region busy
         // A full queue refuses at once with Code "Busy". Retry a bounded number of times.
-        for (var attempt = 1; ; attempt++)
+        PdfDocument? opened = null;
+        for (var attempt = 1; opened is null; attempt++)
         {
             try
             {
-                await using var document = await engine.OpenAsync(pdf);
-                break;
+                opened = await engine.OpenAsync(pdf);
             }
             catch (PdfException error) when (error.Code == "Busy" && attempt < 3)
             {
                 await Task.Delay(TimeSpan.FromMilliseconds(100 * attempt));
             }
         }
+
+        await using var document = opened;
+        var pages = await document.GetPagesAsync();
         #endregion
     }
 }

@@ -54,7 +54,7 @@ public static class BindingModels
         #endregion
     }
 
-    public static async Task Search(SearchCapability search, CancellationToken shown)
+    public static async Task Search(SearchCapability search)
     {
         #region search-model
         var model = new SearchModel(search);
@@ -67,12 +67,15 @@ public static class BindingModels
         };
 
         // Follow the engine for as long as the find bar shows.
-        var following = model.RunAsync(shown);
+        using var shown = new CancellationTokenSource();
+        var following = model.RunAsync(shown.Token);
 
         model.Text = "revenue";
         await model.SubmitSearchAsync();
         await model.NextHitAsync();
 
+        // When the find bar closes. RunAsync returns without throwing.
+        shown.Cancel();
         await following;
         #endregion
     }
@@ -97,20 +100,30 @@ public static class BindingModels
         #endregion
     }
 
-    public static async Task History(PdfViewer viewer, DocumentInfo document, CancellationToken shown)
+    public static async Task History(PdfViewer viewer, DocumentInfo document)
     {
         #region history-model
         using var history = await viewer.GetHistoryAsync(document);
         var model = new HistoryModel(viewer, history);
-        var following = model.RunAsync(shown);
 
-        // Bind a button's enabled state to CanUndo and its text to UndoTitle.
-        if (model.CanUndo)
+        // Bind a button's enabled state to CanUndo and its text to UndoTitle. Both start
+        // false and "Undo", and change once RunAsync has read the history.
+        model.PropertyChanged += (_, e) =>
         {
-            Console.WriteLine(model.UndoTitle);
-            await model.UndoAsync();
-        }
+            if (e.PropertyName is nameof(HistoryModel.CanUndo) or nameof(HistoryModel.UndoTitle))
+            {
+                Console.WriteLine($"{model.UndoTitle}, enabled: {model.CanUndo}");
+            }
+        };
 
+        using var shown = new CancellationTokenSource();
+        var following = model.RunAsync(shown.Token);
+
+        // The button's click.
+        await model.UndoAsync();
+
+        // When the view goes away. RunAsync returns without throwing.
+        shown.Cancel();
         await following;
         #endregion
     }

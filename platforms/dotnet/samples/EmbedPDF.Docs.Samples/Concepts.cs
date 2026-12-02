@@ -85,6 +85,13 @@ public static class Concepts
             // The plugin isn't in this viewer's options.
             Console.WriteLine($"{error.Name}: {error.Detail}");
         }
+
+        using var search = await viewer.GetSearchAsync(document);
+        try
+        {
+            // Always demands snippets, which a document that forbids copying text refuses.
+            var hits = await search.FindAllAsync(new SearchQuery("total"), ContentInclusion.Always);
+        }
         catch (PdfException error) when (error.Code == PdfErrorCode.PermissionDenied)
         {
             Console.WriteLine($"the document refuses this: {error.Detail}");

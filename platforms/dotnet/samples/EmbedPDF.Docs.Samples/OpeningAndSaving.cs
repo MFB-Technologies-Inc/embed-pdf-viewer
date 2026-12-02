@@ -34,9 +34,14 @@ public static class OpeningAndSaving
             // document stays locked.
             await viewer.UnlockAsync(document, password);
         }
+        #endregion
+    }
 
-        // Or pass the password up front.
-        var unlocked = await viewer.OpenAsync(bytes, new OpenDocumentOptions { Password = password });
+    public static async Task PasswordUpFront(PdfViewer viewer, byte[] bytes, string password)
+    {
+        #region password-up-front
+        // When you already know the password, pass it with the open.
+        var document = await viewer.OpenAsync(bytes, new OpenDocumentOptions { Password = password });
         #endregion
     }
 
