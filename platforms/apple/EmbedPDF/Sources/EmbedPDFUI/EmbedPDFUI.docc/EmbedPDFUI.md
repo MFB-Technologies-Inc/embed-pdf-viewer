@@ -5,8 +5,9 @@ A ready-made SwiftUI reader, and the views it's built from.
 ## Overview
 
 ``PDFReaderView`` gives you a scrolling reader with search, selection and forms in one view. When
-you want your own layout, compose the same pieces yourself: each view reads one model from
-`EmbedPDFModels`, which this module re-exports.
+you want your own layout, compose the same pieces yourself. Most views take the model they observe
+from `EmbedPDFModels`, which this module re-exports; ``PageImageView`` renders straight from a
+`RenderCapability`.
 
 ## Topics
 

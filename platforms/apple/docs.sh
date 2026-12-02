@@ -76,6 +76,12 @@ done
 
 echo "==> EmbedPDFUI and its dependencies (iOS)"
 derived="$PACKAGE_DIR/.build/docs-xcode"
+# Start each iOS build clean so the coverage report can't count a symbol graph
+# left by an earlier run (an @Module extension graph that no longer exists,
+# say). Deleting only the symbol-graph directories isn't enough: an
+# up-to-date incremental build skips the compile step that writes them. The
+# package checkouts and the engine download live outside Build/ and are kept.
+rm -rf "$derived/Build"
 xcodebuild docbuild \
   -scheme EmbedPDFUI \
   -destination 'generic/platform=iOS' \
@@ -83,7 +89,6 @@ xcodebuild docbuild \
   -quiet \
   OTHER_DOCC_FLAGS="${docc_flags[*]-}"
 for target in "${TARGETS[@]}"; do
-  rm -rf "$output/ios/$target.doccarchive"
   cp -R "$derived/Build/Products/Debug-iphoneos/$target.doccarchive" "$output/ios/"
 done
 
@@ -139,7 +144,7 @@ def public_count(archive):
 rows = []
 lists = []
 for target in targets:
-    source_root = os.path.join(package_dir, "Sources", target) + os.sep
+    source_root = os.path.realpath(os.path.join(package_dir, "Sources", target)) + os.sep
     seen = {}
     for graph in symbol_graphs(target):
         with open(graph) as f:
@@ -152,17 +157,19 @@ for target in targets:
             location = symbol.get("location")
             if not location:
                 continue
-            file = unquote(urlparse(location["uri"]).path)
+            file = os.path.realpath(unquote(urlparse(location["uri"]).path))
             if not file.startswith(source_root):
                 continue
             key = symbol["identifier"]["precise"]
             seen[key] = (
-                os.path.relpath(file, os.path.join(package_dir, "..", "..", "..")),
+                os.path.relpath(file, os.path.realpath(os.path.join(package_dir, "..", "..", ".."))),
                 location["position"]["line"] + 1,
                 symbol["kind"]["displayName"],
                 ".".join(symbol["pathComponents"]),
                 documented(symbol, target),
             )
+    if not seen:
+        sys.exit(f"no {target} symbols matched {source_root}")
     total = len(seen)
     missing = sorted((s for s in seen.values() if not s[4]), key=lambda s: (s[0], s[1]))
     done = total - len(missing)
