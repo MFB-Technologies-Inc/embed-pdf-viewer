@@ -1,52 +1,222 @@
 public import EmbedPDFBindings
 
+/// The signature plugin's live settings, shared by every document: what
+/// placing a mark on a field does (`mode`, `nil` for the default), whether
+/// the UI may offer a certification, whether a timestamp authority and a
+/// revocation route are set, and whether a document timestamp follows the
+/// validation data.
+///
+/// The authority and the route themselves aren't read back: only whether
+/// each is set.
 public typealias SignatureSettings = EmbedPDFBindings.SignatureSettings
+/// A partial ``SignatureSettings`` for
+/// `SignatureCapability.updateSettings(_:)`. A `nil` member leaves that
+/// setting as it is, and each `clear` flag removes the mode, the timestamp
+/// authority or the revocation route.
 public typealias SignatureSettingsPatch = EmbedPDFBindings.SignatureSettingsPatch
 public import Foundation
 
+/// Installs the signature plugin: `ViewerConfig(interaction: true, form:
+/// FormConfig(), signature: SignatureConfig())`.
+///
+/// Every member is optional: the mode (`nil` is `.sign`, whether or not a
+/// signer is set yet), whether the UI may offer a certification (`nil` is `false`), a
+/// timestamp authority for every signature, a revocation route whose
+/// answers are stored right after every seal (it needs trust anchors), and
+/// whether a document timestamp follows them. The signer and the trust
+/// anchors aren't here: set them with `PDFViewer.setSigner(_:)` and
+/// `PDFViewer.setTrust(_:)`.
 public typealias SignatureConfig = EmbedPDFBindings.SignatureConfig
+/// What placing a mark on a signature field does: seal it with the signer
+/// (`.sign`), draw the mark in without sealing (`.visual`), draw it in for
+/// a flow that seals with `SignatureCapability.finish(_:with:)`
+/// (`.finish`), or neither (`.ask`), which sends `.signRequested` so your
+/// app decides.
 public typealias SignatureMode = EmbedPDFBindings.SignatureMode
+/// The document's signatures, revisions and protection, as one read.
+///
+/// When `chainValid` is `false` the file's cross-reference chain is
+/// broken, and every fact about its bytes is indeterminate.
 public typealias SignatureSnapshot = EmbedPDFBindings.SignatureSnapshot
+/// One saved revision: the first `end` bytes of the file, index 0 being
+/// the original document. `signatureIndex` is the signature that seals
+/// exactly this revision, or `nil`.
 public typealias SignatureRevision = EmbedPDFBindings.SignatureRevision
+/// One signature field, signed or not, as the file stores it: its place in
+/// the list, its field and widget, the `/ByteRange` and its coverage, what
+/// the signer claimed, and the locks and seed values it carries.
+///
+/// Nothing here is checked: a ``SignatureVerdict`` says whether the
+/// signature holds.
 public typealias SignatureInfo = EmbedPDFBindings.SignatureInfo
+/// A signature field's widget: its annotation ref (`nil` when it can't be
+/// addressed as an annotation), its object number, and its page (`nil`
+/// when no page lists it).
 public typealias SignatureWidget = EmbedPDFBindings.SignatureWidget
+/// Whether a signature names a signer (`.signature`) or is a document
+/// timestamp (`.timestamp`, `/DocTimeStamp`) that only proves when.
 public typealias SignatureKind = EmbedPDFBindings.SignatureKind
+/// How a signature's `/ByteRange` relates to the file: `.wholeRevision`
+/// covers exactly one revision except the signature's own `/Contents`,
+/// `.partial` is a valid range that doesn't, and `.malformed` can't be
+/// read as a range.
 public typealias SignatureCoverage = EmbedPDFBindings.SignatureCoverage
+/// What the signer wrote into the signature dictionary: name, reason,
+/// location, contact and when they say they signed (`signedAt`, ISO 8601).
+///
+/// > Important: None of it is verified. A trusted timestamp, in
+/// > `SignatureVerdict.timestamp`, is the time you can rely on.
 public typealias SignatureSignerClaims = EmbedPDFBindings.SignatureSignerClaims
+/// A signature field's seed value (`/SV`): the parser, filter,
+/// sub-filters, digest methods and reasons the field asks a signer to use,
+/// each with whether it's required.
+///
+/// When `unsupportedRequired` is `true`, the field requires something the
+/// engine doesn't implement, and signing it is refused.
 public typealias SignatureSeedValue = EmbedPDFBindings.SignatureSeedValue
+/// A field lock: a FieldMDP transform or a field's `/Lock`. It freezes
+/// every field (`.all`), the named ones (`.include`), or every field but
+/// those (`.exclude`); a name covers the fields under it. `permission`, 1
+/// to 3, tightens the document's DocMDP level too.
 public typealias SignatureFieldLock = EmbedPDFBindings.SignatureFieldLock
+/// Which fields a ``SignatureFieldLock`` freezes: `.all`, only those in
+/// `fields` (`.include`), or every field but those (`.exclude`).
 public typealias SignatureFieldLockAction = EmbedPDFBindings.SignatureFieldLockAction
+/// What a signed document lets change after it, from least to most:
+/// `.none`, `.lta` (only document timestamps and validation data),
+/// `.fill` (filling in and signing), and `.annotate` (comments too).
 public typealias SignatureModificationLevel = EmbedPDFBindings.SignatureModificationLevel
+/// What the document's signatures mean for what comes after.
+///
+/// `enforced` is what the engine refuses, set only by a certification or a
+/// field lock; `nil` when no signer declared a limit. `judged` is what
+/// keeps the signatures valid in other PDF apps; `nil` when nothing is
+/// signed. `certification` is the certifying signature, and `fieldLocks`
+/// the fields signatures locked.
 public typealias DocumentProtection = EmbedPDFBindings.DocumentProtection
+/// The certification signature, by its index, and its DocMDP permission:
+/// 1 lets nothing change, 2 allows filling in and signing, and 3 also
+/// allows comments.
 public typealias DocumentCertification = EmbedPDFBindings.DocumentCertification
+/// A field lock an earlier signature established: the signature's index,
+/// whether it came from its FieldMDP or its field's `/Lock`, and what it
+/// freezes.
 public typealias DocumentFieldLock = EmbedPDFBindings.DocumentFieldLock
+/// Where a ``DocumentFieldLock`` comes from: the signature's FieldMDP
+/// transform (`.fieldmdp`) or the `/Lock` of the field it signed (`.lock`).
 public typealias DocumentFieldLockSource = EmbedPDFBindings.DocumentFieldLockSource
+/// A two-step signing waiting for its CMS: its `signingId` and field. The
+/// document is read-only until `SignatureCapability.completeSignature(_:cms:)`
+/// seals it or `SignatureCapability.cancelPending()` gives it up.
 public typealias SignaturePending = EmbedPDFBindings.SignaturePending
+/// One signature, judged: whether its bytes are intact, whether it matches
+/// its certificate, whether you trust that certificate, what changed since,
+/// whether a certificate was revoked, its timestamp, and whether the file
+/// alone lets it be checked later.
+///
+/// `summary` puts them together, and is the one answer to show. It's
+/// `.invalid` only on proof and `.indeterminate` when something can't be
+/// established. Without trust anchors, a good signature is
+/// `.validUntrusted` at best.
 public typealias SignatureVerdict = EmbedPDFBindings.SignatureVerdict
+/// Whether the signed bytes still hash to what the CMS signed: `.valid`,
+/// `.invalid`, or `.indeterminate` when it can't be checked.
 public typealias SignatureIntegrity = EmbedPDFBindings.SignatureIntegrity
+/// Whether the CMS signature matches its own certificate: `.valid`,
+/// `.invalid`, or `.unsupported` for an algorithm the engine can't check.
 public typealias SignatureCryptography = EmbedPDFBindings.SignatureCryptography
+/// Whether the signer's certificate chain leads to one of your trust
+/// anchors and was within its dates at the validation time: `.trusted`,
+/// `.untrusted`, or `.unknown`. `trustReason` says why not.
 public typealias SignatureTrustStatus = EmbedPDFBindings.SignatureTrustStatus
+/// When a verdict judged the certificate chain: `.now`, or
+/// `.timestamp(genTime:)`, a verified RFC 3161 token's time as ISO 8601.
 public typealias SignatureValidationTime = EmbedPDFBindings.SignatureValidationTime
 /// What `SignatureValidateRequest.validationTime` asks for: `.earliestTimestamp`
 /// (the default), `.now`, or a token's time. A verdict's own time stays a
 /// `SignatureValidationTime`.
 public typealias SignatureRequestedTime = EmbedPDFBindings.SignatureRequestedTime
+/// What changed after a signature, as its verdict holds it: the verdict,
+/// a sentence of detail, which bytes were judged, how many revisions came
+/// after the signed one, and whether a later change was undone.
 public typealias SignatureModifications = EmbedPDFBindings.SignatureModifications
+/// Whether what changed after a signature is allowed: `.unchanged`,
+/// `.permitted` (such as a field filled in or another signature),
+/// `.forbidden` (such as a rotated page), or `.indeterminate` when part of
+/// the file can't be read.
+///
+/// With `.forbidden` the signature itself still checks out, but other PDF
+/// apps report that the document changed after signing.
 public typealias SignatureModificationsVerdict = EmbedPDFBindings.SignatureModificationsVerdict
+/// Which bytes a judgment covers: the saved file (`.persisted`), or the
+/// saved file with your unsaved changes (`.workingCopy`), which is what the
+/// file will say once you save.
 public typealias SignatureModificationsBasis = EmbedPDFBindings.SignatureModificationsBasis
+/// The one answer a UI shows for a signature or a timestamp: `.valid`,
+/// `.validUntrusted` (good, but not to an anchor you trust), `.invalid`
+/// (only on proof), or `.indeterminate`. Never `.valid` without trust
+/// anchors.
 public typealias SignatureSummary = EmbedPDFBindings.SignatureSummary
+/// The options of `SignatureCapability.validate(_:)`: when the
+/// certificate chains are judged (`nil` is `.earliestTimestamp`) and which
+/// bytes (`nil` is `.workingCopy`).
 public typealias SignatureValidateRequest = EmbedPDFBindings.SignatureValidateRequest
+/// What `SignatureCapability.analyzeChanges(since:until:)` found: the
+/// verdict, the change that decided it (`primary`), which bytes were
+/// judged, how many revisions came after the signed one, and the objects
+/// rewritten since that hold the signed value again.
 public typealias SignatureChangeAnalysis = EmbedPDFBindings.SignatureChangeAnalysis
+/// The change that decided an analysis: the rule that allowed or forbade
+/// it, its verdict, the object it's about, and a sentence of detail. Show
+/// it next to a `.forbidden` verdict.
 public typealias SignatureChangeFinding = EmbedPDFBindings.SignatureChangeFinding
+/// What one rule made of a change: `.permitted`, `.forbidden`, or
+/// `.incomplete` when the rule couldn't decide.
 public typealias SignatureFindingVerdict = EmbedPDFBindings.SignatureFindingVerdict
+/// What goes into a signature field: a stamp-library asset by id (it needs
+/// the stamp plugin), or artwork bytes, a PDF, PNG or JPEG.
 public typealias SignatureMark = EmbedPDFBindings.SignatureMark
+/// What the signature dictionary says about the signer: name, reason,
+/// location and contact. Every member is optional, and `name` defaults to
+/// the certificate's common name. Readers see it as the signer's claim.
 public typealias SignatureSignerInput = EmbedPDFBindings.SignatureSignerInput
+/// What `SignatureCapability.sign(_:with:)` takes: the field, the mark
+/// drawn into it (`nil` signs with no appearance), what the signature
+/// dictionary says about the signer, and the options below.
+///
+/// `certify` is a DocMDP permission, 1 to 3: it needs `allowCertify`,
+/// `doc.sign.certify` and no earlier signature in the document. `lock` is
+/// a field lock for this signature, also written as the field's `/Lock`.
+/// `timestampAuthority` overrides the setting for this call; `nil` uses
+/// it.
 public typealias SignatureSignInput = EmbedPDFBindings.SignatureSignInput
+/// What `SignatureCapability.prepareSignature(_:)` takes: what `sign`
+/// takes, plus the CMS profile (`subFilter`, `ETSI.CAdES.detached` when
+/// `nil`, or `adbe.pkcs7.detached`) and the digest the external signer
+/// will use. `timestampAuthority` is the one the second step stamps with;
+/// the first step reserves room for its token.
 public typealias SignaturePrepareInput = EmbedPDFBindings.SignaturePrepareInput
+/// The first step of a two-step signing: the digest to sign elsewhere and
+/// its algorithm (`sha256`, `sha384` or `sha512`), the `signingId` to
+/// complete it with, the byte range and room reserved for the CMS, the
+/// version the second step must find, and when it expires.
 public typealias SignaturePrepared = EmbedPDFBindings.SignaturePrepared
+/// What a signing was built on: the SHA-256 of the saved bytes, and the
+/// working copy's edit sequence number at the time (`editsVersion`).
 public typealias SignatureVersionRef = EmbedPDFBindings.SignatureVersionRef
+/// A saved version of the document: the SHA-256 of its bytes, and its
+/// size in bytes.
 public typealias SignatureBaseVersion = EmbedPDFBindings.SignatureBaseVersion
+/// A finished signing: the signature as the file now holds it, the version
+/// the sealed bytes became and the one they were built on, the protection
+/// after it, and the validation data the `revocation` setting added right
+/// after the seal.
+///
+/// `validationInfoError` says why adding that data failed. The signature
+/// is sealed either way.
 public typealias SignatureCompletion = EmbedPDFBindings.SignatureCompletion
+/// Whether a signing sealed now (`.completed`), or was a repeat of one
+/// already completed with the same CMS (`.alreadyCompleted`).
 public typealias SignatureCompletionStatus = EmbedPDFBindings.SignatureCompletionStatus
 /// What `finish(_:with:)` takes: which field to sign, and what `sign` takes
 /// about the signature. Everything can be left out.
@@ -57,21 +227,87 @@ public typealias SignatureFinishLock = EmbedPDFBindings.SignatureFinishLock
 /// What `finish(_:with:)` resolves: `.signed(field:result:)`, or
 /// `.incomplete(missing:invalid:)` with nothing signed.
 public typealias SignatureFinishResult = EmbedPDFBindings.SignatureFinishResult
+/// Where `SignatureCapability.place(_:at:)` puts a mark: into a signature
+/// field, as the mode says (`.field(field:)`), or freely on a page as a
+/// stamp (`.free`), centered on `at` in page space, with an optional width
+/// in PDF points and rotation.
 public typealias SignaturePlaceTarget = EmbedPDFBindings.SignaturePlaceTarget
+/// What `SignatureCapability.place(_:at:)` did: sealed the field
+/// (`.signed`), drew the mark in without sealing (`.filled`), sent
+/// `.signRequested` for your app to decide (`.requested`), or made a stamp
+/// annotation from a free placement (`.placed`).
 public typealias SignaturePlaceResult = EmbedPDFBindings.SignaturePlaceResult
+/// A change to a document's signatures, from `SignatureCapability.events`.
+///
+/// `.signed`, `.filled` and `.cleared` follow a seal, a mark drawn in and
+/// a mark taken out. `.validated` carries new verdicts, and
+/// `.protectionChanged` the document's protection. `.invalidationPredicted`
+/// fires once when an unsaved edit turns a signature into one a save would
+/// invalidate. `.signRequested` asks your app to decide, in `.ask` mode or
+/// to offer a certification, and `.inspectionRequested` asks it to show a
+/// signed field's facts.
 public typealias SignatureEvent = EmbedPDFBindings.SignatureEvent
+/// A private key that stays on the device, and its certificate chain,
+/// leaf first, as DER. ``KeychainSigner`` is the one this package ships.
+///
+/// `sign` gets the DER of the CMS signed attributes and hashes it itself
+/// with `digest()`. An ECDSA key answers `r || s`, each padded to the
+/// curve's size, not X9.62 DER.
+///
+/// > Important: Every member is called on the viewer's kernel thread.
+/// > `certificateChain()`, `algorithm()` and `digest()` must answer at
+/// > once. `sign` must return at once and answer through its completion,
+/// > from any thread: a key that raises a Face ID or passcode prompt must
+/// > never make the kernel thread wait for it.
 public typealias SignatureSigner = EmbedPDFBindings.SignatureSigner
+/// The answer to one `SignatureSigner` `sign` call: `finish(signature:)`
+/// with the raw signature, or a failure.
+///
+/// The first answer wins. Dropping it unanswered fails the signing with
+/// `operation-failed`, and the signing leaves nothing pending either way.
 public typealias SignatureSignCompletion = EmbedPDFBindings.SignatureSignCompletion
+/// The certificates validation trusts, as DER: ``TrustAnchors`` is the one
+/// this package ships. `anchors()` is called on the kernel thread for each
+/// validation and must answer at once.
+///
+/// An empty list, or no trust set at all, makes every verdict top out at
+/// `.validUntrusted`.
 public typealias SignatureTrust = EmbedPDFBindings.SignatureTrust
+/// The kind of key a ``SignatureSigner`` holds: RSA with PKCS#1 v1.5
+/// padding (`.rsaPkcs1`), RSA with PSS (`.rsaPss`), or ECDSA.
 public typealias SignatureKeyAlgorithm = EmbedPDFBindings.SignatureKeyAlgorithm
+/// A hash: SHA-256, SHA-384 or SHA-512. A signer's `digest()` names the one
+/// it signs with; a timestamp authority's `hash` the one it stamps with.
 public typealias SignatureDigest = EmbedPDFBindings.SignatureDigest
+/// What the revocation answers say about a certificate at the validation
+/// time: `.good`, `.revoked`, or `.unknown` when no answer covers it.
 public typealias SignatureRevocationStatus = EmbedPDFBindings.SignatureRevocationStatus
+/// What a signature's own RFC 3161 timestamp is worth: its cryptography,
+/// trust and revocation, the authority's name and certificate, its summary,
+/// and the time it vouches for (`stampedAt`, ISO 8601).
+///
+/// The timestamp proves the signature existed by `stampedAt`, not that it
+/// was made then. Its verdict never changes the signature's `summary`.
 public typealias SignatureTimestampVerdict = EmbedPDFBindings.SignatureTimestampVerdict
+/// Whether the file alone holds everything a reader needs to check a
+/// signature with no network (`enabled`), judged at a time a timestamp
+/// proves, and what it still lacks (`missing`).
 public typealias SignatureLongTermVerdict = EmbedPDFBindings.SignatureLongTermVerdict
+/// One thing the file lacks for a long-term check: the certificate it's
+/// about, by subject, and why.
 public typealias SignatureLongTermGap = EmbedPDFBindings.SignatureLongTermGap
+/// Why a certificate stops a long-term check: no timestamp proves the
+/// time, the chain isn't trusted, the file holds no revocation answer for
+/// it, or the answer says it was revoked.
 public typealias SignatureLongTermGapReason = EmbedPDFBindings.SignatureLongTermGapReason
+/// What `SignatureCapability.addValidationInfo(_:)` stored: how many
+/// certificates, OCSP responses and CRLs, and the field of the document
+/// timestamp that followed, if one did.
 public typealias SignatureValidationInfoAdded = EmbedPDFBindings.SignatureValidationInfoAdded
+/// How many certificates, OCSP responses and CRLs were stored in the file.
 public typealias SignatureValidationInfoCounts = EmbedPDFBindings.SignatureValidationInfoCounts
+/// An error a result carries rather than throws, with the name, kernel
+/// code and message a thrown ``PDFError`` would have.
 public typealias SignatureFailure = EmbedPDFBindings.SignatureFailure
 /// A call's own timestamp authority, over the settings' one:
 /// `.without` for none, `.http(authority:)` for another.
@@ -84,8 +320,22 @@ public typealias SignatureRevocationRoute = EmbedPDFBindings.SignatureRevocation
 /// The viewer's HTTP stack for timestamps and revocation answers.
 /// `URLSessionSignatureTransport` is the one this package ships.
 public typealias SignatureTransport = EmbedPDFBindings.SignatureTransport
+/// One HTTP POST a ``SignatureTransport`` sends: the URL, the
+/// `content-type` (`application/timestamp-query` or `application/json`),
+/// more headers after it, the body, and two limits the transport
+/// enforces.
+///
+/// Give up after `timeoutMs` milliseconds and answer that it timed out.
+/// Stop reading a 2xx reply past `maxReplyBytes` and answer that it was too
+/// large; a longer body with another status counts as that status with no
+/// body.
 public typealias SignatureTransportRequest = EmbedPDFBindings.SignatureTransportRequest
+/// One request header, such as an API key or a session token. Headers are
+/// sent in the order given.
 public typealias SignatureTransportHeader = EmbedPDFBindings.SignatureTransportHeader
+/// The answer to one ``SignatureTransport`` POST: the reply, a timeout, a
+/// reply too large, or a failure. The first answer wins, and dropping it
+/// unanswered counts as a failure.
 public typealias SignatureTransportCompletion = EmbedPDFBindings.SignatureTransportCompletion
 /// What a `SignatureSigner`'s synchronous members or a `SignatureTrust`
 /// throws: `.Kernel(name:code:detail:)` with a kernel code.
@@ -123,6 +373,10 @@ public struct SignatureCapability: Sendable {
     try await bridged { try await handle.resetSettings() }
   }
 
+  /// Whether the session has `doc.download`, which
+  /// `readRevision(_:)` needs to hand out the signed bytes.
+  ///
+  /// - Throws: ``PDFError/Code/instanceClosed`` when the document is closed.
   public func canReadRevision() async throws(PDFError) -> Bool {
     try await bridged { try await handle.canReadRevision() }
   }
@@ -135,6 +389,10 @@ public struct SignatureCapability: Sendable {
     try await bridged { try await handle.snapshot() }
   }
 
+  /// Whether the signatures are read: idle, loading, ready, forbidden (the
+  /// session may not read them), or in error after a read failed.
+  ///
+  /// - Throws: ``PDFError/Code/instanceClosed`` when the document is closed.
   public func status() async throws(PDFError) -> ResourceStatus {
     try await bridged { try await handle.status() }
   }
@@ -149,6 +407,12 @@ public struct SignatureCapability: Sendable {
     try await bridged { try await handle.unsignedFields() }
   }
 
+  /// One signature field, signed or not, from the last snapshot read.
+  ///
+  /// - Parameter field: The signature field.
+  /// - Returns: The field's facts, or `nil` for a field that isn't a
+  ///   signature field of this document, or before the first read.
+  /// - Throws: ``PDFError/Code/instanceClosed`` when the document is closed.
   public func signature(_ field: FormFieldRef) async throws(PDFError) -> SignatureInfo? {
     try await bridged { try await handle.signature(field: field) }
   }
@@ -158,10 +422,21 @@ public struct SignatureCapability: Sendable {
     try await bridged { try await handle.verdicts() }
   }
 
+  /// One signature's last verdict. It doesn't validate: call
+  /// `validate(_:_:)` for a fresh one.
+  ///
+  /// - Parameter field: The signed field.
+  /// - Returns: The verdict, or `nil` before the first validation and for
+  ///   a field the last validation didn't judge.
+  /// - Throws: ``PDFError/Code/instanceClosed`` when the document is closed.
   public func verdict(_ field: FormFieldRef) async throws(PDFError) -> SignatureVerdict? {
     try await bridged { try await handle.verdict(field: field) }
   }
 
+  /// What the document's signatures allow from here on, from the last
+  /// snapshot read, or `nil` before the first read.
+  ///
+  /// - Throws: ``PDFError/Code/instanceClosed`` when the document is closed.
   public func protection() async throws(PDFError) -> DocumentProtection? {
     try await bridged { try await handle.protection() }
   }
@@ -239,6 +514,20 @@ public struct SignatureCapability: Sendable {
     }
   }
 
+  /// What changed after signature `since`, with the index as a `UInt32`,
+  /// from before `analyzeChanges(since:until:)` took an `Int`.
+  ///
+  /// - Parameters:
+  ///   - since: The signature's index in the snapshot's list.
+  ///   - until: The bytes to compare: the working copy, with your unsaved
+  ///     changes, or the saved file.
+  /// - Returns: The verdict and the change that decided it.
+  /// - Throws: ``PDFError/Code/notFound`` for an index past the last
+  ///   signature, ``PDFError/Code/invalidInput`` for a signature that seals
+  ///   no whole revision, ``PDFError/Code/permissionDenied`` without
+  ///   `doc.forms.read`, ``PDFError/Code/operationCancelled`` when the task
+  ///   is cancelled, or ``PDFError/Code/instanceClosed`` when the document
+  ///   is closed.
   @available(*, deprecated, message: "Pass an Int: analyzeChanges(since:until:) takes an Int index.")
   @_disfavoredOverload
   public func analyzeChanges(since: UInt32, until: SignatureModificationsBasis = .workingCopy)
@@ -381,6 +670,20 @@ extension EventRelay: SignatureEventListener where Event == SignatureEvent {
 }
 
 extension PDFViewer {
+  /// The signature capability for an open document.
+  ///
+  /// The signature plugin needs the interaction and form plugins:
+  /// `ViewerConfig(interaction: true, form: FormConfig(), signature:
+  /// SignatureConfig())`.
+  ///
+  /// - Parameter document: A document this viewer opened.
+  /// - Returns: A capability bound to `document`. It keeps the viewer
+  ///   alive.
+  /// - Throws: ``PDFError/Code/unsupported`` when the viewer was configured
+  ///   without the signature plugin, ``PDFError/Code/notFound`` for a
+  ///   document the viewer doesn't hold, ``PDFError/Code/notReady`` when
+  ///   it hasn't finished opening, or ``PDFError/Code/instanceClosed``
+  ///   after the viewer shuts down.
   public func signatures(for document: DocumentInfo) async throws(PDFError) -> SignatureCapability {
     let handle = try await bridged { try await host.signature(documentId: document.id) }
     return SignatureCapability(handle: handle, viewer: self)
