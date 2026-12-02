@@ -27,8 +27,11 @@ use crate::{MetadataCapability, OperationOptions};
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Enum)]
 #[serde(rename_all = "lowercase")]
 pub enum DocumentMetadataTrapped {
+    /// The document is trapped for printing.
     True,
+    /// The document isn't trapped.
     False,
+    /// Whether the document is trapped isn't known.
     Unknown,
 }
 
@@ -37,16 +40,23 @@ pub enum DocumentMetadataTrapped {
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
 pub struct DocumentMetadata {
+    /// The document's title. `None` when the file has none.
     pub title: Option<String>,
+    /// Who wrote the document. `None` when the file doesn't say.
     pub author: Option<String>,
+    /// What the document is about. `None` when the file doesn't say.
     pub subject: Option<String>,
+    /// Keywords, as one string the way the file stores them. `None` when there are none.
     pub keywords: Option<String>,
+    /// The software that made the PDF. `None` when the file doesn't say.
     pub producer: Option<String>,
+    /// The application the original document was written in. `None` when the file doesn't say.
     pub creator: Option<String>,
     /// `/CreationDate`.
     pub created_at: Option<String>,
     /// `/ModDate`.
     pub modified_at: Option<String>,
+    /// Whether the document is trapped for printing (`/Trapped`). Always present.
     pub trapped: DocumentMetadataTrapped,
 }
 
@@ -56,13 +66,21 @@ pub type CustomMetadata = HashMap<String, String>;
 /// A text field of [`DocumentMetadata`], for [`MetadataPatch::clear`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
 pub enum MetadataField {
+    /// The title.
     Title,
+    /// The author.
     Author,
+    /// The subject.
     Subject,
+    /// The keywords.
     Keywords,
+    /// The producer.
     Producer,
+    /// The creator.
     Creator,
+    /// The creation date.
     CreatedAt,
+    /// The modification date.
     ModifiedAt,
 }
 
@@ -87,24 +105,35 @@ impl MetadataField {
 /// [`MetadataHandle::update_custom`].
 #[derive(Clone, Debug, Default, PartialEq, Eq, uniffi::Record)]
 pub struct MetadataPatch {
+    /// The new title. `None` leaves it as it is.
     #[uniffi(default = None)]
     pub title: Option<String>,
+    /// The new author. `None` leaves it as it is.
     #[uniffi(default = None)]
     pub author: Option<String>,
+    /// The new subject. `None` leaves it as it is.
     #[uniffi(default = None)]
     pub subject: Option<String>,
+    /// The new keywords. `None` leaves them as they are.
     #[uniffi(default = None)]
     pub keywords: Option<String>,
+    /// The new producer. `None` leaves it as it is.
     #[uniffi(default = None)]
     pub producer: Option<String>,
+    /// The new creator. `None` leaves it as it is.
     #[uniffi(default = None)]
     pub creator: Option<String>,
+    /// The new creation date, an ISO 8601 string. `None` leaves it as it is.
     #[uniffi(default = None)]
     pub created_at: Option<String>,
+    /// The new modification date, an ISO 8601 string. `None` leaves it as it is.
     #[uniffi(default = None)]
     pub modified_at: Option<String>,
+    /// The new trapped state. `None` leaves it as it is; it can't be cleared.
     #[uniffi(default = None)]
     pub trapped: Option<DocumentMetadataTrapped>,
+    /// The fields to remove. A field can't be both set and cleared in one patch: that fails with
+    /// `invalid-input`.
     #[uniffi(default = [])]
     pub clear: Vec<MetadataField>,
 }
@@ -161,8 +190,11 @@ fn custom_patch_json(patch: HashMap<String, Option<String>>) -> Value {
 /// can act on, so it is dropped.
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
 pub struct MetadataUpdatedEvent {
+    /// The standard fields after the change.
     pub metadata: DocumentMetadata,
+    /// The standard fields before the change. `None` when they weren't loaded.
     pub previous: Option<DocumentMetadata>,
+    /// The names of the fields that changed, as the engine spells them (`title`, `createdAt`).
     pub changed_keys: Vec<String>,
 }
 
@@ -170,23 +202,34 @@ pub struct MetadataUpdatedEvent {
 /// added, changed or removed.
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
 pub struct CustomMetadataUpdatedEvent {
+    /// The custom keys after the change.
     pub custom: CustomMetadata,
+    /// The custom keys before the change. `None` when they weren't loaded.
     pub previous: Option<CustomMetadata>,
+    /// The keys added, changed or removed.
     pub changed_keys: Vec<String>,
 }
 
 // One event per call; boxing a variant would change the foreign enum.
+/// Something the metadata plugin reports.
 #[allow(clippy::large_enum_variant)]
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Enum)]
 pub enum MetadataEvent {
+    /// The standard fields changed, by this session or another.
     Updated { event: MetadataUpdatedEvent },
+    /// The standard fields were loaded or reloaded from the document.
     Resynced { metadata: DocumentMetadata },
+    /// The custom keys changed, by this session or another.
     CustomUpdated { event: CustomMetadataUpdatedEvent },
+    /// The custom keys were loaded or reloaded from the document.
     CustomResynced { custom: CustomMetadata },
 }
 
+/// Receives the metadata plugin's events for one document. Called on the viewer's thread: return
+/// quickly.
 #[uniffi::export(with_foreign)]
 pub trait MetadataEventListener: Send + Sync {
+    /// One event happened.
     fn on_event(&self, event: MetadataEvent);
     /// The document closed: no event follows. Called once, and at once for a
     /// subscription made after the close.
@@ -248,6 +291,8 @@ fn signalled() -> (OperationOptions, AbortSignal) {
     (OperationOptions { signal: Some(signal.clone()) }, signal)
 }
 
+/// The document's metadata: the standard Info fields and your own custom keys. Calls fail with
+/// `instance-closed` once the document is closed.
 #[derive(uniffi::Object)]
 pub struct MetadataHandle {
     cap: KernelBound<MetadataCapability>,
@@ -272,6 +317,7 @@ impl MetadataHandle {
             .await
     }
 
+    /// Whether the standard fields are loaded, loading, forbidden or failed.
     pub async fn status(&self) -> Result<ResourceStatus, ViewerError> {
         self.cap.call(|c| Ok(status(open(c)?.get_status()))).await
     }
@@ -285,6 +331,7 @@ impl MetadataHandle {
             .await
     }
 
+    /// Whether the custom keys are loaded, loading, forbidden or failed.
     pub async fn custom_status(&self) -> Result<ResourceStatus, ViewerError> {
         self.cap.call(|c| Ok(status(open(c)?.custom().get_status()))).await
     }

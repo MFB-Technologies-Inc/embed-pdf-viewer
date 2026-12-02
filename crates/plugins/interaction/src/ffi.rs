@@ -32,9 +32,13 @@ use crate::{
 /// Where a foreign callback's failure goes: the kernel's report sink.
 pub type Report = Rc<dyn Fn(&Error)>;
 
+/// A tool the user can arm: pan, select text, draw a shape. The active tool decides what a press on
+/// the page does.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct InteractionTool {
+    /// The tool's id, for `activate_tool`.
     pub id: String,
+    /// The cursor over the page while the tool is active, a CSS cursor name such as `crosshair`.
     pub cursor: String,
     /// The cursor over the viewport's page gaps; `None` is the arrow.
     #[uniffi(default = None)]
@@ -54,13 +58,16 @@ pub struct InteractionTool {
 /// the kernel thread, since that call queues behind the read that asked.
 #[uniffi::export(with_foreign)]
 pub trait ToolPermission: Send + Sync {
+    /// Whether the user may use the tool now.
     fn can_use(&self) -> bool;
 }
 
 /// `ToolTouch`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
 pub enum InteractionToolTouch {
+    /// One finger drives the tool; two fingers scroll and zoom.
     Draw,
+    /// A tap is a click and a drag scrolls.
     Tap,
 }
 
@@ -103,36 +110,53 @@ impl From<InteractionTool> for Tool {
     }
 }
 
+/// The active tool changed.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct InteractionToolChangedEvent {
+    /// The tool now active.
     pub tool_id: String,
+    /// The tool that was active before.
     pub previous_tool_id: String,
 }
 
+/// A gesture began, ended or was cancelled.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct InteractionGestureEvent {
     /// The tool that was active when the gesture began.
     pub tool_id: String,
+    /// The page the gesture began on. `None` when it began between pages.
     pub page: Option<PageRef>,
+    /// The device that made the gesture.
     pub pointer_type: PointerKind,
 }
 
+/// The cursor changed.
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
 pub struct InteractionCursorChangedEvent {
+    /// The cursor now showing, a CSS cursor name.
     pub cursor: String,
 }
 
+/// Something the interaction plugin reports.
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
 pub enum InteractionEvent {
+    /// The active tool changed.
     ToolChanged { event: InteractionToolChangedEvent },
+    /// A handler captured a press.
     GestureStarted { event: InteractionGestureEvent },
+    /// A captured press ended with an up.
     GestureEnded { event: InteractionGestureEvent },
+    /// A captured press was cancelled.
     GestureCancelled { event: InteractionGestureEvent },
+    /// The cursor changed.
     CursorChanged { event: InteractionCursorChangedEvent },
 }
 
+/// Receives the interaction plugin's events for one document. Called on the viewer's thread: return
+/// quickly.
 #[uniffi::export(with_foreign)]
 pub trait InteractionEventListener: Send + Sync {
+    /// One event happened.
     fn on_event(&self, event: InteractionEvent);
     /// The document closed: no event follows. Called once, and at once for
     /// a subscription made after the close.
@@ -300,7 +324,9 @@ pub trait InteractionHandler: Send + Sync {
     /// True captures the gesture. A thrown error is reported through the
     /// kernel's report sink and the gesture is not captured.
     fn on_down(&self, sample: PointerSample) -> Result<bool, HostError>;
+    /// The pointer moved during the gesture this handler captured.
     fn on_move(&self, sample: PointerSample);
+    /// The pointer was released, ending the gesture this handler captured.
     fn on_up(&self, sample: PointerSample);
     /// The gesture was aborted, not completed.
     fn on_cancel(&self, sample: PointerSample);
@@ -375,6 +401,9 @@ struct Bound {
     report: Report,
 }
 
+/// The tools and pointer input of one document: which tool is armed, the tools you can pick, and
+/// the handlers that turn presses into actions. Calls fail with `instance-closed` once the document
+/// is closed.
 #[derive(uniffi::Object)]
 pub struct InteractionHandle {
     bound: KernelBound<Bound>,
@@ -399,6 +428,7 @@ impl InteractionHandle {
         self.bound.call(|b| Ok((&*open(&b.cap)?.get_active_tool()).into())).await
     }
 
+    /// The id of the armed tool.
     pub async fn active_tool_id(&self) -> Result<String, ViewerError> {
         self.bound.call(|b| Ok(open(&b.cap)?.get_active_tool_id())).await
     }
@@ -408,16 +438,19 @@ impl InteractionHandle {
         self.bound.call(|b| Ok(open(&b.cap)?.get_default_tool_id())).await
     }
 
+    /// Every registered tool.
     pub async fn tools(&self) -> Result<Vec<InteractionTool>, ViewerError> {
         self.bound
             .call(|b| Ok(open(&b.cap)?.list_tools().iter().map(|t| (&**t).into()).collect()))
             .await
     }
 
+    /// The tool with this id. `None` when nobody registered it.
     pub async fn tool(&self, id: String) -> Result<Option<InteractionTool>, ViewerError> {
         self.bound.call(move |b| Ok(open(&b.cap)?.get_tool(&id).map(|t| (&*t).into()))).await
     }
 
+    /// Whether a tool with this id is registered.
     pub async fn has_tool(&self, id: String) -> Result<bool, ViewerError> {
         self.bound.call(move |b| Ok(open(&b.cap)?.has_tool(&id))).await
     }
@@ -438,6 +471,7 @@ impl InteractionHandle {
         self.bound.call(move |b| open(&b.cap)?.activate_tool(&id)).await
     }
 
+    /// Arms the default tool (see `default_tool_id`).
     pub async fn activate_default_tool(&self) -> Result<(), ViewerError> {
         self.bound.call(|b| open(&b.cap)?.activate_default_tool()).await
     }
@@ -604,17 +638,25 @@ impl InteractionHandle {
     }
 }
 
+/// How strong a haptic impact is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
 pub enum FeedbackImpactWeight {
+    /// A light tap.
     Light,
+    /// A medium tap.
     Medium,
+    /// A heavy tap.
     Heavy,
 }
 
+/// What a haptic notification reports.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
 pub enum FeedbackNotifyKind {
+    /// Something succeeded.
     Success,
+    /// Something needs attention.
     Warning,
+    /// Something failed.
     Error,
 }
 
@@ -663,8 +705,11 @@ impl From<FeedbackNotifyKind> for NotifyKind {
 /// generators do) hops there itself.
 #[uniffi::export(with_foreign)]
 pub trait PlatformFeedback: Send + Sync {
+    /// The selection changed, as a picker's detent.
     fn selection(&self);
+    /// Something landed or snapped into place. `None` uses the platform's default weight.
     fn impact(&self, weight: Option<FeedbackImpactWeight>);
+    /// A task succeeded, needs attention, or failed.
     fn notify(&self, kind: FeedbackNotifyKind);
 }
 
@@ -703,6 +748,7 @@ impl std::fmt::Debug for FeedbackConfig {
 
 #[uniffi::export]
 impl FeedbackConfig {
+    /// Wraps your haptics implementation for the viewer's configuration.
     #[uniffi::constructor]
     pub fn new(provider: Arc<dyn PlatformFeedback>) -> Arc<Self> {
         Arc::new(FeedbackConfig { provider })
@@ -734,6 +780,7 @@ impl FeedbackHandle {
 
 #[uniffi::export]
 impl FeedbackHandle {
+    /// Plays the selection-changed haptic.
     pub async fn selection(&self) -> Result<(), ViewerError> {
         self.cap
             .call(|c| {
@@ -743,6 +790,7 @@ impl FeedbackHandle {
             .await
     }
 
+    /// Plays an impact haptic. `None` uses the platform's default weight.
     pub async fn impact(&self, weight: Option<FeedbackImpactWeight>) -> Result<(), ViewerError> {
         self.cap
             .call(move |c| {
@@ -752,6 +800,7 @@ impl FeedbackHandle {
             .await
     }
 
+    /// Plays a notification haptic.
     pub async fn notify(&self, kind: FeedbackNotifyKind) -> Result<(), ViewerError> {
         self.cap
             .call(move |c| {
