@@ -16,16 +16,23 @@ use epdf_kernel::store::Unsubscribe;
 use crate::contract::{DocumentMovedEvent, PaneEvent, PaneFocusChangedEvent, PaneInfo};
 use crate::controller::ViewManagerCapability;
 
+/// Something that changed in the viewer's panes.
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
 pub enum ViewManagerEvent {
+    /// A pane was created.
     PaneCreated { event: PaneEvent },
+    /// A pane was removed.
     PaneRemoved { event: PaneEvent },
+    /// Focus moved to another pane, or away from every pane.
     FocusChanged { event: PaneFocusChangedEvent },
+    /// A document moved into, out of or between panes.
     DocumentMoved { event: DocumentMovedEvent },
 }
 
+/// Receives the view manager's events. Called on the viewer's thread: return quickly.
 #[uniffi::export(with_foreign)]
 pub trait ViewManagerEventListener: Send + Sync {
+    /// One event happened.
     fn on_event(&self, event: ViewManagerEvent);
     /// The viewer was destroyed: no event follows. Called once, and at once
     /// for a subscription made after the destroy.
@@ -46,6 +53,8 @@ fn open(cap: &ViewManagerCapability) -> Result<&ViewManagerCapability, Error> {
     Ok(cap)
 }
 
+/// The viewer's panes: side-by-side areas that each show a set of document tabs. Calls fail with
+/// `instance-closed` once the viewer is destroyed.
 #[derive(uniffi::Object)]
 pub struct ViewManagerHandle {
     cap: KernelBound<ViewManagerCapability>,
@@ -68,14 +77,17 @@ impl ViewManagerHandle {
             .await
     }
 
+    /// The pane with this id. `None` when there's no such pane.
     pub async fn pane(&self, id: String) -> Result<Option<PaneInfo>, ViewerError> {
         self.cap.call(move |c| Ok(open(c)?.get_pane(&id).map(|pane| (*pane).clone()))).await
     }
 
+    /// The ids of every pane, in display order.
     pub async fn pane_order(&self) -> Result<Vec<String>, ViewerError> {
         self.cap.call(|c| Ok(open(c)?.get_pane_order().to_vec())).await
     }
 
+    /// The id of the focused pane. `None` when no pane has focus.
     pub async fn focused_pane_id(&self) -> Result<Option<String>, ViewerError> {
         self.cap.call(|c| Ok(open(c)?.get_focused_pane_id())).await
     }
@@ -120,6 +132,7 @@ impl ViewManagerHandle {
             .await
     }
 
+    /// Gives focus to a pane. `None` takes focus away from every pane; an unknown id is ignored.
     pub async fn set_focused_pane(&self, id: Option<String>) -> Result<(), ViewerError> {
         self.cap
             .call(move |c| {
@@ -169,6 +182,7 @@ impl ViewManagerHandle {
             .await
     }
 
+    /// Takes a document out of a pane without closing it.
     pub async fn remove_document(
         &self,
         pane_id: String,

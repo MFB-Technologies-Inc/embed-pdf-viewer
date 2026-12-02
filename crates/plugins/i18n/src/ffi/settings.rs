@@ -2,20 +2,30 @@
 
 use super::*;
 
+/// The i18n settings, shared by every document.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct I18nSettings {
+    /// The locale the viewer starts in. `None` starts in `fallback_locale`.
     pub locale: Option<String>,
+    /// The locale tried when a key is missing from the current one.
     pub fallback_locale: String,
+    /// The packs the settings carry, available at once.
     pub locales: Vec<LocalePack>,
 }
+/// Changes to the i18n settings. A `None` field stays as it is.
 #[derive(Clone, Debug, Default, PartialEq, uniffi::Record)]
 pub struct I18nSettingsPatch {
+    /// The new startup locale. `None` leaves it as it is.
     #[uniffi(default = None)]
     pub locale: Option<String>,
+    /// `true` clears the startup locale, so the viewer starts in the fallback locale. Wins over
+    /// `locale`.
     #[uniffi(default = false)]
     pub clear_locale: bool,
+    /// The new fallback locale. `None` leaves it as it is.
     #[uniffi(default = None)]
     pub fallback_locale: Option<String>,
+    /// Replaces the packs the settings carry. `None` leaves them as they are.
     #[uniffi(default = None)]
     pub locales: Option<Vec<LocalePack>>,
 }

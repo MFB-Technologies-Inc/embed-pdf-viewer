@@ -31,8 +31,12 @@ use crate::record::JsRecord;
 /// (the JavaScript number).
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct ShellSurface {
+    /// The surface's id, the name your app gave it.
     pub id: String,
+    /// Whether the surface is open.
     pub open: bool,
+    /// The exclusivity tag it was opened with: opening another surface with the same tag closes
+    /// this one. `None` when it has none.
     pub exclusive: Option<String>,
     /// A JSON object, or `None` when the surface has no props.
     pub props_json: Option<String>,
@@ -45,13 +49,17 @@ pub struct ShellSurface {
 /// and not state to keep.
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
 pub struct ShellSnapshotSurface {
+    /// The surface's id.
     pub id: String,
+    /// Whether the surface is open.
     pub open: bool,
+    /// The exclusivity tag it was opened with. `None` when it has none.
     pub exclusive: Option<String>,
     /// A JSON object, or `None` when the surface has no props.
     pub props_json: Option<String>,
 }
 
+/// How to open a surface.
 #[derive(Clone, Debug, Default, PartialEq, Eq, uniffi::Record)]
 pub struct ShellOpenOptions {
     /// Opening closes every other open surface with the same tag.
@@ -71,37 +79,52 @@ pub struct ShellOpenOptions {
 /// order, last is topmost.
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
 pub struct ShellSnapshot {
+    /// Every surface the shell knows, closed ones included.
     pub surfaces: Vec<ShellSnapshotSurface>,
+    /// The open menus' ids, in opening order. The last is topmost.
     pub open_menus: Vec<String>,
 }
 
+/// A surface opened.
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
 pub struct ShellSurfaceOpenedEvent {
+    /// The surface's id.
     pub id: String,
     /// The props it was opened with.
     pub props_json: Option<String>,
 }
 
+/// A surface closed.
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
 pub struct ShellSurfaceClosedEvent {
+    /// The surface's id.
     pub id: String,
 }
 
+/// A menu opened or closed.
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
 pub struct ShellMenuEvent {
+    /// The menu's id.
     pub id: String,
 }
 
+/// Something that changed in the shell's surfaces or menus.
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Enum)]
 pub enum ShellEvent {
+    /// A surface opened.
     SurfaceOpened { event: ShellSurfaceOpenedEvent },
+    /// A surface closed.
     SurfaceClosed { event: ShellSurfaceClosedEvent },
+    /// A menu opened.
     MenuOpened { event: ShellMenuEvent },
+    /// A menu closed.
     MenuClosed { event: ShellMenuEvent },
 }
 
+/// Receives the shell's events for one document. Called on the viewer's thread: return quickly.
 #[uniffi::export(with_foreign)]
 pub trait ShellEventListener: Send + Sync {
+    /// One event happened.
     fn on_event(&self, event: ShellEvent);
     /// The document closed: no event follows. Called once, and at once for
     /// a subscription made after the close.
@@ -227,6 +250,9 @@ fn open(cap: &ShellCapability) -> Result<&ShellCapability, Error> {
     Ok(cap)
 }
 
+/// Which named surfaces (panels, dialogs, overlays) and menus are open in one document. Your app
+/// draws them; the shell only keeps track. Calls fail with `instance-closed` once the document is
+/// closed.
 #[derive(uniffi::Object)]
 pub struct ShellHandle {
     cap: KernelBound<ShellCapability>,
@@ -242,6 +268,7 @@ impl ShellHandle {
 
 #[uniffi::export]
 impl ShellHandle {
+    /// Whether the surface is open. A surface never opened reads as closed.
     pub async fn is_open(&self, id: String) -> Result<bool, ViewerError> {
         self.cap.call(move |c| Ok(open(c)?.is_open(&id))).await
     }
@@ -314,6 +341,7 @@ impl ShellHandle {
         self.cap.call(|c| open(c).map(|c| c.close_all())).await
     }
 
+    /// Whether the menu is open.
     pub async fn is_menu_open(&self, id: String) -> Result<bool, ViewerError> {
         self.cap.call(move |c| Ok(open(c)?.is_menu_open(&id))).await
     }
@@ -323,18 +351,22 @@ impl ShellHandle {
         self.cap.call(|c| Ok((*open(c)?.list_open_menus()).clone())).await
     }
 
+    /// Opens a menu and leaves the others open. Opening an open menu does nothing.
     pub async fn open_menu(&self, id: String) -> Result<(), ViewerError> {
         self.cap.call(move |c| open(c).map(|c| c.open_menu(&id))).await
     }
 
+    /// Closes a menu. Closing a closed menu does nothing.
     pub async fn close_menu(&self, id: String) -> Result<(), ViewerError> {
         self.cap.call(move |c| open(c).map(|c| c.close_menu(&id))).await
     }
 
+    /// Opens the menu if it's closed, closes it if it's open.
     pub async fn toggle_menu(&self, id: String) -> Result<(), ViewerError> {
         self.cap.call(move |c| open(c).map(|c| c.toggle_menu(&id))).await
     }
 
+    /// Closes every menu, as for a click outside them or Escape.
     pub async fn close_all_menus(&self) -> Result<(), ViewerError> {
         self.cap.call(|c| open(c).map(|c| c.close_all_menus())).await
     }

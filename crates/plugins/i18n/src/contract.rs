@@ -180,7 +180,9 @@ pub struct LocaleInfo {
 #[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 #[serde(rename_all = "camelCase")]
 pub struct LocaleChangedEvent {
+    /// The locale code now showing, such as `es`.
     pub locale: String,
+    /// The locale code that showed before.
     pub previous_locale: String,
 }
 
