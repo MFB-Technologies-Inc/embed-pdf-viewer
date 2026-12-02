@@ -205,9 +205,11 @@ WAVE_OF = {crate: f'phase-3-wave-{wave}' for wave, crates in WAVES.items() for c
 # Why a Rust member has no C# counterpart. An exclusion names one of these.
 # `no-export` is a capability member with no ffi.rs export and no Swift
 # counterpart, which a later export pass would turn into a row.
+# `decision` is a member that has an export but that a recorded scope decision
+# keeps out of the C# facade; the exclusion text names the decision.
 EXCLUSION_CLASSIFICATIONS = {
     'host-presentation', 'host-integration', 'internal-resource', 'equivalent-representation',
-    'registration-resource', 'no-export',
+    'registration-resource', 'no-export', 'decision',
 }
 RUST_EXPORT = r'\bpub\s+(?:async\s+)?fn\s+{symbol}\s*[(<]'
 

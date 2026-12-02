@@ -449,8 +449,10 @@ public class FormCapability internal constructor(
      *
      * Throws `permission-denied` without `doc.forms.modify`, `not-found` for
      * a field or page the document lacks, and `invalid-input` for a signature
-     * field or a field on no page. A repeat that started lands even when the
-     * caller is cancelled, as every change here does.
+     * field or a field on no page. Cancelling the caller throws its
+     * `CancellationException`. A cancel that comes after the engine took the
+     * change still throws, but the copies stay in the form: read the fields
+     * again, or undo.
      */
     public suspend fun repeat(field: FormFieldRef, options: FormRepeatOptions): FormRepeatResult =
         viewer.callCancellable { token -> handle.repeat(field, options, token) }

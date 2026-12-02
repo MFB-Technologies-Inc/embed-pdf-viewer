@@ -26,9 +26,9 @@ The work order is `reports/CU-C3.md` ("CU-C7 and CU-C8: what each wrapper expose
 
 | Surface | uniffi | Kotlin | .NET | Browser |
 |---|---|---|---|---|
-| Repeat (D-1) | `FormHandle::repeat(field_ref, FormRepeatOptions, cancel) -> FormRepeatResult` | `FormCapability.repeat(field, options)` | `FormCapability.RepeatAsync(field, options?, ct)` | `form.repeat(ref, { pages, as })` |
+| Repeat (D-1) | `FormHandle::repeat(field_ref, FormRepeatOptions, cancel) -> FormRepeatResult` | `FormCapability.repeat(field, options)` | `FormCapability.RepeatAsync(field, options, ct)` | `form.repeat(ref, { pages, as })` |
 | Can repeat | `FormHandle::can_repeat(field_ref) -> bool` | `canRepeat(field)` | `CanRepeatAsync(field, ct)` | `form.canRepeat(ref)` |
-| Options | `FormRepeatOptions { pages, repeat_as }`, `FormRepeatPages::{All, Pages { pages }}`, `FormRepeatAs::{Boxes, Fields}` (CU-C7-D3) | aliases `FormRepeatOptions`, `FormRepeatPagesAll`, `FormRepeatPagesList`, `FormRepeatAs` | `FormRepeatOptions { Pages, As }`, `FormRepeatPages.All`, `.Listed`, `FormRepeatAs` | as upstream |
+| Options | `FormRepeatOptions { pages, repeat_as }`, `FormRepeatPages::{All, Pages { pages }}`, `FormRepeatAs::{Boxes, Fields}` (CU-C7-D3) | aliases `FormRepeatOptions`, `FormRepeatPagesAll`, `FormRepeatPagesList`, `FormRepeatAs` | `FormRepeatOptions(Pages) { As }`, `FormRepeatPages.All`, `.Listed`, `FormRepeatAs` | as upstream |
 | Result | `FormRepeatResult { fields, widgets: Vec<AnnotationRef>, widgets_json, dropped_json }` (CU-C7-D4) | alias | `FormRepeatResult` record | `{ fields, widgets, dropped }` |
 | Values list | `has_values_list` on `Checkbox`, `Radio` | generated | `HasValuesList` on `Checkbox`, `Radio` (CU-C7-D5) | `hasValuesList` on the rows |
 | Finish (D-2) | `SignatureMode::Finish` (CU-C6a); `finish` is CU-C8's | `SignatureMode.FINISH` through the alias; no `finish` (D-2) | `SignatureMode.Finish` (CU-C7-D10); no `finish` (D-2) | `signature.finish(options)`, `canFinish()` |

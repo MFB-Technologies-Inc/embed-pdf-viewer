@@ -318,7 +318,7 @@ impl Core {
         self.settings.store.reset_settings();
     }
 
-    /// `onSettingsChanged(listener)`: `{ settings, changed }`.
+    /// `onSettingsChanged(listener)`: `{ settings, changedKeys }`.
     pub fn on_settings_changed(
         &self,
         listener: impl Fn(&Value) -> Result<(), Error> + 'static,
