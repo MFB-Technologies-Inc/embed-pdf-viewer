@@ -82,12 +82,14 @@ extension AnnotationPatch {
 /// A literal of `Value`'s own kind is `.value`: `color: "#ff0000"`,
 /// `rotation: 90`, `dashArray: [3, 2]`, `captionEnabled: true`.
 public enum Nullable<Value: Sendable & Hashable>: Sendable, Hashable {
+  /// A value to write.
   case value(Value)
   /// Nothing: no stroke colour, no dash pattern, no rotation.
   case null
 }
 
 extension Nullable: Encodable where Value: Encodable {
+  /// Writes the value itself, or `null` for ``null``, as a single value.
   public func encode(to encoder: any Encoder) throws {
     var container = encoder.singleValueContainer()
     switch self {
@@ -111,32 +113,41 @@ extension Nullable: Decodable where Value: Decodable {
 
 extension Nullable: ExpressibleByUnicodeScalarLiteral
 where Value: ExpressibleByStringLiteral, Value.StringLiteralType == String {
+  /// ``value(_:)`` of a one-character string literal.
   public init(unicodeScalarLiteral value: String) { self = .value(Value(stringLiteral: value)) }
 }
 
 extension Nullable: ExpressibleByExtendedGraphemeClusterLiteral
 where Value: ExpressibleByStringLiteral, Value.StringLiteralType == String {
+  /// ``value(_:)`` of a one-character string literal.
   public init(extendedGraphemeClusterLiteral value: String) { self = .value(Value(stringLiteral: value)) }
 }
 
 extension Nullable: ExpressibleByStringLiteral
 where Value: ExpressibleByStringLiteral, Value.StringLiteralType == String {
+  /// ``value(_:)`` of a string literal, such as `color: "#ff0000"`. A
+  /// literal the value type rejects fails as that type's literal does: an
+  /// ``AnnotationColor`` that isn't `#rrggbb` stops the program.
   public init(stringLiteral value: String) { self = .value(Value(stringLiteral: value)) }
 }
 
 extension Nullable: ExpressibleByFloatLiteral where Value == Double {
+  /// ``value(_:)`` of a number literal, such as `rotation: 22.5`.
   public init(floatLiteral value: Double) { self = .value(value) }
 }
 
 extension Nullable: ExpressibleByIntegerLiteral where Value == Double {
+  /// ``value(_:)`` of a whole-number literal, as a `Double`: `rotation: 90`.
   public init(integerLiteral value: Int) { self = .value(Double(value)) }
 }
 
 extension Nullable: ExpressibleByBooleanLiteral where Value == Bool {
+  /// ``value(_:)`` of `true` or `false`: `captionEnabled: true`.
   public init(booleanLiteral value: Bool) { self = .value(value) }
 }
 
 extension Nullable: ExpressibleByArrayLiteral where Value == [Double] {
+  /// ``value(_:)`` of an array of numbers: `dashArray: [3, 2]`.
   public init(arrayLiteral elements: Double...) { self = .value(elements) }
 }
 
@@ -145,7 +156,9 @@ extension Nullable: ExpressibleByArrayLiteral where Value == [Double] {
 /// widget (`read_field`, `"borderStyle"`, in
 /// `crates/epdf-engine/src/features/annotation/write/prepare.rs`).
 public enum AnnotationBorderStyle: String, Codable, Sendable, Hashable, CaseIterable {
+  /// A continuous stroke.
   case solid
+  /// A dashed stroke, in the pattern `dashArray` gives.
   case dashed
 }
 
@@ -159,12 +172,19 @@ public enum AnnotationInkIntent: String, Codable, Sendable, Hashable, CaseIterab
 /// A note's `/Name` icon, as the engine spells it (`NoteIcon` in
 /// `crates/epdf-engine/src/features/annotation/vocabulary.rs`).
 public enum AnnotationNoteIcon: String, Codable, Sendable, Hashable, CaseIterable {
+  /// `/Comment`: a speech balloon.
   case comment
+  /// `/Key`: a key.
   case key
+  /// `/Note`: a sheet of paper.
   case note
+  /// `/Help`: a question mark.
   case help
+  /// `/NewParagraph`: a mark asking for a new paragraph.
   case newParagraph = "new-paragraph"
+  /// `/Paragraph`: a pilcrow.
   case paragraph
+  /// `/Insert`: a caret asking for an insertion.
   case insert
 }
 
@@ -173,21 +193,39 @@ public enum AnnotationNoteIcon: String, Codable, Sendable, Hashable, CaseIterabl
 /// spellings are `BlendMode` in
 /// `crates/epdf-engine/src/features/annotation/vocabulary.rs`.
 public enum AnnotationBlendMode: String, Codable, Sendable, Hashable, CaseIterable {
+  /// The annotation paints over the page.
   case normal
+  /// Multiplies the colours, so the result is never lighter: the
+  /// highlighter look, where text under the colour stays readable.
   case multiply
+  /// The inverse of multiply: the result is never darker.
   case screen
+  /// Multiplies or screens depending on the page's colour.
   case overlay
+  /// Keeps the darker of the two colours.
   case darken
+  /// Keeps the lighter of the two colours.
   case lighten
+  /// Brightens the page to reflect the annotation's colour.
   case colorDodge = "color-dodge"
+  /// Darkens the page to reflect the annotation's colour.
   case colorBurn = "color-burn"
+  /// Multiplies or screens depending on the annotation's colour.
   case hardLight = "hard-light"
+  /// A gentler hard light: darkens or lightens depending on the
+  /// annotation's colour.
   case softLight = "soft-light"
+  /// The darker colour subtracted from the lighter.
   case difference
+  /// Like difference, with lower contrast.
   case exclusion
+  /// The annotation's hue, with the page's saturation and luminosity.
   case hue
+  /// The annotation's saturation, with the page's hue and luminosity.
   case saturation
+  /// The annotation's hue and saturation, with the page's luminosity.
   case color
+  /// The annotation's luminosity, with the page's hue and saturation.
   case luminosity
 }
 
@@ -196,22 +234,37 @@ public enum AnnotationLineEnding: String, Codable, Sendable, Hashable, CaseItera
   /// `none`: the line just stops. Not `none`, so it can't be mistaken for an
   /// optional's `.none`.
   case noEnding = "none"
+  /// A square centred on the end point.
   case square
+  /// A circle centred on the end point.
   case circle
+  /// A diamond centred on the end point.
   case diamond
+  /// Two short lines that form an open arrowhead.
   case openArrow = "open-arrow"
+  /// A closed, triangular arrowhead.
   case closedArrow = "closed-arrow"
+  /// A short line across the end, perpendicular to the line.
   case butt
+  /// An open arrowhead pointing back along the line.
   case reversedOpenArrow = "r-open-arrow"
+  /// A closed arrowhead pointing back along the line.
   case reversedClosedArrow = "r-closed-arrow"
+  /// A short line across the end at about 30 degrees from perpendicular.
   case slash
 }
 
 /// The `/LE` pair a line or polyline draws at its two ends.
 public struct AnnotationLineEndings: Codable, Sendable, Hashable {
+  /// The ending at the first point: a line's `start`, a polyline's first
+  /// vertex.
   public var start: AnnotationLineEnding
+  /// The ending at the last point: a line's `end`, a polyline's last
+  /// vertex.
   public var end: AnnotationLineEnding
 
+  /// A pair of endings, such as `.init(start: .noEnding, end: .openArrow)`
+  /// for an arrow.
   public init(start: AnnotationLineEnding, end: AnnotationLineEnding) {
     self.start = start
     self.end = end
@@ -221,16 +274,23 @@ public struct AnnotationLineEndings: Codable, Sendable, Hashable {
 /// How text lines up across its box (`/Q`). Only free text takes
 /// `justify`; a redaction's overlay text refuses it.
 public enum AnnotationTextAlignment: String, Codable, Sendable, Hashable, CaseIterable {
+  /// Lines start at the box's left edge.
   case left
+  /// Lines are centred in the box.
   case center
+  /// Lines end at the box's right edge.
   case right
+  /// Lines stretch to both edges. Free text only.
   case justify
 }
 
 /// Where free text sits in its box, top to bottom.
 public enum AnnotationVerticalAlignment: String, Codable, Sendable, Hashable, CaseIterable {
+  /// The text starts at the top of the box.
   case top
+  /// The text is centred top to bottom.
   case middle
+  /// The text ends at the bottom of the box.
   case bottom
 }
 
@@ -243,6 +303,7 @@ public enum AnnotationStrikeoutIntent: String, Codable, Sendable, Hashable, Case
 
 /// A line's `/IT`. A line without one is a plain line.
 public enum AnnotationLineIntent: String, Codable, Sendable, Hashable, CaseIterable {
+  /// `line-arrow`: an arrow, the line's endings showing its direction.
   case lineArrow = "line-arrow"
   /// `line-dimension`: a distance measurement. Its scale is `measure`.
   case lineDimension = "line-dimension"
@@ -250,6 +311,7 @@ public enum AnnotationLineIntent: String, Codable, Sendable, Hashable, CaseItera
 
 /// A polygon's `/IT`. A polygon without one is a plain polygon.
 public enum AnnotationPolygonIntent: String, Codable, Sendable, Hashable, CaseIterable {
+  /// `polygon-cloud`: a cloud, drawn with a scalloped border.
   case polygonCloud = "polygon-cloud"
   /// `polygon-dimension`: an area measurement. Its scale is `measure`.
   case polygonDimension = "polygon-dimension"
@@ -286,9 +348,13 @@ public enum AnnotationCaptionPosition: String, Codable, Sendable, Hashable, Case
 /// A line caption's displacement (`/CO`) in the line's own axes, in PDF
 /// units: along the line from its midpoint, and away from it.
 public struct AnnotationCaptionOffset: Codable, Sendable, Hashable {
+  /// How far the caption moves along the line from its midpoint.
   public var along: Double
+  /// How far the caption moves away from the line, across it.
   public var perpendicular: Double
 
+  /// An offset of `along` points along the line and `perpendicular` points
+  /// across it.
   public init(along: Double, perpendicular: Double) {
     self.along = along
     self.perpendicular = perpendicular
@@ -305,6 +371,9 @@ public struct AnnotationLineLeader: Codable, Sendable, Hashable {
   /// `/LLO`: the gap between the points and the leader lines, 0 or more.
   public var offset: Double?
 
+  /// Leader lines of `length`, with an optional `extension` past the line
+  /// and `offset` from the points. A `nil` member is left out, which is the
+  /// engine's 0.
   public init(length: Double, extension: Double? = nil, offset: Double? = nil) {
     self.length = length
     self.extension = `extension`
@@ -332,7 +401,10 @@ public enum AnnotationCaptionCenter: Sendable, Hashable, Encodable {
 /// A free-text callout's leader line (`/CL`), page space: from the point
 /// called out to the text box, straight or with one knee.
 public enum AnnotationCalloutLine: Sendable, Hashable, Encodable {
+  /// One straight segment from the point called out to the box.
   case straight(from: Point, to: Point)
+  /// Two segments: from the point called out to the `knee`, then on to the
+  /// box.
   case kneed(from: Point, knee: Point, to: Point)
 
   /// The line through two or three points, or `nil` for any other count.
@@ -352,6 +424,7 @@ public enum AnnotationCalloutLine: Sendable, Hashable, Encodable {
     }
   }
 
+  /// Writes ``points`` as the engine's array of `{x, y}` points.
   public func encode(to encoder: any Encoder) throws {
     var container = encoder.singleValueContainer()
     try container.encode(points.map(WirePoint.init))
@@ -360,25 +433,38 @@ public enum AnnotationCalloutLine: Sendable, Hashable, Encodable {
 
 /// A stamp's fit: how its image fills its box.
 public enum AnnotationStampFit: String, Codable, Sendable, Hashable, CaseIterable {
+  /// The whole picture, at its own proportions, inside the box. The
+  /// engine's default.
   case contain
+  /// The box filled at the picture's own proportions, cropping what sticks
+  /// out.
   case cover
+  /// The picture stretched to the box.
   case fill
 }
 
 /// A file attachment's `/Name` icon (`FileAttachmentIcon` in
 /// `vocabulary.rs`).
 public enum AnnotationFileAttachmentIcon: String, Codable, Sendable, Hashable, CaseIterable {
+  /// `/Graph`: a chart.
   case graph
+  /// `/PushPin`: a push pin.
   case pushPin = "push-pin"
+  /// `/Paperclip`: a paper clip.
   case paperclip
+  /// `/Tag`: a tag.
   case tag
 }
 
 /// The page verbs a link may name (`read_target` in `prepare.rs`).
 public enum AnnotationLinkVerb: String, Codable, Sendable, Hashable, CaseIterable {
+  /// `NextPage`: the page after the one shown.
   case nextPage = "NextPage"
+  /// `PrevPage`: the page before the one shown.
   case previousPage = "PrevPage"
+  /// `FirstPage`: the document's first page.
   case firstPage = "FirstPage"
+  /// `LastPage`: the document's last page.
   case lastPage = "LastPage"
 }
 
@@ -394,7 +480,9 @@ public enum AnnotationLinkTarget: Sendable, Hashable, Codable {
   /// A place in this document, in page space: measured from the top-left of
   /// the visible box of the page it goes to, y down.
   case goto(PageDestination)
+  /// A web address or other URI, opened outside the document.
   case uri(String)
+  /// A page verb, such as the next page, that the viewer carries out.
   case named(AnnotationLinkVerb)
 
   private enum CodingKeys: String, CodingKey {
@@ -464,6 +552,7 @@ public struct InkAnnotationDraft: AnnotationDraft, Hashable {
   public var opacity: Double?
   /// The line width, above 0.
   public var strokeWidth: Double?
+  /// `.solid` or `.dashed`; dashes follow `dashArray`.
   public var borderStyle: AnnotationBorderStyle?
   /// The dash lengths, each 0 or more, at least one. A dashed border with
   /// this left out takes the engine's default pattern; `.null` is none.
@@ -483,6 +572,10 @@ public struct InkAnnotationDraft: AnnotationDraft, Hashable {
   /// The fields every annotation shares.
   public var common: AnnotationCommonFields
 
+  /// An ink draft of `inkList`'s strokes, in page space. Every other
+  /// parameter sets the member of the same name, and one left `nil` is left
+  /// out: the create takes the tool's default when you pass `tool:`, and
+  /// the engine's otherwise.
   public init(
     inkList: [[Point]], color: Nullable<AnnotationColor>? = nil, opacity: Double? = nil,
     strokeWidth: Double? = nil, borderStyle: AnnotationBorderStyle? = nil,
@@ -538,8 +631,11 @@ public struct InkAnnotationPatch: AnnotationPatch, Hashable {
   public var inkList: [[Point]]?
   /// `.null` removes the stroke colour: no stroke.
   public var color: Nullable<AnnotationColor>?
+  /// `/CA`, 0 to 1.
   public var opacity: Double?
+  /// The line width, above 0.
   public var strokeWidth: Double?
+  /// `.solid` or `.dashed`.
   public var borderStyle: AnnotationBorderStyle?
   /// `.null` removes the pattern.
   public var dashArray: Nullable<[Double]>?
@@ -558,6 +654,8 @@ public struct InkAnnotationPatch: AnnotationPatch, Hashable {
   /// The fields every annotation shares. A patch leaves `nm` out.
   public var common: AnnotationCommonFields
 
+  /// A patch that changes the members you pass. One left `nil` keeps the
+  /// annotation's value.
   public init(
     inkList: [[Point]]? = nil, color: Nullable<AnnotationColor>? = nil, opacity: Double? = nil,
     strokeWidth: Double? = nil, borderStyle: AnnotationBorderStyle? = nil,
@@ -642,6 +740,10 @@ public struct HighlightAnnotationDraft: AnnotationDraft, Hashable {
   /// The fields every annotation shares.
   public var common: AnnotationCommonFields
 
+  /// A highlight over `quadPoints`, in page space. Every other parameter
+  /// sets the member of the same name, and one left `nil` is left out, so
+  /// the create takes the tool's default when you pass `tool:`, and the
+  /// engine's otherwise.
   public init(
     quadPoints: [Quad], color: AnnotationColor? = nil, opacity: Double? = nil,
     contents: Nullable<String>? = nil, blendMode: AnnotationBlendMode? = nil,
@@ -679,7 +781,9 @@ public struct HighlightAnnotationDraft: AnnotationDraft, Hashable {
 public struct HighlightAnnotationPatch: AnnotationPatch, Hashable {
   /// Replaces every quad.
   public var quadPoints: [Quad]?
+  /// `/C`. A highlight always has one, so there is no `.null`.
   public var color: AnnotationColor?
+  /// `/CA`, 0 to 1.
   public var opacity: Double?
   /// `.null` removes `/Contents`.
   public var contents: Nullable<String>?
@@ -692,6 +796,8 @@ public struct HighlightAnnotationPatch: AnnotationPatch, Hashable {
   /// The fields every annotation shares. A patch leaves `nm` out.
   public var common: AnnotationCommonFields
 
+  /// A patch that changes the members you pass. One left `nil` keeps the
+  /// annotation's value.
   public init(
     quadPoints: [Quad]? = nil, color: AnnotationColor? = nil, opacity: Double? = nil,
     contents: Nullable<String>? = nil, blendMode: AnnotationBlendMode? = nil,
@@ -744,6 +850,7 @@ public struct NoteAnnotationDraft: AnnotationDraft, Hashable {
   public var color: AnnotationColor?
   /// `/CA`, 0 to 1.
   public var opacity: Double?
+  /// `/Name`: the icon drawn on the page.
   public var icon: AnnotationNoteIcon?
   /// `/Open`: whether the note shows open.
   public var open: Bool?
@@ -763,6 +870,10 @@ public struct NoteAnnotationDraft: AnnotationDraft, Hashable {
   /// The fields every annotation shares.
   public var common: AnnotationCommonFields
 
+  /// A note whose icon sits in `rect`, in page space. Every other parameter
+  /// sets the member of the same name, and one left `nil` is left out, so
+  /// the create takes the tool's default when you pass `tool:`, and the
+  /// engine's otherwise.
   public init(
     rect: Rect, color: AnnotationColor? = nil, opacity: Double? = nil, icon: AnnotationNoteIcon? = nil,
     open: Bool? = nil, state: Nullable<String>? = nil,
@@ -810,9 +921,13 @@ public struct NoteAnnotationDraft: AnnotationDraft, Hashable {
 public struct NoteAnnotationPatch: AnnotationPatch, Hashable {
   /// Moves or resizes the icon.
   public var rect: Rect?
+  /// `/C`. A note always has one, so there is no `.null`.
   public var color: AnnotationColor?
+  /// `/CA`, 0 to 1.
   public var opacity: Double?
+  /// `/Name`: the icon drawn on the page.
   public var icon: AnnotationNoteIcon?
+  /// `/Open`: whether the note shows open.
   public var open: Bool?
   /// A standard state sets its own `stateModel`; any other keeps the
   /// note's, and the note needs one. `.null` removes it.
@@ -830,6 +945,8 @@ public struct NoteAnnotationPatch: AnnotationPatch, Hashable {
   /// The fields every annotation shares. A patch leaves `nm` out.
   public var common: AnnotationCommonFields
 
+  /// A patch that changes the members you pass. One left `nil` keeps the
+  /// note's value.
   public init(
     rect: Rect? = nil, color: AnnotationColor? = nil, opacity: Double? = nil,
     icon: AnnotationNoteIcon? = nil, open: Bool? = nil, state: Nullable<String>? = nil,
