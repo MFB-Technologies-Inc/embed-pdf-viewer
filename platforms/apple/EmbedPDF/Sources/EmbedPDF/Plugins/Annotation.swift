@@ -1118,7 +1118,7 @@ public struct AnnotationDraftsCapability: Sendable {
       AnnotationSubtype(rawValue: subtype), pages: pages, preset: preset.map(ToolID.init(rawValue:)))
   }
 
-  /// Removes the preview ``previewMarkup(_:pages:preset:)`` shows. Without
+  /// Removes the preview `previewMarkup(_:pages:preset:)` shows. Without
   /// one, nothing changes.
   ///
   /// - Throws: ``PDFError/Code/instanceClosed`` once the document has
@@ -1274,7 +1274,7 @@ public struct AnnotationDraftsCapability: Sendable {
       tool: ToolID(rawValue: toolID), at: point, on: page, displayRotation: displayRotation, zoom: zoom)
   }
 
-  /// Removes the ghost ``hoverGhost(tool:at:on:displayRotation:zoom:)``
+  /// Removes the ghost `hoverGhost(tool:at:on:displayRotation:zoom:)`
   /// shows, as when the pointer leaves the page.
   ///
   /// - Throws: ``PDFError/Code/instanceClosed`` once the document has
