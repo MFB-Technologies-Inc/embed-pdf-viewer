@@ -35,10 +35,14 @@ public struct PDFError: Error, Sendable, Equatable {
   {
     public let rawValue: String
 
+    /// A code from its wire string, such as `"not-found"`. Any string is
+    /// accepted.
     public init(rawValue: String) { self.rawValue = rawValue }
 
+    /// A code from its wire string, without the `rawValue:` label.
     public init(_ rawValue: String) { self.rawValue = rawValue }
 
+    /// A code written as a string literal: `"quota-exceeded"`.
     public init(stringLiteral rawValue: String) { self.rawValue = rawValue }
 
     public var description: String { rawValue }
@@ -82,8 +86,14 @@ public struct PDFError: Error, Sendable, Equatable {
     }
   }
 
+  /// What raised the error: `PluginError`, `EngineError`, `AbortError`, or a
+  /// foreign error's type name. It's for logging; match on ``code`` instead.
   public let name: String
+  /// The kernel error code, the part of the error to match on.
   public let code: Code
+  /// The human-readable message, such as `no page p9`. It's also the
+  /// `localizedDescription`. The wording can change between releases, so
+  /// don't parse it.
   public let detail: String
 
   init(_ error: ViewerError) {

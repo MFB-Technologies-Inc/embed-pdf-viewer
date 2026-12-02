@@ -30,10 +30,24 @@ import os
 public final class URLSessionSignatureTransport: SignatureTransport, Sendable {
   private let session: URLSession
 
+  /// Creates a transport that posts every request through `session`.
+  ///
+  /// - Parameter session: The session to use. The transport keeps it for its
+  ///   own lifetime and never invalidates it.
   public init(session: URLSession = .shared) {
     self.session = session
   }
 
+  /// Sends one POST for `request` and answers `completion` exactly once.
+  ///
+  /// The signing client calls this; you don't. An address that isn't
+  /// `http` or `https` fails at once without a request. The limits and the
+  /// answer for each outcome are on the type.
+  ///
+  /// - Parameters:
+  ///   - request: The address, headers, body, deadline and reply limit.
+  ///   - completion: Where the answer goes, on whichever thread the reply,
+  ///     the deadline or the failure arrives.
   public func post(request: SignatureTransportRequest, completion: SignatureTransportCompletion) {
     send(request, answer: SignatureTransportAnswer(completion))
   }

@@ -4,11 +4,18 @@
 /// every value but some numbers: a number is a `Double`, so an integer above
 /// 2^53 in magnitude may not come back exactly.
 public enum JSONValue: Codable, Sendable, Hashable {
+  /// JSON `null`. A member that holds `null` decodes to this, not to a
+  /// missing key.
   case null
+  /// `true` or `false`.
   case bool(Bool)
+  /// Any JSON number, integer or not, as a `Double`.
   case number(Double)
+  /// A JSON string.
   case string(String)
+  /// A JSON array, in its order.
   case array([JSONValue])
+  /// A JSON object. Key order isn't kept.
   case object([String: JSONValue])
 
   public init(from decoder: any Decoder) throws {

@@ -42,15 +42,23 @@ public struct ViewerConfigBuilder: Sendable {
   /// Installs the metadata plugin (`enabled`), or leaves it out.
   public func metadata(_ enabled: Bool = true) -> ViewerConfigBuilder { changing { $0.metadata = enabled } }
 
+  /// Installs the search plugin with `config`: text search, one session per
+  /// document. With ``stage(_:)`` installed too, search reveals each hit.
   public func search(_ config: SearchConfig) -> ViewerConfigBuilder { changing { $0.search = config } }
 
+  /// Installs the render plugin with `config`: page rasters as pixels you
+  /// own.
   public func render(_ config: RenderConfig) -> ViewerConfigBuilder { changing { $0.render = config } }
 
   /// The pointer hub that selection, link, annotation, form and measurement need.
   public func interaction(_ enabled: Bool = true) -> ViewerConfigBuilder { changing { $0.interaction = enabled } }
 
+  /// Installs the feedback plugin with `config`: haptics for the plugins that
+  /// use them. Left out, those plugins skip feedback.
   public func feedback(_ config: FeedbackConfig) -> ViewerConfigBuilder { changing { $0.feedback = config } }
 
+  /// Installs the stage plugin with `config`: the viewport lens, one per
+  /// document.
   public func stage(_ config: StageConfig) -> ViewerConfigBuilder { changing { $0.stage = config } }
 
   /// Needs `interaction`.
@@ -65,10 +73,18 @@ public struct ViewerConfigBuilder: Sendable {
     changing { $0.annotation = settingsJSON }
   }
 
+  /// Installs the history plugin (`enabled`), or leaves it out: undo and
+  /// redo of each document's changes.
   public func history(_ enabled: Bool = true) -> ViewerConfigBuilder { changing { $0.history = enabled } }
 
+  /// Installs the outline plugin (`enabled`), or leaves it out: the
+  /// document's bookmarks. It uses `stage`, `actions`, `link`, `selection`
+  /// and `i18n` when they're installed.
   public func outline(_ enabled: Bool = true) -> ViewerConfigBuilder { changing { $0.outline = enabled } }
 
+  /// Installs the attachment plugin (`enabled`), or leaves it out: the
+  /// document's embedded files and, with `annotation`, its file attachment
+  /// annotations. It uses `stage` when it's installed.
   public func attachment(_ enabled: Bool = true) -> ViewerConfigBuilder { changing { $0.attachment = enabled } }
 
   /// Needs `interaction`.
@@ -80,16 +96,29 @@ public struct ViewerConfigBuilder: Sendable {
   /// Needs `interaction` and `annotation`.
   public func measurement(_ config: MeasurementConfig) -> ViewerConfigBuilder { changing { $0.measurement = config } }
 
+  /// Installs the stamp plugin with `config`: the workspace's stamp
+  /// libraries. Placing a stamp needs `annotation`.
   public func stamp(_ config: StampConfig) -> ViewerConfigBuilder { changing { $0.stamp = config } }
 
+  /// Installs the page edit plugin (`enabled`), or leaves it out: rotate,
+  /// move, delete, insert and extract pages.
   public func pageEdit(_ enabled: Bool = true) -> ViewerConfigBuilder { changing { $0.pageEdit = enabled } }
 
+  /// Installs the view manager plugin (`enabled`), or leaves it out:
+  /// workspace panes that divide the open documents, as split views and tab
+  /// strips.
   public func viewManager(_ enabled: Bool = true) -> ViewerConfigBuilder { changing { $0.viewManager = enabled } }
 
+  /// Installs the shell plugin (`enabled`), or leaves it out: which named
+  /// surfaces and menus are open, per document. Your app still draws them.
   public func shell(_ enabled: Bool = true) -> ViewerConfigBuilder { changing { $0.shell = enabled } }
 
+  /// Installs the i18n plugin with `config`: the workspace's locale packs
+  /// and the translated strings the plugins' labels use.
   public func i18n(_ config: I18nConfig) -> ViewerConfigBuilder { changing { $0.i18n = config } }
 
+  /// Installs the commands plugin (`enabled`), or leaves it out: the
+  /// workspace's command registry. ``standardCommands(_:)`` needs it.
   public func commands(_ enabled: Bool = true) -> ViewerConfigBuilder { changing { $0.commands = enabled } }
 
   /// The owners' standard command lists, joined in upstream's order. Needs
@@ -99,6 +128,8 @@ public struct ViewerConfigBuilder: Sendable {
     changing { $0.standardCommands = lists }
   }
 
+  /// Installs the actions plugin with `config`: the PDF action engine, a
+  /// dispatcher per document.
   public func actions(_ config: ActionsConfig) -> ViewerConfigBuilder { changing { $0.actions = config } }
 
   /// Needs `form`.
