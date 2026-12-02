@@ -273,6 +273,11 @@ public class SignatureCapability internal constructor(
     /**
      * Seals `input.field` with [signer], or the viewer's. Fails with the
      * signer's own error when it fails, and leaves nothing pending.
+     *
+     * The text this writes before it seals is the form plugin's drafts. The
+     * native form layer (`FormLayerModel` in the models module) keeps its
+     * own: sign through `FormLayerModel.sign`, or call its `commitDrafts()`
+     * first, or the field's value from before the editor opened is sealed.
      */
     public suspend fun sign(input: SignatureSignInput, signer: SignatureSigner? = null): SignatureCompletion =
         viewer.callCancellable { token -> handle.sign(input, signer, token) }

@@ -74,6 +74,8 @@ tasks.withType<Test>().configureEach {
             "tooling/engine-conformance/fixtures",
             "packages/engine/main/test/fixtures",
             "crates/test-support/fixtures",
+            // The test-only signing key and certificate.
+            "packages/engine/main/test/fixtures/signature-compat/keys",
         ).joinToString(File.pathSeparator) { repoRoot.resolve(it).path },
     )
     environment("LD_LIBRARY_PATH", linuxHost["runtimeLibDir"].toString())

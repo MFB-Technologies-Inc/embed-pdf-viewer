@@ -753,6 +753,13 @@ reader does the same before the next `open` or `close()` closes the
 document. Each draft it writes costs a value write and a read of every loaded
 page.
 
+Signing needs the same flush. The signature plugin writes only the form
+plugin's drafts before it seals, and the layer's drafts are not among them,
+so `SignatureCapability.sign(_:with:)` or `finish(_:with:)` called directly
+seals the value the field held before the editor opened. Sign through
+`session.form?.sign(_:with:)` or `session.form?.finish(_:with:)` instead:
+each awaits `commitDrafts()` and then signs.
+
 `EmbedPDFDemoUITests/FormLayerTests.swift` drives it in the demo, which opens
 `form_fields.pdf` with `.forms` when launched with `--form-fields`.
 

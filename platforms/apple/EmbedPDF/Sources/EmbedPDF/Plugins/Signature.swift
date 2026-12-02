@@ -266,6 +266,12 @@ public struct SignatureCapability: Sendable {
 
   /// Seal `input.field` with `signer`, or the viewer's. Fails with the
   /// signer's own error when it throws, and leaves nothing pending.
+  ///
+  /// The text this writes before it seals is the form plugin's drafts. The
+  /// native form layer (`FormLayerModel` in EmbedPDFModels) keeps its own:
+  /// sign through `FormLayerModel.sign(_:with:)`, or await its
+  /// `commitDrafts()` first, or the field's value from before the editor
+  /// opened is sealed.
   public func sign(_ input: SignatureSignInput, with signer: (any SignatureSigner)? = nil) async throws(PDFError)
     -> SignatureCompletion
   {
@@ -284,6 +290,11 @@ public struct SignatureCapability: Sendable {
   /// Throws before anything is written for no field to sign, a field you may
   /// not sign, another `finish` running, a pending two-step signing, or no
   /// key. Cancelling the task throws `operation-cancelled`.
+  ///
+  /// "What is still typed" is the form plugin's drafts. The native form
+  /// layer (`FormLayerModel` in EmbedPDFModels) keeps its own: finish through
+  /// `FormLayerModel.finish(_:with:)`, or await its `commitDrafts()` first,
+  /// or the field's value from before the editor opened is sealed.
   public func finish(
     _ options: SignatureFinishOptions = SignatureFinishOptions(), with signer: (any SignatureSigner)? = nil
   ) async throws(PDFError) -> SignatureFinishResult {

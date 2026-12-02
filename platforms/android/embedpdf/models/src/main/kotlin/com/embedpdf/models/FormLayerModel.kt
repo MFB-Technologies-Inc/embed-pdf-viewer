@@ -36,6 +36,9 @@ import com.embedpdf.PageRef
 import com.embedpdf.PdfException
 import com.embedpdf.Registration
 import com.embedpdf.SignatureCapability
+import com.embedpdf.SignatureCompletion
+import com.embedpdf.SignatureSignInput
+import com.embedpdf.SignatureSigner
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -296,7 +299,7 @@ public class FormLayerModel(
      * Writes every draft typed on a loaded page, in any [mode], and returns
      * once those writes have landed, along with any an [unload] started.
      * Call it before saving or exporting the document, so text still in an
-     * open editor is in the file.
+     * open editor is in the file, and before signing; [sign] calls it itself.
      */
     public suspend fun commitDrafts(): Unit = onMain {
         val drafts = _drafts.value
@@ -309,6 +312,22 @@ public class FormLayerModel(
             started.joinAll()
             commits.removeAll(started.toSet())
         }
+    }
+
+    /**
+     * [commitDrafts], then [SignatureCapability.sign]. The plugin writes the
+     * text typed into its own drafts before it seals, but this model's drafts
+     * are not the plugin's: signing through the capability alone seals the
+     * value the field held before the editor opened. A draft whose write
+     * fails stays a draft and lands in [error], and the signing seals what
+     * the form holds. Throws `unsupported` when the model has no signature
+     * plugin.
+     */
+    public suspend fun sign(input: SignatureSignInput, signer: SignatureSigner? = null): SignatureCompletion {
+        val signature = signature
+            ?: throw PdfException(PdfException.Code.UNSUPPORTED, "the form layer has no signature plugin")
+        commitDrafts()
+        return signature.sign(input, signer)
     }
 
     /**

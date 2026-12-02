@@ -68,6 +68,8 @@ public final class com/embedpdf/models/FormLayerModel {
 	public final fun press (Luniffi/epdf_plugin_form/FormFillItem;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun select (Ljava/util/List;Luniffi/epdf_plugin_form/FormFillItem;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun setDraft (Ljava/lang/String;Luniffi/epdf_plugin_form/FormFillItem;)V
+	public final fun sign (Luniffi/epdf_plugin_signature/SignatureSignInput;Luniffi/epdf_plugin_signature/SignatureSigner;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static synthetic fun sign$default (Lcom/embedpdf/models/FormLayerModel;Luniffi/epdf_plugin_signature/SignatureSignInput;Luniffi/epdf_plugin_signature/SignatureSigner;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public final fun start ()Lkotlinx/coroutines/Job;
 	public final fun unload (Luniffi/epdf_ffi/PageRef;)V
 }

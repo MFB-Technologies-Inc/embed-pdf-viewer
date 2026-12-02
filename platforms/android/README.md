@@ -745,6 +745,12 @@ reader does the same before the next `open` or `close()` closes the
 document. Each draft it writes costs a value write and a read of every loaded
 page.
 
+Signing needs the same flush. The signature plugin writes only the form
+plugin's drafts before it seals, and the layer's drafts are not among them,
+so `SignatureCapability.sign` called directly seals the value the field held
+before the editor opened. Sign through `session.form?.sign(input, signer)`
+instead: it calls `commitDrafts()` and then signs.
+
 `DeviceFormLayerTest` in `embedpdf/compose/src/androidTest` opens
 `form_fields.pdf` in `PdfReader` with `FORMS`, taps "subscribe" and checks that
 the page image under the box changes once the page renders again. It runs on a

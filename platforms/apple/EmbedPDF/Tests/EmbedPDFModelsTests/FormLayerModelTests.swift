@@ -287,6 +287,52 @@ struct FormLayerModelTests {
     try await opened.viewer.destroy()
   }
 
+  /// Text still in an open editor is the model's draft, which the signature
+  /// plugin cannot see. ``FormLayerModel/finish(_:with:)`` commits it first,
+  /// so the field holds the typed text when the signature seals the revision.
+  @Test
+  func finishSealsTheTextStillBeingTyped() async throws {
+    let viewer = try PDFViewer(
+      ViewerConfig(interaction: true, annotation: "", form: FormConfig(), signature: SignatureConfig()))
+    try await viewer.start()
+    let document = try await viewer.open(pluginFixture("unsigned_sigfield"))
+    let form = try await viewer.form(for: document)
+    try await form.refresh()
+    let signatures = try await viewer.signatures(for: document)
+    _ = try await signatures.refresh()
+    let page0 = try #require(try await viewer.pages(of: document).first).page
+    let email = try await form.create(
+      FormCreateFieldInput(family: .text, name: "email", page: page0, bounds: Rect(x: 40, y: 60, width: 160, height: 24)))
+    let field = try #require(try await signatures.unsignedFields().first).field
+    try await signatures.fill(field, with: .source(bytes: pluginFixture("signature_artwork")))
+    let model = FormLayerModel(form: form, signature: signatures)
+    await model.load(page0)
+    let box = try #require(model.items(on: page0).first { $0.fieldRef == email.fieldRef })
+    model.setDraft("dana@example.com", for: box)
+    let finished = try await model.finish(SignatureFinishOptions(field: field), with: try Self.testSigner())
+    guard case let .signed(signed, result) = finished else {
+      Issue.record("expected signed, got \(finished)")
+      return
+    }
+    expectNoDifference(signed, field)
+    #expect(result.signature.signed)
+    #expect(try await form.value(of: email.fieldRef) == .value(value: "dana@example.com"))
+    expectNoDifference(model.draft(for: box), nil)
+    expectNoDifference(model.error, nil)
+    try await viewer.destroy()
+  }
+
+  /// The test-only key and certificate the facade's signature tests sign with.
+  static func testSigner() throws -> KeychainSigner {
+    func pem(_ name: String) throws -> String {
+      let url = try #require(Bundle.module.url(forResource: name, withExtension: "pem", subdirectory: "Fixtures"))
+      return try String(contentsOf: url, encoding: .utf8)
+    }
+    let key = try KeychainSigner.privateKey(pkcs8PEM: pem("TEST-ONLY-private-key"))
+    let cert = try KeychainSigner.certificate(pem: pem("TEST-ONLY-signer"))
+    return try KeychainSigner(privateKey: key, certificates: [cert])
+  }
+
   /// No invalidation follows a write that changes nothing, so the page is
   /// not drawn again and a held text would hide the box's tint for good.
   @Test

@@ -203,7 +203,8 @@ public final class FormLayerModel {
   /// Writes every draft typed on a loaded page, in any ``mode``, and
   /// returns once those writes have landed, along with any an
   /// ``unload(_:)`` started. Call it before saving or exporting the
-  /// document, so text still in an open editor is in the file.
+  /// document, so text still in an open editor is in the file, and before
+  /// signing; ``sign(_:with:)`` and ``finish(_:with:)`` call it themselves.
   public func commitDrafts() async {
     for item in itemsByPage.values.joined() {
       guard let text = drafts[WidgetKey(item)] else { continue }
@@ -213,6 +214,42 @@ public final class FormLayerModel {
       await commit.value
       commits[id] = nil
     }
+  }
+
+  /// ``commitDrafts()``, then ``SignatureCapability/sign(_:with:)``. The
+  /// plugin writes the text typed into its own drafts before it seals, but
+  /// this model's drafts are not the plugin's: signing through the
+  /// capability alone seals the value the field held before the editor
+  /// opened. A draft whose write fails stays a draft and lands in ``error``,
+  /// and the signing seals what the form holds. Throws `unsupported` when
+  /// the model has no signature plugin.
+  public func sign(_ input: SignatureSignInput, with signer: (any SignatureSigner)? = nil) async throws(PDFError)
+    -> SignatureCompletion
+  {
+    let signature = try signaturePlugin()
+    await commitDrafts()
+    return try await signature.sign(input, with: signer)
+  }
+
+  /// ``commitDrafts()``, then ``SignatureCapability/finish(_:with:)``, so
+  /// what is sealed is the text on screen. A draft whose write fails stays a
+  /// draft and lands in ``error``; a draft the form refuses lands in
+  /// ``lastRejection``, and `finish` checks the form as it holds it. `nil`
+  /// options are the defaults. Throws `unsupported` when the model has no
+  /// signature plugin.
+  public func finish(
+    _ options: SignatureFinishOptions? = nil, with signer: (any SignatureSigner)? = nil
+  ) async throws(PDFError) -> SignatureFinishResult {
+    let signature = try signaturePlugin()
+    await commitDrafts()
+    return try await signature.finish(options ?? SignatureFinishOptions(), with: signer)
+  }
+
+  private func signaturePlugin() throws(PDFError) -> SignatureCapability {
+    guard let signature else {
+      throw PDFError(.unsupported, detail: "the form layer has no signature plugin")
+    }
+    return signature
   }
 
   /// Commits `text` in a task of its own, which ``commitDrafts()`` waits

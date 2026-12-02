@@ -29,11 +29,20 @@ import com.embedpdf.PageRef
 import com.embedpdf.PdfException
 import com.embedpdf.PdfViewer
 import com.embedpdf.Rect
+import com.embedpdf.SignatureCompletionStatus
+import com.embedpdf.SignatureConfig
+import com.embedpdf.SignatureDigest
+import com.embedpdf.SignatureKeyAlgorithm
+import com.embedpdf.SignatureMarkSource
+import com.embedpdf.SignatureSignCompletion
+import com.embedpdf.SignatureSignInput
+import com.embedpdf.SignatureSigner
 import com.embedpdf.ToolId
 import com.embedpdf.ViewerConfig
 import com.embedpdf.forCurrentTimeZone
 import com.embedpdf.form
 import com.embedpdf.interaction
+import com.embedpdf.signatures
 import com.embedpdf.started
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -48,6 +57,10 @@ import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import java.security.KeyFactory
+import java.security.Signature
+import java.security.spec.PKCS8EncodedKeySpec
+import java.util.Base64
 
 class FormLayerModelTest {
     @get:Rule
@@ -355,6 +368,69 @@ class FormLayerModelTest {
         opened.model.commitDrafts()
         assertEquals(FormValueInputValue("Drafted"), opened.form.value(name.fieldRef))
         opened.viewer.destroy()
+    }
+
+    /**
+     * Text still in an open editor is the model's draft, which the signature
+     * plugin cannot see. [FormLayerModel.sign] commits it first, so the field
+     * holds the typed text when the signature seals the revision.
+     */
+    @Test
+    fun signSealsTheTextStillBeingTyped() = mainTest {
+        val viewer = started(
+            ViewerConfig(interaction = true, annotation = "", form = FormConfig(), signature = SignatureConfig()),
+        )
+        val document = viewer.open(Fixture.bytes("unsigned_sigfield"))
+        val form = viewer.form(document)
+        form.refresh()
+        val signatures = viewer.signatures(document)
+        signatures.refresh()
+        val page0 = viewer.pages(document).first().page
+        val email = form.create(
+            FormCreateFieldInput(
+                family = FormFieldFamily.TEXT,
+                name = "email",
+                page = page0,
+                bounds = Rect(x = 40.0, y = 60.0, width = 160.0, height = 24.0),
+            ),
+        )
+        val field = signatures.unsignedFields().first().field
+        val model = FormLayerModel(form, signatures, this)
+        model.load(page0)
+        val box = model.items(page0).value.first { it.fieldRef == email.fieldRef }
+        model.setDraft("dana@example.com", box)
+        val input = SignatureSignInput(field = field, mark = SignatureMarkSource(Fixture.bytes("signature_artwork")))
+        val done = model.sign(input, PemSigner())
+        assertEquals(SignatureCompletionStatus.COMPLETED, done.status)
+        assertTrue(done.signature.signed)
+        assertEquals(FormValueInputValue("dana@example.com"), form.value(email.fieldRef))
+        assertNull(model.draft(box))
+        assertNull(model.error.value)
+        viewer.destroy()
+    }
+
+    /** Signs with the test-only key the facade's signature tests use, on a thread of its own. */
+    private class PemSigner : SignatureSigner {
+        private val key = KeyFactory.getInstance("RSA").generatePrivate(PKCS8EncodedKeySpec(pem("TEST-ONLY-private-key")))
+
+        override fun certificateChain(): List<ByteArray> = listOf(pem("TEST-ONLY-signer"))
+
+        override fun algorithm(): SignatureKeyAlgorithm = SignatureKeyAlgorithm.RSA_PKCS1
+
+        override fun digest(): SignatureDigest = SignatureDigest.SHA256
+
+        override fun sign(message: ByteArray, completion: SignatureSignCompletion) {
+            Thread {
+                val signed = Signature.getInstance("SHA256withRSA").apply {
+                    initSign(key)
+                    update(message)
+                }.sign()
+                completion.finish(signed)
+            }.start()
+        }
+
+        private fun pem(name: String): ByteArray = Base64.getMimeDecoder()
+            .decode(Fixture.file(name, "pem").readText().lines().filter { !it.startsWith("-----") }.joinToString(""))
     }
 
     /**
