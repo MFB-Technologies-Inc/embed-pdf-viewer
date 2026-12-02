@@ -155,6 +155,11 @@ public struct StageCapability: Sendable {
 
   public func fling(velocityX: Double, velocityY: Double) async throws(PDFError) { try await bridged { try await handle.fling(velocityX: velocityX, velocityY: velocityY) } }
   public func isMoving() async throws(PDFError) -> Bool { try await bridged { try await handle.isMoving() } }
+  /// Pans by a wheel delta in viewport points, signed like `panBy`.
+  /// Pass `timeMs` from a monotonic clock. Returns `false` when
+  /// `scrollChaining` hands the wheel to the surrounding view
+  /// (`StageCapability::wheel_by` in `crates/plugins/stage/src/camera/wheel.rs`).
+  public func wheelBy(dx: Double, dy: Double, timeMs: Double) async throws(PDFError) -> Bool { try await bridged { try await handle.wheelBy(dx: dx, dy: dy, timeMs: timeMs) } }
   public func stopMotion() async throws(PDFError) { try await bridged { try await handle.stopMotion() } }
   public func setCamera(_ camera: Camera) { handle.setCamera(camera: camera) }
   public func panBy(dx: Double, dy: Double) { handle.panBy(dx: dx, dy: dy) }

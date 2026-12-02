@@ -6679,6 +6679,16 @@
     },
     {
       "crate": "stage",
+      "path": "crates/plugins/stage/src/camera/wheel.rs",
+      "owner": "StageCapability",
+      "symbol": "wheel_by",
+      "kotlin": {
+        "path": "platforms/android/embedpdf/embedpdf/src/main/kotlin/com/embedpdf/Stage.kt",
+        "symbol": "wheelBy"
+      }
+    },
+    {
+      "crate": "stage",
       "path": "crates/plugins/stage/src/camera/gestures.rs",
       "owner": "StageCapability",
       "symbol": "scroll_to",

@@ -9309,6 +9309,20 @@
     },
     {
       "crate": "stage",
+      "path": "crates/plugins/stage/src/camera/wheel.rs",
+      "owner": "StageCapability",
+      "symbol": "wheel_by",
+      "export": {
+        "path": "crates/plugins/stage/src/ffi.rs",
+        "symbol": "wheel_by"
+      },
+      "swift": {
+        "path": "platforms/apple/EmbedPDF/Sources/EmbedPDF/Plugins/Stage.swift",
+        "symbol": "wheelBy"
+      }
+    },
+    {
+      "crate": "stage",
       "path": "crates/plugins/stage/src/camera/gestures.rs",
       "owner": "StageCapability",
       "symbol": "scroll_to",
