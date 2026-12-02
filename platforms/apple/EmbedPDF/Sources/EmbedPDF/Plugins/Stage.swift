@@ -590,7 +590,9 @@ public struct StageCapability: Sendable {
   ///   - around: A viewport point that stays put. `nil` is the `zoomAlign`
   ///     point.
   ///
-  /// - Throws: ``PDFError/Code/instanceClosed`` when the document is closed.
+  /// - Throws: A ``PDFError`` when `around` is set, the target is a zoom
+  ///   level, and the document has no page in paged flow, or
+  ///   ``PDFError/Code/instanceClosed`` when the document is closed.
   public func zoomTo(_ target: StageZoomTarget, around: Point? = nil) async throws(PDFError) { try await bridged { try await handle.zoomTo(target: target, around: around) } }
   /// Multiplies the zoom: 1.25 is 25% closer.
   ///
@@ -599,7 +601,8 @@ public struct StageCapability: Sendable {
   ///   - around: A viewport point that stays put. `nil` is the `zoomAlign`
   ///     point.
   ///
-  /// - Throws: ``PDFError/Code/instanceClosed`` when the document is closed.
+  /// - Throws: A ``PDFError`` in paged flow when the document has no page, or
+  ///   ``PDFError/Code/instanceClosed`` when the document is closed.
   public func zoomBy(_ factor: Double, around: Point? = nil) async throws(PDFError) { try await bridged { try await handle.zoomBy(factor: factor, around: around) } }
   /// Switches to the fit-width mode, which keeps applying when the viewport
   /// resizes.
