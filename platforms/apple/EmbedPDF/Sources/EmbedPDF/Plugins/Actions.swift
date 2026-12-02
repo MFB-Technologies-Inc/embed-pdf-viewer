@@ -27,7 +27,7 @@ public typealias ActionsJavaScriptSettingsPatch = EmbedPDFBindings.ActionsJavaSc
 /// function supplies. Reading the settings never calls that function.
 public typealias ActionsScriptIdentitySetting = EmbedPDFBindings.ActionsScriptIdentitySetting
 /// Who scripts think the user is (`identity.name` and its siblings in
-/// Acrobat's JavaScript): name, login name, corporation and email. A `nil`
+/// PDF JavaScript's `identity`): name, login name, corporation and email. A `nil`
 /// field keeps what the document's user says.
 public typealias ActionsScriptIdentity = EmbedPDFBindings.ActionsScriptIdentity
 /// Which trigger families run: the `document`'s actions, its `page`s', and
@@ -238,7 +238,7 @@ public typealias ActionUiContext = EmbedPDFBindings.ActionUiContext
 /// The options of an ``ActionUiHandler`` `openUri` call: whether the
 /// link is an image map (`isMap`), and the action's origin.
 public typealias ActionUriOptions = EmbedPDFBindings.ActionUriOptions
-/// The options of a script's alert: its origin and phase, Acrobat's
+/// The options of a script's alert: its origin and phase, the
 /// `app.alert` icon number, and its title.
 public typealias ActionAlertOptions = EmbedPDFBindings.ActionAlertOptions
 /// When a script asked for UI: while the document-level scripts ran as the

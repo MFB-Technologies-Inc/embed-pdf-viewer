@@ -145,8 +145,8 @@ public typealias SignatureModifications = EmbedPDFBindings.SignatureModification
 /// `.forbidden` (such as a rotated page), or `.indeterminate` when part of
 /// the file can't be read.
 ///
-/// With `.forbidden` the signature itself still checks out, but other PDF
-/// apps report that the document changed after signing.
+/// A `.forbidden` verdict makes a ``SignatureVerdict``'s `summary`
+/// `.invalid`, even when the signed bytes and the cryptography check out.
 public typealias SignatureModificationsVerdict = EmbedPDFBindings.SignatureModificationsVerdict
 /// Which bytes a judgment covers: the saved file (`.persisted`), or the
 /// saved file with your unsaved changes (`.workingCopy`), which is what the
@@ -247,7 +247,7 @@ public typealias SignaturePlaceResult = EmbedPDFBindings.SignaturePlaceResult
 /// to offer a certification, and `.inspectionRequested` asks it to show a
 /// signed field's facts.
 public typealias SignatureEvent = EmbedPDFBindings.SignatureEvent
-/// A private key that stays on the device, and its certificate chain,
+/// A signing key the app holds or reaches, and its certificate chain,
 /// leaf first, as DER. ``KeychainSigner`` is the one this package ships.
 ///
 /// `sign` gets the DER of the CMS signed attributes and hashes it itself
