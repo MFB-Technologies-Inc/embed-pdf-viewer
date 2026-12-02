@@ -37,7 +37,7 @@ pub enum ScriptEvaluation {
 /// `time_limit_ms`.
 #[uniffi::export(with_foreign)]
 pub trait ScriptEngine: Send + Sync {
-    /// Run `program` and answer what it completed with. Give up at `time_limit_ms` milliseconds.
+    /// Run `program` and answer what it completed with. Give up at `timeLimitMs` milliseconds.
     fn evaluate(&self, program: String, time_limit_ms: u32) -> ScriptEvaluation;
     /// Release the realm. Idempotent.
     fn dispose(&self);

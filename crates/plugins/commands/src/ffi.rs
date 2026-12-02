@@ -49,7 +49,7 @@ pub enum CommandHook {
     Active,
     /// `visible`: whether to show the command now.
     Visible,
-    /// `icon_accent`: colors that go with the command's icon now.
+    /// `iconAccent`: colors that go with the command's icon now.
     IconAccent,
     /// `locked`: whether a setting the command changes is held by something else.
     Locked,

@@ -53,7 +53,7 @@ pub enum AnnotationRemeasureSkipReason {
     Unavailable,
 }
 
-/// A measurement `stage_remeasure` left as it was.
+/// A measurement `stageRemeasure` left as it was.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct AnnotationRemeasureSkip {
     /// The measurement annotation.

@@ -121,13 +121,13 @@ pub struct FormFieldSettingsPatch {
     /// The new tint for fields in no group. When absent, it stays as it is.
     #[uniffi(default = None)]
     pub tint_color: Option<String>,
-    /// `true` leaves fields in no group untinted. Wins over `tint_color`.
+    /// `true` leaves fields in no group untinted. Wins over `tintColor`.
     #[uniffi(default = false)]
     pub clear_tint_color: bool,
     /// The new tint for fields anyone fills in. When absent, it stays as it is.
     #[uniffi(default = None)]
     pub anyone_tint_color: Option<String>,
-    /// `true` gives fields anyone fills in `tint_color`. Wins over `anyone_tint_color`.
+    /// `true` gives fields anyone fills in `tintColor`. Wins over `anyoneTintColor`.
     #[uniffi(default = false)]
     pub clear_anyone_tint_color: bool,
     /// The new placeholder text color. When absent, it stays as it is.

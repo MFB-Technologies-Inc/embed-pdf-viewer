@@ -52,10 +52,10 @@ mirror_enum!(ZoomMode <=> sc::ZoomMode { Automatic, FitPage, FitWidth, FitAll })
 pub enum ZoomSpec {
     /// A fixed zoom: 1 is 100%.
     Level { level: f64 },
-    /// Zoom so a page renders `page_width` screen points wide, whatever the view's size. A spread
+    /// Zoom so a page renders `pageWidth` screen points wide, whatever the view's size. A spread
     /// counts as one page.
     PageWidth { page_width: f64 },
-    /// Zoom so a page renders `page_height` screen points tall, whatever the view's size. A spread
+    /// Zoom so a page renders `pageHeight` screen points tall, whatever the view's size. A spread
     /// counts as one page.
     PageHeight { page_height: f64 },
     /// A zoom that follows the view's size.

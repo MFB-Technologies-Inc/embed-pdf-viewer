@@ -382,7 +382,7 @@ impl From<RenderPageViewDemand> for PageViewDemand {
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct RenderTileSource {
     /// The tile's identity, stable while the plan changes. Use it to keep the tile's view, and to
-    /// fetch its pixels with `tile_image`.
+    /// fetch its pixels with `tileImage`.
     pub key: String,
     /// The tile's level, in device pixels per point.
     pub scale: f64,

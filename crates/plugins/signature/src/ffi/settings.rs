@@ -31,7 +31,7 @@ pub struct SignatureSettingsPatch {
     /// A new timestamp authority, through the host's transport.
     #[uniffi(default = None)]
     pub timestamp_authority: Option<SignatureTimestampAuthority>,
-    /// `true` removes the timestamp authority. Wins over `timestamp_authority`.
+    /// `true` removes the timestamp authority. Wins over `timestampAuthority`.
     #[uniffi(default = false)]
     pub clear_timestamp_authority: bool,
     /// A new revocation route, through the host's transport.

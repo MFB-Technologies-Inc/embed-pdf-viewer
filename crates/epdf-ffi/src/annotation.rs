@@ -60,7 +60,7 @@ impl TryFrom<core::PageRef> for PageRef {
 /// among the uploaded base PDF's annotations on its page (`baseIndex`).
 #[derive(Clone, Debug, PartialEq, Eq, Hash, uniffi::Enum)]
 pub enum AnnotationRef {
-    /// An annotation with its own object number in the file: `annot_object_number` on `page`. The
+    /// An annotation with its own object number in the file: `annotObjectNumber` on `page`. The
     /// engine gives every annotation it creates one of these.
     ObjectNumber { page: PageRef, annot_object_number: u32 },
     /// An annotation the file stores without an object number, named by its position among `page`'s

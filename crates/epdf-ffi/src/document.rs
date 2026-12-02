@@ -24,8 +24,8 @@ pub struct DocumentEventTransaction {
 /// Where a confirmed change came from: which session made it, who, and when.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct DocumentEventOrigin {
-    /// Whether the change was made through this open document. Use it (or `session_id`) to tell
-    /// your own actions apart, for an undo stack or to reconcile an optimistic update.
+    /// Whether the change was made through this open document. Use it (or `sessionId`) to tell your
+    /// own actions apart, for an undo stack or to reconcile an optimistic update.
     pub kind: DocumentEventOriginKind,
     /// The session (one open of the document) that made the change.
     pub session_id: String,

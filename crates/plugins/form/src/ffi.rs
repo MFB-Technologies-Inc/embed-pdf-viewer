@@ -218,7 +218,7 @@ pub enum FormFieldDetail {
         multiline: bool,
         /// Whether it hides what's typed.
         password: bool,
-        /// Whether it spreads its characters over `max_length` equal cells.
+        /// Whether it spreads its characters over `maxLength` equal cells.
         comb: bool,
     },
     /// `has_values_list` when the field names its values in a list (`/Opt`)
@@ -923,7 +923,7 @@ pub enum FormFillControl {
         password: bool,
         /// The most characters it takes. Absent for no limit.
         max_length: Option<u32>,
-        /// Whether it spreads its characters over `max_length` equal cells.
+        /// Whether it spreads its characters over `maxLength` equal cells.
         comb: bool,
     },
     /// A checkbox or a radio button.
@@ -2011,7 +2011,7 @@ impl FormHandle {
             .call(move |c| Ok(open(c)?.move_in_group(&annotation_ref_json(&widget), backward)))
             .await
     }
-    /// Lend a widget's control while it's on screen, so `focus` and `focus_next` can put the cursor
+    /// Lend a widget's control while it's on screen, so `focus` and `focusNext` can put the cursor
     /// in it. Call `unregister()` on the returned handle to take it back; releasing the handle
     /// doesn't.
     pub async fn attach_focus_target(
@@ -2106,7 +2106,7 @@ impl FormHandle {
             .await
     }
 
-    /// One field's value, in the shape `set_value` takes. Absent for a field without one.
+    /// One field's value, in the shape `setValue` takes. Absent for a field without one.
     pub async fn value(
         &self,
         field_ref: FormFieldRef,

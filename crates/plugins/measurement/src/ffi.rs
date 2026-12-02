@@ -744,12 +744,12 @@ impl MeasurementHandle {
         self.cap.call(|c| open(c)?.list_presets()).await
     }
 
-    /// The length units `set_unit` takes.
+    /// The length units `setUnit` takes.
     pub async fn units(&self) -> Result<Vec<String>, ViewerError> {
         self.cap.call(|c| Ok(open(c)?.list_units().into_iter().map(String::from).collect())).await
     }
 
-    /// The area units `set_area_unit` takes: each length unit squared, then `ha` and `acre`.
+    /// The area units `setAreaUnit` takes: each length unit squared, then `ha` and `acre`.
     pub async fn area_units(&self) -> Result<Vec<String>, ViewerError> {
         self.cap.call(|c| Ok(open(c)?.list_area_units())).await
     }

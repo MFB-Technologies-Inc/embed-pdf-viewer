@@ -171,7 +171,7 @@ pub struct OutlineItemInput {
     #[uniffi(default = None)]
     pub position: Option<OutlinePosition>,
     /// Where it goes when followed. When absent, it uses where the main view is now, unless
-    /// `clear_target` is set.
+    /// `clearTarget` is set.
     #[uniffi(default = None)]
     pub target: Option<PageLinkTarget>,
     /// Explicitly choose no target; otherwise an omitted target uses the current view.
@@ -350,7 +350,7 @@ impl OutlineHandle {
 #[uniffi::export]
 impl OutlineHandle {
     /// Every item, depth first, with this session's pending changes shown. Empty until the outline
-    /// is read: call `ensure_loaded`.
+    /// is read: call `ensureLoaded`.
     pub async fn list(&self) -> Result<Vec<OutlineItem>, ViewerError> {
         self.cap.call(|cap| items(&open(cap)?.list())).await
     }

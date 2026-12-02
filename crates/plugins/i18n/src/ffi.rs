@@ -289,8 +289,8 @@ pub struct I18nConfig {
     /// Codes `loader` serves on demand.
     #[uniffi(default = [])]
     pub lazy_locales: Vec<String>,
-    /// Loads the packs `lazy_locales` names, when the app switches to one. Absent when every pack
-    /// is in `locales`.
+    /// Loads the packs `lazyLocales` names, when the app switches to one. Absent when every pack is
+    /// in `locales`.
     #[uniffi(default = None)]
     pub loader: Option<Arc<dyn LocaleLoader>>,
 }
@@ -485,7 +485,7 @@ impl I18nHandle {
             .await
     }
 
-    /// The locale a `set_locale` call is loading. Absent when nothing is loading.
+    /// The locale a `setLocale` call is loading. Absent when nothing is loading.
     pub async fn loading_locale(&self) -> Result<Option<String>, ViewerError> {
         self.cap.call(|c| Ok(c.get_loading_locale())).await
     }

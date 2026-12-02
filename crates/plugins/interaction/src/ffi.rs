@@ -36,7 +36,7 @@ pub type Report = Rc<dyn Fn(&Error)>;
 /// the page does.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct InteractionTool {
-    /// The tool's id, for `activate_tool`.
+    /// The tool's id, for `activateTool`.
     pub id: String,
     /// The cursor over the page while the tool is active, a CSS cursor name such as `crosshair`.
     pub cursor: String,
@@ -471,7 +471,7 @@ impl InteractionHandle {
         self.bound.call(move |b| open(&b.cap)?.activate_tool(&id)).await
     }
 
-    /// Arms the default tool (see `default_tool_id`).
+    /// Arms the default tool (see `defaultToolId`).
     pub async fn activate_default_tool(&self) -> Result<(), ViewerError> {
         self.bound.call(|b| open(&b.cap)?.activate_default_tool()).await
     }

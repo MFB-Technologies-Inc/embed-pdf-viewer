@@ -137,12 +137,12 @@ impl ViewerHost {
     pub async fn document_order(&self) -> Result<Vec<String>, ViewerError> {
         self.call(|s| Ok(s.kernel.documents().get_order())).await
     }
-    /// Puts the tabs in a new order. `document_ids` must hold every current id once; anything else
+    /// Puts the tabs in a new order. `documentIds` must hold every current id once; anything else
     /// fails with `invalid-input`.
     pub async fn set_document_order(&self, document_ids: Vec<String>) -> Result<(), ViewerError> {
         self.call(move |s| s.kernel.documents().set_order(&document_ids)).await
     }
-    /// Moves a document to `to_index` in the tab order, clamped to the ends. An id the viewer
+    /// Moves a document to `toIndex` in the tab order, clamped to the ends. An id the viewer
     /// doesn't hold is ignored.
     pub async fn move_document(
         &self,

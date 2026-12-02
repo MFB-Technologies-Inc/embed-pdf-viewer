@@ -313,8 +313,8 @@ impl ViewerHost {
             .await
     }
 
-    /// The pages of a document, in order. Fails with `not-found` when the viewer doesn't hold
-    /// `document_id`; a document that isn't ready answers an empty list.
+    /// The pages of a document, in order. Fails with `not-found` when the viewer doesn't hold that
+    /// document; a document that isn't ready answers an empty list.
     pub async fn pages(&self, document_id: String) -> Result<Vec<PageInfo>, ViewerError> {
         self.call(move |s| {
             let documents = s.kernel.documents();

@@ -83,7 +83,7 @@ impl PageTarget {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct ScalePreset {
-    /// The preset's identifier, as `set_preset` takes it.
+    /// The preset's identifier, as `setPreset` takes it.
     pub id: String,
     /// The label to show, such as `1:100` or `1/4 in = 1 ft`.
     pub label: String,

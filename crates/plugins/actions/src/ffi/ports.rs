@@ -85,7 +85,7 @@ pub struct ActionUiSupport {
     /// `true` when the handler implements `alert`.
     #[uniffi(default = true)]
     pub alert: bool,
-    /// `true` when the handler implements `goto_page`.
+    /// `true` when the handler implements `gotoPage`.
     #[uniffi(default = true)]
     pub goto_page: bool,
 }
@@ -239,7 +239,7 @@ pub trait DocumentVerbOperation: Send + Sync {
     fn run(&self, completion: Arc<DocumentVerbCompletion>);
 }
 
-/// The answer to one `DocumentVerbOperation::run`.
+/// The answer to one `DocumentVerbOperation.run()` call.
 #[derive(uniffi::Object)]
 pub struct DocumentVerbCompletion {
     settle: ForeignSettle<()>,

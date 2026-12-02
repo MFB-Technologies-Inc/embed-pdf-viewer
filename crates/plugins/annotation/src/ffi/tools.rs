@@ -14,7 +14,7 @@ pub struct AnnotationToolsHandle {
 /// handle's `activate_tool(id)`.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct AnnotationTool {
-    /// The tool's identifier, as `activate_tool` takes it.
+    /// The tool's identifier, as `activateTool` takes it.
     pub id: String,
     /// The kind of annotation it creates, such as `ink`.
     pub subtype: String,

@@ -223,7 +223,7 @@ impl AttachmentHandle {
 #[uniffi::export]
 impl AttachmentHandle {
     /// Every file, attached to the document or a page. Empty until they're loaded: call
-    /// `ensure_loaded`.
+    /// `ensureLoaded`.
     pub async fn files(&self) -> Result<Vec<AttachedFile>, ViewerError> {
         self.cap.call(|cap| files(&open(cap)?.list())).await
     }

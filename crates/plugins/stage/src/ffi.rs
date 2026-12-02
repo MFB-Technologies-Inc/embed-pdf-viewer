@@ -129,41 +129,41 @@ pub enum StageSettingKey {
     Padding,
     /// `gap`.
     Gap,
-    /// `page_frame`.
+    /// `pageFrame`.
     PageFrame,
     /// `direction`.
     Direction,
-    /// `fit_align`.
+    /// `fitAlign`.
     FitAlign,
-    /// `arrival_align`.
+    /// `arrivalAlign`.
     ArrivalAlign,
-    /// `zoom_align`.
+    /// `zoomAlign`.
     ZoomAlign,
-    /// `anchor_align`.
+    /// `anchorAlign`.
     AnchorAlign,
-    /// `view_rotation`.
+    /// `viewRotation`.
     ViewRotation,
     /// `zoom`.
     Zoom,
-    /// `min_zoom`.
+    /// `minZoom`.
     MinZoom,
-    /// `max_zoom`.
+    /// `maxZoom`.
     MaxZoom,
-    /// `scroll_behavior`.
+    /// `scrollBehavior`.
     ScrollBehavior,
     /// `interaction`.
     Interaction,
-    /// `pan_fallback`.
+    /// `panFallback`.
     PanFallback,
-    /// `zoom_gestures`.
+    /// `zoomGestures`.
     ZoomGestures,
-    /// `turn_gestures`.
+    /// `turnGestures`.
     TurnGestures,
-    /// `scroll_chaining`.
+    /// `scrollChaining`.
     ScrollChaining,
-    /// `zoom_box`.
+    /// `zoomBox`.
     ZoomBox,
-    /// `view_units_per_point`.
+    /// `viewUnitsPerPoint`.
     ViewUnitsPerPoint,
 }
 mirror_enum!(StageSettingKey <=> SettingKey {
@@ -286,7 +286,7 @@ impl From<StageArrivalAlignment> for ArrivalAlignment {
     }
 }
 
-/// An arrival alignment for one navigation. An absent axis uses the `arrival_align` setting.
+/// An arrival alignment for one navigation. An absent axis uses the `arrivalAlign` setting.
 #[derive(Clone, Copy, Debug, Default, PartialEq, uniffi::Record)]
 pub struct StagePartialArrivalAlignment {
     /// The horizontal landing. When absent, it uses the setting.
@@ -359,7 +359,7 @@ pub struct StageSettings {
     pub min_zoom: f64,
     /// The highest zoom this view allows (1 is 100%).
     pub max_zoom: f64,
-    /// How `go_to_page`, `next_page` and `previous_page` move by default.
+    /// How `goToPage`, `nextPage` and `previousPage` move by default.
     pub scroll_behavior: StageScrollBehavior,
     /// Whether this view's pointer input reaches the interaction hub.
     pub interaction: bool,
@@ -604,7 +604,7 @@ impl From<StageBoxQuery> for BoxQuery {
 /// per key. A rule without settings is a named query (`matches_rule`).
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct StageResponsiveRule {
-    /// The rule's name, for `matches_rule` and `active_rules`. Absent for an unnamed rule.
+    /// The rule's name, for `matchesRule` and `activeRules`. Absent for an unnamed rule.
     #[uniffi(default = None)]
     pub name: Option<String>,
     /// When the rule applies.
@@ -721,7 +721,7 @@ impl TryFrom<&VisiblePage> for StageVisiblePage {
 }
 
 /// What the view is looking at and how zoomed, relative to a page. Save it with `viewpoint`,
-/// restore it with `go_to_page` and `StageGoToOptions.viewpoint`.
+/// restore it with `goToPage` and `StageGoToOptions.viewpoint`.
 #[derive(Clone, Copy, Debug, PartialEq, uniffi::Record)]
 pub struct StageViewpoint {
     /// The page-relative point the view holds.
@@ -786,7 +786,7 @@ pub struct StageScrollToOptions {
     /// The vertical offset, in viewport points. When absent, it doesn't move this axis.
     #[uniffi(default = None)]
     pub top: Option<f64>,
-    /// How to move. Absent means instant, not the `scroll_behavior` setting.
+    /// How to move. Absent means instant, not the `scrollBehavior` setting.
     #[uniffi(default = None)]
     pub behavior: Option<StageScrollBehavior>,
 }
@@ -804,13 +804,13 @@ impl From<StageScrollToOptions> for crate::StageScrollToOptions {
 /// Options for a navigation.
 #[derive(Clone, Copy, Debug, Default, PartialEq, uniffi::Record)]
 pub struct StageGoToOptions {
-    /// How to move. When absent, it uses the `scroll_behavior` setting.
+    /// How to move. When absent, it uses the `scrollBehavior` setting.
     #[uniffi(default = None)]
     pub behavior: Option<StageScrollBehavior>,
     /// Restore this viewpoint instead of a fresh placement.
     #[uniffi(default = None)]
     pub viewpoint: Option<StageViewpoint>,
-    /// Where to land, for this navigation only. When absent, it uses the `arrival_align` setting.
+    /// Where to land, for this navigation only. When absent, it uses the `arrivalAlign` setting.
     #[uniffi(default = None)]
     pub arrival_align: Option<StagePartialArrivalAlignment>,
 }
@@ -919,7 +919,7 @@ impl From<StageRevealZoom> for RevealZoom {
 /// minimal movement that brings the page into view.
 #[derive(Clone, Debug, Default, PartialEq, uniffi::Record)]
 pub struct StageRevealOptions {
-    /// How to move. When absent, it uses the `scroll_behavior` setting.
+    /// How to move. When absent, it uses the `scrollBehavior` setting.
     #[uniffi(default = None)]
     pub behavior: Option<StageScrollBehavior>,
     /// Page space; `None` is the whole page.
@@ -1000,7 +1000,7 @@ impl From<CoreZoomMode> for StageZoomMode {
     }
 }
 
-/// What `zoom_to` zooms to.
+/// What `zoomTo` zooms to.
 #[derive(Clone, Copy, Debug, PartialEq, uniffi::Enum)]
 pub enum StageZoomTarget {
     /// A fixed level (1 is 100%).
@@ -1435,7 +1435,7 @@ impl StageHandle {
         .await
     }
 
-    /// Close the gesture bracket `begin_gesture` opened.
+    /// Close the gesture bracket `beginGesture` opened.
     pub async fn end_gesture(&self) -> Result<(), ViewerError> {
         self.read(|c| c.end_gesture()).await
     }
@@ -1492,7 +1492,7 @@ impl StageHandle {
         .await
     }
 
-    /// Go to a page. It lands by the `arrival_align` setting, or at `options.viewpoint` when you
+    /// Go to a page. It lands by the `arrivalAlign` setting, or at `options.viewpoint` when you
     /// pass one.
     pub async fn go_to_page(
         &self,
@@ -1682,13 +1682,13 @@ impl StageHandle {
         self.read(move |c| c.double_tap_zoom(point.into())).await
     }
 
-    /// Zoom in one step to the next round level (100%, 125%, 150%, 200% and so on), or `max_zoom`
+    /// Zoom in one step to the next round level (100%, 125%, 150%, 200% and so on), or `maxZoom`
     /// when that comes first.
     pub async fn zoom_in(&self) -> Result<(), ViewerError> {
         self.read(|c| c.zoom_in(None)).await
     }
 
-    /// Zoom out one step, down to `min_zoom`.
+    /// Zoom out one step, down to `minZoom`.
     pub async fn zoom_out(&self) -> Result<(), ViewerError> {
         self.read(|c| c.zoom_out(None)).await
     }
@@ -1706,7 +1706,7 @@ impl StageHandle {
     }
 
     /// Multiply the zoom by `factor`, holding `around` (viewport) still. Without `around`, it holds
-    /// the `zoom_align` point.
+    /// the `zoomAlign` point.
     pub async fn zoom_by(&self, factor: f64, around: Option<Point>) -> Result<(), ViewerError> {
         self.read(move |c| {
             c.zoom_by(factor, Some(ZoomToOptions { around: around.map(Into::into) }))

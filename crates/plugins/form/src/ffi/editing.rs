@@ -35,7 +35,7 @@ pub enum FormSettingControl {
 /// One control of a field's settings panel (`FormFieldSetting`).
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct FormSettingProperty {
-    /// The setting's key in `values_json`.
+    /// The setting's key in `valuesJson`.
     pub key: String,
     /// The control a panel shows.
     pub control: FormSettingControl,

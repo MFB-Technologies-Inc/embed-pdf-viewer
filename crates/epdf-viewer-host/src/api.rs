@@ -142,7 +142,7 @@ pub struct OpenDocumentOptions {
     #[uniffi(default = None)]
     pub name: Option<String>,
     /// The document's password. When absent, it opens a protected document as a locked tab, which
-    /// `unlock_document` opens.
+    /// `unlockDocument` opens.
     #[uniffi(default = None)]
     pub password: Option<String>,
     /// Whether the new document becomes the active one. Defaults to `true`.
@@ -174,7 +174,7 @@ impl SaveMode {
 /// A document the viewer holds (a tab), in whatever state it's in.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct DocumentInfo {
-    /// The document's id in this viewer. Pass it to every call that takes a `document_id`.
+    /// The document's id in this viewer. Pass it to every call that takes a document id.
     pub id: String,
     /// The tab's name. Absent when it was opened without one.
     pub name: Option<String>,
@@ -193,7 +193,7 @@ pub struct DocumentInfo {
 pub enum DocumentStatus {
     /// The document is being opened.
     Loading,
-    /// The document needs a password: call `unlock_document`.
+    /// The document needs a password: call `unlockDocument`.
     Locked,
     /// The document is open, and its pages and plugins are available.
     Ready,
@@ -223,8 +223,8 @@ pub enum DocumentEvent {
     Opened { document: DocumentInfo },
     /// A document failed to open. `error` says why; the tab stays until you close it or retry.
     OpenFailed { document_id: String, error: PluginErrorInfo },
-    /// A document needs a password. `password_provided` is `false` when the open had none and
-    /// `true` when the one given was wrong.
+    /// A document needs a password. `passwordProvided` is `false` when the open had none and `true`
+    /// when the one given was wrong.
     Locked { document_id: String, password_provided: bool },
     /// A document was closed.
     Closed { document_id: String },
@@ -247,7 +247,7 @@ pub trait DocumentEventListener: Send + Sync {
 #[uniffi::export(with_foreign)]
 pub trait ViewerDelegate: Send + Sync {
     /// The viewer's state changed. `revision` grows with each change; compare it with
-    /// `state_revision()` to skip work you've already done.
+    /// `stateRevision()` to skip work you've already done.
     fn state_changed(&self, revision: u64);
     /// A failure no call can return, such as a native port your app implements failing.
     fn report(&self, error: ViewerError);

@@ -113,7 +113,7 @@ impl AnnotationThreadStatus {
     }
 }
 
-/// A thread member `delete_thread` couldn't delete.
+/// A thread member `deleteThread` couldn't delete.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct AnnotationThreadDeleteFailure {
     /// The annotation.
@@ -122,7 +122,7 @@ pub struct AnnotationThreadDeleteFailure {
     pub error: PluginErrorInfo,
 }
 
-/// What `delete_thread` did: everything went, or nothing did and `failed` says why.
+/// What `deleteThread` did: everything went, or nothing did and `failed` says why.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct AnnotationThreadDeleteResult {
     /// The annotations deleted.

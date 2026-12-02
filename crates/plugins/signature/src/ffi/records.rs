@@ -241,11 +241,11 @@ pub struct SignatureSeedValue {
     /// The `/SubFilter` values allowed, in order of preference. Empty when the seed value doesn't
     /// say.
     pub sub_filters: Vec<String>,
-    /// `true` when `sub_filters` is required.
+    /// `true` when `subFilters` is required.
     pub sub_filters_required: bool,
     /// The digest algorithms allowed. Empty when the seed value doesn't say.
     pub digest_methods: Vec<String>,
-    /// `true` when `digest_methods` is required.
+    /// `true` when `digestMethods` is required.
     pub digest_methods_required: bool,
     /// The reasons a signer may give. Empty when the seed value doesn't say.
     pub reasons: Vec<String>,
@@ -446,7 +446,7 @@ pub struct SignatureSnapshot {
     /// False when the cross-reference chain is broken: every byte fact is
     /// then indeterminate.
     pub chain_valid: bool,
-    /// The saved revisions, oldest first. Empty when `chain_valid` is `false`.
+    /// The saved revisions, oldest first. Empty when `chainValid` is `false`.
     pub revisions: Vec<SignatureRevision>,
     /// Every signature field, signed or not, in field order.
     pub signatures: Vec<SignatureInfo>,
@@ -479,7 +479,7 @@ impl SignatureSnapshot {
 /// completes or is aborted.
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
 pub struct SignaturePending {
-    /// The signing's identifier, as `complete_signature` takes it.
+    /// The signing's identifier, as `completeSignature` takes it.
     pub signing_id: String,
     /// The field being signed.
     pub field: FormFieldRef,
@@ -1594,7 +1594,7 @@ impl SignatureFinishResult {
 /// Phase one of an external signing: the digest to sign elsewhere.
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
 pub struct SignaturePrepared {
-    /// The signing's identifier, as `complete_signature` takes it.
+    /// The signing's identifier, as `completeSignature` takes it.
     pub signing_id: String,
     /// The digest to sign.
     pub digest: Vec<u8>,

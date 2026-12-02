@@ -470,7 +470,7 @@ impl LinkHandle {
         self.on(move |c| Ok(c.get_status(kernel_page(page)).as_str().to_string())).await
     }
 
-    /// What activating `target_json`, a `PageLinkTarget` in JSON, would do, without doing it. Fails
+    /// What activating `targetJson`, a `PageLinkTarget` in JSON, would do, without doing it. Fails
     /// with `invalid-input` when it isn't JSON.
     pub async fn resolve(&self, target_json: String) -> Result<LinkResolution, ViewerError> {
         self.on(move |c| Ok(c.resolve(&json_of(&target_json, "a link target")?).into())).await

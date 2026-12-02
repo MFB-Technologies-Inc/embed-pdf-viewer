@@ -5,7 +5,7 @@ use super::*;
 /// The i18n settings, shared by every document.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct I18nSettings {
-    /// The locale the viewer starts in. When absent, it starts in `fallback_locale`.
+    /// The locale the viewer starts in. When absent, it starts in `fallbackLocale`.
     pub locale: Option<String>,
     /// The locale tried when a key is missing from the current one.
     pub fallback_locale: String,
