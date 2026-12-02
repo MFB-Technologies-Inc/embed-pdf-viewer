@@ -27,19 +27,27 @@ use crate::{
 
 // ── measures ────────────────────────────────────────────────────────────────
 
+/// How a number format shows the fractional part of a value.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Enum)]
 #[serde(rename_all = "lowercase")]
 pub enum MeasureFraction {
+    /// Decimal places, up to `precision`. The default.
     Decimal,
+    /// A fraction whose denominator is `precision`, such as `3/8`.
     Fraction,
+    /// Rounded to a whole number.
     Round,
+    /// Truncated to a whole number.
     Truncate,
 }
 
+/// Where a number format puts its unit label.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Enum)]
 #[serde(rename_all = "lowercase")]
 pub enum MeasureLabelPosition {
+    /// After the number, such as `12 m`. The default.
     Suffix,
+    /// Before the number.
     Prefix,
 }
 
@@ -47,31 +55,43 @@ pub enum MeasureLabelPosition {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
 pub struct PdfNumberFormat {
+    /// The unit label shown with the value, such as `m` or `ft`.
     pub unit: String,
+    /// The factor that converts the previous format's units (or PDF user-space units, for the first
+    /// format) into this one. `None` when the document omits it: it never defaults to 1.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[uniffi(default = None)]
     pub conversion: Option<f64>,
+    /// How the fractional part shows. `None` is decimal.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[uniffi(default = None)]
     pub fraction: Option<MeasureFraction>,
+    /// For a decimal format, a power of ten: 100 shows two decimal places. For a fraction, the
+    /// denominator, such as 16. `None` when the document omits it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[uniffi(default = None)]
     pub precision: Option<f64>,
+    /// `true` keeps trailing zeros, or an unreduced fraction. `None` is `false`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[uniffi(default = None)]
     pub fixed: Option<bool>,
+    /// The thousands separator. `None` is a comma; an empty string turns grouping off.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[uniffi(default = None)]
     pub thousands: Option<String>,
+    /// The decimal separator. `None` or an empty string is a dot.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[uniffi(default = None)]
     pub decimal: Option<String>,
+    /// The spacing right before the unit label. `None` when the document omits it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[uniffi(default = None)]
     pub prefix_spacing: Option<String>,
+    /// The spacing right after the unit label. `None` when the document omits it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[uniffi(default = None)]
     pub suffix_spacing: Option<String>,
+    /// Where the unit label goes. `None` is after the number.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[uniffi(default = None)]
     pub label_position: Option<MeasureLabelPosition>,
@@ -80,7 +100,9 @@ pub struct PdfNumberFormat {
 /// A point of a measure's `origin`, as the engine writes it.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, uniffi::Record)]
 pub struct MeasureOrigin {
+    /// The horizontal coordinate.
     pub x: f64,
+    /// The vertical coordinate.
     pub y: f64,
 }
 
@@ -89,31 +111,46 @@ pub struct MeasureOrigin {
 /// format lists.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, uniffi::Record)]
 pub struct PdfMeasurement {
+    /// `rectilinear` for a scale EmbedPDF can read; any other value is a foreign scale.
     pub subtype: String,
+    /// The scale as text, such as `1 in = 4 ft`. `None` when the document has none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[uniffi(default = None)]
     pub ratio: Option<String>,
+    /// Converts PDF user-space units along the x axis into the scale's base unit. `None` on a
+    /// foreign scale.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[uniffi(default = None)]
     pub x: Option<Vec<PdfNumberFormat>>,
+    /// Converts PDF user-space units along the y axis, for a scale whose axes differ. Needs `cyx`.
+    /// `None` when the axes share `x`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[uniffi(default = None)]
     pub y: Option<Vec<PdfNumberFormat>>,
+    /// How a distance is shown: a chain of number formats starting from the unit of the first `x`
+    /// format. `None` on a foreign scale.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[uniffi(default = None)]
     pub distance: Option<Vec<PdfNumberFormat>>,
+    /// How an area is shown: a chain of number formats starting from the square of the first `x`
+    /// format's unit. `None` on a foreign scale.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[uniffi(default = None)]
     pub area: Option<Vec<PdfNumberFormat>>,
+    /// How an angle is shown. `None` when the document has none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[uniffi(default = None)]
     pub angle: Option<Vec<PdfNumberFormat>>,
+    /// How a slope is shown. `None` when the document has none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[uniffi(default = None)]
     pub slope: Option<Vec<PdfNumberFormat>>,
+    /// The origin of the scale's coordinate system. `None` when the document has none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[uniffi(default = None)]
     pub origin: Option<MeasureOrigin>,
+    /// The factor from the first `y` format's units into the first `x` format's units. `None` when
+    /// there's no `y`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[uniffi(default = None)]
     pub cyx: Option<f64>,
@@ -144,11 +181,15 @@ fn measure_json(measure: &PdfMeasurement) -> Result<Value, Error> {
 #[allow(clippy::large_enum_variant)]
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
 pub enum MeasurementDefaultScale {
+    /// Real size (1:1), shown in metres.
     Metric,
+    /// Real size (1:1), shown in feet.
     Imperial,
+    /// A scale you give in full.
     Measure { measure: PdfMeasurement },
 }
 
+/// How the measurement plugin starts. You pass it when you register the plugin.
 #[derive(Clone, Debug, Default, PartialEq, uniffi::Record)]
 pub struct MeasurementConfig {
     /// `None` is metric.
@@ -184,10 +225,14 @@ impl TryFrom<MeasurementConfig> for crate::MeasurementConfig {
 
 // ── targets, scales, readouts ───────────────────────────────────────────────
 
+/// The pages a scale change writes to.
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
 pub enum MeasurementPageTarget {
+    /// One page.
     Page { page: PageRef },
+    /// Several pages.
     Pages { pages: Vec<PageRef> },
+    /// Every page of the document.
     All,
 }
 
@@ -245,6 +290,7 @@ impl From<MeasurementScaleChangeOptions> for ScaleChangeOptions {
     }
 }
 
+/// Where a page's scale comes from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
 pub enum MeasurementScaleSource {
     /// EmbedPDF's own viewport.
@@ -258,7 +304,9 @@ pub enum MeasurementScaleSource {
 /// An engine error as the plugin keeps it (`SerializedEngineError`).
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
 pub struct MeasurementErrorInfo {
+    /// The error code, such as `permission-denied` or `not-found`.
     pub code: String,
+    /// A message for logs, not for display.
     pub detail: String,
 }
 
@@ -276,13 +324,16 @@ fn decode_error(value: &Value) -> Result<MeasurementErrorInfo, Error> {
 /// A page's resolved scale.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct MeasurementPageScale {
+    /// The scale in force. `None` when the page has no usable scale.
     pub measure: Option<PdfMeasurement>,
+    /// Where the scale comes from.
     pub source: MeasurementScaleSource,
     /// The page's viewports are known: always, for a page of an open
     /// document (its layout carries them).
     pub ready: bool,
     /// The engine can persist a scale into the document.
     pub persistent: bool,
+    /// Why the page's scale couldn't be read. `None` when it was.
     pub error: Option<MeasurementErrorInfo>,
 }
 
@@ -304,37 +355,58 @@ impl TryFrom<&crate::PageScale> for MeasurementPageScale {
     }
 }
 
+/// What a readout measures.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
 pub enum MeasurementReadoutKind {
+    /// The length of a line.
     Distance,
+    /// The length of a polyline.
     Perimeter,
+    /// The area of a polygon.
     Area,
 }
 
 /// A value in the scale's first format unit, and its label.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct MeasurementReadout {
+    /// What the value measures.
     pub kind: MeasurementReadoutKind,
+    /// The value formatted by the scale, ready to show, such as `12.5 m`.
     pub label: String,
+    /// The value in the unit of the scale's first distance or area format.
     pub value: f64,
+    /// For an area, the polygon's perimeter, formatted. `None` for a distance, or when the scale
+    /// has no usable distance format.
     pub perimeter: Option<String>,
 }
 
+/// Why there's no readout.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
 pub enum MeasurementUnavailable {
+    /// It isn't a measurement annotation, or it isn't there.
     NotDimension,
+    /// The annotation has no scale.
     NoMeasure,
+    /// The annotation's scale isn't `rectilinear`, so EmbedPDF can't read it.
     ForeignMeasure,
+    /// The scale has no usable conversion factor.
     NoScale,
+    /// The scale has no distance format.
     NoDistanceFormat,
+    /// The scale has no area format.
     NoAreaFormat,
+    /// A number format of the scale is malformed.
     InvalidFormat,
+    /// The points don't make a measurable shape: too few, not finite, or an area whose edges cross.
     InvalidGeometry,
 }
 
+/// A measurement's value, or why there is none.
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
 pub enum MeasurementReading {
+    /// The measured value.
     Value { readout: MeasurementReadout },
+    /// No value, and why.
     Unavailable { reason: MeasurementUnavailable },
 }
 
@@ -377,8 +449,11 @@ fn decode_reading(value: &Value) -> Result<MeasurementReading, Error> {
 /// space.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct MeasurementCalibrationRequest {
+    /// The page the points are on.
     pub page: PageRef,
+    /// The first point.
     pub from: Point,
+    /// The second point.
     pub to: Point,
     /// The captured length in PDF user space.
     pub user_space_length: f64,
@@ -398,13 +473,19 @@ impl From<crate::CalibrationRequest> for MeasurementCalibrationRequest {
 /// Two page points and the real length between them, `value` in `unit`.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct MeasurementCalibrateInput {
+    /// The page the points are on.
     pub page: PageRef,
+    /// The first point.
     pub from: Point,
+    /// The second point.
     pub to: Point,
+    /// The real length between the points, in `unit`.
     pub value: f64,
+    /// The length unit, such as `m` or `ft`.
     pub unit: String,
 }
 
+/// Options for a calibration.
 #[derive(Clone, Debug, Default, PartialEq, uniffi::Record)]
 pub struct MeasurementCalibrateOptions {
     /// Re-measure the pages' measurement annotations. `None` is true.
@@ -415,16 +496,23 @@ pub struct MeasurementCalibrateOptions {
     pub apply_to: Option<MeasurementPageTarget>,
 }
 
+/// The kind of measurement annotation to create.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
 pub enum MeasurementKind {
+    /// A line between two points.
     Distance,
+    /// A polyline's length.
     Perimeter,
+    /// A polygon's area.
     Area,
 }
 
+/// A measurement annotation to create.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct CreateMeasurementInput {
+    /// What it measures.
     pub kind: MeasurementKind,
+    /// The page to create it on.
     pub page: PageRef,
     /// Page-space points: two for a distance, the vertices otherwise.
     pub points: Vec<Point>,
@@ -435,50 +523,69 @@ pub struct CreateMeasurementInput {
 
 // ── reports ─────────────────────────────────────────────────────────────────
 
+/// Why a scale change didn't re-measure an annotation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
 pub enum ScaleSkipReason {
+    /// You may not change the annotation.
     NoAuthority,
+    /// The annotation is locked.
     Locked,
+    /// The annotation has its own foreign scale.
     ForeignMeasure,
+    /// The new scale gives the annotation no readout.
     Unavailable,
 }
 
+/// A measurement annotation a scale change left alone.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct ScaleSkippedAnnotation {
     /// The `AnnotationRef` record.
     pub annotation_json: String,
+    /// Why it was left alone.
     pub reason: ScaleSkipReason,
 }
 
+/// A measurement annotation a scale change failed to re-measure.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct ScaleFailedAnnotation {
     /// The `AnnotationRef` record.
     pub annotation_json: String,
+    /// Why it failed.
     pub error: MeasurementErrorInfo,
 }
 
 /// One page's re-measurement after a scale change.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct ScaleRecalibration {
+    /// The page.
     pub page: PageRef,
+    /// The scale written. `None` when it was cleared.
     pub scale: Option<PdfMeasurement>,
+    /// Set when nothing was re-measured because the page's annotations weren't loaded.
     pub error: Option<MeasurementErrorInfo>,
     /// The `AnnotationRef` records re-measured.
     pub updated_json: Vec<String>,
+    /// The annotations left alone.
     pub skipped: Vec<ScaleSkippedAnnotation>,
+    /// The annotations whose update failed.
     pub failed: Vec<ScaleFailedAnnotation>,
 }
 
 // UniFFI carries the variants by value; a `Box` does not cross.
+/// What a scale change did to one page.
 #[allow(clippy::large_enum_variant)]
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
 pub enum ScaleChangeReport {
+    /// The scale was written; this is how the page's annotations were re-measured.
     Recalibrated {
+        /// The page's re-measurement.
         report: ScaleRecalibration,
     },
     /// The page's viewport write failed; nothing on it was re-measured.
     ScaleFailed {
+        /// The page.
         page: PageRef,
+        /// Why the write failed.
         error: MeasurementErrorInfo,
     },
 }
@@ -545,17 +652,25 @@ fn reports(list: Rc<Vec<crate::ScaleChangeReport>>) -> Result<Vec<ScaleChangeRep
 // ── events ──────────────────────────────────────────────────────────────────
 
 // UniFFI carries the variants by value; a `Box` does not cross.
+/// Something the measurement plugin did.
 #[allow(clippy::large_enum_variant)]
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
 pub enum MeasurementEvent {
+    /// `page`'s scale changed. `report` is what happened to its annotations.
     ScaleChanged { page: PageRef, report: ScaleChangeReport },
+    /// The calibrate tool captured two points. Ask for the real length, then call `calibrate`.
     CalibrationRequested { request: MeasurementCalibrationRequest },
+    /// A calibration wrote a scale to `page`.
     CalibrationCompleted { page: PageRef },
+    /// The pending calibration request was dropped.
     CalibrationDismissed,
 }
 
+/// Receives the measurement plugin's events for one document. Called on the viewer's thread: return
+/// quickly.
 #[uniffi::export(with_foreign)]
 pub trait MeasurementEventListener: Send + Sync {
+    /// An event happened.
     fn on_event(&self, event: MeasurementEvent);
     /// The document closed: no event follows. Called once, and at once for a
     /// subscription made after the close.
@@ -578,6 +693,8 @@ fn open(cap: &MeasurementCapability) -> Result<&MeasurementCapability, Error> {
     Ok(cap)
 }
 
+/// The measurement plugin for one open document: page scales, calibration and measurement
+/// annotations. Calls fail with `instance-closed` once the document is closed.
 #[derive(uniffi::Object)]
 pub struct MeasurementHandle {
     cap: KernelBound<MeasurementCapability>,
@@ -608,6 +725,7 @@ impl MeasurementHandle {
             .await
     }
 
+    /// `true` while a scale change is in flight.
     pub async fn is_busy(&self) -> Result<bool, ViewerError> {
         self.cap.call(|c| Ok(open(c)?.is_busy())).await
     }
@@ -621,14 +739,17 @@ impl MeasurementHandle {
             .await
     }
 
+    /// The presets the scale picker offers.
     pub async fn presets(&self) -> Result<Vec<ScalePreset>, ViewerError> {
         self.cap.call(|c| open(c)?.list_presets()).await
     }
 
+    /// The length units `set_unit` takes.
     pub async fn units(&self) -> Result<Vec<String>, ViewerError> {
         self.cap.call(|c| Ok(open(c)?.list_units().into_iter().map(String::from).collect())).await
     }
 
+    /// The area units `set_area_unit` takes: each length unit squared, then `ha` and `acre`.
     pub async fn area_units(&self) -> Result<Vec<String>, ViewerError> {
         self.cap.call(|c| Ok(open(c)?.list_area_units())).await
     }
@@ -667,6 +788,7 @@ impl MeasurementHandle {
             .await
     }
 
+    /// A polygon's area in the page's scale, with no annotation. `vertices` are in page space.
     pub async fn measure_area(
         &self,
         page: PageRef,
@@ -680,6 +802,8 @@ impl MeasurementHandle {
             .await
     }
 
+    /// The pending calibration request: two captured points awaiting a length. `None` when there
+    /// isn't one.
     pub async fn calibration_request(
         &self,
     ) -> Result<Option<MeasurementCalibrationRequest>, ViewerError> {
@@ -736,6 +860,8 @@ impl MeasurementHandle {
             .await?
     }
 
+    /// Show distances on `pages` in `unit`. Fails when a page's scale has a base unit EmbedPDF
+    /// doesn't know: calibrate it first.
     pub async fn set_unit(
         &self,
         pages: MeasurementPageTarget,
@@ -752,6 +878,8 @@ impl MeasurementHandle {
             .await?
     }
 
+    /// Show areas on `pages` in `unit`. Fails when a page's scale has a base unit EmbedPDF doesn't
+    /// know: calibrate it first.
     pub async fn set_area_unit(
         &self,
         pages: MeasurementPageTarget,
@@ -768,6 +896,8 @@ impl MeasurementHandle {
             .await?
     }
 
+    /// Show distances and areas on `pages` to `precision`: a power of ten from 1 to 1e9, so 100
+    /// shows two decimal places.
     pub async fn set_precision(
         &self,
         pages: MeasurementPageTarget,
@@ -824,6 +954,7 @@ impl MeasurementHandle {
         self.cap.call(|c| open(c)?.start_calibration()).await
     }
 
+    /// Drop the pending calibration request. Raises `CalibrationDismissed` when there was one.
     pub async fn dismiss_calibration(&self) -> Result<(), ViewerError> {
         self.cap
             .call(|c| {
@@ -861,6 +992,7 @@ impl MeasurementHandle {
             .await
     }
 
+    /// Whether this caller may write a page scale and calibrate.
     pub async fn can_calibrate(&self) -> Result<bool, ViewerError> {
         self.cap.call(|c| Ok(open(c)?.can_calibrate())).await
     }

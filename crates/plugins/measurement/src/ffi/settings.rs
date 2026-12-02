@@ -2,9 +2,12 @@
 
 use super::*;
 
+/// The measurement plugin's current settings.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct MeasurementSettings {
+    /// The scale of a page with no viewport.
     pub default_scale: MeasurementDefaultScale,
+    /// The presets the scale picker offers.
     pub presets: Vec<ScalePreset>,
 }
 #[uniffi::export]

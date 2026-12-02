@@ -78,13 +78,20 @@ impl PageTarget {
     }
 }
 
+/// A named scale the scale picker offers. `paper` on the page stands for `real` in the world, both
+/// in `unit`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct ScalePreset {
+    /// The preset's identifier, as `set_preset` takes it.
     pub id: String,
+    /// The label to show, such as `1:100` or `1/4 in = 1 ft`.
     pub label: String,
+    /// The paper side of the ratio.
     pub paper: f64,
+    /// The real-world side of the ratio.
     pub real: f64,
+    /// The length unit the scale displays, such as `m` or `ft`.
     pub unit: String,
 }
 
