@@ -36,6 +36,7 @@ public typealias SelectionCommittedEvent = uniffi.epdf_plugin_selection.Selectio
  *
  * Indices are PDFium character indices, the space search hits use, not
  * offsets into a Kotlin `String`.
+ * @sample com.embedpdf.samples.selectAndCopy
  */
 public class SelectionCapability internal constructor(
     private val handle: SelectionHandle,

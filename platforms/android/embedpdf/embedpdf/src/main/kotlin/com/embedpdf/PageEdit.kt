@@ -24,6 +24,7 @@ public typealias PageEditInsertion = uniffi.epdf_plugin_page_edit.PageEditInsert
  * cancellation rather than the layout, so it reads the pages again to learn
  * where they ended up. After its document closes, every call throws
  * `instance-closed`.
+ * @sample com.embedpdf.samples.editPages
  */
 public class PageEditCapability internal constructor(
     private val handle: PageEditHandle,

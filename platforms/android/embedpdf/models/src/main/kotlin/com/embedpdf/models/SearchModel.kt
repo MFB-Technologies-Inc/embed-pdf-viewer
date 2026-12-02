@@ -43,6 +43,7 @@ import kotlinx.coroutines.flow.asStateFlow
  *
  * The state lives on the main thread: every call switches to
  * `Dispatchers.Main.immediate` itself. Set [text] on the main thread.
+ * @sample com.embedpdf.samples.bindSearch
  */
 public class SearchModel(
     internal val search: SearchCapability,

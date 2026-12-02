@@ -85,6 +85,7 @@ public class StampPreview internal constructor(preview: StampAssetPreview) {
  * lands even when the caller is cancelled, and the caller then sees its
  * cancellation rather than the new id (see the README's Cancellation
  * section). Read [libraries] or [assets] again after a cancelled one.
+ * @sample com.embedpdf.samples.placeAStamp
  */
 public class StampCapability internal constructor(
     private val handle: StampHandle,
@@ -272,6 +273,7 @@ public suspend fun PdfViewer.stamps(): StampCapability = StampCapability(call { 
  * right after a write can leave the old library in place. [list] skips a file whose name this store would not have
  * given, so a stray file in the directory never fails a restore. Each call
  * throws [HostException] for a file it can't read, write or delete.
+ * @sample com.embedpdf.samples.keepStampLibraries
  */
 public class FileStampLibraryStore(public val directory: File) : StampLibraryStore {
     init {

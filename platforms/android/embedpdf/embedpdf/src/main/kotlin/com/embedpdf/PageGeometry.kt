@@ -21,6 +21,7 @@ import kotlin.math.floor
  * @property turn the clockwise turn of the page as shown. Pass it to
  *   [RenderPageOptions] so a render matches the page as shown.
  * @property pageSize the unrotated page size, as [PageInfo] reports it.
+ * @sample com.embedpdf.samples.hitOnScreen
  */
 public data class PageGeometry(public val turn: RenderRotation, public val pageSize: Size) {
     /**

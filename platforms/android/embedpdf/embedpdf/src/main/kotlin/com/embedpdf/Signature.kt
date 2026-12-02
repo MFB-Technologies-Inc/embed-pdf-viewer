@@ -183,6 +183,7 @@ public fun SignatureSignCompletion.fail(error: Throwable) {
  * lands even when the caller is cancelled, and the caller then sees its
  * cancellation rather than the result (see the README's Cancellation
  * section). Read [pending] and [signatures] again after a cancelled one.
+ * @sample com.embedpdf.samples.signAField
  */
 public class SignatureCapability internal constructor(
     private val handle: SignatureHandle,
@@ -407,6 +408,7 @@ public suspend fun PdfViewer.signatures(document: DocumentInfo): SignatureCapabi
  * The signer [SignatureCapability.sign] uses when a call names none, for
  * every document. Takes effect at the next signing. `null` clears it.
  * Ignored after the viewer shut down.
+ * @sample com.embedpdf.samples.useTheKeystore
  */
 public fun PdfViewer.setSigner(signer: SignatureSigner?) {
     if (isReleased) return
@@ -416,6 +418,7 @@ public fun PdfViewer.setSigner(signer: SignatureSigner?) {
 /**
  * The anchors validation trusts. `null` makes every verdict top out at
  * [SignatureSummary.VALID_UNTRUSTED]. Ignored after the viewer shut down.
+ * @sample com.embedpdf.samples.validateSignatures
  */
 public fun PdfViewer.setTrust(trust: SignatureTrust?) {
     if (isReleased) return

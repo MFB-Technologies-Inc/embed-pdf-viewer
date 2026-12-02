@@ -52,6 +52,7 @@ public typealias SearchActiveHitChangedEvent = uniffi.epdf_plugin_search.SearchA
  * [PdfViewer.search]; the viewer needs `ViewerConfig(search = SearchConfig())`.
  * It keeps the viewer alive. After its document closes, every call throws
  * `instance-closed`.
+ * @sample com.embedpdf.samples.searchAndStep
  */
 public class SearchCapability internal constructor(
     private val handle: SearchHandle,
@@ -92,6 +93,7 @@ public class SearchCapability internal constructor(
      *
      * A search that started replaces the session even when the caller is cancelled, and the caller
      * then sees its cancellation rather than the result (see the README's Cancellation section).
+     * @sample com.embedpdf.samples.searchWithATimeout
      */
     public suspend fun search(query: SearchQuery, start: PageRef? = null): SearchResult = measured("search") {
         viewer.callCancellable { token -> handle.search(query, start, token) }
@@ -159,6 +161,7 @@ public class SearchCapability internal constructor(
      * engine still denies them; [ContentInclusion.ALWAYS] throws
      * `permission-denied` without `doc.text.copy`. Cancelling the calling
      * coroutine cancels the scan.
+     * @sample com.embedpdf.samples.findEveryHit
      */
     public suspend fun findAll(
         query: SearchQuery,
@@ -169,6 +172,7 @@ public class SearchCapability internal constructor(
      * Session events. Completes when the document closes (at once if it
      * already has) or the viewer is destroyed. Each collection is a new
      * subscription.
+     * @sample com.embedpdf.samples.followSearchProgress
      */
     public fun observeEvents(): Flow<SearchEvent> = viewer.registry.stream { channel ->
         handle.subscribe(
@@ -188,6 +192,7 @@ public class SearchCapability internal constructor(
 /**
  * The search capability for [document]. Throws `unsupported` when the viewer
  * was built without the search plugin, whatever the document's state.
+ * @sample com.embedpdf.samples.searchIfInstalled
  */
 public suspend fun PdfViewer.search(document: DocumentInfo): SearchCapability =
     SearchCapability(call { host.search(document.id) }, this)

@@ -34,6 +34,7 @@ import java.util.concurrent.Executors
  * (`KeyPermanentlyInvalidated`); neither crashes.
  *
  * Both constructors throw `invalid-input` for an empty certificate chain.
+ * @sample com.embedpdf.samples.useTheKeystore
  */
 public class AndroidKeyStoreSigner internal constructor(
     private val key: PrivateKey,

@@ -90,6 +90,7 @@ public typealias AnnotationFilePicker = uniffi.epdf_plugin_annotation.Annotation
  * Field bags (create fields, patches, tool defaults, selection values) cross
  * as the engine's JSON objects. Each JSON entry point stays when a typed one
  * joins it, as the way to set what the typed form doesn't cover.
+ * @sample com.embedpdf.samples.highlightAWord
  */
 public class AnnotationCapability internal constructor(
     private val handle: AnnotationHandle,
@@ -315,6 +316,7 @@ public class AnnotationCapability internal constructor(
      *
      * A change that started lands even when the caller is cancelled, as with
      * the JSON form.
+     * @sample com.embedpdf.samples.editAHighlight
      */
     public suspend fun update(ref: AnnotationRef, patch: AnnotationPatch) {
         update(ref, patch.json())
@@ -366,6 +368,7 @@ public class AnnotationCapability internal constructor(
      * or [AnnotationEventUpdated] event's [AnnotationChangedEvent.annotationInfo]
      * is its annotation as an [AnnotationInfo]. Each collection is a new
      * subscription.
+     * @sample com.embedpdf.samples.followAnnotationChanges
      */
     public fun observeEvents(): Flow<AnnotationEvent> = viewer.registry.stream { channel ->
         handle.subscribe(
@@ -688,6 +691,7 @@ public class AnnotationDraftsCapability internal constructor(
      *
      * Marks that started land even when the caller is cancelled (see the
      * README's Cancellation section).
+     * @sample com.embedpdf.samples.highlightTheSelection
      */
     public suspend fun createFromSelection(tool: ToolId, clear: Boolean = true): List<AnnotationRef> =
         viewer.callCancellable { token -> handle.createFromSelection(tool.value, clear, token) }

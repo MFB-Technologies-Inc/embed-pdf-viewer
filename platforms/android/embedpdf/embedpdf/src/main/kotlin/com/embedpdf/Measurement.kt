@@ -59,6 +59,7 @@ public typealias MeasurementEventCalibrationDismissed = uniffi.epdf_plugin_measu
  * when the caller is cancelled, and the caller then sees its cancellation
  * rather than the reports (see the README's Cancellation section). Read
  * [pageScale] again after a cancelled one.
+ * @sample com.embedpdf.samples.measureADistance
  */
 public class MeasurementCapability internal constructor(
     private val handle: MeasurementHandle,

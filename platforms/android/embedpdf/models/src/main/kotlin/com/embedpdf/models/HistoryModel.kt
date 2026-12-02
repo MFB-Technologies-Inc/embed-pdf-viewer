@@ -39,6 +39,7 @@ import kotlin.coroutines.cancellation.CancellationException
  *
  * The state lives on the main thread: every call switches to
  * `Dispatchers.Main.immediate` itself.
+ * @sample com.embedpdf.samples.bindUndo
  */
 public class HistoryModel(
     private val viewer: PdfViewer,

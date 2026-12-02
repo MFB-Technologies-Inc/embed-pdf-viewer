@@ -40,6 +40,7 @@ public typealias RedactionEventPendingChanged = uniffi.epdf_plugin_redaction.Red
  * caller is cancelled, and the caller then sees its cancellation rather than
  * the result (see the README's Cancellation section). Read [pending] again
  * after a cancelled one.
+ * @sample com.embedpdf.samples.redactAName
  */
 public class RedactionCapability internal constructor(
     private val handle: RedactionHandle,

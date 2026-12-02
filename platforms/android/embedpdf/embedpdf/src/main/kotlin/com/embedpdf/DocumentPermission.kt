@@ -8,6 +8,7 @@ package com.embedpdf
  * are the engine's document capabilities (`doc.*`) and `annotations:create`, a
  * plugin's own permission is `DocumentPermission("protected-display.view")`,
  * and a newer engine can add permissions without breaking a caller's `when`.
+ * @sample com.embedpdf.samples.checkPermissions
  */
 @JvmInline
 public value class DocumentPermission(public val value: String) {

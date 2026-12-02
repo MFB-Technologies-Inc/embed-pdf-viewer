@@ -27,6 +27,7 @@ import java.util.concurrent.atomic.AtomicReference
  *
  * @param configure runs on each connection before it connects: headers,
  *   cookies, authentication, timeouts.
+ * @sample com.embedpdf.samples.openFromUrl
  */
 public class HttpDocumentFetcher(
     private val configure: (URLConnection) -> Unit = {},

@@ -55,6 +55,7 @@ import kotlinx.coroutines.launch
  *
  * The buttons sit after the field, and under it at font scales of 1.5 and
  * up. The bar mirrors under a right-to-left layout.
+ * @sample com.embedpdf.samples.CustomReader
  */
 @Composable
 public fun SearchBar(

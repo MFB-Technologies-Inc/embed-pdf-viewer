@@ -13,6 +13,7 @@ import java.security.cert.X509Certificate
  * organisation's CA, say). Pass it to [PdfViewer.setTrust]. Without anchors a
  * good signature reads [SignatureSummary.VALID_UNTRUSTED]; the system's own
  * roots aren't consulted.
+ * @sample com.embedpdf.samples.validateSignatures
  */
 public class TrustAnchors(public val certificates: List<X509Certificate>) : SignatureTrust {
     override fun anchors(): List<ByteArray> = certificates.map { it.encoded }

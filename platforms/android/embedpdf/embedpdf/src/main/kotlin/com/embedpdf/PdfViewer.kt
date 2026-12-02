@@ -22,6 +22,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  *   throws fails that open and is reported on [observeReportedErrors]; it
  *   never reaches the kernel's thread.
  * @throws PdfException when the config is refused.
+ * @sample com.embedpdf.samples.searchADocument
  */
 public class PdfViewer(
     config: ViewerConfig,
@@ -95,12 +96,14 @@ public class PdfViewer(
      * before the call that might report one. Each collector keeps the newest
      * 16, cancellation affects this collector only, and the flow completes when
      * the viewer is destroyed.
+     * @sample com.embedpdf.samples.followReportedErrors
      */
     public fun observeReportedErrors(): Flow<PdfException> = errorHub.flow()
 
     /**
      * Opens, closes, locks and failures of documents, in order. Each collection
      * subscribes when it starts and completes when the viewer is destroyed.
+     * @sample com.embedpdf.samples.followDocumentEvents
      */
     public fun observeDocumentEvents(): Flow<DocumentEvent> = registry.stream { channel ->
         host.subscribeDocuments(
@@ -162,6 +165,7 @@ public class PdfViewer(
      * open base document") and leave a `FAILED` tab. A wrong [password] does
      * not fail it: the document opens `LOCKED`, and its `Locked` event says a
      * password was given.
+     * @sample com.embedpdf.samples.openBytes
      */
     public suspend fun open(
         bytes: ByteArray,
@@ -181,6 +185,7 @@ public class PdfViewer(
      * the discard check passed, but before the caller resumed, leaves the
      * document open while the caller sees its cancellation. HTTP failures
      * and non-PDF responses leave a failed tab that [retry] can reopen.
+     * @sample com.embedpdf.samples.openFromUrl
      */
     public suspend fun open(
         url: URL,
@@ -193,6 +198,7 @@ public class PdfViewer(
      * [open] with a URL, for an Android [Uri]. A `content:` Uri needs a
      * [ContentResolverDocumentFetcher] as the viewer's fetcher; the default
      * fetcher fails it.
+     * @sample com.embedpdf.samples.openContentUri
      */
     public suspend fun open(
         uri: Uri,
@@ -213,6 +219,7 @@ public class PdfViewer(
      * calling coroutine closes its loading tab, apart from the narrow window
      * the URL [open] describes. The engine validates the
      * artifact and base.
+     * @sample com.embedpdf.samples.saveAndRestoreLayer
      */
     public suspend fun open(
         base: ByteArray,
@@ -231,6 +238,7 @@ public class PdfViewer(
      * the returned ready identity: the engine may replace the pending tab id.
      * Close its loading tab to cancel; coroutine cancellation does not cancel a
      * retry.
+     * @sample com.embedpdf.samples.retryFailedOpens
      */
     public suspend fun retry(document: DocumentInfo): DocumentInfo = call { host.retryDocument(document.id) }
 
@@ -239,6 +247,7 @@ public class PdfViewer(
      * without one or with a wrong one). Throws `permission-denied` for a wrong
      * password, with the engine's own message ("incorrect document password");
      * the tab stays locked.
+     * @sample com.embedpdf.samples.openProtected
      */
     public suspend fun unlock(document: DocumentInfo, password: String) {
         call { host.unlockDocument(document.id, password) }
@@ -334,6 +343,7 @@ public class PdfViewer(
      *
      * A save that started runs to its end even when the caller is cancelled, and the caller then
      * sees its cancellation rather than the bytes (see the README's Cancellation section).
+     * @sample com.embedpdf.samples.saveToFile
      */
     public suspend fun save(document: DocumentInfo, mode: SaveMode = SaveMode.INCREMENTAL): ByteArray =
         measured("save") {
@@ -346,6 +356,7 @@ public class PdfViewer(
      *
      * A save that started runs to its end even when the caller is cancelled, and the caller then
      * sees its cancellation rather than the bytes (see the README's Cancellation section).
+     * @sample com.embedpdf.samples.saveAndRestoreLayer
      */
     public suspend fun saveLayer(document: DocumentInfo): ByteArray =
         callCancellable { token -> host.saveLayer(document.id, token) }

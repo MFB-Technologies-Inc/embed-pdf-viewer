@@ -21,6 +21,7 @@ public typealias HistoryEventSettingsChanged = uniffi.epdf_plugin_history.Histor
  * report confirmation or refusal. Get one with [PdfViewer.history]; the viewer
  * needs `ViewerConfig(history = true)`. After its document closes, every call
  * throws `instance-closed`.
+ * @sample com.embedpdf.samples.undoTheLastChange
  */
 public class HistoryCapability internal constructor(
     private val handle: HistoryHandle,

@@ -20,6 +20,7 @@ public typealias AttachmentEventResynced = uniffi.epdf_plugin_attachment.Attachm
  * plugin. Get one with [PdfViewer.attachments]; the viewer needs
  * `ViewerConfig(attachment = true)`. After its document closes, every call
  * throws `instance-closed`.
+ * @sample com.embedpdf.samples.workWithAttachments
  */
 public class AttachmentCapability internal constructor(
     private val handle: AttachmentHandle,

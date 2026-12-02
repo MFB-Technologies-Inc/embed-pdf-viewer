@@ -65,6 +65,7 @@ import java.net.URL
  *
  * The state lives on the main thread: every call switches to
  * `Dispatchers.Main.immediate` itself.
+ * @sample com.embedpdf.samples.formsReaderModel
  */
 public class PdfReaderModel(
     /** The features the model was made with: every feature but [Feature.FORMS] by default. */
@@ -132,6 +133,7 @@ public class PdfReaderModel(
      * document: the next open, and [close], replace it. Its models stop
      * working when the document closes, so read the session from [phase]
      * each time instead of keeping one.
+     * @sample com.embedpdf.samples.goToLastPage
      */
     public class Session internal constructor(
         public val viewer: PdfViewer,

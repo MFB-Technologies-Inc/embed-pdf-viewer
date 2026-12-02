@@ -96,6 +96,7 @@ import kotlinx.coroutines.launch
  * TalkBack reads the reader as "Document pages" and each visible page as
  * "Page N of M", and scrolls the reader with its scroll actions, which the
  * reader reports through its scroll ranges in pixels.
+ * @sample com.embedpdf.samples.CustomReader
  */
 @Composable
 public fun StageReader(

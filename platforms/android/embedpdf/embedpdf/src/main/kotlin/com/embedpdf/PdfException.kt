@@ -30,6 +30,7 @@ import kotlin.coroutines.cancellation.CancellationException
  * Two exceptions are equal when their name, code and detail are.
  *
  * @property detail the engine's message; also [message].
+ * @sample com.embedpdf.samples.findWithErrors
  */
 public class PdfException(
     public val code: Code,

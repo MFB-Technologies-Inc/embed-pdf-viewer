@@ -185,6 +185,7 @@ public class RenderCapability internal constructor(
      * `invalid-input` for a size that is not a positive number and `not-found`
      * for a page not in this document. Cancelling the calling coroutine
      * cancels the render.
+     * @sample com.embedpdf.samples.showFirstPage
      */
     public suspend fun renderPage(page: PageRef, options: RenderPageOptions = RenderPageOptions()): RenderedPage =
         measured("renderPage") {

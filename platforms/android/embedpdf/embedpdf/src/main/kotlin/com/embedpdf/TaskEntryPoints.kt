@@ -58,6 +58,7 @@ public class PageZoom internal constructor(
  * [PdfViewer.interaction] needs and throws what it throws. For everything
  * else (registering tools and handlers, cursors, pointer samples, settings)
  * use [interaction].
+ * @sample com.embedpdf.samples.switchToInk
  */
 public class ToolSwitcher internal constructor(
     /** The capability every member forwards to. */

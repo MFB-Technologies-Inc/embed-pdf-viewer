@@ -15,6 +15,7 @@ import java.util.concurrent.atomic.AtomicReference
  * A source the resolver can't open fails `not-found`. Reading runs on a
  * background thread; cancelling closes the stream, and the open fails
  * `operation-cancelled`.
+ * @sample com.embedpdf.samples.openContentUri
  */
 public class ContentResolverDocumentFetcher(
     private val resolver: ContentResolver,

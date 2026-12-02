@@ -23,6 +23,7 @@ public typealias MetadataEventCustomResynced = uniffi.epdf_plugin_metadata.Metad
  * [PdfViewer.metadata]; the viewer needs `ViewerConfig(metadata = true)`. It
  * keeps the viewer alive. After its document closes, every call throws
  * `instance-closed`.
+ * @sample com.embedpdf.samples.editMetadata
  */
 public class MetadataCapability internal constructor(
     private val handle: MetadataHandle,

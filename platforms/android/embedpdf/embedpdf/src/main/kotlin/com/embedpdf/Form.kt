@@ -183,6 +183,7 @@ public typealias FormWidgetEvent = uniffi.epdf_plugin_form.FormWidgetEvent
  * lands even when the caller is cancelled, and the caller then sees its
  * cancellation rather than the result (see the README's Cancellation
  * section).
+ * @sample com.embedpdf.samples.fillAForm
  */
 public class FormCapability internal constructor(
     private val handle: FormHandle,
@@ -304,6 +305,7 @@ public class FormCapability internal constructor(
     /**
      * What [validate] finds, and every value of yours one of its field's own rules refuses: the
      * format, validate and keystroke scripts run in a script realm of their own.
+     * @sample com.embedpdf.samples.checkAndExportValues
      */
     public suspend fun validateValues(): FormValuesValidation =
         viewer.callCancellable { token -> handle.validateValues(token) }

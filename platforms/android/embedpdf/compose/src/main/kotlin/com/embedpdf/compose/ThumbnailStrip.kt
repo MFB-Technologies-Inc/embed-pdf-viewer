@@ -59,6 +59,7 @@ import com.embedpdf.models.ThumbnailModel
  *
  * Give the strip the same [pages] the model was made from, and a new model
  * when the page list changes.
+ * @sample com.embedpdf.samples.CustomReader
  */
 @Composable
 public fun ThumbnailStrip(

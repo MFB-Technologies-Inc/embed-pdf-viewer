@@ -30,6 +30,7 @@ import uniffi.epdf_viewer_host.StandardCommandList
  * method here and no change for a caller. `ViewerConfig(...)` with named
  * arguments keeps working. `ViewerConfigBuilderTest` fails when the two drift
  * apart.
+ * @sample com.embedpdf.samples.readerConfig
  */
 public class ViewerConfigBuilder(
     /** The config to start from, to change a few of its fields; `ViewerConfig()` leaves every plugin out. */
@@ -118,6 +119,7 @@ public class ViewerConfigBuilder(
  * A [ViewerConfig] described by builder calls chained in [block]:
  * `viewerConfig { interaction().selection() }`. Each call returns a new
  * builder, so the block's result is what is built.
+ * @sample com.embedpdf.samples.readerConfigInABlock
  */
 public fun viewerConfig(block: ViewerConfigBuilder.() -> ViewerConfigBuilder): ViewerConfig =
     ViewerConfigBuilder().block().build()
