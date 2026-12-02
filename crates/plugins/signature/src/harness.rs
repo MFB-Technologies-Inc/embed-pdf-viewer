@@ -24,6 +24,7 @@ use std::sync::LazyLock;
 use epdf_kernel::bytes::Bytes;
 use epdf_kernel::js::to_value;
 use epdf_kernel::rt::Promise;
+use epdf_kernel::signal::AbortSignal;
 use epdf_kernel::{
     AnyPlugin, AnyToken, Error, Token, Unsubscribe, define, is_undefined, undefined,
 };
@@ -407,8 +408,17 @@ fn sign_input(value: &Value, h: &Harness) -> Result<SignFieldInput, Error> {
     })
 }
 
-fn finish_options(value: Option<&Value>, h: &Harness) -> Result<SignatureFinishOptions, Error> {
-    let Some(value) = value else { return Ok(SignatureFinishOptions::default()) };
+/// `finish(options)`'s options. The proxy takes a caller's `signal` out of
+/// the arguments and aborts the returned promise instead, so the options
+/// carry a signal of the harness's own, which that abort fires.
+fn finish_options(
+    value: Option<&Value>,
+    signal: AbortSignal,
+    h: &Harness,
+) -> Result<SignatureFinishOptions, Error> {
+    let Some(value) = value else {
+        return Ok(SignatureFinishOptions { signal: Some(signal), ..Default::default() });
+    };
     let lock = match value.get("lock") {
         None => None,
         Some(lock) if is_undefined(lock) => None,
@@ -422,7 +432,7 @@ fn finish_options(value: Option<&Value>, h: &Harness) -> Result<SignatureFinishO
         signer: defined(value.get("signer")),
         certify: defined(value.get("certify")),
         lock,
-        signal: None,
+        signal: Some(signal),
     })
 }
 
@@ -574,7 +584,13 @@ fn call_signature(
             };
             value_promise(cap.place_mark(mark, target, none()), PlaceMarkResult::to_json)
         }
-        "finish" => Outcome::Promise(cap.finish(finish_options(arg(0), h)?)),
+        "finish" => {
+            let signal = AbortSignal::new();
+            let options = finish_options(arg(0), signal.clone(), h)?;
+            Outcome::Promise(
+                cap.finish(options).with_abort(move |reason| signal.abort(Error::abort(reason))),
+            )
+        }
         "canFinish" => Outcome::Returned(json!(cap.can_finish())),
         "canSign" => Outcome::Returned(json!(cap.can_sign(&field()))),
         "canFill" => Outcome::Returned(json!(cap.can_fill(&field()))),
