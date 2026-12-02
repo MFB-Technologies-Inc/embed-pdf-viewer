@@ -58,12 +58,15 @@ pub enum RenderPixelFormat {
 /// A page raster the caller owns: the bytes outlive the viewer.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct RenderedImage {
+    /// The image's width in pixels.
     pub width: u32,
+    /// The image's height in pixels.
     pub height: u32,
     /// Bytes per row. At least `width * 4`; address rows by it.
     pub stride: u32,
     /// Device pixels per PDF point across the rendered region's rotated width.
     pub scale: f64,
+    /// How `pixels` are laid out.
     pub format: RenderPixelFormat,
     /// `stride * height` bytes.
     pub pixels: Vec<u8>,
@@ -96,11 +99,16 @@ pub struct RenderPageOptions {
     pub include_form_fields: Option<bool>,
 }
 
+/// A page rotation in quarter turns.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
 pub enum RenderRotation {
+    /// Upright: 0°.
     None,
+    /// Turned 90° clockwise.
     Clockwise90,
+    /// Turned 180°.
     Clockwise180,
+    /// Turned 270° clockwise (90° counterclockwise).
     Clockwise270,
 }
 
@@ -125,7 +133,10 @@ fn layers(
 /// The base plane's render points: the exact demand, or a ladder of widths.
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
 pub enum RenderQuantize {
+    /// Render at exactly the width a view asks for.
     Exact,
+    /// Render only at these widths in device pixels, rounding a demand up to the next one, so
+    /// renders can be reused.
     Ladder { widths: Vec<f64> },
 }
 
@@ -147,6 +158,7 @@ pub struct RenderFullPageOptions {
 /// `render_page` renders at exactly the size asked for.
 #[derive(Clone, Debug, Default, PartialEq, uniffi::Record)]
 pub struct RenderConfig {
+    /// The whole-page picture's pixel budget and render widths. `None` uses the defaults.
     #[uniffi(default = None)]
     pub full_page: Option<RenderFullPageOptions>,
     /// Log tile scheduling to stderr.
@@ -173,21 +185,27 @@ impl From<RenderConfig> for crate::RenderConfig {
 /// One page of a batch.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct RenderBatchEntry {
+    /// The page.
     pub page: PageRef,
+    /// Its rendered image.
     pub image: RenderedImage,
 }
 
 /// One page a batch could not render.
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
 pub struct RenderBatchFailure {
+    /// The page.
     pub page: PageRef,
+    /// Why it failed.
     pub error: PluginErrorInfo,
 }
 
 /// A batch, best effort per page, each list in input order.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct RenderBatch {
+    /// The pages that rendered, in input order.
     pub applied: Vec<RenderBatchEntry>,
+    /// The pages that failed, in input order.
     pub failed: Vec<RenderBatchFailure>,
 }
 
@@ -196,8 +214,11 @@ pub struct RenderBatch {
 /// `Fields` (only pictures that draw form fields).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
 pub enum RenderInvalidateScope {
+    /// The page itself changed: every picture of it is stale.
     Content,
+    /// Only pictures that draw annotations are stale.
     Annotations,
+    /// Only pictures that draw form fields are stale.
     Fields,
 }
 
@@ -227,13 +248,19 @@ impl From<RenderInvalidateScope> for InvalidateScope {
 /// failing (not an abort, not a close); `key` is its raster-store key.
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
 pub enum RenderEvent {
+    /// Pictures of `pages` are stale, for the reason `scope` gives: render them again.
     Invalidated { pages: Vec<PageRef>, scope: RenderInvalidateScope },
+    /// A picture of `page` finished rendering. `key` names it in the render cache.
     Completed { page: PageRef, key: String },
+    /// A picture of `page` failed to render. `key` names it in the render cache.
     Failed { page: PageRef, key: String, error: PluginErrorInfo },
 }
 
+/// Receives the render plugin's events for one document. Called on the viewer's thread: return
+/// quickly.
 #[uniffi::export(with_foreign)]
 pub trait RenderEventListener: Send + Sync {
+    /// One event happened.
     fn on_event(&self, event: RenderEvent);
     /// The document closed: no event follows. Called once, and at once for a
     /// subscription made after the close.
@@ -245,18 +272,29 @@ pub trait RenderEventListener: Send + Sync {
 /// The deployment's render policy: render at any size, or snap to ladders.
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
 pub enum RenderPolicy {
+    /// Renders at any size.
     Continuous,
+    /// Renders only at the sizes `lattice` lists, so the server can share them.
     Lattice { lattice: RenderLatticePolicy },
 }
 
+/// The render sizes a server deployment shares between viewers.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct RenderLatticePolicy {
+    /// The widths in device pixels a whole-page render snaps to.
     pub full_page_widths: Vec<f64>,
+    /// The tile edge lengths in device pixels tiles use.
     pub tile_sizes: Vec<f64>,
+    /// The tile levels, in device pixels per point.
     pub tile_scales: Vec<f64>,
+    /// The scales annotation appearances render at.
     pub appearance_scales: Vec<f64>,
+    /// The most pixels one render may produce. `None` when the deployment sets no limit.
     pub max_render_pixels: Option<f64>,
+    /// The background renders are drawn on, such as `white`. `None` when the deployment doesn't
+    /// say.
     pub background: Option<String>,
+    /// Whether the server refuses renders off these sizes. `None` when it doesn't say.
     pub enforced: Option<bool>,
 }
 
@@ -279,6 +317,7 @@ impl From<EngineRenderPolicy> for RenderPolicy {
     }
 }
 
+/// The size a render is made at.
 #[derive(Clone, Copy, Debug, PartialEq, uniffi::Enum)]
 pub enum RenderViewport {
     /// `scale` device pixels a point; `None` is 1.
@@ -299,6 +338,7 @@ impl From<PageRenderViewport> for RenderViewport {
     }
 }
 
+/// How a view should paint pages.
 #[derive(Clone, Copy, Debug, PartialEq, uniffi::Record)]
 pub struct RenderPaintSettings {
     /// Whether the tile plane is on.
@@ -310,11 +350,17 @@ pub struct RenderPaintSettings {
 /// velocity for prefetch direction.
 #[derive(Clone, Copy, Debug, PartialEq, uniffi::Record)]
 pub struct RenderPageViewDemand {
+    /// How many device pixels wide the view shows the page, before its rotation.
     pub desired_device_width: f64,
+    /// The part of the page on screen, in page space. `None` is the whole page.
     #[uniffi(default = None)]
     pub visible_rect: Option<Rect>,
+    /// The horizontal scroll velocity, which prefetches tiles in the direction of travel. `None` is
+    /// still.
     #[uniffi(default = None)]
     pub velocity_x: Option<f64>,
+    /// The vertical scroll velocity, which prefetches tiles in the direction of travel. `None` is
+    /// still.
     #[uniffi(default = None)]
     pub velocity_y: Option<f64>,
 }
@@ -335,7 +381,10 @@ impl From<RenderPageViewDemand> for PageViewDemand {
 /// One tile to keep on screen. Fetch its pixels with `tile_image`.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct RenderTileSource {
+    /// The tile's identity, stable while the plan changes. Use it to keep the tile's view, and to
+    /// fetch its pixels with `tile_image`.
     pub key: String,
+    /// The tile's level, in device pixels per point.
     pub scale: f64,
     /// Placement, y-down page points.
     pub rect: Rect,
@@ -343,11 +392,17 @@ pub struct RenderTileSource {
     pub z: f64,
 }
 
+/// The tiles a view paints for one page.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct RenderTilePlan {
+    /// Whether tiles are in use for the page now. `false` while the whole-page picture is sharp
+    /// enough.
     pub engaged: bool,
+    /// The tiles to show, coarse under fine.
     pub paint: Vec<RenderTileSource>,
+    /// The keys of tiles still rendering.
     pub fetching: Vec<String>,
+    /// Changes whenever the plan does: compare it to skip redrawing an unchanged plan.
     pub stamp: String,
 }
 
@@ -559,6 +614,8 @@ pub fn start_render_page(
     Ok(image.convert(move |image| Raster::read(image, width, &pixels)).with_abort(abort))
 }
 
+/// Rendering for one document: page images at the size you ask for, thumbnails, and the tiles a
+/// zoomed view paints. Calls fail with `instance-closed` once the document is closed.
 #[derive(uniffi::Object)]
 pub struct RenderHandle {
     bound: KernelBound<Bound>,
@@ -754,6 +811,7 @@ impl RenderHandle {
             .await
     }
 
+    /// The deployment's render policy: render at any size, or only at the sizes a server shares.
     pub async fn render_policy(&self) -> Result<RenderPolicy, ViewerError> {
         self.bound.call(|b| Ok(open(b)?.get_render_policy().into())).await
     }
@@ -816,6 +874,7 @@ impl RenderHandle {
             .await
     }
 
+    /// The viewport a render at `scale` (device pixels per point) snaps to under the render policy.
     pub async fn conform_viewport(
         &self,
         page: PageRef,
@@ -824,6 +883,7 @@ impl RenderHandle {
         self.bound.call(move |b| Ok(open(b)?.conform_viewport(page.into(), scale)?.into())).await
     }
 
+    /// How a view should paint pages now.
     pub async fn paint_settings(&self) -> Result<RenderPaintSettings, ViewerError> {
         self.bound
             .call(|b| {
@@ -919,6 +979,8 @@ impl ViewBound {
     }
 }
 
+/// One view's tile surface: tell it what the view shows, and it plans the tiles to paint. Call
+/// `dispose` when the view goes away.
 #[derive(uniffi::Object)]
 pub struct RenderViewDemandHandle {
     bound: KernelBound<ViewBound>,
@@ -926,6 +988,8 @@ pub struct RenderViewDemandHandle {
 
 #[uniffi::export]
 impl RenderViewDemandHandle {
+    /// Tells the surface what the view shows of a page now. Plans the tiles and starts rendering
+    /// the ones it needs.
     pub async fn set_demand(
         &self,
         page: PageRef,
@@ -945,6 +1009,7 @@ impl RenderViewDemandHandle {
             .await
     }
 
+    /// The tiles to paint for a page now.
     pub async fn plan(&self, page: PageRef) -> Result<RenderTilePlan, ViewerError> {
         self.bound.call(move |b| Ok(RenderTilePlan::from(&*b.open()?.get_plan(page.into())))).await
     }
@@ -970,6 +1035,7 @@ impl RenderViewDemandHandle {
             .await
     }
 
+    /// Reports that a tile is on screen.
     pub async fn mark_painted(&self, page: PageRef, key: String) -> Result<(), ViewerError> {
         self.bound
             .call(move |b| {
@@ -979,6 +1045,7 @@ impl RenderViewDemandHandle {
             .await
     }
 
+    /// Reports that a tile left the screen.
     pub async fn mark_unpainted(&self, page: PageRef, key: String) -> Result<(), ViewerError> {
         self.bound
             .call(move |b| {
@@ -988,6 +1055,7 @@ impl RenderViewDemandHandle {
             .await
     }
 
+    /// Stops planning a page: its renders in flight stop, and rendered tiles stay cached.
     pub async fn release(&self, page: PageRef) -> Result<(), ViewerError> {
         self.bound
             .call(move |b| {
@@ -997,6 +1065,7 @@ impl RenderViewDemandHandle {
             .await
     }
 
+    /// Releases the surface and everything it plans. Call it when the view goes away.
     pub async fn dispose(&self) -> Result<(), ViewerError> {
         self.bound
             .call(|b| {

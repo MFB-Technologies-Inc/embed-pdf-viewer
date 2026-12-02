@@ -5,10 +5,14 @@ use super::*;
 use crate::contract::{SnapshotBoxLook, SnapshotConfig, TilesSetting};
 use crate::paint_plan::{PrefetchOptions, RenderFormat, TilesSettings};
 use serde_json::json;
+/// A format for encoded images. Native renders are raw pixels and don't use it.
 #[derive(Clone, Copy, Debug, PartialEq, uniffi::Enum)]
 pub enum RenderEncodingFormat {
+    /// PNG.
     Png,
+    /// WebP.
     Webp,
+    /// BMP.
     Bmp,
 }
 impl From<RenderEncodingFormat> for RenderFormat {
@@ -45,112 +49,166 @@ impl From<RenderQuantize> for Quantize {
         }
     }
 }
+/// The ring of tiles rendered ahead of time around the visible part of a page.
 #[derive(Clone, Debug, Default, PartialEq, uniffi::Record)]
 pub struct RenderPrefetchOptions {
+    /// Extra coverage on each side, as a fraction of the visible area. `None` is 0.5.
     #[uniffi(default = None)]
     pub margin: Option<f64>,
+    /// Stretches the ring in the direction of scrolling. `None` is `true`.
     #[uniffi(default = None)]
     pub velocity_bias: Option<bool>,
 }
+/// How tiles render, as the settings hold it.
 #[derive(Clone, Debug, Default, PartialEq, uniffi::Record)]
 pub struct RenderTilesSettings {
+    /// The tile edge in device pixels. `None` is 512.
     #[uniffi(default = None)]
     pub size: Option<f64>,
+    /// The tile levels. `None` is `Exact`: render the settled zoom precisely.
     #[uniffi(default = None)]
     pub quantize: Option<RenderQuantize>,
+    /// The sharpest tile level, in device pixels per point. Past it, tiles stretch rather than
+    /// render again. `None` is 128.
     #[uniffi(default = None)]
     pub max_scale: Option<f64>,
+    /// How many device pixels neighboring tiles overlap, to hide seams. `None` is 1; 0 turns it
+    /// off.
     #[uniffi(default = None)]
     pub bleed_px: Option<f64>,
+    /// How much sharper the view must be than the whole-page picture before tiles take over. `None`
+    /// is 1.0, or 1.25 under a server's render sizes.
     #[uniffi(default = None)]
     pub engage_ratio: Option<f64>,
+    /// The prefetch ring. `None` uses the defaults.
     #[uniffi(default = None)]
     pub prefetch: Option<RenderPrefetchOptions>,
+    /// How long in milliseconds a zoom in motion waits before rendering tiles at its new level.
+    /// `None` is 150; 0 turns it off.
     #[uniffi(default = None)]
     pub settle_ms: Option<f64>,
 }
+/// Changes to how tiles render. A `None` field stays as it is.
 #[derive(Clone, Debug, Default, PartialEq, uniffi::Record)]
 pub struct RenderTilesOptions {
+    /// The new tile edge in device pixels. `None` leaves it as it is.
     #[uniffi(default = None)]
     pub size: Option<f64>,
+    /// The new tile levels. `None` leaves them as they are.
     #[uniffi(default = None)]
     pub quantize: Option<RenderQuantize>,
+    /// The new sharpest tile level. `None` leaves it as it is.
     #[uniffi(default = None)]
     pub max_scale: Option<f64>,
+    /// The new overlap in device pixels. `None` leaves it as it is.
     #[uniffi(default = None)]
     pub bleed_px: Option<f64>,
+    /// The new engage ratio. `None` leaves it as it is.
     #[uniffi(default = None)]
     pub engage_ratio: Option<f64>,
     /// Clear the optional ratio; omission preserves it.
     #[uniffi(default = false)]
     pub clear_engage_ratio: bool,
+    /// The new prefetch ring. `None` leaves it as it is.
     #[uniffi(default = None)]
     pub prefetch: Option<RenderPrefetchOptions>,
+    /// The new settle time in milliseconds. `None` leaves it as it is.
     #[uniffi(default = None)]
     pub settle_ms: Option<f64>,
 }
+/// Whether tiles render when zoomed in past the whole-page picture.
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
 pub enum RenderTilesSetting {
+    /// No tiles: zoomed-in pages stretch the whole-page picture.
     Off,
+    /// Tiles render, with these options.
     On { options: RenderTilesSettings },
 }
 /// Changes to the tile plane: disable it, or merge the named strategy fields.
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
 pub enum RenderTilesPatch {
+    /// Turns tiles off.
     Off,
+    /// Turns tiles on, changing the options named.
     On { options: RenderTilesOptions },
 }
+/// How the snapshot tool's box looks.
 #[derive(Clone, Debug, Default, PartialEq, uniffi::Record)]
 pub struct RenderSnapshotBox {
+    /// The box's fill, a CSS color. `None` uses the viewer's accent at 8%.
     #[uniffi(default = None)]
     pub fill: Option<String>,
+    /// The box's edge, a CSS color. `None` uses the viewer's accent.
     #[uniffi(default = None)]
     pub stroke: Option<String>,
 }
+/// The snapshot settings.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct RenderSnapshotSettings {
+    /// A snapshot's pixels per point: 2 is 144 DPI. A picture past the pixel budget is made smaller
+    /// to fit.
     pub scale: f64,
+    /// How the snapshot tool's box looks.
     pub box_look: RenderSnapshotBox,
 }
+/// Changes to the snapshot settings. A `None` field stays as it is.
 #[derive(Clone, Debug, Default, PartialEq, uniffi::Record)]
 pub struct RenderSnapshotPatch {
+    /// The new pixels per point. `None` leaves it as it is.
     #[uniffi(default = None)]
     pub scale: Option<f64>,
     /// A whole value: omitted colors in a supplied box clear to the accent.
     #[uniffi(default = None)]
     pub box_look: Option<RenderSnapshotBox>,
 }
+/// The render settings, shared by every document.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct RenderSettings {
+    /// The whole-page picture's pixel budget and render widths.
     pub full_page: RenderFullPageOptions,
+    /// Whether tiles render, and how.
     pub tiles: RenderTilesSetting,
     /// Stored encoding preference. The native host returns raw pixels and does not encode this format.
     pub format: Option<RenderEncodingFormat>,
     /// Stored encoded-image quality. It does not change native raw pixels.
     pub quality: Option<f64>,
+    /// How long in milliseconds a page waits for its first picture before it counts as slow: the
+    /// moment to show a loading indicator. 0 counts it slow at once.
     pub slow_after_ms: f64,
+    /// Whether tile scheduling is logged.
     pub debug: bool,
+    /// The snapshot tool's settings.
     pub snapshot: RenderSnapshotSettings,
 }
+/// Changes to the render settings. A `None` field stays as it is.
 #[derive(Clone, Debug, Default, PartialEq, uniffi::Record)]
 pub struct RenderSettingsPatch {
+    /// The new whole-page picture options. `None` leaves them as they are.
     #[uniffi(default = None)]
     pub full_page: Option<RenderFullPageOptions>,
+    /// Changes to the tiles. `None` leaves them as they are.
     #[uniffi(default = None)]
     pub tiles: Option<RenderTilesPatch>,
     /// Stored encoding preference. The native host returns raw pixels and does not provide an encoder.
     #[uniffi(default = None)]
     pub format: Option<RenderEncodingFormat>,
+    /// `true` clears the stored encoding format. Wins over `format`.
     #[uniffi(default = false)]
     pub clear_format: bool,
+    /// The new stored encoding quality, from 0 to 1. Native renders are raw pixels and don't use
+    /// it. `None` leaves it as it is.
     #[uniffi(default = None)]
     pub quality: Option<f64>,
+    /// `true` clears the stored encoding quality. Wins over `quality`.
     #[uniffi(default = false)]
     pub clear_quality: bool,
+    /// The new slow threshold in milliseconds. `None` leaves it as it is.
     #[uniffi(default = None)]
     pub slow_after_ms: Option<f64>,
+    /// Whether to log tile scheduling. `None` leaves it as it is.
     #[uniffi(default = None)]
     pub debug: Option<bool>,
+    /// Changes to the snapshot settings. `None` leaves them as they are.
     #[uniffi(default = None)]
     pub snapshot: Option<RenderSnapshotPatch>,
 }
@@ -254,9 +312,11 @@ impl TryFrom<crate::RenderSettings> for RenderSettings {
 }
 #[uniffi::export]
 impl RenderHandle {
+    /// The render settings as they are now.
     pub async fn settings(&self) -> Result<RenderSettings, ViewerError> {
         self.bound.call(|bound| RenderSettings::try_from(open(bound)?.get_settings())).await
     }
+    /// Changes the render settings for every document. Fields left `None` stay as they are.
     pub async fn update_settings(&self, patch: RenderSettingsPatch) -> Result<(), ViewerError> {
         self.bound
             .call(move |bound| {
@@ -265,6 +325,7 @@ impl RenderHandle {
             })
             .await
     }
+    /// Puts the render settings back to the values the viewer was created with.
     pub async fn reset_settings(&self) -> Result<(), ViewerError> {
         self.bound
             .call(|bound| {
