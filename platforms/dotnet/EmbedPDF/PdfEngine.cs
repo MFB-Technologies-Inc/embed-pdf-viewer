@@ -148,13 +148,75 @@ internal sealed class EngineDispatcher : IAsyncDisposable
     }
 }
 
+/// <summary>
+/// One native PDF engine and the thread that runs its work. Open documents
+/// with <see cref="OpenAsync"/>.
+/// </summary>
+/// <remarks>
+/// <para>
+/// Every member is safe to call from any thread. The engine runs requests one
+/// at a time, in the order they arrive, on a background thread of its own, so
+/// a slow render delays the requests behind it, across every document of the
+/// engine. Create more engines to work in parallel.
+/// </para>
+/// <para>
+/// A request counts against <see cref="PdfEngineOptions.MaxPendingRequests"/>
+/// and <see cref="PdfEngineOptions.MaxQueuedBytes"/> from the call until it
+/// finishes. A call that would pass either fails at once with a
+/// <see cref="PdfException"/> whose <see cref="PdfException.Code"/> is
+/// <c>Busy</c>; it doesn't wait for room.
+/// </para>
+/// <para>
+/// Dispose the engine with <c>await using</c>. Disposal refuses new requests,
+/// lets the ones already accepted finish, then closes the native engine and
+/// every document still open on it. An engine you forget to dispose starts the
+/// same shutdown from its finalizer.
+/// </para>
+/// </remarks>
 public sealed class PdfEngine : IAsyncDisposable
 {
     readonly EngineDispatcher dispatcher;
     PdfEngine(EngineDispatcher dispatcher) { this.dispatcher = dispatcher; }
+    /// <summary>Starts the engine's shutdown, without waiting for it, when the engine was never disposed.</summary>
     ~PdfEngine() { _ = dispatcher.DisposeAsync(); }
+    /// <summary>
+    /// Starts an engine: its thread, the native engine, and the startup fonts,
+    /// which are registered before the task completes.
+    /// </summary>
+    /// <param name="options">Queue sizes, native budgets and startup fonts, or <see langword="null"/> for the defaults.</param>
+    /// <returns>The running engine. Dispose it when you're done.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><see cref="PdfEngineOptions.MaxPendingRequests"/> or <see cref="PdfEngineOptions.MaxQueuedBytes"/> isn't positive, or there are more than 64 startup fonts.</exception>
+    /// <exception cref="PdfException">
+    /// The native library's ABI major version isn't 1 (<c>AbiMismatch</c>), a
+    /// limit is out of range or a startup font is invalid or shares a key
+    /// (<c>InvalidArgument</c>), or the options or fonts exceed a budget
+    /// (<c>LimitExceeded</c>).
+    /// </exception>
+    /// <exception cref="PlatformNotSupportedException">The process isn't 64-bit.</exception>
     public static async Task<PdfEngine> CreateAsync(PdfEngineOptions? options = null)
         => new(await EngineDispatcher.CreateAsync(options).ConfigureAwait(false));
+    /// <summary>Opens a PDF from its bytes.</summary>
+    /// <remarks>
+    /// The bytes are copied before this method returns, so you can reuse the
+    /// memory as soon as you have the task. The engine keeps its copy until
+    /// the document closes, and it counts against
+    /// <see cref="NativeLimits.MaxRetainedInputBytes"/>. A call canceled after
+    /// the engine opened the document closes it again.
+    /// </remarks>
+    /// <param name="bytes">The whole PDF file.</param>
+    /// <param name="password">The password for an encrypted file. <see langword="null"/> or empty is none.</param>
+    /// <param name="cancellationToken">Cancels the open while it waits or runs.</param>
+    /// <returns>The open document. Dispose it to close it.</returns>
+    /// <exception cref="PdfException">
+    /// The file is encrypted and no password was given
+    /// (<c>DocPasswordRequired</c>), the password is wrong
+    /// (<c>DocPasswordIncorrect</c>), the bytes aren't a PDF the engine can
+    /// open (<c>DocOpenFailed</c>), the open documents' bytes would pass
+    /// <see cref="NativeLimits.MaxRetainedInputBytes"/>
+    /// (<c>PayloadTooLarge</c>), or the queue is full (<c>Busy</c>).
+    /// </exception>
+    /// <exception cref="ObjectDisposedException">The engine is disposed or shutting down.</exception>
+    /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> fired first.</exception>
     public async Task<PdfDocument> OpenAsync(ReadOnlyMemory<byte> bytes, string? password = null, CancellationToken cancellationToken = default)
     {
         var result = await dispatcher.Enqueue(0, 1, new { password }, [bytes], cancellationToken).ConfigureAwait(false);
@@ -165,7 +227,15 @@ public sealed class PdfEngine : IAsyncDisposable
         => dispatcher.Enqueue(document, operation, args, payloads, cancellation);
     internal Task CloseDocument(ulong document) => dispatcher.CloseDocument(document);
     internal bool IsClosing => dispatcher.IsClosing;
+    /// <summary>Requests accepted and not yet finished, the number <see cref="PdfEngineOptions.MaxPendingRequests"/> caps. Closing a document doesn't count.</summary>
     public int PendingRequests => dispatcher.PendingRequests;
+    /// <summary>The bytes those requests hold, the number <see cref="PdfEngineOptions.MaxQueuedBytes"/> caps.</summary>
     public long QueuedBytes => dispatcher.QueuedBytes;
+    /// <summary>
+    /// Refuses new requests, finishes the accepted ones, then closes the
+    /// native engine and its open documents. Calling it again returns the same
+    /// shutdown.
+    /// </summary>
+    /// <returns>Completes when the native engine is closed. It faults if the engine failed to start or to close.</returns>
     public ValueTask DisposeAsync() { GC.SuppressFinalize(this); return dispatcher.DisposeAsync(); }
 }

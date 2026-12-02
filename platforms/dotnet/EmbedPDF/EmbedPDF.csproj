@@ -6,12 +6,6 @@
     <Version>0.0.0-local</Version>
     <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
     <Description>Native PDF engine binding. Platform validation and live viewer parity are required before production use.</Description>
-    <!--
-      CS1591: 230 public members have no doc comment yet. Task N3 of
-      docs/superpowers/plans/2026-12-02-native-platform-docs.md documents
-      them and deletes this NoWarn.
-    -->
-    <NoWarn>$(NoWarn);CS1591</NoWarn>
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="EmbedPDF.Tests" />
