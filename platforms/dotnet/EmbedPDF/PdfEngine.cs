@@ -187,10 +187,12 @@ public sealed class PdfEngine : IAsyncDisposable
     /// <returns>The running engine. Dispose it when you're done.</returns>
     /// <exception cref="ArgumentOutOfRangeException"><see cref="PdfEngineOptions.MaxPendingRequests"/> or <see cref="PdfEngineOptions.MaxQueuedBytes"/> isn't positive, or there are more than 64 startup fonts.</exception>
     /// <exception cref="PdfException">
-    /// The native library's ABI major version isn't 1 (<c>AbiMismatch</c>), a
+    /// The native library's ABI major version isn't 1 (<c>AbiMismatch</c>); a
     /// limit is out of range or a startup font is invalid or shares a key
-    /// (<c>InvalidArgument</c>), or the options or fonts exceed a budget
-    /// (<c>LimitExceeded</c>).
+    /// (<c>InvalidArg</c>, <see cref="PdfException.NativeStatus"/> 2); or the
+    /// options or fonts exceed a budget (<c>PayloadTooLarge</c>,
+    /// <see cref="PdfException.NativeStatus"/> 6). A font the engine can't
+    /// register carries the engine's own code with the matching status.
     /// </exception>
     /// <exception cref="PlatformNotSupportedException">The process isn't 64-bit.</exception>
     public static async Task<PdfEngine> CreateAsync(PdfEngineOptions? options = null)

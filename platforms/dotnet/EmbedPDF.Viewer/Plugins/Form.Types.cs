@@ -411,7 +411,7 @@ public sealed record FormFieldSignatureLock(int SignatureIndex, FormFieldLockSou
 /// <summary>A form field.</summary>
 /// <param name="FieldRef">The reference the field calls take for it.</param>
 /// <param name="Name">Its fully qualified name, such as <c>billing.name</c>.</param>
-/// <param name="Family">Its kind.</param>
+/// <param name="Family">Which kind of control it is: text, checkbox, radio group, combo box, list box, push button or signature.</param>
 /// <param name="Recovered">The field was found only through a page's <c>/Annots</c>, not the form's field tree.</param>
 /// <param name="ReadOnly">The field's read-only flag is set.</param>
 /// <param name="Required">The field's required flag is set.</param>
@@ -607,7 +607,7 @@ public sealed record RecordPlaceholder(string Text, string Color, string? Align)
 public sealed record RecordOutline(string? Color);
 
 /// <summary>A widget to fill, as a page's fill layer lists it.</summary>
-/// <param name="FieldRef">Its field.</param>
+/// <param name="FieldRef">The field the widget fills, as the field calls take it.</param>
 /// <param name="AnnotObjectNumber">The widget annotation's object number.</param>
 /// <param name="AnnotationRef">The widget's annotation, or <see langword="null"/> when its field doesn't list it.</param>
 /// <param name="Bounds">The rect the widget stands in, page space; for a turned widget it holds the turned frame.</param>

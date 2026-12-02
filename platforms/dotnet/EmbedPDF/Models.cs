@@ -42,14 +42,14 @@ public readonly record struct PdfCharRange(PdfCharIndex Start, uint Count);
 /// <param name="Y">Distance down from the crop box's top edge.</param>
 public readonly record struct PagePoint(double X, double Y);
 /// <summary>A size in PDF units.</summary>
-/// <param name="Width">Width.</param>
-/// <param name="Height">Height.</param>
+/// <param name="Width">Horizontal extent in PDF units (points, 1/72 inch at a <see cref="PageInfo.UserUnit"/> of 1).</param>
+/// <param name="Height">Vertical extent in PDF units.</param>
 public readonly record struct PageSize(double Width, double Height);
 /// <summary>A rectangle in page space (see <see cref="PagePoint"/>).</summary>
 /// <param name="X">Left edge.</param>
 /// <param name="Y">Top edge.</param>
-/// <param name="Width">Width.</param>
-/// <param name="Height">Height.</param>
+/// <param name="Width">Horizontal extent in PDF units.</param>
+/// <param name="Height">Vertical extent in PDF units, growing downward.</param>
 public readonly record struct PageRect(double X, double Y, double Width, double Height);
 /// <summary>
 /// A rectangle in the file's own PDF user space: y points up, and the origin
@@ -245,8 +245,11 @@ public sealed record SearchOptions(string Text)
     public bool Snippets { get; init; }
     /// <summary>
     /// The page to start at, wrapping past the last page to the first, or
-    /// <see langword="null"/> for the first page. Ignored when
-    /// <see cref="Cursor"/> is set.
+    /// <see langword="null"/> for the first page. When <see cref="Cursor"/>
+    /// is set the cursor decides where the scan resumes, but
+    /// <see cref="PdfDocument.SearchLiteralAsync"/> still checks this page
+    /// first and throws <see cref="ArgumentOutOfRangeException"/> for one past
+    /// the last page.
     /// </summary>
     public PageIndex? StartingPage { get; init; }
     /// <summary>The previous slice's <see cref="SearchSlice.NextCursor"/>, or <see langword="null"/> to start a new scan. A cursor only continues the query and document it came from.</summary>
@@ -310,7 +313,7 @@ public sealed class RgbaImage
     public ReadOnlyMemory<byte> Bytes { get; }
     /// <summary>Pixels a row.</summary>
     public int Width { get; }
-    /// <summary>Rows.</summary>
+    /// <summary>Pixel rows, top to bottom.</summary>
     public int Height { get; }
     /// <summary>Bytes from one row to the next. At least <see cref="Width"/> times 4; address rows by it.</summary>
     public int Stride { get; }
@@ -318,7 +321,7 @@ public sealed class RgbaImage
     public PageRect Area { get; }
 }
 /// <summary>A font file the engine registers when it starts, before it takes any request.</summary>
-/// <param name="Key">A name for the font. Two startup fonts with one key fail <see cref="PdfEngine.CreateAsync"/> with <c>InvalidArgument</c>.</param>
+/// <param name="Key">A name for the font. Two startup fonts with one key fail <see cref="PdfEngine.CreateAsync"/> with <c>InvalidArg</c> (<see cref="PdfException.NativeStatus"/> 2).</param>
 /// <param name="Bytes">The font file. The engine copies it, so you can reuse the memory once <see cref="PdfEngine.CreateAsync"/> finishes.</param>
 public sealed record StartupFont(string Key, ReadOnlyMemory<byte> Bytes)
 {
@@ -340,12 +343,17 @@ public sealed record StartupFont(string Key, ReadOnlyMemory<byte> Bytes)
 /// <see cref="uint.MaxValue"/>, <see cref="MaxPendingJobs"/> at most 65,535 and
 /// <see cref="MaxOutputPixels"/> at most a quarter of
 /// <see cref="uint.MaxValue"/>; <see cref="PdfEngine.CreateAsync"/> fails with
-/// <c>InvalidArgument</c> otherwise. The budgets don't cover PDFium's own
+/// <c>InvalidArg</c> (<see cref="PdfException.NativeStatus"/> 2) otherwise. The budgets don't cover PDFium's own
 /// allocations.
 /// </remarks>
 public sealed record NativeLimits
 {
-    /// <summary>Jobs the engine accepts before it answers <c>Busy</c>.</summary>
+    /// <summary>
+    /// Jobs the native engine holds at once. A submit past it fails with
+    /// <see cref="PdfException.NativeStatus"/> 5 and the code <c>InvalidArg</c>.
+    /// <see cref="PdfEngineOptions.MaxPendingRequests"/> catches a full queue
+    /// first, as <c>Busy</c>, unless you set it higher than this.
+    /// </summary>
     public uint MaxPendingJobs { get; init; } = 16;
     /// <summary>The largest JSON argument a request may carry, in bytes.</summary>
     public ulong MaxJsonBytes { get; init; } = 8 * 1024 * 1024;
@@ -400,7 +408,7 @@ public sealed record PageTransformInput(PageSize PageSize, PageRotation Rotation
 /// <param name="ViewScale">View pixels per PDF unit after rounding.</param>
 /// <param name="BaseScale">View pixels per PDF unit at 100% zoom.</param>
 /// <param name="Zoom"><paramref name="ViewScale"/> over <paramref name="BaseScale"/>.</param>
-/// <param name="Rotation">The turn.</param>
+/// <param name="Rotation">The page's turn from the input: 0, 90, 180 or 270 degrees clockwise.</param>
 /// <param name="CssMatrix">The page-to-view matrix as a CSS <c>matrix(a, b, c, d, e, f)</c> string.</param>
 public sealed record TransformMetrics(double ViewWidth, double ViewHeight, double ContentWidth, double ContentHeight, double DeviceWidth, double DeviceHeight, double RenderScale, double ViewScale, double BaseScale, double Zoom, PageRotation Rotation, string CssMatrix);
 /// <summary>What <see cref="PageTransforms.Apply"/> returns: the metrics and each list mapped.</summary>
@@ -413,12 +421,17 @@ public sealed record PageTransformResult(TransformMetrics Transform, ImmutableAr
 /// <summary>What the engine throws when the native side refuses a call.</summary>
 /// <remarks>
 /// <para>
-/// <see cref="Code"/> names the failure. A managed or native queue that's
-/// full is <c>Busy</c>. A refusal from the C ABI itself is its status name
-/// (<c>InvalidArgument</c>, <c>LimitExceeded</c>, <c>Closed</c>,
-/// <c>Panicked</c> and the rest), and a refusal from the engine is the
-/// engine's error code (<c>DocPasswordRequired</c>,
-/// <c>DocPasswordIncorrect</c>, <c>DocOpenFailed</c>, <c>InvalidArg</c>).
+/// <see cref="Code"/> names the failure. A full managed queue is
+/// <c>Busy</c>. Most refusals carry the engine's error code
+/// (<c>InvalidArg</c>, <c>PayloadTooLarge</c>, <c>DocPasswordRequired</c>,
+/// <c>DocPasswordIncorrect</c>, <c>DocOpenFailed</c>). When the native call
+/// also returned a status with its error, as creating an engine, submitting a
+/// request and the <see cref="TextGeometry"/> and
+/// <see cref="PageTransforms"/> helpers do, <see cref="NativeStatus"/> carries
+/// it: a refused create is <c>InvalidArg</c> with status 2. Only a native call
+/// that returns a bare status with no error (a job wait that returns no
+/// result, closing the engine) puts the status name in <see cref="Code"/>: <c>Timeout</c>,
+/// <c>InvalidHandle</c>, <c>Closed</c>, <c>Panicked</c> and the rest.
 /// </para>
 /// <para>
 /// A canceled call throws <see cref="OperationCanceledException"/> instead,
@@ -431,7 +444,7 @@ public sealed class PdfException : Exception
 {
     /// <summary>The failure's name, such as <c>Busy</c> or <c>DocPasswordIncorrect</c>. Match on this, not on the message.</summary>
     public string Code { get; }
-    /// <summary>The C ABI status number when the native call returned one (5 for <c>Busy</c>), or <see langword="null"/> when the engine answered with an error and no status.</summary>
+    /// <summary>The C ABI status number when the native call returned one (2 for an invalid argument, 6 for a budget), or <see langword="null"/> when a finished request answered with an error and no status. The managed <c>Busy</c> uses 5.</summary>
     public uint? NativeStatus { get; }
     internal PdfException(string code, string message, uint? status = null) : base(message) { Code = code; NativeStatus = status; }
 }
