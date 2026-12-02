@@ -38,7 +38,7 @@ public typealias RenderEncodingFormat = EmbedPDFBindings.RenderEncodingFormat
 ///
 /// `engageRatio`: tiles engage when the desired device width divided by the
 /// width the whole-page picture supplies exceeds it. `nil` is 1.0 for exact
-/// whole-page sizes, and 1.25 under a ladder or a lattice.
+/// whole-page sizes, and 1.25 under a whole-page ladder or a lattice.
 public typealias RenderTilesSettings = EmbedPDFBindings.RenderTilesSettings
 /// A change to the tile plane: `.off` turns it off, and `.on` merges the
 /// ``RenderTilesOptions`` fields you set.

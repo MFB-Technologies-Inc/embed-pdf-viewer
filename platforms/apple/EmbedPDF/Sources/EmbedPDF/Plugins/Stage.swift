@@ -404,8 +404,7 @@ public struct StageCapability: Sendable {
   /// What the view is looking at on the current page, with the zoom, to pass
   /// back through ``StageGoToOptions``'s `viewpoint`.
   ///
-  /// - Throws: A ``PDFError`` when no page is laid out, or
-  ///   ``PDFError/Code/instanceClosed`` when the document is closed.
+  /// - Throws: ``PDFError/Code/instanceClosed`` when the document is closed.
   public func viewpoint() async throws(PDFError) -> StageViewpoint { try await bridged { try await handle.viewpoint() } }
 
   // MARK: Motion
@@ -591,8 +590,7 @@ public struct StageCapability: Sendable {
   ///   - around: A viewport point that stays put. `nil` is the `zoomAlign`
   ///     point.
   ///
-  /// - Throws: A ``PDFError`` when no page is laid out, or
-  ///   ``PDFError/Code/instanceClosed`` when the document is closed.
+  /// - Throws: ``PDFError/Code/instanceClosed`` when the document is closed.
   public func zoomTo(_ target: StageZoomTarget, around: Point? = nil) async throws(PDFError) { try await bridged { try await handle.zoomTo(target: target, around: around) } }
   /// Multiplies the zoom: 1.25 is 25% closer.
   ///
@@ -601,8 +599,7 @@ public struct StageCapability: Sendable {
   ///   - around: A viewport point that stays put. `nil` is the `zoomAlign`
   ///     point.
   ///
-  /// - Throws: A ``PDFError`` when no page is laid out, or
-  ///   ``PDFError/Code/instanceClosed`` when the document is closed.
+  /// - Throws: ``PDFError/Code/instanceClosed`` when the document is closed.
   public func zoomBy(_ factor: Double, around: Point? = nil) async throws(PDFError) { try await bridged { try await handle.zoomBy(factor: factor, around: around) } }
   /// Switches to the fit-width mode, which keeps applying when the viewport
   /// resizes.
@@ -652,8 +649,7 @@ public struct StageCapability: Sendable {
   /// Applies the zoom intent to the current layout again, keeping the
   /// anchored spot. Before the first placement it does nothing.
   ///
-  /// - Throws: A ``PDFError`` when no page is laid out, or
-  ///   ``PDFError/Code/instanceClosed`` when the document is closed.
+  /// - Throws: ``PDFError/Code/instanceClosed`` when the document is closed.
   public func refit() async throws(PDFError) { try await bridged { try await handle.refit() } }
   /// Every setting and the position, as one value you can store and pass to
   /// ``applyViewState(_:)``.
