@@ -394,6 +394,42 @@ struct FormLayerModelTests {
     try await viewer.destroy()
   }
 
+  /// A field repeated as boxes (`repeat`, #1190) gets a box on every page it
+  /// lands on: the started model reads the loaded pages again on the form's
+  /// event, and each page holds one item of the field, each its own widget.
+  /// Text typed into the last page's box is the field's one value.
+  @Test
+  func aFieldRepeatedAsBoxesGetsABoxOnEveryPage() async throws {
+    let viewer = try PDFViewer(ViewerConfig(interaction: true, annotation: "", form: FormConfig(validation: .none)))
+    try await viewer.start()
+    let document = try await viewer.open(pluginFixture("report"))
+    let form = try await viewer.form(for: document)
+    try await form.refresh()
+    let pages = try await viewer.pages(of: document).map(\.page)
+    #expect(pages.count > 2)
+    let text = try await form.create(
+      FormCreateFieldInput(family: .text, name: "repeated", page: pages[0], bounds: Rect(x: 40, y: 40, width: 90, height: 30)))
+    let model = FormLayerModel(form: form, signature: nil)
+    try await form.updateSettings(FormSettingsPatch(fields: FormFieldSettingsPatch(tint: 0.5)))
+    var observing: Task<Void, Never>?
+    try await expectObserved({ model.settings.tint }, equals: 0.5) {
+      observing = Task { await model.start() }
+    }
+    for page in pages { await model.load(page) }
+    let fieldRef = text.fieldRef
+    let boxes: @MainActor @Sendable () -> [Int] = { pages.map { page in model.items(on: page).filter { $0.fieldRef == fieldRef }.count } }
+    expectNoDifference(boxes(), [1] + Array(repeating: 0, count: pages.count - 1))
+    try await expectObserved(boxes, equals: Array(repeating: 1, count: pages.count)) {
+      _ = try await form.repeat(text.fieldRef, options: FormRepeatOptions(pages: .all, repeatAs: .boxes))
+    }
+    let items = pages.compactMap { page in model.items(on: page).first { $0.fieldRef == text.fieldRef } }
+    expectNoDifference(Set(items.compactMap(\.annotationRef)).count, pages.count)
+    await model.commitText("Every page", for: try #require(items.last))
+    #expect(try await form.value(of: text.fieldRef) == .value(value: "Every page"))
+    observing?.cancel()
+    try await viewer.destroy()
+  }
+
   /// A reload reads the loaded pages one by one; a page unloaded while an
   /// earlier one is read stays out.
   @Test

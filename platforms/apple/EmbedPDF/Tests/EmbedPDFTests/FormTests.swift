@@ -85,7 +85,7 @@ extension BaseSuite {
       let result = try await form.setValue(.value(value: exportValue), for: box.fieldRef)
       expectNoDifference(result.status, .applied)
       let read = try #require(try await form.field(box.fieldRef))
-      guard case let .checkbox(checked, _) = read.detail else { Issue.record("not a checkbox"); return }
+      guard case let .checkbox(checked, _, _) = read.detail else { Issue.record("not a checkbox"); return }
       #expect(checked)
     }
 

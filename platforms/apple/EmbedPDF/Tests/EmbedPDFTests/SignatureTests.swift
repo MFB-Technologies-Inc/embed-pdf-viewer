@@ -31,6 +31,73 @@ extension BaseSuite {
       SignatureSignInput(field: field, mark: .source(bytes: try Fixture.data("signature_artwork")))
     }
 
+    /// `finish` (D-2): with no mark drawn the field is missing and nothing is
+    /// signed; with a mark drawn the same call seals it, and `canFinish` goes
+    /// from true to false.
+    @Test func finishListsAMarklessFieldThenSealsIt() async throws {
+      let (_, _, signatures) = try await opened("unsigned_sigfield")
+      #expect(try await signatures.canFinish())
+      let field = try await unsignedField(signatures)
+      guard case let .incomplete(missing, invalid) = try await signatures.finish() else {
+        Issue.record("expected incomplete")
+        return
+      }
+      expectNoDifference(missing.map(\.fieldRef), [field])
+      #expect(invalid.isEmpty)
+      #expect(try await signatures.pending() == nil)
+      #expect(try await signatures.signatures().allSatisfy { !$0.signed })
+      try await signatures.fill(field, with: .source(bytes: Fixture.data("signature_artwork")))
+      guard case let .signed(signed, result) = try await signatures.finish() else {
+        Issue.record("expected signed")
+        return
+      }
+      expectNoDifference(signed, field)
+      #expect(result.signature.signed)
+      #expect(try await !signatures.canFinish())
+    }
+
+    /// `finish` checks the form first: a required text field left empty is
+    /// missing; once it holds a value the same call signs, under a signer
+    /// passed with the call.
+    @Test func finishListsARequiredEmptyFieldThenSignsOnceItIsFilled() async throws {
+      let (viewer, document, signatures) = try await opened("unsigned_sigfield", signer: false)
+      let form = try await viewer.form(for: document)
+      try await form.refresh()
+      let page = try #require(try await viewer.pages(of: document).first).page
+      let email = try await form.create(
+        FormCreateFieldInput(family: .text, name: "email", page: page, bounds: Rect(x: 40, y: 60, width: 160, height: 24)))
+      _ = try await form.update(email.fieldRef, FormFieldPatch(required: true))
+      let field = try await unsignedField(signatures)
+      try await signatures.fill(field, with: .source(bytes: Fixture.data("signature_artwork")))
+      let options = SignatureFinishOptions(field: field)
+      let signer = try KeychainSignerTests.testSigner()
+      guard case let .incomplete(missing, _) = try await signatures.finish(options, with: signer) else {
+        Issue.record("expected incomplete")
+        return
+      }
+      expectNoDifference(missing.map(\.name), ["email"])
+      _ = try await form.setValue(.value(value: "dana@example.com"), for: email.fieldRef)
+      guard case let .signed(signed, result) = try await signatures.finish(options, with: signer) else {
+        Issue.record("expected signed")
+        return
+      }
+      expectNoDifference(signed, field)
+      #expect(result.signature.signed)
+    }
+
+    /// Without a key, `finish` throws before it writes anything.
+    @Test func finishWithoutAKeyThrowsInvalidInput() async throws {
+      let (_, _, signatures) = try await opened("unsigned_sigfield", signer: false)
+      let field = try await unsignedField(signatures)
+      try await signatures.fill(field, with: .source(bytes: Fixture.data("signature_artwork")))
+      await #expect {
+        try await signatures.finish()
+      } throws: {
+        ($0 as? PDFError)?.code == .invalidInput
+      }
+      #expect(try await signatures.signatures().allSatisfy { !$0.signed })
+    }
+
     @Test func twoApprovalsAreListed() async throws {
       let (_, _, signatures) = try await opened("signed_two_approvals")
       let got1 = try await signatures.signatures().count
@@ -280,6 +347,11 @@ extension BaseSuite {
       let (_, _, signatures) = try await opened("unsigned_sigfield")
       let field = try await unsignedField(signatures)
       try await cancels(signatures) { try await signatures.sign(try signInput(field)) }
+    }
+
+    @Test func finishCancelsWhenTheTaskIsCancelled() async throws {
+      let (_, _, signatures) = try await opened("unsigned_sigfield")
+      try await cancels(signatures) { try await signatures.finish() }
     }
 
     @Test func prepareSignatureCancelsWhenTheTaskIsCancelled() async throws {
