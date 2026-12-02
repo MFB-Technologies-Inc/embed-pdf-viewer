@@ -3777,7 +3777,10 @@
         "path": "crates/plugins/form/src/ffi.rs",
         "symbol": "repeat"
       },
-      "pending": "CU-C8"
+      "swift": {
+        "path": "platforms/apple/EmbedPDF/Sources/EmbedPDF/Plugins/Form.swift",
+        "symbol": "repeat"
+      }
     },
     {
       "crate": "form",
@@ -3788,7 +3791,10 @@
         "path": "crates/plugins/form/src/ffi.rs",
         "symbol": "can_repeat"
       },
-      "pending": "CU-C8"
+      "swift": {
+        "path": "platforms/apple/EmbedPDF/Sources/EmbedPDF/Plugins/Form.swift",
+        "symbol": "canRepeat"
+      }
     },
     {
       "crate": "form",
@@ -8954,7 +8960,10 @@
         "path": "crates/plugins/signature/src/ffi/mod.rs",
         "symbol": "can_finish"
       },
-      "pending": "CU-C8"
+      "swift": {
+        "path": "platforms/apple/EmbedPDF/Sources/EmbedPDF/Plugins/Signature.swift",
+        "symbol": "canFinish"
+      }
     },
     {
       "crate": "signature",
@@ -9091,7 +9100,10 @@
         "path": "crates/plugins/signature/src/ffi/mod.rs",
         "symbol": "finish"
       },
-      "pending": "CU-C8"
+      "swift": {
+        "path": "platforms/apple/EmbedPDF/Sources/EmbedPDF/Plugins/Signature.swift",
+        "symbol": "finish"
+      }
     },
     {
       "crate": "signature",

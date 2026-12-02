@@ -103,6 +103,14 @@ public typealias FormFieldPatchKey = EmbedPDFBindings.FormFieldPatchKey
 public typealias FormImportResult = EmbedPDFBindings.FormImportResult
 public typealias FormDuplicateOptions = EmbedPDFBindings.FormDuplicateOptions
 public typealias FormDuplicateResult = EmbedPDFBindings.FormDuplicateResult
+/// How to repeat a field (`repeat`'s options): the pages, and what each page
+/// gets. `repeatAs` is upstream's `as`, which no binding may take for a member.
+public typealias FormRepeatOptions = EmbedPDFBindings.FormRepeatOptions
+/// The pages a field is repeated onto: every page, or these, in this order.
+public typealias FormRepeatPages = EmbedPDFBindings.FormRepeatPages
+/// What each page gets: one more box of the field, or a new field of its own.
+public typealias FormRepeatAs = EmbedPDFBindings.FormRepeatAs
+public typealias FormRepeatResult = EmbedPDFBindings.FormRepeatResult
 public typealias FormActivationResult = EmbedPDFBindings.FormActivationResult
 public typealias FormEvent = EmbedPDFBindings.FormEvent
 public typealias FormFocusOptions = EmbedPDFBindings.FormFocusOptions
@@ -461,6 +469,34 @@ public struct FormCapability: Sendable {
     try await bridgedCancellable { token in
       try await handle.duplicateWidgets(widgets: widgets, options: options, cancel: token)
     }
+  }
+
+  /// Show a field at the same place on more pages, as one step to undo: as
+  /// `.boxes`, one more box of the field on each page, all holding one value;
+  /// as `.fields`, a new field on each page. With no `repeatAs`, what the
+  /// field holds says which. A page the field already shows on is left alone.
+  /// `options` names the pages; there is no default, as upstream has none.
+  ///
+  /// Throws `permission-denied` when the session may not change the form,
+  /// `not-found` for a field or page the document lacks, and `invalid-input`
+  /// for a signature field or a field on no page. Cancelling the task throws
+  /// `operation-cancelled`. A cancel that comes after the engine took the
+  /// change still throws, but the copies stay in the form: read the fields
+  /// again, or undo.
+  @discardableResult
+  public func `repeat`(
+    _ field: FormFieldRef, options: FormRepeatOptions
+  ) async throws(PDFError) -> FormRepeatResult {
+    try await bridgedCancellable { token in
+      try await handle.repeat(field: field, options: options, cancel: token)
+    }
+  }
+
+  /// Whether `repeat(_:options:)` would take this field: the session may
+  /// change the form, and the field shows on a page and is no signature
+  /// field. `false` for a field the form doesn't have.
+  public func canRepeat(_ field: FormFieldRef) async throws(PDFError) -> Bool {
+    try await bridged { try await handle.canRepeat(field: field) }
   }
 
   /// Fix a form other apps read differently. Resolves the repair's result as

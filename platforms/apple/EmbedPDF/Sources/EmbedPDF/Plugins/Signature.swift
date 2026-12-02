@@ -48,6 +48,15 @@ public typealias SignatureVersionRef = EmbedPDFBindings.SignatureVersionRef
 public typealias SignatureBaseVersion = EmbedPDFBindings.SignatureBaseVersion
 public typealias SignatureCompletion = EmbedPDFBindings.SignatureCompletion
 public typealias SignatureCompletionStatus = EmbedPDFBindings.SignatureCompletionStatus
+/// What `finish(_:with:)` takes: which field to sign, and what `sign` takes
+/// about the signature. Everything can be left out.
+public typealias SignatureFinishOptions = EmbedPDFBindings.SignatureFinishOptions
+/// What `finish(_:with:)` locks over the signer's part: `.without`, no lock of
+/// its own, or `.fields(lock:)`. Left out, it is the signer's part.
+public typealias SignatureFinishLock = EmbedPDFBindings.SignatureFinishLock
+/// What `finish(_:with:)` resolves: `.signed(field:result:)`, or
+/// `.incomplete(missing:invalid:)` with nothing signed.
+public typealias SignatureFinishResult = EmbedPDFBindings.SignatureFinishResult
 public typealias SignaturePlaceTarget = EmbedPDFBindings.SignaturePlaceTarget
 public typealias SignaturePlaceResult = EmbedPDFBindings.SignaturePlaceResult
 public typealias SignatureEvent = EmbedPDFBindings.SignatureEvent
@@ -261,6 +270,32 @@ public struct SignatureCapability: Sendable {
     -> SignatureCompletion
   {
     try await bridgedCancellable { token in try await handle.sign(input: input, signer: signer, cancel: token) }
+  }
+
+  /// Seal your part as the last step, with one signature: pick the field
+  /// (the first one in document order you may sign and haven't, unless
+  /// `options.field` names one), write the day of signing and what is still
+  /// typed, check the form, ask `signer` (or the viewer's) for the key,
+  /// prepare, check the form the engine holds, and seal. Resolves
+  /// `.incomplete(missing:invalid:)`, with nothing signed, when something is
+  /// missing or invalid at either check; `missing` also holds the signature
+  /// field while no mark is drawn in it.
+  ///
+  /// Throws before anything is written for no field to sign, a field you may
+  /// not sign, another `finish` running, a pending two-step signing, or no
+  /// key. Cancelling the task throws `operation-cancelled`.
+  public func finish(
+    _ options: SignatureFinishOptions = SignatureFinishOptions(), with signer: (any SignatureSigner)? = nil
+  ) async throws(PDFError) -> SignatureFinishResult {
+    try await bridgedCancellable { token in
+      try await handle.finish(options: options, signer: signer, cancel: token)
+    }
+  }
+
+  /// Whether `finish(_:with:)` has a field to sign: a signature field you
+  /// may sign that isn't signed yet.
+  public func canFinish() async throws(PDFError) -> Bool {
+    try await bridged { try await handle.canFinish() }
   }
 
   /// Phase one of an external signing: the digest to sign elsewhere.
