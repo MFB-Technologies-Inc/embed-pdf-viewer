@@ -20,6 +20,8 @@ struct State {
     unsubscribe: Option<KernelBound<Unsubscribe>>,
 }
 
+/// A listener you registered. Call `cancel()` to stop it; releasing the object stops it too, so
+/// keep it as long as you want events.
 #[derive(uniffi::Object)]
 pub struct Subscription {
     state: Arc<Mutex<State>>,

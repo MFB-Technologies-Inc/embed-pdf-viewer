@@ -2,25 +2,45 @@
 use epdf_kernel::Error;
 use serde_json::Value;
 
+/// Whether a change was made through this open document or somewhere else.
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
 pub enum DocumentEventOriginKind {
+    /// Made through this open document.
     Local,
+    /// Made by another session: another open of the same document, by this user or another.
     Remote,
 }
+/// Where one event sits among several that a single change committed together, such as the
+/// annotations of one import.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct DocumentEventTransaction {
+    /// Shared by every event of the change.
     pub id: String,
+    /// This event's place among them, from 0 to `count - 1`, in the order they were emitted.
     pub index: u32,
+    /// How many events the change committed.
     pub count: u32,
 }
+/// Where a confirmed change came from: which session made it, who, and when.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct DocumentEventOrigin {
+    /// Whether the change was made through this open document. Use it (or `session_id`) to tell
+    /// your own actions apart, for an undo stack or to reconcile an optimistic update.
     pub kind: DocumentEventOriginKind,
+    /// The session (one open of the document) that made the change.
     pub session_id: String,
+    /// The signed-in user who made the change, on the cloud. `None` for a local engine.
     pub subject: Option<String>,
+    /// When the change was made, as an ISO 8601 string: the server's time for a remote change, this
+    /// device's for a local one.
     pub at: String,
+    /// The server's position for the change in the document's log: it only grows, and it's the
+    /// cursor to resume from. `None` until the change has a server identity, and always on a local
+    /// engine.
     pub server_sequence: Option<i64>,
+    /// Set when the change committed several events together. `None` for a change of one event.
     pub transaction: Option<DocumentEventTransaction>,
+    /// Set on the events of an undo: the operation id of the change it undid. `None` otherwise.
     pub undo_of: Option<String>,
 }
 impl DocumentEventOrigin {

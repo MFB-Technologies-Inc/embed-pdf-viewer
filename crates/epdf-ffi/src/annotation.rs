@@ -60,7 +60,12 @@ impl TryFrom<core::PageRef> for PageRef {
 /// among the uploaded base PDF's annotations on its page (`baseIndex`).
 #[derive(Clone, Debug, PartialEq, Eq, Hash, uniffi::Enum)]
 pub enum AnnotationRef {
+    /// An annotation with its own object number in the file: `annot_object_number` on `page`. The
+    /// engine gives every annotation it creates one of these.
     ObjectNumber { page: PageRef, annot_object_number: u32 },
+    /// An annotation the file stores without an object number, named by its position among `page`'s
+    /// annotations in the file as it was opened. The index stays the annotation's for life, even
+    /// after an edit gives it a number.
     Index { page: PageRef, index: u32 },
 }
 
@@ -110,13 +115,27 @@ impl AnnotationRef {
 /// and a magnification.
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
 pub enum PdfDestination {
+    /// Show `page` with the point `left`, `top` at the window's top-left corner, at magnification
+    /// `zoom`. Coordinates are in the file's own numbers (y up). `None` keeps the viewer's current
+    /// value, and so does a `zoom` of 0.
     Xyz { page: PageRef, left: Option<f64>, top: Option<f64>, zoom: Option<f64> },
+    /// Fit the whole page in the window.
     Fit { page: PageRef },
+    /// Fit the page's width in the window, with `top` (file coordinates, y up) at the window's top
+    /// edge. `None` keeps the current position.
     FitH { page: PageRef, top: Option<f64> },
+    /// Fit the page's height in the window, with `left` (file coordinates) at the window's left
+    /// edge. `None` keeps the current position.
     FitV { page: PageRef, left: Option<f64> },
+    /// Fit the box `left`, `bottom`, `right`, `top` (file coordinates, y up) in the window.
     FitR { page: PageRef, left: f64, bottom: f64, right: f64, top: f64 },
+    /// Fit the bounding box of the page's content in the window.
     FitB { page: PageRef },
+    /// Fit the width of the page's content bounding box, with `top` (file coordinates) at the
+    /// window's top edge. `None` keeps the current position.
     FitBH { page: PageRef, top: Option<f64> },
+    /// Fit the height of the page's content bounding box, with `left` (file coordinates) at the
+    /// window's left edge. `None` keeps the current position.
     FitBV { page: PageRef, left: Option<f64> },
 }
 
@@ -226,12 +245,19 @@ impl PdfDestination {
 /// engine's readers write it.
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
 pub enum PdfLinkTarget {
+    /// A place in this document.
     Goto { destination: PdfDestination },
+    /// A web address or other URI, as the file writes it. The viewer doesn't open it for you.
     Uri { uri: String },
+    /// A destination in another PDF file, named by its path as the file writes it.
     GotoRemote { file: String },
+    /// A file or application to launch, by the path the file writes. The viewer never launches it.
     Launch { path: String },
+    /// A JavaScript action. The script isn't run or exposed.
     Javascript,
+    /// A named action such as `NextPage` or `Print`, by the name the file writes.
     Named { name: String },
+    /// An action kind the engine doesn't read.
     Unsupported,
 }
 
@@ -283,13 +309,27 @@ impl PdfLinkTarget {
 /// value, as absent and `null` do.
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
 pub enum PageDestination {
+    /// Show `page` with the point `x`, `y` (page points from the top-left) at the window's top-left
+    /// corner, at magnification `zoom`. `None` keeps the viewer's current value, and so does a
+    /// `zoom` of 0.
     Xyz { page: PageRef, x: Option<f64>, y: Option<f64>, zoom: Option<f64> },
+    /// Fit the whole page in the window.
     Fit { page: PageRef },
+    /// Fit the page's width in the window, with `y` (page points from the top) at the window's top
+    /// edge. `None` keeps the current position.
     FitH { page: PageRef, y: Option<f64> },
+    /// Fit the page's height in the window, with `x` (page points from the left) at the window's
+    /// left edge. `None` keeps the current position.
     FitV { page: PageRef, x: Option<f64> },
+    /// Fit the box at `x`, `y` with `width` and `height` (page space, points) in the window.
     FitR { page: PageRef, x: f64, y: f64, width: f64, height: f64 },
+    /// Fit the bounding box of the page's content in the window.
     FitB { page: PageRef },
+    /// Fit the width of the page's content bounding box, with `y` (page points from the top) at the
+    /// window's top edge. `None` keeps the current position.
     FitBH { page: PageRef, y: Option<f64> },
+    /// Fit the height of the page's content bounding box, with `x` (page points from the left) at
+    /// the window's left edge. `None` keeps the current position.
     FitBV { page: PageRef, x: Option<f64> },
 }
 
@@ -386,12 +426,19 @@ impl PageDestination {
 /// plugins carry it. [`PdfLinkTarget`] is the readers' file-space form.
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
 pub enum PageLinkTarget {
+    /// A place in this document. Pass `destination` to the stage's reveal to go there.
     Goto { destination: PageDestination },
+    /// A web address or other URI, as the file writes it. The viewer doesn't open it for you.
     Uri { uri: String },
+    /// A destination in another PDF file, named by its path as the file writes it.
     GotoRemote { file: String },
+    /// A file or application to launch, by the path the file writes. The viewer never launches it.
     Launch { path: String },
+    /// A JavaScript action. The script isn't run or exposed.
     Javascript,
+    /// A named action such as `NextPage` or `Print`, by the name the file writes.
     Named { name: String },
+    /// An action kind the engine doesn't read.
     Unsupported,
 }
 
@@ -434,10 +481,16 @@ impl PageLinkTarget {
 pub struct CreationDraftAnchor {
     /// `true` for a polygon, `false` for a polyline.
     pub closed: bool,
+    /// The page the shape is being drawn on.
     pub page: PageRef,
+    /// The box around the points placed so far, in page space (points from the page's top-left, y
+    /// down).
     pub bounds: crate::geometry::Rect,
+    /// How many points are placed.
     pub point_count: u32,
+    /// The fewest points the shape needs before it can finish: 3 for a polygon, 2 for a polyline.
     pub min_points: u32,
+    /// Whether there are enough points to finish the shape now.
     pub can_finish: bool,
 }
 

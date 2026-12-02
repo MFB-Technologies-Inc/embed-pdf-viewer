@@ -1,7 +1,12 @@
 //! The error every export returns.
 
+/// The error every call into the viewer can throw.
 #[derive(Debug, thiserror::Error, uniffi::Error)]
 pub enum ViewerError {
+    /// A call failed. `code` is the stable value to branch on (`permission-denied`,
+    /// `operation-cancelled`, `operation-failed` and the like); `invalid-state` marks a bug in the
+    /// bindings rather than your mistake. `name` is the error's class and `detail` a message for
+    /// people, which can change between releases.
     #[error("{name}: {detail}")]
     Kernel { name: String, code: Option<String>, detail: String },
     /// The kernel thread is gone, or the handle's value was released.
@@ -46,8 +51,12 @@ impl ViewerError {
 /// keeps it in state or hands it to an event (a failed search, say).
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
 pub struct PluginErrorInfo {
+    /// The stable code to branch on, such as `permission-denied`, `not-found` or
+    /// `operation-failed`.
     pub code: String,
+    /// A message for people. Don't branch on it: it can change between releases.
     pub message: String,
+    /// The plugin the error came from, such as `search` or `annotation`.
     pub capability: String,
     /// The permission the session lacks (`PluginError.permission`), or none.
     pub permission: Option<String>,
