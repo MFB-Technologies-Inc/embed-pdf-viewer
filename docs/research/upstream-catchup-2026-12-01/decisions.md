@@ -79,3 +79,11 @@ Full text (reason, cost, how to reverse) in [`decisions/`](decisions/).
 - CU-C7-D8: the browser's finish test stops at the missing-key refusal.
 - CU-C7-D9: native-engine tests read `has_values_list` false only; `true` is covered by decode tests.
 - CU-C7-D10: .NET's `SignatureMode` gains `Finish` (`Ask` 2 to 3); `EnumMirrorTests` failed on it at `85b890d07`.
+- CU-C8-D1: the branch lives in the host worktree `.claude/worktrees/c8-swift`; `/workspaces/wt/CU-C8` is a synced scratch copy for the Rust rows.
+- CU-C8-D2: `finish`/`can_finish` reach the uniffi `SignatureHandle` here (`0fa0d2ade`); `mark` was already optional, unchanged.
+- CU-C8-D3: `SignatureFinishLock::{Without, Fields}` under an `Option` keeps upstream's left-out and `null` apart.
+- CU-C8-D4: `Incomplete` carries the form plugin's `FormField`/`FormInvalidValue`; the signature `uniffi` feature turns on the form's, `FormField::from_json` is `pub`.
+- CU-C8-D5: Swift `repeat(_:options:)` has no default options (pages always named); `finish(_:with:)` defaults to empty options and no signer.
+- CU-C8-D6: Apple slices built locally at `b1b66a3f9`; each adds only `EPDFForm_HasFieldValuesList`.
+- CU-C8-D7: base on the pinned `apple-engine-2cd1bce46da85ad5`, head on the local framework; `Package.swift` not re-pinned (CU-C9's).
+- CU-C8-D8: the native form layer shows a field repeated as boxes on every page; no layer change.
