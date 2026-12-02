@@ -452,8 +452,8 @@ public struct SignatureCapability: Sendable {
     try await bridged { try await handle.isBusy() }
   }
 
-  /// What placing a mark on a field does: `.sign` while a signer is set,
-  /// else `.visual`, unless the config names a mode.
+  /// What placing a mark on a field does: the config's mode, else `.sign`.
+  /// With no signer set, signing then throws ``PDFError/Code/invalidInput``.
   public func mode() async throws(PDFError) -> SignatureMode {
     try await bridged { try await handle.mode() }
   }

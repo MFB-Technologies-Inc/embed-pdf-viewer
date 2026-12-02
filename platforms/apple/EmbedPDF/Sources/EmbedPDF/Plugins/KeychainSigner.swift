@@ -2,8 +2,8 @@ public import EmbedPDFBindings
 public import Foundation
 public import Security
 
-/// A `SignatureSigner` over a `SecKey` that never leaves the Keychain (or
-/// the Secure Enclave), and its certificate chain. Build one from a
+/// A `SignatureSigner` that signs with the `SecKey` it's given, and its
+/// certificate chain; a Keychain or Secure Enclave key stays there. Build one from a
 /// `SecIdentity` the app imported, or from a key and certificates.
 public final class KeychainSigner: SignatureSigner, @unchecked Sendable {
   let key: SecKey

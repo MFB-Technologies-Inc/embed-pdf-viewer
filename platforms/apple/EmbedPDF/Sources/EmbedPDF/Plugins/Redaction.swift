@@ -270,16 +270,38 @@ public struct RedactionCapability: Sendable {
   }
 
   /// Apply these pending marks. Irreversible.
+  ///
+  /// - Throws: ``PDFError/Code/notFound`` when none of `refs` is a pending
+  ///   mark; ``PDFError/Code/unsupported`` when the engine has no redaction
+  ///   service; ``PDFError/Code/permissionDenied`` when the engine refuses
+  ///   the permissions ``canApply()`` checks;
+  ///   ``PDFError/Code/operationCancelled`` when the task is cancelled; or
+  ///   ``PDFError/Code/instanceClosed`` after the document closes.
   public func apply(_ refs: [AnnotationRef]) async throws(PDFError) -> RedactionApplyResult {
     try await bridgedCancellable { token in try await handle.apply(refs: refs, cancel: token) }
   }
 
   /// Apply every mark on these pages. Irreversible.
+  ///
+  /// - Throws: ``PDFError/Code/invalidInput`` for an empty `pages`;
+  ///   ``PDFError/Code/notFound`` for a page that isn't in the document;
+  ///   ``PDFError/Code/unsupported`` when the engine has no redaction
+  ///   service; ``PDFError/Code/permissionDenied`` when the engine refuses
+  ///   the permissions ``canApply()`` checks;
+  ///   ``PDFError/Code/operationCancelled`` when the task is cancelled; or
+  ///   ``PDFError/Code/instanceClosed`` after the document closes.
   public func apply(pages: [PageRef]) async throws(PDFError) -> RedactionApplyResult {
     try await bridgedCancellable { token in try await handle.applyPages(pages: pages, cancel: token) }
   }
 
   /// Apply every redaction in the document. Irreversible.
+  ///
+  /// - Throws: ``PDFError/Code/notReady`` when the document has no pages;
+  ///   ``PDFError/Code/unsupported`` when the engine has no redaction
+  ///   service; ``PDFError/Code/permissionDenied`` when the engine refuses
+  ///   the permissions ``canApply()`` checks;
+  ///   ``PDFError/Code/operationCancelled`` when the task is cancelled; or
+  ///   ``PDFError/Code/instanceClosed`` after the document closes.
   public func applyAll() async throws(PDFError) -> RedactionApplyResult {
     try await bridgedCancellable { token in try await handle.applyAll(cancel: token) }
   }

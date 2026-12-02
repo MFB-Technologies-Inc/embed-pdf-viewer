@@ -192,7 +192,8 @@ public struct MeasurementCapability: Sendable {
     try await bridged { try await handle.canMeasure(page: page) }
   }
 
-  /// `ready` is false until `ensureLoaded(_:)` has read the page's viewports.
+  /// `ready` is `true` for every page of the open document, whose layout
+  /// carries its viewports, and `false` only for a page that isn't there.
   public func pageScale(_ page: PageRef) async throws(PDFError) -> MeasurementPageScale {
     try await bridged { try await handle.pageScale(page: page) }
   }
@@ -307,6 +308,14 @@ public struct MeasurementCapability: Sendable {
 
   /// One report per page. Cancelling the task stops waiting; a page write
   /// already sent still lands.
+  ///
+  /// - Throws: ``PDFError/Code/permissionDenied`` without
+  ///   `doc.annotate.modify`; ``PDFError/Code/notFound`` for a page that
+  ///   isn't in the document; ``PDFError/Code/operationCancelled`` when the
+  ///   task is cancelled; ``PDFError/Code/instanceClosed`` after the document
+  ///   closes; and, when one page is targeted, ``PDFError/Code/invalidInput``
+  ///   for a measure the engine can't write, or the write's own error. With
+  ///   several pages, a page that fails gets a report saying so instead.
   public func setScale(
     _ pages: MeasurementPageTarget, measure: PdfMeasurement,
     options: MeasurementScaleChangeOptions = MeasurementScaleChangeOptions()

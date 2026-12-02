@@ -113,8 +113,9 @@ public typealias StandardCommandsPlatform = EmbedPDFBindings.StandardCommandsPla
 public typealias StandardCommandCompletion = EmbedPDFBindings.StandardCommandCompletion
 
 /// A `CommandRunner` from closures. `enabled`, `active`, `visible` and
-/// `iconAccent` run on the viewer's kernel thread on every resolve: answer
-/// from state you already have, and never wait on the main actor there.
+/// `iconAccent` run on the viewer's kernel thread, at most once per store
+/// change however often the command is resolved: answer from state you
+/// already have, and never wait on the main actor there.
 ///
 /// The viewer keeps a registered handler until you call `unregister()` or
 /// destroy the viewer; closing a document doesn't release it. A handler
