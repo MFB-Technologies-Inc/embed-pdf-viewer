@@ -88,6 +88,19 @@ class StageTest {
     }
 
     @Test
+    fun aWheelPansTheView() = viewerTest {
+        val (viewer, _, stage) = opened()
+        val before = stage.camera()
+        // Signed like panBy: a negative dy moves down the document, where there is room.
+        assertTrue(stage.wheelBy(0.0, -40.0, 0.0))
+        assertTrue(stage.wheelBy(0.0, 0.0, 8.0)) // a wheel that moves nothing is kept
+        assertTrue(stage.wheelBy(0.0, -40.0, 16.0))
+        while (stage.isMoving()) delay(10)
+        assertNotEquals(before.y, stage.camera().y)
+        viewer.destroy()
+    }
+
+    @Test
     fun aSavedViewRestoresOnTheNextOpen() = viewerTest {
         val (viewer, _, stage) = opened()
         stage.goToPageIndex(7, instant)
