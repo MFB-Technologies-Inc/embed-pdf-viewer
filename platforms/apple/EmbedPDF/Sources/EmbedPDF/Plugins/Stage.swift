@@ -228,8 +228,10 @@ public struct StageCapability: Sendable {
   /// Goes where a destination says, as a link or a bookmark does. It can
   /// change the zoom when the destination asks.
   ///
-  /// - Parameter behavior: Glide or jump. `nil` uses the `scrollBehavior`
-  ///   setting.
+  /// - Parameters:
+  ///   - destination: Where to go: a page and, if it has one, a spot and a
+  ///     zoom on it.
+  ///   - behavior: Glide or jump. `nil` uses the `scrollBehavior` setting.
   ///
   /// - Throws: ``PDFError/Code/instanceClosed`` when the document is closed.
   public func goToDestination(_ destination: StagePageDestination, behavior: StageScrollBehavior? = nil) async throws(PDFError) {
@@ -584,15 +586,19 @@ public struct StageCapability: Sendable {
   public func zoomOut() async throws(PDFError) { try await bridged { try await handle.zoomOut() } }
   /// Zooms to a level or a zoom spec.
   ///
-  /// - Parameter around: A viewport point that stays put. `nil` is the
-  ///   `zoomAlign` point.
+  /// - Parameters:
+  ///   - target: A zoom level, or a zoom spec such as fit width.
+  ///   - around: A viewport point that stays put. `nil` is the `zoomAlign`
+  ///     point.
   ///
   /// - Throws: ``PDFError/Code/instanceClosed`` when the document is closed.
   public func zoomTo(_ target: StageZoomTarget, around: Point? = nil) async throws(PDFError) { try await bridged { try await handle.zoomTo(target: target, around: around) } }
   /// Multiplies the zoom: 1.25 is 25% closer.
   ///
-  /// - Parameter around: A viewport point that stays put. `nil` is the
-  ///   `zoomAlign` point.
+  /// - Parameters:
+  ///   - factor: What to multiply the zoom by.
+  ///   - around: A viewport point that stays put. `nil` is the `zoomAlign`
+  ///     point.
   ///
   /// - Throws: ``PDFError/Code/instanceClosed`` when the document is closed.
   public func zoomBy(_ factor: Double, around: Point? = nil) async throws(PDFError) { try await bridged { try await handle.zoomBy(factor: factor, around: around) } }

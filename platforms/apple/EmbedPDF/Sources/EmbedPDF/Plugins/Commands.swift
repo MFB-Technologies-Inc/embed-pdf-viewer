@@ -322,8 +322,10 @@ public struct CommandsCapability: Sendable {
   /// The command as a button shows it now, or `nil` for an unknown id.
   /// Every hook runs on every call.
   ///
-  /// - Parameter document: The document the command's hooks see. `nil` uses
-  ///   the active document.
+  /// - Parameters:
+  ///   - id: The command's id.
+  ///   - document: The document the command's hooks see. `nil` uses the
+  ///     active document.
   /// - Throws: ``PDFError/Code/instanceClosed`` when the viewer is destroyed.
   public func resolve(_ id: String, document: DocumentInfo? = nil) async throws(PDFError) -> ResolvedCommand? {
     try await bridged { try await handle.resolveCommand(id: id, documentId: document?.id) }
@@ -341,8 +343,10 @@ public struct CommandsCapability: Sendable {
   /// The visible commands whose label or id contains the query, for a
   /// command palette. The query is trimmed and compared lowercased.
   ///
-  /// - Parameter document: The document the command's hooks see. `nil` uses
-  ///   the active document.
+  /// - Parameters:
+  ///   - query: The text to look for.
+  ///   - document: The document the command's hooks see. `nil` uses the
+  ///     active document.
   /// - Throws: ``PDFError/Code/instanceClosed`` when the viewer is destroyed.
   public func search(_ query: String, document: DocumentInfo? = nil) async throws(PDFError) -> [ResolvedCommand] {
     try await bridged { try await handle.searchCommands(query: query, documentId: document?.id) }
@@ -376,8 +380,10 @@ public struct CommandsCapability: Sendable {
   /// Whether the command exists and is enabled and visible, as its hooks
   /// answer now.
   ///
-  /// - Parameter document: The document the command's hooks see. `nil` uses
-  ///   the active document.
+  /// - Parameters:
+  ///   - id: The command's id.
+  ///   - document: The document the command's hooks see. `nil` uses the
+  ///     active document.
   /// - Throws: ``PDFError/Code/instanceClosed`` when the viewer is destroyed.
   public func canExecute(_ id: String, document: DocumentInfo? = nil) async throws(PDFError) -> Bool {
     try await bridged { try await handle.canExecute(id: id, documentId: document?.id) }

@@ -467,7 +467,9 @@ public struct RenderCapability: Sendable {
   /// The size a render at `scale` would actually use, after the policy's
   /// render points and the whole-page budget.
   ///
-  /// - Parameter scale: Device pixels a point.
+  /// - Parameters:
+  ///   - page: The page to render.
+  ///   - scale: Device pixels a point.
   /// - Throws: ``PDFError/Code/instanceClosed`` when the document is closed.
   public func conformViewport(_ page: PageRef, scale: Double) async throws(PDFError) -> RenderViewport {
     try await bridged { try await handle.conformViewport(page: page, scale: scale) }
