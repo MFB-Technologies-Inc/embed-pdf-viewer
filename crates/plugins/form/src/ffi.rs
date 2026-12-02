@@ -125,6 +125,7 @@ fn rect_json(rect: Rect) -> Value {
 
 // ── config ───────────────────────────────────────────────────────────────────
 
+/// How the form checks the values people enter.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
 pub enum FormValidation {
     /// Run the document's keystroke, validate, calculate and format scripts
@@ -154,36 +155,50 @@ impl From<FormConfig> for Option<Value> {
 
 // ── fields ───────────────────────────────────────────────────────────────────
 
+/// What kind of form the document has.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, uniffi::Enum)]
 #[serde(rename_all = "camelCase")]
 pub enum FormKind {
+    /// No form.
     None,
+    /// An AcroForm, the standard PDF form.
     Acroform,
+    /// An XFA form.
     Xfa,
 }
 
 /// A checkbox or radio widget's state.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct FormToggleWidget {
+    /// The widget's on-state name: the appearance it shows while checked.
     pub on_state: String,
     /// What the form data holds while it's checked: what `set_value` takes.
     pub export_value: String,
+    /// Whether this widget is checked.
     pub checked: bool,
 }
 
+/// One widget of a field: a box where the field shows on a page.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct FormWidget {
     /// `None` for a widget on no page, or stored as a direct object.
     pub annotation_ref: Option<AnnotationRef>,
+    /// The widget annotation's object number.
     pub object_number: u32,
+    /// The page it's on. `None` when no page lists it.
     pub page: Option<PageRef>,
+    /// The checkbox or radio state. `None` for every other family.
     pub toggle: Option<FormToggleWidget>,
 }
 
+/// One option of a dropdown or a list.
 #[derive(Clone, Debug, PartialEq, Deserialize, uniffi::Record)]
 pub struct FormChoiceOption {
+    /// What the option shows.
     pub label: String,
+    /// The value the form data holds when it's chosen.
     pub value: String,
+    /// Whether it's chosen now.
     #[serde(default)]
     pub selected: bool,
 }
@@ -191,37 +206,60 @@ pub struct FormChoiceOption {
 /// The family-specific half of a field.
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
 pub enum FormFieldDetail {
+    /// A text field.
     Text {
+        /// The text.
         value: String,
+        /// The text a reset puts back.
         default_value: String,
+        /// The most characters it takes. `None` for no limit.
         max_length: Option<u32>,
+        /// Whether it takes several lines.
         multiline: bool,
+        /// Whether it hides what's typed.
         password: bool,
+        /// Whether it spreads its characters over `max_length` equal cells.
         comb: bool,
     },
     /// `has_values_list` when the field names its values in a list (`/Opt`)
     /// rather than by its buttons' on-states.
     Checkbox {
+        /// Whether it's checked.
         checked: bool,
+        /// The value the form data holds while it's checked.
         export_value: String,
+        /// `true` when the field names its values in a list.
         has_values_list: bool,
     },
     /// `has_values_list` as for a checkbox.
     Radio {
+        /// The chosen button's export value.
         value: String,
+        /// Whether buttons that share an export value turn on and off together.
         radios_in_unison: bool,
+        /// Whether one button must stay chosen: a click on the chosen one doesn't clear it.
         no_toggle_to_off: bool,
+        /// `true` when the field names its values in a list.
         has_values_list: bool,
     },
+    /// A dropdown.
     Combobox {
+        /// The chosen value.
         value: String,
+        /// The value a reset puts back.
         default_value: String,
+        /// Whether people may type a value of their own.
         edit: bool,
+        /// The options.
         options: Vec<FormChoiceOption>,
     },
+    /// A list box.
     Listbox {
+        /// The chosen values.
         selected_values: Vec<String>,
+        /// Whether several may be chosen.
         multi_select: bool,
+        /// The options.
         options: Vec<FormChoiceOption>,
     },
     /// A push button; `has_image` when it holds a picture
@@ -229,13 +267,19 @@ pub enum FormFieldDetail {
     /// it is an image field, whose press asks for a picture (Acrobat's
     /// import-icon script, #1177).
     Pushbutton {
+        /// Whether it holds a picture.
         has_image: bool,
+        /// Whether it's an image field, whose press asks for a picture.
         takes_image: bool,
     },
+    /// A signature field.
     Signature {
+        /// Whether it holds a signature.
         signed: bool,
     },
+    /// A field of a type EmbedPDF doesn't read.
     Unknown {
+        /// The raw value as the document stores it.
         raw_value: String,
     },
 }
@@ -248,9 +292,13 @@ pub enum FormWidgetLayout {
     Caption,
     /// The picture alone.
     Image,
+    /// The caption below the picture.
     CaptionBelow,
+    /// The caption above the picture.
     CaptionAbove,
+    /// The caption to the right of the picture.
     CaptionRight,
+    /// The caption to the left of the picture.
     CaptionLeft,
     /// The caption over the picture.
     CaptionOver,
@@ -329,8 +377,11 @@ impl FormFieldFormat {
 /// same for the last two.
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Enum)]
 pub enum FormFieldAssignment {
+    /// The signers of one group.
     Group { group_id: String },
+    /// Every signer.
     Anyone,
+    /// No one in particular.
     Unassigned,
 }
 
@@ -375,6 +426,7 @@ pub enum FormFieldLockSource {
 pub struct FormFieldSignatureLock {
     /// The signature's `index` in the signature plugin's list.
     pub signature_index: u32,
+    /// Which lock covers it.
     pub source: FormFieldLockSource,
 }
 
@@ -392,16 +444,22 @@ impl FormFieldSignatureLock {
     }
 }
 
+/// One form field.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct FormField {
+    /// The field's ref.
     pub field_ref: FormFieldRef,
     /// The fully qualified name, such as `billing.name`.
     pub name: String,
+    /// What kind of field it is.
     pub family: FormFieldFamily,
     /// `true` when the field was found only through a page's `/Annots`.
     pub recovered: bool,
+    /// Whether people may not change its value.
     pub read_only: bool,
+    /// Whether it needs a value before the form is submitted.
     pub required: bool,
+    /// Whether a submit leaves it out.
     pub no_export: bool,
     /// `/TU`, the tooltip and accessible name.
     pub alternate_name: Option<String>,
@@ -424,7 +482,9 @@ pub struct FormField {
     /// A text field's or a dropdown's format; `None` for none, and for every
     /// other family.
     pub format: Option<FormFieldFormat>,
+    /// What the field's family adds: its value, its options and its flags.
     pub detail: FormFieldDetail,
+    /// The field's widgets.
     pub widgets: Vec<FormWidget>,
     /// The engine's field record, whole, as JSON: attribution, the value
     /// entries and the actions this record doesn't type.
@@ -617,10 +677,15 @@ fn optional_field(value: Option<&Value>) -> Result<Option<FormField>, Error> {
     }
 }
 
+/// The whole form, as one read.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct FormSnapshot {
+    /// What kind of form the document has.
     pub form_kind: FormKind,
+    /// Whether the document asks the viewer to draw the widgets' appearances. EmbedPDF draws them
+    /// on every write either way.
     pub needs_appearances: bool,
+    /// Every field.
     pub fields: Vec<FormField>,
     /// `/CO`. `None` keeps a slot naming a field the model lacks.
     pub calculation_order: Vec<Option<FormFieldRef>>,
@@ -669,8 +734,11 @@ impl FormSnapshot {
 /// it); a checkbox by `Checked`; a list's option values.
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
 pub enum FormValueInput {
+    /// A text value, or a choice by export value. `None` clears it.
     Value { value: Option<String> },
+    /// A checkbox's state.
     Checked { checked: bool },
+    /// A list's chosen option values.
     SelectedValues { values: Vec<String> },
 }
 
@@ -696,9 +764,12 @@ impl FormValueInput {
     }
 }
 
+/// What a value write did.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
 pub enum FormSetValueStatus {
+    /// The value was written.
     Applied,
+    /// The field already held the value.
     Unchanged,
     /// The form's own validation refused the value.
     Rejected,
@@ -707,7 +778,9 @@ pub enum FormSetValueStatus {
 /// What `set_value` resolves: the field as it is now, and what the write did.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct FormSetValueResult {
+    /// The field as it is now.
     pub field: FormField,
+    /// What the write did.
     pub status: FormSetValueStatus,
 }
 
@@ -723,11 +796,16 @@ fn set_value_result(value: &Value) -> Result<FormSetValueResult, ViewerError> {
     })
 }
 
+/// What a write through the form's scripts did.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
 pub enum FormCommitStatus {
+    /// The value was written.
     Applied,
+    /// The field already held the value.
     Unchanged,
+    /// The form's own checks refused the value.
     Rejected,
+    /// A script failed.
     Failed,
 }
 
@@ -745,9 +823,13 @@ impl From<crate::FormCommitStatus> for FormCommitStatus {
 /// A write through the document's scripts.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct FormCommitResult {
+    /// What the write did.
     pub status: FormCommitStatus,
+    /// Whether the form's scripts ran.
     pub scripted: bool,
+    /// What the scripts reported, as messages.
     pub diagnostics: Vec<String>,
+    /// The script error, when one failed. `None` otherwise.
     pub error: Option<String>,
 }
 
@@ -762,24 +844,34 @@ impl From<crate::FormCommitResult> for FormCommitResult {
     }
 }
 
+/// One field a batch couldn't change.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct FormBatchFailure {
+    /// The field. `None` when the entry named no field the form has.
     pub field_ref: Option<FormFieldRef>,
     /// The entry's name when it was addressed by name (`import_values`).
     pub name: Option<String>,
+    /// Why it failed.
     pub error: PluginErrorInfo,
 }
 
+/// One entry a batch left alone.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct FormBatchSkip {
+    /// The entry's name.
     pub name: String,
+    /// Why it was left.
     pub reason: String,
 }
 
+/// What a batch did, entry by entry.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct FormBatchResult {
+    /// The fields it changed.
     pub applied: Vec<FormFieldRef>,
+    /// The entries it left alone.
     pub skipped: Vec<FormBatchSkip>,
+    /// The entries it couldn't apply, and why.
     pub failed: Vec<FormBatchFailure>,
 }
 
@@ -818,38 +910,59 @@ fn batch_result(value: &Value) -> Result<FormBatchResult, ViewerError> {
 
 // ── the fill projection ──────────────────────────────────────────────────────
 
+/// What control a widget draws as.
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
 pub enum FormFillControl {
+    /// A text box.
     Text {
+        /// The text.
         value: String,
+        /// Whether it takes several lines.
         multiline: bool,
+        /// Whether it hides what's typed.
         password: bool,
+        /// The most characters it takes. `None` for no limit.
         max_length: Option<u32>,
+        /// Whether it spreads its characters over `max_length` equal cells.
         comb: bool,
     },
+    /// A checkbox or a radio button.
     Toggle {
+        /// `true` for a radio button.
         radio: bool,
+        /// Whether it's checked.
         checked: bool,
+        /// The value the form data holds while it's checked.
         export_value: String,
         /// A radio button's place among its group's buttons in Tab's order,
         /// for a screen reader's "2 of 3"; `None` for a checkbox, and while
         /// that order isn't known.
         in_group: Option<FormGroupPosition>,
     },
+    /// A dropdown or a list.
     Choice {
+        /// `true` for a list, `false` for a dropdown.
         list: bool,
+        /// Whether people may type a value of their own.
         edit: bool,
+        /// Whether several may be chosen.
         multi: bool,
+        /// The options.
         options: Vec<FormChoiceOption>,
+        /// The chosen values.
         selected: Vec<String>,
     },
+    /// A push button.
     Button,
+    /// A signature box.
     Signature {
+        /// Whether it holds a signature.
         signed: bool,
     },
     /// A box of an image field (`takes_image`, #1178): a press makes it the
     /// target of a picture; `has_image` when the field holds one.
     Image {
+        /// Whether the field holds a picture.
         has_image: bool,
     },
 }
@@ -857,8 +970,11 @@ pub enum FormFillControl {
 /// Where a placeholder sits across its box (`placeholderAlign`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
 pub enum FormPlaceholderAlign {
+    /// At the left.
     Left,
+    /// In the middle.
     Center,
+    /// At the right.
     Right,
 }
 
@@ -876,15 +992,20 @@ impl FormPlaceholderAlign {
 /// `position` of `size`, from 1.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Record)]
 pub struct FormGroupPosition {
+    /// The button's place, from 1.
     pub position: u32,
+    /// How many buttons the group has.
     pub size: u32,
 }
 
 /// One widget as a fill control draws it (`FormWidgetItem`).
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct FormFillItem {
+    /// The field.
     pub field_ref: FormFieldRef,
+    /// The widget annotation's object number.
     pub annot_object_number: u32,
+    /// The widget annotation. `None` when it can't be addressed as one.
     pub annotation_ref: Option<AnnotationRef>,
     /// The rect the widget stands in on its page (`rect`), page space. For
     /// a turned widget it holds the turned frame.
@@ -906,6 +1027,7 @@ pub struct FormFillItem {
     /// box takes input, and the field still takes a value. Only such a box
     /// shows its tint, its edge and its placeholder.
     pub yours: bool,
+    /// Whether the field needs a value.
     pub required: bool,
     /// The field holds no value (`empty`).
     pub empty: bool,
@@ -932,7 +1054,10 @@ pub struct FormFillItem {
     /// Read-only, no permission to fill, or filling turned off: draw it,
     /// don't take input.
     pub disabled: bool,
+    /// The widget's accessible name: the field's tooltip, else its full name, then whose field it
+    /// is when its group has a label.
     pub label: String,
+    /// The control to draw.
     pub control: FormFillControl,
 }
 
@@ -1006,9 +1131,12 @@ fn fill_item(item: &Value) -> Result<FormFillItem, Error> {
     })
 }
 
+/// The widget under a point, and its field.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct FormWidgetHit {
+    /// The widget annotation's object number.
     pub annot_object_number: u32,
+    /// Its field.
     pub field: FormField,
     /// The rect the widget stands in (`rect`).
     pub bounds: Rect,
@@ -1082,12 +1210,16 @@ impl FormGroupInput {
 /// where the box stands, following the box as it is moved in design mode.
 #[derive(Clone, Copy, Debug, PartialEq, uniffi::Record)]
 pub struct FormWidgetAnchor {
+    /// The page it's on.
     pub page: PageRef,
+    /// The box in page space.
     pub bounds: Rect,
 }
 
+/// What `validate` resolves.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct FormValidationResult {
+    /// `true` when no required field of yours is empty.
     pub valid: bool,
     /// The required fields you may fill in that are empty, in page order.
     pub missing: Vec<FormField>,
@@ -1099,6 +1231,7 @@ pub struct FormValidationResult {
 /// A field whose value one of its own rules refuses (`FormInvalidValue`).
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct FormInvalidValue {
+    /// The field.
     pub field: FormField,
     /// What the rule says: its script's alert, or the plugin's own check of
     /// a date or a time; `None` for a rule that refuses without a word.
@@ -1110,8 +1243,11 @@ pub struct FormInvalidValue {
 /// nothing is missing and nothing is refused.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct FormValuesValidation {
+    /// `true` when nothing is missing and nothing is refused.
     pub valid: bool,
+    /// The required fields you may fill in that are empty, in page order.
     pub missing: Vec<FormField>,
+    /// Every required field of yours, empty or not, in page order.
     pub required: Vec<FormField>,
     /// The fields of yours whose value a rule refuses, in page order.
     pub invalid: Vec<FormInvalidValue>,
@@ -1146,17 +1282,23 @@ pub enum FormPrefillSkipReason {
     ForAnyone,
 }
 
+/// One field `prefill` left alone.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct FormPrefillSkip {
+    /// The field.
     pub field_ref: FormFieldRef,
+    /// Why it was left.
     pub reason: FormPrefillSkipReason,
 }
 
 /// What `prefill` did (`FormPrefillResult`).
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct FormPrefillResult {
+    /// The fields it filled in.
     pub applied: Vec<FormFieldRef>,
+    /// The fields it left alone, and why.
     pub skipped: Vec<FormPrefillSkip>,
+    /// The fields it couldn't fill in, and why.
     pub failed: Vec<FormBatchFailure>,
 }
 
@@ -1204,21 +1346,27 @@ pub enum FormLayerMode {
 
 // ── design ───────────────────────────────────────────────────────────────────
 
+/// An option to give a dropdown or a list.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct FormChoiceOptionInput {
+    /// What the option shows.
     pub label: String,
+    /// The value the form data holds when it's chosen.
     pub value: String,
 }
 
 /// A new field with one widget. Use `create_draft` for the whole engine draft.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct FormCreateFieldInput {
+    /// What kind of field.
     pub family: FormFieldFamily,
     /// A fully qualified name, such as `billing.name`.
     pub name: String,
+    /// The page its widget goes on.
     pub page: PageRef,
     /// The widget's page-space box.
     pub bounds: Rect,
+    /// A dropdown's or a list's options. `None` for none.
     #[uniffi(default = None)]
     pub options: Option<Vec<FormChoiceOptionInput>>,
     /// A radio button's or checkbox's export value.
@@ -1300,10 +1448,13 @@ impl FormCreateFieldInput {
 /// box, next in line after the field's widgets.
 #[derive(Clone, Debug, Default, PartialEq, uniffi::Record)]
 pub struct FormWidgetPlacement {
+    /// The page. `None` is the page after the field's last widget.
     #[uniffi(default = None)]
     pub page: Option<PageRef>,
+    /// The box in page space. `None` places it next in line after the field's widgets.
     #[uniffi(default = None)]
     pub bounds: Option<Rect>,
+    /// A radio button's or checkbox's export value. `None` for none.
     #[uniffi(default = None)]
     pub export_value: Option<String>,
     /// A push button's widget layout; `None` is `Caption`. Refused for any
@@ -1334,7 +1485,9 @@ impl FormWidgetPlacement {
 /// What `add_widget` resolves: the field, and its new widget's row as JSON.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct FormWidgetAdded {
+    /// The field as it is now.
     pub field: FormField,
+    /// The new widget's row, as JSON.
     pub widget_json: String,
 }
 
@@ -1345,20 +1498,28 @@ pub struct FormFieldPatch {
     /// The field's own segment of its dotted name.
     #[uniffi(default = None)]
     pub name: Option<String>,
+    /// Whether people may not change the value. `None` leaves it as it is.
     #[uniffi(default = None)]
     pub read_only: Option<bool>,
+    /// Whether it needs a value. `None` leaves it as it is.
     #[uniffi(default = None)]
     pub required: Option<bool>,
+    /// Whether a submit leaves it out. `None` leaves it as it is.
     #[uniffi(default = None)]
     pub no_export: Option<bool>,
+    /// The tooltip and accessible name. `None` leaves it as it is.
     #[uniffi(default = None)]
     pub alternate_name: Option<String>,
+    /// The export name. `None` leaves it as it is.
     #[uniffi(default = None)]
     pub mapping_name: Option<String>,
+    /// The value a reset puts back. `None` leaves it as it is.
     #[uniffi(default = None)]
     pub default_value: Option<String>,
+    /// The most characters it takes. `None` leaves it as it is.
     #[uniffi(default = None)]
     pub max_length: Option<u32>,
+    /// A dropdown's or a list's options. `None` leaves them as they are.
     #[uniffi(default = None)]
     pub options: Option<Vec<FormChoiceOptionInput>>,
     /// What the value means.
@@ -1385,15 +1546,21 @@ pub struct FormFieldPatch {
     /// family, and while a press runs another action.
     #[uniffi(default = None)]
     pub takes_image: Option<bool>,
+    /// The members to remove.
     #[uniffi(default = [])]
     pub clear: Vec<FormFieldPatchKey>,
 }
 
+/// A field member `FormFieldPatch.clear` can remove.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
 pub enum FormFieldPatchKey {
+    /// The tooltip and accessible name.
     AlternateName,
+    /// The export name.
     MappingName,
+    /// The value a reset puts back.
     DefaultValue,
+    /// The character limit.
     MaxLength,
     /// The field has no purpose.
     Purpose,
@@ -1545,7 +1712,9 @@ pub enum FormRepeatPages {
 /// new field of its own.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
 pub enum FormRepeatAs {
+    /// One more widget of the field on each page.
     Boxes,
+    /// A new field of its own on each page.
     Fields,
 }
 
@@ -1554,7 +1723,9 @@ pub enum FormRepeatAs {
 /// take it for a member).
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct FormRepeatOptions {
+    /// The pages to repeat it on.
     pub pages: FormRepeatPages,
+    /// Widgets or fields. `None` lets what the field holds decide.
     #[uniffi(default = None)]
     pub repeat_as: Option<FormRepeatAs>,
 }
@@ -1595,6 +1766,7 @@ pub struct FormRepeatResult {
 /// What `import` did (`FormImportResult`).
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct FormImportResult {
+    /// The fields imported.
     pub fields: Vec<FormField>,
     /// Each imported field's ref in the bundle and here, as JSON.
     pub ref_map_json: String,
@@ -1602,6 +1774,7 @@ pub struct FormImportResult {
     pub dropped_json: String,
 }
 
+/// What activating a widget did.
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
 pub enum FormActivationResult {
     /// The form's own scripts ran.
@@ -1613,20 +1786,28 @@ pub enum FormActivationResult {
 /// Options for moving the cursor to one field.
 #[derive(Clone, Debug, Default, uniffi::Record)]
 pub struct FormFocusOptions {
+    /// Select a text box's text, so typing replaces it.
     #[uniffi(default = false)]
     pub select: bool,
+    /// Which of the field's widgets. `None` is the first in Tab order: a radio group's checked
+    /// button.
     #[uniffi(default = None)]
     pub widget: Option<AnnotationRef>,
 }
 /// Options for moving as Tab does.
 #[derive(Clone, Debug, Default, uniffi::Record)]
 pub struct FormFocusNextOptions {
+    /// Go to the field before, as Shift+Tab does.
     #[uniffi(default = false)]
     pub backward: bool,
+    /// Only a field that's still empty.
     #[uniffi(default = false)]
     pub empty: bool,
+    /// Past the last field, start over at the first (or the last, going backward).
     #[uniffi(default = false)]
     pub wrap: bool,
+    /// The field to go on from. `None` is the field the cursor is in, or was in last; with none,
+    /// the start of the form.
     #[uniffi(default = None)]
     pub from: Option<FormFieldRef>,
 }
@@ -1651,13 +1832,20 @@ fn focus_target_of(target: Arc<dyn FormFocusTarget>) -> crate::services::cursor:
         focus: std::rc::Rc::new(move |select| target.focus(select)),
     }
 }
+/// A pointer or focus event on a widget.
 #[derive(Clone, Copy, Debug, uniffi::Enum)]
 pub enum FormWidgetEvent {
+    /// The pointer entered the widget.
     CursorEnter,
+    /// The pointer left the widget.
     CursorExit,
+    /// A mouse button went down over it.
     MouseDown,
+    /// A mouse button went up over it.
     MouseUp,
+    /// It took the input focus.
     Focus,
+    /// It lost the input focus.
     Blur,
 }
 impl From<FormWidgetEvent> for epdf_plugin_actions::PdfAnnotationEventKind {
@@ -1675,30 +1863,49 @@ impl From<FormWidgetEvent> for epdf_plugin_actions::PdfAnnotationEventKind {
 
 // ── events ───────────────────────────────────────────────────────────────────
 
+/// Something the form plugin did.
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
 pub enum FormEvent {
+    /// The cursor moved to another field, or left the form.
     FocusChanged {
+        /// The field the cursor is in. `None` when it left the form.
         field: Option<FormField>,
+        /// The widget it's in. `None` when it left the form.
         widget: Option<AnnotationRef>,
     },
+    /// A field's value changed, whoever changed it: you, the form's scripts, or another session.
     ValueChanged {
+        /// The field as it is now.
         field: FormField,
+        /// Who made the change, as JSON.
         origin_json: String,
     },
+    /// A field was added.
     FieldCreated {
+        /// The new field.
         field: FormField,
+        /// Who made the change, as JSON.
         origin_json: String,
     },
+    /// A field's settings changed.
     FieldUpdated {
+        /// The field as it is now.
         field: FormField,
+        /// Who made the change, as JSON.
         origin_json: String,
     },
+    /// A field was removed.
     FieldDeleted {
+        /// The field that was removed.
         field_ref: FormFieldRef,
+        /// Who made the change, as JSON.
         origin_json: String,
     },
+    /// The form's checks refused a value.
     ValidationRejected {
+        /// The field.
         field: FormField,
+        /// What the checks said.
         messages: Vec<String>,
     },
     /// The whole form was read.
@@ -1706,18 +1913,25 @@ pub enum FormEvent {
     /// `set_design_group` or `set_design_assignment` changed who fields
     /// placed with a tool are for: `group_id` is the assignment's shorthand.
     DesignGroupChanged {
+        /// The group, the shorthand of `assignment`. `None` for anyone and for no one in
+        /// particular.
         group_id: Option<String>,
+        /// Who fields placed with a tool are for now.
         assignment: FormFieldAssignment,
     },
     /// `set_groups` changed who the document's groups are: the groups as
     /// `groups` gives them now.
     GroupsChanged {
+        /// The groups.
         groups: Vec<FormGroup>,
     },
 }
 
+/// Receives the form plugin's events for one document. Called on the viewer's thread: return
+/// quickly.
 #[uniffi::export(with_foreign)]
 pub trait FormEventListener: Send + Sync {
+    /// An event happened.
     fn on_event(&self, event: FormEvent);
     /// The document closed: no event follows.
     fn on_end(&self);
@@ -1725,6 +1939,8 @@ pub trait FormEventListener: Send + Sync {
 
 // ── the handle ───────────────────────────────────────────────────────────────
 
+/// The form plugin for one open document: read, fill in and design fields. Calls fail with
+/// `instance-closed` once the document is closed.
 #[derive(uniffi::Object)]
 pub struct FormHandle {
     cap: KernelBound<FormCapability>,
@@ -1744,6 +1960,9 @@ fn field_result(value: &Value) -> Result<FormField, ViewerError> {
 
 #[uniffi::export]
 impl FormHandle {
+    /// Put the cursor in a field: bring its widget into view and focus its control. `false` for a
+    /// field the user can't fill in, a widget that doesn't show, or one off screen with no way to
+    /// bring it in.
     pub async fn focus(
         &self,
         field: FormFieldRef,
@@ -1754,6 +1973,8 @@ impl FormHandle {
             Ok(open(c)?.focus(&field_ref_json(&field),options.as_ref()))
         }).await
     }
+    /// Move the cursor to the next field, as Tab does, skipping fields the user can't fill in.
+    /// `false` when there's no such field.
     pub async fn focus_next(
         &self,
         options: Option<FormFocusNextOptions>,
@@ -1771,11 +1992,15 @@ impl FormHandle {
             })
             .await
     }
+    /// The field the cursor is in. `None` when it's in none.
     pub async fn focused_field(&self) -> Result<Option<FormField>, ViewerError> {
         self.cap
             .call(|c| open(c)?.get_focused_field().map(|f| FormField::from_json(&f)).transpose())
             .await
     }
+    /// Move to the radio group's next button (the one before, with `backward`), going round, and
+    /// pick it. `false` for a widget that isn't a radio button the user can pick, or a group of
+    /// one.
     pub async fn move_in_group(
         &self,
         widget: AnnotationRef,
@@ -1785,6 +2010,8 @@ impl FormHandle {
             .call(move |c| Ok(open(c)?.move_in_group(&annotation_ref_json(&widget), backward)))
             .await
     }
+    /// Lend a widget's control while it's on screen, so `focus` and `focus_next` can put the cursor
+    /// in it. Drop the returned handle to take it back.
     pub async fn attach_focus_target(
         &self,
         widget: AnnotationRef,
@@ -1799,6 +2026,8 @@ impl FormHandle {
             })
             .await
     }
+    /// Send a widget's pointer or focus event to the actions plugin, which runs the widget's
+    /// actions for it.
     pub async fn notify_widget_event(
         &self,
         field: FormFieldRef,
@@ -1823,6 +2052,7 @@ impl FormHandle {
             .await
     }
 
+    /// Whether the form has been read.
     pub async fn status(&self) -> Result<ResourceStatus, ViewerError> {
         self.cap
             .call(|c| {
@@ -1838,16 +2068,19 @@ impl FormHandle {
             .await
     }
 
+    /// Read the form again and wait for it.
     pub async fn refresh(&self, cancel: Arc<CancelToken>) -> Result<(), ViewerError> {
         self.cap.call_promise_cancellable(cancel, |c| Ok(open(c)?.refresh(None)), |()| ()).await
     }
 
+    /// One field. `None` when the form has no such field.
     pub async fn field(&self, field_ref: FormFieldRef) -> Result<Option<FormField>, ViewerError> {
         self.cap
             .call(move |c| optional_field(open(c)?.get(&field_ref_json(&field_ref)).as_deref()))
             .await
     }
 
+    /// The field a widget belongs to. `None` when it belongs to none.
     pub async fn field_for_widget(
         &self,
         widget: AnnotationRef,
@@ -1861,6 +2094,7 @@ impl FormHandle {
             .await
     }
 
+    /// Every field, or those `filter` picks.
     pub async fn fields(&self, filter: Option<FormFilter>) -> Result<Vec<FormField>, ViewerError> {
         self.cap
             .call(move |c| {
@@ -1870,6 +2104,7 @@ impl FormHandle {
             .await
     }
 
+    /// One field's value, in the shape `set_value` takes. `None` for a field without one.
     pub async fn value(
         &self,
         field_ref: FormFieldRef,
@@ -1890,6 +2125,7 @@ impl FormHandle {
         self.cap.call(|c| Ok(open(c)?.export_values().to_string())).await
     }
 
+    /// Whether every required field you may fill in has a value.
     pub async fn validate(&self) -> Result<FormValidationResult, ViewerError> {
         self.cap
             .call(|c| {
@@ -1928,6 +2164,7 @@ impl FormHandle {
             .await
     }
 
+    /// The widget under page point (`x`, `y`), with its field. `None` when there's none.
     pub async fn widget_at(
         &self,
         page: PageRef,
@@ -1958,6 +2195,7 @@ impl FormHandle {
             .await
     }
 
+    /// The page's box in page space. `None` for a page that isn't there.
     pub async fn page_box(&self, page: PageRef) -> Result<Option<Rect>, ViewerError> {
         self.cap
             .call(move |c| {
@@ -1971,6 +2209,8 @@ impl FormHandle {
             .await
     }
 
+    /// Fill in a field, running the form's checks and scripts when the `validation` setting says
+    /// so. Raises `ValueChanged`, or `ValidationRejected` when the form refuses the value.
     pub async fn set_value(
         &self,
         field_ref: FormFieldRef,
@@ -1986,6 +2226,7 @@ impl FormHandle {
             .await?
     }
 
+    /// Fill in several fields, in order. One that fails doesn't stop the rest.
     pub async fn set_values(
         &self,
         entries: Vec<FormValueEntry>,
@@ -2049,6 +2290,7 @@ impl FormHandle {
             .await?
     }
 
+    /// Add a field with one widget. Raises `FieldCreated`.
     pub async fn create(
         &self,
         input: FormCreateFieldInput,
@@ -2090,6 +2332,7 @@ impl FormHandle {
             .await?
     }
 
+    /// Change a field's settings: pass only what changes. Raises `FieldUpdated`.
     pub async fn update(
         &self,
         field_ref: FormFieldRef,
@@ -2105,6 +2348,7 @@ impl FormHandle {
             .await?
     }
 
+    /// Remove a field and every widget it has. Raises `FieldDeleted`.
     pub async fn delete(
         &self,
         field_ref: FormFieldRef,
@@ -2596,26 +2840,36 @@ impl FormHandle {
         self.cap.call(move |c| Ok(open(c)?.is_widget_focused(&annotation_ref_json(&widget)))).await
     }
 
+    /// Whether you may read the form.
     pub async fn can_read(&self) -> Result<bool, ViewerError> {
         self.cap.call(|c| Ok(open(c)?.can_read())).await
     }
 
+    /// Whether you may fill in this field. `false` for a field the form doesn't have, and for one a
+    /// signed signature locked.
     pub async fn can_fill(&self, field_ref: FormFieldRef) -> Result<bool, ViewerError> {
         self.cap.call(move |c| Ok(open(c)?.can_fill(&field_ref_json(&field_ref)))).await
     }
 
+    /// Whether you may add, change and remove fields.
     pub async fn can_design(&self) -> Result<bool, ViewerError> {
         self.cap.call(|c| Ok(open(c)?.can_design())).await
     }
 
+    /// Whether an import may restore who created and filled in the fields it brings, instead of
+    /// naming you.
     pub async fn can_restore_attribution(&self) -> Result<bool, ViewerError> {
         self.cap.call(|c| Ok(open(c)?.can_restore_attribution())).await
     }
 
+    /// Whether you may write scripts, submit buttons and links into fields. Running a form's
+    /// scripts never needs it.
     pub async fn can_write_scripts(&self) -> Result<bool, ViewerError> {
         self.cap.call(|c| Ok(open(c)?.can_write_scripts())).await
     }
 
+    /// Listens to this document's form events until you cancel the returned subscription or the
+    /// document closes.
     pub fn subscribe(&self, listener: Arc<dyn FormEventListener>) -> Arc<Subscription> {
         let (subscription, slot) = Subscription::pending(self.post.clone());
         self.cap.fire(move |c| {
@@ -2728,13 +2982,16 @@ impl FormHandle {
 /// One entry of `set_values`.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct FormValueEntry {
+    /// The field.
     pub field_ref: FormFieldRef,
+    /// The value to write.
     pub value: FormValueInput,
 }
 
 /// Which fields `fields` returns: every member optional.
 #[derive(Clone, Debug, Default, PartialEq, uniffi::Record)]
 pub struct FormFilter {
+    /// Only fields of this kind. `None` is every kind.
     #[uniffi(default = None)]
     pub family: Option<FormFieldFamily>,
     /// Fields with a widget on this page.
