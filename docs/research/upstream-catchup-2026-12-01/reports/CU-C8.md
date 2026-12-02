@@ -130,3 +130,49 @@ the slice tarballs (CU-C9 needs them), the fixtures `fixtures.sh` copied into
 `.claude/worktrees/c7-base-mac` (untracked). Deleted: `platforms/apple/.build`, both `xcframework`
 directories and `target` in the worktree. A rerun of the head column needs `build-xcframework.sh`
 again, about 14 minutes.
+
+## Fix round 1
+
+After review: one Important finding with its Minor test gap, and a request for evidence on the other
+bindings.
+
+I1 and M1, `242356d33`. A cancelled `finish` did nothing once it had started.
+`SignatureFinishOptions::into_core` left `signal: None`, and the plugin's `verb` promise has no abort
+handler, so a `CancelToken` fired while the signer was held (a PIN prompt) changed nothing and the
+signing still sealed. `SignatureHandle::finish` now runs the call through `epdf_ffi::signalled`, as
+the form's `repeat` does (`crates/plugins/form/src/ffi.rs:2276`), and the plugin's `finish()` sees
+the abort on the signal it already watches. The old Swift cancel test cancelled before the call
+reached the kernel, so it couldn't see this. The new tests hold the signer, cancel, then answer the
+signer anyway: `a_finish_cancelled_while_the_signer_is_held_seals_nothing` in
+`crates/epdf-viewer-host/tests/viewer_host.rs`, and
+`SignatureTests.aFinishCancelledWhileTheSignerIsHeldSealsNothing` in Swift. Each expects
+`operation-cancelled`, no signed field, nothing pending and `canFinish` still true. Before the fix
+the Rust test failed with `unwrap_err()` on `Ok(Signed { … })` (`fix1/before.log`); after it, it
+passes (`fix1/after.log`). `sign()` and the browser harness have the same gap and were not changed,
+as the review asked.
+
+C1. The new records build in the Kotlin and .NET bindings, with no public API change in either.
+In the amd64 container `cu-c7-x64-1201` on `/workspaces/wt/CU-C8`,
+`scripts/cu-c8/kotlin.sh /workspaces/wt/CU-C8 fix1 "context jvm api"` regenerated the Kotlin
+bindings (`epdf_plugin_signature.kt` now has `SignatureFinishResult`) and compiled and tested every
+module. In the arm64 container, `scripts/cu-c8/dotnet-bindings.sh dotnet-fix1` built
+`epdf-viewer-host`, ran `generate-bindings.sh` (`Generated/epdf_plugin_signature.cs` has 21 mentions
+of `SignatureFinishResult`) and built `EmbedPDF.Viewer` with its PublicAPI analyzer and
+`EmbedPDF.Viewer.Tests`. Neither `embedpdf.api` nor `PublicAPI.Unshipped.txt` changed.
+
+| Check | Command | Result |
+|---|---|---|
+| Rust, before the fix | `cargo test -p epdf-viewer-host --test viewer_host a_finish_cancelled` | 0 passed, 1 failed |
+| Rust, after | same | 1 passed |
+| Rust rows | `rust.sh fix1-final workspace` | fmt 0, clippy 0; touched crates 476 passed, 0 failed; workspace 3,805 passed, 0 failed, 2 ignored |
+| Kotlin bindings | `test-command-context.sh` (context row) | exit 0, 1 of 1 |
+| Kotlin JVM, six modules | `jvm` row | exit 0, 1,052 tests, 0 failures, 2 skipped (CU-C7's `kotlin-head` count; `SignatureRoutesTest` skips without `node_modules`) |
+| Kotlin `apiCheck` | `api` row | exit 0 |
+| .NET | `host-build`, `generate-bindings`, `viewer-build`, `tests-build` | exit 0, 0, 0, 0; 0 warnings, 0 errors in each build |
+| Swift `SignatureTests`, macOS arm64, local framework rebuilt | `xcodebuild test … -only-testing:EmbedPDFTests/BaseSuite/SignatureTests` in a consumer staged by `stage-mac-consumer.py` | exit 0, 34 tests passed, the 3 route tests skipped |
+
+Logs: container `/workspaces/logs/CU-C8/fix1/{before,after}.log` (`476212d8`, `3ff69726`),
+`rust-fix1-final/summary.txt` (`8551c037`), `dotnet-fix1/summary.txt` (`4688eee5`),
+`kotlin-fix1/summary.txt` (`9ecb3935`); Mac `tmp/cu1201/logs/CU-C8/fix1/macos-arm64-signature.log`
+(`56b446b6`). The framework was rebuilt for this run (`fix1/build-xcframework.log`, `native graph
+verified`) and deleted after it.
