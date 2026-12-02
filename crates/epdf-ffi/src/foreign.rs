@@ -52,7 +52,7 @@ pub struct HostFailure {
     /// The error's type name, kept for logs.
     pub name: String,
     /// The error code, when it has one: `operation-cancelled` for a cancelled task, or the code of
-    /// a viewer error your code caught and passes on. `None` reports `operation-failed`.
+    /// a viewer error your code caught and passes on. When absent, it reports `operation-failed`.
     #[uniffi(default = None)]
     pub code: Option<String>,
     /// A message for people.

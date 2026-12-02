@@ -40,17 +40,17 @@ pub enum DocumentMetadataTrapped {
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
 pub struct DocumentMetadata {
-    /// The document's title. `None` when the file has none.
+    /// The document's title. Absent when the file has none.
     pub title: Option<String>,
-    /// Who wrote the document. `None` when the file doesn't say.
+    /// Who wrote the document. Absent when the file doesn't say.
     pub author: Option<String>,
-    /// What the document is about. `None` when the file doesn't say.
+    /// What the document is about. Absent when the file doesn't say.
     pub subject: Option<String>,
-    /// Keywords, as one string the way the file stores them. `None` when there are none.
+    /// Keywords, as one string the way the file stores them. Absent when there are none.
     pub keywords: Option<String>,
-    /// The software that made the PDF. `None` when the file doesn't say.
+    /// The software that made the PDF. Absent when the file doesn't say.
     pub producer: Option<String>,
-    /// The application the original document was written in. `None` when the file doesn't say.
+    /// The application the original document was written in. Absent when the file doesn't say.
     pub creator: Option<String>,
     /// `/CreationDate`.
     pub created_at: Option<String>,
@@ -105,31 +105,31 @@ impl MetadataField {
 /// [`MetadataHandle::update_custom`].
 #[derive(Clone, Debug, Default, PartialEq, Eq, uniffi::Record)]
 pub struct MetadataPatch {
-    /// The new title. `None` leaves it as it is.
+    /// The new title. When absent, it stays as it is.
     #[uniffi(default = None)]
     pub title: Option<String>,
-    /// The new author. `None` leaves it as it is.
+    /// The new author. When absent, it stays as it is.
     #[uniffi(default = None)]
     pub author: Option<String>,
-    /// The new subject. `None` leaves it as it is.
+    /// The new subject. When absent, it stays as it is.
     #[uniffi(default = None)]
     pub subject: Option<String>,
-    /// The new keywords. `None` leaves them as they are.
+    /// The new keywords. When absent, they stay as they are.
     #[uniffi(default = None)]
     pub keywords: Option<String>,
-    /// The new producer. `None` leaves it as it is.
+    /// The new producer. When absent, it stays as it is.
     #[uniffi(default = None)]
     pub producer: Option<String>,
-    /// The new creator. `None` leaves it as it is.
+    /// The new creator. When absent, it stays as it is.
     #[uniffi(default = None)]
     pub creator: Option<String>,
-    /// The new creation date, an ISO 8601 string. `None` leaves it as it is.
+    /// The new creation date, an ISO 8601 string. When absent, it stays as it is.
     #[uniffi(default = None)]
     pub created_at: Option<String>,
-    /// The new modification date, an ISO 8601 string. `None` leaves it as it is.
+    /// The new modification date, an ISO 8601 string. When absent, it stays as it is.
     #[uniffi(default = None)]
     pub modified_at: Option<String>,
-    /// The new trapped state. `None` leaves it as it is; it can't be cleared.
+    /// The new trapped state. When absent, it stays as it is; it can't be cleared.
     #[uniffi(default = None)]
     pub trapped: Option<DocumentMetadataTrapped>,
     /// The fields to remove. A field can't be both set and cleared in one patch: that fails with
@@ -192,7 +192,7 @@ fn custom_patch_json(patch: HashMap<String, Option<String>>) -> Value {
 pub struct MetadataUpdatedEvent {
     /// The standard fields after the change.
     pub metadata: DocumentMetadata,
-    /// The standard fields before the change. `None` when they weren't loaded.
+    /// The standard fields before the change. Absent when they weren't loaded.
     pub previous: Option<DocumentMetadata>,
     /// The names of the fields that changed, as the engine spells them (`title`, `createdAt`).
     pub changed_keys: Vec<String>,
@@ -204,7 +204,7 @@ pub struct MetadataUpdatedEvent {
 pub struct CustomMetadataUpdatedEvent {
     /// The custom keys after the change.
     pub custom: CustomMetadata,
-    /// The custom keys before the change. `None` when they weren't loaded.
+    /// The custom keys before the change. Absent when they weren't loaded.
     pub previous: Option<CustomMetadata>,
     /// The keys added, changed or removed.
     pub changed_keys: Vec<String>,

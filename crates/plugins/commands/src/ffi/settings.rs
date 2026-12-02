@@ -15,16 +15,16 @@ pub struct CommandsSettings {
     /// Open application data, including the kernel's undefined marker.
     pub app_state_json: String,
 }
-/// Changes to the commands settings. A `None` field stays as it is.
+/// Changes to the commands settings. An absent field stays as it is.
 #[derive(Clone, Debug, Default, PartialEq, uniffi::Record)]
 pub struct CommandsSettingsPatch {
-    /// Replaces the turned-off categories. `None` leaves them as they are.
+    /// Replaces the turned-off categories. When absent, they stay as they are.
     #[uniffi(default = None)]
     pub disabled_categories: Option<Vec<String>>,
-    /// Replaces the turned-off commands. `None` leaves them as they are.
+    /// Replaces the turned-off commands. When absent, they stay as they are.
     #[uniffi(default = None)]
     pub disabled_commands: Option<Vec<String>>,
-    /// The new mode for commands the session isn't allowed to run. `None` leaves it as it is.
+    /// The new mode for commands the session isn't allowed to run. When absent, it stays as it is.
     #[uniffi(default = None)]
     pub not_allowed: Option<NotAllowedMode>,
     /// Omitted keeps the value; JSON null replaces it with null.

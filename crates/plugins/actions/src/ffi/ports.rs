@@ -73,7 +73,7 @@ pub struct ActionAlertOptions {
     pub phase: ScriptPhase,
     /// Acrobat's `app.alert` icon number.
     pub icon: f64,
-    /// The alert's title. `None` for the default.
+    /// The alert's title. Absent for the default.
     pub title: Option<String>,
 }
 
@@ -167,13 +167,13 @@ pub struct FormSubmissionEntry {
 /// The resolved dataset a submit handler receives.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct ActionSubmitRequest {
-    /// Where to submit. `None` when the action names no address.
+    /// Where to submit. Absent when the action names no address.
     pub url: Option<String>,
     /// The HTTP method: `post` or `get`.
     pub method: String,
     /// The format: `html`, `fdf`, `xfdf` or `pdf`.
     pub format: String,
-    /// The character set to encode with. `None` for the default.
+    /// The character set to encode with. Absent for the default.
     pub char_set: Option<String>,
     /// The fields and their values.
     pub entries: Vec<FormSubmissionEntry>,

@@ -60,8 +60,8 @@ pub enum CommandHook {
 pub struct CommandSettingLock {
     /// Who holds the setting, for logs.
     pub by: String,
-    /// A translation key for a sentence that says why the setting is held. `None` uses a generic
-    /// sentence.
+    /// A translation key for a sentence that says why the setting is held. When absent, it uses a
+    /// generic sentence.
     #[uniffi(default = None)]
     pub reason_key: Option<String>,
 }
@@ -72,11 +72,11 @@ pub struct CommandSettingLock {
 pub struct CommandPanel {
     /// The shell surface's id.
     pub id: String,
-    /// An exclusivity tag: opening the panel closes other open surfaces with the same tag. `None`
+    /// An exclusivity tag: opening the panel closes other open surfaces with the same tag. Absent
     /// when it has none.
     #[uniffi(default = None)]
     pub exclusive: Option<String>,
-    /// `true` moves the cursor into the panel when it opens. `None` doesn't.
+    /// `true` moves the cursor into the panel when it opens. When absent, it doesn't.
     #[uniffi(default = None)]
     pub focus: Option<bool>,
 }
@@ -115,7 +115,7 @@ pub trait CommandRunner: Send + Sync {
     fn run(&self, context: CommandContext, completion: Arc<CommandCompletion>);
     /// `hook` is `Enabled`, `Active` or `Visible`.
     fn derive(&self, context: CommandContext, hook: CommandHook) -> Result<bool, HostError>;
-    /// The colors that go with the command's icon now. `None` for none.
+    /// The colors that go with the command's icon now. Absent when there's none.
     fn icon_accent(&self, context: CommandContext) -> Result<Option<IconAccent>, HostError>;
     /// A failed check counts as unlocked, like a TypeScript callback that throws.
     fn locked(&self, context: CommandContext) -> Result<Option<CommandSettingLock>, HostError>;
@@ -154,7 +154,7 @@ pub struct CommandDefinition {
     pub id: String,
     /// Resolved through i18n when it's installed, else shown as is.
     pub label_key: String,
-    /// The icon's name. `None` when it has none.
+    /// The icon's name. Absent when it has none.
     #[uniffi(default = None)]
     pub icon: Option<String>,
     /// `Mod+K` style.
@@ -163,16 +163,16 @@ pub struct CommandDefinition {
     /// A disabled category hides its commands everywhere.
     #[uniffi(default = [])]
     pub categories: Vec<String>,
-    /// A menu the command opens. `None` when it opens none.
+    /// A menu the command opens. Absent when it opens none.
     #[uniffi(default = None)]
     pub menu: Option<String>,
-    /// A panel the command toggles. `None` when it toggles none.
+    /// A panel the command toggles. Absent when it toggles none.
     #[uniffi(default = None)]
     pub panel: Option<CommandPanel>,
-    /// A dialog the command opens, by its shell surface id. `None` when it opens none.
+    /// A dialog the command opens, by its shell surface id. Absent when it opens none.
     #[uniffi(default = None)]
     pub modal: Option<String>,
-    /// Your implementation of the command's hooks. `None` for a command that only opens its menu,
+    /// Your implementation of the command's hooks. Absent for a command that only opens its menu,
     /// panel or dialog.
     #[uniffi(default = None)]
     pub runner: Option<Arc<dyn CommandRunner>>,
@@ -326,7 +326,7 @@ impl From<ShortcutBinding> for CommandShortcutBinding {
 /// The menu a command opens.
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
 pub struct CommandMenuTarget {
-    /// The menu's id. `None` when the command opens no menu.
+    /// The menu's id. Absent when the command opens no menu.
     pub menu: Option<String>,
 }
 
@@ -341,7 +341,7 @@ impl From<MenuTarget> for CommandMenuTarget {
 pub struct CommandKeyStroke {
     /// The key's value, as a key event reports it (`k`, `Enter`).
     pub key: String,
-    /// The physical key's code, such as `KeyK`. `None` when you don't have it.
+    /// The physical key's code, such as `KeyK`. Absent when you don't have it.
     #[uniffi(default = None)]
     pub code: Option<String>,
     /// Control is held.
@@ -409,7 +409,7 @@ impl From<CommandRefusal> for CommandRefusalInfo {
 pub struct CommandShortcutMatch {
     /// The command's id.
     pub command_id: String,
-    /// Why it won't run. `None` when it may run.
+    /// Why it won't run. Absent when it may run.
     pub refusal: Option<CommandRefusalInfo>,
 }
 
@@ -427,21 +427,21 @@ impl From<ShortcutMatch> for CommandShortcutMatch {
 pub struct CommandSummary {
     /// The command's id.
     pub id: String,
-    /// The label as given. `None` when the command has a translation key instead.
+    /// The label as given. Absent when the command has a translation key instead.
     pub label: Option<String>,
-    /// The label's translation key. `None` when it has a plain label.
+    /// The label's translation key. Absent when it has a plain label.
     pub label_key: Option<String>,
-    /// The icon's name. `None` when it has none.
+    /// The icon's name. Absent when it has none.
     pub icon: Option<String>,
     /// Its keyboard shortcuts, `Mod+K` style.
     pub shortcuts: Vec<String>,
     /// The categories it belongs to.
     pub categories: Vec<String>,
-    /// The menu it opens. `None` when it opens none.
+    /// The menu it opens. Absent when it opens none.
     pub menu: Option<String>,
-    /// The panel it toggles. `None` when it toggles none.
+    /// The panel it toggles. Absent when it toggles none.
     pub panel: Option<CommandPanel>,
-    /// The dialog it opens. `None` when it opens none.
+    /// The dialog it opens. Absent when it opens none.
     pub modal: Option<String>,
     /// Whether it has code that runs, rather than only opening a menu, panel or dialog.
     pub has_runner: bool,
@@ -480,9 +480,9 @@ impl From<CommandDef> for CommandSummary {
 pub struct CommandExecuted {
     /// The command's id.
     pub command_id: String,
-    /// The document it ran for. `None` when there was none.
+    /// The document it ran for. Absent when there was none.
     pub document_id: Option<String>,
-    /// The arguments it was given, as JSON. `None` when it had none.
+    /// The arguments it was given, as JSON. Absent when it had none.
     pub args_json: Option<String>,
 }
 
@@ -501,7 +501,7 @@ impl From<&CommandExecutedEvent> for CommandExecuted {
 pub struct CommandExecutionFailure {
     /// The command's id.
     pub command_id: String,
-    /// The document it ran for. `None` when there was none.
+    /// The document it ran for. Absent when there was none.
     pub document_id: Option<String>,
     /// Why it failed.
     pub error: PluginErrorInfo,
@@ -639,7 +639,7 @@ impl CommandsHandle {
         self.cap.call(move |c| c.has_command(&id)).await
     }
 
-    /// A registered command, without its code. `None` when there's no such command.
+    /// A registered command, without its code. Absent when there's no such command.
     pub async fn command(&self, id: String) -> Result<Option<CommandSummary>, ViewerError> {
         self.cap
             .call(move |c| Ok(c.get_command(&id)?.map(|def| CommandSummary::from((*def).clone()))))
@@ -664,7 +664,7 @@ impl CommandsHandle {
             .await
     }
 
-    /// Every command as a button shows it, for a document (`None`: the active one).
+    /// Every command as a button shows it, for a document (without one, the active one).
     pub async fn commands(
         &self,
         document_id: Option<String>,
@@ -722,7 +722,7 @@ impl CommandsHandle {
             .await
     }
 
-    /// Whether the command exists and is enabled and visible now, for a document (`None`: the
+    /// Whether the command exists and is enabled and visible now, for a document (without one, the
     /// active one).
     pub async fn can_execute(
         &self,
@@ -847,7 +847,7 @@ impl CommandsHandle {
             .await
     }
 
-    /// The menu a command opens. `None` for an unknown id.
+    /// The menu a command opens. Absent for an unknown id.
     pub async fn menu_target(&self, id: String) -> Result<Option<CommandMenuTarget>, ViewerError> {
         self.cap.call(move |c| Ok(c.get_menu_target(&id)?.map(CommandMenuTarget::from))).await
     }

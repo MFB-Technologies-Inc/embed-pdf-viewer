@@ -158,7 +158,7 @@ pub struct RenderFullPageOptions {
 /// `render_page` renders at exactly the size asked for.
 #[derive(Clone, Debug, Default, PartialEq, uniffi::Record)]
 pub struct RenderConfig {
-    /// The whole-page picture's pixel budget and render widths. `None` uses the defaults.
+    /// The whole-page picture's pixel budget and render widths. When absent, it uses the defaults.
     #[uniffi(default = None)]
     pub full_page: Option<RenderFullPageOptions>,
     /// Log tile scheduling to stderr.
@@ -289,12 +289,12 @@ pub struct RenderLatticePolicy {
     pub tile_scales: Vec<f64>,
     /// The scales annotation appearances render at.
     pub appearance_scales: Vec<f64>,
-    /// The most pixels one render may produce. `None` when the deployment sets no limit.
+    /// The most pixels one render may produce. Absent when the deployment sets no limit.
     pub max_render_pixels: Option<f64>,
-    /// The background renders are drawn on, such as `white`. `None` when the deployment doesn't
+    /// The background renders are drawn on, such as `white`. Absent when the deployment doesn't
     /// say.
     pub background: Option<String>,
-    /// Whether the server refuses renders off these sizes. `None` when it doesn't say.
+    /// Whether the server refuses renders off these sizes. Absent when it doesn't say.
     pub enforced: Option<bool>,
 }
 
@@ -352,15 +352,15 @@ pub struct RenderPaintSettings {
 pub struct RenderPageViewDemand {
     /// How many device pixels wide the view shows the page, before its rotation.
     pub desired_device_width: f64,
-    /// The part of the page on screen, in page space. `None` is the whole page.
+    /// The part of the page on screen, in page space. Absent means the whole page.
     #[uniffi(default = None)]
     pub visible_rect: Option<Rect>,
-    /// The horizontal scroll velocity, which prefetches tiles in the direction of travel. `None` is
-    /// still.
+    /// The horizontal scroll velocity, which prefetches tiles in the direction of travel. Absent
+    /// means still.
     #[uniffi(default = None)]
     pub velocity_x: Option<f64>,
-    /// The vertical scroll velocity, which prefetches tiles in the direction of travel. `None` is
-    /// still.
+    /// The vertical scroll velocity, which prefetches tiles in the direction of travel. Absent
+    /// means still.
     #[uniffi(default = None)]
     pub velocity_y: Option<f64>,
 }

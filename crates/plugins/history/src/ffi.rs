@@ -58,10 +58,10 @@ pub struct HistorySettings {
     /// 100.
     pub limit: f64,
 }
-/// Changes to the history settings. A `None` field stays as it is.
+/// Changes to the history settings. An absent field stays as it is.
 #[derive(Clone, Debug, Default, PartialEq, uniffi::Record)]
 pub struct HistorySettingsPatch {
-    /// The new step limit. `None` leaves it as it is.
+    /// The new step limit. When absent, it stays as it is.
     #[uniffi(default = None)]
     pub limit: Option<f64>,
 }
@@ -149,7 +149,7 @@ impl HistoryHandle {
     pub async fn can_redo(&self) -> Result<bool, ViewerError> {
         self.cap.call(|cap| Ok(open(cap)?.can_redo())).await
     }
-    /// What the next undo would undo. `None` when there's nothing to undo.
+    /// What the next undo would undo. Absent when there's nothing to undo.
     pub async fn undo_label(&self) -> Result<Option<HistoryChangeLabel>, ViewerError> {
         self.cap
             .call(|cap| {
@@ -157,7 +157,7 @@ impl HistoryHandle {
             })
             .await
     }
-    /// What the next redo would redo. `None` when there's nothing to redo.
+    /// What the next redo would redo. Absent when there's nothing to redo.
     pub async fn redo_label(&self) -> Result<Option<HistoryChangeLabel>, ViewerError> {
         self.cap
             .call(|cap| {
@@ -187,7 +187,7 @@ impl HistoryHandle {
     pub async fn settings(&self) -> Result<HistorySettings, ViewerError> {
         self.cap.call(|cap| Ok(HistorySettings { limit: open(cap)?.get_settings().limit })).await
     }
-    /// Changes the history settings for every document. Fields left `None` stay as they are.
+    /// Changes the history settings for every document. Fields left out stay as they are.
     pub async fn update_settings(&self, patch: HistorySettingsPatch) -> Result<(), ViewerError> {
         self.cap
             .call(move |cap| {

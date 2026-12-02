@@ -36,7 +36,7 @@ pub struct ShellSurface {
     /// Whether the surface is open.
     pub open: bool,
     /// The exclusivity tag it was opened with: opening another surface with the same tag closes
-    /// this one. `None` when it has none.
+    /// this one. Absent when it has none.
     pub exclusive: Option<String>,
     /// A JSON object, or `None` when the surface has no props.
     pub props_json: Option<String>,
@@ -53,7 +53,7 @@ pub struct ShellSnapshotSurface {
     pub id: String,
     /// Whether the surface is open.
     pub open: bool,
-    /// The exclusivity tag it was opened with. `None` when it has none.
+    /// The exclusivity tag it was opened with. Absent when it has none.
     pub exclusive: Option<String>,
     /// A JSON object, or `None` when the surface has no props.
     pub props_json: Option<String>,

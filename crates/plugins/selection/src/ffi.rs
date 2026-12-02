@@ -180,9 +180,9 @@ pub struct SelectionSnapshotPage {
 pub struct SelectionSnapshot {
     /// The pages that carry selected text, in document order.
     pub pages: Vec<SelectionSnapshotPage>,
-    /// The selection's first boundary. `None` with nothing selected.
+    /// The selection's first boundary. Absent with nothing selected.
     pub start: Option<SelectionEndpoint>,
-    /// The selection's last boundary. `None` with nothing selected.
+    /// The selection's last boundary. Absent with nothing selected.
     pub end: Option<SelectionEndpoint>,
     /// Which way the selection was made.
     pub direction: SelectionDirection,
@@ -212,7 +212,7 @@ impl From<&crate::SelectionSnapshot> for SelectionSnapshot {
 /// The selection changed.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct SelectionChangedEvent {
-    /// The selection now. `None` when nothing is selected.
+    /// The selection now. Absent when nothing is selected.
     pub range: Option<SelectionTextRange>,
     /// The pages that carry a segment now.
     pub pages: Vec<PageRef>,
@@ -352,7 +352,7 @@ impl SelectionHandle {
         self.on(|c| Ok((&c.get_snapshot()).into())).await
     }
 
-    /// The selected range. `None` with nothing selected. You can pass it back to `select`.
+    /// The selected range. Absent with nothing selected. You can pass it back to `select`.
     pub async fn range(&self) -> Result<Option<SelectionTextRange>, ViewerError> {
         self.on(|c| Ok(c.get_range().map(Into::into))).await
     }
@@ -378,7 +378,7 @@ impl SelectionHandle {
         .await
     }
 
-    /// Where a menu for the selection attaches: a page and the selection's box on it. `None` with
+    /// Where a menu for the selection attaches: a page and the selection's box on it. Absent with
     /// nothing selected.
     pub async fn anchor(&self) -> Result<Option<SelectionAnchor>, ViewerError> {
         self.on(|c| Ok(c.get_anchor().map(Into::into))).await

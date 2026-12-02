@@ -71,18 +71,18 @@ pub struct AttachedFile {
     pub home: AttachmentHome,
     /// The file's name.
     pub name: String,
-    /// The file's MIME type. `None` when the file doesn't declare one.
+    /// The file's MIME type. Absent when the file doesn't declare one.
     pub mime_type: Option<String>,
-    /// The file's description. `None` when it has none.
+    /// The file's description. Absent when it has none.
     pub description: Option<String>,
-    /// The file's size in bytes. `None` when the file doesn't say.
+    /// The file's size in bytes. Absent when the file doesn't say.
     pub size_bytes: Option<u64>,
-    /// The MD5 checksum of the file's bytes, as lowercase hex. `None` when the file doesn't carry
+    /// The MD5 checksum of the file's bytes, as lowercase hex. Absent when the file doesn't carry
     /// one.
     pub md5: Option<String>,
-    /// When the file was created, as an ISO 8601 string. `None` when the file doesn't say.
+    /// When the file was created, as an ISO 8601 string. Absent when the file doesn't say.
     pub created_at: Option<String>,
-    /// When the file was last changed, as an ISO 8601 string. `None` when the file doesn't say.
+    /// When the file was last changed, as an ISO 8601 string. Absent when the file doesn't say.
     pub modified_at: Option<String>,
 }
 impl AttachedFile {
@@ -128,10 +128,10 @@ pub struct AttachmentFileSource {
     /// document already has gets a number, `notes (2).txt`, so nothing is replaced.
     #[uniffi(default=None)]
     pub name: Option<String>,
-    /// The file's MIME type, stored as you give it. `None` stores none.
+    /// The file's MIME type, stored as you give it. When absent, it stores none.
     #[uniffi(default=None)]
     pub mime_type: Option<String>,
-    /// A description of the file. `None` stores none.
+    /// A description of the file. When absent, it stores none.
     #[uniffi(default=None)]
     pub description: Option<String>,
 }
@@ -157,7 +157,7 @@ pub struct AttachmentContent {
     pub data: Vec<u8>,
     /// The file's name, cleaned so it's safe to save under.
     pub name: String,
-    /// The file's MIME type. `None` when it has none.
+    /// The file's MIME type. Absent when it has none.
     pub mime_type: Option<String>,
 }
 /// Something the attachment plugin reports.
@@ -227,7 +227,7 @@ impl AttachmentHandle {
     pub async fn files(&self) -> Result<Vec<AttachedFile>, ViewerError> {
         self.cap.call(|cap| files(&open(cap)?.list())).await
     }
-    /// The file with this id. `None` when there's no such file.
+    /// The file with this id. Absent when there's no such file.
     pub async fn file(&self, id: String) -> Result<Option<AttachedFile>, ViewerError> {
         self.cap
             .call(move |cap| open(cap)?.get(&id).as_ref().map(AttachedFile::from_json).transpose())

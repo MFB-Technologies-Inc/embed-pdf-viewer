@@ -79,7 +79,7 @@ pub struct PointerSample {
     pub phase: PointerPhase,
     /// The pointer's position in the view's own points, from its top-left corner.
     pub viewport: Point,
-    /// The page under the pointer, and the point on it. `None` over the gap between pages or
+    /// The page under the pointer, and the point on it. Absent over the gap between pages or
     /// outside them.
     #[uniffi(default = None)]
     pub page: Option<PointerPageHit>,
@@ -92,7 +92,7 @@ pub struct PointerSample {
     /// `None` reads as mouse.
     #[uniffi(default = None)]
     pub pointer_type: Option<PointerKind>,
-    /// The gesture the sample was synthesized from. `None` for a raw press.
+    /// The gesture the sample was synthesized from. Absent for a raw press.
     #[uniffi(default = None)]
     pub gesture: Option<PointerGesture>,
     /// The lens (stage plugin id) the sample came from; `None` routes to

@@ -77,7 +77,7 @@ impl ViewManagerHandle {
             .await
     }
 
-    /// The pane with this id. `None` when there's no such pane.
+    /// The pane with this id. Absent when there's no such pane.
     pub async fn pane(&self, id: String) -> Result<Option<PaneInfo>, ViewerError> {
         self.cap.call(move |c| Ok(open(c)?.get_pane(&id).map(|pane| (*pane).clone()))).await
     }
@@ -87,7 +87,7 @@ impl ViewManagerHandle {
         self.cap.call(|c| Ok(open(c)?.get_pane_order().to_vec())).await
     }
 
-    /// The id of the focused pane. `None` when no pane has focus.
+    /// The id of the focused pane. Absent when no pane has focus.
     pub async fn focused_pane_id(&self) -> Result<Option<String>, ViewerError> {
         self.cap.call(|c| Ok(open(c)?.get_focused_pane_id())).await
     }
@@ -132,8 +132,8 @@ impl ViewManagerHandle {
             .await
     }
 
-    /// Gives focus to a pane. `None` takes focus away from every pane; an unknown id is stored as
-    /// is.
+    /// Gives focus to a pane. Without an id, it takes focus away from every pane; an unknown id is
+    /// stored as is.
     pub async fn set_focused_pane(&self, id: Option<String>) -> Result<(), ViewerError> {
         self.cap
             .call(move |c| {

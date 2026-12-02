@@ -3,19 +3,19 @@
 use super::*;
 
 pub use crate::{ActionTriggers, OpenSequence, TriggerGates};
-/// Who scripts think the user is. A field left `None` uses the document's own value.
+/// Who scripts think the user is. A field left out uses the document's own value.
 #[derive(Clone, Debug, Default, PartialEq, uniffi::Record)]
 pub struct ActionsScriptIdentity {
-    /// The user's name. `None` for the document's own.
+    /// The user's name. Absent for the document's own.
     #[uniffi(default = None)]
     pub name: Option<String>,
-    /// The login name. `None` for the document's own.
+    /// The login name. Absent for the document's own.
     #[uniffi(default = None)]
     pub login_name: Option<String>,
-    /// The company. `None` for the document's own.
+    /// The company. Absent for the document's own.
     #[uniffi(default = None)]
     pub corporation: Option<String>,
-    /// The email address. `None` for the document's own.
+    /// The email address. Absent for the document's own.
     #[uniffi(default = None)]
     pub email: Option<String>,
 }
@@ -70,32 +70,32 @@ pub struct ActionsSettings {
     /// The JavaScript settings.
     pub javascript: ActionsJavaScriptSettings,
 }
-/// Changes to the JavaScript settings. A `None` field stays as it is.
+/// Changes to the JavaScript settings. An absent field stays as it is.
 #[derive(Clone, Debug, Default, PartialEq, uniffi::Record)]
 pub struct ActionsJavaScriptSettingsPatch {
     /// Applies to documents opened after the update, as in the Rust contract.
     #[uniffi(default = None)]
     pub enabled: Option<bool>,
-    /// The new identity. `None` leaves it as it is.
+    /// The new identity. When absent, it stays as it is.
     #[uniffi(default = None)]
     pub identity: Option<ActionsScriptIdentity>,
     /// `true` clears the identity. Wins over `identity`.
     #[uniffi(default = false)]
     pub clear_identity: bool,
 }
-/// Changes to the actions settings. A `None` field stays as it is.
+/// Changes to the actions settings. An absent field stays as it is.
 #[derive(Clone, Debug, Default, PartialEq, uniffi::Record)]
 pub struct ActionsSettingsPatch {
-    /// Changes to the policy. `None` leaves it as it is.
+    /// Changes to the policy. When absent, it stays as it is.
     #[uniffi(default = None)]
     pub policy: Option<ActionPolicyPatch>,
-    /// Which trigger families to turn on or off. `None` leaves them as they are.
+    /// Which trigger families to turn on or off. When absent, they stay as they are.
     #[uniffi(default = None)]
     pub triggers: Option<TriggerGates>,
-    /// When the open sequence runs. `None` leaves it as it is.
+    /// When the open sequence runs. When absent, it stays as it is.
     #[uniffi(default = None)]
     pub open_sequence: Option<OpenSequence>,
-    /// Changes to the JavaScript settings. `None` leaves them as they are.
+    /// Changes to the JavaScript settings. When absent, they stay as they are.
     #[uniffi(default = None)]
     pub javascript: Option<ActionsJavaScriptSettingsPatch>,
 }

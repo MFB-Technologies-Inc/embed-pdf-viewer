@@ -58,7 +58,7 @@ pub struct LinkItem {
     /// The link carries an action tree, which runs instead of the target
     /// when the actions plugin is installed.
     pub has_action: bool,
-    /// The hover events the link's file asks for. `None` when it asks for none.
+    /// The hover events the link's file asks for. Absent when it asks for none.
     pub hover: Option<LinkHoverFlags>,
 }
 
@@ -399,7 +399,7 @@ impl LinkHandle {
         self.on(move |c| items_on(page, &c.list_links(kernel_page(page)))).await
     }
 
-    /// The link with this id on `page`. `None` when there's no such link, or the page's links
+    /// The link with this id on `page`. Absent when there's no such link, or the page's links
     /// haven't loaded.
     pub async fn link(&self, page: PageRef, id: String) -> Result<Option<LinkItem>, ViewerError> {
         self.on(move |c| {

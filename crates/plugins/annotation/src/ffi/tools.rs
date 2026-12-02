@@ -61,7 +61,7 @@ pub struct AnnotationProperty {
     pub control: String,
     /// The label, in English.
     pub label: String,
-    /// The translation key for the label. `None` when it has none.
+    /// The translation key for the label. Absent when it has none.
     pub label_key: Option<String>,
     /// The whole property description as JSON, with its range or options.
     pub property_json: String,

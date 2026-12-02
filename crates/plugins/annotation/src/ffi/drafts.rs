@@ -25,13 +25,14 @@ pub struct AnnotationDraftsHandle {
 pub struct AnnotationStampSource {
     /// The PNG, JPEG or one-page PDF bytes.
     pub bytes: Vec<u8>,
-    /// The format, such as `image/png`. A hint only. `None` lets the engine tell from the bytes.
+    /// The format, such as `image/png`. A hint only. When absent, it lets the engine tell from the
+    /// bytes.
     #[uniffi(default = None)]
     pub mime_type: Option<String>,
-    /// The placed annotation's stamp name (`/Name`). `None` when it has none.
+    /// The placed annotation's stamp name (`/Name`). Absent when it has none.
     #[uniffi(default = None)]
     pub name: Option<String>,
-    /// The placed annotation's subject (`/Subj`). `None` when it has none.
+    /// The placed annotation's subject (`/Subj`). Absent when it has none.
     #[uniffi(default = None)]
     pub subject: Option<String>,
 }
@@ -65,7 +66,7 @@ pub struct AnnotationStampPlacement {
     pub page: PageRef,
     /// Where the stamp's middle goes, in page space.
     pub center: Point,
-    /// Its turn, in degrees clockwise. `None` is 0.
+    /// Its turn, in degrees clockwise. Absent means 0.
     #[uniffi(default = None)]
     pub rotation: Option<f64>,
 }
@@ -88,10 +89,10 @@ pub struct AnnotationAttachmentFile {
     pub bytes: Vec<u8>,
     /// The file name the PDF stores.
     pub name: String,
-    /// The file's type, such as `application/pdf`. `None` when you don't know it.
+    /// The file's type, such as `application/pdf`. Absent when you don't know it.
     #[uniffi(default = None)]
     pub mime_type: Option<String>,
-    /// A description the PDF stores with the file. `None` for none.
+    /// A description the PDF stores with the file. Absent when there's none.
     #[uniffi(default = None)]
     pub description: Option<String>,
 }
@@ -292,7 +293,7 @@ impl AnnotationDraftsHandle {
     }
 
     /// Show a preview of a text markup (`subtype`, such as `highlight`) over the given quads,
-    /// styled with `preset`'s defaults. `None` uses the kind's own.
+    /// styled with `preset`'s defaults. Without a preset, it uses the kind's own.
     pub async fn preview_markup(
         &self,
         subtype: String,

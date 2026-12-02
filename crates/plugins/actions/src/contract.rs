@@ -652,15 +652,15 @@ impl ActionPolicyRow {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct PartialActionPolicyRow {
-    /// For user actions. `None` leaves it as it is.
+    /// For user actions. When absent, it stays as it is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "uniffi", uniffi(default = None))]
     pub user: Option<ActionPolicyDecision>,
-    /// For hover. `None` leaves it as it is.
+    /// For hover. When absent, it stays as it is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "uniffi", uniffi(default = None))]
     pub hover: Option<ActionPolicyDecision>,
-    /// For lifecycle events. `None` leaves it as it is.
+    /// For lifecycle events. When absent, it stays as it is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "uniffi", uniffi(default = None))]
     pub lifecycle: Option<ActionPolicyDecision>,
@@ -714,35 +714,35 @@ impl ActionPolicy {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct ActionPolicyPatch {
-    /// Changes to the go-to row. `None` leaves it as it is.
+    /// Changes to the go-to row. When absent, it stays as it is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "uniffi", uniffi(default = None))]
     pub goto: Option<PartialActionPolicyRow>,
-    /// Changes to the named-verb row. `None` leaves it as it is.
+    /// Changes to the named-verb row. When absent, it stays as it is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "uniffi", uniffi(default = None))]
     pub named: Option<PartialActionPolicyRow>,
-    /// Changes to the hide row. `None` leaves it as it is.
+    /// Changes to the hide row. When absent, it stays as it is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "uniffi", uniffi(default = None))]
     pub hide: Option<PartialActionPolicyRow>,
-    /// Changes to the reset-form row. `None` leaves it as it is.
+    /// Changes to the reset-form row. When absent, it stays as it is.
     #[serde(rename = "reset-form", default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "uniffi", uniffi(default = None))]
     pub reset_form: Option<PartialActionPolicyRow>,
-    /// Changes to the JavaScript row. `None` leaves it as it is.
+    /// Changes to the JavaScript row. When absent, it stays as it is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "uniffi", uniffi(default = None))]
     pub javascript: Option<PartialActionPolicyRow>,
-    /// Changes to the URI row. `None` leaves it as it is.
+    /// Changes to the URI row. When absent, it stays as it is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "uniffi", uniffi(default = None))]
     pub uri: Option<PartialActionPolicyRow>,
-    /// Changes to the print row. `None` leaves it as it is.
+    /// Changes to the print row. When absent, it stays as it is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "uniffi", uniffi(default = None))]
     pub print: Option<PartialActionPolicyRow>,
-    /// Changes to the submit-form row. `None` leaves it as it is.
+    /// Changes to the submit-form row. When absent, it stays as it is.
     #[serde(rename = "submit-form", default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "uniffi", uniffi(default = None))]
     pub submit_form: Option<PartialActionPolicyRow>,
@@ -752,15 +752,15 @@ pub struct ActionPolicyPatch {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct TriggerGates {
-    /// Run document actions. `None` leaves it as it is.
+    /// Run document actions. When absent, it stays as it is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "uniffi", uniffi(default = None))]
     pub document: Option<bool>,
-    /// Run page actions. `None` leaves it as it is.
+    /// Run page actions. When absent, it stays as it is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "uniffi", uniffi(default = None))]
     pub page: Option<bool>,
-    /// Run annotation actions. `None` leaves it as it is.
+    /// Run annotation actions. When absent, it stays as it is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "uniffi", uniffi(default = None))]
     pub annotation: Option<bool>,

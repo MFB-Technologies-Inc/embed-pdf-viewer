@@ -93,11 +93,12 @@ impl From<ActionsScriptBudget> for ScriptBudget {
 pub struct ActionsJavaScriptConfig {
     /// Whether documents run JavaScript.
     pub enabled: bool,
-    /// The engine that makes each document's realm. `None` gives no engine: every script run fails.
+    /// The engine that makes each document's realm. When absent, it gives no engine: every script
+    /// run fails.
     #[uniffi(default = None)]
     pub engine: Option<Arc<dyn ScriptEngineFactory>>,
-    /// The limits on each run. `None` is 50 ms, 16 MiB of memory, 512 KiB of stack, 256 effects and
-    /// 1 MiB of output.
+    /// The limits on each run. Absent means 50 ms, 16 MiB of memory, 512 KiB of stack, 256 effects
+    /// and 1 MiB of output.
     #[uniffi(default = None)]
     pub budget: Option<ActionsScriptBudget>,
     /// The most JS nodes one dispatch may run. Default 16.
@@ -376,7 +377,7 @@ fn same_field(a: &Value, b: &Value) -> bool {
 pub struct ScriptCheck {
     /// `app.alert` messages, in order.
     pub alerts: Vec<String>,
-    /// Why the run failed. `None` when it didn't.
+    /// Why the run failed. Absent when it didn't.
     pub error: Option<super::ScriptExecutionError>,
     /// Whether the run poisoned the realm.
     pub disposed: bool,

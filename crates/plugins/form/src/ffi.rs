@@ -185,9 +185,9 @@ pub struct FormWidget {
     pub annotation_ref: Option<AnnotationRef>,
     /// The widget annotation's object number.
     pub object_number: u32,
-    /// The page it's on. `None` when no page lists it.
+    /// The page it's on. Absent when no page lists it.
     pub page: Option<PageRef>,
-    /// The checkbox or radio state. `None` for every other family.
+    /// The checkbox or radio state. Absent for every other family.
     pub toggle: Option<FormToggleWidget>,
 }
 
@@ -212,7 +212,7 @@ pub enum FormFieldDetail {
         value: String,
         /// The text a reset puts back.
         default_value: String,
-        /// The most characters it takes. `None` for no limit.
+        /// The most characters it takes. Absent for no limit.
         max_length: Option<u32>,
         /// Whether it takes several lines.
         multiline: bool,
@@ -734,7 +734,7 @@ impl FormSnapshot {
 /// it); a checkbox by `Checked`; a list's option values.
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
 pub enum FormValueInput {
-    /// A text value, or a choice by export value. `None` clears it.
+    /// A text value, or a choice by export value. When absent, it clears it.
     Value { value: Option<String> },
     /// A checkbox's state.
     Checked { checked: bool },
@@ -829,7 +829,7 @@ pub struct FormCommitResult {
     pub scripted: bool,
     /// What the scripts reported, as messages.
     pub diagnostics: Vec<String>,
-    /// The script error, when one failed. `None` otherwise.
+    /// The script error, when one failed. Absent otherwise.
     pub error: Option<String>,
 }
 
@@ -847,7 +847,7 @@ impl From<crate::FormCommitResult> for FormCommitResult {
 /// One field a batch couldn't change.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct FormBatchFailure {
-    /// The field. `None` when the entry named no field the form has.
+    /// The field. Absent when the entry named no field the form has.
     pub field_ref: Option<FormFieldRef>,
     /// The entry's name when it was addressed by name (`import_values`).
     pub name: Option<String>,
@@ -921,7 +921,7 @@ pub enum FormFillControl {
         multiline: bool,
         /// Whether it hides what's typed.
         password: bool,
-        /// The most characters it takes. `None` for no limit.
+        /// The most characters it takes. Absent for no limit.
         max_length: Option<u32>,
         /// Whether it spreads its characters over `max_length` equal cells.
         comb: bool,
@@ -1005,7 +1005,7 @@ pub struct FormFillItem {
     pub field_ref: FormFieldRef,
     /// The widget annotation's object number.
     pub annot_object_number: u32,
-    /// The widget annotation. `None` when it can't be addressed as one.
+    /// The widget annotation. Absent when it can't be addressed as one.
     pub annotation_ref: Option<AnnotationRef>,
     /// The rect the widget stands in on its page (`rect`), page space. For
     /// a turned widget it holds the turned frame.
@@ -1367,7 +1367,7 @@ pub struct FormCreateFieldInput {
     pub page: PageRef,
     /// The widget's page-space box.
     pub bounds: Rect,
-    /// A dropdown's or a list's options. `None` for none.
+    /// A dropdown's or a list's options. Absent when there's none.
     #[uniffi(default = None)]
     pub options: Option<Vec<FormChoiceOptionInput>>,
     /// A radio button's or checkbox's export value.
@@ -1449,13 +1449,13 @@ impl FormCreateFieldInput {
 /// box, next in line after the field's widgets.
 #[derive(Clone, Debug, Default, PartialEq, uniffi::Record)]
 pub struct FormWidgetPlacement {
-    /// The page. `None` is the page after the field's last widget.
+    /// The page. Absent means the page after the field's last widget.
     #[uniffi(default = None)]
     pub page: Option<PageRef>,
-    /// The box in page space. `None` places it next in line after the field's widgets.
+    /// The box in page space. When absent, it places it next in line after the field's widgets.
     #[uniffi(default = None)]
     pub bounds: Option<Rect>,
-    /// A radio button's or checkbox's export value. `None` for none.
+    /// A radio button's or checkbox's export value. Absent when there's none.
     #[uniffi(default = None)]
     pub export_value: Option<String>,
     /// A push button's widget layout; `None` is `Caption`. Refused for any
@@ -1499,28 +1499,28 @@ pub struct FormFieldPatch {
     /// The field's own segment of its dotted name.
     #[uniffi(default = None)]
     pub name: Option<String>,
-    /// Whether people may not change the value. `None` leaves it as it is.
+    /// Whether people may not change the value. When absent, it stays as it is.
     #[uniffi(default = None)]
     pub read_only: Option<bool>,
-    /// Whether it needs a value. `None` leaves it as it is.
+    /// Whether it needs a value. When absent, it stays as it is.
     #[uniffi(default = None)]
     pub required: Option<bool>,
-    /// Whether a submit leaves it out. `None` leaves it as it is.
+    /// Whether a submit leaves it out. When absent, it stays as it is.
     #[uniffi(default = None)]
     pub no_export: Option<bool>,
-    /// The tooltip and accessible name. `None` leaves it as it is.
+    /// The tooltip and accessible name. When absent, it stays as it is.
     #[uniffi(default = None)]
     pub alternate_name: Option<String>,
-    /// The export name. `None` leaves it as it is.
+    /// The export name. When absent, it stays as it is.
     #[uniffi(default = None)]
     pub mapping_name: Option<String>,
-    /// The value a reset puts back. `None` leaves it as it is.
+    /// The value a reset puts back. When absent, it stays as it is.
     #[uniffi(default = None)]
     pub default_value: Option<String>,
-    /// The most characters it takes. `None` leaves it as it is.
+    /// The most characters it takes. When absent, it stays as it is.
     #[uniffi(default = None)]
     pub max_length: Option<u32>,
-    /// A dropdown's or a list's options. `None` leaves them as they are.
+    /// A dropdown's or a list's options. When absent, they stay as they are.
     #[uniffi(default = None)]
     pub options: Option<Vec<FormChoiceOptionInput>>,
     /// What the value means.
@@ -1726,7 +1726,7 @@ pub enum FormRepeatAs {
 pub struct FormRepeatOptions {
     /// The pages to repeat it on.
     pub pages: FormRepeatPages,
-    /// Widgets or fields. `None` lets what the field holds decide.
+    /// Widgets or fields. When absent, it lets what the field holds decide.
     #[uniffi(default = None)]
     pub repeat_as: Option<FormRepeatAs>,
 }
@@ -1790,7 +1790,7 @@ pub struct FormFocusOptions {
     /// Select a text box's text, so typing replaces it.
     #[uniffi(default = false)]
     pub select: bool,
-    /// Which of the field's widgets. `None` is the first in Tab order: a radio group's checked
+    /// Which of the field's widgets. Absent means the first in Tab order: a radio group's checked
     /// button.
     #[uniffi(default = None)]
     pub widget: Option<AnnotationRef>,
@@ -1807,7 +1807,7 @@ pub struct FormFocusNextOptions {
     /// Past the last field, start over at the first (or the last, going backward).
     #[uniffi(default = false)]
     pub wrap: bool,
-    /// The field to go on from. `None` is the field the cursor is in, or was in last; with none,
+    /// The field to go on from. Absent means the field the cursor is in, or was in last; with none,
     /// the start of the form.
     #[uniffi(default = None)]
     pub from: Option<FormFieldRef>,
@@ -1869,9 +1869,9 @@ impl From<FormWidgetEvent> for epdf_plugin_actions::PdfAnnotationEventKind {
 pub enum FormEvent {
     /// The cursor moved to another field, or left the form.
     FocusChanged {
-        /// The field the cursor is in. `None` when it left the form.
+        /// The field the cursor is in. Absent when it left the form.
         field: Option<FormField>,
-        /// The widget it's in. `None` when it left the form.
+        /// The widget it's in. Absent when it left the form.
         widget: Option<AnnotationRef>,
     },
     /// A field's value changed, whoever changed it: you, the form's scripts, or another session.
@@ -1914,7 +1914,7 @@ pub enum FormEvent {
     /// `set_design_group` or `set_design_assignment` changed who fields
     /// placed with a tool are for: `group_id` is the assignment's shorthand.
     DesignGroupChanged {
-        /// The group, the shorthand of `assignment`. `None` for anyone and for no one in
+        /// The group, the shorthand of `assignment`. Absent for anyone and for no one in
         /// particular.
         group_id: Option<String>,
         /// Who fields placed with a tool are for now.
@@ -1993,7 +1993,7 @@ impl FormHandle {
             })
             .await
     }
-    /// The field the cursor is in. `None` when it's in none.
+    /// The field the cursor is in. Absent when it's in none.
     pub async fn focused_field(&self) -> Result<Option<FormField>, ViewerError> {
         self.cap
             .call(|c| open(c)?.get_focused_field().map(|f| FormField::from_json(&f)).transpose())
@@ -2075,14 +2075,14 @@ impl FormHandle {
         self.cap.call_promise_cancellable(cancel, |c| Ok(open(c)?.refresh(None)), |()| ()).await
     }
 
-    /// One field. `None` when the form has no such field.
+    /// One field. Absent when the form has no such field.
     pub async fn field(&self, field_ref: FormFieldRef) -> Result<Option<FormField>, ViewerError> {
         self.cap
             .call(move |c| optional_field(open(c)?.get(&field_ref_json(&field_ref)).as_deref()))
             .await
     }
 
-    /// The field a widget belongs to. `None` when it belongs to none.
+    /// The field a widget belongs to. Absent when it belongs to none.
     pub async fn field_for_widget(
         &self,
         widget: AnnotationRef,
@@ -2106,7 +2106,7 @@ impl FormHandle {
             .await
     }
 
-    /// One field's value, in the shape `set_value` takes. `None` for a field without one.
+    /// One field's value, in the shape `set_value` takes. Absent for a field without one.
     pub async fn value(
         &self,
         field_ref: FormFieldRef,
@@ -2166,7 +2166,7 @@ impl FormHandle {
             .await
     }
 
-    /// The widget under page point (`x`, `y`), with its field. `None` when there's none.
+    /// The widget under page point (`x`, `y`), with its field. Absent when there's none.
     pub async fn widget_at(
         &self,
         page: PageRef,
@@ -2197,7 +2197,7 @@ impl FormHandle {
             .await
     }
 
-    /// The page's box in page space. `None` for a page that isn't there.
+    /// The page's box in page space. Absent for a page that isn't there.
     pub async fn page_box(&self, page: PageRef) -> Result<Option<Rect>, ViewerError> {
         self.cap
             .call(move |c| {
@@ -2993,7 +2993,7 @@ pub struct FormValueEntry {
 /// Which fields `fields` returns: every member optional.
 #[derive(Clone, Debug, Default, PartialEq, uniffi::Record)]
 pub struct FormFilter {
-    /// Only fields of this kind. `None` is every kind.
+    /// Only fields of this kind. Absent means every kind.
     #[uniffi(default = None)]
     pub family: Option<FormFieldFamily>,
     /// Fields with a widget on this page.

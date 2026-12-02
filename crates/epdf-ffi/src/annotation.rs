@@ -116,26 +116,26 @@ impl AnnotationRef {
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
 pub enum PdfDestination {
     /// Show `page` with the point `left`, `top` at the window's top-left corner, at magnification
-    /// `zoom`. Coordinates are in the file's own numbers (y up). `None` keeps the viewer's current
-    /// value, and so does a `zoom` of 0.
+    /// `zoom`. Coordinates are in the file's own numbers (y up). When absent, it keeps the viewer's
+    /// current value, and so does a `zoom` of 0.
     Xyz { page: PageRef, left: Option<f64>, top: Option<f64>, zoom: Option<f64> },
     /// Fit the whole page in the window.
     Fit { page: PageRef },
     /// Fit the page's width in the window, with `top` (file coordinates, y up) at the window's top
-    /// edge. `None` keeps the current position.
+    /// edge. When absent, it keeps the current position.
     FitH { page: PageRef, top: Option<f64> },
     /// Fit the page's height in the window, with `left` (file coordinates) at the window's left
-    /// edge. `None` keeps the current position.
+    /// edge. When absent, it keeps the current position.
     FitV { page: PageRef, left: Option<f64> },
     /// Fit the box `left`, `bottom`, `right`, `top` (file coordinates, y up) in the window.
     FitR { page: PageRef, left: f64, bottom: f64, right: f64, top: f64 },
     /// Fit the bounding box of the page's content in the window.
     FitB { page: PageRef },
     /// Fit the width of the page's content bounding box, with `top` (file coordinates) at the
-    /// window's top edge. `None` keeps the current position.
+    /// window's top edge. When absent, it keeps the current position.
     FitBH { page: PageRef, top: Option<f64> },
     /// Fit the height of the page's content bounding box, with `left` (file coordinates) at the
-    /// window's left edge. `None` keeps the current position.
+    /// window's left edge. When absent, it keeps the current position.
     FitBV { page: PageRef, left: Option<f64> },
 }
 
@@ -310,26 +310,26 @@ impl PdfLinkTarget {
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
 pub enum PageDestination {
     /// Show `page` with the point `x`, `y` (page points from the top-left) at the window's top-left
-    /// corner, at magnification `zoom`. `None` keeps the viewer's current value, and so does a
-    /// `zoom` of 0.
+    /// corner, at magnification `zoom`. When absent, it keeps the viewer's current value, and so
+    /// does a `zoom` of 0.
     Xyz { page: PageRef, x: Option<f64>, y: Option<f64>, zoom: Option<f64> },
     /// Fit the whole page in the window.
     Fit { page: PageRef },
     /// Fit the page's width in the window, with `y` (page points from the top) at the window's top
-    /// edge. `None` keeps the current position.
+    /// edge. When absent, it keeps the current position.
     FitH { page: PageRef, y: Option<f64> },
     /// Fit the page's height in the window, with `x` (page points from the left) at the window's
-    /// left edge. `None` keeps the current position.
+    /// left edge. When absent, it keeps the current position.
     FitV { page: PageRef, x: Option<f64> },
     /// Fit the box at `x`, `y` with `width` and `height` (page space, points) in the window.
     FitR { page: PageRef, x: f64, y: f64, width: f64, height: f64 },
     /// Fit the bounding box of the page's content in the window.
     FitB { page: PageRef },
     /// Fit the width of the page's content bounding box, with `y` (page points from the top) at the
-    /// window's top edge. `None` keeps the current position.
+    /// window's top edge. When absent, it keeps the current position.
     FitBH { page: PageRef, y: Option<f64> },
     /// Fit the height of the page's content bounding box, with `x` (page points from the left) at
-    /// the window's left edge. `None` keeps the current position.
+    /// the window's left edge. When absent, it keeps the current position.
     FitBV { page: PageRef, x: Option<f64> },
 }
 

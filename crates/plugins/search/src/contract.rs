@@ -29,26 +29,26 @@ pub type PageObjectNumber = u32;
 pub struct SearchQuery {
     /// The literal text, or with `regex` a pattern in the portable dialect.
     pub text: String,
-    /// Treats `text` as a regular expression. `None` is `false`: a literal match.
+    /// Treats `text` as a regular expression. Absent means `false`: a literal match.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "uniffi", uniffi(default = None))]
     pub regex: Option<bool>,
-    /// Matches case exactly. `None` is `false`: case is ignored.
+    /// Matches case exactly. Absent means `false`: case is ignored.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "uniffi", uniffi(default = None))]
     pub match_case: Option<bool>,
-    /// Matches only whole words. `None` is `false`.
+    /// Matches only whole words. Absent means `false`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "uniffi", uniffi(default = None))]
     pub whole_word: Option<bool>,
-    /// Treats accents as significant, so "café" doesn't match "cafe". `None` is `false`. A regex
+    /// Treats accents as significant, so "café" doesn't match "cafe". Absent means `false`. A regex
     /// query with it set is refused.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "uniffi", uniffi(default = None))]
     pub match_diacritics: Option<bool>,
     /// Ignores whitespace on both sides, so "invoice" finds the letter-spaced "i n v o i c e".
-    /// `None` is `false`, which collapses each run of whitespace to one space. A regex query with
-    /// it set is refused.
+    /// Absent means `false`, which collapses each run of whitespace to one space. A regex query
+    /// with it set is refused.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "uniffi", uniffi(default = None))]
     pub ignore_whitespace: Option<bool>,

@@ -111,7 +111,7 @@ pub struct RedactionOverlayText {
     /// CSS hex colour of the label. White when `None`.
     #[uniffi(default = None)]
     pub color: Option<String>,
-    /// The label's font family. `None` uses Helvetica.
+    /// The label's font family. When absent, it uses Helvetica.
     #[uniffi(default = None)]
     pub font_family: Option<String>,
     /// Points; 0 fits the label to the region.
@@ -127,8 +127,8 @@ pub struct RedactionConfig {
     /// CSS hex colour painted over the region on apply. Black when `None`.
     #[uniffi(default = None)]
     pub fill: Option<String>,
-    /// The label written over each redacted area. `None` uses a white Helvetica label sized to fit
-    /// the area.
+    /// The label written over each redacted area. When absent, it uses a white Helvetica label
+    /// sized to fit the area.
     #[uniffi(default = None)]
     pub overlay_text: Option<RedactionOverlayText>,
 }
@@ -221,13 +221,13 @@ pub struct RedactionCollateral {
 /// it (setting both is refused), and `repeat` tiles it across the region.
 #[derive(Clone, Debug, Default, PartialEq, uniffi::Record)]
 pub struct RedactionLabelPatch {
-    /// The new label. `None` leaves it as it is.
+    /// The new label. When absent, it stays as it is.
     #[uniffi(default = None)]
     pub overlay_text: Option<String>,
     /// `true` removes the label. Setting and clearing it in one patch fails with `invalid-input`.
     #[uniffi(default = false)]
     pub clear_overlay_text: bool,
-    /// Whether the label repeats to fill the area. `None` leaves it as it is.
+    /// Whether the label repeats to fill the area. When absent, it stays as it is.
     #[uniffi(default = None)]
     pub repeat: Option<bool>,
 }
@@ -274,7 +274,7 @@ pub struct RedactionUnmarkFailure {
     pub message: String,
     /// The plugin the error came from.
     pub capability: String,
-    /// The permission the session lacks, when that's why. `None` otherwise.
+    /// The permission the session lacks, when that's why. Absent otherwise.
     pub permission: Option<String>,
 }
 
@@ -481,7 +481,7 @@ impl RedactionHandle {
             .await
     }
 
-    /// The pending mark that is this annotation. `None` when it isn't a pending mark.
+    /// The pending mark that is this annotation. Absent when it isn't a pending mark.
     pub async fn pending_item(
         &self,
         annotation_ref: AnnotationRef,
@@ -724,7 +724,7 @@ impl RedactionHandle {
         self.cap.call(|c| Ok(open(c)?.is_applying())).await
     }
 
-    /// The last confirmed apply, from this session or another. `None` before any.
+    /// The last confirmed apply, from this session or another. Absent before any.
     pub async fn last_result(&self) -> Result<Option<RedactionApplyResult>, ViewerError> {
         self.cap
             .call(|c| {

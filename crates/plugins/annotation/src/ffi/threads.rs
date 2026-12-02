@@ -17,11 +17,11 @@ pub struct AnnotationThreadsHandle {
 pub struct AnnotationComment {
     /// The comment's annotation.
     pub annotation_ref: AnnotationRef,
-    /// The author's name. `None` when it has none.
+    /// The author's name. Absent when it has none.
     pub author: Option<String>,
-    /// The comment's text. `None` when it has none.
+    /// The comment's text. Absent when it has none.
     pub contents: Option<String>,
-    /// When it last changed: ISO 8601. `None` when the document doesn't say.
+    /// When it last changed: ISO 8601. Absent when the document doesn't say.
     pub modified_at: Option<String>,
 }
 

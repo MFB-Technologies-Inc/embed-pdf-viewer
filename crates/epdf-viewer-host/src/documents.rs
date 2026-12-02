@@ -117,11 +117,11 @@ impl ViewerHost {
     pub async fn document_count(&self) -> Result<u64, ViewerError> {
         self.call(|s| Ok(s.kernel.documents().get_count() as u64)).await
     }
-    /// The active document. `None` when no document is open.
+    /// The active document. Absent when no document is open.
     pub async fn active_document(&self) -> Result<Option<DocumentInfo>, ViewerError> {
         self.call(|s| Ok(s.kernel.documents().get_active().map(Into::into))).await
     }
-    /// The active document's id. `None` when no document is open.
+    /// The active document's id. Absent when no document is open.
     pub async fn active_document_id(&self) -> Result<Option<String>, ViewerError> {
         self.call(|s| Ok(s.kernel.documents().get_active_id())).await
     }
@@ -179,8 +179,8 @@ impl ViewerHost {
         })
         .await
     }
-    /// The page at `index` (from 0) in a document. `None` selects the active document. A missing
-    /// document or an index out of range answers `None`.
+    /// The page at `index` (from 0) in a document. Without a document id, it uses the active
+    /// document. A missing document or an index out of range answers nothing.
     pub async fn page_at(
         &self,
         index: i64,
@@ -212,8 +212,8 @@ impl ViewerHost {
         self.call(move |s| Ok(s.kernel.documents().get_revision(document_id.as_deref()))).await
     }
     /// Whether the session holds `capability`, a permission such as `doc.print` or `doc.download`,
-    /// on a document. `None` selects the active document. Use it to decide which controls to show;
-    /// the viewer checks every call anyway.
+    /// on a document. Without a document id, it uses the active document. Use it to decide which
+    /// controls to show; the viewer checks every call anyway.
     pub async fn allows(
         &self,
         capability: String,
@@ -222,8 +222,8 @@ impl ViewerHost {
         self.call(move |s| Ok(s.kernel.documents().allows(&capability, document_id.as_deref())))
             .await
     }
-    /// Whether the session may download the document (`doc.download`). `None` selects the active
-    /// document.
+    /// Whether the session may download the document (`doc.download`). Without a document id, it
+    /// uses the active document.
     pub async fn can_download(&self, document_id: Option<String>) -> Result<bool, ViewerError> {
         self.call(move |s| Ok(s.kernel.documents().can_download(document_id.as_deref()))).await
     }

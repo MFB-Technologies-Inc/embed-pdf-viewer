@@ -58,40 +58,40 @@ pub struct PdfNumberFormat {
     /// The unit label shown with the value, such as `m` or `ft`.
     pub unit: String,
     /// The factor that converts the previous format's units (or PDF user-space units, for the first
-    /// format) into this one. `None` when the document omits it: it never defaults to 1.
+    /// format) into this one. Absent when the document omits it: it never defaults to 1.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[uniffi(default = None)]
     pub conversion: Option<f64>,
-    /// How the fractional part shows. `None` is decimal.
+    /// How the fractional part shows. Absent means decimal.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[uniffi(default = None)]
     pub fraction: Option<MeasureFraction>,
     /// For a decimal format, a power of ten: 100 shows two decimal places. For a fraction, the
-    /// denominator, such as 16. `None` when the document omits it.
+    /// denominator, such as 16. Absent when the document omits it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[uniffi(default = None)]
     pub precision: Option<f64>,
-    /// `true` keeps trailing zeros, or an unreduced fraction. `None` is `false`.
+    /// `true` keeps trailing zeros, or an unreduced fraction. Absent means `false`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[uniffi(default = None)]
     pub fixed: Option<bool>,
-    /// The thousands separator. `None` is a comma; an empty string turns grouping off.
+    /// The thousands separator. Absent means a comma; an empty string turns grouping off.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[uniffi(default = None)]
     pub thousands: Option<String>,
-    /// The decimal separator. `None` or an empty string is a dot.
+    /// The decimal separator. Absent or empty, it's a dot.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[uniffi(default = None)]
     pub decimal: Option<String>,
-    /// The spacing right before the unit label. `None` when the document omits it.
+    /// The spacing right before the unit label. Absent when the document omits it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[uniffi(default = None)]
     pub prefix_spacing: Option<String>,
-    /// The spacing right after the unit label. `None` when the document omits it.
+    /// The spacing right after the unit label. Absent when the document omits it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[uniffi(default = None)]
     pub suffix_spacing: Option<String>,
-    /// Where the unit label goes. `None` is after the number.
+    /// Where the unit label goes. Absent means after the number.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[uniffi(default = None)]
     pub label_position: Option<MeasureLabelPosition>,
@@ -113,43 +113,43 @@ pub struct MeasureOrigin {
 pub struct PdfMeasurement {
     /// `rectilinear` for a scale EmbedPDF can read; any other value is a foreign scale.
     pub subtype: String,
-    /// The scale as text, such as `1 in = 4 ft`. `None` when the document has none.
+    /// The scale as text, such as `1 in = 4 ft`. Absent when the document has none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[uniffi(default = None)]
     pub ratio: Option<String>,
-    /// Converts PDF user-space units along the x axis into the scale's base unit. `None` on a
+    /// Converts PDF user-space units along the x axis into the scale's base unit. Absent on a
     /// foreign scale.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[uniffi(default = None)]
     pub x: Option<Vec<PdfNumberFormat>>,
     /// Converts PDF user-space units along the y axis, for a scale whose axes differ. Needs `cyx`.
-    /// `None` when the axes share `x`.
+    /// Absent when the axes share `x`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[uniffi(default = None)]
     pub y: Option<Vec<PdfNumberFormat>>,
     /// How a distance is shown: a chain of number formats starting from the unit of the first `x`
-    /// format. `None` on a foreign scale.
+    /// format. Absent on a foreign scale.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[uniffi(default = None)]
     pub distance: Option<Vec<PdfNumberFormat>>,
     /// How an area is shown: a chain of number formats starting from the square of the first `x`
-    /// format's unit. `None` on a foreign scale.
+    /// format's unit. Absent on a foreign scale.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[uniffi(default = None)]
     pub area: Option<Vec<PdfNumberFormat>>,
-    /// How an angle is shown. `None` when the document has none.
+    /// How an angle is shown. Absent when the document has none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[uniffi(default = None)]
     pub angle: Option<Vec<PdfNumberFormat>>,
-    /// How a slope is shown. `None` when the document has none.
+    /// How a slope is shown. Absent when the document has none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[uniffi(default = None)]
     pub slope: Option<Vec<PdfNumberFormat>>,
-    /// The origin of the scale's coordinate system. `None` when the document has none.
+    /// The origin of the scale's coordinate system. Absent when the document has none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[uniffi(default = None)]
     pub origin: Option<MeasureOrigin>,
-    /// The factor from the first `y` format's units into the first `x` format's units. `None` when
+    /// The factor from the first `y` format's units into the first `x` format's units. Absent when
     /// there's no `y`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[uniffi(default = None)]
@@ -324,7 +324,7 @@ fn decode_error(value: &Value) -> Result<MeasurementErrorInfo, Error> {
 /// A page's resolved scale.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct MeasurementPageScale {
-    /// The scale in force. `None` when the page has no usable scale.
+    /// The scale in force. Absent when the page has no usable scale.
     pub measure: Option<PdfMeasurement>,
     /// Where the scale comes from.
     pub source: MeasurementScaleSource,
@@ -333,7 +333,7 @@ pub struct MeasurementPageScale {
     pub ready: bool,
     /// The engine can persist a scale into the document.
     pub persistent: bool,
-    /// Why the page's scale couldn't be read. `None` when it was.
+    /// Why the page's scale couldn't be read. Absent when it was.
     pub error: Option<MeasurementErrorInfo>,
 }
 
@@ -375,7 +375,7 @@ pub struct MeasurementReadout {
     pub label: String,
     /// The value in the unit of the scale's first distance or area format.
     pub value: f64,
-    /// For an area, the polygon's perimeter, formatted. `None` for a distance, or when the scale
+    /// For an area, the polygon's perimeter, formatted. Absent for a distance, or when the scale
     /// has no usable distance format.
     pub perimeter: Option<String>,
 }
@@ -559,7 +559,7 @@ pub struct ScaleFailedAnnotation {
 pub struct ScaleRecalibration {
     /// The page.
     pub page: PageRef,
-    /// The scale written. `None` when it was cleared.
+    /// The scale written. Absent when it was cleared.
     pub scale: Option<PdfMeasurement>,
     /// Set when nothing was re-measured because the page's annotations weren't loaded.
     pub error: Option<MeasurementErrorInfo>,
@@ -802,7 +802,7 @@ impl MeasurementHandle {
             .await
     }
 
-    /// The pending calibration request: two captured points awaiting a length. `None` when there
+    /// The pending calibration request: two captured points awaiting a length. Absent when there
     /// isn't one.
     pub async fn calibration_request(
         &self,

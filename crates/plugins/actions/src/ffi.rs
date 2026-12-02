@@ -130,11 +130,11 @@ pub enum ActionSource {
         /// The page.
         page: PageRef,
     },
-    /// A link annotation. Both members are `None` for a link with no annotation behind it.
+    /// A link annotation. Both members are absent for a link with no annotation behind it.
     Link {
-        /// The link annotation. `None` when there's none.
+        /// The link annotation. Absent when there's none.
         annotation: Option<Arc<PdfObjectRef>>,
-        /// The page. `None` when there's none.
+        /// The page. Absent when there's none.
         page: Option<PageRef>,
     },
     /// An outline item the user followed (its `OutlineItemRef`).
@@ -238,13 +238,13 @@ impl From<ActionContext> for plugin::ActionContext {
 /// What `execute_named` overrides.
 #[derive(Clone, Debug, Default, PartialEq, uniffi::Record)]
 pub struct PartialActionContext {
-    /// The origin to use. `None` is user.
+    /// The origin to use. Absent means user.
     #[uniffi(default = None)]
     pub origin: Option<ActionOrigin>,
-    /// The source to use. `None` is your code.
+    /// The source to use. Absent means your code.
     #[uniffi(default = None)]
     pub source: Option<ActionSource>,
-    /// The event to use. `None` is a click.
+    /// The event to use. Absent means a click.
     #[uniffi(default = None)]
     pub event: Option<ActionTriggerEvent>,
 }
@@ -269,7 +269,7 @@ pub enum ActionTrigger {
         annotation: Arc<PdfObjectRef>,
         /// The page.
         page: PageRef,
-        /// What started it. `None` derives it from the annotation.
+        /// What started it. When absent, it derives it from the annotation.
         source: Option<ActionSource>,
     },
     /// One of an annotation's own events.
@@ -280,7 +280,7 @@ pub enum ActionTrigger {
         annotation: Arc<PdfObjectRef>,
         /// The page.
         page: PageRef,
-        /// What started it. `None` derives it from the annotation.
+        /// What started it. When absent, it derives it from the annotation.
         source: Option<ActionSource>,
     },
     /// A page event: runs the page's actions for it.
@@ -342,7 +342,7 @@ pub enum ActionTreeSource {
         annotation: Arc<PdfObjectRef>,
         /// The page.
         page: PageRef,
-        /// Which tree. `None` is the click tree.
+        /// Which tree. Absent means the click tree.
         event: Option<ActionAnnotationTreeEvent>,
     },
     /// A form field's script for one event.
@@ -356,12 +356,12 @@ pub enum ActionTreeSource {
     Page {
         /// The page.
         page: PageRef,
-        /// The event. `None` is open.
+        /// The event. Absent means open.
         event: Option<PageEventKind>,
     },
     /// The document's tree.
     Document {
-        /// The event. `None` is open.
+        /// The event. Absent means open.
         event: Option<DocumentTriggerEvent>,
     },
     /// An outline item's /A.
@@ -411,7 +411,7 @@ pub struct ActionNodeResult {
     pub node_type: String,
     /// What happened to it.
     pub status: ActionNodeStatus,
-    /// More about what happened. `None` when there's nothing more.
+    /// More about what happened. Absent when there's nothing more.
     pub detail: Option<String>,
 }
 
@@ -505,9 +505,9 @@ pub struct ActionExecutedEvent {
 pub struct ActionDiagnosticReported {
     /// What the diagnostic is about.
     pub code: ActionDiagnosticCode,
-    /// The action's type. `None` for a diagnostic about no one action.
+    /// The action's type. Absent for a diagnostic about no one action.
     pub action: Option<String>,
-    /// What started the action. `None` for a diagnostic about no one action.
+    /// What started the action. Absent for a diagnostic about no one action.
     pub source: Option<ActionSource>,
 }
 
@@ -586,7 +586,7 @@ pub struct ScriptExecutionError {
     pub kind: ScriptErrorKind,
     /// The error message.
     pub message: String,
-    /// The stack trace. `None` when there's none.
+    /// The stack trace. Absent when there's none.
     pub stack: Option<String>,
 }
 
@@ -605,7 +605,7 @@ impl From<&acrojs::ScriptExecutionError> for ScriptExecutionError {
 pub struct ScriptFailed {
     /// The failure.
     pub error: ScriptExecutionError,
-    /// What started the script. `None` for a script no action started, such as a field's keystroke
+    /// What started the script. Absent for a script no action started, such as a field's keystroke
     /// script.
     pub source: Option<ActionSource>,
 }

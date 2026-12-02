@@ -138,10 +138,10 @@ pub struct ViewerConfig {
 /// How to open a document.
 #[derive(Debug, uniffi::Record)]
 pub struct OpenDocumentOptions {
-    /// The tab's name. `None` leaves the document unnamed.
+    /// The tab's name. When absent, it leaves the document unnamed.
     #[uniffi(default = None)]
     pub name: Option<String>,
-    /// The document's password. `None` opens a protected document as a locked tab, which
+    /// The document's password. When absent, it opens a protected document as a locked tab, which
     /// `unlock_document` opens.
     #[uniffi(default = None)]
     pub password: Option<String>,
@@ -176,7 +176,7 @@ impl SaveMode {
 pub struct DocumentInfo {
     /// The document's id in this viewer. Pass it to every call that takes a `document_id`.
     pub id: String,
-    /// The tab's name. `None` when it was opened without one.
+    /// The tab's name. Absent when it was opened without one.
     pub name: Option<String>,
     /// How many pages the document has. 0 until it's ready.
     pub page_count: u32,
@@ -228,7 +228,7 @@ pub enum DocumentEvent {
     Locked { document_id: String, password_provided: bool },
     /// A document was closed.
     Closed { document_id: String },
-    /// The active document changed. `None` when no document is active.
+    /// The active document changed. Absent when no document is active.
     ActiveChanged { document_id: Option<String> },
     /// A document's pages changed: inserted, deleted, moved or rotated. Read `pages` again.
     PagesChanged { document_id: String },
@@ -350,11 +350,11 @@ impl Lifecycle {
 /// the native app chooses how to paint them. They do not change engine authority.
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
 pub struct ViewerSettings {
-    /// The accent color, a CSS color string. `None` when unset.
+    /// The accent color, a CSS color string. Absent when unset.
     pub accent: Option<String>,
-    /// The color behind each page, a CSS color string. `None` when unset.
+    /// The color behind each page, a CSS color string. Absent when unset.
     pub page_background: Option<String>,
-    /// The shadow around each page, a CSS `box-shadow` value. `None` when unset.
+    /// The shadow around each page, a CSS `box-shadow` value. Absent when unset.
     pub page_shadow: Option<String>,
 }
 
@@ -373,13 +373,13 @@ pub enum ViewerSettingsField {
 /// the same field is `invalid-input`. Reset restores registration values.
 #[derive(Clone, Debug, Default, uniffi::Record)]
 pub struct ViewerSettingsPatch {
-    /// The new accent color, a CSS color string. `None` leaves it as it is.
+    /// The new accent color, a CSS color string. When absent, it stays as it is.
     #[uniffi(default = None)]
     pub accent: Option<String>,
-    /// The new page background color, a CSS color string. `None` leaves it as it is.
+    /// The new page background color, a CSS color string. When absent, it stays as it is.
     #[uniffi(default = None)]
     pub page_background: Option<String>,
-    /// The new page shadow, a CSS `box-shadow` value. `None` leaves it as it is.
+    /// The new page shadow, a CSS `box-shadow` value. When absent, it stays as it is.
     #[uniffi(default = None)]
     pub page_shadow: Option<String>,
     /// The settings to clear. A setting can't be both set and cleared in one patch.

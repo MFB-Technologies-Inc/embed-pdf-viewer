@@ -42,9 +42,9 @@ impl AnnotationFilePromptRequest {
 pub struct AnnotationPickedFile {
     /// The file's bytes.
     pub bytes: Vec<u8>,
-    /// The file name. `None` when you don't have one.
+    /// The file name. Absent when you don't have one.
     pub name: Option<String>,
-    /// The file's type, such as `image/png`. `None` when you don't know it.
+    /// The file's type, such as `image/png`. Absent when you don't know it.
     pub mime_type: Option<String>,
 }
 
@@ -53,7 +53,7 @@ pub struct AnnotationPickedFile {
 #[uniffi::export(with_foreign)]
 #[async_trait::async_trait]
 pub trait AnnotationFilePicker: Send + Sync {
-    /// Ask the user for a file. Return `None` when they cancel.
+    /// Ask the user for a file. Return nothing when they cancel.
     async fn pick(&self, request: AnnotationFilePromptRequest) -> Option<AnnotationPickedFile>;
 }
 

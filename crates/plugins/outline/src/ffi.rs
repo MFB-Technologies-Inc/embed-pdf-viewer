@@ -55,17 +55,17 @@ impl OutlineItemRef {
 pub struct OutlineItem {
     /// The item's identity.
     pub item_ref: OutlineItemRef,
-    /// The item it sits under. `None` at the top level.
+    /// The item it sits under. Absent at the top level.
     pub parent: Option<OutlineItemRef>,
     /// The text the item shows.
     pub title: String,
-    /// Where the item goes when followed. `None` when it has no target, or only an action.
+    /// Where the item goes when followed. Absent when it has no target, or only an action.
     pub target: Option<PageLinkTarget>,
-    /// The action the item runs when followed, which wins over `target`. `None` when it has none.
+    /// The action the item runs when followed, which wins over `target`. Absent when it has none.
     pub action: Option<Arc<PdfActionTree>>,
     /// Whether the file says the item starts expanded.
     pub open: bool,
-    /// The item's text color, a CSS hex color. `None` uses the default.
+    /// The item's text color, a CSS hex color. When absent, it uses the default.
     pub color: Option<String>,
     /// Whether the item's text is bold.
     pub bold: bool,
@@ -157,33 +157,33 @@ impl OutlinePosition {
         }
     }
 }
-/// A new outline item. Every field left `None` gets a default.
+/// A new outline item. Every field left out gets a default.
 #[derive(Clone, Debug, Default, PartialEq, uniffi::Record)]
 pub struct OutlineItemInput {
-    /// The text it shows. `None` uses the selected text, or else "Untitled" in the viewer's
-    /// language.
+    /// The text it shows. When absent, it uses the selected text, or else "Untitled" in the
+    /// viewer's language.
     #[uniffi(default = None)]
     pub title: Option<String>,
-    /// The item to put it under. `None` puts it at the top level.
+    /// The item to put it under. When absent, it puts it at the top level.
     #[uniffi(default = None)]
     pub parent: Option<OutlineItemRef>,
-    /// Where it goes among its siblings. `None` puts it last.
+    /// Where it goes among its siblings. When absent, it puts it last.
     #[uniffi(default = None)]
     pub position: Option<OutlinePosition>,
-    /// Where it goes when followed. `None` uses where the main view is now, unless `clear_target`
-    /// is set.
+    /// Where it goes when followed. When absent, it uses where the main view is now, unless
+    /// `clear_target` is set.
     #[uniffi(default = None)]
     pub target: Option<PageLinkTarget>,
     /// Explicitly choose no target; otherwise an omitted target uses the current view.
     #[uniffi(default = false)]
     pub clear_target: bool,
-    /// Its text color, a CSS hex color. `None` uses the default.
+    /// Its text color, a CSS hex color. When absent, it uses the default.
     #[uniffi(default = None)]
     pub color: Option<String>,
-    /// Whether its text is bold. `None` is not bold.
+    /// Whether its text is bold. Absent means not bold.
     #[uniffi(default = None)]
     pub bold: Option<bool>,
-    /// Whether its text is italic. `None` is not italic.
+    /// Whether its text is italic. Absent means not italic.
     #[uniffi(default = None)]
     pub italic: Option<bool>,
 }
@@ -225,27 +225,27 @@ pub enum OutlinePatchKey {
     /// The item's text color.
     Color,
 }
-/// Changes to one outline item. A `None` field stays as it is.
+/// Changes to one outline item. An absent field stays as it is.
 #[derive(Clone, Debug, Default, PartialEq, uniffi::Record)]
 pub struct OutlineItemPatch {
-    /// The new text. `None` leaves it as it is.
+    /// The new text. When absent, it stays as it is.
     #[uniffi(default = None)]
     pub title: Option<String>,
-    /// The new target. `None` leaves it as it is; list `Target` in `clear` to remove it.
+    /// The new target. When absent, it stays as it is; list `Target` in `clear` to remove it.
     #[uniffi(default = None)]
     pub target: Option<PageLinkTarget>,
-    /// The new text color, a CSS hex color. `None` leaves it as it is; list `Color` in `clear` to
-    /// remove it.
+    /// The new text color, a CSS hex color. When absent, it stays as it is; list `Color` in `clear`
+    /// to remove it.
     #[uniffi(default = None)]
     pub color: Option<String>,
-    /// Whether the text is bold. `None` leaves it as it is.
+    /// Whether the text is bold. When absent, it stays as it is.
     #[uniffi(default = None)]
     pub bold: Option<bool>,
-    /// Whether the text is italic. `None` leaves it as it is.
+    /// Whether the text is italic. When absent, it stays as it is.
     #[uniffi(default = None)]
     pub italic: Option<bool>,
     /// Whether the item starts expanded when the file opens. Only holds on an item with children.
-    /// `None` leaves it as it is.
+    /// When absent, it stays as it is.
     #[uniffi(default = None)]
     pub open: Option<bool>,
     /// The fields to remove.
@@ -354,7 +354,7 @@ impl OutlineHandle {
     pub async fn list(&self) -> Result<Vec<OutlineItem>, ViewerError> {
         self.cap.call(|cap| items(&open(cap)?.list())).await
     }
-    /// The item. `None` when the outline doesn't have it.
+    /// The item. Absent when the outline doesn't have it.
     pub async fn item(&self, item: OutlineItemRef) -> Result<Option<OutlineItem>, ViewerError> {
         self.cap
             .call(move |cap| {
@@ -362,7 +362,7 @@ impl OutlineHandle {
             })
             .await
     }
-    /// An item's children in order, or the top-level items for `None`. Empty for an item the
+    /// An item's children in order, or the top-level items without one. Empty for an item the
     /// outline doesn't have.
     pub async fn children(
         &self,
@@ -396,7 +396,7 @@ impl OutlineHandle {
             .await
     }
     /// The item for where the main view is reading: the last item, in reading order, that goes to a
-    /// place at or above the top of the view. `None` before the first such item, or without a
+    /// place at or above the top of the view. Absent before the first such item, or without a
     /// stage.
     pub async fn current_item(&self) -> Result<Option<OutlineItemRef>, ViewerError> {
         self.cap
@@ -436,7 +436,7 @@ impl OutlineHandle {
         self.cap.call(|cap| Ok(open(cap)?.can_edit())).await
     }
     /// Where the main view is: the page at its top and the point at its top-left corner, the target
-    /// a new item gets. `None` without a stage, or before a page is laid out.
+    /// a new item gets. Absent without a stage, or before a page is laid out.
     pub async fn current_view_target(&self) -> Result<Option<PageLinkTarget>, ViewerError> {
         self.cap
             .call(|cap| {
@@ -589,7 +589,7 @@ impl OutlineHandle {
             .await?
     }
     /// Moves items, with the items under them, together and in the order given, to `position` among
-    /// `parent`'s children (`None`: the top level). It shows at once. Fails with
+    /// `parent`'s children (without one, the top level). It shows at once. Fails with
     /// `permission-denied`, `not-found`, `invalid-input` or `operation-cancelled`.
     pub async fn move_items(
         &self,

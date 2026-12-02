@@ -39,7 +39,7 @@ pub struct PaneEvent {
 #[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 #[serde(rename_all = "camelCase")]
 pub struct PaneFocusChangedEvent {
-    /// The pane that has focus now. `None` when no pane does.
+    /// The pane that has focus now. Absent when no pane does.
     pub pane_id: Option<PaneId>,
 }
 
@@ -50,9 +50,9 @@ pub struct PaneFocusChangedEvent {
 pub struct DocumentMovedEvent {
     /// The document that moved.
     pub document_id: String,
-    /// The pane it left. `None` when it wasn't in a pane: it was just opened.
+    /// The pane it left. Absent when it wasn't in a pane: it was just opened.
     pub from_pane_id: Option<PaneId>,
-    /// The pane it went to. `None` when it left every pane: it was closed or removed.
+    /// The pane it went to. Absent when it left every pane: it was closed or removed.
     pub to_pane_id: Option<PaneId>,
 }
 

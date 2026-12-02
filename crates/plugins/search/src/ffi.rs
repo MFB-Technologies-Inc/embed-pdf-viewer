@@ -151,10 +151,10 @@ impl From<SearchRevealAxis> for RevealAnchorValue {
 /// Where a revealed hit lands in the viewport, per axis.
 #[derive(Clone, Copy, Debug, Default, PartialEq, uniffi::Record)]
 pub struct SearchRevealAnchor {
-    /// Across. `None` uses the setting.
+    /// Across. When absent, it uses the setting.
     #[uniffi(default = None)]
     pub x: Option<SearchRevealAxis>,
-    /// Down. `None` uses the setting.
+    /// Down. When absent, it uses the setting.
     #[uniffi(default = None)]
     pub y: Option<SearchRevealAxis>,
 }
@@ -188,10 +188,10 @@ impl From<SearchScrollBehavior> for ScrollBehaviorKind {
 /// scrolled smoothly); a `None` field leaves the setting.
 #[derive(Clone, Copy, Debug, Default, PartialEq, uniffi::Record)]
 pub struct SearchRevealOptions {
-    /// Where the hit lands. `None` uses the setting.
+    /// Where the hit lands. When absent, it uses the setting.
     #[uniffi(default = None)]
     pub anchor: Option<SearchRevealAnchor>,
-    /// How the view moves. `None` uses the setting.
+    /// How the view moves. When absent, it uses the setting.
     #[uniffi(default = None)]
     pub behavior: Option<SearchScrollBehavior>,
 }
@@ -255,9 +255,9 @@ pub struct SearchFailedEvent {
 /// `index` is `None` when no hit is active (the plugin's `-1`).
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct SearchActiveHitChangedEvent {
-    /// The active hit's position among the hits, from 0. `None` when no hit is active.
+    /// The active hit's position among the hits, from 0. Absent when no hit is active.
     pub index: Option<u32>,
-    /// The active hit. `None` when no hit is active.
+    /// The active hit. Absent when no hit is active.
     pub hit: Option<SearchHit>,
 }
 
@@ -499,7 +499,7 @@ impl SearchHandle {
         self.cap.call(move |c| open(c)?.reveal_active_hit(reveal.map(Into::into))).await
     }
 
-    /// The current search. `None` when there's none.
+    /// The current search. Absent when there's none.
     pub async fn query(&self) -> Result<Option<SearchQuery>, ViewerError> {
         self.cap.call(|c| Ok(open(c)?.get_query())).await
     }
@@ -546,7 +546,7 @@ impl SearchHandle {
             .await
     }
 
-    /// The active hit. `None` when no hit is active.
+    /// The active hit. Absent when no hit is active.
     pub async fn active_hit(&self) -> Result<Option<SearchHit>, ViewerError> {
         self.cap
             .call(|c| open(c)?.get_active_hit().map(|hit| SearchHit::try_from(&*hit)).transpose())

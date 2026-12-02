@@ -339,15 +339,15 @@ pub struct ResolvedCommand {
     pub id: String,
     /// The label to show, translated when the i18n plugin is installed.
     pub label: String,
-    /// The icon's name. `None` when the command has none.
+    /// The icon's name. Absent when the command has none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub icon: Option<String>,
-    /// Colors that go with the icon now. `None` when it has none.
+    /// Colors that go with the icon now. Absent when it has none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub icon_accent: Option<IconAccent>,
     /// The keyboard shortcuts that run it, `Mod+K` style.
     pub shortcuts: Vec<String>,
-    /// The menu the command opens. `None` when it opens none.
+    /// The menu the command opens. Absent when it opens none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub menu: Option<String>,
     /// Whether it can run now. Show it disabled when it can't.

@@ -29,18 +29,18 @@ pub struct DocumentEventOrigin {
     pub kind: DocumentEventOriginKind,
     /// The session (one open of the document) that made the change.
     pub session_id: String,
-    /// The signed-in user who made the change, on the cloud. `None` for a local engine.
+    /// The signed-in user who made the change, on the cloud. Absent for a local engine.
     pub subject: Option<String>,
     /// When the change was made, as an ISO 8601 string: the server's time for a remote change, this
     /// device's for a local one.
     pub at: String,
     /// The server's position for the change in the document's log: it only grows, and it's the
-    /// cursor to resume from. `None` until the change has a server identity, and always on a local
+    /// cursor to resume from. Absent until the change has a server identity, and always on a local
     /// engine.
     pub server_sequence: Option<i64>,
-    /// Set when the change committed several events together. `None` for a change of one event.
+    /// Set when the change committed several events together. Absent for a change of one event.
     pub transaction: Option<DocumentEventTransaction>,
-    /// Set on the events of an undo: the operation id of the change it undid. `None` otherwise.
+    /// Set on the events of an undo: the operation id of the change it undid. Absent otherwise.
     pub undo_of: Option<String>,
 }
 impl DocumentEventOrigin {

@@ -103,13 +103,13 @@ impl PageEditRotation {
 /// to, `count` to 1, `placement` to `End`.
 #[derive(Clone, Debug, Default, PartialEq, uniffi::Record)]
 pub struct PageEditBlankOptions {
-    /// How many blank pages to insert. `None` inserts one.
+    /// How many blank pages to insert. When absent, it inserts one.
     #[uniffi(default = None)]
     pub count: Option<u32>,
-    /// The new pages' size in points. `None` uses the size of the page they go next to.
+    /// The new pages' size in points. When absent, it uses the size of the page they go next to.
     #[uniffi(default = None)]
     pub size: Option<Size>,
-    /// Where the new pages go. `None` puts them at the end.
+    /// Where the new pages go. When absent, it puts them at the end.
     #[uniffi(default = None)]
     pub placement: Option<PageEditPlacement>,
 }
@@ -129,11 +129,11 @@ impl From<PageEditBlankOptions> for InsertBlankOptions {
 /// every page when `page_indexes` is `None`.
 #[derive(Clone, Debug, Default, PartialEq, uniffi::Record)]
 pub struct PageEditBytesOptions {
-    /// Which pages of the other PDF to insert, by index from 0, in the order given. `None` inserts
-    /// every page.
+    /// Which pages of the other PDF to insert, by index from 0, in the order given. When absent, it
+    /// inserts every page.
     #[uniffi(default = None)]
     pub page_indexes: Option<Vec<u32>>,
-    /// Where the pages go. `None` puts them at the end.
+    /// Where the pages go. When absent, it puts them at the end.
     #[uniffi(default = None)]
     pub placement: Option<PageEditPlacement>,
 }

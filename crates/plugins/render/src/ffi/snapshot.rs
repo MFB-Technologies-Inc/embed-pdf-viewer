@@ -85,7 +85,7 @@ fn snapshot(b: &Bound, held: &crate::Snapshot, post: KernelPost) -> RenderSnapsh
 /// quickly.
 #[uniffi::export(with_foreign)]
 pub trait RenderSnapshotListener: Send + Sync {
-    /// The capture changed. `None` when it was cleared.
+    /// The capture changed. Absent when it was cleared.
     fn on_snapshot(&self, snapshot: Option<RenderSnapshot>);
     /// The document closed, so no more captures will come. Not called after you cancel the
     /// subscription yourself.

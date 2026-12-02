@@ -124,7 +124,7 @@ pub struct InteractionToolChangedEvent {
 pub struct InteractionGestureEvent {
     /// The tool that was active when the gesture began.
     pub tool_id: String,
-    /// The page the gesture began on. `None` when it began between pages.
+    /// The page the gesture began on. Absent when it began between pages.
     pub page: Option<PageRef>,
     /// The device that made the gesture.
     pub pointer_type: PointerKind,
@@ -445,7 +445,7 @@ impl InteractionHandle {
             .await
     }
 
-    /// The tool with this id. `None` when nobody registered it.
+    /// The tool with this id. Absent when nobody registered it.
     pub async fn tool(&self, id: String) -> Result<Option<InteractionTool>, ViewerError> {
         self.bound.call(move |b| Ok(open(&b.cap)?.get_tool(&id).map(|t| (&*t).into()))).await
     }
@@ -707,7 +707,8 @@ impl From<FeedbackNotifyKind> for NotifyKind {
 pub trait PlatformFeedback: Send + Sync {
     /// The selection changed, as a picker's detent.
     fn selection(&self);
-    /// Something landed or snapped into place. `None` uses the platform's default weight.
+    /// Something landed or snapped into place. Without a weight, it uses the platform's default
+    /// weight.
     fn impact(&self, weight: Option<FeedbackImpactWeight>);
     /// A task succeeded, needs attention, or failed.
     fn notify(&self, kind: FeedbackNotifyKind);
@@ -790,7 +791,7 @@ impl FeedbackHandle {
             .await
     }
 
-    /// Plays an impact haptic. `None` uses the platform's default weight.
+    /// Plays an impact haptic. Without a weight, it uses the platform's default weight.
     pub async fn impact(&self, weight: Option<FeedbackImpactWeight>) -> Result<(), ViewerError> {
         self.cap
             .call(move |c| {

@@ -236,7 +236,7 @@ impl AnnotationHandle {
     }
 
     /// The annotation as you see it, with any change you made still on its way to the engine.
-    /// `None` when it isn't there.
+    /// Absent when it isn't there.
     pub async fn get(
         &self,
         annotation_ref: AnnotationRef,
@@ -249,8 +249,8 @@ impl AnnotationHandle {
             .await
     }
 
-    /// Every annotation, in drawing order. `filter` narrows it to some pages or one kind; `None` is
-    /// all of them.
+    /// Every annotation, in drawing order. `filter` narrows it to some pages or one kind; absent
+    /// means all of them.
     pub async fn list(
         &self,
         filter: Option<AnnotationFilter>,

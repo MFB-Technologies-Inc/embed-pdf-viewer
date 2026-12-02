@@ -232,7 +232,7 @@ impl SignatureHandle {
             .await
     }
 
-    /// `field`'s verdict from the last validation. `None` before the first validation, or when it
+    /// `field`'s verdict from the last validation. Absent before the first validation, or when it
     /// didn't cover the field.
     pub async fn verdict(
         &self,
@@ -249,7 +249,7 @@ impl SignatureHandle {
             .await
     }
 
-    /// What the document's signatures allow from now on. `None` before the signatures are read.
+    /// What the document's signatures allow from now on. Absent before the signatures are read.
     pub async fn protection(&self) -> Result<Option<DocumentProtection>, ViewerError> {
         self.cap
             .call(|c| {

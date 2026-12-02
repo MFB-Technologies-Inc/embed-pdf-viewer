@@ -76,7 +76,7 @@ impl AnnotationSelectionHandle {
             .await
     }
 
-    /// Select everything that can be selected, on `page` or, for `None`, in the whole document.
+    /// Select everything that can be selected, on `page`, or without one, in the whole document.
     pub async fn select_all(&self, page: Option<PageRef>) -> Result<(), ViewerError> {
         self.cap
             .call(move |c| {

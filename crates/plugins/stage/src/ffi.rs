@@ -286,13 +286,13 @@ impl From<StageArrivalAlignment> for ArrivalAlignment {
     }
 }
 
-/// An arrival alignment for one navigation. A `None` axis uses the `arrival_align` setting.
+/// An arrival alignment for one navigation. An absent axis uses the `arrival_align` setting.
 #[derive(Clone, Copy, Debug, Default, PartialEq, uniffi::Record)]
 pub struct StagePartialArrivalAlignment {
-    /// The horizontal landing. `None` uses the setting.
+    /// The horizontal landing. When absent, it uses the setting.
     #[uniffi(default = None)]
     pub x: Option<StageArrivalAlignValue>,
-    /// The vertical landing. `None` uses the setting.
+    /// The vertical landing. When absent, it uses the setting.
     #[uniffi(default = None)]
     pub y: Option<StageArrivalAlignValue>,
 }
@@ -307,10 +307,10 @@ impl From<StagePartialArrivalAlignment> for PartialArrivalAlignment {
 /// viewer's accent.
 #[derive(Clone, Debug, Default, PartialEq, uniffi::Record)]
 pub struct StageZoomBoxLook {
-    /// The box's fill color, as a CSS color. `None` follows the accent.
+    /// The box's fill color, as a CSS color. When absent, it follows the accent.
     #[uniffi(default = None)]
     pub fill: Option<String>,
-    /// The box's outline color, as a CSS color. `None` follows the accent.
+    /// The box's outline color, as a CSS color. When absent, it follows the accent.
     #[uniffi(default = None)]
     pub stroke: Option<String>,
 }
@@ -571,19 +571,19 @@ impl TryFrom<StageSettingsPatch> for crate::StageSettingsPatch {
 /// A container query: bounds inclusive, every field optional, all AND-ed.
 #[derive(Clone, Copy, Debug, Default, PartialEq, uniffi::Record)]
 pub struct StageBoxQuery {
-    /// The viewport is at least this wide, in points. `None` doesn't test the width.
+    /// The viewport is at least this wide, in points. When absent, it doesn't test the width.
     #[uniffi(default = None)]
     pub min_width: Option<f64>,
-    /// The viewport is at most this wide, in points. `None` doesn't test the width.
+    /// The viewport is at most this wide, in points. When absent, it doesn't test the width.
     #[uniffi(default = None)]
     pub max_width: Option<f64>,
-    /// The viewport is at least this tall, in points. `None` doesn't test the height.
+    /// The viewport is at least this tall, in points. When absent, it doesn't test the height.
     #[uniffi(default = None)]
     pub min_height: Option<f64>,
-    /// The viewport is at most this tall, in points. `None` doesn't test the height.
+    /// The viewport is at most this tall, in points. When absent, it doesn't test the height.
     #[uniffi(default = None)]
     pub max_height: Option<f64>,
-    /// The viewport has this shape. `None` doesn't test it.
+    /// The viewport has this shape. When absent, it doesn't test it.
     #[uniffi(default = None)]
     pub orientation: Option<StageOrientation>,
 }
@@ -604,12 +604,12 @@ impl From<StageBoxQuery> for BoxQuery {
 /// per key. A rule without settings is a named query (`matches_rule`).
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct StageResponsiveRule {
-    /// The rule's name, for `matches_rule` and `active_rules`. `None` for an unnamed rule.
+    /// The rule's name, for `matches_rule` and `active_rules`. Absent for an unnamed rule.
     #[uniffi(default = None)]
     pub name: Option<String>,
     /// When the rule applies.
     pub when: StageBoxQuery,
-    /// The settings it asserts while it applies. `None` makes it a named query only.
+    /// The settings it asserts while it applies. When absent, it makes it a named query only.
     #[uniffi(default = None)]
     pub settings: Option<StageSettingsPatch>,
 }
@@ -780,13 +780,13 @@ impl TryFrom<crate::StageViewState> for StageViewState {
 /// Absolute offsets into the scroll range; an omitted axis stays.
 #[derive(Clone, Copy, Debug, Default, PartialEq, uniffi::Record)]
 pub struct StageScrollToOptions {
-    /// The horizontal offset, in viewport points. `None` doesn't move this axis.
+    /// The horizontal offset, in viewport points. When absent, it doesn't move this axis.
     #[uniffi(default = None)]
     pub left: Option<f64>,
-    /// The vertical offset, in viewport points. `None` doesn't move this axis.
+    /// The vertical offset, in viewport points. When absent, it doesn't move this axis.
     #[uniffi(default = None)]
     pub top: Option<f64>,
-    /// How to move. `None` is instant, not the `scroll_behavior` setting.
+    /// How to move. Absent means instant, not the `scroll_behavior` setting.
     #[uniffi(default = None)]
     pub behavior: Option<StageScrollBehavior>,
 }
@@ -804,13 +804,13 @@ impl From<StageScrollToOptions> for crate::StageScrollToOptions {
 /// Options for a navigation.
 #[derive(Clone, Copy, Debug, Default, PartialEq, uniffi::Record)]
 pub struct StageGoToOptions {
-    /// How to move. `None` uses the `scroll_behavior` setting.
+    /// How to move. When absent, it uses the `scroll_behavior` setting.
     #[uniffi(default = None)]
     pub behavior: Option<StageScrollBehavior>,
     /// Restore this viewpoint instead of a fresh placement.
     #[uniffi(default = None)]
     pub viewpoint: Option<StageViewpoint>,
-    /// Where to land, for this navigation only. `None` uses the `arrival_align` setting.
+    /// Where to land, for this navigation only. When absent, it uses the `arrival_align` setting.
     #[uniffi(default = None)]
     pub arrival_align: Option<StagePartialArrivalAlignment>,
 }
@@ -856,10 +856,10 @@ impl From<StageRevealAnchorValue> for RevealAnchorValue {
 /// Where a reveal puts its target, per axis.
 #[derive(Clone, Copy, Debug, Default, PartialEq, uniffi::Record)]
 pub struct StageRevealAnchor {
-    /// The horizontal position. `None` moves only as far as needed.
+    /// The horizontal position. When absent, it moves only as far as needed.
     #[uniffi(default = None)]
     pub x: Option<StageRevealAnchorValue>,
-    /// The vertical position. `None` moves only as far as needed.
+    /// The vertical position. When absent, it moves only as far as needed.
     #[uniffi(default = None)]
     pub y: Option<StageRevealAnchorValue>,
 }
@@ -919,16 +919,16 @@ impl From<StageRevealZoom> for RevealZoom {
 /// minimal movement that brings the page into view.
 #[derive(Clone, Debug, Default, PartialEq, uniffi::Record)]
 pub struct StageRevealOptions {
-    /// How to move. `None` uses the `scroll_behavior` setting.
+    /// How to move. When absent, it uses the `scroll_behavior` setting.
     #[uniffi(default = None)]
     pub behavior: Option<StageScrollBehavior>,
     /// Page space; `None` is the whole page.
     #[uniffi(default = None)]
     pub rect: Option<Rect>,
-    /// The zoom to land at. `None` keeps the zoom.
+    /// The zoom to land at. When absent, it keeps the zoom.
     #[uniffi(default = None)]
     pub zoom: Option<StageRevealZoom>,
-    /// Where to put the target. `None` moves only as far as needed.
+    /// Where to put the target. When absent, it moves only as far as needed.
     #[uniffi(default = None)]
     pub anchor: Option<StageRevealAnchor>,
 }
@@ -1064,7 +1064,7 @@ fn page_info(row: &Value) -> Result<PageInfo, Error> {
 /// frames makes every navigation jump.
 #[derive(Clone, Debug, Default, PartialEq, uniffi::Record)]
 pub struct StageConfig {
-    /// The settings to start with, over the defaults. `None` keeps the defaults.
+    /// The settings to start with, over the defaults. When absent, it keeps the defaults.
     #[uniffi(default = None)]
     pub settings: Option<StageSettingsPatch>,
     /// `None` keeps the stage's default rules; an empty list opts out.
@@ -1153,7 +1153,7 @@ impl From<PageDestination> for StagePageDestination {
 /// first; `None` passes to the next provider.
 #[uniffi::export(with_foreign)]
 pub trait StageInitialViewProvider: Send + Sync {
-    /// The view to start at. `None` passes to the next provider.
+    /// The view to start at. Return nothing to pass to the next provider.
     fn initial_view(&self) -> Result<Option<StageViewState>, HostError>;
 }
 
@@ -1259,7 +1259,7 @@ impl StageHandle {
         self.read(|c| to_u32(c.get_current_page_index(), "the current page index")).await
     }
 
-    /// The current page. `None` before the document has pages.
+    /// The current page. Absent before the document has pages.
     pub async fn current_page(&self) -> Result<Option<PageRef>, ViewerError> {
         self.read(|c| Ok(c.get_current_page().map(Into::into))).await
     }
@@ -1286,7 +1286,7 @@ impl StageHandle {
         self.read(|c| c.list_current_pages().iter().map(page_info).collect()).await
     }
 
-    /// The laid-out box for a page, on screen or not. `None` before placement.
+    /// The laid-out box for a page, on screen or not. Absent before placement.
     pub async fn page_frame(&self, page: PageRef) -> Result<Option<StageVisiblePage>, ViewerError> {
         self.read(move |c| {
             c.get_page_box(page_target(page)).as_ref().map(StageVisiblePage::try_from).transpose()
@@ -1294,12 +1294,12 @@ impl StageHandle {
         .await
     }
 
-    /// The page under a viewport point, and the page-space point on it. `None` over a gap.
+    /// The page under a viewport point, and the page-space point on it. Absent over a gap.
     pub async fn page_at(&self, point: Point) -> Result<Option<StagePageHit>, ViewerError> {
         self.read(move |c| Ok(c.get_page_at(point.into()).map(Into::into))).await
     }
 
-    /// Project a viewport point onto `page`, unclamped. `None` when the page isn't on screen or
+    /// Project a viewport point onto `page`, unclamped. Absent when the page isn't on screen or
     /// isn't in the document.
     pub async fn viewport_to_page(
         &self,
@@ -1310,7 +1310,7 @@ impl StageHandle {
             .await
     }
 
-    /// A page-space point in world space. `None` when the page isn't laid out.
+    /// A page-space point in world space. Absent when the page isn't laid out.
     pub async fn page_to_world(
         &self,
         page: PageRef,
@@ -1320,7 +1320,7 @@ impl StageHandle {
             .await
     }
 
-    /// A page-space rect as its bounding box in the viewport. `None` when the page isn't laid out.
+    /// A page-space rect as its bounding box in the viewport. Absent when the page isn't laid out.
     pub async fn page_rect_to_viewport(
         &self,
         page: PageRef,
@@ -1342,7 +1342,7 @@ impl StageHandle {
         self.read(move |c| Ok(c.viewport_to_world(point.into()).into())).await
     }
 
-    /// A page-space point in the viewport. `None` when the page isn't laid out.
+    /// A page-space point in the viewport. Absent when the page isn't laid out.
     pub async fn page_to_viewport(
         &self,
         page: PageRef,
@@ -1705,8 +1705,8 @@ impl StageHandle {
         .await
     }
 
-    /// Multiply the zoom by `factor`, holding `around` (viewport) still. `None` holds the
-    /// `zoom_align` point.
+    /// Multiply the zoom by `factor`, holding `around` (viewport) still. Without `around`, it holds
+    /// the `zoom_align` point.
     pub async fn zoom_by(&self, factor: f64, around: Option<Point>) -> Result<(), ViewerError> {
         self.read(move |c| {
             c.zoom_by(factor, Some(ZoomToOptions { around: around.map(Into::into) }))
@@ -1858,7 +1858,7 @@ impl StageHandle {
 /// The current page changed.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct StagePageChangedEvent {
-    /// The new current page. `None` when the document has no pages.
+    /// The new current page. Absent when the document has no pages.
     pub page: Option<PageRef>,
     /// The new current page's display index.
     pub page_index: u32,

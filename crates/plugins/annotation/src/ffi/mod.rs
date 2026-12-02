@@ -184,16 +184,16 @@ pub struct AnnotationRecord {
     pub subtype: String,
     /// The annotation's `/Rect`, page space.
     pub rect: Rect,
-    /// The annotation's text. `None` when it has none.
+    /// The annotation's text. Absent when it has none.
     pub contents: Option<String>,
-    /// The author's name. `None` when it has none.
+    /// The author's name. Absent when it has none.
     pub author: Option<String>,
     /// ISO 8601, as the engine reports it.
     pub created_at: Option<String>,
-    /// When it last changed: ISO 8601, as the engine reports it. `None` when the document doesn't
+    /// When it last changed: ISO 8601, as the engine reports it. Absent when the document doesn't
     /// say.
     pub modified_at: Option<String>,
-    /// The group it belongs to, if it's grouped with other annotations. `None` when it isn't.
+    /// The group it belongs to, if it's grouped with other annotations. Absent when it isn't.
     pub group_id: Option<String>,
     /// `reply.to`: the annotation this one answers.
     pub in_reply_to: Option<AnnotationRef>,
@@ -285,10 +285,10 @@ pub(crate) fn records_out(
 /// Which annotations `list` returns. Every member optional.
 #[derive(Clone, Debug, Default, PartialEq, uniffi::Record)]
 pub struct AnnotationFilter {
-    /// Only annotations on these pages. `None` is every page.
+    /// Only annotations on these pages. Absent means every page.
     #[uniffi(default = None)]
     pub pages: Option<Vec<PageRef>>,
-    /// Only annotations of this kind, such as `highlight`. `None` is every kind.
+    /// Only annotations of this kind, such as `highlight`. Absent means every kind.
     #[uniffi(default = None)]
     pub subtype: Option<String>,
 }
@@ -454,17 +454,17 @@ pub enum AnnotationEvent {
     },
     /// A polygon or polyline started, changed or ended while being drawn.
     DraftChanged {
-        /// The drawing in progress. `None` when it ended.
+        /// The drawing in progress. Absent when it ended.
         draft: Option<AnnotationCreationDraft>,
     },
     /// Typing in a text annotation started or ended.
     EditingChanged {
-        /// The annotation being typed in. `None` when typing ended.
+        /// The annotation being typed in. Absent when typing ended.
         annotation_ref: Option<AnnotationRef>,
     },
     /// The pointer moved onto or off an annotation.
     HoverChanged {
-        /// The annotation under the pointer. `None` when there's none.
+        /// The annotation under the pointer. Absent when there's none.
         annotation_ref: Option<AnnotationRef>,
     },
     /// A comment thread changed through this viewer.

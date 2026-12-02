@@ -8,10 +8,10 @@ pub struct InteractionSettings {
     /// The id of the tool a newly opened document starts with.
     pub default_tool: String,
 }
-/// Changes to the interaction settings. A `None` field stays as it is.
+/// Changes to the interaction settings. An absent field stays as it is.
 #[derive(Clone, Debug, Default, PartialEq, uniffi::Record)]
 pub struct InteractionSettingsPatch {
-    /// The new default tool's id. `None` leaves it as it is.
+    /// The new default tool's id. When absent, it stays as it is.
     #[uniffi(default = None)]
     pub default_tool: Option<String>,
 }

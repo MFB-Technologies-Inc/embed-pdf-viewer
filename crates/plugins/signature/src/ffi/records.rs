@@ -175,7 +175,7 @@ pub struct SignatureFieldLock {
     /// Fully qualified names; a name covers its descendants. Empty for
     /// `All`.
     pub fields: Vec<String>,
-    /// The DocMDP permission (1, 2 or 3) the lock tightens the document to. `None` when it doesn't.
+    /// The DocMDP permission (1, 2 or 3) the lock tightens the document to. Absent when it doesn't.
     #[serde(default)]
     #[uniffi(default = None)]
     pub permission: Option<u8>,
@@ -210,13 +210,13 @@ pub struct SignatureRevision {
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
 pub struct SignatureSignerClaims {
-    /// The signer's name. `None` when the signature doesn't give one.
+    /// The signer's name. Absent when the signature doesn't give one.
     pub name: Option<String>,
-    /// Why they signed. `None` when not given.
+    /// Why they signed. Absent when not given.
     pub reason: Option<String>,
-    /// Where they signed. `None` when not given.
+    /// Where they signed. Absent when not given.
     pub location: Option<String>,
-    /// How to reach them. `None` when not given.
+    /// How to reach them. Absent when not given.
     pub contact_info: Option<String>,
     /// `/M`, when the signer says they signed (`signedAt`, an ISO date
     /// time). A claim, not verified.
@@ -234,7 +234,7 @@ pub struct SignatureSeedValue {
     pub parser_version_required: bool,
     /// `/MDP /P` when present: 0 = approval signature only.
     pub mdp: Option<u8>,
-    /// The signature handler to use (`/Filter`). `None` when the seed value doesn't say.
+    /// The signature handler to use (`/Filter`). Absent when the seed value doesn't say.
     pub filter: Option<String>,
     /// `true` when `filter` is required.
     pub filter_required: bool,
@@ -287,36 +287,36 @@ pub struct SignatureInfo {
     pub field: FormFieldRef,
     /// The field's fully qualified name.
     pub field_name: String,
-    /// The field's widget, where the signature shows. `None` when the field has none.
+    /// The field's widget, where the signature shows. Absent when the field has none.
     pub widget: Option<SignatureWidget>,
     /// Whether the field holds a signature.
     pub signed: bool,
     /// A signature or a document timestamp.
     pub kind: SignatureKind,
-    /// The raw `/Filter` name. `None` when unsigned.
+    /// The raw `/Filter` name. Absent when unsigned.
     pub filter: Option<String>,
-    /// The raw `/SubFilter` name. `None` when unsigned.
+    /// The raw `/SubFilter` name. Absent when unsigned.
     pub sub_filter: Option<String>,
     /// Four offsets, `[a, b, c, d]`.
     pub byte_range: Option<Vec<u64>>,
     /// The DER length of `/Contents`. 0 when unsigned or malformed.
     pub contents_size_bytes: u64,
-    /// How the signed byte ranges relate to the file. `None` when unsigned.
+    /// How the signed byte ranges relate to the file. Absent when unsigned.
     pub coverage: Option<SignatureCoverage>,
-    /// The revision the signature seals. `None` unless `coverage` is `WholeRevision`.
+    /// The revision the signature seals. Absent unless `coverage` is `WholeRevision`.
     pub revision_index: Option<u32>,
     /// What the signer claimed. None of it is verified.
     pub signer: SignatureSignerClaims,
     /// The DocMDP permission (1, 2 or 3) the signature carries, whether or not the document names
-    /// it as the certification. `None` when it carries none.
+    /// it as the certification. Absent when it carries none.
     pub doc_mdp: Option<u8>,
     /// The catalog names this signature as THE certification.
     pub catalog_certification: bool,
-    /// The FieldMDP lock this signature carries. `None` when it carries none.
+    /// The FieldMDP lock this signature carries. Absent when it carries none.
     pub field_mdp: Option<SignatureFieldLock>,
-    /// The field's own `/Lock`. `None` when it has none.
+    /// The field's own `/Lock`. Absent when it has none.
     pub lock: Option<SignatureFieldLock>,
-    /// The field's seed value: what a signature on it should or must satisfy. `None` when it has
+    /// The field's seed value: what a signature on it should or must satisfy. Absent when it has
     /// none.
     pub seed_value: Option<SignatureSeedValue>,
 }
@@ -421,12 +421,12 @@ pub struct DocumentCertification {
 #[serde(rename_all = "camelCase")]
 pub struct DocumentProtection {
     /// What signers declared and EmbedPDF refuses to break: a certification's or a signed field
-    /// lock's level. `None` when nothing declared one (unsigned, or approval signatures only).
+    /// lock's level. Absent when nothing declared one (unsigned, or approval signatures only).
     pub enforced: Option<SignatureModificationLevel>,
     /// What a validator holds later changes to: the declared level, or `Annotate` when only
-    /// approval signatures exist. Never refused, only judged. `None` when nothing is signed.
+    /// approval signatures exist. Never refused, only judged. Absent when nothing is signed.
     pub judged: Option<SignatureModificationLevel>,
-    /// The certification signature. `None` when there is none.
+    /// The certification signature. Absent when there is none.
     pub certification: Option<DocumentCertification>,
     /// The field locks signed signatures put on the current bytes.
     pub field_locks: Vec<DocumentFieldLock>,
@@ -610,16 +610,16 @@ impl SignatureModificationsBasis {
 pub struct SignatureModifications {
     /// The judgement.
     pub verdict: SignatureModificationsVerdict,
-    /// Why, when there's something to explain. `None` otherwise.
+    /// Why, when there's something to explain. Absent otherwise.
     #[serde(default)]
     pub detail: Option<String>,
     /// Which bytes were judged.
     pub basis: SignatureModificationsBasis,
-    /// How many revisions came after the one this signature sealed. `None` when there are none.
+    /// How many revisions came after the one this signature sealed. Absent when there are none.
     #[serde(default)]
     pub later_revisions: Option<u32>,
     /// `true` when an object was changed after the signature and holds the signed value again.
-    /// `None` when not.
+    /// Absent when not.
     #[serde(default)]
     pub undone: Option<bool>,
 }
@@ -650,7 +650,7 @@ pub struct SignatureVerdict {
     pub cryptography: SignatureCryptography,
     /// Whether the signer chains to a trust anchor.
     pub trust: SignatureTrustStatus,
-    /// Why the signer isn't trusted, when it isn't. `None` otherwise.
+    /// Why the signer isn't trusted, when it isn't. Absent otherwise.
     pub trust_reason: Option<String>,
     /// When the signer's certificate was judged.
     pub validation_time: SignatureValidationTime,
@@ -662,7 +662,7 @@ pub struct SignatureVerdict {
     /// The signer's certificates at `validation_time`, from the answers
     /// the file holds and those the `revocation` setting fetched.
     pub revocation: SignatureRevocationStatus,
-    /// Which certificate, and why, when `revocation` isn't `Good`. `None` otherwise.
+    /// Which certificate, and why, when `revocation` isn't `Good`. Absent otherwise.
     pub revocation_reason: Option<String>,
     /// The signature's own RFC 3161 timestamp, when it carries one.
     pub timestamp: Option<SignatureTimestampVerdict>,
@@ -689,15 +689,15 @@ pub struct SignatureTimestampVerdict {
     pub cryptography: SignatureCryptography,
     /// Whether the authority chains to one of your timestamp anchors.
     pub trust: SignatureTrustStatus,
-    /// Why the authority isn't trusted, when it isn't. `None` otherwise.
+    /// Why the authority isn't trusted, when it isn't. Absent otherwise.
     pub trust_reason: Option<String>,
     /// When the authority was judged: now, or at a later document timestamp.
     pub validation_time: SignatureValidationTime,
     /// Whether a certificate between the authority and your anchor was withdrawn.
     pub revocation: SignatureRevocationStatus,
-    /// Which certificate, and why, when `revocation` isn't `Good`. `None` otherwise.
+    /// Which certificate, and why, when `revocation` isn't `Good`. Absent otherwise.
     pub revocation_reason: Option<String>,
-    /// The common name of the authority's certificate. `None` when it has none or it wasn't found.
+    /// The common name of the authority's certificate. Absent when it has none or it wasn't found.
     pub authority_name: Option<String>,
     /// What the token is worth. `Valid` only when it verifies and you trust its authority.
     pub summary: SignatureSummary,
@@ -791,15 +791,15 @@ pub struct SignatureLongTermVerdict {
     /// the signer was trusted then, and the file says every certificate was good.
     pub enabled: bool,
     /// The time the signature is proven to have existed by, ISO 8601: the earliest trusted
-    /// timestamp over it. `None` when none covers it.
+    /// timestamp over it. Absent when none covers it.
     #[serde(default)]
     pub proven_at: Option<String>,
     /// When the file's own proof runs out, ISO 8601: the day the certificate of the last trusted
-    /// timestamp over it expires. The signature doesn't become invalid then. `None` when `enabled`
+    /// timestamp over it expires. The signature doesn't become invalid then. Absent when `enabled`
     /// is `false`.
     #[serde(default)]
     pub expires_at: Option<String>,
-    /// The last trusted document timestamp added after the signature, ISO 8601. `None` when none
+    /// The last trusted document timestamp added after the signature, ISO 8601. Absent when none
     /// covers it.
     #[serde(default)]
     pub document_timestamped_at: Option<String>,
@@ -933,7 +933,7 @@ pub struct SignatureChangeFinding {
     pub verdict: SignatureFindingVerdict,
     /// The object the change is in. 0 is the trailer.
     pub object_number: u32,
-    /// More about the finding. `None` when there's nothing more.
+    /// More about the finding. Absent when there's nothing more.
     #[serde(default)]
     pub detail: Option<String>,
 }
@@ -945,7 +945,7 @@ pub struct SignatureChangeAnalysis {
     /// The judgement.
     pub verdict: SignatureModificationsVerdict,
     /// The finding that decided a forbidden or indeterminate verdict, or the most notable allowed
-    /// one. `None` when there's no finding.
+    /// one. Absent when there's no finding.
     pub primary: Option<SignatureChangeFinding>,
     /// Which bytes were judged.
     pub basis: SignatureModificationsBasis,
@@ -1154,7 +1154,7 @@ impl SignatureValidationInfoAdded {
 pub struct SignatureFailure {
     /// The error's name.
     pub name: String,
-    /// The error code, such as `operation-failed`. `None` when it has none.
+    /// The error code, such as `operation-failed`. Absent when it has none.
     pub code: Option<String>,
     /// A message for logs, not for display.
     pub detail: String,
@@ -1220,7 +1220,7 @@ pub enum SignatureEvent {
     },
     /// A field became the target for the next mark, or the target was cleared.
     TargetChanged {
-        /// The target. `None` when it was cleared.
+        /// The target. Absent when it was cleared.
         field: Option<FormFieldRef>,
     },
     /// Mode `ask` (or a certification to offer): the app decides.
@@ -1332,16 +1332,16 @@ pub(crate) fn register_hooks(
 /// the certificate's common name is the default `name`.
 #[derive(Clone, Debug, Default, PartialEq, Eq, uniffi::Record)]
 pub struct SignatureSignerInput {
-    /// The signer's name. `None` uses the certificate's common name.
+    /// The signer's name. When absent, it uses the certificate's common name.
     #[uniffi(default = None)]
     pub name: Option<String>,
-    /// Why they sign. `None` for none.
+    /// Why they sign. Absent when there's none.
     #[uniffi(default = None)]
     pub reason: Option<String>,
-    /// Where they sign. `None` for none.
+    /// Where they sign. Absent when there's none.
     #[uniffi(default = None)]
     pub location: Option<String>,
-    /// How to reach them. `None` for none.
+    /// How to reach them. Absent when there's none.
     #[uniffi(default = None)]
     pub contact_info: Option<String>,
 }
@@ -1372,7 +1372,7 @@ pub struct SignatureSignInput {
     /// The artwork drawn into the field; `None` signs with no appearance.
     #[uniffi(default = None)]
     pub mark: Option<SignatureMark>,
-    /// What the signature says about the signer. `None` takes the defaults.
+    /// What the signature says about the signer. When absent, it takes the defaults.
     #[uniffi(default = None)]
     pub signer: Option<SignatureSignerInput>,
     /// The DocMDP permission (1, 2 or 3) to certify with. Needs
@@ -1435,22 +1435,23 @@ impl SignatureSignInput {
 pub struct SignaturePrepareInput {
     /// The signature field to sign.
     pub field: FormFieldRef,
-    /// The artwork drawn into the field. `None` signs with no appearance.
+    /// The artwork drawn into the field. When absent, it signs with no appearance.
     #[uniffi(default = None)]
     pub mark: Option<SignatureMark>,
-    /// What the signature says about the signer. `None` takes the defaults.
+    /// What the signature says about the signer. When absent, it takes the defaults.
     #[uniffi(default = None)]
     pub signer: Option<SignatureSignerInput>,
-    /// The DocMDP permission (1, 2 or 3) to certify with. `None` doesn't certify.
+    /// The DocMDP permission (1, 2 or 3) to certify with. When absent, it doesn't certify.
     #[uniffi(default = None)]
     pub certify: Option<u8>,
-    /// A FieldMDP lock for this signature, mirrored as the field's `/Lock`. `None` for none.
+    /// A FieldMDP lock for this signature, mirrored as the field's `/Lock`. Absent when there's
+    /// none.
     #[uniffi(default = None)]
     pub lock: Option<SignatureFieldLock>,
     /// `adbe.pkcs7.detached` or `ETSI.CAdES.detached` (the default).
     #[uniffi(default = None)]
     pub sub_filter: Option<String>,
-    /// The digest the external signer uses. `None` lets the engine choose.
+    /// The digest the external signer uses. When absent, it lets the engine choose.
     #[uniffi(default = None)]
     pub digest: Option<super::ports::SignatureDigest>,
     /// The authority `complete_signature` will timestamp with; `prepare`
@@ -1497,7 +1498,7 @@ pub struct SignatureFinishOptions {
     /// order that you may sign and haven't signed.
     #[uniffi(default = None)]
     pub field: Option<FormFieldRef>,
-    /// What the signature says about the signer. `None` takes the defaults.
+    /// What the signature says about the signer. When absent, it takes the defaults.
     #[uniffi(default = None)]
     pub signer: Option<SignatureSignerInput>,
     /// The DocMDP permission (1, 2 or 3) to certify with.
@@ -1607,7 +1608,7 @@ pub struct SignaturePrepared {
     pub sub_filter: String,
     /// What `complete_signature` must present.
     pub expected_version: SignatureVersionRef,
-    /// When the prepared signing is discarded, ISO 8601. `None` when it doesn't expire.
+    /// When the prepared signing is discarded, ISO 8601. Absent when it doesn't expire.
     pub expires_at: Option<String>,
 }
 

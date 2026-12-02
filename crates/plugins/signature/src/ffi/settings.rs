@@ -3,7 +3,8 @@ use super::*;
 /// The signature plugin's current settings.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct SignatureSettings {
-    /// What a mark does in a signature field. `None` is `Sign` while a key is set, else `Visual`.
+    /// What a mark does in a signature field. Absent means `Sign` while a key is set, else
+    /// `Visual`.
     pub mode: Option<SignatureMode>,
     /// Whether a first signature may be a certification. It still needs the right to certify.
     pub allow_certify: bool,
@@ -15,16 +16,16 @@ pub struct SignatureSettings {
     /// file by then.
     pub document_timestamp: bool,
 }
-/// Changes to the signature settings. A `None` field stays as it is.
+/// Changes to the signature settings. An absent field stays as it is.
 #[derive(Clone, Debug, Default, PartialEq, uniffi::Record)]
 pub struct SignatureSettingsPatch {
-    /// The new mode. `None` leaves it as it is.
+    /// The new mode. When absent, it stays as it is.
     #[uniffi(default = None)]
     pub mode: Option<SignatureMode>,
     /// `true` clears the mode back to its default. Wins over `mode`.
     #[uniffi(default = false)]
     pub clear_mode: bool,
-    /// Whether a first signature may be a certification. `None` leaves it as it is.
+    /// Whether a first signature may be a certification. When absent, it stays as it is.
     #[uniffi(default = None)]
     pub allow_certify: Option<bool>,
     /// A new timestamp authority, through the host's transport.
@@ -39,7 +40,8 @@ pub struct SignatureSettingsPatch {
     /// `true` removes the revocation route. Wins over `revocation`.
     #[uniffi(default = false)]
     pub clear_revocation: bool,
-    /// Whether adding validation data also adds a document timestamp. `None` leaves it as it is.
+    /// Whether adding validation data also adds a document timestamp. When absent, it stays as it
+    /// is.
     #[uniffi(default = None)]
     pub document_timestamp: Option<bool>,
 }
