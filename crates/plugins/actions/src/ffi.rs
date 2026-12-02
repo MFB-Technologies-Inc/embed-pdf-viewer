@@ -127,7 +127,7 @@ pub enum ActionSource {
         field: Arc<PdfObjectRef>,
         /// The widget annotation.
         annotation: Arc<PdfObjectRef>,
-        /// The page.
+        /// The page the widget is on.
         page: PageRef,
     },
     /// A link annotation. Both members are absent for a link with no annotation behind it.
@@ -146,12 +146,12 @@ pub enum ActionSource {
     Annotation {
         /// The annotation.
         annotation: Arc<PdfObjectRef>,
-        /// The page.
+        /// The page the annotation is on.
         page: PageRef,
     },
     /// A page's open or close actions.
     Page {
-        /// The page.
+        /// The page whose open or close actions run.
         page: PageRef,
     },
     /// The document's own actions, such as the open sequence.
@@ -267,7 +267,7 @@ pub enum ActionTrigger {
     Activate {
         /// The annotation.
         annotation: Arc<PdfObjectRef>,
-        /// The page.
+        /// The page the annotation is on.
         page: PageRef,
         /// What started it. When absent, it derives it from the annotation.
         source: Option<ActionSource>,
@@ -278,7 +278,7 @@ pub enum ActionTrigger {
         event: PdfAnnotationEventKind,
         /// The annotation.
         annotation: Arc<PdfObjectRef>,
-        /// The page.
+        /// The page the annotation is on.
         page: PageRef,
         /// What started it. When absent, it derives it from the annotation.
         source: Option<ActionSource>,
@@ -287,7 +287,7 @@ pub enum ActionTrigger {
     Page {
         /// The event.
         event: PageEventKind,
-        /// The page.
+        /// The page the event happened on.
         page: PageRef,
     },
     /// A document event: runs the document's actions for it.
@@ -340,7 +340,7 @@ pub enum ActionTreeSource {
     Annotation {
         /// The annotation.
         annotation: Arc<PdfObjectRef>,
-        /// The page.
+        /// The page the annotation is on.
         page: PageRef,
         /// Which tree. Absent means the click tree.
         event: Option<ActionAnnotationTreeEvent>,
@@ -354,7 +354,7 @@ pub enum ActionTreeSource {
     },
     /// A page's tree.
     Page {
-        /// The page.
+        /// The page whose tree it is.
         page: PageRef,
         /// The event. Absent means open.
         event: Option<PageEventKind>,

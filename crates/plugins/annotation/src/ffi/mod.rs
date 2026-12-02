@@ -440,7 +440,7 @@ pub enum AnnotationEvent {
     },
     /// The stacking order of a page's annotations changed.
     Reordered {
-        /// The page.
+        /// The page whose annotations were reordered.
         page: PageRef,
         /// The page's annotations, back to front.
         order: Vec<AnnotationRef>,

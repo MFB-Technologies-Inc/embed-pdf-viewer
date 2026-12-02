@@ -26,9 +26,9 @@ pub struct Point {
 /// A width and height, in points unless the call says otherwise.
 #[derive(Clone, Copy, Debug, PartialEq, uniffi::Record)]
 pub struct Size {
-    /// The horizontal extent.
+    /// The horizontal extent, in points unless the call says otherwise.
     pub width: f64,
-    /// The vertical extent.
+    /// The vertical extent, in points unless the call says otherwise.
     pub height: f64,
 }
 
@@ -40,9 +40,9 @@ pub struct Rect {
     pub x: f64,
     /// The top edge, y going down.
     pub y: f64,
-    /// The width.
+    /// The width, in the same units as `x`.
     pub width: f64,
-    /// The height.
+    /// The height, in the same units as `y`.
     pub height: f64,
 }
 

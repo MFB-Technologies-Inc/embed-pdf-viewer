@@ -451,9 +451,9 @@ fn decode_reading(value: &Value) -> Result<MeasurementReading, Error> {
 pub struct MeasurementCalibrationRequest {
     /// The page the points are on.
     pub page: PageRef,
-    /// The first point.
+    /// The first point, in page space.
     pub from: Point,
-    /// The second point.
+    /// The second point, in page space.
     pub to: Point,
     /// The captured length in PDF user space.
     pub user_space_length: f64,
@@ -475,9 +475,9 @@ impl From<crate::CalibrationRequest> for MeasurementCalibrationRequest {
 pub struct MeasurementCalibrateInput {
     /// The page the points are on.
     pub page: PageRef,
-    /// The first point.
+    /// The first point, in page space.
     pub from: Point,
-    /// The second point.
+    /// The second point, in page space.
     pub to: Point,
     /// The real length between the points, in `unit`.
     pub value: f64,
@@ -557,7 +557,7 @@ pub struct ScaleFailedAnnotation {
 /// One page's re-measurement after a scale change.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct ScaleRecalibration {
-    /// The page.
+    /// The page that was re-measured.
     pub page: PageRef,
     /// The scale written. Absent when it was cleared.
     pub scale: Option<PdfMeasurement>,
@@ -583,7 +583,7 @@ pub enum ScaleChangeReport {
     },
     /// The page's viewport write failed; nothing on it was re-measured.
     ScaleFailed {
-        /// The page.
+        /// The page whose viewport write failed.
         page: PageRef,
         /// Why the write failed.
         error: MeasurementErrorInfo,

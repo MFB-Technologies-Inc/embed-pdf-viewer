@@ -62,7 +62,7 @@ impl AnnotationStampSource {
 /// Where a stamp lands: its center, in page space (`StampPlacement`).
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct AnnotationStampPlacement {
-    /// The page.
+    /// The page the stamp lands on.
     pub page: PageRef,
     /// Where the stamp's middle goes, in page space.
     pub center: Point,
@@ -109,7 +109,7 @@ pub struct AnnotationTextEndAnchor {
 /// One page's text quads (`Quad[]` as JSON) for a markup preview.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct AnnotationPageQuads {
-    /// The page.
+    /// The page the quads are on.
     pub page: PageRef,
     /// The page's quads as a JSON array.
     pub quads_json: String,

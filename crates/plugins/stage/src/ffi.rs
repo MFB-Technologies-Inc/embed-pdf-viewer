@@ -113,57 +113,57 @@ mirror_enum!(StageRevealWord <=> RevealWord { Keep, Start, Center, End });
 /// A stage setting, as `StageSettingsChangedEvent` names it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
 pub enum StageSettingKey {
-    /// `flow`.
+    /// Continuous scroll, or one item at a time.
     Flow,
-    /// `layout`.
+    /// How items are arranged.
     Layout,
-    /// `spread`.
+    /// Whether pages sit alone or in spreads.
     Spread,
-    /// `sizing`.
+    /// Whether pages keep their true sizes or match across.
     Sizing,
-    /// `columns`.
+    /// The column policy for the grid layout.
     Columns,
-    /// `bounded`.
+    /// Whether the camera stays on the content.
     Bounded,
-    /// `padding`.
+    /// Room around the content, in screen points.
     Padding,
-    /// `gap`.
+    /// Space between items, and between the halves of a spread.
     Gap,
-    /// `pageFrame`.
+    /// Room around each page for your own chrome, in screen points.
     PageFrame,
-    /// `direction`.
+    /// Reading direction.
     Direction,
-    /// `fitAlign`.
+    /// Where content rests on an axis the camera can't travel.
     FitAlign,
-    /// `arrivalAlign`.
+    /// Where navigation lands the target page.
     ArrivalAlign,
-    /// `zoomAlign`.
+    /// The point a zoom without a pointer holds still.
     ZoomAlign,
-    /// `anchorAlign`.
+    /// The viewport point that holds still when the view reframes.
     AnchorAlign,
-    /// `viewRotation`.
+    /// The display-only rotation of every page in the view, in degrees clockwise.
     ViewRotation,
-    /// `zoom`.
+    /// The fit mode or fixed zoom level.
     Zoom,
-    /// `minZoom`.
+    /// The lowest zoom the view allows (1 is 100%).
     MinZoom,
-    /// `maxZoom`.
+    /// The highest zoom the view allows (1 is 100%).
     MaxZoom,
-    /// `scrollBehavior`.
+    /// How navigation moves by default.
     ScrollBehavior,
-    /// `interaction`.
+    /// Whether the view's pointer input reaches the interaction plugin.
     Interaction,
-    /// `panFallback`.
+    /// Whether a drag between pages pans whatever the tool.
     PanFallback,
-    /// `zoomGestures`.
+    /// Whether a pinch or a zoom wheel zooms the view.
     ZoomGestures,
-    /// `turnGestures`.
+    /// Whether scrolling past a page's edge turns the page, in paged flow.
     TurnGestures,
-    /// `scrollChaining`.
+    /// Whether a scroll the view can't take further goes to whatever is around it.
     ScrollChaining,
-    /// `zoomBox`.
+    /// The look of the box the zoom tool drags.
     ZoomBox,
-    /// `viewUnitsPerPoint`.
+    /// View points per PDF point: the platform's unit factor.
     ViewUnitsPerPoint,
 }
 mirror_enum!(StageSettingKey <=> SettingKey {
@@ -501,7 +501,7 @@ pub struct StageSettingsPatch {
     /// The lowest zoom this view allows (1 is 100%).
     #[uniffi(default = None)]
     pub min_zoom: Option<f64>,
-    /// The highest zoom this view allows.
+    /// The highest zoom this view allows (1 is 100%).
     #[uniffi(default = None)]
     pub max_zoom: Option<f64>,
     /// How navigation moves by default.
@@ -525,7 +525,7 @@ pub struct StageSettingsPatch {
     /// The colors it names; the ones left `None` follow the accent.
     #[uniffi(default = None)]
     pub zoom_box: Option<StageZoomBoxLook>,
-    /// View points per PDF point.
+    /// View points per PDF point: the platform's unit factor.
     #[uniffi(default = None)]
     pub view_units_per_point: Option<f64>,
 }

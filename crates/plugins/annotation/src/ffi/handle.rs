@@ -65,7 +65,7 @@ pub struct AnnotationRemeasureSkip {
 /// What `stage_remeasure` staged (`RecalibrationReport`).
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct AnnotationRemeasureReport {
-    /// The page.
+    /// The page whose measurements were staged.
     pub page: PageRef,
     /// The measurements whose update it staged.
     pub updated: Vec<AnnotationRef>,
