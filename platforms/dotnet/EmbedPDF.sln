@@ -19,6 +19,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "EmbedPDF.Models", "EmbedPDF
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "EmbedPDF.Models.Tests", "EmbedPDF.Models.Tests\EmbedPDF.Models.Tests.csproj", "{6C15F65A-C101-4E11-9EB3-B7215A9619F6}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "EmbedPDF.Docs.Samples", "samples\EmbedPDF.Docs.Samples\EmbedPDF.Docs.Samples.csproj", "{B6C33D25-8003-482A-9D98-19ACAFCD6F55}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -125,6 +127,18 @@ Global
 		{6C15F65A-C101-4E11-9EB3-B7215A9619F6}.Release|x64.Build.0 = Release|Any CPU
 		{6C15F65A-C101-4E11-9EB3-B7215A9619F6}.Release|x86.ActiveCfg = Release|Any CPU
 		{6C15F65A-C101-4E11-9EB3-B7215A9619F6}.Release|x86.Build.0 = Release|Any CPU
+		{B6C33D25-8003-482A-9D98-19ACAFCD6F55}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{B6C33D25-8003-482A-9D98-19ACAFCD6F55}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{B6C33D25-8003-482A-9D98-19ACAFCD6F55}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{B6C33D25-8003-482A-9D98-19ACAFCD6F55}.Debug|x64.Build.0 = Debug|Any CPU
+		{B6C33D25-8003-482A-9D98-19ACAFCD6F55}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{B6C33D25-8003-482A-9D98-19ACAFCD6F55}.Debug|x86.Build.0 = Debug|Any CPU
+		{B6C33D25-8003-482A-9D98-19ACAFCD6F55}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{B6C33D25-8003-482A-9D98-19ACAFCD6F55}.Release|Any CPU.Build.0 = Release|Any CPU
+		{B6C33D25-8003-482A-9D98-19ACAFCD6F55}.Release|x64.ActiveCfg = Release|Any CPU
+		{B6C33D25-8003-482A-9D98-19ACAFCD6F55}.Release|x64.Build.0 = Release|Any CPU
+		{B6C33D25-8003-482A-9D98-19ACAFCD6F55}.Release|x86.ActiveCfg = Release|Any CPU
+		{B6C33D25-8003-482A-9D98-19ACAFCD6F55}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
