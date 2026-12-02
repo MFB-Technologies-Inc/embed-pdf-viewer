@@ -3,12 +3,12 @@
 `EmbedPDF.Engine` is a separate, narrower package: it opens a PDF from bytes and reads it. You get
 page metadata, text with its character map, text geometry, rendering and literal search, and no
 viewer state. It suits a server or a batch job that reads
-PDFs and never shows or edits one.
+PDFs and never shows or edits one. Its types live in the `EmbedPDF.Engine` namespace, apart from
+the viewer's.
+
+Here `path` is the PDF to read:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/EngineReader.cs#read)]
-
-Here `path` is the PDF to read. Its types live in the `EmbedPDF.Engine` namespace, apart from the
-viewer's.
 
 ## Engine or viewer
 
@@ -110,6 +110,9 @@ doesn't apply it for you.
 
 ## Render
 
+This renders the first page of `document`, an open <xref:EmbedPDF.Engine.PdfDocument>, on a white
+background:
+
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/EngineReader.cs#render)]
 
 <xref:EmbedPDF.Engine.RgbaImage> is RGBA8 with straight alpha, rows `Stride` bytes apart. It owns
@@ -117,6 +120,8 @@ its bytes, so it stays valid after you dispose the document and the engine. `Are
 part of the page, in page space, the image shows.
 
 ## Search
+
+This finds `revenue` in `document`, one slice at a time:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/EngineReader.cs#search)]
 

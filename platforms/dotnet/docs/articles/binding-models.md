@@ -100,6 +100,10 @@ bind to it and the next notification brings the new value.
 
 ## Show thumbnails
 
+The thumbnail and history models don't need a reader session. They work from a viewer you started
+yourself: here `viewer` is a started <xref:EmbedPDF.PdfViewer> and `document` a
+<xref:EmbedPDF.DocumentInfo> it opened.
+
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/BindingModels.cs#thumbnails)]
 
 <xref:EmbedPDF.Models.ThumbnailModel> renders each page 512 pixels on its long side and turns it
@@ -107,6 +111,8 @@ to the page as shown. Its page list is a snapshot, so make a new model after a p
 rotates, inserts or removes pages.
 
 ## Bind undo and redo
+
+This model takes the same `viewer` and `document`:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/BindingModels.cs#history-model)]
 

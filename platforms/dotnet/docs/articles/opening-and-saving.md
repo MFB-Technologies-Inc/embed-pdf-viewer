@@ -22,9 +22,10 @@ When the file or stream can't be read, you get the reader's own exception, such 
 that failed, not the engine.
 
 > [!NOTE]
-> Bytes that aren't a PDF don't throw. The open leaves a tab whose
-> <xref:EmbedPDF.DocumentInfo.Status> is `Failed`, and its `Error` says why. Check the status before
-> you use the document.
+> Bytes that aren't a PDF throw a <xref:EmbedPDF.PdfException> with the code `operation-failed`,
+> and the open still leaves a tab behind. Its <xref:EmbedPDF.DocumentInfo.Status> is `Failed` and
+> its `Error` says why. You'll find it in <xref:EmbedPDF.PdfViewer.GetDocumentsAsync*>, and
+> <xref:EmbedPDF.PdfViewer.CloseAsync*> removes it.
 
 ## Open from a URL
 
@@ -36,8 +37,9 @@ reads `file:` URLs. Give it your own `HttpClient`, or implement <xref:EmbedPDF.I
 when you need control of the request. The tab's status is `Loading` while the bytes arrive.
 
 Cancelling the token closes the loading tab and cancels the download. An HTTP failure or a
-response that isn't a PDF leaves a failed tab, and <xref:EmbedPDF.PdfViewer.RetryAsync*> fetches
-it again in the same position. Use the document `RetryAsync` returns: the engine may give the tab
+response that isn't a PDF leaves a failed tab and throws a <xref:EmbedPDF.PdfException>; a `404`,
+for example, throws `not-found`. <xref:EmbedPDF.PdfViewer.RetryAsync*> fetches the failed tab
+again in the same position. Use the document `RetryAsync` returns: the engine may give the tab
 a new id.
 
 ## Open a password-protected document

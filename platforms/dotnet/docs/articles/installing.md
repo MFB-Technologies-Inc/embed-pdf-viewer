@@ -14,7 +14,7 @@ control, and pass it in through an environment variable:
 <configuration>
   <packageSources>
     <add key="nuget.org" value="https://api.nuget.org/v3/index.json" />
-    <add key="embedpdf" value="https://nuget.pkg.github.com/<owner>/index.json" />
+    <add key="embedpdf" value="https://nuget.pkg.github.com/MFB-Technologies-Inc/index.json" />
   </packageSources>
   <packageSourceMapping>
     <packageSource key="embedpdf"><package pattern="EmbedPDF" /><package pattern="EmbedPDF.*" /></packageSource>
@@ -29,9 +29,10 @@ control, and pass it in through an environment variable:
 </configuration>
 ```
 
-`<owner>` is the GitHub account whose releases you take the packages from, and `<user>` is your
-own GitHub user name. The source mapping sends `EmbedPDF` and `EmbedPDF.*` to that feed and
-everything else to nuget.org, so the token is never offered to another source.
+`<user>` is your own GitHub user name. If you take the packages from a fork's releases instead,
+put the fork owner's account in the feed URL in place of `MFB-Technologies-Inc`. The source
+mapping sends `EmbedPDF` and `EmbedPDF.*` to that feed and everything else to nuget.org, so the
+token is never offered to another source.
 
 > [!IMPORTANT]
 > Every machine that restores your project needs the token, CI included. That's the cost of this
