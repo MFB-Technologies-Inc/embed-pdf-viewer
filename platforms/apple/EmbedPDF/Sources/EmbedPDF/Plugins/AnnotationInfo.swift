@@ -12,11 +12,18 @@ public import Foundation
 /// text next to its `Date`; and `record` gives back the exact
 /// `AnnotationRecord` this was made from, for the calls that take one.
 public struct AnnotationInfo: Sendable, Hashable, Identifiable {
+  /// The handle to pass back to `AnnotationCapability` calls that change or
+  /// select this annotation. It stays valid while the annotation exists.
   public let annotationRef: AnnotationRef
+  /// The page the annotation sits on.
   public let page: PageRef
+  /// `/Subtype`, which decides the case ``details`` holds.
   public let subtype: AnnotationSubtype
   /// The annotation's `/Rect`, page space.
   public let rect: Rect
+  /// `/Contents`: the comment, or a free text's text, as plain text. `nil`
+  /// when the annotation has none. For styled text it's the rich text's
+  /// plain text, one paragraph per line.
   public let contents: String?
   /// `/T`.
   public let author: String?
@@ -33,10 +40,30 @@ public struct AnnotationInfo: Sendable, Hashable, Identifiable {
   public let modifiedAt: Date?
   /// `/M` exactly as the engine reports it.
   public let rawModifiedAt: String?
+  /// The group ID the viewer stores with the annotation (`GroupID` in its
+  /// `/EMBD_Metadata`), or `nil` for none.
+  ///
+  /// It's a label the viewer keeps, not what makes annotations select and
+  /// move as one: that's a ``AnnotationReply`` of type `.group`, which
+  /// reads as ``inReplyTo``.
   public let groupID: String?
   /// `reply.to`: the annotation this one answers.
   public let inReplyTo: AnnotationRef?
+  /// Whether a move, resize or restyle is allowed right now, as the
+  /// annotation plugin decides it when the record is read.
+  ///
+  /// It's `false` when the annotation is hidden, `noView` or `readOnly`
+  /// (a form widget ignores `readOnly`), when it's `locked`, or when the
+  /// session's rights don't cover updating it. Its comment can still be
+  /// editable when this is `false`: that's governed by `lockedContents`.
   public let canUpdate: Bool
+  /// Whether a delete would go through right now, as the annotation plugin
+  /// decides it when the record is read.
+  ///
+  /// A delete takes the annotation's replies and popup with it, so this is
+  /// `false` when any of them is locked or isn't the session's to delete,
+  /// as well as when the annotation itself is hidden, `noView`,
+  /// `readOnly`, `locked` or outside the session's rights.
   public let canDelete: Bool
   /// A lent record's accent from its lender: a form widget's group color
   /// while the annotation plugin edits it, not part of the record itself.
@@ -58,6 +85,12 @@ public struct AnnotationInfo: Sendable, Hashable, Identifiable {
   /// widget.
   public let details: Details
 
+  /// Types an engine record: parses its timestamps, its blend mode and its
+  /// subtype's members.
+  ///
+  /// It never fails. A timestamp that doesn't parse leaves its `Date`
+  /// `nil` and keeps the text, and members that don't have the shape the
+  /// subtype reads make ``details`` ``Details/untyped``.
   public init(_ record: AnnotationRecord) {
     annotationRef = record.annotationRef
     page = record.page
@@ -94,9 +127,11 @@ public struct AnnotationInfo: Sendable, Hashable, Identifiable {
   /// `annotationRef`, so `ForEach(annotations)` needs no `id:`.
   public var id: AnnotationRef { annotationRef }
 
+  /// The old spelling of ``fieldsJSON``.
   @available(*, deprecated, renamed: "fieldsJSON")
   public var fieldsJson: String { fieldsJSON }
 
+  /// The old spelling of ``groupID``.
   @available(*, deprecated, renamed: "groupID")
   public var groupId: String? { groupID }
 
@@ -191,22 +226,41 @@ public struct AnnotationInfo: Sendable, Hashable, Identifiable {
 extension AnnotationInfo {
   /// The members a subtype adds to the common ones.
   public enum Details: Sendable, Hashable {
+    /// An `ink` annotation: freehand strokes.
     case ink(Ink)
+    /// A `highlight` annotation over runs of text.
     case highlight(Highlight)
     /// A `text` annotation: a sticky note.
     case note(Note)
+    /// An `underline` annotation. It shares its members with ``squiggly(_:)``.
     case underline(TextMarkup)
+    /// A `squiggly` annotation: a wavy underline.
     case squiggly(TextMarkup)
+    /// A `strikeout` annotation, which can mark text for deletion.
     case strikeout(Strikeout)
+    /// A `square` annotation: a rectangle. It shares its members with
+    /// ``circle(_:)``.
     case square(Shape)
+    /// A `circle` annotation: an ellipse in its box.
     case circle(Shape)
+    /// A `line` annotation, which can also be an arrow or a distance
+    /// measurement.
     case line(Line)
+    /// A `polygon` annotation: a closed shape, which can also be a cloud or
+    /// an area measurement.
     case polygon(Polygon)
+    /// A `polyline` annotation: an open path, which can also be a perimeter
+    /// measurement.
     case polyline(Polyline)
+    /// A `free-text` annotation: text drawn on the page.
     case freeText(FreeText)
+    /// A `caret` annotation: an insertion mark.
     case caret(Caret)
+    /// A `stamp` annotation: a picture or drawing on the page.
     case stamp(Stamp)
+    /// A `link` annotation: a clickable area and where it goes.
     case link(Link)
+    /// A `file-attachment` annotation: an icon that carries a file.
     case fileAttachment(FileAttachment)
     /// A `redact` annotation: marked for redaction, not yet applied.
     case redaction(Redaction)
@@ -251,6 +305,7 @@ extension AnnotationInfo {
     public let color: AnnotationColor?
     /// `/CA`, 0 to 1.
     public let opacity: Double
+    /// `/BS /W`: the width of each stroke, in points.
     public let strokeWidth: Double
     /// `solid`, `dashed`, `beveled` or `inset`.
     public let borderStyle: BorderStyle
@@ -261,6 +316,9 @@ extension AnnotationInfo {
     /// `/IT`. `nil` for ordinary pen ink; `ink-highlight` for a freehand
     /// highlighter.
     public let intent: AnnotationIntent?
+    /// How far the ink is turned, in degrees clockwise, or `nil` when it
+    /// isn't. `inkList` reads upright, and the strokes are drawn turned by
+    /// this angle about the middle of the box around their points.
     public let rotation: Double?
     /// The comment as styled text, or `nil` when it is plain. Its plain
     /// text is `AnnotationInfo.contents`.

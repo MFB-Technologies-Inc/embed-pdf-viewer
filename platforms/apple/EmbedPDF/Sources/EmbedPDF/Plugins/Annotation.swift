@@ -11,46 +11,153 @@ public import Foundation
 // (AnnotationInfo.swift). Create fields, patches, tool defaults and
 // selection values are the engine's field bags, passed as JSON objects;
 // drafts and patches also come typed (AnnotationDraft.swift).
+/// Where a polygon or polyline being drawn sits, for a Finish button: its
+/// `page`, the `bounds` of its points in page space, how many points it has
+/// (`pointCount`) and needs (`minPoints`: 3 for a polygon, 2 for a
+/// polyline), and `canFinish`. `closed` is `true` for a polygon.
 public typealias CreationDraftAnchor = EmbedPDFBindings.CreationDraftAnchor
+/// An annotation as the engine reads it, untyped: its ref, page, subtype,
+/// `rect`, text members, permissions, and the whole record as
+/// `fieldsJson`. ``AnnotationInfo`` wraps one with typed members; its
+/// `record` gives this back.
 public typealias AnnotationRecord = EmbedPDFBindings.AnnotationRecord
+/// The polygon or polyline being drawn: its `page`, and the draft as the
+/// plugin holds it in `draftJson`.
 public typealias AnnotationCreationDraft = EmbedPDFBindings.AnnotationCreationDraft
+/// One control in a style panel, for a tool or the selection: the field
+/// `key` it edits, the kind of `control`, its `label` and the `labelKey`
+/// to translate it with. The range or options it offers are in
+/// `propertyJson`.
 public typealias AnnotationProperty = EmbedPDFBindings.AnnotationProperty
 /// The pre-rename name of `AnnotationRecord`, kept until a future release. It
 /// collides with MapKit's SwiftUI `Annotation` (iOS 17) in any file that
 /// imports EmbedPDF, SwiftUI and MapKit.
 @available(*, deprecated, renamed: "AnnotationRecord", message: "Annotation is removed in a future release.")
 public typealias Annotation = AnnotationRecord
+/// Which annotations `AnnotationCapability.list(_:)` returns: those on
+/// `pages`, of `subtype` (the wire string, such as `"ink"`), or both. A
+/// `nil` member doesn't filter.
 public typealias AnnotationFilter = EmbedPDFBindings.AnnotationFilter
+/// What a change to several annotations did, one by one: the refs it
+/// `applied` and the ones that `failed`, each with its error. A failure of
+/// one doesn't stop the others.
 public typealias AnnotationBatchResult = EmbedPDFBindings.AnnotationBatchResult
+/// One annotation a batch couldn't change, and the error the engine gave
+/// for it.
 public typealias AnnotationBatchFailure = EmbedPDFBindings.AnnotationBatchFailure
+/// What `AnnotationCapability.import(_:optionsJSON:)` made: the copied
+/// `annotations`, a `refMap` from each bundle ref to its copy's ref, and
+/// what the engine left out, and why, as JSON in `droppedJson`.
 public typealias AnnotationImportResult = EmbedPDFBindings.AnnotationImportResult
+/// One entry of an import's ref map: the annotation in the bundle (`from`)
+/// and the copy it became (`to`).
 public typealias AnnotationRefMapping = EmbedPDFBindings.AnnotationRefMapping
+/// How `AnnotationCapability.duplicate(_:options:)` copies: the `page` the
+/// copies go on (`nil` keeps each on its original's page), an `offset` in
+/// page points (`x` right, `y` down), and whether to `select` them.
 public typealias AnnotationDuplicateOptions = EmbedPDFBindings.AnnotationDuplicateOptions
+/// What a duplicate made: the copied `annotations`, in the order their
+/// originals were named, and what it left out, and why, as JSON in
+/// `droppedJson`.
 public typealias AnnotationDuplicateResult = EmbedPDFBindings.AnnotationDuplicateResult
+/// What `AnnotationCapability.stageRemeasure(on:to:)` did on a `page`: the
+/// measurements it `updated`, the ones it `skipped` and why, and the ones
+/// that `failed`. `error` is set, and nothing changed, when the
+/// annotations hadn't loaded yet.
 public typealias AnnotationRemeasureReport = EmbedPDFBindings.AnnotationRemeasureReport
+/// A measurement a re-measure left as it was, with the reason.
 public typealias AnnotationRemeasureSkip = EmbedPDFBindings.AnnotationRemeasureSkip
+/// Why a re-measure left a measurement alone: `.noAuthority` (the session
+/// may not change it), `.locked`, `.foreignMeasure` (its scale isn't a
+/// rectilinear one), or `.unavailable` (it has no readout at the new
+/// scale).
 public typealias AnnotationRemeasureSkipReason = EmbedPDFBindings.AnnotationRemeasureSkipReason
+/// What ``AnnotationCapability/events`` delivers.
+///
+/// `.created`, `.updated` and `.deleted` are confirmed changes, whoever
+/// made them, and `.reordered` a page's new drawing order. `.resynced`
+/// means the annotations were read again, on every page or on some.
+/// `.selectionChanged`, `.draftChanged`, `.editingChanged` and
+/// `.hoverChanged` follow the editing state, and `.threadChanged` a comment
+/// thread. `.writeFailed` is a change the user made that the engine
+/// refused; it's already gone from the view when this arrives.
 public typealias AnnotationEvent = EmbedPDFBindings.AnnotationEvent
+/// A created or updated annotation, as the engine confirmed it. Its
+/// `annotationInfo` is the record typed.
 public typealias AnnotationChangedEvent = EmbedPDFBindings.AnnotationChangedEvent
+/// A confirmed delete: every annotation that went with it (replies, a
+/// popup), the deleted annotation first, and their `page`.
 public typealias AnnotationDeletedEvent = EmbedPDFBindings.AnnotationDeletedEvent
+/// The pages a `.resynced` event read again: `.all`, or
+/// `.pages(pages:)`.
 public typealias AnnotationResyncedPages = EmbedPDFBindings.AnnotationResyncedPages
+/// What changed in a comment thread: a `.reply`, its `.text`, its review
+/// `.status`, its `.marked` state, or a member `.deleted`.
 public typealias AnnotationThreadChange = EmbedPDFBindings.AnnotationThreadChange
+/// What a style panel shows: the `properties` it can edit, their current
+/// values as an engine field bag in `valuesJson`, and the keys whose
+/// values differ across the selection in `mixed`. For a tool, `mixed` is
+/// always empty.
 public typealias AnnotationSelectionProps = EmbedPDFBindings.AnnotationSelectionProps
+/// A text style that `AnnotationSelectionCapability.toggle(_:)` turns on
+/// or off: `.bold`, `.italic` or `.underline`.
 public typealias AnnotationTextFormat = EmbedPDFBindings.AnnotationTextFormat
+/// One authoring tool: its `id` (pass it to
+/// `InteractionCapability.activateTool(_:)`), the `subtype` it creates,
+/// the `preset` its defaults are stored under, its `cursor`, the behavior
+/// tags it `enables` (`annotation-draw`, `text-select`, ...), and whether it
+/// turns new annotations `upright` on a rotated page. `toolJson` has every
+/// member.
 public typealias AnnotationTool = EmbedPDFBindings.AnnotationTool
+/// An image, or a one-page PDF, to stamp. The engine reads the format from
+/// the bytes, so `mimeType` is only a hint. `name` and `subject` are
+/// written to the stamp.
 public typealias AnnotationStampSource = EmbedPDFBindings.AnnotationStampSource
+/// Where a stamp lands: its `center` on `page`, in page space, and an
+/// optional `rotation` in degrees clockwise.
 public typealias AnnotationStampPlacement = EmbedPDFBindings.AnnotationStampPlacement
+/// A file to attach: its `bytes`, the `name` the PDF stores (`/UF`), and
+/// an optional `mimeType` and `description`.
 public typealias AnnotationAttachmentFile = EmbedPDFBindings.AnnotationAttachmentFile
+/// The end of a run of selected text, where a caret goes: the last
+/// glyph's quad and the direction the text runs, as the selection plugin's
+/// JSON in `anchorJson`.
 public typealias AnnotationTextEndAnchor = EmbedPDFBindings.AnnotationTextEndAnchor
+/// One page's text quads for a markup preview: the `page`, and the quads
+/// as the engine's `Quad[]` JSON in `quadsJson`.
 public typealias AnnotationPageQuads = EmbedPDFBindings.AnnotationPageQuads
+/// One comment, a thread's root or a reply: its ref, `author`, `contents`
+/// and `modifiedAt` (the engine's ISO 8601 text).
 public typealias AnnotationComment = EmbedPDFBindings.AnnotationComment
+/// A comment thread: its `root`, the `replies`, the latest review
+/// `status` anyone set (`"Accepted"`, `"Rejected"`, ...), and the users
+/// who marked it (`markedBy`).
 public typealias AnnotationCommentThread = EmbedPDFBindings.AnnotationCommentThread
+/// What this session may do to a comment: reply, edit its text, delete it,
+/// set the thread's status, and delete the whole thread.
 public typealias AnnotationCommentPermissions = EmbedPDFBindings.AnnotationCommentPermissions
+/// A review status from `/StateModel Review`: `.accepted`, `.rejected`,
+/// `.cancelled`, `.completed`, or `.none` (no decision).
 public typealias AnnotationThreadStatus = EmbedPDFBindings.AnnotationThreadStatus
+/// What deleting a thread did. It's all or nothing: either every member is
+/// in `deleted`, or `deleted` is empty and `failed` says what blocked it.
 public typealias AnnotationThreadDeleteResult = EmbedPDFBindings.AnnotationThreadDeleteResult
+/// A thread member that kept its thread from being deleted, and why.
 public typealias AnnotationThreadDeleteFailure = EmbedPDFBindings.AnnotationThreadDeleteFailure
+/// What a placing tool asks the file picker for: the `toolId` and
+/// `subtype`, an optional MIME filter in `accept`
+/// (`image/png,image/jpeg,application/pdf`), and the `page` and `point`
+/// the file goes to.
 public typealias AnnotationFilePromptRequest = EmbedPDFBindings.AnnotationFilePromptRequest
+/// The file a picker returns: its `bytes`, and an optional `name` and
+/// `mimeType`.
 public typealias AnnotationPickedFile = EmbedPDFBindings.AnnotationPickedFile
+/// Your file picker, which a stamp or attachment tool asks for its file.
+///
+/// Install one with `AnnotationCapability.setFilePicker(_:)`. The viewer
+/// calls `pick(request:)` on a thread of its own and waits for the answer,
+/// so hop to the main actor to show UI. Return `nil` when the user cancels:
+/// the tool then places nothing.
 public typealias AnnotationFilePicker = EmbedPDFBindings.AnnotationFilePicker
 
 /// A document's annotations. Get one with `PDFViewer.annotations(for:)`;
@@ -72,6 +179,12 @@ public struct AnnotationCapability: Sendable {
     try await bridged { try await handle.updateSettings(changesJson: changesJSON) }
   }
 
+  /// Puts the settings back to what the `ViewerConfig` registered over the
+  /// defaults. Tools registered at runtime stay. The settings are shared, so
+  /// this reaches every open document.
+  ///
+  /// - Throws: ``PDFError/Code/instanceClosed`` once the document has
+  ///   closed.
   public func resetSettings() async throws(PDFError) {
     try await bridged { try await handle.resetSettings() }
   }
@@ -104,30 +217,59 @@ public struct AnnotationCapability: Sendable {
     AnnotationThreadsCapability(handle: handle.threads(), viewer: viewer)
   }
 
+  /// One annotation, as the plugin holds it now.
+  ///
+  /// It reads what the view shows, including a change still on its way to
+  /// the engine (see ``isPending(_:)``); it doesn't ask the engine.
+  ///
+  /// - Returns: The annotation, or `nil` when the document has none with
+  ///   that ref.
+  /// - Throws: ``PDFError/Code/instanceClosed`` once the document has
+  ///   closed.
   public func get(_ ref: AnnotationRef) async throws(PDFError) -> AnnotationInfo? {
     try await record(ref).map(AnnotationInfo.init)
   }
 
+  /// The document's annotations, in drawing order: on each page, the one
+  /// painted first (at the bottom) comes first.
+  ///
+  /// A form widget the annotation plugin edits for the form plugin isn't
+  /// listed.
+  ///
+  /// - Parameter filter: Which pages and subtype to list; `nil` lists every
+  ///   annotation.
+  /// - Throws: ``PDFError/Code/instanceClosed`` once the document has
+  ///   closed.
   public func list(_ filter: AnnotationFilter? = nil) async throws(PDFError) -> [AnnotationInfo] {
     try await records(filter).map(AnnotationInfo.init)
   }
 
+  /// The selected annotations. Empty when nothing is selected.
+  ///
+  /// - Throws: ``PDFError/Code/instanceClosed`` once the document has
+  ///   closed.
   public func selected() async throws(PDFError) -> [AnnotationInfo] {
     try await selectedRecords().map(AnnotationInfo.init)
   }
 
+  /// The `AnnotationRecord` form of `get(_:)`. Read the ``AnnotationInfo``
+  /// overload, whose `record` is this value.
   @available(*, deprecated, message: "Read the AnnotationInfo overload; its generated property is this record.")
   @_disfavoredOverload
   public func get(_ ref: AnnotationRef) async throws(PDFError) -> AnnotationRecord? {
     try await record(ref)
   }
 
+  /// The `AnnotationRecord` form of `list(_:)`. Read the ``AnnotationInfo``
+  /// overload, whose `record` is each of these.
   @available(*, deprecated, message: "Read the AnnotationInfo overload; each one's generated property is its record.")
   @_disfavoredOverload
   public func list(_ filter: AnnotationFilter? = nil) async throws(PDFError) -> [AnnotationRecord] {
     try await records(filter)
   }
 
+  /// The `AnnotationRecord` form of `selected()`. Read the
+  /// ``AnnotationInfo`` overload, whose `record` is each of these.
   @available(*, deprecated, message: "Read the AnnotationInfo overload; each one's generated property is its record.")
   @_disfavoredOverload
   public func selected() async throws(PDFError) -> [AnnotationRecord] {
@@ -222,6 +364,8 @@ public struct AnnotationCapability: Sendable {
     try await hitRecord(at: point, on: page).map(AnnotationInfo.init)
   }
 
+  /// The `AnnotationRecord` form of `hitTest(at:on:)`. Read the
+  /// ``AnnotationInfo`` overload, whose `record` is this value.
   @available(*, deprecated, message: "Read the AnnotationInfo overload; its generated property is this record.")
   @_disfavoredOverload
   public func hitTest(at point: Point, on page: PageRef) async throws(PDFError) -> AnnotationRecord? {
@@ -293,6 +437,8 @@ public struct AnnotationCapability: Sendable {
     try await create(fieldsJSON, on: page, tool: tool, engineSelect: select)
   }
 
+  /// `create(_:on:tool:select:)` with the tool named by its string ID.
+  /// Pass a ``ToolID`` instead.
   @available(*, deprecated, message: "Pass a ToolID: .highlight for \"highlight\", or ToolID(_:) for a string.")
   @_disfavoredOverload
   public func create(
@@ -301,6 +447,9 @@ public struct AnnotationCapability: Sendable {
     try await create(fieldsJSON, on: page, tool: tool.map(ToolID.init(rawValue:)), engineSelect: select)
   }
 
+  /// `create(_:on:tool:select:)` with a string tool ID and an optional
+  /// `select`, where `nil` is `false`. Pass a ``ToolID`` and a `Bool`
+  /// instead.
   @available(*, deprecated, message: "Pass a ToolID: .highlight for \"highlight\", or ToolID(_:) for a string.")
   @_disfavoredOverload
   public func create(
@@ -343,6 +492,17 @@ public struct AnnotationCapability: Sendable {
     }
   }
 
+  /// Deletes an annotation with everything that goes with it: its replies
+  /// and theirs, grouped parts, review statuses and popups. The delete shows
+  /// at once, and the call returns when the engine has taken it.
+  ///
+  /// - Throws: ``PDFError/Code/notFound`` when the document has no such
+  ///   annotation, ``PDFError/Code/invalidInput`` for a form widget the
+  ///   form plugin lends (delete it there), or the engine's refusal, such as
+  ///   ``PDFError/Code/permissionDenied`` when the document's permissions or
+  ///   the session's scope don't allow it. Cancelling the task throws
+  ///   ``PDFError/Code/operationCancelled``; a cancel after the engine took
+  ///   the delete still throws, but the annotation is gone.
   public func delete(_ ref: AnnotationRef) async throws(PDFError) {
     try await bridgedCancellable { token in
       try await handle.delete(annotationRef: ref, cancel: token)
@@ -370,18 +530,40 @@ public struct AnnotationCapability: Sendable {
     }
   }
 
+  /// Whether the session may see annotations: the `doc.annotate.read`
+  /// permission.
+  ///
+  /// - Throws: ``PDFError/Code/instanceClosed`` once the document has
+  ///   closed.
   public func canRead() async throws(PDFError) -> Bool {
     try await bridged { try await handle.canRead() }
   }
 
+  /// Whether the session may create annotations, as a create asks it.
+  /// Replies and review statuses need it too.
+  ///
+  /// - Throws: ``PDFError/Code/instanceClosed`` once the document has
+  ///   closed.
   public func canCreate() async throws(PDFError) -> Bool {
     try await bridged { try await handle.canCreate() }
   }
 
+  /// Whether a person may move, resize or restyle the annotation now:
+  /// ``AnnotationInfo/canUpdate``, asked fresh. `false` for an annotation
+  /// the document doesn't have.
+  ///
+  /// - Throws: ``PDFError/Code/instanceClosed`` once the document has
+  ///   closed.
   public func canUpdate(_ ref: AnnotationRef) async throws(PDFError) -> Bool {
     try await bridged { try await handle.canUpdate(annotationRef: ref) }
   }
 
+  /// Whether ``delete(_:)`` would go through now:
+  /// ``AnnotationInfo/canDelete``, asked fresh. `false` for an annotation
+  /// the document doesn't have.
+  ///
+  /// - Throws: ``PDFError/Code/instanceClosed`` once the document has
+  ///   closed.
   public func canDelete(_ ref: AnnotationRef) async throws(PDFError) -> Bool {
     try await bridged { try await handle.canDelete(annotationRef: ref) }
   }
@@ -403,10 +585,27 @@ public struct AnnotationCapability: Sendable {
   }
 }
 
+/// The annotation selection of one document: what's selected, and changes
+/// to all of it at once. Get it from ``AnnotationCapability/selection``.
+///
+/// Selecting changes no document content, so the select calls return at
+/// once. The calls that change the selected annotations wait for the
+/// engine, and those that report per annotation answer an
+/// ``AnnotationBatchResult`` rather than throw for one that failed. Every
+/// call throws ``PDFError/Code/instanceClosed`` once the document has
+/// closed.
 public struct AnnotationSelectionCapability: Sendable {
   let handle: AnnotationSelectionHandle
   let viewer: PDFViewer
 
+  /// Selects `refs`.
+  ///
+  /// - Parameters:
+  ///   - refs: The annotations to select. An empty list with `adding` left
+  ///     `false` clears the selection.
+  ///   - adding: `true` adds `refs` to the selection; `false` replaces it.
+  /// - Throws: ``PDFError/Code/instanceClosed`` once the document has
+  ///   closed.
   public func select(_ refs: [AnnotationRef], adding: Bool = false) async throws(PDFError) {
     try await bridged { try await handle.select(refs: refs, add: adding) }
   }
@@ -416,18 +615,42 @@ public struct AnnotationSelectionCapability: Sendable {
     try await bridged { try await handle.selectAll(page: page) }
   }
 
+  /// Replaces the selection with every annotation whose drawing `rect`
+  /// touches on `page`, as a marquee drag selects. A group is selected
+  /// whole when any member is touched.
+  ///
+  /// - Parameters:
+  ///   - rect: The box, in page space (points from the top-left, y down).
+  ///   - page: The page to select on.
+  /// - Throws: ``PDFError/Code/notFound`` when the document has no such
+  ///   page, or ``PDFError/Code/instanceClosed`` once it has closed.
   public func select(in rect: Rect, on page: PageRef) async throws(PDFError) {
     try await bridged { try await handle.selectInRect(page: page, rect: rect) }
   }
 
+  /// Selects nothing.
+  ///
+  /// - Throws: ``PDFError/Code/instanceClosed`` once the document has
+  ///   closed.
   public func clear() async throws(PDFError) {
     try await bridged { try await handle.clear() }
   }
 
+  /// The refs of the selected annotations; empty when nothing is selected.
+  /// `AnnotationCapability.selected()` gives the annotations themselves.
+  ///
+  /// - Throws: ``PDFError/Code/instanceClosed`` once the document has
+  ///   closed.
   public func refs() async throws(PDFError) -> [AnnotationRef] {
     try await bridged { try await handle.refs() }
   }
 
+  /// What a style panel for the selection shows: the properties the
+  /// selected annotations can edit, their shared values, and which ones
+  /// differ between them.
+  ///
+  /// - Throws: ``PDFError/Code/instanceClosed`` once the document has
+  ///   closed.
   public func props() async throws(PDFError) -> AnnotationSelectionProps {
     try await bridged { try await handle.props() }
   }
@@ -444,6 +667,14 @@ public struct AnnotationSelectionCapability: Sendable {
     try await update(try patch.json())
   }
 
+  /// Deletes every selected annotation, each with what goes with it, as
+  /// `AnnotationCapability.delete(_:)` does.
+  ///
+  /// - Returns: The refs that were selected, split into those deleted and
+  ///   those that failed, with each failure's error.
+  /// - Throws: ``PDFError/Code/operationCancelled`` when the task is
+  ///   cancelled, or ``PDFError/Code/instanceClosed`` once the document has
+  ///   closed. A refused delete is a failure in the result, not a throw.
   public func delete() async throws(PDFError) -> AnnotationBatchResult {
     try await bridgedCancellable { token in try await handle.delete(cancel: token) }
   }
@@ -453,32 +684,92 @@ public struct AnnotationSelectionCapability: Sendable {
     try await bridgedCancellable { token in try await handle.updateLink(target: target, cancel: token) }
   }
 
+  /// Turns the selected annotations by `degrees`, clockwise.
+  ///
+  /// One annotation turns about its own middle; several turn together
+  /// about the middle of the box around them. An annotation that can't
+  /// turn by that angle is left as it is: a form widget turns only by
+  /// quarter turns, and one that's locked or read-only doesn't turn. What
+  /// turned is then moved the least that keeps it on its page.
+  ///
+  /// - Throws: The engine's refusal of the change, such as
+  ///   ``PDFError/Code/permissionDenied``;
+  ///   ``PDFError/Code/operationCancelled`` when the task is cancelled; or
+  ///   ``PDFError/Code/instanceClosed`` once the document has closed.
   public func rotate(by degrees: Double) async throws(PDFError) {
     try await bridgedCancellable { token in try await handle.rotateBy(degrees: degrees, cancel: token) }
   }
 
+  /// Turns the selected annotations upright again, kept on their pages as
+  /// ``rotate(by:)`` keeps them. An annotation whose kind doesn't turn keeps
+  /// its turn.
+  ///
+  /// - Throws: The engine's refusal of the change, such as
+  ///   ``PDFError/Code/permissionDenied``;
+  ///   ``PDFError/Code/operationCancelled`` when the task is cancelled; or
+  ///   ``PDFError/Code/instanceClosed`` once the document has closed.
   public func resetRotation() async throws(PDFError) {
     try await bridgedCancellable { token in try await handle.resetRotation(cancel: token) }
   }
 
+  /// Turns a text style on or off for the selected free text annotations.
+  /// Other selected kinds are left as they are.
+  ///
+  /// The style turns on unless every selected annotation already has it.
+  /// While text is being edited it applies to the selected range, or, at a
+  /// bare caret, to what's typed next.
+  ///
+  /// - Throws: The engine's refusal of the change;
+  ///   ``PDFError/Code/operationCancelled`` when the task is cancelled; or
+  ///   ``PDFError/Code/instanceClosed`` once the document has closed.
   public func toggle(_ format: AnnotationTextFormat) async throws(PDFError) {
     try await bridgedCancellable { token in
       try await handle.toggleTextFormat(format: format, cancel: token)
     }
   }
 
+  /// Groups the selected annotations, so they select and move as one.
+  ///
+  /// The first in drawing order becomes the group's primary, and every
+  /// other one is written as a member: a reply of type
+  /// ``AnnotationReplyType/group`` to it. It does nothing when fewer than
+  /// two are selected, when they're on different pages, or when one is a
+  /// form widget the form plugin lends.
+  ///
+  /// - Throws: The engine's refusal of the change, such as
+  ///   ``PDFError/Code/permissionDenied``;
+  ///   ``PDFError/Code/operationCancelled`` when the task is cancelled; or
+  ///   ``PDFError/Code/instanceClosed`` once the document has closed.
   public func group() async throws(PDFError) {
     try await bridgedCancellable { token in try await handle.group(cancel: token) }
   }
 
+  /// Breaks up the groups the selection touches: each member's group link
+  /// is removed, so every annotation stands alone again.
+  ///
+  /// - Throws: The engine's refusal of the change, such as
+  ///   ``PDFError/Code/permissionDenied``;
+  ///   ``PDFError/Code/operationCancelled`` when the task is cancelled; or
+  ///   ``PDFError/Code/instanceClosed`` once the document has closed.
   public func ungroup() async throws(PDFError) {
     try await bridgedCancellable { token in try await handle.ungroup(cancel: token) }
   }
 
+  /// Whether ``group()`` would make a group: at least two annotations are
+  /// selected, all on one page, none of them a lent form widget, the
+  /// session may update each, and they aren't already exactly one group.
+  ///
+  /// - Throws: ``PDFError/Code/instanceClosed`` once the document has
+  ///   closed.
   public func canGroup() async throws(PDFError) -> Bool {
     try await bridged { try await handle.canGroup() }
   }
 
+  /// Whether ``ungroup()`` has something to do: the selection touches a
+  /// group, and the session may update every member it would change.
+  ///
+  /// - Throws: ``PDFError/Code/instanceClosed`` once the document has
+  ///   closed.
   public func canUngroup() async throws(PDFError) -> Bool {
     try await bridged { try await handle.canUngroup() }
   }
@@ -503,6 +794,12 @@ public struct AnnotationSelectionCapability: Sendable {
   }
 }
 
+/// The annotation authoring tools: what each one creates, and the defaults
+/// it creates with. Get it from ``AnnotationCapability/tools``.
+///
+/// A tool's defaults are stored under its `preset`, so tools that share a
+/// preset share their defaults. Every call throws
+/// ``PDFError/Code/instanceClosed`` once the document has closed.
 public struct AnnotationToolsCapability: Sendable {
   let handle: AnnotationToolsHandle
   let viewer: PDFViewer
@@ -512,10 +809,15 @@ public struct AnnotationToolsCapability: Sendable {
     try await bridged { try await handle.tools() }
   }
 
+  /// One tool, or `nil` when no tool has that ID.
+  ///
+  /// - Throws: ``PDFError/Code/instanceClosed`` once the document has
+  ///   closed.
   public func tool(_ id: ToolID) async throws(PDFError) -> AnnotationTool? {
     try await bridged { try await handle.tool(id: id.rawValue) }
   }
 
+  /// `tool(_:)` with the ID as a string. Pass a ``ToolID`` instead.
   @available(*, deprecated, message: "Pass a ToolID: .highlight for \"highlight\", or ToolID(_:) for a string.")
   @_disfavoredOverload
   public func tool(_ id: String) async throws(PDFError) -> AnnotationTool? {
@@ -528,6 +830,7 @@ public struct AnnotationToolsCapability: Sendable {
     try await bridged { try await handle.defaults(toolId: toolID.rawValue) }
   }
 
+  /// `defaults(for:)` with the ID as a string. Pass a ``ToolID`` instead.
   @available(*, deprecated, message: "Pass a ToolID: .highlight for \"highlight\", or ToolID(_:) for a string.")
   @_disfavoredOverload
   public func defaults(for toolID: String) async throws(PDFError) -> String {
@@ -588,6 +891,8 @@ public struct AnnotationToolsCapability: Sendable {
     try await bridged { try await handle.updateDefaults(toolId: toolID.rawValue, changesJson: changesJSON) }
   }
 
+  /// `updateDefaults(_:for:)` with a field bag and the ID as a string.
+  /// Pass a ``ToolID`` instead.
   @available(*, deprecated, message: "Pass a ToolID: .highlight for \"highlight\", or ToolID(_:) for a string.")
   @_disfavoredOverload
   public func updateDefaults(_ changesJSON: String, for toolID: String) async throws(PDFError) {
@@ -599,6 +904,8 @@ public struct AnnotationToolsCapability: Sendable {
     try await bridged { try await handle.properties(toolId: toolID.rawValue) }
   }
 
+  /// `properties(for:)` with the ID as a string. Pass a ``ToolID``
+  /// instead.
   @available(*, deprecated, message: "Pass a ToolID: .highlight for \"highlight\", or ToolID(_:) for a string.")
   @_disfavoredOverload
   public func properties(for toolID: String) async throws(PDFError) -> AnnotationSelectionProps {
@@ -606,6 +913,17 @@ public struct AnnotationToolsCapability: Sendable {
   }
 }
 
+/// Annotations in the making: shapes drawn click by click, free text being
+/// typed, markup over text, stamps waiting to be placed, and the previews
+/// a tool shows before it places anything. Get it from
+/// ``AnnotationCapability/drafts``.
+///
+/// Most of these feed the plugin's own pointer handlers, so a view that
+/// forwards pointer samples through `InteractionCapability.dispatchPointer`
+/// rarely needs them; call them to drive the same gestures from your own
+/// controls. Points are in page space (points from the top-left, y down).
+/// Every call throws ``PDFError/Code/instanceClosed`` once the document has
+/// closed.
 public struct AnnotationDraftsCapability: Sendable {
   let handle: AnnotationDraftsHandle
   let viewer: PDFViewer
@@ -621,6 +939,16 @@ public struct AnnotationDraftsCapability: Sendable {
     try await bridgedCancellable { token in try await handle.finishCreationDraft(cancel: token) }
   }
 
+  /// Makes the ink drawing that waits for its next stroke an annotation
+  /// now, instead of after the tool's pause. A stroke still being drawn is
+  /// left alone, and with no drawing waiting this does nothing.
+  ///
+  /// It returns once the annotation is shown, before the engine confirms
+  /// it; the confirmed annotation arrives as a `.created` event on
+  /// ``AnnotationCapability/events``.
+  ///
+  /// - Throws: A `PDFError` when the plugin can't stage the annotation, or
+  ///   ``PDFError/Code/instanceClosed`` once the document has closed.
   public func finishInkDraft() async throws(PDFError) {
     try await bridged { try await handle.finishInkDraft() }
   }
@@ -638,6 +966,15 @@ public struct AnnotationDraftsCapability: Sendable {
     try await bridged { try await handle.cancel() }
   }
 
+  /// Starts typing into an annotation's text, and selects it. An
+  /// annotation whose text a person can't edit (locked contents, read-only,
+  /// hidden) is left as it is.
+  ///
+  /// What's typed goes through ``draftContents(_:of:)`` and is saved at
+  /// ``endTextEdit()``.
+  ///
+  /// - Throws: ``PDFError/Code/instanceClosed`` once the document has
+  ///   closed.
   public func beginTextEdit(_ ref: AnnotationRef) async throws(PDFError) {
     try await bridged { try await handle.beginTextEdit(annotationRef: ref) }
   }
@@ -660,6 +997,11 @@ public struct AnnotationDraftsCapability: Sendable {
     try await bridgedCancellable { token in try await handle.endTextEdit(cancel: token) }
   }
 
+  /// The annotation being typed into, or `nil` when no text is being
+  /// edited.
+  ///
+  /// - Throws: ``PDFError/Code/instanceClosed`` once the document has
+  ///   closed.
   public func editingRef() async throws(PDFError) -> AnnotationRef? {
     try await bridged { try await handle.editingRef() }
   }
@@ -702,6 +1044,8 @@ public struct AnnotationDraftsCapability: Sendable {
     }
   }
 
+  /// `createMarkup(_:quadsJSON:on:preset:)` with the subtype and preset
+  /// as strings. Pass an ``AnnotationSubtype`` and a ``ToolID`` instead.
   @available(*, deprecated, message: "Pass an AnnotationSubtype: .highlight for \"highlight\", or AnnotationSubtype(_:) for a string.")
   @_disfavoredOverload
   public func createMarkup(
@@ -730,6 +1074,8 @@ public struct AnnotationDraftsCapability: Sendable {
     }
   }
 
+  /// `createReplaceText(quadsJSON:caretAt:on:preset:)` with the preset as
+  /// a string. Pass a ``ToolID`` instead.
   @available(*, deprecated, message: "Pass a ToolID: .highlight for \"highlight\", or ToolID(_:) for a string.")
   @_disfavoredOverload
   public func createReplaceText(
@@ -740,6 +1086,19 @@ public struct AnnotationDraftsCapability: Sendable {
       quadsJSON: quadsJSON, caretAt: anchor, on: page, preset: preset.map(ToolID.init(rawValue:)))
   }
 
+  /// Shows the markup a text selection would make, before anything is
+  /// created: a highlight, underline, squiggly or strikeout over each
+  /// page's quads, in the tool's style. A new call replaces the preview;
+  /// ``clearMarkupPreview()`` removes it.
+  ///
+  /// - Parameters:
+  ///   - subtype: The markup to preview.
+  ///   - pages: The text quads, page by page.
+  ///   - preset: A tool whose defaults style the preview, other than the
+  ///     subtype's own; `nil` for the subtype's.
+  /// - Throws: ``PDFError/Code/invalidInput`` when a page's `quadsJson`
+  ///   isn't JSON, or ``PDFError/Code/instanceClosed`` once the document has
+  ///   closed.
   public func previewMarkup(
     _ subtype: AnnotationSubtype, pages: [AnnotationPageQuads], preset: ToolID? = nil
   ) async throws(PDFError) {
@@ -748,6 +1107,8 @@ public struct AnnotationDraftsCapability: Sendable {
     }
   }
 
+  /// `previewMarkup(_:pages:preset:)` with the subtype and preset as
+  /// strings. Pass an ``AnnotationSubtype`` and a ``ToolID`` instead.
   @available(*, deprecated, message: "Pass an AnnotationSubtype: .highlight for \"highlight\", or AnnotationSubtype(_:) for a string.")
   @_disfavoredOverload
   public func previewMarkup(
@@ -757,6 +1118,11 @@ public struct AnnotationDraftsCapability: Sendable {
       AnnotationSubtype(rawValue: subtype), pages: pages, preset: preset.map(ToolID.init(rawValue:)))
   }
 
+  /// Removes the preview ``previewMarkup(_:pages:preset:)`` shows. Without
+  /// one, nothing changes.
+  ///
+  /// - Throws: ``PDFError/Code/instanceClosed`` once the document has
+  ///   closed.
   public func clearMarkupPreview() async throws(PDFError) {
     try await bridged { try await handle.clearMarkupPreview() }
   }
@@ -780,6 +1146,8 @@ public struct AnnotationDraftsCapability: Sendable {
     try await createFromSelection(toolID, engineClear: clear)
   }
 
+  /// `createFromSelection(tool:clear:)` with the tool ID as a string. Pass
+  /// a ``ToolID`` instead.
   @available(*, deprecated, message: "Pass a ToolID: .highlight for \"highlight\", or ToolID(_:) for a string.")
   @_disfavoredOverload
   public func createFromSelection(tool toolID: String, clear: Bool = true)
@@ -788,6 +1156,9 @@ public struct AnnotationDraftsCapability: Sendable {
     try await createFromSelection(ToolID(rawValue: toolID), engineClear: clear)
   }
 
+  /// `createFromSelection(tool:clear:)` with a string tool ID and an
+  /// optional `clear`, where `nil` is `true`. Pass a ``ToolID`` and a
+  /// `Bool` instead.
   @available(*, deprecated, message: "Pass a ToolID: .highlight for \"highlight\", or ToolID(_:) for a string.")
   @_disfavoredOverload
   public func createFromSelection(tool toolID: String, clear: Bool?)
@@ -813,10 +1184,22 @@ public struct AnnotationDraftsCapability: Sendable {
     }
   }
 
+  /// Drops the stamp ``armStamp(_:targetWidth:)`` armed, so the next click
+  /// places nothing. If the stamp tool is still active, the tool that was
+  /// active before the arm comes back (or the default tool, when that one
+  /// is gone). With nothing armed, this does nothing.
+  ///
+  /// - Throws: A `PDFError` when the interaction plugin refuses the tool
+  ///   change, or ``PDFError/Code/instanceClosed`` once the document has
+  ///   closed.
   public func disarmStamp() async throws(PDFError) {
     try await bridged { try await handle.disarmStamp() }
   }
 
+  /// Whether a stamp is armed and waits for the click that places it.
+  ///
+  /// - Throws: ``PDFError/Code/instanceClosed`` once the document has
+  ///   closed.
   public func hasArmedStamp() async throws(PDFError) -> Bool {
     try await bridged { try await handle.hasArmedStamp() }
   }
@@ -853,6 +1236,22 @@ public struct AnnotationDraftsCapability: Sendable {
     }
   }
 
+  /// Shows, under the pointer, a faint copy of what a click with a tool
+  /// would place: a note's icon, a stamp, a click-created shape. A tool
+  /// that doesn't place on click, or a page the viewer can't size, shows
+  /// nothing. ``clearGhost()`` removes it.
+  ///
+  /// - Parameters:
+  ///   - toolID: The tool whose ghost to show.
+  ///   - point: The pointer, in page space.
+  ///   - page: The page under the pointer.
+  ///   - displayRotation: The page's total display rotation in degrees, so
+  ///     an upright tool's ghost stands upright on a turned page; `nil` is
+  ///     an unturned page.
+  ///   - zoom: The view's zoom, for a ghost that keeps its size on screen;
+  ///     `nil` is 1.
+  /// - Throws: ``PDFError/Code/instanceClosed`` once the document has
+  ///   closed.
   public func hoverGhost(
     tool toolID: ToolID, at point: Point, on page: PageRef, displayRotation: Double? = nil,
     zoom: Double? = nil
@@ -863,6 +1262,8 @@ public struct AnnotationDraftsCapability: Sendable {
     }
   }
 
+  /// `hoverGhost(tool:at:on:displayRotation:zoom:)` with the tool ID as a
+  /// string. Pass a ``ToolID`` instead.
   @available(*, deprecated, message: "Pass a ToolID: .highlight for \"highlight\", or ToolID(_:) for a string.")
   @_disfavoredOverload
   public func hoverGhost(
@@ -873,6 +1274,11 @@ public struct AnnotationDraftsCapability: Sendable {
       tool: ToolID(rawValue: toolID), at: point, on: page, displayRotation: displayRotation, zoom: zoom)
   }
 
+  /// Removes the ghost ``hoverGhost(tool:at:on:displayRotation:zoom:)``
+  /// shows, as when the pointer leaves the page.
+  ///
+  /// - Throws: ``PDFError/Code/instanceClosed`` once the document has
+  ///   closed.
   public func clearGhost() async throws(PDFError) {
     try await bridged { try await handle.clearGhost() }
   }
@@ -890,6 +1296,8 @@ public struct AnnotationDraftsCapability: Sendable {
     }
   }
 
+  /// `previewPlacement(tool:from:to:on:displayRotation:)` with the tool ID
+  /// as a string, on an unturned page. Pass a ``ToolID`` instead.
   @available(*, deprecated, message: "Pass a ToolID: .highlight for \"highlight\", or ToolID(_:) for a string.")
   @_disfavoredOverload
   public func previewPlacement(tool toolID: String, from: Point, to: Point, on page: PageRef)
@@ -898,6 +1306,12 @@ public struct AnnotationDraftsCapability: Sendable {
     try await previewPlacement(tool: ToolID(rawValue: toolID), from: from, to: to, on: page)
   }
 
+  /// Removes the box
+  /// ``previewPlacement(tool:from:to:on:displayRotation:)`` shows, as when
+  /// the drag ends or is cancelled.
+  ///
+  /// - Throws: ``PDFError/Code/instanceClosed`` once the document has
+  ///   closed.
   public func clearPlacementPreview() async throws(PDFError) {
     try await bridged { try await handle.clearPlacementPreview() }
   }
@@ -912,6 +1326,21 @@ public struct AnnotationDraftsCapability: Sendable {
     }
   }
 
+  /// Attaches a file to the page: a file-attachment annotation whose
+  /// 24-point icon has its top-left corner at `point`, carrying the file's
+  /// bytes. Returns once the engine confirmed it.
+  ///
+  /// - Parameters:
+  ///   - file: The bytes, and the name the PDF stores for them.
+  ///   - point: The icon's top-left corner, in page space.
+  ///   - page: The page to attach it to.
+  /// - Returns: The new annotation's ref.
+  /// - Throws: The engine's refusal of the create, such as
+  ///   ``PDFError/Code/permissionDenied`` when the session may not create
+  ///   annotations or ``PDFError/Code/invalidInput`` for a value it can't
+  ///   write; ``PDFError/Code/operationCancelled`` when the task is
+  ///   cancelled; or ``PDFError/Code/instanceClosed`` once the document has
+  ///   closed.
   public func createAttachment(_ file: AnnotationAttachmentFile, at point: Point, on page: PageRef)
     async throws(PDFError) -> AnnotationRef
   {
@@ -928,10 +1357,22 @@ public struct AnnotationDraftsCapability: Sendable {
   }
 }
 
+/// Comment threads, and links attached to annotations. Get it from
+/// ``AnnotationCapability/threads``.
+///
+/// A thread is a root annotation and the notes that answer it. Replies,
+/// review statuses and marks are each an annotation of their own, written
+/// as a reply to the root; a status or a mark is a hidden one. A call that
+/// takes a ref takes any member of the thread. Every call throws
+/// ``PDFError/Code/instanceClosed`` once the document has closed.
 public struct AnnotationThreadsCapability: Sendable {
   let handle: AnnotationThreadsHandle
   let viewer: PDFViewer
 
+  /// Every comment thread in the document.
+  ///
+  /// - Throws: ``PDFError/Code/instanceClosed`` once the document has
+  ///   closed.
   public func threads() async throws(PDFError) -> [AnnotationCommentThread] {
     try await bridged { try await handle.threads() }
   }
@@ -941,6 +1382,19 @@ public struct AnnotationThreadsCapability: Sendable {
     try await bridged { try await handle.thread(annotationRef: ref) }
   }
 
+  /// Adds a reply to the thread `ref` is in: a note annotation with the
+  /// comment icon, placed at the top-left corner of the thread's root.
+  ///
+  /// - Parameters:
+  ///   - ref: Any member of the thread.
+  ///   - text: The reply's plain text.
+  /// - Returns: The reply's ref, once the engine has confirmed it.
+  /// - Throws: ``PDFError/Code/permissionDenied`` when the session may not
+  ///   create annotations; ``PDFError/Code/operationFailed`` when `ref` is in
+  ///   no thread or the engine made no reply; the engine's refusal of the
+  ///   create;
+  ///   ``PDFError/Code/operationCancelled`` when the task is cancelled; or
+  ///   ``PDFError/Code/instanceClosed`` once the document has closed.
   public func reply(to ref: AnnotationRef, _ text: String) async throws(PDFError) -> AnnotationRef
   {
     try await bridgedCancellable { token in
@@ -948,12 +1402,31 @@ public struct AnnotationThreadsCapability: Sendable {
     }
   }
 
+  /// Replaces a comment's text with plain `text`.
+  ///
+  /// - Throws: ``PDFError/Code/invalidInput`` for a measurement, whose text
+  ///   is worked out from its points; ``PDFError/Code/notFound`` when the
+  ///   document has no such annotation; the engine's refusal of the update,
+  ///   such as ``PDFError/Code/permissionDenied``;
+  ///   ``PDFError/Code/operationCancelled`` when the task is cancelled; or
+  ///   ``PDFError/Code/instanceClosed`` once the document has closed.
   public func setText(_ text: String, of ref: AnnotationRef) async throws(PDFError) {
     try await bridgedCancellable { token in
       try await handle.setText(annotationRef: ref, text: text, cancel: token)
     }
   }
 
+  /// Sets your review status on the thread `ref` is in.
+  ///
+  /// The status is a hidden note that answers your previous status when you
+  /// set one before, and the root otherwise. The thread's `status` is the
+  /// latest anyone set.
+  ///
+  /// - Throws: ``PDFError/Code/permissionDenied`` when the session may not
+  ///   create annotations; ``PDFError/Code/operationFailed`` when `ref` is in
+  ///   no thread; the engine's refusal of the create;
+  ///   ``PDFError/Code/operationCancelled`` when the task is cancelled; or
+  ///   ``PDFError/Code/instanceClosed`` once the document has closed.
   public func setStatus(_ status: AnnotationThreadStatus, of ref: AnnotationRef)
     async throws(PDFError)
   {
@@ -962,18 +1435,58 @@ public struct AnnotationThreadsCapability: Sendable {
     }
   }
 
+  /// Marks or unmarks the thread `ref` is in, as a personal check mark.
+  /// It's written as a hidden note in the `marked` state model, answering
+  /// the root.
+  ///
+  /// - Throws: ``PDFError/Code/permissionDenied`` when the session may not
+  ///   create annotations; ``PDFError/Code/operationFailed`` when `ref` is in
+  ///   no thread; the engine's refusal of the create;
+  ///   ``PDFError/Code/operationCancelled`` when the task is cancelled; or
+  ///   ``PDFError/Code/instanceClosed`` once the document has closed.
   public func setMarked(_ marked: Bool, _ ref: AnnotationRef) async throws(PDFError) {
     try await bridgedCancellable { token in
       try await handle.setMarked(annotationRef: ref, marked: marked, cancel: token)
     }
   }
 
+  /// Deletes an annotation with everything that goes with it: its replies
+  /// and theirs, grouped parts, review statuses and popups. The delete shows
+  /// at once, and the call returns when the engine has taken it.
+  ///
+  /// - Throws: ``PDFError/Code/notFound`` when the document has no such
+  ///   annotation, ``PDFError/Code/invalidInput`` for a form widget the
+  ///   form plugin lends (delete it there), or the engine's refusal, such as
+  ///   ``PDFError/Code/permissionDenied`` when the document's permissions or
+  ///   the session's scope don't allow it. Cancelling the task throws
+  ///   ``PDFError/Code/operationCancelled``; a cancel after the engine took
+  ///   the delete still throws, but the annotation is gone.
+  /// Deletes one comment, with what goes with it (its own replies and
+  /// popup), as `AnnotationCapability.delete(_:)` does.
+  ///
+  /// - Throws: ``PDFError/Code/notFound`` when the document has no such
+  ///   annotation; the engine's refusal, such as
+  ///   ``PDFError/Code/permissionDenied``;
+  ///   ``PDFError/Code/operationCancelled`` when the task is cancelled; or
+  ///   ``PDFError/Code/instanceClosed`` once the document has closed.
   public func delete(_ ref: AnnotationRef) async throws(PDFError) {
     try await bridgedCancellable { token in
       try await handle.delete(annotationRef: ref, cancel: token)
     }
   }
 
+  /// Deletes the whole thread `ref` is in, all or nothing.
+  ///
+  /// When something would block the delete (a locked member, or one the
+  /// session may not delete), nothing is deleted and the result names the
+  /// blockers in `failed` instead of throwing. An engine refusal comes back
+  /// the same way, against the root.
+  ///
+  /// - Returns: Every member in `deleted`, or the reasons in `failed`.
+  /// - Throws: ``PDFError/Code/operationFailed`` when `ref` is in no
+  ///   thread;
+  ///   ``PDFError/Code/operationCancelled`` when the task is cancelled; or
+  ///   ``PDFError/Code/instanceClosed`` once the document has closed.
   public func deleteThread(_ ref: AnnotationRef) async throws(PDFError)
     -> AnnotationThreadDeleteResult
   {
@@ -982,6 +1495,13 @@ public struct AnnotationThreadsCapability: Sendable {
     }
   }
 
+  /// What this session may do to a comment now, for enabling a thread's
+  /// buttons. Replying and setting a status need the right to create
+  /// annotations; editing the text needs the comment's contents unlocked,
+  /// and isn't allowed for a measurement.
+  ///
+  /// - Throws: ``PDFError/Code/instanceClosed`` once the document has
+  ///   closed.
   public func permissions(_ ref: AnnotationRef) async throws(PDFError)
     -> AnnotationCommentPermissions
   {
@@ -1009,10 +1529,29 @@ public struct AnnotationThreadsCapability: Sendable {
     }
   }
 
+  /// Makes an annotation act as a link to `target`, as a shape drawn over
+  /// something to click does.
+  ///
+  /// The link is written as link annotations grouped with `ref` that cover
+  /// its shape; setting a new target retargets them. It does nothing for a
+  /// `link` annotation itself or for a ref the document doesn't have.
+  ///
+  /// - Throws: ``PDFError/Code/invalidInput`` when `target` holds a number
+  ///   JSON can't (NaN or an infinity); the engine's refusal of the change, such as
+  ///   ``PDFError/Code/permissionDenied``;
+  ///   ``PDFError/Code/operationCancelled`` when the task is cancelled; or
+  ///   ``PDFError/Code/instanceClosed`` once the document has closed.
   public func setLink(_ target: AnnotationLinkTarget, on ref: AnnotationRef) async throws(PDFError) {
     try await setLink(try target.json(), on: ref)
   }
 
+  /// Removes the link attached to an annotation, deleting the link
+  /// annotations that carried it. With no link attached, nothing changes.
+  ///
+  /// - Throws: The engine's refusal of the change, such as
+  ///   ``PDFError/Code/permissionDenied``;
+  ///   ``PDFError/Code/operationCancelled`` when the task is cancelled; or
+  ///   ``PDFError/Code/instanceClosed`` once the document has closed.
   public func clearLink(_ ref: AnnotationRef) async throws(PDFError) {
     try await bridgedCancellable { token in
       try await handle.clearLink(annotationRef: ref, cancel: token)
@@ -1031,6 +1570,15 @@ extension EventRelay: AnnotationEventListener where Event == AnnotationEvent {
 }
 
 extension PDFViewer {
+  /// The annotations of an open document.
+  ///
+  /// The viewer needs `ViewerConfig(interaction: true, annotation: "")`.
+  ///
+  /// - Throws: ``PDFError/Code/unsupported`` when the annotation plugin
+  ///   isn't configured, ``PDFError/Code/notFound`` when the viewer has no
+  ///   such document, ``PDFError/Code/notReady`` when it hasn't finished
+  ///   opening, or ``PDFError/Code/instanceClosed`` when the viewer is
+  ///   destroyed.
   public func annotations(for document: DocumentInfo) async throws(PDFError) -> AnnotationCapability
   {
     let handle = try await bridged { try await host.annotation(documentId: document.id) }
