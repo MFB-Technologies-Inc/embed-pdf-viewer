@@ -105,11 +105,13 @@ fn ref_out(reference: &Value) -> Result<AnnotationRef, Error> {
 
 // ── config ───────────────────────────────────────────────────────────────────
 
+/// The label written over a redacted area.
 #[derive(Clone, Debug, Default, PartialEq, uniffi::Record)]
 pub struct RedactionOverlayText {
     /// CSS hex colour of the label. White when `None`.
     #[uniffi(default = None)]
     pub color: Option<String>,
+    /// The label's font family. `None` uses Helvetica.
     #[uniffi(default = None)]
     pub font_family: Option<String>,
     /// Points; 0 fits the label to the region.
@@ -125,6 +127,8 @@ pub struct RedactionConfig {
     /// CSS hex colour painted over the region on apply. Black when `None`.
     #[uniffi(default = None)]
     pub fill: Option<String>,
+    /// The label written over each redacted area. `None` uses a white Helvetica label sized to fit
+    /// the area.
     #[uniffi(default = None)]
     pub overlay_text: Option<RedactionOverlayText>,
 }
@@ -146,6 +150,7 @@ impl From<RedactionConfig> for crate::RedactionConfig {
 
 // ── marks ────────────────────────────────────────────────────────────────────
 
+/// What shape a redaction mark has.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
 pub enum RedactionMarkKind {
     /// A rectangle (a marquee, a whole page).
@@ -158,10 +163,13 @@ pub enum RedactionMarkKind {
 /// annotation and the mark is gone.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct RedactionMark {
+    /// The `redact` annotation that is the mark. Delete it and the mark is gone.
     pub annotation_ref: AnnotationRef,
+    /// The page the mark is on.
     pub page: PageRef,
     /// Display index; `None` when the page registry lacks the page.
     pub page_index: Option<u32>,
+    /// Whether the mark covers an area or runs of text.
     pub kind: RedactionMarkKind,
     /// Page space.
     pub bounds: Rect,
@@ -203,7 +211,9 @@ fn marks_out(list: &[crate::RedactionMark]) -> Result<Vec<RedactionMark>, Error>
 /// The apply result is authoritative.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct RedactionCollateral {
+    /// How many other annotations the apply would remove.
     pub count: u32,
+    /// The annotations the apply would remove.
     pub refs: Vec<AnnotationRef>,
 }
 
@@ -211,10 +221,13 @@ pub struct RedactionCollateral {
 /// it (setting both is refused), and `repeat` tiles it across the region.
 #[derive(Clone, Debug, Default, PartialEq, uniffi::Record)]
 pub struct RedactionLabelPatch {
+    /// The new label. `None` leaves it as it is.
     #[uniffi(default = None)]
     pub overlay_text: Option<String>,
+    /// `true` removes the label. Setting and clearing it in one patch fails with `invalid-input`.
     #[uniffi(default = false)]
     pub clear_overlay_text: bool,
+    /// Whether the label repeats to fill the area. `None` leaves it as it is.
     #[uniffi(default = None)]
     pub repeat: Option<bool>,
 }
@@ -241,19 +254,27 @@ impl TryFrom<RedactionLabelPatch> for crate::RedactionLabelPatch {
     }
 }
 
+/// An annotation a batch passed over without failing.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct RedactionSkipped {
+    /// The annotation passed over.
     pub annotation_ref: AnnotationRef,
+    /// Why it was passed over, for people: a ref that isn't a pending mark, say.
     pub reason: String,
 }
 
 /// A mark `unmark` could not remove, with the `PluginErrorInfo`'s members.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct RedactionUnmarkFailure {
+    /// The mark that couldn't be removed.
     pub annotation_ref: AnnotationRef,
+    /// The stable error code, such as `permission-denied`.
     pub code: String,
+    /// A message for people.
     pub message: String,
+    /// The plugin the error came from.
     pub capability: String,
+    /// The permission the session lacks, when that's why. `None` otherwise.
     pub permission: Option<String>,
 }
 
@@ -261,8 +282,11 @@ pub struct RedactionUnmarkFailure {
 /// pending marks, and marks that could not be removed.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct RedactionUnmarkResult {
+    /// The marks removed.
     pub applied: Vec<AnnotationRef>,
+    /// The refs passed over because they aren't pending marks.
     pub skipped: Vec<RedactionSkipped>,
+    /// The marks that couldn't be removed, with why.
     pub failed: Vec<RedactionUnmarkFailure>,
 }
 
@@ -302,6 +326,7 @@ impl TryFrom<crate::BatchResult> for RedactionUnmarkResult {
 
 // ── apply ────────────────────────────────────────────────────────────────────
 
+/// Which marks an apply covered.
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
 pub enum RedactionApplyScope {
     /// Every mark on each page.
@@ -310,26 +335,36 @@ pub enum RedactionApplyScope {
     Annotations { refs: Vec<AnnotationRef> },
 }
 
+/// What an apply did to one page.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
 pub enum RedactionPageStatus {
+    /// The page's marks were applied: the content under them is gone.
     Applied,
     /// The page had no marks, which is not a failure.
     Unchanged,
 }
 
+/// What an apply did to one page.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct RedactionPageResult {
+    /// The page.
     pub page: PageRef,
+    /// Whether the page changed.
     pub status: RedactionPageStatus,
     /// Annotations removed alongside the marks (popups, detached widgets),
     /// not the marks themselves.
     pub removed_annotation_count: u32,
 }
 
+/// A confirmed apply: what it covered and what it removed.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct RedactionApplyResult {
+    /// Which marks the apply covered.
     pub scope: RedactionApplyScope,
+    /// One result per page it touched.
     pub results: Vec<RedactionPageResult>,
+    /// How many other annotations the apply removed in all (popups, detached widgets), not counting
+    /// the marks.
     pub removed_annotation_count: u32,
     /// The mutation's operation id (`meta.opId`).
     pub op_id: Option<String>,
@@ -392,6 +427,7 @@ fn applied(value: Rc<Value>) -> Result<RedactionApplyResult, ViewerError> {
 
 // ── events ───────────────────────────────────────────────────────────────────
 
+/// Something the redaction plugin reports.
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
 pub enum RedactionEvent {
     /// A confirmed apply, this session's or a remote one.
@@ -400,8 +436,11 @@ pub enum RedactionEvent {
     PendingChanged { pages: Vec<PageRef> },
 }
 
+/// Receives the redaction plugin's events for one document. Called on the viewer's thread: return
+/// quickly.
 #[uniffi::export(with_foreign)]
 pub trait RedactionEventListener: Send + Sync {
+    /// One event happened.
     fn on_event(&self, event: RedactionEvent);
     /// The document closed: no event follows. Called once, and at once for
     /// a subscription made after the close.
@@ -410,6 +449,9 @@ pub trait RedactionEventListener: Send + Sync {
 
 // ── the handle ───────────────────────────────────────────────────────────────
 
+/// Redaction for one document: marking content to remove, editing the marks, and applying them,
+/// which removes the content for good. Calls fail with `instance-closed` once the document is
+/// closed.
 #[derive(uniffi::Object)]
 pub struct RedactionHandle {
     cap: KernelBound<RedactionCapability>,
@@ -439,6 +481,7 @@ impl RedactionHandle {
             .await
     }
 
+    /// The pending mark that is this annotation. `None` when it isn't a pending mark.
     pub async fn pending_item(
         &self,
         annotation_ref: AnnotationRef,
@@ -454,6 +497,7 @@ impl RedactionHandle {
             .await
     }
 
+    /// How many marks are pending, in the document or on one page.
     pub async fn pending_count(&self, page: Option<PageRef>) -> Result<u32, ViewerError> {
         self.cap
             .call(move |c| to_u32(open(c)?.get_pending_count(page_target(page)), "a pending count"))
@@ -517,6 +561,7 @@ impl RedactionHandle {
             .await?
     }
 
+    /// Marks a whole page. Fails with `not-found` for a page the document doesn't have.
     pub async fn mark_page(
         &self,
         page: PageRef,
@@ -572,6 +617,8 @@ impl RedactionHandle {
             .await?
     }
 
+    /// Removes every pending mark without applying it. Marks the session may not delete fail; a
+    /// cancel stops the batch and keeps what it already removed.
     pub async fn clear_pending(
         &self,
         cancel: Arc<CancelToken>,
@@ -648,14 +695,17 @@ impl RedactionHandle {
             .await?
     }
 
+    /// Whether the session may create redaction marks.
     pub async fn can_mark(&self) -> Result<bool, ViewerError> {
         self.cap.call(|c| Ok(open(c)?.can_mark())).await
     }
 
+    /// Whether the session may remove this mark before it's applied. `false` when it isn't a mark.
     pub async fn can_unmark(&self, annotation_ref: AnnotationRef) -> Result<bool, ViewerError> {
         self.cap.call(move |c| Ok(open(c)?.can_unmark(&ref_json(&annotation_ref)?))).await
     }
 
+    /// Whether the session may change this mark's label. `false` when it isn't a mark.
     pub async fn can_update_label(
         &self,
         annotation_ref: AnnotationRef,
@@ -669,10 +719,12 @@ impl RedactionHandle {
         self.cap.call(|c| Ok(open(c)?.can_apply())).await
     }
 
+    /// Whether an apply from this session is running.
     pub async fn is_applying(&self) -> Result<bool, ViewerError> {
         self.cap.call(|c| Ok(open(c)?.is_applying())).await
     }
 
+    /// The last confirmed apply, from this session or another. `None` before any.
     pub async fn last_result(&self) -> Result<Option<RedactionApplyResult>, ViewerError> {
         self.cap
             .call(|c| {
@@ -681,6 +733,8 @@ impl RedactionHandle {
             .await
     }
 
+    /// Listens to this document's redaction events until you cancel the returned subscription or
+    /// the document closes.
     pub fn subscribe(&self, listener: Arc<dyn RedactionEventListener>) -> Arc<Subscription> {
         let (subscription, slot) = Subscription::pending(self.post.clone());
         self.cap.fire(move |c| {

@@ -2,15 +2,22 @@
 
 use super::*;
 
+/// How the label over a redacted area looks.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct RedactionTextSettings {
+    /// The label's color, a CSS hex color.
     pub color: String,
+    /// The label's font family.
     pub font_family: String,
+    /// The label's font size in points. 0 sizes it to fit the area.
     pub font_size: f64,
 }
+/// The redaction settings, shared by every document. Every new mark takes its look from them.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct RedactionSettings {
+    /// The color painted over a redacted area, a CSS hex color.
     pub fill: String,
+    /// How the label over each area looks.
     pub overlay_text: RedactionTextSettings,
 }
 #[uniffi::export]
