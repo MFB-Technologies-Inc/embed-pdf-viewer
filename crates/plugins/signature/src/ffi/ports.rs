@@ -19,17 +19,25 @@ use epdf_signature_core::cms::{RawAlgorithm, RawSigner};
 use epdf_signature_core::oids::Digest;
 use epdf_signature_core::{SignerPort, TrustPort};
 
+/// The kind of key a signer holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
 pub enum SignatureKeyAlgorithm {
+    /// RSA with PKCS#1 v1.5 padding.
     RsaPkcs1,
+    /// RSA with PSS padding.
     RsaPss,
+    /// ECDSA.
     Ecdsa,
 }
 
+/// A hash algorithm for signing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
 pub enum SignatureDigest {
+    /// SHA-256.
     Sha256,
+    /// SHA-384.
     Sha384,
+    /// SHA-512.
     Sha512,
 }
 
@@ -61,9 +69,14 @@ impl SignatureDigest {
 /// serving other calls while a signature is pending.
 #[uniffi::export(with_foreign)]
 pub trait SignatureSigner: Send + Sync {
+    /// The certificate chain, leaf first, each certificate DER.
     fn certificate_chain(&self) -> Result<Vec<Vec<u8>>, ViewerError>;
+    /// The key's algorithm.
     fn algorithm(&self) -> SignatureKeyAlgorithm;
+    /// The hash `sign` uses over the message.
     fn digest(&self) -> SignatureDigest;
+    /// Sign `message`, the DER of the CMS signed attributes. Return at once and answer through
+    /// `completion`.
     fn sign(&self, message: Vec<u8>, completion: Arc<SignatureSignCompletion>);
 }
 
@@ -102,6 +115,7 @@ impl SignatureSignCompletion {
 /// `ValidUntrusted`.
 #[uniffi::export(with_foreign)]
 pub trait SignatureTrust: Send + Sync {
+    /// The trust anchors, each certificate DER.
     fn anchors(&self) -> Result<Vec<Vec<u8>>, ViewerError>;
 }
 

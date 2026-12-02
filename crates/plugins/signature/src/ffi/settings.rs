@@ -1,33 +1,45 @@
 //! Scalar signature settings; signer and trust ports remain registered resources.
 use super::*;
+/// The signature plugin's current settings.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct SignatureSettings {
+    /// What a mark does in a signature field. `None` is `Sign` while a key is set, else `Visual`.
     pub mode: Option<SignatureMode>,
+    /// Whether a first signature may be a certification. It still needs the right to certify.
     pub allow_certify: bool,
     /// A timestamp authority is set.
     pub has_timestamp_authority: bool,
     /// A revocation source is set.
     pub has_revocation: bool,
+    /// Whether adding validation data also adds a document timestamp, as proof the data was in the
+    /// file by then.
     pub document_timestamp: bool,
 }
+/// Changes to the signature settings. A `None` field stays as it is.
 #[derive(Clone, Debug, Default, PartialEq, uniffi::Record)]
 pub struct SignatureSettingsPatch {
+    /// The new mode. `None` leaves it as it is.
     #[uniffi(default = None)]
     pub mode: Option<SignatureMode>,
+    /// `true` clears the mode back to its default. Wins over `mode`.
     #[uniffi(default = false)]
     pub clear_mode: bool,
+    /// Whether a first signature may be a certification. `None` leaves it as it is.
     #[uniffi(default = None)]
     pub allow_certify: Option<bool>,
     /// A new timestamp authority, through the host's transport.
     #[uniffi(default = None)]
     pub timestamp_authority: Option<SignatureTimestampAuthority>,
+    /// `true` removes the timestamp authority. Wins over `timestamp_authority`.
     #[uniffi(default = false)]
     pub clear_timestamp_authority: bool,
     /// A new revocation route, through the host's transport.
     #[uniffi(default = None)]
     pub revocation: Option<SignatureRevocationRoute>,
+    /// `true` removes the revocation route. Wins over `revocation`.
     #[uniffi(default = false)]
     pub clear_revocation: bool,
+    /// Whether adding validation data also adds a document timestamp. `None` leaves it as it is.
     #[uniffi(default = None)]
     pub document_timestamp: Option<bool>,
 }
