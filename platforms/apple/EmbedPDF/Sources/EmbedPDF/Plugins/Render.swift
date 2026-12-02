@@ -1,39 +1,137 @@
 public import CoreGraphics
 public import EmbedPDFBindings
 
+/// The render plugin's live settings, shared by every document: the
+/// whole-page budget (`fullPage`), the tile plane (`tiles`), the stored
+/// encoding preferences (`format`, `quality`), how long a page waits for its
+/// first picture before it counts as slow (`slowAfterMs`, milliseconds),
+/// `debug` logging, and the snapshot tool's settings.
+///
+/// > Note: `format` and `quality` are stored but change nothing here: a
+/// > native raster is raw pixels, never encoded.
 public typealias RenderSettings = EmbedPDFBindings.RenderSettings
+/// A partial ``RenderSettings`` for `RenderCapability.updateSettings(_:)`.
+///
+/// A `nil` field leaves that setting as it is. `clearFormat` and
+/// `clearQuality` set those back to the engine's default.
 public typealias RenderSettingsPatch = EmbedPDFBindings.RenderSettingsPatch
+/// An image encoding: `.png`, `.webp` or `.bmp`. Stored in the settings,
+/// but native rasters are raw pixels and never encoded.
 public typealias RenderEncodingFormat = EmbedPDFBindings.RenderEncodingFormat
+/// The tile plane's strategy, as the settings hold it.
+///
+/// `size` is a tile's edge in device pixels (default 512). `maxScale` is the
+/// sharpest tiles get, in device pixels a point (default 128): zooming past
+/// it stretches them. `prefetch` sets how far around the view tiles load,
+/// and `settleMs` how long a zoom rests before tiles redraw (default 150
+/// ms). `quantize`, `bleedPx` and `engageRatio` tune when and how tiles are
+/// cut.
 public typealias RenderTilesSettings = EmbedPDFBindings.RenderTilesSettings
+/// A change to the tile plane: `.off` turns it off, and `.on` merges the
+/// ``RenderTilesOptions`` fields you set.
 public typealias RenderTilesPatch = EmbedPDFBindings.RenderTilesPatch
+/// The tile plane in the settings: `.off`, or `.on` with its
+/// ``RenderTilesSettings``.
 public typealias RenderTilesSetting = EmbedPDFBindings.RenderTilesSetting
+/// The tile fields a ``RenderTilesPatch`` changes. A `nil` field leaves that
+/// setting as it is, and `clearEngageRatio` sets `engageRatio` back to the
+/// default.
 public typealias RenderTilesOptions = EmbedPDFBindings.RenderTilesOptions
+/// How far ahead tiles load: `margin` around the view, as a share of the
+/// view (default 0.5), and `velocityBias`, which loads further in the
+/// direction of the scroll (default `true`).
 public typealias RenderPrefetchOptions = EmbedPDFBindings.RenderPrefetchOptions
+/// The snapshot tool's settings: `scale`, a snapshot's pixels per point (2
+/// is 144 DPI), and the look of the box you drag.
 public typealias RenderSnapshotSettings = EmbedPDFBindings.RenderSnapshotSettings
+/// A change to the snapshot tool's settings. A `nil` field leaves it as it
+/// is. A box you pass replaces the box whole, so a color left `nil` in it
+/// goes back to the viewer's accent.
 public typealias RenderSnapshotPatch = EmbedPDFBindings.RenderSnapshotPatch
+/// The colors of the snapshot tool's box, as `#rrggbb`: `fill` inside and
+/// `stroke` for its edge. A `nil` color follows the viewer's accent, the
+/// fill at 8%.
 public typealias RenderSnapshotBox = EmbedPDFBindings.RenderSnapshotBox
 import Foundation
 
+/// Installs the render plugin: `ViewerConfig(render: RenderConfig())`.
+///
+/// `fullPage` sets the whole-page budget for the renders a view drives, and
+/// `debug` logs tile scheduling. `renderPage(_:options:)` ignores the
+/// budget and renders at exactly the size you ask for.
 public typealias RenderConfig = EmbedPDFBindings.RenderConfig
+/// The whole-page picture's budget: `maxWidth`, the widest it may be in
+/// device pixels (`nil` is 640), and `quantize`, how its sizes snap (`nil`
+/// is `.exact`).
 public typealias RenderFullPageOptions = EmbedPDFBindings.RenderFullPageOptions
+/// How render sizes snap: `.exact` renders the size asked for, and
+/// `.ladder(widths:)` snaps to a few reusable widths.
 public typealias RenderQuantize = EmbedPDFBindings.RenderQuantize
+/// What `RenderCapability.renderPage(_:options:)` draws, and how big.
+///
+/// `width` is the exact output width in device pixels, and the height keeps
+/// the aspect. Without it, `scale` is device pixels a point (`nil` is 1).
+/// `rect` draws only that part of the page, in page space (points from the
+/// top-left, y down), cut at the page's edge. `rotation` turns the picture
+/// clockwise from the page as stored. `includeAnnotations` and
+/// `includeFormFields` follow ``RenderCapability``'s layer rule when `nil`.
 public typealias RenderPageOptions = EmbedPDFBindings.RenderPageOptions
+/// A clockwise turn for a render: `.none`, `.clockwise90`, `.clockwise180`
+/// or `.clockwise270`.
 public typealias RenderRotation = EmbedPDFBindings.RenderRotation
+/// What changed on a page: `.content` (the page itself, so every picture of
+/// it is stale), `.annotations` (only pictures that draw annotations) or
+/// `.fields` (only pictures that draw form fields).
 public typealias RenderInvalidateScope = EmbedPDFBindings.RenderInvalidateScope
+/// A page a batch couldn't render, with its error.
 public typealias RenderBatchFailure = EmbedPDFBindings.RenderBatchFailure
+/// What ``RenderCapability/events`` delivers.
+///
+/// `.invalidated` names the pages whose pixels changed, from an edit or an
+/// `invalidate(_:scope:)` call. `.completed` and `.failed` are a raster
+/// resolving or failing, by its cache `key`; an abort or a close sends
+/// neither.
 public typealias RenderEvent = EmbedPDFBindings.RenderEvent
+/// The deployment's render policy: `.continuous` renders any size, and
+/// `.lattice` snaps to the render points the server advertises. The local
+/// engine is always `.continuous`.
 public typealias RenderPolicy = EmbedPDFBindings.RenderPolicy
+/// The render points a lattice deployment serves: whole-page widths, tile
+/// sizes and scales, annotation appearance scales, and an optional pixel
+/// cap. Requests snap up to the nearest point and cap at the largest.
 public typealias RenderLatticePolicy = EmbedPDFBindings.RenderLatticePolicy
+/// The size a render conforms to: `.scale` (device pixels a point, `nil` is
+/// 1), `.width` (exact device pixels), or `.thumbnail`.
 public typealias RenderViewport = EmbedPDFBindings.RenderViewport
+/// What a view needs to paint: `tiles`, whether the tile plane is on.
 public typealias RenderPaintSettings = EmbedPDFBindings.RenderPaintSettings
+/// What a view wants of a page.
+///
+/// `desiredDeviceWidth` is the device pixels across the page's unrotated
+/// width. `visibleRect` is the part on screen, in page points (`nil` is the
+/// whole page). `velocityX` and `velocityY` are the scroll velocity, which
+/// steers prefetch.
 public typealias RenderPageViewDemand = EmbedPDFBindings.RenderPageViewDemand
+/// One tile a view keeps on screen.
+///
+/// `key` is stable across plans: fetch its pixels with
+/// `RenderViewDemand.tileImage(_:key:)`. `rect` places it, in page points
+/// from the top-left, y down. `scale` is its device pixels a point, and `z`
+/// stacks it: coarse under fine.
 public typealias RenderTileSource = EmbedPDFBindings.RenderTileSource
+/// A view's tile plan for a page.
+///
+/// `engaged` says whether tiles are needed: the whole-page picture is too
+/// coarse for the zoom. `paint` lists the tiles to show and `fetching` the
+/// keys still loading. `stamp` changes whenever the plan does.
 public typealias RenderTilePlan = EmbedPDFBindings.RenderTilePlan
 
 /// A rendered page. `image` owns its pixels: it outlives the document and
 /// the viewer.
 public struct RenderedPage: @unchecked Sendable {
+  /// The width in pixels.
   public let width: Int
+  /// The height in pixels.
   public let height: Int
   /// Device pixels per PDF point across the rendered region's rotated width.
   public let scale: Double
@@ -43,20 +141,26 @@ public struct RenderedPage: @unchecked Sendable {
 
 /// One page of a batch.
 public struct RenderedPageResult: Sendable {
+  /// The page this entry is for.
   public let page: PageRef
+  /// Its picture.
   public let rendered: RenderedPage
 }
 
 /// A batch, best effort per page, each list in input order.
 public struct RenderBatchResult: Sendable {
+  /// The pages that rendered.
   public let applied: [RenderedPageResult]
+  /// The pages that didn't, each with its error.
   public let failed: [RenderBatchFailure]
 }
 
 /// A capture's immediate metadata and separate image wait. Keep the viewer
 /// alive until the image resolves; returned pixels outlive it.
 public struct RenderSnapshot: Sendable {
+  /// The page the snapshot was taken on.
   public let page: PageRef
+  /// The box taken, in page space: points from the page's top-left, y down.
   public let rect: Rect
   private let handle: RenderSnapshotImageHandle
 
@@ -110,6 +214,10 @@ public struct RenderCapability: Sendable {
   let handle: RenderHandle
   let viewer: PDFViewer
 
+  /// Whether the session may take a snapshot: it needs `doc.render` and
+  /// `doc.content.copy`.
+  ///
+  /// - Throws: ``PDFError/Code/instanceClosed`` when the document is closed.
   public func canSnapshot() async throws(PDFError) -> Bool {
     try await bridged { try await handle.canSnapshot() }
   }
@@ -119,6 +227,10 @@ public struct RenderCapability: Sendable {
     try await bridged { try await handle.snapshot() }.map(RenderSnapshot.init)
   }
 
+  /// Lets the snapshot go. A capture still rendering is cancelled for every
+  /// reader, and ``snapshotChanges`` delivers `nil`.
+  ///
+  /// - Throws: ``PDFError/Code/instanceClosed`` when the document is closed.
   public func clearSnapshot() async throws(PDFError) {
     try await bridged { try await handle.clearSnapshot() }
   }
@@ -207,6 +319,12 @@ public struct RenderCapability: Sendable {
     return try await renderPages(pages, options: options, wireConcurrency: concurrency)
   }
 
+  /// Renders several pages, taking `concurrency` as a `UInt32?`. `nil` is the
+  /// engine's default of 4.
+  ///
+  /// - Throws: ``PDFError/Code/operationCancelled`` when the task is
+  ///   cancelled, or ``PDFError/Code/instanceClosed`` when the document is
+  ///   closed.
   @available(*, deprecated, message: "Pass an Int: renderPages(_:options:concurrency:) takes an Int concurrency. Leave it out for the engine's default of 4.")
   @_disfavoredOverload
   public func renderPages(
@@ -265,6 +383,9 @@ public struct RenderCapability: Sendable {
     try await bridged { try await handle.invalidate(pages: pages, scope: scope) }
   }
 
+  /// The deployment's render policy.
+  ///
+  /// - Throws: ``PDFError/Code/instanceClosed`` when the document is closed.
   public func renderPolicy() async throws(PDFError) -> RenderPolicy {
     try await bridged { try await handle.renderPolicy() }
   }
@@ -343,10 +464,18 @@ public struct RenderCapability: Sendable {
     }
   }
 
+  /// The size a render at `scale` would actually use, after the policy's
+  /// render points and the whole-page budget.
+  ///
+  /// - Parameter scale: Device pixels a point.
+  /// - Throws: ``PDFError/Code/instanceClosed`` when the document is closed.
   public func conformViewport(_ page: PageRef, scale: Double) async throws(PDFError) -> RenderViewport {
     try await bridged { try await handle.conformViewport(page: page, scale: scale) }
   }
 
+  /// What a view needs to paint the pages, such as whether tiles are on.
+  ///
+  /// - Throws: ``PDFError/Code/instanceClosed`` when the document is closed.
   public func paintSettings() async throws(PDFError) -> RenderPaintSettings {
     try await bridged { try await handle.paintSettings() }
   }
@@ -393,6 +522,9 @@ public struct RenderViewDemand: Sendable {
     try await bridged { try await handle.setDemand(page: page, demand: demand, includeAnnotations: engineAnnotations, includeFormFields: engineFormFields) }
   }
 
+  /// The page's tile plan under this view's demand. It has no side effect.
+  ///
+  /// - Throws: ``PDFError/Code/instanceClosed`` when the document is closed.
   public func plan(_ page: PageRef) async throws(PDFError) -> RenderTilePlan {
     try await bridged { try await handle.plan(page: page) }
   }
@@ -403,9 +535,23 @@ public struct RenderViewDemand: Sendable {
     return try RenderedPage(image)
   }
 
+  /// Tells the plane a planned tile is on screen.
+  ///
+  /// - Throws: ``PDFError/Code/instanceClosed`` when the document is closed.
   public func markPainted(_ page: PageRef, key: String) async throws(PDFError) { try await bridged { try await handle.markPainted(page: page, key: key) } }
+  /// Tells the plane a tile left the screen.
+  ///
+  /// - Throws: ``PDFError/Code/instanceClosed`` when the document is closed.
   public func markUnpainted(_ page: PageRef, key: String) async throws(PDFError) { try await bridged { try await handle.markUnpainted(page: page, key: key) } }
+  /// Stops tiling the page for this view: cancels its tile fetches and drops
+  /// its bookkeeping. Rasters already rendered stay cached.
+  ///
+  /// - Throws: ``PDFError/Code/instanceClosed`` when the document is closed.
   public func release(_ page: PageRef) async throws(PDFError) { try await bridged { try await handle.release(page: page) } }
+  /// Drops this view's reference to its surface. The last reference
+  /// releases every page of the view.
+  ///
+  /// - Throws: ``PDFError/Code/instanceClosed`` when the document is closed.
   public func dispose() async throws(PDFError) { try await bridged { try await handle.dispose() } }
 }
 
@@ -456,11 +602,20 @@ extension EventRelay: RenderSnapshotListener where Event == RenderSnapshot? {
 }
 
 extension PDFViewer {
+  /// The page rasters of an open document.
+  ///
+  /// - Throws: ``PDFError/Code/unsupported`` when `ViewerConfig.render` isn't
+  ///   set, ``PDFError/Code/notFound`` when the viewer has no such document,
+  ///   ``PDFError/Code/notReady`` when it hasn't finished opening, or
+  ///   ``PDFError/Code/instanceClosed`` when the viewer is destroyed.
   public func render(for document: DocumentInfo) async throws(PDFError) -> RenderCapability {
     let handle = try await bridged { try await host.render(documentId: document.id) }
     return RenderCapability(handle: handle, viewer: self)
   }
 
+  /// The page rasters of an open document, under its old name.
+  ///
+  /// - Throws: As `render(for:)` does.
   @available(*, deprecated, renamed: "render(for:)")
   public func render(in document: DocumentInfo) async throws(PDFError) -> RenderCapability {
     try await render(for: document)
