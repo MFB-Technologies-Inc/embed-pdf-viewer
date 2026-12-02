@@ -11,6 +11,23 @@ public final class KeychainSigner: SignatureSigner, @unchecked Sendable {
   let keyAlgorithm: SignatureKeyAlgorithm
   let fieldSize: Int
 
+  /// A signer from an identity the app already holds, such as one it
+  /// imported from a PKCS#12 file or found with its own Keychain query.
+  ///
+  /// It copies the identity's private key and certificate with
+  /// `SecIdentityCopyPrivateKey` and `SecIdentityCopyCertificate`. It runs
+  /// no Keychain query of its own and sets no access control: any prompt
+  /// at signing time comes from the access control the item already has.
+  ///
+  /// The chain is what `SecTrust` builds from the certificate with the
+  /// basic X.509 policy, without evaluating it: the certificates it can
+  /// find, leaf first. When it can't build one, the chain is the leaf
+  /// alone. Nothing here checks that the chain is trusted.
+  ///
+  /// - Parameter identity: The signer's identity.
+  /// - Throws: `KeychainSignerError.unreadableIdentity` when the key or the
+  ///   certificate can't be copied, or `KeychainSignerError.unreadableKey`
+  ///   when the key's type or size can't be read.
   public convenience init(identity: SecIdentity) throws {
     var key: SecKey?
     var certificate: SecCertificate?
@@ -32,8 +49,14 @@ public final class KeychainSigner: SignatureSigner, @unchecked Sendable {
     fieldSize = (bits + 7) / 8
   }
 
+  /// The certificates given at init, as DER, leaf first. It reads nothing
+  /// and never throws.
   public func certificateChain() throws -> [Data] { chain }
+  /// `.ecdsa` for an elliptic-curve key, and `.rsaPkcs1` for any other
+  /// key type: this signer never signs with RSA-PSS.
   public func algorithm() -> SignatureKeyAlgorithm { keyAlgorithm }
+  /// Always `.sha256`: the signer hashes with SHA-256 whatever the key's
+  /// size.
   public func digest() -> SignatureDigest { .sha256 }
 
   /// Called on the kernel thread, and returns at once: the signing, and any
@@ -127,7 +150,23 @@ public final class KeychainSigner: SignatureSigner, @unchecked Sendable {
   }
 }
 
+/// Why a ``KeychainSigner`` or ``TrustAnchors`` couldn't be built from what
+/// you gave it.
 public enum KeychainSignerError: Error, Sendable {
+  /// `unreadableIdentity`: `KeychainSigner.init(identity:)` couldn't copy
+  /// the identity's private key or certificate.
+  ///
+  /// `unreadableKey`: the key's type or size can't be read, or
+  /// `KeychainSigner.privateKey(pkcs8PEM:)` got a PEM that isn't base64,
+  /// isn't PKCS#8, or holds no RSA private key Security accepts.
+  ///
+  /// `unreadableCertificate`: `KeychainSigner.certificate(pem:)` got a PEM
+  /// that isn't base64 or isn't a DER certificate.
+  ///
+  /// `badSignature`: the ECDSA signature Security made wasn't the DER the
+  /// signer converts to `r || s`. No public call throws it as it is:
+  /// `KeychainSigner.sign(message:)` reports it as a `ViewerError` with
+  /// `operation-failed`.
   case unreadableIdentity, unreadableKey, unreadableCertificate, badSignature
 }
 
@@ -174,8 +213,14 @@ struct DERReader {
 /// Trust anchors the app supplies, DER. iOS can't list the system's roots,
 /// so anchors are the app's own (its organisation's CA, say).
 public final class TrustAnchors: SignatureTrust, Sendable {
+  /// The anchors, as DER, in the order given.
   public let certificates: [Data]
 
+  /// Anchors from DER certificates, kept as they are: this initializer
+  /// doesn't parse or check them.
+  ///
+  /// - Parameter der: The certificates to trust, such as your
+  ///   organization's root.
   public init(der: [Data]) { certificates = der }
 
   /// Throws `unreadableCertificate` for a PEM that isn't a certificate.
@@ -183,5 +228,7 @@ public final class TrustAnchors: SignatureTrust, Sendable {
     certificates = try pem.map { SecCertificateCopyData(try KeychainSigner.certificate(pem: $0)) as Data }
   }
 
+  /// The anchors validation trusts: ``certificates``, read on the kernel
+  /// thread at each validation. It never throws.
   public func anchors() throws -> [Data] { certificates }
 }
