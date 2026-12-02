@@ -11,7 +11,7 @@ public enum JSONValue: Codable, Sendable, Hashable {
   case bool(Bool)
   /// Any JSON number, integer or not, as a `Double`.
   case number(Double)
-  /// A JSON string.
+  /// The text of a JSON string, with its escapes decoded.
   case string(String)
   /// A JSON array, in its order.
   case array([JSONValue])

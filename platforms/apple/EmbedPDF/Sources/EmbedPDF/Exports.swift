@@ -125,8 +125,10 @@ public typealias DocumentFetchCompletion = EmbedPDFBindings.DocumentFetchComplet
 /// The handle a ``DocumentFetcher`` returns to stop its request.
 ///
 /// The viewer calls `cancel()` when the loading tab closes. It must return
-/// without blocking. Still answer the completion after a cancel, with
-/// `operation-cancelled`, as ``URLSessionDocumentFetcher`` does.
+/// without blocking. The viewer has already failed the request by then.
+/// You can still answer the completion after a cancel, as
+/// ``URLSessionDocumentFetcher`` does, but the first answer wins, so yours
+/// is ignored.
 public typealias DocumentFetchCancellation = EmbedPDFBindings.DocumentFetchCancellation
 /// How `PDFViewer.save(_:mode:)` writes the file.
 ///

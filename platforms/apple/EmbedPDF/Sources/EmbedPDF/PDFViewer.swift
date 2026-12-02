@@ -17,9 +17,11 @@ import Foundation
 /// let search = try await viewer.search(for: document)
 /// ```
 ///
-/// Every method is `async` and safe to call from any task or actor. The
-/// engine runs the work on its own thread and answers in the order it was
-/// asked. Capabilities keep their viewer alive. When you're done, call
+/// Every document call is `async` and safe to call from any task or actor.
+/// The engine starts calls on its own thread in the order you make them,
+/// but a call that waits on document work, such as an open, a save or a
+/// close, can finish after a later call. Capabilities keep their viewer
+/// alive. When you're done, call
 /// ``destroy()``: it closes every document and finishes the viewer's
 /// streams, and every later call throws ``PDFError/Code/instanceClosed``.
 /// Releasing the last reference without `destroy()` stops the engine thread
@@ -97,7 +99,8 @@ public final class PDFViewer: Sendable {
   /// Runs every workspace plugin's setup, in dependency order.
   ///
   /// Call it once, before you open documents. A second call waits on the
-  /// first and returns its result.
+  /// first and returns its result, except after a failed start: then every
+  /// later call throws.
   ///
   /// - Throws: ``PDFError`` when a plugin's setup fails, which leaves the
   ///   viewer unusable, or when the viewer was already destroyed.
@@ -323,7 +326,7 @@ public final class PDFViewer: Sendable {
   /// - Parameters:
   ///   - permission: The permission to ask about.
   ///   - document: The document to ask about, or `nil` for the active one.
-  /// - Returns: `false` when the document isn't open or isn't ready.
+  /// - Returns: `false` when the document isn't open, is locked, or failed.
   /// - Throws: ``PDFError`` when the viewer is destroyed.
   public func allows(_ permission: DocumentPermission, in document: DocumentInfo? = nil) async throws(PDFError) -> Bool {
     try await bridged { try await host.allows(capability: permission.rawValue, documentId: document?.id) }

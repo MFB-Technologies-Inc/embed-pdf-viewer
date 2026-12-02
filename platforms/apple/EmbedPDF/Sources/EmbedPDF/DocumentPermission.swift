@@ -43,12 +43,17 @@ public struct DocumentPermission: RawRepresentable, Hashable, Sendable, Codable,
   /// `saveLayer(_:)`, and attached files, stamp drawings, signed revisions,
   /// exported annotations and extracted pages.
   public static let download = DocumentPermission("doc.download")
-  /// `doc.download.flattened`: a download with annotations and form fields
-  /// flattened into the page content.
+  /// `doc.download.flattened`: a flattened copy of pages, such as a page
+  /// extract with flattening or the PDF copy a print sends, but not the
+  /// file through `save(_:mode:)`. The copy draws in annotations only where
+  /// the scope also grants ``annotateRead``, and form fields only with
+  /// ``formsRead``.
   public static let downloadFlattened = DocumentPermission("doc.download.flattened")
   /// `doc.print`: print pictures of the pages at 150 DPI.
   public static let print = DocumentPermission("doc.print")
-  /// `doc.print.high`: print at full quality, 300 DPI.
+  /// `doc.print.high`: print at full quality, 300 DPI. With ``download`` or
+  /// ``downloadFlattened`` too, and a printer that takes PDF, it prints the
+  /// PDF copy instead of pictures.
   public static let printHigh = DocumentPermission("doc.print.high")
   /// `doc.pages.modify`: change page content, such as flattening, and
   /// redacting with ``redact``.
