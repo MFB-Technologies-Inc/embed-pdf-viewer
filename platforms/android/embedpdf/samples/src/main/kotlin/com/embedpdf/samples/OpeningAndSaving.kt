@@ -33,7 +33,7 @@ suspend fun openBytes(viewer: PdfViewer, bytes: ByteArray): DocumentInfo {
     return document
 }
 
-/** A viewer whose URL opens send a header, then an open from a URL. */
+/** A viewer whose URL opens send a header, then an open from a URL. The caller closes the viewer. */
 suspend fun openFromUrl(token: String): PdfViewer {
     // region open-url
     // The fetcher carries every URL open; `configure` runs on each connection before it connects.
@@ -41,11 +41,16 @@ suspend fun openFromUrl(token: String): PdfViewer {
         ViewerConfigBuilder().render(RenderConfig()),
         HttpDocumentFetcher { connection -> connection.setRequestProperty("Authorization", "Bearer $token") },
     )
-    viewer.start()
-    // An HTTP failure throws, as `not-found` for a 404, and leaves a FAILED tab.
-    val document = viewer.open(URL("https://example.com/report.pdf"))
+    try {
+        viewer.start()
+        // An HTTP failure throws, as `not-found` for a 404, and leaves a FAILED tab.
+        val document = viewer.open(URL("https://example.com/report.pdf"))
+        println(document.pageCount)
+    } catch (e: Throwable) {
+        viewer.close() // nobody else holds it yet
+        throw e
+    }
     // endregion
-    println(document.pageCount)
     return viewer
 }
 
@@ -58,18 +63,26 @@ suspend fun retryFailedOpens(viewer: PdfViewer): List<DocumentInfo> {
     // endregion
 }
 
-/** A viewer that opens the `content:` Uris a document picker or a share intent hands the app. */
-suspend fun openContentUri(context: Context, uri: Uri): DocumentInfo {
+/**
+ * A viewer that opens the `content:` Uris a document picker or a share intent hands the app.
+ * The caller closes the viewer; the document is its active one.
+ */
+suspend fun openContentUri(context: Context, uri: Uri): PdfViewer {
     // region open-content-uri
     // Reads `content:`, `file:` and `android.resource:` Uris; anything else goes to HttpDocumentFetcher.
     val viewer = PdfViewer(
         ViewerConfigBuilder().render(RenderConfig()),
         ContentResolverDocumentFetcher(context.contentResolver),
     )
-    viewer.start()
-    val document = viewer.open(uri, name = "picked.pdf")
+    try {
+        viewer.start()
+        viewer.open(uri, name = "picked.pdf")
+    } catch (e: Throwable) {
+        viewer.close() // nobody else holds it yet
+        throw e
+    }
     // endregion
-    return document
+    return viewer
 }
 
 /** Opens a protected PDF, asking for the password until it unlocks or the user gives up. */

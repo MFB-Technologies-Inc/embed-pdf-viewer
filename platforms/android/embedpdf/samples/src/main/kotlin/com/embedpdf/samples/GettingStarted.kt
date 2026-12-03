@@ -56,7 +56,8 @@ class ReaderViewModel(application: Application) : AndroidViewModel(application) 
 
     fun open(bytes: ByteArray) = viewModelScope.launch { reader.open(bytes, name = "report.pdf") }
 
-    // The scope is already cancelled here; close() destroys the viewer.
+    // close() destroys the viewer. viewModelScope is already cancelled here, so a
+    // scope that outlives the ViewModel has to run it, or the viewer never closes.
     @OptIn(DelicateCoroutinesApi::class)
     override fun onCleared() {
         GlobalScope.launch(Dispatchers.Main) { reader.close() }

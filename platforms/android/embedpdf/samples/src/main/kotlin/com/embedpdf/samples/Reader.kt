@@ -88,7 +88,12 @@ fun CustomReader(model: PdfReaderModel) {
     val pageIndex by session.reader.pageIndex.collectAsState()
     // ThumbnailModel needs the render capability, which takes a suspend call to get.
     val thumbnails by produceState<ThumbnailModel?>(null, session) {
-        value = ThumbnailModel(session.viewer.render(session.document), session.pages)
+        value = try {
+            ThumbnailModel(session.viewer.render(session.document), session.pages)
+        } catch (e: PdfException) {
+            Log.w("Reader", e.detail) // the document closed, say
+            null
+        }
     }
 
     Column(Modifier.fillMaxSize()) {

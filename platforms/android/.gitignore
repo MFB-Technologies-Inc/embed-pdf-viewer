@@ -10,6 +10,7 @@ embedpdf/javascript/build/
 embedpdf/models/build/
 embedpdf/compose/build/
 embedpdf/smoke/build/
+embedpdf/samples/build/
 embedpdf/local.properties
 EmbedPDFDemo/.gradle/
 EmbedPDFDemo/.kotlin/

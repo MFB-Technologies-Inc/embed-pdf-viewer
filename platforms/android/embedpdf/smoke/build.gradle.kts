@@ -1,18 +1,9 @@
-// Two things that are never published.
-//
-// The engine-only smoke test (src/test): `epdf-uniffi` on the JVM, with the
-// assertions of crates/epdf-uniffi/tests/native_surface.rs. It keeps the
-// engine crate's Kotlin surface checked now that the AAR ships the full
+// The engine-only smoke test: `epdf-uniffi` on the JVM, with the assertions of
+// crates/epdf-uniffi/tests/native_surface.rs. It is not published; it keeps
+// the engine crate's Kotlin surface checked now that the AAR ships the full
 // viewer host instead.
-//
-// The documentation samples (src/main, package `com.embedpdf.samples`): the
-// code the API reference shows through `@sample` and the guides copy from
-// their `// region` blocks, compiled against the published modules so a
-// sample that drifts from the API fails the build. They are an Android
-// library so they can compile against the Android modules; nothing runs them.
 plugins {
-    alias(libs.plugins.android.library)
-    alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.kotlin.jvm)
 }
 
 val repoRoot: File = rootDir.resolve("../../..").canonicalFile
@@ -21,39 +12,22 @@ val cargoTarget: File = (
     System.getenv("CARGO_TARGET_DIR")?.takeIf { it.isNotEmpty() }?.let { repoRoot.resolve(it) }
         ?: repoRoot.resolve("target")
     ).resolve("debug")
-val generated: File = layout.buildDirectory.dir("generated/uniffi/kotlin").get().asFile
+val generated = layout.buildDirectory.dir("generated/uniffi/kotlin")
 val runtimeSlice = if (System.getProperty("os.arch") == "aarch64") "linux-arm64" else "linux-x64"
 val runtimeLibDir: File = (
     System.getenv("PDF_RUNTIME_LIB_DIR")?.takeIf { it.isNotEmpty() }?.let(::File)
         ?: repoRoot.resolve("packages/engine/runtime/build/libpdfium")
     ).resolve("$runtimeSlice/lib")
 
-android {
-    namespace = "com.embedpdf.samples"
-    compileSdk = 36
-
-    defaultConfig {
-        minSdk = 24
-    }
-
-    buildFeatures {
-        compose = true
-    }
-
-    compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_17
-        targetCompatibility = JavaVersion.VERSION_17
-    }
-
-    sourceSets {
-        getByName("test").kotlin.srcDir(generated)
-    }
-}
-
 kotlin {
+    jvmToolchain(21)
     compilerOptions {
         jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
     }
+}
+
+java {
+    targetCompatibility = JavaVersion.VERSION_17
 }
 
 val buildLinuxEngine = tasks.register<Exec>("buildLinuxEngine") {
@@ -70,47 +44,30 @@ val buildLinuxEngine = tasks.register<Exec>("buildLinuxEngine") {
 val generateEngineBindings = tasks.register<Exec>("generateEngineBindings") {
     description = "Generates the epdf-uniffi Kotlin bindings."
     dependsOn(buildLinuxEngine)
+    val out = generated.get().asFile
     // Regenerated whenever the library or the generator changes.
     inputs.files(cargoTarget.resolve("libepdf_uniffi.so"), cargoTarget.resolve("uniffi-bindgen"))
-    outputs.dir(generated)
-    doFirst { generated.deleteRecursively() }
+    outputs.dir(out)
+    doFirst { out.deleteRecursively() }
     commandLine(
         cargoTarget.resolve("uniffi-bindgen").path, "generate",
         "--library", cargoTarget.resolve("libepdf_uniffi.so").path,
-        "--language", "kotlin", "--no-format", "--out-dir", generated.path,
+        "--language", "kotlin", "--no-format", "--out-dir", out.path,
     )
 }
 
-// Only the unit-test compiles read the generated engine Kotlin.
-tasks.matching { it.name.startsWith("compile") && it.name.endsWith("UnitTestKotlin") }.configureEach {
-    dependsOn(generateEngineBindings)
+sourceSets.test {
+    kotlin.srcDir(generateEngineBindings.map { generated.get() })
 }
 
 dependencies {
-    // The samples compile against the published modules but never run, so
-    // none of it reaches the tests' runtime classpath, where `:bindings`'
-    // own copy of `uniffi.epdf_uniffi` would shadow the generated one.
-    compileOnly(project(":embedpdf"))
-    compileOnly(project(":models"))
-    compileOnly(project(":compose"))
-    compileOnly(project(":javascript"))
-    compileOnly(platform(libs.compose.bom))
-    // `viewModel()`, `ComponentActivity`, `viewModels` and `lifecycleScope`,
-    // which the guides' app code uses and an app adds itself.
-    compileOnly(libs.androidx.lifecycle.viewmodel.compose)
-    compileOnly(libs.androidx.activity)
-
-    // The Compose compiler runs on every compile of the module and refuses
-    // one without the Compose runtime, the tests' included.
-    testCompileOnly(platform(libs.compose.bom))
-    testCompileOnly(libs.compose.ui)
     testImplementation(libs.jna)
     testImplementation(libs.junit)
     testImplementation(libs.json)
     testImplementation(libs.kotlinx.coroutines.core)
 }
 
-tasks.withType<Test>().configureEach {
+tasks.test {
     systemProperty("jna.library.path", cargoTarget.path)
     systemProperty("embedpdf.fixtures", repoRoot.resolve("pdfium-multiplatform-prototype/fixtures").path)
     environment("LD_LIBRARY_PATH", runtimeLibDir.path)

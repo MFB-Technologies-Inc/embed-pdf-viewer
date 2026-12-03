@@ -9,7 +9,9 @@
 # epdf-viewer-host and uniffi-bindgen for the host (`:bindings:buildLinuxHost`)
 # and generates the Kotlin before Dokka reads it. That build links the host's
 # PDFium runtime slice, which this script fetches when it is missing. Dokka
-# also needs the Android SDK's android-36 platform under ANDROID_HOME.
+# also needs the Android SDK's android-36 platform under ANDROID_HOME. The
+# `@sample` code in :samples compiles first, so a sample that no longer
+# matches the API fails here.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -24,5 +26,5 @@ if [[ ! -d "$runtime_dir/lib" ]]; then
 fi
 
 cd "$ROOT/platforms/android/embedpdf"
-./gradlew :dokkaGenerate "$@"
+./gradlew :samples:compileReleaseKotlin :dokkaGenerate "$@"
 echo "API reference: $ROOT/platforms/android/embedpdf/build/dokka/html/index.html"
