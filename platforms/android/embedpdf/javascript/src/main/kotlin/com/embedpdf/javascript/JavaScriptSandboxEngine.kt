@@ -39,7 +39,7 @@ import java.util.concurrent.atomic.AtomicInteger
  * missing ([isAvailable] is `false`), a viewer built with this factory runs
  * with JavaScript disabled instead, and reports once through
  * [PdfViewer.observeReportedErrors] (`unsupported`, [unavailableReason] as the
- * detail) when its first document opens or [PdfViewer.actions] is first
+ * detail) when its first document opens or [com.embedpdf.actions] is first
  * called, rather than failing every action. The report isn't replayed: a
  * collector subscribed after that first open misses it.
  *
