@@ -1,0 +1,117 @@
+# Building your own reader
+
+Compose a reader from the views ``PDFReaderView`` is built from: the stage, page overlays,
+thumbnails, search, text selection, tools and the document panels.
+
+Each view observes a model from `EmbedPDFModels`, which this module re-exports. You make the
+models from a `PDFViewer` and its capabilities, one set per open document, and give them to the
+views. A view that observes a model runs the model's `task()` for you, so don't run it again: a
+second run of most models' `task()` supersedes the first.
+
+## The stage
+
+``StageReaderView`` scrolls and zooms one document over a `StageReaderModel`. A drag pans, a
+pinch zooms and a double tap zooms. Made with an `InteractionCapability`, the model sends
+touches to the active tool; made with a `LinkCapability` too, a tap activates the link under it,
+and the outcome reaches `onLinkActivation`. A link to a place in the document moves the stage
+there and reports `.revealed`. A web link reports `.uri`, and opening it is up to you.
+
+``StageReaderView/init(model:pageOverlay:onLinkActivation:)`` lays your view over each visible
+page, above the page image. The overlay gets the page's frame, origin at the page's top left,
+and the `StageVisiblePage` it covers. `viewportPoint(_:)` on that page turns a point in the
+overlay into the viewport point `StageCapability.viewportToPage(_:_:)` takes, which answers the
+page point, or `nil` when the location is off the page.
+
+SwiftUI gives an overlay's own gestures priority over the reader's drag, so an overlay's tap or
+drag needs nothing more. An overlay that needs every touch, such as a drawing tool or a UIKit
+recognizer, sets the model's `isPanEnabled` to `false` while it works. Pinch and double tap stay
+active alongside overlay gestures either way. ``StageReaderView/init(model:onLinkActivation:)``
+builds a reader with no overlay.
+
+## Page images
+
+``StageReaderView`` redraws a page when the engine invalidates it, so edits, undo and redo show
+on the visible pages. ``PageImageView`` renders one page straight from a `RenderCapability`,
+with no model. If you host one yourself, pass a new `revision` when its page is invalidated; a
+`RenderRevisions` gives you the number. ``TiledPageImage`` composes a page from a base image and
+detail tiles, over a `TiledPageModel`.
+
+## Thumbnails
+
+``ThumbnailStrip`` shows a scrolling strip of page thumbnails over a `ThumbnailModel`. Make one
+model per page list and give the strip the same `pages`. A cell loads its thumbnail when it
+appears and again when the engine invalidates its page.
+
+The strip doesn't scroll to `current` and doesn't show the model's `error`; both are yours to do
+where you need them. The page list is a snapshot, so after a page edit make a new model from the
+new list.
+
+## Search
+
+``SearchBar`` needs only a `SearchModel`. It reports each hit that becomes active to its
+`onActiveHit` callback, and the model's `revealActiveHit()` scrolls the document's stage to it.
+
+> Note: The bar also reports once when it appears over a search that already exists, and it can
+> report a hit that's already in view. Whatever the callback does has to be safe to repeat. A
+> reveal is.
+
+A bar of your own can reuse the model's rules: `SearchModel.canClear` is when ``SearchBar``
+enables its clear button.
+
+``SearchHighlightOverlay`` draws the hits on one page. Put it in the reader's page overlay, under
+anything that takes touches. Its fills and blend mode come from the search settings'
+`highlight`: yellow `#ffd500` for a hit and orange `#ff9632` for the active one, multiplied with
+the page so the text stays readable. Pass `color:`, `activeColor:` or `blendMode:` to override
+them. The cost is one more engine read each time the search model refreshes, scrolls included.
+
+## Text selection
+
+``TextSelectionOverlay`` selects text on one page by dragging, and draws the selected rects.
+Return it from a reader's page overlay, with one `TextSelectionModel` per document. The model
+observes by itself, so the rects also follow a selection made elsewhere, such as `selectAll()`.
+
+With the default `activation: .drag`, the overlay takes every touch in its frame, so the reader
+under it stops panning with one finger. That fits a selection mode your app switches on.
+`activation: .longPress` leaves a plain drag to the reader: a long press arms the selection, and
+it begins where the finger is when it next moves.
+
+> Important: Under a `.longPress` overlay, the reader's drag waits for the long press to fail, so
+> it reports at the first move or at the lift rather than on touch-down. A tap's drag then reaches
+> the stage after the tap's own effect has started, and cancels it: a double tap's zoom, or the
+> scroll to a link's destination. Set the reader model's `panBeginsOnMovement` to `true` under
+> such an overlay, so a drag opens no stage gesture until it has moved more than 10 points.
+> ``PDFReaderView`` does this for you.
+
+## Tools
+
+``ToolPicker`` shows one toggle per tool you name, over a `ToolModel`. Tapping a tool activates
+it, and tapping the active tool returns to the default one. `ToolModel.isSelected(_:)` and
+`isDisabled(_:)` give a picker of your own the same rules.
+
+A tool's annotation appears when its gesture commits. An ink stroke shows when the finger lifts,
+not while it moves: the reader draws no live preview.
+
+## Panels
+
+``OutlinePanel``, ``AttachmentPanel`` and ``HistoryControls`` show a document's bookmarks, its
+attached files and undo and redo, over `OutlineModel`, `AttachmentModel` and `HistoryModel`. Each
+can observe the same viewer as the others without taking their updates. Their editors,
+confirmations and file operations belong to the model they were given, so giving a view a new
+model drops what was pending.
+
+- ``OutlinePanel`` follows a bookmark through the stage when it's tapped. Pass `onActivation` for
+  outcomes you handle, such as a web address.
+- ``AttachmentPanel`` reads picked files off the main actor and balances security-scoped access
+  to them. Saving starts only after an explicit Save copy, and removing asks first. A file saves
+  through ``AttachmentExportDocument`` as `.data`, with its original name and extension.
+- ``HistoryControls`` clears its "submitting" state as soon as an undo or redo call returns,
+  which is before the engine confirms it.
+
+Your app still owns closing documents, destroying the viewer, and locked documents and their
+passwords.
+
+## Haptics
+
+``HapticFeedback`` adapts the viewer's feedback requests to the platform's haptics. Install it
+with `ViewerConfigBuilder().feedback(FeedbackConfig(provider: HapticFeedback()))`. On macOS it
+needs a haptic trackpad, and it doesn't distinguish impact weights or outcomes.

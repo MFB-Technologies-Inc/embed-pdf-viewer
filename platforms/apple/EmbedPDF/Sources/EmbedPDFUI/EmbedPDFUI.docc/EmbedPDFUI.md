@@ -13,6 +13,8 @@ from `EmbedPDFModels`, which this module re-exports; ``PageImageView`` renders s
 
 ### Reader and components
 
+- <doc:ReaderView>
+- <doc:Components>
 - ``PDFReaderView``
 - ``StageReaderView``
 - ``PageImageView``

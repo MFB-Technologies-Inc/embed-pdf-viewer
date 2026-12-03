@@ -1,0 +1,118 @@
+# The reader in one view
+
+Show a PDF with search, text selection, tools, links and form input in one SwiftUI view.
+
+@Snippet(path: "EmbedPDF/Snippets/ReaderView/ReaderScreen")
+
+## What the reader shows
+
+`PDFReaderModel` starts a viewer, opens one document at a time and builds the models a reader
+shows. ``PDFReaderView`` draws its phase: nothing while it's idle, a progress view while it
+loads, a password prompt for a protected document, the error's detail after a failure, and for a
+ready document a ``StageReaderView``, with a ``SearchBar`` above it when the model has
+`.search`.
+
+The model's `open`, `unlock(password:)` and `close()` never throw. The outcome is its `phase`:
+`.idle`, `.loading`, `.locked`, `.ready` with a `Session`, or `.failed` with the `PDFError`. A
+wrong password leaves the document locked and puts the reason in `unlockError`, which the prompt
+shows under its field. A call made while an earlier open is still loading supersedes it.
+
+## Pick the features
+
+`PDFReaderModel(features:)` picks what the reader offers beyond showing and scrolling pages:
+`.search`, `.selection`, `.tools` and `.links`, which together are `.all`, the default, plus
+`.forms`, which isn't part of `.all`. Each feature installs only the plugins it needs.
+
+The `Session` in a ready phase holds the models for the open document: `reader`, and `search`,
+`selection`, `tools` and `form` when their feature is on, plus the `viewer`, the `document` and
+its `pages`. A session belongs to one document, so read it from `phase` each time rather than
+keeping one.
+
+## Touch
+
+On a ready document, a drag pans, a pinch zooms and a double tap zooms.
+
+- With `.selection`, a long press and then a drag selects text, and a tap clears the selection.
+- With `.links`, a tap on a link activates it, and the outcome reaches `onLinkActivation`. The
+  reader moves to a link inside the document itself; opening a `.uri` is your app's job. `.links`
+  needs no other feature: the reader loads each page's links when the page first comes into
+  view.
+- With `.tools`, while a tool other than the default is active, a drag goes to that tool instead
+  of the pan, and text selection is off until the default tool is back.
+- With `.forms`, a tap on a field's box goes to the field, unless a tool other than the default
+  is active.
+
+> Note: Long-press selection costs the pan two things. With `.selection` a pan begins only once
+> the finger has moved more than 10 points, so the first 10 points of a drag don't scroll; the
+> pan starts from where the drag crossed, so the page doesn't jump. And a still touch or a tap no
+> longer stops a fling. A reader without `.selection` pans from touch-down and stops a fling
+> where the touch lands.
+
+## Search and tools
+
+The view scrolls to each search hit the bar reports active. Each page shows the hits with a
+``SearchHighlightOverlay``, under the text selection and your page overlay, and there's no switch
+to turn it off.
+
+The view places no tool picker, because which tools to offer is your app's choice. Give
+`Session.tools` to a ``ToolPicker`` where your layout wants one.
+
+> Important: ``PDFReaderView`` runs the reader's and the search bar's `task()` and the form
+> layer's `start()`. Don't run them again.
+
+## Add plugins
+
+The features cover search, selection, tools, links and forms. For any other plugin, pass
+`configure:`. It gets the `ViewerConfigBuilder` the model prepared for its features and returns
+the one to start the viewer with, as `PDFReaderModel(configure: { $0.history().outline() })`. The
+model calls it for each viewer it starts. Reach the added capabilities through the session's
+viewer, as `session.viewer.history(for: session.document)`.
+
+> Warning: Turning off a plugin a feature needs, as `{ $0.selection(false) }` does with
+> `.selection` on, makes every open end in `.failed` with that capability's `unsupported` error.
+> Leave the feature out of `features` instead.
+
+## Your own page overlay
+
+``PDFReaderView/init(model:pageOverlay:onLinkActivation:)`` lays your view over each visible page,
+above the text selection and the form layer, in the page's frame with its origin at the page's
+top left. Your overlay's own gestures take a touch before the reader's drag and before text
+selection.
+
+## Form input
+
+`PDFReaderModel(features: [.all, .forms])` gives a reader that takes form input. `.forms`
+installs the form plugin, the signature plugin and the pointer hub, and the ready `Session` gets
+a `FormLayerModel` in `form`. Without `.forms`, `session.form` is `nil`. A `configure` that leaves
+the signature plugin out still opens; a tap on a signature or image box then does nothing.
+
+The view lays a ``FormLayer`` over each page, between the text selection and your page overlay.
+The page image paints the fields. The layer draws only the viewer's highlighting over each widget
+(its tint, edge and placeholder) and a control over its box:
+
+- A tap toggles a checkbox or radio, runs a button's action, opens an editor on a text box, a
+  menu on a dropdown and a popover on a list box.
+- Typed text commits on Return, on Done, or when the editor loses the cursor. In a single-line
+  box, Return ends the edit. Picking a tool mid-edit closes the editor and still commits its
+  text.
+- A tap on a signature or image box makes it the target of the next mark or picture. The target
+  arrives as `SignatureEvent.targetChanged` on the session's signature events.
+- For VoiceOver each box carries the field's label, and a text or choice box its value.
+
+A box takes a tap over at least 44 points each way, centred on it, but never more than halfway
+to its neighbour. Without that, a 13-point checkbox at a phone's fitted zoom never takes a tap.
+The cost is that a touch up to 15.5 points outside a small box lands on the box instead of the
+page under it. While a tool other than the default is active, the layer passes every touch on.
+
+The layer shows no errors. `session.form?.error` holds the latest write that failed, and
+`session.form?.lastRejection` the latest value the form's validation refused.
+
+> Important: Text in an editor that's still open is a draft the document doesn't hold yet. Call
+> `await session.form?.commitDrafts()` before you save or export; it writes every pending draft
+> and returns once the writes land. The reader does the same before its next open or `close()`.
+> Sign through `session.form?.sign(_:with:)` or `finish(_:with:)`, which commit the drafts first,
+> rather than through the signature capability directly.
+
+The layer costs engine reads. Each write reads every loaded page's widgets again, each draft
+written costs a value write and a read of every loaded page, and each stage revision, a scroll
+included, reads the layer mode and settings.
