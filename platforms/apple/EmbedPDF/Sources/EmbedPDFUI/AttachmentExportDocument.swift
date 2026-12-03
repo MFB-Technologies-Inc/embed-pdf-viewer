@@ -9,14 +9,7 @@ import UniformTypeIdentifiers
 /// in a panel of your own, with the content `AttachmentModel.download(_:)`
 /// returns:
 ///
-/// ```swift
-/// .fileExporter(
-///   isPresented: $exporting,
-///   document: content.map { AttachmentExportDocument(data: $0.data) },
-///   contentType: .data,
-///   defaultFilename: content?.name ?? "Attachment"
-/// ) { _ in content = nil }
-/// ```
+/// @Snippet(path: "EmbedPDF/Snippets/Reference/ReaderComponents", slice: "exportAttachment")
 public struct AttachmentExportDocument: FileDocument {
   /// Plain data: the document reads any file as bytes.
   public static let readableContentTypes: [UTType] = [.data]

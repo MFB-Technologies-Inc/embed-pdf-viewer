@@ -149,7 +149,7 @@ public struct SearchCapability: Sendable {
   /// completes, is superseded or is cancelled (cancelling the task cancels
   /// the scan and keeps the hits found so far). An empty `query.text` clears
   /// the session. `from` is where the scan starts; `nil` is the stage's
-  /// current page when a stage is installed.
+  /// current page when a stage is installed. Resolving that stage can throw.
   public func search(_ query: SearchQuery, from page: PageRef? = nil) async throws(PDFError)
     -> SearchResult
   {
@@ -160,7 +160,8 @@ public struct SearchCapability: Sendable {
     }
   }
 
-  /// Re-run the current query from scratch.
+  /// Re-run the current query from scratch. If a scan restarts, the same query,
+  /// permission and stage resolution errors can occur as in ``search(_:from:)``.
   public func refresh() async throws(PDFError) {
     try await bridgedCancellable { token in try await handle.refresh(cancel: token) }
   }
@@ -181,7 +182,8 @@ public struct SearchCapability: Sendable {
   /// - Parameter reveal: How the hit arrives for this call. `nil` uses the
   ///   `reveal` setting.
   /// - Returns: The hit, or `nil` when there are no hits.
-  /// - Throws: ``PDFError/Code/instanceClosed`` when the document is closed.
+  /// - Throws: ``PDFError/Code/instanceClosed`` when the document is closed, or an
+  ///   error resolving the stage for the reveal. The new hit is already active then.
   public func nextHit(reveal: SearchRevealOptions? = nil) async throws(PDFError) -> SearchHit? {
     try await bridged { try await handle.nextHit(reveal: reveal) }
   }
@@ -192,13 +194,15 @@ public struct SearchCapability: Sendable {
   /// - Parameter reveal: How the hit arrives for this call. `nil` uses the
   ///   `reveal` setting.
   /// - Returns: The hit, or `nil` when there are no hits.
-  /// - Throws: ``PDFError/Code/instanceClosed`` when the document is closed.
+  /// - Throws: ``PDFError/Code/instanceClosed`` when the document is closed, or an
+  ///   error resolving the stage for the reveal. The new hit is already active then.
   public func previousHit(reveal: SearchRevealOptions? = nil) async throws(PDFError) -> SearchHit? {
     try await bridged { try await handle.previousHit(reveal: reveal) }
   }
 
   /// Wraps modulo the hit count. An index below zero or past `UInt32.max`
-  /// throws `invalid-input`.
+  /// throws `invalid-input`. The hit becomes active before the reveal. If resolving
+  /// the stage throws, that hit stays active.
   public func goToHit(_ index: Int, reveal: SearchRevealOptions? = nil) async throws(PDFError)
     -> SearchHit?
   {
@@ -215,7 +219,8 @@ public struct SearchCapability: Sendable {
   ///   - reveal: How the hit arrives for this call. `nil` uses the `reveal`
   ///     setting.
   /// - Returns: The hit, or `nil` when there are no hits.
-  /// - Throws: ``PDFError/Code/instanceClosed`` when the document is closed.
+  /// - Throws: ``PDFError/Code/instanceClosed`` when the document is closed, or an
+  ///   error resolving the stage for the reveal. The new hit is already active then.
   @available(*, deprecated, message: "Pass an Int: goToHit(_:reveal:) takes an Int index.")
   @_disfavoredOverload
   public func goToHit(_ index: UInt32, reveal: SearchRevealOptions? = nil) async throws(PDFError)
@@ -229,7 +234,8 @@ public struct SearchCapability: Sendable {
   ///
   /// - Parameter reveal: How the hit arrives for this call. `nil` uses the
   ///   `reveal` setting.
-  /// - Throws: ``PDFError/Code/instanceClosed`` when the document is closed.
+  /// - Throws: ``PDFError/Code/instanceClosed`` when the document is closed, or an
+  ///   error resolving the stage for the reveal.
   public func revealActiveHit(reveal: SearchRevealOptions? = nil) async throws(PDFError) {
     try await bridged { try await handle.revealActiveHit(reveal: reveal) }
   }

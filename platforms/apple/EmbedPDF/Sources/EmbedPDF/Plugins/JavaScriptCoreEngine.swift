@@ -23,7 +23,8 @@ public typealias ScriptEngineFactory = EmbedPDFBindings.ScriptEngineFactory
 ///
 /// `.value(json:)` carries the program's completion value, which was a
 /// string. `.threw(detail:)` means the program threw, or completed with
-/// something that isn't a string. `.timedOut` means it ran past its time
+/// something that isn't a string. During action execution, `.threw` reports
+/// `invalid-output` and disposes the realm. `.timedOut` means it ran past its time
 /// limit, and the engine is unusable afterwards.
 public typealias ScriptEvaluation = EmbedPDFBindings.ScriptEvaluation
 /// What ``ScriptEngineCheck/run(_:source:)`` saw: the `app.alert` messages

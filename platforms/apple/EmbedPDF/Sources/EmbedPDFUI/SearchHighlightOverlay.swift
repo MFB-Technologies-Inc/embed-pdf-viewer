@@ -31,13 +31,7 @@ import SwiftUI
 ///
 /// Return it from a `StageReaderView`'s page overlay:
 ///
-/// ```swift
-/// StageReaderView(model: reader) { page in
-///   if let info = session.pageInfo(for: page) {
-///     SearchHighlightOverlay(model: search, visiblePage: page, info: info)
-///   }
-/// }
-/// ```
+/// @Snippet(path: "EmbedPDF/Snippets/Reference/ReaderComponents", slice: "searchHighlights")
 public struct SearchHighlightOverlay: View {
   let model: SearchModel
   let visiblePage: StageVisiblePage

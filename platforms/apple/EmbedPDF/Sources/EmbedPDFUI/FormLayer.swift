@@ -36,16 +36,7 @@ import SwiftUI
 /// The layer observes a `FormLayerModel`. Return it from a
 /// `StageReaderView`'s page overlay:
 ///
-/// ```swift
-/// StageReaderView(model: reader) { page in
-///   if let info = session.pageInfo(for: page) {
-///     FormLayer(
-///       info: info, model: form, passesTouches: reader.forwardsDrags,
-///       revision: reader.renderRevision(for: page.page), visiblePage: page)
-///   }
-/// }
-/// .task { await form.start() }
-/// ```
+/// @Snippet(path: "EmbedPDF/Snippets/Reference/ReaderComponents", slice: "forms")
 public struct FormLayer: View {
   let info: PageInfo
   let model: FormLayerModel

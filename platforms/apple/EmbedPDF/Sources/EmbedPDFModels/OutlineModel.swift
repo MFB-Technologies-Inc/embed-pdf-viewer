@@ -16,11 +16,9 @@ import Observation
 /// clears ``error`` when it starts, refreshes the snapshot when it ends, and
 /// stores a failure in ``error`` instead of throwing.
 ///
-/// ```swift
-/// let outline = try await viewer.outline(for: document)
-/// let model = OutlineModel(viewer: viewer, outline: outline)
-/// // In a view: .task { await model.task() }
-/// ```
+/// Observe bookmarks in a task you cancel when the view disappears.
+///
+/// @Snippet(path: "EmbedPDF/Snippets/Reference/ModelExamples", slice: "outline")
 @MainActor
 @Observable
 public final class OutlineModel {

@@ -12,15 +12,7 @@ import SwiftUI
 /// The view observes a `TiledPageModel`, one per page, over a render demand
 /// the surface's pages share:
 ///
-/// ```swift
-/// // Call `demand.dispose()` when the surface goes away.
-/// let demand = try await render.viewDemand("reader")
-/// let model = TiledPageModel(render: render, demand: demand, page: info.page)
-///
-/// TiledPageImage(
-///   model: model, unrotatedSize: CGSize(width: info.width, height: info.height),
-///   deviceScale: 2, visibleRect: nil)
-/// ```
+/// @Snippet(path: "EmbedPDF/Snippets/Reference/ReaderComponents", slice: "tiledPage")
 public struct TiledPageImage: View {
   let model: TiledPageModel
   let unrotatedSize: CGSize

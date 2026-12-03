@@ -20,11 +20,9 @@ import UniformTypeIdentifiers
 /// starts, refreshes the snapshot when it ends, and stores a failure in
 /// ``error`` instead of throwing.
 ///
-/// ```swift
-/// let attachments = try await viewer.attachments(for: document)
-/// let model = AttachmentModel(viewer: viewer, attachments: attachments)
-/// // In a view: .task { await model.task() }
-/// ```
+/// Observe attachments in a task you cancel when the view disappears.
+///
+/// @Snippet(path: "EmbedPDF/Snippets/Reference/ModelExamples", slice: "attachments")
 @MainActor
 @Observable
 public final class AttachmentModel {

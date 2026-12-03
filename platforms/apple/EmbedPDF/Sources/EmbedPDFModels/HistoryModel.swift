@@ -15,11 +15,9 @@ import Observation
 /// confirms or refuses it later through the history events, which set
 /// ``notice`` or ``error``.
 ///
-/// ```swift
-/// let history = try await viewer.history(for: document)
-/// let model = HistoryModel(viewer: viewer, history: history)
-/// // In a view: .task { await model.task() }
-/// ```
+/// Observe history in a task you cancel when the view disappears.
+///
+/// @Snippet(path: "EmbedPDF/Snippets/Reference/ModelExamples", slice: "history")
 @MainActor
 @Observable
 public final class HistoryModel {

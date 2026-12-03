@@ -27,7 +27,7 @@ public typealias AttachmentContent = EmbedPDFBindings.AttachmentContent
 /// What ``AttachmentCapability/events`` delivers.
 ///
 /// `.changed(kind:files:origin:)` is a confirmed change of the document's
-/// attachments, whoever made it. `kind` is `added`, `removed`, or `restored`
+/// attachments, whoever made it. `kind` is `created`, `deleted`, or `restored`
 /// when an undo brought a removed file back, and `files` are the files it
 /// touched, as they were for a removal. `.resynced(files:)` means the
 /// attachments were read from the engine, first or again. A page's file is

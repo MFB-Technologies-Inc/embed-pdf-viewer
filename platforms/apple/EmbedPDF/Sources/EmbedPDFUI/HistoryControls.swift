@@ -12,11 +12,9 @@ import SwiftUI
 /// model you give to them: a second `task()` on one model supersedes the
 /// first.
 ///
-/// ```swift
-/// .toolbar {
-///   ToolbarItem { HistoryControls(model: history) }
-/// }
-/// ```
+/// Add the controls to a reader's toolbar.
+///
+/// @Snippet(path: "EmbedPDF/Snippets/Reference/ReaderComponents", slice: "historyControls")
 @MainActor
 public struct HistoryControls: View {
   let model: HistoryModel

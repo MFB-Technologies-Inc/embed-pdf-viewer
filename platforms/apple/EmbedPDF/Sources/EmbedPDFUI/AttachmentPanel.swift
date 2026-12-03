@@ -17,15 +17,9 @@ import SwiftUI
 /// you give to the panel: a second `task()` on one model supersedes the
 /// first. When the panel goes away it cancels its pending import or download.
 ///
-/// ```swift
-/// struct AttachmentsSheet: View {
-///   let model: AttachmentModel
+/// Present the model in a sheet.
 ///
-///   var body: some View {
-///     AttachmentPanel(model: model)
-///   }
-/// }
-/// ```
+/// @Snippet(path: "EmbedPDF/Snippets/Reference/ReaderComponents", slice: "attachmentPanel")
 @MainActor
 public struct AttachmentPanel: View {
   private let model: AttachmentModel

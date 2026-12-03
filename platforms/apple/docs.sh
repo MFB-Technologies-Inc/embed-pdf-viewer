@@ -68,6 +68,21 @@ fi
 
 cd "$PACKAGE_DIR"
 
+python3 -I "$APPLE_DIR/check-quick-start.py"
+# SwiftPM exposes snippets as products. Building one by name type-checks its code
+# without building test targets and their fixtures.
+snippet_products="$(swift package describe --type json | python3 -c '
+import json, sys
+names = [p["name"] for p in json.load(sys.stdin)["products"] if "snippet" in p["type"]]
+if not names:
+    sys.exit("No SwiftPM snippet products found.")
+print("\n".join(sorted(names)))
+')"
+while IFS= read -r product; do
+  echo "==> Compile $product"
+  swift build --product "$product"
+done <<< "$snippet_products"
+
 for target in "${TARGETS[@]}"; do
   echo "==> $target (macOS)"
   swift package --allow-writing-to-directory "$output/macos" \

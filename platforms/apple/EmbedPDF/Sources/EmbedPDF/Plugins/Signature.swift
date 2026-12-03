@@ -82,9 +82,13 @@ public typealias SignatureFieldLock = EmbedPDFBindings.SignatureFieldLock
 /// Which fields a ``SignatureFieldLock`` freezes: `.all`, only those in
 /// `fields` (`.include`), or every field but those (`.exclude`).
 public typealias SignatureFieldLockAction = EmbedPDFBindings.SignatureFieldLockAction
-/// What a signed document lets change after it, from least to most:
-/// `.none`, `.lta` (only document timestamps and validation data),
-/// `.fill` (filling in and signing), and `.annotate` (comments too).
+/// The modification levels a signature declares. `.none` allows no changes.
+/// `.lta` is the no-changes certification level (DocMDP permission 1).
+/// `.fill` (permission 2) allows form filling, signing and new signature fields.
+/// `.annotate` (permission 3) also allows annotations.
+///
+/// When enforcing `.lta`, the engine blocks writes, including signing and timestamping.
+/// During validation it judges later timestamps and validation data as forbidden changes.
 public typealias SignatureModificationLevel = EmbedPDFBindings.SignatureModificationLevel
 /// What the document's signatures mean for what comes after.
 ///
@@ -284,10 +288,11 @@ public typealias SignatureDigest = EmbedPDFBindings.SignatureDigest
 public typealias SignatureRevocationStatus = EmbedPDFBindings.SignatureRevocationStatus
 /// What a signature's own RFC 3161 timestamp is worth: its cryptography,
 /// trust and revocation, the authority's name and certificate, its summary,
-/// and the time it vouches for (`stampedAt`, ISO 8601).
+/// and its claimed time (`stampedAt`, ISO 8601, or `nil`).
 ///
-/// The timestamp proves the signature existed by `stampedAt`, not that it
-/// was made then. Its verdict never changes the signature's `summary`.
+/// A timestamp with a valid summary proves the signature already existed by that time.
+/// With the default validation time, a trusted timestamp can set when the signer's
+/// certificate is checked, affecting the trust and revocation in the signature's `summary`.
 public typealias SignatureTimestampVerdict = EmbedPDFBindings.SignatureTimestampVerdict
 /// Whether the file alone holds everything a reader needs to check a
 /// signature with no network (`enabled`), judged at a time a timestamp
@@ -464,13 +469,13 @@ public struct SignatureCapability: Sendable {
   }
 
   /// Whether signing `field` is allowed: `doc.sign`, or `fields:sign` for
-  /// its group. `false` for a field the form doesn't have.
+  /// its group. Returns `false` for a missing field or one locked by a signature.
   public func canSign(_ field: FormFieldRef) async throws(PDFError) -> Bool {
     try await bridged { try await handle.canSign(field: field) }
   }
 
-  /// Whether drawing a mark into `field` is allowed: `doc.forms.fill`, or
-  /// `fields:fill` for its group.
+  /// Whether you may draw a visible mark into `field`. The same signing permission and
+  /// field-lock checks apply as for ``canSign(_:)``.
   public func canFill(_ field: FormFieldRef) async throws(PDFError) -> Bool {
     try await bridged { try await handle.canFill(field: field) }
   }

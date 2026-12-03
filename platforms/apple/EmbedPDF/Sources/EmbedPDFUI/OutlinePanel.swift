@@ -19,18 +19,9 @@ import SwiftUI
 /// you give to the panel: a second `task()` on one model supersedes the
 /// first.
 ///
-/// ```swift
-/// struct BookmarksSheet: View {
-///   let model: OutlineModel
-///   @Environment(\.openURL) private var openURL
+/// Open web links from a bookmarks sheet.
 ///
-///   var body: some View {
-///     OutlinePanel(model: model) { activation in
-///       if case let .uri(uri) = activation, let url = URL(string: uri) { openURL(url) }
-///     }
-///   }
-/// }
-/// ```
+/// @Snippet(path: "EmbedPDF/Snippets/Reference/ReaderComponents", slice: "outlinePanel")
 @MainActor
 public struct OutlinePanel: View {
   private let model: OutlineModel

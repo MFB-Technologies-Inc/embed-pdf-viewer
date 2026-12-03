@@ -589,8 +589,8 @@ public struct StageCapability: Sendable {
   ///
   /// - Parameters:
   ///   - target: A zoom level, or a zoom spec such as fit width.
-  ///   - around: A viewport point that stays put. `nil` is the `zoomAlign`
-  ///     point.
+  ///   - around: For a zoom level, this viewport point stays fixed. With `nil`, the level
+  ///     updates the zoom intent. A zoom spec ignores `around`.
   ///
   /// - Throws: A ``PDFError`` when `around` is set, the target is a zoom
   ///   level, and the document has no page in paged flow, or
@@ -645,8 +645,8 @@ public struct StageCapability: Sendable {
   /// that, a size with no area, or the same size, keeps the view, and a real
   /// resize keeps the anchored spot and applies fit modes again.
   ///
-  /// - Throws: A ``PDFError`` on a real resize when no page is under the
-  ///   anchored spot, or ``PDFError/Code/instanceClosed`` when the document
+  /// - Throws: A ``PDFError`` on a real resize when the stage can't resolve the
+  ///   anchored spot to a page, or ``PDFError/Code/instanceClosed`` when the document
   ///   is closed.
   public func setViewportSize(_ size: Size) async throws(PDFError) { try await bridged { try await handle.setViewportSize(size: size) } }
   /// Reports the device pixels per viewport point, such as the screen's

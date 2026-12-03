@@ -26,6 +26,7 @@ walks through each line.
 
 ```swift
 import EmbedPDF
+import Foundation
 
 let viewer = try PDFViewer(ViewerConfigBuilder().search(SearchConfig()))
 try await viewer.start()

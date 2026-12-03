@@ -24,11 +24,9 @@ import SwiftUI
 /// The view observes a `StageReaderModel` and runs its `task()`, so an app
 /// doesn't run it again.
 ///
-/// ```swift
-/// StageReaderView(model: session.reader, onLinkActivation: { activation in
-///   if case let .uri(uri) = activation, let url = URL(string: uri) { openURL(url) }
-/// })
-/// ```
+/// Open web links from the stage reader.
+///
+/// @Snippet(path: "EmbedPDF/Snippets/Reference/ReaderComponents", slice: "links")
 public struct StageReaderView<PageOverlay: View>: View {
   let model: StageReaderModel
   let pageOverlay: (StageVisiblePage) -> PageOverlay

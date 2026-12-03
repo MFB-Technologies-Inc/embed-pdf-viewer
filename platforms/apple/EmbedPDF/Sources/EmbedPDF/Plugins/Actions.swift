@@ -356,11 +356,9 @@ public struct ActionsCapability: Sendable {
   /// Changes the rules row by row, for every open document. The next
   /// action is judged by the new rules.
   ///
-  /// ```swift
-  /// // Run the document's scripts on open too, once the user trusts it.
-  /// try await actions.updatePolicy(
-  ///   ActionPolicyPatch(javascript: PartialActionPolicyRow(lifecycle: .allow)))
-  /// ```
+  /// Allow lifecycle scripts after the user trusts the document.
+  ///
+  /// @Snippet(path: "EmbedPDF/Snippets/Reference/ViewerExamples", slice: "actionPolicy")
   ///
   /// - Parameter patch: The rows to change. A row changes only the origins
   ///   it names.
@@ -418,9 +416,9 @@ public struct ActionsCapability: Sendable {
   /// `FirstPage`, `LastPage` or `Print`, as a click from your code. It
   /// follows the same rules as a click.
   ///
-  /// ```swift
-  /// _ = try await actions.executeNamed("NextPage")
-  /// ```
+  /// Move to the next page with a named action.
+  ///
+  /// @Snippet(path: "EmbedPDF/Snippets/Reference/ViewerExamples", slice: "nextPage")
   ///
   /// - Parameters:
   ///   - name: The Named action's name.

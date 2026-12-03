@@ -10,12 +10,9 @@ import Foundation
 /// You reach a plugin's features through its typed capability, such as
 /// `search(for:)` for a ``SearchCapability``.
 ///
-/// ```swift
-/// let viewer = try PDFViewer(ViewerConfigBuilder().render(RenderConfig()).search(SearchConfig()))
-/// try await viewer.start()
-/// let document = try await viewer.open(pdfData)
-/// let search = try await viewer.search(for: document)
-/// ```
+/// Open a document and get its search capability.
+///
+/// @Snippet(path: "EmbedPDF/Snippets/Reference/ViewerExamples", slice: "openDocument")
 ///
 /// Every document call is `async` and safe to call from any task or actor.
 /// The engine starts calls on its own thread in the order you make them,
@@ -438,13 +435,9 @@ public final class PDFViewer: Sendable {
   /// buffers every event until you read it, ends when you cancel the task
   /// that iterates it, and finishes when the viewer is destroyed.
   ///
-  /// ```swift
-  /// for await event in viewer.documentEvents {
-  ///   if case let .locked(documentId, passwordProvided) = event, !passwordProvided {
-  ///     // Ask for a password, then call unlock(_:password:).
-  ///   }
-  /// }
-  /// ```
+  /// Listen for a document that needs a password.
+  ///
+  /// @Snippet(path: "EmbedPDF/Snippets/Reference/ViewerExamples", slice: "lockedDocuments")
   public var documentEvents: AsyncStream<DocumentEvent> {
     registry.stream { host.subscribeDocuments(listener: $0) }
   }

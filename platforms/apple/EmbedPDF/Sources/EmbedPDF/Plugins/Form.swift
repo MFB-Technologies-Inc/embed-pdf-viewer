@@ -386,12 +386,9 @@ public struct FormCapability: Sendable {
   /// `importValues(_:)` or `setValues(_:)` isn't checked against its
   /// field's rules. Use `validateValues()` for that before you submit.
   ///
-  /// ```swift
-  /// let result = try await form.validate()
-  /// if let first = result.missing.first {
-  ///   _ = try await form.focus(first.fieldRef)
-  /// }
-  /// ```
+  /// Focus the first required field that still needs a value.
+  ///
+  /// @Snippet(path: "EmbedPDF/Snippets/Reference/ViewerExamples", slice: "requiredFields")
   ///
   /// - Returns: The required fields in page order, and the empty ones
   ///   among them; see ``FormValidationResult``.
@@ -1077,7 +1074,7 @@ public struct FormCapability: Sendable {
   /// group. The `fillable` setting doesn't change the answer.
   ///
   /// - Parameter ref: The field to ask about.
-  /// - Returns: `false` for a field the form doesn't have.
+  /// - Returns: `false` for a missing field or one locked by a signature.
   /// - Throws: ``PDFError/Code/instanceClosed`` when the document is closed.
   public func canFill(_ ref: FormFieldRef) async throws(PDFError) -> Bool {
     try await bridged { try await handle.canFill(fieldRef: ref) }

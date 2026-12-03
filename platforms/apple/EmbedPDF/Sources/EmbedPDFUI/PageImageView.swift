@@ -12,12 +12,9 @@ import SwiftUI
 /// The view observes no model: it takes the document's `RenderCapability`
 /// and renders the page itself.
 ///
-/// ```swift
-/// @State private var isOnScreen = true
+/// Track the page's visibility as the reader scrolls.
 ///
-/// PageImageView(render: render, page: info.page, scale: 2, isOnScreen: isOnScreen)
-///   .trackingScrollVisibility($isOnScreen)
-/// ```
+/// @Snippet(path: "EmbedPDF/Snippets/Reference/ReaderComponents", slice: "pageImage")
 public struct PageImageView: View {
   let render: RenderCapability
   let page: PageRef

@@ -160,8 +160,8 @@ public struct SelectionCapability: Sendable {
 
   /// Moves the selection's far end to a point, keeping where it began. With
   /// nothing selected, or off text, it does nothing. On a page whose text
-  /// geometry hasn't loaded, it starts the load and the extension lands when
-  /// the geometry arrives.
+  /// geometry hasn't loaded, it starts the load and returns. Call again once
+  /// the geometry is ready to extend the selection.
   ///
   /// - Parameters:
   ///   - point: A point in page space (top-left origin, y down).
@@ -239,8 +239,8 @@ public struct SelectionCapability: Sendable {
   }
 
   /// The selected text, pages joined with a newline. Throws
-  /// `permission-denied` without `doc.text.copy`, and
-  /// `operation-cancelled` when the task is cancelled.
+  /// `permission-denied` without `doc.text.copy`, `conflict` if the content
+  /// changes during the read, and `operation-cancelled` when the task is cancelled.
   public func readText() async throws(PDFError) -> String {
     try await bridgedCancellable { token in try await handle.readText(cancel: token) }
   }

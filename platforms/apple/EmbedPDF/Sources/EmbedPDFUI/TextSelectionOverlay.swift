@@ -20,13 +20,7 @@ import SwiftUI
 /// The overlay observes a `TextSelectionModel`. Over a stage reader that
 /// pans, give it ``Activation/longPress``:
 ///
-/// ```swift
-/// StageReaderView(model: reader) { page in
-///   if let info = session.pageInfo(for: page) {
-///     TextSelectionOverlay(model: selection, visiblePage: page, info: info, activation: .longPress)
-///   }
-/// }
-/// ```
+/// @Snippet(path: "EmbedPDF/Snippets/Reference/ReaderComponents", slice: "textSelection")
 public struct TextSelectionOverlay: View {
   /// What starts a selection drag.
   public enum Activation: Sendable {

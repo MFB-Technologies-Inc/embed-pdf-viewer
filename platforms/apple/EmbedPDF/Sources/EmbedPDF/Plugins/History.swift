@@ -56,12 +56,16 @@ public struct HistoryCapability: Sendable {
   /// applies it, or `.undoFailed` when it refuses. With nothing to undo, it
   /// does nothing.
   ///
-  /// - Throws: ``PDFError/Code/instanceClosed`` when the document is closed.
+  /// - Throws: ``PDFError/Code/instanceClosed`` when the document is closed, or
+  ///   ``PDFError/Code/invalidInput`` if a change group is open and a step needs staging.
+  ///   In either case there's no completion event.
   public func undo() async throws(PDFError) { try await bridged { try await handle.undo() } }
   /// Redoes the last step undone, the way `undo()` undoes one. With nothing
   /// to redo, it does nothing.
   ///
-  /// - Throws: ``PDFError/Code/instanceClosed`` when the document is closed.
+  /// - Throws: ``PDFError/Code/instanceClosed`` when the document is closed, or
+  ///   ``PDFError/Code/invalidInput`` if a change group is open and a step needs staging.
+  ///   In either case there's no completion event.
   public func redo() async throws(PDFError) { try await bridged { try await handle.redo() } }
   /// Forgets every step: nothing can be undone or redone until the next
   /// change.

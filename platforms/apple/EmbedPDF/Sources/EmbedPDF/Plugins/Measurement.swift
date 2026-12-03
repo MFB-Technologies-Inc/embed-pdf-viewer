@@ -313,9 +313,9 @@ public struct MeasurementCapability: Sendable {
   ///   `doc.annotate.modify`; ``PDFError/Code/notFound`` for a page that
   ///   isn't in the document; ``PDFError/Code/operationCancelled`` when the
   ///   task is cancelled; ``PDFError/Code/instanceClosed`` after the document
-  ///   closes; and, when one page is targeted, ``PDFError/Code/invalidInput``
-  ///   for a measure the engine can't write, or the write's own error. With
-  ///   several pages, a page that fails gets a report saying so instead.
+  ///   closes. A single-page target can throw ``PDFError/Code/invalidInput`` for an
+  ///   unwritable measure or the write's own error. `.all` (even in a one-page PDF)
+  ///   and targets spanning several pages report per-page failures as `.scaleFailed`.
   public func setScale(
     _ pages: MeasurementPageTarget, measure: PdfMeasurement,
     options: MeasurementScaleChangeOptions = MeasurementScaleChangeOptions()
@@ -342,8 +342,8 @@ public struct MeasurementCapability: Sendable {
   ///   ``PDFError/Code/notFound`` for a page that isn't in the document;
   ///   ``PDFError/Code/permissionDenied`` without `doc.annotate.modify`;
   ///   ``PDFError/Code/operationCancelled`` when the task is cancelled; and
-  ///   the write's own error when one page was targeted and its write
-  ///   failed.
+  ///   the write's own error for a single-page target. `.all` and targets spanning
+  ///   several pages report per-page failures as `.scaleFailed`.
   public func calibrate(
     _ input: MeasurementCalibrateInput,
     options: MeasurementCalibrateOptions = MeasurementCalibrateOptions()
