@@ -479,7 +479,7 @@ public class StageReaderModel(
      * Scrolls by wheel deltas in dp, signed like [StageCapability.panBy]. Pass
      * [timeMs] from the event's own clock. Returns `false` when the stage
      * leaves the wheel to the view around the reader. The Compose reader
-     * consumes all wheel events over it, including wheels the stage leaves.
+     * consumes each wheel it sends to this model, including wheels the stage leaves.
      */
     public suspend fun wheelScrolled(dx: Float, dy: Float, timeMs: Long): Boolean = onMain {
         dragCalls.enqueue {

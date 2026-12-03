@@ -269,7 +269,7 @@ private suspend fun PointerInputScope.readerWheel(
 ) = awaitPointerEventScope {
     while (true) {
         val event = awaitPointerEvent()
-        if (event.type != PointerEventType.Scroll) continue
+        if (event.type != PointerEventType.Scroll || event.changes.any { it.isConsumed }) continue
         for (change in event.changes) {
             change.consume()
             val dx = -change.scrollDelta.x * horizontalFactor / density

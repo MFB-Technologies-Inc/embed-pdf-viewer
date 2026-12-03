@@ -6,6 +6,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.click
@@ -50,7 +52,7 @@ class StageReaderGestureTest {
      * A reader over [fixture] with a hub, links and selection, and a
      * long-press selection overlay on each page, as `PdfReader` lays it.
      */
-    private fun reader(fixture: String): Reader {
+    private fun reader(fixture: String, overlay: Modifier = Modifier): Reader {
         val o = opened(
             ViewerConfig(render = RenderConfig(), interaction = true, stage = StageConfig(), link = true, selection = true, annotation = ""),
             fixture,
@@ -63,7 +65,7 @@ class StageReaderGestureTest {
         compose.setContent {
             LaunchedEffect(selection) { selection.run() }
             StageReader(model, Modifier.size(390.dp, 844.dp).testTag("reader"), onLinkActivation = { activations += it }) { page ->
-                Box(Modifier.fillMaxSize()) {
+                Box(Modifier.fillMaxSize().then(overlay)) {
                     TextSelectionOverlay(selection, page, o.pages[page.pageIndex.toInt()], Modifier.fillMaxSize(), activation = TextSelectionActivation.LONG_PRESS)
                 }
             }
@@ -107,6 +109,37 @@ class StageReaderGestureTest {
             compose.pumpUntil(message = { "camera ${r.model.camera.value}" }) {
                 r.model.camera.value?.let { it.y != camera.y } == true
             }
+        } finally {
+            r.o.destroy()
+        }
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun aWheelConsumedByThePageOverlayDoesNotMoveTheReader() {
+        var overlayScrolls = 0
+        val overlay = Modifier.pointerInput(Unit) {
+            awaitPointerEventScope {
+                while (true) {
+                    val event = awaitPointerEvent()
+                    if (event.type == PointerEventType.Scroll) {
+                        event.changes.forEach { it.consume() }
+                        overlayScrolls++
+                    }
+                }
+            }
+        }
+        val r = reader("report", overlay)
+        try {
+            val camera = requireNotNull(r.model.camera.value)
+            val at = r.text()
+            compose.onNodeWithTag("reader").performMouseInput {
+                moveTo(at)
+                scroll(3f)
+            }
+            compose.pumpUntil { overlayScrolls == 1 }
+            compose.pumpFor(300)
+            assertEquals(camera, r.model.camera.value)
         } finally {
             r.o.destroy()
         }
