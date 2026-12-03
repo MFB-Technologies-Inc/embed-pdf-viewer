@@ -119,7 +119,7 @@ public final class TiledPageModel {
   /// - Parameter key: A key from ``Tile/id`` currently held by this model.
   ///
   /// Ignores unknown and already acknowledged keys; suppresses capability
-  /// errors and starts background polling. ``TiledPageImage`` calls this after
+  /// errors and starts background polling. `TiledPageImage` calls this after
   /// a short display delay; custom painters should call it after presentation.
   public func tileDisplayed(_ key: String) async {
     guard !painted.contains(key), images[key] != nil else { return }

@@ -255,7 +255,7 @@ public final class FormLayerModel {
     }
   }
 
-  /// ``commitDrafts()``, then ``SignatureCapability/sign(_:with:)``. The
+  /// ``commitDrafts()``, then `SignatureCapability.sign(_:with:)`. The
   /// plugin writes the text typed into its own drafts before it seals, but
   /// this model's drafts are not the plugin's: signing through the
   /// capability alone seals the value the field held before the editor
@@ -272,7 +272,7 @@ public final class FormLayerModel {
     return try await signature.sign(input, with: signer)
   }
 
-  /// ``commitDrafts()``, then ``SignatureCapability/finish(_:with:)``, so
+  /// ``commitDrafts()``, then `SignatureCapability.finish(_:with:)`, so
   /// what is sealed is the text on screen. Nothing is signed when a draft
   /// does not land, as for ``sign(_:with:)``: a draft whose write fails
   /// stays a draft, lands in ``error`` and `finish` throws that error; a

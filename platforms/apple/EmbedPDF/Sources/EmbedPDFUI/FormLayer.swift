@@ -7,7 +7,7 @@ import SwiftUI
 /// each widget, and a control that takes the user's input.
 ///
 /// The page image already paints every field; the layer draws each widget's
-/// ``FormFieldChrome`` over it (its tint, its edge and its placeholder) and
+/// `FormFieldChrome` over it (its tint, its edge and its placeholder) and
 /// lays a control over the box that writes through `model`. A text field
 /// shows an editor once tapped and commits its text on Return, on Done or
 /// when it loses the cursor. The editor tells the form when it gains and
@@ -18,8 +18,8 @@ import SwiftUI
 /// checkbox, a radio, a button and a signature or image box press on a tap;
 /// a dropdown opens a menu of its options and a list box a popover. A
 /// disabled box takes a tap as a press and opens no editor, menu or popover.
-/// Each box takes a tap over at least ``minimumHitSize`` points each way,
-/// short of its neighbours (``hitOutsets(of:minimum:)``).
+/// Each box takes a tap over at least `minimumHitSize` points each way,
+/// short of its neighbours (`hitOutsets(of:minimum:)`).
 ///
 /// While the model's mode is `.show` the layer draws its chrome and takes
 /// no touches; in `.design` it draws nothing, since the annotation layer

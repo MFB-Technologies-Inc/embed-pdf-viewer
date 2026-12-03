@@ -40,7 +40,7 @@ public struct StageReaderView<PageOverlay: View>: View {
 
   /// A reader that lays `pageOverlay` over each visible page, in the page's
   /// frame with its origin at the page's top left.
-  /// ``StageVisiblePage/viewportPoint(_:)`` turns a point in it into a
+  /// `StageVisiblePage.viewportPoint(_:)` turns a point in it into a
   /// viewport point. The overlay's own gestures take priority over the
   /// reader's drag, whether that drag pans or goes to the active tool; set
   /// ``StageReaderModel/isPanEnabled`` to false when the overlay needs

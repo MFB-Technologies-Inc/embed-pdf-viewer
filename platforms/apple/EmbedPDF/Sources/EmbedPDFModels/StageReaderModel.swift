@@ -167,7 +167,7 @@ public final class StageReaderModel {
   /// rather than hundreds of megabytes a page. Sizes in page points.
   ///
   /// While zooming the scale is first rounded up to a width band
-  /// (``PageRenderResolution/bandedScale(_:pageWidth:)``), so a pinch
+  /// (`PageRenderResolution.bandedScale(_:pageWidth:)`), so a pinch
   /// restarts a page's render only when it crosses a band. Otherwise it is
   /// the stage's scale itself, so the page that stays on screen is drawn at
   /// the size it is shown, not resampled from a wider band.

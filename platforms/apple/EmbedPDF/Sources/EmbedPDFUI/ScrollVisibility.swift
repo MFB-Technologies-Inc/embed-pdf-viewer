@@ -8,7 +8,7 @@ extension View {
   /// report built neighboring pages as visible even outside the viewport.
   ///
   /// - Parameter isOnScreen: Destination binding, typically passed to
-  ///   ``PageImageView/init(render:page:scale:isOnScreen:)``. The modifier writes
+  ///   ``PageImageView/init(render:page:scale:isOnScreen:revision:)``. The modifier writes
   ///   it as visibility changes; choose the initial value in the host.
   /// - Returns: A view that reports visibility through the supplied binding.
   public func trackingScrollVisibility(_ isOnScreen: Binding<Bool>) -> some View {
