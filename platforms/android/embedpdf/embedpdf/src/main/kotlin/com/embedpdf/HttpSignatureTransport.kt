@@ -59,6 +59,13 @@ public class HttpSignatureTransport internal constructor(
 ) : SignatureTransport {
     public constructor() : this(sharedExecutor, sharedTimer, { it.openConnection() as HttpURLConnection })
 
+    /**
+     * Sends [request] as one POST, and answers [completion] exactly once. It returns at once: the
+     * exchange runs on a thread of its own, under the limits the class documentation lists.
+     *
+     * @param request the address, `content-type`, headers, body and limits.
+     * @param completion where the reply, a timeout, a reply too large or a failure goes.
+     */
     override fun post(request: SignatureTransportRequest, completion: SignatureTransportCompletion) {
         send(request, completion) { completion.destroy() }
     }
