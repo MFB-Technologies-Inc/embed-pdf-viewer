@@ -19,6 +19,7 @@ public struct UnderlineAnnotationDraft: AnnotationDraft, Hashable {
   public var opacity: Double?
   /// `/Contents`. `.null` is none.
   public var contents: Nullable<String>?
+  /// How the annotation's appearance blends with the page beneath it.
   public var blendMode: AnnotationBlendMode?
   /// The comment as styled text (`/RC`). It sets `contents` to its plain
   /// text, and a draft that gives both needs them to agree. `.null` is a
@@ -27,6 +28,8 @@ public struct UnderlineAnnotationDraft: AnnotationDraft, Hashable {
   /// The fields every annotation shares.
   public var common: AnnotationCommonFields
 
+  /// Mark text with a straight underline. Pass at least one quad in page space, one per run of
+  /// text.
   public init(
     quadPoints: [Quad], color: AnnotationColor? = nil, opacity: Double? = nil,
     contents: Nullable<String>? = nil, blendMode: AnnotationBlendMode? = nil,
@@ -57,10 +60,13 @@ public struct UnderlineAnnotationDraft: AnnotationDraft, Hashable {
 public struct UnderlineAnnotationPatch: AnnotationPatch, Hashable {
   /// Replaces every quad.
   public var quadPoints: [Quad]?
+  /// The color of the stroke that marks the text.
   public var color: AnnotationColor?
+  /// Opacity from 0 (transparent) to 1 (opaque).
   public var opacity: Double?
   /// `.null` removes `/Contents`.
   public var contents: Nullable<String>?
+  /// How the annotation's appearance blends with the page beneath it.
   public var blendMode: AnnotationBlendMode?
   /// The comment as styled text (`/RC`). It sets `contents` to its plain
   /// text, and a patch that gives both needs them to agree. `.null` makes
@@ -69,6 +75,8 @@ public struct UnderlineAnnotationPatch: AnnotationPatch, Hashable {
   /// The fields every annotation shares. A patch leaves `nm` out.
   public var common: AnnotationCommonFields
 
+  /// Change the underline's style, comment, or marked text. If you change `quadPoints`, pass the
+  /// full replacement list in page space.
   public init(
     quadPoints: [Quad]? = nil, color: AnnotationColor? = nil, opacity: Double? = nil,
     contents: Nullable<String>? = nil, blendMode: AnnotationBlendMode? = nil,
@@ -116,6 +124,7 @@ public struct SquigglyAnnotationDraft: AnnotationDraft, Hashable {
   public var opacity: Double?
   /// `/Contents`. `.null` is none.
   public var contents: Nullable<String>?
+  /// How the annotation's appearance blends with the page beneath it.
   public var blendMode: AnnotationBlendMode?
   /// The comment as styled text (`/RC`). It sets `contents` to its plain
   /// text, and a draft that gives both needs them to agree. `.null` is a
@@ -124,6 +133,7 @@ public struct SquigglyAnnotationDraft: AnnotationDraft, Hashable {
   /// The fields every annotation shares.
   public var common: AnnotationCommonFields
 
+  /// Mark text with a wavy underline. Pass at least one quad in page space, one per run of text.
   public init(
     quadPoints: [Quad], color: AnnotationColor? = nil, opacity: Double? = nil,
     contents: Nullable<String>? = nil, blendMode: AnnotationBlendMode? = nil,
@@ -154,10 +164,13 @@ public struct SquigglyAnnotationDraft: AnnotationDraft, Hashable {
 public struct SquigglyAnnotationPatch: AnnotationPatch, Hashable {
   /// Replaces every quad.
   public var quadPoints: [Quad]?
+  /// The color of the stroke that marks the text.
   public var color: AnnotationColor?
+  /// Opacity from 0 (transparent) to 1 (opaque).
   public var opacity: Double?
   /// `.null` removes `/Contents`.
   public var contents: Nullable<String>?
+  /// How the annotation's appearance blends with the page beneath it.
   public var blendMode: AnnotationBlendMode?
   /// The comment as styled text (`/RC`). It sets `contents` to its plain
   /// text, and a patch that gives both needs them to agree. `.null` makes
@@ -166,6 +179,8 @@ public struct SquigglyAnnotationPatch: AnnotationPatch, Hashable {
   /// The fields every annotation shares. A patch leaves `nm` out.
   public var common: AnnotationCommonFields
 
+  /// Change the wavy underline's style, comment, or marked text. If you change `quadPoints`, pass
+  /// the full replacement list in page space.
   public init(
     quadPoints: [Quad]? = nil, color: AnnotationColor? = nil, opacity: Double? = nil,
     contents: Nullable<String>? = nil, blendMode: AnnotationBlendMode? = nil,
@@ -215,6 +230,7 @@ public struct StrikeoutAnnotationDraft: AnnotationDraft, Hashable {
   public var intent: Nullable<AnnotationStrikeoutIntent>?
   /// `/Contents`. `.null` is none.
   public var contents: Nullable<String>?
+  /// How the annotation's appearance blends with the page beneath it.
   public var blendMode: AnnotationBlendMode?
   /// The comment as styled text (`/RC`). It sets `contents` to its plain
   /// text, and a draft that gives both needs them to agree. `.null` is a
@@ -223,6 +239,7 @@ public struct StrikeoutAnnotationDraft: AnnotationDraft, Hashable {
   /// The fields every annotation shares.
   public var common: AnnotationCommonFields
 
+  /// Mark text with a strikeout. Pass at least one quad in page space, one per run of text.
   public init(
     quadPoints: [Quad], color: AnnotationColor? = nil, opacity: Double? = nil,
     intent: Nullable<AnnotationStrikeoutIntent>? = nil, contents: Nullable<String>? = nil,
@@ -255,12 +272,15 @@ public struct StrikeoutAnnotationDraft: AnnotationDraft, Hashable {
 public struct StrikeoutAnnotationPatch: AnnotationPatch, Hashable {
   /// Replaces every quad.
   public var quadPoints: [Quad]?
+  /// The color of the stroke that marks the text.
   public var color: AnnotationColor?
+  /// Opacity from 0 (transparent) to 1 (opaque).
   public var opacity: Double?
   /// `.null` makes it a plain strikeout.
   public var intent: Nullable<AnnotationStrikeoutIntent>?
   /// `.null` removes `/Contents`.
   public var contents: Nullable<String>?
+  /// How the annotation's appearance blends with the page beneath it.
   public var blendMode: AnnotationBlendMode?
   /// The comment as styled text (`/RC`). It sets `contents` to its plain
   /// text, and a patch that gives both needs them to agree. `.null` makes
@@ -269,6 +289,8 @@ public struct StrikeoutAnnotationPatch: AnnotationPatch, Hashable {
   /// The fields every annotation shares. A patch leaves `nm` out.
   public var common: AnnotationCommonFields
 
+  /// Change the strikeout's style, intent, comment, or marked text. If you change `quadPoints`,
+  /// pass the full replacement list in page space.
   public init(
     quadPoints: [Quad]? = nil, color: AnnotationColor? = nil, opacity: Double? = nil,
     intent: Nullable<AnnotationStrikeoutIntent>? = nil, contents: Nullable<String>? = nil,
@@ -374,11 +396,13 @@ public struct RedactionAnnotationDraft: AnnotationDraft, Hashable {
   public var fontFamily: String?
   /// Points, 0 or more; 0 fits the text to the area.
   public var fontSize: Double?
+  /// The color of the text drawn over the area after you apply the redaction.
   public var fontColor: AnnotationColor?
   /// `justify` is refused.
   public var textAlign: AnnotationTextAlignment?
   /// `/Contents`. `.null` is none.
   public var contents: Nullable<String>?
+  /// How the annotation's appearance blends with the page beneath it.
   public var blendMode: AnnotationBlendMode?
   /// The comment as styled text (`/RC`). It sets `contents` to its plain
   /// text, and a draft that gives both needs them to agree. `.null` is a
@@ -387,6 +411,8 @@ public struct RedactionAnnotationDraft: AnnotationDraft, Hashable {
   /// The fields every annotation shares.
   public var common: AnnotationCommonFields
 
+  /// Mark an area to redact later with a page-space `rect`, a nonempty list of text quads, or both.
+  /// If you give only quads, their bounds become the rectangle.
   public init(
     quadPoints: [Quad]? = nil, rect: Rect? = nil, color: AnnotationColor? = nil,
     opacity: Double? = nil, interiorColor: Nullable<AnnotationColor>? = nil,
@@ -431,20 +457,29 @@ public struct RedactionAnnotationDraft: AnnotationDraft, Hashable {
 public struct RedactionAnnotationPatch: AnnotationPatch, Hashable {
   /// Replaces every quad.
   public var quadPoints: [Quad]?
+  /// The replacement bounds in page space.
   public var rect: Rect?
+  /// The outline color of the mark before you apply the redaction.
   public var color: AnnotationColor?
+  /// Opacity of the redaction mark, from 0 (transparent) to 1 (opaque).
   public var opacity: Double?
   /// `.null` removes the fill.
   public var interiorColor: Nullable<AnnotationColor>?
   /// `.null` removes the overlay text.
   public var overlayText: Nullable<String>?
+  /// Whether the overlay text tiles the area when you apply the redaction.
   public var `repeat`: Bool?
+  /// The overlay font. Pass a standard font name such as `helvetica` or a registered font key.
   public var fontFamily: String?
+  /// The overlay text size in points. Use 0 to fit the text to the area.
   public var fontSize: Double?
+  /// The color of the text drawn over the area after you apply the redaction.
   public var fontColor: AnnotationColor?
+  /// The overlay's horizontal alignment. The engine rejects `.justify` with `invalid-input`.
   public var textAlign: AnnotationTextAlignment?
   /// `.null` removes `/Contents`.
   public var contents: Nullable<String>?
+  /// How the annotation's appearance blends with the page beneath it.
   public var blendMode: AnnotationBlendMode?
   /// The comment as styled text (`/RC`). It sets `contents` to its plain
   /// text, and a patch that gives both needs them to agree. `.null` makes
@@ -453,6 +488,8 @@ public struct RedactionAnnotationPatch: AnnotationPatch, Hashable {
   /// The fields every annotation shares. A patch leaves `nm` out.
   public var common: AnnotationCommonFields
 
+  /// Change the marked area or the appearance of an existing redaction. Use an empty `quadPoints`
+  /// list for an area mark and `.null` for `overlayText` to remove the label.
   public init(
     quadPoints: [Quad]? = nil, rect: Rect? = nil, color: AnnotationColor? = nil,
     opacity: Double? = nil, interiorColor: Nullable<AnnotationColor>? = nil,

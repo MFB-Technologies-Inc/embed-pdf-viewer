@@ -26,8 +26,11 @@ public struct FreeTextAnnotationDraft: AnnotationDraft, Hashable {
   public var fontFamily: String?
   /// Points, above 0.
   public var fontSize: Double?
+  /// The body text color. Inline styles can give individual runs their own color.
   public var fontColor: AnnotationColor?
+  /// How the body text aligns horizontally in the box, including justified text.
   public var textAlign: AnnotationTextAlignment?
+  /// Positions the text at the top, center, or bottom of the box.
   public var verticalAlign: AnnotationVerticalAlignment?
   /// `/C`: the border.
   public var color: AnnotationColor?
@@ -37,6 +40,7 @@ public struct FreeTextAnnotationDraft: AnnotationDraft, Hashable {
   public var opacity: Double?
   /// The border width, 0 or more; 0 draws no border.
   public var strokeWidth: Double?
+  /// Use `.solid` for a continuous stroke or `.dashed` to use the dash pattern.
   public var borderStyle: AnnotationBorderStyle?
   /// The dash lengths, each 0 or more, at least one. `.null` is none.
   public var dashArray: Nullable<[Double]>?
@@ -50,6 +54,7 @@ public struct FreeTextAnnotationDraft: AnnotationDraft, Hashable {
   public var calloutLine: Nullable<AnnotationCalloutLine>?
   /// The ending at the called-out end of `calloutLine`. `.null` is none.
   public var lineEnding: Nullable<AnnotationLineEnding>?
+  /// How the annotation's appearance blends with the page beneath it.
   public var blendMode: AnnotationBlendMode?
   /// The text as styled runs. It sets `contents` to its plain text, and a
   /// draft that gives both needs them to agree. Left out, the engine makes
@@ -59,6 +64,8 @@ public struct FreeTextAnnotationDraft: AnnotationDraft, Hashable {
   /// The fields every annotation shares.
   public var common: AnnotationCommonFields
 
+  /// Start a text box at `box` in page space, before rotation. If you supply both `contents` and
+  /// `richText`, their plain text must match.
   public init(
     box: Rect, contents: Nullable<String>? = nil, fontFamily: String? = nil,
     fontSize: Double? = nil, fontColor: AnnotationColor? = nil,
@@ -116,16 +123,25 @@ public struct FreeTextAnnotationPatch: AnnotationPatch, Hashable {
   public var box: Rect?
   /// Replaces the text, plain. `.null` removes it.
   public var contents: Nullable<String>?
+  /// The body font. Pass a standard font name such as `helvetica` or a registered font key.
   public var fontFamily: String?
+  /// The body text size in points. Use a value above 0.
   public var fontSize: Double?
+  /// The body text color. Inline styles can give individual runs their own color.
   public var fontColor: AnnotationColor?
+  /// How the body text aligns horizontally in the box, including justified text.
   public var textAlign: AnnotationTextAlignment?
+  /// Positions the text at the top, center, or bottom of the box.
   public var verticalAlign: AnnotationVerticalAlignment?
+  /// The color of the box border and any callout line.
   public var color: AnnotationColor?
   /// `.null` removes the fill.
   public var interiorColor: Nullable<AnnotationColor>?
+  /// Opacity from 0 (transparent) to 1 (opaque).
   public var opacity: Double?
+  /// Border width in points. Use 0 to draw no border.
   public var strokeWidth: Double?
+  /// Use `.solid` for a continuous stroke or `.dashed` to use the dash pattern.
   public var borderStyle: AnnotationBorderStyle?
   /// `.null` removes the pattern.
   public var dashArray: Nullable<[Double]>?
@@ -139,6 +155,7 @@ public struct FreeTextAnnotationPatch: AnnotationPatch, Hashable {
   public var calloutLine: Nullable<AnnotationCalloutLine>?
   /// `.null` removes the ending.
   public var lineEnding: Nullable<AnnotationLineEnding>?
+  /// How the annotation's appearance blends with the page beneath it.
   public var blendMode: AnnotationBlendMode?
   /// Replaces the text with styled runs. It sets `contents` to its plain
   /// text, and a patch that gives both needs them to agree. A `body` it
@@ -147,6 +164,8 @@ public struct FreeTextAnnotationPatch: AnnotationPatch, Hashable {
   /// The fields every annotation shares. A patch leaves `nm` out.
   public var common: AnnotationCommonFields
 
+  /// Change the text box geometry, text, or appearance. Leave a field `nil` to keep its value. If
+  /// you supply both `contents` and `richText`, their plain text must match.
   public init(
     box: Rect? = nil, contents: Nullable<String>? = nil, fontFamily: String? = nil,
     fontSize: Double? = nil, fontColor: AnnotationColor? = nil,
@@ -319,6 +338,7 @@ public struct CaretAnnotationDraft: AnnotationDraft, Hashable {
   public var intent: Nullable<AnnotationCaretIntent>?
   /// `/Contents`: the text to insert. `.null` is none.
   public var contents: Nullable<String>?
+  /// How the annotation's appearance blends with the page beneath it.
   public var blendMode: AnnotationBlendMode?
   /// The comment as styled text (`/RC`). It sets `contents` to its plain
   /// text, and a draft that gives both needs them to agree. `.null` is a
@@ -327,6 +347,8 @@ public struct CaretAnnotationDraft: AnnotationDraft, Hashable {
   /// The fields every annotation shares.
   public var common: AnnotationCommonFields
 
+  /// Place a caret within `box` in page space, before rotation. Use `intent` to mark replacement
+  /// text.
   public init(
     box: Rect, color: AnnotationColor? = nil, opacity: Double? = nil,
     rotation: Nullable<Double>? = nil, intent: Nullable<AnnotationCaretIntent>? = nil,
@@ -360,7 +382,9 @@ public struct CaretAnnotationDraft: AnnotationDraft, Hashable {
 public struct CaretAnnotationPatch: AnnotationPatch, Hashable {
   /// Moves or resizes the caret.
   public var box: Rect?
+  /// The color of the caret mark.
   public var color: AnnotationColor?
+  /// Opacity from 0 (transparent) to 1 (opaque).
   public var opacity: Double?
   /// `.null` removes the rotation.
   public var rotation: Nullable<Double>?
@@ -368,6 +392,7 @@ public struct CaretAnnotationPatch: AnnotationPatch, Hashable {
   public var intent: Nullable<AnnotationCaretIntent>?
   /// `.null` removes `/Contents`.
   public var contents: Nullable<String>?
+  /// How the annotation's appearance blends with the page beneath it.
   public var blendMode: AnnotationBlendMode?
   /// The comment as styled text (`/RC`). It sets `contents` to its plain
   /// text, and a patch that gives both needs them to agree. `.null` makes
@@ -376,6 +401,7 @@ public struct CaretAnnotationPatch: AnnotationPatch, Hashable {
   /// The fields every annotation shares. A patch leaves `nm` out.
   public var common: AnnotationCommonFields
 
+  /// Move a caret or change its appearance or comment. Leave a field `nil` to keep its value.
   public init(
     box: Rect? = nil, color: AnnotationColor? = nil, opacity: Double? = nil,
     rotation: Nullable<Double>? = nil, intent: Nullable<AnnotationCaretIntent>? = nil,
@@ -461,12 +487,14 @@ extension CaretFields {
 public struct LinkAnnotationDraft: AnnotationDraft, Hashable {
   /// `/Rect`, page space: the area that activates.
   public var rect: Rect
+  /// The URL to open or the page action or destination to follow when you activate the link.
   public var target: AnnotationLinkTarget
   /// `/Contents`. `.null` is none.
   public var contents: Nullable<String>?
   /// The fields every annotation shares.
   public var common: AnnotationCommonFields
 
+  /// Make `rect` in page space activate a URL or a page target.
   public init(
     rect: Rect, target: AnnotationLinkTarget, contents: Nullable<String>? = nil,
     common: AnnotationCommonFields = AnnotationCommonFields()
@@ -495,6 +523,8 @@ public struct LinkAnnotationPatch: AnnotationPatch, Hashable {
   /// The fields every annotation shares. A patch leaves `nm` out.
   public var common: AnnotationCommonFields
 
+  /// Move the active area or change where it goes. Use `.null` for `target` to remove the
+  /// destination.
   public init(
     rect: Rect? = nil, target: Nullable<AnnotationLinkTarget>? = nil,
     contents: Nullable<String>? = nil,
@@ -578,6 +608,8 @@ public struct StampAnnotationPatch: AnnotationPatch, Hashable {
   /// The fields every annotation shares. A patch leaves `nm` out.
   public var common: AnnotationCommonFields
 
+  /// Change an existing stamp's box, appearance settings, or comment. Leave a field `nil` to keep
+  /// its value and use `.null` for `fit` to remove the recorded image fit.
   public init(
     box: Rect? = nil, opacity: Double? = nil, rotation: Nullable<Double>? = nil,
     name: Nullable<String>? = nil, fit: Nullable<AnnotationStampFit>? = nil,
@@ -631,6 +663,7 @@ public struct StampAnnotationPatch: AnnotationPatch, Hashable {
 public struct FileAttachmentAnnotationPatch: AnnotationPatch, Hashable {
   /// Moves or resizes the icon.
   public var rect: Rect?
+  /// The symbol drawn on the page for the existing attachment.
   public var icon: AnnotationFileAttachmentIcon?
   /// `/C`.
   public var color: AnnotationColor?
@@ -638,6 +671,7 @@ public struct FileAttachmentAnnotationPatch: AnnotationPatch, Hashable {
   public var opacity: Double?
   /// `.null` removes `/Contents`.
   public var contents: Nullable<String>?
+  /// How the annotation's appearance blends with the page beneath it.
   public var blendMode: AnnotationBlendMode?
   /// The comment as styled text (`/RC`). It sets `contents` to its plain
   /// text, and a patch that gives both needs them to agree. `.null` makes
@@ -646,6 +680,8 @@ public struct FileAttachmentAnnotationPatch: AnnotationPatch, Hashable {
   /// The fields every annotation shares. A patch leaves `nm` out.
   public var common: AnnotationCommonFields
 
+  /// Move or restyle the icon of an existing attachment. Use the attachment capability to change
+  /// the file itself.
   public init(
     rect: Rect? = nil, icon: AnnotationFileAttachmentIcon? = nil, color: AnnotationColor? = nil,
     opacity: Double? = nil, contents: Nullable<String>? = nil, blendMode: AnnotationBlendMode? = nil,

@@ -1,18 +1,40 @@
 public import EmbedPDFBindings
 
+/// The viewer's startup locale, fallback for missing keys, and immediately available locale packs.
+/// A `nil` startup locale uses `fallbackLocale`.
 public typealias I18nSettings = EmbedPDFBindings.I18nSettings
+/// Changes to the viewer's locale settings. Leave a field `nil` to keep its value. `clearLocale`
+/// clears the startup locale and takes precedence over `locale`.
 public typealias I18nSettingsPatch = EmbedPDFBindings.I18nSettingsPatch
 import Foundation
 
+/// Locale packs and defaults you pass to `ViewerConfig.i18n`. The startup locale defaults to
+/// `fallbackLocale`, which defaults to `en`. A `loader` fetches packs listed in `lazyLocales` on
+/// demand.
 public typealias I18nConfig = EmbedPDFBindings.I18nConfig
+/// A language's code, display name, optional direction, and translations. Use flat keys like
+/// `zoom.in` and plural suffixes like `.one` and `.other`. Direction defaults to left to right.
 public typealias LocalePack = EmbedPDFBindings.LocalePack
+/// A locale option for your language picker. `loaded` is `true` when all its strings are available.
+/// A locale with only a lazy loader displays its code until the pack arrives.
 public typealias LocaleInfo = EmbedPDFBindings.LocaleInfo
+/// The reading order of a locale's text, left to right or right to left.
 public typealias TextDirection = EmbedPDFBindings.TextDirection
+/// A string or number you pass to fill a translation's placeholder. A number named `count` also
+/// selects the plural form.
 public typealias I18nParam = EmbedPDFBindings.I18nParam
+/// Reports a switch to a new locale or a failed load that leaves the active locale in place.
 public typealias I18nEvent = EmbedPDFBindings.I18nEvent
+/// The active locale code after a switch and the code previously active.
 public typealias LocaleChangedEvent = EmbedPDFBindings.LocaleChangedEvent
+/// The locale code that failed to load and the error, including the code supplied by the loader.
 public typealias LocaleLoadFailure = EmbedPDFBindings.LocaleLoadFailure
+/// Fetches a locale pack on demand. The viewer calls `load` on its kernel thread. Return promptly,
+/// and finish the load from any thread.
 public typealias LocaleLoader = EmbedPDFBindings.LocaleLoader
+/// Reports the result of a lazy load. Only the first answer takes effect. Dropping the completion
+/// unanswered fails the switch with `operation-failed`. A pack with conflicting flat keys fails
+/// with `invalid-input`.
 public typealias LocaleLoadCompletion = EmbedPDFBindings.LocaleLoadCompletion
 
 extension LocalePack {
@@ -57,14 +79,17 @@ public struct I18nCapability: Sendable {
     try await bridged { try await handle.t(key: key, params: params, fallback: fallback) }
   }
 
+  /// Returns whether the active or fallback locale has a translation for `key`.
   public func hasKey(_ key: String) async throws(PDFError) -> Bool {
     try await bridged { try await handle.hasKey(key: key) }
   }
 
+  /// Returns the active locale's code, such as `en`.
   public func locale() async throws(PDFError) -> String {
     try await bridged { try await handle.locale() }
   }
 
+  /// Returns the active locale's reading direction. A locale with no direction reads left to right.
   public func direction() async throws(PDFError) -> TextDirection {
     try await bridged { try await handle.direction() }
   }
@@ -74,6 +99,7 @@ public struct I18nCapability: Sendable {
     try await bridged { try await handle.locales() }
   }
 
+  /// Returns the code the viewer is fetching, or `nil` when no locale is loading.
   public func loadingLocale() async throws(PDFError) -> String? {
     try await bridged { try await handle.loadingLocale() }
   }
@@ -111,6 +137,8 @@ extension EventRelay: I18nEventListener where Event == I18nEvent {
 }
 
 extension PDFViewer {
+  /// Get the viewer's translation capability, even before opening a document. Throws `unsupported`
+  /// if you created the viewer without the i18n plugin.
   public func i18n() async throws(PDFError) -> I18nCapability {
     let handle = try await bridged { try await host.i18n() }
     return I18nCapability(handle: handle, viewer: self)
@@ -131,11 +159,15 @@ public final class BundleLocaleLoader: LocaleLoader, @unchecked Sendable {
   let bundle: Bundle
   let subdirectory: String?
 
+  /// Look up locale resources in `bundle`, defaulting to the main bundle. Pass a relative
+  /// `subdirectory` if the files are grouped in a folder.
   public init(bundle: Bundle = .main, subdirectory: String? = nil) {
     self.bundle = bundle
     self.subdirectory = subdirectory
   }
 
+  /// Read and decode `<code>.json` as UTF-8 off the kernel thread. The completion receives the pack
+  /// or the failure to find, read, or decode it.
   public func load(code: String, completion: LocaleLoadCompletion) {
     let (bundle, subdirectory) = (bundle, subdirectory)
     DispatchQueue.global(qos: .userInitiated).async {

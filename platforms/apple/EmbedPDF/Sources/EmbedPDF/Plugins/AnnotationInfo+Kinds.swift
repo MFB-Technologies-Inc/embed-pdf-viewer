@@ -48,6 +48,7 @@ extension AnnotationInfo {
     public let color: AnnotationColor?
     /// `/CA`, 0 to 1.
     public let opacity: Double
+    /// Width of the stroke in points.
     public let strokeWidth: Double
     /// `solid`, `dashed`, `beveled` or `inset`.
     public let borderStyle: BorderStyle
@@ -57,6 +58,7 @@ extension AnnotationInfo {
     public let interiorColor: AnnotationColor?
     /// The shape's box, page space, before rotation.
     public let box: Rect
+    /// Clockwise rotation in degrees, or `nil` when the annotation is upright.
     public let rotation: Double?
     /// `/BE`: the cloudy border's intensity, or `nil` for a plain border.
     public let cloudyIntensity: Double?
@@ -71,22 +73,31 @@ extension AnnotationInfo {
     public let color: AnnotationColor?
     /// `/CA`, 0 to 1.
     public let opacity: Double
+    /// Width of the stroke in points.
     public let strokeWidth: Double
     /// `solid`, `dashed`, `beveled` or `inset`.
     public let borderStyle: BorderStyle
+    /// Dash lengths in points, or `nil` if the border is solid or has no pattern.
     public let dashArray: [Double]?
     /// `/IC`: what fills a closed line ending.
     public let interiorColor: AnnotationColor?
     /// `/L`, page space.
     public let start: Point
+    /// The second endpoint in page space, before applying `rotation`.
     public let end: Point
+    /// The mark drawn at each end, in start-to-end order.
     public let lineEndings: AnnotationLineEndings
+    /// Clockwise rotation in degrees, or `nil` when the annotation is upright.
     public let rotation: Double?
     /// `/IT`: `line-arrow`, `line-dimension`, or `nil` for a plain line.
     public let intent: AnnotationIntent?
     /// `/Cap`, `false` when the file has none.
     public let captionEnabled: Bool
+    /// Where the caption sits relative to the line. Defaults to `.inline` when the file gives no
+    /// position.
     public let captionPosition: AnnotationCaptionPosition
+    /// The caption's shift from the line midpoint, in points along and across the line, or `nil` if
+    /// the file omits it.
     public let captionOffset: AnnotationCaptionOffset?
     /// `/LL`, `/LLE` and `/LLO`; the engine reads a missing `/LLE` or `/LLO`
     /// as 0.
@@ -106,20 +117,25 @@ extension AnnotationInfo {
     public let color: AnnotationColor?
     /// `/CA`, 0 to 1.
     public let opacity: Double
+    /// Width of the stroke in points.
     public let strokeWidth: Double
     /// `solid`, `dashed`, `beveled` or `inset`.
     public let borderStyle: BorderStyle
+    /// Dash lengths in points, or `nil` if the border is solid or has no pattern.
     public let dashArray: [Double]?
     /// `/IC`, the fill, or `nil` for none.
     public let interiorColor: AnnotationColor?
     /// `/Vertices`, page space.
     public let vertices: [Point]
+    /// Clockwise rotation in degrees, or `nil` when the annotation is upright.
     public let rotation: Double?
     /// `/IT`: `polygon-cloud`, `polygon-dimension`, or `nil` for a plain
     /// polygon.
     public let intent: AnnotationIntent?
     /// `/BE`: the cloudy border's intensity, or `nil` for a plain border.
     public let cloudyIntensity: Double?
+    /// Whether the measurement caption shows, or `nil` when the annotation records no caption
+    /// setting or position.
     public let captionEnabled: Bool?
     /// The caption's centre, page space, or `nil` when the engine places it.
     public let captionCenter: Point?
@@ -138,18 +154,24 @@ extension AnnotationInfo {
     public let color: AnnotationColor?
     /// `/CA`, 0 to 1.
     public let opacity: Double
+    /// Width of the stroke in points.
     public let strokeWidth: Double
     /// `solid`, `dashed`, `beveled` or `inset`.
     public let borderStyle: BorderStyle
+    /// Dash lengths in points, or `nil` if the border is solid or has no pattern.
     public let dashArray: [Double]?
     /// `/IC`: what fills a closed line ending.
     public let interiorColor: AnnotationColor?
     /// `/Vertices`, page space.
     public let vertices: [Point]
+    /// The marks drawn at the first and last vertices.
     public let lineEndings: AnnotationLineEndings
+    /// Clockwise rotation in degrees, or `nil` when the annotation is upright.
     public let rotation: Double?
     /// `/IT`: `polyline-dimension`, or `nil` for a plain polyline.
     public let intent: AnnotationIntent?
+    /// Whether the measurement caption shows, or `nil` when the annotation records no caption
+    /// setting or position.
     public let captionEnabled: Bool?
     /// The caption's centre, page space, or `nil` when the engine places it.
     public let captionCenter: Point?
@@ -169,10 +191,17 @@ extension AnnotationInfo {
     public let box: Rect
     /// `free-text`, `free-text-callout` or `free-text-typewriter`.
     public let intent: AnnotationIntent
+    /// The body font, reported as a standard name, a registered font key, or its family name.
     public let fontFamily: String
+    /// The body text size in points. Defaults to 12 when the file has no positive size.
     public let fontSize: Double
+    /// The color of the body text. Individual styled runs can have their own colors.
     public let fontColor: AnnotationColor
+    /// The rich text body's horizontal alignment, including `.justify`, or the file's `/Q`
+    /// alignment for plain text.
     public let textAlign: AnnotationTextAlignment
+    /// The text's vertical position in the box. Defaults to `.top` when the file gives no
+    /// alignment.
     public let verticalAlign: AnnotationVerticalAlignment
     /// The border.
     public let color: AnnotationColor
@@ -180,13 +209,19 @@ extension AnnotationInfo {
     public let interiorColor: AnnotationColor?
     /// `/CA`, 0 to 1.
     public let opacity: Double
+    /// Width of the box border in points.
     public let strokeWidth: Double
     /// `solid`, `dashed`, `beveled` or `inset`.
     public let borderStyle: BorderStyle
+    /// Dash lengths in points, or `nil` if the border is solid or has no pattern.
     public let dashArray: [Double]?
+    /// Intensity of the cloudy border effect, or `nil` for a plain border.
     public let cloudyIntensity: Double?
+    /// Clockwise rotation in degrees, or `nil` when the annotation is upright.
     public let rotation: Double?
+    /// The callout leader in page space, or `nil` when the file has no supported leader geometry.
     public let calloutLine: AnnotationCalloutLine?
+    /// The mark at the called-out end of the leader, or `nil` when there's no leader or end mark.
     public let lineEnding: AnnotationLineEnding?
     /// The text as styled runs; its plain text is `AnnotationInfo.contents`.
     /// The engine reports one for every free text it reads, one unstyled run
@@ -202,6 +237,7 @@ extension AnnotationInfo {
     public let opacity: Double
     /// The caret's box, page space, before rotation.
     public let box: Rect
+    /// Clockwise rotation in degrees, or `nil` when the annotation is upright.
     public let rotation: Double?
     /// `/IT`: `replace`, or `nil` for an insertion.
     public let intent: AnnotationIntent?
@@ -215,11 +251,13 @@ extension AnnotationInfo {
   public struct Stamp: Sendable, Hashable {
     /// `/Name`, verbatim: a standard label (`Approved`) or a custom one.
     public let name: String?
+    /// How the image fills the box. Returns `nil` when the file has no recognized fit.
     public let fit: AnnotationStampFit?
     /// `/CA`, 0 to 1.
     public let opacity: Double
     /// The stamp's box, page space, before rotation.
     public let box: Rect
+    /// Clockwise rotation in degrees, or `nil` when the annotation is upright.
     public let rotation: Double?
     /// The comment as styled text, or `nil` when it is plain. Its plain
     /// text is `AnnotationInfo.contents`.
@@ -236,6 +274,7 @@ extension AnnotationInfo {
 
   /// A file attachment's members.
   public struct FileAttachment: Sendable, Hashable {
+    /// The symbol drawn on the page. Defaults to `.pushPin` if the file has no recognized icon.
     public let icon: AnnotationFileAttachmentIcon
     /// `/C`.
     public let color: AnnotationColor
@@ -253,6 +292,7 @@ extension AnnotationInfo {
   public struct AttachedFile: Sendable, Hashable {
     /// `/UF`, empty when the file names none.
     public let name: String
+    /// The MIME type from the embedded file stream, or `nil` when the stream gives none.
     public let mimeType: String?
     public let description: String?
     /// The decoded length in bytes.
@@ -280,12 +320,17 @@ extension AnnotationInfo {
     public let opacity: Double
     /// `/IC`: the fill once applied, or `nil` for none.
     public let interiorColor: AnnotationColor?
+    /// The label drawn over the area when you apply the redaction, or `nil` for no label.
     public let overlayText: String?
+    /// Whether the overlay text tiles the redacted area.
     public let `repeat`: Bool
+    /// The font used for the overlay text, separate from any styled comment.
     public let fontFamily: String
     /// Points; 0 fits the overlay text to the area.
     public let fontSize: Double
+    /// The color of the text drawn over the redacted area.
     public let fontColor: AnnotationColor
+    /// The overlay text's horizontal alignment within the redacted area.
     public let textAlign: AnnotationTextAlignment
     /// The comment as styled text, or `nil` when it is plain. Its plain
     /// text is `AnnotationInfo.contents`.

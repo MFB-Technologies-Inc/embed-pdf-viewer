@@ -21,6 +21,7 @@ public struct SquareAnnotationDraft: AnnotationDraft, Hashable {
   public var opacity: Double?
   /// The line width, 0 or more.
   public var strokeWidth: Double?
+  /// Use `.solid` for a continuous stroke or `.dashed` to use the dash pattern.
   public var borderStyle: AnnotationBorderStyle?
   /// The dash lengths, each 0 or more, at least one. `.null` is none.
   public var dashArray: Nullable<[Double]>?
@@ -32,6 +33,7 @@ public struct SquareAnnotationDraft: AnnotationDraft, Hashable {
   public var cloudyIntensity: Nullable<Double>?
   /// `/Contents`. `.null` is none.
   public var contents: Nullable<String>?
+  /// How the annotation's appearance blends with the page beneath it.
   public var blendMode: AnnotationBlendMode?
   /// The comment as styled text (`/RC`). It sets `contents` to its plain
   /// text, and a draft that gives both needs them to agree. `.null` is a
@@ -40,6 +42,8 @@ public struct SquareAnnotationDraft: AnnotationDraft, Hashable {
   /// The fields every annotation shares.
   public var common: AnnotationCommonFields
 
+  /// Draw a rectangle inside `box` in page space, before rotation. The box sets its width and
+  /// height.
   public init(
     box: Rect, color: Nullable<AnnotationColor>? = nil, opacity: Double? = nil,
     strokeWidth: Double? = nil, borderStyle: AnnotationBorderStyle? = nil,
@@ -82,8 +86,11 @@ public struct SquareAnnotationPatch: AnnotationPatch, Hashable {
   public var box: Rect?
   /// `.null` removes the stroke.
   public var color: Nullable<AnnotationColor>?
+  /// Opacity from 0 (transparent) to 1 (opaque).
   public var opacity: Double?
+  /// Stroke width in points, 0 or more.
   public var strokeWidth: Double?
+  /// Use `.solid` for a continuous stroke or `.dashed` to use the dash pattern.
   public var borderStyle: AnnotationBorderStyle?
   /// `.null` removes the pattern.
   public var dashArray: Nullable<[Double]>?
@@ -95,6 +102,7 @@ public struct SquareAnnotationPatch: AnnotationPatch, Hashable {
   public var cloudyIntensity: Nullable<Double>?
   /// `.null` removes `/Contents`.
   public var contents: Nullable<String>?
+  /// How the annotation's appearance blends with the page beneath it.
   public var blendMode: AnnotationBlendMode?
   /// The comment as styled text (`/RC`). It sets `contents` to its plain
   /// text, and a patch that gives both needs them to agree. `.null` makes
@@ -103,6 +111,8 @@ public struct SquareAnnotationPatch: AnnotationPatch, Hashable {
   /// The fields every annotation shares. A patch leaves `nm` out.
   public var common: AnnotationCommonFields
 
+  /// Move, resize, or restyle a rectangular annotation. A supplied `box` is in page space before
+  /// rotation. Leave a field `nil` to keep its value.
   public init(
     box: Rect? = nil, color: Nullable<AnnotationColor>? = nil, opacity: Double? = nil,
     strokeWidth: Double? = nil, borderStyle: AnnotationBorderStyle? = nil,
@@ -160,6 +170,7 @@ public struct CircleAnnotationDraft: AnnotationDraft, Hashable {
   public var opacity: Double?
   /// The line width, 0 or more.
   public var strokeWidth: Double?
+  /// Use `.solid` for a continuous stroke or `.dashed` to use the dash pattern.
   public var borderStyle: AnnotationBorderStyle?
   /// The dash lengths, each 0 or more, at least one. `.null` is none.
   public var dashArray: Nullable<[Double]>?
@@ -171,6 +182,7 @@ public struct CircleAnnotationDraft: AnnotationDraft, Hashable {
   public var cloudyIntensity: Nullable<Double>?
   /// `/Contents`. `.null` is none.
   public var contents: Nullable<String>?
+  /// How the annotation's appearance blends with the page beneath it.
   public var blendMode: AnnotationBlendMode?
   /// The comment as styled text (`/RC`). It sets `contents` to its plain
   /// text, and a draft that gives both needs them to agree. `.null` is a
@@ -179,6 +191,7 @@ public struct CircleAnnotationDraft: AnnotationDraft, Hashable {
   /// The fields every annotation shares.
   public var common: AnnotationCommonFields
 
+  /// Draw an ellipse inside `box` in page space, before rotation. Use a square box for a circle.
   public init(
     box: Rect, color: Nullable<AnnotationColor>? = nil, opacity: Double? = nil,
     strokeWidth: Double? = nil, borderStyle: AnnotationBorderStyle? = nil,
@@ -221,8 +234,11 @@ public struct CircleAnnotationPatch: AnnotationPatch, Hashable {
   public var box: Rect?
   /// `.null` removes the stroke.
   public var color: Nullable<AnnotationColor>?
+  /// Opacity from 0 (transparent) to 1 (opaque).
   public var opacity: Double?
+  /// Stroke width in points, 0 or more.
   public var strokeWidth: Double?
+  /// Use `.solid` for a continuous stroke or `.dashed` to use the dash pattern.
   public var borderStyle: AnnotationBorderStyle?
   /// `.null` removes the pattern.
   public var dashArray: Nullable<[Double]>?
@@ -234,6 +250,7 @@ public struct CircleAnnotationPatch: AnnotationPatch, Hashable {
   public var cloudyIntensity: Nullable<Double>?
   /// `.null` removes `/Contents`.
   public var contents: Nullable<String>?
+  /// How the annotation's appearance blends with the page beneath it.
   public var blendMode: AnnotationBlendMode?
   /// The comment as styled text (`/RC`). It sets `contents` to its plain
   /// text, and a patch that gives both needs them to agree. `.null` makes
@@ -242,6 +259,8 @@ public struct CircleAnnotationPatch: AnnotationPatch, Hashable {
   /// The fields every annotation shares. A patch leaves `nm` out.
   public var common: AnnotationCommonFields
 
+  /// Move, resize, or restyle an elliptical annotation. A supplied `box` is in page space before
+  /// rotation. Leave a field `nil` to keep its value.
   public init(
     box: Rect? = nil, color: Nullable<AnnotationColor>? = nil, opacity: Double? = nil,
     strokeWidth: Double? = nil, borderStyle: AnnotationBorderStyle? = nil,
@@ -295,6 +314,7 @@ public struct CircleAnnotationPatch: AnnotationPatch, Hashable {
 public struct LineAnnotationDraft: AnnotationDraft, Hashable {
   /// `/L`, page space.
   public var start: Point
+  /// The second endpoint in page space, before applying `rotation`.
   public var end: Point
   /// `/C`, the stroke. `.null` draws none.
   public var color: Nullable<AnnotationColor>?
@@ -302,11 +322,13 @@ public struct LineAnnotationDraft: AnnotationDraft, Hashable {
   public var opacity: Double?
   /// The line width, 0 or more.
   public var strokeWidth: Double?
+  /// Use `.solid` for a continuous stroke or `.dashed` to use the dash pattern.
   public var borderStyle: AnnotationBorderStyle?
   /// The dash lengths, each 0 or more, at least one. `.null` is none.
   public var dashArray: Nullable<[Double]>?
   /// `/IC`: what fills a closed line ending. `.null` is none.
   public var interiorColor: Nullable<AnnotationColor>?
+  /// The mark drawn at each end, in start-to-end order.
   public var lineEndings: AnnotationLineEndings?
   /// Degrees. `.null` is none.
   public var rotation: Nullable<Double>?
@@ -314,6 +336,7 @@ public struct LineAnnotationDraft: AnnotationDraft, Hashable {
   public var intent: Nullable<AnnotationLineIntent>?
   /// `/Cap`: whether `contents` shows as a caption on the line.
   public var captionEnabled: Bool?
+  /// Places the caption in a break in the line or above the line.
   public var captionPosition: AnnotationCaptionPosition?
   /// `/CO`. `.null` is none.
   public var captionOffset: Nullable<AnnotationCaptionOffset>?
@@ -321,6 +344,7 @@ public struct LineAnnotationDraft: AnnotationDraft, Hashable {
   public var leader: Nullable<AnnotationLineLeader>?
   /// `/Contents`, and the caption when `captionEnabled`. `.null` is none.
   public var contents: Nullable<String>?
+  /// How the annotation's appearance blends with the page beneath it.
   public var blendMode: AnnotationBlendMode?
   /// The comment as styled text (`/RC`). It sets `contents` to its plain
   /// text, and a draft that gives both needs them to agree. `.null` is a
@@ -334,6 +358,8 @@ public struct LineAnnotationDraft: AnnotationDraft, Hashable {
   /// The fields every annotation shares.
   public var common: AnnotationCommonFields
 
+  /// Draw a line between two page-space endpoints. To label it, enable the caption and supply
+  /// `contents` or a measurement scale.
   public init(
     start: Point, end: Point, color: Nullable<AnnotationColor>? = nil, opacity: Double? = nil,
     strokeWidth: Double? = nil, borderStyle: AnnotationBorderStyle? = nil,
@@ -388,22 +414,29 @@ public struct LineAnnotationDraft: AnnotationDraft, Hashable {
 public struct LineAnnotationPatch: AnnotationPatch, Hashable {
   /// Moves the line. Set both or neither: `/L` is written whole.
   public var start: Point?
+  /// The replacement second endpoint in page space. Set it together with `start`.
   public var end: Point?
   /// `.null` removes the stroke.
   public var color: Nullable<AnnotationColor>?
+  /// Opacity from 0 (transparent) to 1 (opaque).
   public var opacity: Double?
+  /// Stroke width in points, 0 or more.
   public var strokeWidth: Double?
+  /// Use `.solid` for a continuous stroke or `.dashed` to use the dash pattern.
   public var borderStyle: AnnotationBorderStyle?
   /// `.null` removes the pattern.
   public var dashArray: Nullable<[Double]>?
   /// `.null` removes the fill.
   public var interiorColor: Nullable<AnnotationColor>?
+  /// The mark drawn at each end, in start-to-end order.
   public var lineEndings: AnnotationLineEndings?
   /// `.null` removes the rotation.
   public var rotation: Nullable<Double>?
   /// `.null` makes it a plain line.
   public var intent: Nullable<AnnotationLineIntent>?
+  /// Whether `contents` appears as a caption on the line.
   public var captionEnabled: Bool?
+  /// Places the caption in a break in the line or above the line.
   public var captionPosition: AnnotationCaptionPosition?
   /// `.null` removes the offset.
   public var captionOffset: Nullable<AnnotationCaptionOffset>?
@@ -411,6 +444,7 @@ public struct LineAnnotationPatch: AnnotationPatch, Hashable {
   public var leader: Nullable<AnnotationLineLeader>?
   /// `.null` removes `/Contents`.
   public var contents: Nullable<String>?
+  /// How the annotation's appearance blends with the page beneath it.
   public var blendMode: AnnotationBlendMode?
   /// The comment as styled text (`/RC`). It sets `contents` to its plain
   /// text, and a patch that gives both needs them to agree. `.null` makes
@@ -423,6 +457,8 @@ public struct LineAnnotationPatch: AnnotationPatch, Hashable {
   /// The fields every annotation shares. A patch leaves `nm` out.
   public var common: AnnotationCommonFields
 
+  /// Move or restyle a line or change its caption. To change the endpoints, supply both `start` and
+  /// `end` in page space.
   public init(
     start: Point? = nil, end: Point? = nil, color: Nullable<AnnotationColor>? = nil,
     opacity: Double? = nil, strokeWidth: Double? = nil, borderStyle: AnnotationBorderStyle? = nil,
@@ -581,6 +617,7 @@ public struct PolygonAnnotationDraft: AnnotationDraft, Hashable {
   public var opacity: Double?
   /// The line width, 0 or more.
   public var strokeWidth: Double?
+  /// Use `.solid` for a continuous stroke or `.dashed` to use the dash pattern.
   public var borderStyle: AnnotationBorderStyle?
   /// The dash lengths, each 0 or more, at least one. `.null` is none.
   public var dashArray: Nullable<[Double]>?
@@ -594,9 +631,12 @@ public struct PolygonAnnotationDraft: AnnotationDraft, Hashable {
   public var cloudyIntensity: Nullable<Double>?
   /// Whether `contents` shows as a caption. `.null` is the engine's choice.
   public var captionEnabled: Nullable<Bool>?
+  /// Use `.at(point)` to center the caption at a page-space point or `.automatic` for engine
+  /// placement.
   public var captionCenter: AnnotationCaptionCenter?
   /// `/Contents`, and the caption when `captionEnabled`. `.null` is none.
   public var contents: Nullable<String>?
+  /// How the annotation's appearance blends with the page beneath it.
   public var blendMode: AnnotationBlendMode?
   /// The comment as styled text (`/RC`). It sets `contents` to its plain
   /// text, and a draft that gives both needs them to agree. `.null` is a
@@ -610,6 +650,8 @@ public struct PolygonAnnotationDraft: AnnotationDraft, Hashable {
   /// The fields every annotation shares.
   public var common: AnnotationCommonFields
 
+  /// Draw a closed path through at least three vertices in page space. Use `interiorColor` to fill
+  /// the enclosed area.
   public init(
     vertices: [Point], color: Nullable<AnnotationColor>? = nil, opacity: Double? = nil,
     strokeWidth: Double? = nil, borderStyle: AnnotationBorderStyle? = nil,
@@ -661,8 +703,11 @@ public struct PolygonAnnotationPatch: AnnotationPatch, Hashable {
   public var vertices: [Point]?
   /// `.null` removes the stroke.
   public var color: Nullable<AnnotationColor>?
+  /// Opacity from 0 (transparent) to 1 (opaque).
   public var opacity: Double?
+  /// Stroke width in points, 0 or more.
   public var strokeWidth: Double?
+  /// Use `.solid` for a continuous stroke or `.dashed` to use the dash pattern.
   public var borderStyle: AnnotationBorderStyle?
   /// `.null` removes the pattern.
   public var dashArray: Nullable<[Double]>?
@@ -674,10 +719,14 @@ public struct PolygonAnnotationPatch: AnnotationPatch, Hashable {
   public var intent: Nullable<AnnotationPolygonIntent>?
   /// `.null` makes the border plain.
   public var cloudyIntensity: Nullable<Double>?
+  /// Controls whether the caption shows. Use `.null` to leave visibility to the engine.
   public var captionEnabled: Nullable<Bool>?
+  /// Move the caption to `.at(point)` in page space or return it to engine placement with
+  /// `.automatic`.
   public var captionCenter: AnnotationCaptionCenter?
   /// `.null` removes `/Contents`.
   public var contents: Nullable<String>?
+  /// How the annotation's appearance blends with the page beneath it.
   public var blendMode: AnnotationBlendMode?
   /// The comment as styled text (`/RC`). It sets `contents` to its plain
   /// text, and a patch that gives both needs them to agree. `.null` makes
@@ -690,6 +739,8 @@ public struct PolygonAnnotationPatch: AnnotationPatch, Hashable {
   /// The fields every annotation shares. A patch leaves `nm` out.
   public var common: AnnotationCommonFields
 
+  /// Change a closed path's geometry, style, or caption. If you change `vertices`, pass the full
+  /// list of at least three points in page space.
   public init(
     vertices: [Point]? = nil, color: Nullable<AnnotationColor>? = nil, opacity: Double? = nil,
     strokeWidth: Double? = nil, borderStyle: AnnotationBorderStyle? = nil,
@@ -758,11 +809,13 @@ public struct PolylineAnnotationDraft: AnnotationDraft, Hashable {
   public var opacity: Double?
   /// The line width, 0 or more.
   public var strokeWidth: Double?
+  /// Use `.solid` for a continuous stroke or `.dashed` to use the dash pattern.
   public var borderStyle: AnnotationBorderStyle?
   /// The dash lengths, each 0 or more, at least one. `.null` is none.
   public var dashArray: Nullable<[Double]>?
   /// `/IC`: what fills a closed line ending. `.null` is none.
   public var interiorColor: Nullable<AnnotationColor>?
+  /// The marks drawn at the first and last vertices.
   public var lineEndings: AnnotationLineEndings?
   /// Degrees. `.null` is none.
   public var rotation: Nullable<Double>?
@@ -770,9 +823,12 @@ public struct PolylineAnnotationDraft: AnnotationDraft, Hashable {
   public var intent: Nullable<AnnotationPolylineIntent>?
   /// Whether `contents` shows as a caption. `.null` is the engine's choice.
   public var captionEnabled: Nullable<Bool>?
+  /// Use `.at(point)` to center the caption at a page-space point or `.automatic` for engine
+  /// placement.
   public var captionCenter: AnnotationCaptionCenter?
   /// `/Contents`, and the caption when `captionEnabled`. `.null` is none.
   public var contents: Nullable<String>?
+  /// How the annotation's appearance blends with the page beneath it.
   public var blendMode: AnnotationBlendMode?
   /// The comment as styled text (`/RC`). It sets `contents` to its plain
   /// text, and a draft that gives both needs them to agree. `.null` is a
@@ -786,6 +842,8 @@ public struct PolylineAnnotationDraft: AnnotationDraft, Hashable {
   /// The fields every annotation shares.
   public var common: AnnotationCommonFields
 
+  /// Draw an open path through at least two vertices in page space. Use `lineEndings` to style its
+  /// first and last vertices.
   public init(
     vertices: [Point], color: Nullable<AnnotationColor>? = nil, opacity: Double? = nil,
     strokeWidth: Double? = nil, borderStyle: AnnotationBorderStyle? = nil,
@@ -837,22 +895,30 @@ public struct PolylineAnnotationPatch: AnnotationPatch, Hashable {
   public var vertices: [Point]?
   /// `.null` removes the stroke.
   public var color: Nullable<AnnotationColor>?
+  /// Opacity from 0 (transparent) to 1 (opaque).
   public var opacity: Double?
+  /// Stroke width in points, 0 or more.
   public var strokeWidth: Double?
+  /// Use `.solid` for a continuous stroke or `.dashed` to use the dash pattern.
   public var borderStyle: AnnotationBorderStyle?
   /// `.null` removes the pattern.
   public var dashArray: Nullable<[Double]>?
   /// `.null` removes the fill.
   public var interiorColor: Nullable<AnnotationColor>?
+  /// The marks drawn at the first and last vertices.
   public var lineEndings: AnnotationLineEndings?
   /// `.null` removes the rotation.
   public var rotation: Nullable<Double>?
   /// `.null` makes it a plain polyline.
   public var intent: Nullable<AnnotationPolylineIntent>?
+  /// Controls whether the caption shows. Use `.null` to leave visibility to the engine.
   public var captionEnabled: Nullable<Bool>?
+  /// Move the caption to `.at(point)` in page space or return it to engine placement with
+  /// `.automatic`.
   public var captionCenter: AnnotationCaptionCenter?
   /// `.null` removes `/Contents`.
   public var contents: Nullable<String>?
+  /// How the annotation's appearance blends with the page beneath it.
   public var blendMode: AnnotationBlendMode?
   /// The comment as styled text (`/RC`). It sets `contents` to its plain
   /// text, and a patch that gives both needs them to agree. `.null` makes
@@ -865,6 +931,8 @@ public struct PolylineAnnotationPatch: AnnotationPatch, Hashable {
   /// The fields every annotation shares. A patch leaves `nm` out.
   public var common: AnnotationCommonFields
 
+  /// Change an open path's geometry, style, or caption. If you change `vertices`, pass the full
+  /// list of at least two points in page space.
   public init(
     vertices: [Point]? = nil, color: Nullable<AnnotationColor>? = nil, opacity: Double? = nil,
     strokeWidth: Double? = nil, borderStyle: AnnotationBorderStyle? = nil,
