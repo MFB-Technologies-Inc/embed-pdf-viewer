@@ -57,7 +57,9 @@ public struct PDFError: Error, Sendable, Equatable {
     public static let notFound = Code("not-found")
     /// `not-ready`: the document is still loading, is locked, or failed.
     public static let notReady = Code("not-ready")
-    /// `invalid-input`: an argument, or bytes that aren't a PDF.
+    /// `invalid-input`: an argument, or a document downloaded from a URL
+    /// whose body isn't a PDF. Opening bytes that aren't a PDF is
+    /// `operation-failed`.
     public static let invalidInput = Code("invalid-input")
     /// `conflict`: the document changed under the call.
     public static let conflict = Code("conflict")

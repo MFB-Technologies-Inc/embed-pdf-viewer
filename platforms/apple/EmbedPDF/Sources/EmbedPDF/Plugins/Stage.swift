@@ -645,7 +645,9 @@ public struct StageCapability: Sendable {
   /// that, a size with no area, or the same size, keeps the view, and a real
   /// resize keeps the anchored spot and applies fit modes again.
   ///
-  /// - Throws: ``PDFError/Code/instanceClosed`` when the document is closed.
+  /// - Throws: A ``PDFError`` on a real resize when no page is under the
+  ///   anchored spot, or ``PDFError/Code/instanceClosed`` when the document
+  ///   is closed.
   public func setViewportSize(_ size: Size) async throws(PDFError) { try await bridged { try await handle.setViewportSize(size: size) } }
   /// Reports the device pixels per viewport point, such as the screen's
   /// scale. A ratio that isn't positive, or doesn't change, is ignored.
