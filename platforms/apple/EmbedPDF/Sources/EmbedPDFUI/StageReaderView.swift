@@ -20,6 +20,10 @@ import SwiftUI
 /// under the overlay activates and the default tool sees the tap. An
 /// overlay that must keep its taps from the hub cannot do so through this
 /// view.
+///
+/// On macOS, a mouse wheel or trackpad scroll over the reader moves the
+/// pages in any tool mode. A wheel the stage hands off through
+/// `scrollChaining` goes to the view around the reader.
 public struct StageReaderView<PageOverlay: View>: View {
   let model: StageReaderModel
   let pageOverlay: (StageVisiblePage) -> PageOverlay
@@ -121,6 +125,11 @@ public struct StageReaderView<PageOverlay: View>: View {
           SpatialTapGesture(count: 1, coordinateSpace: .local)
             .onEnded { value in if !touchForwarded { model.tapped(at: value.location) } }
         )
+        #if os(macOS)
+        .background(ScrollWheelRouting { sample in
+          await model.wheelScrolled(dx: sample.dx, dy: sample.dy, timeMs: sample.timeMs)
+        })
+        #endif
         .task { await model.task() }
         .task {
           for await activation in model.linkActivations { onLinkActivation(activation) }
