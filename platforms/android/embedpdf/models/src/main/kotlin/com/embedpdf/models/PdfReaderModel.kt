@@ -134,7 +134,9 @@ public class PdfReaderModel(
         public data class Ready(val session: Session) : Phase
 
         /**
-         * The open, or what followed it, failed. Nothing is left open, and the next open starts again.
+         * The reader couldn't open the document or build its session. It attempts to close
+         * open tabs before publishing this phase. The next open attempts cleanup again
+         * before opening its source.
          *
          * @property error the failure that prevented the session from opening.
          */
