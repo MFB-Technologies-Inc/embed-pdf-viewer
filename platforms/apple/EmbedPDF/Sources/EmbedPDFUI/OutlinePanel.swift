@@ -2,11 +2,49 @@ import EmbedPDF
 import Observation
 import SwiftUI
 
+/// A panel that shows a document's outline as an expandable tree of
+/// bookmarks, over an `OutlineModel`.
+///
+/// Each row of `OutlineModel.rows` is indented by its
+/// depth, with a button that expands or collapses an item with children, a
+/// marker on the item for where the reader is, and a checkmark on a selected
+/// one. A tap selects the item and follows it, and the panel passes the
+/// outcome to `onActivation`. While the model's `canEdit` is `true`, the
+/// header adds a bookmark and each row's context menu edits it, adds a child
+/// or a sibling, moves it, or deletes it with its children after a
+/// confirmation. A notice shows when part of the outline couldn't be read,
+/// and the model's `error` shows below the header.
+///
+/// The panel runs the model's `task()`. Don't also run `task()` for a model
+/// you give to the panel: a second `task()` on one model supersedes the
+/// first.
+///
+/// ```swift
+/// struct BookmarksSheet: View {
+///   let model: OutlineModel
+///   @Environment(\.openURL) private var openURL
+///
+///   var body: some View {
+///     OutlinePanel(model: model) { activation in
+///       if case let .uri(uri) = activation, let url = URL(string: uri) { openURL(url) }
+///     }
+///   }
+/// }
+/// ```
 @MainActor
 public struct OutlinePanel: View {
   private let model: OutlineModel
   private let onActivation: (LinkActivation) -> Void
 
+  /// Creates a panel over a model.
+  ///
+  /// - Parameters:
+  ///   - model: The model the panel reads and drives. Giving the panel a
+  ///     different model resets its state.
+  ///   - onActivation: Called on the main actor with what following a tapped
+  ///     bookmark did, or left for you to do, such as opening a web address.
+  ///     It isn't called when the activation fails or the panel has gone
+  ///     away. The default ignores it.
   public init(model: OutlineModel, onActivation: @escaping (LinkActivation) -> Void = { _ in }) {
     self.model = model
     self.onActivation = onActivation

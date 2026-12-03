@@ -34,6 +34,13 @@ public struct SearchBar: View {
   private let onActiveHit: (SearchHit) -> Void
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
+  /// Creates a bar over a model.
+  ///
+  /// - Parameters:
+  ///   - model: The search model the bar edits, drives and runs.
+  ///   - onActiveHit: Called on the main actor each time the bar sees the
+  ///     model's active hit change to a hit, as the type's discussion
+  ///     describes. The default ignores it.
   public init(model: SearchModel, onActiveHit: @escaping (SearchHit) -> Void = { _ in }) {
     self.model = model
     self.onActiveHit = onActiveHit

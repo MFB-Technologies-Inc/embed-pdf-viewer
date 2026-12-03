@@ -1,9 +1,38 @@
 import EmbedPDF
 import SwiftUI
 
+/// A panel that lists a document's files and lets the user import, save,
+/// remove and select them, over an `AttachmentModel`.
+///
+/// The panel shows each file in `AttachmentModel.files`
+/// with its description and size, a checkmark on a selected file and a
+/// progress indicator on a pending one. A tap selects a file, and a page's
+/// file has a button that shows it on its page. Import files opens a file
+/// importer and attaches what the user picks. Save copy downloads the one
+/// selected file and opens a file exporter; Remove asks for confirmation
+/// first. The model's `error` shows below the header, and the whole panel is
+/// disabled while the model is performing an action.
+///
+/// The panel runs the model's `task()`. Don't also run `task()` for a model
+/// you give to the panel: a second `task()` on one model supersedes the
+/// first. When the panel goes away it cancels its pending import or download.
+///
+/// ```swift
+/// struct AttachmentsSheet: View {
+///   let model: AttachmentModel
+///
+///   var body: some View {
+///     AttachmentPanel(model: model)
+///   }
+/// }
+/// ```
 @MainActor
 public struct AttachmentPanel: View {
   private let model: AttachmentModel
+  /// Creates a panel over a model.
+  ///
+  /// - Parameter model: The model the panel reads and drives. Giving the panel
+  ///   a different model resets its state.
   public init(model: AttachmentModel) { self.model = model }
 
   public var body: some View {

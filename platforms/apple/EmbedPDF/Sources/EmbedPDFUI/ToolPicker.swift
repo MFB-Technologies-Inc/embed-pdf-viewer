@@ -18,6 +18,13 @@ public struct ToolPicker: View {
   let label: (ToolID) -> Label<Text, Image>
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
+  /// Creates a picker over a model.
+  ///
+  /// - Parameters:
+  ///   - model: The model the picker reads, activates tools through and runs.
+  ///   - tools: The tools to offer, in the order their buttons show. A tool
+  ///     the hub hasn't registered shows a disabled button.
+  ///   - label: The label of each tool's button.
   public init(model: ToolModel, tools: [ToolID], label: @escaping (ToolID) -> Label<Text, Image>) {
     self.model = model
     self.tools = tools

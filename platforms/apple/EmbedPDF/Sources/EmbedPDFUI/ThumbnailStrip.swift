@@ -31,6 +31,17 @@ public struct ThumbnailStrip: View {
   private let axis: Axis
   private let onSelect: (PageInfo) -> Void
 
+  /// Creates a strip over a model.
+  ///
+  /// - Parameters:
+  ///   - model: The model that renders and caches the thumbnails.
+  ///   - pages: The pages to show, in order: the same list the model was made
+  ///     from.
+  ///   - current: The page whose cell has an accent outline, or `nil` for
+  ///     none.
+  ///   - axis: The direction the strip scrolls; horizontal by default.
+  ///   - onSelect: Called on the main actor with a cell's page when the user
+  ///     taps it.
   public init(
     model: ThumbnailModel, pages: [PageInfo], current: PageRef?, axis: Axis = .horizontal,
     onSelect: @escaping (PageInfo) -> Void
