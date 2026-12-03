@@ -72,10 +72,15 @@ jobs:
           </html>
           HTML
 
+          # DocC uses colons in symbol filenames. Keep them inside the tar archive
+          # because the Actions artifact uploader rejects colons in file paths.
+          tar --no-xattrs --no-fflags --no-acls --no-mac-metadata \
+            -cf "$RUNNER_TEMP/swift.tar" -C "$site" .
+
       - uses: actions/upload-artifact@v7
         with:
           name: pages-swift
-          path: ${{ runner.temp }}/swift
+          path: ${{ runner.temp }}/swift.tar
           if-no-files-found: error
           overwrite: true
 
@@ -172,7 +177,13 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: pages-swift
-          path: ${{ runner.temp }}/pages/swift
+          path: ${{ runner.temp }}/site-artifacts
+
+      - name: Extract the Swift documentation
+        run: |
+          mkdir "$RUNNER_TEMP/pages/swift"
+          tar -xf "$RUNNER_TEMP/site-artifacts/swift.tar" -C "$RUNNER_TEMP/pages/swift"
+
       - uses: actions/download-artifact@v8
         with:
           name: pages-android
