@@ -17,7 +17,14 @@ import Observation
 @MainActor
 @Observable
 public final class StageReaderModel {
+  /// The pages the stage shows now, each with its layout and its part on
+  /// screen. Read again after each camera change, motion end, viewport,
+  /// zoom or settings change while ``task()`` runs, and after each gesture
+  /// end. Empty until the first read lands.
   public private(set) var visiblePages: [StageVisiblePage] = []
+  /// Where the view is: the world point at the viewport's top-left corner,
+  /// and the zoom. Taken from each camera event while ``task()`` runs and
+  /// read again with ``visiblePages``. `nil` until the first one lands.
   public private(set) var camera: Camera?
   /// The stage's current page as a zero-based display position.
   public private(set) var pageIndex = 0
@@ -110,7 +117,11 @@ public final class StageReaderModel {
   /// Per-page render revisions. The counter observes by itself, whether or
   /// not ``task()`` runs.
   public let revisions: RenderRevisions
+  /// The stage the model drives. Use it for calls the model doesn't wrap,
+  /// such as going to a page.
   @ObservationIgnored public let stage: StageCapability
+  /// The capability that renders the pages, which a page view uses to draw
+  /// each one in ``visiblePages``.
   @ObservationIgnored public let render: RenderCapability
   @ObservationIgnored private var lastTranslation = CGSize.zero
   @ObservationIgnored private var lastMagnification: CGFloat = 1
@@ -355,6 +366,16 @@ public final class StageReaderModel {
     }
   }
 
+  /// Reports the view's size and the screen's scale to the stage, then reads
+  /// ``pageIndex``, ``visiblePages`` and ``camera`` again.
+  ///
+  /// The first size with both sides positive places the document; a later
+  /// real resize keeps the anchored spot. A failure lands in ``error``.
+  ///
+  /// - Parameters:
+  ///   - size: The viewport's size, in points.
+  ///   - displayScale: Device pixels per point, such as the environment's
+  ///     `displayScale`. A value that isn't positive is ignored.
   public func sizeChanged(_ size: CGSize, displayScale: CGFloat) async {
     do {
       try await stage.setDevicePixelRatio(Double(displayScale))
@@ -456,6 +477,10 @@ public final class StageReaderModel {
     stage.zoomAround(Point(x: location.x, y: location.y), factor: Double(factor))
   }
 
+  /// Ends a pinch that ``magnifyChanged(_:at:)`` drove.
+  ///
+  /// ``isZooming`` stays `true` until a refresh finds the stage still, so
+  /// pages keep rendering at banded scales while the zoom settles.
   public func magnifyEnded() async {
     zoomPhase = .settling
     zoomEpoch &+= 1
@@ -463,6 +488,13 @@ public final class StageReaderModel {
     await refresh()
   }
 
+  /// Steps the stage's double-tap zoom ladder around a point: automatic, fit
+  /// width, then 2.5 times automatic, and around again.
+  ///
+  /// ``isZooming`` is `true` until the zoom animation settles. A failure
+  /// lands in ``error``.
+  ///
+  /// - Parameter location: The tap's point, in viewport points.
   public func doubleTapped(at location: CGPoint) async {
     if zoomPhase != .pinching { zoomPhase = .settling }
     zoomEpoch &+= 1

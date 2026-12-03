@@ -44,8 +44,20 @@ import Observation
 @MainActor
 @Observable
 public final class FormLayerModel {
+  /// What the form layer does now: `.fill` takes input, `.design` leaves the
+  /// widgets to the annotation layer, and `.show` only draws. It follows the
+  /// active tool while ``start()`` runs, and is `.fill` until ``start()``
+  /// first reads it.
   public private(set) var mode: FormLayerMode = .fill
+  /// How the form plugin wants fields drawn: border, background, text and
+  /// tint colours, and the placeholder. It holds the plugin's defaults until
+  /// ``start()`` first reads it, and follows the form while ``start()``
+  /// runs.
   public private(set) var settings = FormLayerModel.defaultSettings
+  /// The widget the form last moved the cursor into, or `nil` when no widget
+  /// has it. It follows the form's focus events while ``start()`` runs, and
+  /// ``focus(_:)`` and ``focusNext(backward:)`` set it when the form moves the
+  /// cursor.
   public private(set) var focusedWidget: AnnotationRef?
   /// The latest write the form's validation refused; a write it takes
   /// clears it.
@@ -102,6 +114,19 @@ public final class FormLayerModel {
     border: nil, background: "rgb(255 255 255 / 0.92)", color: "#1f2a44", tint: 0.16, tintColor: nil,
     anyoneTintColor: "#0891b2", placeholder: "rgb(31 42 68 / 0.55)", required: nil)
 
+  /// Creates a model over a document's form capability.
+  ///
+  /// Nothing is read until ``start()`` runs or a page is loaded with
+  /// ``load(_:)``.
+  ///
+  /// - Parameters:
+  ///   - form: The capability to read and write, from
+  ///     `PDFViewer.form(for:)`. The model follows the state revisions of the
+  ///     viewer it came from.
+  ///   - signature: The signature capability, from
+  ///     `PDFViewer.signatures(for:)`, which ``sign(_:with:)`` and
+  ///     ``finish(_:with:)`` go through. `nil` when the viewer has no
+  ///     signature plugin; both then throw `unsupported`.
   public init(form: FormCapability, signature: SignatureCapability?) {
     self.form = form
     self.signature = signature
@@ -323,6 +348,10 @@ public final class FormLayerModel {
     drafts[WidgetKey(item)] = text
   }
 
+  /// The text typed into a widget's editor and not yet committed, or `nil`
+  /// when it has no draft.
+  ///
+  /// - Parameter item: The widget whose draft to read.
   public func draft(for item: FormFillItem) -> String? { drafts[WidgetKey(item)] }
 
   /// Text ``commitText(_:for:)`` wrote that the page image may not show yet.

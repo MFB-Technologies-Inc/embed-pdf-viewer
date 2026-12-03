@@ -47,6 +47,8 @@ public final class PDFReaderModel {
     /// signature plugin, so a tap on a signature or image box makes it the
     /// target of the next mark or picture. Not part of ``all``.
     public static let forms = Features(rawValue: 1 << 4)
+    /// Search, selection, tools and links: every feature except ``forms``,
+    /// and the default for ``PDFReaderModel/init(features:configure:)``.
     public static let all: Features = [.search, .selection, .tools, .links]
 
     /// Whether any of these features needs the pointer hub.
@@ -74,6 +76,8 @@ public final class PDFReaderModel {
     case loading
     /// The document needs a password; ``unlock(password:)`` takes it.
     case locked(DocumentInfo)
+    /// The document is open and shows. The ``PDFReaderModel/Session`` holds the
+    /// viewer, the document and the models a reader view draws.
     case ready(Session)
     /// The open, or what followed it, failed. Nothing is left open, and the
     /// next open starts again.
@@ -86,10 +90,18 @@ public final class PDFReaderModel {
   /// working when the document closes, so read the session from
   /// ``PDFReaderModel/phase`` each time instead of keeping one.
   public struct Session {
+    /// The model's running viewer. Use it to reach capabilities the features
+    /// don't wrap, such as a plugin `configure` added. When the model is
+    /// released without ``PDFReaderModel/close()``, holding it keeps the
+    /// viewer alive.
     public let viewer: PDFViewer
+    /// The open document, as it was when it became ready. Pass it to the
+    /// viewer's capability getters.
     public let document: DocumentInfo
     /// The document's pages as they were when it opened.
     public let pages: [PageInfo]
+    /// The model of the document's stage: its visible pages, camera and
+    /// gestures, which `StageReaderView` (EmbedPDFUI) draws.
     public let reader: StageReaderModel
     /// `nil` without ``Features/search``.
     public let search: SearchModel?
@@ -118,6 +130,9 @@ public final class PDFReaderModel {
 
   /// The features the model was made with.
   public let features: Features
+  /// Where the reader stands: idle, loading, locked, ready with a
+  /// ``Session``, or failed. A view switches on it. Every call that opens,
+  /// unlocks or closes moves it; nothing else does.
   public private(set) var phase = Phase.idle
   /// Why the last ``unlock(password:)`` left the document locked: a wrong
   /// password is `permission-denied`. `nil` once an unlock succeeds and
