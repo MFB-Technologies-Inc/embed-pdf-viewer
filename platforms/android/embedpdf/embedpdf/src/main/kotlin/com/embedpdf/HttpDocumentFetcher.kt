@@ -45,7 +45,8 @@ public class HttpDocumentFetcher(
      *
      * @param url the document's address, as the caller passed it to
      *   [PdfViewer.open].
-     * @param completion where the answer goes, from the request's thread.
+     * @param completion where the answer goes: from the request's thread, or
+     *   from the calling thread for a URL that doesn't parse.
      * @return a handle that disconnects the request. The viewer cancels it
      *   when the loading tab closes.
      */

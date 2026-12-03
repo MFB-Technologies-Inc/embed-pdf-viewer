@@ -31,9 +31,9 @@ import kotlin.coroutines.cancellation.CancellationException
  *
  * @property code the kernel error code, the part of the error to match on.
  * @property detail the engine's message; also [message].
- * @property name what raised the error: `PluginError`, `EngineError`,
- *   `AbortError`, or a foreign error's class name. It's for logging; match on
- *   [code] instead.
+ * @property name what raised the error, such as `PluginError`, `EngineError`,
+ *   `AbortError` or `Closed`, or a foreign error's class name. It's for
+ *   logging; match on [code] instead.
  * @sample com.embedpdf.samples.findWithErrors
  */
 public class PdfException(

@@ -25,8 +25,8 @@ public class AssetLocaleLoader(
      * [completion] once. The viewer calls this on its kernel thread; it
      * returns at once and reads on [Dispatchers.IO].
      *
-     * @param code the locale code the app switched to, one of the config's
-     *   `lazyLocales`.
+     * @param code the locale being loaded: one of the config's `lazyLocales`,
+     *   at startup or when the app switches to it.
      */
     override fun load(code: String, completion: LocaleLoadCompletion) {
         scope.launch {

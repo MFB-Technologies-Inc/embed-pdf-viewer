@@ -26,9 +26,10 @@ public class ContentResolverDocumentFetcher(
      * [completion] once, with status 200 and the whole stream. A scheme the
      * resolver doesn't handle goes to `fallback` unchanged.
      *
-     * The viewer calls this; you don't. A source the resolver can't open
-     * fails with `not-found`, a cancelled read with `operation-cancelled`, and
-     * any other error as [HostFailure] maps it.
+     * The viewer calls this; you don't. A missing source, or one the
+     * provider has no stream for, fails with `not-found`; a cancelled read
+     * with `operation-cancelled`; any other error, such as a provider's
+     * `SecurityException`, as [HostFailure] maps it.
      *
      * @param url the document's address, as the caller passed it to
      *   [PdfViewer.open].
