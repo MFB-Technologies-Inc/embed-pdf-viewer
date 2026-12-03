@@ -14,7 +14,9 @@ and await `holder.startedViewer()` before an open.
 
 Add `androidx.activity:activity:1.10.1` to your app for the activity example. Put `report.pdf`
 in your app's assets. `SearchActivity` owns a viewer in `holder` and uses the render and
-binding helpers below.
+binding helpers below. The [compiled sample] has the complete activity, helpers, and imports.
+
+[compiled sample]: https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/blob/research/multi-platform-rust-core-impl-plugins/platforms/android/embedpdf/samples/src/main/kotlin/com/embedpdf/samples/Models.kt
 
 <!-- sample: Models.kt#activity -->
 ```kotlin

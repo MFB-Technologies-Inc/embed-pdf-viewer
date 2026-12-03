@@ -93,7 +93,8 @@ public class PageEditCapability internal constructor(
      * Turns each page from its own rotation.
      *
      * A change that started lands even when the caller is cancelled, and the caller then sees its
-     * cancellation rather than the result (see the README's Cancellation section).
+     * cancellation rather than the result (see the
+     * [Cancellation guide](https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/guides/concepts.html#cancellation)).
      *
      * @throws PdfException with [PdfException.Code.PERMISSION_DENIED] without `doc.pages.assemble`
      *   on this document, [PdfException.Code.INVALID_INPUT] if the list of pages is empty or repeats
@@ -105,7 +106,8 @@ public class PageEditCapability internal constructor(
 
     /**
      * A change that started lands even when the caller is cancelled, and the caller then sees its
-     * cancellation rather than the result (see the README's Cancellation section).
+     * cancellation rather than the result (see the
+     * [Cancellation guide](https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/guides/concepts.html#cancellation)).
      *
      * @throws PdfException with [PdfException.Code.PERMISSION_DENIED] without `doc.pages.assemble`
      *   on this document, [PdfException.Code.INVALID_INPUT] if the list of pages is empty or repeats
@@ -121,7 +123,8 @@ public class PageEditCapability internal constructor(
      * page outside the block.
      *
      * A change that started lands even when the caller is cancelled, and the caller then sees its
-     * cancellation rather than the result (see the README's Cancellation section).
+     * cancellation rather than the result (see the
+     * [Cancellation guide](https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/guides/concepts.html#cancellation)).
      *
      * @throws PdfException with [PdfException.Code.PERMISSION_DENIED] without `doc.pages.assemble`
      *   on this document, [PdfException.Code.INVALID_INPUT] if the page list is empty, a page is
@@ -136,7 +139,8 @@ public class PageEditCapability internal constructor(
      * The engine refuses deleting every page.
      *
      * A change that started lands even when the caller is cancelled, and the caller then sees its
-     * cancellation rather than the result (see the README's Cancellation section).
+     * cancellation rather than the result (see the
+     * [Cancellation guide](https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/guides/concepts.html#cancellation)).
      *
      * @throws PdfException with [PdfException.Code.PERMISSION_DENIED] without `doc.pages.assemble`
      *   on this document, [PdfException.Code.INVALID_INPUT] if the list is empty, a page is
@@ -149,7 +153,8 @@ public class PageEditCapability internal constructor(
 
     /**
      * A change that started lands even when the caller is cancelled, and the caller then sees its
-     * cancellation rather than the result (see the README's Cancellation section).
+     * cancellation rather than the result (see the
+     * [Cancellation guide](https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/guides/concepts.html#cancellation)).
      *
      * @throws PdfException with [PdfException.Code.PERMISSION_DENIED] without `doc.pages.assemble`
      *   on this document, [PdfException.Code.INVALID_INPUT] if the count is outside 1 through 100
@@ -164,7 +169,8 @@ public class PageEditCapability internal constructor(
      * Pages of another PDF, given as its bytes.
      *
      * A change that started lands even when the caller is cancelled, and the caller then sees its
-     * cancellation rather than the result (see the README's Cancellation section).
+     * cancellation rather than the result (see the
+     * [Cancellation guide](https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/guides/concepts.html#cancellation)).
      *
      * @throws PdfException with [PdfException.Code.PERMISSION_DENIED] without `doc.pages.assemble`
      *   on this document or if a full-PDF insert requires a source password. The code is
@@ -180,7 +186,8 @@ public class PageEditCapability internal constructor(
      * [pages] of another open document, [source].
      *
      * A change that started lands even when the caller is cancelled, and the caller then sees its
-     * cancellation rather than the result (see the README's Cancellation section).
+     * cancellation rather than the result (see the
+     * [Cancellation guide](https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/guides/concepts.html#cancellation)).
      *
      * @throws PdfException with [PdfException.Code.PERMISSION_DENIED] without `doc.pages.assemble`
      *   on this document or `doc.download` on the source, [PdfException.Code.INVALID_INPUT] if the
@@ -199,7 +206,8 @@ public class PageEditCapability internal constructor(
      * immediately after the page named by the last reference in [pages].
      *
      * A change that started lands even when the caller is cancelled, and the caller then sees its
-     * cancellation rather than the result (see the README's Cancellation section).
+     * cancellation rather than the result (see the
+     * [Cancellation guide](https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/guides/concepts.html#cancellation)).
      *
      * @throws PdfException with [PdfException.Code.PERMISSION_DENIED] without `doc.pages.assemble`
      *   on this document, [PdfException.Code.INVALID_INPUT] if the list of pages is empty,

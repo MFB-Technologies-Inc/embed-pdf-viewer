@@ -92,7 +92,8 @@ public class MetadataCapability internal constructor(
      * names are reserved for [update].
      *
      * A change that started lands even when the caller is cancelled, and the caller then sees its
-     * cancellation rather than the result (see the README's Cancellation section).
+     * cancellation rather than the result (see the
+     * [Cancellation guide](https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/guides/concepts.html#cancellation)).
      *
      * @throws PdfException with [PdfException.Code.PERMISSION_DENIED] without
      *   `doc.metadata.modify`, [PdfException.Code.INVALID_INPUT] for an invalid or reserved key,
@@ -149,7 +150,8 @@ public class MetadataCapability internal constructor(
      * Returns once the confirmed change has reached the snapshot and [observeEvents].
      *
      * A change that started lands even when the caller is cancelled, and the caller then sees its
-     * cancellation rather than the result (see the README's Cancellation section).
+     * cancellation rather than the result (see the
+     * [Cancellation guide](https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/guides/concepts.html#cancellation)).
      *
      * @throws PdfException with [PdfException.Code.PERMISSION_DENIED] without
      *   `doc.metadata.modify`, [PdfException.Code.INVALID_INPUT] for a malformed date or a field

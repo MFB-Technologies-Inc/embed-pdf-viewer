@@ -13,6 +13,7 @@ import com.embedpdf.PageEditPlacementStart
 import com.embedpdf.PdfException
 import com.embedpdf.PdfViewer
 import com.embedpdf.Rect
+import com.embedpdf.RenderConfig
 import com.embedpdf.SearchConfig
 import com.embedpdf.SearchHit
 import com.embedpdf.SearchQuery
@@ -65,6 +66,7 @@ suspend fun limitedScope(bytes: ByteArray) {
     val viewer = PdfViewer(
         ViewerConfigBuilder()
             .scope(listOf(DocumentPermission.OPEN, DocumentPermission.RENDER, DocumentPermission.TEXT_SEARCH).map { it.value })
+            .render(RenderConfig())
             .search(SearchConfig()),
     )
     // endregion
@@ -110,10 +112,10 @@ suspend fun CoroutineScope.followDocumentEvents(viewer: PdfViewer, bytes: ByteAr
     return events
 }
 
-/** Errors the kernel reports instead of throwing them at a caller. */
+/** Follows errors the viewer reports from listeners and callbacks. */
 suspend fun followReportedErrors(viewer: PdfViewer) {
     // region reported-errors
-    // A listener that failed, a fetcher that threw: no call of yours can catch these.
+    // Reports listener failures and exceptions thrown by a fetcher. A throwing fetcher also fails the open.
     // The flow completes when the viewer is destroyed.
     viewer.observeReportedErrors().collect { error ->
         println("reported ${error.code}: ${error.detail}")

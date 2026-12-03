@@ -39,8 +39,8 @@ import kotlinx.coroutines.isActive
  * The state lives on the main thread: every call switches to
  * `Dispatchers.Main.immediate` itself. An action whose caller is cancelled
  * records `operation-cancelled` in [error] and rethrows the cancellation;
- * the kernel may still have made the change (see the facade README's
- * Cancellation section), so read the state again after one.
+ * the kernel may still have made the change (see the
+ * [Cancellation guide](https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/guides/concepts.html#cancellation)), so read the state again after one.
  */
 public class OutlineModel(
     private val viewer: PdfViewer,

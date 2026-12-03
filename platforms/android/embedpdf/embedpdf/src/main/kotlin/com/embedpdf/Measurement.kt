@@ -197,7 +197,8 @@ public typealias MeasurementEventCalibrationDismissed = uniffi.epdf_plugin_measu
  *
  * A scale change, calibration or created measurement that started lands even
  * when the caller is cancelled, and the caller then sees its cancellation
- * rather than the reports (see the README's Cancellation section). Read
+ * rather than the reports (see the
+ * [Cancellation guide](https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/guides/concepts.html#cancellation)). Read
  * [pageScale] again after a cancelled one.
  * @sample com.embedpdf.samples.measureADistance
  */

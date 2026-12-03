@@ -167,8 +167,8 @@ public class StampPreview internal constructor(preview: StampAssetPreview) {
  *
  * A library or asset change, an import, an arm or a placement that started
  * lands even when the caller is cancelled, and the caller then sees its
- * cancellation rather than the new id (see the README's Cancellation
- * section). Read [libraries] or [assets] again after a cancelled one.
+ * cancellation rather than the new id (see the
+ * [Cancellation guide](https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/guides/concepts.html#cancellation)). Read [libraries] or [assets] again after a cancelled one.
  * @sample com.embedpdf.samples.placeAStamp
  */
 public class StampCapability internal constructor(

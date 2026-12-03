@@ -358,7 +358,7 @@ public class AnnotationCapability internal constructor(
      *
      * A copy that started lands even when the caller is cancelled, and the
      * caller then sees its cancellation rather than the result (see the
-     * README's Cancellation section).
+     * [Cancellation guide](https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/guides/concepts.html#cancellation)).
      */
     public suspend fun import(bundleJson: String, optionsJson: String = "{}"): AnnotationImportResult =
         viewer.callCancellable { token -> handle.import(bundleJson, optionsJson, token) }
@@ -379,7 +379,7 @@ public class AnnotationCapability internal constructor(
      *
      * A copy that started lands even when the caller is cancelled, and the
      * caller then sees its cancellation rather than the result (see the
-     * README's Cancellation section).
+     * [Cancellation guide](https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/guides/concepts.html#cancellation)).
      */
     public suspend fun duplicate(
         refs: List<AnnotationRef>,
@@ -422,7 +422,7 @@ public class AnnotationCapability internal constructor(
      *
      * An update that started lands even when the caller is cancelled, and
      * the caller then sees its cancellation rather than the report (see the
-     * README's Cancellation section).
+     * [Cancellation guide](https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/guides/concepts.html#cancellation)).
      */
     public suspend fun stageRemeasure(page: PageRef, scale: PdfMeasurement): AnnotationRemeasureReport {
         val scaleJson = try {
@@ -465,7 +465,7 @@ public class AnnotationCapability internal constructor(
      *
      * A create that started lands even when the caller is cancelled, and the
      * caller then sees its cancellation rather than the ref (see the
-     * README's Cancellation section).
+     * [Cancellation guide](https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/guides/concepts.html#cancellation)).
      */
     public suspend fun create(fieldsJson: String, page: PageRef, tool: ToolId? = null, select: Boolean = false): AnnotationRef =
         viewer.callCancellable { token -> handle.create(page, fieldsJson, tool?.value, select, token) }
@@ -497,7 +497,7 @@ public class AnnotationCapability internal constructor(
      * subtype's fields.
      *
      * A change that started lands even when the caller is cancelled (see the
-     * README's Cancellation section).
+     * [Cancellation guide](https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/guides/concepts.html#cancellation)).
      */
     public suspend fun update(ref: AnnotationRef, patchJson: String) {
         viewer.callCancellable { token -> handle.update(ref, patchJson, token) }
@@ -527,7 +527,7 @@ public class AnnotationCapability internal constructor(
 
     /**
      * A delete that started lands even when the caller is cancelled (see the
-     * README's Cancellation section).
+     * [Cancellation guide](https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/guides/concepts.html#cancellation)).
      */
     public suspend fun delete(ref: AnnotationRef) {
         viewer.callCancellable { token -> handle.delete(ref, token) }
@@ -540,7 +540,7 @@ public class AnnotationCapability internal constructor(
      * exist (`not-found`).
      *
      * A move that started lands even when the caller is cancelled (see the
-     * README's Cancellation section).
+     * [Cancellation guide](https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/guides/concepts.html#cancellation)).
      */
     public suspend fun reorder(refs: List<AnnotationRef>, position: AnnotationPosition) {
         viewer.callCancellable { token -> handle.reorder(refs, position.json, token) }
@@ -669,7 +669,8 @@ public class AnnotationSelectionCapability internal constructor(
     /**
      * [patchJson] is the engine's field bag; each member takes the fields its
      * kind has. A change that started lands even when the caller is
-     * cancelled (see the README's Cancellation section).
+     * cancelled (see the
+     * [Cancellation guide](https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/guides/concepts.html#cancellation)).
      */
     public suspend fun update(patchJson: String): AnnotationBatchResult =
         viewer.callCancellable { token -> handle.update(patchJson, token) }
@@ -683,21 +684,23 @@ public class AnnotationSelectionCapability internal constructor(
 
     /**
      * A delete that started lands even when the caller is cancelled (see the
-     * README's Cancellation section).
+     * [Cancellation guide](https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/guides/concepts.html#cancellation)).
      */
     public suspend fun delete(): AnnotationBatchResult = viewer.callCancellable { token -> handle.delete(token) }
 
     /**
      * Sets, or with `null` clears, the selected annotations' links, as each
      * one's authority allows. A change that started lands even when the
-     * caller is cancelled (see the README's Cancellation section).
+     * caller is cancelled (see the
+     * [Cancellation guide](https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/guides/concepts.html#cancellation)).
      */
     public suspend fun updateLink(target: PdfLinkTarget?): AnnotationBatchResult =
         viewer.callCancellable { token -> handle.updateLink(target, token) }
 
     /**
      * A rotation that started lands even when the caller is cancelled (see
-     * the README's Cancellation section).
+     * the
+     * [Cancellation guide](https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/guides/concepts.html#cancellation)).
      */
     public suspend fun rotate(degrees: Double) {
         viewer.callCancellable { token -> handle.rotateBy(degrees, token) }
@@ -777,7 +780,7 @@ public class AnnotationSelectionCapability internal constructor(
      * offset that is NaN or an infinity.
      *
      * A copy that started lands even when the caller is cancelled (see the
-     * README's Cancellation section).
+     * [Cancellation guide](https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/guides/concepts.html#cancellation)).
      */
     public suspend fun duplicate(offset: Point? = null): AnnotationDuplicateResult =
         viewer.callCancellable { token -> handle.duplicate(offset, token) }
@@ -888,7 +891,8 @@ public class AnnotationDraftsCapability internal constructor(
     /**
      * Commits the polygon or polyline being drawn. `null` when there was
      * nothing to finish. A commit that started lands even when the caller is
-     * cancelled (see the README's Cancellation section).
+     * cancelled (see the
+     * [Cancellation guide](https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/guides/concepts.html#cancellation)).
      */
     public suspend fun finishCreationDraft(): AnnotationRef? = viewer.callCancellable { token -> handle.finishCreationDraft(token) }
 
@@ -948,7 +952,8 @@ public class AnnotationDraftsCapability internal constructor(
 
     /**
      * Sends what was typed and stops editing. Text sent before the caller was
-     * cancelled lands (see the README's Cancellation section).
+     * cancelled lands (see the
+     * [Cancellation guide](https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/guides/concepts.html#cancellation)).
      */
     public suspend fun endTextEdit() {
         viewer.callCancellable { token -> handle.endTextEdit(token) }
@@ -1036,7 +1041,7 @@ public class AnnotationDraftsCapability internal constructor(
      * `crates/plugins/annotation/src/ffi/drafts.rs`).
      *
      * Marks that started land even when the caller is cancelled (see the
-     * README's Cancellation section).
+     * [Cancellation guide](https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/guides/concepts.html#cancellation)).
      * @sample com.embedpdf.samples.highlightTheSelection
      */
     public suspend fun createFromSelection(tool: ToolId, clear: Boolean = true): List<AnnotationRef> =
@@ -1070,8 +1075,8 @@ public class AnnotationDraftsCapability internal constructor(
 
     /**
      * Places a stamp centred on a point, without arming. A stamp that started
-     * lands even when the caller is cancelled (see the README's Cancellation
-     * section).
+     * lands even when the caller is cancelled (see the
+     * [Cancellation guide](https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/guides/concepts.html#cancellation)).
      */
     public suspend fun placeStamp(
         source: AnnotationStampSource,
@@ -1153,8 +1158,8 @@ public class AnnotationDraftsCapability internal constructor(
      * A file attachment annotation at [point], embedding [file]. Build the file
      * from bytes with its constructor, or from a document the user picked
      * with `AnnotationAttachmentFile(resolver, uri)`. An attachment that
-     * started lands even when the caller is cancelled (see the README's
-     * Cancellation section).
+     * started lands even when the caller is cancelled (see the
+     * [Cancellation guide](https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/guides/concepts.html#cancellation)).
      */
     public suspend fun createAttachment(file: AnnotationAttachmentFile, point: Point, page: PageRef): AnnotationRef =
         viewer.callCancellable { token -> handle.createAttachment(page, point, file, token) }
@@ -1169,8 +1174,8 @@ public class AnnotationDraftsCapability internal constructor(
  * [AnnotationCapability.threads].
  *
  * Each change that started lands even when the caller is cancelled, and the
- * caller then sees its cancellation rather than the result (see the README's
- * Cancellation section).
+ * caller then sees its cancellation rather than the result (see the
+ * [Cancellation guide](https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/guides/concepts.html#cancellation)).
  */
 public class AnnotationThreadsCapability internal constructor(
     private val handle: AnnotationThreadsHandle,

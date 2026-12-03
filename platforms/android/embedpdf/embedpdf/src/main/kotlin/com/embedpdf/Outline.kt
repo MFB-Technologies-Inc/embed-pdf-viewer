@@ -220,7 +220,8 @@ public class OutlineCapability internal constructor(
 
     /**
      * A change that started lands even when the caller is cancelled, and the caller then sees its
-     * cancellation rather than the result (see the README's Cancellation section).
+     * cancellation rather than the result (see the
+     * [Cancellation guide](https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/guides/concepts.html#cancellation)).
      *
      * @throws PdfException with [PdfException.Code.PERMISSION_DENIED] without `doc.outline.modify`,
      *   [PdfException.Code.NOT_FOUND] if the parent or anchor sibling is absent,
@@ -233,7 +234,8 @@ public class OutlineCapability internal constructor(
 
     /**
      * A change that started lands even when the caller is cancelled, and the caller then sees its
-     * cancellation rather than the result (see the README's Cancellation section).
+     * cancellation rather than the result (see the
+     * [Cancellation guide](https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/guides/concepts.html#cancellation)).
      *
      * @throws PdfException with [PdfException.Code.PERMISSION_DENIED] without `doc.outline.modify`,
      *   [PdfException.Code.NOT_FOUND] if the bookmark is absent, [PdfException.Code.INVALID_INPUT]
@@ -247,7 +249,8 @@ public class OutlineCapability internal constructor(
      * Moves [refs] under [parent], the top level when `null`, at [position].
      *
      * A change that started lands even when the caller is cancelled, and the caller then sees its
-     * cancellation rather than the result (see the README's Cancellation section).
+     * cancellation rather than the result (see the
+     * [Cancellation guide](https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/guides/concepts.html#cancellation)).
      *
      * @throws PdfException with [PdfException.Code.PERMISSION_DENIED] without `doc.outline.modify`,
      *   [PdfException.Code.NOT_FOUND] if an item or the parent is absent, or the anchor isn't a
@@ -263,7 +266,8 @@ public class OutlineCapability internal constructor(
 
     /**
      * A change that started lands even when the caller is cancelled, and the caller then sees its
-     * cancellation rather than the result (see the README's Cancellation section).
+     * cancellation rather than the result (see the
+     * [Cancellation guide](https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/guides/concepts.html#cancellation)).
      *
      * @throws PdfException with [PdfException.Code.PERMISSION_DENIED] without `doc.outline.modify`,
      *   [PdfException.Code.NOT_FOUND] if a named bookmark is absent, or

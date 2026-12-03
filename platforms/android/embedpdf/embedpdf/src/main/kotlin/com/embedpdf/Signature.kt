@@ -594,8 +594,8 @@ public fun SignatureSignCompletion.fail(error: Throwable) {
  *
  * A signing, fill, clear, placement or validation-info fill that started
  * lands even when the caller is cancelled, and the caller then sees its
- * cancellation rather than the result (see the README's Cancellation
- * section). Read [pending] and [signatures] again after a cancelled one.
+ * cancellation rather than the result (see the
+ * [Cancellation guide](https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/guides/concepts.html#cancellation)). Read [pending] and [signatures] again after a cancelled one.
  * @sample com.embedpdf.samples.signAField
  */
 public class SignatureCapability internal constructor(

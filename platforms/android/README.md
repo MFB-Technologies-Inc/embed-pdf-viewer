@@ -31,14 +31,15 @@ PdfReader(
 ## Working on this package
 
 Run `python3 platforms/android/docs/check-samples.py` to check Kotlin examples against
-their regions in `:samples`. Run `bash platforms/android/docs.sh` in the dev container to compile
-them and build the API reference.
+their regions in `:samples`. Put each Kotlin fence and its sample marker at the top level of
+the guide. Run `bash platforms/android/docs.sh` in the dev container to compile them and build
+the API reference.
 
 ### Products
 
 `platforms/android/embedpdf` is one Gradle build with a wrapper (Gradle 9.9.3)
-and a version catalog, `gradle/libs.versions.toml`. Its five library modules
-are the five artifacts; `smoke` is a test module.
+and a version catalog, `gradle/libs.versions.toml`. It publishes five library artifacts.
+`:smoke` and `:samples` are local build modules.
 
 | Module | Artifact | What it is | Apple counterpart |
 |---|---|---|---|
@@ -48,6 +49,7 @@ are the five artifacts; `smoke` is a test module.
 | `models` | `embedpdf-models` | `com.embedpdf.models`: observable models over the facade, with no Compose dependency | `EmbedPDFModels` |
 | `compose` | `embedpdf-compose` | `com.embedpdf.compose`: Compose views over the models, with Material 3 | `EmbedPDFUI` |
 | `smoke` | none | JVM tests of the engine-only `epdf-uniffi` crate | none |
+| `samples` | none | Compiled Kotlin examples for the Android guides and Dokka | none |
 
 `compose` depends on `models`, `models` and `javascript` on `embedpdf`, and
 `embedpdf` on `bindings`, each as `api`, so `embedpdf-compose` alone brings
@@ -85,6 +87,11 @@ and its adaptive layouts are `implementation`.
 `./gradlew :compose:checkApiDependencies`, part of `check`, fails if the BOM
 or any artifact in a group under `androidx.compose.material3` becomes an
 `api` dependency.
+`compose/api/compose.api` is the checked surface.
+
+`./gradlew :models:checkNoCompose` fails on an `androidx.compose` dependency,
+direct or transitive, or import. Its public surface is
+`models/api/models.api`, checked by `apiCheck` like the others.
 
 The facade is written for Kotlin callers. Calling it from Java isn't a goal,
 so it carries no `@JvmName` or `@JvmOverloads` adjustments.
@@ -192,7 +199,8 @@ and `android-release`, then dispatch it with `dry_run` off and approve.
 
 ### The demo app
 
-`platforms/android/EmbedPDFDemo` is a Compose app that opens the bundled `report.pdf`, offers
+`platforms/android/EmbedPDFDemo` is a Compose app at parity with
+`platforms/apple/EmbedPDFDemo`: it opens the bundled `report.pdf`, offers
 `encrypted-hello.pdf` (password `hôtel`) and any PDF from the system picker
 (`ACTION_OPEN_DOCUMENT`), shows it in `PdfReader` with the ink tool, the
 bookmark, attachment and thumbnail panels and history, adds a note on the
@@ -232,8 +240,8 @@ The first run found that a minified app did not build at all: JNA's
 `Native$AWT` names `java.awt` classes Android lacks, so
 `bindings/consumer-rules.pro` now adds `-dontwarn java.awt.**`.
 
-There are no demo UI tests. The demo was installed and checked by hand on an
-emulator, debug and minified
+There are no demo UI tests. The Apple ones drive a simulator; on Android the
+demo was installed and checked by hand on an emulator, debug and minified
 release both (see [Device runs](#device-runs)), and what it calls is covered
 by the compose module's Robolectric and instrumented tests.
 
@@ -272,6 +280,11 @@ runtime slice and the fixture directory itself, so no shell setup is needed.
 `ViewerHostLoadTest` builds a viewer with every plugin, opens `report.pdf` and
 reads its 14 pages; `CommandContextTest` is described under "Full viewer
 command callbacks on Linux".
+
+`DeviceFormLayerTest` in `embedpdf/compose/src/androidTest` opens
+`form_fields.pdf` in `PdfReader` with `FORMS`, taps "subscribe" and checks that
+the page image under the box changes once the page renders again. It runs on a
+device or emulator only (see Device runs below).
 
 #### Device runs
 

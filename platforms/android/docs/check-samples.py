@@ -10,6 +10,7 @@ from textwrap import dedent
 ANDROID = Path(__file__).resolve().parents[1]
 SAMPLES = ANDROID / "embedpdf/samples/src/main/kotlin/com/embedpdf/samples"
 FENCE = re.compile(r" {0,3}(`{3,}|~{3,})[ \t]*(.*)")
+CONTAINER = re.compile(r"[ \t]*(?:>[ \t]?|(?:[-+*]|[0-9]{1,9}[.)])[ \t]+)")
 MARKER = re.compile(r"<!-- sample: ([\w]+\.kt)#([\w-]+) -->")
 REGION = re.compile(
     r"^[ \t]*// region ([\w-]+)[ \t]*\n(.*?)^[ \t]*// endregion[ \t]*$",
@@ -18,22 +19,52 @@ REGION = re.compile(
 KOTLIN = {"kotlin", "kt", "kts"}
 
 
-def fenced_blocks(lines):
+def markdown_content(line):
+    while container := CONTAINER.match(line):
+        line = line[container.end():]
+    return line.lstrip(" \t")
+
+
+def sample_fences(lines):
     opening = None
+    marker = None
     for index, line in enumerate(lines):
-        match = FENCE.fullmatch(line)
+        content = markdown_content(line)
+        nested = content != line
+        # A new top-level block ends an unclosed fence inside a container.
+        if opening is not None and opening[3] and line and not nested:
+            opening = None
+        match = FENCE.fullmatch(content)
+        if opening is not None:
+            start, opener, source, inside_container = opening
+            closing = match if inside_container else FENCE.fullmatch(line)
+            if closing is not None:
+                fence, info = closing.groups()
+                if not info.strip() and fence[0] == opener[0] and len(fence) >= len(opener):
+                    if source is not None:
+                        yield start, source, lines[start + 1:index]
+                    opening = None
+            continue
+
+        info = match[2].split(maxsplit=1) if match is not None else []
+        kotlin = bool(info and info[0].casefold() in KOTLIN)
+        if marker is not None and not kotlin:
+            raise ValueError(f"{index}: expected a Kotlin fence immediately after the sample marker")
+        if nested and (kotlin or content.startswith("<!-- sample:")):
+            raise ValueError(f"{index + 1}: place Kotlin sample fences and markers at the top level")
+        if content.startswith("<!-- sample:"):
+            marker = MARKER.fullmatch(content)
+            if marker is None:
+                raise ValueError(f"{index + 1}: expected <!-- sample: File.kt#region -->")
+            continue
         if match is None:
             continue
-        fence, info = match.groups()
-        info = info.strip()
-        if opening is None:
-            opening = index, fence, info
-            continue
-        start, opener, language = opening
-        if not info and fence[0] == opener[0] and len(fence) >= len(opener):
-            language = language.split(maxsplit=1)[0].casefold() if language else ""
-            yield start, language, lines[start + 1:index]
-            opening = None
+        if kotlin and marker is None:
+            raise ValueError(f"{index + 1}: expected a sample marker immediately before the Kotlin fence")
+        opening = index, match[1], marker, nested
+        marker = None
+    if marker is not None:
+        raise ValueError(f"{len(lines)}: expected a Kotlin fence immediately after the sample marker")
     if opening is not None:
         raise ValueError(f"{opening[0] + 1}: unclosed code fence")
 
@@ -54,12 +85,7 @@ def regions_in(filename):
 def check_file(path):
     lines = path.read_text(encoding="utf-8").splitlines()
     count = 0
-    for start, language, code in fenced_blocks(lines):
-        if language not in KOTLIN:
-            continue
-        marker = MARKER.fullmatch(lines[start - 1]) if start else None
-        if marker is None:
-            raise ValueError(f"{start + 1}: expected a sample marker immediately before the Kotlin fence")
+    for start, marker, code in sample_fences(lines):
         filename, name = marker.groups()
         sample = f"{filename}#{name}"
         regions = regions_in(filename)

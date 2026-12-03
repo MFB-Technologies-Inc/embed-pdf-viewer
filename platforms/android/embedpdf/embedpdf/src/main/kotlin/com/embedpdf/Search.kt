@@ -196,7 +196,8 @@ public class SearchCapability internal constructor(
      * is the stage's current page when a stage is installed.
      *
      * A search that started replaces the session even when the caller is cancelled, and the caller
-     * then sees its cancellation rather than the result (see the README's Cancellation section).
+     * then sees its cancellation rather than the result (see the
+     * [Cancellation guide](https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/guides/concepts.html#cancellation)).
      * @throws PdfException with [PdfException.Code.PERMISSION_DENIED] without `doc.text.search` for
      *   a nonempty query, [PdfException.Code.NOT_FOUND] if the supplied start page is absent,
      *   [PdfException.Code.INVALID_INPUT] if the engine refuses the query options or pattern, or

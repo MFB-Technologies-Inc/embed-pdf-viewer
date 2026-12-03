@@ -47,8 +47,9 @@ println(viewer.index(third, document)) // 0: the same page, now first
 The viewer scope sets which actions your app asks the viewer to allow. Set it before you start the
 viewer. The PDF's permissions can narrow what one tab allows.
 
-This suspend function creates a `viewer` scoped to opens, rendering, and text search. Start it
-before opening your document, then destroy and close it when you're done.
+This suspend function creates a `viewer` scoped to opens, rendering, and text search, with
+render and search plugins installed. Start it before opening your document, then destroy and
+close it when you're done.
 
 <!-- sample: Concepts.kt#scope -->
 ```kotlin
@@ -56,6 +57,7 @@ before opening your document, then destroy and close it when you're done.
 val viewer = PdfViewer(
     ViewerConfigBuilder()
         .scope(listOf(DocumentPermission.OPEN, DocumentPermission.RENDER, DocumentPermission.TEXT_SEARCH).map { it.value })
+        .render(RenderConfig())
         .search(SearchConfig()),
 )
 ```
@@ -100,11 +102,13 @@ viewer.open(bytes, name = "report.pdf")
 ```
 
 Collect the started `viewer`'s reported errors from a coroutine to log asynchronous failures
-such as listener or callback exceptions.
+such as listener or callback exceptions. When a fetcher throws, the viewer reports that
+exception through the flow. The pending open also fails with a `PdfException` that carries its
+message.
 
 <!-- sample: Concepts.kt#reported-errors -->
 ```kotlin
-// A listener that failed, a fetcher that threw: no call of yours can catch these.
+// Reports listener failures and exceptions thrown by a fetcher. A throwing fetcher also fails the open.
 // The flow completes when the viewer is destroyed.
 viewer.observeReportedErrors().collect { error ->
     println("reported ${error.code}: ${error.detail}")
@@ -136,10 +140,11 @@ return try {
 
 ## Cancellation
 
-Cancelling the caller's coroutine cancels the call's `CancelToken`. The facade waits for the
-kernel to settle and throws the caller's `CancellationException`, even if the work has already
-produced a value. Use the started `viewer` and open `document` in a suspend function to give a
-search two seconds and check the progress that survives the timeout.
+For operations with a `CancelToken` in the engine, cancelling the calling coroutine cancels
+that token. The facade waits for the engine's answer and usually throws the caller's
+`CancellationException` even if the work already produced a value. Use the started `viewer`
+and open `document` in a suspend function to give a search two seconds and check the progress
+that survives the timeout.
 
 <!-- sample: Concepts.kt#cancellation -->
 ```kotlin
@@ -153,9 +158,11 @@ if (result == null) {
 ```
 
 > Important: A cancelled edit, outline change, metadata update, attachment add, or save may have
-> landed before you see the cancellation. Read the state again. A cancelled open discards and
-> closes the new tab if cancellation reaches the bridge in time. If it reaches the caller after
-> the bridge checked but before the caller resumes, the tab can stay open.
+> landed before you see the cancellation. Read the state again.
+
+> Note: URL, URI, and layer opens close their tabs if cancellation reaches the discard check
+> in time. If cancellation arrives after that check and before you resume, the tab can stay
+> open. A plain byte-array open has no cancellation token or automatic tab discard.
 
 > Note: `RedactionCapability.markMatches` returns what the kernel resolved if cancellation
 > arrives after the call started. You can receive an empty list if no hit was found, or the marks

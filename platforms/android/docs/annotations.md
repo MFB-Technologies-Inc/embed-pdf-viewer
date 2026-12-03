@@ -1,15 +1,16 @@
 # Annotations, stamps, measurements and redaction
 
 Use `viewer.annotations(document)` to get an [`AnnotationCapability`] for one open document.
-Enable `interaction` and `annotation` in the [viewer config](plugins.md). Add `search` and
-`selection` when you need to mark text from those plugins.
+Enable `interaction` and `annotation` in the [viewer config](plugins.md) before running
+these examples. Add the plugins each example uses as described below.
 
 [`AnnotationCapability`]: https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/embedpdf/com.embedpdf/-annotation-capability/index.html
 
 ## Create, read and update annotations
 
-Each subtype has a typed draft. In a suspend function, use the started `viewer` and open
-`document` to highlight the first search hit and draw a box around its bounds when present.
+Enable `search` for this example. Each annotation subtype has a typed draft. In a suspend
+function, use the started `viewer` and open `document` to highlight the first search hit and
+draw a box around its bounds when present.
 
 <!-- sample: Annotations.kt#create -->
 ```kotlin
@@ -35,8 +36,9 @@ annotations.create(
 )
 ```
 
-In a suspend function, use the started `viewer`, open `document`, and its `page` ref
-to highlight a page's selection with the highlight tool's defaults.
+Enable `selection` to mark text from a selection. In a suspend function, use the started
+`viewer`, open `document`, and its `page` ref to highlight a page's selection with the
+highlight tool's defaults.
 
 <!-- sample: Annotations.kt#from-selection -->
 ```kotlin
@@ -97,9 +99,9 @@ val changes = launch(start = CoroutineStart.UNDISPATCHED) {
 
 ## Place a stamp
 
-Enable `stamp`. With the started `viewer` and open `document`, pass a stamp library as PDF
-`libraryPdf` bytes and the `page` ref where you want to place its first stamp. Set the center
-in unrotated page coordinates.
+Enable `stamp`, `interaction`, and `annotation` to place a stamp. With the started `viewer`
+and open `document`, pass a stamp library as PDF `libraryPdf` bytes and the `page` ref where
+you want to place its first stamp. Set the center in unrotated page coordinates.
 
 <!-- sample: Annotations.kt#stamp -->
 ```kotlin
@@ -127,9 +129,9 @@ val saving = stamps.persist(store)
 
 ## Measure a distance
 
-Enable `measurement` and use the started `viewer`, open `document`, and its `page` ref
-from a suspend function. Pass the endpoints in page space and read the measured value using
-the scale configured for that page.
+Enable `measurement`, `interaction`, and `annotation`. Use the started `viewer`, open
+`document`, and its `page` ref from a suspend function. Pass the endpoints in page space and
+read the measured value using the scale configured for that page.
 
 <!-- sample: Annotations.kt#measurement -->
 ```kotlin
@@ -152,8 +154,9 @@ when (val reading = measurement.readout(ref)) {
 
 ## Redact content
 
-Enable `redaction` and `search` to mark matching text. Use the started `viewer` and
-open `document` from a suspend function. Review the pending marks before you apply them in your UI.
+Enable `redaction`, `interaction`, and `annotation`. Add `search` to mark matches as in this
+example, or `selection` to mark selected text. Use the started `viewer` and open `document`
+from a suspend function. Review the pending marks before you apply them in your UI.
 
 <!-- sample: Annotations.kt#redaction -->
 ```kotlin

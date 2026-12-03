@@ -181,7 +181,8 @@ public class AttachmentCapability internal constructor(
 
     /**
      * A change that started lands even when the caller is cancelled, and the caller then sees its
-     * cancellation rather than the result (see the README's Cancellation section).
+     * cancellation rather than the result (see the
+     * [Cancellation guide](https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/guides/concepts.html#cancellation)).
      *
      * @throws PdfException with [PdfException.Code.PERMISSION_DENIED] without
      *   `doc.attachments.modify`, [PdfException.Code.INVALID_INPUT] if a source name is missing or
@@ -193,7 +194,8 @@ public class AttachmentCapability internal constructor(
 
     /**
      * A change that started lands even when the caller is cancelled, and the caller then sees its
-     * cancellation rather than the result (see the README's Cancellation section).
+     * cancellation rather than the result (see the
+     * [Cancellation guide](https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/guides/concepts.html#cancellation)).
      *
      * @throws PdfException with [PdfException.Code.PERMISSION_DENIED] without the access
      *   [canRemove] checks, [PdfException.Code.NOT_FOUND] if the file is absent or a page

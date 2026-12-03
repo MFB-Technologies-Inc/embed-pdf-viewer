@@ -648,8 +648,8 @@ public typealias FormWidgetEvent = uniffi.epdf_plugin_form.FormWidgetEvent
  *
  * Each change that started (a value, a field, a widget, an import, a repair)
  * lands even when the caller is cancelled, and the caller then sees its
- * cancellation rather than the result (see the README's Cancellation
- * section).
+ * cancellation rather than the result (see the
+ * [Cancellation guide](https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/guides/concepts.html#cancellation)).
  * @sample com.embedpdf.samples.fillAForm
  */
 public class FormCapability internal constructor(

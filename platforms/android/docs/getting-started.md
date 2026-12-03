@@ -28,7 +28,8 @@ for your dependencies. The POMs pick `embedpdf-bindings` at its own engine versi
 | Compose BOM in your app | 2026.06.01 or earlier (Compose UI 1.11.4, Material 3 1.4.0) |
 
 > Note: The Kotlin standard library comes in through the POMs. Kotlin compilers before 2.3 can't
-> read the libraries' metadata. The demo checks the AGP and Kotlin versions above.
+> read the libraries' metadata. The demo uses the exact versions above. We haven't tried
+> older AGP or Kotlin versions.
 >
 > Compose BOM 2026.08.00 and later resolve Compose 1.12 or later and raise your `compileSdk`
 > floor to 37. The Compose module is checked against BOM 2026.06.01. Its BOM can raise the Compose
@@ -159,7 +160,12 @@ local consumer check.
 Hold `PdfReaderModel` in an Android `ViewModel` so your screen keeps its document after rotation.
 The reader model installs the plugins its features need, and `configure` adds outline,
 attachments, and history. Add `androidx.lifecycle:lifecycle-viewmodel-compose:2.9.4` to your app
-for `viewModel()`.
+for `viewModel()`. The [compiled sample] has the full composable, view model, and imports.
+The demo's [`DocumentViewModel.kt`] holds the reader and adds a document picker, a metadata
+sheet, and a note button.
+
+[compiled sample]: https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/blob/research/multi-platform-rust-core-impl-plugins/platforms/android/embedpdf/samples/src/main/kotlin/com/embedpdf/samples/GettingStarted.kt
+[`DocumentViewModel.kt`]: https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/blob/research/multi-platform-rust-core-impl-plugins/platforms/android/EmbedPDFDemo/app/src/main/kotlin/com/embedpdf/demo/DocumentViewModel.kt
 
 Give `ReaderViewModel.open` your PDF `bytes`. Keep `reader.close()` in a scope that outlives
 `viewModelScope`, which is already cancelled when `onCleared()` runs.

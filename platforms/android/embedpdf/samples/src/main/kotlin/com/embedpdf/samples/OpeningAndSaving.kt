@@ -50,8 +50,8 @@ suspend fun openFromUrl(token: String): PdfViewer {
         viewer.close() // nobody else holds it yet
         throw e
     }
-    // endregion
     return viewer
+    // endregion
 }
 
 /** Retries every tab whose source failed to load. */
@@ -81,8 +81,8 @@ suspend fun openContentUri(context: Context, uri: Uri): PdfViewer {
         viewer.close() // nobody else holds it yet
         throw e
     }
-    // endregion
     return viewer
+    // endregion
 }
 
 /** Opens a protected PDF, asking for the password until it unlocks or the user gives up. */

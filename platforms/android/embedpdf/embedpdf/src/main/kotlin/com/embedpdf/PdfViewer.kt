@@ -465,7 +465,8 @@ public class PdfViewer(
      * `ViewerConfig.scope`.
      *
      * A save that started runs to its end even when the caller is cancelled, and the caller then
-     * sees its cancellation rather than the bytes (see the README's Cancellation section).
+     * sees its cancellation rather than the bytes (see the
+     * [Cancellation guide](https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/guides/concepts.html#cancellation)).
      * @sample com.embedpdf.samples.saveToFile
      */
     public suspend fun save(document: DocumentInfo, mode: SaveMode = SaveMode.INCREMENTAL): ByteArray =
@@ -478,7 +479,8 @@ public class PdfViewer(
      * `open(base, layer)`. Use [save] for a standalone PDF. Needs `doc.download`.
      *
      * A save that started runs to its end even when the caller is cancelled, and the caller then
-     * sees its cancellation rather than the bytes (see the README's Cancellation section).
+     * sees its cancellation rather than the bytes (see the
+     * [Cancellation guide](https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/guides/concepts.html#cancellation)).
      * @sample com.embedpdf.samples.saveAndRestoreLayer
      */
     public suspend fun saveLayer(document: DocumentInfo): ByteArray =

@@ -45,7 +45,7 @@ internal suspend fun <T> bridged(block: suspend () -> T): T =
  * next suspension anyway (`withTimeout` and `async` do). So a call that
  * changes something and has no [onDiscard] can land its change while its
  * caller sees cancellation; each such call says so in its KDoc, and the
- * README's Cancellation section says why this differs from Swift. When the kernel
+ * [Cancellation guide](https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/guides/concepts.html#cancellation) says why this differs from Swift. When the kernel
  * answers with a value after the caller was cancelled (the cancel lost the
  * race with the work), [onDiscard] runs on that value, without cancellation,
  * so a call that made something (an open that made a tab) can undo it; then

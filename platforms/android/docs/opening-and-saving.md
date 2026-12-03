@@ -28,7 +28,8 @@ if (document.status == DocumentStatus.LOCKED) {
 
 The default `HttpDocumentFetcher` fetches URLs. Supply your own instance to configure the
 connection before each request. This suspend function takes the bearer `token` you want to
-send, and returns the new viewer to its caller.
+send. It closes the new viewer on failure. On success, the caller takes ownership of the
+returned viewer and closes it when finished.
 
 <!-- sample: OpeningAndSaving.kt#open-url -->
 ```kotlin
@@ -46,11 +47,13 @@ try {
     viewer.close() // nobody else holds it yet
     throw e
 }
+return viewer
 ```
 
-In a suspend function, give your started `viewer` to the retry code after an address-based open
-fails. A successful retry can replace the failed tab, so use the returned document instead of
-its old ID.
+Use retry when an open fails on a started `viewer` you already own and keep open. Retry reuses
+the tab's recorded source and options. A successful retry can change the tab's ID, so use the
+returned document. Close the loading tab to cancel a retry. Cancelling the coroutine leaves the
+retry running.
 
 <!-- sample: OpeningAndSaving.kt#retry -->
 ```kotlin
@@ -62,6 +65,7 @@ return failed.map { viewer.retry(it) }
 For a URI from the system picker or a share intent, pass your Android `context` and its `uri`
 to a viewer using `ContentResolverDocumentFetcher`. Keep access to the URI for as long as you
 need to read it, including any later retry. The caller owns the viewer this function returns.
+If the open fails, the function closes the new viewer before passing the error to its caller.
 
 <!-- sample: OpeningAndSaving.kt#open-content-uri -->
 ```kotlin
@@ -77,6 +81,7 @@ try {
     viewer.close() // nobody else holds it yet
     throw e
 }
+return viewer
 ```
 
 For the manifest and cleartext settings for URL opens, see [Package your app](getting-started.md#package-your-app).
