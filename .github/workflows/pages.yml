@@ -1,0 +1,207 @@
+# Perf history and native SDK documentation share one Pages deployment.
+name: GitHub Pages
+
+on:
+  push:
+    branches: [research/multi-platform-rust-core-impl-plugins]
+    paths:
+      - '.github/workflows/pages.yml'
+      - '.github/actions/setup-xcode-27/**'
+      - '.devcontainer/**'
+      - '.cargo/**'
+      - '.gitmodules'
+      - 'Cargo.lock'
+      - 'Cargo.toml'
+      - 'Package.swift'
+      - 'package.json'
+      - 'rust-toolchain.toml'
+      - 'crates/**'
+      - 'packages/engine/runtime/**'
+      - 'tooling/engine-timer/**'
+      - 'tooling/viewer-e2e/package.json'
+      - 'platforms/apple/**'
+      - 'platforms/android/**'
+      - 'platforms/dotnet/**'
+      - 'perf-compare/history/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  swift:
+    runs-on: xcode-27
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup-xcode-27
+
+      - name: Build and stage the Swift documentation
+        run: |
+          archives="$RUNNER_TEMP/docc"
+          site="$RUNNER_TEMP/swift"
+          bash platforms/apple/docs.sh --output "$archives"
+          xcrun docc merge "$archives"/macos/*.doccarchive \
+            --output-path "$archives/merged.doccarchive" \
+            --synthesized-landing-page-name "EmbedPDF for Swift"
+          xcrun docc process-archive transform-for-static-hosting "$archives/merged.doccarchive" \
+            --output-path "$site" --hosting-base-path embed-pdf-viewer/swift
+
+          # DocC sets the site root's asset base to /. Its documentation landing has the configured base.
+          cat > "$site/index.html" <<'HTML'
+          <!doctype html>
+          <html lang="en">
+          <meta charset="utf-8">
+          <meta http-equiv="refresh" content="0; url=documentation/">
+          <title>EmbedPDF for Swift</title>
+          <a href="documentation/">Open the Swift documentation</a>
+          </html>
+          HTML
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: pages-swift
+          path: ${{ runner.temp }}/swift
+          if-no-files-found: error
+          overwrite: true
+
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      IMAGE: embedpdf-dev:pages
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Free space for the development image and build outputs
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /opt/hostedtoolcache/CodeQL
+          df -h /
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build the development image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: .devcontainer/Dockerfile
+          platforms: linux/amd64
+          load: true
+          tags: ${{ env.IMAGE }}
+          cache-from: type=gha,scope=pages-image
+          cache-to: type=gha,mode=max,scope=pages-image
+
+      - name: Build and stage Android and .NET documentation
+        run: |
+          # The image's node user needs to write build products in the mounted checkout.
+          sudo chown -R 1000:1000 "$GITHUB_WORKSPACE"
+          docker run --rm -i -u node -w /workspaces/repo \
+            -v "$GITHUB_WORKSPACE:/workspaces/repo" "$IMAGE" bash -seuo pipefail <<'DOCS'
+          # The Android build runs the guide sample checker and builds the unstripped Linux host.
+          bash platforms/android/docs.sh
+          bash platforms/dotnet/generate-bindings.sh \
+            --library "${CARGO_TARGET_DIR:-$PWD/target}/debug/libepdf_viewer_host.so"
+          bash platforms/dotnet/docs/build.sh
+
+          tools=$(mktemp -d)
+          archive="$tools/pandoc.tar.gz"
+          curl -fsSL --retry 3 -o "$archive" \
+            https://github.com/jgm/pandoc/releases/download/3.14/pandoc-3.14-linux-amd64.tar.gz
+          printf '%s  %s\n' c5f4720cdefb3f7bdc5d07202ef579feef0d1370773c873804dd8fdaa8c4f1b8 "$archive" \
+            | sha256sum --check
+          tar -xzf "$archive" -C "$tools" --strip-components=2 pandoc-3.14/bin/pandoc
+          PATH="$tools:$PATH" bash platforms/android/docs/render-guides.sh \
+            platforms/android/docs platforms/android/embedpdf/build/dokka/html/guides
+          DOCS
+
+      - name: Restore checkout ownership
+        if: always()
+        run: sudo chown -R "$(id -u):$(id -g)" "$GITHUB_WORKSPACE"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: pages-android
+          path: platforms/android/embedpdf/build/dokka/html
+          if-no-files-found: error
+          overwrite: true
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: pages-dotnet
+          path: platforms/dotnet/docs/_site
+          if-no-files-found: error
+          overwrite: true
+
+  deploy:
+    needs: [swift, linux]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Stage the perf history at the site root
+        run: |
+          mkdir "$RUNNER_TEMP/pages"
+          cp -a perf-compare/history/. "$RUNNER_TEMP/pages/"
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: pages-swift
+          path: ${{ runner.temp }}/pages/swift
+      - uses: actions/download-artifact@v8
+        with:
+          name: pages-android
+          path: ${{ runner.temp }}/pages/android
+      - uses: actions/download-artifact@v8
+        with:
+          name: pages-dotnet
+          path: ${{ runner.temp }}/pages/dotnet
+
+      - name: Verify the site entry points
+        run: |
+          cd "$RUNNER_TEMP/pages"
+          for page in index.html swift/index.html swift/documentation/index.html \
+            swift/documentation/{embedpdf,embedpdfmodels,embedpdfui}/index.html \
+            android/index.html android/guides/index.html dotnet/index.html; do
+            if [[ ! -s "$page" ]]; then
+              echo "::error::The Pages artifact is missing $page"
+              exit 1
+            fi
+          done
+          grep -Fq 'href="documentation/"' swift/index.html
+          grep -Fq 'baseUrl = "/embed-pdf-viewer/swift/"' swift/documentation/index.html
+
+      - uses: actions/configure-pages@v6
+
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          name: github-pages-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/pages
+
+      - name: Deploy
+        id: deployment
+        uses: actions/deploy-pages@v5
+        with:
+          artifact_name: github-pages-${{ github.run_attempt }}
