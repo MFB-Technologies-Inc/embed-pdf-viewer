@@ -92,6 +92,12 @@ struct LoaderRef {
     id: u32,
 }
 
+impl LoaderRef {
+    fn belongs_to(&self, h: &Harness) -> bool {
+        h.ref_fn(self.id as usize).is_some_and(|f| self.function.ptr_eq(&Rc::downgrade(&f)))
+    }
+}
+
 thread_local! {
     static LOADER_REFS: RefCell<Vec<LoaderRef>> = const { RefCell::new(Vec::new()) };
 
@@ -142,9 +148,7 @@ fn loader_ref(h: &Harness, loader: &LocaleLoader) -> Value {
         entries.retain(|entry| entry.function.strong_count() != 0);
         if let Some(entry) = entries.iter().find(|entry| {
             entry.loader.upgrade().is_some_and(|held| Rc::ptr_eq(&held, loader))
-                && !h.ref_was_released(entry.id)
-                && h.ref_fn(entry.id as usize)
-                    .is_some_and(|f| entry.function.ptr_eq(&Rc::downgrade(&f)))
+                && entry.belongs_to(h)
         }) {
             return json!({ "$ref": entry.id, "reusable": true });
         }
@@ -154,6 +158,17 @@ fn loader_ref(h: &Harness, loader: &LocaleLoader) -> Value {
         };
         entries.push(LoaderRef { loader: Rc::downgrade(loader), function, id });
         json!({ "$ref": id, "reusable": true })
+    })
+}
+
+/// A loader from an i18n settings snapshot written back to its own harness.
+fn loader_from_ref(id: u32, h: &Harness) -> Option<LocaleLoader> {
+    LOADER_REFS.with(|entries| {
+        entries
+            .borrow()
+            .iter()
+            .find(|entry| entry.id == id && entry.belongs_to(h))
+            .and_then(|entry| entry.loader.upgrade())
     })
 }
 
@@ -260,6 +275,15 @@ impl I18n {
             let mut live_loaders = self.live_loaders.borrow_mut();
             live_loaders.retain(|_, loader| loader.strong_count() != 0);
             for (code, spec) in loaders {
+                if let Some(reference) = spec.get("$i18nLoaderRef") {
+                    let loader = reference
+                        .as_u64()
+                        .and_then(|id| u32::try_from(id).ok())
+                        .and_then(|id| loader_from_ref(id, h))
+                        .ok_or_else(|| bad("loader", "invalid live loader reference"))?;
+                    out.insert(code.clone(), loader);
+                    continue;
+                }
                 let name = spec.get("$fn").and_then(Value::as_str).filter(|_| h.is_live());
                 let loader = name.and_then(|name| live_loaders.get(name)).and_then(Weak::upgrade);
                 let loader = loader.unwrap_or_else(|| {

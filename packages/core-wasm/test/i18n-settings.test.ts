@@ -121,6 +121,20 @@ test('settings preserve wire-shaped application data', () => {
   );
 });
 
+test.each(['$i18nSettings', '$i18nLocale'])(
+  'Commands callbacks preserve %s as literal i18n-like data',
+  async (key) => {
+    const appState = { [key]: { loaders: {} }, other: 1 };
+    const run = vi.fn();
+    const k = build([commandsPlugin({ appState, commands: [{ id: 'inspect-state', run }] })]);
+    await k.start();
+    await expect(k.capability(CommandsToken).execute('inspect-state')).resolves.toEqual({
+      status: 'executed',
+    });
+    expect(run).toHaveBeenCalledWith(expect.objectContaining({ appState }));
+  },
+);
+
 test('a nested settings write preserves the outer event snapshot and its loader', async () => {
   const k = build([i18nPlugin()]);
   await k.start();
@@ -176,3 +190,109 @@ test('writing the same loader preserves the settings identity and fires no event
   expect(settings.getSettings()).toBe(first);
   expect(heard).not.toHaveBeenCalled();
 });
+
+test('writing back settings snapshots preserves the loader and fires no event', async () => {
+  const nl = async () => ({ code: 'nl', name: 'Nederlands', translations: {} });
+  const k = build([i18nPlugin({ loaders: { nl } })]);
+  const settings = k.settingsOf(I18nToken);
+  const early = settings.getSettings();
+  const heard = vi.fn();
+  settings.onSettingsChanged(heard);
+  settings.updateSettings(early);
+  expect(settings.getSettings()).toBe(early);
+  expect(heard).not.toHaveBeenCalled();
+
+  await k.start();
+  const i18n = k.capability(I18nToken);
+  const started = i18n.getSettings();
+  expect(started.loaders.nl).toBe(early.loaders.nl);
+  i18n.updateSettings(early);
+  settings.updateSettings(started);
+  expect(i18n.getSettings()).toBe(started);
+  expect(heard).not.toHaveBeenCalled();
+});
+
+test.each(['capability', 'settingsOf'])('%s ignores undefined loader entries', async (api) => {
+  const nl = async () => ({ code: 'nl', name: 'Nederlands', translations: {} });
+  const k = build([i18nPlugin({ loaders: { nl } })]);
+  await k.start();
+  const settings = api === 'capability' ? k.capability(I18nToken) : k.settingsOf(I18nToken);
+  const first = settings.getSettings();
+  const heard = vi.fn();
+  settings.onSettingsChanged(heard);
+  settings.updateSettings({ loaders: { nl: undefined, de: undefined } });
+  expect(Object.keys(settings.getSettings().loaders)).toEqual(['nl']);
+  expect(settings.getSettings()).toBe(first);
+  expect(heard).not.toHaveBeenCalled();
+});
+
+test('an i18n listener can write its settings snapshot back without another event', async () => {
+  const nl = async () => ({ code: 'nl', name: 'Nederlands', translations: {} });
+  const k = build([i18nPlugin()]);
+  await k.start();
+  const i18n = k.capability(I18nToken);
+  const listener = vi.fn<Parameters<typeof i18n.onSettingsChanged>[0]>(({ settings }) => {
+    // Cap the echo so a regression reports the extra event.
+    if (listener.mock.calls.length === 1) i18n.updateSettings(settings);
+  });
+  i18n.onSettingsChanged(listener);
+  i18n.updateSettings({ loaders: { nl } });
+  expect(listener).toHaveBeenCalledTimes(1);
+});
+
+test.each(['$number', '$bytes'])(
+  'i18n settings and loaders preserve translations named %s',
+  async (key) => {
+    const locale = { code: 'en', name: 'English', translations: { [key]: 'Account number' } };
+    const k = build([i18nPlugin({ locales: [locale], loaders: { en: async () => locale } })]);
+    await k.start();
+    const i18n = k.capability(I18nToken);
+    const heard = vi.fn();
+    i18n.onSettingsChanged(heard);
+    i18n.updateSettings({ fallbackLocale: 'de' });
+    expect(i18n.getSettings().locales).toEqual([locale]);
+    expect(heard).toHaveBeenCalledWith(
+      expect.objectContaining({ settings: expect.objectContaining({ locales: [locale] }) }),
+    );
+    await expect(i18n.getSettings().loaders.en()).resolves.toEqual(locale);
+  },
+);
+
+test('i18n state preserves literal translations named like wire markers', async () => {
+  const translations = { $number: 'Account number', $bytes: 'Storage size' };
+  const k = build([i18nPlugin({ locales: [{ code: 'en', name: 'English', translations }] })]);
+  await k.start();
+  expect(k.getState().plugins.i18n).toMatchObject({ locales: { en: { translations } } });
+});
+
+test.each(['capability', 'settingsOf'])(
+  '%s settings events skip already aborted subscriptions',
+  async (api) => {
+    const k = build([i18nPlugin()]);
+    await k.start();
+    const settings = api === 'capability' ? k.capability(I18nToken) : k.settingsOf(I18nToken);
+    const heard = vi.fn();
+    const off = settings.onSettingsChanged(heard, { signal: AbortSignal.abort() });
+    settings.updateSettings({ fallbackLocale: 'de' });
+    expect(heard).not.toHaveBeenCalled();
+    off();
+  },
+);
+
+test.each(['capability', 'settingsOf'])(
+  '%s settings events stop when the subscription signal aborts',
+  async (api) => {
+    const k = build([i18nPlugin()]);
+    await k.start();
+    const settings = api === 'capability' ? k.capability(I18nToken) : k.settingsOf(I18nToken);
+    const abort = new AbortController();
+    const heard = vi.fn();
+    const off = settings.onSettingsChanged(heard, { signal: abort.signal });
+    settings.updateSettings({ fallbackLocale: 'de' });
+    expect(heard).toHaveBeenCalledTimes(1);
+    abort.abort();
+    settings.updateSettings({ fallbackLocale: 'nl' });
+    expect(heard).toHaveBeenCalledTimes(1);
+    off();
+  },
+);

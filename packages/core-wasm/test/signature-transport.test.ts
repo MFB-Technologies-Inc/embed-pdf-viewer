@@ -638,6 +638,137 @@ describe('the Rust signature plugin settings through the capability', () => {
 });
 
 describe('the Rust signature plugin over the transport', () => {
+  test('sign with an already aborted signal never requests the signing key', async () => {
+    const signature = await signatureKernel();
+    const loadKey = vi.fn(signingKey);
+    const signal = AbortSignal.abort('cancelled before signing');
+    await expect(
+      signature.sign({ field: FIELD, signingKey: loadKey }, { signal }),
+    ).rejects.toMatchObject({ code: 'operation-cancelled' });
+    expect(loadKey).not.toHaveBeenCalled();
+  });
+
+  test('pre-aborted sign never reads a Blob appearance', async () => {
+    const signature = await signatureKernel();
+    const appearance = new Blob([artwork.slice()]);
+    const read = vi.spyOn(appearance, 'arrayBuffer');
+    const signal = AbortSignal.abort('cancelled before reading');
+    await expect(signature.sign({ field: FIELD, appearance }, { signal })).rejects.toMatchObject({
+      code: 'operation-cancelled',
+    });
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  test.each(['resolves', 'rejects'])(
+    'sign aborts before a pending Blob read %s and the late result stays unused',
+    async (lateAnswer) => {
+      const signature = await signatureKernel();
+      const appearance = new Blob([artwork.slice()]);
+      const loadKey = vi.fn(signingKey);
+      const read = Promise.withResolvers<ArrayBuffer>();
+      vi.spyOn(appearance, 'arrayBuffer').mockReturnValue(read.promise);
+      const abort = new AbortController();
+      const result = signature
+        .sign(
+          { field: FIELD, appearance, signingKey: loadKey },
+          {
+            signal: abort.signal,
+          },
+        )
+        .catch((error: unknown) => error);
+      abort.abort('cancelled during the read');
+
+      try {
+        const stillReading = new Promise((resolve) =>
+          setTimeout(() => resolve('still reading'), 0),
+        );
+        await expect(Promise.race([result, stillReading])).resolves.toMatchObject({
+          code: 'operation-cancelled',
+          cause: { name: 'AbortError', reason: 'cancelled during the read' },
+        });
+      } finally {
+        if (lateAnswer === 'resolves') read.resolve(new ArrayBuffer(0));
+        else read.reject(new Error('late Blob error'));
+        await result;
+      }
+
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(loadKey).not.toHaveBeenCalled();
+    },
+  );
+
+  test('sign leaves the unused mark unread when an explicit appearance arrives after abort', async () => {
+    const signature = await signatureKernel();
+    const appearance = new Blob([artwork.slice()]);
+    const markSource = new Blob([artwork.slice()]);
+    const held = Promise.withResolvers<ArrayBuffer>();
+    const reading = Promise.withResolvers<void>();
+    vi.spyOn(appearance, 'arrayBuffer').mockImplementation(() => {
+      reading.resolve();
+      return held.promise;
+    });
+    const readMark = vi.spyOn(markSource, 'arrayBuffer');
+    const abort = new AbortController();
+    const result = signature.sign(
+      { field: FIELD, appearance, mark: { source: markSource } },
+      {
+        signal: abort.signal,
+      },
+    );
+    await reading.promise;
+    abort.abort();
+    try {
+      await expect(result).rejects.toMatchObject({ code: 'operation-cancelled' });
+    } finally {
+      held.resolve(new ArrayBuffer(0));
+    }
+
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(readMark).not.toHaveBeenCalled();
+  });
+
+  test('sign forwards an explicit abort from the key callback after a Blob read', async () => {
+    const signature = await signatureKernel();
+    const appearance = new Blob([artwork.slice()]);
+    const key = Promise.withResolvers<Awaited<ReturnType<typeof signingKey>>>();
+    const asked = Promise.withResolvers<void>();
+    let call: Promise<unknown> & { abort(reason?: unknown): void };
+    const loadKey = () => {
+      call.abort('cancelled from the key callback');
+      asked.resolve();
+      return key.promise;
+    };
+    call = signature.sign({ field: FIELD, appearance, signingKey: loadKey }) as typeof call;
+    const result = call.catch((error: unknown) => error);
+    await asked.promise;
+    try {
+      const stillWaiting = new Promise((resolve) => setTimeout(() => resolve('still waiting'), 0));
+      await expect(Promise.race([result, stillWaiting])).resolves.toMatchObject({
+        code: 'operation-cancelled',
+        cause: { name: 'AbortError', reason: 'cancelled from the key callback' },
+      });
+    } finally {
+      key.reject(new Error('late key error'));
+      await result;
+    }
+  });
+
+  test.each([new Error('user declined'), new DOMException('operation expired', 'TimeoutError')])(
+    'pre-aborted sign keeps the abort cause for a $name reason',
+    async (reason) => {
+      const signature = await signatureKernel();
+      const signal = AbortSignal.abort(reason);
+      await expect(signature.sign({ field: FIELD }, { signal })).rejects.toMatchObject({
+        code: 'operation-cancelled',
+        cause: {
+          name: 'AbortError',
+          message: reason.message,
+          reason: { name: reason.name, message: reason.message },
+        },
+      });
+    },
+  );
+
   test('a Uint8Array body crosses to the transport and back while signing with a timestamp', async () => {
     const authority = await stampingAuthority();
     const route = timestampRoute({ url: 'https://tsa.example/', fetch: authority.fetch });

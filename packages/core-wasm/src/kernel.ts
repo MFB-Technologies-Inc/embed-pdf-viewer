@@ -268,27 +268,8 @@ export function createKernel(opts: {
     let revision: number | undefined;
     let text: string | undefined;
     let value: unknown;
-    const decodeSettings = (settings: unknown): unknown => {
-      if (
-        token !== 'i18n' ||
-        !settings ||
-        typeof settings !== 'object' ||
-        !('loaders' in settings) ||
-        !settings.loaders ||
-        typeof settings.loaders !== 'object'
-      ) {
-        return settings;
-      }
-      return {
-        ...settings,
-        loaders: Object.fromEntries(
-          Object.entries(settings.loaders).map(([code, reference]) => [
-            code,
-            wire.decode(reference),
-          ]),
-        ),
-      };
-    };
+    const decodeSettings = (settings: unknown): unknown =>
+      token === 'i18n' ? wire.decodeI18nSettings(settings) : settings;
     return {
       getSettings: () => {
         const now = rusty(() => wire.rust.settings_revision(token));
@@ -301,20 +282,21 @@ export function createKernel(opts: {
         }
         return value;
       },
-      updateSettings: (changes) =>
-        rusty(() => wire.rust.update_settings(token, JSON.stringify(wire.encode(changes) ?? {}))),
-      resetSettings: () => rusty(() => wire.rust.reset_settings(token)),
-      onSettingsChanged: (listener, options) => {
-        const id = rusty(() =>
-          wire.rust.on_settings_changed(token, (json) => {
-            const event = JSON.parse(json) as SettingsChangedEvent<unknown>;
-            return listener({ ...event, settings: decodeSettings(event.settings) });
-          }),
-        );
-        const off = () => wire.rust.unsubscribe(id);
-        options?.signal?.addEventListener('abort', off, { once: true });
-        return off;
+      updateSettings: (changes) => {
+        const encoded = token === 'i18n' ? wire.encodeI18nSettings(changes) : wire.encode(changes);
+        rusty(() => wire.rust.update_settings(token, JSON.stringify(encoded ?? {})));
       },
+      resetSettings: () => rusty(() => wire.rust.reset_settings(token)),
+      onSettingsChanged: (listener, options) =>
+        wire.subscribeSettings(options?.signal, () => {
+          const id = rusty(() =>
+            wire.rust.on_settings_changed(token, (json) => {
+              const event = JSON.parse(json) as SettingsChangedEvent<unknown>;
+              return listener({ ...event, settings: decodeSettings(event.settings) });
+            }),
+          );
+          return () => wire.rust.unsubscribe(id);
+        }),
     };
   };
   const viewerSettings = settingsApi();
