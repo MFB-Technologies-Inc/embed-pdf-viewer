@@ -23,8 +23,9 @@ public typealias HistorySettings = uniffi.epdf_plugin_history.HistorySettings
 /** A partial change to [HistorySettings]. A `null` `limit` keeps the current value. */
 public typealias HistorySettingsPatch = uniffi.epdf_plugin_history.HistorySettingsPatch
 /**
- * An unavailable step was forgotten along with older steps. A refused step stays in history so you
- * can retry it. [HistoryEventUndoFailed] carries the cause.
+ * An unavailable step was forgotten along with older steps. A step can contain several parts.
+ * On refusal, the refused parts stay in their original direction so you can retry them.
+ * Other parts of the same step may already have moved. [HistoryEventUndoFailed] carries the cause.
  */
 public typealias HistoryUndoFailure = uniffi.epdf_plugin_history.HistoryUndoFailure
 /** Undo and redo outcomes and shared settings changes from [HistoryCapability.observeEvents]. */
@@ -91,8 +92,9 @@ public class HistoryCapability internal constructor(
      *
      * Observe [HistoryEventUndone] or [HistoryEventUndoFailed] for the engine's answer.
      *
-     * @throws PdfException with [PdfException.Code.INVALID_INPUT] if a change group is open, or
-     *   [PdfException.Code.INSTANCE_CLOSED] after the document closes or the viewer is destroyed.
+     * @throws PdfException with [PdfException.Code.INVALID_INPUT] if there's a step to submit and
+     *   a change group is open, or [PdfException.Code.INSTANCE_CLOSED] after the document closes
+     *   or the viewer is destroyed.
      */
     public suspend fun undo() {
         viewer.call { handle.undo() }
@@ -102,8 +104,9 @@ public class HistoryCapability internal constructor(
      * Submits the last undone step for redo. With nothing to redo, there's nothing to submit.
      * Observe [HistoryEventUndone] or [HistoryEventUndoFailed] for the engine's answer.
      *
-     * @throws PdfException with [PdfException.Code.INVALID_INPUT] if a change group is open, or
-     *   [PdfException.Code.INSTANCE_CLOSED] after the document closes or the viewer is destroyed.
+     * @throws PdfException with [PdfException.Code.INVALID_INPUT] if there's a step to submit and
+     *   a change group is open, or [PdfException.Code.INSTANCE_CLOSED] after the document closes
+     *   or the viewer is destroyed.
      */
     public suspend fun redo() {
         viewer.call { handle.redo() }

@@ -79,8 +79,9 @@ public typealias SelectionEventCleared = uniffi.epdf_plugin_selection.SelectionE
 /** The current `range`, or `null` if the selection is empty, and the pages with segments. */
 public typealias SelectionChangedEvent = uniffi.epdf_plugin_selection.SelectionChangedEvent
 /**
- * The range in place when [SelectionCapability.endGesture] runs. Listeners see
- * [SelectionCapability.isSelecting] as `false` when they receive it.
+ * The range in place when [SelectionCapability.endGesture] emits the commit with selection mode
+ * off. A flow collector can receive the event after another gesture has started. Use the event's
+ * `range` to read the committed selection.
  */
 public typealias SelectionCommittedEvent = uniffi.epdf_plugin_selection.SelectionCommittedEvent
 
@@ -162,8 +163,10 @@ public class SelectionCapability internal constructor(
     }
 
     /**
-     * `false` when [point] on [page] has no selectable text.
+     * Selects the word at [point]. Returns `false` if the page's text geometry hasn't loaded or
+     * the point misses selectable text.
      *
+     * @param point page-space coordinates in points from the top left, with y increasing down.
      * @throws PdfException with [PdfException.Code.PERMISSION_DENIED] without `doc.text.select`,
      *   [PdfException.Code.NOT_FOUND] if the page is absent, or [PdfException.Code.INSTANCE_CLOSED]
      *   after the document closes or the viewer is destroyed.
@@ -171,8 +174,10 @@ public class SelectionCapability internal constructor(
     public suspend fun selectWord(point: Point, page: PageRef): Boolean = viewer.call { handle.selectWordAt(page, point) }
 
     /**
-     * `false` when [point] on [page] has no selectable text.
+     * Selects the visual line at [point]. Returns `false` if the page's text geometry hasn't
+     * loaded or the point misses selectable text.
      *
+     * @param point page-space coordinates in points from the top left, with y increasing down.
      * @throws PdfException with [PdfException.Code.PERMISSION_DENIED] without `doc.text.select`,
      *   [PdfException.Code.NOT_FOUND] if the page is absent, or [PdfException.Code.INSTANCE_CLOSED]
      *   after the document closes or the viewer is destroyed.
@@ -180,8 +185,9 @@ public class SelectionCapability internal constructor(
     public suspend fun selectLine(point: Point, page: PageRef): Boolean = viewer.call { handle.selectLineAt(page, point) }
 
     /**
-     * Moves the selection's end while keeping its original anchor. An empty selection or a point
-     * off text has no effect. If text geometry hasn't loaded, this starts the load. Call again when
+     * Moves the focus boundary while keeping the original anchor. The focus is `start` for a
+     * backward selection and `end` for a forward selection. An empty selection or a point off
+     * text has no effect. If text geometry hasn't loaded, this starts the load. Call again when
      * it's ready.
      *
      * @param point a point in page-space points, measured from the top left with y increasing down.

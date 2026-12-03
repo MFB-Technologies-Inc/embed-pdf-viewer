@@ -25,7 +25,8 @@ public class PageNavigator internal constructor(
      */
     public suspend fun pageCount(): Int = stage.pageCount()
     /**
-     * The current page's zero-based index. In a spread, this is the first page.
+     * The stage cursor's zero-based display index. Going directly to the second page of a spread
+     * can put the cursor on that page.
      *
      * @throws PdfException with [PdfException.Code.INVALID_STATE] if the page index exceeds
      *   `Int.MAX_VALUE`, or [PdfException.Code.INSTANCE_CLOSED] after the document closes or the
@@ -33,21 +34,25 @@ public class PageNavigator internal constructor(
      */
     public suspend fun currentPageIndex(): Int = stage.currentPageIndex()
     /**
-     * The current page, or `null` before the document has pages.
+     * The page at [currentPageIndex], or `null` before the document has pages.
      *
      * @throws PdfException with [PdfException.Code.INSTANCE_CLOSED] after the document closes or
      *   the viewer is destroyed.
      */
     public suspend fun currentPage(): PageRef? = stage.currentPage()
     /**
-     * Whether there's a page after the current page or spread.
+     * Whether there's a page after the pages reported by [StageCapability.currentPages].
+     * This checks the whole layout item when it fits across the viewport or fit-all is active.
+     * Otherwise it checks from the cursor page alone.
      *
      * @throws PdfException with [PdfException.Code.INSTANCE_CLOSED] after the document closes or
      *   the viewer is destroyed.
      */
     public suspend fun canGoNext(): Boolean = stage.canGoNext()
     /**
-     * Whether there's a page before the current page or spread.
+     * Whether there's a page before the pages reported by [StageCapability.currentPages].
+     * This checks the whole layout item when it fits across the viewport or fit-all is active.
+     * Otherwise it checks from the cursor page alone.
      *
      * @throws PdfException with [PdfException.Code.INSTANCE_CLOSED] after the document closes or
      *   the viewer is destroyed.
@@ -86,7 +91,8 @@ public class PageNavigator internal constructor(
      */
     public suspend fun goToLastPage(options: StageGoToOptions? = null): Unit = stage.goToLastPage(options)
     /**
-     * Moves to the page after the current page or spread. At the end the view stays put.
+     * Moves to the page after the current layout item if it fits across the viewport or fit-all
+     * is active. Otherwise, moves one page past the cursor. At the end the view stays put.
      *
      * @param options overrides for this arrival. `null` uses the stage settings.
      * @throws PdfException with [PdfException.Code.INSTANCE_CLOSED] after the document closes or
@@ -94,7 +100,9 @@ public class PageNavigator internal constructor(
      */
     public suspend fun nextPage(options: StageGoToOptions? = null): Unit = stage.nextPage(options)
     /**
-     * Moves back to the preceding page or spread. At the start the view stays put.
+     * Goes to the preceding navigation unit. This steps back past the whole layout item when it
+     * fits across the viewport or fit-all is active. Otherwise it steps back from the cursor
+     * page alone. At the start the view stays put.
      *
      * @param options overrides for this arrival. `null` uses the stage settings.
      * @throws PdfException with [PdfException.Code.INSTANCE_CLOSED] after the document closes or
@@ -121,7 +129,8 @@ public class PageZoom internal constructor(
      */
     public suspend fun zoomLevel(): Double = stage.zoomLevel()
     /**
-     * The active fit mode, or custom zoom for an exact level or a pinch.
+     * The active fit mode, or [StageZoomModeCustom] for a fixed level, a pinch, or a
+     * page-width or page-height spec.
      *
      * @throws PdfException with [PdfException.Code.INSTANCE_CLOSED] after the document closes or
      *   the viewer is destroyed.
@@ -158,8 +167,9 @@ public class PageZoom internal constructor(
     /**
      * Sets a zoom level or a fit mode.
      *
-     * @param around the viewport point held in place when `target` is a zoom level. With `null`,
-     *   sets the zoom intent.
+     * @param around the point to keep fixed for a [StageZoomTargetLevel], in viewport coordinates
+     *   measured from the top left. With `null`, the level sets the zoom intent.
+     *   [StageZoomTargetSpec] sets the zoom intent regardless of this point, even for a level spec.
      * @throws PdfException with [PdfException.Code.OPERATION_FAILED] for an anchored zoom level in
      *   paged flow when the document has no page, or [PdfException.Code.INSTANCE_CLOSED] after the
      *   document closes or the viewer is destroyed.

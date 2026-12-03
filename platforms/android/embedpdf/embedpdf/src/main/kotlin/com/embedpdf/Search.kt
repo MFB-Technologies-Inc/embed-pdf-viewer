@@ -83,19 +83,24 @@ public typealias SearchRevealOptions = uniffi.epdf_plugin_search.SearchRevealOpt
  */
 public typealias SearchRevealAnchor = uniffi.epdf_plugin_search.SearchRevealAnchor
 /**
- * Alignment on one viewport axis. Keep leaves it in place. Start, center, end, and fraction place
- * the hit relative to that axis.
+ * Requested alignment on one viewport axis. Keep leaves that axis in place. The stage can clamp
+ * the requested camera position.
  */
 public typealias SearchRevealAxis = uniffi.epdf_plugin_search.SearchRevealAxis
 /** Keeps the viewport's current position along this axis. */
 public typealias SearchRevealAxisKeep = uniffi.epdf_plugin_search.SearchRevealAxis.Keep
-/** Aligns the hit to the left or top edge of the viewport. */
+/** Requests alignment of the hit's left or top edge to the viewport's corresponding inset edge. */
 public typealias SearchRevealAxisStart = uniffi.epdf_plugin_search.SearchRevealAxis.Start
-/** Centers the hit along this viewport axis. */
+/** Requests alignment of the hit's center to the center of this viewport axis. */
 public typealias SearchRevealAxisCenter = uniffi.epdf_plugin_search.SearchRevealAxis.Center
-/** Aligns the hit to the right or bottom edge of the viewport. */
+/**
+ * Requests alignment of the hit's right or bottom edge to the viewport's corresponding inset edge.
+ */
 public typealias SearchRevealAxisEnd = uniffi.epdf_plugin_search.SearchRevealAxis.End
-/** Places the hit's center at a fraction of the viewport, with `0` at the start and `1` at the end. */
+/**
+ * Requests alignment of the hit's center at a fraction of the viewport. The stage clamps the
+ * fraction to `0` through `1`, from the start to the end of the axis.
+ */
 public typealias SearchRevealAxisFraction = uniffi.epdf_plugin_search.SearchRevealAxis.Fraction
 /** Whether to animate the scroll to a hit or jump to it immediately. */
 public typealias SearchScrollBehavior = uniffi.epdf_plugin_search.SearchScrollBehavior
@@ -108,7 +113,10 @@ public typealias SearchConfig = uniffi.epdf_plugin_search.SearchConfig
 public typealias SearchEvent = uniffi.epdf_plugin_search.SearchEvent
 /** A new scan has started for the query in [SearchStartedEvent]. */
 public typealias SearchEventStarted = uniffi.epdf_plugin_search.SearchEvent.Started
-/** The scan has checked more pages. [SearchProgressChangedEvent] carries the latest counts. */
+/**
+ * The reported progress changed. [SearchProgressChangedEvent] carries the latest counts, which
+ * can reset when a search starts or the session clears.
+ */
 public typealias SearchEventProgressChanged = uniffi.epdf_plugin_search.SearchEvent.ProgressChanged
 /** The scan finished normally. [SearchCompletedEvent] carries the final hit count. */
 public typealias SearchEventCompleted = uniffi.epdf_plugin_search.SearchEvent.Completed
@@ -193,6 +201,7 @@ public class SearchCapability internal constructor(
      *   a nonempty query, [PdfException.Code.NOT_FOUND] if the supplied start page is absent,
      *   [PdfException.Code.INVALID_INPUT] if the engine refuses the query options or pattern, or
      *   [PdfException.Code.INSTANCE_CLOSED] after the document closes or the viewer is destroyed.
+     *   With no explicit start page, resolving the stage for a nonempty query can also fail.
      * @throws kotlin.coroutines.cancellation.CancellationException if the calling coroutine is
      *   cancelled.
      * @sample com.embedpdf.samples.searchWithATimeout
@@ -204,9 +213,9 @@ public class SearchCapability internal constructor(
     /**
      * Re-runs the current query from scratch.
      *
-     * @throws PdfException with [PdfException.Code.PERMISSION_DENIED] without `doc.text.search`
-     *   when restarting a query, or [PdfException.Code.INSTANCE_CLOSED] after the document closes
-     *   or the viewer is destroyed.
+     * @throws PdfException with [PdfException.Code.INSTANCE_CLOSED] after the document closes or
+     *   the viewer is destroyed. If a query restarts, it can fail as [search] does, including
+     *   permission or query errors and a failure resolving the stage for the start page.
      * @throws kotlin.coroutines.cancellation.CancellationException if the calling coroutine is
      *   cancelled.
      */
@@ -227,6 +236,8 @@ public class SearchCapability internal constructor(
     /**
      * Makes the next hit active, wrapping around, and reveals it when a stage is installed.
      *
+     * The active hit changes before the reveal. It can stay active if resolving the stage fails.
+     *
      * @param reveal where the hit lands for this call. `null` uses the reveal settings.
      * @return the active hit, or `null` if there are no hits.
      * @throws PdfException with [PdfException.Code.INVALID_STATE] if the hit's page index doesn't
@@ -238,6 +249,8 @@ public class SearchCapability internal constructor(
 
     /**
      * Makes the previous hit active, wrapping around, and reveals it when a stage is installed.
+     *
+     * The active hit changes before the reveal. It can stay active if resolving the stage fails.
      *
      * @param reveal where the hit lands for this call. `null` uses the reveal settings.
      * @return the active hit, or `null` if there are no hits.
@@ -251,6 +264,8 @@ public class SearchCapability internal constructor(
 
     /**
      * Wraps modulo the hit count. An index below zero throws `invalid-input`.
+     *
+     * The active hit changes before the reveal. It can stay active if resolving the stage fails.
      *
      * @throws PdfException with [PdfException.Code.INVALID_INPUT] for a negative index,
      *   [PdfException.Code.INVALID_STATE] if the hit's page index doesn't fit in `UInt`, or

@@ -29,8 +29,8 @@ public typealias PageEditRotation = uniffi.epdf_plugin_page_edit.PageEditRotatio
 public typealias PageEditBlankOptions = uniffi.epdf_plugin_page_edit.PageEditBlankOptions
 /**
  * The source PDF's zero-based `pageIndexes`, in the order to insert them. A `null` list copies
- * every page. An empty list fails with [PdfException.Code.INVALID_INPUT]. A `null` `placement`
- * appends.
+ * every page. An empty list or repeated index fails with [PdfException.Code.INVALID_INPUT].
+ * A `null` `placement` appends.
  */
 public typealias PageEditBytesOptions = uniffi.epdf_plugin_page_edit.PageEditBytesOptions
 /** Every page in display order once the edit has applied. */
@@ -167,7 +167,9 @@ public class PageEditCapability internal constructor(
      * cancellation rather than the result (see the README's Cancellation section).
      *
      * @throws PdfException with [PdfException.Code.PERMISSION_DENIED] without `doc.pages.assemble`
-     *   on this document, [PdfException.Code.INVALID_INPUT] if the source index list is empty,
+     *   on this document or if a full-PDF insert requires a source password. The code is
+     *   [PdfException.Code.INVALID_INPUT] for empty or malformed bytes in a full-PDF insert or
+     *   for an empty list or duplicate indices in a subset insert. It is
      *   [PdfException.Code.NOT_FOUND] if the placement page or a source index is absent, or
      *   [PdfException.Code.INSTANCE_CLOSED] after the document closes or the viewer is destroyed.
      */
@@ -182,9 +184,9 @@ public class PageEditCapability internal constructor(
      *
      * @throws PdfException with [PdfException.Code.PERMISSION_DENIED] without `doc.pages.assemble`
      *   on this document or `doc.download` on the source, [PdfException.Code.INVALID_INPUT] if the
-     *   list of pages is empty, [PdfException.Code.NOT_FOUND] if the source document, a source
-     *   page, or the placement page is absent, or [PdfException.Code.INSTANCE_CLOSED] after the
-     *   document closes or the viewer is destroyed.
+     *   list of pages is empty or repeats a page, [PdfException.Code.NOT_FOUND] if the source
+     *   document, a source page, or the placement page is absent, or
+     *   [PdfException.Code.INSTANCE_CLOSED] after the document closes or the viewer is destroyed.
      */
     public suspend fun insert(
         pages: List<PageRef>,
@@ -193,14 +195,15 @@ public class PageEditCapability internal constructor(
     ): PageEditInsertion = viewer.callCancellable { token -> handle.insertFromDocument(source.id, pages, placement, token) }
 
     /**
-     * Copies of pages; by default right after the last of them.
+     * Copies pages in the order given, once for each occurrence. By default, the copies go
+     * immediately after the page named by the last reference in [pages].
      *
      * A change that started lands even when the caller is cancelled, and the caller then sees its
      * cancellation rather than the result (see the README's Cancellation section).
      *
      * @throws PdfException with [PdfException.Code.PERMISSION_DENIED] without `doc.pages.assemble`
-     *   on this document, [PdfException.Code.INVALID_INPUT] if the list of pages is empty or repeats
-     *   a page, [PdfException.Code.NOT_FOUND] if a named page is absent, or
+     *   on this document, [PdfException.Code.INVALID_INPUT] if the list of pages is empty,
+     *   [PdfException.Code.NOT_FOUND] if a named page is absent, or
      *   [PdfException.Code.INSTANCE_CLOSED] after the document closes or the viewer is destroyed.
      */
     public suspend fun duplicate(pages: List<PageRef>, placement: PageEditPlacement? = null): PageEditInsertion =
@@ -210,7 +213,7 @@ public class PageEditCapability internal constructor(
      * A new PDF from a page subset.
      *
      * @throws PdfException with [PdfException.Code.PERMISSION_DENIED] without `doc.download`,
-     *   [PdfException.Code.INVALID_INPUT] if the list of pages is empty,
+     *   [PdfException.Code.INVALID_INPUT] if the list of pages is empty or repeats a page,
      *   [PdfException.Code.NOT_FOUND] if a named page is absent, or
      *   [PdfException.Code.INSTANCE_CLOSED] after the document closes or the viewer is destroyed.
      * @throws kotlin.coroutines.cancellation.CancellationException if the calling coroutine is

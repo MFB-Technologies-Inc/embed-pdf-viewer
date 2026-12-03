@@ -18,20 +18,21 @@ public typealias AttachmentHomePage = uniffi.epdf_plugin_attachment.AttachmentHo
 /**
  * One embedded file from either [AttachmentHome].
  *
- * Use `id` with [AttachmentCapability.file]. `name` is the original name, which can contain control
- * characters. Use the cleaned name in [AttachmentContent] when saving. `mimeType`, `description`,
- * `sizeBytes`, `md5`, `createdAt`, and `modifiedAt` are `null` when the file doesn't declare them.
+ * Use `id` with [AttachmentCapability.file]. `name` is the original name, which can contain
+ * control characters. [AttachmentContent] provides a filtered display name. `mimeType`,
+ * `description`, `sizeBytes`, `md5`, `createdAt`, and `modifiedAt` are `null` when the file doesn't
+ * declare them.
  */
 public typealias AttachedFile = uniffi.epdf_plugin_attachment.AttachedFile
 /**
  * Bytes to embed, with a name and optional MIME type and description. [AttachmentCapability.add]
- * needs a name. A duplicate name gets a numeric suffix such as `notes (2).txt`.
+ * requires a nonempty name. A duplicate name gets a numeric suffix such as `notes (2).txt`.
  */
 public typealias AttachmentFileSource = uniffi.epdf_plugin_attachment.AttachmentFileSource
 /**
- * The downloaded bytes, a cleaned name, and the declared MIME type, if any. Cleaning removes
- * control and bidirectional formatting characters and trims whitespace. An empty name after
- * cleaning becomes `attachment`.
+ * The downloaded bytes, a display name, and the declared MIME type, if any. The display name
+ * removes control and bidirectional formatting characters and trims whitespace. An empty display
+ * name becomes `attachment`. Use your own safe filename when writing the bytes to disk.
  */
 public typealias AttachmentContent = uniffi.epdf_plugin_attachment.AttachmentContent
 /**
@@ -41,7 +42,8 @@ public typealias AttachmentContent = uniffi.epdf_plugin_attachment.AttachmentCon
 public typealias AttachmentEvent = uniffi.epdf_plugin_attachment.AttachmentEvent
 /**
  * A confirmed add, remove, or undo that restores removed files. It carries the affected files and
- * change origin. For removal, it carries the files as they were.
+ * change origin. For removal, it carries the prior file record when available. The `files` list
+ * can be empty if the mirror didn't hold that record.
  */
 public typealias AttachmentEventChanged = uniffi.epdf_plugin_attachment.AttachmentEvent.Changed
 /** The document attachments after the first read or a reread. */
@@ -152,6 +154,7 @@ public class AttachmentCapability internal constructor(
     /**
      * Reads the document attachments if needed or joins the read already in flight. A successful
      * load publishes [AttachmentEventResynced]. A later call retries a failed read.
+     * Cancelling the call stops waiting. A read already requested can still update [files].
      *
      * @throws PdfException if the read fails, or with [PdfException.Code.INSTANCE_CLOSED] after
      *   the document closes or the viewer is destroyed.
@@ -165,6 +168,7 @@ public class AttachmentCapability internal constructor(
     /**
      * Re-reads the document attachments. [observeEvents] also reports confirmed changes as they
      * arrive.
+     * Cancelling the call stops waiting. A read already requested can still update [files].
      *
      * @throws PdfException if the read fails, or with [PdfException.Code.INSTANCE_CLOSED] after
      *   the document closes or the viewer is destroyed.
@@ -180,8 +184,9 @@ public class AttachmentCapability internal constructor(
      * cancellation rather than the result (see the README's Cancellation section).
      *
      * @throws PdfException with [PdfException.Code.PERMISSION_DENIED] without
-     *   `doc.attachments.modify`, [PdfException.Code.INVALID_INPUT] if a source has no name, or
-     *   [PdfException.Code.INSTANCE_CLOSED] after the document closes or the viewer is destroyed.
+     *   `doc.attachments.modify`, [PdfException.Code.INVALID_INPUT] if a source name is missing or
+     *   empty, or [PdfException.Code.INSTANCE_CLOSED] after the document closes or the viewer is
+     *   destroyed.
      */
     public suspend fun add(sources: List<AttachmentFileSource>): List<AttachedFile> =
         viewer.callCancellable { token -> handle.add(sources, token) }
@@ -200,8 +205,8 @@ public class AttachmentCapability internal constructor(
     }
 
     /**
-     * Returns an embedded file's bytes and cleaned filename. A pending document attachment waits
-     * for its add to settle.
+     * Returns an embedded file's bytes and filtered display name. A pending document attachment
+     * waits for its add to settle.
      *
      * @throws PdfException with [PdfException.Code.PERMISSION_DENIED] without `doc.download`,
      *   [PdfException.Code.NOT_FOUND] if the file is unavailable or a page attachment requires a

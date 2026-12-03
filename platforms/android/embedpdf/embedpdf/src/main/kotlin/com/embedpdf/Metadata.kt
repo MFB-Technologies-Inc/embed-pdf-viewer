@@ -26,7 +26,8 @@ public typealias DocumentMetadata = uniffi.epdf_plugin_metadata.DocumentMetadata
 public typealias DocumentMetadataTrapped = uniffi.epdf_plugin_metadata.DocumentMetadataTrapped
 /**
  * A partial change to the standard Info fields. A `null` field keeps its value unless named in
- * `clear`. Setting and clearing the same field fails with [PdfException.Code.INVALID_INPUT]. Change
+ * `clear`. Supply `createdAt` and `modifiedAt` as ISO 8601 date-and-time strings. A malformed date
+ * or a field that's both set and cleared fails with [PdfException.Code.INVALID_INPUT]. Change
  * custom keys with [MetadataCapability.updateCustom].
  */
 public typealias MetadataPatch = uniffi.epdf_plugin_metadata.MetadataPatch
@@ -87,20 +88,22 @@ public class MetadataCapability internal constructor(
 
     /**
      * Sets keys mapped to a value and removes keys mapped to `null`; a key left out stays.
+     * Use 1 to 127 printable ASCII characters per key, with no leading slash. Standard Info
+     * names are reserved for [update].
      *
      * A change that started lands even when the caller is cancelled, and the caller then sees its
      * cancellation rather than the result (see the README's Cancellation section).
      *
      * @throws PdfException with [PdfException.Code.PERMISSION_DENIED] without
-     *   `doc.metadata.modify`, [PdfException.Code.INVALID_INPUT] if a key is standard or can't be
-     *   encoded as a PDF name, or [PdfException.Code.INSTANCE_CLOSED] after the document closes or
-     *   the viewer is destroyed.
+     *   `doc.metadata.modify`, [PdfException.Code.INVALID_INPUT] for an invalid or reserved key,
+     *   or [PdfException.Code.INSTANCE_CLOSED] after the document closes or the viewer is destroyed.
      */
     public suspend fun updateCustom(patch: Map<String, String?>): CustomMetadata =
         viewer.callCancellable { token -> handle.updateCustom(patch, token) }
 
     /**
      * Re-reads the custom keys.
+     * Cancelling the call stops waiting. A read already requested can still update [customSnapshot].
      *
      * @throws PdfException if the read fails, or with [PdfException.Code.INSTANCE_CLOSED] after
      *   the document closes or the viewer is destroyed.
@@ -149,9 +152,9 @@ public class MetadataCapability internal constructor(
      * cancellation rather than the result (see the README's Cancellation section).
      *
      * @throws PdfException with [PdfException.Code.PERMISSION_DENIED] without
-     *   `doc.metadata.modify`, [PdfException.Code.INVALID_INPUT] if a field is both set and
-     *   cleared, or [PdfException.Code.INSTANCE_CLOSED] after the document closes or the viewer is
-     *   destroyed.
+     *   `doc.metadata.modify`, [PdfException.Code.INVALID_INPUT] for a malformed date or a field
+     *   that's both set and cleared, or [PdfException.Code.INSTANCE_CLOSED] after the document
+     *   closes or the viewer is destroyed.
      */
     public suspend fun update(patch: MetadataPatch): DocumentMetadata =
         viewer.callCancellable { token -> handle.update(patch, token) }
@@ -159,6 +162,7 @@ public class MetadataCapability internal constructor(
     /**
      * Re-reads the standard Info fields. If a read is already in flight, queues one more read. This
      * leaves the custom keys alone.
+     * Cancelling the call stops waiting. A read already requested can still update [snapshot].
      *
      * @throws PdfException if the read fails, or with [PdfException.Code.INSTANCE_CLOSED] after
      *   the document closes or the viewer is destroyed.

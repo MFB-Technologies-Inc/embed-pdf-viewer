@@ -45,8 +45,9 @@ public typealias OutlinePositionAfter = uniffi.epdf_plugin_outline.OutlinePositi
  */
 public typealias OutlineItemInput = uniffi.epdf_plugin_outline.OutlineItemInput
 /**
- * A partial change for [OutlineCapability.update]. A `null` field keeps its value, and `clear` can
- * remove the target or color. The `open` flag only applies to items with children.
+ * A partial change for [OutlineCapability.update]. A `null` field keeps its value. Naming the
+ * target or color in `clear` removes it even if the patch also supplies a new value. The `open`
+ * flag only applies to items with children.
  */
 public typealias OutlineItemPatch = uniffi.epdf_plugin_outline.OutlineItemPatch
 /** The fields you can remove in [OutlineItemPatch], the item's target and text color. */
@@ -169,8 +170,8 @@ public class OutlineCapability internal constructor(
 
     /**
      * The default destination for a new bookmark. It records the first visible page and the
-     * point at the viewport's inset top-left corner, in page-space points, and keeps the zoom
-     * when followed. Returns `null` without a stage or a visible page.
+     * viewport's inset top-left corner in page-space points, clamped to the page bounds. Following
+     * the destination keeps the zoom. Returns `null` without a stage or a visible page.
      *
      * @throws PdfException with [PdfException.Code.INSTANCE_CLOSED] after the document closes or
      *   the viewer is destroyed.
@@ -192,6 +193,7 @@ public class OutlineCapability internal constructor(
      * Reads the outline if needed, or joins a read already in progress. The snapshot and
      * [OutlineEventResynced] are available when the read completes. A later call retries a failed
      * read.
+     * Cancelling the call stops waiting. A read already requested can still update the outline.
      *
      * @throws PdfException if the read fails, or with [PdfException.Code.INSTANCE_CLOSED] after
      *   the document closes or the viewer is destroyed.
@@ -205,6 +207,7 @@ public class OutlineCapability internal constructor(
     /**
      * Re-reads the outline from the document. [observeEvents] also reports confirmed edits as they
      * arrive.
+     * Cancelling the call stops waiting. A read already requested can still update the outline.
      *
      * @throws PdfException if the read fails, or with [PdfException.Code.INSTANCE_CLOSED] after
      *   the document closes or the viewer is destroyed.
