@@ -1,0 +1,102 @@
+# Search and select text
+
+Enable `search` to scan a PDF. Enable `interaction` and `selection` to select text and
+copy it where the document permits copying. See the [plugin settings](plugins.md).
+Use [`SearchCapability`] and [`SelectionCapability`] to work with the results.
+
+[`SearchCapability`]: https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/embedpdf/com.embedpdf/-search-capability/index.html
+[`SelectionCapability`]: https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/embedpdf/com.embedpdf/-selection-capability/index.html
+
+## Run an interactive search
+
+Use a search session to hold the hit list and current hit. A stage lets the search capability
+scroll to the active hit. In a suspend function, use a started `viewer` and an open `document`
+with search enabled.
+
+<!-- sample: Text.kt#search -->
+```kotlin
+val search = viewer.search(document)
+// Returns when the scan ends. A new search replaces the one before it.
+val result = search.search(SearchQuery(text = "total", wholeWord = true))
+if (result.status == SearchResultStatus.COMPLETE && result.hitCount > 0u) {
+    // The first hit found is already the active one. Reveal it to scroll the stage to it.
+    val first = search.activeHit()
+    println("page ${first?.pageIndex}: ${first?.snippet?.matched}")
+    search.revealActiveHit()
+    // Each step moves the active hit, wrapping at either end, and reveals it.
+    search.nextHit()
+    search.previousHit()
+}
+// Ends the session and drops its hits.
+search.clear()
+```
+
+## Scan without a session
+
+In a suspend function, use the started `viewer` and open `document` with search enabled.
+`findAll` scans in page order while your user's interactive search keeps its own query and hits.
+
+<!-- sample: Text.kt#find-all -->
+```kotlin
+// findAll touches no session state, so it doesn't disturb a search the user is running.
+val hits = viewer.search(document).findAll(
+    SearchQuery(text = "Quarterly report", matchCase = true),
+    // Snippets need `doc.text.copy`. WHEN_PERMITTED (the default) leaves them out without it.
+    snippets = ContentInclusion.WHEN_PERMITTED,
+)
+for (hit in hits) {
+    val snippet = hit.snippet
+    println(if (snippet == null) "page ${hit.pageIndex}" else "${snippet.before}[${snippet.matched}]${snippet.after}")
+}
+```
+
+> Note: A search hit can carry geometry even when the document doesn't allow you to read the
+> matching text. With `ContentInclusion.WHEN_PERMITTED`, check the optional `snippet` before
+> displaying it.
+
+## Follow progress
+
+Use the started `viewer` and open `document` from a suspend function on your `CoroutineScope`.
+Start collecting before you make the search call. Cancel the returned `events` job to stop.
+
+<!-- sample: Text.kt#search-events -->
+```kotlin
+val search = viewer.search(document)
+// Subscribe before the search so its first events reach you.
+val events = launch(start = CoroutineStart.UNDISPATCHED) {
+    search.observeEvents().collect { event ->
+        when (event) {
+            is SearchEventProgressChanged ->
+                println("searched ${event.event.pagesSearched} of ${event.event.pageCount} pages")
+            is SearchEventCompleted -> println("done: ${event.event.hitCount} hits")
+            else -> Unit
+        }
+    }
+}
+search.search(SearchQuery(text = "total"))
+```
+
+## Select and copy
+
+Use the started `viewer`, open `document`, and Android `context` in a suspend function. This
+example selects the first match, reads the rectangles for an overlay, and copies the text when
+the selection permits it.
+
+<!-- sample: Text.kt#selection -->
+```kotlin
+val hit = viewer.search(document).findAll(SearchQuery(text = "total")).firstOrNull() ?: return
+val selection = viewer.selection(document)
+// A page's text geometry loads on demand; load it before you read the selection's rects.
+selection.ensureLoaded(hit.page)
+selection.select(hit)
+val rects = selection.rects(hit.page) // page space, to draw the selection yourself
+
+// Reading the text needs `doc.text.copy`.
+if (selection.canCopy()) {
+    val text = selection.readText()
+    val clipboard = context.getSystemService(ClipboardManager::class.java)
+    clipboard.setPrimaryClip(ClipData.newPlainText("PDF text", text))
+}
+```
+
+For a ready-made search bar and selection overlay, see the [Compose reader](compose-reader.md).

@@ -44,7 +44,7 @@ suspend fun findEveryHit(viewer: PdfViewer, document: DocumentInfo) {
     // region find-all
     // findAll touches no session state, so it doesn't disturb a search the user is running.
     val hits = viewer.search(document).findAll(
-        SearchQuery(text = "Jordan Example", matchCase = true),
+        SearchQuery(text = "Quarterly report", matchCase = true),
         // Snippets need `doc.text.copy`. WHEN_PERMITTED (the default) leaves them out without it.
         snippets = ContentInclusion.WHEN_PERMITTED,
     )

@@ -54,7 +54,7 @@ suspend fun fillAForm(viewer: PdfViewer, document: DocumentInfo) {
     // A field's full name, as `fields()` lists it, addresses it.
     val result = form.setValues(
         listOf(
-            FormValueEntry(FormFieldRefFqn("applicant.name"), FormValueInputValue("Jordan Example")),
+            FormValueEntry(FormFieldRefFqn("applicant.name"), FormValueInputValue("Example applicant")),
             FormValueEntry(FormFieldRefFqn("applicant.subscribe"), FormValueInputChecked(true)),
         ),
     )

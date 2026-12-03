@@ -26,6 +26,8 @@ if [[ -z "${ANDROID_HOME:-}" || ! -f "$ANDROID_HOME/platforms/android-36/android
   exit 1
 fi
 
+python3 "$ROOT/platforms/android/docs/check-samples.py"
+
 case "$(uname -m)" in
   aarch64 | arm64) slice=linux-arm64 ;;
   *) slice=linux-x64 ;;
@@ -37,4 +39,35 @@ fi
 
 cd "$ROOT/platforms/android/embedpdf"
 ./gradlew :samples:compileReleaseKotlin :dokkaGenerate "$@"
+python3 - "$PWD/build/dokka/html" <<'PY'
+import re
+import sys
+from pathlib import Path
+
+# Dokka renders the whole @sample body, including any guide region markers.
+# Leave the other Kotlin comments and non-sample HTML as they are.
+sample_code = re.compile(
+    r'(<div class="sample-container"><pre><code\b[^>]*>)(.*?)(</code></pre>)',
+    re.DOTALL,
+)
+region_marker = re.compile(
+    r'^[ \t]*// (?:region [\w-]+|endregion)[ \t]*(?:\n|\Z)',
+    re.MULTILINE,
+)
+
+
+def strip_region(sample):
+    opening, code, closing = sample.groups()
+    cleaned = region_marker.sub("", code)
+    if not code.endswith("\n"):
+        cleaned = cleaned.removesuffix("\n")
+    return opening + cleaned + closing
+
+
+for path in Path(sys.argv[1]).rglob("*.html"):
+    html = path.read_text(encoding="utf-8")
+    cleaned = sample_code.sub(strip_region, html)
+    if cleaned != html:
+        path.write_text(cleaned, encoding="utf-8")
+PY
 echo "API reference: $ROOT/platforms/android/embedpdf/build/dokka/html/index.html"

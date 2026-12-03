@@ -102,7 +102,7 @@ suspend fun editAHighlight(viewer: PdfViewer, document: DocumentInfo, ref: Annot
     // A patch changes the members it sets and keeps the rest. Nullable.Clear removes a value.
     annotations.update(
         ref,
-        HighlightAnnotationPatch(color = AnnotationColor("#7fdbff"), contents = Nullable.Value("Checked by Jordan Example")),
+        HighlightAnnotationPatch(color = AnnotationColor("#7fdbff"), contents = Nullable.Value("Total checked")),
     )
     if (annotations.canDelete(ref)) annotations.delete(ref)
     // endregion
@@ -156,7 +156,7 @@ suspend fun keepStampLibraries(context: Context, viewer: PdfViewer): Registratio
 suspend fun measureADistance(viewer: PdfViewer, document: DocumentInfo, page: PageRef) {
     // region measurement
     val measurement = viewer.measurement(document)
-    // The page's scale loads on demand, and creating a measurement before it loads throws `not-ready`.
+    // Check that the page belongs to this document before measuring it.
     measurement.ensureLoaded(page)
     // Returns the new annotation's ref as the engine's JSON, which readout takes as it is.
     val ref = measurement.createMeasurement(
@@ -173,14 +173,14 @@ suspend fun measureADistance(viewer: PdfViewer, document: DocumentInfo, page: Pa
     // endregion
 }
 
-/** Redacts every match of a name and saves a file without it. */
+/** Redacts every match of an account code and saves a file without it. */
 suspend fun redactAName(viewer: PdfViewer, document: DocumentInfo): ByteArray {
     // region redaction
     // Marks are redaction annotations: load the annotations first.
     viewer.annotations(document).refresh()
     val redaction = viewer.redaction(document)
     // Marking needs the search plugin. The marks stay pending, for review, until applied.
-    val marks = redaction.markMatches(SearchQuery(text = "Jordan Example"))
+    val marks = redaction.markMatches(SearchQuery(text = "ACCOUNT-1234"))
     println("${marks.size} marks")
     // Applies every redaction mark in the document, these and any it had before. It can't be undone.
     redaction.applyAll()

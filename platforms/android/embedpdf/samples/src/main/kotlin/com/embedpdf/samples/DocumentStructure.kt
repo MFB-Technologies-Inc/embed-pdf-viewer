@@ -111,7 +111,7 @@ suspend fun editMetadata(viewer: PdfViewer, document: DocumentInfo) {
     println("title: ${metadata.snapshot()?.title}")
     if (metadata.canUpdate()) {
         // Fields left out keep their values; `clear` removes fields.
-        val updated = metadata.update(MetadataPatch(title = "Quarterly report", author = "Jordan Example"))
+        val updated = metadata.update(MetadataPatch(title = "Quarterly report", author = "Reporting team"))
         println("now: ${updated.title} by ${updated.author}")
     }
     // endregion

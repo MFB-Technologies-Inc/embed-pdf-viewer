@@ -6,3 +6,5 @@ or `AnnotationCapability`. A call that waits on the engine is a `suspend` functi
 `PdfException`. A few only post work and return at once from any thread, such as
 `StageCapability.panBy` and `InteractionCapability.dispatchPointer`. Events arrive as `Flow`s
 from the `observe*` functions. The document fetchers carry opens from a URL or a `content:` `Uri`.
+
+See the [Android guides](https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/guides/) for installation and examples.

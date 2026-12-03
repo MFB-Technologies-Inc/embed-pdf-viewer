@@ -7,3 +7,5 @@ normally reach these types through the `embedpdf` facade, whose typealiases name
 > Note: The `uniffi.*` packages aren't supported API. A change to the engine can rename or
 > reshape a generated type without notice, and the binary-compatibility checks cover
 > `com.embedpdf.*` only.
+
+See the [Android guides](https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/guides/) for installation and examples.

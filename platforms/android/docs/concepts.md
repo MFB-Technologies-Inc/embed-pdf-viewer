@@ -1,0 +1,166 @@
+# Coordinates, identity, permissions and events
+
+Your app owns the viewer's lifetime. Use its typed references to address the current document and
+pages, and treat the info records as snapshots.
+
+## Page coordinates
+
+Engine geometry uses PDF points, with the origin at the top left and the y-axis pointing down on
+the unrotated page. Map to display coordinates before you draw over a rotated page, then apply
+your scale and the page frame's offset.
+
+In a suspend function, pass the started `viewer`, the open `document`, a search `hit`, and the width
+you draw the page at in `pageWidthPixels`. The result is local to the page image.
+
+<!-- sample: Concepts.kt#coordinates -->
+```kotlin
+// Engine geometry is in PDF points on the unrotated page, origin top left, y down.
+val bounds = hit.bounds ?: return null
+val page = viewer.page(hit.page, document) ?: return null
+// PageGeometry turns it the way the page is shown.
+val geometry = page.geometry
+val shown = geometry.toDisplay(bounds)
+// Points to pixels: the page as shown, scaled to the width you draw it at.
+val scale = pageWidthPixels / geometry.displaySize.width
+return Rect(shown.x * scale, shown.y * scale, shown.width * scale, shown.height * scale).toRectF()
+```
+
+## Stable references
+
+A document ID identifies one open tab. A `PageRef` identifies a page through reordering, and
+`PageInfo.index` is its current zero-based position. Store refs when you need an action to address
+the same page after an edit. Read positions again after a pages-changed event.
+
+In a suspend function, take `pages` from `viewer.pages(document)` on a started viewer with
+`pageEdit` installed, and check that it has at least three entries before moving the third page.
+
+<!-- sample: Concepts.kt#identity -->
+```kotlin
+// A PageRef names the page itself. An index is only where the page is now.
+val third = pages[2].page
+viewer.pageEdit(document).movePages(listOf(third), PageEditPlacementStart)
+println(viewer.index(third, document)) // 0: the same page, now first
+```
+
+## Permissions
+
+The viewer scope sets which actions your app asks the viewer to allow. Set it before you start the
+viewer. The PDF's permissions can narrow what one tab allows.
+
+This suspend function creates a `viewer` scoped to opens, rendering, and text search. Start it
+before opening your document, then destroy and close it when you're done.
+
+<!-- sample: Concepts.kt#scope -->
+```kotlin
+// The scope is fixed when the viewer is made, and every document opens with it. The default is everything.
+val viewer = PdfViewer(
+    ViewerConfigBuilder()
+        .scope(listOf(DocumentPermission.OPEN, DocumentPermission.RENDER, DocumentPermission.TEXT_SEARCH).map { it.value })
+        .search(SearchConfig()),
+)
+```
+
+In a suspend function, use the started `viewer` and open `document` to check print and copy before
+showing those controls. Use each plugin's `can*` methods for its own actions.
+
+<!-- sample: Concepts.kt#permissions -->
+```kotlin
+// Whether this session may do it on this document. Use it to choose which controls to show;
+// the viewer checks every call anyway.
+val canPrint = viewer.allows(DocumentPermission.PRINT, document)
+val canCopy = viewer.allows(DocumentPermission.TEXT_COPY, document)
+```
+
+## Watch events and handle errors
+
+Collect a flow on a scope you own. Subscriptions see new events from the time they start,
+and a document capability's flow finishes when the document or viewer closes.
+
+From a suspend function on your `CoroutineScope`, use the started `viewer` and the PDF `bytes`.
+Cancel the returned `events` job when you stop listening.
+
+<!-- sample: Concepts.kt#document-events -->
+```kotlin
+// A collection sees only what happens after it starts, so start it before the call.
+// UNDISPATCHED makes the subscription before launch returns.
+val events = launch(start = CoroutineStart.UNDISPATCHED) {
+    viewer.observeDocumentEvents().collect { event ->
+        when (event) {
+            is DocumentEventOpened -> println("opened ${event.document.name}")
+            is DocumentEventLocked -> println("${event.documentId} needs a password")
+            is DocumentEventOpenFailed -> println("${event.documentId} failed: ${event.error.message}")
+            is DocumentEventClosed -> println("closed ${event.documentId}")
+            is DocumentEventActiveChanged -> println("active: ${event.documentId}")
+            is DocumentEventPagesChanged -> println("pages changed in ${event.documentId}")
+        }
+    }
+}
+viewer.open(bytes, name = "report.pdf")
+// The flow completes when the viewer is destroyed; cancel `events` to stop listening sooner.
+```
+
+Collect the started `viewer`'s reported errors from a coroutine to log asynchronous failures
+such as listener or callback exceptions.
+
+<!-- sample: Concepts.kt#reported-errors -->
+```kotlin
+// A listener that failed, a fetcher that threw: no call of yours can catch these.
+// The flow completes when the viewer is destroyed.
+viewer.observeReportedErrors().collect { error ->
+    println("reported ${error.code}: ${error.detail}")
+}
+```
+
+A call to the viewer or a plugin can throw [`PdfException`]. Branch on its `code`, use its
+`detail` for diagnostics, and allow unexpected errors to reach your caller. This suspend
+function uses a started `viewer` and an open `document` to search.
+
+[`PdfException`]: https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/embedpdf/com.embedpdf/-pdf-exception/index.html
+
+<!-- sample: Concepts.kt#errors -->
+```kotlin
+return try {
+    viewer.search(document).findAll(SearchQuery(text = "total"))
+} catch (e: PdfException) {
+    when (e.code) {
+        // The viewer was built without the search plugin.
+        PdfException.Code.UNSUPPORTED -> emptyList()
+        // The document is still loading, or locked.
+        PdfException.Code.NOT_READY -> emptyList()
+        // The scope or the document's permissions refuse searching.
+        PdfException.Code.PERMISSION_DENIED -> emptyList()
+        else -> throw e
+    }
+}
+```
+
+## Cancellation
+
+Cancelling the caller's coroutine cancels the call's `CancelToken`. The facade waits for the
+kernel to settle and throws the caller's `CancellationException`, even if the work has already
+produced a value. Use the started `viewer` and open `document` in a suspend function to give a
+search two seconds and check the progress that survives the timeout.
+
+<!-- sample: Concepts.kt#cancellation -->
+```kotlin
+val search = viewer.search(document)
+// Cancelling the calling coroutine cancels the call; here the timeout cancels it.
+val result = withTimeoutOrNull(2.seconds) { search.search(SearchQuery(text = "total")) }
+if (result == null) {
+    // The scan stopped, and the hits it found so far stay in the session.
+    println("${search.hitCount()} hits before the timeout")
+}
+```
+
+> Important: A cancelled edit, outline change, metadata update, attachment add, or save may have
+> landed before you see the cancellation. Read the state again. A cancelled open discards and
+> closes the new tab if cancellation reaches the bridge in time. If it reaches the caller after
+> the bridge checked but before the caller resumes, the tab can stay open.
+
+> Note: `RedactionCapability.markMatches` returns what the kernel resolved if cancellation
+> arrives after the call started. You can receive an empty list if no hit was found, or the marks
+> if marking already finished. The caller observes its cancellation at its next suspension.
+> Cancellation before the call starts still throws immediately.
+
+> Note: If you also use the Swift SDK, its cancelled tasks receive the result returned
+> by the engine. Swift task cancellation is cooperative.
