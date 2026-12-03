@@ -26,6 +26,7 @@ if [[ -z "${ANDROID_HOME:-}" || ! -f "$ANDROID_HOME/platforms/android-36/android
   exit 1
 fi
 
+python3 -I "$ROOT/platforms/android/docs/test_check_samples.py"
 python3 "$ROOT/platforms/android/docs/check-samples.py"
 
 case "$(uname -m)" in

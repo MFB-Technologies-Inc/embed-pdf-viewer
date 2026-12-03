@@ -411,8 +411,8 @@ impl HistoryCapability {
     /// away, and the engine is asked after everything staged before it. A
     /// step whose change is still on its way is undone the same way. Does
     /// nothing when there is nothing to undo. `on_undone` or
-    /// `on_undo_failed` follows once the engine answered. Fails only when
-    /// the document closed before any part could be staged.
+    /// `on_undo_failed` follows once the engine answers. A closed document or an open change
+    /// group can prevent staging a step. In either case there's no completion event.
     pub fn undo(&self) -> Result<(), Error> {
         self.0.step(Direction::Undo)
     }

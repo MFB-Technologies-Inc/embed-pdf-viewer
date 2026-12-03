@@ -653,7 +653,8 @@ impl CommandsHandle {
         self.cap.call(|c| Ok((*c.list_command_ids()?).clone())).await
     }
 
-    /// Every derivation runs on every call.
+    /// Resolves a command for display. This and `commands` can reuse derived answers until the
+    /// store changes. Availability checks and execution can call the derivations again.
     pub async fn resolve_command(
         &self,
         id: String,

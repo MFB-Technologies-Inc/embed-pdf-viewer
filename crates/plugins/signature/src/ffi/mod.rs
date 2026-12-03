@@ -560,13 +560,13 @@ impl SignatureHandle {
     }
 
     /// Whether signing `field` is allowed: `doc.sign`, or `fields:sign`
-    /// for its group. `false` for a field the form doesn't have.
+    /// for its group. Returns `false` for a missing field or one locked by a signature.
     pub async fn can_sign(&self, field: FormFieldRef) -> Result<bool, ViewerError> {
         self.cap.call(move |c| Ok(open(c)?.can_sign(&field_json(&field)))).await
     }
 
-    /// Whether drawing a mark into `field` is allowed: `doc.forms.fill`, or
-    /// `fields:fill` for its group.
+    /// Whether you may draw a mark into `field`. This requires `doc.sign` or `fields:sign`
+    /// for its group. Returns `false` for a missing field or one locked by a signature.
     pub async fn can_fill(&self, field: FormFieldRef) -> Result<bool, ViewerError> {
         self.cap.call(move |c| Ok(open(c)?.can_fill(&field_json(&field)))).await
     }

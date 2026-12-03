@@ -148,13 +148,14 @@ impl From<SearchRevealAxis> for RevealAnchorValue {
     }
 }
 
-/// Where a revealed hit lands in the viewport, per axis.
+/// Where a revealed hit lands in the viewport. Supplying an anchor replaces the configured
+/// anchor for both axes.
 #[derive(Clone, Copy, Debug, Default, PartialEq, uniffi::Record)]
 pub struct SearchRevealAnchor {
-    /// Across. When absent, it uses the setting.
+    /// Horizontal alignment, if specified.
     #[uniffi(default = None)]
     pub x: Option<SearchRevealAxis>,
-    /// Down. When absent, it uses the setting.
+    /// Vertical alignment, if specified.
     #[uniffi(default = None)]
     pub y: Option<SearchRevealAxis>,
 }

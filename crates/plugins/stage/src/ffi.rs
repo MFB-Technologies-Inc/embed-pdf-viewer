@@ -1697,7 +1697,8 @@ impl StageHandle {
         self.read(|c| c.zoom_out(None)).await
     }
 
-    /// `around` (viewport) stays fixed; `None` is the zoom-align point.
+    /// A level with `around` holds that viewport point fixed. A level without it updates the zoom
+    /// intent. A zoom spec ignores `around`.
     pub async fn zoom_to(
         &self,
         target: StageZoomTarget,

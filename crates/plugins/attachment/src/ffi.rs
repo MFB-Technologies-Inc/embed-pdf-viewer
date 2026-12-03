@@ -163,8 +163,8 @@ pub struct AttachmentContent {
 /// Something the attachment plugin reports.
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
 pub enum AttachmentEvent {
-    /// Files were added, removed or restored, by this session or another. `kind` is `added`,
-    /// `removed` or `restored` (an undo brought a removed file back); `files` are the files it
+    /// Files were added, removed or restored, by this session or another. `kind` is `created`,
+    /// `deleted` or `restored` (an undo brought a removed file back); `files` are the files it
     /// touched, as they were for a removal; `origin` says who made the change.
     Changed { kind: String, files: Vec<AttachedFile>, origin: DocumentEventOrigin },
     /// The files were loaded or reloaded from the document. `files` is the whole list.

@@ -327,8 +327,8 @@ impl SelectionHandle {
         self.on(move |c| c.select_line_at(KernelPageRef::from(page), point.into())).await
     }
 
-    /// Extends the selection to a point in page space. Does nothing with no selection; a page whose
-    /// text hasn't loaded yet loads, and the selection extends when it arrives.
+    /// Extends the selection to a point in page space. Does nothing with no selection. If the page's
+    /// text geometry hasn't loaded, this starts the load and returns. Call again once it's loaded.
     pub async fn extend_to(&self, page: PageRef, point: Point) -> Result<(), ViewerError> {
         self.on(move |c| c.extend_to(KernelPageRef::from(page), point.into())).await
     }
