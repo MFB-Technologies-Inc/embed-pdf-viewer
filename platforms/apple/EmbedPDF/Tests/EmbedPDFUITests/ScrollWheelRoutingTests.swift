@@ -81,6 +81,20 @@ struct ScrollWheelRoutingTests {
     #expect(view.route(WindowWheelEvent(source, window: window)) == nil)
   }
 
+  @Test func hidingTheReaderReleasesItsMomentum() throws {
+    let (window, view) = hostedView()
+    defer { window.contentView = nil }
+    let parent = try #require(window.contentView)
+    let source = try wheel(.pixel, dy: -30)
+    let change = WindowWheelEvent(source, window: window, momentum: .changed)
+
+    #expect(view.route(WindowWheelEvent(source, window: window, momentum: .began)) == nil)
+    parent.isHidden = true
+    #expect(view.route(change) === change)
+    parent.isHidden = false
+    #expect(view.route(change) === change)
+  }
+
   @Test func aRefusedWheelGoesToTheNextResponder() async throws {
     let (window, view) = hostedView()
     defer { window.contentView = nil }

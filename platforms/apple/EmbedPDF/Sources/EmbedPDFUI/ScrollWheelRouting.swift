@@ -33,6 +33,11 @@ import SwiftUI
 
   public override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
+  public override func viewDidHide() {
+    super.viewDidHide()
+    ownsMomentum = false
+  }
+
   public override func viewDidMoveToWindow() {
     super.viewDidMoveToWindow()
     ownsMomentum = false
