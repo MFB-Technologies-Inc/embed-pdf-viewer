@@ -19,53 +19,230 @@ import uniffi.epdf_plugin_annotation.AnnotationToolsHandle
 // engine's field bags: typed as `AnnotationDraft` and `AnnotationPatch`
 // (`AnnotationDraft.kt`), or passed as JSON objects for what the typed forms
 // don't cover.
+/**
+ * Where a polygon or polyline being drawn sits, for a Finish button: its `page`, the `bounds` of
+ * its points in page space (points from the top-left, y down), how many points it has
+ * (`pointCount`) and needs (`minPoints`: 3 for a polygon, 2 for a polyline), and `canFinish`.
+ * `closed` is `true` for a polygon.
+ */
 public typealias CreationDraftAnchor = uniffi.epdf_ffi.CreationDraftAnchor
+/**
+ * An annotation as the engine reads it, untyped: its `annotationRef`, `page`, `subtype`, `rect`
+ * (page space), text members, `canUpdate` and `canDelete`, and the whole record as `fieldsJson`.
+ * [AnnotationInfo] wraps one with typed members; its [AnnotationInfo.record] gives this back.
+ */
 public typealias AnnotationRecord = uniffi.epdf_plugin_annotation.AnnotationRecord
+/** The polygon or polyline being drawn: its `page`, and the draft as the plugin holds it in `draftJson`. */
 public typealias AnnotationCreationDraft = uniffi.epdf_plugin_annotation.AnnotationCreationDraft
+/**
+ * One control in a style panel, for a tool or the selection: the field `key` it edits, the kind of
+ * `control` (`color`, `number`, `choice`, `flag`, `text` or `link`), its English `label` and the
+ * `labelKey` to translate it with. The range or options it offers are in `propertyJson`.
+ */
 public typealias AnnotationProperty = uniffi.epdf_plugin_annotation.AnnotationProperty
+/**
+ * Which annotations [AnnotationCapability.list] returns: those on `pages`, of `subtype` (the wire
+ * string, such as `"ink"`), or both. A `null` member doesn't filter.
+ */
 public typealias AnnotationFilter = uniffi.epdf_plugin_annotation.AnnotationFilter
+/**
+ * What a change to several annotations did, one by one: the refs it `applied` and the ones that
+ * `failed`, each with its error. A failure of one doesn't stop the others.
+ */
 public typealias AnnotationBatchResult = uniffi.epdf_plugin_annotation.AnnotationBatchResult
+/** One annotation a batch couldn't change (`annotationRef`), and the `error` the engine gave for it. */
 public typealias AnnotationBatchFailure = uniffi.epdf_plugin_annotation.AnnotationBatchFailure
+/**
+ * What [AnnotationCapability.import] made: the copied `annotations`, a `refMap` from each bundle
+ * ref to its copy's ref, and what the engine left out, and why, as JSON in `droppedJson`.
+ */
 public typealias AnnotationImportResult = uniffi.epdf_plugin_annotation.AnnotationImportResult
+/** One entry of an import's ref map: the annotation in the bundle (`from`) and the copy it became (`to`). */
 public typealias AnnotationRefMapping = uniffi.epdf_plugin_annotation.AnnotationRefMapping
+/**
+ * How [AnnotationCapability.duplicate] copies: the `page` the copies go on (`null` keeps each on
+ * its original's page), an `offset` in page points (`x` right, `y` down), and whether to `select`
+ * them.
+ */
 public typealias AnnotationDuplicateOptions = uniffi.epdf_plugin_annotation.AnnotationDuplicateOptions
+/**
+ * What a duplicate made: the copied `annotations`, in the order their originals were named, and
+ * what it left out, and why, as JSON in `droppedJson`.
+ */
 public typealias AnnotationDuplicateResult = uniffi.epdf_plugin_annotation.AnnotationDuplicateResult
+/**
+ * What [AnnotationCapability.stageRemeasure] did on a `page`: the measurements it `updated`, the
+ * ones it `skipped` and why, and the ones that `failed`. `error` is set, and nothing changed, when
+ * the annotations hadn't loaded yet.
+ */
 public typealias AnnotationRemeasureReport = uniffi.epdf_plugin_annotation.AnnotationRemeasureReport
+/** A measurement (`annotationRef`) a re-measure left as it was, with the `reason`. */
 public typealias AnnotationRemeasureSkip = uniffi.epdf_plugin_annotation.AnnotationRemeasureSkip
+/**
+ * Why a re-measure left a measurement alone: `NO_AUTHORITY` (the session may not change it),
+ * `LOCKED`, `FOREIGN_MEASURE` (its scale isn't a rectilinear one), or `UNAVAILABLE` (it has no
+ * readout at the new scale).
+ */
 public typealias AnnotationRemeasureSkipReason = uniffi.epdf_plugin_annotation.AnnotationRemeasureSkipReason
+/**
+ * What [AnnotationCapability.observeEvents] delivers: one of the `AnnotationEvent*` variants below.
+ *
+ * [AnnotationEventCreated], [AnnotationEventUpdated] and [AnnotationEventDeleted] are confirmed
+ * changes, whoever made them, and [AnnotationEventReordered] a page's new drawing order.
+ * [AnnotationEventResynced] means the annotations were read again, on every page or on some. The
+ * selection, draft, editing and hover events follow the editing state, and
+ * [AnnotationEventThreadChanged] a comment thread. [AnnotationEventWriteFailed] is a change the
+ * user made that the engine refused; it's already gone from the view when this arrives.
+ */
 public typealias AnnotationEvent = uniffi.epdf_plugin_annotation.AnnotationEvent
+/**
+ * The annotations were read again, as after a document opens, on the `pages` it names. It isn't a
+ * list of creates: list those pages again.
+ */
 public typealias AnnotationEventResynced = uniffi.epdf_plugin_annotation.AnnotationEvent.Resynced
+/**
+ * An annotation was created, by anyone. `event` holds it as the engine confirmed it;
+ * [AnnotationChangedEvent.annotationInfo] gives it typed.
+ */
 public typealias AnnotationEventCreated = uniffi.epdf_plugin_annotation.AnnotationEvent.Created
+/** An annotation changed, by anyone. `event` holds it as it is now. */
 public typealias AnnotationEventUpdated = uniffi.epdf_plugin_annotation.AnnotationEvent.Updated
+/** Annotations were deleted. `event` lists everything that went and their page. */
 public typealias AnnotationEventDeleted = uniffi.epdf_plugin_annotation.AnnotationEvent.Deleted
+/** The drawing order of a `page`'s annotations changed. `order` lists them back to front. */
 public typealias AnnotationEventReordered = uniffi.epdf_plugin_annotation.AnnotationEvent.Reordered
+/** The selection changed: `refs` is selected now, `previousRefs` was before. */
 public typealias AnnotationEventSelectionChanged = uniffi.epdf_plugin_annotation.AnnotationEvent.SelectionChanged
+/**
+ * A polygon or polyline started, changed or ended while being drawn. `draft` is the drawing in
+ * progress, `null` when it ended.
+ */
 public typealias AnnotationEventDraftChanged = uniffi.epdf_plugin_annotation.AnnotationEvent.DraftChanged
+/**
+ * Typing in a text annotation started or ended. `annotationRef` is the annotation being typed in,
+ * `null` when typing ended.
+ */
 public typealias AnnotationEventEditingChanged = uniffi.epdf_plugin_annotation.AnnotationEvent.EditingChanged
+/**
+ * The pointer moved onto or off an annotation. `annotationRef` is the one under the pointer, `null`
+ * when there's none.
+ */
 public typealias AnnotationEventHoverChanged = uniffi.epdf_plugin_annotation.AnnotationEvent.HoverChanged
+/**
+ * A comment thread changed through this viewer: `rootRef` is the thread's first comment and
+ * `change` says what changed.
+ */
 public typealias AnnotationEventThreadChanged = uniffi.epdf_plugin_annotation.AnnotationEvent.ThreadChanged
+/**
+ * The engine refused a change the user made to `refs`, for the reason in `error`. The change is
+ * already gone from the view.
+ */
 public typealias AnnotationEventWriteFailed = uniffi.epdf_plugin_annotation.AnnotationEvent.WriteFailed
+/**
+ * A created or updated annotation, as the engine confirmed it: `annotation` is the record, and
+ * [annotationInfo] the same record typed.
+ */
 public typealias AnnotationChangedEvent = uniffi.epdf_plugin_annotation.AnnotationChangedEvent
+/**
+ * A confirmed delete: every annotation that went with it (replies, a popup) in `refs`, the deleted
+ * annotation first, and their `page`.
+ */
 public typealias AnnotationDeletedEvent = uniffi.epdf_plugin_annotation.AnnotationDeletedEvent
+/**
+ * The pages an [AnnotationEventResynced] read again: [AnnotationResyncedPagesAll] or
+ * [AnnotationResyncedPagesPages].
+ */
 public typealias AnnotationResyncedPages = uniffi.epdf_plugin_annotation.AnnotationResyncedPages
+/** Every page was read again. */
 public typealias AnnotationResyncedPagesAll = uniffi.epdf_plugin_annotation.AnnotationResyncedPages.All
+/** These `pages` were read again. */
 public typealias AnnotationResyncedPagesPages = uniffi.epdf_plugin_annotation.AnnotationResyncedPages.Pages
+/**
+ * What changed in a comment thread: a `REPLY` was added, a comment's `TEXT` changed, its review
+ * `STATUS` or `MARKED` state changed, or a member was `DELETED`.
+ */
 public typealias AnnotationThreadChange = uniffi.epdf_plugin_annotation.AnnotationThreadChange
+/**
+ * What a style panel shows: the `properties` it can edit, their current values as an engine field
+ * bag in `valuesJson`, and the keys whose values differ across the selection in `mixed`. For a tool
+ * ([AnnotationToolsCapability.properties]), `mixed` is always empty.
+ */
 public typealias AnnotationSelectionProps = uniffi.epdf_plugin_annotation.AnnotationSelectionProps
+/**
+ * A text style that [AnnotationSelectionCapability.toggle] turns on or off: `BOLD`, `ITALIC` or
+ * `UNDERLINE`.
+ */
 public typealias AnnotationTextFormat = uniffi.epdf_plugin_annotation.AnnotationTextFormat
+/**
+ * One authoring tool: its `id` (pass it to [InteractionCapability.activateTool]), the `subtype` it
+ * creates, the `preset` its defaults are stored under (usually its `id`), its `cursor` as a CSS
+ * cursor name, the interaction tags it `enables`, and whether it turns new annotations `upright` on
+ * a rotated page. `toolJson` has every member.
+ */
 public typealias AnnotationTool = uniffi.epdf_plugin_annotation.AnnotationTool
+/**
+ * An image, or a one-page PDF, to stamp: its `bytes` (PNG, JPEG or PDF). The engine reads the
+ * format from the bytes, so `mimeType` is only a hint. `name` and `subject` are written to the
+ * stamp.
+ */
 public typealias AnnotationStampSource = uniffi.epdf_plugin_annotation.AnnotationStampSource
+/**
+ * Where a stamp lands: its `center` on `page`, in page space (points from the top-left, y down),
+ * and an optional `rotation` in degrees clockwise (`null` is 0).
+ */
 public typealias AnnotationStampPlacement = uniffi.epdf_plugin_annotation.AnnotationStampPlacement
+/**
+ * A file to attach: its `bytes`, the `name` the PDF stores (`/UF`), and an optional `mimeType` and
+ * `description`.
+ */
 public typealias AnnotationAttachmentFile = uniffi.epdf_plugin_annotation.AnnotationAttachmentFile
+/**
+ * The end of a run of selected text, where a caret goes: the last glyph's quad and the direction
+ * the text runs, as the selection plugin's JSON in `anchorJson`.
+ */
 public typealias AnnotationTextEndAnchor = uniffi.epdf_plugin_annotation.AnnotationTextEndAnchor
+/**
+ * One page's text quads for a markup preview: the `page`, and the quads as the engine's `Quad[]`
+ * JSON in `quadsJson`.
+ */
 public typealias AnnotationPageQuads = uniffi.epdf_plugin_annotation.AnnotationPageQuads
+/**
+ * One comment, a thread's root or a reply: its `annotationRef`, `author`, `contents` and
+ * `modifiedAt` (the engine's ISO 8601 text, `null` when the document doesn't say).
+ */
 public typealias AnnotationComment = uniffi.epdf_plugin_annotation.AnnotationComment
+/**
+ * A comment thread: its `root`, the `replies` (oldest first, undated ones last), the latest review
+ * `status` anyone set (`"Accepted"`, `"Rejected"`, ...), and the users who marked it (`markedBy`).
+ */
 public typealias AnnotationCommentThread = uniffi.epdf_plugin_annotation.AnnotationCommentThread
+/**
+ * What this session may do to a comment: `canReply`, `canEditText`, `canDelete` (the comment with
+ * its replies), `canSetStatus` on the thread, and `canDeleteThread`.
+ */
 public typealias AnnotationCommentPermissions = uniffi.epdf_plugin_annotation.AnnotationCommentPermissions
+/**
+ * A review status from `/StateModel Review`: `ACCEPTED`, `REJECTED`, `CANCELLED`, `COMPLETED`, or
+ * `NONE`, which clears a status set before.
+ */
 public typealias AnnotationThreadStatus = uniffi.epdf_plugin_annotation.AnnotationThreadStatus
+/**
+ * What deleting a thread did. It's all or nothing: either every member is in `deleted`, or
+ * `deleted` is empty and `failed` says what blocked it.
+ */
 public typealias AnnotationThreadDeleteResult = uniffi.epdf_plugin_annotation.AnnotationThreadDeleteResult
+/**
+ * A thread member (`annotationRef`) that kept its thread from being deleted, and the `error` that
+ * says why.
+ */
 public typealias AnnotationThreadDeleteFailure = uniffi.epdf_plugin_annotation.AnnotationThreadDeleteFailure
+/**
+ * What a placing tool asks the file picker for: the `toolId` and `subtype`, an optional MIME filter
+ * in `accept` (`image/png,image/jpeg,application/pdf`), and the `page` and `point` (page space) the
+ * file goes to.
+ */
 public typealias AnnotationFilePromptRequest = uniffi.epdf_plugin_annotation.AnnotationFilePromptRequest
+/** The file a picker returns: its `bytes`, and an optional `name` and `mimeType`. */
 public typealias AnnotationPickedFile = uniffi.epdf_plugin_annotation.AnnotationPickedFile
 
 /**
@@ -108,6 +285,13 @@ public class AnnotationCapability internal constructor(
         viewer.call { handle.updateSettings(changesJson) }
     }
 
+    /**
+     * Puts the settings back to what the `ViewerConfig` registered over the defaults. Tools
+     * registered at runtime stay. The settings are shared, so this reaches every open document.
+     *
+     * @throws PdfException with [PdfException.Code.INSTANCE_CLOSED] after the document closes or
+     *   the viewer is destroyed.
+     */
     public suspend fun resetSettings() {
         viewer.call { handle.resetSettings() }
     }
@@ -133,6 +317,16 @@ public class AnnotationCapability internal constructor(
     public val threads: AnnotationThreadsCapability
         get() = AnnotationThreadsCapability(handle.threads(), viewer)
 
+    /**
+     * One annotation, as the plugin holds it now.
+     *
+     * It reads what the view shows, including a change still on its way to the engine (see
+     * [isPending]); it doesn't ask the engine.
+     *
+     * @return The annotation, or `null` when the document has none with that ref.
+     * @throws PdfException with [PdfException.Code.INSTANCE_CLOSED] after the document closes or
+     *   the viewer is destroyed.
+     */
     public suspend fun get(ref: AnnotationRef): AnnotationInfo? = viewer.call { handle.get(ref) }?.let(::AnnotationInfo)
 
     /**
@@ -141,6 +335,12 @@ public class AnnotationCapability internal constructor(
     public suspend fun list(filter: AnnotationFilter? = null): List<AnnotationInfo> =
         viewer.call { handle.list(filter) }.map(::AnnotationInfo)
 
+    /**
+     * The selected annotations. Empty when nothing is selected.
+     *
+     * @throws PdfException with [PdfException.Code.INSTANCE_CLOSED] after the document closes or
+     *   the viewer is destroyed.
+     */
     public suspend fun selected(): List<AnnotationInfo> = viewer.call { handle.selected() }.map(::AnnotationInfo)
 
     /**
@@ -167,9 +367,9 @@ public class AnnotationCapability internal constructor(
      * Copies [refs] as one change, one step to undo. A copy carries its
      * original's fields, drawing, file and link under its own ref and name;
      * copies keep the links between them, and a reply comes only when it is
-     * named. [AnnotationDuplicateOptions.offset] moves each copy, in page
+     * named. [uniffi.epdf_plugin_annotation.AnnotationDuplicateOptions.offset] moves each copy, in page
      * points (`x` to the right, `y` down), and
-     * [AnnotationDuplicateOptions.page] puts the copies on another page.
+     * [uniffi.epdf_plugin_annotation.AnnotationDuplicateOptions.page] puts the copies on another page.
      * The result lists the copies in the order their originals were named.
      *
      * Throws `permission-denied` without `annotations:create`, `not-found`
@@ -212,13 +412,13 @@ public class AnnotationCapability internal constructor(
     /**
      * Updates every measurement on [page] to [scale] at once. Before the
      * annotations load it updates nothing and sets the report's
-     * [AnnotationRemeasureReport.error], so call [whenRemeasurable] first.
+     * [uniffi.epdf_plugin_annotation.AnnotationRemeasureReport.error], so call [whenRemeasurable] first.
      *
      * Throws `invalid-input` for a NaN or an infinity anywhere in [scale],
      * before the engine sees it. Other values pass through unchecked: a scale
      * the readout can't use leaves each measurement in
-     * [AnnotationRemeasureReport.skipped] as
-     * [AnnotationRemeasureSkipReason.UNAVAILABLE].
+     * [uniffi.epdf_plugin_annotation.AnnotationRemeasureReport.skipped] as
+     * [uniffi.epdf_plugin_annotation.AnnotationRemeasureSkipReason.UNAVAILABLE].
      *
      * An update that started lands even when the caller is cancelled, and
      * the caller then sees its cancellation rather than the report (see the
@@ -346,12 +546,39 @@ public class AnnotationCapability internal constructor(
         viewer.callCancellable { token -> handle.reorder(refs, position.json, token) }
     }
 
+    /**
+     * Whether the session may see annotations: the `doc.annotate.read` permission.
+     *
+     * @throws PdfException with [PdfException.Code.INSTANCE_CLOSED] after the document closes or
+     *   the viewer is destroyed.
+     */
     public suspend fun canRead(): Boolean = viewer.call { handle.canRead() }
 
+    /**
+     * Whether the session may create annotations, as a create asks it. Replies and review statuses
+     * need it too.
+     *
+     * @throws PdfException with [PdfException.Code.INSTANCE_CLOSED] after the document closes or
+     *   the viewer is destroyed.
+     */
     public suspend fun canCreate(): Boolean = viewer.call { handle.canCreate() }
 
+    /**
+     * Whether a person may move, resize or restyle the annotation now: its permission and its own
+     * `locked` flag, asked fresh. `false` for an annotation the document doesn't have.
+     *
+     * @throws PdfException with [PdfException.Code.INSTANCE_CLOSED] after the document closes or
+     *   the viewer is destroyed.
+     */
     public suspend fun canUpdate(ref: AnnotationRef): Boolean = viewer.call { handle.canUpdate(ref) }
 
+    /**
+     * Whether [delete] would go through now: nothing keeps the annotation, or what goes with it,
+     * from being deleted. `false` for an annotation the document doesn't have.
+     *
+     * @throws PdfException with [PdfException.Code.INSTANCE_CLOSED] after the document closes or
+     *   the viewer is destroyed.
+     */
     public suspend fun canDelete(ref: AnnotationRef): Boolean = viewer.call { handle.canDelete(ref) }
 
     /**
@@ -411,12 +638,32 @@ public class AnnotationSelectionCapability internal constructor(
         viewer.call { handle.selectInRect(page, rect) }
     }
 
+    /**
+     * Selects nothing.
+     *
+     * @throws PdfException with [PdfException.Code.INSTANCE_CLOSED] after the document closes or
+     *   the viewer is destroyed.
+     */
     public suspend fun clear() {
         viewer.call { handle.clear() }
     }
 
+    /**
+     * The refs of the selected annotations; empty when nothing is selected.
+     * [AnnotationCapability.selected] gives the annotations themselves.
+     *
+     * @throws PdfException with [PdfException.Code.INSTANCE_CLOSED] after the document closes or
+     *   the viewer is destroyed.
+     */
     public suspend fun refs(): List<AnnotationRef> = viewer.call { handle.refs() }
 
+    /**
+     * What a style panel for the selection shows: the properties the selected annotations can edit,
+     * their shared values, and which ones differ between them.
+     *
+     * @throws PdfException with [PdfException.Code.INSTANCE_CLOSED] after the document closes or
+     *   the viewer is destroyed.
+     */
     public suspend fun props(): AnnotationSelectionProps = viewer.call { handle.props() }
 
     /**
@@ -456,6 +703,16 @@ public class AnnotationSelectionCapability internal constructor(
         viewer.callCancellable { token -> handle.rotateBy(degrees, token) }
     }
 
+    /**
+     * Turns the selected annotations upright again, kept on their pages as [rotate] keeps them. An
+     * annotation whose kind doesn't turn keeps its turn.
+     *
+     * A turn that started lands even when the caller is cancelled.
+     *
+     * @throws PdfException with the engine's refusal of the change, such as
+     *   [PdfException.Code.PERMISSION_DENIED], or [PdfException.Code.INSTANCE_CLOSED] after the
+     *   document closes or the viewer is destroyed.
+     */
     public suspend fun resetRotation() {
         viewer.callCancellable { token -> handle.resetRotation(token) }
     }
@@ -465,16 +722,50 @@ public class AnnotationSelectionCapability internal constructor(
         viewer.callCancellable { token -> handle.toggleTextFormat(format, token) }
     }
 
+    /**
+     * Groups the selected annotations, so they select and move as one.
+     *
+     * The first in drawing order becomes the group's primary, and every other one is written as a
+     * member: a reply of type group to it. It does nothing when fewer than two are selected, when
+     * they're on different pages, or when one is a form widget the form plugin lends.
+     *
+     * @throws PdfException with the engine's refusal of the change, such as
+     *   [PdfException.Code.PERMISSION_DENIED], or [PdfException.Code.INSTANCE_CLOSED] after the
+     *   document closes or the viewer is destroyed.
+     */
     public suspend fun group() {
         viewer.callCancellable { token -> handle.group(token) }
     }
 
+    /**
+     * Breaks up the groups the selection touches: each member's group link is removed, so every
+     * annotation stands alone again.
+     *
+     * @throws PdfException with the engine's refusal of the change, such as
+     *   [PdfException.Code.PERMISSION_DENIED], or [PdfException.Code.INSTANCE_CLOSED] after the
+     *   document closes or the viewer is destroyed.
+     */
     public suspend fun ungroup() {
         viewer.callCancellable { token -> handle.ungroup(token) }
     }
 
+    /**
+     * Whether [group] would make a group: at least two annotations are selected, all on one page,
+     * none of them a lent form widget, the session may update each, and they aren't already exactly
+     * one group.
+     *
+     * @throws PdfException with [PdfException.Code.INSTANCE_CLOSED] after the document closes or
+     *   the viewer is destroyed.
+     */
     public suspend fun canGroup(): Boolean = viewer.call { handle.canGroup() }
 
+    /**
+     * Whether [ungroup] has something to do: the selection touches a group, and the session may
+     * update every member it would change.
+     *
+     * @throws PdfException with [PdfException.Code.INSTANCE_CLOSED] after the document closes or
+     *   the viewer is destroyed.
+     */
     public suspend fun canUngroup(): Boolean = viewer.call { handle.canUngroup() }
 
     /**
@@ -506,6 +797,12 @@ public class AnnotationToolsCapability internal constructor(
     /** Activate one through [InteractionCapability.activateTool]. */
     public suspend fun tools(): List<AnnotationTool> = viewer.call { handle.tools() }
 
+    /**
+     * One tool, or `null` when no tool has that id.
+     *
+     * @throws PdfException with [PdfException.Code.INSTANCE_CLOSED] after the document closes or
+     *   the viewer is destroyed.
+     */
     public suspend fun tool(id: ToolId): AnnotationTool? = viewer.call { handle.tool(id.value) }
 
     /** The engine's field bag a new annotation from this tool starts with, as JSON. */
@@ -595,6 +892,18 @@ public class AnnotationDraftsCapability internal constructor(
      */
     public suspend fun finishCreationDraft(): AnnotationRef? = viewer.callCancellable { token -> handle.finishCreationDraft(token) }
 
+    /**
+     * Makes the ink drawing that waits for its next stroke an annotation now, instead of after the
+     * tool's pause. A stroke still being drawn is left alone, and with no drawing waiting this does
+     * nothing.
+     *
+     * It returns once the annotation is shown, before the engine confirms it; the confirmed
+     * annotation arrives as an [AnnotationEventCreated] on [AnnotationCapability.observeEvents].
+     *
+     * @throws PdfException with the annotation plugin's error, passed through unchanged, when it
+     *   can't commit the drawing, or [PdfException.Code.INSTANCE_CLOSED] after the document closes or
+     *   the viewer is destroyed. The engine's later verdict on the annotation isn't thrown here.
+     */
     public suspend fun finishInkDraft() {
         viewer.call { handle.finishInkDraft() }
     }
@@ -611,6 +920,15 @@ public class AnnotationDraftsCapability internal constructor(
         viewer.call { handle.cancel() }
     }
 
+    /**
+     * Starts typing into an annotation's text, and selects it. An annotation whose text a person
+     * can't edit (locked contents, read-only, hidden) is left as it is.
+     *
+     * What's typed goes through [draftContents] and is saved at [endTextEdit].
+     *
+     * @throws PdfException with [PdfException.Code.INSTANCE_CLOSED] after the document closes or
+     *   the viewer is destroyed.
+     */
     public suspend fun beginTextEdit(ref: AnnotationRef) {
         viewer.call { handle.beginTextEdit(ref) }
     }
@@ -636,6 +954,12 @@ public class AnnotationDraftsCapability internal constructor(
         viewer.callCancellable { token -> handle.endTextEdit(token) }
     }
 
+    /**
+     * The annotation being typed into, or `null` when no text is being edited.
+     *
+     * @throws PdfException with [PdfException.Code.INSTANCE_CLOSED] after the document closes or
+     *   the viewer is destroyed.
+     */
     public suspend fun editingRef(): AnnotationRef? = viewer.call { handle.editingRef() }
 
     /** Keystroke-level text, sent once typing pauses or at [endTextEdit]. */
@@ -677,10 +1001,29 @@ public class AnnotationDraftsCapability internal constructor(
         viewer.call { handle.createReplaceText(page, quadsJson, anchor, preset?.value) }
     }
 
+    /**
+     * Shows the markup a text selection would make, before anything is created: a highlight,
+     * underline, squiggly or strikeout over each page's quads, in the tool's style. A new call
+     * replaces the preview; [clearMarkupPreview] removes it.
+     *
+     * @param subtype The markup to preview.
+     * @param pages The text quads, page by page.
+     * @param preset A tool whose defaults style the preview, other than the subtype's own; `null`
+     *   for the subtype's.
+     * @throws PdfException with [PdfException.Code.INVALID_INPUT] when a page's `quadsJson` isn't
+     *   JSON, or [PdfException.Code.INSTANCE_CLOSED] after the document closes or the viewer is
+     *   destroyed.
+     */
     public suspend fun previewMarkup(subtype: AnnotationSubtype, pages: List<AnnotationPageQuads>, preset: ToolId? = null) {
         viewer.call { handle.previewMarkup(subtype.value, pages, preset?.value) }
     }
 
+    /**
+     * Removes the preview [previewMarkup] shows. Without one, nothing changes.
+     *
+     * @throws PdfException with [PdfException.Code.INSTANCE_CLOSED] after the document closes or
+     *   the viewer is destroyed.
+     */
     public suspend fun clearMarkupPreview() {
         viewer.call { handle.clearMarkupPreview() }
     }
@@ -704,10 +1047,25 @@ public class AnnotationDraftsCapability internal constructor(
         viewer.callCancellable { token -> handle.armStamp(source, targetWidth, token) }
     }
 
+    /**
+     * Drops the stamp [armStamp] armed, so the next click places nothing. If the stamp tool is
+     * still active, the tool that was active before the arm comes back (or the default tool, when
+     * that one is gone). With nothing armed, this does nothing.
+     *
+     * @throws PdfException with [PdfException.Code.NOT_FOUND] from the interaction plugin when the
+     *   tool from before the arm is gone and no default tool is registered, or
+     *   [PdfException.Code.INSTANCE_CLOSED] after the document closes or the viewer is destroyed.
+     */
     public suspend fun disarmStamp() {
         viewer.call { handle.disarmStamp() }
     }
 
+    /**
+     * Whether a stamp is armed and waits for the click that places it.
+     *
+     * @throws PdfException with [PdfException.Code.INSTANCE_CLOSED] after the document closes or
+     *   the viewer is destroyed.
+     */
     public suspend fun hasArmedStamp(): Boolean = viewer.call { handle.hasArmedStamp() }
 
     /**
@@ -736,10 +1094,30 @@ public class AnnotationDraftsCapability internal constructor(
     public suspend fun requestStamp(point: Point, page: PageRef, displayRotation: Double? = null): Boolean =
         viewer.call { handle.requestStampAt(page, point, displayRotation) }
 
+    /**
+     * Shows, under the pointer, a faint copy of what a click with a tool would place: a note's
+     * icon, a stamp, a click-created shape. A tool that doesn't place on click, or a page the
+     * viewer can't size, shows nothing. [clearGhost] removes it.
+     *
+     * @param tool The tool whose ghost to show. An unknown tool clears any ghost instead.
+     * @param point The pointer, in page space (points from the top-left, y down).
+     * @param page The page under the pointer.
+     * @param displayRotation The page's total display rotation in degrees, so an upright tool's
+     *   ghost stands upright on a turned page; `null` is an unturned page.
+     * @param zoom The view's zoom, for a ghost that keeps its size on screen; `null` is 1.
+     * @throws PdfException with [PdfException.Code.INSTANCE_CLOSED] after the document closes or
+     *   the viewer is destroyed.
+     */
     public suspend fun hoverGhost(tool: ToolId, point: Point, page: PageRef, displayRotation: Double? = null, zoom: Double? = null) {
         viewer.call { handle.hoverGhostAt(tool.value, page, point, displayRotation, zoom) }
     }
 
+    /**
+     * Removes the ghost [hoverGhost] shows, as when the pointer leaves the page.
+     *
+     * @throws PdfException with [PdfException.Code.INSTANCE_CLOSED] after the document closes or
+     *   the viewer is destroyed.
+     */
     public suspend fun clearGhost() {
         viewer.call { handle.clearGhost() }
     }
@@ -754,6 +1132,12 @@ public class AnnotationDraftsCapability internal constructor(
         viewer.call { handle.previewPlacement(tool.value, page, from, to, displayRotation) }
     }
 
+    /**
+     * Removes the box [previewPlacement] shows, as when the drag ends or is cancelled.
+     *
+     * @throws PdfException with [PdfException.Code.INSTANCE_CLOSED] after the document closes or
+     *   the viewer is destroyed.
+     */
     public suspend fun clearPlacementPreview() {
         viewer.call { handle.clearPlacementPreview() }
     }
@@ -792,33 +1176,108 @@ public class AnnotationThreadsCapability internal constructor(
     private val handle: AnnotationThreadsHandle,
     internal val viewer: PdfViewer,
 ) {
+    /**
+     * Every comment thread in the document, in reading order: by page, then from the top of the
+     * page.
+     *
+     * @throws PdfException with [PdfException.Code.INSTANCE_CLOSED] after the document closes or
+     *   the viewer is destroyed.
+     */
     public suspend fun threads(): List<AnnotationCommentThread> = viewer.call { handle.threads() }
 
     /** The thread any member of it belongs to. */
     public suspend fun thread(ref: AnnotationRef): AnnotationCommentThread? = viewer.call { handle.thread(ref) }
 
+    /**
+     * Adds a reply to the thread [ref] is in: a note annotation with the comment icon, placed at
+     * the top-left corner of the thread's root.
+     *
+     * @param ref Any member of the thread.
+     * @param text The reply's plain text.
+     * @return The reply's ref, once the engine has confirmed it.
+     * @throws PdfException with [PdfException.Code.PERMISSION_DENIED] when the session may not
+     *   create annotations; [PdfException.Code.OPERATION_FAILED] when [ref] is in no thread or the
+     *   engine made no reply; the engine's refusal of the create; or
+     *   [PdfException.Code.INSTANCE_CLOSED] after the document closes or the viewer is destroyed.
+     */
     public suspend fun reply(ref: AnnotationRef, text: String): AnnotationRef =
         viewer.callCancellable { token -> handle.reply(ref, text, token) }
 
+    /**
+     * Replaces a comment's text with plain [text].
+     *
+     * @throws PdfException with [PdfException.Code.INVALID_INPUT] for a measurement, whose text is
+     *   worked out from its points; [PdfException.Code.NOT_FOUND] when the document has no such
+     *   annotation; the engine's refusal of the update, such as
+     *   [PdfException.Code.PERMISSION_DENIED]; or [PdfException.Code.INSTANCE_CLOSED] after the
+     *   document closes or the viewer is destroyed.
+     */
     public suspend fun setText(text: String, ref: AnnotationRef) {
         viewer.callCancellable { token -> handle.setText(ref, text, token) }
     }
 
+    /**
+     * Sets your review status on the thread [ref] is in.
+     *
+     * The status is a hidden note that answers your previous status when you set one before, and
+     * the root otherwise. The thread's `status` is the latest anyone set.
+     *
+     * @throws PdfException with [PdfException.Code.PERMISSION_DENIED] when the session may not
+     *   create annotations; [PdfException.Code.OPERATION_FAILED] when [ref] is in no thread; the
+     *   engine's refusal of the create; or [PdfException.Code.INSTANCE_CLOSED] after the document
+     *   closes or the viewer is destroyed.
+     */
     public suspend fun setStatus(status: AnnotationThreadStatus, ref: AnnotationRef) {
         viewer.callCancellable { token -> handle.setStatus(ref, status, token) }
     }
 
+    /**
+     * Marks or unmarks the thread [ref] is in, as a personal check mark. It's written as a hidden
+     * note in the `marked` state model, answering the root.
+     *
+     * @throws PdfException with [PdfException.Code.PERMISSION_DENIED] when the session may not
+     *   create annotations; [PdfException.Code.OPERATION_FAILED] when [ref] is in no thread; the
+     *   engine's refusal of the create; or [PdfException.Code.INSTANCE_CLOSED] after the document
+     *   closes or the viewer is destroyed.
+     */
     public suspend fun setMarked(marked: Boolean, ref: AnnotationRef) {
         viewer.callCancellable { token -> handle.setMarked(ref, marked, token) }
     }
 
+    /**
+     * Deletes one comment with its own replies and what else goes with it. Passing the thread's
+     * root deletes the whole thread.
+     *
+     * @throws PdfException with [PdfException.Code.NOT_FOUND] when the document has no such
+     *   annotation; the engine's refusal, such as [PdfException.Code.PERMISSION_DENIED]; or
+     *   [PdfException.Code.INSTANCE_CLOSED] after the document closes or the viewer is destroyed.
+     */
     public suspend fun delete(ref: AnnotationRef) {
         viewer.callCancellable { token -> handle.delete(ref, token) }
     }
 
+    /**
+     * Deletes the whole thread [ref] is in, all or nothing.
+     *
+     * When something would block the delete (a locked member, or one the session may not delete),
+     * nothing is deleted and the result names the blockers in `failed` instead of throwing. An
+     * engine refusal comes back the same way, against the root.
+     *
+     * @return Every member in `deleted`, or the reasons in `failed`.
+     * @throws PdfException with [PdfException.Code.OPERATION_FAILED] when [ref] is in no thread, or
+     *   [PdfException.Code.INSTANCE_CLOSED] after the document closes or the viewer is destroyed.
+     */
     public suspend fun deleteThread(ref: AnnotationRef): AnnotationThreadDeleteResult =
         viewer.callCancellable { token -> handle.deleteThread(ref, token) }
 
+    /**
+     * What this session may do to a comment now, for enabling a thread's buttons. Replying and
+     * setting a status need the right to create annotations; editing the text needs the comment's
+     * contents unlocked, and isn't allowed for a measurement.
+     *
+     * @throws PdfException with [PdfException.Code.INSTANCE_CLOSED] after the document closes or
+     *   the viewer is destroyed.
+     */
     public suspend fun permissions(ref: AnnotationRef): AnnotationCommentPermissions = viewer.call { handle.permissions(ref) }
 
     /**
@@ -839,10 +1298,30 @@ public class AnnotationThreadsCapability internal constructor(
         viewer.callCancellable { token -> handle.setLink(ref, targetJson, token) }
     }
 
+    /**
+     * Makes an annotation act as a link to [target], as a shape drawn over something to click does.
+     *
+     * The link is written as link annotations grouped with [ref] that cover its shape; setting a
+     * new target retargets them. It does nothing for a `link` annotation itself or for a ref the
+     * document doesn't have.
+     *
+     * @throws PdfException with [PdfException.Code.INVALID_INPUT] when [target] holds a number JSON
+     *   can't (NaN or an infinity); the engine's refusal of the change, such as
+     *   [PdfException.Code.PERMISSION_DENIED]; or [PdfException.Code.INSTANCE_CLOSED] after the
+     *   document closes or the viewer is destroyed.
+     */
     public suspend fun setLink(target: AnnotationLinkTarget, ref: AnnotationRef) {
         setLink(target.json(), ref)
     }
 
+    /**
+     * Removes the link attached to an annotation, deleting the link annotations that carried it.
+     * With no link attached, nothing changes.
+     *
+     * @throws PdfException with the engine's refusal of the change, such as
+     *   [PdfException.Code.PERMISSION_DENIED], or [PdfException.Code.INSTANCE_CLOSED] after the
+     *   document closes or the viewer is destroyed.
+     */
     public suspend fun clearLink(ref: AnnotationRef) {
         viewer.callCancellable { token -> handle.clearLink(ref, token) }
     }

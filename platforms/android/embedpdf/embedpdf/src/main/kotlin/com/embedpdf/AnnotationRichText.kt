@@ -55,6 +55,7 @@ import kotlinx.serialization.json.longOrNull
  *   the engine's default, not the current value. On a free text, the draft's
  *   or patch's own `fontFamily`, `fontSize`, `fontColor` and `textAlign` are
  *   then applied over it.
+ * @property paragraphs the paragraphs, in order. [plainText] puts each on its own line.
  */
 @Serializable(with = AnnotationRichTextSerializer::class)
 public data class AnnotationRichText(
@@ -74,6 +75,7 @@ public data class AnnotationRichText(
      *
      * @property properties every member of the paragraph's JSON object but
      *   `runs`. A property named `runs` is not written: the runs are [runs].
+     * @property runs the runs of text, in order, each in its own style.
      */
     public data class Paragraph(val runs: List<Run>, val properties: Map<String, JsonElement> = emptyMap())
 
@@ -86,6 +88,7 @@ public data class AnnotationRichText(
      */
     public data class Run(val text: String, val style: Map<String, JsonElement>? = null)
 
+    /** Builds rich text from plain text. */
     public companion object {
         /**
          * Unstyled text: one paragraph per line of [text], one run each. A

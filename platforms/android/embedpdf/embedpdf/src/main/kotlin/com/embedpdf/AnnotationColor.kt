@@ -57,14 +57,17 @@ public class AnnotationColor(red: Int, green: Int, blue: Int) {
     @ColorInt
     public fun toColorInt(): Int = (0xff shl 24) or (red shl 16) or (green shl 8) or blue
 
+    /** `true` when [other] is an [AnnotationColor] with the same red, green and blue. */
     override fun equals(other: Any?): Boolean =
         other is AnnotationColor && red == other.red && green == other.green && blue == other.blue
 
+    /** The channels packed as `0xrrggbb`, matching [equals]. */
     override fun hashCode(): Int = (red shl 16) or (green shl 8) or blue
 
     /** [hex]. */
     override fun toString(): String = hex
 
+    /** Builds colours from hex text and from Android colour ints. */
     public companion object {
         private const val DIGITS = "0123456789abcdef"
 

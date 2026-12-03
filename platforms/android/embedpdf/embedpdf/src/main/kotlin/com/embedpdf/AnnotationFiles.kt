@@ -82,7 +82,7 @@ private suspend fun ContentResolver.readFile(uri: Uri, maxBytes: Long): Resolved
 }
 
 /**
- * The whole stream, or `invalid-input` once it passes [maxBytes], which is
+ * The whole stream, or `invalid-input` once it passes [requestedMaxBytes], which is
  * clamped to [MAX_ARRAY_BYTES]: no byte array holds more.
  */
 private fun InputStream.readAtMost(requestedMaxBytes: Long, uri: Uri): ByteArray {
