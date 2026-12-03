@@ -523,10 +523,9 @@ impl WasmKernel {
                 None => self.kernel.get_settings().to_string(),
                 Some(name) => {
                     let settings = self.settings_of(&name)?;
-                    match self.harness.settings_view(&name, &settings) {
-                        Some(view) => view.to_string(),
-                        None => settings.get_settings().to_string(),
-                    }
+                    let snapshot = settings.get_settings();
+                    let view = self.harness.settings_view(&name, &snapshot);
+                    view.as_ref().unwrap_or(&snapshot).to_string()
                 }
             })
         })
@@ -575,7 +574,12 @@ impl WasmKernel {
         entry(|| {
             match token_name {
                 None => self.kernel.reset_settings(),
-                Some(name) => self.settings_of(&name)?.reset_settings(),
+                Some(name) => {
+                    let settings = self.settings_of(&name)?;
+                    if !self.harness.reset_settings_view(&name, &settings) {
+                        settings.reset_settings();
+                    }
+                }
             }
             Ok(())
         })
@@ -590,18 +594,15 @@ impl WasmKernel {
         listener: js_sys::Function,
     ) -> Result<u32, JsValue> {
         entry(|| {
-            let (source, plugin) = match token_name {
-                None => (self.kernel.on_settings_changed(), None),
-                Some(name) => {
-                    let settings = self.settings_of(&name)?;
-                    (settings.on_settings_changed(), Some((name, settings.downgrade())))
-                }
+            let source = match token_name.as_deref() {
+                None => self.kernel.on_settings_changed(),
+                Some(name) => self.settings_of(name)?.on_settings_changed(),
             };
             let harness = self.harness.clone();
             let off = source.on(move |event: &SettingsChanged| {
-                let view = plugin
-                    .as_ref()
-                    .and_then(|(name, settings)| harness.settings_view(name, &settings.upgrade()?));
+                let view = token_name
+                    .as_deref()
+                    .and_then(|name| harness.settings_view(name, &event.settings));
                 let text = json!({
                     "settings": view.as_ref().unwrap_or(&event.settings),
                     "changedKeys": event.changed,

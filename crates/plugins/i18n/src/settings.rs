@@ -27,9 +27,42 @@ const LOADER_HANDLE: &str = "$i18nLoader";
 pub struct LoaderTable {
     loaders: RefCell<Vec<(u64, LocaleLoader)>>,
     next: Cell<u64>,
+    write_depth: Cell<usize>,
+}
+
+struct SettingsWrite<'a> {
+    table: &'a LoaderTable,
+    settings: &'a Settings,
+}
+
+impl Drop for SettingsWrite<'_> {
+    fn drop(&mut self) {
+        let depth = self.table.write_depth.get() - 1;
+        self.table.write_depth.set(depth);
+        if depth == 0 {
+            self.table.release_unnamed(self.settings);
+        }
+    }
 }
 
 impl LoaderTable {
+    // Nested writes run synchronously in a settings listener. Hold the
+    // outer event's loaders until all listeners have seen its snapshot.
+    fn begin_write<'a>(&'a self, settings: &'a Settings) -> SettingsWrite<'a> {
+        self.write_depth.set(self.write_depth.get() + 1);
+        SettingsWrite { table: self, settings }
+    }
+
+    pub(crate) fn update_settings(&self, settings: &Settings, config: &I18nConfig) {
+        let _write = self.begin_write(settings);
+        settings.update_settings(&self.encode(config));
+    }
+
+    pub(crate) fn reset_settings(&self, settings: &Settings) {
+        let _write = self.begin_write(settings);
+        settings.reset_settings();
+    }
+
     fn loader_json(&self, loader: &LocaleLoader) -> Value {
         let found =
             self.loaders.borrow().iter().find(|(_, l)| Rc::ptr_eq(l, loader)).map(|(n, _)| *n);
@@ -48,8 +81,14 @@ impl LoaderTable {
     /// the table would keep every loader for the registration's life.
     /// Handles are never reused, so a loader set again gets a new one.
     pub fn release_unnamed(&self, settings: &Settings) {
+        if self.write_depth.get() != 0 {
+            return;
+        }
         let named = settings.named_handles(LOADER_HANDLE);
-        self.loaders.borrow_mut().retain(|(n, _)| named.contains(n));
+        // Dropping a loader can release its host callback.
+        let removed: Vec<_> =
+            self.loaders.borrow_mut().extract_if(.., |(n, _)| !named.contains(n)).collect();
+        drop(removed);
     }
 
     /// How many loaders the table holds (the retention guard's count).

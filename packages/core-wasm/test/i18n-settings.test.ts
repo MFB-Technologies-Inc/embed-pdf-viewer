@@ -1,8 +1,9 @@
 import type { Engine, Kernel } from '@embedpdf/core';
+import { CommandsToken } from '@embedpdf/plugin-commands';
 import { I18nToken } from '@embedpdf/plugin-i18n';
 import { afterEach, beforeAll, expect, test, vi } from 'vitest';
 
-import { createKernel, i18nPlugin, setWasmKernel } from '../src';
+import { commandsPlugin, createKernel, i18nPlugin, kernelCounts, setWasmKernel } from '../src';
 import { WasmKernel } from '../wasm-node/epdf_web.js';
 
 let kernel: Kernel | undefined;
@@ -104,4 +105,74 @@ test('settingsOf(I18nToken) reads, writes and hears loaders as functions, before
   await k.capability(I18nToken).getSettings().loaders.nl();
   expect(other).toHaveBeenCalledTimes(1);
   off();
+});
+
+test('settings preserve wire-shaped application data', () => {
+  const settings = build([commandsPlugin()]).settingsOf(CommandsToken);
+  const appState = { $set: [1] };
+  const heard = vi.fn();
+  settings.onSettingsChanged(heard);
+  settings.updateSettings({ appState });
+  expect(settings.getSettings().appState).toEqual(appState);
+  expect(heard).toHaveBeenCalledWith(
+    expect.objectContaining({
+      settings: expect.objectContaining({ appState }),
+    }),
+  );
+});
+
+test('a nested settings write preserves the outer event snapshot and its loader', async () => {
+  const k = build([i18nPlugin()]);
+  await k.start();
+  const settings = k.settingsOf(I18nToken);
+  const i18n = k.capability(I18nToken);
+  const first = vi.fn(async () => ({
+    code: 'nl',
+    name: 'Nederlands',
+    translations: { hi: 'hoi' },
+  }));
+  const next = vi.fn(async () => ({ code: 'nl', name: 'Nederlands', translations: { hi: 'dag' } }));
+  settings.onSettingsChanged(({ changedKeys }) => {
+    if (changedKeys.length === 1 && changedKeys[0] === 'loaders') {
+      i18n.updateSettings({ fallbackLocale: 'de', loaders: { nl: next } });
+    }
+  });
+  const heard = vi.fn<Parameters<typeof settings.onSettingsChanged>[0]>();
+  settings.onSettingsChanged(heard);
+  settings.updateSettings({ loaders: { nl: first } });
+
+  const [outer] = heard.mock.calls[1];
+  expect(outer.changedKeys).toEqual(['loaders']);
+  expect(outer.settings.fallbackLocale).toBe('en');
+  await expect(outer.settings.loaders.nl()).resolves.toMatchObject({ translations: { hi: 'hoi' } });
+  expect(first).toHaveBeenCalledTimes(1);
+  expect(settings.getSettings().fallbackLocale).toBe('de');
+});
+
+test('reset releases a loader installed through settingsOf before startup', () => {
+  const k = build([i18nPlugin()]);
+  const settings = k.settingsOf(I18nToken);
+  const before = kernelCounts(k).heldFns;
+  const nl = async () => ({ code: 'nl', name: 'Nederlands', translations: {} });
+  settings.updateSettings({ loaders: { nl } });
+  expect(kernelCounts(k).heldFns).toBe(before + 1);
+  settings.resetSettings();
+  expect(kernelCounts(k).heldFns).toBe(before);
+});
+
+test('writing the same loader preserves the settings identity and fires no event', async () => {
+  const nl = async () => ({ code: 'nl', name: 'Nederlands', translations: {} });
+  const k = build([i18nPlugin({ loaders: { nl } })]);
+  const settings = k.settingsOf(I18nToken);
+  const first = settings.getSettings();
+  const heard = vi.fn();
+  settings.onSettingsChanged(heard);
+  settings.updateSettings({ loaders: { nl } });
+  expect(settings.getSettings()).toBe(first);
+  expect(heard).not.toHaveBeenCalled();
+
+  await k.start();
+  k.capability(I18nToken).updateSettings({ loaders: { nl } });
+  expect(settings.getSettings()).toBe(first);
+  expect(heard).not.toHaveBeenCalled();
 });

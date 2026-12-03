@@ -137,7 +137,7 @@ pub trait HarnessPlugin {
     }
 
     /// Print settings for a registration whose store holds plugin-owned handles.
-    fn settings_view(&self, _token: &str, _settings: &Settings, _h: &Harness) -> Option<Value> {
+    fn settings_view(&self, _token: &str, _snapshot: &Value, _h: &Harness) -> Option<Value> {
         None
     }
 
@@ -150,6 +150,11 @@ pub trait HarnessPlugin {
         _h: &Harness,
     ) -> Option<Result<(), Error>> {
         None
+    }
+
+    /// Reset settings through the registration that owns its store handles.
+    fn reset_settings_view(&self, _token: &str, _settings: &Settings) -> bool {
+        false
     }
 }
 
@@ -585,8 +590,8 @@ impl Harness {
     }
 
     /// The first adapter's view of the settings for this token.
-    pub fn settings_view(&self, token: &str, settings: &Settings) -> Option<Value> {
-        self.0.adapters.iter().find_map(|adapter| adapter.settings_view(token, settings, self))
+    pub fn settings_view(&self, token: &str, snapshot: &Value) -> Option<Value> {
+        self.0.adapters.iter().find_map(|adapter| adapter.settings_view(token, snapshot, self))
     }
 
     /// Write through the first adapter that handles the settings for this token.
@@ -600,6 +605,11 @@ impl Harness {
             .adapters
             .iter()
             .find_map(|adapter| adapter.update_settings_view(token, settings, changes, self))
+    }
+
+    /// Reset through the first adapter that owns the settings for this token.
+    pub fn reset_settings_view(&self, token: &str, settings: &Settings) -> bool {
+        self.0.adapters.iter().any(|adapter| adapter.reset_settings_view(token, settings))
     }
 
     /// Print a capability object: its members as refs that call back into

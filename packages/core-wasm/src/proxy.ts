@@ -991,7 +991,7 @@ export class Wire {
     const out: Record<string, unknown> = {};
     for (const [key, member] of members) {
       const live = isRef(member)
-        ? this.ref(member.$ref, key, member.pinned === true)
+        ? this.ref(member.$ref, key, member.pinned === true, member.reusable === true)
         : recur(member);
       if (live !== undefined) out[key] = live;
     }

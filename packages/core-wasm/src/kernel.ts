@@ -268,6 +268,27 @@ export function createKernel(opts: {
     let revision: number | undefined;
     let text: string | undefined;
     let value: unknown;
+    const decodeSettings = (settings: unknown): unknown => {
+      if (
+        token !== 'i18n' ||
+        !settings ||
+        typeof settings !== 'object' ||
+        !('loaders' in settings) ||
+        !settings.loaders ||
+        typeof settings.loaders !== 'object'
+      ) {
+        return settings;
+      }
+      return {
+        ...settings,
+        loaders: Object.fromEntries(
+          Object.entries(settings.loaders).map(([code, reference]) => [
+            code,
+            wire.decode(reference),
+          ]),
+        ),
+      };
+    };
     return {
       getSettings: () => {
         const now = rusty(() => wire.rust.settings_revision(token));
@@ -276,7 +297,7 @@ export function createKernel(opts: {
         revision = now;
         if (next !== text) {
           text = next;
-          value = wire.decode(JSON.parse(next));
+          value = decodeSettings(JSON.parse(next));
         }
         return value;
       },
@@ -285,9 +306,10 @@ export function createKernel(opts: {
       resetSettings: () => rusty(() => wire.rust.reset_settings(token)),
       onSettingsChanged: (listener, options) => {
         const id = rusty(() =>
-          wire.rust.on_settings_changed(token, (json) =>
-            listener(wire.decode(JSON.parse(json)) as SettingsChangedEvent<unknown>),
-          ),
+          wire.rust.on_settings_changed(token, (json) => {
+            const event = JSON.parse(json) as SettingsChangedEvent<unknown>;
+            return listener({ ...event, settings: decodeSettings(event.settings) });
+          }),
         );
         const off = () => wire.rust.unsubscribe(id);
         options?.signal?.addEventListener('abort', off, { once: true });
