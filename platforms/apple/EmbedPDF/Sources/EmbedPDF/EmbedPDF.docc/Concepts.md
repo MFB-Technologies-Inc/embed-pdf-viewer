@@ -3,6 +3,8 @@
 The rules every plugin shares: how geometry is measured, how things are named, what a document
 allows, how changes reach you, and how calls fail and stop.
 
+Here `data` holds the bytes of a PDF you've read, from a file or the network:
+
 @Snippet(path: "EmbedPDF/Snippets/Concepts/EventsErrorsAndCancelling")
 
 ## Coordinates
@@ -104,8 +106,8 @@ sees only errors reported after it returns.
 ## Errors
 
 Every viewer and capability call throws ``PDFError``. Match its ``PDFError/Code`` in a `catch`,
-the way you'd match a `URLError` code: `catch PDFError.Code.permissionDenied`, as the snippet
-above does for a cancel.
+the way you'd match a `URLError` code: `catch PDFError.Code.operationCancelled`, as the snippet
+above does.
 
 ``PDFError/Code`` is a struct, so a code the engine adds later needs no new constant and breaks
 no `switch`. A string literal is a code, so `error.code == "not-found"` works too. `detail` is

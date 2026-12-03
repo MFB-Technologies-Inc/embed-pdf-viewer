@@ -3,6 +3,8 @@
 Fill a document's form fields, design new ones, and validate and sign its signatures with a key
 in the Keychain.
 
+Here `data` holds the bytes of a PDF with a form, from a file or the network:
+
 @Snippet(path: "EmbedPDF/Snippets/FormsAndSignatures/FillAForm")
 
 ## Fill a form
@@ -31,6 +33,9 @@ throws ``PDFError/Code/invalidInput`` before anything changes.
 family, with the current values as JSON.
 
 ## Validate signatures
+
+Here `data` holds the bytes of a signed PDF, and `rootCertificateDER` is the DER encoding of the
+root certificate you trust, such as your organization's:
 
 @Snippet(path: "EmbedPDF/Snippets/FormsAndSignatures/ValidateSignatures")
 
@@ -62,8 +67,9 @@ marks were drawn in first, and ``SignatureCapability/canFinish()`` says whether 
 to seal. A part with a field still empty comes back as `.incomplete`, naming the fields, and
 nothing is signed.
 
-`sign` and `finish` write the form plugin's pending text before they seal, and refuse when that
-text doesn't land.
+`sign` and `prepareSignature` write the form plugin's pending text before they seal, and refuse
+when that text doesn't land. `finish` writes it too, but reports a value the form refuses in
+`.incomplete(missing:invalid:)` instead, with nothing signed.
 
 > Important: The form layer in `EmbedPDFUI` keeps its own drafts, which the form plugin doesn't
 > know about. Called directly, `sign` or `finish` seals the value a field held before its editor

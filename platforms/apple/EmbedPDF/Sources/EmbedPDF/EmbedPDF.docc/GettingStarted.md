@@ -2,6 +2,8 @@
 
 Add the package, open a PDF and search it, then change which plugins the viewer installs.
 
+Here `url` is the file URL of the PDF to open:
+
 @Snippet(path: "EmbedPDF/Snippets/GettingStarted/SearchADocument")
 
 ## Add the package
@@ -46,13 +48,16 @@ to every call that works on one document, including each plugin's accessor, such
 Call ``PDFViewer/destroy()`` when you're done. It closes every document and finishes every
 stream the viewer handed out. After it, every call throws ``PDFError/Code/instanceClosed``.
 
-> Note: Every call on the viewer and its capabilities is `async` and safe from any task or actor.
-> The engine runs on a thread of its own and starts your calls in the order you make them.
+> Note: Every document call is `async` and safe from any task or actor. The engine runs on a
+> thread of its own and starts your calls in the order you make them, but a call that waits on
+> document work, such as an open, a save or a close, can finish after a later call.
 
 ## Change the config
 
 A plugin you don't name isn't installed, and its accessor throws ``PDFError/Code/unsupported``.
 Add a builder method for each plugin you call:
+
+Here `data` holds the bytes of a PDF you've read, from a file or the network:
 
 @Snippet(path: "EmbedPDF/Snippets/Plugins/ConfigureAndNavigate")
 

@@ -2,6 +2,8 @@
 
 Show a PDF with search, text selection, tools, links and form input in one SwiftUI view.
 
+Here the screen takes `data`, the bytes of the PDF to show, from whoever presents it:
+
 @Snippet(path: "EmbedPDF/Snippets/ReaderView/ReaderScreen")
 
 ## What the reader shows
@@ -111,7 +113,10 @@ The layer shows no errors. `session.form?.error` holds the latest write that fai
 > `await session.form?.commitDrafts()` before you save or export; it writes every pending draft
 > and returns once the writes land. The reader does the same before its next open or `close()`.
 > Sign through `session.form?.sign(_:with:)` or `finish(_:with:)`, which commit the drafts first,
-> rather than through the signature capability directly.
+> rather than through the signature capability directly. A draft that doesn't land stops the
+> signing before anything is sealed: text the form refuses throws `invalid-input` and shows in
+> `lastRejection`, and a write that fails throws its own error, shows in `error`, and keeps the
+> text as the draft.
 
 The layer costs engine reads. Each write reads every loaded page's widgets again, each draft
 written costs a value write and a read of every loaded page, and each stage revision, a scroll

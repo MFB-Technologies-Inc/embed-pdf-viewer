@@ -3,6 +3,9 @@
 Open a PDF from bytes or a URL, unlock a protected one, and get its bytes back after you've
 edited it.
 
+Here `url` is the file URL of a protected PDF, `password` is its password, and `output` is the
+file URL to write the copy to:
+
 @Snippet(path: "EmbedPDF/Snippets/OpeningAndSaving/OpenUnlockAndSave")
 
 ## Open a document

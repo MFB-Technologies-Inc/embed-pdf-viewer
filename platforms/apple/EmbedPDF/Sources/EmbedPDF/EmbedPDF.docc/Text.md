@@ -2,6 +2,8 @@
 
 Search a document's text, step through the hits, and select and read text.
 
+Here `data` holds the bytes of a PDF you've read, from a file or the network:
+
 @Snippet(path: "EmbedPDF/Snippets/Text/SearchAndSelect")
 
 Two plugins work with text. Search finds it and keeps a find bar's state, and selection selects

@@ -3,6 +3,8 @@
 Read, create and edit annotations with typed drafts and patches, then measure, stamp and redact
 with the plugins built on them.
 
+Here `data` holds the bytes of a PDF you've read, from a file or the network:
+
 @Snippet(path: "EmbedPDF/Snippets/Annotations/CreateAndEditAnnotations")
 
 The annotation plugin needs interaction. Reach it with ``PDFViewer/annotations(for:)``.

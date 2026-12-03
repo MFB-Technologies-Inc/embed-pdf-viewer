@@ -3,6 +3,8 @@
 Rearrange pages, read and edit the outline, attach files, edit the document's metadata, and undo
 what you changed.
 
+Here `data` holds the bytes of a PDF you've read, from a file or the network:
+
 @Snippet(path: "EmbedPDF/Snippets/DocumentStructure/OutlinePagesAndHistory")
 
 None of these plugins needs another beside it. Each works on one document and keeps its viewer

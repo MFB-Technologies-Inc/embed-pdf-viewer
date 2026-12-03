@@ -3,6 +3,8 @@
 Choose the plugins a viewer installs, reach each one through its capability, and know what each
 needs beside it.
 
+Here `data` holds the bytes of a PDF you've read, from a file or the network:
+
 @Snippet(path: "EmbedPDF/Snippets/Plugins/ConfigureAndNavigate")
 
 ## Choose the plugins
@@ -111,9 +113,21 @@ something only it has, ask us for a typed member.
 
 ## Scripts
 
-The actions plugin runs a document's JavaScript through the script engine you give it. The
-package ships one on JavaScriptCore:
-`ActionsConfig.forCurrentTimeZone(javascript: ActionsJavaScriptConfig(enabled: true, engine: JavaScriptCoreEngineFactory()))`.
+The actions plugin runs a document's JavaScript through the script engine you give it, set on
+the ``ActionsConfig`` that the actions plugin installs with. Build that config with
+`ActionsConfig.forCurrentTimeZone`, which also records the device's time zone:
+
+```swift
+static func forCurrentTimeZone(
+  policy: ActionPolicyPatch? = nil,
+  triggers: TriggerGates? = nil,
+  openSequence: OpenSequence? = nil,
+  javascript: ActionsJavaScriptConfig? = nil
+) -> ActionsConfig
+```
+
+The package ships a script engine on JavaScriptCore. Pass
+`ActionsJavaScriptConfig(enabled: true, engine: JavaScriptCoreEngineFactory())` as `javascript`.
 
 > Important: JavaScriptCore has no public execution time limit, so
 > ``JavaScriptCoreEngineFactory`` enforces a script's time budget by abandoning its realm. A

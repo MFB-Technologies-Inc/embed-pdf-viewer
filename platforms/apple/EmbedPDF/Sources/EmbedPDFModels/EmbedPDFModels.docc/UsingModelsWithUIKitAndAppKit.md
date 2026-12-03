@@ -3,6 +3,8 @@
 Drive the observable models from a UIKit or AppKit controller, or from plain code, without
 SwiftUI.
 
+Here `data` holds the bytes of a PDF you've read, from a file or the network:
+
 @Snippet(path: "EmbedPDF/Snippets/ModelsWithoutSwiftUI/ObserveASearchModel")
 
 Each model is an `@Observable` class on the main actor, made from a `PDFViewer` or one of its
@@ -65,9 +67,10 @@ and your gestures with its drag, pinch and tap calls.
 
 Made with an `InteractionCapability`, it sends touches to the document's pointer hub, so the
 active tool draws. Under the default tool a drag pans; under any other tool the drag goes to the
-tool, and the route is chosen when the drag starts. A pinch still zooms under a tool and cancels
-the drag its first finger opened, so a pinch draws nothing. A tool's annotation appears when its
-gesture commits: an ink stroke shows when the finger lifts, with no live preview.
+tool, and the route is chosen when the drag starts. A tap reaches the hub once either way. A
+pinch still zooms under a tool and cancels the drag its first finger opened, so a pinch draws
+nothing. A tool's annotation appears when its gesture commits: an ink stroke shows when the
+finger lifts, with no live preview.
 
 Made with a `LinkCapability` too, it activates the link under a tap, and each activation arrives
 on ``StageReaderModel/linkActivations``. A link to a place in the document moves the stage there
@@ -99,7 +102,13 @@ word under the finger.
 The first two return at once and run in the order you made them. Points that arrive while the
 engine is still extending collapse into the newest, so a fast drag costs one engine call per
 extension, not one per frame. ``TextSelectionModel/dragEnded()`` is `async` and returns whether
-the drag began on text.
+the drag began on text. While the drag is down, ``TextSelectionModel/isSelecting`` says whether it
+found text, and ``TextSelectionModel/error`` holds a failure.
+
+> Important: SwiftUI can cancel a `DragGesture` without calling `onEnded`, but it still resets
+> `@GestureState`. When you drive the model from a `DragGesture`, also end the drag from an
+> `onChange` of such a flag, or a cancelled drag never calls
+> ``TextSelectionModel/dragEnded()``.
 
 The model takes unrotated page points, and ``TextSelectionModel/rects`` holds them, per page.
 `StageVisiblePage` converts for you: its `pagePoint(_:info:)` turns a point in a page's frame
