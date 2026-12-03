@@ -135,6 +135,9 @@ public class AnnotationCapability internal constructor(
 
     public suspend fun get(ref: AnnotationRef): AnnotationInfo? = viewer.call { handle.get(ref) }?.let(::AnnotationInfo)
 
+    /**
+     * @sample com.embedpdf.samples.listAnnotations
+     */
     public suspend fun list(filter: AnnotationFilter? = null): List<AnnotationInfo> =
         viewer.call { handle.list(filter) }.map(::AnnotationInfo)
 

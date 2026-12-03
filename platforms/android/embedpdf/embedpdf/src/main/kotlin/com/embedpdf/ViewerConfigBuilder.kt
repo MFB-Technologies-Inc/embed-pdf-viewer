@@ -45,7 +45,11 @@ public class ViewerConfigBuilder(
     private inline fun changing(change: ViewerConfig.() -> ViewerConfig): ViewerConfigBuilder =
         ViewerConfigBuilder(config.change())
 
-    /** The capability scope every document opens with. `null` is `["*"]`. */
+    /**
+     * The capability scope every document opens with. `null` is `["*"]`.
+     *
+     * @sample com.embedpdf.samples.limitedScope
+     */
     public fun scope(scope: List<String>?): ViewerConfigBuilder = changing { copy(scope = scope) }
 
     /** Installs the metadata plugin ([enabled]), or leaves it out. */

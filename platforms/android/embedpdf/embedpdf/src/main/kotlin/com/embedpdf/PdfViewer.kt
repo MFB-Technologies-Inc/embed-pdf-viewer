@@ -303,7 +303,11 @@ public class PdfViewer(
 
     // ── pages ──
 
-    /** Throws `not-found` for a document the viewer doesn't have. */
+    /**
+     * Throws `not-found` for a document the viewer doesn't have.
+     *
+     * @sample com.embedpdf.samples.listPages
+     */
     public suspend fun pages(document: DocumentInfo): List<PageInfo> = measured("pages") {
         call { host.pages(document.id) }
     }
@@ -319,7 +323,11 @@ public class PdfViewer(
     public suspend fun page(index: Int, document: DocumentInfo? = null): PageInfo? =
         call { host.pageAt(index.toLong(), document?.id) }
 
-    /** -1 for a missing page or document. */
+    /**
+     * -1 for a missing page or document.
+     *
+     * @sample com.embedpdf.samples.pageIdentity
+     */
     public suspend fun index(page: PageRef, document: DocumentInfo? = null): Int =
         call { host.pageIndex(page, document?.id) }.toIntResult("page index")
 
