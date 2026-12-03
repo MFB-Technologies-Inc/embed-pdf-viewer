@@ -4,18 +4,62 @@ import kotlinx.coroutines.flow.Flow
 import uniffi.epdf_plugin_metadata.MetadataEventListener
 import uniffi.epdf_plugin_metadata.MetadataHandle
 
+/**
+ * The PDF Info dictionary's custom keys and their values. [DocumentMetadata] holds the standard
+ * fields.
+ */
 public typealias CustomMetadata = Map<String, String>
+/**
+ * A confirmed change to the custom keys, whoever made it. It carries the current map, the previous
+ * map when known, and the keys added, changed, or removed.
+ */
 public typealias CustomMetadataUpdatedEvent = uniffi.epdf_plugin_metadata.CustomMetadataUpdatedEvent
+/**
+ * The PDF Info dictionary's standard fields. Unset text fields are `null`. `createdAt` and
+ * `modifiedAt` are ISO 8601 strings, and `trapped` is always present.
+ */
 public typealias DocumentMetadata = uniffi.epdf_plugin_metadata.DocumentMetadata
+/**
+ * The PDF's `/Trapped` field, which can be true, false, or unknown. You can set it in a patch, and
+ * it can't be cleared.
+ */
 public typealias DocumentMetadataTrapped = uniffi.epdf_plugin_metadata.DocumentMetadataTrapped
+/**
+ * A partial change to the standard Info fields. A `null` field keeps its value unless named in
+ * `clear`. Setting and clearing the same field fails with [PdfException.Code.INVALID_INPUT]. Change
+ * custom keys with [MetadataCapability.updateCustom].
+ */
 public typealias MetadataPatch = uniffi.epdf_plugin_metadata.MetadataPatch
+/** A standard Info text field that you can remove through [MetadataPatch]. */
 public typealias MetadataField = uniffi.epdf_plugin_metadata.MetadataField
+/**
+ * A confirmed change to standard Info fields, whoever made it. It carries the current metadata, the
+ * previous metadata when known, and the keys changed.
+ */
 public typealias MetadataUpdatedEvent = uniffi.epdf_plugin_metadata.MetadataUpdatedEvent
+/**
+ * The load state of a document resource. `IDLE` means no read has been requested. A read sets
+ * `LOADING` and then `READY`, `FORBIDDEN` if permission is refused, or `ERROR` if it fails.
+ */
 public typealias ResourceStatus = uniffi.epdf_ffi.ResourceStatus
+/**
+ * Confirmed changes and engine reads for the standard Info fields and custom keys. Collect them
+ * with [MetadataCapability.observeEvents].
+ */
 public typealias MetadataEvent = uniffi.epdf_plugin_metadata.MetadataEvent
+/**
+ * The standard Info fields have a confirmed change. [MetadataUpdatedEvent] carries the new and
+ * previous values.
+ */
 public typealias MetadataEventUpdated = uniffi.epdf_plugin_metadata.MetadataEvent.Updated
+/** The standard Info fields were read from the engine, for the first time or again. */
 public typealias MetadataEventResynced = uniffi.epdf_plugin_metadata.MetadataEvent.Resynced
+/**
+ * The custom Info keys have a confirmed change. [CustomMetadataUpdatedEvent] carries the new and
+ * previous values.
+ */
 public typealias MetadataEventCustomUpdated = uniffi.epdf_plugin_metadata.MetadataEvent.CustomUpdated
+/** The custom Info keys were read from the engine, for the first time or again. */
 public typealias MetadataEventCustomResynced = uniffi.epdf_plugin_metadata.MetadataEvent.CustomResynced
 
 /**
@@ -32,6 +76,13 @@ public class MetadataCapability internal constructor(
     /** The custom keys: `null` until the first read lands. */
     public suspend fun customSnapshot(): CustomMetadata? = viewer.call { handle.customSnapshot() }
 
+    /**
+     * Load state for the custom Info keys. [ensureLoaded] requests both the standard fields and the
+     * custom keys. [refreshCustom] reads the custom keys alone.
+     *
+     * @throws PdfException with [PdfException.Code.INSTANCE_CLOSED] after the document closes or
+     *   the viewer is destroyed.
+     */
     public suspend fun customStatus(): ResourceStatus = viewer.call { handle.customStatus() }
 
     /**
@@ -39,11 +90,23 @@ public class MetadataCapability internal constructor(
      *
      * A change that started lands even when the caller is cancelled, and the caller then sees its
      * cancellation rather than the result (see the README's Cancellation section).
+     *
+     * @throws PdfException with [PdfException.Code.PERMISSION_DENIED] without
+     *   `doc.metadata.modify`, [PdfException.Code.INVALID_INPUT] if a key is standard or can't be
+     *   encoded as a PDF name, or [PdfException.Code.INSTANCE_CLOSED] after the document closes or
+     *   the viewer is destroyed.
      */
     public suspend fun updateCustom(patch: Map<String, String?>): CustomMetadata =
         viewer.callCancellable { token -> handle.updateCustom(patch, token) }
 
-    /** Re-reads the custom keys. */
+    /**
+     * Re-reads the custom keys.
+     *
+     * @throws PdfException if the read fails, or with [PdfException.Code.INSTANCE_CLOSED] after
+     *   the document closes or the viewer is destroyed.
+     * @throws kotlin.coroutines.cancellation.CancellationException if the calling coroutine is
+     *   cancelled.
+     */
     public suspend fun refreshCustom() {
         viewer.callCancellable { token -> handle.refreshCustom(token) }
     }
@@ -54,6 +117,13 @@ public class MetadataCapability internal constructor(
      */
     public suspend fun snapshot(): DocumentMetadata? = viewer.call { handle.snapshot() }
 
+    /**
+     * Load state for the standard Info fields. Read [customStatus] for the separate status of the
+     * custom keys.
+     *
+     * @throws PdfException with [PdfException.Code.INSTANCE_CLOSED] after the document closes or
+     *   the viewer is destroyed.
+     */
     public suspend fun status(): ResourceStatus = viewer.call { handle.status() }
 
     /** Whether this caller may change the Info dict (`doc.metadata.modify`). */
@@ -63,6 +133,9 @@ public class MetadataCapability internal constructor(
      * Reads the fields unless they are loaded or loading. Nothing reads them
      * until this or [refresh] asks. Cancelling throws here; the shared read
      * still lands.
+     *
+     * @throws PdfException if reading either the standard fields or the custom keys fails, or with
+     *   [PdfException.Code.INSTANCE_CLOSED] after the document closes or the viewer is destroyed.
      */
     public suspend fun ensureLoaded() {
         viewer.callCancellable { token -> handle.ensureLoaded(token) }
@@ -73,10 +146,24 @@ public class MetadataCapability internal constructor(
      *
      * A change that started lands even when the caller is cancelled, and the caller then sees its
      * cancellation rather than the result (see the README's Cancellation section).
+     *
+     * @throws PdfException with [PdfException.Code.PERMISSION_DENIED] without
+     *   `doc.metadata.modify`, [PdfException.Code.INVALID_INPUT] if a field is both set and
+     *   cleared, or [PdfException.Code.INSTANCE_CLOSED] after the document closes or the viewer is
+     *   destroyed.
      */
     public suspend fun update(patch: MetadataPatch): DocumentMetadata =
         viewer.callCancellable { token -> handle.update(patch, token) }
 
+    /**
+     * Re-reads the standard Info fields. If a read is already in flight, queues one more read. This
+     * leaves the custom keys alone.
+     *
+     * @throws PdfException if the read fails, or with [PdfException.Code.INSTANCE_CLOSED] after
+     *   the document closes or the viewer is destroyed.
+     * @throws kotlin.coroutines.cancellation.CancellationException if the calling coroutine is
+     *   cancelled.
+     */
     public suspend fun refresh() {
         viewer.callCancellable { token -> handle.refresh(token) }
     }
