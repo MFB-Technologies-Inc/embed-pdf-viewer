@@ -58,7 +58,7 @@ public abstract record AttachmentEvent
     private protected AttachmentEvent() { }
 
     /// <summary>Files changed.</summary>
-    /// <param name="Kind">What happened, such as <c>added</c>.</param>
+    /// <param name="Kind">The change kind, <c>created</c>, <c>deleted</c> or <c>restored</c>.</param>
     /// <param name="Files">The files.</param>
     /// <param name="Origin">Who did it.</param>
     public sealed record Changed(string Kind, IReadOnlyList<AttachedFile> Files, DocumentEventOrigin Origin) : AttachmentEvent;

@@ -47,8 +47,8 @@ When the signer throws, `SignAsync` fails with the signer's own error and leaves
 
 > [!IMPORTANT]
 > Save a signed document with `SaveMode.Incremental`. An incremental save appends after the signed
-> bytes and keeps every signature valid. `SaveMode.Rewrite` would invalidate them, so a signed
-> document refuses it with `permission-denied`.
+> bytes. Each signature still needs to pass validation, including any limits on later changes.
+> A signed document refuses `SaveMode.Rewrite` with `permission-denied`.
 
 ## Validate
 

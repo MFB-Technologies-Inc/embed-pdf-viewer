@@ -157,10 +157,10 @@ The five-RID `EmbedPDF.Runtime` nupkg is 96,977,460 bytes.
 `ffi.rs` members (`platforms/dotnet/csharp-api-coverage.json`): 880 members, 730 ported, 0
 pending, 150 exclusions, each with its reason.
 
-### Manual validation
+### Manual engine reader validation
 
-Build and test inside the pinned project container, with the pinned PDFium
-mounted at `/opt/pdfium`:
+To build and test `EmbedPDF.Engine` on Linux arm64, run these commands inside the pinned
+project container with PDFium mounted at `/opt/pdfium`.
 
 ```sh
 export PDF_RUNTIME_LIB_DIR=/opt/pdfium
@@ -186,11 +186,9 @@ no public resource-counter export, so tests do not claim direct inspection of
 native registries. The default annotation/widget renderer also runs in a child
 test process, so native crashes are reported without losing the other results.
 
-The checked-in validation record identifies source/image/runtime/font/fixture
-pins, commands, exit codes and actual artifact hashes. Linux arm64 is the
-only facade integration environment validated here. Five-RID loading/packing,
-relocation, native macOS/Windows validation and live browser parity remain the
-separate packaging/parity slices. No published platform support is implied.
+The engine reader validation record covers Linux arm64 and identifies source, image, runtime,
+font and fixture pins, commands, exit codes and artifact hashes. The viewer facade's separate
+runtime validation covers all five RIDs in the table above.
 
 Known upstream regression: the unchanged pinned PDFium build still crashes
 with SIGSEGV in the broad engine

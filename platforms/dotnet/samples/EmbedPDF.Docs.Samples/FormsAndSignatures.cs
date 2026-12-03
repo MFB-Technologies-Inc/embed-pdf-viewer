@@ -28,7 +28,7 @@ public static class FormsAndSignatures
 
         // Address a field by its fully qualified name, or by its object number.
         var name = new FormFieldRef.Fqn("applicant.name");
-        var result = await form.SetValueAsync(name, new FormValueInput.Value("Ada Lovelace"));
+        var result = await form.SetValueAsync(name, new FormValueInput.Value("Sample Applicant"));
         Console.WriteLine(result.Status);
 
         await form.SetValueAsync(new FormFieldRef.Fqn("agree"), new FormValueInput.Checked(true));
@@ -58,8 +58,7 @@ public static class FormsAndSignatures
         var completion = await signatures.SignAsync(new SignatureSignInput(new FormFieldRef.Fqn("Signature1")), signer);
         Console.WriteLine($"{completion.Status}: {completion.Signature.FieldName}");
 
-        // Save a signed document incrementally: that keeps every signature valid, and a rewrite
-        // of a signed document is refused.
+        // An incremental save preserves the previously signed bytes.
         byte[] signed = await viewer.SaveAsync(document, SaveMode.Incremental);
         #endregion
     }

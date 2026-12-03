@@ -13,8 +13,8 @@ Here `path` is a file, `stream` a stream you own and `bytes` a PDF already in me
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/OpeningAndSaving.cs#open)]
 
 Each open makes a tab in the viewer and returns its <xref:EmbedPDF.DocumentInfo>. A new tab
-becomes the active document unless you set `Activate = false`. `OpenFileAsync` names the tab after
-the file; the other opens take `Name` from the options.
+becomes the active document unless you set `Activate = false`. Set `Name` in the options to name the tab.
+When you omit it, `OpenFileAsync` uses the file name.
 
 The stream stays open after the call: the viewer reads it to its end and leaves disposal to you.
 When the file or stream can't be read, you get the reader's own exception, such as a

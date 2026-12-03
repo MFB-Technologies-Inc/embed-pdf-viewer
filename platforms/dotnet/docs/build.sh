@@ -28,5 +28,6 @@ dotnet restore EmbedPDF.sln
 dotnet build samples/EmbedPDF.Docs.Samples/EmbedPDF.Docs.Samples.csproj --no-restore
 python3 -I docs/check-regions.py --self-test
 python3 -I docs/check-regions.py docs
+python3 -I docs/check-quick-start.py
 rm -rf docs/api docs/_site
 dotnet docfx docs/docfx.json --warningsAsErrors "$@"
