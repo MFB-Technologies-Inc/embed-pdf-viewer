@@ -27,6 +27,7 @@ use std::rc::Rc;
 
 use epdf_acrojs::java_script_program_from_action_tree;
 use epdf_kernel::rt::Promise;
+use epdf_kernel::signal::AbortSignal;
 use epdf_kernel::{
     AnyPlugin, AnyToken, Ctx, Error, Token, Unsubscribe, define, is_undefined, undefined,
 };
@@ -195,6 +196,14 @@ fn without_signal(options: &Value) -> Value {
     let mut out = options.as_object().cloned().unwrap_or_default();
     out.shift_remove("signal");
     Value::Object(out)
+}
+
+/// The proxy removes the caller's signal and aborts the returned promise.
+/// Give this call a signal that the returned promise can fire.
+fn with_own_signal(run: impl FnOnce(Option<AbortSignal>) -> Promise<Value>) -> Outcome {
+    let signal = AbortSignal::new();
+    let promise = run(Some(signal.clone()));
+    Outcome::Promise(promise.with_abort(move |reason| signal.abort(Error::abort(reason))))
 }
 
 fn not_a_function(method: &str) -> Outcome {
@@ -444,12 +453,12 @@ fn call_form(
         "duplicate" => {
             let refs = arg(args, 0).and_then(Value::as_array).cloned().unwrap_or_default();
             let options = arg(args, 1).map(without_signal).unwrap_or_else(|| json!({}));
-            Outcome::Promise(cap.duplicate(refs, options, None))
+            with_own_signal(|signal| cap.duplicate(refs, options, signal))
         }
         "duplicateWidgets" => {
             let refs = arg(args, 0).and_then(Value::as_array).cloned().unwrap_or_default();
             let options = arg(args, 1).map(without_signal).unwrap_or_else(|| json!({}));
-            Outcome::Promise(cap.duplicate_widgets(refs, options, None))
+            with_own_signal(|signal| cap.duplicate_widgets(refs, options, signal))
         }
         "repeat" => {
             // `options` as given, its `signal` taken out: a missing one is
@@ -459,7 +468,7 @@ fn call_form(
                 Some(other) => other.clone(),
                 None => epdf_kernel::undefined(),
             };
-            Outcome::Promise(cap.repeat(value(args, 0), options, None))
+            with_own_signal(|signal| cap.repeat(value(args, 0), options, signal))
         }
         "canRepeat" => Outcome::Returned(json!(cap.can_repeat(&value(args, 0)))),
         "update" => Outcome::Promise(cap.update(value(args, 0), value(args, 1), None)),

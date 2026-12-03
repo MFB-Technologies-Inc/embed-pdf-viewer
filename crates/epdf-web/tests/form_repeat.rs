@@ -20,7 +20,9 @@ use wasm_bindgen_test::wasm_bindgen_test;
 /// `globalThis.signing` set, the engine reads signatures and lists
 /// `sign_here` unsigned; without, it has no signature support. With
 /// `globalThis.marked` set, `sign_here`'s widget holds a mark. Every engine
-/// call's path is pushed onto `globalThis.calls`.
+/// call's path is pushed onto `globalThis.calls`. A held `apply` records
+/// its ops before waiting for `globalThis.answerApply()`. Object-number
+/// reservations hand out numbers starting at 20.
 const STUB_ENGINE: &str = r#"
 const pageRef = (n) => ({ kind: 'objectNumber', objectNumber: n });
 const box = { x: 0, y: 0, width: 600, height: 800 };
@@ -52,6 +54,8 @@ const row = (objectNumber, field, fieldKind, page, y) => ({
 });
 globalThis.applied = [];
 globalThis.calls = [];
+const held = [];
+let next = 20;
 return {
   open(input) { return Promise.resolve(JSON.stringify(JSON.parse(input).id)); },
   call(doc, path, pon, args) {
@@ -66,6 +70,10 @@ return {
       fields: [name([[101, 1]]), sign, choice],
       widgets: [row(101, 1, 'text', 1, 20), row(102, 2, 'signature', 1, 100),
         row(103, 3, 'radio', 1, 200)] }));
+    if (path === 'objectNumbers.reserve') {
+      for (let i = 0; i < JSON.parse(args)[0]; i++) held.push(next++);
+      return Promise.resolve('{"$undefined":true}');
+    }
     if (path === 'apply') {
       const [request, options] = JSON.parse(args);
       globalThis.applied.push(request.ops);
@@ -75,10 +83,19 @@ return {
         ? [{ type: op.type, as: 'boxes', fields: [name([[101, 1], [201, 2], [202, 3]])],
             widgets: [row(201, 1, 'text', 2, 20), row(202, 1, 'text', 3, 20)], dropped: [], meta }]
         : [];
-      return Promise.resolve(JSON.stringify({ items, meta }));
+      const answer = JSON.stringify({ items, meta });
+      if (globalThis.holdApply === true) {
+        return new Promise((resolve) => {
+          globalThis.answerApply = () => resolve(answer);
+          globalThis.applyAsked();
+        });
+      }
+      return Promise.resolve(answer);
     }
     return Promise.resolve('{"$undefined":true}');
   },
+  heldObjectNumbers() { return held.length; },
+  takeObjectNumber() { return held.length ? held.shift() : null; },
   has(doc, name) { return globalThis.signing === true && name === 'signatures'; },
   capabilities() { return '{}'; },
   security(doc, member) {
@@ -159,6 +176,7 @@ async fn kernel_with(log: &js_sys::Array, signing: bool) -> (WasmKernel, Value, 
     js_sys::Reflect::set(&global, &"signing".into(), &signing.into()).unwrap();
     js_sys::Reflect::set(&global, &"marked".into(), &signing.into()).unwrap();
     js_sys::Reflect::set(&global, &"holdKey".into(), &false.into()).unwrap();
+    js_sys::Reflect::set(&global, &"holdApply".into(), &false.into()).unwrap();
     let plugins = json!([
         { "factory": "interaction" },
         { "factory": "form-current", "config": { "validation": "none" } },
@@ -371,4 +389,52 @@ async fn a_sign_aborted_while_the_key_is_asked_for_seals_nothing() {
         "nothing prepared or signed: {calls:?}"
     );
     assert!(applied().is_empty(), "{:?}", applied());
+}
+
+/// Aborts a form call after its operation has reached the engine.
+async fn abort_while_engine_answers(member: &str, arguments: Value) -> Value {
+    let log = js_sys::Array::new();
+    let (kernel, form, _) = form_kernel(&log).await;
+    let global = js_sys::global();
+    js_sys::Reflect::set(&global, &"holdApply".into(), &true.into()).unwrap();
+    let apply_asked = asked("applyAsked");
+    let outcome = invoke(&kernel, &form, member, arguments);
+    let id = outcome["promise"].as_u64().unwrap_or_else(|| panic!("{member}: {outcome}")) as u32;
+    let promise = kernel.promise(id).unwrap();
+    run_until(&apply_asked, &promise).await;
+    kernel.abort_promise(id, None).unwrap();
+    let answer: js_sys::Function =
+        js_sys::Reflect::get(&global, &"answerApply".into()).unwrap().into();
+    answer.call0(&JsValue::NULL).unwrap();
+    settled_within_two_seconds(&promise).await
+}
+
+/// A repeat cancelled while the engine answers rejects `operation-cancelled`.
+/// The op already went, as in `packages/plugin/form/src/write/fields.ts:380-386`.
+#[wasm_bindgen_test]
+async fn a_repeat_aborted_while_the_engine_answers_rejects_cancelled() {
+    let settled =
+        abort_while_engine_answers("repeat", json!([field(1), { "pages": "all", "as": "boxes" }]))
+            .await;
+    assert_eq!(settled["rejected"]["$error"]["code"], "operation-cancelled", "{settled}");
+    assert_eq!(applied().len(), 1, "the op still reached the engine");
+}
+
+/// Duplicate stages its copy before waiting on the signal
+/// (`packages/plugin/form/src/write/fields.ts:319-323`).
+#[wasm_bindgen_test]
+async fn a_duplicate_aborted_while_the_engine_answers_rejects_cancelled() {
+    let settled = abort_while_engine_answers("duplicate", json!([[field(1)], {}])).await;
+    assert_eq!(settled["rejected"]["$error"]["code"], "operation-cancelled", "{settled}");
+    assert_eq!(applied()[0]["type"], "forms.copy");
+}
+
+/// Widget duplicate stages its copy before waiting on the signal
+/// (`packages/plugin/form/src/write/fields.ts:331-334`).
+#[wasm_bindgen_test]
+async fn a_widget_duplicate_aborted_while_the_engine_answers_rejects_cancelled() {
+    let widget = json!({ "kind": "objectNumber", "page": page(1), "objectNumber": 101 });
+    let settled = abort_while_engine_answers("duplicateWidgets", json!([[widget], {}])).await;
+    assert_eq!(settled["rejected"]["$error"]["code"], "operation-cancelled", "{settled}");
+    assert!(!applied().is_empty(), "the copy still reached the engine");
 }
