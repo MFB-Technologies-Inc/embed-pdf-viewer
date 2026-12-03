@@ -81,7 +81,9 @@ echo "==> EmbedPDFUI and its dependencies (iOS)"
 # extraction, so every @Snippet in the articles warns "Snippet named ...
 # couldn't be found" here and the iOS archives carry no snippet code. These
 # archives feed the coverage report only; the published ones, EmbedPDFUI's
-# included, are the macOS archives above, built strict.
+# included, are the macOS archives above, built strict. The cost: a broken
+# link in a doc comment that only the iOS build compiles (UIKit-only code)
+# no longer fails any build, so check the iOS warnings by hand.
 derived="$PACKAGE_DIR/.build/docs-xcode"
 # Start each iOS build clean so the coverage report can't count a symbol graph
 # left by an earlier run (an @Module extension graph that no longer exists,
