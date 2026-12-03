@@ -101,13 +101,13 @@ public typealias SignatureFieldLock = uniffi.epdf_plugin_signature.SignatureFiel
  */
 public typealias SignatureFieldLockAction = uniffi.epdf_plugin_signature.SignatureFieldLockAction
 /**
- * The modification levels a signature declares. `NONE` allows no changes. `LTA` (DocMDP
- * permission 1) allows only document timestamps and validation data in the PDF. `FILL`
- * (permission 2) allows form filling, signing and new signature fields. `ANNOTATE` (permission 3)
- * also allows annotations.
+ * The modification levels a signature declares. `NONE` allows no changes. `LTA` is the
+ * no-changes certification level (DocMDP permission 1). `FILL` (permission 2) allows form
+ * filling, signing and new signature fields. `ANNOTATE` (permission 3) also allows annotations.
  *
- * > When the engine enforces `LTA`, it blocks all writes, including document
- * > timestamps and validation data.
+ * > When the engine enforces `LTA`, it blocks all document writes. When validating the
+ * > certification, it judges later additions of document timestamps or validation data as
+ * > `FORBIDDEN` changes, including additions made by another viewer.
  */
 public typealias SignatureModificationLevel = uniffi.epdf_plugin_signature.SignatureModificationLevel
 /**
