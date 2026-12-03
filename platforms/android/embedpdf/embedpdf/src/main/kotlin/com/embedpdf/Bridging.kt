@@ -8,6 +8,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import uniffi.epdf_ffi.CancelToken
 import kotlin.coroutines.cancellation.CancellationException
@@ -31,9 +32,10 @@ internal suspend fun <T> bridged(block: suspend () -> T): T =
 /**
  * [bridged] for a call that takes a [CancelToken].
  *
- * Cancelling the calling coroutine cancels the token, which aborts the call on
- * the kernel thread, and a cancelled caller still waits for the kernel's
- * answer before it sees its cancellation. The wait is what makes cancellation
+ * Cancelling the calling coroutine cancels the token on the thread that
+ * cancels it, without waiting for the caller's dispatcher. The token aborts
+ * the call on the kernel thread. A cancelled caller still waits for the
+ * kernel's answer before it sees its cancellation. The wait makes cancellation
  * observable: when a cancelled `open(url)` throws, its loading tab is
  * normally already closed. One window stays open: a caller cancelled after
  * the discard check below passed, but before it resumes, gets its
@@ -99,9 +101,8 @@ internal suspend fun <T> bridgedCancellable(
             )
         }
         val result = try {
-            answer.await()
+            awaitCancelling(answer, token)
         } catch (e: CancellationException) {
-            token.cancel()
             // `suspendCoroutine` resumes whether or not the caller is
             // cancelled, and `await` on a completed answer returns at once.
             suspendCoroutine { continuation -> answer.invokeOnCompletion { continuation.resume(Unit) } }
@@ -127,4 +128,17 @@ internal suspend fun <T> bridgedCancellable(
     } finally {
         token.close()
     }
+}
+
+/**
+ * Waits for the kernel's answer. The cancellation handler runs on the
+ * cancelling thread before the caller resumes, so the kernel sees the
+ * cancellation even while the caller's dispatcher is blocked.
+ */
+private suspend fun <T> awaitCancelling(answer: CompletableDeferred<Result<T>>, token: CancelToken): Result<T> {
+    suspendCancellableCoroutine<Unit> { continuation ->
+        continuation.invokeOnCancellation { token.cancel() }
+        answer.invokeOnCompletion { continuation.resume(Unit) }
+    }
+    return answer.await()
 }

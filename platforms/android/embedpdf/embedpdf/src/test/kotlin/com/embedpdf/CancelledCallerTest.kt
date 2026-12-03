@@ -1,21 +1,64 @@
 package com.embedpdf
 
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
+import uniffi.epdf_ffi.CancelToken
 import java.net.URI
+import java.util.concurrent.ConcurrentLinkedQueue
 import kotlin.concurrent.thread
 import kotlin.coroutines.cancellation.CancellationException
 
 /** What a caller cancelled while the kernel works sees, and what is left behind. */
 class CancelledCallerTest {
+    @Test
+    fun aCancelFromAnotherThreadReachesTheTokenWhileTheCallerCannotRun() = viewerTest {
+        val started = CompletableDeferred<CancelToken>()
+        val calling = async {
+            bridgedCancellable { token ->
+                started.complete(token)
+                while (!token.isCancelled()) delay(5)
+                "made"
+            }
+        }
+        val token = started.await()
+        var cancelledBeforeTheCallerRan = false
+        // runBlocking's thread is blocked in join, so only the cancelling thread can cancel the token.
+        thread { calling.cancel(); cancelledBeforeTheCallerRan = token.isCancelled() }.join()
+        assertTrue("the token was cancelled on the cancelling thread", cancelledBeforeTheCallerRan)
+        calling.join()
+        assertTrue(calling.isCancelled)
+    }
+
+    @Test
+    fun aCancelRacingTheAnswerReportsNoHandlerError() = viewerTest {
+        val errors = ConcurrentLinkedQueue<Throwable>()
+        val handler = CoroutineExceptionHandler { _, e -> errors.add(e) }
+        repeat(200) { value ->
+            val answer = CompletableDeferred<Int>()
+            val calling = launch(handler) {
+                bridgedCancellable(onDiscard = { _: Int -> }) { answer.await() }
+            }
+            yield()
+            val replying = thread { answer.complete(value) }
+            val cancelling = thread { calling.cancel() }
+            calling.join()
+            replying.join()
+            cancelling.join()
+        }
+        assertEquals(emptyList<Throwable>(), errors.toList())
+    }
+
     @Test
     fun aValueThatArrivesAfterTheTimeoutIsDiscarded() = viewerTest {
         val discarded = CompletableDeferred<String>()

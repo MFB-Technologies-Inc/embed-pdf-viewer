@@ -1,18 +1,20 @@
 package com.embedpdf
 
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
-import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
+import kotlin.concurrent.thread
 
 class SignatureTest {
     data class Opened(val viewer: PdfViewer, val document: DocumentInfo, val signatures: SignatureCapability)
@@ -71,13 +73,15 @@ class SignatureTest {
         viewer.destroy()
     }
 
-    /**
-     * A `finish` cancelled while the signer is held, as a PIN prompt holds
-     * it, throws the caller's `CancellationException` and seals nothing, even
-     * when the signer answers after the cancel has reached the call.
-     */
-    @Test
-    fun aFinishCancelledWhileTheSignerIsHeldSealsNothing() = viewerTest {
+    private data class HeldFinish(
+        val viewer: PdfViewer,
+        val signatures: SignatureCapability,
+        val signer: TestSigner,
+        val finishing: Deferred<SignatureFinishResult>,
+        val answer: Pair<ByteArray, SignatureSignCompletion>,
+    )
+
+    private suspend fun CoroutineScope.heldFinish(): HeldFinish {
         val (viewer, _, signatures) = opened("unsigned_sigfield", signer = false)
         val signer = TestSigner()
         val held = HeldSigner(signer)
@@ -85,12 +89,12 @@ class SignatureTest {
         val field = unsignedField(signatures)
         signatures.fill(field, SignatureMarkSource(Fixture.bytes("signature_artwork")))
         val finishing = async { signatures.finish() }
-        val (message, completion) = withTimeout(10_000) { held.held.receive() }
-        finishing.cancel()
-        // The cancel reaches the call when its coroutine next runs here, on
-        // runBlocking's loop; the signer answers after that.
-        yield()
-        completion.finish(signer.sign(message))
+        val answer = withTimeout(10_000) { held.held.receive() }
+        return HeldFinish(viewer, signatures, signer, finishing, answer)
+    }
+
+    private suspend fun assertFinishSealsNothing(held: HeldFinish) {
+        val (_, signatures, _, finishing) = held
         try {
             finishing.await()
             fail("expected the finish to be cancelled")
@@ -101,7 +105,44 @@ class SignatureTest {
         assertTrue(signatures.signatures().none { it.signed })
         assertNull(signatures.pending())
         assertTrue(signatures.canFinish())
-        viewer.destroy()
+    }
+
+    /**
+     * A `finish` cancelled while the signer is held, as a PIN prompt holds
+     * it, throws the caller's `CancellationException` and seals nothing,
+     * even when the signer answers before the caller runs again.
+     */
+    @Test
+    fun aFinishCancelledWhileTheSignerIsHeldSealsNothing() = viewerTest {
+        val held = heldFinish()
+        try {
+            val (message, completion) = held.answer
+            held.finishing.cancel()
+            completion.finish(held.signer.sign(message))
+            assertFinishSealsNothing(held)
+        } finally {
+            held.viewer.destroy()
+        }
+    }
+
+    /**
+     * A `finish` cancelled from another thread while the signer is held seals
+     * nothing, even when that thread answers the signer before the caller's
+     * coroutine runs again.
+     */
+    @Test
+    fun aFinishCancelledFromAnotherThreadSealsNothing() = viewerTest {
+        val held = heldFinish()
+        try {
+            val (message, completion) = held.answer
+            thread {
+                held.finishing.cancel()
+                completion.finish(held.signer.sign(message))
+            }.join()
+            assertFinishSealsNothing(held)
+        } finally {
+            held.viewer.destroy()
+        }
     }
 
     @Test
