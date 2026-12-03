@@ -29,11 +29,13 @@ import SwiftUI
 
   private var monitor: Any?
   private var lastWheel: Task<Void, Never>?
+  private var ownsMomentum = false
 
   public override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
   public override func viewDidMoveToWindow() {
     super.viewDidMoveToWindow()
+    ownsMomentum = false
     if window == nil {
       if let monitor { NSEvent.removeMonitor(monitor) }
       monitor = nil
@@ -47,11 +49,21 @@ import SwiftUI
 
   public func claims(_ event: NSEvent) -> Bool {
     guard let window, event.window === window else { return false }
-    return bounds.contains(convert(event.locationInWindow, from: nil))
+    return bounds.intersection(visibleRect).contains(convert(event.locationInWindow, from: nil))
   }
 
   public func route(_ event: NSEvent) -> NSEvent? {
-    guard claims(event) else { return event }
+    guard let window, event.window === window else { return event }
+    let momentum = event.momentumPhase
+    if momentum.isEmpty {
+      guard claims(event) else { return event }
+    } else {
+      // AppKit sends momentum to its starting view while the cursor can move.
+      if momentum.contains(.began) { ownsMomentum = claims(event) }
+      let claim = ownsMomentum
+      if !momentum.intersection([.ended, .cancelled]).isEmpty { ownsMomentum = false }
+      guard claim else { return event }
+    }
     let sample = wheelSample(of: event)
     let previous = lastWheel
     let onWheel = self.onWheel

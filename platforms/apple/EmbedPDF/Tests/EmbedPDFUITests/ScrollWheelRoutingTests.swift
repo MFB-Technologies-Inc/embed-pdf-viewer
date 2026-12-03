@@ -34,6 +34,53 @@ struct ScrollWheelRoutingTests {
     await Task.yield()
   }
 
+  @Test func aWheelOverTheClippedPartOfTheReaderIsNotClaimed() throws {
+    let (window, view) = hostedView()
+    defer { window.contentView = nil }
+    let clip = NSClipView(frame: NSRect(x: 0, y: 0, width: 100, height: 100))
+    window.contentView?.addSubview(clip)
+    view.removeFromSuperview()
+    clip.documentView = view
+    let source = try wheel(.pixel, dy: -30)
+    let clipped = WindowWheelEvent(source, window: window, at: NSPoint(x: 150, y: 50))
+    let visible = WindowWheelEvent(source, window: window)
+
+    #expect(view.route(clipped) === clipped)
+    #expect(view.route(visible) == nil)
+    clip.isHidden = true
+    #expect(view.route(visible) === visible)
+  }
+
+  @Test func momentumStartedInTheReaderStaysWithTheReader() throws {
+    let (window, view) = hostedView()
+    defer { window.contentView = nil }
+    let source = try wheel(.pixel, dy: -30)
+    let outside = NSPoint(x: 300, y: 50)
+
+    #expect(view.route(WindowWheelEvent(source, window: window, momentum: .began)) == nil)
+    #expect(view.route(WindowWheelEvent(
+      source, window: window, at: outside, momentum: .changed)) == nil)
+    #expect(view.route(WindowWheelEvent(
+      source, window: window, at: outside, momentum: .ended)) == nil)
+    let next = WindowWheelEvent(source, window: window, at: outside)
+    #expect(view.route(next) === next)
+  }
+
+  @Test func momentumStartedOutsideTheReaderStaysOutsideTheReader() throws {
+    let (window, view) = hostedView()
+    defer { window.contentView = nil }
+    let source = try wheel(.pixel, dy: -30)
+    let start = WindowWheelEvent(
+      source, window: window, at: NSPoint(x: 300, y: 50), momentum: .began)
+    let change = WindowWheelEvent(source, window: window, momentum: .changed)
+    let end = WindowWheelEvent(source, window: window, momentum: .ended)
+
+    #expect(view.route(start) === start)
+    #expect(view.route(change) === change)
+    #expect(view.route(end) === end)
+    #expect(view.route(WindowWheelEvent(source, window: window)) == nil)
+  }
+
   @Test func aRefusedWheelGoesToTheNextResponder() async throws {
     let (window, view) = hostedView()
     defer { window.contentView = nil }
@@ -113,12 +160,17 @@ private final class WindowWheelEvent: NSEvent {
   private let source: NSEvent
   private let host: NSWindow
   private let point: NSPoint
+  private let momentum: NSEvent.Phase
 
   // NSEvent(cgEvent:) supplies the wheel data but has no AppKit window.
-  init(_ source: NSEvent, window: NSWindow, at point: NSPoint = NSPoint(x: 50, y: 50)) {
+  init(
+    _ source: NSEvent, window: NSWindow, at point: NSPoint = NSPoint(x: 50, y: 50),
+    momentum: NSEvent.Phase = []
+  ) {
     self.source = source
     self.host = window
     self.point = point
+    self.momentum = momentum
     super.init()
   }
 
@@ -130,6 +182,7 @@ private final class WindowWheelEvent: NSEvent {
   override var scrollingDeltaY: CGFloat { source.scrollingDeltaY }
   override var hasPreciseScrollingDeltas: Bool { source.hasPreciseScrollingDeltas }
   override var timestamp: TimeInterval { source.timestamp }
+  override var momentumPhase: NSEvent.Phase { momentum }
 }
 
 private final class WheelResponder: NSResponder {
