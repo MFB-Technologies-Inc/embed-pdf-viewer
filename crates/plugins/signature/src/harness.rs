@@ -554,7 +554,14 @@ fn call_signature(
             cap.request_inspection(field());
             Outcome::undefined()
         }
-        "sign" => Outcome::Promise(cap.sign(sign_input(&field(), h)?, none())),
+        "sign" => {
+            let input = sign_input(&field(), h)?;
+            let signal = AbortSignal::new();
+            Outcome::Promise(
+                cap.sign(input, OperationOptions { signal: Some(signal.clone()) })
+                    .with_abort(move |reason| signal.abort(Error::abort(reason))),
+            )
+        }
         "prepareSignature" => {
             Outcome::Promise(cap.prepare_signature(prepare_input(&field(), h)?, none()))
         }

@@ -1,7 +1,7 @@
 //! The 2026-12-01 catch-up's browser surface as JavaScript reaches it
 //! through `WasmKernel` (CU-C7): the form plugin's `repeat` and `canRepeat`
 //! (#1190, D-1) and a checkbox or radio row's `hasValuesList`, and the
-//! signature plugin's `finish` and `canFinish` (#1187, D-2), by name, over a
+//! signature plugin's `sign`, `finish` and `canFinish` (#1187, D-2), by name, over a
 //! stub engine.
 
 use epdf_web::exports::WasmKernel;
@@ -266,6 +266,48 @@ fn engine_calls() -> Vec<String> {
     serde_json::from_value(js_json(&calls)).unwrap()
 }
 
+/// A promise that resolves when JavaScript calls `globalThis[name]()`.
+fn asked(name: &str) -> js_sys::Promise {
+    js_sys::Function::new_with_args(
+        "name",
+        "return new Promise((resolve) => { globalThis[name] = resolve; });",
+    )
+    .call1(&JsValue::NULL, &name.into())
+    .unwrap()
+    .unchecked_into()
+}
+
+/// Wait for the call to reach a held request.
+async fn run_until(asked: &js_sys::Promise, call: &js_sys::Promise) {
+    let race = js_sys::Function::new_with_args(
+        "asked, call",
+        "const early = (outcome) => ({ early: outcome }); \
+         return Promise.race([asked, call.then(early, early)]);",
+    );
+    let ran = race.call2(&JsValue::NULL, asked, call).unwrap();
+    let ran = JsFuture::from(js_sys::Promise::from(ran)).await.unwrap();
+    assert!(ran.is_undefined(), "call settled before it asked for the reply: {}", js_json(&ran));
+}
+
+async fn settled_within_two_seconds(call: &js_sys::Promise) -> Value {
+    let settle = js_sys::Function::new_with_args(
+        "call",
+        "return Promise.race([ \
+           call.then((value) => ({ resolved: value }), (error) => ({ rejected: error })), \
+           new Promise((resolve) => setTimeout(() => resolve({ pending: true }), 2000)), \
+         ]);",
+    );
+    let settled = settle.call1(&JsValue::NULL, call).unwrap();
+    js_json(&JsFuture::from(js_sys::Promise::from(settled)).await.unwrap())
+}
+
+fn answer_key() {
+    let answer: js_sys::Function =
+        js_sys::Reflect::get(&js_sys::global(), &"answerKey".into()).unwrap().into();
+    let port = js_sys::JSON::parse(r#"{"kind":"cms","sign":{"$fn":"js:sign"}}"#).unwrap();
+    answer.call1(&JsValue::NULL, &port).unwrap();
+}
+
 /// The proxy takes a caller's `signal` out of `finish`'s arguments and
 /// aborts the returned promise when it fires (`packages/core-wasm/src/proxy.ts`).
 /// That abort reaches the plugin's signal: a finish cancelled while its key
@@ -279,44 +321,16 @@ async fn a_finish_aborted_while_the_key_is_asked_for_seals_nothing() {
     assert_eq!(invoke(&kernel, &signature, "canFinish", json!([]))["returned"], true);
     let global = js_sys::global();
     js_sys::Reflect::set(&global, &"holdKey".into(), &true.into()).unwrap();
-    let asked: js_sys::Promise = js_sys::Function::new_no_args(
-        "return new Promise((resolve) => { globalThis.keyAsked = resolve; });",
-    )
-    .call0(&JsValue::NULL)
-    .unwrap()
-    .unchecked_into();
+    let key_asked = asked("keyAsked");
     let from = engine_calls().len();
     let outcome =
         invoke(&kernel, &signature, "finish", json!([{ "signingKey": { "$fn": "js:pin" } }]));
     let id = outcome["promise"].as_u64().unwrap_or_else(|| panic!("finish: {outcome}")) as u32;
     let promise = kernel.promise(id).unwrap();
-    // Let the finish run up to the key function, which holds; a finish that
-    // settles first fails here with what it settled to.
-    let race = js_sys::Function::new_with_args(
-        "asked, finish",
-        "const early = (outcome) => ({ early: outcome }); \
-         return Promise.race([asked, finish.then(early, early)]);",
-    );
-    let ran = race.call2(&JsValue::NULL, &asked, &promise).unwrap();
-    let ran = JsFuture::from(js_sys::Promise::from(ran)).await.unwrap();
-    assert!(ran.is_undefined(), "finish settled before it asked for the key: {}", js_json(&ran));
-    let answer_key: js_sys::Function =
-        js_sys::Reflect::get(&global, &"answerKey".into()).unwrap().into();
+    run_until(&key_asked, &promise).await;
     kernel.abort_promise(id, None).unwrap();
-    // The person answers anyway.
-    let port = js_sys::JSON::parse(r#"{"kind":"cms","sign":{"$fn":"js:sign"}}"#).unwrap();
-    answer_key.call1(&JsValue::NULL, &port).unwrap();
-    // A finish that never settles fails within two seconds rather than
-    // leaving the runner with nothing scheduled.
-    let settle = js_sys::Function::new_with_args(
-        "finish",
-        "return Promise.race([ \
-           finish.then((value) => ({ resolved: value }), (error) => ({ rejected: error })), \
-           new Promise((resolve) => setTimeout(() => resolve({ pending: true }), 2000)), \
-         ]);",
-    );
-    let settled = settle.call1(&JsValue::NULL, &promise).unwrap();
-    let settled = js_json(&JsFuture::from(js_sys::Promise::from(settled)).await.unwrap());
+    answer_key();
+    let settled = settled_within_two_seconds(&promise).await;
     let error = settled["rejected"]["$error"].clone();
     assert_eq!(error["code"], "operation-cancelled", "{settled}");
     let calls = engine_calls()[from..].to_vec();
@@ -326,4 +340,35 @@ async fn a_finish_aborted_while_the_key_is_asked_for_seals_nothing() {
     );
     assert!(applied().is_empty(), "{:?}", applied());
     assert_eq!(invoke(&kernel, &signature, "canFinish", json!([]))["returned"], true);
+}
+
+/// A sign cancelled while its key function asks rejects
+/// `operation-cancelled` and signs nothing, even when the key arrives.
+#[wasm_bindgen_test]
+async fn a_sign_aborted_while_the_key_is_asked_for_seals_nothing() {
+    let log = js_sys::Array::new();
+    let (kernel, _, signature) = kernel_with(&log, true).await;
+    settle(&kernel, &signature, "refresh", json!([])).await;
+    js_sys::Reflect::set(&js_sys::global(), &"holdKey".into(), &true.into()).unwrap();
+    let key_asked = asked("keyAsked");
+    let from = engine_calls().len();
+    let outcome = invoke(
+        &kernel,
+        &signature,
+        "sign",
+        json!([{ "field": field(2), "signingKey": { "$fn": "js:pin" } }]),
+    );
+    let id = outcome["promise"].as_u64().unwrap_or_else(|| panic!("sign: {outcome}")) as u32;
+    let promise = kernel.promise(id).unwrap();
+    run_until(&key_asked, &promise).await;
+    kernel.abort_promise(id, None).unwrap();
+    answer_key();
+    let settled = settled_within_two_seconds(&promise).await;
+    assert_eq!(settled["rejected"]["$error"]["code"], "operation-cancelled", "{settled}");
+    let calls = engine_calls()[from..].to_vec();
+    assert!(
+        calls.iter().all(|path| path == "signatures.list" || !path.starts_with("signatures.")),
+        "nothing prepared or signed: {calls:?}"
+    );
+    assert!(applied().is_empty(), "{:?}", applied());
 }
