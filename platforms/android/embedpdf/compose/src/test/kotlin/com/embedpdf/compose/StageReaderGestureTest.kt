@@ -7,10 +7,12 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import com.embedpdf.EmbedPdfTestRunner
@@ -93,6 +95,21 @@ class StageReaderGestureTest {
             first
         }
         return pixel(rect)
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun aMouseWheelScrollsTheReader() {
+        val r = reader("report")
+        try {
+            val camera = requireNotNull(r.model.camera.value)
+            compose.onNodeWithTag("reader").performMouseInput { scroll(3f) }
+            compose.pumpUntil(message = { "camera ${r.model.camera.value}" }) {
+                r.model.camera.value?.let { it.y != camera.y } == true
+            }
+        } finally {
+            r.o.destroy()
+        }
     }
 
     /** Review fix 1: a long press whose finger jitters within the slop still arms the selection, and does not pan. */

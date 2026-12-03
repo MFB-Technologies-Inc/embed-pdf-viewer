@@ -665,6 +665,8 @@ The pieces are public too: `StageReader`, `TiledPageImage`, `PageImageView`,
 while composed, except the two overlays, which draw a model run elsewhere.
 `compose/api/compose.api` is the checked surface.
 
+A mouse wheel over `StageReader` scrolls the pages in any tool mode.
+
 The engine paints no search hits into the tiles, so `SearchHighlightOverlay`
 draws them, as each web framework's search layer does
 (`packages/framework/web/src/search-highlights.ts`). It fills each line of each
@@ -1194,6 +1196,9 @@ helper sets the query's nonce on the token while it signs. A real authority
 answers it on its own.
 
 ## Limitations
+
+`StageReader` consumes every wheel event over it, so nested scrolling stops
+at the reader's edges even with `scrollChaining` enabled.
 
 The instrumented tests ran on one arm64 16 KB page emulator on 2026-11-26
 ([Device runs](#device-runs)), not on physical hardware, and they need a
