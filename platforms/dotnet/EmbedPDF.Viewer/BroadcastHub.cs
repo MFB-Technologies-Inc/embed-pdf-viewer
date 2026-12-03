@@ -3,7 +3,7 @@ using System.Threading.Channels;
 namespace EmbedPDF;
 
 /// <summary>
-/// Fans one producer out to any number of consumers. Each <see cref="Subscribe"/>
+/// Fans one producer out to any number of consumers. Each <see cref="Subscribe(CancellationToken)"/>
 /// call is its own subscription with its own bounded channel, installed before
 /// the call returns, so one consumer's cancellation or slowness never affects
 /// another. A subscription sees only values published after it was installed.

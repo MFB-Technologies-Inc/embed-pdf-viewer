@@ -1,1 +1,14 @@
-<Project><PropertyGroup><TargetFramework>net10.0</TargetFramework><Nullable>enable</Nullable><ImplicitUsings>enable</ImplicitUsings><TreatWarningsAsErrors>true</TreatWarningsAsErrors><AllowUnsafeBlocks>true</AllowUnsafeBlocks></PropertyGroup></Project>
+<Project><PropertyGroup><TargetFramework>net10.0</TargetFramework><Nullable>enable</Nullable><ImplicitUsings>enable</ImplicitUsings><TreatWarningsAsErrors>true</TreatWarningsAsErrors><AllowUnsafeBlocks>true</AllowUnsafeBlocks></PropertyGroup>
+  <!--
+    The packages with a C# API write their XML documentation file, so a
+    public member without a doc comment (CS1591) fails the build and DocFX
+    reads the comments (platforms/dotnet/docs). Listed by project name,
+    because a project's own IsPackable is not set yet when this file is
+    read, and the SDK fixes GenerateDocumentationFile before
+    Directory.Build.targets. Tests, samples and tools stay off the list.
+    EmbedPDF.Runtime ships native libraries only and has no C# to document.
+  -->
+  <PropertyGroup Condition="'$(MSBuildProjectName)' == 'EmbedPDF' or '$(MSBuildProjectName)' == 'EmbedPDF.Viewer' or '$(MSBuildProjectName)' == 'EmbedPDF.Models' or '$(MSBuildProjectName)' == 'EmbedPDF.Extensions.DependencyInjection' or '$(MSBuildProjectName)' == 'EmbedPDF.Scripting.Jint'">
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+  </PropertyGroup>
+</Project>

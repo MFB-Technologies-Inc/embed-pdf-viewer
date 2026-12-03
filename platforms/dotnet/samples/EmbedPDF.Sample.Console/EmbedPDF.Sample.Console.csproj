@@ -8,6 +8,7 @@
   -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
     <AssemblyName>EmbedPDF.Sample.Console</AssemblyName>
     <RootNamespace>EmbedPDF.Sample</RootNamespace>
     <EmbedPdfVersion Condition="'$(EmbedPdfVersion)' == ''">0.0.0-local</EmbedPdfVersion>

@@ -49,8 +49,8 @@ public class PdfException : Exception
 
     /// <summary>
     /// For a handler or port that fails with a kernel code of its own, such
-    /// as <c>permission-denied</c>. <paramref name="name"/> is for logging;
-    /// most callers keep <c>PluginError</c>.
+    /// as <c>permission-denied</c>. <see cref="Name"/> is <c>PluginError</c>;
+    /// the three- and four-argument constructors take the name as an argument.
     /// </summary>
     public PdfException(PdfErrorCode code, string detail)
         : this("PluginError", code, detail, null) { }

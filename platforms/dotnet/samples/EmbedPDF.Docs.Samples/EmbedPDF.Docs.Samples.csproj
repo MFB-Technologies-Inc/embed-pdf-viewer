@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    The code the DocFX articles show (platforms/dotnet/docs). Each file is
+    one topic and each #region one snippet. A page directly under docs/
+    includes one with
+    [!code-csharp[](../samples/EmbedPDF.Docs.Samples/<File>.cs#<region>)],
+    and a page under docs/articles/ with
+    [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/<File>.cs#<region>)].
+    DocFX renders a misspelled region as an empty block without a warning.
+    Building EmbedPDF.sln compiles every snippet against the projects in
+    this tree, so a snippet that drifts from the API fails the build. The
+    samples are never run and ship no PDF. Unlike EmbedPDF.Sample.Console,
+    this project uses project references: it checks the source the
+    reference pages describe, not a packed feed.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>EmbedPDF.Docs.Samples</AssemblyName>
+    <RootNamespace>DocsSamples</RootNamespace>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../EmbedPDF.Viewer/EmbedPDF.Viewer.csproj" />
+    <ProjectReference Include="../../EmbedPDF.Models/EmbedPDF.Models.csproj" />
+    <ProjectReference Include="../../EmbedPDF.Extensions.DependencyInjection/EmbedPDF.Extensions.DependencyInjection.csproj" />
+    <ProjectReference Include="../../EmbedPDF.Scripting.Jint/EmbedPDF.Scripting.Jint.csproj" />
+    <ProjectReference Include="../../EmbedPDF/EmbedPDF.csproj" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="10.0.0" />
+  </ItemGroup>
+</Project>

@@ -409,12 +409,24 @@ public enum FormFieldLockSource
 public sealed record FormFieldSignatureLock(int SignatureIndex, FormFieldLockSource Source);
 
 /// <summary>A form field.</summary>
+/// <param name="FieldRef">The reference the field calls take for it.</param>
+/// <param name="Name">Its fully qualified name, such as <c>billing.name</c>.</param>
+/// <param name="Family">Which kind of control it is: text, checkbox, radio group, combo box, list box, push button, signature, or a type this build doesn't model.</param>
+/// <param name="Recovered">The field was found only through a page's <c>/Annots</c>, not the form's field tree.</param>
+/// <param name="ReadOnly">The field's read-only flag is set.</param>
+/// <param name="Required">The field's required flag is set.</param>
+/// <param name="NoExport">The field's no-export flag is set: a submit leaves it out.</param>
+/// <param name="AlternateName">Its <c>/TU</c>, the tooltip and accessible name, or <see langword="null"/>.</param>
+/// <param name="MappingName">Its <c>/TM</c>, the name its value exports under, or <see langword="null"/>.</param>
 /// <param name="GroupId">Its group, the shorthand of <paramref name="Assignment"/>: <see langword="null"/> for anyone and for no one in particular.</param>
 /// <param name="Assignment">Who fills it in.</param>
 /// <param name="Placeholder">What it shows while it is empty, as its author wrote it, or <see langword="null"/>.</param>
 /// <param name="LockedBy">The signed signature that locked it, or <see langword="null"/>.</param>
 /// <param name="Purpose">What its value means (<c>email</c>, <c>date-signed</c>, a name the app chose), or <see langword="null"/>.</param>
 /// <param name="Format">A text field's or a dropdown's format, or <see langword="null"/>.</param>
+/// <param name="Detail">Its kind's own state: a text field's value, a checkbox's state, a choice field's options.</param>
+/// <param name="Widgets">The boxes it shows in, on its pages.</param>
+/// <param name="FieldsJson">The engine's whole field record, as JSON: attribution, the value entries and the actions this record doesn't type.</param>
 public sealed record FormField(
     FormFieldRef FieldRef, string Name, FormFieldFamily Family, bool Recovered, bool ReadOnly, bool Required, bool NoExport,
     string? AlternateName, string? MappingName, string? GroupId, FormFieldAssignment Assignment, string? Placeholder, FormFieldSignatureLock? LockedBy,
@@ -553,6 +565,9 @@ public abstract record FormFillControl
     public sealed record Text(string Value, bool Multiline, bool Password, int? MaxLength, bool Comb) : FormFillControl;
 
     /// <summary>A checkbox or radio button.</summary>
+    /// <param name="Radio">It's a radio button; otherwise a checkbox.</param>
+    /// <param name="Checked">It's on.</param>
+    /// <param name="ExportValue">What the form data holds while it's on.</param>
     /// <param name="InGroup">A radio button's place among its group's buttons in Tab's order, or <see langword="null"/>.</param>
     public sealed record Toggle(bool Radio, bool Checked, string ExportValue, FormGroupPosition? InGroup) : FormFillControl;
 
@@ -592,6 +607,9 @@ public sealed record RecordPlaceholder(string Text, string Color, string? Align)
 public sealed record RecordOutline(string? Color);
 
 /// <summary>A widget to fill, as a page's fill layer lists it.</summary>
+/// <param name="FieldRef">The field the widget fills, as the field calls take it.</param>
+/// <param name="AnnotObjectNumber">The widget annotation's object number.</param>
+/// <param name="AnnotationRef">The widget's annotation, or <see langword="null"/> when its field doesn't list it.</param>
 /// <param name="Bounds">The rect the widget stands in, page space; for a turned widget it holds the turned frame.</param>
 /// <param name="Frame">The frame its contents are laid out in before its turn, page space; <paramref name="Bounds"/> for an unturned widget.</param>
 /// <param name="Rotation">Its quarter turn: 0, 90, 180 or 270 degrees clockwise about the middle of <paramref name="Frame"/>.</param>
@@ -607,6 +625,10 @@ public sealed record RecordOutline(string? Color);
 /// <param name="PlaceholderAlign">Where the placeholder sits across the box.</param>
 /// <param name="Hint">A sentence about the field for people, or <see langword="null"/>.</param>
 /// <param name="Accent">The box's tint while it is <paramref name="Yours"/>, or <see langword="null"/>.</param>
+/// <param name="LookJson">The widget's own look (border, background, text style), as JSON.</param>
+/// <param name="Disabled">Draw the box but don't take input: the field is read-only, the session may not fill it, or filling is turned off.</param>
+/// <param name="Label">Its accessible name. A radio button's names its option too (<c>Plan: monthly</c>), and a field of a labeled group or of anyone ends with whose it is (<c>Return by, Anyone</c>).</param>
+/// <param name="Control">The control it fills with.</param>
 public sealed record FormFillItem(
     FormFieldRef FieldRef, int AnnotObjectNumber, AnnotationRef? AnnotationRef, PdfRect Bounds, PdfRect Frame, double Rotation,
     string? GroupId, FormFieldAssignment Assignment, bool CanFill, bool Yours, bool Required, bool Empty, string? Purpose, FormFieldFormat? Format,

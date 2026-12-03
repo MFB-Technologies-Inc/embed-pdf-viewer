@@ -1,0 +1,32 @@
+- name: Overview
+  href: index.md
+- name: Articles
+  items:
+    - name: Getting started
+      href: articles/getting-started.md
+    - name: Installing
+      href: articles/installing.md
+    - name: Opening and saving
+      href: articles/opening-and-saving.md
+    - name: Concepts
+      href: articles/concepts.md
+    - name: Plugins
+      href: articles/plugins.md
+    - name: Text
+      href: articles/text.md
+    - name: Annotations
+      href: articles/annotations.md
+    - name: Forms and signatures
+      href: articles/forms-and-signatures.md
+    - name: Document structure
+      href: articles/document-structure.md
+    - name: Binding the models to your UI
+      href: articles/binding-models.md
+    - name: Dependency injection
+      href: articles/dependency-injection.md
+    - name: The engine reader
+      href: articles/engine-reader.md
+    - name: Known gaps
+      href: articles/known-gaps.md
+- name: API reference
+  href: api/

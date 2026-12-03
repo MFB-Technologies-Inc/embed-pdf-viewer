@@ -89,7 +89,7 @@ public sealed class DisabledPluginTests
     }
 
     /// <summary>
-    /// The plugin table in <c>platforms/dotnet/README.md</c> has one row per
+    /// The plugin table in <c>platforms/dotnet/docs/articles/plugins.md</c> has one row per
     /// plugin in the options, and each row's accessor is a public
     /// <see cref="PdfViewer"/> method, so the table can't drift from the API.
     /// </summary>
@@ -100,15 +100,15 @@ public sealed class DisabledPluginTests
         Assert.Equal(Accessors.Select(a => a.Field).Order(), rows.Select(r => r.Member).Order());
         var methods = typeof(PdfViewer).GetMethods(BindingFlags.Public | BindingFlags.Instance).Select(m => m.Name).ToHashSet();
         foreach (var (member, accessor) in rows)
-            Assert.True(methods.Contains(accessor), $"README row {member} names {accessor}, which PdfViewer does not have");
+            Assert.True(methods.Contains(accessor), $"plugins.md row {member} names {accessor}, which PdfViewer does not have");
     }
 
-    /// <summary>Rows of the table under <c>## Plugins</c>: the options member and the accessor, each in backticks.</summary>
+    /// <summary>Rows of the table under <c>## What each plugin needs</c>: the options member and the accessor, each in backticks.</summary>
     static List<(string Member, string Accessor)> ReadmePluginRows([CallerFilePath] string source = "")
     {
-        var readme = File.ReadAllText(Path.Combine(Path.GetDirectoryName(source)!, "..", "README.md")).ReplaceLineEndings("\n");
-        var start = readme.IndexOf("\n## Plugins\n", StringComparison.Ordinal);
-        Assert.True(start >= 0, "platforms/dotnet/README.md has no ## Plugins section");
+        var readme = File.ReadAllText(Path.Combine(Path.GetDirectoryName(source)!, "..", "docs", "articles", "plugins.md")).ReplaceLineEndings("\n");
+        var start = readme.IndexOf("\n## What each plugin needs\n", StringComparison.Ordinal);
+        Assert.True(start >= 0, "platforms/dotnet/docs/articles/plugins.md has no ## What each plugin needs section");
         var end = readme.IndexOf("\n## ", start + 1, StringComparison.Ordinal);
         var rows = new List<(string, string)>();
         foreach (var line in (end < 0 ? readme[start..] : readme[start..end]).Split('\n'))
