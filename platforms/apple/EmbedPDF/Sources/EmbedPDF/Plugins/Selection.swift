@@ -62,8 +62,8 @@ public typealias SelectionEvent = EmbedPDFBindings.SelectionEvent
 /// The selection changed: its `range`, `nil` with nothing selected, and the
 /// `pages` that carry a segment now.
 public typealias SelectionChangedEvent = EmbedPDFBindings.SelectionChangedEvent
-/// A selection gesture ended with `range` selected. A selection made from
-/// code never commits.
+/// A selection gesture ended with `range` selected. `select(_:)` and the
+/// other select calls never fire it; only `endGesture()` does.
 public typealias SelectionCommittedEvent = EmbedPDFBindings.SelectionCommittedEvent
 
 /// A document's text selection: select by range, span, word, line or

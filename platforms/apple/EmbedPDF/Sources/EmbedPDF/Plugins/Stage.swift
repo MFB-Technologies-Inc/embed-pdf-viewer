@@ -19,9 +19,9 @@ public typealias Camera = EmbedPDFBindings.Camera
 /// zooms out until every page shows. A fit mode keeps applying when the
 /// viewport resizes.
 public typealias ZoomMode = EmbedPDFBindings.ZoomMode
-/// The zoom the view keeps: a fixed `.level` (1 is 100%), a fraction of the
-/// page's width (`.pageWidth`) or height (`.pageHeight`) to fill, or a fit
-/// `.mode`.
+/// The zoom the view keeps: a fixed `.level` (1 is 100%), the width
+/// (`.pageWidth`) or height (`.pageHeight`) to show the page at, in viewport
+/// points, or a fit `.mode`.
 public typealias ZoomSpec = EmbedPDFBindings.ZoomSpec
 /// What the view is looking at: a page by `pageIndex`, and the fractions
 /// `fx` across and `fy` down it. It survives re-layout and zoom, so it restores

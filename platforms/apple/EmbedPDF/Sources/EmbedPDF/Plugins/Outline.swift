@@ -232,10 +232,10 @@ public struct OutlineCapability: Sendable {
   ///   - position: Where they go among `parent`'s children.
   /// - Throws: ``PDFError/Code/permissionDenied`` without
   ///   `doc.outline.modify`, ``PDFError/Code/notFound`` for an item or a parent
-  ///   that isn't there, ``PDFError/Code/invalidInput`` for an item named twice
-  ///   or one that would go under itself, ``PDFError/Code/operationCancelled``
-  ///   when the task is cancelled, or ``PDFError/Code/instanceClosed`` when the
-  ///   document is closed.
+  ///   that isn't there, ``PDFError/Code/invalidInput`` for an item named twice,
+  ///   one that would go under itself, or one under another item that moves,
+  ///   ``PDFError/Code/operationCancelled`` when the task is cancelled, or
+  ///   ``PDFError/Code/instanceClosed`` when the document is closed.
   public func move(_ refs: [OutlineItemRef], to parent: OutlineItemRef?, position: OutlinePosition = .end) async throws(PDFError) {
     try await bridgedCancellable { token in try await handle.moveItems(items: refs, parent: parent, position: position, cancel: token) }
   }

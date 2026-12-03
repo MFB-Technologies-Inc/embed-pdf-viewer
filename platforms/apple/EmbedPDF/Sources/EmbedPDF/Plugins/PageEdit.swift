@@ -53,8 +53,9 @@ public struct PageEditCapability: Sendable {
   }
 
   /// Whether this session may copy pages out of the document
-  /// (`doc.download`), which `extract(_:)` needs. `duplicate(_:at:)` doesn't:
-  /// its copies stay in the document.
+  /// (`doc.download`), which `extract(_:)` needs, and which
+  /// `insert(_:from:at:)` needs on the document it copies from.
+  /// `duplicate(_:at:)` doesn't: its copies stay in the document.
   ///
   /// - Throws: ``PDFError/Code/instanceClosed`` when the document is closed.
   public func canExtract() async throws(PDFError) -> Bool {
