@@ -19,11 +19,19 @@ public final class ViewerModel {
   public private(set) var activeDocument: DocumentInfo?
   /// Open tabs, including loading, failed and locked ones.
   public private(set) var documentCount = 0
+  /// The failure of the last refresh, or `nil` once a refresh succeeds.
   public private(set) var error: PDFError?
   @ObservationIgnored private let viewer: PDFViewer
   @ObservationIgnored let snapshots = SnapshotRefresh()
   @ObservationIgnored private var observation: UInt64 = 0
 
+  /// Creates a model over a viewer.
+  ///
+  /// Nothing is read until ``task()`` or ``refresh()`` runs, so the model
+  /// starts with no active document and a count of zero.
+  ///
+  /// - Parameter viewer: The viewer whose tabs the model reports. The model
+  ///   holds it strongly.
   public init(viewer: PDFViewer) {
     self.viewer = viewer
   }
@@ -42,6 +50,12 @@ public final class ViewerModel {
     if observation == session { await refresh() }
   }
 
+  /// Reads ``activeDocument`` and ``documentCount`` from the viewer now and
+  /// applies them.
+  ///
+  /// The result is dropped when a later refresh started meanwhile or when
+  /// the calling task is cancelled. A failed read empties the model and
+  /// stores the failure in ``error``; this method doesn't throw.
   public func refresh() async {
     await snapshots.run(load: {
       let activeDocument = try await self.viewer.activeDocument()

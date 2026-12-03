@@ -15,13 +15,26 @@ import Observation
 @MainActor
 @Observable
 public final class AnnotationModel {
+  /// Whether the session may see annotations: the `doc.annotate.read`
+  /// permission, as of the last refresh that landed.
   public private(set) var canRead = false
+  /// Whether the session may create annotations, replies and review
+  /// statuses, as of the last refresh that landed.
   public private(set) var canCreate = false
+  /// The failure of the last refresh, or `nil` once a refresh succeeds.
+  /// `instanceClosed` after the document closes.
   public private(set) var error: PDFError?
   @ObservationIgnored private let annotations: AnnotationCapability
   @ObservationIgnored let snapshots = SnapshotRefresh()
   @ObservationIgnored private var observation: UInt64 = 0
 
+  /// Creates a model over a document's annotation capability.
+  ///
+  /// Nothing is read until ``task()`` or ``refresh()`` runs, so both flags
+  /// start `false`.
+  ///
+  /// - Parameter annotations: The capability to read, usually from
+  ///   `PDFViewer.annotations(for:)`. The model holds it strongly.
   public init(annotations: AnnotationCapability) {
     self.annotations = annotations
   }
@@ -39,6 +52,12 @@ public final class AnnotationModel {
     if observation == session { await refresh() }
   }
 
+  /// Reads ``canRead`` and ``canCreate`` from the kernel now and applies
+  /// them.
+  ///
+  /// The result is dropped when a later refresh started meanwhile or when
+  /// the calling task is cancelled. A failed read sets both flags to `false`
+  /// and stores the failure in ``error``; this method doesn't throw.
   public func refresh() async {
     await snapshots.run(load: {
       let canRead = try await self.annotations.canRead()
