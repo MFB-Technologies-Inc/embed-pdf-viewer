@@ -68,9 +68,9 @@ public typealias SignatureWidget = uniffi.epdf_plugin_signature.SignatureWidget
  */
 public typealias SignatureKind = uniffi.epdf_plugin_signature.SignatureKind
 /**
- * How a signature's `/ByteRange` relates to the file: `WHOLE_REVISION` covers exactly one revision
- * except the signature's own `/Contents`, `PARTIAL` is a valid range that doesn't, and `MALFORMED`
- * can't be read as a range.
+ * How a signature's `/ByteRange` relates to the file. `WHOLE_REVISION` covers exactly one revision
+ * except the signature's own `/Contents`. `PARTIAL` is a well-formed range that seals no whole
+ * revision. `MALFORMED` means the range or the signature's `/Contents` is unusable.
  */
 public typealias SignatureCoverage = uniffi.epdf_plugin_signature.SignatureCoverage
 /**
@@ -101,17 +101,22 @@ public typealias SignatureFieldLock = uniffi.epdf_plugin_signature.SignatureFiel
  */
 public typealias SignatureFieldLockAction = uniffi.epdf_plugin_signature.SignatureFieldLockAction
 /**
- * What a signed document lets change after it, from least to most: `NONE`, `LTA` (only document
- * timestamps and validation data), `FILL` (filling in and signing), and `ANNOTATE` (comments too).
+ * The modification levels a signature declares. `NONE` allows no changes. `LTA` (DocMDP
+ * permission 1) allows only document timestamps and validation data in the PDF. `FILL`
+ * (permission 2) allows form filling, signing and new signature fields. `ANNOTATE` (permission 3)
+ * also allows annotations.
+ *
+ * > When the engine enforces `LTA`, it blocks all writes, including document
+ * > timestamps and validation data.
  */
 public typealias SignatureModificationLevel = uniffi.epdf_plugin_signature.SignatureModificationLevel
 /**
  * What the document's signatures mean for what comes after.
  *
- * `enforced` is what the engine refuses, set only by a certification or a field lock; `null` when
- * no signer declared a limit. `judged` is what keeps the signatures valid in other PDF apps; `null`
- * when nothing is signed. `certification` is the certifying signature, and `fieldLocks` the fields
- * signatures locked.
+ * `enforced` is the [SignatureModificationLevel] the engine applies. A certification or field
+ * lock can set it. It is `null` when no signer declared a limit. `judged` is the level readers
+ * use to judge later changes. It is `null` when nothing is signed. `certification` is the
+ * certifying signature, and `fieldLocks` records the fields signatures locked.
  */
 public typealias DocumentProtection = uniffi.epdf_plugin_signature.DocumentProtection
 /**
@@ -442,12 +447,13 @@ public typealias SignatureDigest = uniffi.epdf_plugin_signature.SignatureDigest
  */
 public typealias SignatureRevocationStatus = uniffi.epdf_plugin_signature.SignatureRevocationStatus
 /**
- * What a signature's own RFC 3161 timestamp is worth: its cryptography, trust and revocation, the
- * authority's name and certificate, its summary, and the time it vouches for (`stampedAt`, ISO
- * 8601).
+ * The verdict on a signature's own RFC 3161 timestamp. It includes its cryptography, trust and
+ * revocation, the authority's name and certificate, and the timestamp's `summary`.
  *
- * The timestamp proves the signature existed by `stampedAt`, not that it was made then. Its verdict
- * never changes the signature's `summary`.
+ * `stampedAt` is the claimed time in ISO 8601 and can be `null`. A timestamp with a `VALID`
+ * summary proves the signature already existed by that time. The timestamp has its own verdict.
+ * With the default validation time, a trusted timestamp can set when the signer's certificate
+ * is checked, affecting the trust and revocation that go into the signature's `summary`.
  */
 public typealias SignatureTimestampVerdict = uniffi.epdf_plugin_signature.SignatureTimestampVerdict
 /**
@@ -497,8 +503,8 @@ public typealias SignatureTimestampAuthority = uniffi.epdf_plugin_signature.Sign
 /** The app's revocation route, reached over the viewer's transport. */
 public typealias SignatureRevocationRoute = uniffi.epdf_plugin_signature.SignatureRevocationRoute
 /**
- * One HTTP POST a [SignatureTransport] sends: the URL, the `content-type`
- * (`application/timestamp-query` or `application/json`), more headers after it, the body, and two
+ * One HTTP POST a [SignatureTransport] sends. It contains the URL, the `content-type`
+ * (`application/timestamp-query` or `application/json`), additional headers, the body and two
  * limits the transport enforces.
  *
  * Give up after `timeoutMs` milliseconds and answer that it timed out. Stop reading a 2xx reply
@@ -507,7 +513,9 @@ public typealias SignatureRevocationRoute = uniffi.epdf_plugin_signature.Signatu
  */
 public typealias SignatureTransportRequest = uniffi.epdf_plugin_signature.SignatureTransportRequest
 /**
- * One request header, such as an API key or a session token. Headers are sent in the order given.
+ * One request header, such as an API key or a session token. [HttpSignatureTransport] applies
+ * `content-type` first, then applies the request's headers in the order given. A later header of
+ * the same name replaces the earlier value.
  */
 public typealias SignatureTransportHeader = uniffi.epdf_plugin_signature.SignatureTransportHeader
 

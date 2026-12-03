@@ -71,10 +71,10 @@ public typealias FormFillableKinds = uniffi.epdf_plugin_form.FormFillable.Kinds
  */
 public typealias FormFieldPanelSettings = uniffi.epdf_plugin_form.FormFieldPanelSettings
 /**
- * One control of a field's settings panel: the `key` its value goes under, the kind of control, its
- * label in the viewer's language, and the limits and choices the control needs (`min`, `options`,
- * `maxLength`, `assignments`, the date and time patterns). A member that doesn't apply to the
- * control is `null`.
+ * One control of a field's settings panel, with its `key`, control kind, limits and choices
+ * (`min`, `options`, `maxLength`, `assignments`, the date and time patterns). The `label` is in
+ * English. Use `labelKey` to localize it in your UI. Members that don't apply to the control are
+ * `null`.
  */
 public typealias FormSettingProperty = uniffi.epdf_plugin_form.FormSettingProperty
 /**
@@ -116,8 +116,9 @@ public typealias FormFieldFamily = uniffi.epdf_ffi.FormFieldFamily
  */
 public typealias FormConfig = uniffi.epdf_plugin_form.FormConfig
 /**
- * Whether a write runs the document's keystroke, validate, calculate and format scripts (`SCRIPTS`)
- * or accepts every value as it is (`NONE`).
+ * Whether a write runs the document's keystroke, validate, calculate and format scripts
+ * (`SCRIPTS`) or skips form validation (`NONE`). The engine still rejects values a field can't
+ * hold.
  *
  * `SCRIPTS` needs the actions plugin with JavaScript on. Without it, only date and time formats are
  * checked.
@@ -413,9 +414,11 @@ public typealias FormWidgetHit = uniffi.epdf_plugin_form.FormWidgetHit
  * (top-left origin, y down), a checkbox's or radio button's export value, and a push button's
  * layout.
  *
- * Leave out `bounds` and the widget goes next in line after the field's widgets; leave out `page`
- * too and it goes on the page of the field's last widget. A `layout` for a field that isn't a push
- * button is refused.
+ * If you omit `page`, the widget goes on the page of the field's last placed widget. If you omit
+ * `bounds`, it goes next in line after the field's widgets on that page. Give `bounds` when the
+ * field has no widget on that page, and give both `page` and `bounds` when it has no placed
+ * widget. Missing required placement is refused with [PdfException.Code.INVALID_INPUT].
+ * A `layout` for a field that isn't a push button is refused.
  */
 public typealias FormWidgetPlacement = uniffi.epdf_plugin_form.FormWidgetPlacement
 /**
@@ -544,24 +547,26 @@ public typealias FormRepeatAs = uniffi.epdf_plugin_form.FormRepeatAs
  */
 public typealias FormRepeatResult = uniffi.epdf_plugin_form.FormRepeatResult
 /**
- * What [FormCapability.activate] ran: the widget's own action ([FormActivationResultDispatched]),
- * or the field's scripts ([FormActivationResultForm]) for a widget with no activation action.
+ * Which path handled [FormCapability.activate], the actions plugin
+ * ([FormActivationResultDispatched]) or the form's script path ([FormActivationResultForm]).
  */
 public typealias FormActivationResult = uniffi.epdf_plugin_form.FormActivationResult
 /**
- * A [FormActivationResult]: the widget had no activation action, so the field's scripts ran, with
- * what they did in `result`.
+ * A [FormActivationResult] from the form's script path. Check `result` for the outcome. It can
+ * report `UNCHANGED` when there's no script controller or no action to run.
  */
 public typealias FormActivationResultForm = uniffi.epdf_plugin_form.FormActivationResult.Form
 /**
- * A [FormActivationResult]: the widget's own activation action ran.
+ * A [FormActivationResult] handled by the actions plugin, including a refusal or failure.
+ * Follow [ActionsCapability.observeEvents] for the outcome.
  */
 public typealias FormActivationResultDispatched = uniffi.epdf_plugin_form.FormActivationResult.Dispatched
 /**
  * A confirmed change to the form, from [FormCapability.observeEvents].
  *
- * [FormEventValueChanged], [FormEventFieldCreated], [FormEventFieldUpdated] and
- * [FormEventFieldDeleted] carry the field and who made the change (`originJson`, as JSON).
+ * [FormEventValueChanged], [FormEventFieldCreated] and [FormEventFieldUpdated] carry a
+ * [FormField]. [FormEventFieldDeleted] carries the removed field's `fieldRef`. All four carry
+ * who made the change (`originJson`, as JSON).
  * [FormEventFocusChanged] says which field and box the cursor is in now, `null` when it left the
  * form. [FormEventValidationRejected] carries the messages of the rule that refused a value.
  * [FormEventResynced] says the whole form was read again. [FormEventDesignGroupChanged] and
@@ -693,9 +698,9 @@ public class FormCapability internal constructor(
     public suspend fun canRestoreAttribution(): Boolean = viewer.call { handle.canRestoreAttribution() }
 
     /**
-     * Whether the session has `doc.forms.script`, which a design write needs beside
-     * `doc.forms.modify` to put scripts or actions into a field or a widget. Running a form's
-     * scripts never needs it.
+     * Whether the session has `doc.forms.script`. Authoring JavaScript, SubmitForm or URI actions
+     * for a field or widget needs it alongside `doc.forms.modify`, including when those actions
+     * are children in an action tree. Running a form's existing scripts doesn't require it.
      *
      * @throws PdfException with [PdfException.Code.INSTANCE_CLOSED] after the document closes or
      *   the viewer is destroyed.
@@ -711,12 +716,13 @@ public class FormCapability internal constructor(
      * is.
      *
      * It goes on from the field `options.from` names, the box the cursor is in, or the one it was
-     * in last. Fields the user can't fill in are passed over, and a radio group is one stop.
+     * in last. Fields the user can't fill in are passed over, and a radio group is one Tab stop
+     * per page.
      *
      * @param options the direction, whether to stop only at empty fields, whether to wrap round at
      *   the end, and where to start. `null` moves forward from the cursor without wrapping.
-     * @return `false` when there's no such field, or none with a control that takes the cursor, so
-     *   the cursor leaves the form.
+     * @return `false` when there's no such field, no control takes the cursor, or the target is
+     *   off-screen and there's no stage to reveal it. Focus can stay where it is.
      * @throws PdfException with [PdfException.Code.INSTANCE_CLOSED] after the document closes or
      *   the viewer is destroyed.
      */
@@ -734,9 +740,9 @@ public class FormCapability internal constructor(
      * Moves the cursor to the next or previous button of a radio group, as the arrow keys do, and
      * chooses it.
      *
-     * The buttons go round in Tab's order. As a click does, it writes the button's export value
-     * first, then runs the button's action. The write and the action happen after this returns:
-     * their errors don't reach you here.
+     * The buttons go round in Tab's order. The viewer attempts to write the button's export value
+     * first, then dispatches the button's action even if the write was refused. The write and
+     * action happen after this returns. Their errors don't reach you here.
      *
      * @param widget the radio button the cursor is on now.
      * @param backward `true` moves to the previous button, as the up and left arrows do.
@@ -967,9 +973,10 @@ public class FormCapability internal constructor(
      *
      * Each field's own keystroke and validation scripts don't run, as when a script sets a field's
      * value. An entry for a field the form doesn't have, one the session may not fill in, or a
-     * value its field can't take fails on its own, in `failed`; the rest are written together. When
-     * the form hasn't been read yet, it waits for the read first. Cancelling the caller throws its
-     * `CancellationException`; a write that started still lands.
+     * value its field can't take fails on its own. The accepted entries are written together. If
+     * the engine refuses that write, all accepted entries go into `failed` in the [FormBatchResult].
+     * When the form hasn't been read yet, it waits for the read first. Cancelling the caller throws
+     * its `CancellationException`. A write that started still lands.
      *
      * @param entries the fields and their values, in the order to write them.
      * @return the fields written and the entries that failed, each with its error. `skipped` is
@@ -1025,8 +1032,8 @@ public class FormCapability internal constructor(
      * @throws PdfException with [PdfException.Code.PERMISSION_DENIED] when the session may not
      *   design the form or put a field in the group or assignment you give,
      *   [PdfException.Code.INVALID_INPUT] for a setting the field can't take (see
-     *   [FormCreateFieldInput]), or [PdfException.Code.INSTANCE_CLOSED] after the document closes or
-     *   the viewer is destroyed.
+     *   [FormCreateFieldInput]), [PdfException.Code.NOT_FOUND] for a page the document doesn't have,
+     *   or [PdfException.Code.INSTANCE_CLOSED] after the document closes or the viewer is destroyed.
      */
     public suspend fun create(input: FormCreateFieldInput): FormField =
         viewer.callCancellable { token -> handle.create(input, token) }
@@ -1048,7 +1055,7 @@ public class FormCapability internal constructor(
      * @throws PdfException with [PdfException.Code.PERMISSION_DENIED] when the session may not
      *   design the form, may not put a field in the group or give the assignment the patch names, or
      *   the field is one a signature locked, [PdfException.Code.INVALID_INPUT] for a patch the field
-     *   can't take (see [FormFieldPatch]) or a field the PDF stores as a direct object,
+     *   can't take (see [FormFieldPatch]),
      *   [PdfException.Code.NOT_FOUND] for a field the form doesn't have, or
      *   [PdfException.Code.INSTANCE_CLOSED] after the document closes or the viewer is destroyed.
      */
@@ -1064,10 +1071,9 @@ public class FormCapability internal constructor(
      *
      * @param ref the field to delete.
      * @throws PdfException with [PdfException.Code.PERMISSION_DENIED] when the session may not
-     *   design the form or a signature locked the field, [PdfException.Code.INVALID_INPUT] for a
-     *   field the PDF stores as a direct object, [PdfException.Code.NOT_FOUND] for a field the form
-     *   doesn't have, or [PdfException.Code.INSTANCE_CLOSED] after the document closes or the viewer
-     *   is destroyed.
+     *   design the form or a signature locked the field, [PdfException.Code.NOT_FOUND] for a field
+     *   the form doesn't have, or [PdfException.Code.INSTANCE_CLOSED] after the document closes or
+     *   the viewer is destroyed.
      */
     public suspend fun delete(ref: FormFieldRef) {
         viewer.callCancellable { token -> handle.delete(ref, token) }

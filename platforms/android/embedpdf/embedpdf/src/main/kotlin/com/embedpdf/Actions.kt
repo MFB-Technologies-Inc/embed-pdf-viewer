@@ -119,9 +119,10 @@ public typealias ActionPolicyPatch = uniffi.epdf_plugin_actions.ActionPolicyPatc
  */
 public typealias PartialActionPolicyRow = uniffi.epdf_plugin_actions.PartialActionPolicyRow
 /**
- * What the policy does with an action: run it (`ALLOW`), hand it to your UI handler or submit
- * handler, which decides (`ADAPTER`), don't run it and report it in the events (`REPORT`), or don't
- * run it (`BLOCK`).
+ * What the policy does with an action. `ALLOW` runs it. `ADAPTER` uses the action's host path,
+ * such as your UI handler for a URI or Print. For a form submission it uses your submit
+ * handler, or the document's home when there's no handler and the home accepts submissions.
+ * `REPORT` blocks the action and reports a diagnostic. `BLOCK` blocks it without a diagnostic.
  */
 public typealias ActionPolicyDecision = uniffi.epdf_plugin_actions.ActionPolicyDecision
 /**
@@ -129,9 +130,10 @@ public typealias ActionPolicyDecision = uniffi.epdf_plugin_actions.ActionPolicyD
  */
 public typealias TriggerGates = uniffi.epdf_plugin_actions.TriggerGates
 /**
- * When a document's opening actions run: `AUTO` waits for the first sign of a person, a UI handler
- * installed or a first user dispatch; `HEADLESS` runs them as the document opens, for an app
- * without a stage; `OFF` never runs them.
+ * When a document's opening actions run. `AUTO` waits for a UI handler or the first user action.
+ * If they're still waiting when a will-save, will-print or will-close event starts, they run
+ * before that event. `HEADLESS` runs them as the document opens, for an app without a stage.
+ * `OFF` skips them.
  */
 public typealias OpenSequence = uniffi.epdf_plugin_actions.OpenSequence
 /**
@@ -167,8 +169,7 @@ public typealias ActionSource = uniffi.epdf_plugin_actions.ActionSource
  */
 public typealias ActionSourceWidget = uniffi.epdf_plugin_actions.ActionSource.Widget
 /**
- * An [ActionSource]: a link annotation, with its ref and page. Both are `null` for a link with no
- * annotation behind it.
+ * An [ActionSource] for a link. Its annotation ref and page are each optional.
  */
 public typealias ActionSourceLink = uniffi.epdf_plugin_actions.ActionSource.Link
 /**
@@ -318,17 +319,20 @@ public typealias ActionNodeStatus = uniffi.epdf_plugin_actions.ActionNodeStatus
  */
 public typealias ActionNodeResult = uniffi.epdf_plugin_actions.ActionNodeResult
 /**
- * How a tree or a trigger went as a whole: a node ran and none failed or was skipped (`EXECUTED`),
- * a node failed or was skipped (`PARTIAL`), no node ran, failed or was skipped (`INERT`), the whole
- * tree was refused, such as an incomplete one (`REFUSED`), or it was cancelled before its next node
- * (`CANCELLED`).
+ * How a tree or trigger went as a whole.
+ *
+ * A tree is `EXECUTED` when a node ran and none failed or was skipped, `PARTIAL` when a node failed
+ * or was skipped, and `INERT` when none ran, failed or was skipped. An incomplete tree is
+ * `REFUSED`. A tree stopped by cancellation is `CANCELLED`.
+ *
+ * A trigger can be `PARTIAL` even when no node failed or was skipped, such as when one tree is
+ * `EXECUTED` and another is `INERT`.
  */
 public typealias ActionResultStatus = uniffi.epdf_plugin_actions.ActionResultStatus
 /**
  * What running one tree did: its status, each node's outcome, and the diagnostics it reported.
  *
- * Document changes aren't rolled back. `PARTIAL` says an earlier write stayed when a later node
- * failed.
+ * Earlier document changes remain if a later node fails.
  */
 public typealias ActionDispatchResult = uniffi.epdf_plugin_actions.ActionDispatchResult
 /**
@@ -336,12 +340,11 @@ public typealias ActionDispatchResult = uniffi.epdf_plugin_actions.ActionDispatc
  */
 public typealias ActionStepResult = uniffi.epdf_plugin_actions.ActionStepResult
 /**
- * What [ActionsCapability.dispatch] resolves: the overall status, each tree it ran, and the
- * diagnostics. A failed step never skips the steps after it.
+ * The overall status, tree results and diagnostics from [ActionsCapability.dispatch].
  */
 public typealias ActionTriggerResult = uniffi.epdf_plugin_actions.ActionTriggerResult
 /**
- * A problem a run reported instead of throwing: a code you can match on, and a message for people.
+ * A problem reported during an action run. Use the stable `code` in your UI and `message` in logs.
  */
 public typealias ActionDiagnostic = uniffi.epdf_plugin_actions.ActionDiagnostic
 /**
@@ -601,15 +604,16 @@ public class ActionsCapability internal constructor(
      * Runs an action tree you already have, such as one from [actionTree], under the rules, as one
      * transaction on the document's queue.
      *
-     * A node that fails, or that the rules stop, is reported in the result, not thrown. A `USER`
-     * origin counts as the first sign of a person, so it can start an `AUTO` open sequence first.
+     * A node blocked by policy or reported as failed is recorded in the result. A `USER` origin
+     * counts as the first sign of a person, so it can start an `AUTO` open sequence first.
      *
      * @param tree the tree to run.
      * @param context why it runs, what started it, and which event it was. The origin picks the
      *   policy column.
      * @return the overall status, each node's outcome, and the diagnostics.
      * @throws PdfException with [PdfException.Code.INSTANCE_CLOSED] after the document closes or
-     *   the viewer is destroyed.
+     *   the viewer is destroyed, or [PdfException.Code.OPERATION_FAILED] when your UI handler's
+     *   `openUri` or `print` callback fails.
      */
     public suspend fun execute(tree: PdfActionTree, context: ActionContext): ActionDispatchResult =
         viewer.call { handle.execute(tree, context) }
@@ -638,7 +642,8 @@ public class ActionsCapability internal constructor(
      * @return the status, the node's outcome and the diagnostics. A name the viewer doesn't run is
      *   reported there, not thrown.
      * @throws PdfException with [PdfException.Code.INSTANCE_CLOSED] after the document closes or
-     *   the viewer is destroyed.
+     *   the viewer is destroyed, or [PdfException.Code.OPERATION_FAILED] when `Print` calls your
+     *   UI handler and its `print` callback fails.
      */
     public suspend fun executeNamed(name: String, context: PartialActionContext? = null): ActionDispatchResult =
         viewer.call { handle.executeNamed(name, context) }
@@ -663,9 +668,10 @@ public class ActionsCapability internal constructor(
      * actions behind it. The viewer does this for its own clicks and pages; call it for events your
      * own views see.
      *
-     * Dispatches run in the order you call them. A trigger whose trees can't be read comes back
-     * `REFUSED` with a `TRIGGER_FAILED` diagnostic, and a failed step never skips the steps after
-     * it.
+     * Dispatches run in the order you call them. An error that reaches the dispatcher while
+     * resolving a trigger or running a step stops the dispatch. It returns `REFUSED` with a
+     * `TRIGGER_FAILED` diagnostic. When a step returns a result that reports failure, later trees
+     * can still run.
      *
      * @param trigger what happened, and where.
      * @return the overall status and each tree it ran.
