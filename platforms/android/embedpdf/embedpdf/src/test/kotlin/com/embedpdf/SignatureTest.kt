@@ -14,6 +14,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
+import java.util.concurrent.FutureTask
 import kotlin.concurrent.thread
 
 class SignatureTest {
@@ -135,10 +136,12 @@ class SignatureTest {
         val held = heldFinish()
         try {
             val (message, completion) = held.answer
-            thread {
+            val answer = FutureTask<Unit> {
                 held.finishing.cancel()
                 completion.finish(held.signer.sign(message))
-            }.join()
+            }
+            thread { answer.run() }
+            answer.get()
             assertFinishSealsNothing(held)
         } finally {
             held.viewer.destroy()

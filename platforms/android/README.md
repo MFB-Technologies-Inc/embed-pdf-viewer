@@ -546,11 +546,12 @@ and `android-release`, then dispatch it with `dry_run` off and approve.
 
 ## Cancellation
 
-A cancelled caller never gets a value from the facade. Cancelling the
-coroutine cancels the call's `CancelToken` on the thread that cancels it,
-before the caller's dispatcher runs it again. Swift's cancellation handler
-fires at the same point. The caller waits for the kernel's answer and then
-throws its own `CancellationException`, even when the work finished first.
+A cancelled caller never gets a value from the facade. While the kernel's
+answer is pending, cancelling the coroutine cancels the call's `CancelToken`
+on the cancelling thread, before the caller's dispatcher runs it again.
+Swift's cancellation handler fires at the same point. The caller waits for
+the kernel's answer and then throws its own `CancellationException`, even
+when the work finished first.
 Kotlin would drop that value at the caller's next suspension anyway
 (`withTimeout` and `async` do), so handing it back would only look like a
 promise we can't keep. The rule lives in `bridgedCancellable` in
