@@ -28,11 +28,14 @@ pub struct CancelToken {
 
 #[uniffi::export]
 impl CancelToken {
+    /// Makes a token that isn't cancelled yet. Pass it to one call.
     #[uniffi::constructor]
     pub fn new() -> Arc<Self> {
         Arc::new(CancelToken { state: Mutex::new(State::default()) })
     }
 
+    /// Cancels the call this token was passed to. The call fails with code `operation-cancelled`
+    /// unless it already finished. Calling it again does nothing.
     pub fn cancel(&self) {
         let hook = {
             let mut state = self.state.lock().unwrap();
@@ -47,6 +50,7 @@ impl CancelToken {
         }
     }
 
+    /// Whether `cancel()` was called.
     pub fn is_cancelled(&self) -> bool {
         self.state.lock().unwrap().cancelled
     }

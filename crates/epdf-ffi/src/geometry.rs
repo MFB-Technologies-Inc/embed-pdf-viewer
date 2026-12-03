@@ -5,28 +5,44 @@
 //! `origin`/`size` shape is the TypeScript one. Each record converts from
 //! and to both crates' types.
 
+/// A page, by its object number in the PDF file. It isn't the page's position: it stays the same
+/// when pages move, and a deleted page's number is never given to another page.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, uniffi::Record)]
 pub struct PageRef {
+    /// The page's object number in the file.
     pub page_object_number: u32,
 }
 
+/// A point in page space unless the call says otherwise: points (1/72 inch) from the page's
+/// top-left corner, y down.
 #[derive(Clone, Copy, Debug, PartialEq, uniffi::Record)]
 pub struct Point {
+    /// Points from the left edge.
     pub x: f64,
+    /// Points from the top edge, y going down.
     pub y: f64,
 }
 
+/// A width and height, in points unless the call says otherwise.
 #[derive(Clone, Copy, Debug, PartialEq, uniffi::Record)]
 pub struct Size {
+    /// The horizontal extent, in points unless the call says otherwise.
     pub width: f64,
+    /// The vertical extent, in points unless the call says otherwise.
     pub height: f64,
 }
 
+/// A box in page space unless the call says otherwise: `x`, `y` is its top-left corner, in points
+/// from the page's top-left, y down.
 #[derive(Clone, Copy, Debug, PartialEq, uniffi::Record)]
 pub struct Rect {
+    /// The left edge.
     pub x: f64,
+    /// The top edge, y going down.
     pub y: f64,
+    /// The width, in the same units as `x`.
     pub width: f64,
+    /// The height, in the same units as `y`.
     pub height: f64,
 }
 
@@ -107,9 +123,13 @@ impl From<Rect> for epdf_geometry::Rect {
 /// as `@embedpdf/geometry` names them. Page space.
 #[derive(Clone, Copy, Debug, PartialEq, uniffi::Record)]
 pub struct Quad {
+    /// The start of the top edge of the letters, as the text stands upright.
     pub upper_left: Point,
+    /// The end of the top edge of the letters.
     pub upper_right: Point,
+    /// The start of the baseline side.
     pub lower_left: Point,
+    /// The end of the baseline side.
     pub lower_right: Point,
 }
 

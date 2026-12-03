@@ -13,11 +13,17 @@ fn cancellable_operation<T: Clone + 'static>(
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, uniffi::Enum)]
 #[serde(rename_all = "camelCase")]
 pub enum FormSettingControl {
+    /// A line of text.
     Text,
+    /// An on/off switch.
     Flag,
+    /// A number.
     Number,
+    /// An editable list of options.
     Options,
+    /// One choice from `options`.
     Choice,
+    /// Several choices from `options`.
     Choices,
     /// Who fills the field in: one of `assignments` (#1171).
     Assignment,
@@ -29,11 +35,17 @@ pub enum FormSettingControl {
 /// One control of a field's settings panel (`FormFieldSetting`).
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct FormSettingProperty {
+    /// The setting's key in `valuesJson`.
     pub key: String,
+    /// The control a panel shows.
     pub control: FormSettingControl,
+    /// The label, in English.
     pub label: String,
+    /// The translation key for the label.
     pub label_key: String,
+    /// The lowest number a `Number` control takes. Absent for no minimum.
     pub min: Option<f64>,
+    /// Whether a choice control also takes a value of its own. Absent when it doesn't apply.
     pub free: Option<bool>,
     /// A choice's or a list's options.
     pub options: Option<Vec<String>>,
@@ -101,7 +113,9 @@ impl FormSettingProperty {
 /// Family-specific descriptors and their open engine values.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct FormFieldPanelSettings {
+    /// The controls, in panel order.
     pub properties: Vec<FormSettingProperty>,
+    /// The field's current values, as a JSON object keyed by setting.
     pub values_json: String,
 }
 
@@ -130,12 +144,16 @@ fn object_payload(source: &str, kind: &str) -> Result<Value, Error> {
 /// A widget's annotation row, including its typed identity and page-space bounds.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct FormWidgetRecord {
+    /// The widget annotation.
     pub annotation_ref: AnnotationRef,
+    /// The page it's on.
     pub page: PageRef,
+    /// Its box in page space.
     pub bounds: Rect,
     /// A push button's layout of its caption and picture; `None` for every
     /// other widget.
     pub layout: Option<FormWidgetLayout>,
+    /// The engine's widget row, as JSON.
     pub fields_json: String,
 }
 
@@ -153,7 +171,9 @@ fn widget_out(value: &Value) -> Result<FormWidgetRecord, Error> {
 /// is now, and the rows of the widgets it drew again.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct FormFieldUpdateResult {
+    /// The field as it is now.
     pub field: FormField,
+    /// The widgets it drew again.
     pub widgets: Vec<FormWidgetRecord>,
 }
 
@@ -185,9 +205,13 @@ fn button_image_result(answer: &Value) -> Result<FormFieldUpdateResult, Error> {
 /// A position in the calculation order names a neighbour, never a transient index.
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
 pub enum FormCalculationPosition {
+    /// First.
     Start,
+    /// Last.
     End,
+    /// Just before `field`.
     Before { field: FormFieldRef },
+    /// Just after `field`.
     After { field: FormFieldRef },
 }
 
@@ -204,6 +228,8 @@ impl FormCalculationPosition {
 
 #[uniffi::export]
 impl FormHandle {
+    /// The settings panel for a field: its controls and their values. Absent for a field the form
+    /// doesn't have.
     pub async fn field_settings(
         &self,
         field_ref: FormFieldRef,
@@ -304,6 +330,7 @@ impl FormHandle {
             .await?
     }
 
+    /// A widget's row. Absent for a widget that isn't there.
     pub async fn widget(
         &self,
         widget: AnnotationRef,
@@ -335,6 +362,7 @@ impl FormHandle {
             .await
     }
 
+    /// The field whose widget is selected in design mode. Absent when there's none.
     pub async fn selected_field(&self) -> Result<Option<FormField>, ViewerError> {
         self.cap
             .call(|c| {

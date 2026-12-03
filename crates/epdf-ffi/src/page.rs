@@ -7,11 +7,16 @@ use serde_json::Value;
 
 use crate::PageRef;
 
+/// A page as the document lists it.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct PageInfo {
+    /// The page's lasting identity: it stays the same when pages move.
     pub page: PageRef,
+    /// The page's position in the document, from 0.
     pub index: u32,
+    /// The page's width in points, before its rotation.
     pub width: f64,
+    /// The page's height in points, before its rotation.
     pub height: f64,
     /// Degrees clockwise: 0, 90, 180 or 270.
     pub rotation: u32,

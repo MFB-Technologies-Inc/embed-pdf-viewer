@@ -25,7 +25,9 @@ use crate::transport::{NonceSource, revocation_source, timestamp_authority};
 /// One request header, in the order sent.
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
 pub struct SignatureTransportHeader {
+    /// The header name.
     pub name: String,
+    /// The header value.
     pub value: String,
 }
 
@@ -44,12 +46,14 @@ impl From<SignatureTransportHeader> for TransportHeader {
 /// One HTTP POST.
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
 pub struct SignatureTransportRequest {
+    /// The address to post to.
     pub url: String,
     /// The `content-type` header: `application/timestamp-query` or
     /// `application/json`.
     pub content_type: String,
     /// More headers, after `content-type`: an API key, a session token.
     pub headers: Vec<SignatureTransportHeader>,
+    /// The request body.
     pub body: Vec<u8>,
     /// Give up after this long and answer `timed_out`.
     pub timeout_ms: u32,
@@ -78,6 +82,7 @@ impl From<TransportRequest> for SignatureTransportRequest {
 /// host enforces `timeout_ms` and `max_reply_bytes`.
 #[uniffi::export(with_foreign)]
 pub trait SignatureTransport: Send + Sync {
+    /// Send `request`. Return at once and answer through `completion`.
     fn post(
         &self,
         request: SignatureTransportRequest,
@@ -160,6 +165,7 @@ pub struct SignatureTimestampAuthority {
     /// The policy to ask for (an OID).
     #[uniffi(default = None)]
     pub policy: Option<String>,
+    /// More headers to send with each request.
     #[uniffi(default = [])]
     pub headers: Vec<SignatureTransportHeader>,
     /// One attempt's limit. `None` is 10000.
@@ -191,6 +197,7 @@ impl SignatureTimestampAuthority {
 pub struct SignatureRevocationRoute {
     /// The route's address.
     pub url: String,
+    /// More headers to send with each request.
     #[uniffi(default = [])]
     pub headers: Vec<SignatureTransportHeader>,
     /// One attempt's limit. `None` is 10000.

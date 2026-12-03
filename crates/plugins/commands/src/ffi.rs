@@ -43,17 +43,25 @@ pub enum CommandHook {
     /// `run`: the verb. Without it, the command routes to its menu, panel or
     /// modal.
     Run,
+    /// `enabled`: whether the command can run now.
     Enabled,
+    /// `active`: whether the command is on now, as a pressed toggle.
     Active,
+    /// `visible`: whether to show the command now.
     Visible,
+    /// `iconAccent`: colors that go with the command's icon now.
     IconAccent,
+    /// `locked`: whether a setting the command changes is held by something else.
     Locked,
 }
 
 /// Who holds the setting a native command changes and its translated sentence key.
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
 pub struct CommandSettingLock {
+    /// Who holds the setting, for logs.
     pub by: String,
+    /// A translation key for a sentence that says why the setting is held. When absent, it uses a
+    /// generic sentence.
     #[uniffi(default = None)]
     pub reason_key: Option<String>,
 }
@@ -62,9 +70,13 @@ pub struct CommandSettingLock {
 /// with `focus`, opening it asks for the cursor.
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
 pub struct CommandPanel {
+    /// The shell surface's id.
     pub id: String,
+    /// An exclusivity tag: opening the panel closes other open surfaces with the same tag. Absent
+    /// when it has none.
     #[uniffi(default = None)]
     pub exclusive: Option<String>,
+    /// `true` moves the cursor into the panel when it opens. When absent, it doesn't.
     #[uniffi(default = None)]
     pub focus: Option<bool>,
 }
@@ -72,6 +84,7 @@ pub struct CommandPanel {
 /// What a hook sees.
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
 pub struct CommandContext {
+    /// The command being asked about.
     pub command_id: String,
     /// The target document: explicit, else the active one, else `None`.
     pub document_id: Option<String>,
@@ -98,9 +111,11 @@ fn context(command_id: &str, ctx: &CommandCtx) -> CommandContext {
 /// and answers through `completion`, from any thread.
 #[uniffi::export(with_foreign)]
 pub trait CommandRunner: Send + Sync {
+    /// Runs the command. Return at once and answer through `completion`, from any thread.
     fn run(&self, context: CommandContext, completion: Arc<CommandCompletion>);
     /// `hook` is `Enabled`, `Active` or `Visible`.
     fn derive(&self, context: CommandContext, hook: CommandHook) -> Result<bool, HostError>;
+    /// The colors that go with the command's icon now. Absent when there's none.
     fn icon_accent(&self, context: CommandContext) -> Result<Option<IconAccent>, HostError>;
     /// A failed check counts as unlocked, like a TypeScript callback that throws.
     fn locked(&self, context: CommandContext) -> Result<Option<CommandSettingLock>, HostError>;
@@ -115,10 +130,12 @@ pub struct CommandCompletion {
 
 #[uniffi::export]
 impl CommandCompletion {
+    /// Reports that the command finished.
     pub fn finish(&self) {
         self.settle.settle(|| Ok(Value::Null));
     }
 
+    /// Fails the command with `detail` as its message, code `operation-failed`.
     pub fn fail(&self, detail: String) {
         self.settle.settle(move || Err(Error::new(detail).with("code", code::OPERATION_FAILED)));
     }
@@ -137,6 +154,7 @@ pub struct CommandDefinition {
     pub id: String,
     /// Resolved through i18n when it's installed, else shown as is.
     pub label_key: String,
+    /// The icon's name. Absent when it has none.
     #[uniffi(default = None)]
     pub icon: Option<String>,
     /// `Mod+K` style.
@@ -145,12 +163,17 @@ pub struct CommandDefinition {
     /// A disabled category hides its commands everywhere.
     #[uniffi(default = [])]
     pub categories: Vec<String>,
+    /// A menu the command opens. Absent when it opens none.
     #[uniffi(default = None)]
     pub menu: Option<String>,
+    /// A panel the command toggles. Absent when it toggles none.
     #[uniffi(default = None)]
     pub panel: Option<CommandPanel>,
+    /// A dialog the command opens, by its shell surface id. Absent when it opens none.
     #[uniffi(default = None)]
     pub modal: Option<String>,
+    /// Your implementation of the command's hooks. Absent for a command that only opens its menu,
+    /// panel or dialog.
     #[uniffi(default = None)]
     pub runner: Option<Arc<dyn CommandRunner>>,
     /// The hooks `runner` implements. Empty exactly when `runner` is `None`.
@@ -250,16 +273,23 @@ impl CommandDefinition {
     }
 }
 
+/// Why `execute` didn't run a command.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
 pub enum CommandRejectReason {
+    /// No command has that id.
     NotFound,
+    /// The command is disabled now.
     Disabled,
+    /// The command is hidden now.
     Hidden,
 }
 
+/// What `execute` did.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
 pub enum CommandExecuteResult {
+    /// The command ran.
     Executed,
+    /// The command didn't run, and `reason` says why.
     Rejected { reason: CommandRejectReason },
 }
 
@@ -278,9 +308,12 @@ impl From<ExecuteResult> for CommandExecuteResult {
     }
 }
 
+/// A keyboard shortcut and the command it runs.
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
 pub struct CommandShortcutBinding {
+    /// The command's id.
     pub command_id: String,
+    /// The shortcut, `Mod+K` style.
     pub shortcut: String,
 }
 
@@ -290,8 +323,10 @@ impl From<ShortcutBinding> for CommandShortcutBinding {
     }
 }
 
+/// The menu a command opens.
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
 pub struct CommandMenuTarget {
+    /// The menu's id. Absent when the command opens no menu.
     pub menu: Option<String>,
 }
 
@@ -304,15 +339,21 @@ impl From<MenuTarget> for CommandMenuTarget {
 /// A key press, as `matchStroke` reads it.
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
 pub struct CommandKeyStroke {
+    /// The key's value, as a key event reports it (`k`, `Enter`).
     pub key: String,
+    /// The physical key's code, such as `KeyK`. Absent when you don't have it.
     #[uniffi(default = None)]
     pub code: Option<String>,
+    /// Control is held.
     #[uniffi(default = false)]
     pub ctrl: bool,
+    /// Command (Meta) is held.
     #[uniffi(default = false)]
     pub meta: bool,
+    /// Option (Alt) is held.
     #[uniffi(default = false)]
     pub alt: bool,
+    /// Shift is held.
     #[uniffi(default = false)]
     pub shift: bool,
 }
@@ -333,14 +374,20 @@ impl From<CommandKeyStroke> for KeyStroke {
 /// Why a command won't run whatever the moment.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
 pub enum CommandRefusalReason {
+    /// Your app turned the command off, by its id or one of its categories.
     TurnedOff,
+    /// The session isn't allowed to run it.
     NotAllowed,
+    /// A setting it changes is held by something else.
     Locked,
 }
 
+/// Why a command won't run, whatever the moment.
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
 pub struct CommandRefusalInfo {
+    /// The kind of refusal.
     pub reason: CommandRefusalReason,
+    /// A sentence for the user, translated when the i18n plugin is installed.
     pub message: String,
 }
 
@@ -360,7 +407,9 @@ impl From<CommandRefusal> for CommandRefusalInfo {
 /// The command a keystroke names, and why it won't run when it's refused.
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
 pub struct CommandShortcutMatch {
+    /// The command's id.
     pub command_id: String,
+    /// Why it won't run. Absent when it may run.
     pub refusal: Option<CommandRefusalInfo>,
 }
 
@@ -376,15 +425,25 @@ impl From<ShortcutMatch> for CommandShortcutMatch {
 /// A registered definition, without its runner.
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
 pub struct CommandSummary {
+    /// The command's id.
     pub id: String,
+    /// The label as given. Absent when the command has a translation key instead.
     pub label: Option<String>,
+    /// The label's translation key. Absent when it has a plain label.
     pub label_key: Option<String>,
+    /// The icon's name. Absent when it has none.
     pub icon: Option<String>,
+    /// Its keyboard shortcuts, `Mod+K` style.
     pub shortcuts: Vec<String>,
+    /// The categories it belongs to.
     pub categories: Vec<String>,
+    /// The menu it opens. Absent when it opens none.
     pub menu: Option<String>,
+    /// The panel it toggles. Absent when it toggles none.
     pub panel: Option<CommandPanel>,
+    /// The dialog it opens. Absent when it opens none.
     pub modal: Option<String>,
+    /// Whether it has code that runs, rather than only opening a menu, panel or dialog.
     pub has_runner: bool,
 }
 
@@ -416,10 +475,14 @@ impl From<CommandDef> for CommandSummary {
     }
 }
 
+/// A command ran.
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
 pub struct CommandExecuted {
+    /// The command's id.
     pub command_id: String,
+    /// The document it ran for. Absent when there was none.
     pub document_id: Option<String>,
+    /// The arguments it was given, as JSON. Absent when it had none.
     pub args_json: Option<String>,
 }
 
@@ -433,10 +496,14 @@ impl From<&CommandExecutedEvent> for CommandExecuted {
     }
 }
 
+/// A command failed while running.
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
 pub struct CommandExecutionFailure {
+    /// The command's id.
     pub command_id: String,
+    /// The document it ran for. Absent when there was none.
     pub document_id: Option<String>,
+    /// Why it failed.
     pub error: PluginErrorInfo,
 }
 
@@ -467,15 +534,19 @@ impl TryFrom<&CommandExecutionFailedEvent> for CommandExecutionFailure {
     }
 }
 
+/// Something the commands plugin reports.
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Enum)]
 pub enum CommandsEvent {
+    /// A command ran.
     Executed { event: CommandExecuted },
+    /// A command failed while running.
     ExecutionFailed { event: CommandExecutionFailure },
 }
 
 /// Workspace events: the stream lasts as long as the viewer.
 #[uniffi::export(with_foreign)]
 pub trait CommandsEventListener: Send + Sync {
+    /// One event happened.
     fn on_event(&self, event: CommandsEvent);
 }
 
@@ -493,6 +564,8 @@ fn args(args_json: Option<String>) -> Result<Option<Value>, Error> {
         .transpose()
 }
 
+/// The viewer's commands: what each does, how it shows, running them, and turning them off. Shared
+/// by every document.
 #[derive(uniffi::Object)]
 pub struct CommandsHandle {
     cap: KernelBound<CommandsCapability>,
@@ -561,16 +634,19 @@ impl CommandsHandle {
             .await
     }
 
+    /// Whether a command with this id is registered.
     pub async fn has_command(&self, id: String) -> Result<bool, ViewerError> {
         self.cap.call(move |c| c.has_command(&id)).await
     }
 
+    /// A registered command, without its code. Absent when there's no such command.
     pub async fn command(&self, id: String) -> Result<Option<CommandSummary>, ViewerError> {
         self.cap
             .call(move |c| Ok(c.get_command(&id)?.map(|def| CommandSummary::from((*def).clone()))))
             .await
     }
 
+    /// The ids of every registered command.
     pub async fn command_ids(&self) -> Result<Vec<String>, ViewerError> {
         self.cap.call(|c| Ok((*c.list_command_ids()?).clone())).await
     }
@@ -588,6 +664,7 @@ impl CommandsHandle {
             .await
     }
 
+    /// Every command as a button shows it, for a document (without one, the active one).
     pub async fn commands(
         &self,
         document_id: Option<String>,
@@ -616,6 +693,7 @@ impl CommandsHandle {
             .await
     }
 
+    /// Every keyboard shortcut and the command it runs.
     pub async fn shortcuts(&self) -> Result<Vec<CommandShortcutBinding>, ViewerError> {
         self.cap
             .call(|c| {
@@ -644,6 +722,8 @@ impl CommandsHandle {
             .await
     }
 
+    /// Whether the command exists and is enabled and visible now, for a document (without one, the
+    /// active one).
     pub async fn can_execute(
         &self,
         id: String,
@@ -652,18 +732,22 @@ impl CommandsHandle {
         self.cap.call(move |c| c.can_execute(&id, document_id.as_deref())).await
     }
 
+    /// The categories your app turned off.
     pub async fn disabled_categories(&self) -> Result<Vec<String>, ViewerError> {
         self.cap.call(|c| Ok((*c.get_disabled_categories()).clone())).await
     }
 
+    /// The commands your app turned off, by id.
     pub async fn disabled_commands(&self) -> Result<Vec<String>, ViewerError> {
         self.cap.call(|c| Ok((*settings::open_settings(c)?.get_disabled_commands()).clone())).await
     }
 
+    /// Whether the command is turned off, by its id or through one of its categories.
     pub async fn is_command_disabled(&self, id: String) -> Result<bool, ViewerError> {
         self.cap.call(move |c| settings::open_settings(c)?.is_command_disabled(&id)).await
     }
 
+    /// Turns a command off: it's hidden everywhere.
     pub async fn disable_command(&self, id: String) -> Result<(), ViewerError> {
         self.cap
             .call(move |c| {
@@ -673,6 +757,7 @@ impl CommandsHandle {
             .await
     }
 
+    /// Turns a command back on.
     pub async fn enable_command(&self, id: String) -> Result<(), ViewerError> {
         self.cap
             .call(move |c| {
@@ -682,6 +767,7 @@ impl CommandsHandle {
             .await
     }
 
+    /// Turns off exactly these commands, by id, and turns the rest back on.
     pub async fn set_disabled_commands(&self, ids: Vec<String>) -> Result<(), ViewerError> {
         self.cap
             .call(move |c| {
@@ -706,10 +792,12 @@ impl CommandsHandle {
             .await
     }
 
+    /// Whether your app turned this category off.
     pub async fn is_category_disabled(&self, category: String) -> Result<bool, ViewerError> {
         self.cap.call(move |c| Ok(c.is_category_disabled(&category))).await
     }
 
+    /// Turns a category off: its commands are hidden everywhere.
     pub async fn disable_category(&self, category: String) -> Result<(), ViewerError> {
         self.cap
             .call(move |c| {
@@ -719,6 +807,7 @@ impl CommandsHandle {
             .await
     }
 
+    /// Turns a category back on.
     pub async fn enable_category(&self, category: String) -> Result<(), ViewerError> {
         self.cap
             .call(move |c| {
@@ -728,6 +817,7 @@ impl CommandsHandle {
             .await
     }
 
+    /// Turns off exactly these categories, and turns the rest back on.
     pub async fn set_disabled_categories(
         &self,
         categories: Vec<String>,
@@ -757,6 +847,7 @@ impl CommandsHandle {
             .await
     }
 
+    /// The menu a command opens. Absent for an unknown id.
     pub async fn menu_target(&self, id: String) -> Result<Option<CommandMenuTarget>, ViewerError> {
         self.cap.call(move |c| Ok(c.get_menu_target(&id)?.map(CommandMenuTarget::from))).await
     }

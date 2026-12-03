@@ -9,7 +9,10 @@ use serde_json::{Value, json};
 /// for a field the document stored as a direct object.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, uniffi::Enum)]
 pub enum FormFieldRef {
+    /// A field the file stores as its own object, by that object's number.
     ObjectNumber { field_object_number: u32 },
+    /// A field the file stores inline, without an object number, by its fully qualified name
+    /// (parent names joined with `.`).
     Fqn { name: String },
 }
 
@@ -46,14 +49,22 @@ impl FormFieldRef {
     }
 }
 
+/// What kind of control a form field is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
 pub enum FormFieldFamily {
+    /// A text field.
     Text,
+    /// A checkbox: on or off.
     Checkbox,
+    /// A radio button group: one choice of several.
     Radio,
+    /// A drop-down list, which may also accept typed text.
     Combobox,
+    /// A list box showing several choices at once, possibly multi-select.
     Listbox,
+    /// A push button. It holds no value.
     Pushbutton,
+    /// A signature field.
     Signature,
     /// A field type this build does not model.
     Unknown,

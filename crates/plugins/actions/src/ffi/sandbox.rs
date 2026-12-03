@@ -37,6 +37,7 @@ pub enum ScriptEvaluation {
 /// `time_limit_ms`.
 #[uniffi::export(with_foreign)]
 pub trait ScriptEngine: Send + Sync {
+    /// Run `program` and answer what it completed with. Give up at `timeLimitMs` milliseconds.
     fn evaluate(&self, program: String, time_limit_ms: u32) -> ScriptEvaluation;
     /// Release the realm. Idempotent.
     fn dispose(&self);
@@ -45,6 +46,7 @@ pub trait ScriptEngine: Send + Sync {
 /// Makes one realm per document (and per detached realm).
 #[uniffi::export(with_foreign)]
 pub trait ScriptEngineFactory: Send + Sync {
+    /// Make a new realm.
     fn create(&self) -> Result<Arc<dyn ScriptEngine>, HostError>;
 }
 
@@ -52,10 +54,15 @@ pub trait ScriptEngineFactory: Send + Sync {
 /// only `max_execution_ms`; memory and stack limits are JSC's own.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, uniffi::Record)]
 pub struct ActionsScriptBudget {
+    /// The longest one run may take, in milliseconds.
     pub max_execution_ms: u32,
+    /// The most memory a realm may use, in bytes.
     pub max_memory_bytes: u64,
+    /// The most stack a run may use, in bytes.
     pub max_stack_bytes: u64,
+    /// The most effects one run may produce.
     pub max_effects: u32,
+    /// The most output one run may produce, in bytes.
     pub max_output_bytes: u64,
 }
 
@@ -84,9 +91,14 @@ impl From<ActionsScriptBudget> for ScriptBudget {
 #[derive(Clone, uniffi::Record)]
 #[uniffi::export(Eq, Hash)]
 pub struct ActionsJavaScriptConfig {
+    /// Whether documents run JavaScript.
     pub enabled: bool,
+    /// The engine that makes each document's realm. Without one, there's no engine and every script
+    /// run fails.
     #[uniffi(default = None)]
     pub engine: Option<Arc<dyn ScriptEngineFactory>>,
+    /// The limits on each run. Absent means 50 ms, 16 MiB of memory, 512 KiB of stack, 256 effects
+    /// and 1 MiB of output.
     #[uniffi(default = None)]
     pub budget: Option<ActionsScriptBudget>,
     /// The most JS nodes one dispatch may run. Default 16.
@@ -365,6 +377,7 @@ fn same_field(a: &Value, b: &Value) -> bool {
 pub struct ScriptCheck {
     /// `app.alert` messages, in order.
     pub alerts: Vec<String>,
+    /// Why the run failed. Absent when it didn't.
     pub error: Option<super::ScriptExecutionError>,
     /// Whether the run poisoned the realm.
     pub disposed: bool,

@@ -15,9 +15,13 @@ pub struct AnnotationThreadsHandle {
 /// One comment: a thread's root or a reply.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct AnnotationComment {
+    /// The comment's annotation.
     pub annotation_ref: AnnotationRef,
+    /// The author's name. Absent when it has none.
     pub author: Option<String>,
+    /// The comment's text. Absent when it has none.
     pub contents: Option<String>,
+    /// When it last changed: ISO 8601. Absent when the document doesn't say.
     pub modified_at: Option<String>,
 }
 
@@ -31,12 +35,16 @@ fn comment(dto: &Value) -> Result<AnnotationComment, epdf_kernel::Error> {
     })
 }
 
+/// A comment thread: the first comment and its replies.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct AnnotationCommentThread {
+    /// The first comment.
     pub root: AnnotationComment,
+    /// The replies, oldest first; undated ones last.
     pub replies: Vec<AnnotationComment>,
     /// The latest review state anyone set (`Accepted`, `Rejected`, ...).
     pub status: Option<String>,
+    /// The reviewers who checked the thread off.
     pub marked_by: Vec<String>,
 }
 
@@ -63,22 +71,33 @@ fn thread(t: &Value) -> Result<AnnotationCommentThread, epdf_kernel::Error> {
     })
 }
 
+/// What you may do to a comment and its thread.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Record)]
 pub struct AnnotationCommentPermissions {
+    /// Whether you may reply to the thread.
     pub can_reply: bool,
+    /// Whether you may change the comment's text.
     pub can_edit_text: bool,
+    /// Whether you may delete the comment with its replies.
     pub can_delete: bool,
+    /// Whether you may set a review state on the thread.
     pub can_set_status: bool,
+    /// Whether you may delete the whole thread.
     pub can_delete_thread: bool,
 }
 
 /// The review states `/StateModel Review` defines.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
 pub enum AnnotationThreadStatus {
+    /// Accepted.
     Accepted,
+    /// Rejected.
     Rejected,
+    /// Cancelled.
     Cancelled,
+    /// Completed.
     Completed,
+    /// No review state: clears a state set before.
     None,
 }
 
@@ -94,20 +113,27 @@ impl AnnotationThreadStatus {
     }
 }
 
+/// A thread member `deleteThread` couldn't delete.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct AnnotationThreadDeleteFailure {
+    /// The annotation.
     pub annotation_ref: AnnotationRef,
+    /// Why it couldn't be deleted.
     pub error: PluginErrorInfo,
 }
 
+/// What `deleteThread` did: everything went, or nothing did and `failed` says why.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct AnnotationThreadDeleteResult {
+    /// The annotations deleted.
     pub deleted: Vec<AnnotationRef>,
+    /// The annotations that blocked the delete, and why.
     pub failed: Vec<AnnotationThreadDeleteFailure>,
 }
 
 #[uniffi::export]
 impl AnnotationThreadsHandle {
+    /// Every thread, in reading order: by page, then from the top of the page.
     pub async fn threads(&self) -> Result<Vec<AnnotationCommentThread>, ViewerError> {
         self.cap
             .call(|c| {
@@ -132,6 +158,8 @@ impl AnnotationThreadsHandle {
             .await
     }
 
+    /// Reply to the thread, whichever of its comments you pass. Answers the reply's ref. Fails with
+    /// `permission-denied` without the right to create annotations.
     pub async fn reply(
         &self,
         annotation_ref: AnnotationRef,
@@ -147,6 +175,7 @@ impl AnnotationThreadsHandle {
             .await?
     }
 
+    /// Change a comment's text. Fails with `permission-denied` when `permissions` says you may not.
     pub async fn set_text(
         &self,
         annotation_ref: AnnotationRef,
@@ -162,6 +191,7 @@ impl AnnotationThreadsHandle {
             .await
     }
 
+    /// Set your review state on the thread.
     pub async fn set_status(
         &self,
         annotation_ref: AnnotationRef,
@@ -183,6 +213,7 @@ impl AnnotationThreadsHandle {
             .await
     }
 
+    /// Check the thread off for you, or clear the check mark.
     pub async fn set_marked(
         &self,
         annotation_ref: AnnotationRef,
@@ -200,6 +231,7 @@ impl AnnotationThreadsHandle {
             .await
     }
 
+    /// Delete a comment with its replies. The thread's first comment deletes the whole thread.
     pub async fn delete(
         &self,
         annotation_ref: AnnotationRef,
@@ -214,6 +246,7 @@ impl AnnotationThreadsHandle {
             .await
     }
 
+    /// Delete a whole thread, all of it or none.
     pub async fn delete_thread(
         &self,
         annotation_ref: AnnotationRef,
@@ -303,6 +336,7 @@ impl AnnotationThreadsHandle {
             .await
     }
 
+    /// Remove the link attached to an annotation.
     pub async fn clear_link(
         &self,
         annotation_ref: AnnotationRef,

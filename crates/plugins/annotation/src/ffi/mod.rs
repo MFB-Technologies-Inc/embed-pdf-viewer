@@ -176,20 +176,30 @@ fn text(value: Option<&Value>) -> Option<String> {
 /// typed, and the whole record as JSON.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct AnnotationRecord {
+    /// The annotation's ref.
     pub annotation_ref: AnnotationRef,
+    /// The page it's on.
     pub page: PageRef,
+    /// The annotation's kind, such as `highlight`, `ink` or `freeText`.
     pub subtype: String,
     /// The annotation's `/Rect`, page space.
     pub rect: Rect,
+    /// The annotation's text. Absent when it has none.
     pub contents: Option<String>,
+    /// The author's name. Absent when it has none.
     pub author: Option<String>,
     /// ISO 8601, as the engine reports it.
     pub created_at: Option<String>,
+    /// When it last changed: ISO 8601, as the engine reports it. Absent when the document doesn't
+    /// say.
     pub modified_at: Option<String>,
+    /// The group it belongs to, if it's grouped with other annotations. Absent when it isn't.
     pub group_id: Option<String>,
     /// `reply.to`: the annotation this one answers.
     pub in_reply_to: Option<AnnotationRef>,
+    /// Whether you may change this annotation.
     pub can_update: bool,
+    /// Whether you may delete this annotation.
     pub can_delete: bool,
     /// A lent record's accent from its lender (`ModelAnnotation.accent`): a
     /// form widget's group color while the annotation plugin edits it, not
@@ -275,8 +285,10 @@ pub(crate) fn records_out(
 /// Which annotations `list` returns. Every member optional.
 #[derive(Clone, Debug, Default, PartialEq, uniffi::Record)]
 pub struct AnnotationFilter {
+    /// Only annotations on these pages. Absent means every page.
     #[uniffi(default = None)]
     pub pages: Option<Vec<PageRef>>,
+    /// Only annotations of this kind, such as `highlight`. Absent means every kind.
     #[uniffi(default = None)]
     pub subtype: Option<String>,
 }
@@ -301,16 +313,21 @@ pub(crate) fn plugin_error_info_of(info: &Value) -> PluginErrorInfo {
     out
 }
 
+/// One annotation a batch couldn't change.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct AnnotationBatchFailure {
+    /// The annotation.
     pub annotation_ref: AnnotationRef,
+    /// Why the change failed.
     pub error: PluginErrorInfo,
 }
 
 /// What a batch did, best effort per entry (`BatchResult`).
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct AnnotationBatchResult {
+    /// The annotations the batch changed.
     pub applied: Vec<AnnotationRef>,
+    /// The annotations it couldn't change, and why.
     pub failed: Vec<AnnotationBatchFailure>,
 }
 
@@ -338,6 +355,7 @@ pub(crate) fn batch_out(result: &Value) -> Result<AnnotationBatchResult, Error> 
 /// A creation draft (`draft.get()`): a polygon or polyline being drawn.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct AnnotationCreationDraft {
+    /// The page being drawn on.
     pub page: PageRef,
     /// The draft as the plugin reads it (`CreationDraft`).
     pub draft_json: String,
@@ -359,75 +377,117 @@ pub(crate) fn draft_out(draft: &Value) -> Result<Option<AnnotationCreationDraft>
 /// dropped: no foreign caller acts on it.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct AnnotationChangedEvent {
+    /// The annotation as it is now.
     pub annotation: AnnotationRecord,
 }
 
+/// Annotations were deleted.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct AnnotationDeletedEvent {
     /// Everything that went, the annotation first.
     pub refs: Vec<AnnotationRef>,
+    /// The page they were on.
     pub page: PageRef,
 }
 
+/// The pages whose annotations were read again.
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
 pub enum AnnotationResyncedPages {
+    /// Every page.
     All,
+    /// These pages.
     Pages { pages: Vec<PageRef> },
 }
 
+/// What changed in a comment thread.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
 pub enum AnnotationThreadChange {
+    /// A reply was added.
     Reply,
+    /// A comment's text changed.
     Text,
+    /// The review state changed.
     Status,
+    /// The check mark changed.
     Marked,
+    /// A comment was deleted.
     Deleted,
 }
 
+/// Something the annotation plugin did.
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
 pub enum AnnotationEvent {
+    /// Annotations were read again, as after a document opens. Not a list of creates: list the
+    /// pages again.
     Resynced {
+        /// The pages read again.
         pages: AnnotationResyncedPages,
     },
+    /// An annotation was created.
     Created {
+        /// The new annotation.
         event: AnnotationChangedEvent,
     },
+    /// An annotation changed.
     Updated {
+        /// The annotation as it is now.
         event: AnnotationChangedEvent,
     },
+    /// Annotations were deleted.
     Deleted {
+        /// What went.
         event: AnnotationDeletedEvent,
     },
+    /// The stacking order of a page's annotations changed.
     Reordered {
+        /// The page whose annotations were reordered.
         page: PageRef,
+        /// The page's annotations, back to front.
         order: Vec<AnnotationRef>,
     },
+    /// The selection changed.
     SelectionChanged {
+        /// The annotations selected now.
         refs: Vec<AnnotationRef>,
+        /// The annotations selected before.
         previous_refs: Vec<AnnotationRef>,
     },
+    /// A polygon or polyline started, changed or ended while being drawn.
     DraftChanged {
+        /// The drawing in progress. Absent when it ended.
         draft: Option<AnnotationCreationDraft>,
     },
+    /// Typing in a text annotation started or ended.
     EditingChanged {
+        /// The annotation being typed in. Absent when typing ended.
         annotation_ref: Option<AnnotationRef>,
     },
+    /// The pointer moved onto or off an annotation.
     HoverChanged {
+        /// The annotation under the pointer. Absent when there's none.
         annotation_ref: Option<AnnotationRef>,
     },
+    /// A comment thread changed through this viewer.
     ThreadChanged {
+        /// The thread's first comment.
         root_ref: AnnotationRef,
+        /// What changed.
         change: AnnotationThreadChange,
     },
     /// The engine refused a change the user made; it is already gone from the view.
     WriteFailed {
+        /// The annotations whose change the engine refused.
         refs: Vec<AnnotationRef>,
+        /// Why it refused.
         error: PluginErrorInfo,
     },
 }
 
+/// Receives the annotation plugin's events for one document. Called on the viewer's thread: return
+/// quickly.
 #[uniffi::export(with_foreign)]
 pub trait AnnotationEventListener: Send + Sync {
+    /// An event happened.
     fn on_event(&self, event: AnnotationEvent);
     /// The document closed: no event follows. Called once, and at once for
     /// a subscription made after the close.

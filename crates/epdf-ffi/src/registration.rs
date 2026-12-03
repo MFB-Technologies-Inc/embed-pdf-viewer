@@ -10,6 +10,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::{KernelBound, KernelPost};
 
+/// Undoes a registration: a tool, a handler, a command or a locale you added. Releasing the handle
+/// doesn't unregister, so keep it only if you'll want to remove the registration later.
 #[derive(uniffi::Object)]
 pub struct RegistrationHandle {
     unregister: KernelBound<Rc<dyn Fn()>>,

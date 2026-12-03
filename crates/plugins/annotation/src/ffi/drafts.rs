@@ -23,11 +23,16 @@ pub struct AnnotationDraftsHandle {
 /// the bytes; `mime_type` is advisory.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct AnnotationStampSource {
+    /// The PNG, JPEG or one-page PDF bytes.
     pub bytes: Vec<u8>,
+    /// The format, such as `image/png`. A hint only. When absent, it lets the engine tell from the
+    /// bytes.
     #[uniffi(default = None)]
     pub mime_type: Option<String>,
+    /// The placed annotation's stamp name (`/Name`). Absent when it has none.
     #[uniffi(default = None)]
     pub name: Option<String>,
+    /// The placed annotation's subject (`/Subj`). Absent when it has none.
     #[uniffi(default = None)]
     pub subject: Option<String>,
 }
@@ -57,8 +62,11 @@ impl AnnotationStampSource {
 /// Where a stamp lands: its center, in page space (`StampPlacement`).
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct AnnotationStampPlacement {
+    /// The page the stamp lands on.
     pub page: PageRef,
+    /// Where the stamp's middle goes, in page space.
     pub center: Point,
+    /// Its turn, in degrees clockwise. Absent means 0.
     #[uniffi(default = None)]
     pub rotation: Option<f64>,
 }
@@ -77,10 +85,14 @@ impl AnnotationStampPlacement {
 /// A file to attach: bytes plus the name the PDF stores (`/UF`).
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct AnnotationAttachmentFile {
+    /// The file's bytes.
     pub bytes: Vec<u8>,
+    /// The file name the PDF stores.
     pub name: String,
+    /// The file's type, such as `application/pdf`. Absent when you don't know it.
     #[uniffi(default = None)]
     pub mime_type: Option<String>,
+    /// A description the PDF stores with the file. Absent when there's none.
     #[uniffi(default = None)]
     pub description: Option<String>,
 }
@@ -90,13 +102,16 @@ pub struct AnnotationAttachmentFile {
 /// runs from it. A caret goes there.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct AnnotationTextEndAnchor {
+    /// The anchor, as JSON.
     pub anchor_json: String,
 }
 
 /// One page's text quads (`Quad[]` as JSON) for a markup preview.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct AnnotationPageQuads {
+    /// The page the quads are on.
     pub page: PageRef,
+    /// The page's quads as a JSON array.
     pub quads_json: String,
 }
 
@@ -137,6 +152,8 @@ impl AnnotationDraftsHandle {
         self.cap.call(|c| Ok(open(c)?.has_creation_awaiting_click())).await
     }
 
+    /// Turn the pen drawing that's waiting for its next stroke into an annotation now. A stroke
+    /// still being drawn is left alone.
     pub async fn finish_ink_draft(&self) -> Result<(), ViewerError> {
         self.cap
             .call(|c| {
@@ -275,6 +292,8 @@ impl AnnotationDraftsHandle {
             .await
     }
 
+    /// Show a preview of a text markup (`subtype`, such as `highlight`) over the given quads,
+    /// styled with `preset`'s defaults. Without a preset, it uses the kind's own.
     pub async fn preview_markup(
         &self,
         subtype: String,
@@ -295,6 +314,7 @@ impl AnnotationDraftsHandle {
             .await
     }
 
+    /// Remove the markup preview.
     pub async fn clear_markup_preview(&self) -> Result<(), ViewerError> {
         self.cap
             .call(|c| {
@@ -347,6 +367,7 @@ impl AnnotationDraftsHandle {
             .await
     }
 
+    /// Disarm the stamp and go back to the tool that was active before it was armed.
     pub async fn disarm_stamp(&self) -> Result<(), ViewerError> {
         self.cap
             .call(|c| {
@@ -356,6 +377,7 @@ impl AnnotationDraftsHandle {
             .await
     }
 
+    /// Whether a stamp is armed for the next click.
     pub async fn has_armed_stamp(&self) -> Result<bool, ViewerError> {
         self.cap.call(|c| Ok(open(c)?.stamps_is_armed())).await
     }
@@ -441,6 +463,7 @@ impl AnnotationDraftsHandle {
             .await
     }
 
+    /// Remove the tool ghost.
     pub async fn clear_ghost(&self) -> Result<(), ViewerError> {
         self.cap
             .call(|c| {
@@ -477,6 +500,7 @@ impl AnnotationDraftsHandle {
             .await
     }
 
+    /// Remove the placement preview.
     pub async fn clear_placement_preview(&self) -> Result<(), ViewerError> {
         self.cap
             .call(|c| {

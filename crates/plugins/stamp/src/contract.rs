@@ -105,8 +105,11 @@ fn required<T: serde::de::DeserializeOwned, E: serde::de::Error>(
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum StampAssetKind {
+    /// A rubber stamp, such as "Approved".
     Stamp,
+    /// A signature.
     Signature,
+    /// Initials.
     Initials,
 }
 
@@ -594,12 +597,19 @@ pub struct BatchResult {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum StampLibraryChangeReason {
+    /// The library was created.
     Created,
+    /// The library was imported from a PDF.
     Imported,
+    /// The library's name or categories changed.
     Updated,
+    /// An asset was added to the library.
     AssetCreated,
+    /// An asset of the library changed.
     AssetUpdated,
+    /// An asset was removed from the library.
     AssetDeleted,
+    /// The library was deleted.
     Deleted,
 }
 

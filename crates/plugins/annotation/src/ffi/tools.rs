@@ -14,11 +14,18 @@ pub struct AnnotationToolsHandle {
 /// handle's `activate_tool(id)`.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct AnnotationTool {
+    /// The tool's identifier, as `activateTool` takes it.
     pub id: String,
+    /// The kind of annotation it creates, such as `ink`.
     pub subtype: String,
+    /// The defaults key the tool reads and writes. Usually its `id`.
     pub preset: String,
+    /// The pointer cursor while the tool is active, as a CSS cursor name.
     pub cursor: String,
+    /// The interaction tags the tool turns on.
     pub enables: Vec<String>,
+    /// `true` when what the tool creates is turned against the page's display rotation, so it reads
+    /// level as the author saw it.
     pub upright: bool,
     /// The tool as the plugin resolves it, every member.
     pub tool_json: String,
@@ -48,10 +55,15 @@ fn tool_out(tool: &Value) -> AnnotationTool {
 /// or options. The rest of the description is in `property_json`.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct AnnotationProperty {
+    /// The property's key in the field bag.
     pub key: String,
+    /// The control a panel shows: `color`, `number`, `choice`, `flag`, `text` or `link`.
     pub control: String,
+    /// The label, in English.
     pub label: String,
+    /// The translation key for the label. Absent when it has none.
     pub label_key: Option<String>,
+    /// The whole property description as JSON, with its range or options.
     pub property_json: String,
 }
 

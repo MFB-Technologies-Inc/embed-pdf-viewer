@@ -22,6 +22,7 @@ use crate::contract::{
 /// Runs one node type. Never sees the tree or the capability.
 #[uniffi::export(with_foreign)]
 pub trait ActionExecutor: Send + Sync {
+    /// Run `node`. Return at once and answer through `completion`.
     fn execute(
         &self,
         node: Arc<PdfActionNode>,
@@ -38,6 +39,7 @@ pub struct ActionExecutorCompletion {
 
 #[uniffi::export]
 impl ActionExecutorCompletion {
+    /// The action ran.
     pub fn executed(&self) {
         self.settle.settle(|| Ok(plugin::ActionExecutorResult::Executed));
     }
@@ -47,23 +49,31 @@ impl ActionExecutorCompletion {
         self.settle.settle(move || Ok(plugin::ActionExecutorResult::Inert { reason }));
     }
 
+    /// The action failed, with `error` as the reason.
     pub fn failed(&self, error: String) {
         self.settle.settle(move || Ok(plugin::ActionExecutorResult::Failed { error }));
     }
 }
 
+/// What a link-opening request carries.
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
 pub struct ActionUriOptions {
+    /// `true` when the link came from an image map.
     pub is_map: bool,
+    /// Why the link is opening.
     pub origin: ActionOrigin,
 }
 
+/// What a script alert carries.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct ActionAlertOptions {
+    /// Why the script ran.
     pub origin: ActionOrigin,
+    /// Which kind of script it is.
     pub phase: ScriptPhase,
     /// Acrobat's `app.alert` icon number.
     pub icon: f64,
+    /// The alert's title. Absent for the default.
     pub title: Option<String>,
 }
 
@@ -72,8 +82,10 @@ pub struct ActionAlertOptions {
 /// script page change is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Record)]
 pub struct ActionUiSupport {
+    /// `true` when the handler implements `alert`.
     #[uniffi(default = true)]
     pub alert: bool,
+    /// `true` when the handler implements `gotoPage`.
     #[uniffi(default = true)]
     pub goto_page: bool,
 }
@@ -86,6 +98,7 @@ pub trait ActionUiHandler: Send + Sync {
     fn open_uri(&self, uri: String, options: ActionUriOptions) -> Result<(), HostError>;
     /// The Named Print verb and script `print()`.
     fn print(&self, context: Option<ActionUiContext>) -> Result<(), HostError>;
+    /// Show a script's alert with `message`.
     fn alert(&self, message: String, options: ActionAlertOptions) -> Result<(), HostError>;
     /// `page` is what the script asked for, zero-based and unchecked.
     fn goto_page(&self, page: f64, context: ActionUiContext) -> Result<(), HostError>;
@@ -134,26 +147,39 @@ fn ui_adapter(
 /// A submitted value: a string, a list (multi-select), or name only.
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Enum)]
 pub enum FormSubmissionValue {
+    /// A single value.
     Text { value: String },
+    /// Several values, as a multi-select list sends them.
     List { values: Vec<String> },
+    /// The field's name only, with no value.
     NameOnly,
 }
 
+/// One submitted field.
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
 pub struct FormSubmissionEntry {
+    /// The field's fully qualified name.
     pub name: String,
+    /// Its value.
     pub value: FormSubmissionValue,
 }
 
 /// The resolved dataset a submit handler receives.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct ActionSubmitRequest {
+    /// Where to submit. Absent when the action names no address.
     pub url: Option<String>,
+    /// The HTTP method: `post` or `get`.
     pub method: String,
+    /// The format: `html`, `fdf`, `xfdf` or `pdf`.
     pub format: String,
+    /// The character set to encode with. Absent for the default.
     pub char_set: Option<String>,
+    /// The fields and their values.
     pub entries: Vec<FormSubmissionEntry>,
+    /// Why the submit happened.
     pub origin: ActionOrigin,
+    /// Which event started it.
     pub event: ActionTriggerEvent,
 }
 
@@ -201,15 +227,19 @@ fn bad_entry(name: &str, value: &Value) -> Error {
 /// and its outcome is yours to report); throw to fail the node.
 #[uniffi::export(with_foreign)]
 pub trait ActionSubmitHandler: Send + Sync {
+    /// Take the submission. Return to accept it: the network call and its outcome are yours. Throw
+    /// to fail the action.
     fn submit(&self, request: ActionSubmitRequest) -> Result<(), HostError>;
 }
 
 /// A save or print, run between the document's will- and did- trees.
 #[uniffi::export(with_foreign)]
 pub trait DocumentVerbOperation: Send + Sync {
+    /// Run the save or print. Return at once and answer through `completion`.
     fn run(&self, completion: Arc<DocumentVerbCompletion>);
 }
 
+/// The answer to one `DocumentVerbOperation.run()` call.
 #[derive(uniffi::Object)]
 pub struct DocumentVerbCompletion {
     settle: ForeignSettle<()>,
@@ -217,10 +247,12 @@ pub struct DocumentVerbCompletion {
 
 #[uniffi::export]
 impl DocumentVerbCompletion {
+    /// The save or print finished.
     pub fn finish(&self) {
         self.settle.settle(|| Ok(()));
     }
 
+    /// The save or print failed, with `detail` as the reason.
     pub fn fail(&self, detail: String) {
         self.settle.settle(move || {
             Err(Error::new(detail).with("code", epdf_kernel::error::code::OPERATION_FAILED))

@@ -26,13 +26,20 @@ fn optional_text(value: &Value, field: &str) -> Result<Option<String>, Error> {
         _ => Err(invalid(format!("attachment {field} is not text"))),
     }
 }
+/// A file attached to the document itself, by its key in the document's list of embedded files.
+/// Keys are unique; names may not be.
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
 pub struct AttachmentRef {
+    /// The file's key. It usually equals the file's name, and always does for a file the engine
+    /// attached.
     pub key: String,
 }
+/// Where a file lives in the document.
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
 pub enum AttachmentHome {
+    /// Attached to the document itself.
     Document { file: AttachmentRef },
+    /// Held by a file attachment annotation on a page.
     Page { annotation: AnnotationRef },
 }
 impl AttachmentHome {
@@ -54,16 +61,28 @@ impl AttachmentHome {
         }
     }
 }
+/// A file the document carries, attached to the document or to a page.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct AttachedFile {
+    /// The file's id in this plugin, stable while the document is open. Use it to look the file up
+    /// again.
     pub id: String,
+    /// Where the file lives.
     pub home: AttachmentHome,
+    /// The file's name.
     pub name: String,
+    /// The file's MIME type. Absent when the file doesn't declare one.
     pub mime_type: Option<String>,
+    /// The file's description. Absent when it has none.
     pub description: Option<String>,
+    /// The file's size in bytes. Absent when the file doesn't say.
     pub size_bytes: Option<u64>,
+    /// The MD5 checksum of the file's bytes, as lowercase hex. Absent when the file doesn't carry
+    /// one.
     pub md5: Option<String>,
+    /// When the file was created, as an ISO 8601 string. Absent when the file doesn't say.
     pub created_at: Option<String>,
+    /// When the file was last changed, as an ISO 8601 string. Absent when the file doesn't say.
     pub modified_at: Option<String>,
 }
 impl AttachedFile {
@@ -100,13 +119,19 @@ impl AttachedFile {
         json!({"id":self.id,"home":self.home.to_json(),"name":self.name,"mimeType":self.mime_type,"description":self.description,"sizeBytes":self.size_bytes,"md5":self.md5,"createdAt":self.created_at,"modifiedAt":self.modified_at})
     }
 }
+/// A file to attach.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct AttachmentFileSource {
+    /// The file's bytes.
     pub data: Vec<u8>,
+    /// The file's name. Required: an add without one fails with `invalid-input`. A name the
+    /// document already has gets a number, `notes (2).txt`, so nothing is replaced.
     #[uniffi(default=None)]
     pub name: Option<String>,
+    /// The file's MIME type, stored as you give it. When absent, none is stored.
     #[uniffi(default=None)]
     pub mime_type: Option<String>,
+    /// A description of the file. When absent, none is stored.
     #[uniffi(default=None)]
     pub description: Option<String>,
 }
@@ -125,20 +150,34 @@ impl AttachmentFileSource {
         value
     }
 }
+/// A file's bytes, ready to save.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct AttachmentContent {
+    /// The file's bytes.
     pub data: Vec<u8>,
+    /// The file's name, cleaned so it's safe to save under.
     pub name: String,
+    /// The file's MIME type. Absent when it has none.
     pub mime_type: Option<String>,
 }
+/// Something the attachment plugin reports.
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
 pub enum AttachmentEvent {
+    /// Files were added, removed or restored, by this session or another. `kind` is `added`,
+    /// `removed` or `restored` (an undo brought a removed file back); `files` are the files it
+    /// touched, as they were for a removal; `origin` says who made the change.
     Changed { kind: String, files: Vec<AttachedFile>, origin: DocumentEventOrigin },
+    /// The files were loaded or reloaded from the document. `files` is the whole list.
     Resynced { files: Vec<AttachedFile> },
 }
+/// Receives the attachment plugin's events for one document. Called on the viewer's thread: return
+/// quickly.
 #[uniffi::export(with_foreign)]
 pub trait AttachmentEventListener: Send + Sync {
+    /// One event happened.
     fn on_event(&self, event: AttachmentEvent);
+    /// The document closed, so no more events will come. Not called after you cancel the
+    /// subscription yourself.
     fn on_end(&self);
 }
 fn files(values: &[Value]) -> Result<Vec<AttachedFile>, Error> {
@@ -169,6 +208,8 @@ fn options() -> (crate::OperationOptions, AbortSignal) {
     let signal = AbortSignal::new();
     (crate::OperationOptions { signal: Some(signal.clone()) }, signal)
 }
+/// The files a document carries: attached to it, or held by file attachment annotations on its
+/// pages. Calls fail with `instance-closed` once the document is closed.
 #[derive(uniffi::Object)]
 pub struct AttachmentHandle {
     cap: KernelBound<AttachmentCapability>,
@@ -181,17 +222,22 @@ impl AttachmentHandle {
 }
 #[uniffi::export]
 impl AttachmentHandle {
+    /// Every file, attached to the document or a page. Empty until they're loaded: call
+    /// `ensureLoaded`.
     pub async fn files(&self) -> Result<Vec<AttachedFile>, ViewerError> {
         self.cap.call(|cap| files(&open(cap)?.list())).await
     }
+    /// The file with this id. Absent when there's no such file.
     pub async fn file(&self, id: String) -> Result<Option<AttachedFile>, ViewerError> {
         self.cap
             .call(move |cap| open(cap)?.get(&id).as_ref().map(AttachedFile::from_json).transpose())
             .await
     }
+    /// The selected files.
     pub async fn selected_files(&self) -> Result<Vec<AttachedFile>, ViewerError> {
         self.cap.call(|cap| files(&open(cap)?.get_selected())).await
     }
+    /// Makes these files the selection. An empty list clears it.
     pub async fn select(&self, files: Vec<AttachedFile>) -> Result<(), ViewerError> {
         self.cap
             .call(move |cap| {
@@ -200,21 +246,30 @@ impl AttachmentHandle {
             })
             .await
     }
+    /// Whether a change to the file is still on its way to the engine: an add, or a write to its
+    /// annotation.
     pub async fn is_pending(&self, file: AttachedFile) -> Result<bool, ViewerError> {
         self.cap.call(move |cap| Ok(open(cap)?.is_pending(&file.to_json()))).await
     }
+    /// Whether the files are loaded, loading, forbidden or failed.
     pub async fn status(&self) -> Result<ResourceStatus, ViewerError> {
         self.cap.call(|cap| Ok(status(open(cap)?.get_status()))).await
     }
+    /// Whether the session may take files out (`doc.download`), as `download` needs.
     pub async fn can_download(&self) -> Result<bool, ViewerError> {
         self.cap.call(|cap| Ok(open(cap)?.can_download())).await
     }
+    /// Whether the session may add and remove the document's attachments.
     pub async fn can_add(&self) -> Result<bool, ViewerError> {
         self.cap.call(|cap| Ok(open(cap)?.can_create())).await
     }
+    /// Whether the session may remove this file. For a page's file, it's whether the annotation can
+    /// be deleted, and `false` without the annotation plugin.
     pub async fn can_remove(&self, file: AttachedFile) -> Result<bool, ViewerError> {
         self.cap.call(move |cap| Ok(open(cap)?.can_delete(&file.to_json()))).await
     }
+    /// Goes to a page's file: selects its annotation and scrolls it into view. Does nothing for a
+    /// file attached to the document, or without the annotation plugin.
     pub async fn reveal(&self, file: AttachedFile) -> Result<(), ViewerError> {
         self.cap
             .call(move |cap| {
@@ -223,6 +278,8 @@ impl AttachmentHandle {
             })
             .await
     }
+    /// Reads the files unless they're loaded or loading. Nothing reads them when a document opens.
+    /// Cancelling fails this call; the shared read still lands.
     pub async fn ensure_loaded(&self, cancel: Arc<CancelToken>) -> Result<(), ViewerError> {
         self.cap
             .call_promise_cancellable(
@@ -237,6 +294,7 @@ impl AttachmentHandle {
             )
             .await
     }
+    /// Reads the files again. Rarely needed: the events keep them current.
     pub async fn refresh(&self, cancel: Arc<CancelToken>) -> Result<(), ViewerError> {
         self.cap
             .call_promise_cancellable(
@@ -251,6 +309,9 @@ impl AttachmentHandle {
             )
             .await
     }
+    /// Attaches files to the document as one change, one undo step. The files show at once,
+    /// pending, and the call answers with them as the engine stored them, in order. Fails with
+    /// `permission-denied`, `invalid-input` for a file without a name, or `operation-cancelled`.
     pub async fn add(
         &self,
         sources: Vec<AttachmentFileSource>,
@@ -272,6 +333,9 @@ impl AttachmentHandle {
             )
             .await?
     }
+    /// Removes a file, as one undo step: a document attachment, or a page's file attachment
+    /// annotation. Fails with `permission-denied`, `not-found` for a file the document doesn't
+    /// have, or `operation-cancelled`.
     pub async fn remove(
         &self,
         file: AttachedFile,
@@ -290,6 +354,9 @@ impl AttachmentHandle {
             )
             .await
     }
+    /// The file's bytes, its cleaned name and its type, ready to save. Waits for a pending add.
+    /// Fails with `permission-denied` without `doc.download`, `not-found`, or
+    /// `operation-cancelled`.
     pub async fn download(
         &self,
         file: AttachedFile,
@@ -324,6 +391,8 @@ impl AttachmentHandle {
             )
             .await?
     }
+    /// Listens to this document's attachment events until you cancel the returned subscription or
+    /// the document closes.
     pub fn subscribe(&self, listener: Arc<dyn AttachmentEventListener>) -> Arc<Subscription> {
         let (subscription, slot) = Subscription::pending(self.post.clone());
         self.cap.fire(move |cap| {

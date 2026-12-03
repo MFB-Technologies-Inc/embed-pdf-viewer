@@ -25,15 +25,22 @@ pub struct AnnotationSelectionHandle {
 /// values as the engine's field bag, and which keys differ across it.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct AnnotationSelectionProps {
+    /// The properties the panel can edit.
     pub properties: Vec<AnnotationProperty>,
+    /// The values the selection shares, as a JSON object keyed by property.
     pub values_json: String,
+    /// The property keys whose values differ across the selection.
     pub mixed: Vec<String>,
 }
 
+/// A text style to toggle.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
 pub enum AnnotationTextFormat {
+    /// Bold.
     Bold,
+    /// Italic.
     Italic,
+    /// Underline.
     Underline,
 }
 
@@ -69,6 +76,7 @@ impl AnnotationSelectionHandle {
             .await
     }
 
+    /// Select everything that can be selected, on `page`, or without one, in the whole document.
     pub async fn select_all(&self, page: Option<PageRef>) -> Result<(), ViewerError> {
         self.cap
             .call(move |c| {
@@ -78,6 +86,9 @@ impl AnnotationSelectionHandle {
             .await
     }
 
+    /// Select everything `rect` touches on `page`, with the rest of each one's group, as dragging
+    /// on empty space does. `rect` is in page space. Fails with `not-found` for a page that isn't
+    /// in the document.
     pub async fn select_in_rect(&self, page: PageRef, rect: Rect) -> Result<(), ViewerError> {
         self.cap
             .call(move |c| {
@@ -92,6 +103,7 @@ impl AnnotationSelectionHandle {
             .await
     }
 
+    /// Clear the selection.
     pub async fn clear(&self) -> Result<(), ViewerError> {
         self.cap
             .call(|c| {
@@ -101,6 +113,7 @@ impl AnnotationSelectionHandle {
             .await
     }
 
+    /// The selected annotations' refs.
     pub async fn refs(&self) -> Result<Vec<AnnotationRef>, ViewerError> {
         self.cap
             .call(|c| {
@@ -111,6 +124,7 @@ impl AnnotationSelectionHandle {
             .await
     }
 
+    /// What a style panel shows for the selection.
     pub async fn props(&self) -> Result<AnnotationSelectionProps, ViewerError> {
         self.cap
             .call(|c| {
@@ -147,6 +161,7 @@ impl AnnotationSelectionHandle {
             .await?
     }
 
+    /// Delete every selected annotation.
     pub async fn delete(
         &self,
         cancel: Arc<CancelToken>,
@@ -198,6 +213,7 @@ impl AnnotationSelectionHandle {
             .await
     }
 
+    /// Turn the selection upright again, kept on its page.
     pub async fn reset_rotation(&self, cancel: Arc<CancelToken>) -> Result<(), ViewerError> {
         self.cap
             .call_promise_cancellable(
@@ -223,22 +239,27 @@ impl AnnotationSelectionHandle {
             .await
     }
 
+    /// Make the selected annotations one group.
     pub async fn group(&self, cancel: Arc<CancelToken>) -> Result<(), ViewerError> {
         self.cap
             .call_promise_cancellable(cancel, |c| Ok(open(c)?.selection_group(None)), |()| ())
             .await
     }
 
+    /// Split the selected groups up again.
     pub async fn ungroup(&self, cancel: Arc<CancelToken>) -> Result<(), ViewerError> {
         self.cap
             .call_promise_cancellable(cancel, |c| Ok(open(c)?.selection_ungroup(None)), |()| ())
             .await
     }
 
+    /// Whether the selection can be grouped: two or more annotations on one page, each one
+    /// changeable.
     pub async fn can_group(&self) -> Result<bool, ViewerError> {
         self.cap.call(|c| Ok(open(c)?.selection_can_group())).await
     }
 
+    /// Whether the selection holds a group that can be split.
     pub async fn can_ungroup(&self) -> Result<bool, ViewerError> {
         self.cap.call(|c| Ok(open(c)?.selection_can_ungroup())).await
     }

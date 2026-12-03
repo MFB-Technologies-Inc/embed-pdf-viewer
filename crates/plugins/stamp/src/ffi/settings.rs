@@ -2,9 +2,13 @@
 
 use super::*;
 
+/// The stamp settings, shared by every document.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct StampSettings {
+    /// The width of a stamp's thumbnail, in device pixels.
     pub preview_width: f64,
+    /// Whether a dynamic stamp's form fields (a date, a name) are filled in when it's armed or
+    /// placed.
     pub dynamic: bool,
 }
 #[uniffi::export]

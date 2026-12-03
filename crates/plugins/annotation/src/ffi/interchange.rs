@@ -7,15 +7,21 @@ use super::{
     AnnotationHandle, AnnotationRecord, object_of, open, page_json, records_out, ref_out, refs_json,
 };
 
+/// How an imported annotation's ref maps to its new ref.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct AnnotationRefMapping {
+    /// The ref in the bundle.
     pub from: AnnotationRef,
+    /// The ref in this document.
     pub to: AnnotationRef,
 }
 
+/// What an import added.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct AnnotationImportResult {
+    /// The annotations created.
     pub annotations: Vec<AnnotationRecord>,
+    /// Each bundle ref and the new ref it became.
     pub ref_map: Vec<AnnotationRefMapping>,
     /// The engine's open dropped-item diagnostics.
     pub dropped_json: String,

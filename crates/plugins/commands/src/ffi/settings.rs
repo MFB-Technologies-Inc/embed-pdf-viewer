@@ -3,20 +3,28 @@
 use super::*;
 
 pub use crate::NotAllowedMode;
+/// The commands settings, shared by every document.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct CommandsSettings {
+    /// The categories turned off: their commands are hidden everywhere.
     pub disabled_categories: Vec<String>,
+    /// The commands turned off, by id.
     pub disabled_commands: Vec<String>,
+    /// Whether a command the session isn't allowed to run is hidden or shown disabled.
     pub not_allowed: NotAllowedMode,
     /// Open application data, including the kernel's undefined marker.
     pub app_state_json: String,
 }
+/// Changes to the commands settings. An absent field stays as it is.
 #[derive(Clone, Debug, Default, PartialEq, uniffi::Record)]
 pub struct CommandsSettingsPatch {
+    /// Replaces the turned-off categories. When absent, they stay as they are.
     #[uniffi(default = None)]
     pub disabled_categories: Option<Vec<String>>,
+    /// Replaces the turned-off commands. When absent, they stay as they are.
     #[uniffi(default = None)]
     pub disabled_commands: Option<Vec<String>>,
+    /// The new mode for commands the session isn't allowed to run. When absent, it stays as it is.
     #[uniffi(default = None)]
     pub not_allowed: Option<NotAllowedMode>,
     /// Omitted keeps the value; JSON null replaces it with null.

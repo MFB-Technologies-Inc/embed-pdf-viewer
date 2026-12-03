@@ -108,6 +108,8 @@ fn capability<C: Clone + 'static>(
     })
 }
 
+/// The viewer: its documents, its plugins and the thread they run on. Every async call runs on that
+/// thread, and you can call it from any thread.
 #[derive(uniffi::Object)]
 pub struct ViewerHost {
     thread: Mutex<Option<KernelThread<Session>>>,
@@ -219,6 +221,8 @@ impl ViewerHost {
 
 #[uniffi::export]
 impl ViewerHost {
+    /// Creates a viewer with `config`'s plugins. `delegate` hears its state changes and failures.
+    /// Call `start()` before opening documents.
     #[uniffi::constructor]
     pub fn new(
         config: ViewerConfig,
@@ -237,6 +241,7 @@ impl ViewerHost {
         Self::build(config, delegate, Some(fetcher))
     }
 
+    /// Starts the plugins. Call it once, before you open a document.
     pub async fn start(&self) -> Result<(), ViewerError> {
         self.call_promise(|s| Ok(s.kernel.start()), |()| ()).await
     }
@@ -281,6 +286,9 @@ impl ViewerHost {
         .await
     }
 
+    /// Opens a locked document with `password`. A wrong password fails the call and leaves the
+    /// document locked, so you can ask again. A document that isn't locked fails with
+    /// `invalid-input`.
     pub async fn unlock_document(
         &self,
         document_id: String,
@@ -293,6 +301,7 @@ impl ViewerHost {
         .await
     }
 
+    /// Closes a document and frees what it holds. Its id stops working.
     pub async fn close_document(&self, document_id: String) -> Result<(), ViewerError> {
         self.call_promise(move |s| Ok(s.kernel.documents().close(&document_id)), |()| ()).await
     }
@@ -304,6 +313,8 @@ impl ViewerHost {
             .await
     }
 
+    /// The pages of a document, in order. Fails with `not-found` when the viewer doesn't hold that
+    /// document; a document that isn't ready answers an empty list.
     pub async fn pages(&self, document_id: String) -> Result<Vec<PageInfo>, ViewerError> {
         self.call(move |s| {
             let documents = s.kernel.documents();
@@ -706,6 +717,8 @@ impl ViewerHost {
         *self.commands_platform.lock().unwrap() = platform;
     }
 
+    /// The viewer's current state revision: the latest value `ViewerDelegate.state_changed`
+    /// reported. Cheap to read from any thread.
     pub fn state_revision(&self) -> u64 {
         self.revision.load(Ordering::SeqCst)
     }

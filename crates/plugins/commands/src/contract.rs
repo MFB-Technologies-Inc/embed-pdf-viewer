@@ -335,22 +335,32 @@ impl From<CommandFamily> for CommandItem {
 #[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 #[serde(rename_all = "camelCase")]
 pub struct ResolvedCommand {
+    /// The command's id, such as `document:download`.
     pub id: String,
+    /// The label to show, translated when the i18n plugin is installed.
     pub label: String,
+    /// The icon's name. Absent when the command has none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub icon: Option<String>,
+    /// Colors that go with the icon now. Absent when it has none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub icon_accent: Option<IconAccent>,
+    /// The keyboard shortcuts that run it, `Mod+K` style.
     pub shortcuts: Vec<String>,
+    /// The menu the command opens. Absent when it opens none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub menu: Option<String>,
+    /// Whether it can run now. Show it disabled when it can't.
     pub enabled: bool,
+    /// Whether it's on now: pressed, for a toggle.
     pub active: bool,
     /// Whether it's a toggle, pressed while `active`: it has an `active` of
     /// its own, or opens a panel. A command that opens a menu or a dialog
     /// isn't one.
     pub pressable: bool,
+    /// Whether to show it now.
     pub visible: bool,
+    /// The categories it belongs to.
     #[serde(default)]
     pub categories: Vec<String>,
     /// Why it's disabled: set when the scope doesn't allow it and the
@@ -447,8 +457,10 @@ pub struct MatchStrokeOptions {
 #[serde(rename_all = "lowercase")]
 #[cfg_attr(feature = "uniffi", derive(uniffi::Enum))]
 pub enum NotAllowedMode {
+    /// A command the session isn't allowed to run is hidden.
     #[default]
     Hide,
+    /// A command the session isn't allowed to run shows disabled, with the reason.
     Disable,
 }
 

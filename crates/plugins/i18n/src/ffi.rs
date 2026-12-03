@@ -37,9 +37,12 @@ fn invalid(message: String) -> Error {
     plugin_error(code::INVALID_INPUT, "i18n", message, None, None)
 }
 
+/// Which way a language's text runs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
 pub enum TextDirection {
+    /// Left to right.
     Ltr,
+    /// Right to left, as Arabic and Hebrew.
     Rtl,
 }
 
@@ -72,6 +75,8 @@ pub struct LocalePack {
     /// `None` reads as left to right.
     #[uniffi(default = None)]
     pub dir: Option<TextDirection>,
+    /// The translated strings, by flat key: `zoom.in`, and plural forms as `key.one`, `key.other`.
+    /// A value fills `{name}` slots from the parameters you pass to `t`.
     pub translations: HashMap<String, String>,
 }
 
@@ -173,10 +178,13 @@ pub fn locale_pack_from_json(json: String) -> Result<LocalePack, ViewerError> {
 /// A locale as a switcher sees it.
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
 pub struct LocaleInfo {
+    /// The locale's code, such as `en` or `zh-Hans`.
     pub code: String,
     /// The bare code until a lazy pack has loaded.
     pub name: String,
+    /// Which way the language's text runs.
     pub direction: TextDirection,
+    /// Whether the pack's strings are loaded. `false` for a lazy locale nobody has switched to yet.
     pub loaded: bool,
 }
 
@@ -194,7 +202,9 @@ impl From<crate::LocaleInfo> for LocaleInfo {
 /// A `{slot}` value. A `Number` named `count` picks a plural form.
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
 pub enum I18nParam {
+    /// A text value.
     Text { value: String },
+    /// A number value. One named `count` picks the plural form.
     Number { value: f64 },
 }
 
@@ -225,6 +235,8 @@ fn params(map: HashMap<String, I18nParam>) -> Option<Params> {
 /// completion dropped unanswered fails the switch with `operation-failed`.
 #[uniffi::export(with_foreign)]
 pub trait LocaleLoader: Send + Sync {
+    /// Loads the pack for `code`. Return at once, do the work elsewhere, and call `completion` from
+    /// any thread.
     fn load(&self, code: String, completion: Arc<LocaleLoadCompletion>);
 }
 
@@ -242,6 +254,8 @@ impl LocaleLoadCompletion {
         self.settle.settle(move || Locale::try_from(pack));
     }
 
+    /// Fails the switch to this locale with `detail` as the message, code `operation-failed`. The
+    /// current locale stays.
     pub fn fail(&self, detail: String) {
         self.settle.settle(move || Err(Error::new(detail).with("code", code::OPERATION_FAILED)));
     }
@@ -275,6 +289,8 @@ pub struct I18nConfig {
     /// Codes `loader` serves on demand.
     #[uniffi(default = [])]
     pub lazy_locales: Vec<String>,
+    /// Loads the packs `lazyLocales` names, when the app switches to one. Absent when every pack is
+    /// in `locales`.
     #[uniffi(default = None)]
     pub loader: Option<Arc<dyn LocaleLoader>>,
 }
@@ -362,7 +378,9 @@ impl I18nConfig {
 /// `LocaleLoadFailedEvent`, with its error as the record every plugin uses.
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
 pub struct LocaleLoadFailure {
+    /// The locale code that failed to load.
     pub locale: String,
+    /// Why it failed.
     pub error: PluginErrorInfo,
 }
 
@@ -392,9 +410,12 @@ impl TryFrom<&LocaleLoadFailedEvent> for LocaleLoadFailure {
     }
 }
 
+/// Something the i18n plugin reports.
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
 pub enum I18nEvent {
+    /// The language changed and the new one shows.
     LocaleChanged { event: LocaleChangedEvent },
+    /// A lazy locale failed to load. The current language stays.
     LocaleLoadFailed { event: LocaleLoadFailure },
 }
 
@@ -402,9 +423,12 @@ pub enum I18nEvent {
 /// as the viewer.
 #[uniffi::export(with_foreign)]
 pub trait I18nEventListener: Send + Sync {
+    /// One event happened.
     fn on_event(&self, event: I18nEvent);
 }
 
+/// The viewer's translations: the current language, the packs it knows, and looking up strings.
+/// It's shared by every document.
 #[derive(uniffi::Object)]
 pub struct I18nHandle {
     cap: KernelBound<I18nCapability>,
@@ -439,24 +463,29 @@ impl I18nHandle {
             .await
     }
 
+    /// Whether the current locale or the fallback locale has a string for `key`.
     pub async fn has_key(&self, key: String) -> Result<bool, ViewerError> {
         self.cap.call(move |c| Ok(c.has_key(&key))).await
     }
 
+    /// The current locale's code.
     pub async fn locale(&self) -> Result<String, ViewerError> {
         self.cap.call(|c| Ok(c.get_locale())).await
     }
 
+    /// Which way the current language's text runs.
     pub async fn direction(&self) -> Result<TextDirection, ViewerError> {
         self.cap.call(|c| Ok(c.get_direction().into())).await
     }
 
+    /// Every locale the viewer knows, loaded or not, for a language switcher.
     pub async fn locales(&self) -> Result<Vec<LocaleInfo>, ViewerError> {
         self.cap
             .call(|c| Ok(c.list_locales().iter().cloned().map(LocaleInfo::from).collect()))
             .await
     }
 
+    /// The locale a `setLocale` call is loading. Absent when nothing is loading.
     pub async fn loading_locale(&self) -> Result<Option<String>, ViewerError> {
         self.cap.call(|c| Ok(c.get_loading_locale())).await
     }
@@ -470,6 +499,7 @@ impl I18nHandle {
             .await
     }
 
+    /// Adds a locale pack, available at once. Unregister the returned handle to remove it.
     pub async fn register_locale(
         &self,
         pack: LocalePack,

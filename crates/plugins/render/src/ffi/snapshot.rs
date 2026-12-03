@@ -4,8 +4,11 @@ use super::*;
 /// Capture metadata is available before its image resolves.
 #[derive(Clone, uniffi::Record)]
 pub struct RenderSnapshot {
+    /// The page the snapshot is of.
     pub page: PageRef,
+    /// The captured area, in page space.
     pub rect: Rect,
+    /// The snapshot's image, which may still be rendering.
     pub image: Arc<RenderSnapshotImageHandle>,
 }
 
@@ -14,6 +17,7 @@ struct SnapshotBound {
     image: Promise<Raster>,
 }
 
+/// The image of one snapshot. Its pixels render on demand.
 #[derive(uniffi::Object)]
 pub struct RenderSnapshotImageHandle {
     bound: KernelBound<SnapshotBound>,
@@ -77,9 +81,14 @@ fn snapshot(b: &Bound, held: &crate::Snapshot, post: KernelPost) -> RenderSnapsh
     }
 }
 
+/// Receives the snapshot tool's captures for one document. Called on the viewer's thread: return
+/// quickly.
 #[uniffi::export(with_foreign)]
 pub trait RenderSnapshotListener: Send + Sync {
+    /// The capture changed. Absent when it was cleared.
     fn on_snapshot(&self, snapshot: Option<RenderSnapshot>);
+    /// The document closed, so no more captures will come. Not called after you cancel the
+    /// subscription yourself.
     fn on_end(&self);
 }
 
@@ -98,6 +107,7 @@ impl RenderHandle {
             .await
     }
 
+    /// Clears the capture and stops its pending render.
     pub async fn clear_snapshot(&self) -> Result<(), ViewerError> {
         self.bound
             .call(|b| {

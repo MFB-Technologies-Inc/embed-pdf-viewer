@@ -53,19 +53,25 @@ pub enum AnnotationRemeasureSkipReason {
     Unavailable,
 }
 
+/// A measurement `stageRemeasure` left as it was.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct AnnotationRemeasureSkip {
+    /// The measurement annotation.
     pub annotation_ref: AnnotationRef,
+    /// Why it was left.
     pub reason: AnnotationRemeasureSkipReason,
 }
 
 /// What `stage_remeasure` staged (`RecalibrationReport`).
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct AnnotationRemeasureReport {
+    /// The page whose measurements were staged.
     pub page: PageRef,
     /// The measurements whose update it staged.
     pub updated: Vec<AnnotationRef>,
+    /// The measurements left as they were.
     pub skipped: Vec<AnnotationRemeasureSkip>,
+    /// The measurements whose update failed.
     pub failed: Vec<AnnotationBatchFailure>,
     /// Set, with nothing staged, when the annotations aren't loaded: the
     /// engine's serialized error.
@@ -146,6 +152,8 @@ fn remeasure_out(report: &Value) -> Result<AnnotationRemeasureReport, epdf_kerne
     })
 }
 
+/// The annotation plugin for one open document: read, create, change and delete annotations. Calls
+/// fail with `instance-closed` once the document is closed.
 #[derive(uniffi::Object)]
 pub struct AnnotationHandle {
     pub(crate) cap: KernelBound<AnnotationCapability>,
@@ -178,6 +186,7 @@ impl AnnotationHandle {
             .await
     }
 
+    /// Put every setting back to its registered value.
     pub async fn reset_settings(&self) -> Result<(), ViewerError> {
         self.cap
             .call(|cap| {
@@ -205,22 +214,29 @@ impl AnnotationHandle {
             .await
     }
 
+    /// The handle for work in progress: drawings, text edits, markup from text, stamps and click
+    /// placement.
     pub fn drafts(&self) -> Arc<super::AnnotationDraftsHandle> {
         Arc::new(super::AnnotationDraftsHandle { cap: self.cap.clone() })
     }
 
+    /// The handle for comment threads and annotation links.
     pub fn threads(&self) -> Arc<super::AnnotationThreadsHandle> {
         Arc::new(super::AnnotationThreadsHandle { cap: self.cap.clone() })
     }
 
+    /// The handle for the selection.
     pub fn selection(&self) -> Arc<super::AnnotationSelectionHandle> {
         Arc::new(super::AnnotationSelectionHandle { cap: self.cap.clone() })
     }
 
+    /// The handle for the authoring tools.
     pub fn tools(&self) -> Arc<super::AnnotationToolsHandle> {
         Arc::new(super::AnnotationToolsHandle { cap: self.cap.clone() })
     }
 
+    /// The annotation as you see it, with any change you made still on its way to the engine.
+    /// Absent when it isn't there.
     pub async fn get(
         &self,
         annotation_ref: AnnotationRef,
@@ -233,6 +249,8 @@ impl AnnotationHandle {
             .await
     }
 
+    /// Every annotation, in drawing order. `filter` narrows it to some pages or one kind; absent
+    /// means all of them.
     pub async fn list(
         &self,
         filter: Option<AnnotationFilter>,
@@ -246,6 +264,7 @@ impl AnnotationHandle {
             .await
     }
 
+    /// The selected annotations.
     pub async fn selected(&self) -> Result<Vec<AnnotationRecord>, ViewerError> {
         self.cap
             .call(|c| {
@@ -347,6 +366,7 @@ impl AnnotationHandle {
             .await
     }
 
+    /// Delete an annotation, with its popup and its replies. Raises `Deleted`.
     pub async fn delete(
         &self,
         annotation_ref: AnnotationRef,
@@ -382,18 +402,22 @@ impl AnnotationHandle {
             .await
     }
 
+    /// Whether you may see annotations.
     pub async fn can_read(&self) -> Result<bool, ViewerError> {
         self.cap.call(|c| Ok(open(c)?.can_read())).await
     }
 
+    /// Whether you may create annotations.
     pub async fn can_create(&self) -> Result<bool, ViewerError> {
         self.cap.call(|c| Ok(open(c)?.can_create())).await
     }
 
+    /// Whether you may change this annotation: its permission and its own `locked` flag.
     pub async fn can_update(&self, annotation_ref: AnnotationRef) -> Result<bool, ViewerError> {
         self.cap.call(move |c| Ok(open(c)?.can_update(&ref_json(&annotation_ref)?))).await
     }
 
+    /// Whether you may delete this annotation, with its replies, review states and popups.
     pub async fn can_delete(&self, annotation_ref: AnnotationRef) -> Result<bool, ViewerError> {
         self.cap.call(move |c| Ok(open(c)?.can_delete(&ref_json(&annotation_ref)?))).await
     }

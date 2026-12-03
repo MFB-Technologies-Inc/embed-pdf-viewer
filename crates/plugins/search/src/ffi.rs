@@ -34,7 +34,10 @@ pub use crate::{
 /// One merged visual line of a match, in page space.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct TextSegment {
+    /// The line's four corners, as the text stands, in page space. Use it to draw a highlight on
+    /// rotated text.
     pub quad: Quad,
+    /// The box around the line, in page space.
     pub rect: Rect,
     /// The reading direction along the baseline: `1` or `-1`.
     pub advance: f64,
@@ -59,13 +62,18 @@ impl From<&crate::TextSegment> for TextSegment {
 /// at the time of the match.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct SearchHit {
+    /// The page the match is on.
     pub page: PageRef,
+    /// The page's position in the document, from 0, when the match was found. Moving pages changes
+    /// it.
     pub page_index: u32,
     /// A range of the page's characters (PDFium character indices, the
     /// space geometry and selection use), not UTF-16 offsets into
     /// extracted text.
     pub start: f64,
+    /// How many characters the match covers.
     pub count: f64,
+    /// The match's lines, in page space. A match that wraps has several.
     pub segments: Vec<TextSegment>,
     /// The union of the segments; absent when the match has none.
     pub bounds: Option<Rect>,
@@ -96,7 +104,9 @@ fn hits<H: std::borrow::Borrow<crate::SearchHit>>(hits: &[H]) -> Result<Vec<Sear
 /// What a `search` resolved to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Record)]
 pub struct SearchResult {
+    /// How it ended.
     pub status: SearchResultStatus,
+    /// How many hits it found.
     pub hit_count: u32,
 }
 
@@ -114,10 +124,15 @@ impl TryFrom<crate::SearchResult> for SearchResult {
 /// One axis of a reveal arrival: a word, or a viewport fraction.
 #[derive(Clone, Copy, Debug, PartialEq, uniffi::Enum)]
 pub enum SearchRevealAxis {
+    /// This axis doesn't move.
     Keep,
+    /// The hit lands at the view's start edge: left, or top.
     Start,
+    /// The hit lands in the middle of the view.
     Center,
+    /// The hit lands at the view's end edge: right, or bottom.
     End,
+    /// The hit's center lands at this fraction of the view, from 0 at the start to 1 at the end.
     Fraction { value: f64 },
 }
 
@@ -136,8 +151,10 @@ impl From<SearchRevealAxis> for RevealAnchorValue {
 /// Where a revealed hit lands in the viewport, per axis.
 #[derive(Clone, Copy, Debug, Default, PartialEq, uniffi::Record)]
 pub struct SearchRevealAnchor {
+    /// Across. When absent, it uses the setting.
     #[uniffi(default = None)]
     pub x: Option<SearchRevealAxis>,
+    /// Down. When absent, it uses the setting.
     #[uniffi(default = None)]
     pub y: Option<SearchRevealAxis>,
 }
@@ -148,9 +165,12 @@ impl From<SearchRevealAnchor> for RevealAlignment {
     }
 }
 
+/// How the view moves to a hit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
 pub enum SearchScrollBehavior {
+    /// Scrolls there in an animation.
     Smooth,
+    /// Jumps there at once.
     Instant,
 }
 
@@ -168,8 +188,10 @@ impl From<SearchScrollBehavior> for ScrollBehaviorKind {
 /// scrolled smoothly); a `None` field leaves the setting.
 #[derive(Clone, Copy, Debug, Default, PartialEq, uniffi::Record)]
 pub struct SearchRevealOptions {
+    /// Where the hit lands. When absent, it uses the setting.
     #[uniffi(default = None)]
     pub anchor: Option<SearchRevealAnchor>,
+    /// How the view moves. When absent, it uses the setting.
     #[uniffi(default = None)]
     pub behavior: Option<SearchScrollBehavior>,
 }
@@ -205,27 +227,37 @@ impl From<SearchConfig> for crate::SearchConfig {
 
 // ── events ────────────────────────────────────────────────────────────────────
 
+/// The search walked more pages.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct SearchProgressChangedEvent {
+    /// How many pages it has walked.
     pub pages_searched: f64,
+    /// How many pages there are to walk.
     pub page_count: f64,
+    /// How many hits it has found so far.
     pub hit_count: u32,
 }
 
+/// A search walked every page.
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
 pub struct SearchCompletedEvent {
+    /// How many hits it found.
     pub hit_count: u32,
 }
 
+/// A search failed.
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
 pub struct SearchFailedEvent {
+    /// Why it failed.
     pub error: PluginErrorInfo,
 }
 
 /// `index` is `None` when no hit is active (the plugin's `-1`).
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct SearchActiveHitChangedEvent {
+    /// The active hit's position among the hits, from 0. Absent when no hit is active.
     pub index: Option<u32>,
+    /// The active hit. Absent when no hit is active.
     pub hit: Option<SearchHit>,
 }
 
@@ -233,17 +265,27 @@ pub struct SearchActiveHitChangedEvent {
 /// empty object).
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
 pub enum SearchEvent {
+    /// A search started.
     Started { event: SearchStartedEvent },
+    /// A search walked more pages.
     ProgressChanged { event: SearchProgressChangedEvent },
+    /// A search walked every page.
     Completed { event: SearchCompletedEvent },
+    /// A search stopped before it finished.
     Cancelled { event: SearchCancelledEvent },
+    /// A search failed.
     Failed { event: SearchFailedEvent },
+    /// The active hit changed.
     ActiveHitChanged { event: SearchActiveHitChangedEvent },
+    /// The search was cleared: no query and no hits.
     Cleared,
 }
 
+/// Receives the search plugin's events for one document. Called on the viewer's thread: return
+/// quickly.
 #[uniffi::export(with_foreign)]
 pub trait SearchEventListener: Send + Sync {
+    /// One event happened.
     fn on_event(&self, event: SearchEvent);
     /// The document closed: no event follows. Called once, and at once for a
     /// subscription made after the close.
@@ -319,6 +361,8 @@ pub fn start_find_all(
     Ok(open(cap)?.find_all(query, options).with_abort(abort))
 }
 
+/// Text search in one document: one running search with its hits and the active hit, and one-off
+/// searches that touch nothing. Calls fail with `instance-closed` once the document is closed.
 #[derive(uniffi::Object)]
 pub struct SearchHandle {
     cap: KernelBound<SearchCapability>,
@@ -455,10 +499,12 @@ impl SearchHandle {
         self.cap.call(move |c| open(c)?.reveal_active_hit(reveal.map(Into::into))).await
     }
 
+    /// The current search. Absent when there's none.
     pub async fn query(&self) -> Result<Option<SearchQuery>, ViewerError> {
         self.cap.call(|c| Ok(open(c)?.get_query())).await
     }
 
+    /// Whether the current search is running, finished, stopped or failed.
     pub async fn status(&self) -> Result<SearchStatus, ViewerError> {
         self.cap.call(|c| Ok(open(c)?.get_status())).await
     }
@@ -500,12 +546,14 @@ impl SearchHandle {
             .await
     }
 
+    /// The active hit. Absent when no hit is active.
     pub async fn active_hit(&self) -> Result<Option<SearchHit>, ViewerError> {
         self.cap
             .call(|c| open(c)?.get_active_hit().map(|hit| SearchHit::try_from(&*hit)).transpose())
             .await
     }
 
+    /// How many pages the current search has walked, of how many.
     pub async fn progress(&self) -> Result<SearchProgress, ViewerError> {
         self.cap.call(|c| Ok(*open(c)?.get_progress())).await
     }

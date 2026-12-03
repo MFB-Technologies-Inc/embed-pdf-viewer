@@ -7,9 +7,14 @@
 /// a permission refusal, not an empty value.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
 pub enum ResourceStatus {
+    /// Nothing has asked for the resource yet.
     Idle,
+    /// The resource is being read from the document.
     Loading,
+    /// The resource is loaded.
     Ready,
+    /// The session lacks the permission to read it.
     Forbidden,
+    /// Reading it failed. The plugin's error tells you why.
     Error,
 }

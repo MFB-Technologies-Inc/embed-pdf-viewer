@@ -69,9 +69,11 @@ fn annotation_from_json(value: &Value) -> Result<Option<AnnotationRef>, Error> {
 
 // ── enums ────────────────────────────────────────────────────────────────────
 
+/// What kind of signature a field holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, uniffi::Enum)]
 #[serde(rename_all = "lowercase")]
 pub enum SignatureKind {
+    /// An ordinary signature.
     Signature,
     /// A document timestamp (`/DocTimeStamp`).
     Timestamp,
@@ -84,7 +86,9 @@ pub enum SignatureCoverage {
     /// Exactly one chained revision, the hole being this signature's
     /// `/Contents`.
     WholeRevision,
+    /// Well-formed ranges that don't seal a whole revision.
     Partial,
+    /// Unusable ranges, or `/Contents` that isn't one DER object with zero padding.
     Malformed,
 }
 
@@ -93,17 +97,25 @@ pub enum SignatureCoverage {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, uniffi::Enum)]
 #[serde(rename_all = "lowercase")]
 pub enum SignatureModificationLevel {
+    /// No change at all.
     None,
+    /// Nothing but timestamps (DocMDP P = 1). EmbedPDF allows no change at this level.
     Lta,
+    /// Form fill, signing and new signature fields (P = 2).
     Fill,
+    /// Annotations too, on top of `Fill` (P = 3).
     Annotate,
 }
 
+/// Which fields a lock covers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, uniffi::Enum)]
 #[serde(rename_all = "lowercase")]
 pub enum SignatureFieldLockAction {
+    /// Every field.
     All,
+    /// Only the fields it names.
     Include,
+    /// Every field but those it names.
     Exclude,
 }
 
@@ -158,10 +170,12 @@ impl From<SignatureMode> for crate::SignatureMode {
 /// optional DocMDP `/P` (1, 2 or 3) tightening.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, uniffi::Record)]
 pub struct SignatureFieldLock {
+    /// Which fields it covers.
     pub action: SignatureFieldLockAction,
     /// Fully qualified names; a name covers its descendants. Empty for
     /// `All`.
     pub fields: Vec<String>,
+    /// The DocMDP permission (1, 2 or 3) the lock tightens the document to. Absent when it doesn't.
     #[serde(default)]
     #[uniffi(default = None)]
     pub permission: Option<u8>,
@@ -184,7 +198,9 @@ impl SignatureFieldLock {
 pub struct SignatureRevision {
     /// 0 is the original document.
     pub index: u32,
+    /// The file offset just past the revision's `%%EOF` line ending.
     pub end: u64,
+    /// The file offset of the revision's cross-reference section.
     pub xref_offset: u64,
     /// The signature that seals exactly this revision.
     pub signature_index: Option<u32>,
@@ -194,9 +210,13 @@ pub struct SignatureRevision {
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
 pub struct SignatureSignerClaims {
+    /// The signer's name. Absent when the signature doesn't give one.
     pub name: Option<String>,
+    /// Why they signed. Absent when not given.
     pub reason: Option<String>,
+    /// Where they signed. Absent when not given.
     pub location: Option<String>,
+    /// How to reach them. Absent when not given.
     pub contact_info: Option<String>,
     /// `/M`, when the signer says they signed (`signedAt`, an ISO date
     /// time). A claim, not verified.
@@ -210,16 +230,26 @@ pub struct SignatureSeedValue {
     /// `/V`: the seed-value parser the signer needs (1 = PDF 1.5, 2 = PDF
     /// 1.7).
     pub parser_version: Option<u32>,
+    /// `true` when the parser version is required, not just suggested.
     pub parser_version_required: bool,
     /// `/MDP /P` when present: 0 = approval signature only.
     pub mdp: Option<u8>,
+    /// The signature handler to use (`/Filter`). Absent when the seed value doesn't say.
     pub filter: Option<String>,
+    /// `true` when `filter` is required.
     pub filter_required: bool,
+    /// The `/SubFilter` values allowed, in order of preference. Empty when the seed value doesn't
+    /// say.
     pub sub_filters: Vec<String>,
+    /// `true` when `subFilters` is required.
     pub sub_filters_required: bool,
+    /// The digest algorithms allowed. Empty when the seed value doesn't say.
     pub digest_methods: Vec<String>,
+    /// `true` when `digestMethods` is required.
     pub digest_methods_required: bool,
+    /// The reasons a signer may give. Empty when the seed value doesn't say.
     pub reasons: Vec<String>,
+    /// `true` when the reason must be one of `reasons`.
     pub reasons_required: bool,
     /// A required entry the engine does not implement: signing refuses.
     pub unsupported_required: bool,
@@ -230,6 +260,7 @@ pub struct SignatureSeedValue {
 pub struct SignatureWidget {
     /// `None` when the widget cannot be addressed as an annotation.
     pub annotation: Option<AnnotationRef>,
+    /// The widget annotation's object number.
     pub annot_object_number: u32,
     /// `None` when no page lists the widget.
     pub page: Option<PageRef>,
@@ -252,24 +283,41 @@ struct SignatureWidgetJson {
 pub struct SignatureInfo {
     /// Position in the snapshot (field order).
     pub index: u32,
+    /// The signature field. Always its object number.
     pub field: FormFieldRef,
+    /// The field's fully qualified name.
     pub field_name: String,
+    /// The field's widget, where the signature shows. Absent when the field has none.
     pub widget: Option<SignatureWidget>,
+    /// Whether the field holds a signature.
     pub signed: bool,
+    /// A signature or a document timestamp.
     pub kind: SignatureKind,
+    /// The raw `/Filter` name. Absent when unsigned.
     pub filter: Option<String>,
+    /// The raw `/SubFilter` name. Absent when unsigned.
     pub sub_filter: Option<String>,
     /// Four offsets, `[a, b, c, d]`.
     pub byte_range: Option<Vec<u64>>,
+    /// The DER length of `/Contents`. 0 when unsigned or malformed.
     pub contents_size_bytes: u64,
+    /// How the signed byte ranges relate to the file. Absent when unsigned.
     pub coverage: Option<SignatureCoverage>,
+    /// The revision the signature seals. Absent unless `coverage` is `WholeRevision`.
     pub revision_index: Option<u32>,
+    /// What the signer claimed. None of it is verified.
     pub signer: SignatureSignerClaims,
+    /// The DocMDP permission (1, 2 or 3) the signature carries, whether or not the document names
+    /// it as the certification. Absent when it carries none.
     pub doc_mdp: Option<u8>,
     /// The catalog names this signature as THE certification.
     pub catalog_certification: bool,
+    /// The FieldMDP lock this signature carries. Absent when it carries none.
     pub field_mdp: Option<SignatureFieldLock>,
+    /// The field's own `/Lock`. Absent when it has none.
     pub lock: Option<SignatureFieldLock>,
+    /// The field's seed value: what a signature on it should or must satisfy. Absent when it has
+    /// none.
     pub seed_value: Option<SignatureSeedValue>,
 }
 
@@ -334,10 +382,13 @@ impl SignatureInfo {
     }
 }
 
+/// Where a field lock comes from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, uniffi::Enum)]
 #[serde(rename_all = "lowercase")]
 pub enum DocumentFieldLockSource {
+    /// The signature's FieldMDP lock.
     Fieldmdp,
+    /// The `/Lock` of the field the signature signed.
     Lock,
 }
 
@@ -345,8 +396,11 @@ pub enum DocumentFieldLockSource {
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
 pub struct DocumentFieldLock {
+    /// The signature whose lock it is: its `index` among the signatures.
     pub signature_index: u32,
+    /// Where the lock comes from.
     pub source: DocumentFieldLockSource,
+    /// Which fields it locks.
     pub spec: SignatureFieldLock,
 }
 
@@ -354,7 +408,9 @@ pub struct DocumentFieldLock {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
 pub struct DocumentCertification {
+    /// The certification signature's `index` among the signatures.
     pub signature_index: u32,
+    /// The DocMDP permission it grants: 1, 2 or 3.
     pub permission: u8,
 }
 
@@ -364,10 +420,17 @@ pub struct DocumentCertification {
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
 pub struct DocumentProtection {
+    /// What signers declared and EmbedPDF refuses to break: a certification's or a signed field
+    /// lock's level. Absent when nothing declared one (unsigned, or approval signatures only).
     pub enforced: Option<SignatureModificationLevel>,
+    /// What a validator holds later changes to: the declared level, or `Annotate` when only
+    /// approval signatures exist. Never refused, only judged. Absent when nothing is signed.
     pub judged: Option<SignatureModificationLevel>,
+    /// The certification signature. Absent when there is none.
     pub certification: Option<DocumentCertification>,
+    /// The field locks signed signatures put on the current bytes.
     pub field_locks: Vec<DocumentFieldLock>,
+    /// The version of the policy that derived this.
     pub policy_version: u32,
 }
 
@@ -383,8 +446,11 @@ pub struct SignatureSnapshot {
     /// False when the cross-reference chain is broken: every byte fact is
     /// then indeterminate.
     pub chain_valid: bool,
+    /// The saved revisions, oldest first. Empty when `chainValid` is `false`.
     pub revisions: Vec<SignatureRevision>,
+    /// Every signature field, signed or not, in field order.
     pub signatures: Vec<SignatureInfo>,
+    /// What the signatures allow from now on.
     pub protection: DocumentProtection,
 }
 
@@ -413,7 +479,9 @@ impl SignatureSnapshot {
 /// completes or is aborted.
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
 pub struct SignaturePending {
+    /// The signing's identifier, as `completeSignature` takes it.
     pub signing_id: String,
+    /// The field being signed.
     pub field: FormFieldRef,
 }
 
@@ -430,8 +498,12 @@ impl TryFrom<crate::SignaturePending> for SignaturePending {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, uniffi::Enum)]
 #[serde(rename_all = "lowercase")]
 pub enum SignatureIntegrity {
+    /// The signed bytes are intact: the coverage is a whole revision and the CMS message digest
+    /// matches.
     Valid,
+    /// The bytes changed, or the digest doesn't match.
     Invalid,
+    /// It couldn't be established.
     Indeterminate,
 }
 
@@ -439,8 +511,11 @@ pub enum SignatureIntegrity {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, uniffi::Enum)]
 #[serde(rename_all = "lowercase")]
 pub enum SignatureCryptography {
+    /// The CMS verifies with its own certificate.
     Valid,
+    /// The CMS doesn't verify.
     Invalid,
+    /// The CMS uses an algorithm EmbedPDF can't check.
     Unsupported,
 }
 
@@ -448,17 +523,22 @@ pub enum SignatureCryptography {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, uniffi::Enum)]
 #[serde(rename_all = "lowercase")]
 pub enum SignatureTrustStatus {
+    /// The certificate chains to one of your trust anchors.
     Trusted,
+    /// It doesn't.
     Untrusted,
+    /// It couldn't be established.
     Unknown,
 }
 
 /// When the chain was judged.
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
 pub enum SignatureValidationTime {
+    /// As of now.
     Now,
     /// A verified RFC 3161 token's time, as an ISO 8601 string.
     Timestamp {
+        /// The token's time.
         gen_time: String,
     },
 }
@@ -490,12 +570,17 @@ impl From<SignatureValidationTime> for epdf_signature_core::ValidationTime {
     }
 }
 
+/// What changed after a signature, judged.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, uniffi::Enum)]
 #[serde(rename_all = "lowercase")]
 pub enum SignatureModificationsVerdict {
+    /// Nothing changed.
     Unchanged,
+    /// Only changes the signatures allow.
     Permitted,
+    /// A change the signatures forbid.
     Forbidden,
+    /// The changes couldn't be judged.
     Indeterminate,
 }
 
@@ -503,7 +588,10 @@ pub enum SignatureModificationsVerdict {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, uniffi::Enum)]
 #[serde(rename_all = "kebab-case")]
 pub enum SignatureModificationsBasis {
+    /// The saved bytes, as a file on disk says.
     Persisted,
+    /// The saved bytes plus your unsaved edits, as the file a save would write says. A viewer shows
+    /// this one.
     WorkingCopy,
 }
 
@@ -520,12 +608,18 @@ impl SignatureModificationsBasis {
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
 pub struct SignatureModifications {
+    /// The judgement.
     pub verdict: SignatureModificationsVerdict,
+    /// Why, when there's something to explain. Absent otherwise.
     #[serde(default)]
     pub detail: Option<String>,
+    /// Which bytes were judged.
     pub basis: SignatureModificationsBasis,
+    /// How many revisions came after the one this signature sealed. Absent when there are none.
     #[serde(default)]
     pub later_revisions: Option<u32>,
+    /// `true` when an object was changed after the signature and holds the signed value again.
+    /// Absent when not.
     #[serde(default)]
     pub undone: Option<bool>,
 }
@@ -534,9 +628,13 @@ pub struct SignatureModifications {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, uniffi::Enum)]
 #[serde(rename_all = "kebab-case")]
 pub enum SignatureSummary {
+    /// The signature is intact, verifies and chains to a trust anchor.
     Valid,
+    /// The signature is intact and verifies, but its signer isn't trusted.
     ValidUntrusted,
+    /// Something is proven wrong, such as changed bytes or a revoked certificate.
     Invalid,
+    /// A fact couldn't be established.
     Indeterminate,
 }
 
@@ -544,17 +642,27 @@ pub enum SignatureSummary {
 /// `trust_reason` carry what a UI shows.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct SignatureVerdict {
+    /// The signature field and what it says.
     pub signature: SignatureInfo,
+    /// Whether the signed bytes are intact.
     pub integrity: SignatureIntegrity,
+    /// Whether the CMS verifies.
     pub cryptography: SignatureCryptography,
+    /// Whether the signer chains to a trust anchor.
     pub trust: SignatureTrustStatus,
+    /// Why the signer isn't trusted, when it isn't. Absent otherwise.
     pub trust_reason: Option<String>,
+    /// When the signer's certificate was judged.
     pub validation_time: SignatureValidationTime,
+    /// What changed after the signature.
     pub modifications: SignatureModifications,
+    /// The one answer to show. `Invalid` only on evidence; `Indeterminate` whenever a fact couldn't
+    /// be established.
     pub summary: SignatureSummary,
     /// The signer's certificates at `validation_time`, from the answers
     /// the file holds and those the `revocation` setting fetched.
     pub revocation: SignatureRevocationStatus,
+    /// Which certificate, and why, when `revocation` isn't `Good`. Absent otherwise.
     pub revocation_reason: Option<String>,
     /// The signature's own RFC 3161 timestamp, when it carries one.
     pub timestamp: Option<SignatureTimestampVerdict>,
@@ -566,21 +674,32 @@ pub struct SignatureVerdict {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, uniffi::Enum)]
 #[serde(rename_all = "lowercase")]
 pub enum SignatureRevocationStatus {
+    /// Not withdrawn.
     Good,
+    /// Withdrawn by the time it was judged.
     Revoked,
+    /// No answer speaks for that time, or the certificate isn't trusted.
     Unknown,
 }
 
 /// What an RFC 3161 token is worth (`TimestampVerdict`).
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct SignatureTimestampVerdict {
+    /// Whether the token verifies and stamps the bytes it belongs to.
     pub cryptography: SignatureCryptography,
+    /// Whether the authority chains to one of your timestamp anchors.
     pub trust: SignatureTrustStatus,
+    /// Why the authority isn't trusted, when it isn't. Absent otherwise.
     pub trust_reason: Option<String>,
+    /// When the authority was judged: now, or at a later document timestamp.
     pub validation_time: SignatureValidationTime,
+    /// Whether a certificate between the authority and your anchor was withdrawn.
     pub revocation: SignatureRevocationStatus,
+    /// Which certificate, and why, when `revocation` isn't `Good`. Absent otherwise.
     pub revocation_reason: Option<String>,
+    /// The common name of the authority's certificate. Absent when it has none or it wasn't found.
     pub authority_name: Option<String>,
+    /// What the token is worth. `Valid` only when it verifies and you trust its authority.
     pub summary: SignatureSummary,
     /// The token's time, ISO 8601.
     pub stamped_at: Option<String>,
@@ -641,9 +760,13 @@ impl SignatureTimestampVerdict {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, uniffi::Enum)]
 #[serde(rename_all = "kebab-case")]
 pub enum SignatureLongTermGapReason {
+    /// No timestamp you trust covers it, so no time is proven to judge it at.
     NoTimestamp,
+    /// The certificate doesn't lead to one you trust.
     Untrusted,
+    /// The file holds no answer that says the certificate was good at that time.
     NoAnswer,
+    /// An answer in the file says the certificate was withdrawn by then.
     Revoked,
 }
 
@@ -654,6 +777,7 @@ pub struct SignatureLongTermGap {
     /// The certificate's subject, when the gap is about one.
     #[serde(default)]
     pub certificate: Option<String>,
+    /// Why.
     pub reason: SignatureLongTermGapReason,
 }
 
@@ -663,13 +787,23 @@ pub struct SignatureLongTermGap {
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
 pub struct SignatureLongTermVerdict {
+    /// `true` when the file alone lets a reader check the signature: a trusted timestamp covers it,
+    /// the signer was trusted then, and the file says every certificate was good.
     pub enabled: bool,
+    /// The time the signature is proven to have existed by, ISO 8601: the earliest trusted
+    /// timestamp over it. Absent when none covers it.
     #[serde(default)]
     pub proven_at: Option<String>,
+    /// When the file's own proof runs out, ISO 8601: the day the certificate of the last trusted
+    /// timestamp over it expires. The signature doesn't become invalid then. Absent when `enabled`
+    /// is `false`.
     #[serde(default)]
     pub expires_at: Option<String>,
+    /// The last trusted document timestamp added after the signature, ISO 8601. Absent when none
+    /// covers it.
     #[serde(default)]
     pub document_timestamped_at: Option<String>,
+    /// What stands in the way, one entry per certificate. Empty when `enabled` is `true`.
     pub missing: Vec<SignatureLongTermGap>,
 }
 
@@ -729,9 +863,11 @@ pub enum SignatureRequestedTime {
     /// Each signature at the earliest trusted timestamp over what it
     /// signed, and now when there is none. The default.
     EarliestTimestamp,
+    /// Every certificate as of now.
     Now,
     /// An RFC 3161 token's time, as an ISO 8601 string.
     Timestamp {
+        /// The time to judge at.
         gen_time: String,
     },
 }
@@ -775,11 +911,15 @@ impl SignatureValidateRequest {
     }
 }
 
+/// What one finding says about a change.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, uniffi::Enum)]
 #[serde(rename_all = "lowercase")]
 pub enum SignatureFindingVerdict {
+    /// The change is allowed.
     Permitted,
+    /// The change is forbidden.
     Forbidden,
+    /// The evidence wasn't enough to judge it.
     Incomplete,
 }
 
@@ -787,9 +927,13 @@ pub enum SignatureFindingVerdict {
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
 pub struct SignatureChangeFinding {
+    /// The rule that judged the change.
     pub rule: String,
+    /// What the rule decided.
     pub verdict: SignatureFindingVerdict,
+    /// The object the change is in. 0 is the trailer.
     pub object_number: u32,
+    /// More about the finding. Absent when there's nothing more.
     #[serde(default)]
     pub detail: Option<String>,
 }
@@ -798,8 +942,12 @@ pub struct SignatureChangeFinding {
 /// parts a UI reads.
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
 pub struct SignatureChangeAnalysis {
+    /// The judgement.
     pub verdict: SignatureModificationsVerdict,
+    /// The finding that decided a forbidden or indeterminate verdict, or the most notable allowed
+    /// one. Absent when there's no finding.
     pub primary: Option<SignatureChangeFinding>,
+    /// Which bytes were judged.
     pub basis: SignatureModificationsBasis,
     /// Revisions after the signed one.
     pub later_revisions: u32,
@@ -881,9 +1029,11 @@ impl TryFrom<&crate::Mark> for SignatureMark {
     }
 }
 
+/// How a completion ended.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, uniffi::Enum)]
 #[serde(rename_all = "kebab-case")]
 pub enum SignatureCompletionStatus {
+    /// The signing completed now.
     Completed,
     /// An idempotent replay with the same CMS.
     AlreadyCompleted,
@@ -893,7 +1043,9 @@ pub enum SignatureCompletionStatus {
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
 pub struct SignatureBaseVersion {
+    /// The SHA-256 of the saved bytes, hex.
     pub sha256: String,
+    /// Their size in bytes.
     pub size_bytes: u64,
 }
 
@@ -901,19 +1053,24 @@ pub struct SignatureBaseVersion {
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
 pub struct SignatureVersionRef {
+    /// The SHA-256 of the saved bytes the candidate extends, hex.
     pub base_sha256: String,
+    /// How many edits over those bytes it includes.
     pub edits_version: u64,
 }
 
 /// A completed signing.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct SignatureCompletion {
+    /// Whether it completed now or was a replay.
     pub status: SignatureCompletionStatus,
+    /// The signature now in the document.
     pub signature: SignatureInfo,
     /// The version the sealed bytes became.
     pub version: SignatureBaseVersion,
     /// What they were built on.
     pub previous: SignatureVersionRef,
+    /// What the document's signatures allow from now on.
     pub protection: DocumentProtection,
     /// The validation data the `revocation` setting added right after the
     /// seal, or `None` when nothing was asked for (`SignFieldResult`).
@@ -957,8 +1114,11 @@ impl SignatureCompletion {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
 pub struct SignatureValidationInfoCounts {
+    /// Certificates stored.
     pub certificates: u32,
+    /// OCSP responses stored.
     pub ocsp_responses: u32,
+    /// CRLs stored.
     pub crls: u32,
 }
 
@@ -966,6 +1126,8 @@ pub struct SignatureValidationInfoCounts {
 /// document timestamp that followed, if any.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct SignatureValidationInfoAdded {
+    /// How many new entries of each kind it stored. An entry the file already held isn't stored
+    /// again.
     pub added: SignatureValidationInfoCounts,
     /// The new document timestamp's field.
     pub document_timestamp: Option<FormFieldRef>,
@@ -990,8 +1152,11 @@ impl SignatureValidationInfoAdded {
 /// would carry it.
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
 pub struct SignatureFailure {
+    /// The error's name.
     pub name: String,
+    /// The error code, such as `operation-failed`. Absent when it has none.
     pub code: Option<String>,
+    /// A message for logs, not for display.
     pub detail: String,
 }
 
@@ -1018,46 +1183,65 @@ impl SignatureFailure {
 #[allow(clippy::large_enum_variant)]
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
 pub enum SignatureEvent {
+    /// A field was signed, whoever signed it.
     Signed {
+        /// The field.
         field: FormFieldRef,
+        /// What the signing did.
         result: SignatureCompletion,
     },
     /// A visual mark was drawn into a field.
     Filled {
+        /// The field.
         field: FormFieldRef,
     },
     /// A field's visual mark was removed.
     Cleared {
+        /// The field.
         field: FormFieldRef,
     },
+    /// The signatures were checked.
     Validated {
+        /// The verdicts, one per signature.
         verdicts: Vec<SignatureVerdict>,
     },
+    /// What the signatures allow changed.
     ProtectionChanged {
+        /// What they allow now.
         protection: DocumentProtection,
     },
     /// An unsaved edit just turned a held signature into one a save would
     /// invalidate. Once per edge.
     InvalidationPredicted {
+        /// The field whose signature a save would break.
         field: FormFieldRef,
+        /// Why.
         detail: String,
     },
+    /// A field became the target for the next mark, or the target was cleared.
     TargetChanged {
+        /// The target. Absent when it was cleared.
         field: Option<FormFieldRef>,
     },
     /// Mode `ask` (or a certification to offer): the app decides.
     SignRequested {
+        /// The field the mark was dropped on.
         field: FormFieldRef,
+        /// The mark.
         mark: SignatureMark,
     },
     /// A signed field was activated.
     InspectionRequested {
+        /// The signed field.
         field: FormFieldRef,
     },
 }
 
+/// Receives the signature plugin's events for one document. Called on the viewer's thread: return
+/// quickly.
 #[uniffi::export(with_foreign)]
 pub trait SignatureEventListener: Send + Sync {
+    /// An event happened.
     fn on_event(&self, event: SignatureEvent);
     /// The stream ended: the document closed.
     fn on_end(&self);
@@ -1148,12 +1332,16 @@ pub(crate) fn register_hooks(
 /// the certificate's common name is the default `name`.
 #[derive(Clone, Debug, Default, PartialEq, Eq, uniffi::Record)]
 pub struct SignatureSignerInput {
+    /// The signer's name. When absent, it uses the certificate's common name.
     #[uniffi(default = None)]
     pub name: Option<String>,
+    /// Why they sign. Absent when there's none.
     #[uniffi(default = None)]
     pub reason: Option<String>,
+    /// Where they sign. Absent when there's none.
     #[uniffi(default = None)]
     pub location: Option<String>,
+    /// How to reach them. Absent when there's none.
     #[uniffi(default = None)]
     pub contact_info: Option<String>,
 }
@@ -1179,10 +1367,12 @@ impl SignatureSignerInput {
 /// `sign`'s input.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct SignatureSignInput {
+    /// The signature field to sign.
     pub field: FormFieldRef,
     /// The artwork drawn into the field; `None` signs with no appearance.
     #[uniffi(default = None)]
     pub mark: Option<SignatureMark>,
+    /// What the signature says about the signer. When absent, it takes the defaults.
     #[uniffi(default = None)]
     pub signer: Option<SignatureSignerInput>,
     /// The DocMDP permission (1, 2 or 3) to certify with. Needs
@@ -1243,18 +1433,25 @@ impl SignatureSignInput {
 /// the external signer will use.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct SignaturePrepareInput {
+    /// The signature field to sign.
     pub field: FormFieldRef,
+    /// The artwork drawn into the field. When absent, it signs with no appearance.
     #[uniffi(default = None)]
     pub mark: Option<SignatureMark>,
+    /// What the signature says about the signer. When absent, it takes the defaults.
     #[uniffi(default = None)]
     pub signer: Option<SignatureSignerInput>,
+    /// The DocMDP permission (1, 2 or 3) to certify with. When absent, it doesn't certify.
     #[uniffi(default = None)]
     pub certify: Option<u8>,
+    /// A FieldMDP lock for this signature, mirrored as the field's `/Lock`. Absent when there's
+    /// none.
     #[uniffi(default = None)]
     pub lock: Option<SignatureFieldLock>,
     /// `adbe.pkcs7.detached` or `ETSI.CAdES.detached` (the default).
     #[uniffi(default = None)]
     pub sub_filter: Option<String>,
+    /// The digest the external signer uses. When absent, it lets the engine choose.
     #[uniffi(default = None)]
     pub digest: Option<super::ports::SignatureDigest>,
     /// The authority `complete_signature` will timestamp with; `prepare`
@@ -1301,6 +1498,7 @@ pub struct SignatureFinishOptions {
     /// order that you may sign and haven't signed.
     #[uniffi(default = None)]
     pub field: Option<FormFieldRef>,
+    /// What the signature says about the signer. When absent, it takes the defaults.
     #[uniffi(default = None)]
     pub signer: Option<SignatureSignerInput>,
     /// The DocMDP permission (1, 2 or 3) to certify with.
@@ -1349,7 +1547,9 @@ pub enum SignatureFinishResult {
     /// `validate_values` lists; `missing` also holds the signature field
     /// while no mark is drawn in it, required or not.
     Incomplete {
+        /// The fields still to fill, and the signature field while no mark is drawn in it.
         missing: Vec<epdf_plugin_form::ffi::FormField>,
+        /// The values that fail validation.
         invalid: Vec<epdf_plugin_form::ffi::FormInvalidValue>,
     },
 }
@@ -1394,15 +1594,21 @@ impl SignatureFinishResult {
 /// Phase one of an external signing: the digest to sign elsewhere.
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
 pub struct SignaturePrepared {
+    /// The signing's identifier, as `completeSignature` takes it.
     pub signing_id: String,
+    /// The digest to sign.
     pub digest: Vec<u8>,
     /// `sha256`, `sha384` or `sha512`.
     pub algorithm: String,
+    /// The four offsets of the signed byte ranges, `[a, b, c, d]`.
     pub byte_range: Vec<u64>,
+    /// The room reserved for the CMS, in bytes.
     pub contents_size_bytes: u64,
+    /// The `/SubFilter` the CMS must use.
     pub sub_filter: String,
     /// What `complete_signature` must present.
     pub expected_version: SignatureVersionRef,
+    /// When the prepared signing is discarded, ISO 8601. Absent when it doesn't expire.
     pub expires_at: Option<String>,
 }
 
@@ -1478,19 +1684,26 @@ impl TryFrom<SignaturePlaceTarget> for crate::PlaceTarget {
 #[allow(clippy::large_enum_variant)]
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
 pub enum SignaturePlaceResult {
+    /// The field was signed.
     Signed {
+        /// The field.
         field: FormFieldRef,
+        /// What the signing did.
         result: SignatureCompletion,
     },
+    /// The mark was drawn into the field without sealing it.
     Filled {
+        /// The field.
         field: FormFieldRef,
     },
     /// `SignRequested` fired: the app decides.
     Requested {
+        /// The field.
         field: FormFieldRef,
     },
     /// A free placement became this stamp annotation.
     Placed {
+        /// The new stamp annotation.
         annotation: AnnotationRef,
     },
 }

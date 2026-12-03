@@ -2,10 +2,15 @@
 
 use super::*;
 
+/// Which fields people may fill in by hand. A field left out draws as a read-only one does. Your
+/// code can still fill it in.
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
 pub enum FormFillable {
+    /// Every field.
     All,
+    /// No field.
     None,
+    /// Only fields of these kinds.
     Kinds { families: Vec<FormFieldFamily> },
 }
 impl FormFillable {
@@ -35,15 +40,22 @@ impl FormFillable {
         }
     }
 }
+/// How the field being filled in is marked.
 #[derive(Clone, Debug, PartialEq, Deserialize, uniffi::Record)]
 pub struct FormFocusSettings {
+    /// The ring around it, as a CSS color. Absent for the viewer's accent.
     pub color: Option<String>,
 }
+/// How fields look.
 #[derive(Clone, Debug, PartialEq, Deserialize, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
 pub struct FormFieldSettings {
+    /// The edge of a field with no border of its own and no tint, as a CSS color. Absent for the
+    /// accent at 55%.
     pub border: Option<String>,
+    /// The background of a field with none of its own while it's being filled in, as a CSS color.
     pub background: String,
+    /// The text color of a field with none of its own, as a CSS color.
     pub color: String,
     /// How strongly a field shows its tint (its group's color,
     /// `anyone_tint_color` or `tint_color`), from 0 (not at all) to 1
@@ -62,60 +74,85 @@ pub struct FormFieldSettings {
     /// CSS color; `None` shows no such edge (`fields.required`).
     pub required: Option<String>,
 }
+/// The form plugin's current settings.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct FormSettings {
+    /// How the form checks values.
     pub validation: FormValidation,
+    /// How the focused field is marked.
     pub focus: FormFocusSettings,
+    /// How fields look.
     pub fields: FormFieldSettings,
+    /// Which fields people may fill in by hand.
     pub fillable: FormFillable,
     /// The field tools as the app changed or added them, entry by entry
     /// (`tools`, `FormToolInput[]`), as JSON. Read when a document opens.
     pub tools_json: String,
 }
+/// Changes to the focus settings. An absent field stays as it is.
 #[derive(Clone, Debug, Default, PartialEq, uniffi::Record)]
 pub struct FormFocusSettingsPatch {
+    /// The new ring color. When absent, it stays as it is.
     #[uniffi(default = None)]
     pub color: Option<String>,
+    /// `true` puts the ring back to the accent. Wins over `color`.
     #[uniffi(default = false)]
     pub clear_color: bool,
 }
+/// Changes to the field look. An absent field stays as it is.
 #[derive(Clone, Debug, Default, PartialEq, uniffi::Record)]
 pub struct FormFieldSettingsPatch {
+    /// The new edge color. When absent, it stays as it is.
     #[uniffi(default = None)]
     pub border: Option<String>,
+    /// `true` puts the edge back to the accent. Wins over `border`.
     #[uniffi(default = false)]
     pub clear_border: bool,
+    /// The new background color. When absent, it stays as it is.
     #[uniffi(default = None)]
     pub background: Option<String>,
+    /// The new text color. When absent, it stays as it is.
     #[uniffi(default = None)]
     pub color: Option<String>,
     /// From 0 to 1. A NaN or an infinity is `invalid-input`: JSON would
     /// carry it as `null`.
     #[uniffi(default = None)]
     pub tint: Option<f64>,
+    /// The new tint for fields in no group. When absent, it stays as it is.
     #[uniffi(default = None)]
     pub tint_color: Option<String>,
+    /// `true` leaves fields in no group untinted. Wins over `tintColor`.
     #[uniffi(default = false)]
     pub clear_tint_color: bool,
+    /// The new tint for fields anyone fills in. When absent, it stays as it is.
     #[uniffi(default = None)]
     pub anyone_tint_color: Option<String>,
+    /// `true` gives fields anyone fills in `tintColor`. Wins over `anyoneTintColor`.
     #[uniffi(default = false)]
     pub clear_anyone_tint_color: bool,
+    /// The new placeholder text color. When absent, it stays as it is.
     #[uniffi(default = None)]
     pub placeholder: Option<String>,
+    /// The new edge for empty required fields. When absent, it stays as it is.
     #[uniffi(default = None)]
     pub required: Option<String>,
+    /// `true` removes that edge. Wins over `required`.
     #[uniffi(default = false)]
     pub clear_required: bool,
 }
+/// Changes to the form settings. An absent field stays as it is.
 #[derive(Clone, Debug, Default, PartialEq, uniffi::Record)]
 pub struct FormSettingsPatch {
+    /// The new validation. When absent, it stays as it is.
     #[uniffi(default = None)]
     pub validation: Option<FormValidation>,
+    /// Changes to the focus marking. When absent, it stays as it is.
     #[uniffi(default = None)]
     pub focus: Option<FormFocusSettingsPatch>,
+    /// Changes to the field look. When absent, it stays as it is.
     #[uniffi(default = None)]
     pub fields: Option<FormFieldSettingsPatch>,
+    /// Which fields people may fill in by hand. When absent, it stays as it is.
     #[uniffi(default = None)]
     pub fillable: Option<FormFillable>,
     /// The whole `tools` list, as JSON (`FormToolInput[]`); read when a

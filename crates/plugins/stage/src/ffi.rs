@@ -53,71 +53,117 @@ fn invalid(what: String) -> Error {
     Error::named("InvalidState", format!("[stage] {what}")).with("code", "invalid-state")
 }
 
+/// How the view moves through the document.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
 pub enum StageFlow {
+    /// One continuous scroll through every page.
     Continuous,
+    /// One item (a page or a spread) at a time.
     Paged,
 }
 mirror_enum!(StageFlow <=> FlowMode { Continuous, Paged });
 
+/// How items are arranged.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
 pub enum StageLayout {
+    /// In a column, top to bottom.
     Vertical,
+    /// In a row, in reading direction.
     Horizontal,
+    /// In a grid of rows.
     Grid,
 }
 mirror_enum!(StageLayout <=> LayoutKind { Vertical, Horizontal, Grid });
 
+/// How a navigation moves the view.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
 pub enum StageScrollBehavior {
+    /// Animated.
     Smooth,
+    /// At once.
     Instant,
 }
 mirror_enum!(StageScrollBehavior <=> ScrollBehaviorKind { Smooth, Instant });
 
+/// The shape of the viewport, for a responsive rule.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
 pub enum StageOrientation {
+    /// Taller than wide.
     Portrait,
+    /// Wider than tall.
     Landscape,
 }
 mirror_enum!(StageOrientation <=> Orientation { Portrait, Landscape });
 
+/// Where a reveal puts its target on one axis.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
 pub enum StageRevealWord {
+    /// This axis doesn't move at all.
     Keep,
+    /// The target's edge at the viewport's start, plus padding. On x, the start is the right edge
+    /// in right-to-left.
     Start,
+    /// The target centered.
     Center,
+    /// The target's edge at the viewport's end, minus padding.
     End,
 }
 mirror_enum!(StageRevealWord <=> RevealWord { Keep, Start, Center, End });
 
+/// A stage setting, as `StageSettingsChangedEvent` names it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
 pub enum StageSettingKey {
+    /// Continuous scroll, or one item at a time.
     Flow,
+    /// How items are arranged.
     Layout,
+    /// Whether pages sit alone or in spreads.
     Spread,
+    /// Whether pages keep their true sizes or match across.
     Sizing,
+    /// The column policy for the grid layout.
     Columns,
+    /// Whether the camera stays on the content.
     Bounded,
+    /// Room around the content, in screen points.
     Padding,
+    /// Space between items, and between the halves of a spread.
     Gap,
+    /// Room around each page for your own chrome, in screen points.
     PageFrame,
+    /// Reading direction.
     Direction,
+    /// Where content rests on an axis the camera can't travel.
     FitAlign,
+    /// Where navigation lands the target page.
     ArrivalAlign,
+    /// The point a zoom without a pointer holds still.
     ZoomAlign,
+    /// The viewport point that holds still when the view reframes.
     AnchorAlign,
+    /// The display-only rotation of every page in the view, in degrees clockwise.
     ViewRotation,
+    /// The fit mode or fixed zoom level.
     Zoom,
+    /// The lowest zoom the view allows (1 is 100%).
     MinZoom,
+    /// The highest zoom the view allows (1 is 100%).
     MaxZoom,
+    /// How navigation moves by default.
     ScrollBehavior,
+    /// Whether the view's pointer input reaches the interaction plugin.
     Interaction,
+    /// Whether a drag between pages pans whatever the tool.
     PanFallback,
+    /// Whether a pinch or a zoom wheel zooms the view.
     ZoomGestures,
+    /// Whether scrolling past a page's edge turns the page, in paged flow.
     TurnGestures,
+    /// Whether a scroll the view can't take further goes to whatever is around it.
     ScrollChaining,
+    /// The look of the box the zoom tool drags.
     ZoomBox,
+    /// View points per PDF point: the platform's unit factor.
     ViewUnitsPerPoint,
 }
 mirror_enum!(StageSettingKey <=> SettingKey {
@@ -131,8 +177,11 @@ mirror_enum!(StageSettingKey <=> SettingKey {
 /// or a fixed count.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
 pub enum StageGridColumns {
+    /// About the square root of the item count.
     Square,
+    /// As many as fit across the view.
     Auto,
+    /// Exactly `count` columns.
     Count { count: u32 },
 }
 
@@ -163,7 +212,9 @@ impl From<StageGridColumns> for GridColumns {
 /// Space between items: world units (scale with zoom) or screen points.
 #[derive(Clone, Copy, Debug, PartialEq, uniffi::Enum)]
 pub enum StageGap {
+    /// World units, which scale with zoom.
     World { units: f64 },
+    /// Screen points, which stay the same at every zoom.
     Px { px: f64 },
 }
 
@@ -188,7 +239,9 @@ impl From<StageGap> for Gap {
 /// One axis of the arrival policy: an alignment, or keep this axis still.
 #[derive(Clone, Copy, Debug, PartialEq, uniffi::Enum)]
 pub enum StageArrivalAlignValue {
+    /// Leave this axis where it is.
     Keep,
+    /// Align this axis to `value`.
     Align { value: StageAlignValue },
 }
 
@@ -212,9 +265,12 @@ impl From<StageArrivalAlignValue> for ArrivalAlignValue {
     }
 }
 
+/// Where navigation lands the target page, per axis: the same at every zoom.
 #[derive(Clone, Copy, Debug, PartialEq, uniffi::Record)]
 pub struct StageArrivalAlignment {
+    /// The horizontal landing.
     pub x: StageArrivalAlignValue,
+    /// The vertical landing.
     pub y: StageArrivalAlignValue,
 }
 
@@ -230,10 +286,13 @@ impl From<StageArrivalAlignment> for ArrivalAlignment {
     }
 }
 
+/// An arrival alignment for one navigation. An absent axis uses the `arrivalAlign` setting.
 #[derive(Clone, Copy, Debug, Default, PartialEq, uniffi::Record)]
 pub struct StagePartialArrivalAlignment {
+    /// The horizontal landing. When absent, it uses the setting.
     #[uniffi(default = None)]
     pub x: Option<StageArrivalAlignValue>,
+    /// The vertical landing. When absent, it uses the setting.
     #[uniffi(default = None)]
     pub y: Option<StageArrivalAlignValue>,
 }
@@ -248,8 +307,10 @@ impl From<StagePartialArrivalAlignment> for PartialArrivalAlignment {
 /// viewer's accent.
 #[derive(Clone, Debug, Default, PartialEq, uniffi::Record)]
 pub struct StageZoomBoxLook {
+    /// The box's fill color, as a CSS color. When absent, it follows the accent.
     #[uniffi(default = None)]
     pub fill: Option<String>,
+    /// The box's outline color, as a CSS color. When absent, it follows the accent.
     #[uniffi(default = None)]
     pub stroke: Option<String>,
 }
@@ -257,25 +318,48 @@ pub struct StageZoomBoxLook {
 /// Every stage setting. `view_rotation` is degrees clockwise.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct StageSettings {
+    /// Continuous scroll, or one item at a time.
     pub flow: StageFlow,
+    /// How items are arranged.
     pub layout: StageLayout,
+    /// Whether pages sit alone or in spreads.
     pub spread: StageSpreadMode,
+    /// Pages at their true sizes, or matched across so they sit flush.
     pub sizing: StageSizingMode,
+    /// The column policy, for the grid layout only.
     pub columns: StageGridColumns,
+    /// `true` keeps the camera on the content; `false` lets it pan freely.
     pub bounded: bool,
+    /// Room around the content, in screen points. Fit modes inset by it, and arrivals leave it as a
+    /// gutter.
     pub padding: f64,
+    /// Space between items, and between the halves of a spread.
     pub gap: StageGap,
+    /// Room around each page for your own chrome, in screen points per side. The page content is
+    /// inset by it.
     pub page_frame: PageFrameInsets,
+    /// Reading direction. Right-to-left advances horizontal items leftward and binds spreads on the
+    /// right.
     pub direction: StageDirection,
+    /// Where content rests on an axis the camera can't travel.
     pub fit_align: StageAlignment,
+    /// Where navigation lands the target page.
     pub arrival_align: StageArrivalAlignment,
+    /// The point a zoom without a pointer holds still, such as a zoom button or a fit-mode switch.
     pub zoom_align: StageAlignmentValue,
+    /// The viewport point that holds still when the view reframes, such as on a resize or a page
+    /// rotation.
     pub anchor_align: StageAlignmentValue,
+    /// A display-only quarter-turn applied to every page in this view, on top of each page's own
+    /// rotation. Never written to the document.
     pub view_rotation: f64,
+    /// A fit mode or a fixed zoom level.
     pub zoom: ZoomSpec,
     /// The zoom range this view allows (1 is 100%).
     pub min_zoom: f64,
+    /// The highest zoom this view allows (1 is 100%).
     pub max_zoom: f64,
+    /// How `goToPage`, `nextPage` and `previousPage` move by default.
     pub scroll_behavior: StageScrollBehavior,
     /// Whether this view's pointer input reaches the interaction hub.
     pub interaction: bool,
@@ -283,12 +367,15 @@ pub struct StageSettings {
     pub pan_fallback: bool,
     /// Whether a pinch or a zoom wheel zooms this view.
     pub zoom_gestures: bool,
+    /// With `flow` paged: scrolling or swiping past a page's edge turns the page. Off, only calls
+    /// and navigation turn pages.
     pub turn_gestures: bool,
     /// Whether a wheel that begins where the view can't scroll further is
     /// left to the page around the viewer.
     pub scroll_chaining: bool,
     /// The look of the box the `zoom` tool drags.
     pub zoom_box: StageZoomBoxLook,
+    /// View points per PDF point: the platform's unit factor, so 100% is physically accurate.
     pub view_units_per_point: f64,
 }
 
@@ -363,57 +450,86 @@ impl TryFrom<StageSettings> for crate::StageSettings {
 /// Some settings: `None` leaves a key alone.
 #[derive(Clone, Debug, Default, PartialEq, uniffi::Record)]
 pub struct StageSettingsPatch {
+    /// Continuous scroll, or one item at a time. When absent, it stays as it is.
     #[uniffi(default = None)]
     pub flow: Option<StageFlow>,
+    /// How items are arranged. When absent, it stays as it is.
     #[uniffi(default = None)]
     pub layout: Option<StageLayout>,
+    /// Whether pages sit alone or in spreads. When absent, it stays as it is.
     #[uniffi(default = None)]
     pub spread: Option<StageSpreadMode>,
+    /// Pages at their true sizes, or matched across. When absent, it stays as it is.
     #[uniffi(default = None)]
     pub sizing: Option<StageSizingMode>,
+    /// The column policy, for the grid layout only. When absent, it stays as it is.
     #[uniffi(default = None)]
     pub columns: Option<StageGridColumns>,
+    /// `true` keeps the camera on the content. When absent, it stays as it is.
     #[uniffi(default = None)]
     pub bounded: Option<bool>,
+    /// Room around the content on every side, in screen points. When absent, it stays as it is.
     #[uniffi(default = None)]
     pub padding: Option<f64>,
+    /// Space between items. When absent, it stays as it is.
     #[uniffi(default = None)]
     pub gap: Option<StageGap>,
+    /// Room around each page for your own chrome, in screen points. When absent, it stays as it is.
     #[uniffi(default = None)]
     pub page_frame: Option<PageFrameInsets>,
+    /// Reading direction. When absent, it stays as it is.
     #[uniffi(default = None)]
     pub direction: Option<StageDirection>,
+    /// Where content rests on an axis the camera can't travel. When absent, it stays as it is.
     #[uniffi(default = None)]
     pub fit_align: Option<StageAlignment>,
+    /// Where navigation lands the target page. When absent, it stays as it is.
     #[uniffi(default = None)]
     pub arrival_align: Option<StageArrivalAlignment>,
+    /// The point a zoom without a pointer holds still. When absent, it stays as it is.
     #[uniffi(default = None)]
     pub zoom_align: Option<StageAlignmentValue>,
+    /// The viewport point that holds still when the view reframes. When absent, it stays as it is.
     #[uniffi(default = None)]
     pub anchor_align: Option<StageAlignmentValue>,
+    /// The view rotation, in degrees clockwise: 0, 90, 180 or 270. When absent, it stays as it is.
     #[uniffi(default = None)]
     pub view_rotation: Option<f64>,
+    /// A fit mode or a fixed zoom level. When absent, it stays as it is.
     #[uniffi(default = None)]
     pub zoom: Option<ZoomSpec>,
+    /// The lowest zoom this view allows (1 is 100%). When absent, it stays as it is.
     #[uniffi(default = None)]
     pub min_zoom: Option<f64>,
+    /// The highest zoom this view allows (1 is 100%). When absent, it stays as it is.
     #[uniffi(default = None)]
     pub max_zoom: Option<f64>,
+    /// How navigation moves by default. When absent, it stays as it is.
     #[uniffi(default = None)]
     pub scroll_behavior: Option<StageScrollBehavior>,
+    /// Whether this view's pointer input reaches the interaction plugin. When absent, it stays as
+    /// it is.
     #[uniffi(default = None)]
     pub interaction: Option<bool>,
+    /// With `interaction`: a drag between pages pans whatever the tool. When absent, it stays as it
+    /// is.
     #[uniffi(default = None)]
     pub pan_fallback: Option<bool>,
+    /// Whether a pinch or a zoom wheel zooms this view. When absent, it stays as it is.
     #[uniffi(default = None)]
     pub zoom_gestures: Option<bool>,
+    /// With `flow` paged: whether scrolling past a page's edge turns the page. When absent, it
+    /// stays as it is.
     #[uniffi(default = None)]
     pub turn_gestures: Option<bool>,
+    /// Whether a scroll that starts where the view can't scroll further goes to the view around it.
+    /// When absent, it stays as it is.
     #[uniffi(default = None)]
     pub scroll_chaining: Option<bool>,
     /// The colors it names; the ones left `None` follow the accent.
     #[uniffi(default = None)]
     pub zoom_box: Option<StageZoomBoxLook>,
+    /// View points per PDF point: the platform's unit factor. When absent, it stays as it is.
     #[uniffi(default = None)]
     pub view_units_per_point: Option<f64>,
 }
@@ -459,14 +575,19 @@ impl TryFrom<StageSettingsPatch> for crate::StageSettingsPatch {
 /// A container query: bounds inclusive, every field optional, all AND-ed.
 #[derive(Clone, Copy, Debug, Default, PartialEq, uniffi::Record)]
 pub struct StageBoxQuery {
+    /// The viewport is at least this wide, in points. When absent, it doesn't test the width.
     #[uniffi(default = None)]
     pub min_width: Option<f64>,
+    /// The viewport is at most this wide, in points. When absent, it doesn't test the width.
     #[uniffi(default = None)]
     pub max_width: Option<f64>,
+    /// The viewport is at least this tall, in points. When absent, it doesn't test the height.
     #[uniffi(default = None)]
     pub min_height: Option<f64>,
+    /// The viewport is at most this tall, in points. When absent, it doesn't test the height.
     #[uniffi(default = None)]
     pub max_height: Option<f64>,
+    /// The viewport has this shape. When absent, it doesn't test it.
     #[uniffi(default = None)]
     pub orientation: Option<StageOrientation>,
 }
@@ -487,9 +608,12 @@ impl From<StageBoxQuery> for BoxQuery {
 /// per key. A rule without settings is a named query (`matches_rule`).
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct StageResponsiveRule {
+    /// The rule's name, for `matchesRule` and `activeRules`. Absent for an unnamed rule.
     #[uniffi(default = None)]
     pub name: Option<String>,
+    /// When the rule applies.
     pub when: StageBoxQuery,
+    /// The settings it asserts while it applies. Without them, the rule is a named query only.
     #[uniffi(default = None)]
     pub settings: Option<StageSettingsPatch>,
 }
@@ -508,17 +632,28 @@ impl TryFrom<StageResponsiveRule> for ResponsiveRule {
 /// A page's content, view and device sizes and scales, in points.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct StagePageTransform {
+    /// The page's total display rotation in degrees clockwise: its own rotation plus the view
+    /// rotation.
     pub rotation: f64,
+    /// The page's footprint width on screen, in view points, after rotation.
     pub view_width: f64,
+    /// The page's footprint height on screen, in view points, after rotation.
     pub view_height: f64,
+    /// The un-rotated content width, in view points.
     pub content_width: f64,
+    /// The un-rotated content height, in view points.
     pub content_height: f64,
+    /// The width to render the un-rotated page at, in whole device pixels.
     pub device_width: f64,
+    /// The height the render comes out at, in device pixels.
     pub device_height: f64,
     /// Device pixels per PDF point: the scale to render this page at.
     pub render_scale: f64,
+    /// View points per PDF point.
     pub view_scale: f64,
+    /// View points per PDF point at 100% zoom: what 100% means for this page.
     pub base_scale: f64,
+    /// The page's zoom relative to its 100% baseline: `view_scale / base_scale`.
     pub zoom: f64,
 }
 
@@ -543,18 +678,27 @@ impl From<&epdf_geometry::PageTransform> for StagePageTransform {
 /// A laid-out page: where it sits on screen and how it is scaled.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct StageVisiblePage {
+    /// The page.
     pub page: PageRef,
+    /// The page's display index, from 0.
     pub page_index: u32,
     /// World-space layout box.
     pub x: f64,
+    /// The top of the layout box, in world space.
     pub y: f64,
+    /// The layout box's width, in world units.
     pub width: f64,
+    /// The layout box's height, in world units.
     pub height: f64,
+    /// The page's total display rotation, in degrees clockwise.
     pub rotation: f64,
+    /// World units per PDF point.
     pub content_scale: f64,
     /// Device-snapped screen origin, in viewport points.
     pub screen_x: f64,
+    /// The top of the screen origin, in viewport points.
     pub screen_y: f64,
+    /// How the page converts between PDF points, view points and device pixels.
     pub transform: StagePageTransform,
     /// The on-screen region in un-rotated page points.
     pub visible_rect: Rect,
@@ -580,9 +724,13 @@ impl TryFrom<&VisiblePage> for StageVisiblePage {
     }
 }
 
+/// What the view is looking at and how zoomed, relative to a page. Save it with `viewpoint`,
+/// restore it with `goToPage` and `StageGoToOptions.viewpoint`.
 #[derive(Clone, Copy, Debug, PartialEq, uniffi::Record)]
 pub struct StageViewpoint {
+    /// The page-relative point the view holds.
     pub anchor: ViewAnchor,
+    /// The zoom intent.
     pub zoom: ZoomSpec,
 }
 
@@ -603,9 +751,11 @@ impl From<StageViewpoint> for Viewpoint {
 /// `apply_view_state` or an initial-view provider restores it.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct StageViewState {
+    /// Every stage setting.
     pub settings: StageSettings,
     /// `None` restores page 0.
     pub cursor: Option<u32>,
+    /// Where on the page the view is.
     pub anchor: ViewAnchor,
 }
 
@@ -634,10 +784,13 @@ impl TryFrom<crate::StageViewState> for StageViewState {
 /// Absolute offsets into the scroll range; an omitted axis stays.
 #[derive(Clone, Copy, Debug, Default, PartialEq, uniffi::Record)]
 pub struct StageScrollToOptions {
+    /// The horizontal offset, in viewport points. When absent, it doesn't move this axis.
     #[uniffi(default = None)]
     pub left: Option<f64>,
+    /// The vertical offset, in viewport points. When absent, it doesn't move this axis.
     #[uniffi(default = None)]
     pub top: Option<f64>,
+    /// How to move. Absent means instant, not the `scrollBehavior` setting.
     #[uniffi(default = None)]
     pub behavior: Option<StageScrollBehavior>,
 }
@@ -652,13 +805,16 @@ impl From<StageScrollToOptions> for crate::StageScrollToOptions {
     }
 }
 
+/// Options for a navigation.
 #[derive(Clone, Copy, Debug, Default, PartialEq, uniffi::Record)]
 pub struct StageGoToOptions {
+    /// How to move. When absent, it uses the `scrollBehavior` setting.
     #[uniffi(default = None)]
     pub behavior: Option<StageScrollBehavior>,
     /// Restore this viewpoint instead of a fresh placement.
     #[uniffi(default = None)]
     pub viewpoint: Option<StageViewpoint>,
+    /// Where to land, for this navigation only. When absent, it uses the `arrivalAlign` setting.
     #[uniffi(default = None)]
     pub arrival_align: Option<StagePartialArrivalAlignment>,
 }
@@ -673,9 +829,13 @@ impl From<StageGoToOptions> for GoToOptions {
     }
 }
 
+/// Where a reveal puts its target on one axis.
 #[derive(Clone, Copy, Debug, PartialEq, uniffi::Enum)]
 pub enum StageRevealAnchorValue {
+    /// A named position.
     Word { word: StageRevealWord },
+    /// The target's center at this fraction of the viewport, from 0 to 1. 0.35 on y puts it about
+    /// a third of the way down.
     Fraction { value: f64 },
 }
 
@@ -697,10 +857,13 @@ impl From<StageRevealAnchorValue> for RevealAnchorValue {
     }
 }
 
+/// Where a reveal puts its target, per axis.
 #[derive(Clone, Copy, Debug, Default, PartialEq, uniffi::Record)]
 pub struct StageRevealAnchor {
+    /// The horizontal position. When absent, it moves only as far as needed.
     #[uniffi(default = None)]
     pub x: Option<StageRevealAnchorValue>,
+    /// The vertical position. When absent, it moves only as far as needed.
     #[uniffi(default = None)]
     pub y: Option<StageRevealAnchorValue>,
 }
@@ -717,12 +880,18 @@ impl From<StageRevealAnchor> for RevealAlignment {
     }
 }
 
+/// The zoom a reveal lands at.
 #[derive(Clone, Copy, Debug, PartialEq, uniffi::Enum)]
 pub enum StageRevealZoom {
+    /// Keep the current zoom.
     Keep,
+    /// Fit the target in the view.
     Fit,
+    /// Fit the target's width.
     FitWidth,
+    /// Fit the target's height.
     FitHeight,
+    /// This zoom level (1 is 100%).
     Level { level: f64 },
 }
 
@@ -754,13 +923,16 @@ impl From<StageRevealZoom> for RevealZoom {
 /// minimal movement that brings the page into view.
 #[derive(Clone, Debug, Default, PartialEq, uniffi::Record)]
 pub struct StageRevealOptions {
+    /// How to move. When absent, it uses the `scrollBehavior` setting.
     #[uniffi(default = None)]
     pub behavior: Option<StageScrollBehavior>,
     /// Page space; `None` is the whole page.
     #[uniffi(default = None)]
     pub rect: Option<Rect>,
+    /// The zoom to land at. When absent, it keeps the zoom.
     #[uniffi(default = None)]
     pub zoom: Option<StageRevealZoom>,
+    /// Where to put the target. When absent, it moves only as far as needed.
     #[uniffi(default = None)]
     pub anchor: Option<StageRevealAnchor>,
 }
@@ -790,10 +962,15 @@ impl From<StageRevealOptions> for RevealOptions {
 /// The page under a viewport point and its page-space point.
 #[derive(Clone, Copy, Debug, PartialEq, uniffi::Record)]
 pub struct StagePageHit {
+    /// The page under the point.
     pub page: PageRef,
+    /// The point on the page, in page space.
     pub point: Point,
+    /// View points per PDF point on that page.
     pub scale: f64,
+    /// The page's total display rotation, in degrees clockwise.
     pub rotation: f64,
+    /// The page's zoom relative to its 100% baseline.
     pub zoom: f64,
 }
 
@@ -812,7 +989,9 @@ impl From<PageHit> for StagePageHit {
 /// The active zoom intent's mode; `Custom` for a level or a page fraction.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
 pub enum StageZoomMode {
+    /// A fit mode.
     Mode { mode: ZoomMode },
+    /// A fixed level or a page fraction.
     Custom,
 }
 
@@ -825,9 +1004,12 @@ impl From<CoreZoomMode> for StageZoomMode {
     }
 }
 
+/// What `zoomTo` zooms to.
 #[derive(Clone, Copy, Debug, PartialEq, uniffi::Enum)]
 pub enum StageZoomTarget {
+    /// A fixed level (1 is 100%).
     Level { level: f64 },
+    /// A zoom intent: a fit mode or a level.
     Spec { spec: ZoomSpec },
 }
 
@@ -886,6 +1068,7 @@ fn page_info(row: &Value) -> Result<PageInfo, Error> {
 /// frames makes every navigation jump.
 #[derive(Clone, Debug, Default, PartialEq, uniffi::Record)]
 pub struct StageConfig {
+    /// The settings to start with, over the defaults. When absent, it keeps the defaults.
     #[uniffi(default = None)]
     pub settings: Option<StageSettingsPatch>,
     /// `None` keeps the stage's default rules; an empty list opts out.
@@ -915,13 +1098,21 @@ impl StageConfig {
 /// viewer's current value; an `xyz` zoom of 0 means the same.
 #[derive(Clone, Copy, Debug, PartialEq, uniffi::Enum)]
 pub enum StagePageDestination {
+    /// Put page point (`x`, `y`) at the view's top-left, at `zoom` (1 is 100%).
     Xyz { page: PageRef, x: Option<f64>, y: Option<f64>, zoom: Option<f64> },
+    /// Fit the whole page in the view.
     Fit { page: PageRef },
+    /// Fit the page's width, with `y` at the top of the view.
     FitH { page: PageRef, y: Option<f64> },
+    /// Fit the page's height, with `x` at the left of the view.
     FitV { page: PageRef, x: Option<f64> },
+    /// Fit the rectangle `x`, `y`, `width`, `height` in the view.
     FitR { page: PageRef, x: f64, y: f64, width: f64, height: f64 },
+    /// Fit the page's content box in the view.
     FitB { page: PageRef },
+    /// Fit the content box's width, with `y` at the top of the view.
     FitBh { page: PageRef, y: Option<f64> },
+    /// Fit the content box's height, with `x` at the left of the view.
     FitBv { page: PageRef, x: Option<f64> },
 }
 
@@ -966,6 +1157,7 @@ impl From<PageDestination> for StagePageDestination {
 /// first; `None` passes to the next provider.
 #[uniffi::export(with_foreign)]
 pub trait StageInitialViewProvider: Send + Sync {
+    /// The view to start at. Return nothing to pass to the next provider.
     fn initial_view(&self) -> Result<Option<StageViewState>, HostError>;
 }
 
@@ -1000,6 +1192,9 @@ impl Bound {
     }
 }
 
+/// One view of an open document: its camera, layout, zoom and navigation. A document can have
+/// several (the main view, a thumbnail strip), each with its own settings. Calls fail with
+/// `instance-closed` once the document is closed.
 #[derive(uniffi::Object)]
 pub struct StageHandle {
     bound: KernelBound<Bound>,
@@ -1038,34 +1233,42 @@ impl StageHandle {
 impl StageHandle {
     // ── read ──
 
+    /// The camera: its origin in world units and its zoom.
     pub async fn camera(&self) -> Result<Camera, ViewerError> {
         self.read(|c| Ok(c.get_camera().into())).await
     }
 
+    /// The viewport size you last reported.
     pub async fn viewport_size(&self) -> Result<Size, ViewerError> {
         self.read(|c| Ok(c.get_viewport_size().into())).await
     }
 
+    /// The camera as a scroll view, in viewport points.
     pub async fn scroll_metrics(&self) -> Result<StageScrollMetrics, ViewerError> {
         self.read(|c| Ok(c.get_scroll_metrics().into())).await
     }
 
+    /// The pages on screen.
     pub async fn visible_pages(&self) -> Result<Vec<StageVisiblePage>, ViewerError> {
         self.read(|c| c.list_visible_pages().iter().map(StageVisiblePage::try_from).collect()).await
     }
 
+    /// Whether any part of the page is on screen. `false` for a page that isn't in the document.
     pub async fn is_page_visible(&self, page: PageRef) -> Result<bool, ViewerError> {
         self.read(move |c| Ok(c.is_page_visible(page_target(page)))).await
     }
 
+    /// The current page's display index, from 0.
     pub async fn current_page_index(&self) -> Result<u32, ViewerError> {
         self.read(|c| to_u32(c.get_current_page_index(), "the current page index")).await
     }
 
+    /// The current page. Absent before the document has pages.
     pub async fn current_page(&self) -> Result<Option<PageRef>, ViewerError> {
         self.read(|c| Ok(c.get_current_page().map(Into::into))).await
     }
 
+    /// How many pages the document has.
     pub async fn page_count(&self) -> Result<u32, ViewerError> {
         self.read(|c| to_u32(c.get_page_count(), "the page count")).await
     }
@@ -1087,6 +1290,7 @@ impl StageHandle {
         self.read(|c| c.list_current_pages().iter().map(page_info).collect()).await
     }
 
+    /// The laid-out box for a page, on screen or not. Absent before placement.
     pub async fn page_frame(&self, page: PageRef) -> Result<Option<StageVisiblePage>, ViewerError> {
         self.read(move |c| {
             c.get_page_box(page_target(page)).as_ref().map(StageVisiblePage::try_from).transpose()
@@ -1094,10 +1298,13 @@ impl StageHandle {
         .await
     }
 
+    /// The page under a viewport point, and the page-space point on it. Absent over a gap.
     pub async fn page_at(&self, point: Point) -> Result<Option<StagePageHit>, ViewerError> {
         self.read(move |c| Ok(c.get_page_at(point.into()).map(Into::into))).await
     }
 
+    /// Project a viewport point onto `page`, unclamped. Absent when the page isn't on screen or
+    /// isn't in the document.
     pub async fn viewport_to_page(
         &self,
         page: PageRef,
@@ -1107,6 +1314,7 @@ impl StageHandle {
             .await
     }
 
+    /// A page-space point in world space. Absent when the page isn't laid out.
     pub async fn page_to_world(
         &self,
         page: PageRef,
@@ -1116,6 +1324,7 @@ impl StageHandle {
             .await
     }
 
+    /// A page-space rect as its bounding box in the viewport. Absent when the page isn't laid out.
     pub async fn page_rect_to_viewport(
         &self,
         page: PageRef,
@@ -1127,14 +1336,17 @@ impl StageHandle {
         .await
     }
 
+    /// A world-space point in the viewport.
     pub async fn world_to_viewport(&self, point: Point) -> Result<Point, ViewerError> {
         self.read(move |c| Ok(c.world_to_viewport(point.into()).into())).await
     }
 
+    /// A viewport point in world space.
     pub async fn viewport_to_world(&self, point: Point) -> Result<Point, ViewerError> {
         self.read(move |c| Ok(c.viewport_to_world(point.into()).into())).await
     }
 
+    /// A page-space point in the viewport. Absent when the page isn't laid out.
     pub async fn page_to_viewport(
         &self,
         page: PageRef,
@@ -1149,14 +1361,17 @@ impl StageHandle {
         self.read(|c| Ok(c.get_view_rotation().0)).await
     }
 
+    /// The resolved zoom level (1 is 100%).
     pub async fn zoom_level(&self) -> Result<f64, ViewerError> {
         self.read(|c| Ok(c.get_zoom_level())).await
     }
 
+    /// The zoom intent's mode.
     pub async fn zoom_mode(&self) -> Result<StageZoomMode, ViewerError> {
         self.read(|c| Ok(c.get_zoom_mode().into())).await
     }
 
+    /// What the view is looking at, and the zoom intent.
     pub async fn viewpoint(&self) -> Result<StageViewpoint, ViewerError> {
         self.read(|c| c.get_viewpoint()?.try_into()).await
     }
@@ -1168,10 +1383,12 @@ impl StageHandle {
         self.read(move |c| c.fling(velocity_x, velocity_y)).await
     }
 
+    /// Whether an animation or a fling is running.
     pub async fn is_moving(&self) -> Result<bool, ViewerError> {
         self.read(|c| Ok(c.is_moving())).await
     }
 
+    /// Stop any animation or fling where it is.
     pub async fn stop_motion(&self) -> Result<(), ViewerError> {
         self.read(|c| {
             c.stop_motion();
@@ -1197,6 +1414,7 @@ impl StageHandle {
         self.read(move |c| c.wheel_by(dx, dy, time_ms)).await
     }
 
+    /// Scroll to absolute offsets in the scroll range.
     pub async fn scroll_to(&self, options: StageScrollToOptions) -> Result<(), ViewerError> {
         self.read(move |c| c.scroll_to(options.into())).await
     }
@@ -1221,6 +1439,7 @@ impl StageHandle {
         .await
     }
 
+    /// Close the gesture bracket `beginGesture` opened.
     pub async fn end_gesture(&self) -> Result<(), ViewerError> {
         self.read(|c| c.end_gesture()).await
     }
@@ -1234,6 +1453,7 @@ impl StageHandle {
         .await
     }
 
+    /// Move the zoom tool's drag to a viewport point. Does nothing without a drag.
     pub async fn move_zoom_drag(&self, point: Point) -> Result<(), ViewerError> {
         self.read(move |c| {
             c.move_zoom_drag(point.into());
@@ -1247,6 +1467,7 @@ impl StageHandle {
         self.read(move |c| c.end_zoom_drag(Some(crate::EndZoomDragOptions { zoom_out }))).await
     }
 
+    /// Drop the zoom tool's drag without zooming.
     pub async fn cancel_zoom_drag(&self) -> Result<(), ViewerError> {
         self.read(|c| {
             c.cancel_zoom_drag();
@@ -1275,6 +1496,8 @@ impl StageHandle {
         .await
     }
 
+    /// Go to a page. It lands by the `arrivalAlign` setting, or at `options.viewpoint` when you
+    /// pass one.
     pub async fn go_to_page(
         &self,
         page: PageRef,
@@ -1287,6 +1510,7 @@ impl StageHandle {
         .await
     }
 
+    /// Go to the first page.
     pub async fn go_to_first_page(
         &self,
         options: Option<StageGoToOptions>,
@@ -1298,6 +1522,7 @@ impl StageHandle {
         .await
     }
 
+    /// Go to the last page.
     pub async fn go_to_last_page(
         &self,
         options: Option<StageGoToOptions>,
@@ -1309,10 +1534,12 @@ impl StageHandle {
         .await
     }
 
+    /// Whether there's a page after the pages you're on.
     pub async fn can_go_next(&self) -> Result<bool, ViewerError> {
         self.read(|c| Ok(c.can_go_next())).await
     }
 
+    /// Whether there's a page before the pages you're on.
     pub async fn can_go_previous(&self) -> Result<bool, ViewerError> {
         self.read(|c| Ok(c.can_go_previous())).await
     }
@@ -1327,6 +1554,7 @@ impl StageHandle {
         self.read(|c| Ok(c.can_zoom_out())).await
     }
 
+    /// Step forward past the pages you're on.
     pub async fn next_page(&self, options: Option<StageGoToOptions>) -> Result<(), ViewerError> {
         self.read(move |c| {
             c.next_page(options.map(Into::into));
@@ -1335,6 +1563,7 @@ impl StageHandle {
         .await
     }
 
+    /// Step back to the page or spread before the pages you're on.
     pub async fn previous_page(
         &self,
         options: Option<StageGoToOptions>,
@@ -1346,6 +1575,7 @@ impl StageHandle {
         .await
     }
 
+    /// Back to the first page at the current zoom intent.
     pub async fn reset_view(&self) -> Result<(), ViewerError> {
         self.read(|c| {
             c.reset_view();
@@ -1354,6 +1584,9 @@ impl StageHandle {
         .await
     }
 
+    /// Bring a page, or a spot on it, into view. Bare, it scrolls only when the page is off screen
+    /// and leaves the current page alone. With `rect`, `zoom` or `anchor` it lands on that spot,
+    /// and the current page follows.
     pub async fn reveal(
         &self,
         page: PageRef,
@@ -1383,6 +1616,7 @@ impl StageHandle {
         .await
     }
 
+    /// `reveal` by display index, from 0.
     pub async fn reveal_index(
         &self,
         index: u32,
@@ -1397,18 +1631,23 @@ impl StageHandle {
 
     // ── settings ──
 
+    /// Every setting.
     pub async fn settings(&self) -> Result<StageSettings, ViewerError> {
         self.read(|c| c.get_settings().try_into()).await
     }
 
+    /// Back to the settings the plugin was registered with. Raises `SettingsChanged`.
     pub async fn reset_settings(&self) -> Result<(), ViewerError> {
         self.read(|c| c.reset_settings()).await
     }
 
+    /// Change some settings in one update that keeps the view on the same page. A matching
+    /// responsive rule still wins on the settings it names. Raises `SettingsChanged`.
     pub async fn update_settings(&self, patch: StageSettingsPatch) -> Result<(), ViewerError> {
         self.read(move |c| c.update_settings(patch.try_into()?)).await
     }
 
+    /// Replace the responsive rules.
     pub async fn set_responsive_rules(
         &self,
         rules: Vec<StageResponsiveRule>,
@@ -1421,14 +1660,17 @@ impl StageHandle {
         .await
     }
 
+    /// Whether the named responsive rule matches the viewport now.
     pub async fn matches_rule(&self, name: String) -> Result<bool, ViewerError> {
         self.read(move |c| Ok(c.matches_rule(&name))).await
     }
 
+    /// The names of the responsive rules that match the viewport now, in order.
     pub async fn active_rules(&self) -> Result<Vec<String>, ViewerError> {
         self.read(|c| Ok(c.list_active_rules())).await
     }
 
+    /// Restore a saved view state. The responsive rules apply on top of its settings.
     pub async fn apply_view_state(&self, view: StageViewState) -> Result<(), ViewerError> {
         self.read(move |c| {
             c.apply_view_state(crate::StageViewState::try_from(view)?);
@@ -1439,14 +1681,18 @@ impl StageHandle {
 
     // ── zoom ──
 
+    /// The double-tap zoom step around a viewport point.
     pub async fn double_tap_zoom(&self, point: Point) -> Result<(), ViewerError> {
         self.read(move |c| c.double_tap_zoom(point.into())).await
     }
 
+    /// Zoom in one step to the next round level (100%, 125%, 150%, 200% and so on), or `maxZoom`
+    /// when that comes first.
     pub async fn zoom_in(&self) -> Result<(), ViewerError> {
         self.read(|c| c.zoom_in(None)).await
     }
 
+    /// Zoom out one step, down to `minZoom`.
     pub async fn zoom_out(&self) -> Result<(), ViewerError> {
         self.read(|c| c.zoom_out(None)).await
     }
@@ -1463,6 +1709,8 @@ impl StageHandle {
         .await
     }
 
+    /// Multiply the zoom by `factor`, holding `around` (viewport) still. Without `around`, it holds
+    /// the `zoomAlign` point.
     pub async fn zoom_by(&self, factor: f64, around: Option<Point>) -> Result<(), ViewerError> {
         self.read(move |c| {
             c.zoom_by(factor, Some(ZoomToOptions { around: around.map(Into::into) }))
@@ -1470,18 +1718,22 @@ impl StageHandle {
         .await
     }
 
+    /// Zoom so the page width fills the view.
     pub async fn fit_width(&self) -> Result<(), ViewerError> {
         self.read(|c| c.fit_width()).await
     }
 
+    /// Zoom so the whole page fits the view.
     pub async fn fit_page(&self) -> Result<(), ViewerError> {
         self.read(|c| c.fit_page()).await
     }
 
+    /// Fit every page in view.
     pub async fn fit_all(&self) -> Result<(), ViewerError> {
         self.read(|c| c.fit_all()).await
     }
 
+    /// Fit the width, but never zoom past 100%.
     pub async fn fit_automatic(&self) -> Result<(), ViewerError> {
         self.read(|c| c.fit_automatic()).await
     }
@@ -1491,6 +1743,7 @@ impl StageHandle {
         self.read(move |c| c.set_view_rotation(PageRotation(degrees))).await
     }
 
+    /// Turn the view a quarter: 90 is clockwise, -90 counter-clockwise.
     pub async fn rotate_view_by(&self, delta: f64) -> Result<(), ViewerError> {
         self.read(move |c| c.rotate_view_by(delta)).await
     }
@@ -1503,6 +1756,7 @@ impl StageHandle {
         self.read(move |c| c.set_viewport_size(size.into())).await
     }
 
+    /// Report the device pixel ratio, so pages render sharp.
     pub async fn set_device_pixel_ratio(&self, ratio: f64) -> Result<(), ViewerError> {
         self.read(move |c| {
             c.set_device_pixel_ratio(ratio);
@@ -1511,14 +1765,18 @@ impl StageHandle {
         .await
     }
 
+    /// Re-resolve the zoom intent against the current layout, keeping the anchor. Does nothing
+    /// before the first placement.
     pub async fn refit(&self) -> Result<(), ViewerError> {
         self.read(|c| c.refit()).await
     }
 
+    /// The view state to save: settings plus where you are.
     pub async fn view_state(&self) -> Result<StageViewState, ViewerError> {
         self.read(|c| c.get_view_state()?.try_into()).await
     }
 
+    /// This view's identifier: the stage plugin id it registered under.
     pub async fn lens_id(&self) -> Result<String, ViewerError> {
         self.read(|c| Ok(c.get_lens_id())).await
     }
@@ -1590,6 +1848,8 @@ impl StageHandle {
             .await
     }
 
+    /// Ask the initial-view providers once, and place the document. Call it when the viewport is
+    /// ready.
     pub async fn place_initial(&self) -> Result<(), ViewerError> {
         self.read(|c| {
             c.place_initial();
@@ -1599,57 +1859,81 @@ impl StageHandle {
     }
 }
 
+/// The current page changed.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct StagePageChangedEvent {
+    /// The new current page. Absent when the document has no pages.
     pub page: Option<PageRef>,
+    /// The new current page's display index.
     pub page_index: u32,
+    /// The display index before.
     pub previous_page_index: u32,
 }
 
+/// The zoom level changed.
 #[derive(Clone, Copy, Debug, PartialEq, uniffi::Record)]
 pub struct StageZoomChangedEvent {
+    /// The new level (1 is 100%).
     pub level: f64,
+    /// The level before.
     pub previous_level: f64,
+    /// The zoom intent's mode now.
     pub mode: StageZoomMode,
 }
 
 /// Coalesced per camera write, not per frame.
 #[derive(Clone, Copy, Debug, PartialEq, uniffi::Record)]
 pub struct StageCameraChangedEvent {
+    /// The camera now.
     pub camera: Camera,
 }
 
 /// A tween or fling settled, or was stopped.
 #[derive(Clone, Copy, Debug, PartialEq, uniffi::Record)]
 pub struct StageMotionEndedEvent {
+    /// Where the camera settled.
     pub camera: Camera,
 }
 
+/// Settings changed.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct StageSettingsChangedEvent {
+    /// Every setting, as it is now.
     pub settings: StageSettings,
+    /// The settings whose value changed.
     pub changed: Vec<StageSettingKey>,
 }
 
+/// The viewport size changed.
 #[derive(Clone, Copy, Debug, PartialEq, uniffi::Record)]
 pub struct StageViewportChangedEvent {
+    /// The new size, in points.
     pub size: Size,
 }
 
 // One event per call; boxing a variant would change the foreign enum.
+/// Something the stage did.
 #[allow(clippy::large_enum_variant)]
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
 pub enum StageEvent {
+    /// The current page changed.
     PageChanged { event: StagePageChangedEvent },
+    /// The zoom level changed.
     ZoomChanged { event: StageZoomChangedEvent },
+    /// The camera moved.
     CameraChanged { event: StageCameraChangedEvent },
+    /// An animation or fling ended.
     MotionEnded { event: StageMotionEndedEvent },
+    /// Settings changed.
     SettingsChanged { event: StageSettingsChangedEvent },
+    /// The viewport size changed.
     ViewportChanged { event: StageViewportChangedEvent },
 }
 
+/// Receives one stage view's events. Called on the viewer's thread: return quickly.
 #[uniffi::export(with_foreign)]
 pub trait StageEventListener: Send + Sync {
+    /// An event happened.
     fn on_event(&self, event: StageEvent);
     /// The document closed: no event follows.
     fn on_end(&self);

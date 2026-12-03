@@ -30,9 +30,12 @@ use serde_json::{Value, json};
 
 use crate::{LinkActivateContext, LinkCapability, OperationOptions};
 
+/// Which hover events the file asks the link to fire.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Record)]
 pub struct LinkHoverFlags {
+    /// The link fires an action when the pointer enters it.
     pub enter: bool,
+    /// The link fires an action when the pointer leaves it.
     pub exit: bool,
 }
 
@@ -42,6 +45,7 @@ pub struct LinkItem {
     /// Stable per page: `obj:<n>`, or `base:<page>:<n>` for an annotation
     /// of the uploaded base PDF.
     pub id: String,
+    /// The page the link is on.
     pub page: PageRef,
     /// Page space, y-down.
     pub bounds: Rect,
@@ -54,6 +58,7 @@ pub struct LinkItem {
     /// The link carries an action tree, which runs instead of the target
     /// when the actions plugin is installed.
     pub has_action: bool,
+    /// The hover events the link's file asks for. Absent when it asks for none.
     pub hover: Option<LinkHoverFlags>,
 }
 
@@ -109,16 +114,24 @@ fn page_of_link(link: &Value) -> Option<PageRef> {
 /// A bare target, or a link named by its page and id.
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
 pub enum LinkInput {
+    /// A target, as a `PageLinkTarget` in JSON.
     Target { target_json: String },
+    /// A link on `page`, by its `id`. Activating it this way runs its action tree too, when it has
+    /// one.
     Link { page: PageRef, id: String },
 }
 
 /// What activating a target would do, with no side effect.
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
 pub enum LinkResolution {
+    /// A place in this document, as a `PageDestination` in JSON. Pass it to the stage to go there.
     Destination { destination_json: String },
+    /// A web address. Open it yourself, if you want to: the plugin never does.
     Uri { uri: String },
+    /// A named action such as `NextPage` or `Print`, for your app to carry out.
     Named { name: String },
+    /// A target the plugin can't act on (another file, a launch, a script), as a `PageLinkTarget`
+    /// in JSON, or a `goto` to a page this document doesn't have.
     Reported { target_json: String },
 }
 
@@ -146,12 +159,21 @@ impl From<crate::LinkResolution> for LinkResolution {
 /// means the link's action tree went to the actions plugin.
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
 pub enum LinkActivation {
+    /// The stage scrolled to the link's destination.
     Revealed,
+    /// A place in this document, as a `PageDestination` in JSON, for your app to go to: no stage
+    /// was there to reveal it.
     Destination { destination_json: String },
+    /// A web address for your app to open, if it wants to. The plugin never opens one.
     Uri { uri: String },
+    /// A named action such as `NextPage` or `Print`, for your app to carry out.
     Named { name: String },
+    /// A target the plugin can't act on (another file, a launch, a script), as a `PageLinkTarget`
+    /// in JSON.
     Reported { target_json: String },
+    /// The link's action tree went to the actions plugin, which runs it.
     Dispatched,
+    /// Nothing happened. Never produced today.
     None,
 }
 
@@ -173,25 +195,36 @@ impl From<&crate::LinkActivation> for LinkActivation {
     }
 }
 
+/// A link or target was activated.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct LinkActivatedEvent {
+    /// The target that was activated, as a `PageLinkTarget` in JSON.
     pub target_json: String,
+    /// What the activation did.
     pub activation: LinkActivation,
 }
 
+/// A page's links finished loading.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Record)]
 pub struct LinkLoadedEvent {
+    /// The page whose links loaded.
     pub page: PageRef,
 }
 
+/// Something the link plugin reports.
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
 pub enum LinkEvent {
+    /// A link or target was activated.
     Activated { event: LinkActivatedEvent },
+    /// A page's links loaded.
     Loaded { event: LinkLoadedEvent },
 }
 
+/// Receives the link plugin's events for one document. Called on the viewer's thread: return
+/// quickly.
 #[uniffi::export(with_foreign)]
 pub trait LinkEventListener: Send + Sync {
+    /// One event happened.
     fn on_event(&self, event: LinkEvent);
     /// The document closed: no event follows.
     fn on_end(&self);
@@ -333,6 +366,8 @@ struct Bound {
     cap: LinkCapability,
 }
 
+/// The links of one document's pages: where they are, what they point to, and activating them.
+/// Calls fail with `instance-closed` once the document is closed.
 #[derive(uniffi::Object)]
 pub struct LinkHandle {
     bound: KernelBound<Bound>,
@@ -364,6 +399,8 @@ impl LinkHandle {
         self.on(move |c| items_on(page, &c.list_links(kernel_page(page)))).await
     }
 
+    /// The link with this id on `page`. Absent when there's no such link, or the page's links
+    /// haven't loaded.
     pub async fn link(&self, page: PageRef, id: String) -> Result<Option<LinkItem>, ViewerError> {
         self.on(move |c| {
             c.get_link(kernel_page(page), &id).as_ref().map(|l| item(page, l)).transpose()
@@ -411,6 +448,7 @@ impl LinkHandle {
             .map_err(Into::into)
     }
 
+    /// Loads the page's links if they aren't loaded yet. Finishes when they are.
     pub async fn ensure_loaded(&self, page: PageRef) -> Result<(), ViewerError> {
         self.bound
             .call_promise(
@@ -422,6 +460,7 @@ impl LinkHandle {
             .await
     }
 
+    /// Whether the page's links are loaded.
     pub async fn is_loaded(&self, page: PageRef) -> Result<bool, ViewerError> {
         self.on(move |c| Ok(c.is_loaded(kernel_page(page)))).await
     }
@@ -431,6 +470,8 @@ impl LinkHandle {
         self.on(move |c| Ok(c.get_status(kernel_page(page)).as_str().to_string())).await
     }
 
+    /// What activating `targetJson`, a `PageLinkTarget` in JSON, would do, without doing it. Fails
+    /// with `invalid-input` when it isn't JSON.
     pub async fn resolve(&self, target_json: String) -> Result<LinkResolution, ViewerError> {
         self.on(move |c| Ok(c.resolve(&json_of(&target_json, "a link target")?).into())).await
     }

@@ -33,9 +33,13 @@ use crate::controller::PageEditCapability;
 /// concurrent reorder. The retired absolute `Index` is gone (Task 13.19).
 #[derive(Clone, Copy, Debug, PartialEq, uniffi::Enum)]
 pub enum PageEditPlacement {
+    /// Right after `page`.
     After { page: PageRef },
+    /// Right before `page`.
     Before { page: PageRef },
+    /// Before the first page.
     Start,
+    /// After the last page.
     End,
 }
 
@@ -53,8 +57,11 @@ impl From<PageEditPlacement> for PagePosition {
 /// `rotateBy`'s delta: a quarter turn either way, or a half turn.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
 pub enum PageEditTurn {
+    /// A quarter turn clockwise.
     Clockwise,
+    /// A quarter turn counterclockwise.
     CounterClockwise,
+    /// A half turn.
     Half,
 }
 
@@ -71,9 +78,13 @@ impl PageEditTurn {
 /// `PdfRotation`: an absolute `/Rotate`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
 pub enum PageEditRotation {
+    /// Upright: 0°.
     None,
+    /// Turned 90° clockwise.
     Clockwise90,
+    /// Turned 180°.
     Clockwise180,
+    /// Turned 270° clockwise (90° counterclockwise).
     Clockwise270,
 }
 
@@ -92,10 +103,13 @@ impl PageEditRotation {
 /// to, `count` to 1, `placement` to `End`.
 #[derive(Clone, Debug, Default, PartialEq, uniffi::Record)]
 pub struct PageEditBlankOptions {
+    /// How many blank pages to insert. When absent, it inserts one.
     #[uniffi(default = None)]
     pub count: Option<u32>,
+    /// The new pages' size in points. When absent, it uses the size of the page they go next to.
     #[uniffi(default = None)]
     pub size: Option<Size>,
+    /// Where the new pages go. When absent, it puts them at the end.
     #[uniffi(default = None)]
     pub placement: Option<PageEditPlacement>,
 }
@@ -115,8 +129,11 @@ impl From<PageEditBlankOptions> for InsertBlankOptions {
 /// every page when `page_indexes` is `None`.
 #[derive(Clone, Debug, Default, PartialEq, uniffi::Record)]
 pub struct PageEditBytesOptions {
+    /// Which pages of the other PDF to insert, by index from 0, in the order given. When absent, it
+    /// inserts every page.
     #[uniffi(default = None)]
     pub page_indexes: Option<Vec<u32>>,
+    /// Where the pages go. When absent, it puts them at the end.
     #[uniffi(default = None)]
     pub placement: Option<PageEditPlacement>,
 }
@@ -138,13 +155,16 @@ fn position_options(placement: Option<PageEditPlacement>) -> PagePositionOptions
 /// The document's layout once an edit applied: every page in display order.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct PageEditLayout {
+    /// Every page of the document, in display order, after the edit.
     pub pages: Vec<PageInfo>,
 }
 
 /// An insert: the new pages in insertion order, and the layout after it.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct PageEditInsertion {
+    /// The new pages, in the order they were inserted.
     pub inserted: Vec<PageRef>,
+    /// Every page of the document, in display order, after the insert.
     pub pages: Vec<PageInfo>,
 }
 
@@ -219,6 +239,9 @@ fn open(cap: &PageEditCapability) -> Result<&PageEditCapability, Error> {
     Ok(cap)
 }
 
+/// Rotates, moves, deletes and inserts the pages of one document, and keeps the page selection.
+/// Calls fail with `instance-closed` once the document is closed, and with `permission-denied` when
+/// the session can't edit pages.
 #[derive(uniffi::Object)]
 pub struct PageEditHandle {
     cap: KernelBound<PageEditCapability>,
@@ -353,6 +376,7 @@ impl PageEditHandle {
             .await?
     }
 
+    /// Inserts blank pages. Cancelling skips the insert if it hasn't started.
     pub async fn insert_blank(
         &self,
         options: PageEditBlankOptions,

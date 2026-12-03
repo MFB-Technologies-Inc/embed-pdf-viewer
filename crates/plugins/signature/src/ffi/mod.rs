@@ -174,6 +174,7 @@ impl SignatureHandle {
             .await
     }
 
+    /// The load status of the document's signature facts.
     pub async fn status(&self) -> Result<ResourceStatus, ViewerError> {
         self.cap.call(|c| Ok(status(open(c)?.get_status()))).await
     }
@@ -231,6 +232,8 @@ impl SignatureHandle {
             .await
     }
 
+    /// `field`'s verdict from the last validation. Absent before the first validation, or when it
+    /// didn't cover the field.
     pub async fn verdict(
         &self,
         field: FormFieldRef,
@@ -246,6 +249,7 @@ impl SignatureHandle {
             .await
     }
 
+    /// What the document's signatures allow from now on. Absent before the signatures are read.
     pub async fn protection(&self) -> Result<Option<DocumentProtection>, ViewerError> {
         self.cap
             .call(|c| {

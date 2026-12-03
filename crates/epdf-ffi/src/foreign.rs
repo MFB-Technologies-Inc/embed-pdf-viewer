@@ -49,9 +49,13 @@ impl<T: Clone + 'static> ForeignSettle<T> {
 /// capability it called), and its message. `None` is `operation-failed`.
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
 pub struct HostFailure {
+    /// The error's type name, kept for logs.
     pub name: String,
+    /// The error code, when it has one: `operation-cancelled` for a cancelled task, or the code of
+    /// a viewer error your code caught and passes on. When absent, it reports `operation-failed`.
     #[uniffi(default = None)]
     pub code: Option<String>,
+    /// A message for people.
     pub detail: String,
 }
 
@@ -82,6 +86,8 @@ impl<T: Clone + 'static> Drop for ForeignSettle<T> {
 /// a Swift error it has no case for arrives as that, and keeps its text.
 #[derive(Debug, thiserror::Error, uniffi::Error)]
 pub enum HostError {
+    /// Your implementation failed. `detail` is the message the viewer reports, with code
+    /// `operation-failed`.
     #[error("{detail}")]
     Failed { detail: String },
 }
