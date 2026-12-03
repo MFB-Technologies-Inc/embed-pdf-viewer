@@ -115,16 +115,9 @@ something only it has, ask us for a typed member.
 
 The actions plugin runs a document's JavaScript through the script engine you give it, set on
 the ``ActionsConfig`` that the actions plugin installs with. Build that config with
-`ActionsConfig.forCurrentTimeZone`, which also records the device's time zone:
-
-```swift
-static func forCurrentTimeZone(
-  policy: ActionPolicyPatch? = nil,
-  triggers: TriggerGates? = nil,
-  openSequence: OpenSequence? = nil,
-  javascript: ActionsJavaScriptConfig? = nil
-) -> ActionsConfig
-```
+``EmbedPDFBindings/ActionsConfig/forCurrentTimeZone(policy:triggers:openSequence:javascript:)``
+to capture the device's current UTC offset for script dates. You can pass `policy`, `triggers`,
+`openSequence` and `javascript` as needed. The offset stays fixed for the viewer's lifetime.
 
 The package ships a script engine on JavaScriptCore. Pass
 `ActionsJavaScriptConfig(enabled: true, engine: JavaScriptCoreEngineFactory())` as `javascript`.

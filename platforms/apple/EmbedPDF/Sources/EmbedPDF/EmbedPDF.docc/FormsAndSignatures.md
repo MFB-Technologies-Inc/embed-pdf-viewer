@@ -67,9 +67,10 @@ marks were drawn in first, and ``SignatureCapability/canFinish()`` says whether 
 to seal. A part with a field still empty comes back as `.incomplete`, naming the fields, and
 nothing is signed.
 
-`sign` and `prepareSignature` write the form plugin's pending text before they seal, and refuse
-when that text doesn't land. `finish` writes it too, but reports a value the form refuses in
-`.incomplete(missing:invalid:)` instead, with nothing signed.
+`sign` writes the form plugin's pending text before signing, and `prepareSignature` writes it
+before preparing the digest. Both calls refuse if the form rejects the text. `finish` also writes
+the text. If the form rejects a value, `finish` returns `.incomplete(missing:invalid:)` and adds
+no signature.
 
 > Important: The form layer in `EmbedPDFUI` keeps its own drafts, which the form plugin doesn't
 > know about. Called directly, `sign` or `finish` seals the value a field held before its editor
