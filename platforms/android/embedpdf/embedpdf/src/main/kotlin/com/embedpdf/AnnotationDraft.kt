@@ -232,7 +232,7 @@ public data class InkAnnotationPatch(
     }
 
     /**
-     * Reads a [InkAnnotationPatch] from a field bag: `InkAnnotationPatch.fromJson(json)`, or pass
+     * Reads an [InkAnnotationPatch] from a field bag: `InkAnnotationPatch.fromJson(json)`, or pass
      * it to [AnnotationToolsCapability.defaults].
      */
     public companion object : AnnotationPatch.Reader<InkAnnotationPatch> {

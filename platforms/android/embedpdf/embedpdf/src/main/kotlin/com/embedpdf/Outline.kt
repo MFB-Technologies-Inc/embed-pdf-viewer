@@ -69,7 +69,8 @@ public typealias OutlineEventResynced = uniffi.epdf_plugin_outline.OutlineEvent.
 /**
  * Outline reads, navigation and undoable edits for one open document. Get one
  * with [PdfViewer.outline]; the viewer needs `ViewerConfig(outline = true)`.
- * After its document closes, every call throws `instance-closed`.
+ * Operations that need the document fail with `instance-closed` after it closes.
+ * [observeEvents] completes.
  * @sample com.embedpdf.samples.readTheOutline
  */
 public class OutlineCapability internal constructor(

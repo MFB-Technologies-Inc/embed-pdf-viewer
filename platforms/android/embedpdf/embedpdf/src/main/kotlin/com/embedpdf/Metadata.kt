@@ -65,8 +65,8 @@ public typealias MetadataEventCustomResynced = uniffi.epdf_plugin_metadata.Metad
 /**
  * A document's Info dictionary, read and edited. Get one with
  * [PdfViewer.metadata]; the viewer needs `ViewerConfig(metadata = true)`. It
- * keeps the viewer alive. After its document closes, every call throws
- * `instance-closed`.
+ * keeps the viewer alive. Operations that need the document fail with `instance-closed`
+ * after it closes. [observeEvents] completes.
  * @sample com.embedpdf.samples.editMetadata
  */
 public class MetadataCapability internal constructor(
@@ -130,9 +130,10 @@ public class MetadataCapability internal constructor(
     public suspend fun canUpdate(): Boolean = viewer.call { handle.canUpdate() }
 
     /**
-     * Reads the fields unless they are loaded or loading. Nothing reads them
-     * until this or [refresh] asks. Cancelling throws here; the shared read
-     * still lands.
+     * Ensures the standard fields and custom keys are both loaded, joining
+     * reads already in progress. [refresh] rereads the standard fields and
+     * [refreshCustom] rereads the custom keys. Cancelling this call leaves
+     * the shared reads running.
      *
      * @throws PdfException if reading either the standard fields or the custom keys fails, or with
      *   [PdfException.Code.INSTANCE_CLOSED] after the document closes or the viewer is destroyed.

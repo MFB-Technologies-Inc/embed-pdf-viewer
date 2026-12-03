@@ -53,8 +53,9 @@ public typealias RedactionMarkKind = uniffi.epdf_plugin_redaction.RedactionMarkK
 public typealias RedactionCollateral = uniffi.epdf_plugin_redaction.RedactionCollateral
 /**
  * A change to a mark's label. `overlayText` sets the label, `clearOverlayText` removes it, and
- * `repeat` tiles it across the region. A field left `null` (or `false`) keeps its value. Setting
- * `overlayText` and `clearOverlayText` together is refused with [PdfException.Code.INVALID_INPUT].
+ * `repeat` controls whether it tiles across the region. Leave it `null` to keep its current
+ * value or pass `false` to stop repeating. Setting `overlayText` and `clearOverlayText` together
+ * fails with [PdfException.Code.INVALID_INPUT].
  */
 public typealias RedactionLabelPatch = uniffi.epdf_plugin_redaction.RedactionLabelPatch
 /**
@@ -113,8 +114,8 @@ public typealias RedactionEventPendingChanged = uniffi.epdf_plugin_redaction.Red
  * A document's redactions: mark regions, review them, apply them. Get one
  * with [PdfViewer.redaction]; the viewer needs
  * `ViewerConfig(interaction = true, annotation = "", redaction = RedactionConfig())`.
- * It keeps the viewer alive. After its document closes, every call throws
- * `instance-closed`.
+ * It keeps the viewer alive. Operations that need the document fail with
+ * `instance-closed` after it closes. [observeEvents] completes.
  *
  * [markSelection] also needs the selection plugin and [markMatches] the
  * search plugin; without it each throws `unsupported`.
@@ -197,7 +198,7 @@ public class RedactionCapability internal constructor(
      * Marks a rectangle on a page.
      *
      * @param bounds the region, in page space (points from the top-left, y down).
-     * @param page the page to mark.
+     * @param page the page whose top-left origin defines [bounds].
      * @return the new [uniffi.epdf_plugin_redaction.RedactionMarkKind.AREA] mark.
      * @throws PdfException with [PdfException.Code.PERMISSION_DENIED] without `annotations:create`,
      *   [PdfException.Code.NOT_FOUND] for a page that isn't in the document,
@@ -265,7 +266,7 @@ public class RedactionCapability internal constructor(
      * Changes a mark's label. The mark keeps its other styling.
      *
      * @param ref the mark's annotation.
-     * @param patch the label change.
+     * @param patch the text to set or clear and whether it repeats across the area.
      * @return the mark as it now is.
      * @throws PdfException with [PdfException.Code.NOT_FOUND] for a ref that isn't a redaction
      *   mark, [PdfException.Code.PERMISSION_DENIED] when [canUpdateLabel] is `false`,

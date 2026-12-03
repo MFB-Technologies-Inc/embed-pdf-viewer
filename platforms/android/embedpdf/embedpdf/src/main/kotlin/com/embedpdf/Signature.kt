@@ -585,8 +585,8 @@ public fun SignatureSignCompletion.fail(error: Throwable) {
  * them. Get one with [PdfViewer.signatures]; the viewer needs
  * `ViewerConfig(interaction = true, form = FormConfig(), signature = SignatureConfig())`.
  * Signing uses the signer from [PdfViewer.setSigner] unless a call names one.
- * It keeps the viewer alive. After its document closes, every call throws
- * `instance-closed`.
+ * It keeps the viewer alive. Operations that need the document fail with
+ * `instance-closed` after it closes. [observeEvents] completes.
  *
  * [place] with a [SignaturePlaceTargetFree] target needs the stamp plugin for
  * a [SignatureMarkAsset] mark and the annotation plugin for a
@@ -683,9 +683,10 @@ public class SignatureCapability internal constructor(
     public suspend fun isBusy(): Boolean = viewer.call { handle.isBusy() }
 
     /**
-     * What placing a mark on a field does: [uniffi.epdf_plugin_signature.SignatureMode.SIGN] while a
-     * signer is set, else [uniffi.epdf_plugin_signature.SignatureMode.VISUAL], unless the config names a
-     * mode.
+     * What placing a mark on a field does. The settings can specify a mode.
+     * By default the viewer uses [uniffi.epdf_plugin_signature.SignatureMode.SIGN],
+     * even with an empty signer slot. In that mode, signing without a signer
+     * fails with `invalid-input`.
      */
     public suspend fun mode(): SignatureMode = viewer.call { handle.mode() }
 
@@ -693,12 +694,15 @@ public class SignatureCapability internal constructor(
     public suspend fun target(): FormFieldRef? = viewer.call { handle.target() }
 
     /**
-     * Whether signing [field] is allowed: `doc.sign`, or `fields:sign` for its
-     * group. `false` for a field the form doesn't have.
+     * Whether you may sign [field] with `doc.sign` or `fields:sign` for its group.
+     * Returns `false` for a missing field or one locked by a signature.
      */
     public suspend fun canSign(field: FormFieldRef): Boolean = viewer.call { handle.canSign(field) }
 
-    /** Whether drawing a mark into [field] is allowed: `doc.forms.fill`, or `fields:fill` for its group. */
+    /**
+     * Whether you may fill [field] with a visible mark. This uses the same
+     * signing permission and field-lock checks as [canSign].
+     */
     public suspend fun canFill(field: FormFieldRef): Boolean = viewer.call { handle.canFill(field) }
 
     /** The config allows certifying and `doc.sign.certify` is granted. */

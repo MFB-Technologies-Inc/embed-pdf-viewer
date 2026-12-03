@@ -88,8 +88,8 @@ public typealias SelectionCommittedEvent = uniffi.epdf_plugin_selection.Selectio
  * A document's text selection: select by range, span, word, line or page;
  * read its geometry and its text. Get one with [PdfViewer.selection]; the
  * viewer needs `ViewerConfig(interaction = true, selection = true)`. It keeps
- * the viewer alive. After its document closes, every call throws
- * `instance-closed`.
+ * the viewer alive. Operations that need the document fail with
+ * `instance-closed` after it closes. [observeEvents] completes.
  *
  * Indices are PDFium character indices, the space search hits use, not
  * offsets into a Kotlin `String`.
@@ -263,19 +263,22 @@ public class SelectionCapability internal constructor(
     public suspend fun anchor(): SelectionAnchor? = viewer.call { handle.anchor() }
 
     /**
-     * The selected text, pages joined with a newline. Throws
-     * `permission-denied` without `doc.text.copy`. Cancelling the calling
-     * coroutine cancels the read.
+     * The selected text, with pages joined by newlines. With copy permission
+     * and no selection, returns an empty string. Cancelling the calling coroutine
+     * stops the wait and prevents new page reads. Reads already issued continue into
+     * the shared cache.
      *
-     * @throws PdfException with [PdfException.Code.CONFLICT] if page content changes while the read
+     * @throws PdfException with [PdfException.Code.PERMISSION_DENIED] without `doc.text.copy`,
+     *   [PdfException.Code.CONFLICT] if page content changes while the read
      *   is in flight, or [PdfException.Code.INSTANCE_CLOSED] after the document closes or the
      *   viewer is destroyed.
      */
     public suspend fun readText(): String = viewer.callCancellable { token -> handle.readText(token) }
 
     /**
-     * Text for any [range], leaving the selection alone. Cancelling the calling coroutine cancels
-     * the read.
+     * Reads text for [range], with pages joined by newlines, and leaves the
+     * selection alone. Cancelling the calling coroutine stops the wait and prevents
+     * new page reads. Reads already issued continue into the shared cache.
      *
      * @throws PdfException with [PdfException.Code.PERMISSION_DENIED] without `doc.text.copy`,
      *   [PdfException.Code.NOT_FOUND] if either boundary page is absent,
@@ -324,7 +327,11 @@ public class SelectionCapability internal constructor(
         viewer.call { handle.beginGesture() }
     }
 
-    /** `false` off text. */
+    /**
+     * Starts a caret selection at [point] in [page]'s coordinates (points from the top-left,
+     * y down). Returns `false` without `doc.text.select`, without loaded geometry, or when
+     * the point misses the text.
+     */
     public suspend fun beginGesture(point: Point, page: PageRef): Boolean = viewer.call { handle.beginGestureAt(page, point) }
 
     /**

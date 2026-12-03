@@ -74,7 +74,7 @@ public class PdfException(
             /** `not-ready`: the document is still loading, is locked, or failed. */
             public val NOT_READY: Code = Code("not-ready")
 
-            /** `invalid-input`: an argument, or bytes that aren't a PDF. */
+            /** `invalid-input`: an invalid argument or a download without a PDF header. */
             public val INVALID_INPUT: Code = Code("invalid-input")
 
             /** `conflict`: the document changed under the call. */

@@ -257,8 +257,8 @@ public typealias AnnotationFilePicker = uniffi.epdf_plugin_annotation.Annotation
 /**
  * A document's annotations. Get one with [PdfViewer.annotations]; the viewer
  * needs `ViewerConfig(interaction = true, annotation = "")` (the settings JSON
- * over the defaults; `""` for the defaults). It keeps the viewer alive. After
- * its document closes, every call throws `instance-closed`.
+ * over the defaults; `""` for the defaults). It keeps the viewer alive. Operations that need the
+ * document fail with `instance-closed` after it closes. [observeEvents] completes.
  *
  * Pointer editing goes through the interaction hub: forward samples with
  * [InteractionCapability.dispatchPointer] and the plugin's own handlers draw,
@@ -323,7 +323,7 @@ public class AnnotationCapability internal constructor(
      * It reads what the view shows, including a change still on its way to the engine (see
      * [isPending]); it doesn't ask the engine.
      *
-     * @return The annotation, or `null` when the document has none with that ref.
+     * @return the annotation, or `null` when the document has none with that ref.
      * @throws PdfException with [PdfException.Code.INSTANCE_CLOSED] after the document closes or
      *   the viewer is destroyed.
      */
@@ -1006,9 +1006,9 @@ public class AnnotationDraftsCapability internal constructor(
      * underline, squiggly or strikeout over each page's quads, in the tool's style. A new call
      * replaces the preview; [clearMarkupPreview] removes it.
      *
-     * @param subtype The markup to preview.
-     * @param pages The text quads, page by page.
-     * @param preset A tool whose defaults style the preview, other than the subtype's own; `null`
+     * @param subtype the markup to preview.
+     * @param pages the text quads, page by page.
+     * @param preset a tool whose defaults style the preview, other than the subtype's own; `null`
      *   for the subtype's.
      * @throws PdfException with [PdfException.Code.INVALID_INPUT] when a page's `quadsJson` isn't
      *   JSON, or [PdfException.Code.INSTANCE_CLOSED] after the document closes or the viewer is
@@ -1099,12 +1099,12 @@ public class AnnotationDraftsCapability internal constructor(
      * icon, a stamp, a click-created shape. A tool that doesn't place on click, or a page the
      * viewer can't size, shows nothing. [clearGhost] removes it.
      *
-     * @param tool The tool whose ghost to show. An unknown tool clears any ghost instead.
-     * @param point The pointer, in page space (points from the top-left, y down).
-     * @param page The page under the pointer.
-     * @param displayRotation The page's total display rotation in degrees, so an upright tool's
+     * @param tool the tool whose ghost to show. An unknown tool clears any ghost instead.
+     * @param point the pointer, in page space (points from the top-left, y down).
+     * @param page the page under the pointer.
+     * @param displayRotation the page's total display rotation in degrees, so an upright tool's
      *   ghost stands upright on a turned page; `null` is an unturned page.
-     * @param zoom The view's zoom, for a ghost that keeps its size on screen; `null` is 1.
+     * @param zoom the view's zoom, for a ghost that keeps its size on screen; `null` is 1.
      * @throws PdfException with [PdfException.Code.INSTANCE_CLOSED] after the document closes or
      *   the viewer is destroyed.
      */
@@ -1192,9 +1192,9 @@ public class AnnotationThreadsCapability internal constructor(
      * Adds a reply to the thread [ref] is in: a note annotation with the comment icon, placed at
      * the top-left corner of the thread's root.
      *
-     * @param ref Any member of the thread.
-     * @param text The reply's plain text.
-     * @return The reply's ref, once the engine has confirmed it.
+     * @param ref any member of the thread.
+     * @param text the reply's plain text.
+     * @return the reply's ref, once the engine has confirmed it.
      * @throws PdfException with [PdfException.Code.PERMISSION_DENIED] when the session may not
      *   create annotations; [PdfException.Code.OPERATION_FAILED] when [ref] is in no thread or the
      *   engine made no reply; the engine's refusal of the create; or
@@ -1263,7 +1263,7 @@ public class AnnotationThreadsCapability internal constructor(
      * nothing is deleted and the result names the blockers in `failed` instead of throwing. An
      * engine refusal comes back the same way, against the root.
      *
-     * @return Every member in `deleted`, or the reasons in `failed`.
+     * @return every member in `deleted`, or the reasons in `failed`.
      * @throws PdfException with [PdfException.Code.OPERATION_FAILED] when [ref] is in no thread, or
      *   [PdfException.Code.INSTANCE_CLOSED] after the document closes or the viewer is destroyed.
      */

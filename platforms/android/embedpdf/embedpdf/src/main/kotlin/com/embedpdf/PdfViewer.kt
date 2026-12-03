@@ -11,10 +11,10 @@ import java.util.concurrent.atomic.AtomicBoolean
 /**
  * A viewer: the kernel, its plugins and the documents open in it.
  *
- * Every call is a `suspend` function that throws [PdfException], or the
- * caller's own `CancellationException` when its coroutine is cancelled. Call
- * [start] before anything else and [destroy] when done; [close] is the
- * blocking, best-effort release for `use {}`.
+ * Call [start] before opening documents and [destroy] when you're done.
+ * Suspending operations report failures as [PdfException] and propagate the
+ * calling coroutine's `CancellationException`. Observation methods return flows.
+ * [close] is the blocking, best-effort release for `use {}`.
  *
  * @param documentFetcher the transport for [open] with a URL or a `Uri`;
  *   [HttpDocumentFetcher] by default, [ContentResolverDocumentFetcher] for

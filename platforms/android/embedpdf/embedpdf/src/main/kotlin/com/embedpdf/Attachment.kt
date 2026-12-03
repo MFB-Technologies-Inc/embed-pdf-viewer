@@ -50,8 +50,8 @@ public typealias AttachmentEventResynced = uniffi.epdf_plugin_attachment.Attachm
 /**
  * Embedded files from the document and, when installed, its annotation
  * plugin. Get one with [PdfViewer.attachments]; the viewer needs
- * `ViewerConfig(attachment = true)`. After its document closes, every call
- * throws `instance-closed`.
+ * `ViewerConfig(attachment = true)`. Operations that need the document
+ * fail with `instance-closed` after it closes. [observeEvents] completes.
  * @sample com.embedpdf.samples.workWithAttachments
  */
 public class AttachmentCapability internal constructor(

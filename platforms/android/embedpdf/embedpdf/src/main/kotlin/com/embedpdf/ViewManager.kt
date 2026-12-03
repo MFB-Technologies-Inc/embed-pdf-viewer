@@ -43,8 +43,8 @@ public typealias ViewManagerEventDocumentMoved = uniffi.epdf_plugin_view_manager
  * Panes over the open documents: each pane is a tab strip with one active
  * document, and the panes partition the documents. Get it with
  * [PdfViewer.viewManager]; the viewer needs `ViewerConfig(viewManager = true)`.
- * One capability for the whole viewer. It keeps the viewer alive, and after
- * `destroy` every call throws `instance-closed`. Documents are
+ * One capability for the whole viewer. It keeps the viewer alive. After
+ * `destroy`, operations fail with `instance-closed` and [observeEvents] completes. Documents are
  * [DocumentInfo]s, as every other capability takes them; panes are the ids
  * [panes] lists. No member throws for an id it doesn't know, as on the web: an
  * unknown pane is ignored. [setFocusedPane], [createPane], [splitPane] and

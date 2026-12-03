@@ -138,8 +138,8 @@ public interface InteractionHandler : uniffi.epdf_plugin_interaction.Interaction
 /**
  * A document's pointer hub: the active tool, the cursor, and the handlers
  * gestures route to. Get one with [PdfViewer.interaction]; the viewer needs
- * `ViewerConfig(interaction = true)`. It keeps the viewer alive. After its
- * document closes, every call throws `instance-closed`.
+ * `ViewerConfig(interaction = true)`. It keeps the viewer alive. Operations
+ * that need the document fail with `instance-closed` after it closes. [observeEvents] completes.
  */
 public class InteractionCapability internal constructor(
     private val handle: InteractionHandle,

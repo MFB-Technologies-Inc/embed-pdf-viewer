@@ -116,9 +116,9 @@ public class PageEditCapability internal constructor(
         viewer.callCancellable { token -> handle.setRotation(pages, rotation, token) }
 
     /**
-     * Reorders pages as a contiguous block at [placement]. `End` puts the block
-     * last. A placement names a neighbour page, which must not be one of the
-     * pages moved.
+     * Reorders pages as a contiguous block at [placement]. [PageEditPlacementEnd] puts the
+     * block last. [PageEditPlacementBefore] and [PageEditPlacementAfter] take a neighbouring
+     * page outside the block.
      *
      * A change that started lands even when the caller is cancelled, and the caller then sees its
      * cancellation rather than the result (see the README's Cancellation section).

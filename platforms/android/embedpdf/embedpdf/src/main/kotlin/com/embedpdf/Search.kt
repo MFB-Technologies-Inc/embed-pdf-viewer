@@ -145,8 +145,9 @@ public typealias SearchActiveHitChangedEvent = uniffi.epdf_plugin_search.SearchA
  * A document's text search: one session ([search], navigated with [nextHit],
  * [previousHit] and [goToHit]) and a session-free [findAll]. Get one with
  * [PdfViewer.search]; the viewer needs `ViewerConfig(search = SearchConfig())`.
- * It keeps the viewer alive. After its document closes, every call throws
- * `instance-closed`.
+ * It keeps the viewer alive. Operations that need the open document fail with
+ * `instance-closed` after it closes. [observeEvents] completes, and a scan
+ * already in progress can return a cancelled result.
  * @sample com.embedpdf.samples.searchAndStep
  */
 public class SearchCapability internal constructor(

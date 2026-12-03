@@ -379,8 +379,8 @@ public typealias StageViewportChangedEvent = uniffi.epdf_plugin_stage.StageViewp
 /**
  * A document's viewport lens: camera, zoom, scroll, layout and navigation.
  * Get one with [PdfViewer.stage]; the viewer needs
- * `ViewerConfig(stage = StageConfig())`. It keeps the viewer alive. After its
- * document closes, every call throws `instance-closed`.
+ * `ViewerConfig(stage = StageConfig())`. It keeps the viewer alive. Suspending operations
+ * that need the document fail with `instance-closed` after it closes. [observeEvents] completes.
  *
  * [setCamera], [panBy], [scrollBy] and [zoomAround] return at once and run in
  * order; their errors arrive on [PdfViewer.observeReportedErrors].
@@ -749,7 +749,10 @@ public class StageCapability internal constructor(
 
     // ── navigation ──
 
-    /** An index below zero or past `UInt` throws `invalid-input`. */
+    /**
+     * Goes to a zero-based display index. An index past the end lands on the last page.
+     * A negative index throws `invalid-input`.
+     */
     public suspend fun goToPageIndex(index: Int, options: StageGoToOptions? = null) {
         val wire = index.toWireUInt("page index")
         viewer.call { handle.goToPageIndex(wire, options) }
@@ -848,7 +851,10 @@ public class StageCapability internal constructor(
         viewer.call { handle.reveal(page, options) }
     }
 
-    /** An index below zero or past `UInt` throws `invalid-input`. */
+    /**
+     * Reveals a page by zero-based display index. An index past the end reveals the last page.
+     * A negative index throws `invalid-input`.
+     */
     public suspend fun revealIndex(index: Int, options: StageRevealOptions? = null) {
         val wire = index.toWireUInt("page index")
         viewer.call { handle.revealIndex(wire, options) }
@@ -944,9 +950,9 @@ public class StageCapability internal constructor(
     /**
      * Zooms to a level or a zoom spec.
      *
-     * @param target A zoom level, or a zoom spec such as fit width.
-     * @param around A viewport point that stays put. `null` is the
-     *   `zoomAlign` point.
+     * @param target a zoom level or a zoom spec such as fit width.
+     * @param around the viewport point held in place for a zoom level. With `null`, a
+     *   level updates the zoom intent. A zoom spec always updates the intent and ignores [around].
      * @throws PdfException when [around] is set, [target] is a zoom level,
      *   and the document has no page in paged flow, or with
      *   [PdfException.Code.INSTANCE_CLOSED] after the document closes or the

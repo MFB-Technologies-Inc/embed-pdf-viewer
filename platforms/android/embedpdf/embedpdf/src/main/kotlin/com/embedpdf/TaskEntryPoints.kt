@@ -55,7 +55,7 @@ public class PageNavigator internal constructor(
     public suspend fun canGoPrevious(): Boolean = stage.canGoPrevious()
 
     /**
-     * An index below zero or past `UInt` throws `invalid-input`.
+     * Goes to a zero-based display index. An index past the end lands on the last page.
      *
      * @throws PdfException with [PdfException.Code.INVALID_INPUT] for a negative page index, or
      *   [PdfException.Code.INSTANCE_CLOSED] after the document closes or the viewer is destroyed.

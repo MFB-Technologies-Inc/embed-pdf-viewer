@@ -303,7 +303,8 @@ public class RenderSnapshot internal constructor(
 /**
  * A document's page rasters. Get one with [PdfViewer.render]; the viewer
  * needs `ViewerConfig(render = RenderConfig())`. It keeps the viewer alive.
- * After its document closes, every call throws `instance-closed`.
+ * Operations that need the document fail with `instance-closed` after it closes.
+ * [observeEvents] and [observeSnapshotChanges] complete.
  *
  * A picture's layers, `includeAnnotations` and `includeFormFields`, default to
  * [ContentInclusion.WHEN_PERMITTED]: annotations when the session may read

@@ -643,8 +643,8 @@ public typealias FormWidgetEvent = uniffi.epdf_plugin_form.FormWidgetEvent
 /**
  * A document's AcroForm. Get one with [PdfViewer.form]; the viewer needs
  * `ViewerConfig(interaction = true, form = FormConfig())`. It keeps the
- * viewer alive. After its document closes, every call throws
- * `instance-closed`.
+ * viewer alive. Operations that need the document fail with `instance-closed`
+ * after it closes. [observeEvents] completes.
  *
  * Each change that started (a value, a field, a widget, an import, a repair)
  * lands even when the caller is cancelled, and the caller then sees its
@@ -849,7 +849,11 @@ public class FormCapability internal constructor(
     /** The field's widget annotation rows, in the field's order. */
     public suspend fun widgets(field: FormFieldRef): List<FormWidgetRecord> = viewer.call { handle.fieldWidgets(field) }
 
-    /** The field of the single selected widget in annotation design mode. */
+    /**
+     * The field whose widgets make up the entire annotation selection.
+     * Returns `null` for an empty selection, a non-widget annotation, or widgets
+     * from different fields.
+     */
     public suspend fun selectedField(): FormField? = viewer.call { handle.selectedField() }
 
     /**

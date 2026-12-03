@@ -65,8 +65,8 @@ public typealias ShellEventMenuClosed = uniffi.epdf_plugin_shell.ShellEvent.Menu
  * document. Pure state: your views decide what a surface looks like and bind
  * to this. Get one with [PdfViewer.shell]; the viewer needs
  * `ViewerConfig(shell = true)`. A surface's props are a JSON object, given as
- * text or as any value whose serializer encodes it to an object. After its
- * document closes, every call throws `instance-closed`.
+ * text or as any value whose serializer encodes it to an object. Operations that
+ * need the document fail with `instance-closed` after it closes. [observeEvents] completes.
  */
 public class ShellCapability internal constructor(
     private val handle: ShellHandle,

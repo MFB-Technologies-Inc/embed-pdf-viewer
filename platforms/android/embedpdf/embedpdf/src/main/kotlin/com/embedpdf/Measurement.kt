@@ -192,8 +192,8 @@ public typealias MeasurementEventCalibrationDismissed = uniffi.epdf_plugin_measu
  * A document's page scales, calibration and measurement readouts. Get one
  * with [PdfViewer.measurement]; the viewer needs
  * `ViewerConfig(interaction = true, annotation = "", measurement = MeasurementConfig())`.
- * It keeps the viewer alive. After its document closes, every call throws
- * `instance-closed`.
+ * It keeps the viewer alive. Operations that need the document fail with
+ * `instance-closed` after it closes. [observeEvents] completes.
  *
  * A scale change, calibration or created measurement that started lands even
  * when the caller is cancelled, and the caller then sees its cancellation
@@ -229,7 +229,10 @@ public class MeasurementCapability internal constructor(
      */
     public suspend fun canMeasure(page: PageRef): Boolean = viewer.call { handle.canMeasure(page) }
 
-    /** `ready` is false until [ensureLoaded] has read the page's viewports. */
+    /**
+     * The page's resolved scale. `ready` is true for a page in the document
+     * because its layout already carries its viewports.
+     */
     public suspend fun pageScale(page: PageRef): MeasurementPageScale = viewer.call { handle.pageScale(page) }
 
     /**
@@ -342,9 +345,11 @@ public class MeasurementCapability internal constructor(
      *
      * @throws PdfException with [PdfException.Code.PERMISSION_DENIED] without
      *   `doc.annotate.modify`, [PdfException.Code.NOT_FOUND] for a page that isn't in the document,
-     *   [PdfException.Code.INSTANCE_CLOSED] after the document closes, and, when one page is
-     *   targeted, [PdfException.Code.INVALID_INPUT] for a measure the engine can't write, or the
-     *   write's own error. With several pages, a page that fails gets a report saying so instead.
+     *   [PdfException.Code.INSTANCE_CLOSED] after the document closes. For an explicit
+     *   target that resolves to one page, [PdfException.Code.INVALID_INPUT] means the engine can't write the
+     *   measure. The call can also throw the write's own error. [MeasurementPageTargetAll],
+     *   including on a one-page document, and targets spanning several pages report page failures
+     *   as [ScaleChangeReportScaleFailed].
      */
     public suspend fun setScale(
         pages: MeasurementPageTarget,
@@ -366,8 +371,9 @@ public class MeasurementCapability internal constructor(
      * @throws PdfException with [PdfException.Code.INVALID_INPUT] for points that coincide or a
      *   length that isn't positive, [PdfException.Code.NOT_FOUND] for a page that isn't in the
      *   document, [PdfException.Code.PERMISSION_DENIED] without `doc.annotate.modify`,
-     *   [PdfException.Code.INSTANCE_CLOSED] after the document closes, or the write's own error when
-     *   one page was targeted and its write failed.
+     *   [PdfException.Code.INSTANCE_CLOSED] after the document closes, or the write's own error
+     *   for a single-page target. [MeasurementPageTargetAll] and targets spanning several pages
+     *   report page failures as [ScaleChangeReportScaleFailed].
      */
     public suspend fun calibrate(
         input: MeasurementCalibrateInput,
@@ -487,7 +493,12 @@ public class MeasurementCapability internal constructor(
     /**
      * Creates a measurement annotation through the annotation plugin, and
      * returns the new annotation's `AnnotationRef` record as the engine's
-     * JSON. Throws `not-ready` until [ensureLoaded] has read the page's scale.
+     * JSON. The page's layout supplies its scale.
+     *
+     * @throws PdfException with [PdfException.Code.PERMISSION_DENIED] without `annotations:create`,
+     *   [PdfException.Code.NOT_FOUND] for a page outside the document,
+     *   [PdfException.Code.INSTANCE_CLOSED] after the document closes or the viewer is destroyed,
+     *   or the annotation plugin's error if creation fails.
      */
     public suspend fun createMeasurement(input: CreateMeasurementInput): String =
         viewer.callCancellable { token -> handle.createMeasurement(input, token) }
@@ -501,7 +512,13 @@ public class MeasurementCapability internal constructor(
      */
     public suspend fun canCalibrate(): Boolean = viewer.call { handle.canCalibrate() }
 
-    /** Reads [page]'s viewports. Cancelling the calling coroutine cancels the read. */
+    /**
+     * Checks that [page] belongs to the document. The page's layout already
+     * supplies its viewports, so this returns without loading anything.
+     *
+     * @throws PdfException with [PdfException.Code.NOT_FOUND] for an unknown page or
+     *   [PdfException.Code.INSTANCE_CLOSED] after the document closes or the viewer is destroyed.
+     */
     public suspend fun ensureLoaded(page: PageRef) {
         viewer.callCancellable { token -> handle.ensureLoaded(page, token) }
     }

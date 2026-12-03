@@ -498,8 +498,8 @@ public typealias FormSubmissionValueNameOnly = uniffi.epdf_plugin_actions.FormSu
 public typealias DocumentVerb = uniffi.epdf_plugin_actions.DocumentVerb
 
 /**
- * A tree in the engine's shape: `{root, incomplete, warningFlags, warnings}`.
- * Throws `invalid-input` for JSON that isn't one.
+ * Wraps a tree in the engine's JSON shape (`{root, incomplete, warningFlags, warnings}`).
+ * Throws `invalid-input` for malformed JSON. Decoding checks JSON syntax only.
  */
 public fun uniffi.epdf_plugin_actions.PdfActionTree.Companion.decode(json: String): PdfActionTree =
     try {
@@ -556,9 +556,9 @@ private class CoroutineDocumentVerb(
 /**
  * A document's PDF actions: policy, the dispatcher and its ports. Get one
  * with [PdfViewer.actions]; the viewer needs `ViewerConfig(actions =
- * ActionsConfig())`. It keeps the viewer alive. After its document closes,
- * every call throws `instance-closed`. No call is cancellable: a dispatch is
- * a transaction on the document's queue.
+ * ActionsConfig())`. It keeps the viewer alive. Operations that need the document
+ * fail with `instance-closed` after it closes. [observeEvents] completes. No call is
+ * cancellable: a dispatch is a transaction on the document's queue.
  */
 public class ActionsCapability internal constructor(
     private val handle: ActionsHandle,
@@ -597,7 +597,10 @@ public class ActionsCapability internal constructor(
         viewer.call { handle.updatePolicy(patch) }
     }
 
-    /** Whether the document's scripts run: JavaScript enabled with an engine that loaded. */
+    /**
+     * Whether the document opened with a script host. Running a script also
+     * requires a script engine.
+     */
     public suspend fun isScriptingEnabled(): Boolean = viewer.call { handle.isScriptingEnabled() }
 
     /**

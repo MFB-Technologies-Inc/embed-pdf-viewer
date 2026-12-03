@@ -179,9 +179,10 @@ public typealias StandardCommandCompletion = uniffi.epdf_viewer_host.StandardCom
  * A [CommandRunner] from lambdas: `CommandHandler { context -> save() }`.
  *
  * [enabled], [active], [visible], [iconAccent] and [locked] run on the
- * viewer's kernel thread on every resolve: answer from state you already
- * hold, never touch a `View`, and never wait on the main thread or on a
- * viewer call there. A hook that throws answers as the engine treats a
+ * viewer's kernel thread when resolving a command. The engine caches their
+ * answers per command and document until the store changes. Answer from state
+ * you already hold, never touch a `View`, and never wait on the main thread or
+ * on a viewer call there. A hook that throws answers as the engine treats a
  * failed hook: not enabled, not active, not visible, no accent, unlocked.
  *
  * [run] runs in a new coroutine on [Dispatchers.Default], not on the main
@@ -309,7 +310,7 @@ public fun StandardCommandCompletion.fail(error: Throwable) {
 /**
  * The workspace command registry. Get it with [PdfViewer.commands]; the
  * viewer needs `ViewerConfig(commands = true)`. It keeps the viewer alive.
- * After the viewer is destroyed, every call throws `instance-closed`.
+ * After the viewer is destroyed, operations fail with `instance-closed` and [observeEvents] completes.
  */
 public class CommandsCapability internal constructor(
     private val handle: CommandsHandle,

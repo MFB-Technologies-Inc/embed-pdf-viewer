@@ -43,8 +43,8 @@ public typealias HistoryEventSettingsChanged = uniffi.epdf_plugin_history.Histor
 /**
  * A document's history. [undo] and [redo] return when submitted; events
  * report confirmation or refusal. Get one with [PdfViewer.history]; the viewer
- * needs `ViewerConfig(history = true)`. After its document closes, every call
- * throws `instance-closed`.
+ * needs `ViewerConfig(history = true)`. Operations that need the document fail
+ * with `instance-closed` after it closes. [observeEvents] completes.
  * @sample com.embedpdf.samples.undoTheLastChange
  */
 public class HistoryCapability internal constructor(

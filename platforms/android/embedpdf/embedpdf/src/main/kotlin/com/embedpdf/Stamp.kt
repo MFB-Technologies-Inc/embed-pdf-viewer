@@ -154,7 +154,7 @@ public class StampPreview internal constructor(preview: StampAssetPreview) {
  * needs `ViewerConfig(stamp = StampConfig())`, plus
  * `interaction = true, annotation = ""` to place. One capability for the
  * whole viewer, and it keeps the viewer alive. After the viewer is destroyed,
- * every call throws `instance-closed`.
+ * operations fail with `instance-closed` and [observeEvents] completes.
  *
  * Libraries open on their own engine thread. On that engine an asset can come
  * from PDF bytes (a library, or [uniffi.epdf_plugin_stamp.StampAddAssetInput.source]), from ink and

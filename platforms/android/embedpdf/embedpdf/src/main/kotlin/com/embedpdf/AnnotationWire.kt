@@ -36,7 +36,7 @@ public sealed interface Nullable<out T> {
     /**
      * Set: writes [value].
      *
-     * @property value the value written.
+     * @property value the replacement for the draft or patch field.
      */
     public data class Value<out T>(val value: T) : Nullable<T>
 
@@ -124,7 +124,7 @@ public sealed interface AnnotationLinkTarget {
      */
     public data class Named(val verb: AnnotationLinkVerb) : AnnotationLinkTarget
 
-    /** The companion object. It has no public members. */
+    /** Decodes link targets received from the engine. */
     public companion object {
         /**
          * The target in a `LinkTarget` record the engine returned. Throws

@@ -12,9 +12,9 @@ import java.util.concurrent.atomic.AtomicReference
  * read through a [ContentResolver]: what a document picker or a share intent
  * hands an app. Every other scheme goes to [fallback].
  *
- * A source the resolver can't open fails `not-found`. Reading runs on a
- * background thread; cancelling closes the stream, and the open fails
- * `operation-cancelled`.
+ * A missing source or a null stream fails with `not-found`. A provider's
+ * `SecurityException` fails with `operation-failed`. Reading runs on a background
+ * thread. Cancelling closes the stream, and the open fails with `operation-cancelled`.
  * @sample com.embedpdf.samples.openContentUri
  */
 public class ContentResolverDocumentFetcher(

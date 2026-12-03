@@ -242,8 +242,8 @@ public typealias LinkLoadedEvent = uniffi.epdf_plugin_link.LinkLoadedEvent
  * A document's links: where they are, what they target, and activating them.
  * Get one with [PdfViewer.link]; the viewer needs
  * `ViewerConfig(interaction = true, link = true)`. Taps reach links once
- * [registerTapHandler] has run. It keeps the viewer alive. After its document
- * closes, every call throws `instance-closed`.
+ * [registerTapHandler] has run. It keeps the viewer alive. Operations that need the
+ * document fail with `instance-closed` after it closes. [observeEvents] completes.
  *
  * The plugin never opens a URL. A [LinkActivationUri], returned or on
  * [observeEvents], is the app's to open.
