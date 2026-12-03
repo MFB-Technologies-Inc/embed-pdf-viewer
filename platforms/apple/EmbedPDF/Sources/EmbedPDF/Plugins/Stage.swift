@@ -158,8 +158,8 @@ public typealias StageRevealOptions = EmbedPDFBindings.StageRevealOptions
 /// the view's `scale` there, the page's display `rotation` in degrees, and the
 /// zoom level.
 public typealias StagePageHit = EmbedPDFBindings.StagePageHit
-/// The zoom intent's mode: a fit `.mode`, or `.custom` for a fixed level or a
-/// page fraction, as after a pinch.
+/// The zoom intent's mode: a fit `.mode`, or `.custom` for a fixed level,
+/// page width or page height, as after a pinch.
 public typealias StageZoomMode = EmbedPDFBindings.StageZoomMode
 /// What `StageCapability.zoomTo(_:around:)` zooms to: a `.level` (1 is 100%) or
 /// a ``ZoomSpec``.
@@ -577,11 +577,13 @@ public struct StageCapability: Sendable {
   public func doubleTapZoom(_ point: Point) async throws(PDFError) { try await bridged { try await handle.doubleTapZoom(point: point) } }
   /// Zooms in to the next round level, around the `zoomAlign` point.
   ///
-  /// - Throws: ``PDFError/Code/instanceClosed`` when the document is closed.
+  /// - Throws: A ``PDFError`` in paged flow when the document has no page, or
+  ///   ``PDFError/Code/instanceClosed`` when the document is closed.
   public func zoomIn() async throws(PDFError) { try await bridged { try await handle.zoomIn() } }
   /// Zooms out to the next round level, around the `zoomAlign` point.
   ///
-  /// - Throws: ``PDFError/Code/instanceClosed`` when the document is closed.
+  /// - Throws: A ``PDFError`` in paged flow when the document has no page, or
+  ///   ``PDFError/Code/instanceClosed`` when the document is closed.
   public func zoomOut() async throws(PDFError) { try await bridged { try await handle.zoomOut() } }
   /// Zooms to a level or a zoom spec.
   ///
@@ -638,7 +640,8 @@ public struct StageCapability: Sendable {
 
   /// Reports the viewport's size, in viewport points.
   ///
-  /// The first size with both sides positive places the document. After
+  /// The first size with both sides positive places the document, once it
+  /// has pages. After
   /// that, a size with no area, or the same size, keeps the view, and a real
   /// resize keeps the anchored spot and applies fit modes again.
   ///
