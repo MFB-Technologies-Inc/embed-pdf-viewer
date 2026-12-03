@@ -308,13 +308,13 @@ public typealias StageRevealOptions = uniffi.epdf_plugin_stage.StageRevealOption
 public typealias StagePageHit = uniffi.epdf_plugin_stage.StagePageHit
 /**
  * The zoom intent's mode: a fit [StageZoomModeMode], or
- * [StageZoomModeCustom] for a fixed level or a page fraction, as after a
- * pinch.
+ * [StageZoomModeCustom] for a fixed level, page width or page height, as
+ * after a pinch.
  */
 public typealias StageZoomMode = uniffi.epdf_plugin_stage.StageZoomMode
 /** A fit `mode`, a [ZoomMode]. */
 public typealias StageZoomModeMode = uniffi.epdf_plugin_stage.StageZoomMode.Mode
-/** A fixed level or a page fraction, as after a pinch. */
+/** A fixed level, page width or page height, as after a pinch. */
 public typealias StageZoomModeCustom = uniffi.epdf_plugin_stage.StageZoomMode.Custom
 /**
  * What [StageCapability.zoomTo] zooms to: a [StageZoomTargetLevel] or a
@@ -922,8 +922,9 @@ public class StageCapability internal constructor(
     /**
      * Zooms in to the next round level, around the `zoomAlign` point.
      *
-     * @throws PdfException with [PdfException.Code.INSTANCE_CLOSED] after the
-     *   document closes or the viewer is destroyed.
+     * @throws PdfException in paged flow when the document has no page, or
+     *   with [PdfException.Code.INSTANCE_CLOSED] after the document closes or
+     *   the viewer is destroyed.
      */
     public suspend fun zoomIn() {
         viewer.call { handle.zoomIn() }
@@ -932,8 +933,9 @@ public class StageCapability internal constructor(
     /**
      * Zooms out to the next round level, around the `zoomAlign` point.
      *
-     * @throws PdfException with [PdfException.Code.INSTANCE_CLOSED] after the
-     *   document closes or the viewer is destroyed.
+     * @throws PdfException in paged flow when the document has no page, or
+     *   with [PdfException.Code.INSTANCE_CLOSED] after the document closes or
+     *   the viewer is destroyed.
      */
     public suspend fun zoomOut() {
         viewer.call { handle.zoomOut() }
@@ -1037,7 +1039,8 @@ public class StageCapability internal constructor(
     /**
      * Reports the viewport's size, in viewport points.
      *
-     * The first size with both sides positive places the document. After
+     * The first size with both sides positive places the document, once it
+     * has pages. After
      * that, a size with no area, or the same size, keeps the view, and a real
      * resize keeps the anchored spot and applies fit modes again.
      *

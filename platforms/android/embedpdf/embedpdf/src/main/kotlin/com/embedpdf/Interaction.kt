@@ -70,7 +70,8 @@ public typealias ToolPermission = uniffi.epdf_plugin_interaction.ToolPermission
 /**
  * One pointer event as a native source reports it to the hub.
  *
- * `viewport` is in the source view's own units, from its top-left corner.
+ * `viewport` is in viewport points (dp), measured from the source view's
+ * top-left corner: the space [StageCapability.pageAt] takes.
  * `page` is the page under the pointer with its page-space point, `null`
  * over a gap. `clickCount` is 1, 2 or 3 for a down, `null` reads as 1.
  * `pointerType` `null` reads as `MOUSE`. `gesture` marks a
