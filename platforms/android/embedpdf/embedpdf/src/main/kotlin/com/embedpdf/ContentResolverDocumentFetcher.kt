@@ -21,6 +21,20 @@ public class ContentResolverDocumentFetcher(
     private val resolver: ContentResolver,
     private val fallback: DocumentFetcher = HttpDocumentFetcher(),
 ) : DocumentFetcher {
+    /**
+     * Reads [url] through the resolver on a background thread and answers
+     * [completion] once, with status 200 and the whole stream. A scheme the
+     * resolver doesn't handle goes to `fallback` unchanged.
+     *
+     * The viewer calls this; you don't. A source the resolver can't open
+     * fails with `not-found`, a cancelled read with `operation-cancelled`, and
+     * any other error as [HostFailure] maps it.
+     *
+     * @param url the document's address, as the caller passed it to
+     *   [PdfViewer.open].
+     * @return a handle that closes the stream. The viewer cancels it when the
+     *   loading tab closes.
+     */
     override fun fetch(url: String, completion: DocumentFetchCompletion): DocumentFetchCancellation {
         val uri = Uri.parse(url)
         if (uri.scheme !in schemes) return fallback.fetch(url, completion)

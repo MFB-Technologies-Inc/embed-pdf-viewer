@@ -32,6 +32,23 @@ import java.util.concurrent.atomic.AtomicReference
 public class HttpDocumentFetcher(
     private val configure: (URLConnection) -> Unit = {},
 ) : DocumentFetcher {
+    /**
+     * Starts a request for [url] on a background thread and answers
+     * [completion] once.
+     *
+     * The viewer calls this; you don't. Every HTTP status goes back with its
+     * body, and the viewer decides what the status means. A connection that
+     * isn't HTTP, such as a `file:` URL, counts as 200. A URL that doesn't
+     * parse fails at once with `invalid-input`, a cancelled request with
+     * `operation-cancelled`, a response without a valid HTTP status with
+     * `operation-failed`, and any other transport error with its message.
+     *
+     * @param url the document's address, as the caller passed it to
+     *   [PdfViewer.open].
+     * @param completion where the answer goes, from the request's thread.
+     * @return a handle that disconnects the request. The viewer cancels it
+     *   when the loading tab closes.
+     */
     override fun fetch(url: String, completion: DocumentFetchCompletion): DocumentFetchCancellation {
         val target = try {
             URI(url).toURL()
