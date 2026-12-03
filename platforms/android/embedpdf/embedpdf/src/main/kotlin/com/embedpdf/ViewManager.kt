@@ -4,14 +4,39 @@ import kotlinx.coroutines.flow.Flow
 import uniffi.epdf_plugin_view_manager.ViewManagerEventListener
 import uniffi.epdf_plugin_view_manager.ViewManagerHandle
 
+/**
+ * One pane: its `id`, its tabs' `documentIds` in tab order, and the
+ * `activeDocumentId` it shows, `null` when it shows none.
+ */
 public typealias PaneInfo = uniffi.epdf_plugin_view_manager.PaneInfo
+/** A pane that was created or removed, by `paneId`. */
 public typealias PaneEvent = uniffi.epdf_plugin_view_manager.PaneEvent
+/**
+ * The focused pane changed. `paneId` is the new one, or `null` when no pane
+ * has the focus.
+ */
 public typealias PaneFocusChangedEvent = uniffi.epdf_plugin_view_manager.PaneFocusChangedEvent
+/**
+ * A document, `documentId`, changed panes.
+ *
+ * `fromPaneId` is `null` for a document that just opened and wasn't in a
+ * pane, and `toPaneId` is `null` for one that left every pane, as a closed
+ * document does.
+ */
 public typealias DocumentMovedEvent = uniffi.epdf_plugin_view_manager.DocumentMovedEvent
+/**
+ * What [ViewManagerCapability.observeEvents] delivers: one of the
+ * `ViewManagerEvent*` variants below, each carrying its event record as
+ * `event`.
+ */
 public typealias ViewManagerEvent = uniffi.epdf_plugin_view_manager.ViewManagerEvent
+/** A pane was created. Its `event` is a [PaneEvent]. */
 public typealias ViewManagerEventPaneCreated = uniffi.epdf_plugin_view_manager.ViewManagerEvent.PaneCreated
+/** A pane was removed. Its `event` is a [PaneEvent]. */
 public typealias ViewManagerEventPaneRemoved = uniffi.epdf_plugin_view_manager.ViewManagerEvent.PaneRemoved
+/** The focus moved to another pane, or away from every pane. Its `event` is a [PaneFocusChangedEvent]. */
 public typealias ViewManagerEventFocusChanged = uniffi.epdf_plugin_view_manager.ViewManagerEvent.FocusChanged
+/** A document moved into, out of or between panes. Its `event` is a [DocumentMovedEvent]. */
 public typealias ViewManagerEventDocumentMoved = uniffi.epdf_plugin_view_manager.ViewManagerEvent.DocumentMoved
 
 /**
@@ -34,10 +59,31 @@ public class ViewManagerCapability internal constructor(
     /** In display order. */
     public suspend fun panes(): List<PaneInfo> = viewer.call { handle.panes() }
 
+    /**
+     * The pane with this id, or `null` when there is none.
+     *
+     * @throws PdfException with [PdfException.Code.INSTANCE_CLOSED] after the
+     *   viewer is destroyed.
+     */
     public suspend fun pane(id: String): PaneInfo? = viewer.call { handle.pane(id) }
 
+    /**
+     * The pane ids, in display order.
+     *
+     * @throws PdfException with [PdfException.Code.INSTANCE_CLOSED] after the
+     *   viewer is destroyed.
+     */
     public suspend fun paneOrder(): List<String> = viewer.call { handle.paneOrder() }
 
+    /**
+     * The focused pane's id, or `null` when no pane has the focus.
+     *
+     * A document that opens lands in the focused pane. The first document
+     * opened creates a default pane.
+     *
+     * @throws PdfException with [PdfException.Code.INSTANCE_CLOSED] after the
+     *   viewer is destroyed.
+     */
     public suspend fun focusedPaneId(): String? = viewer.call { handle.focusedPaneId() }
 
     /** The id of the pane that holds [document], if any. */
@@ -58,6 +104,15 @@ public class ViewManagerCapability internal constructor(
         viewer.call { handle.movePane(id, index) }
     }
 
+    /**
+     * Gives a pane the focus, or takes it from every pane when [id] is
+     * `null`.
+     *
+     * The id isn't checked: an id no pane has becomes the focus as given.
+     *
+     * @throws PdfException with [PdfException.Code.INSTANCE_CLOSED] after the
+     *   viewer is destroyed.
+     */
     public suspend fun setFocusedPane(id: String?) {
         viewer.call { handle.setFocusedPane(id) }
     }
@@ -69,6 +124,15 @@ public class ViewManagerCapability internal constructor(
     public suspend fun splitPane(document: DocumentInfo, paneId: String? = null): String =
         viewer.call { handle.splitPane(document.id, paneId) }
 
+    /**
+     * Shows one of pane [paneId]'s tabs, or none when [document] is `null`.
+     *
+     * A document the pane doesn't hold, or a pane that doesn't exist, is
+     * ignored.
+     *
+     * @throws PdfException with [PdfException.Code.INSTANCE_CLOSED] after the
+     *   viewer is destroyed.
+     */
     public suspend fun setActiveDocument(document: DocumentInfo?, paneId: String) {
         viewer.call { handle.setActiveDocument(paneId, document?.id) }
     }
@@ -82,6 +146,16 @@ public class ViewManagerCapability internal constructor(
         viewer.call { handle.addDocument(paneId, document.id, wire) }
     }
 
+    /**
+     * Takes a tab out of pane [paneId] without closing the document.
+     *
+     * When it was the pane's active tab, the tab that took its place becomes
+     * active, or the one before it when it was last. A document the pane
+     * doesn't hold is ignored.
+     *
+     * @throws PdfException with [PdfException.Code.INSTANCE_CLOSED] after the
+     *   viewer is destroyed.
+     */
     public suspend fun removeDocument(document: DocumentInfo, paneId: String) {
         viewer.call { handle.removeDocument(paneId, document.id) }
     }
