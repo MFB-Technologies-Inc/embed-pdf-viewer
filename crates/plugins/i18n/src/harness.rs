@@ -20,6 +20,7 @@ use std::cell::RefCell;
 use std::rc::{Rc, Weak};
 
 use epdf_kernel::rt::Promise;
+use epdf_kernel::settings::Settings;
 use epdf_kernel::{AnyPlugin, AnyToken, Error, is_undefined, undefined};
 use plugin_conformance::{Answer, FunctionTable, Harness, HarnessPlugin, Outcome, scrub};
 use serde::de::DeserializeOwned;
@@ -29,12 +30,17 @@ use crate::contract::{LocaleLoader, OperationOptions, Param, Params, TranslateOp
 use crate::js::{Inherited, JsRecord};
 use crate::model::{self, I18nState};
 use crate::{
-    I18N, I18nCapability, I18nConfig, I18nSettings, Locale, TranslationDictionary,
-    TranslationSources, Translator, i18n_plugin_warning_to, initial_i18n_state, interpolate,
+    I18N, I18nCapability, I18nConfig, I18nSettings, LoaderTable, Locale, TranslationDictionary,
+    TranslationSources, Translator, i18n_plugin_with_table, initial_i18n_state, interpolate,
     negotiate_locale, translate,
 };
 
-pub struct I18n;
+#[derive(Default)]
+pub struct I18n {
+    // The plugin owns the table. Its loaders can hold callbacks into this
+    // harness, so keeping a strong reference here would keep it alive.
+    table: RefCell<Weak<LoaderTable>>,
+}
 
 /// The TypeScript object literal's member order: the settings calls spread
 /// first, then the plugin's own.
@@ -268,10 +274,38 @@ impl HarnessPlugin for I18n {
 
     fn build(&self, _factory: &str, raw: &Value, h: &Harness) -> Result<AnyPlugin, Error> {
         let warn = h.clone();
-        Ok(i18n_plugin_warning_to(
+        let (plugin, table) = i18n_plugin_with_table(
             config(raw, h)?,
             Rc::new(move |message: &str| warn.log("console.warn", vec![json!(message)])),
-        ))
+        );
+        *self.table.borrow_mut() = Rc::downgrade(&table);
+        Ok(plugin)
+    }
+
+    fn settings_view(&self, token: &str, settings: &Settings, h: &Harness) -> Option<Value> {
+        if token != "i18n" {
+            return None;
+        }
+        let table = self.table.borrow().upgrade()?;
+        let view = table.decode(&settings.get(), None, &|_| {});
+        Some(settings_json(&view, h))
+    }
+
+    fn update_settings_view(
+        &self,
+        token: &str,
+        settings: &Settings,
+        changes: &Value,
+        h: &Harness,
+    ) -> Option<Result<(), Error>> {
+        if token != "i18n" {
+            return None;
+        }
+        let table = self.table.borrow().upgrade()?;
+        Some(config(changes, h).map(|config| {
+            settings.update_settings(&table.encode(&config));
+            table.release_unnamed(settings);
+        }))
     }
 
     fn tokens(&self) -> Vec<AnyToken> {

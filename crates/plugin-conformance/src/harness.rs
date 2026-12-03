@@ -7,6 +7,7 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use epdf_kernel::rt::Promise;
+use epdf_kernel::settings::Settings;
 use epdf_kernel::{AnyPlugin, AnyToken, Error, undefined};
 use serde_json::{Value, json};
 
@@ -132,6 +133,22 @@ pub trait HarnessPlugin {
         _member: &'static str,
         _h: &Harness,
     ) -> Option<Value> {
+        None
+    }
+
+    /// Print settings for a registration whose store holds plugin-owned handles.
+    fn settings_view(&self, _token: &str, _settings: &Settings, _h: &Harness) -> Option<Value> {
+        None
+    }
+
+    /// Write settings for a registration whose store holds plugin-owned handles.
+    fn update_settings_view(
+        &self,
+        _token: &str,
+        _settings: &Settings,
+        _changes: &Value,
+        _h: &Harness,
+    ) -> Option<Result<(), Error>> {
         None
     }
 }
@@ -565,6 +582,24 @@ impl Harness {
             fake.defer(label, Box::new(move |result| resolver.settle(result.map(|_| ()))));
         }
         promise
+    }
+
+    /// The first adapter's view of the settings for this token.
+    pub fn settings_view(&self, token: &str, settings: &Settings) -> Option<Value> {
+        self.0.adapters.iter().find_map(|adapter| adapter.settings_view(token, settings, self))
+    }
+
+    /// Write through the first adapter that handles the settings for this token.
+    pub fn update_settings_view(
+        &self,
+        token: &str,
+        settings: &Settings,
+        changes: &Value,
+    ) -> Option<Result<(), Error>> {
+        self.0
+            .adapters
+            .iter()
+            .find_map(|adapter| adapter.update_settings_view(token, settings, changes, self))
     }
 
     /// Print a capability object: its members as refs that call back into

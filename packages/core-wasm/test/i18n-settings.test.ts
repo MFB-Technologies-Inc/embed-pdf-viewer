@@ -72,3 +72,36 @@ test('the default settings have no loaders', async () => {
     loaders: {},
   });
 });
+
+test('settingsOf(I18nToken) reads, writes and hears loaders as functions, before and after start', async () => {
+  const nl = vi.fn(async () => ({ code: 'nl', name: 'Nederlands', translations: { hi: 'hoi' } }));
+  const other = vi.fn(async () => ({
+    code: 'nl',
+    name: 'Nederlands',
+    translations: { hi: 'dag' },
+  }));
+  const de = vi.fn(async () => ({ code: 'de', name: 'Deutsch', translations: { hi: 'hallo' } }));
+  const k = build([i18nPlugin({ loaders: { nl } })]);
+  const settings = k.settingsOf(I18nToken);
+  const early = settings.getSettings();
+  expect(typeof early.loaders.nl).toBe('function');
+  expect(settings.getSettings()).toBe(early);
+  await early.loaders.nl();
+  expect(nl).toHaveBeenCalledTimes(1);
+  settings.updateSettings({ loaders: { nl, de } });
+  await k.start();
+
+  await k.capability(I18nToken).getSettings().loaders.de();
+  expect(de).toHaveBeenCalledTimes(1);
+
+  const heard: { settings: { loaders: Record<string, unknown> } }[] = [];
+  const off = settings.onSettingsChanged((event) => {
+    heard.push(event);
+  });
+  settings.updateSettings({ loaders: { nl: other } });
+  expect(typeof heard[0].settings.loaders.nl).toBe('function');
+  expect(typeof settings.getSettings().loaders.nl).toBe('function');
+  await k.capability(I18nToken).getSettings().loaders.nl();
+  expect(other).toHaveBeenCalledTimes(1);
+  off();
+});

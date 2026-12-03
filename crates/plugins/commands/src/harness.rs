@@ -522,7 +522,9 @@ impl HarnessPlugin for Commands {
     fn build(&self, factory: &str, config: &Value, h: &Harness) -> Result<AnyPlugin, Error> {
         match factory {
             "commands-current-shell" => epdf_plugin_shell::harness::Shell.build("shell", config, h),
-            "commands-current-i18n" => epdf_plugin_i18n::harness::I18n.build("i18n", config, h),
+            "commands-current-i18n" => {
+                epdf_plugin_i18n::harness::I18n::default().build("i18n", config, h)
+            }
             _ => {
                 reset_case();
                 Ok(plugin_parts(decode_config(config, Some(h))?).0)

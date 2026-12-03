@@ -12,6 +12,6 @@ fn the_pure_functions_match_the_typescript() {
 
 #[test]
 fn the_plugin_matches_the_typescript() {
-    let registry = Registry::new().with(Commands).with(I18n).with(Shell);
+    let registry = Registry::new().with(Commands).with(I18n::default()).with(Shell);
     assert_suite("plugins/commands/plugin.json", &registry, &functions());
 }

@@ -110,7 +110,7 @@ fn the_command_lists_match_the_typescript() {
     let registry = Registry::new()
         .with(CommandLists(Rc::new(list)))
         .with(History)
-        .with(I18n)
+        .with(I18n::default())
         .with(Interaction)
         .with(Selection)
         .with(SnapshotRender)

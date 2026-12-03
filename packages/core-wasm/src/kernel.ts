@@ -26,6 +26,7 @@ import type {
   KernelStatus,
   PluginScope,
   SettingsApi,
+  SettingsChangedEvent,
   Unsubscribe,
 } from '@embedpdf/core';
 import { createEngineBridge, type EngineBridge } from './engine-bridge';
@@ -275,7 +276,7 @@ export function createKernel(opts: {
         revision = now;
         if (next !== text) {
           text = next;
-          value = JSON.parse(next);
+          value = wire.decode(JSON.parse(next));
         }
         return value;
       },
@@ -284,7 +285,9 @@ export function createKernel(opts: {
       resetSettings: () => rusty(() => wire.rust.reset_settings(token)),
       onSettingsChanged: (listener, options) => {
         const id = rusty(() =>
-          wire.rust.on_settings_changed(token, (json) => listener(JSON.parse(json))),
+          wire.rust.on_settings_changed(token, (json) =>
+            listener(wire.decode(JSON.parse(json)) as SettingsChangedEvent<unknown>),
+          ),
         );
         const off = () => wire.rust.unsubscribe(id);
         options?.signal?.addEventListener('abort', off, { once: true });

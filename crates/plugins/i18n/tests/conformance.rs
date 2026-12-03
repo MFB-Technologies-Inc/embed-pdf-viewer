@@ -15,5 +15,5 @@ fn plural_categories_match_intl_plural_rules() {
 
 #[test]
 fn the_plugin_matches_the_typescript() {
-    assert_suite("plugins/i18n/plugin.json", &Registry::new().with(I18n), &functions());
+    assert_suite("plugins/i18n/plugin.json", &Registry::new().with(I18n::default()), &functions());
 }
