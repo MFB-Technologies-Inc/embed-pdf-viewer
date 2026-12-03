@@ -1,6 +1,8 @@
 //! The conformance adapter: how `crates/plugin-conformance` builds this
 //! plugin from a vector and calls its capability by name, and the function
-//! table the function suites call.
+//! table the function suites call. Settings print each loader as a
+//! function ref. No vector calls `getSettings` or `onSettingsChanged`,
+//! so the replay never prints those refs.
 //!
 //! A vector's config is JSON, so two members arrive as data: each loader is
 //! a `$fn` spec ([`Harness::callback`]), and the plugin's `console.warn` is
@@ -14,7 +16,8 @@
 //! when objects were read sorted.
 
 use std::any::Any;
-use std::rc::Rc;
+use std::cell::RefCell;
+use std::rc::{Rc, Weak};
 
 use epdf_kernel::rt::Promise;
 use epdf_kernel::{AnyPlugin, AnyToken, Error, is_undefined, undefined};
@@ -26,9 +29,9 @@ use crate::contract::{LocaleLoader, OperationOptions, Param, Params, TranslateOp
 use crate::js::{Inherited, JsRecord};
 use crate::model::{self, I18nState};
 use crate::{
-    I18N, I18nCapability, I18nConfig, Locale, TranslationDictionary, TranslationSources,
-    Translator, i18n_plugin_warning_to, initial_i18n_state, interpolate, negotiate_locale,
-    translate,
+    I18N, I18nCapability, I18nConfig, I18nSettings, Locale, TranslationDictionary,
+    TranslationSources, Translator, i18n_plugin_warning_to, initial_i18n_state, interpolate,
+    negotiate_locale, translate,
 };
 
 pub struct I18n;
@@ -73,7 +76,15 @@ fn listen<E: serde::Serialize>(
     })))
 }
 
+struct LoaderRef {
+    loader: Weak<dyn Fn() -> Result<Promise<Locale>, Error>>,
+    function: Weak<dyn Fn(Vec<Value>) -> Outcome>,
+    id: u32,
+}
+
 thread_local! {
+    static LOADER_REFS: RefCell<Vec<LoaderRef>> = const { RefCell::new(Vec::new()) };
+
     /// The function last handed out for a translator, so `getTranslator()`
     /// answers the same function until the translator changes, as the
     /// TypeScript one does: a selector over it compares by identity.
@@ -99,6 +110,54 @@ fn translator_fn(translator: Translator, h: &Harness) -> Value {
         }));
         *cached.borrow_mut() = Some((translator, value.clone()));
         value
+    })
+}
+
+/// Each live loader keeps its ref while the caller can still call it.
+/// Weak entries let a released ref or closed kernel drop its callbacks.
+fn loader_ref(h: &Harness, loader: &LocaleLoader) -> Value {
+    let register = || {
+        let loader = Rc::clone(loader);
+        let function: Rc<dyn Fn(Vec<Value>) -> Outcome> = Rc::new(move |_| match loader() {
+            Ok(promise) => Outcome::Promise(promise.map(|locale| to_json(&locale))),
+            Err(error) => Outcome::Threw(error),
+        });
+        (h.register_fn(Rc::clone(&function)), Rc::downgrade(&function))
+    };
+    if !h.is_live() {
+        return register().0;
+    }
+    LOADER_REFS.with(|entries| {
+        let mut entries = entries.borrow_mut();
+        entries.retain(|entry| entry.function.strong_count() != 0);
+        if let Some(entry) = entries.iter().find(|entry| {
+            entry.loader.upgrade().is_some_and(|held| Rc::ptr_eq(&held, loader))
+                && !h.ref_was_released(entry.id)
+                && h.ref_fn(entry.id as usize)
+                    .is_some_and(|f| entry.function.ptr_eq(&Rc::downgrade(&f)))
+        }) {
+            return json!({ "$ref": entry.id, "reusable": true });
+        }
+        let (reference, function) = register();
+        let Some(id) = reference["$ref"].as_u64().and_then(|id| u32::try_from(id).ok()) else {
+            return reference;
+        };
+        entries.push(LoaderRef { loader: Rc::downgrade(loader), function, id });
+        json!({ "$ref": id, "reusable": true })
+    })
+}
+
+fn settings_json(settings: &I18nSettings, h: &Harness) -> Value {
+    let loaders: serde_json::Map<_, _> = settings
+        .loaders
+        .iter()
+        .map(|(code, loader)| (code.to_string(), loader_ref(h, loader)))
+        .collect();
+    json!({
+        "locale": settings.locale,
+        "fallbackLocale": settings.fallback_locale,
+        "locales": &*settings.locales,
+        "loaders": loaders,
     })
 }
 
@@ -281,12 +340,24 @@ impl HarnessPlugin for I18n {
             "onLocaleChanged" => listen(h, arg(&args, 0), |f| cap.on_locale_changed(f)),
             "onLocaleLoadFailed" => listen(h, arg(&args, 0), |f| cap.on_locale_load_failed(f)),
             "getTranslator" => Outcome::Returned(translator_fn(cap.get_translator(), h)),
-            // Their answers hold functions (the loaders), which no vector
-            // reads.
-            "getSettings" | "onSettingsChanged" => Outcome::Threw(bad(
-                method,
-                "returns functions the replay does not print; no vector calls it",
-            )),
+            "getSettings" => Outcome::Returned(settings_json(&cap.get_settings(), h)),
+            "onSettingsChanged" => {
+                let callback = h.callback(arg(&args, 0).unwrap_or(&Value::Null));
+                let harness = h.clone();
+                let off = cap.on_settings_changed(move |event| {
+                    match callback.call(vec![json!({
+                        "settings": settings_json(&event.settings, &harness),
+                        "changedKeys": event.changed_keys,
+                    })]) {
+                        Answer::Throws(error) => Err(error),
+                        _ => Ok(()),
+                    }
+                });
+                Outcome::Returned(h.register_fn(Rc::new(move |_| {
+                    off.call();
+                    Outcome::undefined()
+                })))
+            }
             other => {
                 Outcome::Threw(Error::new(format!("[scenario] \"{other}\" is not a function")))
             }

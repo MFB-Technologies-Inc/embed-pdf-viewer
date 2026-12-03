@@ -80,8 +80,9 @@ divergence:
 - A settings value that doesn't decode (one no `update_settings` wrote) is reported to the kernel
   and read as empty, where the TypeScript carries on with whatever the member holds.
 
-The harness replays every member a vector calls. `getSettings`, `onSettingsChanged` and
-`getTranslator` answer with functions the replay does not print, so the harness refuses them by
-name; `tests/behavior.rs` covers them through the typed API.
+The harness replays every member a vector calls. `getTranslator` answers a function, and
+`getSettings` and `onSettingsChanged` answer settings whose loaders are functions. Each crosses
+to the browser kernel as a ref it can call. Vectors leave these three members out, so the replay
+never prints their refs. `tests/behavior.rs` covers them through the typed API.
 
 `src/ffi.rs` and `tests/ffi.rs` are migrated by hand, and compiled and tested since Task 13.33.
