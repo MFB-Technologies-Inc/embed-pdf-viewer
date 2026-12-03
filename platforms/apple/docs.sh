@@ -57,11 +57,13 @@ rm -rf "$output/macos" "$output/ios"
 mkdir -p "$output/macos" "$output/ios"
 
 docc_flags=()
+ios_docc_flags=()
 if [[ $strict == 1 ]]; then
   docc_flags+=(--warnings-as-errors)
 fi
 if [[ $coverage == 1 ]]; then
   docc_flags+=(--experimental-documentation-coverage --coverage-summary-level brief)
+  ios_docc_flags+=(--experimental-documentation-coverage --coverage-summary-level brief)
 fi
 
 cd "$PACKAGE_DIR"
@@ -75,6 +77,11 @@ for target in "${TARGETS[@]}"; do
 done
 
 echo "==> EmbedPDFUI and its dependencies (iOS)"
+# The iOS build is never strict. Xcode doesn't run SwiftPM's snippet
+# extraction, so every @Snippet in the articles warns "Snippet named ...
+# couldn't be found" here and the iOS archives carry no snippet code. These
+# archives feed the coverage report only; the published ones, EmbedPDFUI's
+# included, are the macOS archives above, built strict.
 derived="$PACKAGE_DIR/.build/docs-xcode"
 # Start each iOS build clean so the coverage report can't count a symbol graph
 # left by an earlier run (an @Module extension graph that no longer exists,
@@ -87,7 +94,7 @@ xcodebuild docbuild \
   -destination 'generic/platform=iOS' \
   -derivedDataPath "$derived" \
   -quiet \
-  OTHER_DOCC_FLAGS="${docc_flags[*]-}"
+  OTHER_DOCC_FLAGS="${ios_docc_flags[*]-}"
 for target in "${TARGETS[@]}"; do
   cp -R "$derived/Build/Products/Debug-iphoneos/$target.doccarchive" "$output/ios/"
 done
