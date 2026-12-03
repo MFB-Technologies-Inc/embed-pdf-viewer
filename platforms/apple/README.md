@@ -9,6 +9,18 @@ Add `https://github.com/MFB-Technologies-Inc/embed-pdf-swift.git` in Xcode or in
 your `Package.swift`. Choose an exact version from the
 [Swift package tags](https://github.com/MFB-Technologies-Inc/embed-pdf-swift/tags).
 
+For a `Package.swift` dependency, replace `<tag>` with your chosen version.
+
+```swift
+// In the package's dependencies
+.package(url: "https://github.com/MFB-Technologies-Inc/embed-pdf-swift.git", exact: "<tag>")
+// In the target's dependencies
+.product(name: "EmbedPDF", package: "embed-pdf-swift")
+```
+
+If you are moving from the monorepo, replace `package: "embed-pdf-viewer"` with
+`package: "embed-pdf-swift"` in every EmbedPDF product reference.
+
 Depend on `EmbedPDF` for the viewer, `EmbedPDFModels` for observable models,
 and `EmbedPDFUI` for the SwiftUI views.
 

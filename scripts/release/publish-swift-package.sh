@@ -1,9 +1,19 @@
 #!/usr/bin/env bash
 # Run from the monorepo checkout to export its consumer Swift package.
 # Usage: publish-swift-package.sh <version> <read-url> <push-url|--preview>
+# DRY_RUN=true downgrades tag conflicts to warnings in the preview.
 set -euo pipefail
 
 fail() { echo "::error::$*" >&2; exit 1; }
+
+tag_conflict() {
+  local reason=$1
+  if [[ -z "$push_url" && "${DRY_RUN:-false}" == true ]]; then
+    echo "::warning::Swift tag $version already exists with $reason. Skip $version."
+    exit 0
+  fi
+  fail "Swift tag $version already exists with $reason"
+}
 
 version=$1
 read_url=$2
@@ -16,7 +26,7 @@ fi
 source_sha=$(git rev-parse HEAD)
 apple_package=platforms/apple/EmbedPDF
 source_dir="$apple_package/Sources"
-package_paths=(Package.swift LICENSE)
+package_paths=(Package.swift LICENSE NOTICE)
 for target in EmbedPDF EmbedPDFModels EmbedPDFUI; do
   package_paths+=("$source_dir/$target")
 done
@@ -51,17 +61,28 @@ tag_ref="refs/tags/$version"
 main_ref=refs/remotes/distribution/main
 if git show-ref --verify --quiet "$tag_ref"; then
   git diff --cached --quiet "$tag_ref" -- "${package_paths[@]}" ||
-    fail "Swift tag $version already exists with different package content"
+    tag_conflict "different package content"
+  git diff --cached --quiet "$tag_ref" -- RELEASE_NOTES.md ||
+    tag_conflict "different release notes"
   echo "Swift package $version is already published."
   exit 0
 fi
 
+expected_main=
 if git show-ref --verify --quiet "$main_ref"; then
   if git diff --cached --quiet "$main_ref" -- "${package_paths[@]}"; then
     echo "Swift package is unchanged. Skip $version."
     exit 0
   fi
-  git update-ref refs/heads/main "$main_ref"
+
+  # Seed the index from main, then replace only the paths owned by the export.
+  # Reuse the staged blobs so destination attributes cannot transform them.
+  expected_main=$(git rev-parse "$main_ref")
+  git ls-files --stage -z > .git/swift-export
+  git update-ref refs/heads/main "$expected_main"
+  git read-tree "$main_ref"
+  git rm -rq --cached --ignore-unmatch -- "${package_paths[@]}" RELEASE_NOTES.md
+  git update-index -z --index-info < .git/swift-export
 fi
 
 if [[ -z "$push_url" ]]; then
@@ -74,4 +95,6 @@ git -c user.name='github-actions[bot]' \
     -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
     commit -qm "Release $version" -m "Source: $source_sha"
 git tag "$version"
-git push --atomic "$push_url" refs/heads/main "$tag_ref"
+# Reject resets and deletions since the fetch as well as new commits.
+git push --atomic --force-with-lease="refs/heads/main:$expected_main" \
+  "$push_url" refs/heads/main "$tag_ref"

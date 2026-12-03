@@ -71,6 +71,7 @@ name: release-train
 # approve with no environment, and prints each push, tag, release and upload
 # command instead of running it. The pin commit is made and shown but not
 # pushed. The summary previews the Swift package with its proposed engine pin.
+# Swift tag conflicts warn in a dry-run summary and stop a real run before approval.
 # Preflight only warns about missing notes and existing tags on a dry run.
 
 on:
