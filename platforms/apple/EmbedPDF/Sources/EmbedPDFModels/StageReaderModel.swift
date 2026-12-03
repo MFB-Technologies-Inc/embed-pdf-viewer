@@ -479,8 +479,8 @@ public final class StageReaderModel {
 
   /// Ends a pinch that ``magnifyChanged(_:at:)`` drove.
   ///
-  /// ``isZooming`` stays `true` until a refresh finds the stage still, so
-  /// pages keep rendering at banded scales while the zoom settles.
+  /// ``isZooming`` stays `true` until a refresh finds the stage still or
+  /// fails, so pages keep rendering at banded scales while the zoom settles.
   public func magnifyEnded() async {
     zoomPhase = .settling
     zoomEpoch &+= 1

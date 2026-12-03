@@ -131,8 +131,8 @@ public final class PDFReaderModel {
   /// The features the model was made with.
   public let features: Features
   /// Where the reader stands: idle, loading, locked, ready with a
-  /// ``Session``, or failed. A view switches on it. Every call that opens,
-  /// unlocks or closes moves it; nothing else does.
+  /// ``Session``, or failed. A view switches on it. Only opens, unlocks and
+  /// closes change it.
   public private(set) var phase = Phase.idle
   /// Why the last ``unlock(password:)`` left the document locked: a wrong
   /// password is `permission-denied`. `nil` once an unlock succeeds and

@@ -77,8 +77,9 @@ public final class HistoryModel {
     self.translator = translator
   }
 
-  /// Keeps the model current until the calling task is cancelled or the
-  /// viewer is destroyed.
+  /// Keeps the model current until the document closes, the viewer is
+  /// destroyed or the calling task is cancelled. After a close, the final
+  /// refresh fails with `instanceClosed`.
   ///
   /// Run it from a view's `.task` modifier, so SwiftUI cancels it when the view
   /// goes away. It refreshes at once, after every state revision and history
@@ -129,8 +130,8 @@ public final class HistoryModel {
 
   /// Undoes the last step, and returns once the undo is submitted.
   ///
-  /// The document shows it undone at once. With nothing to undo it does
-  /// nothing. A refusal arrives later as a history event and lands in
+  /// The document shows it undone at once. With nothing to undo, the engine
+  /// does nothing. A refusal arrives later as a history event and lands in
   /// ``error``.
   public func undo() async { await submit { try await self.history.undo() } }
   /// Redoes the last step undone, the way ``undo()`` undoes one.

@@ -83,8 +83,9 @@ public final class AttachmentModel {
     self.attachments = attachments
   }
 
-  /// Loads the attachments, then keeps the model current until the calling
-  /// task is cancelled or the viewer is destroyed.
+  /// Loads the attachments, then keeps the model current until the document
+  /// closes, the viewer is destroyed or the calling task is cancelled. After
+  /// a close, the final refresh fails with `instanceClosed`.
   ///
   /// Run it from a view's `.task` modifier, so SwiftUI cancels it when the
   /// view goes away. It first calls `AttachmentCapability.ensureLoaded()`,

@@ -163,8 +163,8 @@ public final class SearchModel {
   /// changed.
   ///
   /// ``hits`` is read again only when the query, the count or the status
-  /// moved, or a search was submitted, since most revisions are a scroll or a
-  /// zoom. The result is dropped when a later refresh started meanwhile or
+  /// moved, a search was submitted, or a search event changed them, since
+  /// most revisions are a scroll or a zoom. The result is dropped when a later refresh started meanwhile or
   /// when the calling task is cancelled. A failed read empties the model and
   /// stores the failure in ``error``; this method doesn't throw.
   public func refresh() async {
@@ -248,8 +248,8 @@ public final class SearchModel {
   }
 
   /// Makes the next hit active, wrapping around after the last, and reveals
-  /// it when the document has a stage. With no hits, no hit becomes active. A failure
-  /// lands in ``error``.
+  /// it when the document has a stage. With no hits, no hit becomes active.
+  /// A failure lands in ``error``.
   public func nextButtonTapped() async {
     do {
       _ = try await search.nextHit()
