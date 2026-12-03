@@ -27,17 +27,30 @@ import Observation
 @MainActor
 @Observable
 public final class SearchModel {
+  /// The text a search field edits. Nothing searches until
+  /// ``searchSubmitted()``, which searches for it as typed, with the query's
+  /// default options.
   public var text = ""
+  /// The hits of the current session. While a scan runs it holds the hits
+  /// found so far. Empty after a refresh fails.
   public private(set) var hits: [SearchHit] = []
   /// The active hit's position in `hits`, `nil` when no hit is active.
   public private(set) var activeHitIndex: Int?
   /// ``activeHitIndex`` as the engine's `UInt32`.
   @available(*, deprecated, message: "Use activeHitIndex, an Int?; this is the same position as a UInt32.")
   public var activeIndex: UInt32? { activeHitIndex.flatMap { UInt32(exactly: $0) } }
+  /// Where the session's scan is: `.idle`, `.searching`, `.complete`,
+  /// `.cancelled` or `.error`. After a refused ``searchSubmitted()`` it stays
+  /// `.error` until the next submitted search or ``clearButtonTapped()``.
   public private(set) var status: SearchStatus = .idle
   /// Hits found so far in the whole document.
   public private(set) var hitCount = 0
+  /// How far the scan got: `pagesSearched` of `pageCount` pages. Both are
+  /// zero before the first scan and after a refresh fails.
   public private(set) var progress = SearchProgress(pagesSearched: 0, pageCount: 0)
+  /// The latest failure of an action or a read. A successful
+  /// ``searchSubmitted()`` or ``clearButtonTapped()`` clears it; a successful
+  /// refresh doesn't.
   public private(set) var error: PDFError?
   /// How the search plugin wants hits drawn, read from its settings with the
   /// rest of the snapshot. It holds the plugin's defaults until the first
@@ -59,6 +72,13 @@ public final class SearchModel {
   package static let defaultHighlight = SearchHighlightSettings(
     color: "#ffd500", activeColor: "#ff9632", blendMode: .multiply)
 
+  /// Creates a model over a document's search capability.
+  ///
+  /// Nothing is read until ``task()`` or ``refresh()`` runs.
+  ///
+  /// - Parameter search: The capability to read and drive, from
+  ///   `PDFViewer.search(for:)`. The model follows the state revisions of the
+  ///   viewer it came from.
   public init(search: SearchCapability) {
     self.search = search
   }
@@ -113,6 +133,13 @@ public final class SearchModel {
   /// builds itself can too.
   public var canClear: Bool { !text.isEmpty || hitCount > 0 || status != .idle }
 
+  /// Keeps the model current until the document closes, the viewer is
+  /// destroyed or the calling task is cancelled.
+  ///
+  /// Run it from a view's `.task` modifier, so SwiftUI cancels it when the view
+  /// goes away. It refreshes at once, after every state revision and search
+  /// event, and once more as it returns. An event that starts, ends or clears
+  /// a scan rereads ``hits`` even when the count is unchanged.
   public func task() async {
     observation &+= 1
     let session = observation
@@ -132,6 +159,14 @@ public final class SearchModel {
     if observation == session { await refresh() }
   }
 
+  /// Reads the session from the capability now and applies the values that
+  /// changed.
+  ///
+  /// ``hits`` is read again only when the query, the count or the status
+  /// moved, or a search was submitted, since most revisions are a scroll or a
+  /// zoom. The result is dropped when a later refresh started meanwhile or
+  /// when the calling task is cancelled. A failed read empties the model and
+  /// stores the failure in ``error``; this method doesn't throw.
   public func refresh() async {
     await snapshots.run(load: {
       let status = try await self.search.status()
@@ -188,6 +223,14 @@ public final class SearchModel {
     })
   }
 
+  /// Starts a search for ``text``, superseding a running one. An empty
+  /// ``text`` clears the session.
+  ///
+  /// It waits until the scan completes, is superseded or is cancelled, then
+  /// refreshes. Keep ``task()`` running to see ``hits`` and ``progress``
+  /// grow while it scans. Cancelling the calling task cancels the scan and
+  /// keeps the hits found so far. A refused search lands in ``error`` and
+  /// sets ``status`` to `.error`.
   public func searchSubmitted() async {
     do {
       _ = try await search.search(SearchQuery(text: text))
@@ -204,6 +247,9 @@ public final class SearchModel {
     await refresh()
   }
 
+  /// Makes the next hit active, wrapping around after the last, and reveals
+  /// it when the document has a stage. With no hits, no hit becomes active. A failure
+  /// lands in ``error``.
   public func nextButtonTapped() async {
     do {
       _ = try await search.nextHit()
@@ -214,6 +260,9 @@ public final class SearchModel {
     await refresh()
   }
 
+  /// Makes the previous hit active, wrapping around before the first, and
+  /// reveals it when the document has a stage. With no hits, no hit becomes
+  /// active. A failure lands in ``error``.
   public func previousButtonTapped() async {
     do {
       _ = try await search.previousHit()
@@ -237,6 +286,8 @@ public final class SearchModel {
     }
   }
 
+  /// Stops the scan and drops the session, then refreshes. It leaves
+  /// ``text`` as it is. A failure lands in ``error``.
   public func clearButtonTapped() async {
     do {
       try await search.clear()

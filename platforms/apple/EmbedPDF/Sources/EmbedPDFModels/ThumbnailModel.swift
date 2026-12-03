@@ -37,6 +37,8 @@ import Observation
 @MainActor
 @Observable
 public final class ThumbnailModel {
+  /// The latest failed ``load(_:)``, or `nil`. It clears when the page it's
+  /// for loads; a cancelled load doesn't set it.
   public private(set) var error: PDFError?
   // Performance: one observed dictionary holds every thumbnail, so each
   // image that lands evaluates again every view that read `image(for:)`,

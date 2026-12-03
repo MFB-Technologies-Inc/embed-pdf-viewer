@@ -48,7 +48,12 @@ public final class ToolModel {
   public private(set) var tools: [InteractionTool] = []
   /// `nil` before the first read lands and after a failed one.
   public private(set) var activeToolID: ToolID?
+  /// The registered tools the user may use now: each one whose `canUseTool`
+  /// was `true` at the last refresh. Empty after a failed read.
   public private(set) var usable: Set<ToolID> = []
+  /// The latest failure of an action or a read. A successful action clears
+  /// it, and a successful refresh clears the error of an earlier read but not
+  /// that of an action.
   public private(set) var error: PDFError?
   /// Whether the hub call of an ``activate(_:)`` or ``activateDefault()``
   /// is out.
@@ -63,10 +68,24 @@ public final class ToolModel {
   @ObservationIgnored var hubCallStarting: (@MainActor () async -> Void)?
   @ObservationIgnored private var observation: UInt64 = 0
 
+  /// Creates a model over a document's interaction capability.
+  ///
+  /// Nothing is read until ``task()`` or ``refresh()`` runs.
+  ///
+  /// - Parameter interaction: The capability to read and drive, from
+  ///   `PDFViewer.interaction(for:)`. The model follows the state revisions of
+  ///   the viewer it came from.
   public init(interaction: InteractionCapability) {
     self.interaction = interaction
   }
 
+  /// Keeps the model current until the document closes, the viewer is
+  /// destroyed or the calling task is cancelled.
+  ///
+  /// Run it from a view's `.task` modifier, so SwiftUI cancels it when the view
+  /// goes away. It refreshes at once, after every state revision and
+  /// `toolChanged` event, and once more as it returns. Gesture and cursor
+  /// events don't refresh it.
   public func task() async {
     observation &+= 1
     let session = observation
@@ -87,6 +106,14 @@ public final class ToolModel {
     if observation == session { await refresh() }
   }
 
+  /// Reads ``tools``, ``activeToolID`` and ``usable`` from the hub now and
+  /// applies the values that changed.
+  ///
+  /// ``usable`` asks `canUseTool` once per registered tool, so a refresh costs
+  /// one round trip per tool. The result is dropped when a later refresh
+  /// started meanwhile or when the calling task is cancelled. A failed read
+  /// empties the model and stores the failure in ``error``; this method
+  /// doesn't throw.
   public func refresh() async {
     await snapshots.run(load: {
       let tools = try await self.interaction.tools()
