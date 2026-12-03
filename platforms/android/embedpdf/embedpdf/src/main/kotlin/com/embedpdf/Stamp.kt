@@ -10,36 +10,119 @@ import java.io.File
 import java.io.IOException
 import java.io.FileOutputStream
 
+/**
+ * The stamp plugin's live settings: `previewWidth`, the cached preview's width in device pixels,
+ * and `dynamic`, whether a form-backed asset is evaluated when it's armed.
+ */
 public typealias StampSettings = uniffi.epdf_plugin_stamp.StampSettings
 
+/**
+ * Installs the stamp plugin: `ViewerConfig(stamp = StampConfig())`. It's also the patch
+ * [StampCapability.updateSettings] takes.
+ *
+ * `previewWidth` is the cached preview's width in device pixels (`null` is 256). `dynamic`
+ * evaluates a form-backed asset when it's armed (`null` is `true`); whether its scripts run is the
+ * target document's actions plugin's call.
+ */
 public typealias StampConfig = uniffi.epdf_plugin_stamp.StampConfig
+/**
+ * A stamp library: a PDF whose pages are its assets.
+ *
+ * `id` stays the same when you rename it. `kind` is `stamps`, `signatures`, or one of your own, and
+ * `assetIds` lists its assets in display order.
+ */
 public typealias StampLibrary = uniffi.epdf_plugin_stamp.StampLibrary
+/**
+ * One stamp in a library: a page of the library's PDF.
+ *
+ * `id` is `libraryId:name`, so it changes when the asset moves to another library. `size` is its
+ * own size in PDF points, and `page` is the library page that holds it. `label` is what a picker
+ * shows.
+ */
 public typealias StampAsset = uniffi.epdf_plugin_stamp.StampAsset
+/** What an asset is for: `STAMP`, `SIGNATURE` or `INITIALS`. */
 public typealias StampAssetKind = uniffi.epdf_plugin_stamp.StampAssetKind
+/**
+ * New artwork for an asset: [StampMarkInk] strokes in PDF points, [StampMarkText] in a font family,
+ * a [StampMarkImage] (PNG or JPEG bytes), or one page of a [StampMarkPdf].
+ */
 public typealias StampMark = uniffi.epdf_plugin_stamp.StampMark
+/** Artwork drawn as ink `strokes`, each a list of points in PDF points. */
 public typealias StampMarkInk = uniffi.epdf_plugin_stamp.StampMark.Ink
+/** Artwork written as `text` in a font family. */
 public typealias StampMarkText = uniffi.epdf_plugin_stamp.StampMark.Text
+/** Artwork from an image's PNG or JPEG `bytes`. */
 public typealias StampMarkImage = uniffi.epdf_plugin_stamp.StampMark.Image
+/** Artwork from one page of a PDF's `bytes`. */
 public typealias StampMarkPdf = uniffi.epdf_plugin_stamp.StampMark.Pdf
+/**
+ * What [StampCapability.createAsset] makes: the artwork, as `source` bytes (PDF, PNG or JPEG) or as
+ * a `mark`, and the asset's library, name, label, kind, subject and categories. A `null` member
+ * takes the plugin's default.
+ */
 public typealias StampAddAssetInput = uniffi.epdf_plugin_stamp.StampAddAssetInput
+/**
+ * How [StampCapability.importLibrary] reads a PDF: the `name` when the file has no `/Title` (`null`
+ * is `Stamps`), the `categories`, the assets' `kind`, the `libraryKind`, and the `id` to use over
+ * the one the file names (a fresh one when it's left out or taken).
+ */
 public typealias StampImportOptions = uniffi.epdf_plugin_stamp.StampImportOptions
+/** A new library's `id`, `kind` and `categories`. A `null` member takes the plugin's default. */
 public typealias StampCreateLibraryOptions = uniffi.epdf_plugin_stamp.StampCreateLibraryOptions
+/** A library's new `name` or `categories`. A `null` member keeps its value. */
 public typealias StampLibraryPatch = uniffi.epdf_plugin_stamp.StampLibraryPatch
+/**
+ * An asset's new `label`, `subject` or `categories`. A `null` member keeps its value;
+ * `clearSubject` removes the subject.
+ */
 public typealias StampAssetPatch = uniffi.epdf_plugin_stamp.StampAssetPatch
+/**
+ * Which assets [StampCapability.assets] lists: those of one library, of a kind, or in a category. A
+ * `null` or empty member doesn't filter.
+ */
 public typealias StampAssetFilter = uniffi.epdf_plugin_stamp.StampAssetFilter
+/**
+ * What a placement on several pages did: the stamps it placed (`applied`), the pages it `skipped`,
+ * and the pages that `failed`, each with its error.
+ */
 public typealias StampBatchResult = uniffi.epdf_plugin_stamp.StampBatchResult
+/** A page a placement failed on, and why. */
 public typealias StampBatchFailure = uniffi.epdf_plugin_stamp.StampBatchFailure
+/**
+ * An error inside a batch result: its kernel `code` (match it against [PdfException.Code]) and a
+ * `detail` message.
+ */
 public typealias StampErrorInfo = uniffi.epdf_plugin_stamp.StampErrorInfo
+/**
+ * Why a library's bytes changed: it was created, imported, updated or deleted, or one of its assets
+ * was created, updated or deleted.
+ */
 public typealias StampLibraryChangeReason = uniffi.epdf_plugin_stamp.StampLibraryChangeReason
+/**
+ * What [StampCapability.observeEvents] delivers.
+ *
+ * [StampEventLibraryChanged] says a library's bytes changed and should be saved. The library and
+ * asset events follow libraries and assets as they're created, updated and deleted.
+ * [StampEventArmChanged] is a stamp armed on a document, or disarmed when its `asset` is `null`.
+ */
 public typealias StampEvent = uniffi.epdf_plugin_stamp.StampEvent
+/** The library `libraryId`'s bytes changed, for the `reason` given, and should be saved. */
 public typealias StampEventLibraryChanged = uniffi.epdf_plugin_stamp.StampEvent.LibraryChanged
+/** The library `libraryId` was created or imported; `library` is the new library. */
 public typealias StampEventLibraryCreated = uniffi.epdf_plugin_stamp.StampEvent.LibraryCreated
+/** The library `libraryId` was renamed or its categories changed; `library` is it now. */
 public typealias StampEventLibraryUpdated = uniffi.epdf_plugin_stamp.StampEvent.LibraryUpdated
+/** The library `libraryId` was deleted. */
 public typealias StampEventLibraryDeleted = uniffi.epdf_plugin_stamp.StampEvent.LibraryDeleted
+/** The asset `assetId` was added to the library `libraryId`; `asset` is the new asset. */
 public typealias StampEventAssetCreated = uniffi.epdf_plugin_stamp.StampEvent.AssetCreated
+/** The asset `assetId`'s label, subject or categories changed; `asset` is it now. */
 public typealias StampEventAssetUpdated = uniffi.epdf_plugin_stamp.StampEvent.AssetUpdated
+/** The asset `assetId` was removed from the library `libraryId`. */
 public typealias StampEventAssetDeleted = uniffi.epdf_plugin_stamp.StampEvent.AssetDeleted
+/** A stamp was armed on the document `documentId`, or disarmed when `asset` is `null`. */
 public typealias StampEventArmChanged = uniffi.epdf_plugin_stamp.StampEvent.ArmChanged
+/** One library as a [StampLibraryStore] holds it: its `id` and its PDF `bytes`. */
 public typealias StoredStampLibrary = uniffi.epdf_plugin_stamp.StoredStampLibrary
 
 /**
@@ -59,6 +142,7 @@ public class StampPreview internal constructor(preview: StampAssetPreview) {
     /** The encoded image, or `null` when the asset has none. */
     public val bytes: ByteArray? = preview.bytes
 
+    /** The encoding of [bytes], such as `image/png`, when the engine named one. */
     public val mimeType: String? = preview.mimeType
 
     /** The decoded image, or `null` when there are no bytes or `BitmapFactory` can't read them. */
@@ -73,7 +157,7 @@ public class StampPreview internal constructor(preview: StampAssetPreview) {
  * every call throws `instance-closed`.
  *
  * Libraries open on their own engine thread. On that engine an asset can come
- * from PDF bytes (a library, or [StampAddAssetInput.source]), from ink and
+ * from PDF bytes (a library, or [uniffi.epdf_plugin_stamp.StampAddAssetInput.source]), from ink and
  * text marks, or from a document's annotations ([createAsset] with a list of
  * annotations); the last two export through the engine's
  * `page.annotations.exportAppearance`.
@@ -111,10 +195,26 @@ public class StampCapability internal constructor(
     /** Every library, or those of the given kinds (`stamps`, `signatures`). */
     public suspend fun libraries(kinds: List<String>? = null): List<StampLibrary> = viewer.call { handle.libraries(kinds) }
 
+    /**
+     * One library, or `null` when none has that id.
+     *
+     * @throws PdfException with [PdfException.Code.INSTANCE_CLOSED] after the viewer is destroyed.
+     */
     public suspend fun library(id: String): StampLibrary? = viewer.call { handle.library(id) }
 
+    /**
+     * Assets in library order, and in each library in display order.
+     *
+     * @param filter which library, kind or category to list; `null` lists every asset.
+     * @throws PdfException with [PdfException.Code.INSTANCE_CLOSED] after the viewer is destroyed.
+     */
     public suspend fun assets(filter: StampAssetFilter? = null): List<StampAsset> = viewer.call { handle.assets(filter) }
 
+    /**
+     * One asset, or `null` when none has that id.
+     *
+     * @throws PdfException with [PdfException.Code.INSTANCE_CLOSED] after the viewer is destroyed.
+     */
     public suspend fun asset(id: String): StampAsset? = viewer.call { handle.asset(id) }
 
     /** The preview cached at import. `null` for an unknown asset. */
@@ -133,12 +233,25 @@ public class StampCapability internal constructor(
     /** Whether [document] (the active document when `null`) can take a stamp. */
     public suspend fun canPlace(document: DocumentInfo? = null): Boolean = viewer.call { handle.canPlace(document?.id) }
 
+    /**
+     * Whether importing a library can work. It's `true` until an import finds the asset engine
+     * isn't a local one, and `true` again once the asset engine setting changes.
+     *
+     * @throws PdfException with [PdfException.Code.INSTANCE_CLOSED] after the viewer is destroyed.
+     */
     public suspend fun canImport(): Boolean = viewer.call { handle.canImport() }
 
     /** Returns the new library's id. */
     public suspend fun createLibrary(name: String, options: StampCreateLibraryOptions = StampCreateLibraryOptions()): String =
         viewer.callCancellable { token -> handle.createLibrary(name, options, token) }
 
+    /**
+     * Renames a library or changes its categories, and rewrites its PDF.
+     *
+     * @throws PdfException with [PdfException.Code.NOT_FOUND] when no library has that id,
+     *   [PdfException.Code.OPERATION_FAILED] when the library's stored PDF is missing or the engine
+     *   fails to rewrite it, or [PdfException.Code.INSTANCE_CLOSED] after the viewer is destroyed.
+     */
     public suspend fun updateLibrary(id: String, patch: StampLibraryPatch) {
         viewer.callCancellable { token -> handle.updateLibrary(id, patch, token) }
     }
@@ -151,6 +264,11 @@ public class StampCapability internal constructor(
     public suspend fun importLibrary(bytes: ByteArray, options: StampImportOptions = StampImportOptions()): String =
         viewer.callCancellable { token -> handle.importLibrary(bytes, options, token) }
 
+    /**
+     * Deletes a library with all its assets. An unknown id deletes nothing and doesn't throw.
+     *
+     * @throws PdfException with [PdfException.Code.INSTANCE_CLOSED] after the viewer is destroyed.
+     */
     public suspend fun deleteLibrary(id: String) {
         viewer.callCancellable { token -> handle.deleteLibrary(id, token) }
     }
@@ -173,10 +291,22 @@ public class StampCapability internal constructor(
         handle.createAssetFromAnnotations(document.id, page, annotations, input, token)
     }
 
+    /**
+     * Changes an asset's label, subject or categories. Its id never changes.
+     *
+     * @throws PdfException with [PdfException.Code.NOT_FOUND] when no asset has that id,
+     *   [PdfException.Code.OPERATION_FAILED] when its library's stored PDF is missing or the engine
+     *   fails to rewrite it, or [PdfException.Code.INSTANCE_CLOSED] after the viewer is destroyed.
+     */
     public suspend fun updateAsset(id: String, patch: StampAssetPatch) {
         viewer.callCancellable { token -> handle.updateAsset(id, patch, token) }
     }
 
+    /**
+     * Removes an asset from its library. An unknown id removes nothing and doesn't throw.
+     *
+     * @throws PdfException with [PdfException.Code.INSTANCE_CLOSED] after the viewer is destroyed.
+     */
     public suspend fun deleteAsset(id: String) {
         viewer.callCancellable { token -> handle.deleteAsset(id, token) }
     }
@@ -185,6 +315,19 @@ public class StampCapability internal constructor(
     public suspend fun moveAsset(id: String, libraryId: String): String =
         viewer.callCancellable { token -> handle.moveAsset(id, libraryId, token) }
 
+    /**
+     * Copies an asset within its library.
+     *
+     * @param id the asset to copy.
+     * @param label the copy's label; `null` is the original's label with ` copy` after it.
+     * @return the copy's id.
+     * @throws PdfException with [PdfException.Code.NOT_FOUND] when no asset has that id,
+     *   [PdfException.Code.UNSUPPORTED] for a raster asset when the asset engine can't flatten pages,
+     *   [PdfException.Code.INVALID_INPUT] when the stored bytes no longer pass the asset checks,
+     *   [PdfException.Code.OPERATION_FAILED] when the library's stored PDF is missing or the engine
+     *   fails to write the copy, or [PdfException.Code.INSTANCE_CLOSED] after the viewer is
+     *   destroyed.
+     */
     public suspend fun duplicateAsset(id: String, label: String? = null): String =
         viewer.callCancellable { token -> handle.duplicateAsset(id, label, token) }
 
@@ -217,10 +360,22 @@ public class StampCapability internal constructor(
         handle.placeAssetOnPages(document.id, assetId, pages, center, targetWidth, rotation, token)
     }
 
+    /**
+     * Drops the stamp armed on [document], so the next tap places nothing. If the stamp tool is
+     * still active, the tool from before the arm comes back. With nothing armed, nothing changes.
+     *
+     * @throws PdfException with [PdfException.Code.INSTANCE_CLOSED] after the viewer is destroyed.
+     */
     public suspend fun disarm(document: DocumentInfo) {
         viewer.call { handle.disarm(document.id) }
     }
 
+    /**
+     * The asset the next tap on [document] places, or `null` when none is armed. An arm the
+     * annotation plugin already dropped reads as `null`.
+     *
+     * @throws PdfException with [PdfException.Code.INSTANCE_CLOSED] after the viewer is destroyed.
+     */
     public suspend fun armedAsset(document: DocumentInfo): StampAsset? = viewer.call { handle.armedAsset(document.id) }
 
     /**
@@ -274,6 +429,7 @@ public suspend fun PdfViewer.stamps(): StampCapability = StampCapability(call { 
  * given, so a stray file in the directory never fails a restore. Each call
  * throws [HostException] for a file it can't read, write or delete.
  * @sample com.embedpdf.samples.keepStampLibraries
+ * @property directory the folder holding the libraries, one file each.
  */
 public class FileStampLibraryStore(public val directory: File) : StampLibraryStore {
     init {
@@ -294,6 +450,12 @@ public class FileStampLibraryStore(public val directory: File) : StampLibrarySto
     /** The names [file] gives: ASCII letters, digits and `%XX`, then `.pdf`. */
     private val storedName = Regex("[A-Za-z0-9%]*\\.pdf")
 
+    /**
+     * Every `.pdf` file in [directory] whose name this store would have given, sorted by file name,
+     * with its id read back from the name.
+     *
+     * @throws HostExceptionFailed when the folder or a file can't be read.
+     */
     override fun list(): List<StoredStampLibrary> = hostFailure {
         val files = directory.listFiles() ?: throw IOException("can't list $directory")
         files.filter { it.isFile && storedName.matches(it.name) }
@@ -333,6 +495,12 @@ public class FileStampLibraryStore(public val directory: File) : StampLibrarySto
         return id.takeIf { file(it).nameWithoutExtension == name }
     }
 
+    /**
+     * Writes a library's bytes to its file: to a temporary file in [directory] first, synced to the
+     * disk, then renamed over the library's file.
+     *
+     * @throws HostExceptionFailed when the write or the rename fails.
+     */
     override fun put(id: String, bytes: ByteArray) {
         hostFailure {
             val target = file(id)
@@ -352,6 +520,11 @@ public class FileStampLibraryStore(public val directory: File) : StampLibrarySto
         }
     }
 
+    /**
+     * Removes a library's file. A file that's already gone isn't an error.
+     *
+     * @throws HostExceptionFailed when the file can't be removed.
+     */
     override fun delete(id: String) {
         hostFailure {
             val target = file(id)
