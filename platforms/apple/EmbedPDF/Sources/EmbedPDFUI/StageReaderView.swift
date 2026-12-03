@@ -20,6 +20,15 @@ import SwiftUI
 /// under the overlay activates and the default tool sees the tap. An
 /// overlay that must keep its taps from the hub cannot do so through this
 /// view.
+///
+/// The view observes a `StageReaderModel` and runs its `task()`, so an app
+/// doesn't run it again.
+///
+/// ```swift
+/// StageReaderView(model: session.reader, onLinkActivation: { activation in
+///   if case let .uri(uri) = activation, let url = URL(string: uri) { openURL(url) }
+/// })
+/// ```
 public struct StageReaderView<PageOverlay: View>: View {
   let model: StageReaderModel
   let pageOverlay: (StageVisiblePage) -> PageOverlay

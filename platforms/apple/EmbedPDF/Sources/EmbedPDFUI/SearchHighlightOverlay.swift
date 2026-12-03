@@ -28,6 +28,16 @@ import SwiftUI
 /// CSS: `#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`, `rgb()` and `rgba()`, the
 /// 16 basic color names, `orange` and `transparent`. A color it can't read
 /// draws the plugin's default for that slot, `#ffd500` or `#ff9632`.
+///
+/// Return it from a `StageReaderView`'s page overlay:
+///
+/// ```swift
+/// StageReaderView(model: reader) { page in
+///   if let info = session.pageInfo(for: page) {
+///     SearchHighlightOverlay(model: search, visiblePage: page, info: info)
+///   }
+/// }
+/// ```
 public struct SearchHighlightOverlay: View {
   let model: SearchModel
   let visiblePage: StageVisiblePage

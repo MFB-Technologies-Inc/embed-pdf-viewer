@@ -16,6 +16,17 @@ import SwiftUI
 /// hierarchy ends the selection too. Read ``TextSelectionModel/error`` for a
 /// failure and ``TextSelectionModel/isSelecting`` for whether the drag found
 /// text.
+///
+/// The overlay observes a `TextSelectionModel`. Over a stage reader that
+/// pans, give it ``Activation/longPress``:
+///
+/// ```swift
+/// StageReaderView(model: reader) { page in
+///   if let info = session.pageInfo(for: page) {
+///     TextSelectionOverlay(model: selection, visiblePage: page, info: info, activation: .longPress)
+///   }
+/// }
+/// ```
 public struct TextSelectionOverlay: View {
   /// What starts a selection drag.
   public enum Activation: Sendable {

@@ -8,6 +8,16 @@ import SwiftUI
 /// scale or revision updates. Render failures show an error only when no image is already held.
 /// The image is decorative: hosts should provide a page accessibility label
 /// and any accessible document text needed by their interface.
+///
+/// The view observes no model: it takes the document's `RenderCapability`
+/// and renders the page itself.
+///
+/// ```swift
+/// @State private var isOnScreen = true
+///
+/// PageImageView(render: render, page: info.page, scale: 2, isOnScreen: isOnScreen)
+///   .trackingScrollVisibility($isOnScreen)
+/// ```
 public struct PageImageView: View {
   let render: RenderCapability
   let page: PageRef

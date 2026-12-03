@@ -32,6 +32,20 @@ import SwiftUI
 /// it goes away, committing any text typed into them. It does not run
 /// `model`: run ``FormLayerModel/start()`` once for the document, so the
 /// layer follows the form's mode, settings and cursor.
+///
+/// The layer observes a `FormLayerModel`. Return it from a
+/// `StageReaderView`'s page overlay:
+///
+/// ```swift
+/// StageReaderView(model: reader) { page in
+///   if let info = session.pageInfo(for: page) {
+///     FormLayer(
+///       info: info, model: form, passesTouches: reader.forwardsDrags,
+///       revision: reader.renderRevision(for: page.page), visiblePage: page)
+///   }
+/// }
+/// .task { await form.start() }
+/// ```
 public struct FormLayer: View {
   let info: PageInfo
   let model: FormLayerModel

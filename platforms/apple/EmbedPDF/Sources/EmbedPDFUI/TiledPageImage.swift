@@ -8,6 +8,19 @@ import SwiftUI
 /// when scale, visibility, or revision changes, acknowledges displayed tiles,
 /// and releases page demand on disappearance. Retain the model in the host.
 /// Images are decorative; the host supplies accessible labels and text.
+///
+/// The view observes a `TiledPageModel`, one per page, over a render demand
+/// the surface's pages share:
+///
+/// ```swift
+/// // Call `demand.dispose()` when the surface goes away.
+/// let demand = try await render.viewDemand("reader")
+/// let model = TiledPageModel(render: render, demand: demand, page: info.page)
+///
+/// TiledPageImage(
+///   model: model, unrotatedSize: CGSize(width: info.width, height: info.height),
+///   deviceScale: 2, visibleRect: nil)
+/// ```
 public struct TiledPageImage: View {
   let model: TiledPageModel
   let unrotatedSize: CGSize
