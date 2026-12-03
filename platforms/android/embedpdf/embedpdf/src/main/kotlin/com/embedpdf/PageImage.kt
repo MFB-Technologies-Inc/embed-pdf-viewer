@@ -11,6 +11,9 @@ import uniffi.epdf_plugin_render.RenderedImage
  *
  * [toBitmap] turns it into an Android [Bitmap]; the Compose module adds the
  * `ImageBitmap` conversion.
+ *
+ * @property width pixels across each row.
+ * @property height the number of rows.
  */
 public class PageImage internal constructor(
     public val width: Int,

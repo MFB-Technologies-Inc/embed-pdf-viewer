@@ -20,6 +20,14 @@ public class AssetLocaleLoader(
     private val assets: AssetManager,
     private val directory: String = "embedpdf/locales",
 ) : LocaleLoader {
+    /**
+     * Reads `<code>.json` under the loader's directory and answers
+     * [completion] once. The viewer calls this on its kernel thread; it
+     * returns at once and reads on [Dispatchers.IO].
+     *
+     * @param code the locale code the app switched to, one of the config's
+     *   `lazyLocales`.
+     */
     override fun load(code: String, completion: LocaleLoadCompletion) {
         scope.launch {
             val path = if (directory.isEmpty()) "$code.json" else "${directory.trimEnd('/')}/$code.json"
