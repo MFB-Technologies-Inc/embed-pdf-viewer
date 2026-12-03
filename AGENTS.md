@@ -12,3 +12,9 @@ Use [embedpdf-changesets](.agents/skills/embedpdf-changesets/SKILL.md) when
 creating or auditing pull-request changesets. This repository requires one
 changeset file per directly affected package; never combine packages in one
 file.
+
+Before any work on the research branch or a plan in `docs/superpowers/plans/`,
+read [`docs/conventions/agent-workflow.md`](docs/conventions/agent-workflow.md):
+what runs in the dev container and what runs on the host (node tooling never
+runs on the host), git and push rules, commit and pull-request wording, and the
+test setup each platform needs.

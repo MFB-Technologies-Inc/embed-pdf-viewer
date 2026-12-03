@@ -98,7 +98,7 @@ public class StageReaderModel(
     /**
      * The latest failure of one of the model's calls, `null` when the latest
      * call of that kind succeeded. The kinds are: a read of the stage's pages
-     * and camera, [sizeChanged], a drag call, [doubleTapped], the tool read,
+     * and camera, [sizeChanged], a drag call, [wheelScrolled], [doubleTapped], the tool read,
      * the link tap registration in [run], a page's link load, a pointer
      * sample's page lookup, and a call queued while neither [run] nor an
      * action scope can send it (reported once, and cleared when [run]
@@ -188,7 +188,7 @@ public class StageReaderModel(
     public val linkActivations: SharedFlow<LinkActivation> = _linkActivations.asSharedFlow()
 
     /** The kinds of call whose failure lands in [error]. */
-    internal enum class Call { READ, RESIZE, DRAG, DOUBLE_TAP, TOOL_READ, LINK_TAP_REGISTRATION, LINK_LOAD, PAGE_LOOKUP, NOT_RUNNING }
+    internal enum class Call { READ, RESIZE, DRAG, WHEEL, DOUBLE_TAP, TOOL_READ, LINK_TAP_REGISTRATION, LINK_LOAD, PAGE_LOOKUP, NOT_RUNNING }
 
     /** The kind of call that set [error], `null` while it is `null`. */
     private var failedCall: Call? = null
@@ -479,6 +479,25 @@ public class StageReaderModel(
     public suspend fun dragCancelled(): Unit = onMain {
         waitingDrag = null
         dragCalls.enqueue { applyDragEnd(0.0, 0.0) }.await()
+    }
+
+    /**
+     * Scrolls by wheel deltas in dp, signed like [StageCapability.panBy]. Pass
+     * [timeMs] from the event's own clock. Returns `false` when the stage
+     * leaves the wheel to the view around the reader. The Compose reader
+     * consumes each wheel it sends to this model, including wheels the stage leaves.
+     */
+    public suspend fun wheelScrolled(dx: Float, dy: Float, timeMs: Long): Boolean = onMain {
+        dragCalls.enqueue {
+            try {
+                val consumed = stage.wheelBy(dx.toDouble(), dy.toDouble(), timeMs.toDouble())
+                succeeded(Call.WHEEL)
+                consumed
+            } catch (e: PdfException) {
+                failed(Call.WHEEL, e)
+                true
+            }
+        }.await()
     }
 
     private suspend fun applyDragChange(translationX: Double, translationY: Double) {

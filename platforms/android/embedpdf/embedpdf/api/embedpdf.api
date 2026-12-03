@@ -3709,6 +3709,7 @@ public final class com/embedpdf/StageCapability {
 	public final fun viewportToPage (Luniffi/epdf_ffi/PageRef;Luniffi/epdf_ffi/Point;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun viewportToWorld (Luniffi/epdf_ffi/Point;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun visiblePages (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun wheelBy (DDDLkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun worldToViewport (Luniffi/epdf_ffi/Point;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun zoomAround (Luniffi/epdf_ffi/Point;D)V
 	public final fun zoomBox (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;

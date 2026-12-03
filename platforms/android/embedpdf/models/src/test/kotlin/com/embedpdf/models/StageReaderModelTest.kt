@@ -141,6 +141,36 @@ class StageReaderModelTest {
         assertTrue(model.visiblePages.value.isNotEmpty())
     }
 
+    @Test
+    fun aWheelScrollsTheReader() = mainTest {
+        val reader = plain()
+        val model = reader.model
+        model.sizeChanged(390f, 844f, 3f)
+        val before = model.stage.camera()
+        assertTrue(model.wheelScrolled(0f, -40f, 0))
+        assertTrue(model.wheelScrolled(0f, -40f, 16))
+        untilStill(model)
+        assertNotEquals(before.y, model.stage.camera().y)
+        reader.viewer.destroy()
+    }
+
+    @Test
+    fun aWheelPastTheTopIsLeftToTheParent() = mainTest {
+        val reader = plain()
+        reader.model.sizeChanged(390f, 844f, 3f)
+        assertFalse(reader.model.wheelScrolled(0f, 40f, 0))
+        reader.viewer.destroy()
+    }
+
+    @Test
+    fun aWheelScrollsWithPanDisabled() = mainTest {
+        val reader = plain()
+        reader.model.sizeChanged(390f, 844f, 3f)
+        reader.model.isPanEnabled = false
+        assertTrue(reader.model.wheelScrolled(0f, -40f, 0))
+        reader.viewer.destroy()
+    }
+
     /** A drag sample does not read the camera back itself: the stage's camera event brings it. */
     @Test
     fun aDragSampleReachesTheModelThroughTheStageEvents() = mainTest {

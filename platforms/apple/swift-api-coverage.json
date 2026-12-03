@@ -2557,6 +2557,14 @@
       "crate": "commands",
       "path": "crates/plugins/commands/src/controller.rs",
       "owner": "CommandsCapability",
+      "symbol": "resolve_command_text",
+      "exclusion": "Conformance-harness helper (`#[cfg(feature = \"harness\")]`, no export): resolveCommand printed as JSON text. Commands.resolve returns the typed record.",
+      "classification": "equivalent-representation"
+    },
+    {
+      "crate": "commands",
+      "path": "crates/plugins/commands/src/controller.rs",
+      "owner": "CommandsCapability",
       "symbol": "resolve_command",
       "export": {
         "path": "crates/plugins/commands/src/ffi.rs",
@@ -6444,6 +6452,14 @@
     },
     {
       "crate": "redaction",
+      "path": "crates/plugins/redaction/src/read/pending.rs",
+      "owner": "RedactionCapability",
+      "symbol": "page_list_calls",
+      "exclusion": "Test counter (`#[cfg(feature = \"harness\")]`, no export): how many page lists were read. Not a capability member.",
+      "classification": "internal-resource"
+    },
+    {
+      "crate": "redaction",
       "path": "crates/plugins/redaction/src/controller.rs",
       "owner": "RedactionCapability",
       "symbol": "lifetime",
@@ -7844,6 +7860,14 @@
       "crate": "selection",
       "path": "crates/plugins/selection/src/controller.rs",
       "owner": "SelectionCapability",
+      "symbol": "load_starts",
+      "exclusion": "Test counter (`#[cfg(feature = \"harness\")]`, no export): how many geometry loads were asked for. Not a capability member.",
+      "classification": "internal-resource"
+    },
+    {
+      "crate": "selection",
+      "path": "crates/plugins/selection/src/controller.rs",
+      "owner": "SelectionCapability",
       "symbol": "lifetime",
       "export": {
         "path": "crates/plugins/selection/src/ffi.rs",
@@ -9205,6 +9229,22 @@
     },
     {
       "crate": "stage",
+      "path": "crates/plugins/stage/src/controller.rs",
+      "owner": "StageCapability",
+      "symbol": "page_state_reads",
+      "exclusion": "Test counter (`#[doc(hidden)]`, no export): how many times the page-state feed read the lens. Not a capability member.",
+      "classification": "internal-resource"
+    },
+    {
+      "crate": "stage",
+      "path": "crates/plugins/stage/src/controller.rs",
+      "owner": "StageCapability",
+      "symbol": "scene_key_builds",
+      "exclusion": "Test counter (`#[doc(hidden)]`, no export): how many scene keys the lens built. Not a capability member.",
+      "classification": "internal-resource"
+    },
+    {
+      "crate": "stage",
       "path": "crates/plugins/stage/src/camera/animation.rs",
       "owner": "StageCapability",
       "symbol": "is_moving",
@@ -9265,6 +9305,20 @@
       "swift": {
         "path": "platforms/apple/EmbedPDF/Sources/EmbedPDF/Plugins/Stage.swift",
         "symbol": "panBy"
+      }
+    },
+    {
+      "crate": "stage",
+      "path": "crates/plugins/stage/src/camera/wheel.rs",
+      "owner": "StageCapability",
+      "symbol": "wheel_by",
+      "export": {
+        "path": "crates/plugins/stage/src/ffi.rs",
+        "symbol": "wheel_by"
+      },
+      "swift": {
+        "path": "platforms/apple/EmbedPDF/Sources/EmbedPDF/Plugins/Stage.swift",
+        "symbol": "wheelBy"
       }
     },
     {
@@ -11292,6 +11346,20 @@
       "path": "crates/epdf-kernel/src/kernel.rs",
       "owner": "Kernel",
       "symbol": "on_settings_changed",
+      "export": {
+        "path": "crates/epdf-viewer-host/src/lib.rs",
+        "symbol": "state_revision"
+      },
+      "swift": {
+        "path": "platforms/apple/EmbedPDF/Sources/EmbedPDF/PDFViewer.swift",
+        "symbol": "observeStateRevisions"
+      }
+    },
+    {
+      "crate": "epdf-kernel",
+      "path": "crates/epdf-kernel/src/kernel.rs",
+      "owner": "Kernel",
+      "symbol": "settings_revision",
       "export": {
         "path": "crates/epdf-viewer-host/src/lib.rs",
         "symbol": "state_revision"

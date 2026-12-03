@@ -368,6 +368,7 @@ public final class com/embedpdf/models/StageReaderModel {
 	public final fun setPanEnabled (Z)V
 	public final fun sizeChanged (FFFLkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun tapped (FF)V
+	public final fun wheelScrolled (FFJLkotlin/coroutines/Continuation;)Ljava/lang/Object;
 }
 
 public final class com/embedpdf/models/StageReaderModel$Companion {

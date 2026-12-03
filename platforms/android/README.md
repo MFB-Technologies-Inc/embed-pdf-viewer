@@ -616,6 +616,10 @@ answers it on its own.
 
 ### Limitations
 
+`StageReader` consumes wheel events that its page overlays leave unhandled.
+An enclosing scroll view stays put at the reader's edges even with
+`scrollChaining` enabled.
+
 The instrumented tests ran on one arm64 16 KB page emulator on 2026-11-26
 ([Device runs](#device-runs)), not on physical hardware, and they need a
 macOS host since the dev container has no emulator. The `x86_64` engine is

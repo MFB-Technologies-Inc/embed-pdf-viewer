@@ -52,6 +52,9 @@ You can arrange `StageReader`, `TiledPageImage`, `PageImageView`, `ThumbnailStri
 in your own screen. Each runs its model while composed. `TextSelectionOverlay` and
 `SearchHighlightOverlay` draw over a page from a model you run separately.
 
+A mouse wheel over `StageReader` scrolls the pages in any tool mode. Page overlays
+can consume a wheel event before the reader handles it.
+
 Inside a composable, read the current session from your `model`. This layout uses
 `SearchBar` to run search, `StageReader` to draw and highlight hits, and `ThumbnailStrip`
 to navigate pages.

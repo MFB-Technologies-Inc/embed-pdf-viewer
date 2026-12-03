@@ -79,6 +79,17 @@ extension BaseSuite {
       #expect(after.y != before.y)
     }
 
+    @Test func aWheelPansTheView() async throws {
+      let (_, _, stage) = try await opened()
+      let before = try await stage.camera()
+      // Signed like panBy: a negative dy moves down the document, where there is room.
+      #expect(try await stage.wheelBy(dx: 0, dy: -40, timeMs: 0))
+      #expect(try await stage.wheelBy(dx: 0, dy: 0, timeMs: 8)) // a wheel that moves nothing is kept
+      #expect(try await stage.wheelBy(dx: 0, dy: -40, timeMs: 16))
+      while try await stage.isMoving() { try await Task.sleep(for: .milliseconds(10)) }
+      #expect(try await stage.camera().y != before.y)
+    }
+
     @Test func aSavedViewRestoresOnTheNextOpen() async throws {
       let (viewer, _, stage) = try await opened()
       try await stage.goToPageIndex(7, options: instant)

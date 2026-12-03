@@ -682,6 +682,13 @@ public class StageCapability internal constructor(
     public suspend fun isMoving(): Boolean = viewer.call { handle.isMoving() }
 
     /**
+     * Pans by a wheel delta in viewport pixels, signed like [panBy]. Pass [timeMs]
+     * from a monotonic clock. Returns `false` when `scrollChaining` hands the
+     * wheel to the surrounding view.
+     */
+    public suspend fun wheelBy(dx: Double, dy: Double, timeMs: Double): Boolean = viewer.call { handle.wheelBy(dx, dy, timeMs) }
+
+    /**
      * Stops a running glide or fling where it is.
      *
      * @throws PdfException with [PdfException.Code.INSTANCE_CLOSED] after the

@@ -1,6 +1,7 @@
 package com.embedpdf.compose
 
 import android.content.Context
+import android.view.ViewConfiguration
 import android.view.accessibility.AccessibilityManager
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -23,6 +24,7 @@ import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
@@ -46,6 +48,7 @@ import com.embedpdf.StageScrollToOptions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.core.view.ViewConfigurationCompat
 import com.embedpdf.LinkActivation
 import com.embedpdf.StageVisiblePage
 import com.embedpdf.models.StageReaderModel
@@ -118,6 +121,10 @@ public fun StageReader(
         val revisions by reader.revisions.revisions.collectAsState()
         val activations by rememberUpdatedState(onLinkActivation)
         val density = LocalDensity.current.density
+        val context = LocalContext.current
+        val wheelConfig = ViewConfiguration.get(context)
+        val horizontalFactor = ViewConfigurationCompat.getScaledHorizontalScrollFactor(wheelConfig, context)
+        val verticalFactor = ViewConfigurationCompat.getScaledVerticalScrollFactor(wheelConfig, context)
         val scope = rememberCoroutineScope()
         var size by remember { mutableStateOf(IntSize.Zero) }
         val label = stringResource(R.string.embedpdf_document_pages)
@@ -180,7 +187,10 @@ public fun StageReader(
                         }
                     }
                 }
-                .pointerInput(reader) { readerGestures(reader, scope) },
+                .pointerInput(reader) { readerGestures(reader, scope) }
+                .pointerInput(reader, horizontalFactor, verticalFactor) {
+                    readerWheel(reader, scope, horizontalFactor, verticalFactor)
+                },
             contentAlignment = AbsoluteAlignment.TopLeft,
         ) {
             for (page in pages) {
@@ -242,6 +252,36 @@ private suspend fun <T> readOrNull(read: suspend () -> T): T? = try {
 /** Where a touch's drag goes, chosen when it lands. */
 private enum class DragRoute { PAN, TOOL, NONE }
 
+private fun CoroutineScope.sendReaderCall(call: suspend () -> Unit) {
+    // Undispatched, so calls reach the model's queues in the order made.
+    launch(start = CoroutineStart.UNDISPATCHED) {
+        try {
+            call()
+        } catch (e: PdfException) {
+            // Closing the viewer ends run() and drops pending input calls.
+            if (e.code != PdfException.Code.OPERATION_CANCELLED) throw e
+        }
+    }
+}
+
+private suspend fun PointerInputScope.readerWheel(
+    reader: StageReaderModel,
+    scope: CoroutineScope,
+    horizontalFactor: Float,
+    verticalFactor: Float,
+) = awaitPointerEventScope {
+    while (true) {
+        val event = awaitPointerEvent()
+        if (event.type != PointerEventType.Scroll || event.changes.any { it.isConsumed }) continue
+        for (change in event.changes) {
+            change.consume()
+            val dx = -change.scrollDelta.x * horizontalFactor / density
+            val dy = -change.scrollDelta.y * verticalFactor / density
+            scope.sendReaderCall { reader.wheelScrolled(dx, dy, change.uptimeMillis) }
+        }
+    }
+}
+
 /**
  * Routes each touch to the model: a pan, a forwarded tool drag or nothing,
  * then a pinch once a second finger lands, a tap and a double tap. Positions
@@ -252,19 +292,7 @@ private suspend fun PointerInputScope.readerGestures(reader: StageReaderModel, s
     var lastTapUptime: Long? = null
     var lastTapPosition = Offset.Zero
 
-    fun send(call: suspend () -> Unit) {
-        // Undispatched, so calls reach the model's queues in the order made.
-        scope.launch(start = CoroutineStart.UNDISPATCHED) {
-            try {
-                call()
-            } catch (e: PdfException) {
-                // The model's run() ended while it ran this call, as when the
-                // viewer closes during a drag: the call is dropped, and an
-                // uncaught exception here would crash the app.
-                if (e.code != PdfException.Code.OPERATION_CANCELLED) throw e
-            }
-        }
-    }
+    fun send(call: suspend () -> Unit) = scope.sendReaderCall(call)
 
     fun dp(position: Offset): Offset = position / density
 

@@ -1693,6 +1693,13 @@
     {
       "crate": "commands",
       "path": "crates/plugins/commands/src/controller.rs",
+      "owner": "CommandsCapability",
+      "symbol": "resolve_command_text",
+      "exclusion": "Excluded in platforms/apple/swift-api-coverage.json, which gives the reason."
+    },
+    {
+      "crate": "commands",
+      "path": "crates/plugins/commands/src/controller.rs",
       "owner": "WeakCommandsCapability",
       "symbol": "upgrade",
       "exclusion": "Excluded in platforms/apple/swift-api-coverage.json, which gives the reason."
@@ -4608,6 +4615,13 @@
     },
     {
       "crate": "redaction",
+      "path": "crates/plugins/redaction/src/read/pending.rs",
+      "owner": "RedactionCapability",
+      "symbol": "page_list_calls",
+      "exclusion": "Excluded in platforms/apple/swift-api-coverage.json, which gives the reason."
+    },
+    {
+      "crate": "redaction",
       "path": "crates/plugins/redaction/src/controller.rs",
       "owner": "RedactionCapability",
       "symbol": "lifetime",
@@ -5625,6 +5639,13 @@
       "crate": "selection",
       "path": "crates/plugins/selection/src/controller.rs",
       "owner": "SelectionCapability",
+      "symbol": "load_starts",
+      "exclusion": "Excluded in platforms/apple/swift-api-coverage.json, which gives the reason."
+    },
+    {
+      "crate": "selection",
+      "path": "crates/plugins/selection/src/controller.rs",
+      "owner": "SelectionCapability",
       "symbol": "lifetime",
       "kotlin": {
         "path": "platforms/android/embedpdf/embedpdf/src/main/kotlin/com/embedpdf/Selection.kt",
@@ -6597,6 +6618,20 @@
     },
     {
       "crate": "stage",
+      "path": "crates/plugins/stage/src/controller.rs",
+      "owner": "StageCapability",
+      "symbol": "page_state_reads",
+      "exclusion": "Excluded in platforms/apple/swift-api-coverage.json, which gives the reason."
+    },
+    {
+      "crate": "stage",
+      "path": "crates/plugins/stage/src/controller.rs",
+      "owner": "StageCapability",
+      "symbol": "scene_key_builds",
+      "exclusion": "Excluded in platforms/apple/swift-api-coverage.json, which gives the reason."
+    },
+    {
+      "crate": "stage",
       "path": "crates/plugins/stage/src/camera/animation.rs",
       "owner": "StageCapability",
       "symbol": "is_moving",
@@ -6640,6 +6675,16 @@
       "kotlin": {
         "path": "platforms/android/embedpdf/embedpdf/src/main/kotlin/com/embedpdf/Stage.kt",
         "symbol": "panBy"
+      }
+    },
+    {
+      "crate": "stage",
+      "path": "crates/plugins/stage/src/camera/wheel.rs",
+      "owner": "StageCapability",
+      "symbol": "wheel_by",
+      "kotlin": {
+        "path": "platforms/android/embedpdf/embedpdf/src/main/kotlin/com/embedpdf/Stage.kt",
+        "symbol": "wheelBy"
       }
     },
     {
@@ -8100,6 +8145,16 @@
       "path": "crates/epdf-kernel/src/kernel.rs",
       "owner": "Kernel",
       "symbol": "on_settings_changed",
+      "kotlin": {
+        "path": "platforms/android/embedpdf/embedpdf/src/main/kotlin/com/embedpdf/PdfViewer.kt",
+        "symbol": "observeStateRevisions"
+      }
+    },
+    {
+      "crate": "epdf-kernel",
+      "path": "crates/epdf-kernel/src/kernel.rs",
+      "owner": "Kernel",
+      "symbol": "settings_revision",
       "kotlin": {
         "path": "platforms/android/embedpdf/embedpdf/src/main/kotlin/com/embedpdf/PdfViewer.kt",
         "symbol": "observeStateRevisions"

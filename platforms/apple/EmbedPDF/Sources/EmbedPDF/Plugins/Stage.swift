@@ -421,6 +421,11 @@ public struct StageCapability: Sendable {
   ///
   /// - Throws: ``PDFError/Code/instanceClosed`` when the document is closed.
   public func isMoving() async throws(PDFError) -> Bool { try await bridged { try await handle.isMoving() } }
+  /// Pans by a wheel delta in viewport points, signed like `panBy`.
+  /// Pass `timeMs` from a monotonic clock. Returns `false` when
+  /// `scrollChaining` hands the wheel to the surrounding view
+  /// (`StageCapability::wheel_by` in `crates/plugins/stage/src/camera/wheel.rs`).
+  public func wheelBy(dx: Double, dy: Double, timeMs: Double) async throws(PDFError) -> Bool { try await bridged { try await handle.wheelBy(dx: dx, dy: dy, timeMs: timeMs) } }
   /// Stops a running glide or fling where it is.
   ///
   /// - Throws: ``PDFError/Code/instanceClosed`` when the document is closed.

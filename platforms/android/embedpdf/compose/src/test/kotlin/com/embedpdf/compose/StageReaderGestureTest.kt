@@ -6,11 +6,15 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import com.embedpdf.EmbedPdfTestRunner
@@ -48,7 +52,7 @@ class StageReaderGestureTest {
      * A reader over [fixture] with a hub, links and selection, and a
      * long-press selection overlay on each page, as `PdfReader` lays it.
      */
-    private fun reader(fixture: String): Reader {
+    private fun reader(fixture: String, overlay: Modifier = Modifier): Reader {
         val o = opened(
             ViewerConfig(render = RenderConfig(), interaction = true, stage = StageConfig(), link = true, selection = true, annotation = ""),
             fixture,
@@ -61,7 +65,7 @@ class StageReaderGestureTest {
         compose.setContent {
             LaunchedEffect(selection) { selection.run() }
             StageReader(model, Modifier.size(390.dp, 844.dp).testTag("reader"), onLinkActivation = { activations += it }) { page ->
-                Box(Modifier.fillMaxSize()) {
+                Box(Modifier.fillMaxSize().then(overlay)) {
                     TextSelectionOverlay(selection, page, o.pages[page.pageIndex.toInt()], Modifier.fillMaxSize(), activation = TextSelectionActivation.LONG_PRESS)
                 }
             }
@@ -93,6 +97,52 @@ class StageReaderGestureTest {
             first
         }
         return pixel(rect)
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun aMouseWheelScrollsTheReader() {
+        val r = reader("report")
+        try {
+            val camera = requireNotNull(r.model.camera.value)
+            compose.onNodeWithTag("reader").performMouseInput { scroll(3f) }
+            compose.pumpUntil(message = { "camera ${r.model.camera.value}" }) {
+                r.model.camera.value?.let { it.y != camera.y } == true
+            }
+        } finally {
+            r.o.destroy()
+        }
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun aWheelConsumedByThePageOverlayDoesNotMoveTheReader() {
+        var overlayScrolls = 0
+        val overlay = Modifier.pointerInput(Unit) {
+            awaitPointerEventScope {
+                while (true) {
+                    val event = awaitPointerEvent()
+                    if (event.type == PointerEventType.Scroll) {
+                        event.changes.forEach { it.consume() }
+                        overlayScrolls++
+                    }
+                }
+            }
+        }
+        val r = reader("report", overlay)
+        try {
+            val camera = requireNotNull(r.model.camera.value)
+            val at = r.text()
+            compose.onNodeWithTag("reader").performMouseInput {
+                moveTo(at)
+                scroll(3f)
+            }
+            compose.pumpUntil { overlayScrolls == 1 }
+            compose.pumpFor(300)
+            assertEquals(camera, r.model.camera.value)
+        } finally {
+            r.o.destroy()
+        }
     }
 
     /** Review fix 1: a long press whose finger jitters within the slop still arms the selection, and does not pan. */
