@@ -1,6 +1,7 @@
 #if os(macOS)
 import AppKit
 @_spi(Testing) import EmbedPDFUI
+import SwiftUI
 import Testing
 
 @MainActor
@@ -49,6 +50,71 @@ struct ScrollWheelRoutingTests {
     #expect(view.route(visible) == nil)
     clip.isHidden = true
     #expect(view.route(visible) === visible)
+  }
+
+  @Test func anOverlappingScrollViewInFrontKeepsItsWheel() throws {
+    let (window, view) = hostedView()
+    defer { window.contentView = nil }
+    let sidebar = NSScrollView(frame: NSRect(x: 0, y: 0, width: 100, height: 100))
+    sidebar.documentView = NSView(frame: NSRect(x: 0, y: 0, width: 100, height: 300))
+    window.contentView?.addSubview(sidebar, positioned: .above, relativeTo: view)
+    let source = try wheel(.pixel, dy: -30)
+    let covered = WindowWheelEvent(source, window: window)
+    let uncovered = WindowWheelEvent(source, window: window, at: NSPoint(x: 150, y: 50))
+
+    #expect(view.route(covered) === covered)
+    #expect(view.route(uncovered) == nil)
+  }
+
+  @Test func anOverlappingScrollViewBehindTheReaderDoesNotTakeItsWheel() throws {
+    let (window, view) = hostedView()
+    defer { window.contentView = nil }
+    let sidebar = NSScrollView(frame: NSRect(x: 0, y: 0, width: 100, height: 100))
+    sidebar.documentView = NSView(frame: NSRect(x: 0, y: 0, width: 100, height: 300))
+    window.contentView?.addSubview(sidebar, positioned: .below, relativeTo: view)
+    let event = WindowWheelEvent(try wheel(.pixel, dy: -30), window: window)
+
+    #expect(view.route(event) == nil)
+  }
+
+  @Test func aSwiftUIBackgroundRoutingViewClaimsTheReaderWheel() throws {
+    let (window, _) = hostedView()
+    defer { window.contentView = nil }
+    let view = ScrollWheelRoutingView()
+    let host = NSHostingView(rootView: Color.white.background(RoutingBackground(view: view)))
+    window.contentView = host
+    host.layoutSubtreeIfNeeded()
+    let event = WindowWheelEvent(try wheel(.pixel, dy: -30), window: window)
+
+    #expect(view.window === window)
+    #expect(view.route(event) == nil)
+    #expect(view.hitTest(NSPoint(x: 50, y: 50)) == nil)
+  }
+
+  @Test func aPassiveNativePageOverlayLeavesTheWheelToTheReader() throws {
+    let (window, view) = hostedView()
+    defer { window.contentView = nil }
+    let overlay = NSView(frame: NSRect(x: 0, y: 0, width: 100, height: 100))
+    window.contentView?.addSubview(overlay, positioned: .above, relativeTo: view)
+    let event = WindowWheelEvent(try wheel(.pixel, dy: -30), window: window)
+
+    #expect(view.route(event) == nil)
+  }
+
+  @Test(arguments: [false, true])
+  func theFrontReaderOwnsTheWheelWhereReadersOverlap(withPassiveOverlay: Bool) throws {
+    let (window, back) = hostedView()
+    defer { window.contentView = nil }
+    let front = ScrollWheelRoutingView(frame: NSRect(x: 0, y: 0, width: 100, height: 100))
+    window.contentView?.addSubview(front, positioned: .above, relativeTo: back)
+    if withPassiveOverlay {
+      let overlay = NSView(frame: front.frame)
+      window.contentView?.addSubview(overlay, positioned: .above, relativeTo: front)
+    }
+    let event = WindowWheelEvent(try wheel(.pixel, dy: -30), window: window)
+
+    #expect(back.route(event) === event)
+    #expect(front.route(event) == nil)
   }
 
   @Test func momentumStartedInTheReaderStaysWithTheReader() throws {
@@ -168,6 +234,14 @@ struct ScrollWheelRoutingTests {
     window.contentView?.addSubview(view)
     return (window, view)
   }
+}
+
+private struct RoutingBackground: NSViewRepresentable {
+  let view: ScrollWheelRoutingView
+
+  func makeNSView(context: Context) -> ScrollWheelRoutingView { view }
+
+  func updateNSView(_ view: ScrollWheelRoutingView, context: Context) {}
 }
 
 private final class WindowWheelEvent: NSEvent {

@@ -30,8 +30,11 @@ import SwiftUI
   private var monitor: Any?
   private var lastWheel: Task<Void, Never>?
   private var ownsMomentum = false
+  private static var probingWheelTarget = false
 
-  public override func hitTest(_ point: NSPoint) -> NSView? { nil }
+  public override func hitTest(_ point: NSPoint) -> NSView? {
+    Self.probingWheelTarget ? super.hitTest(point) : nil
+  }
 
   public override func viewDidHide() {
     super.viewDidHide()
@@ -53,8 +56,35 @@ import SwiftUI
   }
 
   public func claims(_ event: NSEvent) -> Bool {
-    guard let window, event.window === window else { return false }
-    return bounds.intersection(visibleRect).contains(convert(event.locationInWindow, from: nil))
+    guard let window, event.window === window, let content = window.contentView else { return false }
+    let point = event.locationInWindow
+    guard coversWheel(at: point) else { return false }
+
+    // All routing views enter AppKit's stacking order during this probe.
+    let wasProbing = Self.probingWheelTarget
+    Self.probingWheelTarget = true
+    defer { Self.probingWheelTarget = wasProbing }
+    let contentPoint = content.superview?.convert(point, from: nil) ?? point
+    guard let hit = content.hitTest(contentPoint) else { return false }
+    if let reader = hit as? ScrollWheelRoutingView { return reader === self }
+    if let scroller = (hit as? NSScrollView) ?? hit.enclosingScrollView, !isDescendant(of: scroller) {
+      return false
+    }
+    // A passive overlay can hide every reader from hit-testing. Resolve their order only then.
+    return Self.frontmostReader(in: content, at: point) === self
+  }
+
+  private func coversWheel(at point: NSPoint) -> Bool {
+    bounds.intersection(visibleRect).contains(convert(point, from: nil))
+  }
+
+  private static func frontmostReader(in view: NSView, at point: NSPoint) -> ScrollWheelRoutingView? {
+    guard !view.isHidden else { return nil }
+    if let reader = view as? ScrollWheelRoutingView, reader.coversWheel(at: point) { return reader }
+    for subview in view.subviews.reversed() {
+      if let reader = frontmostReader(in: subview, at: point) { return reader }
+    }
+    return nil
   }
 
   public func route(_ event: NSEvent) -> NSEvent? {
