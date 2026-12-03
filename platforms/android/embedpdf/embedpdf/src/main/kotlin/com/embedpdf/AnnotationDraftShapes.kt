@@ -14,10 +14,19 @@ import kotlinx.serialization.json.JsonPrimitive
 //
 // A stroked shape's `color` takes `Nullable.Clear`, which draws no stroke.
 
-/** The `/LE` pair a line or polyline draws at its two ends. */
+/**
+ * The `/LE` pair a line or polyline draws at its two ends.
+ *
+ * @property start the ending at the first point.
+ * @property end the ending at the last point.
+ */
 public data class AnnotationLineEndings(val start: AnnotationLineEnding, val end: AnnotationLineEnding)
 
-/** A line's `/IT`. A line without one is a plain line. */
+/**
+ * A line's `/IT`. A line without one is a plain line.
+ *
+ * @property value the wire string, such as `line-dimension`.
+ */
 @Serializable
 public enum class AnnotationLineIntent(public val value: String) {
     @SerialName("line-arrow") LINE_ARROW("line-arrow"),
@@ -26,7 +35,11 @@ public enum class AnnotationLineIntent(public val value: String) {
     @SerialName("line-dimension") LINE_DIMENSION("line-dimension"),
 }
 
-/** A polygon's `/IT`. A polygon without one is a plain polygon. */
+/**
+ * A polygon's `/IT`. A polygon without one is a plain polygon.
+ *
+ * @property value the wire string, such as `polygon-cloud`.
+ */
 @Serializable
 public enum class AnnotationPolygonIntent(public val value: String) {
     @SerialName("polygon-cloud") POLYGON_CLOUD("polygon-cloud"),
@@ -35,14 +48,22 @@ public enum class AnnotationPolygonIntent(public val value: String) {
     @SerialName("polygon-dimension") POLYGON_DIMENSION("polygon-dimension"),
 }
 
-/** A polyline's `/IT`. A polyline without one is a plain polyline. */
+/**
+ * A polyline's `/IT`. A polyline without one is a plain polyline.
+ *
+ * @property value the wire string, such as `polyline-dimension`.
+ */
 @Serializable
 public enum class AnnotationPolylineIntent(public val value: String) {
     /** `polyline-dimension`: a perimeter measurement. Its scale is `measure`. */
     @SerialName("polyline-dimension") POLYLINE_DIMENSION("polyline-dimension"),
 }
 
-/** A line's `/CP`: where its caption sits. */
+/**
+ * A line's `/CP`: where its caption sits.
+ *
+ * @property value the wire string, such as `inline`.
+ */
 @Serializable
 public enum class AnnotationCaptionPosition(public val value: String) {
     /** In the line, which breaks around it. */
@@ -55,6 +76,9 @@ public enum class AnnotationCaptionPosition(public val value: String) {
 /**
  * A line caption's displacement (`/CO`) in the line's own axes, in PDF units:
  * along the line from its midpoint, and away from it.
+ *
+ * @property along how far along the line from its midpoint.
+ * @property perpendicular how far away from the line.
  */
 public data class AnnotationCaptionOffset(val along: Double, val perpendicular: Double)
 
@@ -75,7 +99,11 @@ public sealed interface AnnotationCaptionCenter {
     /** Placed by the engine. Writes `null`. */
     public data object Automatic : AnnotationCaptionCenter
 
-    /** Centred on this page-space point. */
+    /**
+     * Centred on this page-space point.
+     *
+     * @property point the caption's centre, page space.
+     */
     public data class At(val point: Point) : AnnotationCaptionCenter
 }
 
@@ -100,6 +128,9 @@ public sealed interface AnnotationCaptionCenter {
  *   to its plain text, and a draft that gives both needs them to agree.
  *   [Nullable.Clear] is a plain comment.
  * @property common the fields every annotation shares.
+ * @property borderStyle `/BS /S`: `SOLID`, or `DASHED` for the pattern in `dashArray`. The engine
+ *   writes no other style.
+ * @property blendMode how the appearance blends with the page under it (`/BM` on `/AP /N`).
  */
 public data class SquareAnnotationDraft(
     val box: Rect,
@@ -140,6 +171,10 @@ public data class SquareAnnotationDraft(
  *   [Nullable.Clear] makes the comment plain and keeps `contents`.
  * @property common the fields every annotation shares. A patch leaves `nm`
  *   out.
+ * @property opacity `/CA`, 0 to 1.
+ * @property strokeWidth the line width, 0 or more.
+ * @property borderStyle `SOLID`, or `DASHED` for the pattern in `dashArray`.
+ * @property blendMode how the appearance blends with the page under it (`/BM` on `/AP /N`).
  */
 public data class SquareAnnotationPatch(
     val box: Rect? = null,
@@ -162,6 +197,10 @@ public data class SquareAnnotationPatch(
         patchCommon(common)
     }
 
+    /**
+     * Reads a [SquareAnnotationPatch] from a field bag: `SquareAnnotationPatch.fromJson(json)`, or
+     * pass it to [AnnotationToolsCapability.defaults].
+     */
     public companion object : AnnotationPatch.Reader<SquareAnnotationPatch> {
         override fun fromJson(json: String): SquareAnnotationPatch = readPatch(json) {
             val shape = readShape()
@@ -191,6 +230,9 @@ public data class SquareAnnotationPatch(
  *   to its plain text, and a draft that gives both needs them to agree.
  *   [Nullable.Clear] is a plain comment.
  * @property common the fields every annotation shares.
+ * @property borderStyle `/BS /S`: `SOLID`, or `DASHED` for the pattern in `dashArray`. The engine
+ *   writes no other style.
+ * @property blendMode how the appearance blends with the page under it (`/BM` on `/AP /N`).
  */
 public data class CircleAnnotationDraft(
     val box: Rect,
@@ -231,6 +273,10 @@ public data class CircleAnnotationDraft(
  *   [Nullable.Clear] makes the comment plain and keeps `contents`.
  * @property common the fields every annotation shares. A patch leaves `nm`
  *   out.
+ * @property opacity `/CA`, 0 to 1.
+ * @property strokeWidth the line width, 0 or more.
+ * @property borderStyle `SOLID`, or `DASHED` for the pattern in `dashArray`.
+ * @property blendMode how the appearance blends with the page under it (`/BM` on `/AP /N`).
  */
 public data class CircleAnnotationPatch(
     val box: Rect? = null,
@@ -253,6 +299,10 @@ public data class CircleAnnotationPatch(
         patchCommon(common)
     }
 
+    /**
+     * Reads a [CircleAnnotationPatch] from a field bag: `CircleAnnotationPatch.fromJson(json)`, or
+     * pass it to [AnnotationToolsCapability.defaults].
+     */
     public companion object : AnnotationPatch.Reader<CircleAnnotationPatch> {
         override fun fromJson(json: String): CircleAnnotationPatch = readPatch(json) {
             val shape = readShape()
@@ -359,6 +409,12 @@ private fun FieldBagReader.readShape(): ShapeMembers = ShapeMembers(
  *   a `rectilinear` scale that has its `x`, `distance` and `area` formats is
  *   written; any other throws `invalid-input`. [Nullable.Clear] is none.
  * @property common the fields every annotation shares.
+ * @property end the other end of `/L`, page space.
+ * @property borderStyle `/BS /S`: `SOLID`, or `DASHED` for the pattern in `dashArray`. The engine
+ *   writes no other style.
+ * @property lineEndings `/LE`: the shape drawn at each end.
+ * @property captionPosition `/CP`: where the caption sits, inline or on top of the line.
+ * @property blendMode how the appearance blends with the page under it (`/BM` on `/AP /N`).
  */
 public data class LineAnnotationDraft(
     val start: Point,
@@ -417,6 +473,14 @@ public data class LineAnnotationDraft(
  *   (`geospatial`, `unknown`) may be sent back as it was read, which keeps it.
  * @property common the fields every annotation shares. A patch leaves `nm`
  *   out.
+ * @property end moves the line's other end; set it with [start].
+ * @property opacity `/CA`, 0 to 1.
+ * @property strokeWidth the line width, 0 or more.
+ * @property borderStyle `SOLID`, or `DASHED` for the pattern in `dashArray`.
+ * @property lineEndings `/LE`: the shape drawn at each end.
+ * @property captionEnabled `/Cap`: whether `contents` shows as a caption on the line.
+ * @property captionPosition `/CP`: where the caption sits, inline or on top of the line.
+ * @property blendMode how the appearance blends with the page under it (`/BM` on `/AP /N`).
  */
 public data class LineAnnotationPatch(
     val start: Point? = null,
@@ -459,6 +523,10 @@ public data class LineAnnotationPatch(
         patchCommon(common)
     }
 
+    /**
+     * Reads a [LineAnnotationPatch] from a field bag: `LineAnnotationPatch.fromJson(json)`, or pass
+     * it to [AnnotationToolsCapability.defaults].
+     */
     public companion object : AnnotationPatch.Reader<LineAnnotationPatch> {
         /** `linePoints` reads into [start] and [end]. */
         override fun fromJson(json: String): LineAnnotationPatch = readPatch(json) {
@@ -546,6 +614,11 @@ private fun FieldBagWriter.lineFields(
  *   a `rectilinear` scale that has its `x`, `distance` and `area` formats is
  *   written; any other throws `invalid-input`. [Nullable.Clear] is none.
  * @property common the fields every annotation shares.
+ * @property borderStyle `/BS /S`: `SOLID`, or `DASHED` for the pattern in `dashArray`. The engine
+ *   writes no other style.
+ * @property captionCenter where the caption sits: [AnnotationCaptionCenter.At] a page-space point,
+ *   or [AnnotationCaptionCenter.Automatic], placed by the engine.
+ * @property blendMode how the appearance blends with the page under it (`/BM` on `/AP /N`).
  */
 public data class PolygonAnnotationDraft(
     val vertices: List<Point>,
@@ -599,6 +672,14 @@ public data class PolygonAnnotationDraft(
  *   (`geospatial`, `unknown`) may be sent back as it was read, which keeps it.
  * @property common the fields every annotation shares. A patch leaves `nm`
  *   out.
+ * @property opacity `/CA`, 0 to 1.
+ * @property strokeWidth the line width, 0 or more.
+ * @property borderStyle `SOLID`, or `DASHED` for the pattern in `dashArray`.
+ * @property captionEnabled whether `contents` shows as a caption. [Nullable.Clear] is the engine's
+ *   choice.
+ * @property captionCenter moves the caption, or [AnnotationCaptionCenter.Automatic] hands its place
+ *   back to the engine.
+ * @property blendMode how the appearance blends with the page under it (`/BM` on `/AP /N`).
  */
 public data class PolygonAnnotationPatch(
     val vertices: List<Point>? = null,
@@ -630,6 +711,10 @@ public data class PolygonAnnotationPatch(
         patchCommon(common)
     }
 
+    /**
+     * Reads a [PolygonAnnotationPatch] from a field bag: `PolygonAnnotationPatch.fromJson(json)`,
+     * or pass it to [AnnotationToolsCapability.defaults].
+     */
     public companion object : AnnotationPatch.Reader<PolygonAnnotationPatch> {
         /**
          * Only a polygon declares `cloudyIntensity` and only a polyline
@@ -685,6 +770,12 @@ public data class PolygonAnnotationPatch(
  *   a `rectilinear` scale that has its `x`, `distance` and `area` formats is
  *   written; any other throws `invalid-input`. [Nullable.Clear] is none.
  * @property common the fields every annotation shares.
+ * @property borderStyle `/BS /S`: `SOLID`, or `DASHED` for the pattern in `dashArray`. The engine
+ *   writes no other style.
+ * @property lineEndings `/LE`: the shape drawn at each end.
+ * @property captionCenter where the caption sits: [AnnotationCaptionCenter.At] a page-space point,
+ *   or [AnnotationCaptionCenter.Automatic], placed by the engine.
+ * @property blendMode how the appearance blends with the page under it (`/BM` on `/AP /N`).
  */
 public data class PolylineAnnotationDraft(
     val vertices: List<Point>,
@@ -737,6 +828,15 @@ public data class PolylineAnnotationDraft(
  *   (`geospatial`, `unknown`) may be sent back as it was read, which keeps it.
  * @property common the fields every annotation shares. A patch leaves `nm`
  *   out.
+ * @property opacity `/CA`, 0 to 1.
+ * @property strokeWidth the line width, 0 or more.
+ * @property borderStyle `SOLID`, or `DASHED` for the pattern in `dashArray`.
+ * @property lineEndings `/LE`: the shape drawn at each end.
+ * @property captionEnabled whether `contents` shows as a caption. [Nullable.Clear] is the engine's
+ *   choice.
+ * @property captionCenter moves the caption, or [AnnotationCaptionCenter.Automatic] hands its place
+ *   back to the engine.
+ * @property blendMode how the appearance blends with the page under it (`/BM` on `/AP /N`).
  */
 public data class PolylineAnnotationPatch(
     val vertices: List<Point>? = null,
@@ -768,6 +868,10 @@ public data class PolylineAnnotationPatch(
         patchCommon(common)
     }
 
+    /**
+     * Reads a [PolylineAnnotationPatch] from a field bag: `PolylineAnnotationPatch.fromJson(json)`,
+     * or pass it to [AnnotationToolsCapability.defaults].
+     */
     public companion object : AnnotationPatch.Reader<PolylineAnnotationPatch> {
         /** Only a polygon declares `cloudyIntensity`, so this leaves it unread. */
         override fun fromJson(json: String): PolylineAnnotationPatch = readPatch(json) {

@@ -16,7 +16,11 @@ import kotlinx.serialization.json.JsonPrimitive
 // `AnnotationCapability.create` doesn't carry. Place a stamp with
 // `AnnotationDraftsCapability.armStamp` or `placeStamp`.
 
-/** Where free text sits in its box, top to bottom. */
+/**
+ * Where free text sits in its box, top to bottom.
+ *
+ * @property value the wire string, such as `middle`.
+ */
 @Serializable
 public enum class AnnotationVerticalAlignment(public val value: String) {
     @SerialName("top") TOP("top"),
@@ -24,7 +28,11 @@ public enum class AnnotationVerticalAlignment(public val value: String) {
     @SerialName("bottom") BOTTOM("bottom"),
 }
 
-/** A `/LE` line ending (`LineEnding` in `vocabulary.rs`). */
+/**
+ * A `/LE` line ending (`LineEnding` in `vocabulary.rs`).
+ *
+ * @property value the wire string, such as `open-arrow`.
+ */
 @Serializable
 public enum class AnnotationLineEnding(public val value: String) {
     /** `none`: the line just stops. */
@@ -40,7 +48,11 @@ public enum class AnnotationLineEnding(public val value: String) {
     @SerialName("slash") SLASH("slash"),
 }
 
-/** A free text's `/IT`. */
+/**
+ * A free text's `/IT`.
+ *
+ * @property value the wire string, such as `free-text-callout`.
+ */
 @Serializable
 public enum class AnnotationFreeTextIntent(public val value: String) {
     /** A text box. */
@@ -50,14 +62,22 @@ public enum class AnnotationFreeTextIntent(public val value: String) {
     @SerialName("free-text-callout") FREE_TEXT_CALLOUT("free-text-callout"),
 }
 
-/** A caret's `/IT`. A caret without one marks an insertion. */
+/**
+ * A caret's `/IT`. A caret without one marks an insertion.
+ *
+ * @property value the wire string, such as `replace`.
+ */
 @Serializable
 public enum class AnnotationCaretIntent(public val value: String) {
     /** `replace`: the caret of a replacement, paired with a strikeout. */
     @SerialName("replace") REPLACE("replace"),
 }
 
-/** A stamp's fit: how its image fills its box. */
+/**
+ * A stamp's fit: how its image fills its box.
+ *
+ * @property value the wire string, such as `contain`.
+ */
 @Serializable
 public enum class AnnotationStampFit(public val value: String) {
     @SerialName("contain") CONTAIN("contain"),
@@ -65,7 +85,11 @@ public enum class AnnotationStampFit(public val value: String) {
     @SerialName("fill") FILL("fill"),
 }
 
-/** A file attachment's `/Name` icon (`FileAttachmentIcon` in `vocabulary.rs`). */
+/**
+ * A file attachment's `/Name` icon (`FileAttachmentIcon` in `vocabulary.rs`).
+ *
+ * @property value the wire string, such as `push-pin`.
+ */
 @Serializable
 public enum class AnnotationFileAttachmentIcon(public val value: String) {
     @SerialName("graph") GRAPH("graph"),
@@ -83,14 +107,28 @@ public sealed interface AnnotationCalloutLine {
     /** The two or three points, in order. */
     public val points: List<Point>
 
+    /**
+     * A straight line.
+     *
+     * @property from the point called out.
+     * @property to where the line meets the text box.
+     */
     public data class Straight(val from: Point, val to: Point) : AnnotationCalloutLine {
         override val points: List<Point> get() = listOf(from, to)
     }
 
+    /**
+     * A line with one bend.
+     *
+     * @property from the point called out.
+     * @property knee where the line bends.
+     * @property to where the line meets the text box.
+     */
     public data class Kneed(val from: Point, val knee: Point, val to: Point) : AnnotationCalloutLine {
         override val points: List<Point> get() = listOf(from, knee, to)
     }
 
+    /** Builds a callout line from its points. */
     public companion object {
         /** The line through two or three points, or `null` for any other count. */
         public fun of(points: List<Point>): AnnotationCalloutLine? = when (points.size) {
@@ -131,6 +169,11 @@ public sealed interface AnnotationCalloutLine {
  *   engine makes one unstyled run per line of `contents`. There is no
  *   clearing it: a free text always has rich text.
  * @property common the fields every annotation shares.
+ * @property fontColor the text colour.
+ * @property textAlign the text's horizontal alignment.
+ * @property verticalAlign where the text sits in its box, top to bottom.
+ * @property borderStyle `/BS /S`: `SOLID`, or `DASHED` for the pattern in `dashArray`.
+ * @property blendMode how the appearance blends with the page under it (`/BM` on `/AP /N`).
  */
 public data class FreeTextAnnotationDraft(
     val box: Rect,
@@ -184,6 +227,17 @@ public data class FreeTextAnnotationDraft(
  *   `body` it gives replaces the body style whole. There is no clearing it.
  * @property common the fields every annotation shares. A patch leaves `nm`
  *   out.
+ * @property fontFamily the body font: a standard font's name (`helvetica`) or a registered font's
+ *   key.
+ * @property fontSize points, above 0.
+ * @property fontColor the text colour.
+ * @property textAlign the text's horizontal alignment.
+ * @property verticalAlign where the text sits in its box, top to bottom.
+ * @property color `/C`: the border.
+ * @property opacity `/CA`, 0 to 1.
+ * @property strokeWidth the border width, 0 or more; 0 draws no border.
+ * @property borderStyle `SOLID`, or `DASHED` for the pattern in `dashArray`.
+ * @property blendMode how the appearance blends with the page under it (`/BM` on `/AP /N`).
  */
 public data class FreeTextAnnotationPatch(
     val box: Rect? = null,
@@ -217,6 +271,10 @@ public data class FreeTextAnnotationPatch(
         patchCommon(common)
     }
 
+    /**
+     * Reads a [FreeTextAnnotationPatch] from a field bag: `FreeTextAnnotationPatch.fromJson(json)`,
+     * or pass it to [AnnotationToolsCapability.defaults].
+     */
     public companion object : AnnotationPatch.Reader<FreeTextAnnotationPatch> {
         /** A free text's rich text has no clearing: `null` reads as left out. */
         override fun fromJson(json: String): FreeTextAnnotationPatch = readPatch(json) {
@@ -307,6 +365,7 @@ private fun FieldBagWriter.freeTextFields(
  *   to its plain text, and a draft that gives both needs them to agree.
  *   [Nullable.Clear] is a plain comment.
  * @property common the fields every annotation shares.
+ * @property blendMode how the appearance blends with the page under it (`/BM` on `/AP /N`).
  */
 public data class CaretAnnotationDraft(
     val box: Rect,
@@ -340,6 +399,9 @@ public data class CaretAnnotationDraft(
  *   [Nullable.Clear] makes the comment plain and keeps `contents`.
  * @property common the fields every annotation shares. A patch leaves `nm`
  *   out.
+ * @property color `/C`.
+ * @property opacity `/CA`, 0 to 1.
+ * @property blendMode how the appearance blends with the page under it (`/BM` on `/AP /N`).
  */
 public data class CaretAnnotationPatch(
     val box: Rect? = null,
@@ -358,6 +420,10 @@ public data class CaretAnnotationPatch(
         patchCommon(common)
     }
 
+    /**
+     * Reads a [CaretAnnotationPatch] from a field bag: `CaretAnnotationPatch.fromJson(json)`, or
+     * pass it to [AnnotationToolsCapability.defaults].
+     */
     public companion object : AnnotationPatch.Reader<CaretAnnotationPatch> {
         override fun fromJson(json: String): CaretAnnotationPatch = readPatch(json) {
             CaretAnnotationPatch(
@@ -402,6 +468,7 @@ private fun FieldBagWriter.caretFields(
  * @property rect `/Rect`, page space: the area that activates.
  * @property contents `/Contents`. [Nullable.Clear] is none.
  * @property common the fields every annotation shares.
+ * @property target where the link goes.
  */
 public data class LinkAnnotationDraft(
     val rect: Rect,
@@ -436,6 +503,10 @@ public data class LinkAnnotationPatch(
         patchCommon(common)
     }
 
+    /**
+     * Reads a [LinkAnnotationPatch] from a field bag: `LinkAnnotationPatch.fromJson(json)`, or pass
+     * it to [AnnotationToolsCapability.defaults].
+     */
     public companion object : AnnotationPatch.Reader<LinkAnnotationPatch> {
         /** Throws for a `target` outside the three [AnnotationLinkTarget] holds. */
         override fun fromJson(json: String): LinkAnnotationPatch = readPatch(json) {
@@ -500,6 +571,10 @@ public data class StampAnnotationPatch(
         patchCommon(common)
     }
 
+    /**
+     * Reads a [StampAnnotationPatch] from a field bag: `StampAnnotationPatch.fromJson(json)`, or
+     * pass it to [AnnotationToolsCapability.defaults].
+     */
     public companion object : AnnotationPatch.Reader<StampAnnotationPatch> {
         override fun fromJson(json: String): StampAnnotationPatch = readPatch(json) {
             StampAnnotationPatch(
@@ -531,6 +606,8 @@ public data class StampAnnotationPatch(
  *   [Nullable.Clear] makes the comment plain and keeps `contents`.
  * @property common the fields every annotation shares. A patch leaves `nm`
  *   out.
+ * @property icon `/Name`: the icon drawn on the page.
+ * @property blendMode how the appearance blends with the page under it (`/BM` on `/AP /N`).
  */
 public data class FileAttachmentAnnotationPatch(
     val rect: Rect? = null,
@@ -553,6 +630,11 @@ public data class FileAttachmentAnnotationPatch(
         patchCommon(common)
     }
 
+    /**
+     * Reads a [FileAttachmentAnnotationPatch] from a field bag:
+     * `FileAttachmentAnnotationPatch.fromJson(json)`, or pass it to
+     * [AnnotationToolsCapability.defaults].
+     */
     public companion object : AnnotationPatch.Reader<FileAttachmentAnnotationPatch> {
         override fun fromJson(json: String): FileAttachmentAnnotationPatch = readPatch(json) {
             FileAttachmentAnnotationPatch(
