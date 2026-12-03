@@ -184,8 +184,7 @@ impl I18nCapability {
     /// `fallback_locale` and `loaders` apply to the next lookup and the next
     /// switch. Fires `on_settings_changed` once when a setting changed.
     pub fn update_settings(&self, changes: &I18nConfig) {
-        self.0.settings.store.update_settings(&self.0.table.encode(changes));
-        self.0.table.release_unnamed(&self.0.settings.store);
+        self.0.table.update_settings(&self.0.settings.store, changes);
     }
 
     /// How many loaders the registration's table holds (M37's guard).
@@ -196,8 +195,7 @@ impl I18nCapability {
 
     /// `resetSettings()`: back to what the app registered.
     pub fn reset_settings(&self) {
-        self.0.settings.store.reset_settings();
-        self.0.table.release_unnamed(&self.0.settings.store);
+        self.0.table.reset_settings(&self.0.settings.store);
     }
 
     /// `onSettingsChanged(listener)`.

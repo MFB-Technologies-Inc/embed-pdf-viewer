@@ -7,6 +7,7 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use epdf_kernel::rt::Promise;
+use epdf_kernel::settings::Settings;
 use epdf_kernel::{AnyPlugin, AnyToken, Error, undefined};
 use serde_json::{Value, json};
 
@@ -133,6 +134,27 @@ pub trait HarnessPlugin {
         _h: &Harness,
     ) -> Option<Value> {
         None
+    }
+
+    /// Print settings for a registration whose store holds plugin-owned handles.
+    fn settings_view(&self, _token: &str, _snapshot: &Value, _h: &Harness) -> Option<Value> {
+        None
+    }
+
+    /// Write settings for a registration whose store holds plugin-owned handles.
+    fn update_settings_view(
+        &self,
+        _token: &str,
+        _settings: &Settings,
+        _changes: &Value,
+        _h: &Harness,
+    ) -> Option<Result<(), Error>> {
+        None
+    }
+
+    /// Reset settings through the registration that owns its store handles.
+    fn reset_settings_view(&self, _token: &str, _settings: &Settings) -> bool {
+        false
     }
 }
 
@@ -565,6 +587,29 @@ impl Harness {
             fake.defer(label, Box::new(move |result| resolver.settle(result.map(|_| ()))));
         }
         promise
+    }
+
+    /// The first adapter's view of the settings for this token.
+    pub fn settings_view(&self, token: &str, snapshot: &Value) -> Option<Value> {
+        self.0.adapters.iter().find_map(|adapter| adapter.settings_view(token, snapshot, self))
+    }
+
+    /// Write through the first adapter that handles the settings for this token.
+    pub fn update_settings_view(
+        &self,
+        token: &str,
+        settings: &Settings,
+        changes: &Value,
+    ) -> Option<Result<(), Error>> {
+        self.0
+            .adapters
+            .iter()
+            .find_map(|adapter| adapter.update_settings_view(token, settings, changes, self))
+    }
+
+    /// Reset through the first adapter that owns the settings for this token.
+    pub fn reset_settings_view(&self, token: &str, settings: &Settings) -> bool {
+        self.0.adapters.iter().any(|adapter| adapter.reset_settings_view(token, settings))
     }
 
     /// Print a capability object: its members as refs that call back into

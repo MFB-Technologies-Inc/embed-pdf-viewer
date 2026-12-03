@@ -153,6 +153,14 @@ const keyStroke = (event: unknown): unknown => {
 
 const PREPARE: Partial<Record<string, (args: unknown[]) => unknown[]>> = {
   matchStroke: ([stroke, ...rest]) => [keyStroke(stroke), ...rest],
+  sign: ([input, ...rest]) => {
+    if (!isPlainObject(input) || !input.appearance || !Object.hasOwn(input, 'mark')) {
+      return [input, ...rest];
+    }
+    // An explicit appearance takes precedence over the mark in the signature plugin.
+    const { mark: _mark, ...signing } = input;
+    return [signing, ...rest];
+  },
   open: ([source, ...rest]) => [readable(source), ...rest],
   openAll: ([docs, ...rest]) => [
     Array.isArray(docs)

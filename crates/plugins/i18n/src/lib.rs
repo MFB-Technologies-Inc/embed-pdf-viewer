@@ -70,8 +70,14 @@ pub fn i18n_plugin(config: I18nConfig) -> AnyPlugin {
 
 /// [`i18n_plugin`] with the plugin's `console.warn` going to `warn`.
 pub fn i18n_plugin_warning_to(config: I18nConfig, warn: WarnSink) -> AnyPlugin {
+    i18n_plugin_with_table(config, warn).0
+}
+
+/// Builds the plugin and returns the loader table for its registered settings.
+pub fn i18n_plugin_with_table(config: I18nConfig, warn: WarnSink) -> (AnyPlugin, Rc<LoaderTable>) {
     let (table, registered) = settings::register(&config);
-    define::<I18nState, Value>("i18n")
+    let controller_table = table.clone();
+    let plugin = define::<I18nState, Value>("i18n")
         .initial_state(initial_i18n_state)
         .settings(SettingsDeclaration {
             defaults: settings::defaults_json(),
@@ -79,8 +85,10 @@ pub fn i18n_plugin_warning_to(config: I18nConfig, warn: WarnSink) -> AnyPlugin {
             whole: Vec::new(),
         })
         .create(&I18N, move |cx| {
-            let (api, connect) = create_i18n_controller(cx, table.clone(), warn.clone())?;
+            let (api, connect) =
+                create_i18n_controller(cx, controller_table.clone(), warn.clone())?;
             Ok((api, Some(connect)))
         })
-        .build()
+        .build();
+    (plugin, table)
 }

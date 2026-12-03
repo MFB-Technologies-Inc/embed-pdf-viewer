@@ -519,11 +519,15 @@ impl WasmKernel {
     /// `kernel.settingsOf(token).getSettings()`, as JSON.
     pub fn get_settings(&self, token_name: Option<String>) -> Result<String, JsValue> {
         entry(|| {
-            let settings = match token_name {
-                None => self.kernel.get_settings(),
-                Some(name) => self.settings_of(&name)?.get_settings(),
-            };
-            Ok(settings.to_string())
+            Ok(match token_name {
+                None => self.kernel.get_settings().to_string(),
+                Some(name) => {
+                    let settings = self.settings_of(&name)?;
+                    let snapshot = settings.get_settings();
+                    let view = self.harness.settings_view(&name, &snapshot);
+                    view.as_ref().unwrap_or(&snapshot).to_string()
+                }
+            })
         })
     }
 
@@ -551,7 +555,15 @@ impl WasmKernel {
             })?;
             match token_name {
                 None => self.kernel.update_settings(&changes),
-                Some(name) => self.settings_of(&name)?.update_settings(&changes),
+                Some(name) => {
+                    let settings = self.settings_of(&name)?;
+                    if let Some(result) =
+                        self.harness.update_settings_view(&name, &settings, &changes)
+                    {
+                        return result.map_err(|error| thrown(&error));
+                    }
+                    settings.update_settings(&changes);
+                }
             }
             Ok(())
         })
@@ -562,14 +574,19 @@ impl WasmKernel {
         entry(|| {
             match token_name {
                 None => self.kernel.reset_settings(),
-                Some(name) => self.settings_of(&name)?.reset_settings(),
+                Some(name) => {
+                    let settings = self.settings_of(&name)?;
+                    if !self.harness.reset_settings_view(&name, &settings) {
+                        settings.reset_settings();
+                    }
+                }
             }
             Ok(())
         })
     }
 
     /// `onSettingsChanged(listener)`, on the kernel or on `settingsOf(token)`:
-    /// `listener(eventJson)` with `{settings, changed}` until
+    /// `listener(eventJson)` with `{settings, changedKeys}` until
     /// [`unsubscribe`](Self::unsubscribe) with the id this returns.
     pub fn on_settings_changed(
         &self,
@@ -577,12 +594,19 @@ impl WasmKernel {
         listener: js_sys::Function,
     ) -> Result<u32, JsValue> {
         entry(|| {
-            let source = match token_name {
+            let source = match token_name.as_deref() {
                 None => self.kernel.on_settings_changed(),
-                Some(name) => self.settings_of(&name)?.on_settings_changed(),
+                Some(name) => self.settings_of(name)?.on_settings_changed(),
             };
+            let harness = self.harness.clone();
             let off = source.on(move |event: &SettingsChanged| {
-                let text = json!({ "settings": &*event.settings, "changedKeys": event.changed });
+                let view = token_name
+                    .as_deref()
+                    .and_then(|name| harness.settings_view(name, &event.settings));
+                let text = json!({
+                    "settings": view.as_ref().unwrap_or(&event.settings),
+                    "changedKeys": event.changed,
+                });
                 listener
                     .call1(&JsValue::NULL, &JsValue::from_str(&text.to_string()))
                     .map(|_| ())

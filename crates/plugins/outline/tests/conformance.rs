@@ -17,7 +17,7 @@ fn registry() -> Registry {
         .with(Stage)
         .with(LinkAdapter)
         .with(Selection)
-        .with(I18n)
+        .with(I18n::default())
         .with(History)
         .with(Outline)
 }

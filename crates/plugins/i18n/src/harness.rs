@@ -1,6 +1,8 @@
 //! The conformance adapter: how `crates/plugin-conformance` builds this
 //! plugin from a vector and calls its capability by name, and the function
-//! table the function suites call.
+//! table the function suites call. Settings print each loader as a
+//! function ref. No vector calls `getSettings` or `onSettingsChanged`,
+//! so the replay never prints those refs.
 //!
 //! A vector's config is JSON, so two members arrive as data: each loader is
 //! a `$fn` spec ([`Harness::callback`]), and the plugin's `console.warn` is
@@ -14,9 +16,12 @@
 //! when objects were read sorted.
 
 use std::any::Any;
-use std::rc::Rc;
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::rc::{Rc, Weak};
 
 use epdf_kernel::rt::Promise;
+use epdf_kernel::settings::Settings;
 use epdf_kernel::{AnyPlugin, AnyToken, Error, is_undefined, undefined};
 use plugin_conformance::{Answer, FunctionTable, Harness, HarnessPlugin, Outcome, scrub};
 use serde::de::DeserializeOwned;
@@ -26,12 +31,20 @@ use crate::contract::{LocaleLoader, OperationOptions, Param, Params, TranslateOp
 use crate::js::{Inherited, JsRecord};
 use crate::model::{self, I18nState};
 use crate::{
-    I18N, I18nCapability, I18nConfig, Locale, TranslationDictionary, TranslationSources,
-    Translator, i18n_plugin_warning_to, initial_i18n_state, interpolate, negotiate_locale,
-    translate,
+    I18N, I18nCapability, I18nConfig, I18nSettings, LoaderTable, Locale, TranslationDictionary,
+    TranslationSources, Translator, i18n_plugin_with_table, initial_i18n_state, interpolate,
+    negotiate_locale, translate,
 };
 
-pub struct I18n;
+type WeakLocaleLoader = Weak<dyn Fn() -> Result<Promise<Locale>, Error>>;
+
+#[derive(Default)]
+pub struct I18n {
+    // The plugin owns the table. Its loaders can hold callbacks into this
+    // harness, so keeping a strong reference here would keep it alive.
+    table: RefCell<Weak<LoaderTable>>,
+    live_loaders: RefCell<HashMap<String, WeakLocaleLoader>>,
+}
 
 /// The TypeScript object literal's member order: the settings calls spread
 /// first, then the plugin's own.
@@ -73,7 +86,21 @@ fn listen<E: serde::Serialize>(
     })))
 }
 
+struct LoaderRef {
+    loader: WeakLocaleLoader,
+    function: Weak<dyn Fn(Vec<Value>) -> Outcome>,
+    id: u32,
+}
+
+impl LoaderRef {
+    fn belongs_to(&self, h: &Harness) -> bool {
+        h.ref_fn(self.id as usize).is_some_and(|f| self.function.ptr_eq(&Rc::downgrade(&f)))
+    }
+}
+
 thread_local! {
+    static LOADER_REFS: RefCell<Vec<LoaderRef>> = const { RefCell::new(Vec::new()) };
+
     /// The function last handed out for a translator, so `getTranslator()`
     /// answers the same function until the translator changes, as the
     /// TypeScript one does: a selector over it compares by identity.
@@ -99,6 +126,63 @@ fn translator_fn(translator: Translator, h: &Harness) -> Value {
         }));
         *cached.borrow_mut() = Some((translator, value.clone()));
         value
+    })
+}
+
+/// Each live loader keeps its ref while the caller can still call it.
+/// Weak entries let a released ref or closed kernel drop its callbacks.
+fn loader_ref(h: &Harness, loader: &LocaleLoader) -> Value {
+    let register = || {
+        let loader = Rc::clone(loader);
+        let function: Rc<dyn Fn(Vec<Value>) -> Outcome> = Rc::new(move |_| match loader() {
+            Ok(promise) => Outcome::Promise(promise.map(|locale| to_json(&locale))),
+            Err(error) => Outcome::Threw(error),
+        });
+        (h.register_fn(Rc::clone(&function)), Rc::downgrade(&function))
+    };
+    if !h.is_live() {
+        return register().0;
+    }
+    LOADER_REFS.with(|entries| {
+        let mut entries = entries.borrow_mut();
+        entries.retain(|entry| entry.function.strong_count() != 0);
+        if let Some(entry) = entries.iter().find(|entry| {
+            entry.loader.upgrade().is_some_and(|held| Rc::ptr_eq(&held, loader))
+                && entry.belongs_to(h)
+        }) {
+            return json!({ "$ref": entry.id, "reusable": true });
+        }
+        let (reference, function) = register();
+        let Some(id) = reference["$ref"].as_u64().and_then(|id| u32::try_from(id).ok()) else {
+            return reference;
+        };
+        entries.push(LoaderRef { loader: Rc::downgrade(loader), function, id });
+        json!({ "$ref": id, "reusable": true })
+    })
+}
+
+/// A loader from an i18n settings snapshot written back to its own harness.
+fn loader_from_ref(id: u32, h: &Harness) -> Option<LocaleLoader> {
+    LOADER_REFS.with(|entries| {
+        entries
+            .borrow()
+            .iter()
+            .find(|entry| entry.id == id && entry.belongs_to(h))
+            .and_then(|entry| entry.loader.upgrade())
+    })
+}
+
+fn settings_json(settings: &I18nSettings, h: &Harness) -> Value {
+    let loaders: serde_json::Map<_, _> = settings
+        .loaders
+        .iter()
+        .map(|(code, loader)| (code.to_string(), loader_ref(h, loader)))
+        .collect();
+    json!({
+        "locale": settings.locale,
+        "fallbackLocale": settings.fallback_locale,
+        "locales": &*settings.locales,
+        "loaders": loaders,
     })
 }
 
@@ -168,38 +252,59 @@ fn locale_promise(source: Promise<Value>) -> Promise<Locale> {
     promise
 }
 
-/// A vector's `I18nConfig`: the settings members it names, each loader a
-/// `$fn` spec.
-fn config(raw: &Value, h: &Harness) -> Result<I18nConfig, Error> {
-    let mut config = I18nConfig::default();
-    if is_undefined(raw) || raw.is_null() {
-        return Ok(config);
-    }
-    match raw.get("locale") {
-        Some(Value::String(locale)) => config.locale = Some(Some(locale.clone())),
-        Some(Value::Null) => config.locale = Some(None),
-        _ => {}
-    }
-    config.fallback_locale = raw.get("fallbackLocale").and_then(Value::as_str).map(str::to_string);
-    if let Some(locales) = raw.get("locales").filter(|v| !is_undefined(v)) {
-        config.locales = Some(decode("locales", locales)?);
-    }
-    if let Some(loaders) = raw.get("loaders").and_then(Value::as_object) {
-        let mut out: JsRecord<LocaleLoader> = JsRecord::new();
-        for (code, spec) in loaders {
-            let callback = h.callback(spec);
-            out.insert(
-                code.clone(),
-                Rc::new(move || match callback.call(Vec::new()) {
-                    Answer::Throws(error) => Err(error),
-                    Answer::Promise(promise) => Ok(locale_promise(promise)),
-                    Answer::Returns(value) => Ok(locale_promise(Promise::resolved(value))),
-                }) as LocaleLoader,
-            );
+impl I18n {
+    /// The settings members named by the caller, with each loader a
+    /// `$fn` spec.
+    fn config(&self, raw: &Value, h: &Harness) -> Result<I18nConfig, Error> {
+        let mut config = I18nConfig::default();
+        if is_undefined(raw) || raw.is_null() {
+            return Ok(config);
         }
-        config.loaders = Some(out);
+        match raw.get("locale") {
+            Some(Value::String(locale)) => config.locale = Some(Some(locale.clone())),
+            Some(Value::Null) => config.locale = Some(None),
+            _ => {}
+        }
+        config.fallback_locale =
+            raw.get("fallbackLocale").and_then(Value::as_str).map(str::to_string);
+        if let Some(locales) = raw.get("locales").filter(|v| !is_undefined(v)) {
+            config.locales = Some(decode("locales", locales)?);
+        }
+        if let Some(loaders) = raw.get("loaders").and_then(Value::as_object) {
+            let mut out: JsRecord<LocaleLoader> = JsRecord::new();
+            let mut live_loaders = self.live_loaders.borrow_mut();
+            live_loaders.retain(|_, loader| loader.strong_count() != 0);
+            for (code, spec) in loaders {
+                if let Some(reference) = spec.get("$i18nLoaderRef") {
+                    let loader = reference
+                        .as_u64()
+                        .and_then(|id| u32::try_from(id).ok())
+                        .and_then(|id| loader_from_ref(id, h))
+                        .ok_or_else(|| bad("loader", "invalid live loader reference"))?;
+                    out.insert(code.clone(), loader);
+                    continue;
+                }
+                let name = spec.get("$fn").and_then(Value::as_str).filter(|_| h.is_live());
+                let loader = name.and_then(|name| live_loaders.get(name)).and_then(Weak::upgrade);
+                let loader = loader.unwrap_or_else(|| {
+                    let callback = h.callback(spec);
+                    let loader: LocaleLoader = Rc::new(move || match callback.call(Vec::new()) {
+                        Answer::Throws(error) => Err(error),
+                        Answer::Promise(promise) => Ok(locale_promise(promise)),
+                        Answer::Returns(value) => Ok(locale_promise(Promise::resolved(value))),
+                    });
+                    // The live host keeps a stable name for a function while Rust holds it.
+                    if let Some(name) = name {
+                        live_loaders.insert(name.to_string(), Rc::downgrade(&loader));
+                    }
+                    loader
+                });
+                out.insert(code.clone(), loader);
+            }
+            config.loaders = Some(out);
+        }
+        Ok(config)
     }
-    Ok(config)
 }
 
 impl HarnessPlugin for I18n {
@@ -209,10 +314,44 @@ impl HarnessPlugin for I18n {
 
     fn build(&self, _factory: &str, raw: &Value, h: &Harness) -> Result<AnyPlugin, Error> {
         let warn = h.clone();
-        Ok(i18n_plugin_warning_to(
-            config(raw, h)?,
+        let (plugin, table) = i18n_plugin_with_table(
+            self.config(raw, h)?,
             Rc::new(move |message: &str| warn.log("console.warn", vec![json!(message)])),
-        ))
+        );
+        *self.table.borrow_mut() = Rc::downgrade(&table);
+        Ok(plugin)
+    }
+
+    fn settings_view(&self, token: &str, snapshot: &Value, h: &Harness) -> Option<Value> {
+        if token != "i18n" {
+            return None;
+        }
+        let table = self.table.borrow().upgrade()?;
+        let view = table.decode(snapshot, None, &|_| {});
+        Some(settings_json(&view, h))
+    }
+
+    fn update_settings_view(
+        &self,
+        token: &str,
+        settings: &Settings,
+        changes: &Value,
+        h: &Harness,
+    ) -> Option<Result<(), Error>> {
+        if token != "i18n" {
+            return None;
+        }
+        let table = self.table.borrow().upgrade()?;
+        Some(self.config(changes, h).map(|config| table.update_settings(settings, &config)))
+    }
+
+    fn reset_settings_view(&self, token: &str, settings: &Settings) -> bool {
+        if token != "i18n" {
+            return false;
+        }
+        let Some(table) = self.table.borrow().upgrade() else { return false };
+        table.reset_settings(settings);
+        true
     }
 
     fn tokens(&self) -> Vec<AnyToken> {
@@ -267,7 +406,7 @@ impl HarnessPlugin for I18n {
                     Err(error) => Outcome::Threw(error),
                 }
             }
-            "updateSettings" => match config(arg(&args, 0).unwrap_or(&undefined()), h) {
+            "updateSettings" => match self.config(arg(&args, 0).unwrap_or(&undefined()), h) {
                 Ok(changes) => {
                     cap.update_settings(&changes);
                     Outcome::undefined()
@@ -281,12 +420,24 @@ impl HarnessPlugin for I18n {
             "onLocaleChanged" => listen(h, arg(&args, 0), |f| cap.on_locale_changed(f)),
             "onLocaleLoadFailed" => listen(h, arg(&args, 0), |f| cap.on_locale_load_failed(f)),
             "getTranslator" => Outcome::Returned(translator_fn(cap.get_translator(), h)),
-            // Their answers hold functions (the loaders), which no vector
-            // reads.
-            "getSettings" | "onSettingsChanged" => Outcome::Threw(bad(
-                method,
-                "returns functions the replay does not print; no vector calls it",
-            )),
+            "getSettings" => Outcome::Returned(settings_json(&cap.get_settings(), h)),
+            "onSettingsChanged" => {
+                let callback = h.callback(arg(&args, 0).unwrap_or(&Value::Null));
+                let harness = h.clone();
+                let off = cap.on_settings_changed(move |event| {
+                    match callback.call(vec![json!({
+                        "settings": settings_json(&event.settings, &harness),
+                        "changedKeys": event.changed_keys,
+                    })]) {
+                        Answer::Throws(error) => Err(error),
+                        _ => Ok(()),
+                    }
+                });
+                Outcome::Returned(h.register_fn(Rc::new(move |_| {
+                    off.call();
+                    Outcome::undefined()
+                })))
+            }
             other => {
                 Outcome::Threw(Error::new(format!("[scenario] \"{other}\" is not a function")))
             }

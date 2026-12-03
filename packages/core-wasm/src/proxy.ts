@@ -55,7 +55,13 @@
  * is not cached, and a callback from the kernel (`callJs`) clears the cache
  * if the store has moved since it was filled.
  */
-import { CancelledError, PluginError, type PluginErrorCode } from '@embedpdf/core';
+import {
+  CancelledError,
+  PluginError,
+  type PluginErrorCode,
+  type SettingsChangedEvent,
+  type Unsubscribe,
+} from '@embedpdf/core';
 import {
   canonical,
   decode,
@@ -256,6 +262,27 @@ const READS = /^(get|list|is|has|can|resolve)[A-Z]/;
  */
 const HELD_FIRST = new Set(['handOverPictures']);
 
+/** Settings carry literal locale data alongside live loader references. */
+function mapI18nLoaders(settings: unknown, map: (loader: unknown) => unknown): unknown {
+  if (
+    !settings ||
+    typeof settings !== 'object' ||
+    !('loaders' in settings) ||
+    !settings.loaders ||
+    typeof settings.loaders !== 'object'
+  ) {
+    return settings;
+  }
+  return {
+    ...settings,
+    loaders: Object.fromEntries(
+      Object.entries(settings.loaders)
+        .filter(([, loader]) => loader !== undefined)
+        .map(([code, loader]) => [code, map(loader)]),
+    ),
+  };
+}
+
 export class Wire {
   private attached!: RustKernel;
   /** Set by `dispose`, once the kernel is freed. */
@@ -264,6 +291,11 @@ export class Wire {
   /** Every function the kernel may still call, by id, until `releaseJs`. */
   private readonly fns = new Map<number, Fn>();
   private readonly fnIds = new Map<Fn, number>();
+  /** A loader read from this kernel can be written back under its original ref. */
+  private readonly i18nLoaderRefs = new WeakMap<Fn, number>();
+  /** Only i18n's own settings callbacks need literal locale data. */
+  private readonly i18nSettingsListeners = new WeakSet<Fn>();
+  private readonly settingsAbortListeners = new Set<Unsubscribe>();
   /** Ids are never reused, so one below this that `fns` lacks was released. */
   private nextFn = 0;
   /** Ids handed over since the last `sweep`, which the kernel may never
@@ -329,6 +361,8 @@ export class Wire {
    *  and make every later call throw. */
   dispose(): void {
     this.dead = true;
+    for (const detach of this.settingsAbortListeners) detach();
+    this.settingsAbortListeners.clear();
     this.fns.clear();
     this.fnIds.clear();
     this.unswept.clear();
@@ -450,6 +484,39 @@ export class Wire {
     return decode(value, this.bridge.host, this.hook);
   }
 
+  decodeI18nSettings(settings: unknown): unknown {
+    return mapI18nLoaders(settings, (reference) => {
+      if (!isRef(reference)) return reference;
+      const loader = this.ref(reference.$ref, 'loadLocale', false, true);
+      this.i18nLoaderRefs.set(loader, reference.$ref);
+      return loader;
+    });
+  }
+
+  encodeI18nSettings(settings: unknown): unknown {
+    return mapI18nLoaders(settings, (loader) => {
+      const reference =
+        typeof loader === 'function' ? this.i18nLoaderRefs.get(loader as Fn) : undefined;
+      return reference === undefined ? this.encode(loader) : { $i18nLoaderRef: reference };
+    });
+  }
+
+  subscribeSettings(signal: AbortSignal | undefined, subscribe: () => Unsubscribe): Unsubscribe {
+    if (!signal) return subscribe();
+    if (signal.aborted) return () => {};
+    const unsubscribe = subscribe();
+    const detach = () => signal.removeEventListener('abort', off);
+    const off = () => {
+      if (!this.settingsAbortListeners.delete(detach)) return;
+      detach();
+      unsubscribe();
+    };
+    this.settingsAbortListeners.add(detach);
+    signal.addEventListener('abort', off, { once: true });
+    if (signal.aborted) off();
+    return off;
+  }
+
   /** JSON `text` parsed and decoded (`decodeText`). */
   private decodeText(text: string): unknown {
     return decodeText(text, this.bridge.host, this.hook);
@@ -519,7 +586,9 @@ export class Wire {
       }
       throw new Error(`[core-wasm] no JavaScript function ${id}`);
     }
-    const args = this.decodeText(argsJson) as unknown[];
+    const args = (
+      this.i18nSettingsListeners.has(fn) ? JSON.parse(argsJson) : this.decodeText(argsJson)
+    ) as unknown[];
     let out: unknown;
     try {
       out = fn(...args);
@@ -557,7 +626,10 @@ export class Wire {
     if (cached) return cached;
     this.evict();
     // Throws the kernel's own refusal for a capability that isn't there.
-    const found = this.proxy(rusty(() => this.rust.capability(tokenName, doc ?? null)));
+    const found = this.proxy(
+      rusty(() => this.rust.capability(tokenName, doc ?? null)),
+      tokenName,
+    );
     if (key !== undefined) this.capabilities.set(key, found);
     return found;
   }
@@ -567,7 +639,7 @@ export class Wire {
     if (key !== undefined && this.capabilities.has(key)) return this.capabilities.get(key) ?? null;
     this.evict();
     const text = rusty(() => this.rust.try_capability(tokenName, doc ?? null));
-    const found = text === undefined || text === null ? null : this.proxy(text);
+    const found = text === undefined || text === null ? null : this.proxy(text, tokenName);
     if (key !== undefined) this.capabilities.set(key, found);
     return found;
   }
@@ -667,7 +739,11 @@ export class Wire {
       this.slices.set(path, { ...last, revision });
       return last.value;
     }
-    const value = text === 'undefined' ? undefined : this.decodeText(text);
+    let value: unknown;
+    if (text !== 'undefined') {
+      // The i18n slice is data, including translation keys named like wire markers.
+      value = path === 'plugins.i18n' ? JSON.parse(text) : this.decodeText(text);
+    }
     this.slices.set(path, { revision, text, value });
     return value;
   }
@@ -678,13 +754,13 @@ export class Wire {
    *  reach too): the render plugin answers the same pictures again. A
    *  promise is never cached or reused (`invoke`), so nothing decodes the
    *  same value twice. */
-  promise(id: number): Promise<unknown> & { abort(reason?: unknown): void } {
-    const out = this.rust.promise(id).then(
-      (value) => this.decode(value),
-      (error) => {
-        throw toError(error, (v) => this.decode(v));
-      },
-    ) as Promise<unknown> & { abort(reason?: unknown): void };
+  promise(
+    id: number,
+    decodeValue: (value: unknown) => unknown = (value) => this.decode(value),
+  ): Promise<unknown> & { abort(reason?: unknown): void } {
+    const out = this.rust.promise(id).then(decodeValue, (error) => {
+      throw toError(error, (v) => this.decode(v));
+    }) as Promise<unknown> & { abort(reason?: unknown): void };
     // A no-op once the kernel is freed: an `AbortSignal` can fire long after.
     out.abort = (reason?: unknown) => {
       if (this.dead) return;
@@ -704,10 +780,32 @@ export class Wire {
     return { fns: this.fns.size, refs, proxies: this.proxies.size };
   }
 
-  private proxy(text: string): object {
+  private proxy(text: string, tokenName?: string): object {
     let proxy = this.proxies.get(text);
     if (!proxy) {
-      proxy = this.decode(JSON.parse(text)) as object;
+      const description = JSON.parse(text) as Record<string, unknown>;
+      const getter = description.getSettings;
+      if (tokenName === 'i18n' && isRef(getter)) {
+        this.ref(getter.$ref, 'getI18nSettings', getter.pinned === true);
+      }
+      const capability = this.decode(description) as Record<string, Fn>;
+      if (tokenName === 'i18n') {
+        const { updateSettings, onSettingsChanged } = capability;
+        capability.updateSettings = (changes) => updateSettings(this.encodeI18nSettings(changes));
+        capability.onSettingsChanged = (listener, options) =>
+          this.subscribeSettings((options as { signal?: AbortSignal } | undefined)?.signal, () => {
+            const callback: Fn = (value) => {
+              const event = value as SettingsChangedEvent<unknown>;
+              return (listener as Fn)({
+                ...event,
+                settings: this.decodeI18nSettings(event.settings),
+              });
+            };
+            this.i18nSettingsListeners.add(callback);
+            return onSettingsChanged(callback) as Unsubscribe;
+          });
+      }
+      proxy = capability;
       this.proxies.set(text, proxy);
     }
     return proxy;
@@ -810,6 +908,10 @@ export class Wire {
   }
 
   private call(id: number, member: string, args: unknown[]): unknown {
+    if (member === 'sign') {
+      const aborted = this.preAbortedSignArgs(args);
+      if (aborted) return this.invoke(id, member, aborted);
+    }
     // Only strings, finite numbers, booleans and `null`: no `PREPARE` entry
     // changes those, they hold no `Blob`, and their text is the key.
     if (!HELD_FIRST.has(member)) {
@@ -836,28 +938,85 @@ export class Wire {
   ): Promise<unknown> & { abort(reason?: unknown): void } {
     let inner: { abort(reason?: unknown): void } | undefined;
     let early: { reason: unknown } | undefined;
-    const out = readBinarySources(args).then((read) => {
-      const answer = this.invoke(id, member, read as unknown[]);
-      if (!isThenable(answer)) {
-        const error = new Error(`[core-wasm] ${member} took a Blob but did not answer a promise`);
-        console.error(error);
-        throw error;
-      }
-      inner = answer as unknown as { abort(reason?: unknown): void };
-      if (early) inner.abort(early.reason);
-      return answer;
-    }) as Promise<unknown> & { abort(reason?: unknown): void };
-    out.abort = (reason?: unknown) => {
+    let stopRead: (() => void) | undefined;
+    const stopped =
+      member === 'sign'
+        ? new Promise<void>((resolve) => {
+            stopRead = () => resolve();
+          })
+        : undefined;
+    const signal = stopped ? (args[1] as { signal?: AbortSignal } | undefined)?.signal : undefined;
+    const abort = (reason?: unknown) => {
       if (inner) inner.abort(reason);
-      else early = { reason };
+      else {
+        if (!early || !stopped) early = { reason };
+        stopRead?.();
+      }
     };
+    const onAbort = () => abort(signal?.reason);
+    const detach = () => {
+      stopRead = undefined;
+      signal?.removeEventListener('abort', onAbort);
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
+    if (signal?.aborted) onAbort();
+    const read = early ? Promise.resolve(undefined) : readBinarySources(args);
+    // A Blob read already in progress can finish later. The race observes
+    // its rejection, and only its winner reaches the signing call.
+    const ready = stopped ? Promise.race([stopped, read]) : read;
+    const out = ready.then(
+      (readArgs) => {
+        detach();
+        const projectedAbort = stopped ? early : undefined;
+        const callArgs = projectedAbort
+          ? this.abortedSignArgs(args, projectedAbort.reason)
+          : (readArgs as unknown[]);
+        const answer = this.invoke(id, member, callArgs);
+        if (!isThenable(answer)) {
+          const error = new Error(`[core-wasm] ${member} took a Blob but did not answer a promise`);
+          console.error(error);
+          throw error;
+        }
+        inner = answer as unknown as { abort(reason?: unknown): void };
+        if (early && !projectedAbort) inner.abort(early.reason);
+        return answer;
+      },
+      (error) => {
+        detach();
+        throw error;
+      },
+    ) as Promise<unknown> & { abort(reason?: unknown): void };
+    out.abort = abort;
     return out;
+  }
+
+  private preAbortedSignArgs(args: unknown[]): unknown[] | undefined {
+    const signal = (args[1] as { signal?: AbortSignal } | undefined)?.signal;
+    return signal?.aborted ? this.abortedSignArgs(args, signal.reason) : undefined;
+  }
+
+  /** A cancelled sign still checks permission for the field and certification. */
+  private abortedSignArgs(args: unknown[], reason: unknown): unknown[] {
+    const input = args[0] as { field?: unknown; certify?: unknown } | undefined;
+    return [
+      { field: input?.field, certify: input?.certify },
+      {
+        signal: {
+          $signal: {
+            aborted: true,
+            reason: reason === undefined ? undefined : this.encode(reason),
+          },
+        },
+      },
+    ];
   }
 
   /** `json` is `args`' text when the caller already has it
    *  (`primitiveArgsJson`). */
   private invoke(id: number, member: string, args: unknown[], json?: string): unknown {
     const signals: AbortSignal[] = [];
+    // Also check a signal that aborted while the Blob was being read.
+    if (member === 'sign') args = this.preAbortedSignArgs(args) ?? args;
     // Most calls pass plain data, which needs no canonical copy.
     json ??= JSON.stringify(isPlainJson(args) ? args : this.encode(args, signals, member));
     const key = `${id}:${json}`;
@@ -889,7 +1048,11 @@ export class Wire {
     this.settle(member);
     if ('threw' in outcome) throw toError(outcome.threw, (v) => this.decode(v));
     if ('promise' in outcome) {
-      const promise = this.promise(outcome.promise);
+      // A locale loader returns only application data, including its translation keys.
+      const promise = this.promise(
+        outcome.promise,
+        member === 'loadLocale' ? (value) => value : undefined,
+      );
       for (const signal of signals) {
         if (signal.aborted) {
           promise.abort(signal.reason);
@@ -907,7 +1070,10 @@ export class Wire {
       }
       return promise;
     }
-    const returned = () => (needsDecode(text) ? this.decode(outcome.returned) : outcome.returned);
+    const returned = () => {
+      if (member === 'getI18nSettings') return this.decodeI18nSettings(outcome.returned);
+      return needsDecode(text) ? this.decode(outcome.returned) : outcome.returned;
+    };
     if (MAKES_NEW.test(member)) return rehydrate(member, returned());
     // Compared with its ref ids blanked: some members describe what they
     // return with newly registered refs on every call (stage's
@@ -991,7 +1157,7 @@ export class Wire {
     const out: Record<string, unknown> = {};
     for (const [key, member] of members) {
       const live = isRef(member)
-        ? this.ref(member.$ref, key, member.pinned === true)
+        ? this.ref(member.$ref, key, member.pinned === true, member.reusable === true)
         : recur(member);
       if (live !== undefined) out[key] = live;
     }

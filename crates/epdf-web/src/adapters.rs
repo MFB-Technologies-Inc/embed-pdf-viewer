@@ -16,7 +16,7 @@ pub fn adapters() -> Vec<Rc<dyn HarnessPlugin>> {
         .with(epdf_plugin_commands::harness::Commands)
         .with(epdf_plugin_form::harness::Form)
         .with(epdf_plugin_history::harness::History)
-        .with(epdf_plugin_i18n::harness::I18n)
+        .with(epdf_plugin_i18n::harness::I18n::default())
         .with(epdf_plugin_interaction::harness::Interaction)
         .with(epdf_plugin_link::harness::LinkAdapter)
         .with(epdf_plugin_measurement::harness::MeasurementAdapter)
