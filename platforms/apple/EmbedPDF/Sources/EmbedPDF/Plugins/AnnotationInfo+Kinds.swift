@@ -87,7 +87,8 @@ extension AnnotationInfo {
     public let end: Point
     /// The mark drawn at each end, in start-to-end order.
     public let lineEndings: AnnotationLineEndings
-    /// Clockwise rotation in degrees, or `nil` when the annotation is upright.
+    /// Clockwise rotation in degrees when the recorded turn matches the line. If this is `nil`,
+    /// `start` and `end` give the drawn endpoints.
     public let rotation: Double?
     /// `/IT`: `line-arrow`, `line-dimension`, or `nil` for a plain line.
     public let intent: AnnotationIntent?
@@ -127,7 +128,8 @@ extension AnnotationInfo {
     public let interiorColor: AnnotationColor?
     /// `/Vertices`, page space.
     public let vertices: [Point]
-    /// Clockwise rotation in degrees, or `nil` when the annotation is upright.
+    /// Clockwise rotation in degrees when the recorded turn matches the shape. If this is `nil`,
+    /// `vertices` and any `captionCenter` give the drawn positions.
     public let rotation: Double?
     /// `/IT`: `polygon-cloud`, `polygon-dimension`, or `nil` for a plain
     /// polygon.
@@ -166,7 +168,8 @@ extension AnnotationInfo {
     public let vertices: [Point]
     /// The marks drawn at the first and last vertices.
     public let lineEndings: AnnotationLineEndings
-    /// Clockwise rotation in degrees, or `nil` when the annotation is upright.
+    /// Clockwise rotation in degrees when the recorded turn matches the shape. If this is `nil`,
+    /// `vertices` and any `captionCenter` give the drawn positions.
     public let rotation: Double?
     /// `/IT`: `polyline-dimension`, or `nil` for a plain polyline.
     public let intent: AnnotationIntent?

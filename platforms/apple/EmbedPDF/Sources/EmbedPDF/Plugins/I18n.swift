@@ -23,7 +23,7 @@ public typealias TextDirection = EmbedPDFBindings.TextDirection
 /// A string or number you pass to fill a translation's placeholder. A number named `count` also
 /// selects the plural form.
 public typealias I18nParam = EmbedPDFBindings.I18nParam
-/// Reports a switch to a new locale or a failed load that leaves the active locale in place.
+/// Reports when a locale becomes active or a lazy locale pack fails to load.
 public typealias I18nEvent = EmbedPDFBindings.I18nEvent
 /// The active locale code after a switch and the code previously active.
 public typealias LocaleChangedEvent = EmbedPDFBindings.LocaleChangedEvent
@@ -33,8 +33,9 @@ public typealias LocaleLoadFailure = EmbedPDFBindings.LocaleLoadFailure
 /// and finish the load from any thread.
 public typealias LocaleLoader = EmbedPDFBindings.LocaleLoader
 /// Reports the result of a lazy load. Only the first answer takes effect. Dropping the completion
-/// unanswered fails the switch with `operation-failed`. A pack with conflicting flat keys fails
-/// with `invalid-input`.
+/// unanswered fails the switch with `operation-failed`. If the pack has conflicting flat keys,
+/// the `.localeLoadFailed` event reports `invalid-input`. A pending switch to that locale throws
+/// `operation-failed`.
 public typealias LocaleLoadCompletion = EmbedPDFBindings.LocaleLoadCompletion
 
 extension LocalePack {
@@ -99,7 +100,9 @@ public struct I18nCapability: Sendable {
     try await bridged { try await handle.locales() }
   }
 
-  /// Returns the code the viewer is fetching, or `nil` when no locale is loading.
+  /// Returns the pending startup locale or switch target, or `nil` when neither is pending.
+  /// The target's pack can already be loaded while it waits for the fallback pack. A fetch for
+  /// the fallback alone is tracked separately.
   public func loadingLocale() async throws(PDFError) -> String? {
     try await bridged { try await handle.loadingLocale() }
   }

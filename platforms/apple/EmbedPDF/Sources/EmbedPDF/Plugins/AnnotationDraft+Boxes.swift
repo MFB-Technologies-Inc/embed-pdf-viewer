@@ -680,8 +680,8 @@ public struct FileAttachmentAnnotationPatch: AnnotationPatch, Hashable {
   /// The fields every annotation shares. A patch leaves `nm` out.
   public var common: AnnotationCommonFields
 
-  /// Move or restyle the icon of an existing attachment. Use the attachment capability to change
-  /// the file itself.
+  /// Move or resize an existing attachment icon in page space. You can also change its symbol,
+  /// style, or comment. Leave a field `nil` to keep its value.
   public init(
     rect: Rect? = nil, icon: AnnotationFileAttachmentIcon? = nil, color: AnnotationColor? = nil,
     opacity: Double? = nil, contents: Nullable<String>? = nil, blendMode: AnnotationBlendMode? = nil,

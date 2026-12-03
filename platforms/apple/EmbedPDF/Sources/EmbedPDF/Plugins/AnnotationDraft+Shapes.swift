@@ -719,7 +719,8 @@ public struct PolygonAnnotationPatch: AnnotationPatch, Hashable {
   public var intent: Nullable<AnnotationPolygonIntent>?
   /// `.null` makes the border plain.
   public var cloudyIntensity: Nullable<Double>?
-  /// Controls whether the caption shows. Use `.null` to leave visibility to the engine.
+  /// Controls whether the caption shows. Use `.null` to clear both the caption flag and saved
+  /// placement, even if you supply a new `captionCenter`.
   public var captionEnabled: Nullable<Bool>?
   /// Move the caption to `.at(point)` in page space or return it to engine placement with
   /// `.automatic`.
@@ -911,7 +912,8 @@ public struct PolylineAnnotationPatch: AnnotationPatch, Hashable {
   public var rotation: Nullable<Double>?
   /// `.null` makes it a plain polyline.
   public var intent: Nullable<AnnotationPolylineIntent>?
-  /// Controls whether the caption shows. Use `.null` to leave visibility to the engine.
+  /// Controls whether the caption shows. Use `.null` to clear both the caption flag and saved
+  /// placement, even if you supply a new `captionCenter`.
   public var captionEnabled: Nullable<Bool>?
   /// Move the caption to `.at(point)` in page space or return it to engine placement with
   /// `.automatic`.
