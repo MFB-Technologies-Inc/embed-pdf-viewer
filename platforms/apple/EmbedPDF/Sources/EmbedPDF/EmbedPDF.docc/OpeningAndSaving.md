@@ -1,0 +1,84 @@
+# Opening and saving documents
+
+Open a PDF from bytes or a URL, unlock a protected one, and get its bytes back after you've
+edited it.
+
+@Snippet(path: "EmbedPDF/Snippets/OpeningAndSaving/OpenUnlockAndSave")
+
+## Open a document
+
+Each open makes a tab in the viewer and returns its ``DocumentInfo``. A tab is loading, locked,
+ready or failed, and `status` says which. The viewer keeps failed and locked tabs, so
+``PDFViewer/documents()`` lists them beside the ready ones.
+
+There are three ways in:
+
+- `open(_:name:password:activate:)` with `Data` opens bytes you already hold. Bytes that aren't a
+  PDF throw ``PDFError/Code/operationFailed`` ("failed to open base document") and leave a
+  failed tab.
+- `open(_:name:password:activate:)` with a `URL` downloads through the viewer's
+  ``DocumentFetcher``. An HTTP failure or a response that isn't a PDF leaves a failed tab that you
+  can ``PDFViewer/retry(_:)``. Cancelling the task closes the tab and cancels the download.
+- `open(base:layer:name:password:activate:)` restores an editing layer from
+  ``PDFViewer/saveLayer(_:)`` over the original PDF it was made from.
+
+`activate` makes the new tab the active one, which the calls that take an optional document act
+on when you pass `nil`.
+
+> Important: Use the document ``PDFViewer/retry(_:)`` returns. The engine may give the retried tab
+> a new id, so the ``DocumentInfo`` you passed in can name a tab that's gone. Task cancellation
+> doesn't cancel a retry; close its loading tab instead.
+
+## Passwords
+
+A wrong password, or none, doesn't fail the open. The document opens locked, and
+``PDFViewer/documentEvents`` delivers `.locked(documentId:passwordProvided:)`, where
+`passwordProvided` tells you whether a password was given. Call
+``PDFViewer/unlock(_:password:)`` with the next one. A wrong password throws
+``PDFError/Code/permissionDenied`` ("incorrect document password") and the tab stays locked.
+
+Read the document again after unlocking, with ``PDFViewer/document(id:)``: the ``DocumentInfo``
+you hold is a snapshot, and its `status` still says locked.
+
+## Save
+
+``PDFViewer/save(_:mode:)`` returns the whole document as PDF bytes, for you to write wherever
+your app keeps files. ``SaveMode`` picks how:
+
+- `.incremental`, the default, appends your edits after the original bytes. Every existing
+  signature stays valid.
+- `.rewrite` writes a fresh, smaller file without the revision history. A signed document refuses
+  it with ``PDFError/Code/permissionDenied``.
+
+Saving needs the ``DocumentPermission/download`` permission, which
+``PDFViewer/canDownload(_:)`` asks about. Cancelling the task throws
+``PDFError/Code/operationCancelled``.
+
+``PDFViewer/saveLayer(_:)`` is the other way out: an artifact that holds only your edits, which
+needs its original PDF to open again. It's smaller to store than a full save when the base PDF
+is kept elsewhere anyway. The cost is that the artifact is useless without that exact base.
+
+> Note: Text still open in a form layer's editor isn't in the document yet. When you show forms
+> with `EmbedPDFUI`'s form layer, call `commitDrafts()` on its `FormLayerModel` before you save.
+
+## Close
+
+``PDFViewer/close(_:)`` closes one tab in any state; closing a loading tab cancels its load.
+Unsaved edits are gone, and the tab's capabilities throw ``PDFError/Code/instanceClosed`` from
+then on. ``PDFViewer/closeAll()`` closes every tab in order.
+
+## Fetch documents yourself
+
+The default fetcher is a ``URLSessionDocumentFetcher`` on `URLSession.shared`. To add headers,
+cookies or authentication, pass it a session of your own:
+`PDFViewer(config, documentFetcher: URLSessionDocumentFetcher(session: session))`.
+
+To fetch some other way, conform to ``DocumentFetcher``. Your `fetch(url:completion:)` answers
+its ``DocumentFetchCompletion`` once, with `finish(status:bytes:)` for any HTTP status or
+`failWith(failure:)` with a ``HostFailure``, and returns a ``DocumentFetchCancellation`` the
+viewer calls when the loading tab closes. The viewer decides what each status means, so your
+fetcher never checks it.
+
+> Note: ``DocumentFetcher``, ``DocumentFetchCompletion`` and ``DocumentFetchCancellation`` come
+> from the engine's generated interface, so a conformer imports only `EmbedPDF`. The cost is that
+> their shape follows the engine's interface, not a protocol written for Swift.

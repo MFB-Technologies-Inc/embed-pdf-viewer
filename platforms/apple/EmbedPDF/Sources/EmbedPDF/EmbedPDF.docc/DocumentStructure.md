@@ -1,0 +1,79 @@
+# Pages, outline, attachments, metadata and history
+
+Rearrange pages, read and edit the outline, attach files, edit the document's metadata, and undo
+what you changed.
+
+@Snippet(path: "EmbedPDF/Snippets/DocumentStructure/OutlinePagesAndHistory")
+
+None of these plugins needs another beside it. Each works on one document and keeps its viewer
+alive, and after the document closes every call throws ``PDFError/Code/instanceClosed``.
+
+## Pages
+
+``PageEditCapability`` rotates, moves, deletes, inserts, duplicates and extracts pages, addressed
+by ``PageRef``. Editing pages needs `doc.pages.assemble`, which
+``PageEditCapability/canEdit()`` asks about.
+
+``PageEditCapability/movePages(_:to:)`` moves the pages as one contiguous block. An index in its
+placement counts the pages left once the moved ones are lifted out, so an index past them throws
+``PDFError/Code/invalidInput``. The engine refuses to delete every page.
+
+Copying pages out needs `doc.download`: ``PageEditCapability/extract(_:)`` on this document,
+and ``PageEditCapability/insert(_:from:at:)`` on the document it copies from.
+``PageEditCapability/duplicate(_:at:)`` doesn't, because its copies stay in the document.
+
+After a page edit, read ``PDFViewer/pages(of:)`` again: ``PDFViewer/documentEvents`` delivers
+`.pagesChanged` when the list changes.
+
+## Outline
+
+``OutlineCapability`` reads the document's bookmarks as a tree and edits them.
+``OutlineCapability/rows()`` gives the tree flattened in order, with each row's depth, which is
+what a list view draws.
+
+``OutlineCapability/activate(_:)`` follows an item as a click does. With the stage plugin
+installed, an item's page target moves the view. The result says what happened, or what's left
+for you to do, such as opening a web address.
+
+An ``OutlineItemPatch`` changes only what it sets: a `nil` field keeps its value. To remove an
+item's target or color, name it in `clear`, as `clear: [.target, .color]`. Action data the
+engine doesn't understand stays on the item. The engine works out destinations and the tree;
+the package never rebuilds them in Swift.
+
+## Attachments
+
+``AttachmentCapability`` lists the document's embedded files and, with the annotation plugin
+installed, its file attachment annotations beside them.
+
+Files go in and out as `Data` you own, so zero-byte files, Unicode names and MIME types survive
+the trip. ``AttachmentCapability/add(_:)`` needs a name for each file; a name the document
+already has gets a number, such as `notes (2).txt`, so nothing is replaced.
+``AttachmentCapability/download(_:)`` needs `doc.download`, and answers the bytes, a cleaned
+name and the declared type.
+
+> Note: The package never opens or runs a downloaded file. What you do with the bytes is up to
+> your app.
+
+## Metadata
+
+``MetadataCapability`` reads and edits the document's Info dictionary: title, author and the
+other standard fields with ``MetadataCapability/snapshot()`` and
+``MetadataCapability/update(_:)``, and custom keys with
+``MetadataCapability/customSnapshot()`` and ``MetadataCapability/updateCustom(_:)``.
+
+## History
+
+``HistoryCapability`` undoes and redoes the document's changes.
+
+``HistoryCapability/undo()`` and ``HistoryCapability/redo()`` return once the step is submitted,
+not once it's applied. The document shows the change at once, and
+``HistoryCapability/events`` delivers `.undone` when the engine applies it, or `.undoFailed`
+when it refuses. With nothing to undo, `undo()` does nothing and no event arrives.
+
+Set the history's limit with ``HistoryCapability/updateSettings(_:)``. With the i18n plugin
+installed, `EmbedPDFModels`' `HistoryModel` translates the change labels it shows.
+
+## In your interface
+
+`EmbedPDFModels` has `OutlineModel`, `AttachmentModel` and `HistoryModel`, and `EmbedPDFUI` has
+the `OutlinePanel`, `AttachmentPanel` and `HistoryControls` views over them.

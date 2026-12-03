@@ -1,0 +1,91 @@
+# Forms and signatures
+
+Fill a document's form fields, design new ones, and validate and sign its signatures with a key
+in the Keychain.
+
+@Snippet(path: "EmbedPDF/Snippets/FormsAndSignatures/FillAForm")
+
+## Fill a form
+
+The form plugin needs interaction. ``PDFViewer/form(for:)`` gives you a ``FormCapability`` over
+the document's AcroForm. ``FormCapability/fields(_:)`` lists the fields, and
+``FormCapability/setValue(_:for:)`` writes one and answers the field and its widgets as they
+read after the write. ``FormCapability/setValues(_:)`` writes several at once.
+
+A value the form's own validation refuses comes back in the result rather than as a throw, so
+check its status.
+
+## Design fields
+
+The typed calls create fields, add widgets and change them. For what the typed layer doesn't
+cover yet, three overloads take the engine's own JSON payload:
+``FormCapability/create(draftJSON:)``, ``FormCapability/update(_:patchJSON:)`` and
+``FormCapability/addWidget(to:placementJSON:)``.
+
+In a patch, a member you leave out keeps its value, and an explicit `null` removes a nullable
+one. A field script is written as `{"type":"javascript","script":"event.value = 7"}` inside its
+event, not in the read tree's `root` wrapper. Malformed JSON, or JSON that isn't an object,
+throws ``PDFError/Code/invalidInput`` before anything changes.
+
+``FormCapability/fieldSettings(_:)`` returns a field's settings panel: typed descriptors for its
+family, with the current values as JSON.
+
+## Validate signatures
+
+@Snippet(path: "EmbedPDF/Snippets/FormsAndSignatures/ValidateSignatures")
+
+The signature plugin needs form. ``SignatureCapability/validate(_:)-(SignatureValidateRequest)``
+judges every signature and answers a ``SignatureVerdict`` for each.
+
+Trust anchors are your app's own, set with ``PDFViewer/setTrust(_:)``, usually as
+``TrustAnchors`` built from your organization's root certificate.
+
+> Important: Without anchors, a good signature tops out at `.validUntrusted`. iOS can't list the
+> system's root certificates (`SecTrustCopyAnchorCertificates` is macOS only), so the package
+> can't validate against the system store.
+
+What the document lets you do still follows the scope you gave the viewer; a `nil` scope grants
+everything.
+
+## Sign
+
+``SignatureCapability/sign(_:with:)`` seals a field with the signer you pass, or the viewer's
+from ``PDFViewer/setSigner(_:)``. ``KeychainSigner`` signs with a `SecKey` and its certificate
+chain, so a Keychain or Secure Enclave key stays where it is. Build one from a `SecIdentity` your
+app imported, or from a key and its certificates, leaf first.
+
+> Note: ``KeychainSigner`` runs no Keychain query of its own and sets no access control. Any
+> prompt at signing time comes from the access control the item already has.
+
+``SignatureCapability/finish(_:with:)`` seals a signer's part as the last step of a flow where
+marks were drawn in first, and ``SignatureCapability/canFinish()`` says whether a part is left
+to seal. A part with a field still empty comes back as `.incomplete`, naming the fields, and
+nothing is signed.
+
+`sign` and `finish` write the form plugin's pending text before they seal, and refuse when that
+text doesn't land.
+
+> Important: The form layer in `EmbedPDFUI` keeps its own drafts, which the form plugin doesn't
+> know about. Called directly, `sign` or `finish` seals the value a field held before its editor
+> opened. Sign through `FormLayerModel.sign(_:with:)` or `finish(_:with:)` in `EmbedPDFModels`
+> instead: each commits the drafts first, and stops before anything is sealed when one doesn't
+> land.
+
+## Timestamps and revocation
+
+Timestamps and revocation answers come over the network, through one transport per viewer that
+you set with ``PDFViewer/setSignatureTransport(_:)``. The package ships
+``URLSessionSignatureTransport``. Without a transport every request fails with no reply.
+
+The authority and the route are data, on `SignatureConfig` (`timestampAuthority`, `revocation`)
+or on one call (`SignatureSignInput.timestampAuthority`). The RFC 3161 query, retries and what a
+status means stay in the engine. The transport only posts:
+
+- It makes one attempt per call.
+- It holds the exchange to the request's `timeoutMs`, from connecting to the last byte.
+- It stops reading a 2xx reply past `maxReplyBytes`.
+- It answers every status as a reply. A status outside 2xx whose body runs long, breaks off or
+  stalls is answered with no body.
+
+> Note: On iOS, a cleartext `http://` authority or route also needs App Transport Security to
+> allow it.

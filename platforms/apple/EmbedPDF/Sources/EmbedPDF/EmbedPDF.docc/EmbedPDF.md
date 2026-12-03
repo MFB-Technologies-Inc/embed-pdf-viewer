@@ -13,6 +13,7 @@ transport and the signer.
 
 ### Getting started
 
+- <doc:GettingStarted>
 - ``PDFViewer``
 - ``ViewerConfigBuilder``
 - ``ViewerConfig``
@@ -20,6 +21,7 @@ transport and the signer.
 
 ### Opening and saving
 
+- <doc:OpeningAndSaving>
 - ``DocumentFetcher``
 - ``URLSessionDocumentFetcher``
 - ``PDFDocument``
@@ -30,6 +32,7 @@ transport and the signer.
 
 ### Concepts
 
+- <doc:Concepts>
 - ``PageRef``
 - ``PageGeometry``
 - ``Point``
@@ -44,6 +47,7 @@ transport and the signer.
 
 ### Plugins
 
+- <doc:Plugins>
 - ``StageCapability``
 - ``PageNavigator``
 - ``PageZoom``
@@ -67,11 +71,13 @@ transport and the signer.
 
 ### Text
 
+- <doc:Text>
 - ``SearchCapability``
 - ``SelectionCapability``
 
 ### Annotations
 
+- <doc:Annotations>
 - ``AnnotationCapability``
 - ``AnnotationDraftsCapability``
 - ``AnnotationSelectionCapability``
@@ -90,6 +96,7 @@ transport and the signer.
 
 ### Forms and signatures
 
+- <doc:FormsAndSignatures>
 - ``FormCapability``
 - ``SignatureCapability``
 - ``KeychainSigner``
@@ -99,8 +106,14 @@ transport and the signer.
 
 ### Pages, outline, attachments, metadata, history
 
+- <doc:DocumentStructure>
 - ``PageEditCapability``
 - ``OutlineCapability``
 - ``AttachmentCapability``
 - ``MetadataCapability``
 - ``HistoryCapability``
+
+### Updating
+
+- <doc:MigratingFromSwift4>
+- <doc:NameCollisions>
