@@ -12,6 +12,7 @@ the interface framework you already use.
 
 ### Models without a UI framework
 
+- <doc:UsingModelsWithUIKitAndAppKit>
 - ``ViewerModel``
 - ``PDFReaderModel``
 - ``StageReaderModel``
