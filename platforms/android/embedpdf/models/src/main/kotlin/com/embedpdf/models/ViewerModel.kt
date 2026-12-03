@@ -35,6 +35,7 @@ public class ViewerModel(private val viewer: PdfViewer) {
     /** Open tabs, including loading, failed and locked ones. */
     public val documentCount: StateFlow<Int> = _documentCount.asStateFlow()
 
+    /** The latest failed viewer-state read. A successful refresh clears it. */
     public val error: StateFlow<PdfException?> = _error.asStateFlow()
 
     internal val snapshots = SnapshotRefresh()
@@ -63,6 +64,7 @@ public class ViewerModel(private val viewer: PdfViewer) {
         }
     }
 
+    /** Reads the current active document and number of open tabs from the viewer. */
     public suspend fun refresh(): Unit = onMain {
         snapshots.run(
             load = { viewer.activeDocument() to viewer.documentCount() },

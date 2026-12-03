@@ -16,6 +16,16 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 
+if [[ "$(uname -s)" != Linux ]]; then
+  echo "Build the Android docs inside the Linux dev container." >&2
+  exit 1
+fi
+
+if [[ -z "${ANDROID_HOME:-}" || ! -f "$ANDROID_HOME/platforms/android-36/android.jar" ]]; then
+  echo "Set ANDROID_HOME to the Android SDK and install platforms;android-36 there." >&2
+  exit 1
+fi
+
 case "$(uname -m)" in
   aarch64 | arm64) slice=linux-arm64 ;;
   *) slice=linux-x64 ;;

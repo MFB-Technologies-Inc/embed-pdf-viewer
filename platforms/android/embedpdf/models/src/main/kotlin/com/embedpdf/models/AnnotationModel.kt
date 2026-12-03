@@ -26,8 +26,11 @@ public class AnnotationModel(private val annotations: AnnotationCapability) {
     private val _canCreate = MutableStateFlow(false)
     private val _error = MutableStateFlow<PdfException?>(null)
 
+    /** Whether the session can read annotations. Starts at `false`. */
     public val canRead: StateFlow<Boolean> = _canRead.asStateFlow()
+    /** Whether the session can create annotations. Starts at `false`. */
     public val canCreate: StateFlow<Boolean> = _canCreate.asStateFlow()
+    /** The latest permission-read failure. A successful refresh clears it. */
     public val error: StateFlow<PdfException?> = _error.asStateFlow()
 
     internal val snapshots = SnapshotRefresh()
@@ -50,6 +53,7 @@ public class AnnotationModel(private val annotations: AnnotationCapability) {
         }
     }
 
+    /** Reads both annotation permissions again. A failed read clears both flags and sets [error]. */
     public suspend fun refresh(): Unit = onMain {
         snapshots.run(
             load = { annotations.canRead() to annotations.canCreate() },

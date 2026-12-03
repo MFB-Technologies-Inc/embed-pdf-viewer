@@ -121,6 +121,8 @@ import kotlinx.coroutines.launch
  * while a document shows, from the pages and from the bookmarks; opening a
  * `Uri` is the app's job. The reader runs the session's models, the form
  * layer's `start()` included; an app does not run them again.
+ *
+ * @param model the [PdfReaderModel] that opens the document and owns its session.
  * @sample com.embedpdf.samples.ReaderScreen
  * @sample com.embedpdf.samples.AnnotatingReader
  */

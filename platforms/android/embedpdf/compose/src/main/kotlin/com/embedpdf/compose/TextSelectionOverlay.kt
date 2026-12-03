@@ -85,7 +85,7 @@ public enum class TextSelectionActivation {
  * found text. Swift's overlay has no copy; Android has no system menu that
  * would offer one for a drawn selection.
  *
- * @param model the model the drag drives and whose rects are drawn.
+ * @param model the [TextSelectionModel] the drag drives and whose rects are drawn.
  * @param page the page under the overlay.
  * @param geometry the page's turn and unrotated size; the frame covers the
  *   page turned this way.
@@ -217,6 +217,8 @@ public fun TextSelectionOverlay(
  * An overlay for a page a stage shows, turned as the stage turns it, view
  * rotation included. [info] is the same page's `PageInfo`, for its
  * unrotated size.
+ *
+ * @param model the [TextSelectionModel] the drag drives and whose rects are drawn.
  */
 @Composable
 public fun TextSelectionOverlay(

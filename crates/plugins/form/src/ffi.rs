@@ -1141,7 +1141,7 @@ pub struct FormWidgetHit {
     pub field: FormField,
     /// The rect the widget stands in (`rect`).
     pub bounds: Rect,
-    /// Its frame before its turn (`box`), as in [`FormFillItem::frame`].
+    /// Its frame before its turn (`box`), in the same space as the fill item's frame.
     pub frame: Rect,
     /// Its quarter turn, degrees clockwise.
     pub rotation: f64,

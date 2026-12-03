@@ -35,6 +35,8 @@ import kotlinx.coroutines.launch
  * ```kotlin
  * ToolPicker(tools, listOf(ToolId.POINTER, ToolId.INK), label = { toolLabel(it) })
  * ```
+ *
+ * @param model the [ToolModel] for the document's active tool and available tools.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable

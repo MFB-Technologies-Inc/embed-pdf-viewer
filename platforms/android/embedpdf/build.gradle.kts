@@ -63,10 +63,10 @@ val repoRoot: File = rootDir.resolve("../../..").canonicalFile
 
 // API reference. `./gradlew :dokkaGenerate` writes the site for the five
 // published modules to build/dokka/html; `platforms/android/docs.sh` runs it
-// after fetching the PDFium slice the bindings' Rust build links. Undocumented public declarations are
-// reported for every module but `bindings`, whose KDoc is generated from the
-// Rust doc comments. They warn rather than fail until the KDoc is complete.
-val dokkaFailOnWarning = false
+// after fetching the PDFium slice the bindings' Rust build links. Dokka
+// reports undocumented public declarations in the hand-written modules.
+// The bindings generate KDoc from Rust comments. Warnings fail the build.
+val dokkaFailOnWarning = true
 
 dokka {
     moduleName.set("EmbedPDF for Android")

@@ -92,6 +92,8 @@ import kotlinx.coroutines.launch
  * The panel runs the model while it is composed, so the app does not run it
  * as well. A new model starts fresh: a form open over the old model closes,
  * and an action the old one had not started is dropped.
+ *
+ * @param model the [OutlineModel] for the document whose bookmarks you want to show.
  */
 @Composable
 public fun OutlinePanel(

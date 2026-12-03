@@ -97,6 +97,8 @@ import java.io.IOException
  * The panel runs the model while it is composed, so the app does not run it
  * as well. A new model starts fresh: an import, a download or a dialog of
  * the old model is dropped.
+ *
+ * @param model the [AttachmentModel] for the document whose attached files you want to show.
  */
 @Composable
 public fun AttachmentPanel(model: AttachmentModel, modifier: Modifier = Modifier) {

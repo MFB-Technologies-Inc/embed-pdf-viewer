@@ -65,7 +65,9 @@ public class ToolModel(internal val interaction: InteractionCapability) {
 
     /** `null` before the first read lands and after a failed one. */
     public val activeToolId: StateFlow<ToolId?> = _activeToolId.asStateFlow()
+    /** The registered tool IDs the current session may activate, as of the latest read. */
     public val usable: StateFlow<Set<ToolId>> = _usable.asStateFlow()
+    /** The latest tool action or snapshot-read failure, if any. */
     public val error: StateFlow<PdfException?> = _error.asStateFlow()
 
     /** Whether the hub call of an [activate] or [activateDefault] is out. */
@@ -103,6 +105,10 @@ public class ToolModel(internal val interaction: InteractionCapability) {
         }
     }
 
+    /**
+     * Reads the tool list, active tool, and per-tool permissions. Call after a permission change
+     * the hub hasn't reported.
+     */
     public suspend fun refresh(): Unit = onMain {
         snapshots.run(
             load = {

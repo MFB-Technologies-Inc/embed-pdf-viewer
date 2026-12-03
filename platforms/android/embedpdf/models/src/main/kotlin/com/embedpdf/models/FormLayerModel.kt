@@ -114,8 +114,11 @@ public class FormLayerModel(
     private val _drafts = MutableStateFlow<Map<FormWidgetKey, String>>(emptyMap())
     private val _committedTexts = MutableStateFlow<Map<FormWidgetKey, String>>(emptyMap())
 
+    /** The form layer's current mode. Starts in `FILL` before observation reads it. */
     public val mode: StateFlow<FormLayerMode> = _mode.asStateFlow()
+    /** The form's current field settings, for drawing and editing widgets. */
     public val settings: StateFlow<FormFieldSettings> = _settings.asStateFlow()
+    /** The widget holding the form cursor, or `null` when no widget holds it. */
     public val focusedWidget: StateFlow<AnnotationRef?> = _focusedWidget.asStateFlow()
 
     /** The latest write the form's validation refused; a write it takes clears it. */
@@ -788,7 +791,9 @@ public class FormLayerModel(
  * [FormLayerModel.committedTexts] key by this.
  */
 public data class FormWidgetKey(
+    /** The field that owns the widget. */
     public val fieldRef: FormFieldRef,
+    /** The widget annotation's PDF object number. */
     public val annotObjectNumber: UInt,
 ) {
     public constructor(item: FormFillItem) : this(item.fieldRef, item.annotObjectNumber)

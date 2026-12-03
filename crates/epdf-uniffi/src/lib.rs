@@ -391,8 +391,7 @@ impl PdfDocument {
 
     /// Closes this document without shutting the engine down.
     ///
-    /// `shutdown` rather than `close` for the reason on
-    /// [`PdfEngine::shutdown`].
+    /// Use `shutdown` to close the document. The Kotlin binding's `close()` disposes the handle.
     pub fn shutdown(&self) {
         let id = self.id;
         let _ = self.shared.run(move |state| {

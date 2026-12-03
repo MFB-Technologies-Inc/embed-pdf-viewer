@@ -60,7 +60,7 @@ public enum class TiledPagePhase {
  * page's demand. The host keeps the model. The images are decorative: the
  * host gives the page its accessible label and text.
  *
- * @param model the retained model for one page and the surface's shared demand.
+ * @param model the retained [TiledPageModel] for one page and the surface's shared demand.
  * @param unrotatedSize the page's size in points, without its rotation.
  * @param deviceScale positive device pixels per page point at the current zoom.
  * @param visibleRect the visible region in unrotated page points; `null` is
