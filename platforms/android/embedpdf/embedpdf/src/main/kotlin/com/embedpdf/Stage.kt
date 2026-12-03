@@ -950,13 +950,13 @@ public class StageCapability internal constructor(
     /**
      * Zooms to a level or a zoom spec.
      *
-     * @param target a zoom level or a zoom spec such as fit width.
-     * @param around the viewport point held in place for a zoom level. With `null`, a
-     *   level updates the zoom intent. A zoom spec always updates the intent and ignores [around].
-     * @throws PdfException when [around] is set, [target] is a zoom level,
-     *   and the document has no page in paged flow, or with
-     *   [PdfException.Code.INSTANCE_CLOSED] after the document closes or the
-     *   viewer is destroyed.
+     * @param target a [StageZoomTargetLevel] or a [StageZoomTargetSpec].
+     * @param around the point to hold in place for a [StageZoomTargetLevel], in viewport
+     *   points from the top left. With `null`, a [StageZoomTargetLevel] updates the zoom
+     *   intent. A [StageZoomTargetSpec] always updates the intent and ignores [around].
+     * @throws PdfException for a [StageZoomTargetLevel] with [around] set when the document
+     *   has no page in paged flow, or with [PdfException.Code.INSTANCE_CLOSED] after the
+     *   document closes or the viewer is destroyed.
      */
     public suspend fun zoomTo(target: StageZoomTarget, around: Point? = null) {
         viewer.call { handle.zoomTo(target, around) }

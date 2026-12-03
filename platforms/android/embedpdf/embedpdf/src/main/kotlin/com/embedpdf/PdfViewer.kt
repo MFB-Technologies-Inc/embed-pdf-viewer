@@ -159,8 +159,9 @@ public class PdfViewer(
 
     /**
      * Stops the kernel thread without waiting for plugins to tear down, completes
-     * every flow and releases the native handle. Safe to call more than once and
-     * after [destroy]; every later call throws `instance-closed`.
+     * every flow and releases the native handle. You can call this more than once
+     * or after [destroy]. Operations that need the native handle then fail with
+     * `instance-closed`. Observations collected after close complete immediately.
      */
     override fun close() {
         if (!released.compareAndSet(false, true)) return

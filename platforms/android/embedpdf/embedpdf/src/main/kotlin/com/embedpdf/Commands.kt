@@ -178,11 +178,15 @@ public typealias StandardCommandCompletion = uniffi.epdf_viewer_host.StandardCom
 /**
  * A [CommandRunner] from lambdas: `CommandHandler { context -> save() }`.
  *
- * [enabled], [active], [visible], [iconAccent] and [locked] run on the
- * viewer's kernel thread when resolving a command. The engine caches their
- * answers per command and document until the store changes. Answer from state
- * you already hold, never touch a `View`, and never wait on the main thread or
- * on a viewer call there. A hook that throws answers as the engine treats a
+ * [enabled], [active], [visible], [iconAccent] and [locked] run on the viewer's kernel
+ * thread. [CommandsCapability.resolve] and [CommandsCapability.commands] reuse their
+ * answers for each command and document until the store changes.
+ * [CommandsCapability.canExecute] and [CommandsCapability.execute] check [enabled],
+ * [visible] and [locked] against current state when applicable.
+ * [CommandsCapability.refusal] can check [locked] directly.
+ *
+ * Answer from state you already hold, never touch a `View`, and never wait on the main
+ * thread or on a viewer call there. A hook that throws answers as the engine treats a
  * failed hook: not enabled, not active, not visible, no accent, unlocked.
  *
  * [run] runs in a new coroutine on [Dispatchers.Default], not on the main
