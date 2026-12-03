@@ -60,10 +60,15 @@ public class AttachmentModel(
     private val _performing = MutableStateFlow(false)
     private val _error = MutableStateFlow<PdfException?>(null)
 
+    /** The document's attached files, including file annotations. Empty before the first read. */
     public val files: StateFlow<List<AttachedFile>> = _files.asStateFlow()
+    /** The current selection of attached files. An empty list means nothing is selected. */
     public val selectedFiles: StateFlow<List<AttachedFile>> = _selectedFiles.asStateFlow()
+    /** The attachment index's last read status, initially `IDLE`. */
     public val status: StateFlow<ResourceStatus> = _status.asStateFlow()
+    /** Whether the session can add document attachments. */
     public val canAdd: StateFlow<Boolean> = _canAdd.asStateFlow()
+    /** Whether the session can download attached files. */
     public val canDownload: StateFlow<Boolean> = _canDownload.asStateFlow()
 
     /** Whether something is selected and every selected file may be removed. */
@@ -71,7 +76,9 @@ public class AttachmentModel(
 
     /** The ids of the files whose bytes are still loading. */
     public val pendingIds: StateFlow<Set<String>> = _pendingIds.asStateFlow()
+    /** Whether an attachment action or file operation is in progress. */
     public val performing: StateFlow<Boolean> = _performing.asStateFlow()
+    /** The latest attachment read, action, or file-operation failure, if any. */
     public val error: StateFlow<PdfException?> = _error.asStateFlow()
 
     private var errorIsReadFailure = false
@@ -112,6 +119,7 @@ public class AttachmentModel(
         }
     }
 
+    /** Reads the current attachment list, selection, status, and permissions from the plugin. */
     public suspend fun refresh(): Unit = onMain {
         snapshots.run(
             load = {
@@ -147,22 +155,30 @@ public class AttachmentModel(
         )
     }
 
+    /** Reads the attachment index from the document again. A failure lands in [error]. */
     public suspend fun reload() {
         perform { attachments.refresh() }
     }
 
+    /** Replaces the selection with [files]. Pass an empty list to clear it. */
     public suspend fun select(files: List<AttachedFile>) {
         perform { attachments.select(files) }
     }
 
+    /** Attaches the bytes and names supplied in [sources] to the document. */
     public suspend fun add(sources: List<AttachmentFileSource>) {
         perform { attachments.add(sources) }
     }
 
+    /** Removes [file] from the document. A failure lands in [error]. */
     public suspend fun remove(file: AttachedFile) {
         perform { attachments.remove(file) }
     }
 
+    /**
+     * Selects [file]'s page annotation and brings it into view when the needed plugins are
+     * installed. A document-level attachment has no page to reveal.
+     */
     public suspend fun reveal(file: AttachedFile) {
         perform { attachments.reveal(file) }
     }

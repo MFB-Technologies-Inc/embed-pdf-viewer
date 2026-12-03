@@ -64,7 +64,9 @@ import kotlin.math.sqrt
  * the calls that return at once are made there.
  */
 public class StageReaderModel(
+    /** The document's stage for page layout, camera position, and gestures. */
     public val stage: StageCapability,
+    /** The render capability used to draw this stage's document. */
     public val render: RenderCapability,
     private val interaction: InteractionCapability? = null,
     private val link: LinkCapability? = null,
@@ -83,7 +85,11 @@ public class StageReaderModel(
     private val _forwardsDrags = MutableStateFlow(false)
     private val _isPanEnabled = MutableStateFlow(true)
 
+    /**
+     * The pages visible in the stage, with their viewport positions. Empty before the first read.
+     */
     public val visiblePages: StateFlow<List<StageVisiblePage>> = _visiblePages.asStateFlow()
+    /** The last camera snapshot, or `null` before the first one arrives. */
     public val camera: StateFlow<Camera?> = _camera.asStateFlow()
 
     /** The stage's current page as a zero-based display position. */
@@ -546,6 +552,10 @@ public class StageReaderModel(
         stage.zoomAround(Point(x.toDouble(), y.toDouble()), factor)
     }
 
+    /**
+     * Ends the pinch, resets the gesture's magnification baseline, and refreshes the stage as it
+     * settles.
+     */
     public suspend fun magnifyEnded(): Unit = onMain {
         zoomPhase = ZoomPhase.SETTLING
         zoomEpoch += 1
@@ -553,6 +563,10 @@ public class StageReaderModel(
         refresh()
     }
 
+    /**
+     * Starts the stage's double-tap zoom at ([x], [y]) in viewport points. A failure lands in
+     * [error].
+     */
     public suspend fun doubleTapped(x: Float, y: Float): Unit = onMain {
         if (zoomPhase != ZoomPhase.PINCHING) zoomPhase = ZoomPhase.SETTLING
         zoomEpoch += 1
@@ -667,6 +681,7 @@ public class StageReaderModel(
         _isZooming.value = zooming
     }
 
+    /** Controls the reader's drag threshold and raster size budget. */
     public companion object {
         /** The most pixels one page renders at: 4096 by 4096, 64 MB of RGBA. */
         public const val MAX_PAGE_PIXELS: Double = 4096.0 * 4096.0

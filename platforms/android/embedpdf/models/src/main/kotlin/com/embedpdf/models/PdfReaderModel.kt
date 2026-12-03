@@ -65,6 +65,7 @@ import java.net.URL
  *
  * The state lives on the main thread: every call switches to
  * `Dispatchers.Main.immediate` itself.
+ * @sample com.embedpdf.samples.formsReaderModel
  */
 public class PdfReaderModel(
     /** The features the model was made with: every feature but [Feature.FORMS] by default. */
@@ -118,12 +119,27 @@ public class PdfReaderModel(
         /** An open is under way. */
         public data object Loading : Phase
 
-        /** The document needs a password; [unlock] takes it. */
+        /**
+         * The document needs a password. [unlock] takes it.
+         *
+         * @property document the locked document waiting for a password.
+         */
         public data class Locked(val document: DocumentInfo) : Phase
 
+        /**
+         * The document's ready to display and use.
+         *
+         * @property session the open document and its reader models.
+         */
         public data class Ready(val session: Session) : Phase
 
-        /** The open, or what followed it, failed. Nothing is left open, and the next open starts again. */
+        /**
+         * The reader couldn't open the document or build its session. It attempts to close
+         * open tabs before publishing this phase. The next open attempts cleanup again
+         * before opening its source.
+         *
+         * @property error the failure that prevented the session from opening.
+         */
         public data class Failed(val error: PdfException) : Phase
     }
 
@@ -132,12 +148,18 @@ public class PdfReaderModel(
      * document: the next open, and [close], replace it. Its models stop
      * working when the document closes, so read the session from [phase]
      * each time instead of keeping one.
+     * @sample com.embedpdf.samples.goToLastPage
      */
     public class Session internal constructor(
+        /** The viewer that owns this session's document. */
         public val viewer: PdfViewer,
+        /** The document the session opened or unlocked. */
         public val document: DocumentInfo,
         /** The document's pages as they were when it opened. */
         public val pages: List<PageInfo>,
+        /**
+         * The model that lays out and renders the document's pages and sends gestures to the stage.
+         */
         public val reader: StageReaderModel,
         /** `null` without [Feature.SEARCH]. */
         public val search: SearchModel?,
@@ -168,6 +190,7 @@ public class PdfReaderModel(
     private val _phase = MutableStateFlow<Phase>(Phase.Idle)
     private val _unlockError = MutableStateFlow<PdfException?>(null)
 
+    /** The current reader phase. Collect it to get the latest session or open failure. */
     public val phase: StateFlow<Phase> = _phase.asStateFlow()
 
     /**

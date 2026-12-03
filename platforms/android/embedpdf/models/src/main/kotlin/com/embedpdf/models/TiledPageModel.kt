@@ -78,10 +78,13 @@ public class TiledPageModel(
         public val rect: Rect,
         /** Stacking order; larger values draw above coarser tiles. */
         public val z: Double,
+        /** The tile bitmap to draw in [rect] at stacking order [z]. */
         public val image: Bitmap,
     ) {
+        /** Compares the tile's raster key, placement, and stacking order. */
         override fun equals(other: Any?): Boolean = other is Tile && other.id == id && other.rect == rect && other.z == z
 
+        /** Hashes the tile's raster key, placement, and stacking order. */
         override fun hashCode(): Int = (id.hashCode() * 31 + rect.hashCode()) * 31 + z.hashCode()
     }
 

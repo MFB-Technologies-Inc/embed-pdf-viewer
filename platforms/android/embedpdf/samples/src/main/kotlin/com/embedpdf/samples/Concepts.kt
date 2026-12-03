@@ -1,0 +1,156 @@
+package com.embedpdf.samples
+
+import android.graphics.RectF
+import com.embedpdf.DocumentEventActiveChanged
+import com.embedpdf.DocumentEventClosed
+import com.embedpdf.DocumentEventLocked
+import com.embedpdf.DocumentEventOpenFailed
+import com.embedpdf.DocumentEventOpened
+import com.embedpdf.DocumentEventPagesChanged
+import com.embedpdf.DocumentInfo
+import com.embedpdf.DocumentPermission
+import com.embedpdf.PageEditPlacementStart
+import com.embedpdf.PdfException
+import com.embedpdf.PdfViewer
+import com.embedpdf.Rect
+import com.embedpdf.RenderConfig
+import com.embedpdf.SearchConfig
+import com.embedpdf.SearchHit
+import com.embedpdf.SearchQuery
+import com.embedpdf.ViewerConfigBuilder
+import com.embedpdf.geometry
+import com.embedpdf.pageEdit
+import com.embedpdf.search
+import com.embedpdf.toRectF
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.time.Duration.Companion.seconds
+
+// Concepts: coordinates, identity, permissions, events, errors and
+// cancelling.
+
+/** Where a search hit sits on a page drawn [pageWidthPixels] wide, rotation included. */
+suspend fun hitOnScreen(viewer: PdfViewer, document: DocumentInfo, hit: SearchHit, pageWidthPixels: Float): RectF? {
+    // region coordinates
+    // Engine geometry is in PDF points on the unrotated page, origin top left, y down.
+    val bounds = hit.bounds ?: return null
+    val page = viewer.page(hit.page, document) ?: return null
+    // PageGeometry turns it the way the page is shown.
+    val geometry = page.geometry
+    val shown = geometry.toDisplay(bounds)
+    // Points to pixels: the page as shown, scaled to the width you draw it at.
+    val scale = pageWidthPixels / geometry.displaySize.width
+    return Rect(shown.x * scale, shown.y * scale, shown.width * scale, shown.height * scale).toRectF()
+    // endregion
+}
+
+/** A page keeps its identity when it moves; its index doesn't. */
+suspend fun pageIdentity(viewer: PdfViewer, document: DocumentInfo) {
+    val pages = viewer.pages(document)
+    if (pages.size < 3) return
+    // region identity
+    // A PageRef names the page itself. An index is only where the page is now.
+    val third = pages[2].page
+    viewer.pageEdit(document).movePages(listOf(third), PageEditPlacementStart)
+    println(viewer.index(third, document)) // 0: the same page, now first
+    // endregion
+}
+
+/** A viewer that may only render and search, and a check of what a document allows. */
+suspend fun limitedScope(bytes: ByteArray) {
+    // region scope
+    // The scope is fixed when the viewer is made, and every document opens with it. The default is everything.
+    val viewer = PdfViewer(
+        ViewerConfigBuilder()
+            .scope(listOf(DocumentPermission.OPEN, DocumentPermission.RENDER, DocumentPermission.TEXT_SEARCH).map { it.value })
+            .render(RenderConfig())
+            .search(SearchConfig()),
+    )
+    // endregion
+    viewer.use {
+        it.start()
+        val document = it.open(bytes)
+        checkPermissions(it, document)
+        it.destroy()
+    }
+}
+
+/** Asks what a document allows before offering the action. */
+suspend fun checkPermissions(viewer: PdfViewer, document: DocumentInfo) {
+    // region permissions
+    // Whether this session may do it on this document. Use it to choose which controls to show;
+    // the viewer checks every call anyway.
+    val canPrint = viewer.allows(DocumentPermission.PRINT, document)
+    val canCopy = viewer.allows(DocumentPermission.TEXT_COPY, document)
+    // endregion
+    println("print: $canPrint, copy: $canCopy")
+}
+
+/** Follows the viewer's document events from before an open; cancel the job to stop. */
+suspend fun CoroutineScope.followDocumentEvents(viewer: PdfViewer, bytes: ByteArray): Job {
+    // region document-events
+    // A collection sees only what happens after it starts, so start it before the call.
+    // UNDISPATCHED makes the subscription before launch returns.
+    val events = launch(start = CoroutineStart.UNDISPATCHED) {
+        viewer.observeDocumentEvents().collect { event ->
+            when (event) {
+                is DocumentEventOpened -> println("opened ${event.document.name}")
+                is DocumentEventLocked -> println("${event.documentId} needs a password")
+                is DocumentEventOpenFailed -> println("${event.documentId} failed: ${event.error.message}")
+                is DocumentEventClosed -> println("closed ${event.documentId}")
+                is DocumentEventActiveChanged -> println("active: ${event.documentId}")
+                is DocumentEventPagesChanged -> println("pages changed in ${event.documentId}")
+            }
+        }
+    }
+    viewer.open(bytes, name = "report.pdf")
+    // The flow completes when the viewer is destroyed; cancel `events` to stop listening sooner.
+    // endregion
+    return events
+}
+
+/** Follows errors the viewer reports from listeners and callbacks. */
+suspend fun followReportedErrors(viewer: PdfViewer) {
+    // region reported-errors
+    // Reports listener failures and exceptions thrown by a fetcher. A throwing fetcher also fails the open.
+    // The flow completes when the viewer is destroyed.
+    viewer.observeReportedErrors().collect { error ->
+        println("reported ${error.code}: ${error.detail}")
+    }
+    // endregion
+}
+
+/** Matches on an error's code. */
+suspend fun findWithErrors(viewer: PdfViewer, document: DocumentInfo): List<SearchHit> {
+    // region errors
+    return try {
+        viewer.search(document).findAll(SearchQuery(text = "total"))
+    } catch (e: PdfException) {
+        when (e.code) {
+            // The viewer was built without the search plugin.
+            PdfException.Code.UNSUPPORTED -> emptyList()
+            // The document is still loading, or locked.
+            PdfException.Code.NOT_READY -> emptyList()
+            // The scope or the document's permissions refuse searching.
+            PdfException.Code.PERMISSION_DENIED -> emptyList()
+            else -> throw e
+        }
+    }
+    // endregion
+}
+
+/** Gives a search two seconds and keeps what it found. */
+suspend fun searchWithATimeout(viewer: PdfViewer, document: DocumentInfo) {
+    // region cancellation
+    val search = viewer.search(document)
+    // Cancelling the calling coroutine cancels the call; here the timeout cancels it.
+    val result = withTimeoutOrNull(2.seconds) { search.search(SearchQuery(text = "total")) }
+    if (result == null) {
+        // The scan stopped, and the hits it found so far stay in the session.
+        println("${search.hitCount()} hits before the timeout")
+    }
+    // endregion
+}

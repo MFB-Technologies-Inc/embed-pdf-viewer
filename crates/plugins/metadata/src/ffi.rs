@@ -36,7 +36,7 @@ pub enum DocumentMetadataTrapped {
 }
 
 /// The Info dict's standard fields, as the engine reports them. Dates are
-/// ISO 8601. The other keys are [`CustomMetadata`].
+/// ISO 8601. Custom metadata holds the other keys.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
 pub struct DocumentMetadata {
@@ -63,7 +63,7 @@ pub struct DocumentMetadata {
 /// The Info dict's other keys, `{ key: value }`.
 pub type CustomMetadata = HashMap<String, String>;
 
-/// A text field of [`DocumentMetadata`], for [`MetadataPatch::clear`].
+/// A text field of [`DocumentMetadata`] that a patch can name in its `clear` list.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
 pub enum MetadataField {
     /// The title.
@@ -101,8 +101,7 @@ impl MetadataField {
 
 /// A change to the standard fields. A `None` field is left alone, a value
 /// sets it, and a field named in `clear` is removed (naming one that is also
-/// set is refused). The custom keys change through
-/// [`MetadataHandle::update_custom`].
+/// set is refused). Use the metadata handle's custom update method to change custom keys.
 #[derive(Clone, Debug, Default, PartialEq, Eq, uniffi::Record)]
 pub struct MetadataPatch {
     /// The new title. When absent, it stays as it is.

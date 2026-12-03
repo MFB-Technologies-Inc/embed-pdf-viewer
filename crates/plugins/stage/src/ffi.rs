@@ -986,12 +986,12 @@ impl From<PageHit> for StagePageHit {
     }
 }
 
-/// The active zoom intent's mode; `Custom` for a level or a page fraction.
+/// The active zoom intent's mode. `Custom` covers a level or a page size in viewport points.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
 pub enum StageZoomMode {
     /// A fit mode.
     Mode { mode: ZoomMode },
-    /// A fixed level or a page fraction.
+    /// A fixed level or a page width or height in viewport points.
     Custom,
 }
 

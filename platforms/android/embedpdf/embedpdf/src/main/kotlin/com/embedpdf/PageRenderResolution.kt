@@ -29,6 +29,7 @@ public data class PageRenderResolution(public val deviceWidth: Double, public va
     public fun unrotatedDeviceWidth(unrotatedWidth: Double, displayedWidth: Double): Double =
         roundHalfAwayFromZero(deviceWidth * unrotatedWidth / maxOf(displayedWidth, 1.0))
 
+    /** The sizing constants and the functions that pick a resolution. */
     public companion object {
         /** Device pixels for a page that is built but not on screen. */
         public const val OFF_SCREEN_DEVICE_WIDTH: Double = 256.0

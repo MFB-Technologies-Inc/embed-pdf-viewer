@@ -39,6 +39,7 @@ import kotlin.coroutines.cancellation.CancellationException
  *
  * The state lives on the main thread: every call switches to
  * `Dispatchers.Main.immediate` itself.
+ * @sample com.embedpdf.samples.bindUndo
  */
 public class HistoryModel(
     private val viewer: PdfViewer,
@@ -58,11 +59,17 @@ public class HistoryModel(
     private val _noticeText = MutableStateFlow<String?>(null)
     private val _error = MutableStateFlow<PdfException?>(null)
 
+    /** Whether history can undo a change, as of the latest read. */
     public val canUndo: StateFlow<Boolean> = _canUndo.asStateFlow()
+    /** Whether history can redo a change, as of the latest read. */
     public val canRedo: StateFlow<Boolean> = _canRedo.asStateFlow()
+    /** The next undo entry's label, or `null` when there's no label. */
     public val undoLabel: StateFlow<HistoryChangeLabel?> = _undoLabel.asStateFlow()
+    /** The next redo entry's label, or `null` when there's no label. */
     public val redoLabel: StateFlow<HistoryChangeLabel?> = _redoLabel.asStateFlow()
+    /** The undo control's title, with the change's description when translation is available. */
     public val undoTitle: StateFlow<String> = _undoTitle.asStateFlow()
+    /** The redo control's title, with the change's description when translation is available. */
     public val redoTitle: StateFlow<String> = _redoTitle.asStateFlow()
 
     /** Whether an [undo] or [redo] is out; a second one asked for meanwhile is ignored. */
@@ -73,6 +80,7 @@ public class HistoryModel(
 
     /** [notice] in words, from [HistoryStrings.notice]; `null` with it. */
     public val noticeText: StateFlow<String?> = _noticeText.asStateFlow()
+    /** The latest history read, submission, or undo or redo failure, if any. */
     public val error: StateFlow<PdfException?> = _error.asStateFlow()
 
     internal val snapshots = SnapshotRefresh()
@@ -95,6 +103,7 @@ public class HistoryModel(
         }
     }
 
+    /** Reads the current undo and redo availability and labels, and updates the control titles. */
     public suspend fun refresh(): Unit = onMain {
         snapshots.run(
             load = {
@@ -122,8 +131,14 @@ public class HistoryModel(
         )
     }
 
+    /**
+     * Submits an undo and refreshes the controls. A submission in progress suppresses the request.
+     */
     public suspend fun undo(): Unit = submit { history.undo() }
 
+    /**
+     * Submits a redo and refreshes the controls. A submission in progress suppresses the request.
+     */
     public suspend fun redo(): Unit = submit { history.redo() }
 
     internal suspend fun receive(event: HistoryEvent): Unit = onMain {

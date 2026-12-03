@@ -90,6 +90,7 @@ public class PdfViewerViewModel(
         }
     }
 
+    /** Creates a lifecycle-owned viewer model for use with an Android view model delegate. */
     public companion object {
         /** A factory for `by viewModels { ... }` that makes the view model with [config]. */
         public fun factory(

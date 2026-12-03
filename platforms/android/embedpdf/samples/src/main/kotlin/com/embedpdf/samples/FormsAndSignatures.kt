@@ -1,0 +1,120 @@
+package com.embedpdf.samples
+
+import android.content.Context
+import com.embedpdf.AndroidKeyStoreSigner
+import com.embedpdf.DocumentInfo
+import com.embedpdf.FormConfig
+import com.embedpdf.FormFieldDetailText
+import com.embedpdf.FormFieldRefFqn
+import com.embedpdf.FormValueEntry
+import com.embedpdf.FormValueInputChecked
+import com.embedpdf.FormValueInputValue
+import com.embedpdf.PdfViewer
+import com.embedpdf.SaveMode
+import com.embedpdf.SignatureConfig
+import com.embedpdf.SignatureMarkSource
+import com.embedpdf.SignatureSignInput
+import com.embedpdf.TrustAnchors
+import com.embedpdf.ViewerConfig
+import com.embedpdf.ViewerConfigBuilder
+import com.embedpdf.form
+import com.embedpdf.setSigner
+import com.embedpdf.setTrust
+import com.embedpdf.signatures
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+// Forms and signatures: filling fields, checking values, signing with a key
+// in the Android Keystore and validating signatures.
+
+/** A viewer config with forms and signatures. */
+fun formsConfig(): ViewerConfig {
+    // region config
+    // Forms need the pointer hub; signatures need forms.
+    val config = ViewerConfigBuilder()
+        .interaction()
+        .form(FormConfig())
+        .signature(SignatureConfig())
+        .build()
+    // endregion
+    return config
+}
+
+/** Lists a form's fields and fills two of them by name. */
+suspend fun fillAForm(viewer: PdfViewer, document: DocumentInfo) {
+    // region fill
+    val form = viewer.form(document)
+    // The fields load on demand: refresh reads them and waits.
+    form.refresh()
+    for (field in form.fields()) {
+        val kind = if (field.detail is FormFieldDetailText) "text" else field.family.name.lowercase()
+        println("${field.name} ($kind)${if (field.readOnly) ", read-only" else ""}")
+    }
+
+    // A field's full name, as `fields()` lists it, addresses it.
+    val result = form.setValues(
+        listOf(
+            FormValueEntry(FormFieldRefFqn("applicant.name"), FormValueInputValue("Example applicant")),
+            FormValueEntry(FormFieldRefFqn("applicant.subscribe"), FormValueInputChecked(true)),
+        ),
+    )
+    // A batch is best effort: each field is applied, skipped or failed on its own.
+    for (failure in result.failed) println("${failure.name}: ${failure.error.message}")
+    for (skip in result.skipped) println("${skip.name} skipped: ${skip.reason}")
+    // endregion
+}
+
+/** Checks the values against the form's own rules, then exports them. */
+suspend fun checkAndExportValues(viewer: PdfViewer, document: DocumentInfo): String? {
+    // region values
+    val form = viewer.form(document)
+    form.refresh()
+    // The form's own rules: required fields, and its format and validate scripts.
+    val check = form.validateValues()
+    if (!check.valid) {
+        for (field in check.missing) println("${field.name} is required")
+        for (invalid in check.invalid) println("${invalid.field.name}: ${invalid.message.orEmpty()}")
+        return null
+    }
+    // Plain values by full name, as JSON; importValues takes the same.
+    return form.exportValues()
+    // endregion
+}
+
+/** The platform signer: a private key that never leaves the Android Keystore. */
+fun useTheKeystore(viewer: PdfViewer, alias: String) {
+    // region keystore-signer
+    // The alias names a key the app generated or imported into the Keystore, with its certificate chain.
+    // It throws `not-found` when the alias holds no private key.
+    viewer.setSigner(AndroidKeyStoreSigner(alias))
+    // endregion
+}
+
+/** Signs the first unsigned signature field with artwork drawn in it, and saves. */
+suspend fun signAField(viewer: PdfViewer, document: DocumentInfo, artwork: ByteArray): ByteArray? {
+    // region sign
+    val signatures = viewer.signatures(document)
+    // Reads the signature fields and waits.
+    signatures.refresh()
+    val field = signatures.unsignedFields().firstOrNull()?.field ?: return null
+    // The mark is the field's appearance: PDF, PNG or JPEG bytes. The signer is the viewer's, from setSigner.
+    val done = signatures.sign(SignatureSignInput(field = field, mark = SignatureMarkSource(artwork)))
+    println("signed ${done.signature.fieldName}")
+    // Save incrementally: a rewrite would break the signature, and a signed document refuses one.
+    return viewer.save(document, SaveMode.INCREMENTAL)
+    // endregion
+}
+
+/** Validates every signature against the app's own trust anchors. */
+suspend fun validateSignatures(context: Context, viewer: PdfViewer, document: DocumentInfo) {
+    // region validate
+    // Without anchors a good signature reads VALID_UNTRUSTED; the system's roots aren't consulted.
+    val anchors = withContext(Dispatchers.IO) { TrustAnchors.fromAssets(context.assets, listOf("trust/root-ca.pem")) }
+    viewer.setTrust(anchors)
+    val signatures = viewer.signatures(document)
+    signatures.refresh()
+    for (verdict in signatures.validate()) {
+        println("${verdict.signature.fieldName}: ${verdict.summary}")
+    }
+    // endregion
+}

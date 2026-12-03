@@ -39,8 +39,8 @@ import kotlinx.coroutines.isActive
  * The state lives on the main thread: every call switches to
  * `Dispatchers.Main.immediate` itself. An action whose caller is cancelled
  * records `operation-cancelled` in [error] and rethrows the cancellation;
- * the kernel may still have made the change (see the facade README's
- * Cancellation section), so read the state again after one.
+ * the kernel may still have made the change (see the
+ * [Cancellation guide](https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/guides/concepts.html#cancellation)), so read the state again after one.
  */
 public class OutlineModel(
     private val viewer: PdfViewer,
@@ -57,14 +57,25 @@ public class OutlineModel(
     private val _error = MutableStateFlow<PdfException?>(null)
     private val _lastActivation = MutableStateFlow<LinkActivation?>(null)
 
+    /** All loaded bookmarks in depth-first order, including edits from this session. */
     public val items: StateFlow<List<OutlineItem>> = _items.asStateFlow()
+    /** The visible tree rows in depth-first order. A collapsed item's descendants are hidden. */
     public val rows: StateFlow<List<OutlineRow>> = _rows.asStateFlow()
+    /** The selected bookmark references. An empty list means nothing is selected. */
     public val selectedItems: StateFlow<List<OutlineItemRef>> = _selectedItems.asStateFlow()
+    /** The bookmark for the current reading position, or `null` when there isn't one. */
     public val currentItem: StateFlow<OutlineItemRef?> = _currentItem.asStateFlow()
+    /** The outline's last read status, initially `IDLE`. */
     public val status: StateFlow<ResourceStatus> = _status.asStateFlow()
+    /** Whether the last outline read was incomplete. */
     public val incomplete: StateFlow<Boolean> = _incomplete.asStateFlow()
+    /** Whether the current session can edit bookmarks. */
     public val canEdit: StateFlow<Boolean> = _canEdit.asStateFlow()
+    /**
+     * Whether an outline action is in progress. The model ignores other actions while this is true.
+     */
     public val performing: StateFlow<Boolean> = _performing.asStateFlow()
+    /** The latest outline read or action failure, if any. */
     public val error: StateFlow<PdfException?> = _error.asStateFlow()
 
     /** What the last [activate] did, `null` before one and after one that failed. */
@@ -109,6 +120,7 @@ public class OutlineModel(
         }
     }
 
+    /** Reads the outline snapshot again, including rows, selection, and editing permission. */
     public suspend fun refresh(): Unit = onMain {
         snapshots.run(
             load = {
@@ -142,22 +154,27 @@ public class OutlineModel(
         )
     }
 
+    /** Reads the outline from the document again. A failure lands in [error]. */
     public suspend fun reload() {
         perform { outline.refresh() }
     }
 
+    /** Replaces the selection with [refs]. Pass an empty list to clear it. */
     public suspend fun select(refs: List<OutlineItemRef>) {
         perform { outline.select(refs) }
     }
 
+    /** Expands the bookmark at [ref] to show its children. */
     public suspend fun expand(ref: OutlineItemRef) {
         perform { outline.expand(ref) }
     }
 
+    /** Collapses the bookmark at [ref] to hide its descendants. */
     public suspend fun collapse(ref: OutlineItemRef) {
         perform { outline.collapse(ref) }
     }
 
+    /** Flips whether the bookmark at [ref] is expanded. */
     public suspend fun toggle(ref: OutlineItemRef) {
         perform { outline.toggle(ref) }
     }
@@ -172,10 +189,15 @@ public class OutlineModel(
     public suspend fun update(ref: OutlineItemRef, patch: OutlineItemPatch): OutlineItem? =
         perform { outline.update(ref, patch) }
 
+    /**
+     * Moves [refs] with their descendants to [position] under [parent]. Pass `null` for the top
+     * level.
+     */
     public suspend fun move(refs: List<OutlineItemRef>, parent: OutlineItemRef?, position: OutlinePosition = OutlinePositionEnd) {
         perform { outline.move(refs, parent, position) }
     }
 
+    /** Deletes the bookmarks in [refs] together with their descendants. */
     public suspend fun delete(refs: List<OutlineItemRef>) {
         perform { outline.delete(refs) }
     }

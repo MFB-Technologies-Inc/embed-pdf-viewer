@@ -11,10 +11,10 @@ import java.util.concurrent.atomic.AtomicBoolean
 /**
  * A viewer: the kernel, its plugins and the documents open in it.
  *
- * Every call is a `suspend` function that throws [PdfException], or the
- * caller's own `CancellationException` when its coroutine is cancelled. Call
- * [start] before anything else and [destroy] when done; [close] is the
- * blocking, best-effort release for `use {}`.
+ * Call [start] before opening documents and [destroy] when you're done.
+ * Suspending operations report failures as [PdfException] and propagate the
+ * calling coroutine's `CancellationException`. Observation methods return flows.
+ * [close] is the blocking, best-effort release for `use {}`.
  *
  * @param documentFetcher the transport for [open] with a URL or a `Uri`;
  *   [HttpDocumentFetcher] by default, [ContentResolverDocumentFetcher] for
@@ -22,6 +22,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  *   throws fails that open and is reported on [observeReportedErrors]; it
  *   never reaches the kernel's thread.
  * @throws PdfException when the config is refused.
+ * @sample com.embedpdf.samples.searchADocument
  */
 public class PdfViewer(
     config: ViewerConfig,
@@ -95,12 +96,14 @@ public class PdfViewer(
      * before the call that might report one. Each collector keeps the newest
      * 16, cancellation affects this collector only, and the flow completes when
      * the viewer is destroyed.
+     * @sample com.embedpdf.samples.followReportedErrors
      */
     public fun observeReportedErrors(): Flow<PdfException> = errorHub.flow()
 
     /**
      * Opens, closes, locks and failures of documents, in order. Each collection
      * subscribes when it starts and completes when the viewer is destroyed.
+     * @sample com.embedpdf.samples.followDocumentEvents
      */
     public fun observeDocumentEvents(): Flow<DocumentEvent> = registry.stream { channel ->
         host.subscribeDocuments(
@@ -114,6 +117,17 @@ public class PdfViewer(
 
     // ── lifecycle ──
 
+    /**
+     * Runs every workspace plugin's setup, in dependency order.
+     *
+     * Call it once, before you open documents. A second call waits on the
+     * first and returns its result, except after a failed start: then every
+     * later call throws.
+     *
+     * @throws PdfException when a plugin's setup fails, which leaves the
+     *   viewer unusable, or with [PdfException.Code.INSTANCE_CLOSED] after
+     *   [destroy] or [close].
+     */
     public suspend fun start() {
         call { host.start() }
     }
@@ -145,8 +159,9 @@ public class PdfViewer(
 
     /**
      * Stops the kernel thread without waiting for plugins to tear down, completes
-     * every flow and releases the native handle. Safe to call more than once and
-     * after [destroy]; every later call throws `instance-closed`.
+     * every flow and releases the native handle. You can call this more than once
+     * or after [destroy]. Operations that need the native handle then fail with
+     * `instance-closed`. Observations collected after close complete immediately.
      */
     override fun close() {
         if (!released.compareAndSet(false, true)) return
@@ -162,6 +177,7 @@ public class PdfViewer(
      * open base document") and leave a `FAILED` tab. A wrong [password] does
      * not fail it: the document opens `LOCKED`, and its `Locked` event says a
      * password was given.
+     * @sample com.embedpdf.samples.openBytes
      */
     public suspend fun open(
         bytes: ByteArray,
@@ -181,6 +197,7 @@ public class PdfViewer(
      * the discard check passed, but before the caller resumed, leaves the
      * document open while the caller sees its cancellation. HTTP failures
      * and non-PDF responses leave a failed tab that [retry] can reopen.
+     * @sample com.embedpdf.samples.openFromUrl
      */
     public suspend fun open(
         url: URL,
@@ -193,6 +210,7 @@ public class PdfViewer(
      * [open] with a URL, for an Android [Uri]. A `content:` Uri needs a
      * [ContentResolverDocumentFetcher] as the viewer's fetcher; the default
      * fetcher fails it.
+     * @sample com.embedpdf.samples.openContentUri
      */
     public suspend fun open(
         uri: Uri,
@@ -213,6 +231,7 @@ public class PdfViewer(
      * calling coroutine closes its loading tab, apart from the narrow window
      * the URL [open] describes. The engine validates the
      * artifact and base.
+     * @sample com.embedpdf.samples.saveAndRestoreLayer
      */
     public suspend fun open(
         base: ByteArray,
@@ -231,6 +250,7 @@ public class PdfViewer(
      * the returned ready identity: the engine may replace the pending tab id.
      * Close its loading tab to cancel; coroutine cancellation does not cancel a
      * retry.
+     * @sample com.embedpdf.samples.retryFailedOpens
      */
     public suspend fun retry(document: DocumentInfo): DocumentInfo = call { host.retryDocument(document.id) }
 
@@ -239,6 +259,7 @@ public class PdfViewer(
      * without one or with a wrong one). Throws `permission-denied` for a wrong
      * password, with the engine's own message ("incorrect document password");
      * the tab stays locked.
+     * @sample com.embedpdf.samples.openProtected
      */
     public suspend fun unlock(document: DocumentInfo, password: String) {
         call { host.unlockDocument(document.id, password) }
@@ -246,14 +267,43 @@ public class PdfViewer(
 
     // ── tabs ──
 
+    /**
+     * Changes the tab's display name, the `name` of its [DocumentInfo]. It
+     * doesn't touch the PDF's own title.
+     *
+     * A loading tab takes the name too. A document the viewer doesn't have is
+     * ignored.
+     *
+     * @throws PdfException with [PdfException.Code.INSTANCE_CLOSED] after [destroy]
+     *   or [close].
+     */
     public suspend fun rename(document: DocumentInfo, name: String) {
         call { host.renameDocument(document.id, name) }
     }
 
+    /**
+     * Closes the document's tab, whatever state it's in.
+     *
+     * Closing a loading tab cancels its load. Unsaved edits are gone: call
+     * [save] first to keep them. The tab's capabilities throw
+     * [PdfException.Code.INSTANCE_CLOSED] afterwards, and
+     * [observeDocumentEvents] delivers `Closed`. A document the viewer
+     * doesn't have returns without an error.
+     *
+     * @throws PdfException when the close fails, or with
+     *   [PdfException.Code.INSTANCE_CLOSED] after [destroy] or [close].
+     */
     public suspend fun close(document: DocumentInfo) {
         call { host.closeDocument(document.id) }
     }
 
+    /**
+     * Closes every tab, one at a time in tab order, and returns when the last
+     * has closed.
+     *
+     * @throws PdfException when a close fails, which stops the ones after it,
+     *   or with [PdfException.Code.INSTANCE_CLOSED] after [destroy] or [close].
+     */
     public suspend fun closeAll() {
         call { host.closeAllDocuments() }
     }
@@ -264,18 +314,63 @@ public class PdfViewer(
     /** Includes loading, failed and locked tabs; `null` selects the active tab. */
     public suspend fun document(id: String? = null): DocumentInfo? = call { host.document(id) }
 
+    /**
+     * Whether the viewer has a tab with this document id.
+     *
+     * @param id a [DocumentInfo] `id`.
+     * @return `true` for a tab in any state: loading, locked, ready or failed.
+     * @throws PdfException with [PdfException.Code.INSTANCE_CLOSED] after [destroy]
+     *   or [close].
+     */
     public suspend fun hasDocument(id: String): Boolean = call { host.hasDocument(id) }
 
+    /**
+     * The number of tabs, in any state.
+     *
+     * @throws PdfException with [PdfException.Code.INSTANCE_CLOSED] after [destroy]
+     *   or [close], or with [PdfException.Code.INVALID_STATE] for a count past
+     *   `Int`.
+     */
     public suspend fun documentCount(): Int = call { host.documentCount() }.toIntResult("document count")
 
+    /**
+     * The tab the viewer treats as current, or `null` when there is none.
+     *
+     * Calls that take an optional document, such as [page] and [allows], act
+     * on this one when you pass `null`.
+     *
+     * @throws PdfException with [PdfException.Code.INSTANCE_CLOSED] after [destroy]
+     *   or [close].
+     */
     public suspend fun activeDocument(): DocumentInfo? = call { host.activeDocument() }
 
+    /**
+     * The id of [activeDocument], without reading the rest of its record.
+     *
+     * @throws PdfException with [PdfException.Code.INSTANCE_CLOSED] after [destroy]
+     *   or [close].
+     */
     public suspend fun activeDocumentId(): String? = call { host.activeDocumentId() }
 
+    /**
+     * Makes [document] the active tab. A loading tab can be active.
+     *
+     * A document the viewer doesn't have is ignored, and the active tab stays
+     * as it was.
+     *
+     * @throws PdfException with [PdfException.Code.INSTANCE_CLOSED] after [destroy]
+     *   or [close].
+     */
     public suspend fun setActive(document: DocumentInfo) {
         call { host.setActiveDocument(document.id) }
     }
 
+    /**
+     * Every tab's document id, in tab order.
+     *
+     * @throws PdfException with [PdfException.Code.INSTANCE_CLOSED] after [destroy]
+     *   or [close].
+     */
     public suspend fun documentOrder(): List<String> = call { host.documentOrder() }
 
     /** Must be a permutation of the current order, or throws `invalid-input`. */
@@ -288,13 +383,25 @@ public class PdfViewer(
         call { host.moveDocument(document.id, toIndex.toLong()) }
     }
 
+    /**
+     * Exchanges the tab positions of two documents.
+     *
+     * When either document isn't in the order, nothing moves.
+     *
+     * @throws PdfException with [PdfException.Code.INSTANCE_CLOSED] after [destroy]
+     *   or [close].
+     */
     public suspend fun swap(first: DocumentInfo, second: DocumentInfo) {
         call { host.swapDocuments(first.id, second.id) }
     }
 
     // ── pages ──
 
-    /** Throws `not-found` for a document the viewer doesn't have. */
+    /**
+     * Throws `not-found` for a document the viewer doesn't have.
+     *
+     * @sample com.embedpdf.samples.listPages
+     */
     public suspend fun pages(document: DocumentInfo): List<PageInfo> = measured("pages") {
         call { host.pages(document.id) }
     }
@@ -310,7 +417,11 @@ public class PdfViewer(
     public suspend fun page(index: Int, document: DocumentInfo? = null): PageInfo? =
         call { host.pageAt(index.toLong(), document?.id) }
 
-    /** -1 for a missing page or document. */
+    /**
+     * -1 for a missing page or document.
+     *
+     * @sample com.embedpdf.samples.pageIdentity
+     */
     public suspend fun index(page: PageRef, document: DocumentInfo? = null): Int =
         call { host.pageIndex(page, document?.id) }.toIntResult("page index")
 
@@ -319,21 +430,44 @@ public class PdfViewer(
 
     // ── permissions and saving ──
 
+    /**
+     * Whether the document grants [permission].
+     *
+     * The answer is the document's security as the engine enforces it: the
+     * viewer's `scope`, and the PDF's own permission flags where the scope
+     * grants through `pdf.permissions`. Use it to enable or hide controls;
+     * the engine checks the same permission again when you make the call.
+     *
+     * @param document the document to ask about, or `null` for the active one.
+     * @return `false` when the document isn't open, is locked, or failed.
+     * @throws PdfException with [PdfException.Code.INSTANCE_CLOSED] after [destroy]
+     *   or [close].
+     */
     public suspend fun allows(permission: DocumentPermission, document: DocumentInfo? = null): Boolean =
         call { host.allows(permission.value, document?.id) }
 
+    /**
+     * Whether [save] and [saveLayer] may hand out the document's bytes: [allows]
+     * for [DocumentPermission.DOWNLOAD].
+     *
+     * @param document the document to ask about, or `null` for the active one.
+     * @throws PdfException with [PdfException.Code.INSTANCE_CLOSED] after [destroy]
+     *   or [close].
+     */
     public suspend fun canDownload(document: DocumentInfo? = null): Boolean = call { host.canDownload(document?.id) }
 
     /**
      * The complete document as PDF bytes, for the app to write wherever it
-     * keeps files. [SaveMode.INCREMENTAL] (the default) appends the edits after
-     * the original bytes and keeps every signature valid; [SaveMode.REWRITE]
+     * keeps files. [uniffi.epdf_viewer_host.SaveMode.INCREMENTAL] (the default) appends the edits after
+     * the original bytes and keeps every signature valid; [uniffi.epdf_viewer_host.SaveMode.REWRITE]
      * writes a fresh, smaller file without the revision history, and a signed
      * document refuses it with `permission-denied`. Needs `doc.download` in
      * `ViewerConfig.scope`.
      *
      * A save that started runs to its end even when the caller is cancelled, and the caller then
-     * sees its cancellation rather than the bytes (see the README's Cancellation section).
+     * sees its cancellation rather than the bytes (see the
+     * [Cancellation guide](https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/guides/concepts.html#cancellation)).
+     * @sample com.embedpdf.samples.saveToFile
      */
     public suspend fun save(document: DocumentInfo, mode: SaveMode = SaveMode.INCREMENTAL): ByteArray =
         measured("save") {
@@ -345,7 +479,9 @@ public class PdfViewer(
      * `open(base, layer)`. Use [save] for a standalone PDF. Needs `doc.download`.
      *
      * A save that started runs to its end even when the caller is cancelled, and the caller then
-     * sees its cancellation rather than the bytes (see the README's Cancellation section).
+     * sees its cancellation rather than the bytes (see the
+     * [Cancellation guide](https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/guides/concepts.html#cancellation)).
+     * @sample com.embedpdf.samples.saveAndRestoreLayer
      */
     public suspend fun saveLayer(document: DocumentInfo): ByteArray =
         callCancellable { token -> host.saveLayer(document.id, token) }
@@ -367,6 +503,13 @@ public class PdfViewer(
         call { host.updateViewerSettings(patch) }
     }
 
+    /**
+     * Puts every viewer setting back to the value it had when the viewer was
+     * built, undoing every [updateSettings].
+     *
+     * @throws PdfException with [PdfException.Code.INSTANCE_CLOSED] after [destroy]
+     *   or [close].
+     */
     public suspend fun resetSettings() {
         call { host.resetViewerSettings() }
     }

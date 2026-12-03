@@ -1,342 +1,45 @@
 # Android
 
-The Android package exposes the Rust viewer through typed Kotlin capabilities,
-observable models and Compose views, on Android 7.0 (API 24) or later, for
-`arm64-v8a` and `x86_64`.
+EmbedPDF's Android SDK gives you a Compose reader, observable models for your own UI, and
+typed Kotlin capabilities for the Rust viewer. Use Android 7.0 (API 24) or later with
+`arm64-v8a` or `x86_64`.
 
-It ships as five Maven artifacts under the group `com.embedpdf`. Each release
-is the prerelease `0.0.0-android.<n>` of this repository, with the five
-artifacts in one zip that is itself a Maven repository, so a build reads them
-with no token. Nothing is released yet: `0.0.0-android.1` will be the first,
-and until then an app builds against the libraries from this checkout, as the
-demo app does by default.
+## Install and show a PDF
 
-## Using the package
+Follow [Getting started](docs/getting-started.md) to add the release zip, a GitHub Packages
+registry, or a local build to Gradle. For Compose, add
+`com.embedpdf:embedpdf-compose:0.0.0-android.8` to your app module.
 
-### Requirements
+In your `ReaderScreen` composable, use the guide's `ReaderViewModel` as `model` and call
+`model.open(bytes)` when you have the PDF. Pass `model.reader` to `PdfReader`.
 
-| | |
-|---|---|
-| `minSdk` | 24 or later |
-| `compileSdk` | 36 or later |
-| ABIs | `arm64-v8a`, `x86_64` |
-| Built and checked with | AGP 9.5.3, Gradle 9.9.3, Kotlin 2.4.21, JDK 17 bytecode |
-| Compose BOM in the app | 2026.06.01 or earlier (Compose UI 1.11.4, Material 3 1.4.0) |
-
-The demo app builds with exactly the versions above. Older AGP and Kotlin
-versions were not tried. Kotlin 2.4.21's standard library comes in through
-the POMs, and a Kotlin compiler older than 2.3 can't read the libraries'
-metadata. A Compose BOM from 2026.08.00 on resolves Compose 1.12, which needs
-`compileSdk` 37, and `embedpdf-compose` hasn't been tested against it.
-
-### Which artifacts
-
-| App | Depend on | Brings |
-|---|---|---|
-| Compose | `embedpdf-compose` | `embedpdf-models`, `embedpdf`, `embedpdf-bindings` |
-| Views, or Compose drawn your own way | `embedpdf-models` | `embedpdf`, `embedpdf-bindings`, no Compose |
-| Engine and capabilities only | `embedpdf` | `embedpdf-bindings` |
-| PDF JavaScript, any of the above | add `embedpdf-javascript` | `androidx.javascriptengine` 1.1.1 |
-
-`embedpdf-bindings` is versioned by engine, `0.0.0-engine.<hash>`, and the
-others by release, so depend on the release version and let the POMs pick the
-engine. `androidx.javascriptengine` declares `minSdk` 26. The
-`embedpdf-javascript` manifest carries
-`tools:overrideLibrary="androidx.javascriptengine"`, so an app at `minSdk` 24
-merges it without a line of its own, and JavaScript reports itself
-unavailable below API 26.
-
-### From the release zip (recommended)
-
-Each release carries `embedpdf-android-maven-<version>.zip` and its
-`.sha256`. The zip's root is a Maven repository: all five artifacts, a
-`maven-metadata.xml` per artifact and the checksums a remote repository
-serves. Download it, check it and unzip it into the app's tree:
-
-```bash
-V=0.0.0-android.1
-base=https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/releases/download/$V
-curl -fLO "$base/embedpdf-android-maven-$V.zip" -fLO "$base/embedpdf-android-maven-$V.zip.sha256"
-sha256sum -c "embedpdf-android-maven-$V.zip.sha256"   # shasum -a 256 -c on macOS
-unzip -q "embedpdf-android-maven-$V.zip" -d third_party/embedpdf-maven
-```
-
-Then name that directory as a repository in `settings.gradle.kts`:
-
+<!-- sample: GettingStarted.kt#reader-screen -->
 ```kotlin
-dependencyResolutionManagement {
-    repositories {
-        google()
-        mavenCentral()
-        maven {
-            url = uri(settingsDir.resolve("third_party/embedpdf-maven"))
-            content { includeGroup("com.embedpdf") }
-        }
-    }
-}
+PdfReader(
+    model.reader,
+    Modifier.fillMaxSize(),
+    tools = listOf(ToolId.POINTER, ToolId.INK),
+    onError = { error -> Log.w("Reader", error.detail) },
+)
 ```
 
-and depend on it in the module:
+[Android guides] · [Kotlin API reference]
 
-```kotlin
-dependencies {
-    implementation("com.embedpdf:embedpdf-compose:0.0.0-android.1")
-    // Only for PDF JavaScript:
-    implementation("com.embedpdf:embedpdf-javascript:0.0.0-android.1")
-}
-```
+[Android guides]: https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/guides/
+[Kotlin API reference]: https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/
 
-The cost is size in the app's repository: the zip holds both ABIs' engine and
-its native debug symbols. Commit the unzipped directory, keep it in Git LFS,
-or download it in CI before the build. `release-android.yml` builds the demo
-from the unzipped zip, with these settings, before every release.
+## Working on this package
 
-### From GitHub Packages
+Run `python3 platforms/android/docs/check-samples.py` to check Kotlin examples against
+their regions in `:samples`. Put each Kotlin fence and its sample marker at the top level of
+the guide. Run `bash platforms/android/docs.sh` in the dev container to compile them and build
+the API reference.
 
-A release may also go to a GitHub Packages Maven registry (the train's
-`android_packages_repository` input; the release notes say whether it did).
-GitHub Packages asks for a token even to read a public package. Every machine
-and CI job that resolves the artifacts needs a classic personal access token
-with `read:packages`, or the job's `GITHUB_TOKEN` when the build runs in a
-workflow of the repository that holds the packages. With `OWNER/REPO` that
-repository:
-
-```kotlin
-dependencyResolutionManagement {
-    repositories {
-        google()
-        mavenCentral()
-        maven {
-            url = uri("https://maven.pkg.github.com/OWNER/REPO")
-            content { includeGroup("com.embedpdf") }
-            credentials {
-                username = providers.gradleProperty("gpr.user").orNull ?: System.getenv("GITHUB_ACTOR")
-                password = providers.gradleProperty("gpr.key").orNull ?: System.getenv("GITHUB_TOKEN")
-            }
-        }
-    }
-}
-```
-
-Put `gpr.user` and `gpr.key` in `~/.gradle/gradle.properties`, not in the
-project. The dependencies are the same as for the zip.
-
-### From source
-
-Build the engine, then publish to Maven Local at a version of your choosing:
-
-```bash
-bash platforms/android/build-aar.sh
-cd platforms/android/embedpdf
-./gradlew publishToMavenLocal -Pembedpdf.version=0.0.0-mine.1
-```
-
-and add `mavenLocal { content { includeGroup("com.embedpdf") } }` to the
-app's repositories. Or include the library build and substitute the
-coordinates, as `platforms/android/EmbedPDFDemo/settings.gradle.kts` does, so
-a library change shows up in the app's next build:
-
-```kotlin
-includeBuild("../embed-pdf-viewer/platforms/android/embedpdf") {
-    dependencySubstitution {
-        substitute(module("com.embedpdf:embedpdf-bindings")).using(project(":bindings"))
-        substitute(module("com.embedpdf:embedpdf")).using(project(":embedpdf"))
-        substitute(module("com.embedpdf:embedpdf-javascript")).using(project(":javascript"))
-        substitute(module("com.embedpdf:embedpdf-models")).using(project(":models"))
-        substitute(module("com.embedpdf:embedpdf-compose")).using(project(":compose"))
-    }
-}
-```
-
-`build-aar.sh` needs NDK r29, JDK 21 and the Rust toolchain
-`rust-toolchain.toml` pins; [Local engine mode](#local-engine-mode) has the rest.
-
-### Compose quick start
-
-`PdfReaderModel` starts a viewer with the plugins its features need, plus
-whatever `configure` adds, and `PdfReader` draws it. Hold the model in a
-`ViewModel` so a rotation keeps the document:
-
-```kotlin
-import android.app.Application
-import android.net.Uri
-import android.util.Log
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.runtime.Composable
-import androidx.compose.ui.Modifier
-import androidx.lifecycle.AndroidViewModel
-import androidx.lifecycle.viewModelScope
-import androidx.lifecycle.viewmodel.compose.viewModel
-import com.embedpdf.ToolId
-import com.embedpdf.compose.PdfReader
-import com.embedpdf.models.PdfReaderModel
-import kotlinx.coroutines.DelicateCoroutinesApi
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.GlobalScope
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import java.net.URL
-
-class ReaderViewModel(application: Application) : AndroidViewModel(application) {
-    val reader = PdfReaderModel(
-        configure = { it.outline().attachment().history() },
-        actionScope = viewModelScope,
-    )
-
-    fun openBytes(bytes: ByteArray) = viewModelScope.launch { reader.open(bytes, name = "report.pdf") }
-
-    fun openUrl(url: String) = viewModelScope.launch { reader.open(URL(url)) }
-
-    // PdfReaderModel opens bytes or a URL; read a content Uri yourself.
-    fun openUri(uri: Uri) = viewModelScope.launch {
-        val bytes = withContext(Dispatchers.IO) {
-            getApplication<Application>().contentResolver.openInputStream(uri)?.use { it.readBytes() }
-        } ?: return@launch
-        reader.open(bytes)
-    }
-
-    // The scope is already cancelled here; close destroys the viewer.
-    @OptIn(DelicateCoroutinesApi::class)
-    override fun onCleared() {
-        GlobalScope.launch(Dispatchers.Main) { reader.close() }
-    }
-}
-
-@Composable
-fun ReaderScreen(model: ReaderViewModel = viewModel()) {
-    PdfReader(
-        model.reader,
-        Modifier.fillMaxSize(),
-        tools = listOf(ToolId.POINTER, ToolId.INK),
-        onError = { error -> Log.w("Reader", error.detail) },
-    )
-}
-```
-
-`viewModel()` comes from `androidx.lifecycle:lifecycle-viewmodel-compose`
-2.9.4, which the app adds itself.
-`open` never throws a `PdfException`: a failure is `PdfReaderModel.Phase.Failed`,
-which `PdfReader` shows and passes to `onError`. A locked document shows a
-password prompt. The demo's
-`platforms/android/EmbedPDFDemo/app/src/main/kotlin/com/embedpdf/demo/DocumentViewModel.kt`
-is the same shape with a document picker, a metadata sheet and a note button.
-
-### View-based quick start
-
-`embedpdf-models` has no Compose. `PdfViewerViewModel` holds one `PdfViewer`
-across configuration changes, started when it is created and destroyed in
-`onCleared()`. The viewer's `DocumentFetcher` carries URL and `Uri` opens;
-`ContentResolverDocumentFetcher` reads `content:` Uris and hands anything else
-to `HttpDocumentFetcher`:
-
-```kotlin
-import android.os.Bundle
-import android.util.Log
-import android.widget.ImageView
-import androidx.activity.ComponentActivity
-import androidx.activity.viewModels
-import androidx.lifecycle.lifecycleScope
-import com.embedpdf.ContentResolverDocumentFetcher
-import com.embedpdf.PdfException
-import com.embedpdf.RenderConfig
-import com.embedpdf.RenderPageOptions
-import com.embedpdf.SearchConfig
-import com.embedpdf.ViewerConfig
-import com.embedpdf.models.PdfViewerViewModel
-import com.embedpdf.render
-import kotlinx.coroutines.launch
-import java.net.URL
-
-class ReaderActivity : ComponentActivity() {
-    private val holder: PdfViewerViewModel by viewModels {
-        PdfViewerViewModel.factory(
-            ViewerConfig(render = RenderConfig(), search = SearchConfig(), metadata = true),
-            ContentResolverDocumentFetcher(applicationContext.contentResolver),
-        )
-    }
-
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        val page = ImageView(this).also(::setContentView)
-        lifecycleScope.launch {
-            try {
-                val viewer = holder.startedViewer()
-                val uri = intent.data
-                // A Uri, a URL, or bytes: viewer.open(bytes, name = "report.pdf").
-                val document = if (uri != null) viewer.open(uri) else viewer.open(URL("https://example.com/report.pdf"))
-                val first = viewer.pages(document).first()
-                val rendered = viewer.render(document).renderPage(first.page, RenderPageOptions(scale = 1.0))
-                page.setImageBitmap(rendered.image.toBitmap())
-            } catch (e: PdfException) {
-                Log.w("Reader", e.detail)
-            }
-        }
-    }
-}
-```
-
-`viewModels` and `lifecycleScope` come from `androidx.activity:activity`
-1.10.1, which the app adds itself. Unlike the model, `PdfViewer` throws
-`PdfException`. A locked document opens
-with its state `LOCKED`, not as an error. For more than one page image, build
-the models over the viewer's capabilities (`StageReaderModel`,
-`TiledPageModel`, `SearchModel` and the rest under [Models](#models)) and
-draw their state with your own Views.
-
-### Manifest, R8, symbols and size
-
-The libraries' manifests ask for no permissions. Opening a URL needs
-`<uses-permission android:name="android.permission.INTERNET" />` in the app,
-and an `http://` URL also needs the app's network security config to allow
-cleartext traffic to that host; since API 28 it is off by default. Bytes and
-`content:` Uris need neither.
-
-R8 needs nothing from the app. `embedpdf-bindings` ships consumer rules that
-keep JNA and every generated `uniffi.*` class, which JNA reaches by
-reflection. `android-consumer.sh` checks that on a minified build of the
-demo before each release ([The demo app](#the-demo-app)).
-
-The engine ships stripped. Its unstripped libraries are the
-`native-debug-symbols` artifact of `embedpdf-bindings`, in the zip and in
-GitHub Packages, for the store console or `ndk-stack`; [Native crash
-symbols](#native-crash-symbols) has the Gradle line.
-
-The engine is large, and stored uncompressed so it maps straight out of the
-APK on a 16 KB page device:
-
-| ABI | `libepdf_viewer_host.so` | `libc++_shared.so` | per-ABI total |
-|---|---|---|---|
-| `arm64-v8a` | 39,838,344 bytes | 1,374,336 bytes | 41,212,680 bytes |
-| `x86_64` | 45,100,200 bytes | 1,337,488 bytes | 46,437,688 bytes |
-
-A universal APK carries both: the demo's minified release APK is
-92,403,389 bytes. Ship an App Bundle and the store delivers one ABI per
-device. For APKs, split by ABI:
-
-```kotlin
-android {
-    splits {
-        abi {
-            isEnable = true
-            reset()
-            include("arm64-v8a", "x86_64")
-            isUniversalApk = false
-        }
-    }
-}
-```
-
-or keep only `arm64-v8a` with `defaultConfig { ndk { abiFilters += "arm64-v8a" } }`,
-at the cost of x86_64 emulators and devices. Keep
-`packaging { jniLibs { useLegacyPackaging = false } }` (the default at
-`minSdk` 23 and above), and run `zipalign -c -P 16 4` on the APK you ship:
-[What the script checks](#what-the-script-checks) explains why.
-
-## Products
+### Products
 
 `platforms/android/embedpdf` is one Gradle build with a wrapper (Gradle 9.9.3)
-and a version catalog, `gradle/libs.versions.toml`. Its five library modules
-are the five artifacts; `smoke` is a test module.
+and a version catalog, `gradle/libs.versions.toml`. It publishes five library artifacts.
+`:smoke` and `:samples` are local build modules.
 
 | Module | Artifact | What it is | Apple counterpart |
 |---|---|---|---|
@@ -346,6 +49,7 @@ are the five artifacts; `smoke` is a test module.
 | `models` | `embedpdf-models` | `com.embedpdf.models`: observable models over the facade, with no Compose dependency | `EmbedPDFModels` |
 | `compose` | `embedpdf-compose` | `com.embedpdf.compose`: Compose views over the models, with Material 3 | `EmbedPDFUI` |
 | `smoke` | none | JVM tests of the engine-only `epdf-uniffi` crate | none |
+| `samples` | none | Compiled Kotlin examples for the Android guides and Dokka | none |
 
 `compose` depends on `models`, `models` and `javascript` on `embedpdf`, and
 `embedpdf` on `bindings`, each as `api`, so `embedpdf-compose` alone brings
@@ -353,7 +57,7 @@ everything but `embedpdf-javascript`. The generated `uniffi.*`
 types are visible to an app through that chain, because the facade's
 typealiases name them. They are not supported API: the API dumps cover
 `com.embedpdf.*` only, and a Rust change can rename a generated type without
-notice. Apple made the same call on 2026-11-10 for the same reason.
+notice. The Swift package adopted the same rule on 2026-11-10.
 
 `javascript` is a module of its own so that only an app that wants PDF
 JavaScript takes `androidx.javascriptengine`. That library declares minSdk 26
@@ -383,6 +87,11 @@ and its adaptive layouts are `implementation`.
 `./gradlew :compose:checkApiDependencies`, part of `check`, fails if the BOM
 or any artifact in a group under `androidx.compose.material3` becomes an
 `api` dependency.
+`compose/api/compose.api` is the checked surface.
+
+`./gradlew :models:checkNoCompose` fails on an `androidx.compose` dependency,
+direct or transitive, or import. Its public surface is
+`models/api/models.api`, checked by `apiCheck` like the others.
 
 The facade is written for Kotlin callers. Calling it from Java isn't a goal,
 so it carries no `@JvmName` or `@JvmOverloads` adjustments.
@@ -399,7 +108,11 @@ it. `python3 scripts/check-api-coverage.py --platform kotlin` checks
 ported, with the Kotlin symbol it maps to, or `pending` with the phase that
 ports it. `build-aar.sh` runs both.
 
-## Where the engine comes from
+`DisabledPluginTest`
+(`embedpdf/embedpdf/src/test/kotlin/com/embedpdf/DisabledPluginTest.kt`) has
+one row per accessor and fails when `ViewerConfig` gains a plugin without one.
+
+### Where the engine comes from
 
 `bash platforms/android/build-aar.sh` builds `epdf-viewer-host`, the full
 viewer host with every plugin, for `aarch64-linux-android` and
@@ -436,67 +149,7 @@ the script exits 69. `release-android.yml` compares the pin with
 `android-engine-hash.sh` itself, without the registry, and stops a real
 release on a stale one.
 
-## Plugins
-
-| Plugin | Kotlin | `ViewerConfig` |
-|---|---|---|
-| metadata | `MetadataCapability` | `metadata = true` |
-| search | `SearchCapability`, `SearchModel`, `SearchBar` | `search = SearchConfig()` |
-| render | `RenderCapability`, `PageImageView`, `TiledPageImage` | `render = RenderConfig()` |
-| interaction | `InteractionCapability`, `ToolModel`, `ToolPicker` | `interaction = true` |
-| feedback | `FeedbackCapability`, `HapticFeedback` | `feedback = FeedbackConfig(HapticFeedback(view))` |
-| stage | `StageCapability`, `StageReaderModel`, `StageReader` | `stage = StageConfig()` |
-| selection | `SelectionCapability`, `TextSelectionModel`, `TextSelectionOverlay` | `interaction = true, selection = true` |
-| link | `LinkCapability` | `interaction = true, link = true` |
-| annotation | `AnnotationCapability`, `AnnotationModel` | `interaction = true, annotation = ""` |
-| history | `HistoryCapability`, `HistoryModel`, `HistoryControls` | `history = true` |
-| outline | `OutlineCapability`, `OutlineModel`, `OutlinePanel` | `outline = true` |
-| attachment | `AttachmentCapability`, `AttachmentModel`, `AttachmentPanel` | `attachment = true` |
-| form | `FormCapability` | `interaction = true, form = FormConfig()` |
-| redaction | `RedactionCapability` | `interaction = true, annotation = "", redaction = RedactionConfig()` |
-| measurement | `MeasurementCapability` | `interaction = true, annotation = "", measurement = MeasurementConfig()` |
-| stamp | `StampCapability`, `FileStampLibraryStore` | `stamp = StampConfig()` (with `interaction = true, annotation = ""` to place) |
-| page-edit | `PageEditCapability` | `pageEdit = true` |
-| view-manager | `ViewManagerCapability` | `viewManager = true` |
-| shell | `ShellCapability` | `shell = true` |
-| i18n | `I18nCapability`, `AssetLocaleLoader` | `i18n = I18nConfig(...)` with `AssetLocaleLoader(context.assets)` as its loader |
-| commands | `CommandsCapability`, `CommandHandler` | `commands = true` |
-| actions | `ActionsCapability`, `JavaScriptSandboxEngineFactory` (`embedpdf-javascript`) | `actions = ActionsConfig.forCurrentTimeZone(javascript = ActionsJavaScriptConfig(enabled = true, engine = JavaScriptSandboxEngineFactory(context)))` |
-| signature | `SignatureCapability`, `AndroidKeyStoreSigner`, `TrustAnchors`, `HttpSignatureTransport` | `interaction = true, form = FormConfig(), signature = SignatureConfig()` |
-
-`ViewerConfigBuilder` spells the same settings as chained calls:
-`ViewerConfigBuilder().interaction().annotation().search(SearchConfig()).build()`.
-
-A plugin left out of `ViewerConfig` is refused at its accessor:
-`viewer.search(document)`, `viewer.stamps()` and the others throw
-`PdfException` with `PdfException.Code.UNSUPPORTED`, also for a document that
-is closed or still loading. `DisabledPluginTest`
-(`embedpdf/embedpdf/src/test/kotlin/com/embedpdf/DisabledPluginTest.kt`) has
-one row per accessor and fails when `ViewerConfig` gains a plugin without one.
-The companion-plugin refusals are the ones `platforms/apple/README.md` lists
-under Plugins; the Rust is the same.
-
-## Local engine mode
-
-Everything runs in the dev container on amd64, which has JDK 21, the Android
-SDK at `/opt/android-sdk` and NDK r29 at `/opt/android-ndk-r29`
-(`.devcontainer/README.md` lists the versions). An app or the demo in this
-checkout uses the libraries as projects, with the engine `build-aar.sh` left
-in `bindings/src/main`:
-
-```bash
-bash platforms/android/build-aar.sh          # the engine for both ABIs, then the checks
-bash platforms/android/build-aar.sh test     # also the JVM tests
-PROFILE=dev bash platforms/android/build-aar.sh test   # unoptimized, for iterating
-cd platforms/android/embedpdf && ./gradlew check       # unit tests, lint, apiCheck
-```
-
-To try a published layout without publishing anywhere, `./gradlew
-publishToMavenLocal` writes all five artifacts to Maven Local, and
-`bash platforms/android/android-consumer.sh` does that into a directory of its
-own and builds the demo from it (see [The demo app](#the-demo-app)).
-
-## Releasing
+### Releasing
 
 `.github/workflows/release-android.yml` builds and releases the package, in
 two stages with one approval between them, as `release-apple.yml` does for the
@@ -539,228 +192,12 @@ itself, about 90 MB for `0.0.0-android.1`'s dry run, where GitHub Packages
 would be one line once the token is set up. Maven Central would avoid both,
 at the cost of a namespace and signing setup we don't have.
 
-The first release, then: commit release notes at
-`docs/releases/0.0.0-android.1.md`, dispatch the train (or
+For an Android release, commit notes at
+`docs/releases/<android_version>.md`, dispatch the train (or
 `android-release.yml`) with `dry_run` on and look at the build stage's summary
 and `android-release`, then dispatch it with `dry_run` off and approve.
 
-## Cancellation
-
-A cancelled caller never gets a value from the facade. Cancelling the
-coroutine cancels the call's `CancelToken`, waits for the kernel's answer,
-and then throws the caller's own `CancellationException`, even when the work
-finished first. Kotlin would drop that value at the caller's next suspension
-anyway (`withTimeout` and `async` do), so handing it back would only look
-like a promise we can't keep. The rule lives in `bridgedCancellable` in
-`embedpdf/embedpdf/src/main/kotlin/com/embedpdf/Bridging.kt`.
-`RedactionCapability.markMatches` is the one exception: a call cancelled after
-it started returns what the kernel resolved (an empty list when the search had
-found no hit, or every mark when the marking finished first), and the caller's
-cancellation comes at its next suspension; a caller cancelled before the call
-still gets its `CancellationException`.
-
-Swift differs here. A cancelled task in `EmbedPDF` still receives what the
-call returned (`bridgedCancellable` in
-`platforms/apple/EmbedPDF/Sources/EmbedPDF/PDFError.swift`), because Swift
-cancellation is cooperative and a value that arrives is delivered.
-
-The cost is on calls that change something. An edit, an outline change, a
-metadata update, an attachment add or a save that had started when the
-cancel arrived still lands, and the caller sees only its cancellation. Each
-such call says so in its KDoc; after a cancelled one, read the state again.
-Opens are the exception: they pass an `onDiscard` that closes the document
-the cancelled open made. A cancel that arrives after that check passed but
-before the caller resumed still leaves the document open.
-
-## Models
-
-`models` is the Kotlin counterpart of `EmbedPDFModels`: one plain class per
-Swift model (`SearchModel`, `HistoryModel`, `StageReaderModel`,
-`TextSelectionModel`, `TiledPageModel` and the rest), each taking its
-capabilities in the constructor and exposing `StateFlow`s. It works from a
-View-based app or from Compose, and takes no Compose dependency:
-`./gradlew :models:checkNoCompose` fails on an `androidx.compose` dependency,
-direct or transitive, or import. Its public surface is
-`models/api/models.api`, checked by `apiCheck` like the others.
-
-A model never creates a `CoroutineScope`. Swift's `task()` is
-`suspend fun run()`, which follows the capability's events and state
-revisions until the document closes or the caller cancels it. The caller
-picks the scope:
-
-```kotlin
-lifecycleScope.launch { repeatOnLifecycle(Lifecycle.State.STARTED) { search.run() } }
-```
-
-Actions are `suspend fun`s and switch to `Dispatchers.Main.immediate`
-themselves, where every model keeps its state.
-
-A few calls return at once and queue their work instead: the
-`TextSelectionModel` drag calls, the `StageReaderModel` pointer calls, its
-pan switch and its link loads. `run()` sends them. A model with such calls
-also takes `actionScope: CoroutineScope? = null`; when a call arrives while
-`run()` isn't draining, the model starts one drain in that scope, which is
-still the caller's. Without one the call waits for the next suspend call on
-its queue, and the first such call sets `error` to `invalid-state` saying
-that `run()` isn't running. `PdfReaderModel` passes its `actionScope` on to
-the models it builds. The cost of passing `viewModelScope` here is that a
-drag sent after the screen stops still reaches the engine, which is why it's
-opt-in.
-
-`PdfViewerViewModel` holds one `PdfViewer` across configuration changes. It
-starts the viewer when it's created and destroys it once in `onCleared()`,
-also when the start is still in flight:
-
-```kotlin
-private val holder: PdfViewerViewModel by viewModels {
-    PdfViewerViewModel.factory(ViewerConfig(render = RenderConfig(), stage = StageConfig()))
-}
-```
-
-Read `holder.viewer` to subscribe, and await `holder.startedViewer()` before
-an open.
-
-The module has no `Context`, so it can't read string resources. `HistoryModel`
-and `SearchModel` take optional `HistoryStrings` and `SearchStrings`
-providers, whose members all default to English (`undo`, `redo`, `change`,
-`undoTitle(label)`, `redoTitle(label)`, `notice(notice)`,
-`searchSummary(index, count, searching)`). The compose module's
-`ResourceHistoryStrings` and `ResourceSearchStrings` read them from string
-resources; in composition, `rememberHistoryStrings()` and
-`rememberSearchStrings()` make them for the current configuration. `HistoryModel.notice` is a `HistoryNotice` value
-(`SkippedUndo(count)`, `SkippedRedo(count)`) for a caller that words it
-itself, and `noticeText` is the provider's wording.
-
-## Compose
-
-`embedpdf-compose` is the Kotlin counterpart of `EmbedPDFUI`. `PdfReader` is
-the whole reader in one composable, over a `PdfReaderModel`:
-
-```kotlin
-val model = remember { PdfReaderModel(configure = { it.outline().attachment().history() }) }
-LaunchedEffect(model) { model.open(bytes, name = "report.pdf") }
-PdfReader(
-    model,
-    tools = listOf(ToolId.POINTER, ToolId.INK),
-    onLinkActivation = { activation -> /* open a Uri */ },
-    onError = { error -> Log.w("Reader", error.detail) },
-)
-```
-
-It shows a password prompt for a locked document, a localized message for a
-failure (the exception goes to `onError`), and for a ready document the
-pages, a search bar, a toggle per panel the viewer's plugins allow
-(thumbnails, bookmarks, attachments), a tool picker and history controls. A
-panel sits beside the pages from 600 dp of width and in a bottom sheet below
-it; below 600 dp the search bar also takes a row of its own. Hold the model in
-a `ViewModel` so a rotation keeps the document, as the demo does. Open
-forms, confirmations and an attachment copy waiting for the save picker are
-saved state, so they outlive a configuration change; the typed password is
-not, so it never lands in the saved-state bundle.
-
-The pieces are public too: `StageReader`, `TiledPageImage`, `PageImageView`,
-`ThumbnailStrip`, `SearchBar`, `OutlinePanel`, `AttachmentPanel`,
-`HistoryControls`, `ToolPicker`, `TextSelectionOverlay` and
-`SearchHighlightOverlay`. Each takes a model from `embedpdf-models` and runs it
-while composed, except the two overlays, which draw a model run elsewhere.
-`compose/api/compose.api` is the checked surface.
-
-The engine paints no search hits into the tiles, so `SearchHighlightOverlay`
-draws them, as each web framework's search layer does
-(`packages/framework/web/src/search-highlights.ts`). It fills each line of each
-hit on one page with the search plugin's `highlight.color`, the active hit's
-lines with `highlight.activeColor`, and blends them with the page in
-`highlight.blendMode`, through the same page-to-frame mapping as
-`TextSelectionOverlay`, so zoom and rotation place it. `SearchModel.highlight`
-carries the setting and follows `updateSettings`. `PdfReader` stacks it under
-the text selection on every page. A hand-built `StageReader` returns it from
-`pageOverlay`:
-
-```kotlin
-StageReader(reader) { visiblePage ->
-    val info = pages.firstOrNull { it.page == visiblePage.page } ?: return@StageReader
-    SearchHighlightOverlay(search, visiblePage, info, Modifier.fillMaxSize())
-}
-```
-
-Colors are read as CSS hex, `rgb()`, `rgba()` or a basic color name; one it
-can't read draws the plugin's default for that slot. Below API 29 a blend mode
-other than the Porter-Duff ones falls back to multiply. The overlay has no
-semantics and takes no touches. The cost: the model reads the settings on
-every state revision, one more engine round trip per scroll step.
-
-## Form fields
-
-`PdfReaderModel(features = PdfReaderModel.Feature.entries.toSet())` gives a
-reader that takes form input. `Feature.FORMS` is not in the default features.
-It installs the form plugin, the signature plugin and the pointer hub, and the
-ready `Session` gets a `FormLayerModel` in `form`. Without `FORMS`,
-`session.form` is `null`. A `configure` that leaves the signature plugin out
-still opens: the model then has no signature capability, and a tap on a
-signature or image box does nothing.
-
-`PdfReader` lays a `FormLayer` over each page, above the text selection and
-under your `pageOverlay`, and runs the model's `start()` while the document
-shows. The model also cancels that observation when the session goes away, at
-the next open or `close()`. The page image paints the fields. The layer draws
-only the viewer's highlighting over each widget (its tint, edge and
-placeholder) and a control over its box. A tap toggles a checkbox or radio,
-runs a button's action, opens an editor on a text box, a menu on a dropdown
-and a dialog on a list box. Typed text commits on the keyboard's Next or Done,
-or when the editor loses focus. A tap on a signature or image box makes it the
-target of the next mark or picture. For TalkBack each box carries the field's
-label, and a text or choice box its value.
-
-Four things differ from iOS. A box takes a tap over at least 48 dp each way,
-where iOS uses 44 points. It still never reaches more than halfway to its
-neighbour: `neighboursShareTheGapBetweenThem` in
-`embedpdf/compose/src/test/kotlin/com/embedpdf/compose/FormLayerTest.kt` pins
-that. Compose's own touch target enlargement is off inside the layer, so the
-only tap area a box has is the one `FormLayer` gives it, and two boxes never
-compete for a tap. The cost: a touch up to 24 dp outside a box, less half the
-box's own size, lands on the box instead of the page under it. For the
-"subscribe" checkbox of `form_fields.pdf`, about 12 dp square at a 360 dp
-wide phone's fitted zoom, that is about 18 dp each way. In a single-line box
-the keyboard's action is Next, which commits and moves on to the next field;
-on iOS, Return there ends the edit. Last, a text edit also ends on a tap
-outside every box, on the keyboard hiding (Back hides it and leaves the
-focus, and a multiline box's keyboard has no Done), and on input turning
-off. Each of those commits the draft, and so does picking a tool mid-edit.
-While a tool other than the default is active, the layer passes every touch
-on to the tool.
-
-The layer shows no errors. Read them from the model. `session.form?.error`
-holds the latest write that failed, and `session.form?.lastRejection` the
-latest value the form's validation refused. A signature or image target
-arrives as a `SignatureEventTargetChanged` on
-`session.viewer.signatures(session.document)`'s events. The cost of the
-layer is engine reads: each write reads every loaded page's widgets again,
-and each stage revision, a scroll included, reads the layer mode and
-settings.
-
-Text in an editor that is still open is a draft the document does not hold
-yet. Call `session.form?.commitDrafts()` from a coroutine before `save` or an
-export. It writes every pending draft and returns once the writes land. The
-reader does the same before the next `open` or `close()` closes the
-document. Each draft it writes costs a value write and a read of every loaded
-page.
-
-Signing needs the same flush. The signature plugin writes only the form
-plugin's drafts before it seals, and the layer's drafts are not among them,
-so `SignatureCapability.sign` or `finish` called directly seals the value the
-field held before the editor opened. Sign through
-`session.form?.sign(input, signer)` or `session.form?.finish(options, signer)`
-instead: each calls `commitDrafts()` and then signs. A draft that does not
-land stops the signing before anything is sealed. Text the form refuses
-throws `invalid-input` and shows in `lastRejection`; a write that fails throws
-its own error, shows in `error`, and keeps the text as the draft.
-
-`DeviceFormLayerTest` in `embedpdf/compose/src/androidTest` opens
-`form_fields.pdf` in `PdfReader` with `FORMS`, taps "subscribe" and checks that
-the page image under the box changes once the page renders again. It runs on a
-device or emulator only (see Device runs below).
-
-## The demo app
+### The demo app
 
 `platforms/android/EmbedPDFDemo` is a Compose app at parity with
 `platforms/apple/EmbedPDFDemo`: it opens the bundled `report.pdf`, offers
@@ -808,7 +245,7 @@ demo was installed and checked by hand on an emulator, debug and minified
 release both (see [Device runs](#device-runs)), and what it calls is covered
 by the compose module's Robolectric and instrumented tests.
 
-## Building in the dev container
+### Building in the dev container
 
 Everything runs in the dev container on amd64, which has JDK 21, the Android
 SDK at `/opt/android-sdk` and NDK r29 at `/opt/android-ndk-r29`
@@ -844,7 +281,12 @@ runtime slice and the fixture directory itself, so no shell setup is needed.
 reads its 14 pages; `CommandContextTest` is described under "Full viewer
 command callbacks on Linux".
 
-### Device runs
+`DeviceFormLayerTest` in `embedpdf/compose/src/androidTest` opens
+`form_fields.pdf` in `PdfReader` with `FORMS`, taps "subscribe" and checks that
+the page image under the box changes once the page renders again. It runs on a
+device or emulator only (see Device runs below).
+
+#### Device runs
 
 There is no Android emulator in the dev container: Docker on a Mac host has no
 nested virtualization, so none can run there (checked 2026-11-20). The
@@ -947,7 +389,7 @@ the page's other "trace" hits in yellow with the text readable through them.
 The `x86_64` engine is built and checked but not executed, since the only
 image installed is arm64. A run on physical hardware is still to do.
 
-### Library sizes
+#### Library sizes
 
 Release profile, 2026-11-26, as packaged in `bindings-release.aar`, stripped:
 
@@ -961,7 +403,7 @@ Unstripped they were 53,312,672 and 55,724,344 bytes for the host library and
 library the host replaced was 16 MB per ABI. A release build of both ABIs took
 4m37s and 3m52s of Cargo time in the container.
 
-### Native crash symbols
+#### Native crash symbols
 
 `build-aar.sh` runs the NDK's `llvm-strip --strip-unneeded` on every `.so` it
 copies into `jniLibs`, so the AAR, and every app that packages it, ships
@@ -976,7 +418,7 @@ directory per ABI at the top. The `embedpdf-bindings` publication carries that
 zip under the `native-debug-symbols` classifier, so an app symbolicates a
 native crash from the published engine it uses:
 
-```kotlin
+```gradle
 // build.gradle.kts of an app: fetch the zip matching the engine version.
 val engineSymbols by configurations.creating
 dependencies {
@@ -988,7 +430,7 @@ Upload it as the release's native debug symbols in the store console, or
 unzip it and point `ndk-stack -sym <dir>/<abi>` at a tombstone. The cost is
 one more artifact per engine release, 43,587,493 bytes for this one.
 
-## Engine identity
+### Engine identity
 
 `android-engine-hash.sh` prints a 16-hex hash over every input that decides the
 AAR's contents: the Rust crates `epdf-viewer-host` links (the same list as
@@ -1000,10 +442,9 @@ pins `embedpdf.engineRelease=android-engine-<hash>`, and
 when it doesn't: 1 when GitHub Packages has no
 `com.embedpdf:embedpdf-bindings:0.0.0-engine.<hash>` POM, 2 when it has one.
 It exits 64, 69 or 70 on a hard error; 69 covers a missing token and any
-registry answer other than 200 or 404. Nothing is published under that
-version yet.
+registry answer other than 200 or 404.
 
-## The fork slices are prebuilt, and have to be
+### The fork slices are prebuilt, and have to be
 
 `fetch-android-runtime.sh` downloads `libembedpdf.a` for `android-arm64` and
 `android-x64` from the `runtime-<sha>` release for the commit `runtime-src`
@@ -1023,7 +464,7 @@ macOS, after a full gclient resync that is wasted. Rebuilding these needs a Linu
 host. That is worth knowing before anyone tries, and it is the one part of the
 Android path that is not reproducible on this machine.
 
-## What the script checks
+### What the script checks
 
 Every `.so` it packages is read with `llvm-readelf` and its `LOAD` alignment has
 to be 16 KB or better. Both are `0x4000` today, because NDK r28 and later align
@@ -1050,7 +491,7 @@ both by reflection, so R8 sees no reference and strips them; the failure is an
 `UnsatisfiedLinkError` in release builds only, naming a class the source
 obviously contains.
 
-## compiler-rt's SME routines
+### compiler-rt's SME routines
 
 The fork's arm64 libyuv has SME rows (`rotate_sme.o`, `row_sme.o`,
 `scale_sme.o`) that call `__arm_get_current_vg` and `__arm_tpidr2_save`.
@@ -1065,7 +506,7 @@ cannot locate symbol "__arm_get_current_vg" referenced by ".../libepdf_uniffi.so
 link argument, which takes only the members that answer an undefined symbol,
 and fails the build if the library still imports an `__arm_` routine.
 
-## The smoke test
+### The smoke test
 
 `smoke/src/test/kotlin/com/embedpdf/smoke/SmokeTest.kt` asserts what
 `crates/epdf-uniffi/tests/native_surface.rs` and the iOS bundle assert, in the
@@ -1090,7 +531,7 @@ Not covered: a signed run on physical hardware, which needs a device and a
 signing identity, and `x86_64`, which is built and checked but not executed
 because the only image installed here is arm64.
 
-## Two things this shook out
+### Two things this shook out
 
 Both were invisible from Rust and from Swift, and both came from uniffi's Kotlin
 backend mapping exported items onto Java types that already have members.
@@ -1111,8 +552,7 @@ The cost of the second rename is that `shutdown` is not the word either platform
 expects for this, and a facade will want to present it as `close`. That is the
 facade's job and a reason it exists.
 
-
-## Full viewer command callbacks on Linux
+### Full viewer command callbacks on Linux
 
 `bindings/src/test/kotlin/com/embedpdf/bindings/CommandContextTest.kt` runs
 command callbacks against `epdf-viewer-host` and is part of
@@ -1147,28 +587,9 @@ without copying their Rust allocation. Its checksum declarations use the
 native unsigned 16-bit return width and compare unsigned values while retaining
 UniFFI's checksum constants, mismatch exceptions, and contract-version checks.
 
-## The signature transport
+### The signature transport
 
-`HttpSignatureTransport` (`embedpdf/embedpdf/src/main/kotlin/com/embedpdf/HttpSignatureTransport.kt`)
-is the viewer's HTTP door for signatures: the POST a timestamp authority or a
-revocation route sends, on `HttpURLConnection`. Set it beside the signer and
-the trust anchors:
-
-```kotlin
-viewer.setSigner(AndroidKeyStoreSigner("my-signing-key"))
-viewer.setTrust(TrustAnchors.fromAssets(context.assets, listOf("trust/our-ca.pem")))
-viewer.setSignatureTransport(HttpSignatureTransport())
-```
-
-One `post` is one attempt. Retries, the delay between them, what a status means
-and the error texts stay in the Rust clients, so every status answers
-`replied`. The transport enforces the request's limits itself, since the
-client has no timer: `timeoutMs` covers connecting, sending and reading, and a
-2xx reply past `maxReplyBytes` is `tooLarge`. A reply outside 2xx that runs
-past the limit, breaks off or is still arriving at the deadline is `replied`
-with its status and no body. The completion is answered exactly once. On
-Android a cleartext `http://` route also needs the app's network security
-config to allow it.
+The [signature guide](docs/forms-and-signatures.md#configure-signature-http-requests) covers how to configure the transport.
 
 It moved from `viewer/` into the facade with the signature capability, and its
 tests are Gradle tests now. `HttpSignatureTransportTest` sends requests to a
@@ -1193,7 +614,7 @@ The test authority writes no nonce and the Rust client checks one, so the
 helper sets the query's nonce on the token while it signs. A real authority
 answers it on its own.
 
-## Limitations
+### Limitations
 
 The instrumented tests ran on one arm64 16 KB page emulator on 2026-11-26
 ([Device runs](#device-runs)), not on physical hardware, and they need a
@@ -1203,8 +624,8 @@ JS→ResetForm→JS chain diverges from the TypeScript plugin, and an inline
 dispatcher calling into the viewer crashes the process on Android; the same
 section has both. The
 release workflows (`release-android.yml`, the train, `android-release.yml`)
-have been linted, and their build, staging and zip steps run on a macOS host,
-but they have not run on a hosted runner, and nothing is published. PDF
+have been linted, and their build, staging and zip steps run on a macOS host.
+Tagged Android releases carry the Maven zip and its checksum. PDF
 JavaScript needs API 26 and a WebView whose `JavaScriptSandbox.isSupported()`
 is true; elsewhere it reports itself unavailable. The demo app has no UI
 tests.

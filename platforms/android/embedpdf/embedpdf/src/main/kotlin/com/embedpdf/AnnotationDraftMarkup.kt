@@ -12,6 +12,8 @@ import kotlinx.serialization.json.JsonPrimitive
 /**
  * How text lines up across its box (`/Q`). Only free text takes [JUSTIFY]; a
  * redaction's overlay text refuses it.
+ *
+ * @property value the wire string, such as `center`.
  */
 @Serializable
 public enum class AnnotationTextAlignment(public val value: String) {
@@ -24,6 +26,8 @@ public enum class AnnotationTextAlignment(public val value: String) {
 /**
  * A strikeout's `/IT` (`intents_of` in `prepare.rs`). A strikeout without one
  * is a plain strikeout.
+ *
+ * @property value the wire string, such as `strikeout-text-edit`.
  */
 @Serializable
 public enum class AnnotationStrikeoutIntent(public val value: String) {
@@ -46,6 +50,7 @@ public enum class AnnotationStrikeoutIntent(public val value: String) {
  *   to its plain text, and a draft that gives both needs them to agree.
  *   [Nullable.Clear] is a plain comment.
  * @property common the fields every annotation shares.
+ * @property blendMode how the appearance blends with the page under it (`/BM` on `/AP /N`).
  */
 public data class UnderlineAnnotationDraft(
     val quadPoints: List<Quad>,
@@ -75,6 +80,9 @@ public data class UnderlineAnnotationDraft(
  *   [Nullable.Clear] makes the comment plain and keeps `contents`.
  * @property common the fields every annotation shares. A patch leaves `nm`
  *   out.
+ * @property color `/C`.
+ * @property opacity `/CA`, 0 to 1.
+ * @property blendMode how the appearance blends with the page under it (`/BM` on `/AP /N`).
  */
 public data class UnderlineAnnotationPatch(
     val quadPoints: List<Quad>? = null,
@@ -91,6 +99,11 @@ public data class UnderlineAnnotationPatch(
         patchCommon(common)
     }
 
+    /**
+     * Reads a [UnderlineAnnotationPatch] from a field bag:
+     * `UnderlineAnnotationPatch.fromJson(json)`, or pass it to
+     * [AnnotationToolsCapability.defaults].
+     */
     public companion object : AnnotationPatch.Reader<UnderlineAnnotationPatch> {
         override fun fromJson(json: String): UnderlineAnnotationPatch = readPatch(json) {
             UnderlineAnnotationPatch(
@@ -121,6 +134,7 @@ public data class UnderlineAnnotationPatch(
  *   to its plain text, and a draft that gives both needs them to agree.
  *   [Nullable.Clear] is a plain comment.
  * @property common the fields every annotation shares.
+ * @property blendMode how the appearance blends with the page under it (`/BM` on `/AP /N`).
  */
 public data class SquigglyAnnotationDraft(
     val quadPoints: List<Quad>,
@@ -150,6 +164,9 @@ public data class SquigglyAnnotationDraft(
  *   [Nullable.Clear] makes the comment plain and keeps `contents`.
  * @property common the fields every annotation shares. A patch leaves `nm`
  *   out.
+ * @property color `/C`.
+ * @property opacity `/CA`, 0 to 1.
+ * @property blendMode how the appearance blends with the page under it (`/BM` on `/AP /N`).
  */
 public data class SquigglyAnnotationPatch(
     val quadPoints: List<Quad>? = null,
@@ -166,6 +183,10 @@ public data class SquigglyAnnotationPatch(
         patchCommon(common)
     }
 
+    /**
+     * Reads a [SquigglyAnnotationPatch] from a field bag: `SquigglyAnnotationPatch.fromJson(json)`,
+     * or pass it to [AnnotationToolsCapability.defaults].
+     */
     public companion object : AnnotationPatch.Reader<SquigglyAnnotationPatch> {
         override fun fromJson(json: String): SquigglyAnnotationPatch = readPatch(json) {
             SquigglyAnnotationPatch(
@@ -197,6 +218,7 @@ public data class SquigglyAnnotationPatch(
  *   to its plain text, and a draft that gives both needs them to agree.
  *   [Nullable.Clear] is a plain comment.
  * @property common the fields every annotation shares.
+ * @property blendMode how the appearance blends with the page under it (`/BM` on `/AP /N`).
  */
 public data class StrikeoutAnnotationDraft(
     val quadPoints: List<Quad>,
@@ -229,6 +251,9 @@ public data class StrikeoutAnnotationDraft(
  *   [Nullable.Clear] makes the comment plain and keeps `contents`.
  * @property common the fields every annotation shares. A patch leaves `nm`
  *   out.
+ * @property color `/C`.
+ * @property opacity `/CA`, 0 to 1.
+ * @property blendMode how the appearance blends with the page under it (`/BM` on `/AP /N`).
  */
 public data class StrikeoutAnnotationPatch(
     val quadPoints: List<Quad>? = null,
@@ -247,6 +272,11 @@ public data class StrikeoutAnnotationPatch(
         patchCommon(common)
     }
 
+    /**
+     * Reads a [StrikeoutAnnotationPatch] from a field bag:
+     * `StrikeoutAnnotationPatch.fromJson(json)`, or pass it to
+     * [AnnotationToolsCapability.defaults].
+     */
     public companion object : AnnotationPatch.Reader<StrikeoutAnnotationPatch> {
         override fun fromJson(json: String): StrikeoutAnnotationPatch = readPatch(json) {
             StrikeoutAnnotationPatch(
@@ -289,6 +319,8 @@ public data class StrikeoutAnnotationPatch(
  *   to its plain text, and a draft that gives both needs them to agree.
  *   [Nullable.Clear] is a plain comment.
  * @property common the fields every annotation shares.
+ * @property fontColor the overlay text's colour.
+ * @property blendMode how the appearance blends with the page under it (`/BM` on `/AP /N`).
  */
 public data class RedactionAnnotationDraft(
     val quadPoints: List<Quad>? = null,
@@ -331,6 +363,16 @@ public data class RedactionAnnotationDraft(
  *   [Nullable.Clear] makes the comment plain and keeps `contents`.
  * @property common the fields every annotation shares. A patch leaves `nm`
  *   out.
+ * @property rect moves or resizes the area.
+ * @property color `/C`: the outline drawn before the redaction is applied.
+ * @property opacity `/CA`, 0 to 1.
+ * @property repeat `/Repeat`: whether the overlay text tiles the area.
+ * @property fontFamily the overlay text's font: a standard font's name (`helvetica`) or a
+ *   registered font's key.
+ * @property fontSize points, 0 or more; 0 fits the text to the area.
+ * @property fontColor the overlay text's colour.
+ * @property textAlign [AnnotationTextAlignment.JUSTIFY] is refused.
+ * @property blendMode how the appearance blends with the page under it (`/BM` on `/AP /N`).
  */
 public data class RedactionAnnotationPatch(
     val quadPoints: List<Quad>? = null,
@@ -358,6 +400,11 @@ public data class RedactionAnnotationPatch(
         patchCommon(common)
     }
 
+    /**
+     * Reads a [RedactionAnnotationPatch] from a field bag:
+     * `RedactionAnnotationPatch.fromJson(json)`, or pass it to
+     * [AnnotationToolsCapability.defaults].
+     */
     public companion object : AnnotationPatch.Reader<RedactionAnnotationPatch> {
         override fun fromJson(json: String): RedactionAnnotationPatch = readPatch(json) {
             RedactionAnnotationPatch(

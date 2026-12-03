@@ -67,6 +67,7 @@ public class ThumbnailModel(
     // flow per page limits a landing image to its own cell.
     private val _images = MutableStateFlow<Map<PageRef, Bitmap>>(emptyMap())
 
+    /** The latest thumbnail load failure. Reloading that page successfully clears it. */
     public val error: StateFlow<PdfException?> = _error.asStateFlow()
 
     /** Every cached thumbnail, as shown. */

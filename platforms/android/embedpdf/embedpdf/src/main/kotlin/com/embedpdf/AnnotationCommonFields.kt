@@ -24,6 +24,8 @@ import kotlinx.serialization.json.booleanOrNull
  * How an annotation relates to the one it answers: `/RT`
  * (`AnnotationReplyType` in
  * `crates/epdf-engine/src/features/annotation/vocabulary.rs`).
+ *
+ * @property value the wire string, `reply` or `group`.
  */
 @Serializable
 public enum class AnnotationReplyType(public val value: String) {

@@ -4,61 +4,310 @@ import kotlinx.coroutines.flow.Flow
 import uniffi.epdf_plugin_signature.SignatureEventListener
 import uniffi.epdf_plugin_signature.SignatureHandle
 
+/**
+ * The signature plugin's live settings, shared by every document: what placing a mark on a field
+ * does (`mode`, `null` for the default), whether the UI may offer a certification, whether a
+ * timestamp authority and a revocation route are set, and whether a document timestamp follows the
+ * validation data.
+ *
+ * The authority and the route themselves aren't read back: only whether each is set.
+ */
 public typealias SignatureSettings = uniffi.epdf_plugin_signature.SignatureSettings
+/**
+ * A partial [SignatureSettings] for [SignatureCapability.updateSettings]. A `null` member leaves
+ * that setting as it is, and each `clear` flag removes the mode, the timestamp authority or the
+ * revocation route.
+ */
 public typealias SignatureSettingsPatch = uniffi.epdf_plugin_signature.SignatureSettingsPatch
+/**
+ * Installs the signature plugin: `ViewerConfig(interaction = true, form = FormConfig(), signature =
+ * SignatureConfig())`.
+ *
+ * Every member is optional: the mode (`null` is `SIGN`, whether or not a signer is set yet),
+ * whether the UI may offer a certification (`null` is `false`), a timestamp authority for every
+ * signature, a revocation route whose answers are stored right after every seal (it needs trust
+ * anchors), and whether a document timestamp follows them. The signer and the trust anchors aren't
+ * here: set them with [PdfViewer.setSigner] and [PdfViewer.setTrust]. Signing with no signer set,
+ * and none passed to the call, throws [PdfException.Code.INVALID_INPUT].
+ */
 public typealias SignatureConfig = uniffi.epdf_plugin_signature.SignatureConfig
+/**
+ * What placing a mark on a signature field does: seal it with the signer (`SIGN`), draw the mark in
+ * without sealing (`VISUAL`), draw it in for a flow that seals with [SignatureCapability.finish]
+ * (`FINISH`), or neither (`ASK`), which sends [SignatureEventSignRequested] so your app decides.
+ */
 public typealias SignatureMode = uniffi.epdf_plugin_signature.SignatureMode
+/**
+ * The document's signatures, revisions and protection, as one read.
+ *
+ * When `chainValid` is `false` the file's cross-reference chain is broken, and every fact about its
+ * bytes is indeterminate.
+ */
 public typealias SignatureSnapshot = uniffi.epdf_plugin_signature.SignatureSnapshot
+/**
+ * One saved revision: the first `end` bytes of the file, index 0 being the original document.
+ * `signatureIndex` is the signature that seals exactly this revision, or `null`.
+ */
 public typealias SignatureRevision = uniffi.epdf_plugin_signature.SignatureRevision
+/**
+ * One signature field, signed or not, as the file stores it: its place in the list, its field and
+ * widget, the `/ByteRange` and its coverage, what the signer claimed, and the locks and seed values
+ * it carries.
+ *
+ * Nothing here is checked: a [SignatureVerdict] says whether the signature holds.
+ */
 public typealias SignatureInfo = uniffi.epdf_plugin_signature.SignatureInfo
+/**
+ * A signature field's widget: its annotation ref (`null` when it can't be addressed as an
+ * annotation), its object number, and its page (`null` when no page lists it).
+ */
 public typealias SignatureWidget = uniffi.epdf_plugin_signature.SignatureWidget
+/**
+ * Whether a signature names a signer (`SIGNATURE`) or is a document timestamp (`TIMESTAMP`,
+ * `/DocTimeStamp`) that only proves when.
+ */
 public typealias SignatureKind = uniffi.epdf_plugin_signature.SignatureKind
+/**
+ * How a signature's `/ByteRange` relates to the file. `WHOLE_REVISION` covers exactly one revision
+ * except the signature's own `/Contents`. `PARTIAL` is a well-formed range that seals no whole
+ * revision. `MALFORMED` means the range or the signature's `/Contents` is unusable.
+ */
 public typealias SignatureCoverage = uniffi.epdf_plugin_signature.SignatureCoverage
+/**
+ * What the signer wrote into the signature dictionary: name, reason, location, contact and when
+ * they say they signed (`signedAt`, ISO 8601).
+ *
+ * None of it is verified. A trusted timestamp, in [SignatureVerdict]'s `timestamp`, is the time you
+ * can rely on.
+ */
 public typealias SignatureSignerClaims = uniffi.epdf_plugin_signature.SignatureSignerClaims
+/**
+ * A signature field's seed value (`/SV`): the parser, filter, sub-filters, digest methods and
+ * reasons the field asks a signer to use, each with whether it's required.
+ *
+ * When `unsupportedRequired` is `true`, the field requires something the engine doesn't implement,
+ * and signing it is refused.
+ */
 public typealias SignatureSeedValue = uniffi.epdf_plugin_signature.SignatureSeedValue
+/**
+ * A field lock: a FieldMDP transform or a field's `/Lock`. It freezes every field (`ALL`), the
+ * named ones (`INCLUDE`), or every field but those (`EXCLUDE`); a name covers the fields under it.
+ * `permission`, 1 to 3, tightens the document's DocMDP level too.
+ */
 public typealias SignatureFieldLock = uniffi.epdf_plugin_signature.SignatureFieldLock
+/**
+ * Which fields a [SignatureFieldLock] freezes: `ALL`, only those in `fields` (`INCLUDE`), or every
+ * field but those (`EXCLUDE`).
+ */
 public typealias SignatureFieldLockAction = uniffi.epdf_plugin_signature.SignatureFieldLockAction
+/**
+ * The modification levels a signature declares. `NONE` allows no changes. `LTA` is the
+ * no-changes certification level (DocMDP permission 1). `FILL` (permission 2) allows form
+ * filling, signing and new signature fields. `ANNOTATE` (permission 3) also allows annotations.
+ *
+ * > When the engine enforces `LTA`, it blocks all document writes. When validating the
+ * > certification, it judges later additions of document timestamps or validation data as
+ * > `FORBIDDEN` changes, including additions made by another viewer.
+ */
 public typealias SignatureModificationLevel = uniffi.epdf_plugin_signature.SignatureModificationLevel
+/**
+ * What the document's signatures mean for what comes after.
+ *
+ * `enforced` is the [SignatureModificationLevel] the engine applies. A certification or field
+ * lock can set it. It is `null` when no signer declared a limit. `judged` is the level readers
+ * use to judge later changes. It is `null` when nothing is signed. `certification` is the
+ * certifying signature, and `fieldLocks` records the fields signatures locked.
+ */
 public typealias DocumentProtection = uniffi.epdf_plugin_signature.DocumentProtection
+/**
+ * The certification signature, by its index, and its DocMDP permission: 1 lets nothing change, 2
+ * allows filling in and signing, and 3 also allows comments.
+ */
 public typealias DocumentCertification = uniffi.epdf_plugin_signature.DocumentCertification
+/**
+ * A field lock an earlier signature established: the signature's index, whether it came from its
+ * FieldMDP or its field's `/Lock`, and what it freezes.
+ */
 public typealias DocumentFieldLock = uniffi.epdf_plugin_signature.DocumentFieldLock
+/**
+ * Where a [DocumentFieldLock] comes from: the signature's FieldMDP transform (`FIELDMDP`) or the
+ * `/Lock` of the field it signed (`LOCK`).
+ */
 public typealias DocumentFieldLockSource = uniffi.epdf_plugin_signature.DocumentFieldLockSource
+/**
+ * A two-step signing waiting for its CMS: its `signingId` and field. The document is read-only
+ * until [SignatureCapability.completeSignature] seals it or [SignatureCapability.cancelPending]
+ * gives it up.
+ */
 public typealias SignaturePending = uniffi.epdf_plugin_signature.SignaturePending
+/**
+ * One signature, judged: whether its bytes are intact, whether it matches its certificate, whether
+ * you trust that certificate, what changed since, whether a certificate was revoked, its timestamp,
+ * and whether the file alone lets it be checked later.
+ *
+ * `summary` puts them together, and is the one answer to show. It's `INVALID` only on proof and
+ * `INDETERMINATE` when something can't be established. Without trust anchors, a good signature is
+ * `VALID_UNTRUSTED` at best.
+ */
 public typealias SignatureVerdict = uniffi.epdf_plugin_signature.SignatureVerdict
+/**
+ * Whether the signed bytes still hash to what the CMS signed: `VALID`, `INVALID`, or
+ * `INDETERMINATE` when it can't be checked.
+ */
 public typealias SignatureIntegrity = uniffi.epdf_plugin_signature.SignatureIntegrity
+/**
+ * Whether the CMS signature matches its own certificate: `VALID`, `INVALID`, or `UNSUPPORTED` for
+ * an algorithm the engine can't check.
+ */
 public typealias SignatureCryptography = uniffi.epdf_plugin_signature.SignatureCryptography
+/**
+ * Whether the signer's certificate chain leads to one of your trust anchors and was within its
+ * dates at the validation time: `TRUSTED`, `UNTRUSTED`, or `UNKNOWN`. `trustReason` says why not.
+ */
 public typealias SignatureTrustStatus = uniffi.epdf_plugin_signature.SignatureTrustStatus
+/**
+ * When a verdict judged the certificate chain: [SignatureValidationTimeNow], or
+ * [SignatureValidationTimeTimestamp], a verified RFC 3161 token's time as ISO 8601.
+ */
 public typealias SignatureValidationTime = uniffi.epdf_plugin_signature.SignatureValidationTime
+/**
+ * A [SignatureValidationTime]: the chain was judged at the time of validation.
+ */
 public typealias SignatureValidationTimeNow = uniffi.epdf_plugin_signature.SignatureValidationTime.Now
+/**
+ * A [SignatureValidationTime]: the chain was judged at a verified RFC 3161 token's time, `genTime`,
+ * ISO 8601.
+ */
 public typealias SignatureValidationTimeTimestamp = uniffi.epdf_plugin_signature.SignatureValidationTime.Timestamp
 /**
- * What [SignatureValidateRequest.validationTime] asks for:
+ * What [uniffi.epdf_plugin_signature.SignatureValidateRequest.validationTime] asks for:
  * [SignatureRequestedTimeEarliestTimestamp] (the default),
  * [SignatureRequestedTimeNow], or a token's time. A verdict's own time stays
  * a [SignatureValidationTime].
  */
 public typealias SignatureRequestedTime = uniffi.epdf_plugin_signature.SignatureRequestedTime
+/**
+ * A [SignatureRequestedTime]: each signature at the earliest trusted timestamp over what it signed,
+ * and now when there is none. The default.
+ */
 public typealias SignatureRequestedTimeEarliestTimestamp = uniffi.epdf_plugin_signature.SignatureRequestedTime.EarliestTimestamp
+/**
+ * A [SignatureRequestedTime]: every certificate as of now.
+ */
 public typealias SignatureRequestedTimeNow = uniffi.epdf_plugin_signature.SignatureRequestedTime.Now
+/**
+ * A [SignatureRequestedTime]: an RFC 3161 token's time, `genTime`, as ISO 8601.
+ */
 public typealias SignatureRequestedTimeTimestamp = uniffi.epdf_plugin_signature.SignatureRequestedTime.Timestamp
+/**
+ * What changed after a signature, as its verdict holds it: the verdict, a sentence of detail, which
+ * bytes were judged, how many revisions came after the signed one, and whether a later change was
+ * undone.
+ */
 public typealias SignatureModifications = uniffi.epdf_plugin_signature.SignatureModifications
+/**
+ * Whether what changed after a signature is allowed: `UNCHANGED`, `PERMITTED` (such as a field
+ * filled in or another signature), `FORBIDDEN` (such as a rotated page), or `INDETERMINATE` when
+ * part of the file can't be read.
+ *
+ * A `FORBIDDEN` verdict makes a [SignatureVerdict]'s `summary` `INVALID`, even when the signed
+ * bytes and the cryptography check out.
+ */
 public typealias SignatureModificationsVerdict = uniffi.epdf_plugin_signature.SignatureModificationsVerdict
+/**
+ * Which bytes a judgment covers: the saved file (`PERSISTED`), or the saved file with your unsaved
+ * changes (`WORKING_COPY`), which is what the file will say once you save.
+ */
 public typealias SignatureModificationsBasis = uniffi.epdf_plugin_signature.SignatureModificationsBasis
+/**
+ * The one answer a UI shows for a signature or a timestamp: `VALID`, `VALID_UNTRUSTED` (good, but
+ * not to an anchor you trust), `INVALID` (only on proof), or `INDETERMINATE`. Never `VALID` without
+ * trust anchors.
+ */
 public typealias SignatureSummary = uniffi.epdf_plugin_signature.SignatureSummary
+/**
+ * The options of [SignatureCapability.validate]: when the certificate chains are judged (`null` is
+ * [SignatureRequestedTimeEarliestTimestamp]) and which bytes (`null` is `WORKING_COPY`).
+ */
 public typealias SignatureValidateRequest = uniffi.epdf_plugin_signature.SignatureValidateRequest
+/**
+ * What [SignatureCapability.analyzeChanges] found: the verdict, the change that decided it
+ * (`primary`), which bytes were judged, how many revisions came after the signed one, and the
+ * objects rewritten since that hold the signed value again.
+ */
 public typealias SignatureChangeAnalysis = uniffi.epdf_plugin_signature.SignatureChangeAnalysis
+/**
+ * The change that decided an analysis: the rule that allowed or forbade it, its verdict, the object
+ * it's about, and a sentence of detail. Show it next to a `FORBIDDEN` verdict.
+ */
 public typealias SignatureChangeFinding = uniffi.epdf_plugin_signature.SignatureChangeFinding
+/**
+ * What one rule made of a change: `PERMITTED`, `FORBIDDEN`, or `INCOMPLETE` when the rule couldn't
+ * decide.
+ */
 public typealias SignatureFindingVerdict = uniffi.epdf_plugin_signature.SignatureFindingVerdict
+/**
+ * What goes into a signature field: a stamp-library asset by id ([SignatureMarkAsset], which needs
+ * the stamp plugin), or artwork bytes, a PDF, PNG or JPEG ([SignatureMarkSource]).
+ */
 public typealias SignatureMark = uniffi.epdf_plugin_signature.SignatureMark
+/**
+ * A [SignatureMark]: a stamp-library asset, by `assetId`. It needs the stamp plugin.
+ */
 public typealias SignatureMarkAsset = uniffi.epdf_plugin_signature.SignatureMark.Asset
+/**
+ * A [SignatureMark]: artwork bytes, a PDF, PNG or JPEG.
+ */
 public typealias SignatureMarkSource = uniffi.epdf_plugin_signature.SignatureMark.Source
+/**
+ * What the signature dictionary says about the signer: name, reason, location and contact. Every
+ * member is optional, and `name` defaults to the certificate's common name. Readers see it as the
+ * signer's claim.
+ */
 public typealias SignatureSignerInput = uniffi.epdf_plugin_signature.SignatureSignerInput
+/**
+ * What [SignatureCapability.sign] takes: the field, the mark drawn into it (`null` signs with no
+ * appearance), what the signature dictionary says about the signer, and the options below.
+ *
+ * `certify` is a DocMDP permission, 1 to 3: it needs `allowCertify`, `doc.sign.certify` and no
+ * earlier signature in the document. `lock` is a field lock for this signature, also written as the
+ * field's `/Lock`. `timestampAuthority` overrides the setting for this call; `null` uses it.
+ */
 public typealias SignatureSignInput = uniffi.epdf_plugin_signature.SignatureSignInput
+/**
+ * What [SignatureCapability.prepareSignature] takes: what `sign` takes, plus the CMS profile
+ * (`subFilter`, `ETSI.CAdES.detached` when `null`, or `adbe.pkcs7.detached`) and the digest the
+ * external signer will use. `timestampAuthority` is the one the second step stamps with; the first
+ * step reserves room for its token.
+ */
 public typealias SignaturePrepareInput = uniffi.epdf_plugin_signature.SignaturePrepareInput
+/**
+ * The first step of a two-step signing: the digest to sign elsewhere and its algorithm (`sha256`,
+ * `sha384` or `sha512`), the `signingId` to complete it with, the byte range and room reserved for
+ * the CMS, the version the second step must find, and when it expires.
+ */
 public typealias SignaturePrepared = uniffi.epdf_plugin_signature.SignaturePrepared
+/**
+ * What a signing was built on: the SHA-256 of the saved bytes, and the working copy's edit sequence
+ * number at the time (`editsVersion`).
+ */
 public typealias SignatureVersionRef = uniffi.epdf_plugin_signature.SignatureVersionRef
+/**
+ * A saved version of the document: the SHA-256 of its bytes, and its size in bytes.
+ */
 public typealias SignatureBaseVersion = uniffi.epdf_plugin_signature.SignatureBaseVersion
+/**
+ * A finished signing: the signature as the file now holds it, the version the sealed bytes became
+ * and the one they were built on, the protection after it, and the validation data the `revocation`
+ * setting added right after the seal.
+ *
+ * `validationInfoError` says why adding that data failed. The signature is sealed either way.
+ */
 public typealias SignatureCompletion = uniffi.epdf_plugin_signature.SignatureCompletion
+/**
+ * Whether a signing sealed now (`COMPLETED`), or was a repeat of one already completed with the
+ * same CMS (`ALREADY_COMPLETED`).
+ */
 public typealias SignatureCompletionStatus = uniffi.epdf_plugin_signature.SignatureCompletionStatus
 /**
  * What [SignatureCapability.finish] takes: which field to sign, and what
@@ -72,42 +321,168 @@ public typealias SignatureFinishOptions = uniffi.epdf_plugin_signature.Signature
  * [SignatureFinishLockFields]. Left out, it is the signer's part.
  */
 public typealias SignatureFinishLock = uniffi.epdf_plugin_signature.SignatureFinishLock
+/**
+ * A [SignatureFinishLock]: no lock of the signature's own.
+ */
 public typealias SignatureFinishLockWithout = uniffi.epdf_plugin_signature.SignatureFinishLock.Without
+/**
+ * A [SignatureFinishLock]: the field lock in `lock`.
+ */
 public typealias SignatureFinishLockFields = uniffi.epdf_plugin_signature.SignatureFinishLock.Fields
 /**
  * What [SignatureCapability.finish] resolves: [SignatureFinishResultSigned],
  * or [SignatureFinishResultIncomplete] with nothing signed.
  */
 public typealias SignatureFinishResult = uniffi.epdf_plugin_signature.SignatureFinishResult
+/**
+ * A [SignatureFinishResult]: the field that was sealed, and the finished signing.
+ */
 public typealias SignatureFinishResultSigned = uniffi.epdf_plugin_signature.SignatureFinishResult.Signed
+/**
+ * A [SignatureFinishResult]: nothing was signed. `missing` holds the fields still to fill, and the
+ * signature field while no mark is drawn in it; `invalid` holds the values that fail validation.
+ */
 public typealias SignatureFinishResultIncomplete = uniffi.epdf_plugin_signature.SignatureFinishResult.Incomplete
+/**
+ * Where [SignatureCapability.place] puts a mark: into a signature field, as the mode says
+ * ([SignaturePlaceTargetField]), or freely on a page as a stamp ([SignaturePlaceTargetFree]).
+ */
 public typealias SignaturePlaceTarget = uniffi.epdf_plugin_signature.SignaturePlaceTarget
+/**
+ * A [SignaturePlaceTarget]: into a signature field, as [SignatureCapability.mode] says.
+ */
 public typealias SignaturePlaceTargetField = uniffi.epdf_plugin_signature.SignaturePlaceTarget.Field
+/**
+ * A [SignaturePlaceTarget]: freely on a page as a stamp, centered on `at` in page space (top-left
+ * origin, y down), with an optional width in PDF points and rotation.
+ */
 public typealias SignaturePlaceTargetFree = uniffi.epdf_plugin_signature.SignaturePlaceTarget.Free
+/**
+ * What [SignatureCapability.place] did: sealed the field ([SignaturePlaceResultSigned]), drew the
+ * mark in without sealing ([SignaturePlaceResultFilled]), sent [SignatureEventSignRequested] for
+ * your app to decide ([SignaturePlaceResultRequested]), or made a stamp annotation from a free
+ * placement ([SignaturePlaceResultPlaced]).
+ */
 public typealias SignaturePlaceResult = uniffi.epdf_plugin_signature.SignaturePlaceResult
+/**
+ * A [SignaturePlaceResult]: the field was sealed, with the finished signing.
+ */
 public typealias SignaturePlaceResultSigned = uniffi.epdf_plugin_signature.SignaturePlaceResult.Signed
+/**
+ * A [SignaturePlaceResult]: the mark was drawn into the field without sealing it.
+ */
 public typealias SignaturePlaceResultFilled = uniffi.epdf_plugin_signature.SignaturePlaceResult.Filled
+/**
+ * A [SignaturePlaceResult]: [SignatureEventSignRequested] fired, and your app decides.
+ */
 public typealias SignaturePlaceResultRequested = uniffi.epdf_plugin_signature.SignaturePlaceResult.Requested
+/**
+ * A [SignaturePlaceResult]: a free placement became the stamp annotation in `annotation`.
+ */
 public typealias SignaturePlaceResultPlaced = uniffi.epdf_plugin_signature.SignaturePlaceResult.Placed
+/**
+ * A change to a document's signatures, from [SignatureCapability.observeEvents].
+ *
+ * [SignatureEventSigned], [SignatureEventFilled] and [SignatureEventCleared] follow a seal, a mark
+ * drawn in and a mark taken out. [SignatureEventValidated] carries new verdicts, and
+ * [SignatureEventProtectionChanged] the document's protection.
+ * [SignatureEventInvalidationPredicted] fires once when an unsaved edit turns a signature into one
+ * a save would invalidate. [SignatureEventSignRequested] asks your app to decide, in `ASK` mode or
+ * to offer a certification, and [SignatureEventInspectionRequested] asks it to show a signed
+ * field's facts.
+ */
 public typealias SignatureEvent = uniffi.epdf_plugin_signature.SignatureEvent
+/**
+ * A [SignatureEvent]: a field was sealed, with the finished signing.
+ */
 public typealias SignatureEventSigned = uniffi.epdf_plugin_signature.SignatureEvent.Signed
+/**
+ * A [SignatureEvent]: a mark was drawn into a field without sealing it.
+ */
 public typealias SignatureEventFilled = uniffi.epdf_plugin_signature.SignatureEvent.Filled
+/**
+ * A [SignatureEvent]: a field's visual mark was taken out.
+ */
 public typealias SignatureEventCleared = uniffi.epdf_plugin_signature.SignatureEvent.Cleared
+/**
+ * A [SignatureEvent]: the signatures were checked, with one verdict per signature.
+ */
 public typealias SignatureEventValidated = uniffi.epdf_plugin_signature.SignatureEvent.Validated
+/**
+ * A [SignatureEvent]: what the signatures allow changed, with the protection now.
+ */
 public typealias SignatureEventProtectionChanged = uniffi.epdf_plugin_signature.SignatureEvent.ProtectionChanged
+/**
+ * A [SignatureEvent]: an unsaved edit just turned a signature into one a save would invalidate,
+ * with the field and why. It fires once per such edge.
+ */
 public typealias SignatureEventInvalidationPredicted = uniffi.epdf_plugin_signature.SignatureEvent.InvalidationPredicted
+/**
+ * A [SignatureEvent]: a field became the target for the next mark, or the target was cleared
+ * (`null`).
+ */
 public typealias SignatureEventTargetChanged = uniffi.epdf_plugin_signature.SignatureEvent.TargetChanged
+/**
+ * A [SignatureEvent]: in `ASK` mode, or with a certification to offer, a mark was dropped on a
+ * field and your app decides. It carries the field and the mark.
+ */
 public typealias SignatureEventSignRequested = uniffi.epdf_plugin_signature.SignatureEvent.SignRequested
+/**
+ * A [SignatureEvent]: a signed field was activated, and your app shows its facts.
+ */
 public typealias SignatureEventInspectionRequested = uniffi.epdf_plugin_signature.SignatureEvent.InspectionRequested
+/**
+ * The kind of key a [SignatureSigner] holds: RSA with PKCS#1 v1.5 padding (`RSA_PKCS1`), RSA with
+ * PSS (`RSA_PSS`), or `ECDSA`.
+ */
 public typealias SignatureKeyAlgorithm = uniffi.epdf_plugin_signature.SignatureKeyAlgorithm
+/**
+ * A hash: SHA-256, SHA-384 or SHA-512. A signer's `digest()` names the one it signs with; a
+ * timestamp authority's `hash` the one it stamps with.
+ */
 public typealias SignatureDigest = uniffi.epdf_plugin_signature.SignatureDigest
+/**
+ * What the revocation answers say about a certificate at the validation time: `GOOD`, `REVOKED`, or
+ * `UNKNOWN` when no answer covers it.
+ */
 public typealias SignatureRevocationStatus = uniffi.epdf_plugin_signature.SignatureRevocationStatus
+/**
+ * The verdict on a signature's own RFC 3161 timestamp. It includes its cryptography, trust and
+ * revocation, the authority's name and certificate, and the timestamp's `summary`.
+ *
+ * `stampedAt` is the claimed time in ISO 8601 and can be `null`. A timestamp with a `VALID`
+ * summary proves the signature already existed by that time. The timestamp has its own verdict.
+ * With the default validation time, a trusted timestamp can set when the signer's certificate
+ * is checked, affecting the trust and revocation that go into the signature's `summary`.
+ */
 public typealias SignatureTimestampVerdict = uniffi.epdf_plugin_signature.SignatureTimestampVerdict
+/**
+ * Whether the file alone holds everything a reader needs to check a signature with no network
+ * (`enabled`), judged at a time a timestamp proves, and what it still lacks (`missing`).
+ */
 public typealias SignatureLongTermVerdict = uniffi.epdf_plugin_signature.SignatureLongTermVerdict
+/**
+ * One thing the file lacks for a long-term check: the certificate it's about, by subject, and why.
+ */
 public typealias SignatureLongTermGap = uniffi.epdf_plugin_signature.SignatureLongTermGap
+/**
+ * Why a certificate stops a long-term check: no timestamp proves the time, the chain isn't trusted,
+ * the file holds no revocation answer for it, or the answer says it was revoked.
+ */
 public typealias SignatureLongTermGapReason = uniffi.epdf_plugin_signature.SignatureLongTermGapReason
+/**
+ * What [SignatureCapability.addValidationInfo] stored: how many certificates, OCSP responses and
+ * CRLs, and the field of the document timestamp that followed, if one did.
+ */
 public typealias SignatureValidationInfoAdded = uniffi.epdf_plugin_signature.SignatureValidationInfoAdded
+/**
+ * How many certificates, OCSP responses and CRLs were stored in the file.
+ */
 public typealias SignatureValidationInfoCounts = uniffi.epdf_plugin_signature.SignatureValidationInfoCounts
+/**
+ * An error a result carries rather than throws, with the name, kernel code and message a thrown
+ * [PdfException] would have.
+ */
 public typealias SignatureFailure = uniffi.epdf_plugin_signature.SignatureFailure
 /**
  * A call's own timestamp authority, over the settings' one:
@@ -115,13 +490,33 @@ public typealias SignatureFailure = uniffi.epdf_plugin_signature.SignatureFailur
  * another.
  */
 public typealias SignatureCallAuthority = uniffi.epdf_plugin_signature.SignatureCallAuthority
+/**
+ * A [SignatureCallAuthority]: no timestamp for this call, whatever the settings say.
+ */
 public typealias SignatureCallAuthorityWithout = uniffi.epdf_plugin_signature.SignatureCallAuthority.Without
+/**
+ * A [SignatureCallAuthority]: this call's own authority, in place of the settings' one.
+ */
 public typealias SignatureCallAuthorityHttp = uniffi.epdf_plugin_signature.SignatureCallAuthority.Http
 /** A timestamp authority reached over the viewer's transport ([PdfViewer.setSignatureTransport]). */
 public typealias SignatureTimestampAuthority = uniffi.epdf_plugin_signature.SignatureTimestampAuthority
 /** The app's revocation route, reached over the viewer's transport. */
 public typealias SignatureRevocationRoute = uniffi.epdf_plugin_signature.SignatureRevocationRoute
+/**
+ * One HTTP POST a [SignatureTransport] sends. It contains the URL, the `content-type`
+ * (`application/timestamp-query` or `application/json`), additional headers, the body and two
+ * limits the transport enforces.
+ *
+ * Give up after `timeoutMs` milliseconds and answer that it timed out. Stop reading a 2xx reply
+ * past `maxReplyBytes` and answer that it was too large; a longer body with another status counts
+ * as that status with no body.
+ */
 public typealias SignatureTransportRequest = uniffi.epdf_plugin_signature.SignatureTransportRequest
+/**
+ * One request header, such as an API key or a session token. [HttpSignatureTransport] applies
+ * `content-type` first, then applies the request's headers in the order given. A later header of
+ * the same name replaces the earlier value.
+ */
 public typealias SignatureTransportHeader = uniffi.epdf_plugin_signature.SignatureTransportHeader
 
 /**
@@ -134,6 +529,14 @@ public typealias SignatureTransportHeader = uniffi.epdf_plugin_signature.Signatu
  * one this package ships.
  */
 public typealias SignatureSigner = uniffi.epdf_plugin_signature.SignatureSigner
+/**
+ * The answer to one [SignatureSigner] `sign` call: `finish(signature)` with the raw signature (PKCS
+ * #1 v1.5 or PSS bytes, or ECDSA `r || s`), or a failure; the `fail(error)` extension keeps an
+ * error's code.
+ *
+ * The first answer wins. Dropping it unanswered fails the signing with `operation-failed`, and the
+ * signing leaves nothing pending either way.
+ */
 public typealias SignatureSignCompletion = uniffi.epdf_plugin_signature.SignatureSignCompletion
 
 /**
@@ -149,6 +552,11 @@ public typealias SignatureTrust = uniffi.epdf_plugin_signature.SignatureTrust
  * the one this package ships.
  */
 public typealias SignatureTransport = uniffi.epdf_plugin_signature.SignatureTransport
+/**
+ * The answer to one [SignatureTransport] `post`: `replied(status, body)`, `timedOut()`,
+ * `tooLarge()` or `failed(message)`. The first answer wins, and dropping it unanswered counts as a
+ * failure.
+ */
 public typealias SignatureTransportCompletion = uniffi.epdf_plugin_signature.SignatureTransportCompletion
 
 /**
@@ -156,6 +564,11 @@ public typealias SignatureTransportCompletion = uniffi.epdf_plugin_signature.Sig
  * throws: [ViewerExceptionKernel] with a kernel code.
  */
 public typealias ViewerException = uniffi.epdf_ffi.ViewerException
+/**
+ * A [ViewerException] from a failed call: the error's name, its code when it has one (such as
+ * `operation-failed`), and a detail for people. The other case, `Closed`, means the kernel thread is
+ * gone.
+ */
 public typealias ViewerExceptionKernel = uniffi.epdf_ffi.ViewerException.Kernel
 
 /**
@@ -172,8 +585,8 @@ public fun SignatureSignCompletion.fail(error: Throwable) {
  * them. Get one with [PdfViewer.signatures]; the viewer needs
  * `ViewerConfig(interaction = true, form = FormConfig(), signature = SignatureConfig())`.
  * Signing uses the signer from [PdfViewer.setSigner] unless a call names one.
- * It keeps the viewer alive. After its document closes, every call throws
- * `instance-closed`.
+ * It keeps the viewer alive. Operations that need the document fail with
+ * `instance-closed` after it closes. [observeEvents] completes.
  *
  * [place] with a [SignaturePlaceTargetFree] target needs the stamp plugin for
  * a [SignatureMarkAsset] mark and the annotation plugin for a
@@ -181,8 +594,9 @@ public fun SignatureSignCompletion.fail(error: Throwable) {
  *
  * A signing, fill, clear, placement or validation-info fill that started
  * lands even when the caller is cancelled, and the caller then sees its
- * cancellation rather than the result (see the README's Cancellation
- * section). Read [pending] and [signatures] again after a cancelled one.
+ * cancellation rather than the result (see the
+ * [Cancellation guide](https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/guides/concepts.html#cancellation)). Read [pending] and [signatures] again after a cancelled one.
+ * @sample com.embedpdf.samples.signAField
  */
 public class SignatureCapability internal constructor(
     private val handle: SignatureHandle,
@@ -201,11 +615,25 @@ public class SignatureCapability internal constructor(
         viewer.call { handle.resetSettings() }
     }
 
+    /**
+     * Whether the session has `doc.download`, which [readRevision] needs to hand out the signed
+     * bytes.
+     *
+     * @throws PdfException with [PdfException.Code.INSTANCE_CLOSED] after the document closes or
+     *   the viewer is destroyed.
+     */
     public suspend fun canReadRevision(): Boolean = viewer.call { handle.canReadRevision() }
 
     /** The last snapshot read, `null` before the first. */
     public suspend fun snapshot(): SignatureSnapshot? = viewer.call { handle.snapshot() }
 
+    /**
+     * Whether the signatures are read: idle, loading, ready, forbidden (the session may not read
+     * them), or in error after a read failed.
+     *
+     * @throws PdfException with [PdfException.Code.INSTANCE_CLOSED] after the document closes or
+     *   the viewer is destroyed.
+     */
     public suspend fun status(): ResourceStatus = viewer.call { handle.status() }
 
     /** The signed fields. */
@@ -214,13 +642,38 @@ public class SignatureCapability internal constructor(
     /** The signature fields nobody has signed. */
     public suspend fun unsignedFields(): List<SignatureInfo> = viewer.call { handle.unsignedFields() }
 
+    /**
+     * One signature field, signed or not, from the last snapshot read.
+     *
+     * @param field the signature field.
+     * @return the field's facts, or `null` for a field that isn't a signature field of this
+     *   document, or before the first read.
+     * @throws PdfException with [PdfException.Code.INSTANCE_CLOSED] after the document closes or
+     *   the viewer is destroyed.
+     */
     public suspend fun signature(field: FormFieldRef): SignatureInfo? = viewer.call { handle.signature(field) }
 
     /** The last verdicts, `null` before the first validation. */
     public suspend fun verdicts(): List<SignatureVerdict>? = viewer.call { handle.verdicts() }
 
+    /**
+     * One signature's last verdict. It doesn't validate: call [validate] for a fresh one.
+     *
+     * @param field the signed field.
+     * @return the verdict, or `null` before the first validation and for a field the last
+     *   validation didn't judge.
+     * @throws PdfException with [PdfException.Code.INSTANCE_CLOSED] after the document closes or
+     *   the viewer is destroyed.
+     */
     public suspend fun verdict(field: FormFieldRef): SignatureVerdict? = viewer.call { handle.verdict(field) }
 
+    /**
+     * What the document's signatures allow from here on, from the last snapshot read, or `null`
+     * before the first read.
+     *
+     * @throws PdfException with [PdfException.Code.INSTANCE_CLOSED] after the document closes or
+     *   the viewer is destroyed.
+     */
     public suspend fun protection(): DocumentProtection? = viewer.call { handle.protection() }
 
     /** A parked two-phase signing: the document is read-only until it completes or is aborted. */
@@ -230,9 +683,10 @@ public class SignatureCapability internal constructor(
     public suspend fun isBusy(): Boolean = viewer.call { handle.isBusy() }
 
     /**
-     * What placing a mark on a field does: [SignatureMode.SIGN] while a
-     * signer is set, else [SignatureMode.VISUAL], unless the config names a
-     * mode.
+     * What placing a mark on a field does. The settings can specify a mode.
+     * By default the viewer uses [uniffi.epdf_plugin_signature.SignatureMode.SIGN],
+     * even with an empty signer slot. In that mode, signing without a signer
+     * fails with `invalid-input`.
      */
     public suspend fun mode(): SignatureMode = viewer.call { handle.mode() }
 
@@ -240,12 +694,15 @@ public class SignatureCapability internal constructor(
     public suspend fun target(): FormFieldRef? = viewer.call { handle.target() }
 
     /**
-     * Whether signing [field] is allowed: `doc.sign`, or `fields:sign` for its
-     * group. `false` for a field the form doesn't have.
+     * Whether you may sign [field] with `doc.sign` or `fields:sign` for its group.
+     * Returns `false` for a missing field or one locked by a signature.
      */
     public suspend fun canSign(field: FormFieldRef): Boolean = viewer.call { handle.canSign(field) }
 
-    /** Whether drawing a mark into [field] is allowed: `doc.forms.fill`, or `fields:fill` for its group. */
+    /**
+     * Whether you may fill [field] with a visible mark. This uses the same
+     * signing permission and field-lock checks as [canSign].
+     */
     public suspend fun canFill(field: FormFieldRef): Boolean = viewer.call { handle.canFill(field) }
 
     /** The config allows certifying and `doc.sign.certify` is granted. */
@@ -256,7 +713,7 @@ public class SignatureCapability internal constructor(
 
     /**
      * Judges every signature. Without trust anchors a good one tops out at
-     * [SignatureSummary.VALID_UNTRUSTED]. Cancelling the calling coroutine
+     * [uniffi.epdf_plugin_signature.SignatureSummary.VALID_UNTRUSTED]. Cancelling the calling coroutine
      * cancels the validation.
      */
     public suspend fun validate(request: SignatureValidateRequest = SignatureValidateRequest()): List<SignatureVerdict> =
@@ -407,6 +864,7 @@ public suspend fun PdfViewer.signatures(document: DocumentInfo): SignatureCapabi
  * The signer [SignatureCapability.sign] uses when a call names none, for
  * every document. Takes effect at the next signing. `null` clears it.
  * Ignored after the viewer shut down.
+ * @sample com.embedpdf.samples.useTheKeystore
  */
 public fun PdfViewer.setSigner(signer: SignatureSigner?) {
     if (isReleased) return
@@ -415,7 +873,8 @@ public fun PdfViewer.setSigner(signer: SignatureSigner?) {
 
 /**
  * The anchors validation trusts. `null` makes every verdict top out at
- * [SignatureSummary.VALID_UNTRUSTED]. Ignored after the viewer shut down.
+ * [uniffi.epdf_plugin_signature.SignatureSummary.VALID_UNTRUSTED]. Ignored after the viewer shut down.
+ * @sample com.embedpdf.samples.validateSignatures
  */
 public fun PdfViewer.setTrust(trust: SignatureTrust?) {
     if (isReleased) return

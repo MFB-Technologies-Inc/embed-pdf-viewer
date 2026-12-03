@@ -38,12 +38,20 @@ public sealed interface AnnotationPosition {
         override val json: String get() = "\"end\""
     }
 
-    /** Right before [annotation], so painted just under it. */
+    /**
+     * Right before [annotation], so painted just under it.
+     *
+     * @property annotation the neighbour; it must be on the same page as the annotations moved.
+     */
     public data class Before(val annotation: AnnotationRef) : AnnotationPosition {
         override val json: String get() = "{\"before\":${AnnotationWire.annotation(annotation)}}"
     }
 
-    /** Right after [annotation], so painted just over it. */
+    /**
+     * Right after [annotation], so painted just over it.
+     *
+     * @property annotation the neighbour; it must be on the same page as the annotations moved.
+     */
     public data class After(val annotation: AnnotationRef) : AnnotationPosition {
         override val json: String get() = "{\"after\":${AnnotationWire.annotation(annotation)}}"
     }

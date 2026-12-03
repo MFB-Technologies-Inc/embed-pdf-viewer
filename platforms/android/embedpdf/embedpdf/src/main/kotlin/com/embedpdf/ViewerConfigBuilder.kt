@@ -30,6 +30,7 @@ import uniffi.epdf_viewer_host.StandardCommandList
  * method here and no change for a caller. `ViewerConfig(...)` with named
  * arguments keeps working. `ViewerConfigBuilderTest` fails when the two drift
  * apart.
+ * @sample com.embedpdf.samples.readerConfig
  */
 public class ViewerConfigBuilder(
     /** The config to start from, to change a few of its fields; `ViewerConfig()` leaves every plugin out. */
@@ -44,21 +45,35 @@ public class ViewerConfigBuilder(
     private inline fun changing(change: ViewerConfig.() -> ViewerConfig): ViewerConfigBuilder =
         ViewerConfigBuilder(config.change())
 
-    /** The capability scope every document opens with. `null` is `["*"]`. */
+    /**
+     * The capability scope every document opens with. `null` is `["*"]`.
+     *
+     * @sample com.embedpdf.samples.limitedScope
+     */
     public fun scope(scope: List<String>?): ViewerConfigBuilder = changing { copy(scope = scope) }
 
     /** Installs the metadata plugin ([enabled]), or leaves it out. */
     public fun metadata(enabled: Boolean = true): ViewerConfigBuilder = changing { copy(metadata = enabled) }
 
+    /**
+     * Installs the search plugin with [config]: text search, one session per
+     * document. With [stage] installed too, search reveals each hit.
+     */
     public fun search(config: SearchConfig): ViewerConfigBuilder = changing { copy(search = config) }
 
+    /** Installs the render plugin with [config]: page rasters as pixels you own. */
     public fun render(config: RenderConfig): ViewerConfigBuilder = changing { copy(render = config) }
 
     /** The pointer hub that selection, link, annotation, form and measurement need. */
     public fun interaction(enabled: Boolean = true): ViewerConfigBuilder = changing { copy(interaction = enabled) }
 
+    /**
+     * Installs the feedback plugin with [config]: haptics for the plugins that
+     * use them. Left out, those plugins skip feedback.
+     */
     public fun feedback(config: FeedbackConfig): ViewerConfigBuilder = changing { copy(feedback = config) }
 
+    /** Installs the stage plugin with [config]: the viewport lens, one per document. */
     public fun stage(config: StageConfig): ViewerConfigBuilder = changing { copy(stage = config) }
 
     /** Needs [interaction]. */
@@ -73,10 +88,24 @@ public class ViewerConfigBuilder(
      */
     public fun annotation(settingsJson: String = ""): ViewerConfigBuilder = changing { copy(annotation = settingsJson) }
 
+    /**
+     * Installs the history plugin ([enabled]), or leaves it out: undo and redo
+     * of each document's changes.
+     */
     public fun history(enabled: Boolean = true): ViewerConfigBuilder = changing { copy(history = enabled) }
 
+    /**
+     * Installs the outline plugin ([enabled]), or leaves it out: the
+     * document's bookmarks. It uses [stage], [actions], [link], [selection]
+     * and [i18n] when they're installed.
+     */
     public fun outline(enabled: Boolean = true): ViewerConfigBuilder = changing { copy(outline = enabled) }
 
+    /**
+     * Installs the attachment plugin ([enabled]), or leaves it out: the
+     * document's embedded files and, with [annotation], its file attachment
+     * annotations. It uses [stage] when it's installed.
+     */
     public fun attachment(enabled: Boolean = true): ViewerConfigBuilder = changing { copy(attachment = enabled) }
 
     /** Needs [interaction]. */
@@ -88,16 +117,41 @@ public class ViewerConfigBuilder(
     /** Needs [interaction] and [annotation]. */
     public fun measurement(config: MeasurementConfig): ViewerConfigBuilder = changing { copy(measurement = config) }
 
+    /**
+     * Installs the stamp plugin with [config]: the workspace's stamp
+     * libraries. Placing a stamp needs [annotation].
+     */
     public fun stamp(config: StampConfig): ViewerConfigBuilder = changing { copy(stamp = config) }
 
+    /**
+     * Installs the page edit plugin ([enabled]), or leaves it out: rotate,
+     * move, delete, insert and extract pages.
+     */
     public fun pageEdit(enabled: Boolean = true): ViewerConfigBuilder = changing { copy(pageEdit = enabled) }
 
+    /**
+     * Installs the view manager plugin ([enabled]), or leaves it out:
+     * workspace panes that divide the open documents, as split views and tab
+     * strips.
+     */
     public fun viewManager(enabled: Boolean = true): ViewerConfigBuilder = changing { copy(viewManager = enabled) }
 
+    /**
+     * Installs the shell plugin ([enabled]), or leaves it out: which named
+     * surfaces and menus are open, per document. Your app still draws them.
+     */
     public fun shell(enabled: Boolean = true): ViewerConfigBuilder = changing { copy(shell = enabled) }
 
+    /**
+     * Installs the i18n plugin with [config]: the workspace's locale packs and
+     * the translated strings the plugins' labels use.
+     */
     public fun i18n(config: I18nConfig): ViewerConfigBuilder = changing { copy(i18n = config) }
 
+    /**
+     * Installs the commands plugin ([enabled]), or leaves it out: the
+     * workspace's command registry. [standardCommands] needs it.
+     */
     public fun commands(enabled: Boolean = true): ViewerConfigBuilder = changing { copy(commands = enabled) }
 
     /**
@@ -108,6 +162,10 @@ public class ViewerConfigBuilder(
     public fun standardCommands(lists: List<StandardCommandList>): ViewerConfigBuilder =
         changing { copy(standardCommands = lists) }
 
+    /**
+     * Installs the actions plugin with [config]: the PDF action engine, a
+     * dispatcher per document.
+     */
     public fun actions(config: ActionsConfig): ViewerConfigBuilder = changing { copy(actions = config) }
 
     /** Needs [form]. */
@@ -118,6 +176,7 @@ public class ViewerConfigBuilder(
  * A [ViewerConfig] described by builder calls chained in [block]:
  * `viewerConfig { interaction().selection() }`. Each call returns a new
  * builder, so the block's result is what is built.
+ * @sample com.embedpdf.samples.readerConfigInABlock
  */
 public fun viewerConfig(block: ViewerConfigBuilder.() -> ViewerConfigBuilder): ViewerConfig =
     ViewerConfigBuilder().block().build()

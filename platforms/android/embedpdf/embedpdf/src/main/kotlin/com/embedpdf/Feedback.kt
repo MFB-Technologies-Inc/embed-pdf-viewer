@@ -11,7 +11,9 @@ public typealias PlatformFeedback = uniffi.epdf_plugin_interaction.PlatformFeedb
 
 /** `ViewerConfig.feedback`: `FeedbackConfig(provider)`, which installs the feedback plugin. */
 public typealias FeedbackConfig = uniffi.epdf_plugin_interaction.FeedbackConfig
+/** How strong an impact haptic is: `LIGHT`, `MEDIUM` or `HEAVY`. */
 public typealias FeedbackImpactWeight = uniffi.epdf_plugin_interaction.FeedbackImpactWeight
+/** The outcome a notification haptic reports: `SUCCESS`, `WARNING` or `ERROR`. */
 public typealias FeedbackNotifyKind = uniffi.epdf_plugin_interaction.FeedbackNotifyKind
 
 /**
@@ -24,6 +26,13 @@ public class FeedbackCapability internal constructor(
     private val handle: FeedbackHandle,
     internal val viewer: PdfViewer,
 ) {
+    /**
+     * Asks the provider for a selection-change haptic, the small tick of a
+     * picker or a long-press landing on a word.
+     *
+     * @throws PdfException with [PdfException.Code.INSTANCE_CLOSED] after the
+     *   viewer is destroyed.
+     */
     public suspend fun selection() {
         viewer.call { handle.selection() }
     }
@@ -33,6 +42,13 @@ public class FeedbackCapability internal constructor(
         viewer.call { handle.impact(weight) }
     }
 
+    /**
+     * Asks the provider for a notification haptic that reports an outcome.
+     *
+     * @param kind The outcome: success, warning or error.
+     * @throws PdfException with [PdfException.Code.INSTANCE_CLOSED] after the
+     *   viewer is destroyed.
+     */
     public suspend fun notify(kind: FeedbackNotifyKind) {
         viewer.call { handle.notify(kind) }
     }

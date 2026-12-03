@@ -4,10 +4,18 @@ import java.text.NumberFormat
 
 /** Why the last undo or redo skipped some of its parts. */
 public sealed interface HistoryNotice {
-    /** An undo skipped [count] of its changes, which could not be undone. */
+    /**
+     * An undo skipped one or more items in whole or in part.
+     *
+     * @property count the number of items skipped in whole or in part. Each item counts once.
+     */
     public data class SkippedUndo(val count: Long) : HistoryNotice
 
-    /** A redo skipped [count] of its changes, which could not be redone. */
+    /**
+     * A redo skipped one or more items in whole or in part.
+     *
+     * @property count the number of items skipped in whole or in part. Each item counts once.
+     */
     public data class SkippedRedo(val count: Long) : HistoryNotice
 }
 
@@ -38,6 +46,7 @@ public interface HistoryStrings {
         is HistoryNotice.SkippedRedo -> "Some changes could not be redone."
     }
 
+    /** Supplies default labels for undo and redo controls. */
     public companion object {
         /** Every default, in English. */
         public val English: HistoryStrings = object : HistoryStrings {}
@@ -61,6 +70,7 @@ public interface SearchStrings {
         return if (searching) "$text+" else text
     }
 
+    /** Supplies the default search summary format. */
     public companion object {
         /** Every default, in English. */
         public val English: SearchStrings = object : SearchStrings {}

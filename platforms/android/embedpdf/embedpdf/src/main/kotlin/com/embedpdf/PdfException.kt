@@ -29,7 +29,12 @@ import kotlin.coroutines.cancellation.CancellationException
  *
  * Two exceptions are equal when their name, code and detail are.
  *
+ * @property code the kernel error code, the part of the error to match on.
  * @property detail the engine's message; also [message].
+ * @property name what raised the error, such as `PluginError`, `EngineError`,
+ *   `AbortError` or `Closed`, or a foreign error's class name. It's for
+ *   logging; match on [code] instead.
+ * @sample com.embedpdf.samples.findWithErrors
  */
 public class PdfException(
     public val code: Code,
@@ -43,12 +48,16 @@ public class PdfException(
      * The set is open, so this is a value class rather than an enum: a code the
      * kernel adds later needs no new constant to round-trip, and adding one
      * breaks no caller's exhaustive `when`. `Code("quota-exceeded")` is a code.
+     *
+     * @property value the wire string, such as `not-found`. Any string is
+     *   accepted.
      */
     @JvmInline
     public value class Code(public val value: String) {
         /** The wire string. */
         override fun toString(): String = value
 
+        /** The codes the kernel and the bindings use today. */
         public companion object {
             /**
              * `permission-denied`: the scope, the document's permissions or its
@@ -65,7 +74,7 @@ public class PdfException(
             /** `not-ready`: the document is still loading, is locked, or failed. */
             public val NOT_READY: Code = Code("not-ready")
 
-            /** `invalid-input`: an argument, or bytes that aren't a PDF. */
+            /** `invalid-input`: an invalid argument or a download without a PDF header. */
             public val INVALID_INPUT: Code = Code("invalid-input")
 
             /** `conflict`: the document changed under the call. */
@@ -93,9 +102,11 @@ public class PdfException(
     /** The code and the detail, for logs: `not-found: no page p9`. */
     override fun toString(): String = "$code: $detail"
 
+    /** `true` when [other] is a [PdfException] with the same [name], [code] and [detail]; the cause isn't compared. */
     override fun equals(other: Any?): Boolean =
         other is PdfException && other.name == name && other.code == code && other.detail == detail
 
+    /** A hash of [name], [code] and [detail], consistent with [equals]. */
     override fun hashCode(): Int = (name.hashCode() * 31 + code.hashCode()) * 31 + detail.hashCode()
 
     internal companion object {

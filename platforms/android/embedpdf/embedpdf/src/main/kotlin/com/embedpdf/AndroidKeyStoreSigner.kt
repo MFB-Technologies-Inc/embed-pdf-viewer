@@ -13,9 +13,10 @@ import java.util.concurrent.Executor
 import java.util.concurrent.Executors
 
 /**
- * A [SignatureSigner] over a private key that never leaves the Android
- * Keystore (or StrongBox), and its certificate chain. Build one from the
- * key's alias, or from a key and its certificates.
+ * A [SignatureSigner] backed by a private key and its certificate chain.
+ * Build one from an alias in the Android Keystore or another `KeyStore`,
+ * or pass a key and its certificates directly. Key custody depends on the
+ * key and the signing provider you use.
  *
  * An RSA key signs PKCS #1 v1.5 and an EC key ECDSA, both over SHA-256; an
  * ECDSA signature is handed to the engine as `r || s`, each padded to the
@@ -33,7 +34,8 @@ import java.util.concurrent.Executors
  * invalidated (a new fingerprint, say) with `permission-denied`
  * (`KeyPermanentlyInvalidated`); neither crashes.
  *
- * Both constructors throw `invalid-input` for an empty certificate chain.
+ * Both constructors throw `invalid-input` for an empty certificate chain or a key other than RSA or EC.
+ * @sample com.embedpdf.samples.useTheKeystore
  */
 public class AndroidKeyStoreSigner internal constructor(
     private val key: PrivateKey,
@@ -60,8 +62,8 @@ public class AndroidKeyStoreSigner internal constructor(
         .let { (it + 7) / 8 }
 
     /**
-     * The key and chain stored under [alias] in [keyStore], the Android
-     * Keystore unless a test passes another, signing through [signatures].
+     * The key and chain stored under [alias] in [keyStore]. Uses the Android
+     * Keystore by default and signs through [signatures].
      * Throws `not-found` when the alias holds no private key, and
      * `operation-failed` when the store can't be read.
      */
@@ -78,10 +80,27 @@ public class AndroidKeyStoreSigner internal constructor(
         signatures: SignatureProvider = SignatureProvider.DEFAULT,
     ) : this(privateKey, certificates, signatures.signing())
 
+    /**
+     * The certificates given at construction, or the X.509 ones the store held under the alias, as
+     * DER, in the order given (leaf first). Each call returns fresh copies. It reads nothing and
+     * never throws.
+     *
+     * The chain is passed on as the store or the caller gave it; nothing here checks that it's
+     * complete or trusted.
+     */
     override fun certificateChain(): List<ByteArray> = chain.map { it.copyOf() }
 
+    /**
+     * [uniffi.epdf_plugin_signature.SignatureKeyAlgorithm.ECDSA] for an EC key and
+     * [uniffi.epdf_plugin_signature.SignatureKeyAlgorithm.RSA_PKCS1] for an RSA key, fixed at
+     * construction: this signer never signs with RSA-PSS.
+     */
     override fun algorithm(): SignatureKeyAlgorithm = keyAlgorithm
 
+    /**
+     * Always [uniffi.epdf_plugin_signature.SignatureDigest.SHA256]: the signer signs with
+     * `SHA256withECDSA` or `SHA256withRSA` whatever the key's size.
+     */
     override fun digest(): SignatureDigest = SignatureDigest.SHA256
 
     /**
@@ -141,6 +160,7 @@ public class AndroidKeyStoreSigner internal constructor(
         return if (keyAlgorithm == SignatureKeyAlgorithm.ECDSA) rawEcdsa(signature, fieldSize) else signature
     }
 
+    /** Opens the Android Keystore, the store the alias constructor reads by default. */
     public companion object {
         /** The Android Keystore, loaded. */
         public fun androidKeyStore(): KeyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
@@ -226,6 +246,7 @@ public fun interface SignatureProvider {
     /** A signature for [algorithm] (`SHA256withECDSA` or `SHA256withRSA`), initialised to sign with [key]. */
     public fun signature(algorithm: String, key: PrivateKey): Signature
 
+    /** Holds [DEFAULT], the provider for keys that need no prompt per use. */
     public companion object {
         /** `Signature.getInstance(algorithm)`, initialised with the key: for keys that need no prompt per use. */
         public val DEFAULT: SignatureProvider = SignatureProvider { algorithm, key ->

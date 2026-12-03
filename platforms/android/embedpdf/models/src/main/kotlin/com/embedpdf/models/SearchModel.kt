@@ -43,6 +43,7 @@ import kotlinx.coroutines.flow.asStateFlow
  *
  * The state lives on the main thread: every call switches to
  * `Dispatchers.Main.immediate` itself. Set [text] on the main thread.
+ * @sample com.embedpdf.samples.bindSearch
  */
 public class SearchModel(
     internal val search: SearchCapability,
@@ -71,15 +72,19 @@ public class SearchModel(
 
     /** [text] as a flow. */
     public val textFlow: StateFlow<String> = _text.asStateFlow()
+    /** The document's hits found so far, in search order. More can arrive while a scan runs. */
     public val hits: StateFlow<List<SearchHit>> = _hits.asStateFlow()
 
     /** The active hit's position in [hits], `null` when no hit is active. */
     public val activeHitIndex: StateFlow<Int?> = _activeHitIndex.asStateFlow()
+    /** The current search state, including a refused submission as `ERROR`. */
     public val status: StateFlow<SearchStatus> = _status.asStateFlow()
 
     /** Hits found so far in the whole document. */
     public val hitCount: StateFlow<Int> = _hitCount.asStateFlow()
+    /** How many pages the scan has searched and how many it has to search. */
     public val progress: StateFlow<SearchProgress> = _progress.asStateFlow()
+    /** The latest failed search submission, action, or state read, if any. */
     public val error: StateFlow<PdfException?> = _error.asStateFlow()
 
     /**
@@ -160,6 +165,7 @@ public class SearchModel(
         }
     }
 
+    /** Updates the hit list, active hit, progress, and highlight settings from the search plugin. */
     public suspend fun refresh(): Unit = onMain {
         snapshots.run(
             load = {
@@ -234,10 +240,12 @@ public class SearchModel(
         refresh()
     }
 
+    /** Moves to the next hit, wrapping at the end, and reveals it when there's a stage. */
     public suspend fun nextButtonTapped(): Unit = onMain {
         if (attempt { search.nextHit() }) refresh()
     }
 
+    /** Moves to the previous hit, wrapping at the start, and reveals it when there's a stage. */
     public suspend fun previousButtonTapped(): Unit = onMain {
         if (attempt { search.previousHit() }) refresh()
     }
@@ -253,6 +261,7 @@ public class SearchModel(
         attempt { search.revealActiveHit() }
     }
 
+    /** Stops the scan and clears the search session and its error. The text field keeps its text. */
     public suspend fun clearButtonTapped(): Unit = onMain {
         val cleared = attempt { search.clear() }
         if (!cleared) return@onMain

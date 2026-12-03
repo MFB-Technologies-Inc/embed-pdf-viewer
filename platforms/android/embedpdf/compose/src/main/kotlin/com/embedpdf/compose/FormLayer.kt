@@ -157,7 +157,7 @@ import com.embedpdf.Rect as PageRect
  * [FormLayerModel.start] once for the document, so the layer follows the
  * form's mode, settings and cursor.
  *
- * @param model the document's form layer.
+ * @param model the document's form layer ([FormLayerModel]).
  * @param visiblePage the page as the stage reports it.
  * @param info the same page's [PageInfo], for its unrotated size.
  * @param revision the page image's revision; a change says the image now

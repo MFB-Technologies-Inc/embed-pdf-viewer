@@ -17,14 +17,20 @@ import java.util.Locale
  * `embedpdf_history_*` strings.
  */
 public class ResourceHistoryStrings(private val resources: Resources) : HistoryStrings {
+    /** The localized undo title when there's no change to name. */
     override val undo: String get() = resources.getString(R.string.embedpdf_history_undo)
+    /** The localized redo title when there's no change to name. */
     override val redo: String get() = resources.getString(R.string.embedpdf_history_redo)
+    /** The localized fallback description for a change. */
     override val change: String get() = resources.getString(R.string.embedpdf_history_change)
 
+    /** Formats an undo title with the supplied change [label]. */
     override fun undoTitle(label: String): String = resources.getString(R.string.embedpdf_history_undo_title, label)
 
+    /** Formats a redo title with the supplied change [label]. */
     override fun redoTitle(label: String): String = resources.getString(R.string.embedpdf_history_redo_title, label)
 
+    /** Returns the localized message for a skipped undo or redo. */
     override fun notice(notice: HistoryNotice): String = when (notice) {
         is HistoryNotice.SkippedUndo -> resources.getString(R.string.embedpdf_history_skipped_undo)
         is HistoryNotice.SkippedRedo -> resources.getString(R.string.embedpdf_history_skipped_redo)
@@ -36,6 +42,10 @@ public class ResourceHistoryStrings(private val resources: Resources) : HistoryS
  * group digits as the resources' locale does: "1,234 of 5,678" in English.
  */
 public class ResourceSearchStrings(private val resources: Resources) : SearchStrings {
+    /**
+     * Formats [index] (one-based) and [count] using the resource locale. Pass `true` for
+     * [searching] while more hits can arrive.
+     */
     override fun searchSummary(index: Int, count: Int, searching: Boolean): String {
         val locale = resources.configuration.locales[0] ?: Locale.getDefault()
         val numbers = NumberFormat.getIntegerInstance(locale)

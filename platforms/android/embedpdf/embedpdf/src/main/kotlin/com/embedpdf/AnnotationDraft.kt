@@ -102,6 +102,8 @@ public interface AnnotationPatch {
  * anything but a widget (`read_field`, `"borderStyle"`, in
  * `crates/epdf-engine/src/features/annotation/write/prepare.rs`); a read
  * reports them as [AnnotationInfo.BorderStyle].
+ *
+ * @property value the wire string, such as `dashed`.
  */
 @Serializable
 public enum class AnnotationBorderStyle(public val value: String) {
@@ -112,6 +114,8 @@ public enum class AnnotationBorderStyle(public val value: String) {
 /**
  * An ink annotation's `/IT`: the one intent the engine writes for ink
  * (`intents_of` in `prepare.rs`). An ink without one is pen ink.
+ *
+ * @property value the wire string, such as `ink-highlight`.
  */
 @Serializable
 public enum class AnnotationInkIntent(public val value: String) {
@@ -122,6 +126,8 @@ public enum class AnnotationInkIntent(public val value: String) {
 /**
  * A note's `/Name` icon, as the engine spells it (`NoteIcon` in
  * `crates/epdf-engine/src/features/annotation/vocabulary.rs`).
+ *
+ * @property value the wire string, such as `new-paragraph`.
  */
 @Serializable
 public enum class AnnotationNoteIcon(public val value: String) {
@@ -159,6 +165,8 @@ public enum class AnnotationNoteIcon(public val value: String) {
  *   to its plain text, and a draft that gives both needs them to agree.
  *   [Nullable.Clear] is a plain comment.
  * @property common the fields every annotation shares.
+ * @property borderStyle `/BS /S`: `SOLID`, or `DASHED` for the pattern in `dashArray`. The engine
+ *   writes no other style.
  */
 public data class InkAnnotationDraft(
     val inkList: List<List<Point>>,
@@ -199,6 +207,9 @@ public data class InkAnnotationDraft(
  *   [Nullable.Clear] makes the comment plain and keeps `contents`.
  * @property common the fields every annotation shares. A patch leaves `nm`
  *   out.
+ * @property opacity `/CA`, 0 to 1.
+ * @property strokeWidth the line width, above 0.
+ * @property borderStyle `SOLID`, or `DASHED` for the pattern in `dashArray`.
  */
 public data class InkAnnotationPatch(
     val inkList: List<List<Point>>? = null,
@@ -220,6 +231,10 @@ public data class InkAnnotationPatch(
         patchCommon(common)
     }
 
+    /**
+     * Reads an [InkAnnotationPatch] from a field bag: `InkAnnotationPatch.fromJson(json)`, or pass
+     * it to [AnnotationToolsCapability.defaults].
+     */
     public companion object : AnnotationPatch.Reader<InkAnnotationPatch> {
         override fun fromJson(json: String): InkAnnotationPatch = readPatch(json) {
             InkAnnotationPatch(
@@ -312,6 +327,8 @@ public data class HighlightAnnotationDraft(
  *   [Nullable.Clear] makes the comment plain and keeps `contents`.
  * @property common the fields every annotation shares. A patch leaves `nm`
  *   out.
+ * @property color `/C`.
+ * @property opacity `/CA`, 0 to 1.
  */
 public data class HighlightAnnotationPatch(
     val quadPoints: List<Quad>? = null,
@@ -328,6 +345,11 @@ public data class HighlightAnnotationPatch(
         patchCommon(common)
     }
 
+    /**
+     * Reads a [HighlightAnnotationPatch] from a field bag:
+     * `HighlightAnnotationPatch.fromJson(json)`, or pass it to
+     * [AnnotationToolsCapability.defaults].
+     */
     public companion object : AnnotationPatch.Reader<HighlightAnnotationPatch> {
         override fun fromJson(json: String): HighlightAnnotationPatch = readPatch(json) {
             HighlightAnnotationPatch(
@@ -379,6 +401,7 @@ internal fun FieldBagWriter.textMarkupFields(
  *   to its plain text, and a draft that gives both needs them to agree.
  *   [Nullable.Clear] is a plain comment.
  * @property common the fields every annotation shares.
+ * @property icon `/Name`: the icon the note shows.
  */
 public data class NoteAnnotationDraft(
     val rect: Rect,
@@ -417,6 +440,10 @@ public data class NoteAnnotationDraft(
  *   [Nullable.Clear] makes the comment plain and keeps `contents`.
  * @property common the fields every annotation shares. A patch leaves `nm`
  *   out.
+ * @property color `/C`.
+ * @property opacity `/CA`, 0 to 1.
+ * @property icon `/Name`: the icon the note shows.
+ * @property open `/Open`: whether the note shows open.
  */
 public data class NoteAnnotationPatch(
     val rect: Rect? = null,
@@ -437,6 +464,10 @@ public data class NoteAnnotationPatch(
         patchCommon(common)
     }
 
+    /**
+     * Reads a [NoteAnnotationPatch] from a field bag: `NoteAnnotationPatch.fromJson(json)`, or pass
+     * it to [AnnotationToolsCapability.defaults].
+     */
     public companion object : AnnotationPatch.Reader<NoteAnnotationPatch> {
         override fun fromJson(json: String): NoteAnnotationPatch = readPatch(json) {
             NoteAnnotationPatch(

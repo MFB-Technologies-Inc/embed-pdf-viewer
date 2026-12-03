@@ -35,6 +35,8 @@ import kotlinx.coroutines.launch
  * model while they are composed, so the app does not run it as well. The
  * buttons flow onto a second line when they don't fit, as at the largest
  * font scales.
+ *
+ * @param model the [HistoryModel] for the document whose undo and redo controls you want to show.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable

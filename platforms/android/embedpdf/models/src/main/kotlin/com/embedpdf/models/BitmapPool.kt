@@ -17,6 +17,8 @@ import com.embedpdf.PdfException
  *
  * Release a bitmap only once nothing draws it any more: the pool hands it to
  * the next [acquire], which overwrites its pixels.
+ *
+ * @property maxBytes the nonnegative limit on the bytes held by cached bitmaps.
  */
 public class BitmapPool(public val maxBytes: Long) {
     init {

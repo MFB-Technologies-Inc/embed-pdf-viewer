@@ -39,7 +39,7 @@ import java.util.concurrent.atomic.AtomicInteger
  * missing ([isAvailable] is `false`), a viewer built with this factory runs
  * with JavaScript disabled instead, and reports once through
  * [PdfViewer.observeReportedErrors] (`unsupported`, [unavailableReason] as the
- * detail) when its first document opens or [PdfViewer.actions] is first
+ * detail) when its first document opens or [com.embedpdf.actions] is first
  * called, rather than failing every action. The report isn't replayed: a
  * collector subscribed after that first open misses it.
  *
@@ -64,6 +64,7 @@ import java.util.concurrent.atomic.AtomicInteger
  * abandoned. Memory and stack
  * budgets aren't enforced; the sandbox's own limits apply. A result that
  * isn't a string is given back as the sandbox's string form of it.
+ * @sample com.embedpdf.samples.openWithJavaScript
  */
 public class JavaScriptSandboxEngineFactory internal constructor(
     /** Why JavaScript can't run here, or `null` when the sandbox is there. */

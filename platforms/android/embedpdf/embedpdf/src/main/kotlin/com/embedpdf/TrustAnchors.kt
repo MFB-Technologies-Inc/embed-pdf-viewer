@@ -9,14 +9,25 @@ import java.security.cert.CertificateFactory
 import java.security.cert.X509Certificate
 
 /**
- * Trust anchors the app supplies: the roots validation trusts (its
- * organisation's CA, say). Pass it to [PdfViewer.setTrust]. Without anchors a
- * good signature reads [SignatureSummary.VALID_UNTRUSTED]; the system's own
- * roots aren't consulted.
+ * Trust anchors your app supplies, such as your organisation's CA certificate. Pass them to
+ * [PdfViewer.setTrust]. The system's own roots aren't consulted. Without anchors a good signature
+ * reads [uniffi.epdf_plugin_signature.SignatureSummary.VALID_UNTRUSTED].
+ *
+ * @property certificates the anchors, in the order given. A chain can end at any supplied
+ *   certificate, including an intermediate. The verifier checks the path at the validation time.
+ * @sample com.embedpdf.samples.validateSignatures
  */
 public class TrustAnchors(public val certificates: List<X509Certificate>) : SignatureTrust {
+    /**
+     * Encodes each of the [certificates] as DER for validation.
+     *
+     * @throws java.security.cert.CertificateEncodingException if a certificate can't be encoded.
+     */
     override fun anchors(): List<ByteArray> = certificates.map { it.encoded }
 
+    /**
+     * Builds trust anchors from asset files, PEM text or DER bytes.
+     */
     public companion object {
         /**
          * The certificates in the asset files at [paths], each PEM or DER (one

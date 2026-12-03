@@ -63,7 +63,7 @@ import com.embedpdf.Rect as PageRect
  * plugin's default for that slot, `#ffd500` or `#ff9632`. Below API 29 a
  * blend mode the platform can't draw falls back to multiply.
  *
- * @param model the search whose hits are drawn.
+ * @param model the [SearchModel] whose hits are drawn.
  * @param page the page under the overlay.
  * @param geometry the page's turn and unrotated size; the frame covers the
  *   page turned this way.
@@ -121,6 +121,8 @@ public fun SearchHighlightOverlay(
  * An overlay for a page a stage shows, turned as the stage turns it, view
  * rotation included. [info] is the same page's `PageInfo`, for its
  * unrotated size.
+ *
+ * @param model the [SearchModel] whose hits are drawn.
  */
 @Composable
 public fun SearchHighlightOverlay(

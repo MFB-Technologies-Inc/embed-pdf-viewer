@@ -11,11 +11,15 @@ plugins {
     // Puts the API dump tasks `embedpdf/build.gradle.kts` registers on the
     // classpath; its `apiValidation` extension holds their settings.
     alias(libs.plugins.binary.compatibility.validator)
+    // The API reference: each published module documents itself and the root
+    // aggregates them into one site.
+    alias(libs.plugins.dokka)
 }
 
 apiValidation {
-    // bindings is generated and versioned by engine hash; smoke is a test.
-    ignoredProjects += listOf("bindings", "smoke")
+    // bindings is generated and versioned by engine hash; smoke is a test;
+    // samples holds the documentation's compiled examples, never published.
+    ignoredProjects += listOf("bindings", "smoke", "samples")
 }
 
 // Publishing. The five library modules publish as `com.embedpdf` artifacts
@@ -57,11 +61,63 @@ val packageVersion = providers.gradleProperty("embedpdf.version").get()
 val packagesRepository = providers.gradleProperty("embedpdf.packagesRepository").orNull
 val repoRoot: File = rootDir.resolve("../../..").canonicalFile
 
+// API reference. `./gradlew :dokkaGenerate` writes the site for the five
+// published modules to build/dokka/html; `platforms/android/docs.sh` runs it
+// after fetching the PDFium slice the bindings' Rust build links. Dokka
+// reports undocumented public declarations in the hand-written modules.
+// The bindings generate KDoc from Rust comments. Warnings fail the build.
+val dokkaFailOnWarning = true
+
+dokka {
+    moduleName.set("EmbedPDF for Android")
+    dokkaPublications.html {
+        failOnWarning.set(dokkaFailOnWarning)
+    }
+}
+
+dependencies {
+    for (module in publishedModules.keys) dokka(project(":$module"))
+}
+
 subprojects {
     val published = publishedModules[name] ?: return@subprojects
     group = "com.embedpdf"
     version = if (name == "bindings") "0.0.0-engine.${engineRelease.removePrefix("android-engine-")}" else packageVersion
     apply(plugin = "maven-publish")
+    apply(plugin = "org.jetbrains.dokka")
+
+    extensions.configure<org.jetbrains.dokka.gradle.DokkaExtension>("dokka") {
+        moduleName.set(published.artifactId)
+        dokkaPublications.configureEach {
+            failOnWarning.set(dokkaFailOnWarning)
+        }
+        dokkaSourceSets.configureEach {
+            includes.from("Module.md")
+            reportUndocumented.set(published.artifactId != "embedpdf-bindings")
+            // `@sample com.embedpdf.samples.<function>` in the hand-written
+            // modules' KDoc resolves here: the compiled samples in `:samples`.
+            if (published.artifactId != "embedpdf-bindings") samples.from(rootDir.resolve("samples/src/main/kotlin"))
+        }
+    }
+
+    // Dokka finds no Kotlin source set in a module whose Kotlin AGP 9
+    // compiles itself, so each module declares its one: the main sources,
+    // analysed against the release compile classpath and android.jar.
+    pluginManager.withPlugin("com.android.library") {
+        val androidComponents = extensions.getByType<com.android.build.api.variant.LibraryAndroidComponentsExtension>()
+        val releaseClasspath = files()
+        androidComponents.onVariants(androidComponents.selector().withBuildType("release")) { variant ->
+            releaseClasspath.from(variant.compileClasspath)
+        }
+        extensions.configure<org.jetbrains.dokka.gradle.DokkaExtension>("dokka") {
+            dokkaSourceSets.register("main") {
+                analysisPlatform.set(org.jetbrains.dokka.gradle.engine.parameters.KotlinPlatform.AndroidJVM)
+                sourceRoots.from("src/main/kotlin")
+                classpath.from(androidComponents.sdkComponents.bootClasspath)
+                classpath.from(releaseClasspath)
+            }
+        }
+    }
 
     pluginManager.withPlugin("com.android.library") {
         extensions.configure<com.android.build.api.dsl.LibraryExtension>("android") {

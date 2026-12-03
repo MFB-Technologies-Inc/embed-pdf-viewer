@@ -21,15 +21,25 @@ public class AnnotationInfo(
     /** The engine's record this was made from, member for member. */
     public val record: AnnotationRecord,
 ) {
+    /**
+     * The handle to pass back to [AnnotationCapability] calls that change or select this
+     * annotation. It stays valid while the annotation exists.
+     */
     public val annotationRef: AnnotationRef get() = record.annotationRef
 
+    /** The page the annotation sits on. */
     public val page: PageRef get() = record.page
 
+    /** `/Subtype`, which decides the type [details] holds. */
     public val subtype: AnnotationSubtype get() = AnnotationSubtype(record.subtype)
 
     /** The annotation's `/Rect`, page space. */
     public val rect: Rect get() = record.rect
 
+    /**
+     * `/Contents`: the comment, or a free text's text, as plain text. `null` when the annotation
+     * has none.
+     */
     public val contents: String? get() = record.contents
 
     /** `/T`. */
@@ -56,13 +66,29 @@ public class AnnotationInfo(
     /** `/M` exactly as the engine reports it. */
     public val rawModifiedAt: String? get() = record.modifiedAt
 
+    /**
+     * The group id the viewer stores with the annotation, or `null` for none.
+     *
+     * It's a label the viewer keeps, not what makes annotations select and move as one: that's a
+     * reply of type group, which reads as [inReplyTo].
+     */
     public val groupId: String? get() = record.groupId
 
     /** `reply.to`: the annotation this one answers. */
     public val inReplyTo: AnnotationRef? get() = record.inReplyTo
 
+    /**
+     * Whether a move, resize or restyle is allowed right now, as the annotation plugin decided it
+     * when the record was read. [AnnotationCapability.canUpdate] asks again.
+     */
     public val canUpdate: Boolean get() = record.canUpdate
 
+    /**
+     * Whether a delete would go through right now, as the annotation plugin decided it when the
+     * record was read. A delete takes the annotation's replies and popup with it, so this is
+     * `false` when any of them is locked or isn't the session's to delete.
+     * [AnnotationCapability.canDelete] asks again.
+     */
     public val canDelete: Boolean get() = record.canDelete
 
     /**
@@ -110,10 +136,13 @@ public class AnnotationInfo(
      */
     public val fieldsJson: String get() = record.fieldsJson
 
+    /** `true` when [other] is an [AnnotationInfo] made from an equal [record]. */
     override fun equals(other: Any?): Boolean = other is AnnotationInfo && record == other.record
 
+    /** The [record]'s hash, matching [equals]. */
     override fun hashCode(): Int = record.hashCode()
 
+    /** `AnnotationInfo(` and the [record]'s own text, for logs. */
     override fun toString(): String = "AnnotationInfo($record)"
 
     /** `details` as ink, or `null` for any other subtype. */
@@ -195,16 +224,24 @@ public class AnnotationInfo(
      * Open like [AnnotationIntent]. A read names more styles than a write
      * takes: [AnnotationBorderStyle], the drafts' enum, is `solid` and
      * `dashed` only.
+     *
+     * @property value the wire string: `solid`, `dashed`, `beveled` or `inset`, or a style a newer
+     *   engine reports.
      */
     @JvmInline
     public value class BorderStyle(public val value: String) {
         /** The wire string. */
         override fun toString(): String = value
 
+        /** The border styles a read can report. */
         public companion object {
+            /** A solid border. */
             public val SOLID: BorderStyle = BorderStyle("solid")
+            /** A dashed border; its pattern is the kind's `dashArray`. */
             public val DASHED: BorderStyle = BorderStyle("dashed")
+            /** A beveled border. A read can report it; a draft can't write it. */
             public val BEVELED: BorderStyle = BorderStyle("beveled")
+            /** An inset border. A read can report it; a draft can't write it. */
             public val INSET: BorderStyle = BorderStyle("inset")
         }
     }
@@ -223,6 +260,9 @@ public class AnnotationInfo(
      *   a freehand highlighter.
      * @property richText the comment as styled text, or `null` when it is
      *   plain. Its plain text is [AnnotationInfo.contents].
+     * @property strokeWidth `/BS /W`: the width of each stroke, in points.
+     * @property rotation how far it's turned, in degrees clockwise, or `null` when it's upright.
+     *   [inkList] reads upright.
      */
     public data class Ink(
         val color: AnnotationColor?,
@@ -313,6 +353,11 @@ public class AnnotationInfo(
      *
      * @property intent `/IT`: `strikeout-text-edit` for text marked for
      *   deletion, `null` for a plain strikeout.
+     * @property color `/C`.
+     * @property opacity `/CA`, 0 to 1.
+     * @property quadPoints `/QuadPoints`, page space: one quad per run of marked text.
+     * @property richText the comment as styled text, or `null` when it is plain. Its plain text is
+     *   [AnnotationInfo.contents].
      */
     public data class Strikeout(
         val color: AnnotationColor,
@@ -329,6 +374,7 @@ public class AnnotationInfo(
 
         /** `/CA`, 0 to 1. */
         public val opacity: Double
+        /** `/BS /W`: the border's width, in points. */
         public val strokeWidth: Double
 
         /** `solid`, `dashed`, `beveled` or `inset`. */
@@ -342,6 +388,10 @@ public class AnnotationInfo(
 
         /** The shape's box, page space, before rotation. */
         public val box: Rect
+        /**
+         * How far it's turned, in degrees clockwise, or `null` when it's upright. [box] is the box
+         * before the turn.
+         */
         public val rotation: Double?
 
         /** `/BE`: the cloudy border's intensity, or `null` for a plain border. */
@@ -397,6 +447,16 @@ public class AnnotationInfo(
      * @property measure `/Measure`: the scale a dimension measures in, or
      *   `null` for none. A scale the engine can't model has only its
      *   `subtype` (`geospatial`, `unknown`).
+     * @property strokeWidth `/BS /W`: the border's width, in points.
+     * @property dashArray the dash pattern, or `null` when the border isn't dashed or names none.
+     * @property end the other end of `/L`, page space.
+     * @property lineEndings `/LE`: the shape drawn at each end.
+     * @property rotation how far it's turned, in degrees clockwise, or `null` when it's upright.
+     *   [start] and [end] read upright.
+     * @property captionPosition `/CP`: where the caption sits. [AnnotationCaptionPosition.INLINE]
+     *   when the file has none.
+     * @property captionOffset `/CO`: how far the caption is moved, or `null` when the file has
+     *   none.
      */
     public data class Line(
         val color: AnnotationColor?,
@@ -437,6 +497,13 @@ public class AnnotationInfo(
      * @property measure `/Measure`: the scale a dimension measures in, or
      *   `null` for none. A scale the engine can't model has only its
      *   `subtype` (`geospatial`, `unknown`).
+     * @property strokeWidth `/BS /W`: the border's width, in points.
+     * @property dashArray the dash pattern, or `null` when the border isn't dashed or names none.
+     * @property rotation how far it's turned, in degrees clockwise, or `null` when it's upright.
+     *   [vertices] read upright.
+     * @property captionEnabled whether the viewer's measurement caption shows, or `null` when the
+     *   shape has neither the viewer's caption flag nor a placed caption, so an imported shape keeps
+     *   its appearance.
      */
     public data class Polygon(
         val color: AnnotationColor?,
@@ -472,6 +539,14 @@ public class AnnotationInfo(
      * @property measure `/Measure`: the scale a dimension measures in, or
      *   `null` for none. A scale the engine can't model has only its
      *   `subtype` (`geospatial`, `unknown`).
+     * @property strokeWidth `/BS /W`: the border's width, in points.
+     * @property dashArray the dash pattern, or `null` when the border isn't dashed or names none.
+     * @property lineEndings `/LE`: the shape drawn at each end.
+     * @property rotation how far it's turned, in degrees clockwise, or `null` when it's upright.
+     *   [vertices] read upright.
+     * @property captionEnabled whether the viewer's measurement caption shows, or `null` when the
+     *   shape has neither the viewer's caption flag nor a placed caption, so an imported shape keeps
+     *   its appearance.
      */
     public data class Polyline(
         val color: AnnotationColor?,
@@ -504,6 +579,21 @@ public class AnnotationInfo(
      * @property richText the text as styled runs; its plain text is
      *   [AnnotationInfo.contents]. The engine reports one for every free text
      *   it reads, one unstyled run per line when the text was written plain.
+     * @property fontFamily the font the text is set in.
+     * @property fontSize the text size, in points.
+     * @property fontColor the text colour.
+     * @property textAlign the text's horizontal alignment: the rich body's when it has one,
+     *   `justify` included, else `/Q`'s.
+     * @property verticalAlign where the text sits in [box]: the viewer's stored alignment,
+     *   [AnnotationVerticalAlignment.TOP] when there is none.
+     * @property strokeWidth `/BS /W`: the border's width, in points.
+     * @property dashArray the dash pattern, or `null` when the border isn't dashed or names none.
+     * @property cloudyIntensity `/BE`: the cloudy border's intensity, or `null` for a plain border.
+     * @property rotation how far it's turned, in degrees clockwise, or `null` when it's upright.
+     *   [box] is the box before the turn.
+     * @property calloutLine `/CL`: the callout line, for a `free-text-callout`, or `null` for none.
+     * @property lineEnding the shape `/LE` draws on the callout line, or `null` when there is no
+     *   callout line or it ends in nothing.
      */
     public data class FreeText(
         val box: Rect,
@@ -535,6 +625,8 @@ public class AnnotationInfo(
      * @property intent `/IT`: `replace`, or `null` for an insertion.
      * @property richText the comment as styled text, or `null` when it is
      *   plain. Its plain text is [AnnotationInfo.contents].
+     * @property rotation how far it's turned, in degrees clockwise, or `null` when it's upright.
+     *   [box] is the box before the turn.
      */
     public data class Caret(
         val color: AnnotationColor,
@@ -555,6 +647,10 @@ public class AnnotationInfo(
      * @property box the stamp's box, page space, before rotation.
      * @property richText the comment as styled text, or `null` when it is
      *   plain. Its plain text is [AnnotationInfo.contents].
+     * @property fit how the image fills [box], as the viewer recorded it, or `null` when the stamp
+     *   records none or one this doesn't know.
+     * @property rotation how far it's turned, in degrees clockwise, or `null` when it's upright.
+     *   [box] is the box before the turn.
      */
     public data class Stamp(
         val name: String?,
@@ -583,6 +679,7 @@ public class AnnotationInfo(
      *   no readable `/FS`.
      * @property richText the comment as styled text, or `null` when it is
      *   plain. Its plain text is [AnnotationInfo.contents].
+     * @property icon `/Name`: the icon drawn on the page.
      */
     public data class FileAttachment(
         val icon: AnnotationFileAttachmentIcon,
@@ -601,6 +698,8 @@ public class AnnotationInfo(
      * @property rawCreatedAt `/CreationDate` as the engine reports it, ISO
      *   8601.
      * @property rawModifiedAt `/ModDate` as the engine reports it, ISO 8601.
+     * @property mimeType `/Subtype` of the embedded file stream, or `null` when it names none.
+     * @property description `/Desc`, or `null` when the file has none.
      */
     public data class AttachedFile(
         val name: String,
@@ -629,6 +728,12 @@ public class AnnotationInfo(
      * @property fontSize points; 0 fits the overlay text to the area.
      * @property richText the comment as styled text, or `null` when it is
      *   plain. Its plain text is [AnnotationInfo.contents].
+     * @property overlayText `/OverlayText`: the text drawn over the area once applied, or `null`
+     *   for none.
+     * @property repeat `/Repeat`: whether [overlayText] repeats to fill the area.
+     * @property fontFamily the font [overlayText] is set in.
+     * @property fontColor the colour of [overlayText].
+     * @property textAlign `/Q`: the alignment of [overlayText].
      */
     public data class Redaction(
         val quadPoints: List<Quad>,
@@ -750,5 +855,5 @@ public class AnnotationInfo(
 /** The created or updated annotation, typed. */
 public val AnnotationChangedEvent.annotationInfo: AnnotationInfo get() = AnnotationInfo(annotation)
 
-/** The copied annotations, typed, in [AnnotationImportResult.annotations]' order. */
+/** The copied annotations, typed, in [uniffi.epdf_plugin_annotation.AnnotationImportResult.annotations]' order. */
 public val AnnotationImportResult.annotationInfos: List<AnnotationInfo> get() = annotations.map(::AnnotationInfo)

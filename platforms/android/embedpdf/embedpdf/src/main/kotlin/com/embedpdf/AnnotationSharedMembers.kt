@@ -16,15 +16,40 @@ import kotlinx.serialization.json.JsonPrimitive
 // and `assert_writable_measure` in `crates/epdf-engine/src/features/measure.rs`)
 // has no member `PdfMeasurement` lacks.
 
+/**
+ * A PDF `/Measure` dictionary: the scale a viewport or a measurement annotation carries.
+ *
+ * `subtype` is `rectilinear` for every scale the viewer writes. Any other subtype, such as
+ * `geospatial`, is foreign: it reads back, but it has no format lists and gives no readout. `ratio`
+ * is the scale's label, such as `1 in = 4 ft`. `x`, `y`, `distance`, `area`, `angle` and `slope`
+ * are the ISO 32000 number-format lists; a readout writes its value with the `distance` or `area`
+ * list. `cyx` relates the `y` axis to `x` when the two differ, and `origin` is where the scale's
+ * coordinates start.
+ */
 public typealias PdfMeasurement = uniffi.epdf_plugin_measurement.PdfMeasurement
 
+/**
+ * One ISO 32000 `/NumberFormat`: how a value in one unit is converted and written.
+ *
+ * `conversion` turns the previous format's units into this one; for the first format of a list it
+ * converts from PDF user-space units (`x`), or from the first `x` unit (`distance`, and its square
+ * for `area`). It never defaults to 1. `precision` is a power of ten for a decimal, or the
+ * denominator for a fraction. `thousands` and `decimal` are the separators, `prefixSpacing` and
+ * `suffixSpacing` the text around `unit`, and `labelPosition` puts the unit before or after the
+ * number.
+ */
 public typealias PdfNumberFormat = uniffi.epdf_plugin_measurement.PdfNumberFormat
 
-/** [PdfMeasurement.origin]: where the scale's coordinates start. */
+/** [uniffi.epdf_plugin_measurement.PdfMeasurement.origin]: where the scale's coordinates start. */
 public typealias MeasureOrigin = uniffi.epdf_plugin_measurement.MeasureOrigin
 
+/**
+ * How a format writes the part of a value after the point: `DECIMAL` places up to `precision` (the
+ * default), `FRACTION` over `precision`, or `ROUND` or `TRUNCATE` to a whole number.
+ */
 public typealias MeasureFraction = uniffi.epdf_plugin_measurement.MeasureFraction
 
+/** Whether a format writes its unit after the number (`SUFFIX`, the default) or before it (`PREFIX`). */
 public typealias MeasureLabelPosition = uniffi.epdf_plugin_measurement.MeasureLabelPosition
 
 /**

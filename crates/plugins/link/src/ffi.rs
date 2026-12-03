@@ -49,7 +49,7 @@ pub struct LinkItem {
     pub page: PageRef,
     /// Page space, y-down.
     pub bounds: Rect,
-    /// The `PdfLinkTarget` record.
+    /// The `PageLinkTarget` record as JSON.
     pub target_json: String,
     /// A reply grouped under another annotation.
     pub attached: bool,

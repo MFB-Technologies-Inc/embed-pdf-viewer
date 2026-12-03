@@ -33,6 +33,11 @@ public sealed interface Nullable<out T> {
     /** Left out: the engine's default on a draft, the current value on a patch. */
     public data object Unchanged : Nullable<Nothing>
 
+    /**
+     * Set: writes [value].
+     *
+     * @property value the replacement for the draft or patch field.
+     */
     public data class Value<out T>(val value: T) : Nullable<T>
 
     /** Nothing: no stroke colour, no dash pattern, no rotation. Writes `null`. */
@@ -43,6 +48,8 @@ public sealed interface Nullable<out T> {
  * `/BM` on an annotation's appearance: how it blends with the page under it.
  * Every subtype takes one (`BASE_FIELDS` in `prepare.rs`); the spellings are
  * `BlendMode` in `crates/epdf-engine/src/features/annotation/vocabulary.rs`.
+ *
+ * @property value the wire string, such as `multiply` or `color-dodge`.
  */
 @Serializable
 public enum class AnnotationBlendMode(public val value: String) {
@@ -69,7 +76,12 @@ public enum class AnnotationBlendMode(public val value: String) {
     }
 }
 
-/** The page verbs a link may name (`read_target` in `prepare.rs`). */
+/**
+ * The page verbs a link may name (`read_target` in `prepare.rs`).
+ *
+ * @property value the wire string, the PDF named action: `NextPage`, `PrevPage`, `FirstPage` or
+ *   `LastPage`.
+ */
 @Serializable
 public enum class AnnotationLinkVerb(public val value: String) {
     @SerialName("NextPage") NEXT_PAGE("NextPage"),
@@ -93,13 +105,26 @@ public sealed interface AnnotationLinkTarget {
     /**
      * A place in this document, in page space: measured from the top-left of
      * the visible box of the page it goes to, y down.
+     *
+     * @property destination where it goes, in page space.
      */
     public data class Goto(val destination: PageDestination) : AnnotationLinkTarget
 
+    /**
+     * A web address or other URI.
+     *
+     * @property uri the URI, as written.
+     */
     public data class Uri(val uri: String) : AnnotationLinkTarget
 
+    /**
+     * A page verb: the next, previous, first or last page.
+     *
+     * @property verb which page it goes to, by its place among the document's pages.
+     */
     public data class Named(val verb: AnnotationLinkVerb) : AnnotationLinkTarget
 
+    /** Decodes link targets received from the engine. */
     public companion object {
         /**
          * The target in a `LinkTarget` record the engine returned. Throws

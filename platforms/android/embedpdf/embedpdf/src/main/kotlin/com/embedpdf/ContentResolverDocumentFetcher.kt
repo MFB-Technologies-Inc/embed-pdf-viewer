@@ -12,14 +12,30 @@ import java.util.concurrent.atomic.AtomicReference
  * read through a [ContentResolver]: what a document picker or a share intent
  * hands an app. Every other scheme goes to [fallback].
  *
- * A source the resolver can't open fails `not-found`. Reading runs on a
- * background thread; cancelling closes the stream, and the open fails
- * `operation-cancelled`.
+ * A missing source or a null stream fails with `not-found`. A provider's
+ * `SecurityException` fails with `operation-failed`. Reading runs on a background
+ * thread. Cancelling closes the stream, and the open fails with `operation-cancelled`.
+ * @sample com.embedpdf.samples.openContentUri
  */
 public class ContentResolverDocumentFetcher(
     private val resolver: ContentResolver,
     private val fallback: DocumentFetcher = HttpDocumentFetcher(),
 ) : DocumentFetcher {
+    /**
+     * Reads [url] through the resolver on a background thread and answers
+     * [completion] once, with status 200 and the whole stream. A scheme the
+     * resolver doesn't handle goes to `fallback` unchanged.
+     *
+     * The viewer calls this; you don't. A missing source, or one the
+     * provider has no stream for, fails with `not-found`; a cancelled read
+     * with `operation-cancelled`; any other error, such as a provider's
+     * `SecurityException`, as [HostFailure] maps it.
+     *
+     * @param url the document's address, as the caller passed it to
+     *   [PdfViewer.open].
+     * @return a handle that closes the stream. The viewer cancels it when the
+     *   loading tab closes.
+     */
     override fun fetch(url: String, completion: DocumentFetchCompletion): DocumentFetchCancellation {
         val uri = Uri.parse(url)
         if (uri.scheme !in schemes) return fallback.fetch(url, completion)
