@@ -1,0 +1,47 @@
+name: release-swift
+
+on:
+  workflow_call:
+    inputs:
+      stage:
+        required: true
+        type: string
+      source_sha:
+        required: true
+        type: string
+      version:
+        required: true
+        type: string
+    secrets:
+      deploy_key:
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    if: inputs.stage == 'publish'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.source_sha }}
+          persist-credentials: false
+
+      - name: Publish the Swift package
+        env:
+          VERSION: ${{ inputs.version }}
+          DEPLOY_KEY: ${{ secrets.deploy_key }}
+        run: |
+          key_dir=$(mktemp -d)
+          trap 'rm -rf "$key_dir"' EXIT
+          chmod 700 "$key_dir"
+          printf '%s\n' "$DEPLOY_KEY" > "$key_dir/key"
+          chmod 600 "$key_dir/key"
+          echo 'github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl' > "$key_dir/known_hosts"
+          export GIT_SSH_COMMAND="ssh -i $key_dir/key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$key_dir/known_hosts"
+          bash scripts/release/publish-swift-package.sh "$VERSION" \
+            https://github.com/MFB-Technologies-Inc/embed-pdf-swift.git \
+            git@github.com:MFB-Technologies-Inc/embed-pdf-swift.git

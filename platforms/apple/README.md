@@ -5,13 +5,12 @@ iOS 17 and macOS 14 or later, with a SwiftUI reader on top.
 
 ## Install
 
-Add the repository to your `Package.swift` at an exact release, then depend on the products you
-use: `EmbedPDF` always, `EmbedPDFModels` for the observable models, and `EmbedPDFUI` for the
-SwiftUI views.
+Add `https://github.com/MFB-Technologies-Inc/embed-pdf-swift.git` in Xcode or in
+your `Package.swift`. Choose an exact version from the
+[Swift package tags](https://github.com/MFB-Technologies-Inc/embed-pdf-swift/tags).
 
-```swift
-.package(url: "https://github.com/MFB-Technologies-Inc/embed-pdf-viewer", exact: "0.0.0-swift.15")
-```
+Depend on `EmbedPDF` for the viewer, `EmbedPDFModels` for observable models,
+and `EmbedPDFUI` for the SwiftUI views.
 
 SwiftPM downloads the prebuilt engine, about 332 MiB, so nothing builds Rust. It needs Xcode 27.1
 or later.

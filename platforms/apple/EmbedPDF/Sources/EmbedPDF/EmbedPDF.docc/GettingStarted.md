@@ -8,11 +8,9 @@ Here `url` is the file URL of the PDF to open:
 
 ## Add the package
 
-Add the repository to your `Package.swift` at an exact release:
-
-```swift
-.package(url: "https://github.com/MFB-Technologies-Inc/embed-pdf-viewer", exact: "0.0.0-swift.15")
-```
+Add `https://github.com/MFB-Technologies-Inc/embed-pdf-swift.git` in Xcode or in
+your `Package.swift`. Choose an exact version from the
+[Swift package tags](https://github.com/MFB-Technologies-Inc/embed-pdf-swift/tags).
 
 The package runs on iOS 17 and macOS 14 or later, and has three products:
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Tags a commit and makes a prerelease of it on this repository, for the
-# release train's swift-release, viewer-release and dotnet-release jobs, and
+# release train's viewer-release and dotnet-release jobs, and
 # checks ahead of time whether a release is already out, for its preflight.
 #
 #   github-release.sh check <tag> [asset-name ...]

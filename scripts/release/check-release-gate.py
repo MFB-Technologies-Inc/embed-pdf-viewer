@@ -15,8 +15,9 @@ approve once, after everything is built. This checks that
     jobs. A job publishes when one of its lines pushes or tags (git push,
     git tag), makes or changes a release (gh release create, upload, edit or
     delete; github-release.sh publish; publish-engine-payload.mjs --stage
-    publish; a release action such as softprops/action-gh-release) or deploys
-    a site (wrangler deploy, wrangler pages deploy, cloudflare/wrangler-action)
+    publish; a release action such as softprops/action-gh-release), exports
+    the Swift package (publish-swift-package.sh without --preview), deploys a
+    site (wrangler deploy, wrangler pages deploy, cloudflare/wrangler-action)
     or pushes a NuGet package (dotnet nuget push; release-viewer.sh without
     --dry-run on the same line) or uploads Maven artifacts
     (publish-staged.sh), when its token can write contents or packages, or
@@ -51,6 +52,7 @@ from pathlib import Path
 PUBLISHES = re.compile(
     r"\bgit push\b|\bgit tag\b|\bgh release (create|upload|edit|delete)\b|\brelease create\b"
     r"|github-release\.sh publish|--stage publish\b|\bpublish-staged\.sh\b"
+    r"|\bpublish-swift-package\.sh\b(?!.*--preview)"
     r"|\bdotnet nuget push\b|\brelease-viewer\.sh\b(?!.*--dry-run)"
     r"|\bwrangler\S*\s+(pages\s+)?deploy\b"
     r"|uses:\s*(softprops/action-gh-release|ncipollo/release-action|actions/create-release"

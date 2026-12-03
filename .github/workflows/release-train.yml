@@ -2,7 +2,7 @@ name: release-train
 
 # One dispatch releases everything a commit of this branch ships, all as
 # prereleases on this repo: the PDFium runtime, the wasm payload and the Apple
-# engine, then the Swift package, the Rust viewer bundle, the C# engine and,
+# engine, then the Rust viewer bundle, the C# engine and,
 # with an android_version, the Android package. It also redeploys the hosted
 # demo, examples/rust-kernel-eval.
 #
@@ -50,7 +50,8 @@ name: release-train
 #               Cloudflare Worker, on every real run.
 #   pin         needs the three publishes: commits the Apple manifests
 #               pinned to the engine release and pushes it to this branch.
-#   swift-release   tags the pin commit: the Swift package is its manifests.
+#   swift-release exports the Swift package from the pin commit and tags it
+#                 in the Swift distribution repository when requested.
 #
 # Nothing publishes before approve: preflight runs
 # scripts/release/check-release-gate.py, which fails the run when a job that
@@ -69,16 +70,17 @@ name: release-train
 # dry_run builds and tests everything, writes summarize's summary, runs
 # approve with no environment, and prints each push, tag, release and upload
 # command instead of running it. The pin commit is made and shown but not
-# pushed, so the Swift release would name the dispatched commit too. Preflight
-# only warns about missing notes and existing tags on a dry run.
+# pushed. The summary previews the Swift package with its proposed engine pin.
+# Preflight only warns about missing notes and existing tags on a dry run.
 
 on:
   workflow_dispatch:
     inputs:
       swift_version:
-        description: Swift package tag, 0.0.0-swift.<n>. docs/releases/<swift_version>.md holds its notes.
-        required: true
+        description: Swift package tag, 0.0.0-swift.<n>. Leave empty to skip the Swift package release.
+        required: false
         type: string
+        default: ''
       viewer_version:
         description: Rust viewer bundle version, 0.0.0-preview.<n>, as packages/rust-viewer-bundle/package.json has it. docs/releases/rust-viewer-<viewer_version>.md holds its notes.
         required: true
@@ -128,7 +130,6 @@ jobs:
       actions: read
     # For summarize.
     outputs:
-      swift_state: ${{ steps.releases.outputs.swift }}
       viewer_state: ${{ steps.releases.outputs.viewer }}
       dotnet_state: ${{ steps.releases.outputs.dotnet }}
       dotnet_tag: ${{ steps.releases.outputs.dotnet_tag }}
@@ -145,7 +146,8 @@ jobs:
       GH_REPO: ${{ github.repository }}
       GH_TOKEN: ${{ github.token }}
       DRY_RUN: ${{ inputs.dry_run }}
-      # Whether deploy-demo's secrets are set; their values stay with it.
+      # Preflight checks secret availability without using their values.
+      HAS_SWIFT_DEPLOY_KEY: ${{ secrets.SWIFT_RELEASE_DEPLOY_KEY != '' }}
       HAS_CLOUDFLARE: ${{ secrets.CLOUDFLARE_API_TOKEN != '' && secrets.CLOUDFLARE_ACCOUNT_ID != '' }}
     steps:
       - uses: actions/checkout@v7
@@ -189,9 +191,13 @@ jobs:
           if [[ "$DRY_RUN" == true ]]; then soft() { echo "::warning::$*"; }; else soft() { err "$@"; }; fi
           # pin pushes its commit to the dispatched branch.
           [[ "$REF_TYPE" == branch ]] || err "dispatch the train from a branch, not the $REF_TYPE $REF_NAME"
-          [[ "$SWIFT_VERSION" =~ ^0\.0\.0-swift\.[0-9]+$ ]] || err "swift_version must look like 0.0.0-swift.8, got '$SWIFT_VERSION'"
+          if [[ -n "$SWIFT_VERSION" ]]; then
+            [[ "$SWIFT_VERSION" =~ ^0\.0\.0-swift\.(0|[1-9][0-9]*)$ ]] || err "swift_version must look like 0.0.0-swift.8, got '$SWIFT_VERSION'"
+            [[ -s "docs/releases/$SWIFT_VERSION.md" ]] || soft "no release notes at docs/releases/$SWIFT_VERSION.md; write them and commit before dispatching"
+            [[ "$HAS_SWIFT_DEPLOY_KEY" == true ]] || soft "set the SWIFT_RELEASE_DEPLOY_KEY repository secret before publishing Swift"
+          fi
           [[ "$VIEWER_VERSION" =~ ^0\.0\.0-preview\.[0-9]+$ ]] || err "viewer_version must look like 0.0.0-preview.4, got '$VIEWER_VERSION'"
-          for notes in "docs/releases/$SWIFT_VERSION.md" "docs/releases/rust-viewer-$VIEWER_VERSION.md" docs/releases/dotnet-engine.md; do
+          for notes in "docs/releases/rust-viewer-$VIEWER_VERSION.md" docs/releases/dotnet-engine.md; do
             [[ -s "$notes" ]] || soft "no release notes at $notes; write them and commit before dispatching"
           done
           [[ "$HAS_CLOUDFLARE" == true ]] || soft "the CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID repository secrets must both be set for deploy-demo; see docs/releases/README.md"
@@ -221,7 +227,7 @@ jobs:
       # here and is a warning on a dry run; a complete release is skipped by
       # its release job. The .NET tag names the dispatched commit, which its
       # release tags.
-      - name: Check the Swift, viewer, .NET and Android releases
+      - name: Check the viewer, .NET and Android releases
         id: releases
         run: |
           status=0
@@ -247,7 +253,6 @@ jobs:
           package=EmbedPDF.Engine.0.0.0-local
           dotnet_tag="dotnet-engine-0.0.0-local-${GITHUB_SHA:0:12}"
           echo "dotnet_tag=$dotnet_tag" >> "$GITHUB_OUTPUT"
-          check swift "$SWIFT_VERSION"
           check viewer "rust-viewer-$VIEWER_VERSION" "mfb-embedpdf-rust-viewer-$VIEWER_VERSION.tgz"
           dotnet_assets=()
           for rid in linux-arm64 linux-x64 osx-arm64 win-x64; do
@@ -276,7 +281,6 @@ jobs:
       # For the summary only: the reusable workflows compute these again.
       - name: Summarize
         env:
-          SWIFT_STATE: ${{ steps.releases.outputs.swift }}
           VIEWER_STATE: ${{ steps.releases.outputs.viewer }}
           DOTNET_STATE: ${{ steps.releases.outputs.dotnet }}
           DOTNET_VIEWER_STATE: ${{ steps.releases.outputs.dotnet_viewer }}
@@ -303,7 +307,7 @@ jobs:
             echo "| PDFium runtime | \`runtime-$runtime_sha\` | $(on_release_repo "runtime-$runtime_sha") on $RELEASE_REPO |"
             echo "| wasm payload | \`$payload_tag\` | $(on_release_repo "$payload_tag") on $RELEASE_REPO |"
             echo "| Apple engine | \`$apple_tag\` | $(on_release_repo "$apple_tag") on $RELEASE_REPO |"
-            echo "| Swift package | \`$SWIFT_VERSION\` | $SWIFT_STATE |"
+            echo "| Swift package | \`${SWIFT_VERSION:-skipped}\` | Swift distribution repository |"
             echo "| Rust viewer bundle | \`rust-viewer-$VIEWER_VERSION\` | $VIEWER_STATE |"
             echo "| C# engine | \`dotnet-engine-0.0.0-local-${GITHUB_SHA:0:12}\` | $DOTNET_STATE |"
             echo "| C# viewer packages | \`${DOTNET_VERSION:-none}\` | $DOTNET_VIEWER_STATE |"
@@ -421,9 +425,9 @@ jobs:
     env:
       DRY_RUN: ${{ inputs.dry_run }}
       GH_REPO: ${{ github.repository }}
+      SWIFT_RELEASE_URL: https://github.com/MFB-Technologies-Inc/embed-pdf-swift.git
       SWIFT_VERSION: ${{ inputs.swift_version }}
       VIEWER_VERSION: ${{ inputs.viewer_version }}
-      SWIFT_STATE: ${{ needs.preflight.outputs.swift_state }}
       VIEWER_STATE: ${{ needs.preflight.outputs.viewer_state }}
       DOTNET_STATE: ${{ needs.preflight.outputs.dotnet_state }}
       DOTNET_TAG: ${{ needs.preflight.outputs.dotnet_tag }}
@@ -547,16 +551,15 @@ jobs:
             fi
             bash "$S" pin "$APPLE_TAG"
 
-            if [[ "$SWIFT_STATE" == complete ]]; then
-              out "Swift package $SWIFT_VERSION" "$SWIFT_VERSION"
-            else
-              # A dry run doesn't push the pin commit, and a current engine
-              # makes none, so the tag names the dispatched commit.
-              target=$GITHUB_SHA
-              if [[ "$DRY_RUN" != true && "$APPLE_STATE" != current ]]; then
-                target="the pin commit above"
-              fi
-              bash "$S" release "$SWIFT_VERSION" "Swift package $SWIFT_VERSION" "$target"
+            if [[ -n "$SWIFT_VERSION" ]]; then
+              echo "## Swift package"
+              echo
+              echo "Destination: MFB-Technologies-Inc/embed-pdf-swift"
+              echo
+              echo '```'
+              bash scripts/release/publish-swift-package.sh "$SWIFT_VERSION" "$SWIFT_RELEASE_URL" --preview
+              echo '```'
+              echo
             fi
 
             if [[ "$VIEWER_STATE" == complete ]]; then
@@ -686,7 +689,7 @@ jobs:
 
   # The Apple manifests name an engine built from the runtime-src gitlink, so
   # they are committed only once the runtime and payload of that gitlink are
-  # out too. swift-release tags the pin commit.
+  # out too. swift-release exports its Swift package.
   pin:
     name: pin
     needs: [approve, apple, apple-publish, runtime-publish, payload-publish]
@@ -762,27 +765,14 @@ jobs:
   swift-release:
     name: release swift
     needs: [pin, viewer]
-    runs-on: ubuntu-26.04
-    timeout-minutes: 10
-    permissions:
-      contents: write
-    env:
-      GH_REPO: ${{ github.repository }}
-      GH_TOKEN: ${{ github.token }}
-      DRY_RUN: ${{ inputs.dry_run }}
-      PIN_SHA: ${{ needs.pin.outputs.pin_sha }}
-      VERSION: ${{ inputs.swift_version }}
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ needs.pin.outputs.pin_sha }}
-          fetch-depth: 1
-
-      # No assets: SwiftPM resolves the package from the tag.
-      - name: Release the Swift package
-        run: |
-          bash scripts/release/github-release.sh publish "$VERSION" "$PIN_SHA" \
-            "Swift package $VERSION" "docs/releases/$VERSION.md"
+    if: inputs.swift_version != '' && !inputs.dry_run
+    uses: ./.github/workflows/release-swift.yml
+    with:
+      stage: publish
+      source_sha: ${{ needs.pin.outputs.pin_sha }}
+      version: ${{ inputs.swift_version }}
+    secrets:
+      deploy_key: ${{ secrets.SWIFT_RELEASE_DEPLOY_KEY }}
 
   # Tags github.sha, the commit the tarball was built from and names in its
   # buildInfo. The tarball carries its payload, so it doesn't wait for
