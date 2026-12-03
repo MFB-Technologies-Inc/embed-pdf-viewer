@@ -140,8 +140,9 @@ return try {
 
 ## Cancellation
 
-For operations with a `CancelToken` in the engine, cancelling the calling coroutine cancels
-that token. The facade waits for the engine's answer and usually throws the caller's
+While an engine operation with a `CancelToken` is pending, cancelling the calling coroutine
+cancels that token on the cancelling thread before the caller's dispatcher runs it again.
+The facade waits for the engine's answer and usually throws the caller's
 `CancellationException` even if the work already produced a value. Use the started `viewer`
 and open `document` in a suspend function to give a search two seconds and check the progress
 that survives the timeout.

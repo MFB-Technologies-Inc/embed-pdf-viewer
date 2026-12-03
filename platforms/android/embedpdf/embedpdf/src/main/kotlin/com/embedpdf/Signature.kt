@@ -772,10 +772,9 @@ public class SignatureCapability internal constructor(
      *
      * Throws before anything is written for no field to sign, a field you
      * may not sign, another `finish` running, a pending two-step signing, or
-     * no key. Cancelling the caller throws its `CancellationException`. The
-     * cancel reaches the call when the caller's coroutine next runs on its
-     * dispatcher; from then on nothing is sealed, even when the signer
-     * answers after it.
+     * no key. Cancelling the caller throws its `CancellationException`. While
+     * the call waits for the signer, the cancel reaches the kernel on the
+     * cancelling thread. A signer that answers after the cancel seals nothing.
      *
      * "What is still typed" is the form plugin's drafts. The native form
      * layer (`FormLayerModel` in the models module) keeps its own: finish
