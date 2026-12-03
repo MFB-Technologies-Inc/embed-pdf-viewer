@@ -171,6 +171,30 @@ export function errorSpec(error: unknown, encode: (value: unknown) => unknown): 
   return { $error: out };
 }
 
+const abortSignalAborted =
+  typeof AbortSignal === 'undefined'
+    ? undefined
+    : Object.getOwnPropertyDescriptor(AbortSignal.prototype, 'aborted')?.get;
+
+/** The native getter checks the signal's internal state across browser realms. */
+export function isAbortSignal(value: unknown): value is AbortSignal {
+  if (
+    !abortSignalAborted ||
+    !value ||
+    typeof value !== 'object' ||
+    Array.isArray(value) ||
+    isPlain(value)
+  ) {
+    return false;
+  }
+  try {
+    abortSignalAborted.call(value);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** How [`canonical`] encodes what JSON cannot carry. */
 export interface EncodeHooks {
   /** Register a live value; answers its host id. */
@@ -199,7 +223,7 @@ export function canonical(
   seen = new Set<object>(),
 ): unknown {
   const h = typeof hooks === 'function' ? { hold: hooks } : hooks;
-  if (h.signal && typeof AbortSignal !== 'undefined' && value instanceof AbortSignal) {
+  if (h.signal && isAbortSignal(value)) {
     h.signal(value);
     return { $undefined: true };
   }
@@ -252,7 +276,7 @@ export function canonical(
     const out: Record<string, unknown> = {};
     for (const [key, member] of members) {
       if (member === undefined || (dropsFns && typeof member === 'function')) continue;
-      if (h.signal && typeof AbortSignal !== 'undefined' && member instanceof AbortSignal) {
+      if (h.signal && isAbortSignal(member)) {
         h.signal(member);
         continue;
       }

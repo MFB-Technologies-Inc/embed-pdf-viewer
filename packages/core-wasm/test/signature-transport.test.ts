@@ -648,6 +648,138 @@ describe('the Rust signature plugin over the transport', () => {
     expect(loadKey).not.toHaveBeenCalled();
   });
 
+  test('sign cancels with a native signal whose prototype differs from the bridge realm', async () => {
+    const signature = await signatureKernel();
+    const controller = new AbortController();
+    const { signal } = controller;
+    // Keep the native signal slots and methods while giving the signal a
+    // distinct prototype, as a same-origin iframe does.
+    Object.setPrototypeOf(
+      signal,
+      Object.create(
+        Object.getPrototypeOf(AbortSignal.prototype),
+        Object.getOwnPropertyDescriptors(AbortSignal.prototype),
+      ),
+    );
+    expect(signal).not.toBeInstanceOf(AbortSignal);
+    const key = Promise.withResolvers<Awaited<ReturnType<typeof signingKey>>>();
+    const asked = Promise.withResolvers<void>();
+    const call = signature
+      .sign(
+        {
+          field: FIELD,
+          signingKey: () => {
+            asked.resolve();
+            return key.promise;
+          },
+        },
+        { signal },
+      )
+      .catch((error: unknown) => error);
+    await asked.promise;
+    controller.abort('foreign signal');
+    try {
+      const pending = new Promise((resolve) => setTimeout(() => resolve('still pending'), 0));
+      await expect(Promise.race([call, pending])).resolves.toMatchObject({
+        code: 'operation-cancelled',
+        cause: { reason: 'foreign signal' },
+      });
+    } finally {
+      key.reject(new Error('late key error'));
+      await call;
+    }
+  });
+
+  class ThrowingJsonReason extends Array<unknown> {
+    toJSON(): never {
+      throw new Error('abort reason refused JSON');
+    }
+  }
+
+  class BigIntJsonReason extends Array<unknown> {
+    toJSON(): bigint {
+      return 1n;
+    }
+  }
+
+  const nestedAbortReason = (depth: number) =>
+    Array.from({ length: depth }).reduce<unknown>((reason) => [reason], 'reason');
+
+  const unencodableAbortReasons = [
+    [
+      'cyclic object',
+      () => {
+        const cyclic: { self?: unknown } = {};
+        cyclic.self = cyclic;
+        return cyclic;
+      },
+    ],
+    ['Blob', () => new Blob(['reason'])],
+    ['array with throwing toJSON', () => new ThrowingJsonReason()],
+    ['array with BigInt toJSON', () => new BigIntJsonReason()],
+    ['lone surrogate', () => String.fromCharCode(0xd800)],
+    ['lone surrogate in an object key', () => ({ [String.fromCharCode(0xd800)]: 'reason' })],
+    ['lone surrogate in a nested value', () => ({ detail: [String.fromCharCode(0xdc00)] })],
+    ['excessive nesting', () => nestedAbortReason(129)],
+    ['nesting close to the wire limit', () => nestedAbortReason(125)],
+  ] as const;
+
+  test.each(unencodableAbortReasons)(
+    'an unencodable %s reason still aborts signing',
+    async (_, makeReason) => {
+      const signature = await signatureKernel();
+      const reason = makeReason();
+      const key = Promise.withResolvers<Awaited<ReturnType<typeof signingKey>>>();
+      const asked = Promise.withResolvers<void>();
+      const loadKey = () => {
+        asked.resolve();
+        return key.promise;
+      };
+      const task = signature.sign({ field: FIELD, signingKey: loadKey }) as Promise<unknown> & {
+        abort(reason?: unknown): void;
+      };
+      const result = task.catch((error: unknown) => error);
+      await asked.promise;
+      try {
+        task.abort(reason);
+        const pending = new Promise((resolve) => setTimeout(() => resolve('still pending'), 0));
+        await expect(Promise.race([result, pending])).resolves.toMatchObject({
+          code: 'operation-cancelled',
+          cause: { name: 'AbortError' },
+        });
+      } finally {
+        key.reject(new Error('late key error'));
+        await result;
+      }
+    },
+  );
+
+  test.each(unencodableAbortReasons)(
+    'an unencodable %s reason keeps signing pre-aborted',
+    async (_, makeReason) => {
+      const signature = await signatureKernel();
+      const reason = makeReason();
+      const unusedKey = vi.fn(signingKey);
+      await expect(
+        signature.sign(
+          { field: FIELD, signingKey: unusedKey },
+          {
+            signal: AbortSignal.abort(reason),
+          },
+        ),
+      ).rejects.toMatchObject({ code: 'operation-cancelled', cause: { name: 'AbortError' } });
+      expect(unusedKey).not.toHaveBeenCalled();
+    },
+  );
+
+  test('sign preserves paired surrogates in an abort reason', async () => {
+    const signature = await signatureKernel();
+    const reason = { '☀️🔑': ['cancelled 🔓'] };
+    await expect(
+      signature.sign({ field: FIELD }, { signal: AbortSignal.abort(reason) }),
+    ).rejects.toMatchObject({ code: 'operation-cancelled', cause: { reason } });
+  });
+
   test('pre-aborted sign never reads a Blob appearance', async () => {
     const signature = await signatureKernel();
     const appearance = new Blob([artwork.slice()]);

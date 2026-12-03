@@ -25,6 +25,18 @@ const FIXTURE = 'two_page_sigfield.pdf';
 
 const bytesJson = (bytes: Uint8Array) => ({ $bytes: Buffer.from(bytes).toString('base64') });
 
+test('a signal-shaped object without native signal state is ordinary argument data', () => {
+  const signal = vi.fn();
+  const hold = vi.fn(() => 1);
+  const impostor = Object.create(AbortSignal.prototype, {
+    aborted: { value: true, enumerable: true },
+  });
+  expect(canonical({ option: impostor }, { signal, hold })).toEqual({
+    option: { aborted: true, $host: 1 },
+  });
+  expect(signal).not.toHaveBeenCalled();
+});
+
 describe('the engine bridge over the local engine', () => {
   let engine: Engine;
   let bridge: EngineBridge;

@@ -67,6 +67,7 @@ import {
   decode,
   decodeText,
   errorSpec,
+  isAbortSignal,
   isPlainJson,
   needsDecode,
   primitiveArgsJson,
@@ -283,6 +284,21 @@ function mapI18nLoaders(settings: unknown, map: (loader: unknown) => unknown): u
   };
 }
 
+const UNPAIRED_SURROGATE = /[\uD800-\uDFFF]/u;
+
+/** Leave room for the enclosing call below serde_json's 128-container limit. */
+function isAbortReasonJson(value: unknown, depth = 120): boolean {
+  if (typeof value === 'string') return !UNPAIRED_SURROGATE.test(value);
+  if (typeof value === 'number') return Number.isFinite(value);
+  if (value === null || typeof value !== 'object') return true;
+  return (
+    depth > 0 &&
+    Object.entries(value).every(
+      ([key, inner]) => !UNPAIRED_SURROGATE.test(key) && isAbortReasonJson(inner, depth - 1),
+    )
+  );
+}
+
 export class Wire {
   private attached!: RustKernel;
   /** Set by `dispose`, once the kernel is freed. */
@@ -454,7 +470,12 @@ export class Wire {
 
   /** `value` as canonical JSON (an object, not text). `member` names the
    *  call it is encoded for in the error a `Blob` throws. */
-  encode(value: unknown, signals?: AbortSignal[], member?: string): unknown {
+  encode(
+    value: unknown,
+    signals?: AbortSignal[],
+    member?: string,
+    blob = () => unprepared(member),
+  ): unknown {
     const opens = member !== undefined && OPENS.test(member);
     return canonical(value, {
       hold: this.bridge.hold,
@@ -465,9 +486,26 @@ export class Wire {
         return { $fn: `js:${id}` };
       },
       signal: signals ? (s) => signals.push(s) : undefined,
-      blob: () => unprepared(member),
+      blob,
       bytes: opens ? this.holdBytes : undefined,
     });
+  }
+
+  /** Abort must reach the native promise even when the reason cannot cross. */
+  private prepareAbortReason(reason: unknown): { json: string; value: unknown } | undefined {
+    if (reason === undefined) return undefined;
+    try {
+      const json = JSON.stringify(
+        this.encode(reason, undefined, undefined, () => {
+          throw new TypeError('a Blob cannot cross as an abort reason');
+        }),
+      );
+      if (json === undefined) return undefined;
+      const value: unknown = JSON.parse(json);
+      return isAbortReasonJson(value) ? { json: JSON.stringify(value), value } : undefined;
+    } catch {
+      return undefined;
+    }
   }
 
   /** A document's bytes, held here instead of inlined: the kernel only
@@ -764,10 +802,7 @@ export class Wire {
     // A no-op once the kernel is freed: an `AbortSignal` can fire long after.
     out.abort = (reason?: unknown) => {
       if (this.dead) return;
-      this.attached.abort_promise(
-        id,
-        reason === undefined ? null : JSON.stringify(this.encode(reason)),
-      );
+      this.attached.abort_promise(id, this.prepareAbortReason(reason)?.json ?? null);
     };
     return out;
   }
@@ -945,7 +980,7 @@ export class Wire {
             stopRead = () => resolve();
           })
         : undefined;
-    const signal = stopped ? (args[1] as { signal?: AbortSignal } | undefined)?.signal : undefined;
+    const signal = stopped ? this.signingSignal(args) : undefined;
     const abort = (reason?: unknown) => {
       if (inner) inner.abort(reason);
       else {
@@ -990,21 +1025,27 @@ export class Wire {
     return out;
   }
 
+  private signingSignal(args: unknown[]): AbortSignal | undefined {
+    const signal = (args[1] as { signal?: unknown } | undefined)?.signal;
+    return isAbortSignal(signal) ? signal : undefined;
+  }
+
   private preAbortedSignArgs(args: unknown[]): unknown[] | undefined {
-    const signal = (args[1] as { signal?: AbortSignal } | undefined)?.signal;
+    const signal = this.signingSignal(args);
     return signal?.aborted ? this.abortedSignArgs(args, signal.reason) : undefined;
   }
 
   /** A cancelled sign still checks permission for the field and certification. */
   private abortedSignArgs(args: unknown[], reason: unknown): unknown[] {
     const input = args[0] as { field?: unknown; certify?: unknown } | undefined;
+    const preparedReason = this.prepareAbortReason(reason);
     return [
       { field: input?.field, certify: input?.certify },
       {
         signal: {
           $signal: {
             aborted: true,
-            reason: reason === undefined ? undefined : this.encode(reason),
+            reason: preparedReason?.value,
           },
         },
       },
