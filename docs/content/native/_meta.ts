@@ -1,6 +1,6 @@
 export default {
-  index: "Native SDKs",
-  "android": "Android",
-  "apple": "Apple",
-  "dotnet": ".NET",
+  index: 'Native SDKs',
+  android: 'Android',
+  apple: 'Apple',
+  dotnet: '.NET',
 };

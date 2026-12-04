@@ -1,5 +1,5 @@
 export default {
-  "embedpdf": "EmbedPDF",
-  "embedpdfui": "EmbedPDFUI",
-  "embedpdfmodels": "EmbedPDFModels",
+  embedpdf: 'EmbedPDF',
+  embedpdfui: 'EmbedPDFUI',
+  embedpdfmodels: 'EmbedPDFModels',
 };

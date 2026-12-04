@@ -34,6 +34,13 @@ function fromToc(entries) {
   return entries.flatMap((entry) => (entry.items ? fromToc(entry.items) : [entry.href]));
 }
 
+function tsString(value) {
+  const doubleQuoted = JSON.stringify(value);
+  const singleQuoted =
+    "'" + doubleQuoted.slice(1, -1).replaceAll('\\"', '"').replaceAll("'", "\\'") + "'";
+  return singleQuoted.length <= doubleQuoted.length ? singleQuoted : doubleQuoted;
+}
+
 export function nativeNavigation(guides, dotnetToc) {
   const weight = new Map();
   const files = new Map();
@@ -73,10 +80,11 @@ export function nativeNavigation(guides, dotnetToc) {
     const ordered = [...entries].sort(
       ([a], [b]) => rank(a) - rank(b) || (a < b ? -1 : a > b ? 1 : 0),
     );
-    const lines = ordered.map(
-      ([key, title]) => '  ' + JSON.stringify(key) + ': ' + JSON.stringify(title) + ',',
-    );
-    if (!folder) lines.unshift('  index: "Native SDKs",');
+    const lines = ordered.map(([key, title]) => {
+      const property = /^[A-Za-z_$][A-Za-z0-9_$]*$/.test(key) ? key : tsString(key);
+      return '  ' + property + ': ' + tsString(title) + ',';
+    });
+    if (!folder) lines.unshift("  index: 'Native SDKs',");
     files.set(
       path.posix.join(folder, '_meta.ts'),
       ['export default {', ...lines, '};', ''].join('\n'),
