@@ -31,3 +31,10 @@ tooling/engine-conformance/vectors/
 packages/engine/core/src/dto/generated/
 # Generated: each cursive character's joining type, from the fork's HarfBuzz (packages/core/text/scripts/generate-joining-types.mjs).
 packages/core/text/src/joining.generated.ts
+
+# Native migration output and generated package README excerpts.
+docs/content/native/**
+website/src/content/docs/native/**
+platforms/apple/README.md
+platforms/android/README.md
+platforms/dotnet/README.md

@@ -16,10 +16,12 @@
     <PackageId>EmbedPDF</PackageId>
     <Version>0.0.0-local</Version>
     <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
     <Description>PDF viewer for .NET over the EmbedPDF Rust engine: open, render, search, annotate, fill forms, redact, measure, stamp and sign, with every viewer plugin as a typed capability. The native library comes from EmbedPDF.Runtime.</Description>
     <IsAotCompatible>true</IsAotCompatible>
   </PropertyGroup>
   <ItemGroup>
+    <None Include="../README.md" Pack="true" PackagePath="/" />
     <InternalsVisibleTo Include="EmbedPDF.Viewer.Tests" />
     <!-- The models read a capability's viewer (the internal Viewer
          properties), as Swift's models use the package-level viewer. -->

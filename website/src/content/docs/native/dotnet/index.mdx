@@ -1,0 +1,27 @@
+---
+title: "EmbedPDF for .NET"
+---
+
+{/* Generated from docs/content — edit there, then `pnpm docs:sync`. */}
+
+# EmbedPDF for .NET
+
+EmbedPDF opens, renders, searches, annotates and signs PDF documents from .NET 10, on a native
+engine that ships inside the packages. You reference `EmbedPDF` for the viewer and add
+`EmbedPDF.Models` when your UI binds to observable state, `EmbedPDF.Extensions.DependencyInjection`
+when you register the viewer with a service collection, and `EmbedPDF.Scripting.Jint` when your
+documents run JavaScript. `EmbedPDF.Engine` is a separate, narrower reader: open, page metadata,
+text, geometry, rendering and literal search, with no viewer state. The
+[API reference](/docs/native/dotnet/reference/embedpdf-viewer#api-096bb00cfeefd6b54e4a4745) covers every public type in those five packages.
+
+Start with [Getting started](/docs/native/dotnet/articles/getting-started), which opens, searches and renders a
+PDF in a page of code. [Installing](/docs/native/dotnet/articles/installing) covers the package feed and its
+token, and [Concepts](/docs/native/dotnet/articles/concepts) the rules every plugin shares. Each other article
+takes one area: [opening and saving](/docs/native/dotnet/articles/opening-and-saving),
+[plugins](/docs/native/dotnet/articles/plugins), [text](/docs/native/dotnet/articles/text),
+[annotations](/docs/native/dotnet/articles/annotations), [forms and signatures](/docs/native/dotnet/articles/forms-and-signatures),
+[document structure](/docs/native/dotnet/articles/document-structure),
+[binding the models to your UI](/docs/native/dotnet/articles/binding-models),
+[dependency injection](/docs/native/dotnet/articles/dependency-injection) and
+[the engine reader](/docs/native/dotnet/articles/engine-reader). [Known gaps](/docs/native/dotnet/articles/known-gaps) lists what
+isn't there yet.

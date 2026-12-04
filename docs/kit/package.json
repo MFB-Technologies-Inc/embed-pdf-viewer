@@ -38,6 +38,8 @@
     "@hugeicons/core-free-icons": "^4.2.0",
     "@hugeicons/react": "^1.1.7",
     "github-slugger": "^2.0.0",
+    "hast-util-to-html": "9.0.5",
+    "mdast-util-to-hast": "13.2.1",
     "npm-to-yarn": "^3.0.1",
     "remark-frontmatter": "^5.0.0",
     "remark-gfm": "^4.0.1",

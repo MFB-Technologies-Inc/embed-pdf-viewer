@@ -1,0 +1,100 @@
+---
+title: "Text"
+---
+
+# Text
+
+Two plugins work with a document's text. `Search` finds it and keeps a find bar's state, and
+`Selection` selects it and reads it back. Install `Interaction` beside `Selection`.
+
+The examples take `viewer`, a started [PdfViewer](/docs/native/dotnet/reference/embedpdf-viewer#api-544758d91311132bdea30465), and `document`, an open
+[DocumentInfo](/docs/native/dotnet/reference/embedpdf-viewer#api-29ef643090f687f696142882).
+
+## Search
+
+[SearchAsync](/docs/native/dotnet/reference/embedpdf-viewer#api-5b2d5fc69f79da585d1cd253) runs a search and keeps its hits, so you can step
+through them the way a find bar does:
+
+```csharp
+using var search = await viewer.GetSearchAsync(document);
+
+var result = await search.SearchAsync(new SearchQuery("revenue") { MatchCase = false, WholeWord = true });
+Console.WriteLine($"{result.HitCount} hits");
+
+// Hits carry their page and their bounds in page space.
+foreach (var hit in await search.GetHitsAsync())
+{
+    Console.WriteLine($"page {hit.PageIndex + 1} at {hit.Bounds}");
+}
+
+// Step through hits the way a find bar does. Both wrap, and return null with no hits.
+var next = await search.NextHitAsync();
+var previous = await search.PreviousHitAsync();
+```
+
+Each [SearchHit](/docs/native/dotnet/reference/embedpdf-viewer#api-f38b5c07b22246bc084dcf75) has its page and its bounds in page space, ready to draw over a
+render. The search is the document's one current search: a new `SearchAsync` replaces the last
+one's hits, and [GetActiveHitAsync](/docs/native/dotnet/reference/embedpdf-viewer#api-5fb1c17ce7a6330df338338a) is the hit the find bar is on.
+
+When you want every match without touching that state, for an index or an export, use
+[FindAllAsync](/docs/native/dotnet/reference/embedpdf-viewer#api-0d7e29b8bc5ca1c8394a831d). Here `search` is the capability from above:
+
+```csharp
+// Every hit in page order, touching no search state. Each hit carries the text around it
+// when the document permits copying text, and none when it doesn't.
+var hits = await search.FindAllAsync(new SearchQuery("net income"));
+foreach (var hit in hits)
+{
+    if (hit.Snippet is { } snippet)
+    {
+        Console.WriteLine($"page {hit.PageIndex + 1}: {snippet.Before}[{snippet.Matched}]{snippet.After}");
+    }
+}
+```
+
+> \[!NOTE]
+> A hit's `Snippet`, the text around the match, needs the `doc.text.copy` permission. By default a
+> document that forbids copying gives you hits without snippets. Pass `ContentInclusion.Always`
+> and the same document throws `permission-denied` instead.
+
+## Select text
+
+Here `page` is the [PageRef](/docs/native/dotnet/reference/embedpdf-viewer#api-5e795f1fc1cfc7500cb7ac5c) of the page your user pointed at, and the point is in
+page space:
+
+```csharp
+// Selection needs the Interaction plugin installed beside it.
+using var selection = await viewer.GetSelectionAsync(document);
+
+// Select the word under a point in page space, then read what is selected.
+if (await selection.SelectWordAtAsync(page, new PdfPoint(120, 240)))
+{
+    Console.WriteLine(await selection.ReadTextAsync());
+}
+
+// Rectangles to highlight on that page, in page space.
+var rects = await selection.GetRectsAsync(page);
+
+await selection.SelectAllAsync();
+await selection.ClearAsync();
+```
+
+`GetRectsAsync` gives you the selection's rectangles on one page, in page space, to highlight.
+Read the selected text with `ReadTextAsync`.
+
+A search hit selects as a text range. Here `search` and `selection` are the two capabilities for
+the same document:
+
+```csharp
+// A search hit selects as a text range.
+if (await search.GetActiveHitAsync() is { } hit)
+{
+    await selection.SelectAsync(hit);
+    Console.WriteLine(await selection.ReadTextAsync());
+}
+```
+
+> \[!TIP]
+> For a find bar bound to your UI, [SearchModel](/docs/native/dotnet/reference/embedpdf-models#api-aaceae1eb2f697230d52735e) wraps the search capability
+> with the text, the summary ("3 of 12") and the commands a view binds to. See
+> [Binding the models to your UI](/docs/native/dotnet/articles/binding-models).

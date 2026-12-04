@@ -1,12 +1,14 @@
 import { DOCS_INTEGRATIONS, isDocsIntegration } from '@/lib/docs-integrations';
-import { llmsResponse } from '@/lib/llms';
+import { isNativePlatform, llmsResponse, NATIVE_PLATFORMS, nativeLlmsResponse } from '@/lib/llms';
 
 export const dynamic = 'force-static';
 export const dynamicParams = false;
 
 /** One file per integration, `/llms/react.txt`: every page that integration has (`@/lib/llms`). */
 export function generateStaticParams() {
-  return DOCS_INTEGRATIONS.map((integration) => ({ file: `${integration}.txt` }));
+  return [...DOCS_INTEGRATIONS, ...Object.keys(NATIVE_PLATFORMS)].map((integration) => ({
+    file: `${integration}.txt`,
+  }));
 }
 
 type RouteProps = {
@@ -16,6 +18,7 @@ type RouteProps = {
 export async function GET(_request: Request, props: RouteProps) {
   const { file } = await props.params;
   const integration = file.endsWith('.txt') ? file.slice(0, -4) : undefined;
+  if (integration && isNativePlatform(integration)) return nativeLlmsResponse(integration);
   if (!isDocsIntegration(integration)) return new Response('Not found.', { status: 404 });
   return llmsResponse(integration);
 }

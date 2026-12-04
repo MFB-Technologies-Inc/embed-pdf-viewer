@@ -1,0 +1,172 @@
+---
+title: "Build a Compose reader"
+---
+
+# Build a Compose reader
+
+Use [`PdfReader`](/docs/native/android/reference/embedpdf-compose#api-d4dbf2665316bf3a64602d2a) over a [`PdfReaderModel`](/docs/native/android/reference/embedpdf-models#api-2ae228e635b5244e073ca13d) for the whole reader, or compose its public pieces.
+Keep the model in a `ViewModel` so your screen keeps its document after rotation.
+[Compose quick start](/docs/native/android/getting-started#show-a-pdf-in-compose).
+
+## Use the ready-made reader
+
+A ready document shows pages, a search bar, a toggle for each enabled panel (thumbnails,
+bookmarks, and attachments), a tool picker, and history controls. At 600 dp of width or more,
+panels sit beside the pages. Below it, panels open in a bottom sheet and search gets its own
+row. A locked document shows a password prompt. A failed open shows a localized message and
+passes its exception to `onError`.
+
+In a composable, pass your `model` to the reader. Choose the tools you show, handle
+`onLinkActivation` for external links, and use `pageOverlay` to draw in the page's frame.
+
+```kotlin
+val context = LocalContext.current
+PdfReader(
+    model,
+    Modifier.fillMaxSize(),
+    tools = listOf(ToolId.POINTER, ToolId.HIGHLIGHT, ToolId.NOTE, ToolId.INK),
+    // The reader never opens a web link itself.
+    onLinkActivation = { activation ->
+        if (activation is LinkActivationUri) {
+            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(activation.uri)))
+        }
+    },
+    onError = { error -> Log.w("Reader", error.detail) },
+    // Laid over each visible page, in the page's frame.
+    pageOverlay = { visiblePage, _ ->
+        Box(Modifier.fillMaxSize().padding(8.dp), contentAlignment = Alignment.TopEnd) {
+            BasicText("Page ${visiblePage.pageIndex + 1u}")
+        }
+    },
+)
+```
+
+> Note: The reader saves open form controls, confirmations, and an attachment copy that's
+> waiting for the save picker across configuration changes. The typed password stays out of
+> saved state.
+
+## Compose the pieces
+
+You can arrange `StageReader`, `TiledPageImage`, `PageImageView`, `ThumbnailStrip`,
+`SearchBar`, `OutlinePanel`, `AttachmentPanel`, `HistoryControls`, and `ToolPicker`
+in your own screen. Each runs its model while composed. `TextSelectionOverlay` and
+`SearchHighlightOverlay` draw over a page from a model you run separately.
+
+A mouse wheel over `StageReader` scrolls the pages in any tool mode. Page overlays
+can consume a wheel event before the reader handles it.
+
+Inside a composable, read the current session from your `model`. This layout uses
+`SearchBar` to run search, `StageReader` to draw and highlight hits, and `ThumbnailStrip`
+to navigate pages.
+
+```kotlin
+val phase by model.phase.collectAsState()
+val session = (phase as? PdfReaderModel.Phase.Ready)?.session ?: return
+val scope = rememberCoroutineScope()
+val search = session.search
+val pageIndex by session.reader.pageIndex.collectAsState()
+// ThumbnailModel needs the render capability, which takes a suspend call to get.
+val thumbnails by produceState<ThumbnailModel?>(null, session) {
+    value = try {
+        ThumbnailModel(session.viewer.render(session.document), session.pages)
+    } catch (e: PdfException) {
+        Log.w("Reader", e.detail) // the document closed, say
+        null
+    }
+}
+
+Column(Modifier.fillMaxSize()) {
+    // Each piece runs its model while it's composed.
+    if (search != null) SearchBar(search)
+    StageReader(session.reader, Modifier.weight(1f)) { visiblePage ->
+        val info = session.pageInfo(visiblePage) ?: return@StageReader
+        // The overlays draw a model something else runs: here, the search bar.
+        if (search != null) SearchHighlightOverlay(search, visiblePage, info, Modifier.fillMaxSize())
+    }
+    thumbnails?.let { strip ->
+        ThumbnailStrip(
+            strip,
+            session.pages,
+            current = session.pages.getOrNull(pageIndex)?.page,
+            onSelect = { page ->
+                scope.launch {
+                    try {
+                        session.viewer.pageNavigator(session.document).goToPage(page.page)
+                    } catch (e: PdfException) {
+                        Log.w("Reader", e.detail) // the document closed, say
+                    }
+                }
+            },
+        )
+    }
+}
+```
+
+The engine leaves search highlights to the UI. `SearchHighlightOverlay` draws each line of
+each hit on the page, using `highlight.color`, `highlight.activeColor`, and the
+`highlight.blendMode` from `SearchModel.highlight`. The overlay maps page coordinates to the
+frame, so it follows zoom and rotation. `PdfReader` places it below the text selection.
+The overlay takes no touches and adds no semantics.
+
+> Note: Colors accept CSS hex, `rgb()`, `rgba()`, or a basic color name. An unrecognized
+> value uses the plugin's default for that slot. Below API 29, blend modes outside Porter-Duff
+> fall back to multiply. The model reads highlight settings on each state revision, which adds
+> an engine call during scrolling.
+
+## Enable form input
+
+Choose `PdfReaderModel.Feature.FORMS` when you create the `reader` model. The defaults leave
+it off. It adds the form plugin, the signature plugin, and the pointer hub. You can enable every
+feature with `PdfReaderModel.Feature.entries.toSet()`.
+
+```kotlin
+// Each feature installs the plugins it needs. FORMS also installs signatures.
+val reader = PdfReaderModel(
+    features = setOf(
+        PdfReaderModel.Feature.SEARCH,
+        PdfReaderModel.Feature.SELECTION,
+        PdfReaderModel.Feature.TOOLS,
+        PdfReaderModel.Feature.LINKS,
+        PdfReaderModel.Feature.FORMS,
+    ),
+    configure = { it.history() },
+)
+```
+
+With forms enabled, `session.form` is a `FormLayerModel`. It is `null` without the feature.
+A config that omits the signature plugin can still open a form. In that case, tapping a signature
+or image widget has no effect.
+
+`PdfReader` places `FormLayer` above text selection and below your `pageOverlay`. It runs
+the form model's `start()` while the document shows, and cancels observation when the
+session ends at a new open or close. The rendered page paints the fields. The form layer
+adds a tint, edge, placeholder, and controls. A tap toggles a checkbox or radio, runs a
+button's action, opens a text editor, a dropdown menu, or a list box dialog, or makes a
+signature or image widget the target of the next mark or picture. TalkBack reads the field
+label and the value of text and choice controls.
+
+A single-line field's keyboard Next action commits and moves to the next field. Done or
+lost focus also commits. Text commits when you tap outside the widgets, hide the keyboard,
+turn off input, or pick a tool. While a tool other than the default is active, it receives
+all touches instead of the form layer.
+
+> Note: Back can hide the keyboard while the field still has focus, and multiline editors
+> can have no Done key. Hiding the keyboard commits the draft in both cases.
+
+> Note: A widget gets a target of at least 48 dp per axis where space allows. The layer never
+> extends it more than halfway to its neighbour, and disables Compose's touch-target
+> expansion within the layer. A 12 dp checkbox can pick up a tap about 18 dp outside the
+> rendered box. The compose module checks the spacing in
+> `FormLayerTest.neighboursShareTheGapBetweenThem` and the rendered change after a tap in
+> `DeviceFormLayerTest`.
+
+Read `session.form?.error` for the last failed write and `session.form?.lastRejection` for
+the last rejected value. The layer leaves error display to your app. Listen for
+`SignatureEventTargetChanged` from `session.viewer.signatures(session.document)` to see
+the active signature or image target.
+
+> Note: A form write reloads widgets on every loaded page. A stage revision, including a
+> scroll, reads the layer's mode and settings.
+
+See [Save or sign with open editors](/docs/native/android/forms-and-signatures#save-or-sign-with-open-editors)
+before exporting a document with form input.

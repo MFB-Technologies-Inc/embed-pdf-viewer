@@ -1,0 +1,118 @@
+---
+title: "Forms and signatures"
+---
+
+# Forms and signatures
+
+The `Form` plugin reads and fills a document's form fields, and `Signature` signs and validates
+its signature fields. `Form` needs `Interaction`, and `Signature` needs both:
+
+```csharp
+// Form needs Interaction; Signature needs Interaction and Form.
+await using var viewer = await PdfViewer.CreateAsync(new PdfViewerOptionsBuilder()
+    .Interaction()
+    .Form(new FormConfig())
+    .Signature(new SignatureConfig())
+    .Build());
+```
+
+The rest of the examples take `viewer`, a viewer started with those options, and `document`, an
+open [DocumentInfo](/docs/native/dotnet/reference/embedpdf-viewer#api-29ef643090f687f696142882).
+
+## Fill a form
+
+```csharp
+using var form = await viewer.GetFormAsync(document);
+
+foreach (var field in await form.GetFieldsAsync())
+{
+    Console.WriteLine($"{field.Name} ({field.Family}){(field.Required ? ", required" : "")}");
+}
+
+// Address a field by its fully qualified name, or by its object number.
+var name = new FormFieldRef.Fqn("applicant.name");
+var result = await form.SetValueAsync(name, new FormValueInput.Value("Sample Applicant"));
+Console.WriteLine(result.Status);
+
+await form.SetValueAsync(new FormFieldRef.Fqn("agree"), new FormValueInput.Checked(true));
+await form.SetValueAsync(new FormFieldRef.Fqn("country"), new FormValueInput.SelectedValues(["NZ"]));
+```
+
+A [FormFieldRef](/docs/native/dotnet/reference/embedpdf-viewer#api-b58ca0acc2c84a52867868db) names a field by its fully qualified name, the dotted path a form
+designer gave it, or by its object number. The value you set matches the field's family: text for
+a text field, `Checked` for a check box, `SelectedValues` for a list or combo box. To set several
+fields as one change, use `SetValuesAsync`.
+
+The field names here, `applicant.name`, `agree` and `country`, are examples. List the fields of
+your own document with `GetFieldsAsync` to find its names.
+
+## Export and import values
+
+Here `form` is the [FormCapability](/docs/native/dotnet/reference/embedpdf-viewer#api-05c88d8fb8ab700efbc5894d) from above:
+
+```csharp
+// Every exportable value as JSON, and the same JSON set back.
+string values = await form.ExportValuesAsync();
+await form.ImportValuesAsync(values);
+
+await form.ResetAsync();
+```
+
+`ExportValuesAsync` writes every exportable value as JSON, and `ImportValuesAsync` takes the same
+JSON back, so you can keep a user's answers apart from the PDF and fill a fresh copy later.
+`ResetAsync` returns every field to its default, or only the fields you name.
+
+## Sign
+
+Here `pfxPath` is a PKCS #12 file holding a certificate and its private key, and `pfxPassword`
+its password:
+
+```csharp
+using var signatures = await viewer.GetSignaturesAsync(document);
+
+// The signer holds the private key. Pass it to the call, or set one for every document
+// with viewer.SetSigner.
+using var signer = X509CertificateSigner.FromPkcs12File(pfxPath, pfxPassword);
+var completion = await signatures.SignAsync(new SignatureSignInput(new FormFieldRef.Fqn("Signature1")), signer);
+Console.WriteLine($"{completion.Status}: {completion.Signature.FieldName}");
+
+// An incremental save preserves the previously signed bytes.
+byte[] signed = await viewer.SaveAsync(document, SaveMode.Incremental);
+```
+
+The signer holds the private key. Pass one to `SignAsync`, or set one
+for every document with [SetSigner](/docs/native/dotnet/reference/embedpdf-viewer#api-ad023747af5a81674f874abf). [X509CertificateSigner](/docs/native/dotnet/reference/embedpdf-viewer#api-baf65254aa654a0f5c6a453e)
+signs with a certificate you load. For a key in a hardware token or a remote service, implement
+[ISignatureSigner](/docs/native/dotnet/reference/embedpdf-viewer#api-4272d0d1d8efb94351238cb7): its `SignAsync` runs on the thread pool, so it may take its
+time.
+
+When the signer throws, `SignAsync` fails with the signer's own error and leaves nothing pending.
+
+> \[!IMPORTANT]
+> Save a signed document with `SaveMode.Incremental`. An incremental save appends after the signed
+> bytes. Each signature still needs to pass validation, including any limits on later changes.
+> A signed document refuses `SaveMode.Rewrite` with `permission-denied`.
+
+## Validate
+
+Here `signatures` is the [SignatureCapability](/docs/native/dotnet/reference/embedpdf-viewer#api-76e82c41fd167cdab0ebfddd) from above, and `trustedPem` the PEM
+text of the certificates you trust:
+
+```csharp
+// The anchors validation trusts. Without them every verdict tops out at ValidUntrusted.
+viewer.SetTrust(TrustAnchors.FromPem(trustedPem));
+
+foreach (var verdict in await signatures.ValidateAsync())
+{
+    Console.WriteLine($"{verdict.Signature.FieldName}: {verdict.Summary}, integrity {verdict.Integrity}, trust {verdict.Trust}");
+}
+```
+
+Each verdict reports the document's integrity since signing and the signer's trust separately,
+and sums them up in `Summary`.
+
+> \[!NOTE]
+> Without trust anchors, a good signature tops out at `SignatureSummary.ValidUntrusted`: the bytes
+> are intact, but the viewer can't tell who signed them. Set anchors with
+> [SetTrust](/docs/native/dotnet/reference/embedpdf-viewer#api-2535e5b8630cc03dec7ddb01), or implement [ISignatureTrust](/docs/native/dotnet/reference/embedpdf-viewer#api-384df90648151296c27bf3db) to answer
+> from your own store.

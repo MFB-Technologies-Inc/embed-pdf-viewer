@@ -19,7 +19,7 @@ plugins {
 apiValidation {
     // bindings is generated and versioned by engine hash; smoke is a test;
     // samples holds the documentation's compiled examples, never published.
-    ignoredProjects += listOf("bindings", "smoke", "samples")
+    ignoredProjects += listOf("bindings", "smoke", "samples", "docs-exporter")
 }
 
 // Publishing. The five library modules publish as `com.embedpdf` artifacts
@@ -85,6 +85,9 @@ subprojects {
     version = if (name == "bindings") "0.0.0-engine.${engineRelease.removePrefix("android-engine-")}" else packageVersion
     apply(plugin = "maven-publish")
     apply(plugin = "org.jetbrains.dokka")
+    if (providers.gradleProperty("embedpdf.exportDocsModel").isPresent) {
+        dependencies.add("dokkaPlugin", project(":docs-exporter"))
+    }
 
     extensions.configure<org.jetbrains.dokka.gradle.DokkaExtension>("dokka") {
         moduleName.set(published.artifactId)

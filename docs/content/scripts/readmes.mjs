@@ -40,7 +40,7 @@ import { renderDocsReadmeWith } from '../../kit/src/docs-markdown.ts';
 import { readFrontmatter } from '../../kit/src/search/corpus.ts';
 import { DOCUMENT_SITES } from '../documents.mjs';
 import { ENGINES } from '../engines.mjs';
-import { READMES } from '../readmes.mjs';
+import { NATIVE_READMES, READMES } from '../readmes.mjs';
 import { REFERENCE } from '../reference.mjs';
 import { VIEWER_PENDING } from '../viewer-pending.mjs';
 import {
@@ -68,10 +68,11 @@ const marker = (pages) =>
   `<!-- Generated from ${pages.join(' and ')} by docs/content/scripts/readmes.mjs. Edit there, then run \`pnpm readme:sync\`. -->`;
 
 /** The docs sections the corpus holds, with the integrations each one's pages are shown for. */
-const SECTIONS = { headless: FRAMEWORKS, viewer: VIEWER_INTEGRATIONS, engine: [] };
+const SECTIONS = { headless: FRAMEWORKS, viewer: VIEWER_INTEGRATIONS, engine: [], native: [] };
 
 /** Each site's folder, where the pages it writes itself are (`src/content/docs`). */
 const SITE_DIRS = { local: 'website', cloud: 'cloudpdf/website' };
+const NATIVE_PAGES_URL = 'https://mfb-technologies-inc.github.io/embed-pdf-viewer/universal';
 
 /** The site a package's README is written for, by the scope of its engine: `@embedpdf` is `local`. */
 const ENGINE_BY_SCOPE = Object.fromEntries(
@@ -289,14 +290,18 @@ function pageProblems(page) {
 }
 
 /** What the kit reads from a page for `name`'s README. A page it can't read throws, naming both. */
-function readPage(name, engine, { source, mdx, integration, canonicalPath }, options) {
+function readPage(name, engine, { id, source, mdx, integration, canonicalPath }, options) {
+  const site = siteOf(engine);
   try {
-    return renderDocsReadmeWith(siteOf(engine), {
-      sourceCode: mdx,
-      canonicalPath,
-      integration,
-      ...options,
-    });
+    return renderDocsReadmeWith(
+      id.section === 'native' ? { ...site, siteOrigin: NATIVE_PAGES_URL } : site,
+      {
+        sourceCode: mdx,
+        canonicalPath,
+        integration,
+        ...options,
+      },
+    );
   } catch (error) {
     throw new Error(`${source}, as ${name}'s README: ${error.message}`, { cause: error });
   }
@@ -550,6 +555,39 @@ export function readmeOf(name, entry, packages) {
   };
 }
 
+function nativeReadmes() {
+  return Object.entries(NATIVE_READMES).map(([platform, sections]) => {
+    const file = 'platforms/' + platform + '/README.md';
+    const page = pageFor(file, 'local', 'native/' + platform + '/package-readme', null);
+    if (page.problem) return { problems: [page.problem] };
+    const introduction = readPage(file, 'local', page, {}).cut;
+    const cuts = sections.map(
+      (section) => readPage(file, 'local', page, { section, withHeading: true }).cut,
+    );
+    const problems = cuts.flatMap((cut, index) =>
+      cut ? [] : [page.source + ' is missing ' + sections[index]],
+    );
+    return {
+      file,
+      problems,
+      text:
+        [
+          marker([page.source]),
+          '# ' + page.title,
+          introduction,
+          ...cuts,
+          '## Documentation\n\n[Full documentation](' +
+            NATIVE_PAGES_URL +
+            '/docs/native/' +
+            platform +
+            '/)',
+        ]
+          .filter(Boolean)
+          .join('\n\n') + '\n',
+    };
+  });
+}
+
 function main() {
   const args = parseArgs(process.argv);
   const packages = workspacePackages();
@@ -564,6 +602,8 @@ function main() {
     .filter(inScope)
     .sort()
     .flatMap((name) => readmeOf(name, READMES[name], packages) ?? []);
+
+  if (!args.engine || args.engine === 'local') readmes.push(...nativeReadmes());
 
   const problems = readmes.flatMap((readme) => readme.problems);
   if (problems.length) {

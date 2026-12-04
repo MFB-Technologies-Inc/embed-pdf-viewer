@@ -1,0 +1,5481 @@
+---
+title: "EmbedPDF.Engine"
+---
+
+{/* Generated from docs/content — edit there, then `pnpm docs:sync`. */}
+
+# EmbedPDF.Engine
+
+<a id="api-6376bd590081297eb5608841" />
+
+## EmbedPDF.Engine
+
+<a id="api-ae366eb7f63318f26c8c0127" />
+
+## CharMapAnchor
+
+```csharp
+[JsonConverter(typeof(CharMapAnchorConverter))]
+public sealed record CharMapAnchor : IEquatable<CharMapAnchor>
+```
+
+```vb
+<JsonConverter(GetType(CharMapAnchorConverter))>
+Public NotInheritable Class CharMapAnchor Implements IEquatable(Of CharMapAnchor)
+```
+
+One entry of a page's character map: from <code class="paramref">Character</code>
+on, until the next anchor, character boundary <code>c</code> maps to text offset <code>Text + (c - Character)</code>.
+
+### Inheritance
+
+* [object](https://learn.microsoft.com/dotnet/api/system.object)
+
+### Implements
+
+* [IEquatable\<CharMapAnchor>](https://learn.microsoft.com/dotnet/api/system.iequatable-1)
+
+### Inherited Members
+
+* [object.Equals(object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object\))
+
+* [object.Equals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object-system-object\))
+
+* [object.GetHashCode()](https://learn.microsoft.com/dotnet/api/system.object.gethashcode)
+
+* [object.GetType()](https://learn.microsoft.com/dotnet/api/system.object.gettype)
+
+* [object.ReferenceEquals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.referenceequals)
+
+* [object.ToString()](https://learn.microsoft.com/dotnet/api/system.object.tostring)
+
+<a id="api-ab3064a2845be910fc897b40" />
+
+<a id="api-14f3f5bed4dd191255ac59bf" />
+
+## CharMapAnchor(PdfCharIndex, Utf16Offset)
+
+```csharp
+public CharMapAnchor(PdfCharIndex Character, Utf16Offset Text)
+```
+
+```vb
+Public Sub New(Character As PdfCharIndex, Text As Utf16Offset)
+```
+
+One entry of a page's character map: from <code class="paramref">Character</code>
+on, until the next anchor, character boundary <code>c</code> maps to text offset <code>Text + (c - Character)</code>.
+
+#### Character
+
+The first character the anchor covers.
+
+#### Text
+
+That character's offset in the page text.
+
+<a id="api-f85b010974615a0a3d79b128" />
+
+<a id="api-6e8d042951934dae52d9408a" />
+
+## Character
+
+```csharp
+public PdfCharIndex Character { get; init; }
+```
+
+```vb
+Public Property Character As PdfCharIndex
+```
+
+The first character the anchor covers.
+
+<a id="api-458b1f517516f43985a9fb71" />
+
+<a id="api-e15dde8b14b512d8323e4f4d" />
+
+## Text
+
+```csharp
+public Utf16Offset Text { get; init; }
+```
+
+```vb
+Public Property Text As Utf16Offset
+```
+
+That character's offset in the page text.
+
+<a id="api-917ff70f0ce897806d71000d" />
+
+## GeometryRun
+
+```csharp
+[JsonConverter(typeof(GeometryRunConverter))]
+public abstract record GeometryRun : IEquatable<GeometryRun>
+```
+
+```vb
+<JsonConverter(GetType(GeometryRunConverter))>
+Public MustInherit Class GeometryRun Implements IEquatable(Of GeometryRun)
+```
+
+Contiguous characters that share a text object and an orientation: either
+an [UprightRun](/docs/native/dotnet/reference/embedpdf-engine#api-deeb8f3c2e8164b9f2fe7ec8) or an [OrientedRun](/docs/native/dotnet/reference/embedpdf-engine#api-cbe34e5061ed34856334a647).
+
+### Inheritance
+
+* [object](https://learn.microsoft.com/dotnet/api/system.object)
+
+### Derived
+
+* [OrientedRun](/docs/native/dotnet/reference/embedpdf-engine#api-cbe34e5061ed34856334a647)
+
+* [UprightRun](/docs/native/dotnet/reference/embedpdf-engine#api-deeb8f3c2e8164b9f2fe7ec8)
+
+### Implements
+
+* [IEquatable\<GeometryRun>](https://learn.microsoft.com/dotnet/api/system.iequatable-1)
+
+### Inherited Members
+
+* [object.Equals(object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object\))
+
+* [object.Equals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object-system-object\))
+
+* [object.GetHashCode()](https://learn.microsoft.com/dotnet/api/system.object.gethashcode)
+
+* [object.GetType()](https://learn.microsoft.com/dotnet/api/system.object.gettype)
+
+* [object.MemberwiseClone()](https://learn.microsoft.com/dotnet/api/system.object.memberwiseclone)
+
+* [object.ReferenceEquals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.referenceequals)
+
+* [object.ToString()](https://learn.microsoft.com/dotnet/api/system.object.tostring)
+
+<a id="api-a74060bddf90c10debbb8d4e" />
+
+<a id="api-0220bd7be50b35c65212369e" />
+
+## GeometryRun(PageRect, PdfCharIndex, double?)
+
+```csharp
+protected GeometryRun(PageRect Rect, PdfCharIndex Start, double? FontSize)
+```
+
+```vb
+Protected Sub New(Rect As PageRect, Start As PdfCharIndex, FontSize As Double?)
+```
+
+Contiguous characters that share a text object and an orientation: either
+an [UprightRun](/docs/native/dotnet/reference/embedpdf-engine#api-deeb8f3c2e8164b9f2fe7ec8) or an [OrientedRun](/docs/native/dotnet/reference/embedpdf-engine#api-cbe34e5061ed34856334a647).
+
+#### Rect
+
+An axis-aligned box around the whole run, for culling.
+
+#### Start
+
+The run's first character. It covers one character per glyph from here.
+
+#### FontSize
+
+The run's font size in PDF units, or <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a> when the engine doesn't report one.
+
+<a id="api-d2af4ee114b65bcc321167c9" />
+
+<a id="api-af5717558c71793eeffe037a" />
+
+## FontSize
+
+```csharp
+public double? FontSize { get; init; }
+```
+
+```vb
+Public Property FontSize As Double?
+```
+
+The run's font size in PDF units, or <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a> when the engine doesn't report one.
+
+<a id="api-ebe8703a28667f2b23a915dd" />
+
+<a id="api-f4d3b6ca09b5650cd87e3a02" />
+
+## Rect
+
+```csharp
+[JsonRequired]
+public PageRect Rect { get; init; }
+```
+
+```vb
+<JsonRequired>
+Public Property Rect As PageRect
+```
+
+An axis-aligned box around the whole run, for culling.
+
+<a id="api-e0078d1e24e9a220ff4ce21d" />
+
+<a id="api-3c6fecb9825b51136c8400bf" />
+
+## Start
+
+```csharp
+[JsonRequired]
+public PdfCharIndex Start { get; init; }
+```
+
+```vb
+<JsonRequired>
+Public Property Start As PdfCharIndex
+```
+
+The run's first character. It covers one character per glyph from here.
+
+<a id="api-ff4fe4e03fb970380604c4d5" />
+
+## NativeLimits
+
+```csharp
+public sealed record NativeLimits : IEquatable<NativeLimits>
+```
+
+```vb
+Public NotInheritable Class NativeLimits Implements IEquatable(Of NativeLimits)
+```
+
+The native engine's budgets. A request that would exceed one fails with a
+[PdfException](/docs/native/dotnet/reference/embedpdf-engine#api-9e1a4afcad0d49deecb767b8) rather than growing without bound.
+
+#### Remarks
+
+Every value must be positive. The byte budgets may be at most
+[MaxValue](https://learn.microsoft.com/dotnet/api/system.uint32.maxvalue), [MaxPendingJobs](/docs/native/dotnet/reference/embedpdf-engine#api-e95feb48a016178553185083) at most 65,535 and
+[MaxOutputPixels](/docs/native/dotnet/reference/embedpdf-engine#api-a61a0274573043c6852cae7e) at most a quarter of
+[MaxValue](https://learn.microsoft.com/dotnet/api/system.uint32.maxvalue); [CreateAsync(PdfEngineOptions?)](/docs/native/dotnet/reference/embedpdf-engine#api-e872b9afc8f7b50c139035ff) fails with <code>InvalidArg</code> ([NativeStatus](/docs/native/dotnet/reference/embedpdf-engine#api-8efee6bccef14a47ec0718b7) 2) otherwise. The budgets don't cover PDFium's own
+allocations.
+
+### Inheritance
+
+* [object](https://learn.microsoft.com/dotnet/api/system.object)
+
+### Implements
+
+* [IEquatable\<NativeLimits>](https://learn.microsoft.com/dotnet/api/system.iequatable-1)
+
+### Inherited Members
+
+* [object.Equals(object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object\))
+
+* [object.Equals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object-system-object\))
+
+* [object.GetHashCode()](https://learn.microsoft.com/dotnet/api/system.object.gethashcode)
+
+* [object.GetType()](https://learn.microsoft.com/dotnet/api/system.object.gettype)
+
+* [object.ReferenceEquals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.referenceequals)
+
+* [object.ToString()](https://learn.microsoft.com/dotnet/api/system.object.tostring)
+
+<a id="api-5c9ce35979383c2988d36063" />
+
+<a id="api-5d575630a9c8ea57ba51d654" />
+
+## MaxJsonBytes
+
+```csharp
+public ulong MaxJsonBytes { get; init; }
+```
+
+```vb
+Public Property MaxJsonBytes As ULong
+```
+
+The largest JSON argument a request may carry, in bytes.
+
+<a id="api-08bdf88bcb2c98602c5c2d34" />
+
+<a id="api-a61a0274573043c6852cae7e" />
+
+## MaxOutputPixels
+
+```csharp
+public ulong MaxOutputPixels { get; init; }
+```
+
+```vb
+Public Property MaxOutputPixels As ULong
+```
+
+The most pixels one render may have, whatever [MaxOutputPixels](/docs/native/dotnet/reference/embedpdf-engine#api-cbe311f14e7020920780f837) asks for.
+
+<a id="api-912769109422a438d73508cd" />
+
+<a id="api-2ca410e7837cae20b98b2744" />
+
+## MaxPayloadBytes
+
+```csharp
+public ulong MaxPayloadBytes { get; init; }
+```
+
+```vb
+Public Property MaxPayloadBytes As ULong
+```
+
+The largest binary payload, such as a PDF to open or a startup font, in bytes.
+
+<a id="api-8b8997d6f3bc8102557b5925" />
+
+<a id="api-e95feb48a016178553185083" />
+
+## MaxPendingJobs
+
+```csharp
+public uint MaxPendingJobs { get; init; }
+```
+
+```vb
+Public Property MaxPendingJobs As UInteger
+```
+
+Jobs the native engine holds at once. This package keeps one native job
+in flight at a time (it submits, waits and releases before the next), so
+no positive value is ever reached; queueing is
+[MaxPendingRequests](/docs/native/dotnet/reference/embedpdf-engine#api-46588d755b78d960e4f3619b)'s job. Past
+[MaxPendingJobs](/docs/native/dotnet/reference/embedpdf-engine#api-e95feb48a016178553185083), the native side would refuse a submit with
+[NativeStatus](/docs/native/dotnet/reference/embedpdf-engine#api-8efee6bccef14a47ec0718b7) 5 and the code <code>InvalidArg</code>.
+
+<a id="api-dced5e4d220f7b275f6fc63c" />
+
+<a id="api-f371c7c381e5ca2cabec89d1" />
+
+## MaxQueuedInputBytes
+
+```csharp
+public ulong MaxQueuedInputBytes { get; init; }
+```
+
+```vb
+Public Property MaxQueuedInputBytes As ULong
+```
+
+Input bytes waiting in accepted jobs at once.
+
+<a id="api-6a51ad3da2d4e9cd5fb526a5" />
+
+<a id="api-62b0f4df722b9f339db52e26" />
+
+## MaxResultBytes
+
+```csharp
+public ulong MaxResultBytes { get; init; }
+```
+
+```vb
+Public Property MaxResultBytes As ULong
+```
+
+The largest single result, such as one rendered page, in bytes.
+
+<a id="api-88761637b574c1cfbad6b0f7" />
+
+<a id="api-dbef607b95a3a6bd12570146" />
+
+## MaxRetainedInputBytes
+
+```csharp
+public ulong MaxRetainedInputBytes { get; init; }
+```
+
+```vb
+Public Property MaxRetainedInputBytes As ULong
+```
+
+Input bytes the engine keeps: the startup fonts plus every open document's PDF bytes. An open past it fails with <code>PayloadTooLarge</code>.
+
+<a id="api-2af5e189131ca7ba6690de68" />
+
+<a id="api-e4d0623eb8c91a1e3a39153b" />
+
+## MaxRetainedResultBytes
+
+```csharp
+public ulong MaxRetainedResultBytes { get; init; }
+```
+
+```vb
+Public Property MaxRetainedResultBytes As ULong
+```
+
+Result bytes held at once before callers copy them out.
+
+<a id="api-fec87dd968e0bca83f6b1c01" />
+
+## OrientedGlyph
+
+```csharp
+public sealed record OrientedGlyph : IEquatable<OrientedGlyph>
+```
+
+```vb
+Public NotInheritable Class OrientedGlyph Implements IEquatable(Of OrientedGlyph)
+```
+
+One character's cells in a turned or sheared run, as quads in page space.
+
+### Inheritance
+
+* [object](https://learn.microsoft.com/dotnet/api/system.object)
+
+### Implements
+
+* [IEquatable\<OrientedGlyph>](https://learn.microsoft.com/dotnet/api/system.iequatable-1)
+
+### Inherited Members
+
+* [object.Equals(object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object\))
+
+* [object.Equals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object-system-object\))
+
+* [object.GetHashCode()](https://learn.microsoft.com/dotnet/api/system.object.gethashcode)
+
+* [object.GetType()](https://learn.microsoft.com/dotnet/api/system.object.gettype)
+
+* [object.ReferenceEquals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.referenceequals)
+
+* [object.ToString()](https://learn.microsoft.com/dotnet/api/system.object.tostring)
+
+<a id="api-8e4db365bd07b98ec8ef9c01" />
+
+<a id="api-748b4ae7e2d98a57aab9f738" />
+
+## OrientedGlyph(PageQuad, PageQuad?, bool, bool)
+
+```csharp
+public OrientedGlyph(PageQuad Loose, PageQuad? Tight, bool Space, bool Empty)
+```
+
+```vb
+Public Sub New(Loose As PageQuad, Tight As PageQuad?, Space As Boolean, Empty As Boolean)
+```
+
+One character's cells in a turned or sheared run, as quads in page space.
+
+#### Loose
+
+The full glyph cell from the font's metrics. All zeros when <code class="paramref">Empty</code>.
+
+#### Tight
+
+The cell that hugs the glyph's outline, or <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a> for a space or an empty glyph.
+
+#### Space
+
+The character is whitespace.
+
+#### Empty
+
+The character has no box of its own.
+
+<a id="api-aa21c2360be8aa8bf2d9c668" />
+
+<a id="api-3bf8b805887505c5d888d710" />
+
+## Empty
+
+```csharp
+public bool Empty { get; init; }
+```
+
+```vb
+Public Property Empty As Boolean
+```
+
+The character has no box of its own.
+
+<a id="api-84c0d0434d59e639c8f5372f" />
+
+<a id="api-ef8b3fc9d6c851bcea661919" />
+
+## Loose
+
+```csharp
+public PageQuad Loose { get; init; }
+```
+
+```vb
+Public Property Loose As PageQuad
+```
+
+The full glyph cell from the font's metrics. All zeros when <code class="paramref">Empty</code>.
+
+<a id="api-2d16e7c0affb5c20a0feab18" />
+
+<a id="api-cfd910564be168458bb5de48" />
+
+## Space
+
+```csharp
+public bool Space { get; init; }
+```
+
+```vb
+Public Property Space As Boolean
+```
+
+The character is whitespace.
+
+<a id="api-b4b57f28168585d2dfef89e2" />
+
+<a id="api-59ee108b4e8d9381cbbb1c35" />
+
+## Tight
+
+```csharp
+public PageQuad? Tight { get; init; }
+```
+
+```vb
+Public Property Tight As PageQuad?
+```
+
+The cell that hugs the glyph's outline, or <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a> for a space or an empty glyph.
+
+<a id="api-cbe34e5061ed34856334a647" />
+
+## OrientedRun
+
+```csharp
+public sealed record OrientedRun : GeometryRun, IEquatable<GeometryRun>, IEquatable<OrientedRun>
+```
+
+```vb
+Public NotInheritable Class OrientedRun Inherits GeometryRun Implements IEquatable(Of GeometryRun), IEquatable(Of OrientedRun)
+```
+
+A run of turned or sheared text, whose cells are quads.
+
+### Inheritance
+
+* [object](https://learn.microsoft.com/dotnet/api/system.object)
+
+* [GeometryRun](/docs/native/dotnet/reference/embedpdf-engine#api-917ff70f0ce897806d71000d)
+
+### Implements
+
+* [IEquatable\<GeometryRun>](https://learn.microsoft.com/dotnet/api/system.iequatable-1)
+
+* [IEquatable\<OrientedRun>](https://learn.microsoft.com/dotnet/api/system.iequatable-1)
+
+### Inherited Members
+
+* [GeometryRun.Rect](/docs/native/dotnet/reference/embedpdf-engine#api-f4d3b6ca09b5650cd87e3a02)
+
+* [GeometryRun.Start](/docs/native/dotnet/reference/embedpdf-engine#api-3c6fecb9825b51136c8400bf)
+
+* [GeometryRun.FontSize](/docs/native/dotnet/reference/embedpdf-engine#api-af5717558c71793eeffe037a)
+
+* [object.Equals(object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object\))
+
+* [object.Equals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object-system-object\))
+
+* [object.GetHashCode()](https://learn.microsoft.com/dotnet/api/system.object.gethashcode)
+
+* [object.GetType()](https://learn.microsoft.com/dotnet/api/system.object.gettype)
+
+* [object.ReferenceEquals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.referenceequals)
+
+* [object.ToString()](https://learn.microsoft.com/dotnet/api/system.object.tostring)
+
+<a id="api-2fb2811c73c83387af03b96c" />
+
+<a id="api-0b86655ac7eb8f3bfb5a1214" />
+
+## OrientedRun(PageRect, PdfCharIndex, double?, ImmutableArray\<OrientedGlyph>, double, bool)
+
+```csharp
+public OrientedRun(PageRect Rect, PdfCharIndex Start, double? FontSize, ImmutableArray<OrientedGlyph> Glyphs, double Rotation, bool AscentFlip)
+```
+
+```vb
+Public Sub New(Rect As PageRect, Start As PdfCharIndex, FontSize As Double?, Glyphs As ImmutableArray(Of OrientedGlyph), Rotation As Double, AscentFlip As Boolean)
+```
+
+A run of turned or sheared text, whose cells are quads.
+
+#### Rect
+
+An axis-aligned box around the whole run.
+
+#### Start
+
+The run's first character.
+
+#### FontSize
+
+The run's font size in PDF units, or <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a>.
+
+#### Glyphs
+
+One entry per character, in character order.
+
+#### Rotation
+
+How far the text is turned from upright, in degrees clockwise from 0 up to 360: text that reads straight up the page is 270. Sheared text that isn't turned is 0.
+
+#### AscentFlip
+
+The glyphs' ascent points opposite the run's turned up direction, as in mirrored text.
+
+<a id="api-044ace411577b15fcf2e7c61" />
+
+<a id="api-c67cf3e7f490bae30e740094" />
+
+## AscentFlip
+
+```csharp
+[JsonRequired]
+public bool AscentFlip { get; init; }
+```
+
+```vb
+<JsonRequired>
+Public Property AscentFlip As Boolean
+```
+
+The glyphs' ascent points opposite the run's turned up direction, as in mirrored text.
+
+<a id="api-70a0b5f0b9428163d02c47d0" />
+
+<a id="api-b9108c91cf0a895d94143fdd" />
+
+## Glyphs
+
+```csharp
+[JsonRequired]
+public ImmutableArray<OrientedGlyph> Glyphs { get; init; }
+```
+
+```vb
+<JsonRequired>
+Public Property Glyphs As ImmutableArray(Of OrientedGlyph)
+```
+
+One entry per character, in character order.
+
+<a id="api-c8d72e0dcd66e028bf311d6a" />
+
+<a id="api-4babe8e233e5013a8e457f9c" />
+
+## Rotation
+
+```csharp
+[JsonRequired]
+public double Rotation { get; init; }
+```
+
+```vb
+<JsonRequired>
+Public Property Rotation As Double
+```
+
+How far the text is turned from upright, in degrees clockwise from 0 up to 360: text that reads straight up the page is 270. Sheared text that isn't turned is 0.
+
+<a id="api-883efac710e04575419b16e8" />
+
+## PageBoxes
+
+```csharp
+public sealed record PageBoxes : IEquatable<PageBoxes>
+```
+
+```vb
+Public NotInheritable Class PageBoxes Implements IEquatable(Of PageBoxes)
+```
+
+A page's five boundary boxes, in page space.
+
+#### Remarks
+
+The engine fills a box the file leaves out with its PDF default (the crop
+box defaults to the media box, the other three to the crop box) and cuts
+each to the media box, so <code class="paramref">Crop</code> is always <code>(0, 0, width, height)</code> and the media box can start at a negative
+position.
+
+### Inheritance
+
+* [object](https://learn.microsoft.com/dotnet/api/system.object)
+
+### Implements
+
+* [IEquatable\<PageBoxes>](https://learn.microsoft.com/dotnet/api/system.iequatable-1)
+
+### Inherited Members
+
+* [object.Equals(object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object\))
+
+* [object.Equals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object-system-object\))
+
+* [object.GetHashCode()](https://learn.microsoft.com/dotnet/api/system.object.gethashcode)
+
+* [object.GetType()](https://learn.microsoft.com/dotnet/api/system.object.gettype)
+
+* [object.ReferenceEquals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.referenceequals)
+
+* [object.ToString()](https://learn.microsoft.com/dotnet/api/system.object.tostring)
+
+<a id="api-9a83359c928a8f8a3387bf54" />
+
+<a id="api-88480cb5dcbd2c09d89ce85f" />
+
+## PageBoxes(PageRect, PageRect, PageRect?, PageRect?, PageRect?)
+
+```csharp
+public PageBoxes(PageRect Media, PageRect Crop, PageRect? Bleed, PageRect? Trim, PageRect? Art)
+```
+
+```vb
+Public Sub New(Media As PageRect, Crop As PageRect, Bleed As PageRect?, Trim As PageRect?, Art As PageRect?)
+```
+
+A page's five boundary boxes, in page space.
+
+#### Remarks
+
+The engine fills a box the file leaves out with its PDF default (the crop
+box defaults to the media box, the other three to the crop box) and cuts
+each to the media box, so <code class="paramref">Crop</code> is always <code>(0, 0, width, height)</code> and the media box can start at a negative
+position.
+
+#### Media
+
+The media box: the whole sheet.
+
+#### Crop
+
+The crop box: the visible page, which page space is measured from.
+
+#### Bleed
+
+The bleed box, or <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a> if the listing leaves it out.
+
+#### Trim
+
+The trim box, or <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a> if the listing leaves it out.
+
+#### Art
+
+The art box, or <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a> if the listing leaves it out.
+
+<a id="api-bcd106aec46b8c858e4cca5c" />
+
+<a id="api-88f09b388115189df361f7ea" />
+
+## Art
+
+```csharp
+public PageRect? Art { get; init; }
+```
+
+```vb
+Public Property Art As PageRect?
+```
+
+The art box, or <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a> if the listing leaves it out.
+
+<a id="api-f884e1575633d4030972f6cb" />
+
+<a id="api-4688c89134565087c2696172" />
+
+## Bleed
+
+```csharp
+public PageRect? Bleed { get; init; }
+```
+
+```vb
+Public Property Bleed As PageRect?
+```
+
+The bleed box, or <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a> if the listing leaves it out.
+
+<a id="api-e1fc5ed4e86eca0cb76ecaee" />
+
+<a id="api-d25455c93efdb19ace03fde0" />
+
+## Crop
+
+```csharp
+public PageRect Crop { get; init; }
+```
+
+```vb
+Public Property Crop As PageRect
+```
+
+The crop box: the visible page, which page space is measured from.
+
+<a id="api-3cef24045be70d0534aa167a" />
+
+<a id="api-5e457eb3d5b8be4a2e6f3c4b" />
+
+## Media
+
+```csharp
+public PageRect Media { get; init; }
+```
+
+```vb
+Public Property Media As PageRect
+```
+
+The media box: the whole sheet.
+
+<a id="api-f6680062657065d944823279" />
+
+<a id="api-3242256951733f097c0b5037" />
+
+## Trim
+
+```csharp
+public PageRect? Trim { get; init; }
+```
+
+```vb
+Public Property Trim As PageRect?
+```
+
+The trim box, or <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a> if the listing leaves it out.
+
+<a id="api-af6c558868778f24a94ba073" />
+
+## PageGeometrySnapshot
+
+```csharp
+public sealed record PageGeometrySnapshot : IEquatable<PageGeometrySnapshot>
+```
+
+```vb
+Public NotInheritable Class PageGeometrySnapshot Implements IEquatable(Of PageGeometrySnapshot)
+```
+
+Where each character of a page is, in page space.
+
+#### Remarks
+
+The runs tile the page's character space in order from character 0. Like
+[PageTextSnapshot](/docs/native/dotnet/reference/embedpdf-engine#api-900a475194f7cedbcce91b9d), it's an immutable value that outlives its
+document, and the [TextGeometry](/docs/native/dotnet/reference/embedpdf-engine#api-d08e32b80a802b1f3ac7bc3f) helpers read it.
+
+### Inheritance
+
+* [object](https://learn.microsoft.com/dotnet/api/system.object)
+
+### Implements
+
+* [IEquatable\<PageGeometrySnapshot>](https://learn.microsoft.com/dotnet/api/system.iequatable-1)
+
+### Inherited Members
+
+* [object.Equals(object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object\))
+
+* [object.Equals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object-system-object\))
+
+* [object.GetHashCode()](https://learn.microsoft.com/dotnet/api/system.object.gethashcode)
+
+* [object.GetType()](https://learn.microsoft.com/dotnet/api/system.object.gettype)
+
+* [object.ReferenceEquals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.referenceequals)
+
+* [object.ToString()](https://learn.microsoft.com/dotnet/api/system.object.tostring)
+
+<a id="api-223318dba7543aa038f8633f" />
+
+<a id="api-f62daf7390a19b4603424fb3" />
+
+## PageGeometrySnapshot(ImmutableArray\<GeometryRun>)
+
+```csharp
+public PageGeometrySnapshot(ImmutableArray<GeometryRun> Runs)
+```
+
+```vb
+Public Sub New(Runs As ImmutableArray(Of GeometryRun))
+```
+
+Where each character of a page is, in page space.
+
+#### Remarks
+
+The runs tile the page's character space in order from character 0. Like
+[PageTextSnapshot](/docs/native/dotnet/reference/embedpdf-engine#api-900a475194f7cedbcce91b9d), it's an immutable value that outlives its
+document, and the [TextGeometry](/docs/native/dotnet/reference/embedpdf-engine#api-d08e32b80a802b1f3ac7bc3f) helpers read it.
+
+#### Runs
+
+The page's runs, in character order.
+
+<a id="api-d6266badd4c7d17d695ab0af" />
+
+<a id="api-82db23532e27a2203d7cf46f" />
+
+## Runs
+
+```csharp
+[JsonRequired]
+public ImmutableArray<GeometryRun> Runs { get; init; }
+```
+
+```vb
+<JsonRequired>
+Public Property Runs As ImmutableArray(Of GeometryRun)
+```
+
+The page's runs, in character order.
+
+<a id="api-67510019bbd086b6f1ca51e9" />
+
+## PageIndex
+
+```csharp
+[JsonConverter(typeof(IndexConverter<PageIndex>))]
+public readonly record struct PageIndex : IEquatable<PageIndex>
+```
+
+```vb
+<JsonConverter(GetType(IndexConverter(Of PageIndex)))>
+Public Structure PageIndex Implements IEquatable(Of PageIndex)
+```
+
+A zero-based position in a document's page list.
+
+### Implements
+
+* [IEquatable\<PageIndex>](https://learn.microsoft.com/dotnet/api/system.iequatable-1)
+
+### Inherited Members
+
+* [ValueType.Equals(object)](https://learn.microsoft.com/dotnet/api/system.valuetype.equals)
+
+* [ValueType.GetHashCode()](https://learn.microsoft.com/dotnet/api/system.valuetype.gethashcode)
+
+* [ValueType.ToString()](https://learn.microsoft.com/dotnet/api/system.valuetype.tostring)
+
+* [object.Equals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object-system-object\))
+
+* [object.GetType()](https://learn.microsoft.com/dotnet/api/system.object.gettype)
+
+* [object.ReferenceEquals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.referenceequals)
+
+<a id="api-4cf51fa7f8ccf6e4c3647c37" />
+
+<a id="api-611bf8fc59918719ec0b0756" />
+
+## PageIndex(uint)
+
+```csharp
+public PageIndex(uint Value)
+```
+
+```vb
+Public Sub New(Value As UInteger)
+```
+
+A zero-based position in a document's page list.
+
+#### Value
+
+The index, from 0.
+
+<a id="api-7f8a54cc5a27b063dc9911bb" />
+
+<a id="api-32029cee4bf16fa41cfd32cc" />
+
+## Value
+
+```csharp
+public uint Value { get; init; }
+```
+
+```vb
+Public Property Value As UInteger
+```
+
+The index, from 0.
+
+<a id="api-2a4a45ff6763b22ebbdb009f" />
+
+## PageInfo
+
+```csharp
+public sealed record PageInfo : IEquatable<PageInfo>
+```
+
+```vb
+Public NotInheritable Class PageInfo Implements IEquatable(Of PageInfo)
+```
+
+One page, as [GetPagesAsync(CancellationToken)](/docs/native/dotnet/reference/embedpdf-engine#api-e80d056364f5ae12584943b9) lists it.
+
+### Inheritance
+
+* [object](https://learn.microsoft.com/dotnet/api/system.object)
+
+### Implements
+
+* [IEquatable\<PageInfo>](https://learn.microsoft.com/dotnet/api/system.iequatable-1)
+
+### Inherited Members
+
+* [object.Equals(object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object\))
+
+* [object.Equals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object-system-object\))
+
+* [object.GetHashCode()](https://learn.microsoft.com/dotnet/api/system.object.gethashcode)
+
+* [object.GetType()](https://learn.microsoft.com/dotnet/api/system.object.gettype)
+
+* [object.ReferenceEquals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.referenceequals)
+
+* [object.ToString()](https://learn.microsoft.com/dotnet/api/system.object.tostring)
+
+<a id="api-d9a39a32fe3c3d416e59a03c" />
+
+<a id="api-d5223d862abe19188689e332" />
+
+## PageInfo(PageIndex, PageReference, string?, PageSize, PageRotation, double, PageBoxes, PdfBox, string?, JsonElement?)
+
+```csharp
+public PageInfo(PageIndex Index, PageReference Reference, string? Label, PageSize Size, PageRotation Rotation, double UserUnit, PageBoxes Boxes, PdfBox PdfCropBox, string? TabOrder, JsonElement? Actions)
+```
+
+```vb
+Public Sub New(Index As PageIndex, Reference As PageReference, Label As String, Size As PageSize, Rotation As PageRotation, UserUnit As Double, Boxes As PageBoxes, PdfCropBox As PdfBox, TabOrder As String, Actions As JsonElement?)
+```
+
+One page, as [GetPagesAsync(CancellationToken)](/docs/native/dotnet/reference/embedpdf-engine#api-e80d056364f5ae12584943b9) lists it.
+
+#### Index
+
+Its zero-based position. Display metadata, not identity.
+
+#### Reference
+
+Its durable identity.
+
+#### Label
+
+Its page label as the file writes it (<code>iv</code>, <code>A-3</code>), or <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a> when it has none. An empty label reads as none.
+
+#### Size
+
+The crop box's size in PDF units, never swapped for <code class="paramref">Rotation</code>.
+
+#### Rotation
+
+The page's own turn (<code>/Rotate</code>). Page-space coordinates ignore it; pass it to [Rotation](/docs/native/dotnet/reference/embedpdf-engine#api-fd1ee0b74d24ca3c3c088400) to draw the page as a viewer shows it.
+
+#### UserUnit
+
+The page's <code>/UserUnit</code>, the size of one PDF unit in 1/72 inch; 1 when the file doesn't set one.
+
+#### Boxes
+
+Its boundary boxes.
+
+#### PdfCropBox
+
+The crop box in the file's own coordinates: where the page sits in the file.
+
+#### TabOrder
+
+The order its annotations take keyboard focus in (<code>rows</code>, <code>columns</code>, <code>structure</code>, <code>annotations</code> or <code>widgets</code>), or <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a> when the page doesn't say or says something PDF doesn't define.
+
+#### Actions
+
+Its open and close actions as the engine's JSON, or <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a> when it has neither.
+
+<a id="api-213a7cab230d87590fb938e5" />
+
+<a id="api-bc8e4d75c128041bd3190ee4" />
+
+## Actions
+
+```csharp
+public JsonElement? Actions { get; init; }
+```
+
+```vb
+Public Property Actions As JsonElement?
+```
+
+Its open and close actions as the engine's JSON, or <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a> when it has neither.
+
+<a id="api-44d9681c3fac7a05c4234443" />
+
+<a id="api-b9c8a3fbc43a6a48f8f1b10f" />
+
+## Boxes
+
+```csharp
+public PageBoxes Boxes { get; init; }
+```
+
+```vb
+Public Property Boxes As PageBoxes
+```
+
+Its boundary boxes.
+
+<a id="api-6073f4e7c7db1d52fb1b7929" />
+
+<a id="api-a697bc9fc70376c498b4d2d4" />
+
+## Index
+
+```csharp
+public PageIndex Index { get; init; }
+```
+
+```vb
+Public Property Index As PageIndex
+```
+
+Its zero-based position. Display metadata, not identity.
+
+<a id="api-a268712e3f7eb0d38403d1e0" />
+
+<a id="api-aa91b0843cc265e7afe87d9a" />
+
+## Label
+
+```csharp
+public string? Label { get; init; }
+```
+
+```vb
+Public Property Label As String
+```
+
+Its page label as the file writes it (<code>iv</code>, <code>A-3</code>), or <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a> when it has none. An empty label reads as none.
+
+<a id="api-0120b9c44c01e2d86642d3e2" />
+
+<a id="api-c4ec6298034ab29c660b547e" />
+
+## PdfCropBox
+
+```csharp
+public PdfBox PdfCropBox { get; init; }
+```
+
+```vb
+Public Property PdfCropBox As PdfBox
+```
+
+The crop box in the file's own coordinates: where the page sits in the file.
+
+<a id="api-52368d91d34ac1d709eeacc4" />
+
+<a id="api-13effe19a2ae8945e962673d" />
+
+## Reference
+
+```csharp
+[JsonPropertyName("ref")]
+public PageReference Reference { get; init; }
+```
+
+```vb
+<JsonPropertyName("ref")>
+Public Property Reference As PageReference
+```
+
+Its durable identity.
+
+<a id="api-a6b24c3681afd5332b91edbd" />
+
+<a id="api-8ddd6b240827cc39c81653f7" />
+
+## Rotation
+
+```csharp
+public PageRotation Rotation { get; init; }
+```
+
+```vb
+Public Property Rotation As PageRotation
+```
+
+The page's own turn (<code>/Rotate</code>). Page-space coordinates ignore it; pass it to [Rotation](/docs/native/dotnet/reference/embedpdf-engine#api-fd1ee0b74d24ca3c3c088400) to draw the page as a viewer shows it.
+
+<a id="api-2114d76e4e3fb013f11a1e7d" />
+
+<a id="api-e84719cb1353bdabbf9fe9f7" />
+
+## Size
+
+```csharp
+public PageSize Size { get; init; }
+```
+
+```vb
+Public Property Size As PageSize
+```
+
+The crop box's size in PDF units, never swapped for <code class="paramref">Rotation</code>.
+
+<a id="api-6e7c7a6a6c24c38e45f738a3" />
+
+<a id="api-b30450619299effeebdd352b" />
+
+## TabOrder
+
+```csharp
+public string? TabOrder { get; init; }
+```
+
+```vb
+Public Property TabOrder As String
+```
+
+The order its annotations take keyboard focus in (<code>rows</code>, <code>columns</code>, <code>structure</code>, <code>annotations</code> or <code>widgets</code>), or <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a> when the page doesn't say or says something PDF doesn't define.
+
+<a id="api-744304066e9f2196ed943033" />
+
+<a id="api-1670edbff06a6eb38bcf5169" />
+
+## UserUnit
+
+```csharp
+public double UserUnit { get; init; }
+```
+
+```vb
+Public Property UserUnit As Double
+```
+
+The page's <code>/UserUnit</code>, the size of one PDF unit in 1/72 inch; 1 when the file doesn't set one.
+
+<a id="api-e485af75f99f9822f6fa4cf4" />
+
+## PagePoint
+
+```csharp
+public readonly record struct PagePoint : IEquatable<PagePoint>
+```
+
+```vb
+Public Structure PagePoint Implements IEquatable(Of PagePoint)
+```
+
+A point in page space.
+
+#### Remarks
+
+Page space is PDF units (1/72 inch, times the page's
+[UserUnit](/docs/native/dotnet/reference/embedpdf-engine#api-1670edbff06a6eb38bcf5169)) from the top-left corner of the page's
+crop box, with y pointing down. The page's own
+[Rotation](/docs/native/dotnet/reference/embedpdf-engine#api-8ddd6b240827cc39c81653f7) never changes a coordinate. Every position
+this package hands out or takes is in page space, except
+[PdfCropBox](/docs/native/dotnet/reference/embedpdf-engine#api-c4ec6298034ab29c660b547e).
+
+### Implements
+
+* [IEquatable\<PagePoint>](https://learn.microsoft.com/dotnet/api/system.iequatable-1)
+
+### Inherited Members
+
+* [ValueType.Equals(object)](https://learn.microsoft.com/dotnet/api/system.valuetype.equals)
+
+* [ValueType.GetHashCode()](https://learn.microsoft.com/dotnet/api/system.valuetype.gethashcode)
+
+* [ValueType.ToString()](https://learn.microsoft.com/dotnet/api/system.valuetype.tostring)
+
+* [object.Equals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object-system-object\))
+
+* [object.GetType()](https://learn.microsoft.com/dotnet/api/system.object.gettype)
+
+* [object.ReferenceEquals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.referenceequals)
+
+<a id="api-998d1f9c9911047fb37ae18f" />
+
+<a id="api-55298a8ee20db7d24fec75a3" />
+
+## PagePoint(double, double)
+
+```csharp
+public PagePoint(double X, double Y)
+```
+
+```vb
+Public Sub New(X As Double, Y As Double)
+```
+
+A point in page space.
+
+#### Remarks
+
+Page space is PDF units (1/72 inch, times the page's
+[UserUnit](/docs/native/dotnet/reference/embedpdf-engine#api-1670edbff06a6eb38bcf5169)) from the top-left corner of the page's
+crop box, with y pointing down. The page's own
+[Rotation](/docs/native/dotnet/reference/embedpdf-engine#api-8ddd6b240827cc39c81653f7) never changes a coordinate. Every position
+this package hands out or takes is in page space, except
+[PdfCropBox](/docs/native/dotnet/reference/embedpdf-engine#api-c4ec6298034ab29c660b547e).
+
+#### X
+
+Distance right of the crop box's left edge.
+
+#### Y
+
+Distance down from the crop box's top edge.
+
+<a id="api-095b6b55be69c92caae6ff55" />
+
+<a id="api-ad14eccd090f9cd4be36a2a0" />
+
+## X
+
+```csharp
+public double X { get; init; }
+```
+
+```vb
+Public Property X As Double
+```
+
+Distance right of the crop box's left edge.
+
+<a id="api-194d542a402878972de2fd92" />
+
+<a id="api-b2d98756b331a8e242d07cb2" />
+
+## Y
+
+```csharp
+public double Y { get; init; }
+```
+
+```vb
+Public Property Y As Double
+```
+
+Distance down from the crop box's top edge.
+
+<a id="api-d00bbaae2361e3aabebc30fb" />
+
+## PageQuad
+
+```csharp
+public readonly record struct PageQuad : IEquatable<PageQuad>
+```
+
+```vb
+Public Structure PageQuad Implements IEquatable(Of PageQuad)
+```
+
+Four corners in page space, for text that isn't axis-aligned. The corners
+are named in the text's own upright frame, not by reading order and not
+by where they land on the page: on a turned line <code class="paramref">UpperLeft</code> needn't be the corner nearest the page's
+top-left.
+
+### Implements
+
+* [IEquatable\<PageQuad>](https://learn.microsoft.com/dotnet/api/system.iequatable-1)
+
+### Inherited Members
+
+* [ValueType.Equals(object)](https://learn.microsoft.com/dotnet/api/system.valuetype.equals)
+
+* [ValueType.GetHashCode()](https://learn.microsoft.com/dotnet/api/system.valuetype.gethashcode)
+
+* [ValueType.ToString()](https://learn.microsoft.com/dotnet/api/system.valuetype.tostring)
+
+* [object.Equals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object-system-object\))
+
+* [object.GetType()](https://learn.microsoft.com/dotnet/api/system.object.gettype)
+
+* [object.ReferenceEquals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.referenceequals)
+
+<a id="api-f0d29dbc7410c8c7b4f5aaad" />
+
+<a id="api-a1b4630d6c7f284c0440b82a" />
+
+## PageQuad(PagePoint, PagePoint, PagePoint, PagePoint)
+
+```csharp
+public PageQuad(PagePoint UpperLeft, PagePoint UpperRight, PagePoint LowerLeft, PagePoint LowerRight)
+```
+
+```vb
+Public Sub New(UpperLeft As PagePoint, UpperRight As PagePoint, LowerLeft As PagePoint, LowerRight As PagePoint)
+```
+
+Four corners in page space, for text that isn't axis-aligned. The corners
+are named in the text's own upright frame, not by reading order and not
+by where they land on the page: on a turned line <code class="paramref">UpperLeft</code> needn't be the corner nearest the page's
+top-left.
+
+#### UpperLeft
+
+The top-left corner in the text's frame.
+
+#### UpperRight
+
+The top-right corner in the text's frame.
+
+#### LowerLeft
+
+The bottom-left corner in the text's frame.
+
+#### LowerRight
+
+The bottom-right corner in the text's frame.
+
+<a id="api-a73b4df2187ae2dde293144b" />
+
+<a id="api-f61c21c9095189ba46c92370" />
+
+## LowerLeft
+
+```csharp
+public PagePoint LowerLeft { get; init; }
+```
+
+```vb
+Public Property LowerLeft As PagePoint
+```
+
+The bottom-left corner in the text's frame.
+
+<a id="api-c8b7bf6a24c5275d3afc10cc" />
+
+<a id="api-dd882f026d065b191a7d5f70" />
+
+## LowerRight
+
+```csharp
+public PagePoint LowerRight { get; init; }
+```
+
+```vb
+Public Property LowerRight As PagePoint
+```
+
+The bottom-right corner in the text's frame.
+
+<a id="api-5f5dbe5d0300f7846372ccc2" />
+
+<a id="api-f08e268b8ff296e5387f3a95" />
+
+## UpperLeft
+
+```csharp
+public PagePoint UpperLeft { get; init; }
+```
+
+```vb
+Public Property UpperLeft As PagePoint
+```
+
+The top-left corner in the text's frame.
+
+<a id="api-d2c439d6e053af9e86ad23fc" />
+
+<a id="api-c3d223545aa8b57522d46170" />
+
+## UpperRight
+
+```csharp
+public PagePoint UpperRight { get; init; }
+```
+
+```vb
+Public Property UpperRight As PagePoint
+```
+
+The top-right corner in the text's frame.
+
+<a id="api-00cd623a96147f8469747e66" />
+
+## PageRect
+
+```csharp
+public readonly record struct PageRect : IEquatable<PageRect>
+```
+
+```vb
+Public Structure PageRect Implements IEquatable(Of PageRect)
+```
+
+A rectangle in page space (see [PagePoint](/docs/native/dotnet/reference/embedpdf-engine#api-e485af75f99f9822f6fa4cf4)).
+
+### Implements
+
+* [IEquatable\<PageRect>](https://learn.microsoft.com/dotnet/api/system.iequatable-1)
+
+### Inherited Members
+
+* [ValueType.Equals(object)](https://learn.microsoft.com/dotnet/api/system.valuetype.equals)
+
+* [ValueType.GetHashCode()](https://learn.microsoft.com/dotnet/api/system.valuetype.gethashcode)
+
+* [ValueType.ToString()](https://learn.microsoft.com/dotnet/api/system.valuetype.tostring)
+
+* [object.Equals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object-system-object\))
+
+* [object.GetType()](https://learn.microsoft.com/dotnet/api/system.object.gettype)
+
+* [object.ReferenceEquals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.referenceequals)
+
+<a id="api-a6d50ffc278fc6182a468895" />
+
+<a id="api-7d6f24682db12ed92f47055e" />
+
+## PageRect(double, double, double, double)
+
+```csharp
+public PageRect(double X, double Y, double Width, double Height)
+```
+
+```vb
+Public Sub New(X As Double, Y As Double, Width As Double, Height As Double)
+```
+
+A rectangle in page space (see [PagePoint](/docs/native/dotnet/reference/embedpdf-engine#api-e485af75f99f9822f6fa4cf4)).
+
+#### X
+
+Left edge.
+
+#### Y
+
+Top edge.
+
+#### Width
+
+Horizontal extent in PDF units.
+
+#### Height
+
+Vertical extent in PDF units, growing downward.
+
+<a id="api-21ef0f2410f4004a5482cc82" />
+
+<a id="api-dd51668a701bbf0b254a14dc" />
+
+## Height
+
+```csharp
+public double Height { get; init; }
+```
+
+```vb
+Public Property Height As Double
+```
+
+Vertical extent in PDF units, growing downward.
+
+<a id="api-e4243cfaaab7805b6a031318" />
+
+<a id="api-c2e419e304b3864b1d604fa2" />
+
+## Width
+
+```csharp
+public double Width { get; init; }
+```
+
+```vb
+Public Property Width As Double
+```
+
+Horizontal extent in PDF units.
+
+<a id="api-580e1a86b471ae32768fb277" />
+
+<a id="api-b9efc4e2d2f1a06160d18e38" />
+
+## X
+
+```csharp
+public double X { get; init; }
+```
+
+```vb
+Public Property X As Double
+```
+
+Left edge.
+
+<a id="api-13cfdd4beda1620c200e7a51" />
+
+<a id="api-ccaef850900e772d70ff919e" />
+
+## Y
+
+```csharp
+public double Y { get; init; }
+```
+
+```vb
+Public Property Y As Double
+```
+
+Top edge.
+
+<a id="api-f6b7683b684d8bc14c5036a1" />
+
+## PageReference
+
+```csharp
+public sealed record PageReference : IEquatable<PageReference>
+```
+
+```vb
+Public NotInheritable Class PageReference Implements IEquatable(Of PageReference)
+```
+
+A page's durable identity: its PDF indirect object number.
+
+#### Remarks
+
+Unlike a [PageIndex](/docs/native/dotnet/reference/embedpdf-engine#api-67510019bbd086b6f1ca51e9), a reference doesn't shift when pages
+before it move. [Page](/docs/native/dotnet/reference/embedpdf-engine#api-351134ebf15f017f3c9ac0ea) names a page this way; find
+its index by matching [Reference](/docs/native/dotnet/reference/embedpdf-engine#api-13effe19a2ae8945e962673d).
+
+### Inheritance
+
+* [object](https://learn.microsoft.com/dotnet/api/system.object)
+
+### Implements
+
+* [IEquatable\<PageReference>](https://learn.microsoft.com/dotnet/api/system.iequatable-1)
+
+### Inherited Members
+
+* [object.Equals(object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object\))
+
+* [object.Equals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object-system-object\))
+
+* [object.GetHashCode()](https://learn.microsoft.com/dotnet/api/system.object.gethashcode)
+
+* [object.GetType()](https://learn.microsoft.com/dotnet/api/system.object.gettype)
+
+* [object.ReferenceEquals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.referenceequals)
+
+* [object.ToString()](https://learn.microsoft.com/dotnet/api/system.object.tostring)
+
+<a id="api-eb369a212581ff7fb8d62f2a" />
+
+<a id="api-d02311acfb001c250eee1f95" />
+
+## PageReference(string, uint)
+
+```csharp
+public PageReference(string Kind, uint ObjectNumber)
+```
+
+```vb
+Public Sub New(Kind As String, ObjectNumber As UInteger)
+```
+
+A page's durable identity: its PDF indirect object number.
+
+#### Remarks
+
+Unlike a [PageIndex](/docs/native/dotnet/reference/embedpdf-engine#api-67510019bbd086b6f1ca51e9), a reference doesn't shift when pages
+before it move. [Page](/docs/native/dotnet/reference/embedpdf-engine#api-351134ebf15f017f3c9ac0ea) names a page this way; find
+its index by matching [Reference](/docs/native/dotnet/reference/embedpdf-engine#api-13effe19a2ae8945e962673d).
+
+#### Kind
+
+The reference's form. The engine sends <code>objectNumber</code>.
+
+#### ObjectNumber
+
+The page dictionary's object number, never 0.
+
+<a id="api-08086f67dff908f062e877ba" />
+
+<a id="api-06bbbf261c692f0a15a5f55d" />
+
+## Kind
+
+```csharp
+public string Kind { get; init; }
+```
+
+```vb
+Public Property Kind As String
+```
+
+The reference's form. The engine sends <code>objectNumber</code>.
+
+<a id="api-958785aa9da293c0366cfdd0" />
+
+<a id="api-b1b5d28a940d5ae3dcbe6402" />
+
+## ObjectNumber
+
+```csharp
+public uint ObjectNumber { get; init; }
+```
+
+```vb
+Public Property ObjectNumber As UInteger
+```
+
+The page dictionary's object number, never 0.
+
+<a id="api-64bd80071b667bd44fb5f1cf" />
+
+## PageRotation
+
+```csharp
+[JsonConverter(typeof(RotationConverter))]
+public enum PageRotation
+```
+
+```vb
+<JsonConverter(GetType(RotationConverter))>
+Public Enum PageRotation
+```
+
+A clockwise quarter turn.
+
+<a id="api-57775a956ded71f182f35bc7" />
+
+## Clockwise180
+
+```csharp
+Clockwise180 = 180
+```
+
+180 degrees.
+
+<a id="api-71280a46bc4b5db1deb2f002" />
+
+## Clockwise270
+
+```csharp
+Clockwise270 = 270
+```
+
+270 degrees clockwise.
+
+<a id="api-9f1a4f78f01a7a32c5caa327" />
+
+## Clockwise90
+
+```csharp
+Clockwise90 = 90
+```
+
+90 degrees clockwise.
+
+<a id="api-9f743260cbde7b39eb864c9d" />
+
+## None
+
+```csharp
+None = 0
+```
+
+Upright.
+
+<a id="api-1557eda75e279a9ea63e5084" />
+
+## PageSize
+
+```csharp
+public readonly record struct PageSize : IEquatable<PageSize>
+```
+
+```vb
+Public Structure PageSize Implements IEquatable(Of PageSize)
+```
+
+A size in PDF units.
+
+### Implements
+
+* [IEquatable\<PageSize>](https://learn.microsoft.com/dotnet/api/system.iequatable-1)
+
+### Inherited Members
+
+* [ValueType.Equals(object)](https://learn.microsoft.com/dotnet/api/system.valuetype.equals)
+
+* [ValueType.GetHashCode()](https://learn.microsoft.com/dotnet/api/system.valuetype.gethashcode)
+
+* [ValueType.ToString()](https://learn.microsoft.com/dotnet/api/system.valuetype.tostring)
+
+* [object.Equals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object-system-object\))
+
+* [object.GetType()](https://learn.microsoft.com/dotnet/api/system.object.gettype)
+
+* [object.ReferenceEquals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.referenceequals)
+
+<a id="api-a5eb3e62f79dff18d81bfb54" />
+
+<a id="api-2c86d1525504621de8a7f5f8" />
+
+## PageSize(double, double)
+
+```csharp
+public PageSize(double Width, double Height)
+```
+
+```vb
+Public Sub New(Width As Double, Height As Double)
+```
+
+A size in PDF units.
+
+#### Width
+
+Horizontal extent in PDF units (points, 1/72 inch at a [UserUnit](/docs/native/dotnet/reference/embedpdf-engine#api-1670edbff06a6eb38bcf5169) of 1).
+
+#### Height
+
+Vertical extent in PDF units.
+
+<a id="api-a33d748df3efd3eb791544dd" />
+
+<a id="api-3dd01932d70e171d5908a08e" />
+
+## Height
+
+```csharp
+public double Height { get; init; }
+```
+
+```vb
+Public Property Height As Double
+```
+
+Vertical extent in PDF units.
+
+<a id="api-32fa19e7d156e3ee04a0226d" />
+
+<a id="api-a4d112915f48f1e6bdef8a9f" />
+
+## Width
+
+```csharp
+public double Width { get; init; }
+```
+
+```vb
+Public Property Width As Double
+```
+
+Horizontal extent in PDF units (points, 1/72 inch at a [UserUnit](/docs/native/dotnet/reference/embedpdf-engine#api-1670edbff06a6eb38bcf5169) of 1).
+
+<a id="api-900a475194f7cedbcce91b9d" />
+
+## PageTextSnapshot
+
+```csharp
+public sealed record PageTextSnapshot : IEquatable<PageTextSnapshot>
+```
+
+```vb
+Public NotInheritable Class PageTextSnapshot Implements IEquatable(Of PageTextSnapshot)
+```
+
+A page's extracted text and the map between its character space and its UTF-16 offsets.
+
+#### Remarks
+
+The snapshot is an immutable value with no tie to the engine, so it stays
+valid after its document closes. Pass it to the [TextGeometry](/docs/native/dotnet/reference/embedpdf-engine#api-d08e32b80a802b1f3ac7bc3f)
+helpers to slice the text or convert between the two index spaces.
+
+### Inheritance
+
+* [object](https://learn.microsoft.com/dotnet/api/system.object)
+
+### Implements
+
+* [IEquatable\<PageTextSnapshot>](https://learn.microsoft.com/dotnet/api/system.iequatable-1)
+
+### Inherited Members
+
+* [object.Equals(object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object\))
+
+* [object.Equals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object-system-object\))
+
+* [object.GetHashCode()](https://learn.microsoft.com/dotnet/api/system.object.gethashcode)
+
+* [object.GetType()](https://learn.microsoft.com/dotnet/api/system.object.gettype)
+
+* [object.ReferenceEquals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.referenceequals)
+
+* [object.ToString()](https://learn.microsoft.com/dotnet/api/system.object.tostring)
+
+<a id="api-121e69bebac2ed095a2be6cc" />
+
+<a id="api-b704a33d345810792d8383fb" />
+
+## CharCount
+
+```csharp
+public required uint CharCount { get; init; }
+```
+
+```vb
+Public Property CharCount As UInteger
+```
+
+The size of the page's character space, which needn't be the length of [Text](/docs/native/dotnet/reference/embedpdf-engine#api-5d649aff6500ded778765df9).
+
+<a id="api-daede260ed7806d4cd8cb8bc" />
+
+<a id="api-78298aa483f582815fc380de" />
+
+## CharMap
+
+```csharp
+[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+public ImmutableArray<CharMapAnchor>? CharMap { get; init; }
+```
+
+```vb
+<JsonIgnore(Condition:=JsonIgnoreCondition.WhenWritingNull)>
+Public Property CharMap As ImmutableArray(Of CharMapAnchor)?
+```
+
+The anchors where character space and text offsets diverge, in order. <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a> or empty means they're the same: character <code>n</code> is <code>Text\[n]</code>.
+
+<a id="api-6da1a0938847ae8e34fa9c77" />
+
+<a id="api-5d649aff6500ded778765df9" />
+
+## Text
+
+```csharp
+public required string Text { get; init; }
+```
+
+```vb
+Public Property Text As String
+```
+
+The whole page text in reading order.
+
+<a id="api-6bdd95808e9e04b448d3b648" />
+
+## PageTransformInput
+
+```csharp
+public sealed record PageTransformInput : IEquatable<PageTransformInput>
+```
+
+```vb
+Public NotInheritable Class PageTransformInput Implements IEquatable(Of PageTransformInput)
+```
+
+What [Apply(PageTransformInput, IReadOnlyList\<PagePoint>?, IReadOnlyList\<PageRect>?, IReadOnlyList\<PagePoint>?, IReadOnlyList\<PageRect>?)](/docs/native/dotnet/reference/embedpdf-engine#api-44d97b2d2cb6d18c4bed4066) lays out: one page at one zoom on one display.
+
+### Inheritance
+
+* [object](https://learn.microsoft.com/dotnet/api/system.object)
+
+### Implements
+
+* [IEquatable\<PageTransformInput>](https://learn.microsoft.com/dotnet/api/system.iequatable-1)
+
+### Inherited Members
+
+* [object.Equals(object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object\))
+
+* [object.Equals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object-system-object\))
+
+* [object.GetHashCode()](https://learn.microsoft.com/dotnet/api/system.object.gethashcode)
+
+* [object.GetType()](https://learn.microsoft.com/dotnet/api/system.object.gettype)
+
+* [object.ReferenceEquals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.referenceequals)
+
+* [object.ToString()](https://learn.microsoft.com/dotnet/api/system.object.tostring)
+
+<a id="api-5901a8d8ad76fe234ef5ad57" />
+
+<a id="api-fe916f35c6a77c05c815f144" />
+
+## PageTransformInput(PageSize, PageRotation, double, double, double?)
+
+```csharp
+public PageTransformInput(PageSize PageSize, PageRotation Rotation, double Scale, double Dpr, double? BaseScale = null)
+```
+
+```vb
+Public Sub New(PageSize As PageSize, Rotation As PageRotation, Scale As Double, Dpr As Double, BaseScale As Double? = Nothing)
+```
+
+What [Apply(PageTransformInput, IReadOnlyList\<PagePoint>?, IReadOnlyList\<PageRect>?, IReadOnlyList\<PagePoint>?, IReadOnlyList\<PageRect>?)](/docs/native/dotnet/reference/embedpdf-engine#api-44d97b2d2cb6d18c4bed4066) lays out: one page at one zoom on one display.
+
+#### PageSize
+
+The page's unturned size in PDF units, [Size](/docs/native/dotnet/reference/embedpdf-engine#api-e84719cb1353bdabbf9fe9f7). Fold a [UserUnit](/docs/native/dotnet/reference/embedpdf-engine#api-1670edbff06a6eb38bcf5169) other than 1 into <code class="paramref">Scale</code> and <code class="paramref">BaseScale</code> instead of the size.
+
+#### Rotation
+
+The turn to show it at.
+
+#### Scale
+
+View pixels per PDF unit.
+
+#### Dpr
+
+Device pixels per view pixel.
+
+#### BaseScale
+
+View pixels per PDF unit at 100% zoom, or <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a> for <code class="paramref">Scale</code>.
+
+<a id="api-08e8350410837ee79d9a433c" />
+
+<a id="api-e0b3f46925845ee3764d1911" />
+
+## BaseScale
+
+```csharp
+public double? BaseScale { get; init; }
+```
+
+```vb
+Public Property BaseScale As Double?
+```
+
+View pixels per PDF unit at 100% zoom, or <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a> for <code class="paramref">Scale</code>.
+
+<a id="api-2495f38eec2bacef94aeeee3" />
+
+<a id="api-c296365b45377699bdf0ef28" />
+
+## Dpr
+
+```csharp
+public double Dpr { get; init; }
+```
+
+```vb
+Public Property Dpr As Double
+```
+
+Device pixels per view pixel.
+
+<a id="api-fad33c1e90af5324b93da951" />
+
+<a id="api-07430051d5449ebd0b2c47f1" />
+
+## PageSize
+
+```csharp
+public PageSize PageSize { get; init; }
+```
+
+```vb
+Public Property PageSize As PageSize
+```
+
+The page's unturned size in PDF units, [Size](/docs/native/dotnet/reference/embedpdf-engine#api-e84719cb1353bdabbf9fe9f7). Fold a [UserUnit](/docs/native/dotnet/reference/embedpdf-engine#api-1670edbff06a6eb38bcf5169) other than 1 into <code class="paramref">Scale</code> and <code class="paramref">BaseScale</code> instead of the size.
+
+<a id="api-608dfb889deff4fc303bfbe4" />
+
+<a id="api-48c1436540bcbc70e98019c5" />
+
+## Rotation
+
+```csharp
+public PageRotation Rotation { get; init; }
+```
+
+```vb
+Public Property Rotation As PageRotation
+```
+
+The turn to show it at.
+
+<a id="api-178e34eb14ef8a7059b44611" />
+
+<a id="api-fffdc4df6aef19860baf2516" />
+
+## Scale
+
+```csharp
+public double Scale { get; init; }
+```
+
+```vb
+Public Property Scale As Double
+```
+
+View pixels per PDF unit.
+
+<a id="api-3685a2ee64b603a7a8d212c4" />
+
+## PageTransformResult
+
+```csharp
+public sealed record PageTransformResult : IEquatable<PageTransformResult>
+```
+
+```vb
+Public NotInheritable Class PageTransformResult Implements IEquatable(Of PageTransformResult)
+```
+
+What [Apply(PageTransformInput, IReadOnlyList\<PagePoint>?, IReadOnlyList\<PageRect>?, IReadOnlyList\<PagePoint>?, IReadOnlyList\<PageRect>?)](/docs/native/dotnet/reference/embedpdf-engine#api-44d97b2d2cb6d18c4bed4066) returns: the metrics and each list mapped.
+
+### Inheritance
+
+* [object](https://learn.microsoft.com/dotnet/api/system.object)
+
+### Implements
+
+* [IEquatable\<PageTransformResult>](https://learn.microsoft.com/dotnet/api/system.iequatable-1)
+
+### Inherited Members
+
+* [object.Equals(object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object\))
+
+* [object.Equals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object-system-object\))
+
+* [object.GetHashCode()](https://learn.microsoft.com/dotnet/api/system.object.gethashcode)
+
+* [object.GetType()](https://learn.microsoft.com/dotnet/api/system.object.gettype)
+
+* [object.ReferenceEquals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.referenceequals)
+
+* [object.ToString()](https://learn.microsoft.com/dotnet/api/system.object.tostring)
+
+<a id="api-09bcd62785bd3dbf88d3d87b" />
+
+<a id="api-e2f251cfdb9b0de77295ceb1" />
+
+## PageTransformResult(TransformMetrics, ImmutableArray\<PagePoint>, ImmutableArray\<PageRect>, ImmutableArray\<PagePoint>, ImmutableArray\<PageRect>)
+
+```csharp
+public PageTransformResult(TransformMetrics Transform, ImmutableArray<PagePoint> PageToView, ImmutableArray<PageRect> PageRectsToView, ImmutableArray<PagePoint> ViewToPage, ImmutableArray<PageRect> ViewRectsToPage)
+```
+
+```vb
+Public Sub New(Transform As TransformMetrics, PageToView As ImmutableArray(Of PagePoint), PageRectsToView As ImmutableArray(Of PageRect), ViewToPage As ImmutableArray(Of PagePoint), ViewRectsToPage As ImmutableArray(Of PageRect))
+```
+
+What [Apply(PageTransformInput, IReadOnlyList\<PagePoint>?, IReadOnlyList\<PageRect>?, IReadOnlyList\<PagePoint>?, IReadOnlyList\<PageRect>?)](/docs/native/dotnet/reference/embedpdf-engine#api-44d97b2d2cb6d18c4bed4066) returns: the metrics and each list mapped.
+
+#### Transform
+
+The page's sizes and scales.
+
+#### PageToView
+
+The page points, in view pixels, in the order given.
+
+#### PageRectsToView
+
+The page rectangles, as axis-aligned rectangles in view pixels.
+
+#### ViewToPage
+
+The view points, in page space.
+
+#### ViewRectsToPage
+
+The view rectangles, as axis-aligned rectangles in page space.
+
+<a id="api-e53e947d79ce70be630da1f8" />
+
+<a id="api-c060fbef2fadb2db7566153e" />
+
+## PageRectsToView
+
+```csharp
+public ImmutableArray<PageRect> PageRectsToView { get; init; }
+```
+
+```vb
+Public Property PageRectsToView As ImmutableArray(Of PageRect)
+```
+
+The page rectangles, as axis-aligned rectangles in view pixels.
+
+<a id="api-3d8c6798a3b3ea60d8568ccc" />
+
+<a id="api-0dc458ade902c580f2da253a" />
+
+## PageToView
+
+```csharp
+public ImmutableArray<PagePoint> PageToView { get; init; }
+```
+
+```vb
+Public Property PageToView As ImmutableArray(Of PagePoint)
+```
+
+The page points, in view pixels, in the order given.
+
+<a id="api-0904825547f82ec54231ed65" />
+
+<a id="api-c4f5326d5d0e567ba854e603" />
+
+## Transform
+
+```csharp
+public TransformMetrics Transform { get; init; }
+```
+
+```vb
+Public Property Transform As TransformMetrics
+```
+
+The page's sizes and scales.
+
+<a id="api-ba29c5162be96f144b832a64" />
+
+<a id="api-5cc1d8f2b022ce3fc58b7553" />
+
+## ViewRectsToPage
+
+```csharp
+public ImmutableArray<PageRect> ViewRectsToPage { get; init; }
+```
+
+```vb
+Public Property ViewRectsToPage As ImmutableArray(Of PageRect)
+```
+
+The view rectangles, as axis-aligned rectangles in page space.
+
+<a id="api-5b03905ec4c8feead35cd452" />
+
+<a id="api-3988d09a68fb3b77ca049165" />
+
+## ViewToPage
+
+```csharp
+public ImmutableArray<PagePoint> ViewToPage { get; init; }
+```
+
+```vb
+Public Property ViewToPage As ImmutableArray(Of PagePoint)
+```
+
+The view points, in page space.
+
+<a id="api-9b6165f346035abce1237765" />
+
+## PageTransforms
+
+```csharp
+public static class PageTransforms
+```
+
+```vb
+Public Module PageTransforms
+```
+
+The page layout math a viewer uses: a page's view and device sizes at a
+zoom, and mapping between page space and view pixels.
+
+#### Remarks
+
+It runs synchronously on your thread and needs the native library but no
+[PdfEngine](/docs/native/dotnet/reference/embedpdf-engine#api-962982e18dbb559356da0153). View pixels are measured from the top-left corner
+of the turned page, with y pointing down.
+
+### Inheritance
+
+* [object](https://learn.microsoft.com/dotnet/api/system.object)
+
+### Inherited Members
+
+* [object.Equals(object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object\))
+
+* [object.Equals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object-system-object\))
+
+* [object.GetHashCode()](https://learn.microsoft.com/dotnet/api/system.object.gethashcode)
+
+* [object.GetType()](https://learn.microsoft.com/dotnet/api/system.object.gettype)
+
+* [object.MemberwiseClone()](https://learn.microsoft.com/dotnet/api/system.object.memberwiseclone)
+
+* [object.ReferenceEquals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.referenceequals)
+
+* [object.ToString()](https://learn.microsoft.com/dotnet/api/system.object.tostring)
+
+<a id="api-d93243b4e11f3948fb217da7" />
+
+<a id="api-44d97b2d2cb6d18c4bed4066" />
+
+## Apply(PageTransformInput, IReadOnlyList\<PagePoint>?, IReadOnlyList\<PageRect>?, IReadOnlyList\<PagePoint>?, IReadOnlyList\<PageRect>?)
+
+```csharp
+public static PageTransformResult Apply(PageTransformInput input, IReadOnlyList<PagePoint>? pagePoints = null, IReadOnlyList<PageRect>? pageRects = null, IReadOnlyList<PagePoint>? viewPoints = null, IReadOnlyList<PageRect>? viewRects = null)
+```
+
+```vb
+Public Shared Function Apply(input As PageTransformInput, pagePoints As IReadOnlyList(Of PagePoint) = Nothing, pageRects As IReadOnlyList(Of PageRect) = Nothing, viewPoints As IReadOnlyList(Of PagePoint) = Nothing, viewRects As IReadOnlyList(Of PageRect) = Nothing) As PageTransformResult
+```
+
+Lays out one page and maps points and rectangles between page space and view pixels.
+
+#### input
+
+The page, its turn, and the scales.
+
+#### pagePoints
+
+Points in page space to map into view pixels, or <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a> for none.
+
+#### pageRects
+
+Rectangles in page space to map into view pixels, or <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a> for none.
+
+#### viewPoints
+
+Points in view pixels to map into page space, such as a pointer to hit-test, or <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a> for none.
+
+#### viewRects
+
+Rectangles in view pixels to map into page space, or <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a> for none.
+
+#### Returns
+
+The layout's metrics and each list mapped, in the order given.
+
+#### EmbedPDF.Engine.PdfException
+
+<code>InvalidArg</code>, with [NativeStatus](/docs/native/dotnet/reference/embedpdf-engine#api-8efee6bccef14a47ec0718b7) 2: a size, scale or ratio in <code class="paramref">input</code> isn't finite and positive, a coordinate isn't finite, or the layout or a mapped value overflows.
+
+#### System.Text.Json.JsonException
+
+[Rotation](/docs/native/dotnet/reference/embedpdf-engine#api-48c1436540bcbc70e98019c5) isn't a defined value.
+
+<a id="api-75eae1b3c981afc5f1d3952b" />
+
+## PdfBox
+
+```csharp
+public readonly record struct PdfBox : IEquatable<PdfBox>
+```
+
+```vb
+Public Structure PdfBox Implements IEquatable(Of PdfBox)
+```
+
+A rectangle in the file's own PDF user space: y points up, and the origin
+is wherever the file puts it.
+
+### Implements
+
+* [IEquatable\<PdfBox>](https://learn.microsoft.com/dotnet/api/system.iequatable-1)
+
+### Inherited Members
+
+* [ValueType.Equals(object)](https://learn.microsoft.com/dotnet/api/system.valuetype.equals)
+
+* [ValueType.GetHashCode()](https://learn.microsoft.com/dotnet/api/system.valuetype.gethashcode)
+
+* [ValueType.ToString()](https://learn.microsoft.com/dotnet/api/system.valuetype.tostring)
+
+* [object.Equals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object-system-object\))
+
+* [object.GetType()](https://learn.microsoft.com/dotnet/api/system.object.gettype)
+
+* [object.ReferenceEquals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.referenceequals)
+
+<a id="api-2a9142867b2ebe06289a71d3" />
+
+<a id="api-3567519b5e70dcb87783c908" />
+
+## PdfBox(double, double, double, double)
+
+```csharp
+public PdfBox(double Left, double Bottom, double Right, double Top)
+```
+
+```vb
+Public Sub New(Left As Double, Bottom As Double, Right As Double, Top As Double)
+```
+
+A rectangle in the file's own PDF user space: y points up, and the origin
+is wherever the file puts it.
+
+#### Left
+
+Left edge.
+
+#### Bottom
+
+Bottom edge, the smaller y.
+
+#### Right
+
+Right edge.
+
+#### Top
+
+Top edge, the larger y.
+
+<a id="api-fe72729b95e53e16c0bd9f80" />
+
+<a id="api-c11f9856e1b284466761da3d" />
+
+## Bottom
+
+```csharp
+public double Bottom { get; init; }
+```
+
+```vb
+Public Property Bottom As Double
+```
+
+Bottom edge, the smaller y.
+
+<a id="api-3c27f7fecbf95ddc3c00f82c" />
+
+<a id="api-45ac154e1c7f774997a1803c" />
+
+## Left
+
+```csharp
+public double Left { get; init; }
+```
+
+```vb
+Public Property Left As Double
+```
+
+Left edge.
+
+<a id="api-10cdda32a2a50dea2edee2c2" />
+
+<a id="api-d4a5d25a515b038e7f0e2d6a" />
+
+## Right
+
+```csharp
+public double Right { get; init; }
+```
+
+```vb
+Public Property Right As Double
+```
+
+Right edge.
+
+<a id="api-46446a6544d027d61d5b2b40" />
+
+<a id="api-a0667738f094e5c4e322095c" />
+
+## Top
+
+```csharp
+public double Top { get; init; }
+```
+
+```vb
+Public Property Top As Double
+```
+
+Top edge, the larger y.
+
+<a id="api-7f16d8f5ae08f8dda92f2d32" />
+
+## PdfCharIndex
+
+```csharp
+[JsonConverter(typeof(IndexConverter<PdfCharIndex>))]
+public readonly record struct PdfCharIndex : IEquatable<PdfCharIndex>
+```
+
+```vb
+<JsonConverter(GetType(IndexConverter(Of PdfCharIndex)))>
+Public Structure PdfCharIndex Implements IEquatable(Of PdfCharIndex)
+```
+
+A position in a page's character space: the engine's own character list,
+which geometry runs tile and selections address.
+
+#### Remarks
+
+Character space isn't the page text's UTF-16 offsets. A character that
+prints nothing takes a slot here and no text, and a supplementary-plane
+character takes one slot here and two UTF-16 units. Convert with
+[GetTextOffset(PageTextSnapshot, PdfCharIndex)](/docs/native/dotnet/reference/embedpdf-engine#api-c1e534d2148a3bc246cf9454) and
+[GetCharacterRange(PageTextSnapshot, Utf16Offset, Utf16Offset)](/docs/native/dotnet/reference/embedpdf-engine#api-5809db50d74b61fecd7c0194).
+
+### Implements
+
+* [IEquatable\<PdfCharIndex>](https://learn.microsoft.com/dotnet/api/system.iequatable-1)
+
+### Inherited Members
+
+* [ValueType.Equals(object)](https://learn.microsoft.com/dotnet/api/system.valuetype.equals)
+
+* [ValueType.GetHashCode()](https://learn.microsoft.com/dotnet/api/system.valuetype.gethashcode)
+
+* [ValueType.ToString()](https://learn.microsoft.com/dotnet/api/system.valuetype.tostring)
+
+* [object.Equals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object-system-object\))
+
+* [object.GetType()](https://learn.microsoft.com/dotnet/api/system.object.gettype)
+
+* [object.ReferenceEquals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.referenceequals)
+
+<a id="api-9177a54030555adf362a5fd7" />
+
+<a id="api-3febb6706d85b67839511b08" />
+
+## PdfCharIndex(uint)
+
+```csharp
+public PdfCharIndex(uint Value)
+```
+
+```vb
+Public Sub New(Value As UInteger)
+```
+
+A position in a page's character space: the engine's own character list,
+which geometry runs tile and selections address.
+
+#### Remarks
+
+Character space isn't the page text's UTF-16 offsets. A character that
+prints nothing takes a slot here and no text, and a supplementary-plane
+character takes one slot here and two UTF-16 units. Convert with
+[GetTextOffset(PageTextSnapshot, PdfCharIndex)](/docs/native/dotnet/reference/embedpdf-engine#api-c1e534d2148a3bc246cf9454) and
+[GetCharacterRange(PageTextSnapshot, Utf16Offset, Utf16Offset)](/docs/native/dotnet/reference/embedpdf-engine#api-5809db50d74b61fecd7c0194).
+
+#### Value
+
+The index, from 0.
+
+<a id="api-2bf5b070a5d7ef5e05530add" />
+
+<a id="api-41522bfac14aa075074bd1a2" />
+
+## Value
+
+```csharp
+public uint Value { get; init; }
+```
+
+```vb
+Public Property Value As UInteger
+```
+
+The index, from 0.
+
+<a id="api-2601ca4c6e54bfdcf8c95391" />
+
+## PdfCharRange
+
+```csharp
+public readonly record struct PdfCharRange : IEquatable<PdfCharRange>
+```
+
+```vb
+Public Structure PdfCharRange Implements IEquatable(Of PdfCharRange)
+```
+
+A run of characters in a page's character space.
+
+### Implements
+
+* [IEquatable\<PdfCharRange>](https://learn.microsoft.com/dotnet/api/system.iequatable-1)
+
+### Inherited Members
+
+* [ValueType.Equals(object)](https://learn.microsoft.com/dotnet/api/system.valuetype.equals)
+
+* [ValueType.GetHashCode()](https://learn.microsoft.com/dotnet/api/system.valuetype.gethashcode)
+
+* [ValueType.ToString()](https://learn.microsoft.com/dotnet/api/system.valuetype.tostring)
+
+* [object.Equals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object-system-object\))
+
+* [object.GetType()](https://learn.microsoft.com/dotnet/api/system.object.gettype)
+
+* [object.ReferenceEquals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.referenceequals)
+
+<a id="api-1d933572fb5e89e73c14872f" />
+
+<a id="api-c9bbdef34918e71a3f0ce274" />
+
+## PdfCharRange(PdfCharIndex, uint)
+
+```csharp
+public PdfCharRange(PdfCharIndex Start, uint Count)
+```
+
+```vb
+Public Sub New(Start As PdfCharIndex, Count As UInteger)
+```
+
+A run of characters in a page's character space.
+
+#### Start
+
+The first character.
+
+#### Count
+
+How many characters, from <code class="paramref">Start</code>.
+
+<a id="api-a7239bb3d00a04755fbd76d1" />
+
+<a id="api-e1b879dd913b6874ef2edf58" />
+
+## Count
+
+```csharp
+public uint Count { get; init; }
+```
+
+```vb
+Public Property Count As UInteger
+```
+
+How many characters, from <code class="paramref">Start</code>.
+
+<a id="api-46706802b6b873230fb70778" />
+
+<a id="api-f19050af39b8976e49cfc171" />
+
+## Start
+
+```csharp
+public PdfCharIndex Start { get; init; }
+```
+
+```vb
+Public Property Start As PdfCharIndex
+```
+
+The first character.
+
+<a id="api-c9156d3ea44857ef98f091f5" />
+
+## PdfDocument
+
+```csharp
+public sealed class PdfDocument : IAsyncDisposable
+```
+
+```vb
+Public NotInheritable Class PdfDocument Implements IAsyncDisposable
+```
+
+An open PDF, from [OpenAsync(ReadOnlyMemory\<byte>, string?, CancellationToken)](/docs/native/dotnet/reference/embedpdf-engine#api-2cdfa53b33de4c2b1983f361).
+
+#### Remarks
+
+<p>
+Every member is safe to call from any thread. Each call goes to its
+engine's queue, so it waits behind the engine's other work and counts
+against the engine's limits. What a read returns is a plain value with no
+tie to the engine, and it stays valid after the document closes.
+</p>
+<p>
+Dispose the document to close it and free the engine's copy of its bytes.
+The close runs after every request the engine accepted before it, and it
+skips the request limits. Disposing the engine closes the document too.
+</p>
+
+### Inheritance
+
+* [object](https://learn.microsoft.com/dotnet/api/system.object)
+
+### Implements
+
+* [IAsyncDisposable](https://learn.microsoft.com/dotnet/api/system.iasyncdisposable)
+
+### Inherited Members
+
+* [object.Equals(object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object\))
+
+* [object.Equals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object-system-object\))
+
+* [object.GetHashCode()](https://learn.microsoft.com/dotnet/api/system.object.gethashcode)
+
+* [object.GetType()](https://learn.microsoft.com/dotnet/api/system.object.gettype)
+
+* [object.ReferenceEquals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.referenceequals)
+
+* [object.ToString()](https://learn.microsoft.com/dotnet/api/system.object.tostring)
+
+<a id="api-cae2524dcdbbda5d9e072508" />
+
+<a id="api-aba8eb67294e340378c2eb58" />
+
+## DisposeAsync()
+
+```csharp
+public ValueTask DisposeAsync()
+```
+
+```vb
+Public Function DisposeAsync() As ValueTask
+```
+
+Closes the document after the requests the engine accepted before this
+call. Later calls on the document throw
+[ObjectDisposedException](https://learn.microsoft.com/dotnet/api/system.objectdisposedexception). Calling it again returns the same
+close.
+
+#### Returns
+
+Completes when the engine has closed the document.
+
+### Implements
+
+* [IAsyncDisposable.DisposeAsync()](https://learn.microsoft.com/dotnet/api/system.iasyncdisposable.disposeasync)
+
+<a id="api-588aa16f21e06a28903b82a3" />
+
+<a id="api-b268eb454bca8389d5051372" />
+
+## GetGeometryAsync(PageIndex, CancellationToken)
+
+```csharp
+public Task<PageGeometrySnapshot> GetGeometryAsync(PageIndex page, CancellationToken cancellationToken = default)
+```
+
+```vb
+Public Function GetGeometryAsync(page As PageIndex, cancellationToken As CancellationToken = Nothing) As Task(Of PageGeometrySnapshot)
+```
+
+Reads where each of a page's characters is, in page space.
+
+#### page
+
+The page.
+
+#### cancellationToken
+
+Cancels the read.
+
+#### Returns
+
+The geometry, which [TextGeometry](/docs/native/dotnet/reference/embedpdf-engine#api-d08e32b80a802b1f3ac7bc3f) turns into highlight segments and character quads.
+
+#### System.ArgumentOutOfRangeException
+
+<code class="paramref">page</code> is past the last page.
+
+#### EmbedPDF.Engine.PdfException
+
+The engine refused the read, or the queue is full (<code>Busy</code>).
+
+#### System.ObjectDisposedException
+
+The document or its engine is disposed.
+
+#### System.OperationCanceledException
+
+<code class="paramref">cancellationToken</code> fired first.
+
+<a id="api-de3d0903526922ba3288f74b" />
+
+<a id="api-e80d056364f5ae12584943b9" />
+
+## GetPagesAsync(CancellationToken)
+
+```csharp
+public Task<ImmutableArray<PageInfo>> GetPagesAsync(CancellationToken cancellationToken = default)
+```
+
+```vb
+Public Function GetPagesAsync(cancellationToken As CancellationToken = Nothing) As Task(Of ImmutableArray(Of PageInfo))
+```
+
+Lists the document's pages, in order.
+
+#### Remarks
+
+The first call asks the engine. Later calls return the same list
+without a trip to the engine, since nothing here changes the pages.
+The other page reads call this first to turn a
+[PageIndex](/docs/native/dotnet/reference/embedpdf-engine#api-67510019bbd086b6f1ca51e9) into a page.
+
+#### cancellationToken
+
+Cancels the listing.
+
+#### Returns
+
+One entry per page; entry <code>n</code> has [Index](/docs/native/dotnet/reference/embedpdf-engine#api-a697bc9fc70376c498b4d2d4) <code>n</code>.
+
+#### EmbedPDF.Engine.PdfException
+
+The engine refused the listing, or the queue is full (<code>Busy</code>).
+
+#### System.ObjectDisposedException
+
+The document or its engine is disposed.
+
+#### System.OperationCanceledException
+
+<code class="paramref">cancellationToken</code> fired first.
+
+<a id="api-16b42d133df6d99f5df70163" />
+
+<a id="api-3fad1f1681266425a9ac698c" />
+
+## GetTextAsync(PageIndex, CancellationToken)
+
+```csharp
+public Task<PageTextSnapshot> GetTextAsync(PageIndex page, CancellationToken cancellationToken = default)
+```
+
+```vb
+Public Function GetTextAsync(page As PageIndex, cancellationToken As CancellationToken = Nothing) As Task(Of PageTextSnapshot)
+```
+
+Reads a page's text and its character map.
+
+#### page
+
+The page.
+
+#### cancellationToken
+
+Cancels the read.
+
+#### Returns
+
+The text, which the [TextGeometry](/docs/native/dotnet/reference/embedpdf-engine#api-d08e32b80a802b1f3ac7bc3f) helpers slice and convert.
+
+#### System.ArgumentOutOfRangeException
+
+<code class="paramref">page</code> is past the last page.
+
+#### EmbedPDF.Engine.PdfException
+
+The engine refused the read, or the queue is full (<code>Busy</code>).
+
+#### System.ObjectDisposedException
+
+The document or its engine is disposed.
+
+#### System.OperationCanceledException
+
+<code class="paramref">cancellationToken</code> fired first.
+
+<a id="api-445833f4419cd260b56821c9" />
+
+<a id="api-97e630e0f3468114193a2d7b" />
+
+## RenderAsync(PageIndex, RenderOptions, CancellationToken)
+
+```csharp
+public Task<RgbaImage> RenderAsync(PageIndex page, RenderOptions options, CancellationToken cancellationToken = default)
+```
+
+```vb
+Public Function RenderAsync(page As PageIndex, options As RenderOptions, cancellationToken As CancellationToken = Nothing) As Task(Of RgbaImage)
+```
+
+Draws a page, or part of it, into RGBA pixels.
+
+#### Remarks
+
+The output is [Region](/docs/native/dotnet/reference/embedpdf-engine#api-ec39a7827acff91710014c2e) (or the crop box)
+times [Scale](/docs/native/dotnet/reference/embedpdf-engine#api-aedd557d063111689ab0b37c), rounded to whole pixels and at
+least 1 by 1, with width and height swapped for a 90 or 270 degree
+[Rotation](/docs/native/dotnet/reference/embedpdf-engine#api-fd1ee0b74d24ca3c3c088400). Cancellation is checked between
+slices of the drawing, so it can stop a large render partway.
+
+#### page
+
+The page.
+
+#### options
+
+What to draw and how big.
+
+#### cancellationToken
+
+Cancels the render.
+
+#### Returns
+
+Straight-alpha RGBA pixels and the page area they show.
+
+#### System.ArgumentOutOfRangeException
+
+<code class="paramref">page</code> is past the last page, or [Background](/docs/native/dotnet/reference/embedpdf-engine#api-4757ef56558702334a3ea257) isn't a defined value.
+
+#### EmbedPDF.Engine.PdfException
+
+The output would pass [MaxOutputPixels](/docs/native/dotnet/reference/embedpdf-engine#api-cbe311f14e7020920780f837), or
+the scale isn't finite and positive (<code>InvalidArg</code>); PDFium failed
+to draw (<code>RuntimeUnavailable</code>); or the queue is full
+(<code>Busy</code>).
+
+#### System.Text.Json.JsonException
+
+The native side returned a raster this binding can't read.
+
+#### System.ObjectDisposedException
+
+The document or its engine is disposed.
+
+#### System.OperationCanceledException
+
+<code class="paramref">cancellationToken</code> fired first.
+
+<a id="api-8bc059526e2ed33214e639a1" />
+
+<a id="api-11a151fddba619540f7e8e7c" />
+
+## SearchLiteralAsync(SearchOptions, CancellationToken)
+
+```csharp
+public Task<SearchSlice> SearchLiteralAsync(SearchOptions options, CancellationToken cancellationToken = default)
+```
+
+```vb
+Public Function SearchLiteralAsync(options As SearchOptions, cancellationToken As CancellationToken = Nothing) As Task(Of SearchSlice)
+```
+
+Runs one bounded slice of a literal text search.
+
+#### Remarks
+
+One call searches whole pages until it hits
+[MaxPages](/docs/native/dotnet/reference/embedpdf-engine#api-681aee08a9b2cbc61e607344) or
+[MaxMatches](/docs/native/dotnet/reference/embedpdf-engine#api-4b653d3283a09f315339646f), so a long document takes
+several calls. Pass each slice's [NextCursor](/docs/native/dotnet/reference/embedpdf-engine#api-97b48523fab41e3a66fd27bc)
+back in [Cursor](/docs/native/dotnet/reference/embedpdf-engine#api-e89a5b75ab745144a8c94501), with the same query, until
+it's <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a>.
+
+#### options
+
+The query, its flags and the slice's budget.
+
+#### cancellationToken
+
+Cancels the slice.
+
+#### Returns
+
+The matches this slice found and the cursor to continue from.
+
+#### System.ArgumentOutOfRangeException
+
+[StartingPage](/docs/native/dotnet/reference/embedpdf-engine#api-84ac8003404456136fc24c65) is past the last page.
+
+#### EmbedPDF.Engine.PdfException
+
+The cursor belongs to another query or document (<code>InvalidArg</code>), or the queue is full (<code>Busy</code>).
+
+#### System.ObjectDisposedException
+
+The document or its engine is disposed.
+
+#### System.OperationCanceledException
+
+<code class="paramref">cancellationToken</code> fired first.
+
+<a id="api-962982e18dbb559356da0153" />
+
+## PdfEngine
+
+```csharp
+public sealed class PdfEngine : IAsyncDisposable
+```
+
+```vb
+Public NotInheritable Class PdfEngine Implements IAsyncDisposable
+```
+
+One native PDF engine and the thread that runs its work. Open documents
+with [OpenAsync(ReadOnlyMemory\<byte>, string?, CancellationToken)](/docs/native/dotnet/reference/embedpdf-engine#api-2cdfa53b33de4c2b1983f361).
+
+#### Remarks
+
+<p>
+Every member is safe to call from any thread. The engine runs requests one
+at a time, in the order they arrive, on a background thread of its own, so
+a slow render delays the requests behind it, across every document of the
+engine. Create more engines to work in parallel.
+</p>
+<p>
+A request counts against [MaxPendingRequests](/docs/native/dotnet/reference/embedpdf-engine#api-46588d755b78d960e4f3619b)
+and [MaxQueuedBytes](/docs/native/dotnet/reference/embedpdf-engine#api-07360b6e4ed93bc7cb46125c) from the call until it
+finishes. A call that would pass either fails at once with a
+[PdfException](/docs/native/dotnet/reference/embedpdf-engine#api-9e1a4afcad0d49deecb767b8) whose [Code](/docs/native/dotnet/reference/embedpdf-engine#api-40cfc856cff933cd1759f35d) is
+<code>Busy</code>; it doesn't wait for room.
+</p>
+<p>
+Dispose the engine with <code>await using</code>. Disposal refuses new requests,
+lets the ones already accepted finish, then closes the native engine and
+every document still open on it. An engine you forget to dispose starts the
+same shutdown from its finalizer.
+</p>
+
+### Inheritance
+
+* [object](https://learn.microsoft.com/dotnet/api/system.object)
+
+### Implements
+
+* [IAsyncDisposable](https://learn.microsoft.com/dotnet/api/system.iasyncdisposable)
+
+### Inherited Members
+
+* [object.Equals(object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object\))
+
+* [object.Equals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object-system-object\))
+
+* [object.GetHashCode()](https://learn.microsoft.com/dotnet/api/system.object.gethashcode)
+
+* [object.GetType()](https://learn.microsoft.com/dotnet/api/system.object.gettype)
+
+* [object.ReferenceEquals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.referenceequals)
+
+* [object.ToString()](https://learn.microsoft.com/dotnet/api/system.object.tostring)
+
+<a id="api-67ec5467a5cb3b73eac6b51d" />
+
+<a id="api-e872b9afc8f7b50c139035ff" />
+
+## CreateAsync(PdfEngineOptions?)
+
+```csharp
+public static Task<PdfEngine> CreateAsync(PdfEngineOptions? options = null)
+```
+
+```vb
+Public Shared Function CreateAsync(options As PdfEngineOptions = Nothing) As Task(Of PdfEngine)
+```
+
+Starts an engine: its thread, the native engine, and the startup fonts,
+which are registered before the task completes.
+
+#### options
+
+Queue sizes, native budgets and startup fonts, or <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a> for the defaults.
+
+#### Returns
+
+The running engine. Dispose it when you're done.
+
+#### System.ArgumentOutOfRangeException
+
+[MaxPendingRequests](/docs/native/dotnet/reference/embedpdf-engine#api-46588d755b78d960e4f3619b) or [MaxQueuedBytes](/docs/native/dotnet/reference/embedpdf-engine#api-07360b6e4ed93bc7cb46125c) isn't positive, or there are more than 64 startup fonts.
+
+#### EmbedPDF.Engine.PdfException
+
+The native library's ABI major version isn't 1 (<code>AbiMismatch</code>); a
+limit is out of range or a startup font is invalid or shares a key
+(<code>InvalidArg</code>, [NativeStatus](/docs/native/dotnet/reference/embedpdf-engine#api-8efee6bccef14a47ec0718b7) 2); or the
+options or fonts exceed a budget (<code>PayloadTooLarge</code>,
+[NativeStatus](/docs/native/dotnet/reference/embedpdf-engine#api-8efee6bccef14a47ec0718b7) 6). A font the engine can't
+register carries the engine's own code with the matching status.
+
+#### System.PlatformNotSupportedException
+
+The process isn't 64-bit.
+
+<a id="api-ca86348060f75832b351d26c" />
+
+<a id="api-16ac481679091607d0ec62bc" />
+
+## DisposeAsync()
+
+```csharp
+public ValueTask DisposeAsync()
+```
+
+```vb
+Public Function DisposeAsync() As ValueTask
+```
+
+Refuses new requests, finishes the accepted ones, then closes the
+native engine and its open documents. Calling it again returns the same
+shutdown.
+
+#### Returns
+
+Completes when the native engine is closed. It faults if the engine failed to start or to close.
+
+### Implements
+
+* [IAsyncDisposable.DisposeAsync()](https://learn.microsoft.com/dotnet/api/system.iasyncdisposable.disposeasync)
+
+<a id="api-7cec5c9e5dd675b780593487" />
+
+<a id="api-418a7c3667f5a8e353dcc918" />
+
+## \~PdfEngine()
+
+```csharp
+protected ~PdfEngine()
+```
+
+```vb
+Protected 
+```
+
+Starts the engine's shutdown, without waiting for it, when the engine was never disposed.
+
+<a id="api-8e9228054b8ccd3c4c1f3ecf" />
+
+<a id="api-2cdfa53b33de4c2b1983f361" />
+
+## OpenAsync(ReadOnlyMemory\<byte>, string?, CancellationToken)
+
+```csharp
+public Task<PdfDocument> OpenAsync(ReadOnlyMemory<byte> bytes, string? password = null, CancellationToken cancellationToken = default)
+```
+
+```vb
+Public Function OpenAsync(bytes As ReadOnlyMemory(Of Byte), password As String = Nothing, cancellationToken As CancellationToken = Nothing) As Task(Of PdfDocument)
+```
+
+Opens a PDF from its bytes.
+
+#### Remarks
+
+The bytes are copied before this method returns, so you can reuse the
+memory as soon as you have the task. The engine keeps its copy until
+the document closes, and it counts against
+[MaxRetainedInputBytes](/docs/native/dotnet/reference/embedpdf-engine#api-dbef607b95a3a6bd12570146). A call canceled after
+the engine opened the document closes it again.
+
+#### bytes
+
+The whole PDF file.
+
+#### password
+
+The password for an encrypted file. <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a> or empty is none.
+
+#### cancellationToken
+
+Cancels the open while it waits or runs.
+
+#### Returns
+
+The open document. Dispose it to close it.
+
+#### EmbedPDF.Engine.PdfException
+
+The file is encrypted and no password was given
+(<code>DocPasswordRequired</code>), the password is wrong
+(<code>DocPasswordIncorrect</code>), the bytes aren't a PDF the engine can
+open (<code>DocOpenFailed</code>), the open documents' bytes would pass
+[MaxRetainedInputBytes](/docs/native/dotnet/reference/embedpdf-engine#api-dbef607b95a3a6bd12570146)
+(<code>PayloadTooLarge</code>), or the queue is full (<code>Busy</code>).
+
+#### System.ObjectDisposedException
+
+The engine is disposed or shutting down.
+
+#### System.OperationCanceledException
+
+<code class="paramref">cancellationToken</code> fired first.
+
+<a id="api-ccce92f8940412a28a4e1680" />
+
+<a id="api-794d361ed243487440b0be75" />
+
+## PendingRequests
+
+```csharp
+public int PendingRequests { get; }
+```
+
+```vb
+Public ReadOnly Property PendingRequests As Integer
+```
+
+Requests accepted and not yet finished, the number [MaxPendingRequests](/docs/native/dotnet/reference/embedpdf-engine#api-46588d755b78d960e4f3619b) caps. Closing a document doesn't count.
+
+<a id="api-6af7023f92c231e9e24f1507" />
+
+<a id="api-49d3c733af55bc0eec3c6224" />
+
+## QueuedBytes
+
+```csharp
+public long QueuedBytes { get; }
+```
+
+```vb
+Public ReadOnly Property QueuedBytes As Long
+```
+
+The bytes those requests hold, the number [MaxQueuedBytes](/docs/native/dotnet/reference/embedpdf-engine#api-07360b6e4ed93bc7cb46125c) caps.
+
+<a id="api-ea77b802e6a084c52ccad8e6" />
+
+## PdfEngineOptions
+
+```csharp
+public sealed record PdfEngineOptions : IEquatable<PdfEngineOptions>
+```
+
+```vb
+Public NotInheritable Class PdfEngineOptions Implements IEquatable(Of PdfEngineOptions)
+```
+
+How a [PdfEngine](/docs/native/dotnet/reference/embedpdf-engine#api-962982e18dbb559356da0153) starts and how much work it queues.
+
+### Inheritance
+
+* [object](https://learn.microsoft.com/dotnet/api/system.object)
+
+### Implements
+
+* [IEquatable\<PdfEngineOptions>](https://learn.microsoft.com/dotnet/api/system.iequatable-1)
+
+### Inherited Members
+
+* [object.Equals(object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object\))
+
+* [object.Equals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object-system-object\))
+
+* [object.GetHashCode()](https://learn.microsoft.com/dotnet/api/system.object.gethashcode)
+
+* [object.GetType()](https://learn.microsoft.com/dotnet/api/system.object.gettype)
+
+* [object.ReferenceEquals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.referenceequals)
+
+* [object.ToString()](https://learn.microsoft.com/dotnet/api/system.object.tostring)
+
+<a id="api-4fdcec64320ddd75852d00ea" />
+
+<a id="api-88d28096c9cda36d9d2c94d3" />
+
+## Limits
+
+```csharp
+public NativeLimits Limits { get; init; }
+```
+
+```vb
+Public Property Limits As NativeLimits
+```
+
+The native engine's own budgets.
+
+<a id="api-a900874b2cd9ee3d1dc9b7ca" />
+
+<a id="api-46588d755b78d960e4f3619b" />
+
+## MaxPendingRequests
+
+```csharp
+public int MaxPendingRequests { get; init; }
+```
+
+```vb
+Public Property MaxPendingRequests As Integer
+```
+
+Requests that may wait or run at once. Past it, a call fails at once
+with a [PdfException](/docs/native/dotnet/reference/embedpdf-engine#api-9e1a4afcad0d49deecb767b8) whose [Code](/docs/native/dotnet/reference/embedpdf-engine#api-40cfc856cff933cd1759f35d)
+is <code>Busy</code>. Must be positive.
+
+<a id="api-7907a9ffff3428baf5a795a0" />
+
+<a id="api-07360b6e4ed93bc7cb46125c" />
+
+## MaxQueuedBytes
+
+```csharp
+public long MaxQueuedBytes { get; init; }
+```
+
+```vb
+Public Property MaxQueuedBytes As Long
+```
+
+Bytes of arguments and payloads that may wait at once, counting each
+request's JSON and its payloads plus 4 bytes of framing apiece. Past
+it, a call fails with <code>Busy</code>. Must be positive.
+
+<a id="api-4539cfe414017828af9de2a0" />
+
+<a id="api-4bb6eaf7b465be8b879ac426" />
+
+## StartupFonts
+
+```csharp
+public ImmutableArray<StartupFont> StartupFonts { get; init; }
+```
+
+```vb
+Public Property StartupFonts As ImmutableArray(Of StartupFont)
+```
+
+Fonts to register, in order, before the engine takes its first request: at most 64. Default or empty registers none.
+
+<a id="api-9e1a4afcad0d49deecb767b8" />
+
+## PdfException
+
+```csharp
+public sealed class PdfException : Exception, ISerializable
+```
+
+```vb
+Public NotInheritable Class PdfException Inherits Exception Implements ISerializable
+```
+
+What the engine throws when the native side refuses a call.
+
+#### Remarks
+
+<p>
+[Code](/docs/native/dotnet/reference/embedpdf-engine#api-40cfc856cff933cd1759f35d) names the failure. A full managed queue is
+<code>Busy</code>. Most refusals carry the engine's error code
+(<code>InvalidArg</code>, <code>PayloadTooLarge</code>, <code>DocPasswordRequired</code>,
+<code>DocPasswordIncorrect</code>, <code>DocOpenFailed</code>). When the native call
+also returned a status with its error, as creating an engine, submitting a
+request and the [TextGeometry](/docs/native/dotnet/reference/embedpdf-engine#api-d08e32b80a802b1f3ac7bc3f) and
+[PageTransforms](/docs/native/dotnet/reference/embedpdf-engine#api-9b6165f346035abce1237765) helpers do, [NativeStatus](/docs/native/dotnet/reference/embedpdf-engine#api-8efee6bccef14a47ec0718b7) carries
+it: a refused create is <code>InvalidArg</code> with status 2. Only a native call
+that returns a bare status with no error (a job wait that returns no
+result, closing the engine) puts the status name in [Code](/docs/native/dotnet/reference/embedpdf-engine#api-40cfc856cff933cd1759f35d): <code>Timeout</code>,
+<code>InvalidHandle</code>, <code>Closed</code>, <code>Panicked</code> and the rest.
+</p>
+<p>
+A canceled call throws [OperationCanceledException](https://learn.microsoft.com/dotnet/api/system.operationcanceledexception) instead,
+a call on a disposed engine or document throws
+[ObjectDisposedException](https://learn.microsoft.com/dotnet/api/system.objectdisposedexception), and a page index past the last page
+throws [ArgumentOutOfRangeException](https://learn.microsoft.com/dotnet/api/system.argumentoutofrangeexception).
+</p>
+
+### Inheritance
+
+* [object](https://learn.microsoft.com/dotnet/api/system.object)
+
+* [Exception](https://learn.microsoft.com/dotnet/api/system.exception)
+
+### Implements
+
+* [ISerializable](https://learn.microsoft.com/dotnet/api/system.runtime.serialization.iserializable)
+
+### Inherited Members
+
+* [Exception.GetBaseException()](https://learn.microsoft.com/dotnet/api/system.exception.getbaseexception)
+
+* [Exception.GetType()](https://learn.microsoft.com/dotnet/api/system.exception.gettype)
+
+* [Exception.ToString()](https://learn.microsoft.com/dotnet/api/system.exception.tostring)
+
+* [Exception.Data](https://learn.microsoft.com/dotnet/api/system.exception.data)
+
+* [Exception.HelpLink](https://learn.microsoft.com/dotnet/api/system.exception.helplink)
+
+* [Exception.HResult](https://learn.microsoft.com/dotnet/api/system.exception.hresult)
+
+* [Exception.InnerException](https://learn.microsoft.com/dotnet/api/system.exception.innerexception)
+
+* [Exception.Message](https://learn.microsoft.com/dotnet/api/system.exception.message)
+
+* [Exception.Source](https://learn.microsoft.com/dotnet/api/system.exception.source)
+
+* [Exception.StackTrace](https://learn.microsoft.com/dotnet/api/system.exception.stacktrace)
+
+* [Exception.TargetSite](https://learn.microsoft.com/dotnet/api/system.exception.targetsite)
+
+* [object.Equals(object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object\))
+
+* [object.Equals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object-system-object\))
+
+* [object.GetHashCode()](https://learn.microsoft.com/dotnet/api/system.object.gethashcode)
+
+* [object.ReferenceEquals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.referenceequals)
+
+<a id="api-d7c071631971b88f4c19be5f" />
+
+<a id="api-40cfc856cff933cd1759f35d" />
+
+## Code
+
+```csharp
+public string Code { get; }
+```
+
+```vb
+Public ReadOnly Property Code As String
+```
+
+The failure's name, such as <code>Busy</code> or <code>DocPasswordIncorrect</code>. Match on this, not on the message.
+
+<a id="api-5d19df28fe21d5ddd0680e37" />
+
+<a id="api-8efee6bccef14a47ec0718b7" />
+
+## NativeStatus
+
+```csharp
+public uint? NativeStatus { get; }
+```
+
+```vb
+Public ReadOnly Property NativeStatus As UInteger?
+```
+
+The C ABI status number when the native call returned one (2 for an invalid argument, 6 for a budget), or <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a> when a finished request answered with an error and no status, and for the binding's own <code>AbiMismatch</code> and <code>InvalidHandle</code>. The managed <code>Busy</code> uses 5.
+
+<a id="api-8673e24474019a2f4365e432" />
+
+## RenderBackground
+
+```csharp
+public enum RenderBackground
+```
+
+```vb
+Public Enum RenderBackground
+```
+
+What a render paints under the page.
+
+<a id="api-0144ddec3182e88b32cead7f" />
+
+## Transparent
+
+```csharp
+Transparent = 1
+```
+
+Nothing: alpha is 0 wherever the page draws nothing.
+
+<a id="api-0a8ac6c7c38c465404acfe77" />
+
+## White
+
+```csharp
+White = 0
+```
+
+Opaque white.
+
+<a id="api-01bc3d69c51f0624f416ce6e" />
+
+## RenderOptions
+
+```csharp
+public sealed record RenderOptions : IEquatable<RenderOptions>
+```
+
+```vb
+Public NotInheritable Class RenderOptions Implements IEquatable(Of RenderOptions)
+```
+
+What [RenderAsync(PageIndex, RenderOptions, CancellationToken)](/docs/native/dotnet/reference/embedpdf-engine#api-97e630e0f3468114193a2d7b) draws and how big.
+
+### Inheritance
+
+* [object](https://learn.microsoft.com/dotnet/api/system.object)
+
+### Implements
+
+* [IEquatable\<RenderOptions>](https://learn.microsoft.com/dotnet/api/system.iequatable-1)
+
+### Inherited Members
+
+* [object.Equals(object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object\))
+
+* [object.Equals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object-system-object\))
+
+* [object.GetHashCode()](https://learn.microsoft.com/dotnet/api/system.object.gethashcode)
+
+* [object.GetType()](https://learn.microsoft.com/dotnet/api/system.object.gettype)
+
+* [object.ReferenceEquals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.referenceequals)
+
+* [object.ToString()](https://learn.microsoft.com/dotnet/api/system.object.tostring)
+
+<a id="api-e3766730518c75e657bba6b1" />
+
+<a id="api-4757ef56558702334a3ea257" />
+
+## Background
+
+```csharp
+public RenderBackground Background { get; init; }
+```
+
+```vb
+Public Property Background As RenderBackground
+```
+
+What to paint under the page.
+
+<a id="api-cbfafccbc95a260f11a02cd5" />
+
+<a id="api-2f271e32619fb35ef6108482" />
+
+## IncludeAnnotations
+
+```csharp
+public bool? IncludeAnnotations { get; init; }
+```
+
+```vb
+Public Property IncludeAnnotations As Boolean?
+```
+
+Draw the page's annotations from their appearances. <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a> draws them.
+
+<a id="api-e4f0562100945f41a8f0a1d6" />
+
+<a id="api-585e5e67fc287b878d21cb3e" />
+
+## IncludeFormFields
+
+```csharp
+public bool? IncludeFormFields { get; init; }
+```
+
+```vb
+Public Property IncludeFormFields As Boolean?
+```
+
+Draw form fields' widgets. <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a> draws them unless [IncludeAnnotations](/docs/native/dotnet/reference/embedpdf-engine#api-2f271e32619fb35ef6108482) is <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">false</a>.
+
+<a id="api-63e2c9654b163977ad885b63" />
+
+<a id="api-cbe311f14e7020920780f837" />
+
+## MaxOutputPixels
+
+```csharp
+public ulong MaxOutputPixels { get; init; }
+```
+
+```vb
+Public Property MaxOutputPixels As ULong
+```
+
+The most pixels the output may have. A render whose width times height
+exceeds it fails before anything is allocated. The engine lowers it to
+[MaxOutputPixels](/docs/native/dotnet/reference/embedpdf-engine#api-a61a0274573043c6852cae7e) and to what its result
+budgets can hold.
+
+<a id="api-722bbdc1f67cfe0fb209885a" />
+
+<a id="api-ec39a7827acff91710014c2e" />
+
+## Region
+
+```csharp
+public PageRect? Region { get; init; }
+```
+
+```vb
+Public Property Region As PageRect?
+```
+
+The part of the page to draw, in page space, or <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a> for the whole crop box.
+
+<a id="api-ce8a53a2b7000d0d6b53dc70" />
+
+<a id="api-fd1ee0b74d24ca3c3c088400" />
+
+## Rotation
+
+```csharp
+public PageRotation Rotation { get; init; }
+```
+
+```vb
+Public Property Rotation As PageRotation
+```
+
+A clockwise turn of the output. The page's own
+[Rotation](/docs/native/dotnet/reference/embedpdf-engine#api-8ddd6b240827cc39c81653f7) isn't applied for you; pass it here to
+draw the page as a viewer shows it.
+
+<a id="api-c5b25fe2ccaeb9f99b6f1234" />
+
+<a id="api-aedd557d063111689ab0b37c" />
+
+## Scale
+
+```csharp
+public double Scale { get; init; }
+```
+
+```vb
+Public Property Scale As Double
+```
+
+Output pixels per PDF unit. Fold the display's pixel density into it:
+2 on a 2x screen draws the page at its natural size there.
+
+<a id="api-6e1e638b9d5136e3f2ae93d8" />
+
+## RgbaImage
+
+```csharp
+public sealed class RgbaImage
+```
+
+```vb
+Public NotInheritable Class RgbaImage
+```
+
+A rendered page: 8-bit RGBA pixels with straight (not premultiplied) alpha.
+
+#### Remarks
+
+The image owns its bytes and has no tie to the engine, so it outlives the
+document and the engine, and it's safe to share across threads.
+
+### Inheritance
+
+* [object](https://learn.microsoft.com/dotnet/api/system.object)
+
+### Inherited Members
+
+* [object.Equals(object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object\))
+
+* [object.Equals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object-system-object\))
+
+* [object.GetHashCode()](https://learn.microsoft.com/dotnet/api/system.object.gethashcode)
+
+* [object.GetType()](https://learn.microsoft.com/dotnet/api/system.object.gettype)
+
+* [object.ReferenceEquals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.referenceequals)
+
+* [object.ToString()](https://learn.microsoft.com/dotnet/api/system.object.tostring)
+
+<a id="api-33c0f77975675c8498f6242e" />
+
+<a id="api-df3433c91b38a5cec4b3c466" />
+
+## Area
+
+```csharp
+public PageRect Area { get; }
+```
+
+```vb
+Public ReadOnly Property Area As PageRect
+```
+
+The part of the page the image shows, in page space, before [Rotation](/docs/native/dotnet/reference/embedpdf-engine#api-fd1ee0b74d24ca3c3c088400).
+
+<a id="api-d3025cf1a48f0fb005950cca" />
+
+<a id="api-0d16269801111f12df80d70d" />
+
+## Bytes
+
+```csharp
+public ReadOnlyMemory<byte> Bytes { get; }
+```
+
+```vb
+Public ReadOnly Property Bytes As ReadOnlyMemory(Of Byte)
+```
+
+The pixels, rows top to bottom, red, green, blue, alpha in memory order. Exactly [Stride](/docs/native/dotnet/reference/embedpdf-engine#api-946eab45d55c2c3d13218b3d) times [Height](/docs/native/dotnet/reference/embedpdf-engine#api-3e9191105048641d954a4f19) bytes.
+
+<a id="api-8220c43eacb3558ccb49fcf7" />
+
+<a id="api-3e9191105048641d954a4f19" />
+
+## Height
+
+```csharp
+public int Height { get; }
+```
+
+```vb
+Public ReadOnly Property Height As Integer
+```
+
+Pixel rows, top to bottom.
+
+<a id="api-4e86bfc7b478bdd4ef98d822" />
+
+<a id="api-946eab45d55c2c3d13218b3d" />
+
+## Stride
+
+```csharp
+public int Stride { get; }
+```
+
+```vb
+Public ReadOnly Property Stride As Integer
+```
+
+Bytes from one row to the next. At least [Width](/docs/native/dotnet/reference/embedpdf-engine#api-d0c449b8a19caf1344fd9481) times 4; address rows by it.
+
+<a id="api-063704277f8cb5497ad4098f" />
+
+<a id="api-d0c449b8a19caf1344fd9481" />
+
+## Width
+
+```csharp
+public int Width { get; }
+```
+
+```vb
+Public ReadOnly Property Width As Integer
+```
+
+Pixels a row.
+
+<a id="api-5acb9b9a6f972468d045c65b" />
+
+## SearchMatch
+
+```csharp
+public sealed record SearchMatch : IEquatable<SearchMatch>
+```
+
+```vb
+Public NotInheritable Class SearchMatch Implements IEquatable(Of SearchMatch)
+```
+
+One search hit.
+
+### Inheritance
+
+* [object](https://learn.microsoft.com/dotnet/api/system.object)
+
+### Implements
+
+* [IEquatable\<SearchMatch>](https://learn.microsoft.com/dotnet/api/system.iequatable-1)
+
+### Inherited Members
+
+* [object.Equals(object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object\))
+
+* [object.Equals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object-system-object\))
+
+* [object.GetHashCode()](https://learn.microsoft.com/dotnet/api/system.object.gethashcode)
+
+* [object.GetType()](https://learn.microsoft.com/dotnet/api/system.object.gettype)
+
+* [object.ReferenceEquals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.referenceequals)
+
+* [object.ToString()](https://learn.microsoft.com/dotnet/api/system.object.tostring)
+
+<a id="api-43ebcdbd40f271c3c74bb401" />
+
+<a id="api-9eab4db00dacd3388a72fb65" />
+
+## SearchMatch(PageReference, PdfCharIndex, uint, ImmutableArray\<TextSegment>, SearchSnippet?)
+
+```csharp
+public SearchMatch(PageReference Page, PdfCharIndex Start, uint Count, ImmutableArray<TextSegment> Segments, SearchSnippet? Snippet)
+```
+
+```vb
+Public Sub New(Page As PageReference, Start As PdfCharIndex, Count As UInteger, Segments As ImmutableArray(Of TextSegment), Snippet As SearchSnippet)
+```
+
+One search hit.
+
+#### Page
+
+The page it's on.
+
+#### Start
+
+Its first character, in the page's character space.
+
+#### Count
+
+How many characters it covers.
+
+#### Segments
+
+One segment per visual line it covers, in page space.
+
+#### Snippet
+
+The text around it, or <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a> unless [Snippets](/docs/native/dotnet/reference/embedpdf-engine#api-2c9b0ad0432249e02ed22992) is set.
+
+<a id="api-ced0e6a165629e576f1d492e" />
+
+<a id="api-30779b31726e0c82c559eaa2" />
+
+## Count
+
+```csharp
+public uint Count { get; init; }
+```
+
+```vb
+Public Property Count As UInteger
+```
+
+How many characters it covers.
+
+<a id="api-c32e18163682685ca45d4624" />
+
+<a id="api-351134ebf15f017f3c9ac0ea" />
+
+## Page
+
+```csharp
+public PageReference Page { get; init; }
+```
+
+```vb
+Public Property Page As PageReference
+```
+
+The page it's on.
+
+<a id="api-fb7e079b19048c9c008a1ef1" />
+
+<a id="api-584f7c62473fc5da640bb273" />
+
+## Segments
+
+```csharp
+public ImmutableArray<TextSegment> Segments { get; init; }
+```
+
+```vb
+Public Property Segments As ImmutableArray(Of TextSegment)
+```
+
+One segment per visual line it covers, in page space.
+
+<a id="api-483e69bd82ec62736726e9df" />
+
+<a id="api-3858a74406ca06f673a795a4" />
+
+## Snippet
+
+```csharp
+public SearchSnippet? Snippet { get; init; }
+```
+
+```vb
+Public Property Snippet As SearchSnippet
+```
+
+The text around it, or <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a> unless [Snippets](/docs/native/dotnet/reference/embedpdf-engine#api-2c9b0ad0432249e02ed22992) is set.
+
+<a id="api-06db5f550e4db5979dae2138" />
+
+<a id="api-d7fe18b0ca78f05e0809373a" />
+
+## Start
+
+```csharp
+public PdfCharIndex Start { get; init; }
+```
+
+```vb
+Public Property Start As PdfCharIndex
+```
+
+Its first character, in the page's character space.
+
+<a id="api-37817dfb1c523911ea0dc799" />
+
+## SearchOptions
+
+```csharp
+public sealed record SearchOptions : IEquatable<SearchOptions>
+```
+
+```vb
+Public NotInheritable Class SearchOptions Implements IEquatable(Of SearchOptions)
+```
+
+A literal text search, and how much of it one call may do.
+
+#### Remarks
+
+<p>
+Unless you set the flags, both the page text and the query fold before
+they're compared: a whitespace run becomes one space, ligatures split,
+accents drop and case folds, so <code>Cafe</code> finds <code>Café</code>. A query
+that's empty or only whitespace matches nothing and searches no pages.
+</p>
+<p>
+A call stops after [MaxPages](/docs/native/dotnet/reference/embedpdf-engine#api-681aee08a9b2cbc61e607344) pages or
+[MaxMatches](/docs/native/dotnet/reference/embedpdf-engine#api-4b653d3283a09f315339646f) matches, whichever comes first. Keep calling with
+[NextCursor](/docs/native/dotnet/reference/embedpdf-engine#api-97b48523fab41e3a66fd27bc) in [Cursor](/docs/native/dotnet/reference/embedpdf-engine#api-e89a5b75ab745144a8c94501) until it's
+<a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a>.
+</p>
+
+### Inheritance
+
+* [object](https://learn.microsoft.com/dotnet/api/system.object)
+
+### Implements
+
+* [IEquatable\<SearchOptions>](https://learn.microsoft.com/dotnet/api/system.iequatable-1)
+
+### Inherited Members
+
+* [object.Equals(object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object\))
+
+* [object.Equals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object-system-object\))
+
+* [object.GetHashCode()](https://learn.microsoft.com/dotnet/api/system.object.gethashcode)
+
+* [object.GetType()](https://learn.microsoft.com/dotnet/api/system.object.gettype)
+
+* [object.ReferenceEquals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.referenceequals)
+
+* [object.ToString()](https://learn.microsoft.com/dotnet/api/system.object.tostring)
+
+<a id="api-f00c659d36eb7ea28b97df20" />
+
+<a id="api-aaa9cf07ac5715dd25321575" />
+
+## SearchOptions(string)
+
+```csharp
+public SearchOptions(string Text)
+```
+
+```vb
+Public Sub New(Text As String)
+```
+
+A literal text search, and how much of it one call may do.
+
+#### Remarks
+
+<p>
+Unless you set the flags, both the page text and the query fold before
+they're compared: a whitespace run becomes one space, ligatures split,
+accents drop and case folds, so <code>Cafe</code> finds <code>Café</code>. A query
+that's empty or only whitespace matches nothing and searches no pages.
+</p>
+<p>
+A call stops after [MaxPages](/docs/native/dotnet/reference/embedpdf-engine#api-681aee08a9b2cbc61e607344) pages or
+[MaxMatches](/docs/native/dotnet/reference/embedpdf-engine#api-4b653d3283a09f315339646f) matches, whichever comes first. Keep calling with
+[NextCursor](/docs/native/dotnet/reference/embedpdf-engine#api-97b48523fab41e3a66fd27bc) in [Cursor](/docs/native/dotnet/reference/embedpdf-engine#api-e89a5b75ab745144a8c94501) until it's
+<a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a>.
+</p>
+
+#### Text
+
+What to find.
+
+<a id="api-abf5e02403cd3286f8afc1a5" />
+
+<a id="api-e89a5b75ab745144a8c94501" />
+
+## Cursor
+
+```csharp
+public string? Cursor { get; init; }
+```
+
+```vb
+Public Property Cursor As String
+```
+
+The previous slice's [NextCursor](/docs/native/dotnet/reference/embedpdf-engine#api-97b48523fab41e3a66fd27bc), or <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a> to start a new scan. A cursor only continues the query and document it came from.
+
+<a id="api-d3d4c45b8c3adcaa05df644b" />
+
+<a id="api-b6628b7c49ee52506fdf1778" />
+
+## IgnoreWhitespace
+
+```csharp
+public bool IgnoreWhitespace { get; init; }
+```
+
+```vb
+Public Property IgnoreWhitespace As Boolean
+```
+
+Drop whitespace from both the text and the query, so <code>foo bar</code> finds <code>foobar</code>.
+
+<a id="api-71101742dfe91b6b35b4af1e" />
+
+<a id="api-4ec8108a4b7795fd55602777" />
+
+## MatchCase
+
+```csharp
+public bool MatchCase { get; init; }
+```
+
+```vb
+Public Property MatchCase As Boolean
+```
+
+Compare case exactly instead of folding it.
+
+<a id="api-92ca7434f3befc8dec61b90d" />
+
+<a id="api-c1ab54512658db0182966079" />
+
+## MatchDiacritics
+
+```csharp
+public bool MatchDiacritics { get; init; }
+```
+
+```vb
+Public Property MatchDiacritics As Boolean
+```
+
+Keep accents and other combining marks instead of dropping them.
+
+<a id="api-4f9b049a7830ba9ea69c9eaf" />
+
+<a id="api-4b653d3283a09f315339646f" />
+
+## MaxMatches
+
+```csharp
+public uint MaxMatches { get; init; }
+```
+
+```vb
+Public Property MaxMatches As UInteger
+```
+
+The matches after which a call stops searching further pages. The page
+that reaches it still returns all its matches, so a slice can hold
+more. The engine clamps it to 1 through 1,024.
+
+<a id="api-3cfea8682bf7c5b3b96ea11c" />
+
+<a id="api-681aee08a9b2cbc61e607344" />
+
+## MaxPages
+
+```csharp
+public uint MaxPages { get; init; }
+```
+
+```vb
+Public Property MaxPages As UInteger
+```
+
+The most pages one call searches. The engine clamps it to 1 through 256.
+
+<a id="api-fa5dc54cc8ba443cbd391a0e" />
+
+<a id="api-2c9b0ad0432249e02ed22992" />
+
+## Snippets
+
+```csharp
+public bool Snippets { get; init; }
+```
+
+```vb
+Public Property Snippets As Boolean
+```
+
+Fill in each match's [Snippet](/docs/native/dotnet/reference/embedpdf-engine#api-3858a74406ca06f673a795a4).
+
+<a id="api-a3c81bd985c792e2f41176e7" />
+
+<a id="api-84ac8003404456136fc24c65" />
+
+## StartingPage
+
+```csharp
+public PageIndex? StartingPage { get; init; }
+```
+
+```vb
+Public Property StartingPage As PageIndex?
+```
+
+The page to start at, wrapping past the last page to the first, or <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a> for the first page. When [Cursor](/docs/native/dotnet/reference/embedpdf-engine#api-e89a5b75ab745144a8c94501)
+is set the cursor decides where the scan resumes, but
+[SearchLiteralAsync(SearchOptions, CancellationToken)](/docs/native/dotnet/reference/embedpdf-engine#api-11a151fddba619540f7e8e7c) still checks this page
+first and throws [ArgumentOutOfRangeException](https://learn.microsoft.com/dotnet/api/system.argumentoutofrangeexception) for a page
+past the last.
+
+<a id="api-248dce4814972befb7453660" />
+
+<a id="api-cecca252383bbbdf3440dc3f" />
+
+## Text
+
+```csharp
+public string Text { get; init; }
+```
+
+```vb
+Public Property Text As String
+```
+
+What to find.
+
+<a id="api-ac57b07c264468df4bcfe197" />
+
+<a id="api-5a7c5d3c4ea56e786b1f3797" />
+
+## WholeWord
+
+```csharp
+public bool WholeWord { get; init; }
+```
+
+```vb
+Public Property WholeWord As Boolean
+```
+
+Only match where neither end touches another letter, digit or underscore.
+
+<a id="api-23dbe36f17d04a1fcdc3883a" />
+
+## SearchSlice
+
+```csharp
+public sealed record SearchSlice : IEquatable<SearchSlice>
+```
+
+```vb
+Public NotInheritable Class SearchSlice Implements IEquatable(Of SearchSlice)
+```
+
+One bounded slice of a search, as [SearchLiteralAsync(SearchOptions, CancellationToken)](/docs/native/dotnet/reference/embedpdf-engine#api-11a151fddba619540f7e8e7c) returns it.
+
+### Inheritance
+
+* [object](https://learn.microsoft.com/dotnet/api/system.object)
+
+### Implements
+
+* [IEquatable\<SearchSlice>](https://learn.microsoft.com/dotnet/api/system.iequatable-1)
+
+### Inherited Members
+
+* [object.Equals(object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object\))
+
+* [object.Equals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object-system-object\))
+
+* [object.GetHashCode()](https://learn.microsoft.com/dotnet/api/system.object.gethashcode)
+
+* [object.GetType()](https://learn.microsoft.com/dotnet/api/system.object.gettype)
+
+* [object.ReferenceEquals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.referenceequals)
+
+* [object.ToString()](https://learn.microsoft.com/dotnet/api/system.object.tostring)
+
+<a id="api-dee63c1a21b06eef1b102e9e" />
+
+<a id="api-f49652a89c6269e8f83b4f64" />
+
+## SearchSlice(ImmutableArray\<SearchMatch>, string?, uint, uint)
+
+```csharp
+public SearchSlice(ImmutableArray<SearchMatch> Matches, string? NextCursor, uint PagesSearched, uint PageCount)
+```
+
+```vb
+Public Sub New(Matches As ImmutableArray(Of SearchMatch), NextCursor As String, PagesSearched As UInteger, PageCount As UInteger)
+```
+
+One bounded slice of a search, as [SearchLiteralAsync(SearchOptions, CancellationToken)](/docs/native/dotnet/reference/embedpdf-engine#api-11a151fddba619540f7e8e7c) returns it.
+
+#### Matches
+
+The matches this slice found, in scan order. A page's matches are never split across slices.
+
+#### NextCursor
+
+Pass this as [Cursor](/docs/native/dotnet/reference/embedpdf-engine#api-e89a5b75ab745144a8c94501) to continue, or <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a> when the scan is done.
+
+#### PagesSearched
+
+Pages searched so far across the whole chain of slices, not just this one.
+
+#### PageCount
+
+The document's page count.
+
+<a id="api-1d98a5bc5af417825aa6c788" />
+
+<a id="api-15697fc1654c21e739189ba2" />
+
+## Matches
+
+```csharp
+public ImmutableArray<SearchMatch> Matches { get; init; }
+```
+
+```vb
+Public Property Matches As ImmutableArray(Of SearchMatch)
+```
+
+The matches this slice found, in scan order. A page's matches are never split across slices.
+
+<a id="api-27d9b9f2cae1bb0d3fa23217" />
+
+<a id="api-97b48523fab41e3a66fd27bc" />
+
+## NextCursor
+
+```csharp
+public string? NextCursor { get; init; }
+```
+
+```vb
+Public Property NextCursor As String
+```
+
+Pass this as [Cursor](/docs/native/dotnet/reference/embedpdf-engine#api-e89a5b75ab745144a8c94501) to continue, or <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a> when the scan is done.
+
+<a id="api-5c664fc1667efaaddabcd8ed" />
+
+<a id="api-ece878ca882ebe19132843d4" />
+
+## PageCount
+
+```csharp
+public uint PageCount { get; init; }
+```
+
+```vb
+Public Property PageCount As UInteger
+```
+
+The document's page count.
+
+<a id="api-7fa8517d56a237f82f636517" />
+
+<a id="api-de7b5a8c5c519f099fe49407" />
+
+## PagesSearched
+
+```csharp
+public uint PagesSearched { get; init; }
+```
+
+```vb
+Public Property PagesSearched As UInteger
+```
+
+Pages searched so far across the whole chain of slices, not just this one.
+
+<a id="api-7e54cc3b5bfceb03f6e47652" />
+
+## SearchSnippet
+
+```csharp
+public sealed record SearchSnippet : IEquatable<SearchSnippet>
+```
+
+```vb
+Public NotInheritable Class SearchSnippet Implements IEquatable(Of SearchSnippet)
+```
+
+A match with the text around it.
+
+### Inheritance
+
+* [object](https://learn.microsoft.com/dotnet/api/system.object)
+
+### Implements
+
+* [IEquatable\<SearchSnippet>](https://learn.microsoft.com/dotnet/api/system.iequatable-1)
+
+### Inherited Members
+
+* [object.Equals(object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object\))
+
+* [object.Equals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object-system-object\))
+
+* [object.GetHashCode()](https://learn.microsoft.com/dotnet/api/system.object.gethashcode)
+
+* [object.GetType()](https://learn.microsoft.com/dotnet/api/system.object.gettype)
+
+* [object.ReferenceEquals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.referenceequals)
+
+* [object.ToString()](https://learn.microsoft.com/dotnet/api/system.object.tostring)
+
+<a id="api-b2b002cb4dbb8ec061a17bd3" />
+
+<a id="api-32c25beb45522068f6711e77" />
+
+## SearchSnippet(string, string, string)
+
+```csharp
+public SearchSnippet(string Before, string Match, string After)
+```
+
+```vb
+Public Sub New(Before As String, Match As String, After As String)
+```
+
+A match with the text around it.
+
+#### Before
+
+The text just before the match.
+
+#### Match
+
+The matched text as the page has it.
+
+#### After
+
+The text just after the match.
+
+<a id="api-cbb02f51b488256f846b34bf" />
+
+<a id="api-c72e1d461517d8d55c504cc5" />
+
+## After
+
+```csharp
+public string After { get; init; }
+```
+
+```vb
+Public Property After As String
+```
+
+The text just after the match.
+
+<a id="api-44d1553a43872a4f74454ee9" />
+
+<a id="api-ac31fce66e46e918d139d6f6" />
+
+## Before
+
+```csharp
+public string Before { get; init; }
+```
+
+```vb
+Public Property Before As String
+```
+
+The text just before the match.
+
+<a id="api-b503fc3c7dc3c60ce802a423" />
+
+<a id="api-7b2cf57fb043330550f06637" />
+
+## Match
+
+```csharp
+[JsonPropertyName("match")]
+public string Match { get; init; }
+```
+
+```vb
+<JsonPropertyName("match")>
+Public Property Match As String
+```
+
+The matched text as the page has it.
+
+<a id="api-96a5dd98fae7ac99b7bd66d2" />
+
+## StartupFont
+
+```csharp
+public sealed record StartupFont : IEquatable<StartupFont>
+```
+
+```vb
+Public NotInheritable Class StartupFont Implements IEquatable(Of StartupFont)
+```
+
+A font file the engine registers when it starts, before it takes any request.
+
+### Inheritance
+
+* [object](https://learn.microsoft.com/dotnet/api/system.object)
+
+### Implements
+
+* [IEquatable\<StartupFont>](https://learn.microsoft.com/dotnet/api/system.iequatable-1)
+
+### Inherited Members
+
+* [object.Equals(object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object\))
+
+* [object.Equals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object-system-object\))
+
+* [object.GetHashCode()](https://learn.microsoft.com/dotnet/api/system.object.gethashcode)
+
+* [object.GetType()](https://learn.microsoft.com/dotnet/api/system.object.gettype)
+
+* [object.ReferenceEquals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.referenceequals)
+
+* [object.ToString()](https://learn.microsoft.com/dotnet/api/system.object.tostring)
+
+<a id="api-d110b07a82ddf34301a006b2" />
+
+<a id="api-02a24bc9a4dff18f1c5d3486" />
+
+## StartupFont(string, ReadOnlyMemory\<byte>)
+
+```csharp
+public StartupFont(string Key, ReadOnlyMemory<byte> Bytes)
+```
+
+```vb
+Public Sub New(Key As String, Bytes As ReadOnlyMemory(Of Byte))
+```
+
+A font file the engine registers when it starts, before it takes any request.
+
+#### Key
+
+A name for the font. Two startup fonts with one key fail [CreateAsync(PdfEngineOptions?)](/docs/native/dotnet/reference/embedpdf-engine#api-e872b9afc8f7b50c139035ff) with <code>InvalidArg</code> ([NativeStatus](/docs/native/dotnet/reference/embedpdf-engine#api-8efee6bccef14a47ec0718b7) 2).
+
+#### Bytes
+
+The font file. The engine copies it, so you can reuse the memory once [CreateAsync(PdfEngineOptions?)](/docs/native/dotnet/reference/embedpdf-engine#api-e872b9afc8f7b50c139035ff) finishes.
+
+<a id="api-f1cdd84620c5305dd2221028" />
+
+<a id="api-fe64c35004273eaf2221c001" />
+
+## Bytes
+
+```csharp
+public ReadOnlyMemory<byte> Bytes { get; init; }
+```
+
+```vb
+Public Property Bytes As ReadOnlyMemory(Of Byte)
+```
+
+The font file. The engine copies it, so you can reuse the memory once [CreateAsync(PdfEngineOptions?)](/docs/native/dotnet/reference/embedpdf-engine#api-e872b9afc8f7b50c139035ff) finishes.
+
+<a id="api-00c7790a0f59c7f260aa20a8" />
+
+<a id="api-02c7122b62d55d9218a109c8" />
+
+## Fallback
+
+```csharp
+public bool Fallback { get; init; }
+```
+
+```vb
+Public Property Fallback As Boolean
+```
+
+Also add it to the engine's glyph-fallback chain, the fonts tried for characters a page's own fonts can't draw.
+
+<a id="api-e7334f36668babb2d1a25d12" />
+
+<a id="api-76831d9617880e16ea5cf496" />
+
+## FamilyName
+
+```csharp
+public string FamilyName { get; init; }
+```
+
+```vb
+Public Property FamilyName As String
+```
+
+The family to register it under. Empty reads the family from the font.
+
+<a id="api-bb83979e9ff26ec11ff4171a" />
+
+<a id="api-6b378283f9169975b4607f7e" />
+
+## Italic
+
+```csharp
+public bool? Italic { get; init; }
+```
+
+```vb
+Public Property Italic As Boolean?
+```
+
+Whether it's italic, or <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a> to read that from the font.
+
+<a id="api-6f917a15a5c1d3a34450d788" />
+
+<a id="api-2e33b7642bbb18125b646242" />
+
+## Key
+
+```csharp
+public string Key { get; init; }
+```
+
+```vb
+Public Property Key As String
+```
+
+A name for the font. Two startup fonts with one key fail [CreateAsync(PdfEngineOptions?)](/docs/native/dotnet/reference/embedpdf-engine#api-e872b9afc8f7b50c139035ff) with <code>InvalidArg</code> ([NativeStatus](/docs/native/dotnet/reference/embedpdf-engine#api-8efee6bccef14a47ec0718b7) 2).
+
+<a id="api-badf04f2eab0c8bed0717432" />
+
+<a id="api-5bb83d869c8dda56b966a7d8" />
+
+## Weight
+
+```csharp
+public int Weight { get; init; }
+```
+
+```vb
+Public Property Weight As Integer
+```
+
+Its weight, such as 400 for regular or 700 for bold. 0 reads it from the font.
+
+<a id="api-d08e32b80a802b1f3ac7bc3f" />
+
+## TextGeometry
+
+```csharp
+public static class TextGeometry
+```
+
+```vb
+Public Module TextGeometry
+```
+
+Pure calculations over a page's [PageTextSnapshot](/docs/native/dotnet/reference/embedpdf-engine#api-900a475194f7cedbcce91b9d) and
+[PageGeometrySnapshot](/docs/native/dotnet/reference/embedpdf-engine#api-af6c558868778f24a94ba073): highlight segments, character quads, and
+conversions between character space and UTF-16 text offsets.
+
+#### Remarks
+
+<p>
+The helpers run synchronously on your thread. They need the native library
+but no [PdfEngine](/docs/native/dotnet/reference/embedpdf-engine#api-962982e18dbb559356da0153), and they never touch a document, so any
+thread can call them at any time, even after the document has closed.
+</p>
+<p>
+They refuse a snapshot the engine wouldn't have produced (runs that don't
+tile the characters from 0 in order, an empty run, a coordinate that isn't
+finite, a character map that breaks its rules) instead of answering with
+plausible nonsense.
+</p>
+
+### Inheritance
+
+* [object](https://learn.microsoft.com/dotnet/api/system.object)
+
+### Inherited Members
+
+* [object.Equals(object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object\))
+
+* [object.Equals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object-system-object\))
+
+* [object.GetHashCode()](https://learn.microsoft.com/dotnet/api/system.object.gethashcode)
+
+* [object.GetType()](https://learn.microsoft.com/dotnet/api/system.object.gettype)
+
+* [object.MemberwiseClone()](https://learn.microsoft.com/dotnet/api/system.object.memberwiseclone)
+
+* [object.ReferenceEquals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.referenceequals)
+
+* [object.ToString()](https://learn.microsoft.com/dotnet/api/system.object.tostring)
+
+<a id="api-4c9fbcb916f3ed3a833af68d" />
+
+<a id="api-04e4c78352b984de49e906f9" />
+
+## GetCharacterQuad(PageGeometrySnapshot, PdfCharIndex)
+
+```csharp
+public static PageQuad? GetCharacterQuad(PageGeometrySnapshot geometry, PdfCharIndex index)
+```
+
+```vb
+Public Shared Function GetCharacterQuad(geometry As PageGeometrySnapshot, index As PdfCharIndex) As PageQuad?
+```
+
+The cell of one character, as a quad in page space.
+
+#### geometry
+
+The page's geometry.
+
+#### index
+
+The character, which must be on the page.
+
+#### Returns
+
+The character's loose cell, or <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a> for a character with no box of its own.
+
+#### EmbedPDF.Engine.PdfException
+
+<code>InvalidArg</code>, with [NativeStatus](/docs/native/dotnet/reference/embedpdf-engine#api-8efee6bccef14a47ec0718b7) 2: the geometry is malformed or <code class="paramref">index</code> is past the page's characters.
+
+<a id="api-0c83e4bcd0deb40dd839cd75" />
+
+<a id="api-5809db50d74b61fecd7c0194" />
+
+## GetCharacterRange(PageTextSnapshot, Utf16Offset, Utf16Offset)
+
+```csharp
+public static PdfCharRange GetCharacterRange(PageTextSnapshot text, Utf16Offset start, Utf16Offset end)
+```
+
+```vb
+Public Shared Function GetCharacterRange(text As PageTextSnapshot, start As Utf16Offset, [end] As Utf16Offset) As PdfCharRange
+```
+
+The character range whose text is exactly the UTF-16 slice from <code class="paramref">start</code> to <code class="paramref">end</code>.
+
+#### Remarks
+
+Use it to turn a match you found in [Text](/docs/native/dotnet/reference/embedpdf-engine#api-5d649aff6500ded778765df9)
+into characters you can highlight. A character that prints nothing,
+right at either end, stays outside the range.
+
+#### text
+
+The page's text.
+
+#### start
+
+The slice's first UTF-16 offset.
+
+#### end
+
+The offset just past the slice, at most the length of [Text](/docs/native/dotnet/reference/embedpdf-engine#api-5d649aff6500ded778765df9).
+
+#### Returns
+
+The covered characters.
+
+#### EmbedPDF.Engine.PdfException
+
+<code>InvalidArg</code>, with [NativeStatus](/docs/native/dotnet/reference/embedpdf-engine#api-8efee6bccef14a47ec0718b7) 2: the character map is malformed or an offset is past the end of the text.
+
+<a id="api-4935171c284321a33b24ac8d" />
+
+<a id="api-b76acd577dfb8eb8e86a9280" />
+
+## GetSegments(PageGeometrySnapshot, PdfCharRange)
+
+```csharp
+public static ImmutableArray<TextSegment> GetSegments(PageGeometrySnapshot geometry, PdfCharRange range)
+```
+
+```vb
+Public Shared Function GetSegments(geometry As PageGeometrySnapshot, range As PdfCharRange) As ImmutableArray(Of TextSegment)
+```
+
+Splits a character range into one segment per visual line it covers: what to draw a highlight over.
+
+#### geometry
+
+The page's geometry.
+
+#### range
+
+The characters, which must lie within the page.
+
+#### Returns
+
+The segments, in page space; empty for an empty range.
+
+#### EmbedPDF.Engine.PdfException
+
+<code>InvalidArg</code>, with [NativeStatus](/docs/native/dotnet/reference/embedpdf-engine#api-8efee6bccef14a47ec0718b7) 2: the geometry is malformed or the range runs past the page's characters.
+
+<a id="api-67650da9804eeb979abfe512" />
+
+<a id="api-c1e534d2148a3bc246cf9454" />
+
+## GetTextOffset(PageTextSnapshot, PdfCharIndex)
+
+```csharp
+public static Utf16Offset GetTextOffset(PageTextSnapshot text, PdfCharIndex boundary)
+```
+
+```vb
+Public Shared Function GetTextOffset(text As PageTextSnapshot, boundary As PdfCharIndex) As Utf16Offset
+```
+
+The UTF-16 offset in [Text](/docs/native/dotnet/reference/embedpdf-engine#api-5d649aff6500ded778765df9) where a character boundary falls.
+
+#### text
+
+The page's text.
+
+#### boundary
+
+The boundary before character <code>n</code>, from 0 through [CharCount](/docs/native/dotnet/reference/embedpdf-engine#api-b704a33d345810792d8383fb).
+
+#### Returns
+
+The offset. For a character that prints nothing, it's the offset of the next text that does.
+
+#### EmbedPDF.Engine.PdfException
+
+<code>InvalidArg</code>, with [NativeStatus](/docs/native/dotnet/reference/embedpdf-engine#api-8efee6bccef14a47ec0718b7) 2: the character map is malformed or <code class="paramref">boundary</code> is past [CharCount](/docs/native/dotnet/reference/embedpdf-engine#api-b704a33d345810792d8383fb).
+
+<a id="api-20b9ac23b59d6746a699a380" />
+
+<a id="api-953c0031d961411342594013" />
+
+## SliceText(PageTextSnapshot, PdfCharRange)
+
+```csharp
+public static string SliceText(PageTextSnapshot text, PdfCharRange range)
+```
+
+```vb
+Public Shared Function SliceText(text As PageTextSnapshot, range As PdfCharRange) As String
+```
+
+The text a character range covers.
+
+#### Remarks
+
+A character that prints nothing adds nothing, and a supplementary-plane
+character adds both halves of its surrogate pair. The page's whole
+character range slices to the whole text.
+
+#### text
+
+The page's text.
+
+#### range
+
+The characters, ending at or before [CharCount](/docs/native/dotnet/reference/embedpdf-engine#api-b704a33d345810792d8383fb).
+
+#### Returns
+
+The covered text.
+
+#### EmbedPDF.Engine.PdfException
+
+<code>InvalidArg</code>, with [NativeStatus](/docs/native/dotnet/reference/embedpdf-engine#api-8efee6bccef14a47ec0718b7) 2: the character map is malformed or the range runs past [CharCount](/docs/native/dotnet/reference/embedpdf-engine#api-b704a33d345810792d8383fb).
+
+#### System.OverflowException
+
+The range's end doesn't fit a [uint](https://learn.microsoft.com/dotnet/api/system.uint32).
+
+<a id="api-66024d27bd705726978061e8" />
+
+## TextSegment
+
+```csharp
+public sealed record TextSegment : IEquatable<TextSegment>
+```
+
+```vb
+Public NotInheritable Class TextSegment Implements IEquatable(Of TextSegment)
+```
+
+The part of a character range on one visual line: what to draw a highlight over.
+
+### Inheritance
+
+* [object](https://learn.microsoft.com/dotnet/api/system.object)
+
+### Implements
+
+* [IEquatable\<TextSegment>](https://learn.microsoft.com/dotnet/api/system.iequatable-1)
+
+### Inherited Members
+
+* [object.Equals(object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object\))
+
+* [object.Equals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object-system-object\))
+
+* [object.GetHashCode()](https://learn.microsoft.com/dotnet/api/system.object.gethashcode)
+
+* [object.GetType()](https://learn.microsoft.com/dotnet/api/system.object.gettype)
+
+* [object.ReferenceEquals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.referenceequals)
+
+* [object.ToString()](https://learn.microsoft.com/dotnet/api/system.object.tostring)
+
+<a id="api-a0ca252083e378793df95073" />
+
+<a id="api-6abfd06518308b46371689b6" />
+
+## TextSegment(PageQuad, PageRect, sbyte)
+
+```csharp
+public TextSegment(PageQuad Quad, PageRect Rect, sbyte Advance)
+```
+
+```vb
+Public Sub New(Quad As PageQuad, Rect As PageRect, Advance As SByte)
+```
+
+The part of a character range on one visual line: what to draw a highlight over.
+
+#### Quad
+
+The segment's exact corners, named in the line's own frame.
+
+#### Rect
+
+An axis-aligned box around <code class="paramref">Quad</code>.
+
+#### Advance
+
+The reading direction along the baseline, from the order of the glyphs: 1 when the text runs from the quad's left side to its right, -1 when it runs right to left.
+
+<a id="api-19c528e14b789a51589cbdb7" />
+
+<a id="api-504195ed88bf0dd2c0e396a9" />
+
+## Advance
+
+```csharp
+public sbyte Advance { get; init; }
+```
+
+```vb
+Public Property Advance As SByte
+```
+
+The reading direction along the baseline, from the order of the glyphs: 1 when the text runs from the quad's left side to its right, -1 when it runs right to left.
+
+<a id="api-c416cb926fed0ef8a8966ca5" />
+
+<a id="api-0cd0d1a3bb218ad01c0a9574" />
+
+## Quad
+
+```csharp
+public PageQuad Quad { get; init; }
+```
+
+```vb
+Public Property Quad As PageQuad
+```
+
+The segment's exact corners, named in the line's own frame.
+
+<a id="api-25b95bc6859f472e7d4c22d5" />
+
+<a id="api-f4375456834f22788a057284" />
+
+## Rect
+
+```csharp
+public PageRect Rect { get; init; }
+```
+
+```vb
+Public Property Rect As PageRect
+```
+
+An axis-aligned box around <code class="paramref">Quad</code>.
+
+<a id="api-a7123204908e1a77d1f12b79" />
+
+## TransformMetrics
+
+```csharp
+public sealed record TransformMetrics : IEquatable<TransformMetrics>
+```
+
+```vb
+Public NotInheritable Class TransformMetrics Implements IEquatable(Of TransformMetrics)
+```
+
+A page's sizes and scales in view and device pixels.
+
+### Inheritance
+
+* [object](https://learn.microsoft.com/dotnet/api/system.object)
+
+### Implements
+
+* [IEquatable\<TransformMetrics>](https://learn.microsoft.com/dotnet/api/system.iequatable-1)
+
+### Inherited Members
+
+* [object.Equals(object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object\))
+
+* [object.Equals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object-system-object\))
+
+* [object.GetHashCode()](https://learn.microsoft.com/dotnet/api/system.object.gethashcode)
+
+* [object.GetType()](https://learn.microsoft.com/dotnet/api/system.object.gettype)
+
+* [object.ReferenceEquals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.referenceequals)
+
+* [object.ToString()](https://learn.microsoft.com/dotnet/api/system.object.tostring)
+
+<a id="api-d2726f8dfb1013817fe3ef6e" />
+
+<a id="api-a6daee1975103e667ca89cf6" />
+
+## TransformMetrics(double, double, double, double, double, double, double, double, double, double, PageRotation, string)
+
+```csharp
+public TransformMetrics(double ViewWidth, double ViewHeight, double ContentWidth, double ContentHeight, double DeviceWidth, double DeviceHeight, double RenderScale, double ViewScale, double BaseScale, double Zoom, PageRotation Rotation, string CssMatrix)
+```
+
+```vb
+Public Sub New(ViewWidth As Double, ViewHeight As Double, ContentWidth As Double, ContentHeight As Double, DeviceWidth As Double, DeviceHeight As Double, RenderScale As Double, ViewScale As Double, BaseScale As Double, Zoom As Double, Rotation As PageRotation, CssMatrix As String)
+```
+
+A page's sizes and scales in view and device pixels.
+
+#### ViewWidth
+
+The turned page's width in view pixels: <code class="paramref">ContentHeight</code> for a 90 or 270 degree turn.
+
+#### ViewHeight
+
+The turned page's height in view pixels.
+
+#### ContentWidth
+
+The unturned page's width in view pixels: <code class="paramref">DeviceWidth</code> over the device pixel ratio.
+
+#### ContentHeight
+
+The unturned page's height in view pixels.
+
+#### DeviceWidth
+
+The unturned page's width in device pixels, rounded to a whole pixel and at least 1. Render at this size.
+
+#### DeviceHeight
+
+The unturned page's height in device pixels, from <code class="paramref">DeviceWidth</code> and the page's aspect ratio, rounded and at least 1.
+
+#### RenderScale
+
+Device pixels per PDF unit after rounding: [Scale](/docs/native/dotnet/reference/embedpdf-engine#api-aedd557d063111689ab0b37c) for a render that fills <code class="paramref">DeviceWidth</code>.
+
+#### ViewScale
+
+View pixels per PDF unit after rounding.
+
+#### BaseScale
+
+View pixels per PDF unit at 100% zoom.
+
+#### Zoom
+
+<code class="paramref">ViewScale</code> over <code class="paramref">BaseScale</code>.
+
+#### Rotation
+
+The page's turn from the input: 0, 90, 180 or 270 degrees clockwise.
+
+#### CssMatrix
+
+The page-to-view matrix as a CSS <code>matrix(a, b, c, d, e, f)</code> string.
+
+<a id="api-9016adc070c565e8fc970cb2" />
+
+<a id="api-da2b00483984b14a182ac951" />
+
+## BaseScale
+
+```csharp
+public double BaseScale { get; init; }
+```
+
+```vb
+Public Property BaseScale As Double
+```
+
+View pixels per PDF unit at 100% zoom.
+
+<a id="api-60b431becbe8ee7578966c6a" />
+
+<a id="api-41258c3977322d8a501fe820" />
+
+## ContentHeight
+
+```csharp
+public double ContentHeight { get; init; }
+```
+
+```vb
+Public Property ContentHeight As Double
+```
+
+The unturned page's height in view pixels.
+
+<a id="api-8d44ded9c634f91b3c62f046" />
+
+<a id="api-bda5f77955d0904992c1d6b6" />
+
+## ContentWidth
+
+```csharp
+public double ContentWidth { get; init; }
+```
+
+```vb
+Public Property ContentWidth As Double
+```
+
+The unturned page's width in view pixels: <code class="paramref">DeviceWidth</code> over the device pixel ratio.
+
+<a id="api-7d1bb251e9be7097079d740b" />
+
+<a id="api-ca288dee3218a75da598333a" />
+
+## CssMatrix
+
+```csharp
+public string CssMatrix { get; init; }
+```
+
+```vb
+Public Property CssMatrix As String
+```
+
+The page-to-view matrix as a CSS <code>matrix(a, b, c, d, e, f)</code> string.
+
+<a id="api-7db01735c39431bf600360fe" />
+
+<a id="api-cbf933055e5abacac43721df" />
+
+## DeviceHeight
+
+```csharp
+public double DeviceHeight { get; init; }
+```
+
+```vb
+Public Property DeviceHeight As Double
+```
+
+The unturned page's height in device pixels, from <code class="paramref">DeviceWidth</code> and the page's aspect ratio, rounded and at least 1.
+
+<a id="api-c7807880b9d0e9a7b484404a" />
+
+<a id="api-e7c6513c4f54780d3fb0aab9" />
+
+## DeviceWidth
+
+```csharp
+public double DeviceWidth { get; init; }
+```
+
+```vb
+Public Property DeviceWidth As Double
+```
+
+The unturned page's width in device pixels, rounded to a whole pixel and at least 1. Render at this size.
+
+<a id="api-985e7e1add800957bef2bc8b" />
+
+<a id="api-a8ce8bc17c708356920b5aa6" />
+
+## RenderScale
+
+```csharp
+public double RenderScale { get; init; }
+```
+
+```vb
+Public Property RenderScale As Double
+```
+
+Device pixels per PDF unit after rounding: [Scale](/docs/native/dotnet/reference/embedpdf-engine#api-aedd557d063111689ab0b37c) for a render that fills <code class="paramref">DeviceWidth</code>.
+
+<a id="api-be4557feca4b7e22a89e00c5" />
+
+<a id="api-62e30dbb6ed16232f645f4c4" />
+
+## Rotation
+
+```csharp
+public PageRotation Rotation { get; init; }
+```
+
+```vb
+Public Property Rotation As PageRotation
+```
+
+The page's turn from the input: 0, 90, 180 or 270 degrees clockwise.
+
+<a id="api-884a9e0efab90c219f1e8321" />
+
+<a id="api-8f5aa474a6e141de85a3a9bb" />
+
+## ViewHeight
+
+```csharp
+public double ViewHeight { get; init; }
+```
+
+```vb
+Public Property ViewHeight As Double
+```
+
+The turned page's height in view pixels.
+
+<a id="api-c701db92c7e1abe51fba2f40" />
+
+<a id="api-3ae55482d0a11727b9f3c198" />
+
+## ViewScale
+
+```csharp
+public double ViewScale { get; init; }
+```
+
+```vb
+Public Property ViewScale As Double
+```
+
+View pixels per PDF unit after rounding.
+
+<a id="api-5c7b036a2790af9fe3faf73d" />
+
+<a id="api-52fdadd4223bf8a29b654c12" />
+
+## ViewWidth
+
+```csharp
+public double ViewWidth { get; init; }
+```
+
+```vb
+Public Property ViewWidth As Double
+```
+
+The turned page's width in view pixels: <code class="paramref">ContentHeight</code> for a 90 or 270 degree turn.
+
+<a id="api-4a9f455a5a6153a3c77ea255" />
+
+<a id="api-6715acd111dda83a0ee2e58e" />
+
+## Zoom
+
+```csharp
+public double Zoom { get; init; }
+```
+
+```vb
+Public Property Zoom As Double
+```
+
+<code class="paramref">ViewScale</code> over <code class="paramref">BaseScale</code>.
+
+<a id="api-cf2377d588c7fc641ca1f414" />
+
+## UprightGlyph
+
+```csharp
+public sealed record UprightGlyph : IEquatable<UprightGlyph>
+```
+
+```vb
+Public NotInheritable Class UprightGlyph Implements IEquatable(Of UprightGlyph)
+```
+
+One character's boxes in an upright run, in page space.
+
+### Inheritance
+
+* [object](https://learn.microsoft.com/dotnet/api/system.object)
+
+### Implements
+
+* [IEquatable\<UprightGlyph>](https://learn.microsoft.com/dotnet/api/system.iequatable-1)
+
+### Inherited Members
+
+* [object.Equals(object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object\))
+
+* [object.Equals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object-system-object\))
+
+* [object.GetHashCode()](https://learn.microsoft.com/dotnet/api/system.object.gethashcode)
+
+* [object.GetType()](https://learn.microsoft.com/dotnet/api/system.object.gettype)
+
+* [object.ReferenceEquals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.referenceequals)
+
+* [object.ToString()](https://learn.microsoft.com/dotnet/api/system.object.tostring)
+
+<a id="api-ef7526f84ab0992617230fc5" />
+
+<a id="api-a5c9bc7f5885f9bb60fe2d44" />
+
+## UprightGlyph(PageRect, PageRect?, bool, bool)
+
+```csharp
+public UprightGlyph(PageRect Loose, PageRect? Tight, bool Space, bool Empty)
+```
+
+```vb
+Public Sub New(Loose As PageRect, Tight As PageRect?, Space As Boolean, Empty As Boolean)
+```
+
+One character's boxes in an upright run, in page space.
+
+#### Loose
+
+The full glyph cell from the font's metrics, the box selection is built from. All zeros when <code class="paramref">Empty</code>.
+
+#### Tight
+
+The box that hugs the glyph's outline, or <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a> for a space or an empty glyph.
+
+#### Space
+
+The character is whitespace.
+
+#### Empty
+
+The character has no box of its own.
+
+<a id="api-5bf6b2fdcc15d92ada2c450a" />
+
+<a id="api-74764c87f5028f9df83764ed" />
+
+## Empty
+
+```csharp
+public bool Empty { get; init; }
+```
+
+```vb
+Public Property Empty As Boolean
+```
+
+The character has no box of its own.
+
+<a id="api-1192594ef736eb5f2dcd1b00" />
+
+<a id="api-4ec9589e190868378dc1358e" />
+
+## Loose
+
+```csharp
+public PageRect Loose { get; init; }
+```
+
+```vb
+Public Property Loose As PageRect
+```
+
+The full glyph cell from the font's metrics, the box selection is built from. All zeros when <code class="paramref">Empty</code>.
+
+<a id="api-9846d88e9dcf8efa19cb20b4" />
+
+<a id="api-94511b88c2dffa4265adb4df" />
+
+## Space
+
+```csharp
+public bool Space { get; init; }
+```
+
+```vb
+Public Property Space As Boolean
+```
+
+The character is whitespace.
+
+<a id="api-1f71c842de726d779f12b155" />
+
+<a id="api-86944be2d95e62f45850476d" />
+
+## Tight
+
+```csharp
+public PageRect? Tight { get; init; }
+```
+
+```vb
+Public Property Tight As PageRect?
+```
+
+The box that hugs the glyph's outline, or <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a> for a space or an empty glyph.
+
+<a id="api-deeb8f3c2e8164b9f2fe7ec8" />
+
+## UprightRun
+
+```csharp
+public sealed record UprightRun : GeometryRun, IEquatable<GeometryRun>, IEquatable<UprightRun>
+```
+
+```vb
+Public NotInheritable Class UprightRun Inherits GeometryRun Implements IEquatable(Of GeometryRun), IEquatable(Of UprightRun)
+```
+
+A run of upright text, whose cells are rectangles.
+
+### Inheritance
+
+* [object](https://learn.microsoft.com/dotnet/api/system.object)
+
+* [GeometryRun](/docs/native/dotnet/reference/embedpdf-engine#api-917ff70f0ce897806d71000d)
+
+### Implements
+
+* [IEquatable\<GeometryRun>](https://learn.microsoft.com/dotnet/api/system.iequatable-1)
+
+* [IEquatable\<UprightRun>](https://learn.microsoft.com/dotnet/api/system.iequatable-1)
+
+### Inherited Members
+
+* [GeometryRun.Rect](/docs/native/dotnet/reference/embedpdf-engine#api-f4d3b6ca09b5650cd87e3a02)
+
+* [GeometryRun.Start](/docs/native/dotnet/reference/embedpdf-engine#api-3c6fecb9825b51136c8400bf)
+
+* [GeometryRun.FontSize](/docs/native/dotnet/reference/embedpdf-engine#api-af5717558c71793eeffe037a)
+
+* [object.Equals(object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object\))
+
+* [object.Equals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object-system-object\))
+
+* [object.GetHashCode()](https://learn.microsoft.com/dotnet/api/system.object.gethashcode)
+
+* [object.GetType()](https://learn.microsoft.com/dotnet/api/system.object.gettype)
+
+* [object.ReferenceEquals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.referenceequals)
+
+* [object.ToString()](https://learn.microsoft.com/dotnet/api/system.object.tostring)
+
+<a id="api-35845d861b4b98a06e9b1cc0" />
+
+<a id="api-4ccef5df8623cf1034fc61de" />
+
+## UprightRun(PageRect, PdfCharIndex, double?, ImmutableArray\<UprightGlyph>)
+
+```csharp
+public UprightRun(PageRect Rect, PdfCharIndex Start, double? FontSize, ImmutableArray<UprightGlyph> Glyphs)
+```
+
+```vb
+Public Sub New(Rect As PageRect, Start As PdfCharIndex, FontSize As Double?, Glyphs As ImmutableArray(Of UprightGlyph))
+```
+
+A run of upright text, whose cells are rectangles.
+
+#### Rect
+
+An axis-aligned box around the whole run.
+
+#### Start
+
+The run's first character.
+
+#### FontSize
+
+The run's font size in PDF units, or <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a>.
+
+#### Glyphs
+
+One entry per character, in character order.
+
+<a id="api-393f9e3f27315bc5abc28662" />
+
+<a id="api-5838d8d9f38ce205715f885c" />
+
+## Glyphs
+
+```csharp
+[JsonRequired]
+public ImmutableArray<UprightGlyph> Glyphs { get; init; }
+```
+
+```vb
+<JsonRequired>
+Public Property Glyphs As ImmutableArray(Of UprightGlyph)
+```
+
+One entry per character, in character order.
+
+<a id="api-214947480cd2e4d04f4f89ff" />
+
+## Utf16Offset
+
+```csharp
+[JsonConverter(typeof(IndexConverter<Utf16Offset>))]
+public readonly record struct Utf16Offset : IEquatable<Utf16Offset>
+```
+
+```vb
+<JsonConverter(GetType(IndexConverter(Of Utf16Offset)))>
+Public Structure Utf16Offset Implements IEquatable(Of Utf16Offset)
+```
+
+An offset into [Text](/docs/native/dotnet/reference/embedpdf-engine#api-5d649aff6500ded778765df9), in UTF-16 code units.
+
+### Implements
+
+* [IEquatable\<Utf16Offset>](https://learn.microsoft.com/dotnet/api/system.iequatable-1)
+
+### Inherited Members
+
+* [ValueType.Equals(object)](https://learn.microsoft.com/dotnet/api/system.valuetype.equals)
+
+* [ValueType.GetHashCode()](https://learn.microsoft.com/dotnet/api/system.valuetype.gethashcode)
+
+* [ValueType.ToString()](https://learn.microsoft.com/dotnet/api/system.valuetype.tostring)
+
+* [object.Equals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object-system-object\))
+
+* [object.GetType()](https://learn.microsoft.com/dotnet/api/system.object.gettype)
+
+* [object.ReferenceEquals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.referenceequals)
+
+<a id="api-7308409de43cfb5629413566" />
+
+<a id="api-c1dd1b9844a7936ca960c7b3" />
+
+## Utf16Offset(uint)
+
+```csharp
+public Utf16Offset(uint Value)
+```
+
+```vb
+Public Sub New(Value As UInteger)
+```
+
+An offset into [Text](/docs/native/dotnet/reference/embedpdf-engine#api-5d649aff6500ded778765df9), in UTF-16 code units.
+
+#### Value
+
+The offset, from 0.
+
+<a id="api-7f10d33ea3b249a501f17e7b" />
+
+<a id="api-8f034d8f4a9eb3acfd163e15" />
+
+## Value
+
+```csharp
+public uint Value { get; init; }
+```
+
+```vb
+Public Property Value As UInteger
+```
+
+The offset, from 0.

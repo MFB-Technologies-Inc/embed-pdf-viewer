@@ -1,0 +1,84 @@
+:root {
+  color-scheme: light dark;
+  font:
+    16px/1.6 system-ui,
+    sans-serif;
+}
+body {
+  margin: 0;
+}
+header,
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem 1rem;
+}
+header {
+  justify-content: space-between;
+  padding: 0.75rem min(4vw, 2rem);
+  border-bottom: 1px solid GrayText;
+}
+.layout {
+  display: grid;
+  grid-template-columns: minmax(12rem, 18rem) minmax(0, 54rem);
+  gap: 2rem;
+  max-width: 76rem;
+  margin: auto;
+  padding: 1rem;
+}
+nav {
+  font-size: 0.875rem;
+}
+nav ul {
+  padding-left: 1.25rem;
+}
+summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+a {
+  color: LinkText;
+}
+button,
+input {
+  font: inherit;
+}
+button {
+  cursor: pointer;
+}
+pre,
+table {
+  overflow: auto;
+  max-width: 100%;
+}
+table {
+  display: block;
+  border-collapse: collapse;
+}
+pre,
+blockquote,
+th,
+td {
+  padding: 0.5rem 1rem;
+}
+pre,
+blockquote {
+  background: color-mix(in srgb, Canvas, CanvasText 6%);
+}
+th,
+td {
+  border: 1px solid GrayText;
+}
+img {
+  max-width: 100%;
+}
+#search-results {
+  padding: 0.75rem 2rem;
+  border-bottom: 1px solid GrayText;
+}
+@media (max-width: 48rem) {
+  .layout {
+    grid-template-columns: 1fr;
+  }
+}

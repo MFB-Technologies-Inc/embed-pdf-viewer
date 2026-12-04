@@ -1,0 +1,176 @@
+---
+title: "Using the models with UIKit and AppKit"
+---
+
+# Using the models with UIKit and AppKit
+
+Drive the observable models from a UIKit or AppKit controller, or from plain code, without
+SwiftUI.
+
+Here `data` holds the bytes of a PDF you've read, from a file or the network:
+
+```swift
+import EmbedPDF
+import EmbedPDFModels
+import Observation
+
+
+let viewer = try PDFViewer(ViewerConfigBuilder().search(SearchConfig()))
+try await viewer.start()
+let document = try await viewer.open(data)
+
+// Models live on the main actor. A UIKit or AppKit controller owns one for its view's lifetime.
+let model = SearchModel(search: try await viewer.search(for: document))
+let updates = Task { await model.task() }
+
+@MainActor func observe() {
+  withObservationTracking {
+    _ = model.hitCount
+  } onChange: {
+    Task { @MainActor in
+      print("\(model.hitCount) hits")
+      observe()
+    }
+  }
+}
+observe()
+
+model.text = "invoice"
+await model.searchSubmitted()
+await model.nextButtonTapped()
+
+// Model actions don't throw. A failure lands in error until the next good search or clear.
+if let error = model.error {
+  print(error.detail)
+}
+
+updates.cancel()
+try await viewer.destroy()
+```
+
+Each model is an `@Observable` class on the main actor, made from a `PDFViewer` or one of its
+capabilities. `EmbedPDFModels` imports no SwiftUI, UIKit or AppKit, so you observe a model with
+`withObservationTracking`, as the snippet does, or with whatever bridge your framework has to
+Observation. The SwiftUI views in `EmbedPDFUI` are built on exactly these models.
+
+## Own the models for a document's lifetime
+
+Make one set of models per open document, and keep them where your controller keeps its state.
+A model belongs to one document. When you reopen a document, make new capabilities and new
+models.
+
+Some models have a `task()` that observes the viewer and keeps the model current: [`SearchModel`](/docs/native/apple/reference/embedpdfmodels#api-60cedd8fd9e33698eb3eef2b),
+[`StageReaderModel`](/docs/native/apple/reference/embedpdfmodels#api-a7c659b05adf817b22b3d597), [`ToolModel`](/docs/native/apple/reference/embedpdfmodels#api-0adddd21702dadbc0a0dec0a), [`OutlineModel`](/docs/native/apple/reference/embedpdfmodels#api-4d2237f76993e063f4740cc3), [`AttachmentModel`](/docs/native/apple/reference/embedpdfmodels#api-7869c934871835516485f4c0), [`HistoryModel`](/docs/native/apple/reference/embedpdfmodels#api-f282e8992ada873e6c3d1073),
+[`AnnotationModel`](/docs/native/apple/reference/embedpdfmodels#api-a4911885efd0cf9df6ea6e08) and [`ViewerModel`](/docs/native/apple/reference/embedpdfmodels#api-1f4cb9e26d106fffd4568943). Run it in a `Task` you own for as long as the model is
+on screen, and cancel the task when it goes. Each model takes its own subscription, so any
+number of them can observe one viewer without taking each other's updates.
+
+> Important: Run a model's `task()` once. A second [`SearchModel/task()`](/docs/native/apple/reference/embedpdfmodels#api-dbee10e676173104f53fd000) supersedes the first,
+> so the first stops updating the model. A second [`StageReaderModel/task()`](/docs/native/apple/reference/embedpdfmodels#api-601885c6bd6b20779721bba9) supersedes nothing:
+> both run, so the model handles every stage event twice and registers its link tap handler
+> twice.
+
+[`RenderRevisions`](/docs/native/apple/reference/embedpdfmodels#api-823c45ea7cce6143f176f0b4), [`ThumbnailModel`](/docs/native/apple/reference/embedpdfmodels#api-3fb85bbd42152044dd37bb0d) and [`TextSelectionModel`](/docs/native/apple/reference/embedpdfmodels#api-daa39cd62c5b9aed015eb4f2) observe by themselves, from
+`init` until their document closes or you release them. They have no `task()` to run.
+
+## Errors are state
+
+Model actions don't throw. A model's `error` holds its latest failure, whether an action you
+called failed or a read the model made by itself did, and it clears when the call that failed
+next succeeds. A success of another kind leaves it, so a scroll's read doesn't wipe a refused
+action.
+
+* [`StageReaderModel`](/docs/native/apple/reference/embedpdfmodels#api-a7c659b05adf817b22b3d597) records which kind of call failed and clears on the next good call of that
+  kind; [`StageReaderModel/error`](/docs/native/apple/reference/embedpdfmodels#api-8cb23771c11c1f8811ab9378) lists the eight kinds.
+* [`ToolModel`](/docs/native/apple/reference/embedpdfmodels#api-0adddd21702dadbc0a0dec0a) clears an action's error on the next good action, and a read's error on the next
+  good read.
+* [`SearchModel`](/docs/native/apple/reference/embedpdfmodels#api-60cedd8fd9e33698eb3eef2b) clears on a good [`SearchModel/searchSubmitted()`](/docs/native/apple/reference/embedpdfmodels#api-7e68da3683d400346e574858) or
+  [`SearchModel/clearButtonTapped()`](/docs/native/apple/reference/embedpdfmodels#api-fa6eec2649312cf314a6bcd6).
+* [`TextSelectionModel`](/docs/native/apple/reference/embedpdfmodels#api-daa39cd62c5b9aed015eb4f2) clears on the next [`TextSelectionModel/dragBegan(at:on:start:)`](/docs/native/apple/reference/embedpdfmodels#api-83cb420301efc9df0675fd43) or
+  [`TextSelectionModel/clear()`](/docs/native/apple/reference/embedpdfmodels#api-a3c7be0cd26d598640f5e7db).
+
+The cost: code that polls `error` can miss a failure a later success cleared. Observe it to see
+each one.
+
+## Redraw only the pages that changed
+
+[`RenderRevisions`](/docs/native/apple/reference/embedpdfmodels#api-823c45ea7cce6143f176f0b4) counts render invalidations per page. [`RenderRevisions/revision(for:)`](/docs/native/apple/reference/embedpdfmodels#api-7aa748400227c0b87e2bec5f) is
+`0` for a page never invalidated and rises by one each time the engine invalidates it, so a view
+can key a page image on it and redraw only the pages an edit, an undo or a redo touched.
+[`StageReaderModel`](/docs/native/apple/reference/embedpdfmodels#api-a7c659b05adf817b22b3d597) owns one as [`StageReaderModel/revisions`](/docs/native/apple/reference/embedpdfmodels#api-cb827f4835af28ce073dda05), and [`ThumbnailModel`](/docs/native/apple/reference/embedpdfmodels#api-3fb85bbd42152044dd37bb0d) keeps its
+own.
+
+## Drive the reader from your own gestures
+
+[`StageReaderModel`](/docs/native/apple/reference/embedpdfmodels#api-a7c659b05adf817b22b3d597) holds the stage of one document: its camera, its visible pages and its
+current page. Feed it your viewport size with [`StageReaderModel/sizeChanged(_:displayScale:)`](/docs/native/apple/reference/embedpdfmodels#api-59bbc7d887c43a42f94d6774)
+and your gestures with its drag, pinch and tap calls.
+
+Made with an `InteractionCapability`, it sends touches to the document's pointer hub, so the
+active tool draws. Under the default tool a drag pans; under any other tool the drag goes to the
+tool, and the route is chosen when the drag starts. A tap reaches the hub once either way. A
+pinch still zooms under a tool and cancels the drag its first finger opened, so a pinch draws
+nothing. A tool's annotation appears when its gesture commits: an ink stroke shows when the
+finger lifts, with no live preview.
+
+Made with a `LinkCapability` too, it activates the link under a tap, and each activation arrives
+on [`StageReaderModel/linkActivations`](/docs/native/apple/reference/embedpdfmodels#api-34e14f59aada09337ff8d197). A link to a place in the document moves the stage there
+and reports `.revealed`. A web link reports `.uri`, and the package never opens it. The model
+loads a page's links when the page first comes into view, so there's nothing for you to load.
+That costs one engine call per page the first time it shows, and a tap that lands before its
+page's load has finished finds no link.
+
+> Note: The built-in pan tool scrolls only after `StageCapability.registerScrollHandler()`. A
+> [`PDFReaderModel`](/docs/native/apple/reference/embedpdfmodels#api-313fec5bb510583c0b8dfe14) with `.tools` calls it for you.
+
+Set [`StageReaderModel/isPanEnabled`](/docs/native/apple/reference/embedpdfmodels#api-9aea26e8256306a4e2ab3c13) to `false` while a gesture of your own needs every touch,
+such as a drawing tool. The model then stops panning and ends any drag it had started, without a
+fling.
+
+Set [`StageReaderModel/panBeginsOnMovement`](/docs/native/apple/reference/embedpdfmodels#api-1b3640b3b1c444420c225076) when a long press over the reader selects text. A
+drag then opens no stage gesture until it has moved more than 10 points, and the pan starts from
+the point where it crossed, so the page doesn't jump. The cost is that the first 10 points of a
+drag don't scroll, and a still touch or a tap no longer stops a fling.
+
+## Select text from your own gestures
+
+[`TextSelectionModel`](/docs/native/apple/reference/embedpdfmodels#api-daa39cd62c5b9aed015eb4f2) selects text by drag. Call
+[`TextSelectionModel/dragBegan(at:on:start:)`](/docs/native/apple/reference/embedpdfmodels#api-83cb420301efc9df0675fd43) with the drag's first point,
+[`TextSelectionModel/dragChanged(to:on:)`](/docs/native/apple/reference/embedpdfmodels#api-1e1dd66d07d7e21d61182a93) with each later one, and
+[`TextSelectionModel/dragEnded()`](/docs/native/apple/reference/embedpdfmodels#api-0ef73017c52f86d0a3e75913) when the finger lifts. Pass `start: .word` to begin from the
+word under the finger.
+
+The first two return at once and run in the order you made them. Points that arrive while the
+engine is still extending collapse into the newest, so a fast drag costs one engine call per
+extension, not one per frame. [`TextSelectionModel/dragEnded()`](/docs/native/apple/reference/embedpdfmodels#api-0ef73017c52f86d0a3e75913) is `async` and returns whether
+the drag began on text. While the drag is down, [`TextSelectionModel/isSelecting`](/docs/native/apple/reference/embedpdfmodels#api-4741be96b70737d585e7fb66) says whether it
+found text, and [`TextSelectionModel/error`](/docs/native/apple/reference/embedpdfmodels#api-53712ad76dc039dc374045a0) holds a failure.
+
+> Important: SwiftUI can cancel a `DragGesture` without calling `onEnded`, but it still resets
+> `@GestureState`. When you drive the model from a `DragGesture`, also end the drag from an
+> `onChange` of such a flag, or a cancelled drag never calls
+> [`TextSelectionModel/dragEnded()`](/docs/native/apple/reference/embedpdfmodels#api-0ef73017c52f86d0a3e75913).
+
+The model takes unrotated page points, and [`TextSelectionModel/rects`](/docs/native/apple/reference/embedpdfmodels#api-ffd7c4de9a8888e7d0e34472) holds them, per page.
+`StageVisiblePage` converts for you: its `pagePoint(_:info:)` turns a point in a page's frame
+into a page point, `localRect(_:info:)` turns a rect back for drawing, and `viewportPoint(_:)`
+gives the viewport point `StageCapability.viewportToPage(_:_:)` takes. Its `geometry(for:)`
+includes the stage's view rotation as well as the page's own.
+
+## A whole reader in one model
+
+[`PDFReaderModel`](/docs/native/apple/reference/embedpdfmodels#api-313fec5bb510583c0b8dfe14) starts a viewer, opens one document at a time and builds the models a reader
+shows. Its [`PDFReaderModel/open(_:name:password:)`](/docs/native/apple/reference/embedpdfmodels#api-a2236d27dc1667be24ab8e98), [`PDFReaderModel/open(_:name:)`](/docs/native/apple/reference/embedpdfmodels#api-767de0a1bd72b887507bb93f),
+[`PDFReaderModel/unlock(password:)`](/docs/native/apple/reference/embedpdfmodels#api-93b86944ff8dbcacff3d1be3) and [`PDFReaderModel/close()`](/docs/native/apple/reference/embedpdfmodels#api-7efb4f9d0e32835a50b7137d) never throw. The outcome is
+[`PDFReaderModel/phase`](/docs/native/apple/reference/embedpdfmodels#api-65c43b2453b550a28a170997), and a ready phase carries a [`PDFReaderModel/Session`](/docs/native/apple/reference/embedpdfmodels#api-8008ab7c9fd1081708814a44) with the models
+for the open document. `EmbedPDFUI`'s `PDFReaderView` draws it, but nothing stops you drawing it
+with UIKit or AppKit instead.
+
+## Costs to know
+
+* [`ToolModel`](/docs/native/apple/reference/embedpdfmodels#api-0adddd21702dadbc0a0dec0a) asks `canUseTool` once per registered tool after each state revision: 20 calls
+  with the annotation plugin's tools, and a scroll is a revision.
+* [`ThumbnailModel`](/docs/native/apple/reference/embedpdfmodels#api-3fb85bbd42152044dd37bb0d) renders each page with the engine's thumbnail call, 512 pixels on the long
+  side, and turns it to the page as shown. Its page list is a snapshot, so after a page edit make
+  a new model from the new list.
+* [`PDFReaderModel`](/docs/native/apple/reference/embedpdfmodels#api-313fec5bb510583c0b8dfe14) reads every page's `PageInfo` at each open, which grows with the page count.

@@ -1,0 +1,134 @@
+---
+title: "Getting started"
+---
+
+{/* Generated from docs/content — edit there, then `pnpm docs:sync`. */}
+
+# Getting started
+
+Add the package, open a PDF and search it, then change which plugins the viewer installs.
+
+Here `url` is the file URL of the PDF to open:
+
+```swift
+let viewer = try PDFViewer(ViewerConfigBuilder().search(SearchConfig()))
+try await viewer.start()
+
+let document = try await viewer.open(try Data(contentsOf: url), name: "Sample.pdf")
+print("\(document.pageCount) pages")
+
+// Each plugin you turned on is reached through a capability for one document.
+let search = try await viewer.search(for: document)
+for hit in try await search.findAll(SearchQuery(text: "invoice")) {
+  print("page \(hit.pageIndex + 1): \(hit.snippet?.matched ?? "")")
+}
+
+try await viewer.destroy()
+```
+
+## Add the package
+
+Add `https://github.com/MFB-Technologies-Inc/embed-pdf-swift.git` in Xcode or in
+your `Package.swift`. Choose an exact version from the
+[Swift package tags](https://github.com/MFB-Technologies-Inc/embed-pdf-swift/tags).
+
+For a `Package.swift` dependency, replace `<tag>` with your chosen version.
+
+```swift
+// In the package's dependencies
+.package(url: "https://github.com/MFB-Technologies-Inc/embed-pdf-swift.git", exact: "<tag>")
+// In the target's dependencies
+.product(name: "EmbedPDF", package: "embed-pdf-swift")
+```
+
+If you are moving from the monorepo, replace `package: "embed-pdf-viewer"` with
+`package: "embed-pdf-swift"` in every EmbedPDF product reference.
+
+The package runs on iOS 17 and macOS 14 or later, and has three products:
+
+* `EmbedPDF`, the viewer and its typed capabilities. Every app imports it.
+* `EmbedPDFModels`, observable models on the main actor. It imports no SwiftUI, so a UIKit or
+  AppKit app can drive them too.
+* `EmbedPDFUI`, the SwiftUI reader and the views it's built from. It re-exports
+  `EmbedPDFModels` but not `EmbedPDF`, so a SwiftUI app imports `EmbedPDF` and `EmbedPDFUI`.
+
+The engine is a prebuilt binary, `EmbedPDFBindings.xcframework.zip`, which SwiftPM downloads from
+the release the manifest pins and checks against its checksum. Nothing builds Rust on your
+machine.
+
+> Important: The downloaded engine needs Xcode 27.1 or later. Its `.swiftinterface` was written by
+> Swift 6.4 in Swift 5 language mode, and only the Xcode 27.1 toolchain has been checked against
+> it.
+
+> Note: The engine archive is about 332 MiB, with four slices: `ios-arm64`, `ios-sim-arm64`,
+> `darwin-static-arm64` and `darwin-static-x64`. There's no x86\_64 simulator slice, so an iOS
+> simulator on an Intel Mac can't run it.
+
+## Show a PDF
+
+The snippet above is the whole flow. [`PDFViewer`](/docs/native/apple/reference/embedpdf#api-a6d100c0e726ade4e1a484ca) is your handle to everything. You build it
+from a [`ViewerConfigBuilder`](/docs/native/apple/reference/embedpdf#api-3a928f9ec7e7da224d005e53) that names the plugins you want, then call [`PDFViewer/start()`](/docs/native/apple/reference/embedpdf#api-9019686bd55c7db61481085b)
+once before you open anything.
+
+`open(_:name:password:activate:)` gives you a [`DocumentInfo`](/docs/native/apple/reference/embedpdf#api-546bfb524eb876d37625ccd6), a tab in the viewer. You pass it
+to every call that works on one document, including each plugin's accessor, such as
+[`PDFViewer/search(for:)`](/docs/native/apple/reference/embedpdf#api-cd0cfb9f93e443ac51580d10). The accessor returns a capability, here a
+[`SearchCapability`](/docs/native/apple/reference/embedpdf#api-6bf77992ef51f41e652f71f5), that keeps the viewer alive for as long as you hold it.
+
+Call [`PDFViewer/destroy()`](/docs/native/apple/reference/embedpdf#api-534484de17a665b8e1fde1bd) when you're done. It closes every document and finishes every
+stream the viewer handed out. After it, every call throws [`PDFError/Code/instanceClosed`](/docs/native/apple/reference/embedpdf#api-636a2d5165097aeac0a80bf3).
+
+> Note: Every document call is `async` and safe from any task or actor. The engine runs on a
+> thread of its own and starts your calls in the order you make them, but a call that waits on
+> document work, such as an open, a save or a close, can finish after a later call.
+
+## Change the config
+
+A plugin you don't name isn't installed, and its accessor throws [`PDFError/Code/unsupported`](/docs/native/apple/reference/embedpdf#api-1f3c7ad90d41cd0d8f78caed).
+Add a builder method for each plugin you call:
+
+Here `data` holds the bytes of a PDF you've read, from a file or the network:
+
+```swift
+// Each method turns one plugin on. A plugin you leave out throws unsupported at its accessor.
+let config = ViewerConfigBuilder()
+  .stage(StageConfig())
+  .render(RenderConfig())
+  .interaction()
+  .metadata()
+
+let viewer = try PDFViewer(config)
+try await viewer.start()
+let document = try await viewer.open(data)
+
+let navigator = try await viewer.pageNavigator(for: document)
+if try await navigator.canGoNext() {
+  try await navigator.nextPage()
+}
+
+let zoom = try await viewer.pageZoom(for: document)
+try await zoom.fitWidth()
+
+do {
+  _ = try await viewer.search(for: document)
+} catch PDFError.Code.unsupported {
+  print("search is not in this viewer's config")
+}
+
+try await viewer.destroy()
+```
+
+[Plugins](/docs/native/apple/plugins) lists every plugin, what it needs beside it, and what your app provides.
+
+## Show it on screen
+
+`EmbedPDFUI` has a reader in one view, `PDFReaderView`, with search, text selection, tools and
+links. Its documentation shows a complete screen. When you'd rather build your own interface, the
+models in `EmbedPDFModels` carry the state a view needs, whatever framework draws it.
+
+## Next steps
+
+* [Opening and saving documents](/docs/native/apple/opening-and-saving): URLs, passwords, save modes and your own fetcher.
+* [Concepts](/docs/native/apple/concepts): coordinates, identity, permissions, events, errors and cancelling.
+* [Text](/docs/native/apple/text), [Annotations](/docs/native/apple/annotations), [Forms and signatures](/docs/native/apple/forms-and-signatures) and [Pages, outline, attachments, metadata and history](/docs/native/apple/document-structure) for each
+  plugin family.

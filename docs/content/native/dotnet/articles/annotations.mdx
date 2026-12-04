@@ -1,0 +1,138 @@
+---
+title: "Annotations"
+---
+
+# Annotations
+
+The `Annotation` plugin reads, creates, changes and deletes a document's annotations. Install
+`Interaction` beside it.
+
+The examples take `viewer`, a started [PdfViewer](/docs/native/dotnet/reference/embedpdf-viewer#api-544758d91311132bdea30465), and `document`, an open
+[DocumentInfo](/docs/native/dotnet/reference/embedpdf-viewer#api-29ef643090f687f696142882). `page` is the [PageRef](/docs/native/dotnet/reference/embedpdf-viewer#api-5e795f1fc1cfc7500cb7ac5c) of a page in it, from
+[GetPagesAsync](/docs/native/dotnet/reference/embedpdf-viewer#api-2d362fbdb60201552899a2e8).
+
+## Create
+
+```csharp
+// Annotation needs the Interaction plugin installed beside it.
+using var annotations = await viewer.GetAnnotationAsync(document);
+
+// Wait for the plugin to finish reading the document's existing annotations.
+await annotations.WhenSyncedAsync();
+
+// Geometry is page space: PDF points from the top left, y down.
+var square = await annotations.CreateAsync(
+    new SquareAnnotationDraft(new PdfRect(72, 72, 144, 72))
+    {
+        Color = new AnnotationColor(220, 40, 40),
+        StrokeWidth = 2,
+        Contents = "Check this figure",
+    },
+    page);
+
+var note = await annotations.CreateAsync(new NoteAnnotationDraft(new PdfRect(300, 72, 24, 24)) { Contents = "Approved" }, page);
+```
+
+Each subtype has a typed draft, such as [SquareAnnotationDraft](/docs/native/dotnet/reference/embedpdf-viewer#api-2dcdb1ea9d29a260b76bdb1b) or
+[NoteAnnotationDraft](/docs/native/dotnet/reference/embedpdf-viewer#api-861331a6a852963624f6b311), whose required geometry is its constructor and whose styling
+is optional. `CreateAsync` returns the new annotation's [AnnotationRef](/docs/native/dotnet/reference/embedpdf-viewer#api-94c4ae5e50051d04f90c9e16) once the
+engine has confirmed it. A value the engine refuses throws `invalid-input` and names the field.
+
+`WhenSyncedAsync` waits until the plugin has read the document's existing annotations. Call it
+before you list or change annotations right after an open.
+
+A search hit turns into a highlight through its bounds. Here `annotations` is the capability from
+above and `hit` a [SearchHit](/docs/native/dotnet/reference/embedpdf-viewer#api-f38b5c07b22246bc084dcf75) from [a search](/docs/native/dotnet/articles/text):
+
+```csharp
+// Highlight a search hit by turning its bounds into a quad.
+if (hit.Bounds is { } bounds)
+{
+    await annotations.CreateAsync(
+        new HighlightAnnotationDraft([new PdfQuad(bounds)]) { Color = new AnnotationColor(255, 220, 0) },
+        hit.Page);
+}
+```
+
+> \[!NOTE]
+> The typed drafts and patches cover the fields most apps set. For a subtype or field they leave
+> out, such as a popup or a widget, `CreateAsync` and `UpdateAsync` also take the engine's own
+> field bag as JSON.
+
+## List
+
+Here `annotations` is the capability and `page` the page to read:
+
+```csharp
+var squares = await annotations.ListAsync(new AnnotationFilter { Subtype = AnnotationSubtype.Square, Pages = [page] });
+foreach (var annotation in squares)
+{
+    Console.WriteLine($"{annotation.Subtype.Value} at {annotation.Rect}: {annotation.Contents}");
+}
+```
+
+Each [AnnotationInfo](/docs/native/dotnet/reference/embedpdf-viewer#api-737ccbf7ea8c9b6debb9cc82) carries the subtype, the rectangle in page space and the
+subtype's own fields. Leave the filter out to list every annotation in the document.
+
+## Change and delete
+
+Here `square` is the [AnnotationRef](/docs/native/dotnet/reference/embedpdf-viewer#api-94c4ae5e50051d04f90c9e16) `CreateAsync` returned:
+
+```csharp
+// A patch changes only the members you set. JsonNullable<T>.Null removes a value.
+await annotations.UpdateAsync(square, new SquareAnnotationPatch
+{
+    Color = new AnnotationColor(40, 120, 220),
+    InteriorColor = JsonNullable<AnnotationColor>.Null,
+    Contents = "Checked",
+});
+
+await annotations.DeleteAsync(square);
+```
+
+A patch changes only the members you set and leaves the rest alone. Removing a value isn't the
+same as leaving it alone, so a member the engine can set to nothing is a
+[JsonNullable\<T>](/docs/native/dotnet/reference/embedpdf-viewer#api-0dff062d99b49d9947ff9280), with three states. Leave it `null` to keep the current value, set
+`JsonNullable<T>.Null` to remove the value, or assign a value, which converts implicitly. A patch
+of another subtype's fields throws `invalid-input`.
+
+Before you offer an edit, ask `CanCreateAsync`, `CanUpdateAsync` or `CanDeleteAsync` whether
+this document's session may make it.
+
+## Follow changes
+
+The plugin reports every annotation created, changed or deleted, by anyone, on its event stream.
+Here `stop` is a token you cancel when you no longer want events:
+
+```csharp
+await foreach (var change in annotations.ObserveEvents(stop))
+{
+    switch (change)
+    {
+        case AnnotationEvent.Created created:
+            Console.WriteLine($"created {created.Annotation.Subtype.Value}");
+            break;
+        case AnnotationEvent.Deleted deleted:
+            Console.WriteLine($"deleted {deleted.Refs.Count}");
+            break;
+        case AnnotationEvent.WriteFailed failed:
+            Console.WriteLine($"a write failed: {failed.Error.Message}");
+            break;
+    }
+}
+```
+
+> \[!IMPORTANT]
+> The plugin can show a change before the engine has written it to the document. When that write
+> fails, the failure arrives as [AnnotationEvent.WriteFailed](/docs/native/dotnet/reference/embedpdf-viewer#api-8a1207e1e12d76ff44c1cc91), not as an exception
+> from your call, so watch the stream if your app relies on every edit landing.
+
+## Tools, selection and comments
+
+[AnnotationCapability](/docs/native/dotnet/reference/embedpdf-viewer#api-3dc1116cb6f0e04a868d52bb) also hands out sub-capabilities for what an annotation UI
+needs beyond records: `GetTools()` for the authoring tools and their defaults, `GetSelection()`
+to select, group, rotate and restyle annotations, `GetDrafts()` for drafts in progress and
+stamps, and `GetThreads()` for comment threads and links. Pointer editing reaches the active tool
+through [InteractionCapability](/docs/native/dotnet/reference/embedpdf-viewer#api-fd73ee158445c921866f1555).
+
+After its document closes, every call on the capability throws `instance-closed`.

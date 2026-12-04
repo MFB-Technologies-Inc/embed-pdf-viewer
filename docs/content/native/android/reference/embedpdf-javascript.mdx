@@ -1,0 +1,121 @@
+---
+title: "embedpdf-javascript"
+---
+
+# embedpdf-javascript
+
+<a id="api-c9f47b4492251e9ca0c95192" />
+
+## embedpdf-javascript
+
+PDF JavaScript for the viewer, run in the platform's JavaScript sandbox from `androidx.javascriptengine`. Pass a `JavaScriptSandboxEngineFactory` to the actions plugin's JavaScript config to turn it on. The module is separate so only an app that wants PDF JavaScript takes the sandbox library. Below API 26 the factory reports JavaScript unavailable and the viewer runs without it.
+
+See the [Android guides](https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/guides/) for installation and examples.
+
+<a id="api-ada5aa4e36a8ca24737d6ca0" />
+
+## com.embedpdf.javascript
+
+<a id="api-4ffb6cd8c7c375e53f1ffe91" />
+
+## JavaScriptSandboxEngineFactory
+
+```kotlin
+class JavaScriptSandboxEngineFactory : ScriptEngineFactory, ScriptEngineAvailability, AutoCloseable
+```
+
+PDF JavaScript in the platform's JavaScript sandbox (`androidx.javascriptengine`), one isolate per realm, from the `embedpdf-javascript` artifact. Pass it as `ActionsJavaScriptConfig(enabled = true, engine = JavaScriptSandboxEngineFactory(context))`.
+
+The sandbox needs API 26 and a WebView that provides it. Where it is missing ([isAvailable](/docs/native/android/reference/embedpdf-javascript#api-bad17d2136c225670b20f120) is `false`), a viewer built with this factory runs with JavaScript disabled instead, and reports once through [PdfViewer.observeReportedErrors](/docs/native/android/reference/embedpdf#api-32ba95d676f47c7a24c8e4d2) (`unsupported`, [unavailableReason](/docs/native/android/reference/embedpdf-javascript#api-436b28ec898da3df15ab41cf) as the detail) when its first document opens or [com.embedpdf.actions](/docs/native/android/reference/embedpdf#api-b07bf43321c74b6acfd71b32) is first called, rather than failing every action. The report isn't replayed: a collector subscribed after that first open misses it.
+
+Every factory in the process shares one connection to the sandbox service. Building a factory starts connecting (a prewarm), and [close](/docs/native/android/reference/embedpdf-javascript#api-667d29e420f86673effc8cd7) releases the factory's hold on the connection, which closes when the last factory lets go. The connection completes on the main looper, so the first realm needs a free main looper: a main thread blocked waiting for the viewer while a document's first script runs stalls that script until the connect times out. Connecting waits at most CONNECT\_TIMEOUT\_MS (10 seconds), once: a connect still pending then fails that realm without a second try, and keeps connecting for the next one. A connection that fails, or whose sandbox died, is closed and tried once more; any other failure to make an isolate fails only that realm and keeps the connection.
+
+A realm that runs past its budget is closed: the call returns `timedOut` and the realm is abandoned. Whether closing stops the running script depends on the sandbox's isolate termination feature. A sandbox without it is reported once to each viewer built with this factory, through [PdfViewer.observeReportedErrors](/docs/native/android/reference/embedpdf#api-32ba95d676f47c7a24c8e4d2) (`unsupported`), when the first realm connects: a runaway script there keeps running after its realm is abandoned. Memory and stack budgets aren't enforced; the sandbox's own limits apply. A result that isn't a string is given back as the sandbox's string form of it.
+
+```kotlin
+JavaScriptSandboxEngineFactory(context).use { scripts ->
+    val config = ViewerConfigBuilder()
+        .actions(ActionsConfig(javascript = ActionsJavaScriptConfig(enabled = true, engine = scripts)))
+    PdfViewer(config).use { viewer ->
+        viewer.start()
+        coroutineScope {
+            // Where the sandbox is missing, the viewer runs without JavaScript and reports
+            // `unsupported` once, when the first document opens. Listen before that.
+            launch(start = CoroutineStart.UNDISPATCHED) {
+                viewer.observeReportedErrors().collect { println("${it.code}: ${it.detail}") }
+            }
+            viewer.open(bytes, name = "form.pdf")
+            // ... use the document ...
+
+            // Destroying the viewer completes the flow, which ends the collection.
+            viewer.destroy()
+        }
+    }
+}
+```
+
+<a id="api-1971501bab45525d17d127a9" />
+
+## context
+
+<a id="api-d3711d6d56ce9f2ad1c68253" />
+
+## JavaScriptSandboxEngineFactory
+
+```kotlin
+constructor(context: Context)
+```
+
+<a id="api-972210c608f7cce84d760780" />
+
+## reporter
+
+<a id="api-b1a0f8262d7ebb45dfe152a5" />
+
+## attach
+
+```kotlin
+open override fun attach(reporter: ScriptEngineReporter)
+```
+
+Holds [reporter](/docs/native/android/reference/embedpdf-javascript#api-972210c608f7cce84d760780) weakly; sends it the termination report at once if there is one.
+
+<a id="api-667d29e420f86673effc8cd7" />
+
+## close
+
+```kotlin
+open override fun close()
+```
+
+Releases this factory's hold on the shared connection. Realms already made keep running until the connection closes. Idempotent.
+
+<a id="api-f39c451898138342a6dc45cf" />
+
+## create
+
+```kotlin
+open override fun create(): ScriptEngine
+```
+
+A new realm. Throws (as a `HostError`) where the sandbox is missing, after [close](/docs/native/android/reference/embedpdf-javascript#api-667d29e420f86673effc8cd7), when connecting takes longer than CONNECT\_TIMEOUT\_MS, when connecting fails twice, or when the sandbox can't make an isolate.
+
+<a id="api-bad17d2136c225670b20f120" />
+
+## isAvailable
+
+```kotlin
+val isAvailable: Boolean
+```
+
+Whether the sandbox is there: API 26 or later and `JavaScriptSandbox.isSupported()`.
+
+<a id="api-436b28ec898da3df15ab41cf" />
+
+## unavailableReason
+
+```kotlin
+open override val unavailableReason: String?
+```
+
+Why JavaScript can't run here, or `null` when the sandbox is there.

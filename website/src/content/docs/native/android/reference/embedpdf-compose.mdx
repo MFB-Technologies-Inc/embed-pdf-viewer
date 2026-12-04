@@ -1,0 +1,1507 @@
+---
+title: "embedpdf-compose"
+---
+
+{/* Generated from docs/content — edit there, then `pnpm docs:sync`. */}
+
+# embedpdf-compose
+
+<a id="api-dc04e008908e66580fe37607" />
+
+## embedpdf-compose
+
+Jetpack Compose views over the models in `embedpdf-models`, drawn with Material 3. `PdfReader` is the whole reader in one composable: pages, search, thumbnails, panels, tools and history. The smaller pieces it's built from, such as `StageReader`, `SearchBar` and `ThumbnailStrip`, are public too, so you can lay out your own screen.
+
+See the [Android guides](https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/guides/) for installation and examples.
+
+<a id="api-0a1690701ac4d12ae610c567" />
+
+## com.embedpdf.compose
+
+<a id="api-ba1b7501c382543d3a223677" />
+
+## model
+
+### Param model
+
+the [AttachmentModel](/docs/native/android/reference/embedpdf-models#api-456b18f5d09640484ba5e5bd) for the document whose attached files you want to show.
+
+<a id="api-fe48faab6d1182aedb57b7e9" />
+
+## modifier
+
+<a id="api-c4879115e9dfa775cf66d9eb" />
+
+## AttachmentPanel
+
+```kotlin
+@Composablefun AttachmentPanel(model: AttachmentModel, modifier: Modifier = Modifier)
+```
+
+A document's attached files over an [AttachmentModel](/docs/native/android/reference/embedpdf-models#api-456b18f5d09640484ba5e5bd): a header with reload and import buttons, one row per file, and buttons to save a copy of the selected file or remove it.
+
+Tapping a row selects its file; TalkBack reads the row's name, its description and size, and whether it is selected. A file whose bytes are still loading shows a progress indicator, and a file that lives in a page annotation has a button that shows it on its page.
+
+Import opens the system's document picker for any number of files and attaches them through [AttachmentModel.importFiles](/docs/native/android/reference/embedpdf-models#api-a3988bf81058c9b031b1c0fe). "Save copy…" downloads the selected file, then opens the system's create-document picker named after it and writes the bytes there ([AttachmentExportDocument](/docs/native/android/reference/embedpdf-compose#api-138ecbbf39847a5b9f545e87)). The downloaded bytes wait in a file in the app's cache directory until the picker answers, so a copy whose picker outlives the activity, as across a rotation, is still written; the file is deleted once the picker answers. A failure to write lands in the model's error, and a created document whose copy is gone is deleted again. "Remove…" asks before it removes.
+
+The panel runs the model while it is composed, so the app does not run it as well. A new model starts fresh: an import, a download or a dialog of the old model is dropped.
+
+### Param model
+
+the [AttachmentModel](/docs/native/android/reference/embedpdf-models#api-456b18f5d09640484ba5e5bd) for the document whose attached files you want to show.
+
+<a id="api-b04c4b15dece3f71b3d4139e" />
+
+## model
+
+### Param model
+
+the document's form layer ([FormLayerModel](/docs/native/android/reference/embedpdf-models#api-ee77d81fd66395a57f8b2987)).
+
+<a id="api-2e2efda650ea529c10bc3269" />
+
+## visiblePage
+
+### Param visiblePage
+
+the page as the stage reports it.
+
+<a id="api-d565ddf09361663b5dd11438" />
+
+## info
+
+### Param info
+
+the same page's [PageInfo](/docs/native/android/reference/embedpdf#api-d395df6d1008b22de4f92f26), for its unrotated size.
+
+<a id="api-08282f99ca5daaf814074d95" />
+
+## revision
+
+### Param revision
+
+the page image's revision; a change says the image now shows every value committed on the page.
+
+<a id="api-614863eebba6325820551c05" />
+
+## passesTouches
+
+### Param passesTouches
+
+whether every touch passes through to what is under the layer.
+
+<a id="api-bf4e1613466dcf6346afc972" />
+
+## modifier
+
+<a id="api-551a0c3673526c37f682e441" />
+
+## FormLayer
+
+```kotlin
+@Composablefun FormLayer(model: FormLayerModel, visiblePage: StageVisiblePage, info: PageInfo, revision: Long, passesTouches: Boolean, modifier: Modifier = Modifier)
+```
+
+The form fields of one page a stage shows: the viewer's highlighting over each widget, and a control that takes the user's input.
+
+The page image already paints every field; the layer draws each widget's chrome over it (its tint, its edge and its placeholder) and lays a control over the box that writes through [model](/docs/native/android/reference/embedpdf-compose#api-b04c4b15dece3f71b3d4139e). A text field shows an editor once tapped, a [BasicTextField](https://developer.android.com/reference/kotlin/androidx/compose/foundation/text/package-summary.html) that types into the model's draft, and commits its text on the keyboard's Next, on the Done action or when it loses focus. The editor tells the form when it gains and loses the focus, so the keyboard's Next and Previous move the cursor on from there, into the next editor; the model lends the form the boxes it moves it into. The committed text stays drawn in the box, opaque, until [revision](/docs/native/android/reference/embedpdf-compose#api-08282f99ca5daaf814074d95) moves, which says the page image was drawn again with the new value. A checkbox, a radio, a button and a signature or image box press on a tap; a dropdown opens a menu of its options and a list box a dialog. A disabled box takes a tap as a press and opens no editor, menu or dialog. Each box takes a tap over at least 48 dp each way, short of its neighbours, and only there: Compose's own touch target expansion is off inside the layer, so two boxes never compete for a tap.
+
+While the model's mode is `SHOW` the layer draws its chrome and takes no touches; in `DESIGN` it draws nothing, since the annotation layer draws the widgets then. With [passesTouches](/docs/native/android/reference/embedpdf-compose#api-614863eebba6325820551c05) it takes no touches in any mode and has no pointer input at all, so a gesture under it gets them.
+
+The layer fills its frame and maps the whole frame onto the page as the stage shows it, so size it to the page and place it over the page's image. It loads the page's widgets while it shows, and unloads them when it leaves the composition or moves to another page, which commits any text typed into them. It does not run [model](/docs/native/android/reference/embedpdf-compose#api-b04c4b15dece3f71b3d4139e): run [FormLayerModel.start](/docs/native/android/reference/embedpdf-models#api-bfc7644ce9aafadd0272c0fa) once for the document, so the layer follows the form's mode, settings and cursor.
+
+### Param model
+
+the document's form layer ([FormLayerModel](/docs/native/android/reference/embedpdf-models#api-ee77d81fd66395a57f8b2987)).
+
+### Param visiblePage
+
+the page as the stage reports it.
+
+### Param info
+
+the same page's [PageInfo](/docs/native/android/reference/embedpdf#api-d395df6d1008b22de4f92f26), for its unrotated size.
+
+### Param revision
+
+the page image's revision; a change says the image now shows every value committed on the page.
+
+### Param passesTouches
+
+whether every touch passes through to what is under the layer.
+
+<a id="api-dccab39cd3dad9060c66e602" />
+
+## model
+
+### Param model
+
+the [HistoryModel](/docs/native/android/reference/embedpdf-models#api-bca1a46c8d302bb3b5eca012) for the document whose undo and redo controls you want to show.
+
+<a id="api-00624352731b3e35d081d266" />
+
+## modifier
+
+<a id="api-58f1929a1e00e58d7e46d92e" />
+
+## HistoryControls
+
+```kotlin
+@Composablefun HistoryControls(model: HistoryModel, modifier: Modifier = Modifier)
+```
+
+Undo and redo buttons over a [HistoryModel](/docs/native/android/reference/embedpdf-models#api-bca1a46c8d302bb3b5eca012), titled with the model's `undoTitle` and `redoTitle`, with the model's error and notice below. A button is disabled while its side of the history is empty and while an undo or redo is out, and TalkBack reads it as disabled then.
+
+Give the model resource-backed strings, from [rememberHistoryStrings](/docs/native/android/reference/embedpdf-compose#api-9f36943a1d2b8426767166c3), so the titles and the notice speak the app's locale. The controls run the model while they are composed, so the app does not run it as well. The buttons flow onto a second line when they don't fit, as at the largest font scales.
+
+### Param model
+
+the [HistoryModel](/docs/native/android/reference/embedpdf-models#api-bca1a46c8d302bb3b5eca012) for the document whose undo and redo controls you want to show.
+
+<a id="api-387a4e49ae58cc5b8bcaa11f" />
+
+## model
+
+### Param model
+
+the [OutlineModel](/docs/native/android/reference/embedpdf-models#api-e46dfaa5ba4f81b2649f747a) for the document whose bookmarks you want to show.
+
+<a id="api-fbb8da34ba8514f260a60b9c" />
+
+## modifier
+
+<a id="api-fb55676d6df05c494251134a" />
+
+## onActivation
+
+<a id="api-281f5af800ea55abe01e768f" />
+
+## OutlinePanel
+
+```kotlin
+@Composablefun OutlinePanel(model: OutlineModel, modifier: Modifier = Modifier, onActivation: (LinkActivation) -> Unit = {})
+```
+
+A document's bookmarks over an [OutlineModel](/docs/native/android/reference/embedpdf-models#api-e46dfaa5ba4f81b2649f747a): a header with reload and add buttons, the rows the model shows, and forms to edit, move and delete a bookmark.
+
+A row with children has an expand or collapse button whose state TalkBack reads. Tapping a row activates its bookmark and passes the outcome to [onActivation](/docs/native/android/reference/embedpdf-compose#api-fb55676d6df05c494251134a); opening a `Uri` is the app's job. A long press on a row, or its actions button, opens a menu to select it and, while the model `canEdit`, to edit it, add a child or a sibling, move it or delete it. The current location and the selected bookmarks carry an icon with a label.
+
+An open form or confirmation is saved state: it comes back after a configuration change with what was typed, and closes once the model shows its bookmark is gone.
+
+The panel runs the model while it is composed, so the app does not run it as well. A new model starts fresh: a form open over the old model closes, and an action the old one had not started is dropped.
+
+### Param model
+
+the [OutlineModel](/docs/native/android/reference/embedpdf-models#api-e46dfaa5ba4f81b2649f747a) for the document whose bookmarks you want to show.
+
+<a id="api-9fe26d42410d5e7457028b5e" />
+
+## render
+
+### Param render
+
+the render capability of the page's open document.
+
+<a id="api-2b5cbf1e4ce2560adf9a5f9a" />
+
+## page
+
+### Param page
+
+a page of that document.
+
+<a id="api-9719d4c1918fd41b94a23a7d" />
+
+## scale
+
+### Param scale
+
+positive device pixels per PDF point for an on-screen page.
+
+<a id="api-b254248a414deb948230f88a" />
+
+## modifier
+
+<a id="api-24e7ab809b8d1f79feb6b85d" />
+
+## isOnScreen
+
+### Param isOnScreen
+
+whether to render at [scale](/docs/native/android/reference/embedpdf-compose#api-9719d4c1918fd41b94a23a7d); when false it renders [PageRenderResolution.OFF\_SCREEN\_DEVICE\_WIDTH](/docs/native/android/reference/embedpdf#api-880367aefdbf67da65aec8e8) pixels wide instead. A lazy list drives it with [trackingScrollVisibility](/docs/native/android/reference/embedpdf-compose#api-b71d97ddbea78641779f3248).
+
+<a id="api-4ebfb58f6f0aade9d6218ad8" />
+
+## revision
+
+### Param revision
+
+a presentation revision from render invalidations; change it when the engine invalidates the page's pixels. Give the view a new `key` when switching render capabilities between documents.
+
+<a id="api-479f70ddf11312525dedaf06" />
+
+## onError
+
+### Param onError
+
+receives each failed render's exception, on the main thread, for an app that logs or reports it.
+
+<a id="api-286f38786e08836e48b9bf1f" />
+
+## PageImageView
+
+```kotlin
+@Composablefun PageImageView(render: RenderCapability, page: PageRef, scale: Double, modifier: Modifier = Modifier, isOnScreen: Boolean = true, revision: Long = 0, onError: (PdfException) -> Unit = {})
+```
+
+Renders one PDF page as an image, with loading and error states.
+
+The render restarts when [page](/docs/native/android/reference/embedpdf-compose#api-2b5cbf1e4ce2560adf9a5f9a), [scale](/docs/native/android/reference/embedpdf-compose#api-9719d4c1918fd41b94a23a7d), [isOnScreen](/docs/native/android/reference/embedpdf-compose#api-24e7ab809b8d1f79feb6b85d) or [revision](/docs/native/android/reference/embedpdf-compose#api-4ebfb58f6f0aade9d6218ad8) changes, and a cancelled render's result is dropped. The previous image stays while a new scale or revision renders. A failure shows a localized error only when no image is held yet, and reaches [onError](/docs/native/android/reference/embedpdf-compose#api-479f70ddf11312525dedaf06) with the engine's own message either way. The image is decorative: the host gives the page its accessible label and any text the interface needs.
+
+Named for Swift's `PageImageView`, since `PageImage` is the facade's raster.
+
+### Param render
+
+the render capability of the page's open document.
+
+### Param page
+
+a page of that document.
+
+### Param scale
+
+positive device pixels per PDF point for an on-screen page.
+
+### Param isOnScreen
+
+whether to render at [scale](/docs/native/android/reference/embedpdf-compose#api-9719d4c1918fd41b94a23a7d); when false it renders [PageRenderResolution.OFF\_SCREEN\_DEVICE\_WIDTH](/docs/native/android/reference/embedpdf#api-880367aefdbf67da65aec8e8) pixels wide instead. A lazy list drives it with [trackingScrollVisibility](/docs/native/android/reference/embedpdf-compose#api-b71d97ddbea78641779f3248).
+
+### Param revision
+
+a presentation revision from render invalidations; change it when the engine invalidates the page's pixels. Give the view a new `key` when switching render capabilities between documents.
+
+### Param onError
+
+receives each failed render's exception, on the main thread, for an app that logs or reports it.
+
+<a id="api-66036c5e5ab0a19728ef1f12" />
+
+## model
+
+### Param model
+
+the [PdfReaderModel](/docs/native/android/reference/embedpdf-models#api-2ae228e635b5244e073ca13d) that opens the document and owns its session.
+
+<a id="api-a0f1bb6e55fb99b0e9c6dc74" />
+
+## modifier
+
+<a id="api-e2df20ab7094ebe2ca99139a" />
+
+## tools
+
+<a id="api-a6479fda1ecdbdacd0055e03" />
+
+## toolLabel
+
+<a id="api-5aef4bef838773dafdbcfb97" />
+
+## onLinkActivation
+
+<a id="api-6d067eac6084f0f95d942a72" />
+
+## onError
+
+<a id="api-75d9166663d03e46c84e7063" />
+
+## pageOverlay
+
+<a id="api-d4dbf2665316bf3a64602d2a" />
+
+## PdfReader
+
+```kotlin
+@Composablefun PdfReader(model: PdfReaderModel, modifier: Modifier = Modifier, tools: List<ToolId> = emptyList(), toolLabel: @Composable (ToolId) -> String = DefaultToolLabel, onLinkActivation: (LinkActivation) -> Unit = {}, onError: (PdfException) -> Unit = {}, pageOverlay: @Composable (StageVisiblePage, PdfReaderModel.Session) -> Unit = NoPageOverlay)
+```
+
+A reader in one composable: it draws a [PdfReaderModel](/docs/native/android/reference/embedpdf-models#api-2ae228e635b5244e073ca13d)'s phase.
+
+```kotlin
+val model = remember { PdfReaderModel() }LaunchedEffect(model) { model.open(bytes, name = "report.pdf") }PdfReader(model, tools = listOf(ToolId.POINTER, ToolId.INK))
+```
+
+Nothing shows while the model is idle and a progress indicator while it loads. A locked document shows a password prompt that calls [PdfReaderModel.unlock](/docs/native/android/reference/embedpdf-models#api-d5d15ccdb35ba4c29b7ee92e), with the reason below the field after a wrong password. A failure shows a localized message, and [onError](/docs/native/android/reference/embedpdf-compose#api-6d067eac6084f0f95d942a72) receives the exception with the engine's own detail, as it does when the panels' models cannot be made.
+
+A ready document shows a [StageReader](/docs/native/android/reference/embedpdf-compose#api-e372c91d9dd2564c429b1168) under a bar that holds a [SearchBar](/docs/native/android/reference/embedpdf-compose#api-9fc8bb8f3709f2bd34476235) when the session has search, and a toggle for each panel the session supports. Below 600 dp of width the search bar takes a row of its own under the toggles, so the field keeps room to type in. The panels are thumbnails always, bookmarks when the viewer has the outline plugin, attachments when it has the attachment plugin (add them with the model's `configure`). The reader scrolls to each hit the search bar reports active, and a [SearchHighlightOverlay](/docs/native/android/reference/embedpdf-compose#api-5791ff2d933b68e6e85df162) on each page draws the hits in the search settings' colors. With forms on, each page also shows a [FormLayer](/docs/native/android/reference/embedpdf-compose#api-551a0c3673526c37f682e441) between the text selection and the app's overlay. On a window at least 600 dp wide an open panel sits beside the pages; on a narrower one it is a modal bottom sheet. Under the pages sits a [ToolPicker](/docs/native/android/reference/embedpdf-compose#api-9e32c0e3a6e9134c72087f16) for [tools](/docs/native/android/reference/embedpdf-compose#api-e2df20ab7094ebe2ca99139a) when the session has tools and [tools](/docs/native/android/reference/embedpdf-compose#api-e2df20ab7094ebe2ca99139a) is not empty, and [HistoryControls](/docs/native/android/reference/embedpdf-compose#api-58f1929a1e00e58d7e46d92e) when the viewer has the history plugin. Every control has a label TalkBack reads.
+
+Touch on a ready document divides this way. A drag pans, a pinch zooms and a double tap zooms. With selection, a long press and then a drag selects text. A tap follows a link with links on. While a tool other than the default is active, a drag goes to that tool instead of the pan and text selection is off. With forms on, a tap on a field's box goes to the field, unless a tool other than the default is active: the form layer then passes every touch on. With selection the reader sets the stage reader's `panBeginsOnMovement`, so a pan begins once the finger has moved 10 dp.
+
+[pageOverlay](/docs/native/android/reference/embedpdf-compose#api-75d9166663d03e46c84e7063) is laid over each visible page, above the search highlights, the text selection and the form fields, in the page's frame. [onLinkActivation](/docs/native/android/reference/embedpdf-compose#api-5aef4bef838773dafdbcfb97) receives each link activation while a document shows, from the pages and from the bookmarks; opening a `Uri` is the app's job. The reader runs the session's models, the form layer's `start()` included; an app does not run them again.
+
+### Param model
+
+the [PdfReaderModel](/docs/native/android/reference/embedpdf-models#api-2ae228e635b5244e073ca13d) that opens the document and owns its session.
+
+```kotlin
+PdfReader(
+    model.reader,
+    Modifier.fillMaxSize(),
+    tools = listOf(ToolId.POINTER, ToolId.INK),
+    onError = { error -> Log.w("Reader", error.detail) },
+)
+```
+
+```kotlin
+val context = LocalContext.current
+PdfReader(
+    model,
+    Modifier.fillMaxSize(),
+    tools = listOf(ToolId.POINTER, ToolId.HIGHLIGHT, ToolId.NOTE, ToolId.INK),
+    // The reader never opens a web link itself.
+    onLinkActivation = { activation ->
+        if (activation is LinkActivationUri) {
+            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(activation.uri)))
+        }
+    },
+    onError = { error -> Log.w("Reader", error.detail) },
+    // Laid over each visible page, in the page's frame.
+    pageOverlay = { visiblePage, _ ->
+        Box(Modifier.fillMaxSize().padding(8.dp), contentAlignment = Alignment.TopEnd) {
+            BasicText("Page ${visiblePage.pageIndex + 1u}")
+        }
+    },
+)
+```
+
+<a id="api-2da179a2ffe918e703a99650" />
+
+## model
+
+### Param model
+
+the [SearchModel](/docs/native/android/reference/embedpdf-models#api-e91e29339632c0b07787edca) for the document you want to search.
+
+<a id="api-9d66d687318de8510271028c" />
+
+## modifier
+
+<a id="api-679e2530b95a6d16004e4f2a" />
+
+## onActiveHit
+
+<a id="api-9fc8bb8f3709f2bd34476235" />
+
+## SearchBar
+
+```kotlin
+@Composablefun SearchBar(model: SearchModel, modifier: Modifier = Modifier, onActiveHit: (SearchHit) -> Unit = {})
+```
+
+A search field over a [SearchModel](/docs/native/android/reference/embedpdf-models#api-e91e29339632c0b07787edca): the text field, previous and next buttons, the model's `summary` and a clear button, with the model's `error` below. The keyboard's search action runs [SearchModel.searchSubmitted](/docs/native/android/reference/embedpdf-models#api-9b31459a251c27e153a23a63). Previous and next are disabled while the model has no hits. The clear button empties the field and ends the session; it is disabled while [SearchModel.canClear](/docs/native/android/reference/embedpdf-models#api-5164c0b54123cbca1ca5ad02) is false.
+
+The bar runs the model while it is composed. An app does not also run a model it gives to a `SearchBar`: a second `run()` on one model supersedes the first.
+
+[onActiveHit](/docs/native/android/reference/embedpdf-compose#api-679e2530b95a6d16004e4f2a) is called whenever the bar observes the model's `activeHit` change to a hit after the bar appears: the first hit of a new search, each previous or next step, a move made through the `SearchCapability` or by the plugin's own rerun after an edit. A hit the model already holds when the bar appears is not reported, and a query submitted again whose first hit equals the hit active before it may or may not be. It is not called when the hits clear. A scroll made in this callback should therefore be safe to repeat and not the only way back to the active hit.
+
+The buttons sit after the field, and under it at font scales of 1.5 and up. The bar mirrors under a right-to-left layout.
+
+### Param model
+
+the [SearchModel](/docs/native/android/reference/embedpdf-models#api-e91e29339632c0b07787edca) for the document you want to search.
+
+```kotlin
+val phase by model.phase.collectAsState()
+val session = (phase as? PdfReaderModel.Phase.Ready)?.session ?: return
+val scope = rememberCoroutineScope()
+val search = session.search
+val pageIndex by session.reader.pageIndex.collectAsState()
+// ThumbnailModel needs the render capability, which takes a suspend call to get.
+val thumbnails by produceState<ThumbnailModel?>(null, session) {
+    value = try {
+        ThumbnailModel(session.viewer.render(session.document), session.pages)
+    } catch (e: PdfException) {
+        Log.w("Reader", e.detail) // the document closed, say
+        null
+    }
+}
+
+Column(Modifier.fillMaxSize()) {
+    // Each piece runs its model while it's composed.
+    if (search != null) SearchBar(search)
+    StageReader(session.reader, Modifier.weight(1f)) { visiblePage ->
+        val info = session.pageInfo(visiblePage) ?: return@StageReader
+        // The overlays draw a model something else runs: here, the search bar.
+        if (search != null) SearchHighlightOverlay(search, visiblePage, info, Modifier.fillMaxSize())
+    }
+    thumbnails?.let { strip ->
+        ThumbnailStrip(
+            strip,
+            session.pages,
+            current = session.pages.getOrNull(pageIndex)?.page,
+            onSelect = { page ->
+                scope.launch {
+                    try {
+                        session.viewer.pageNavigator(session.document).goToPage(page.page)
+                    } catch (e: PdfException) {
+                        Log.w("Reader", e.detail) // the document closed, say
+                    }
+                }
+            },
+        )
+    }
+}
+```
+
+<a id="api-9c49be017df53d643d460ab6" />
+
+## model
+
+### Param model
+
+the [SearchModel](/docs/native/android/reference/embedpdf-models#api-e91e29339632c0b07787edca) whose hits are drawn.
+
+<a id="api-8b83b7d1936610bb29a41df8" />
+
+## page
+
+### Param page
+
+the page under the overlay.
+
+<a id="api-36be3248c4847d9aa9ebdcf7" />
+
+## geometry
+
+### Param geometry
+
+the page's turn and unrotated size; the frame covers the page turned this way.
+
+<a id="api-1faac25adb5246631b6aa64a" />
+
+## modifier
+
+<a id="api-c45774365fea4f4cfa270593" />
+
+## color
+
+### Param color
+
+the fill of a hit, over the setting's `color`.
+
+<a id="api-391477409e23a8f8bdbaf470" />
+
+## activeColor
+
+### Param activeColor
+
+the fill of the active hit, over the setting's `activeColor`.
+
+<a id="api-bcc9eb073812a8011f1aca4e" />
+
+## blendMode
+
+### Param blendMode
+
+how the fills blend with the page, over the setting's `blendMode`.
+
+<a id="api-5791ff2d933b68e6e85df162" />
+
+## SearchHighlightOverlay
+
+```kotlin
+@Composablefun SearchHighlightOverlay(model: SearchModel, page: PageRef, geometry: PageGeometry, modifier: Modifier = Modifier, color: Color? = null, activeColor: Color? = null, blendMode: BlendMode? = null)
+```
+
+Highlights the search's hits on one page: each line of each hit on [page](/docs/native/android/reference/embedpdf-compose#api-8b83b7d1936610bb29a41df8) is filled with the search settings' highlight color, and the lines of the active hit with its active color, blended with the page under them as the settings' blend mode says. The engine paints no hits into the page's tiles, so a reader that shows search draws them with this.
+
+The overlay fills its frame and maps the whole frame onto the page as shown, as [TextSelectionOverlay](/docs/native/android/reference/embedpdf-compose#api-c98ad89fa0fbb77d5d9869e3) does, so size it to the page and place it over the page's image. An upright line is a rect with 2 dp corners; a turned one is its four corners. It reads [SearchModel.hits](/docs/native/android/reference/embedpdf-models#api-69ac2c89286733be1d4147d7), [SearchModel.activeHit](/docs/native/android/reference/embedpdf-models#api-32a0947379c75fdca199bd0a) and [SearchModel.highlight](/docs/native/android/reference/embedpdf-models#api-15811bf9fc948bdba89f0092) and redraws when any of them changes, a settings update included.
+
+It does not run [model](/docs/native/android/reference/embedpdf-compose#api-9c49be017df53d643d460ab6): one search model serves every page, so run it once, as the [SearchBar](/docs/native/android/reference/embedpdf-compose#api-9fc8bb8f3709f2bd34476235) showing it does. The overlay is decoration only. It has no semantics, so TalkBack never focuses it, and takes no pointer input, so touches reach whatever is under it.
+
+In a [StageReader](/docs/native/android/reference/embedpdf-compose#api-e372c91d9dd2564c429b1168) of your own, return it from the page overlay, under anything that takes touches:
+
+```kotlin
+StageReader(reader) { visiblePage ->    val info = pages.firstOrNull { it.page == visiblePage.page } ?: return@StageReader    Box(Modifier.fillMaxSize()) {        SearchHighlightOverlay(search, visiblePage, info, Modifier.fillMaxSize())        TextSelectionOverlay(selection, visiblePage, info, Modifier.fillMaxSize())    }}
+```
+
+The colors and blend mode come from the settings unless given here, as a web layer's CSS variables win over them. A setting's color is read as CSS: `#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`, `rgb()` and `rgba()`, the 16 basic color names, `orange` and `transparent`. A color it can't read draws the plugin's default for that slot, `#ffd500` or `#ff9632`. Below API 29 a blend mode the platform can't draw falls back to multiply.
+
+### Param model
+
+the [SearchModel](/docs/native/android/reference/embedpdf-models#api-e91e29339632c0b07787edca) whose hits are drawn.
+
+### Param page
+
+the page under the overlay.
+
+### Param geometry
+
+the page's turn and unrotated size; the frame covers the page turned this way.
+
+### Param color
+
+the fill of a hit, over the setting's `color`.
+
+### Param activeColor
+
+the fill of the active hit, over the setting's `activeColor`.
+
+### Param blendMode
+
+how the fills blend with the page, over the setting's `blendMode`.
+
+<a id="api-085951e11c21f79940855a27" />
+
+## model
+
+### Param model
+
+the [SearchModel](/docs/native/android/reference/embedpdf-models#api-e91e29339632c0b07787edca) whose hits are drawn.
+
+<a id="api-5d299bc676b92de3cc14637e" />
+
+## visiblePage
+
+<a id="api-b43b5293198d72111e8359c4" />
+
+## info
+
+<a id="api-7f7b44146c1da52d47f43a82" />
+
+## modifier
+
+<a id="api-ffa5b085a70f4a68b882c1aa" />
+
+## color
+
+<a id="api-5f6b18d95eace6f89c8ad77d" />
+
+## activeColor
+
+<a id="api-1be39787b993d86a1aed45e6" />
+
+## blendMode
+
+<a id="api-3aad33bb749bd503419c856a" />
+
+## SearchHighlightOverlay
+
+```kotlin
+@Composablefun SearchHighlightOverlay(model: SearchModel, visiblePage: StageVisiblePage, info: PageInfo, modifier: Modifier = Modifier, color: Color? = null, activeColor: Color? = null, blendMode: BlendMode? = null)
+```
+
+An overlay for a page a stage shows, turned as the stage turns it, view rotation included. [info](/docs/native/android/reference/embedpdf-compose#api-b43b5293198d72111e8359c4) is the same page's `PageInfo`, for its unrotated size.
+
+### Param model
+
+the [SearchModel](/docs/native/android/reference/embedpdf-models#api-e91e29339632c0b07787edca) whose hits are drawn.
+
+<a id="api-23d557735c6f3e740913e8e2" />
+
+## model
+
+### Param model
+
+the [StageReaderModel](/docs/native/android/reference/embedpdf-models#api-464bb5fe096e0110e9ae39de) for the document you want to lay out and render.
+
+<a id="api-af1a3644a91f03117f8cb1a2" />
+
+## modifier
+
+<a id="api-258723bd7e4e27a6ea199a07" />
+
+## onLinkActivation
+
+<a id="api-a597ca9b06c76bc0969a1a84" />
+
+## pageOverlay
+
+<a id="api-e372c91d9dd2564c429b1168" />
+
+## StageReader
+
+```kotlin
+@Composablefun StageReader(model: StageReaderModel, modifier: Modifier = Modifier, onLinkActivation: (LinkActivation) -> Unit = {}, pageOverlay: @Composable (StageVisiblePage) -> Unit = {})
+```
+
+A scrolling, zooming reader over a document's stage. Each visible page sits where the stage put it and renders at the stage's render scale. Viewport units are dp: the reader passes the stage its size in dp and the display density as the pixel ratio.
+
+A model made with an `InteractionCapability` also gets the reader's touches as pointer input. A drag pans under the default tool and goes to the active tool under any other ([StageReaderModel.forwardsDrags](/docs/native/android/reference/embedpdf-models#api-1d2c1bd362bb2ec198c94be5)), so a drawing tool consumes the drag and the stage does not pan. The route is chosen when the touch lands and holds until it lifts. A pan moves the stage only once the touch passes the platform's touch slop, and leaves the moves within it to the overlay, so a finger's jitter neither pans nor flings. A tap goes to the hub once either way: as [StageReaderModel.tapped](/docs/native/android/reference/embedpdf-models#api-87dbc0c5bb45de8435b56cc8) when its touch pans, and as the forwarded drag's own down and up when it does not. Only a tap that pans can be half of a double tap, and a touch whose lift the overlay takes is no tap. A second finger turns the touch into a pinch: an open pan closes without a fling, a forwarded drag is cancelled at the hub so the tool does not commit it, and the rest of the touch zooms. A drag the system cancels is cancelled at the hub too.
+
+[pageOverlay](/docs/native/android/reference/embedpdf-compose#api-a597ca9b06c76bc0969a1a84) is laid over each visible page, in the page's frame with its origin at the page's top left; `StageVisiblePage.viewportPoint` turns a point in it into a viewport point. The overlay's own gestures take priority over the reader's drag, whether that drag pans or goes to the active tool: a touch whose down the overlay consumes never drags the reader, and a drag whose move the overlay consumes ends there, a pan with no fling and a forwarded drag cancelled. Set [StageReaderModel.isPanEnabled](/docs/native/android/reference/embedpdf-models#api-889e622e3cf97ac53a3aab6c) to false when the overlay needs every touch that would pan. The overlay does not take priority over the reader's tap: a tap the overlay handles still reaches [StageReaderModel.tapped](/docs/native/android/reference/embedpdf-models#api-87dbc0c5bb45de8435b56cc8), where a link under it activates.
+
+[onLinkActivation](/docs/native/android/reference/embedpdf-compose#api-258723bd7e4e27a6ea199a07) receives each of the model's [StageReaderModel.linkActivations](/docs/native/android/reference/embedpdf-models#api-99e3934fad3bb7eb088bec11) while the reader is composed; opening a `Uri` is the app's job. The reader runs the model while it is composed, so the app does not run it as well, and a new model starts fresh. Pages lay out left to right whatever the layout direction, as the stage places them.
+
+TalkBack reads the reader as "Document pages" and each visible page as "Page N of M", and scrolls the reader with its scroll actions, which the reader reports through its scroll ranges in pixels.
+
+### Param model
+
+the [StageReaderModel](/docs/native/android/reference/embedpdf-models#api-464bb5fe096e0110e9ae39de) for the document you want to lay out and render.
+
+```kotlin
+val phase by model.phase.collectAsState()
+val session = (phase as? PdfReaderModel.Phase.Ready)?.session ?: return
+val scope = rememberCoroutineScope()
+val search = session.search
+val pageIndex by session.reader.pageIndex.collectAsState()
+// ThumbnailModel needs the render capability, which takes a suspend call to get.
+val thumbnails by produceState<ThumbnailModel?>(null, session) {
+    value = try {
+        ThumbnailModel(session.viewer.render(session.document), session.pages)
+    } catch (e: PdfException) {
+        Log.w("Reader", e.detail) // the document closed, say
+        null
+    }
+}
+
+Column(Modifier.fillMaxSize()) {
+    // Each piece runs its model while it's composed.
+    if (search != null) SearchBar(search)
+    StageReader(session.reader, Modifier.weight(1f)) { visiblePage ->
+        val info = session.pageInfo(visiblePage) ?: return@StageReader
+        // The overlays draw a model something else runs: here, the search bar.
+        if (search != null) SearchHighlightOverlay(search, visiblePage, info, Modifier.fillMaxSize())
+    }
+    thumbnails?.let { strip ->
+        ThumbnailStrip(
+            strip,
+            session.pages,
+            current = session.pages.getOrNull(pageIndex)?.page,
+            onSelect = { page ->
+                scope.launch {
+                    try {
+                        session.viewer.pageNavigator(session.document).goToPage(page.page)
+                    } catch (e: PdfException) {
+                        Log.w("Reader", e.detail) // the document closed, say
+                    }
+                }
+            },
+        )
+    }
+}
+```
+
+<a id="api-9bf5b8bfd5fe0fc57b378fef" />
+
+## model
+
+### Param model
+
+the [TextSelectionModel](/docs/native/android/reference/embedpdf-models#api-e4af1480177e7491d047d5d0) the drag drives and whose rects are drawn.
+
+<a id="api-5cc52416671b67a2a4d1ac86" />
+
+## page
+
+### Param page
+
+the page under the overlay.
+
+<a id="api-16276a01192562b5b590da06" />
+
+## geometry
+
+### Param geometry
+
+the page's turn and unrotated size; the frame covers the page turned this way.
+
+<a id="api-ed4f0171375a0fb6c81c454a" />
+
+## modifier
+
+<a id="api-fccd25df5291d6a7e1a8f686" />
+
+## start
+
+### Param start
+
+what the drag's first point selects.
+
+<a id="api-5d23ef7f41c5fd84dfad687a" />
+
+## tint
+
+### Param tint
+
+the fill of the selected rects.
+
+<a id="api-5c828166f50bcf1211be3d86" />
+
+## activation
+
+### Param activation
+
+what starts a selection drag.
+
+<a id="api-c98ad89fa0fbb77d5d9869e3" />
+
+## TextSelectionOverlay
+
+```kotlin
+@Composablefun TextSelectionOverlay(model: TextSelectionModel, page: PageRef, geometry: PageGeometry, modifier: Modifier = Modifier, start: TextSelectionModel.Start = TextSelectionModel.Start.CARET, tint: Color = MaterialTheme.colorScheme.primary.copy(alpha = 0.3f), activation: TextSelectionActivation = TextSelectionActivation.DRAG)
+```
+
+Selects text on one page by dragging, draws the page's selected rects, and copies the selection.
+
+The overlay fills its frame and maps the whole frame onto the page as shown, so size it to the page: place it over the page's image, or return it from a [StageReader](/docs/native/android/reference/embedpdf-compose#api-e372c91d9dd2564c429b1168)'s page overlay. One drag is one selection gesture: its first point begins the selection, later points extend it, and lifting ends it. A drag the system cancels ends the selection the same way, and so does a drag still open when the overlay leaves the composition.
+
+When a drag that found text ends, the platform text toolbar offers Copy, which reads [TextSelectionModel.selectedText](/docs/native/android/reference/embedpdf-models#api-047845baa03897e337e57491) and puts it on the clipboard. TalkBack names the overlay "Text selection" and offers the same copy as an action while the page has selected text. Read [TextSelectionModel.error](/docs/native/android/reference/embedpdf-models#api-596e2abf8bffadee2db4bb1c) for a failure and [TextSelectionModel.isSelecting](/docs/native/android/reference/embedpdf-models#api-a391d4a49afa5e0d317837bd) for whether the drag found text. Swift's overlay has no copy; Android has no system menu that would offer one for a drawn selection.
+
+### Param model
+
+the [TextSelectionModel](/docs/native/android/reference/embedpdf-models#api-e4af1480177e7491d047d5d0) the drag drives and whose rects are drawn.
+
+### Param page
+
+the page under the overlay.
+
+### Param geometry
+
+the page's turn and unrotated size; the frame covers the page turned this way.
+
+### Param start
+
+what the drag's first point selects.
+
+### Param tint
+
+the fill of the selected rects.
+
+### Param activation
+
+what starts a selection drag.
+
+<a id="api-b0014d841c62f5a9b83b234a" />
+
+## model
+
+### Param model
+
+the [TextSelectionModel](/docs/native/android/reference/embedpdf-models#api-e4af1480177e7491d047d5d0) the drag drives and whose rects are drawn.
+
+<a id="api-d71ec1fcf766d8b5863c9d20" />
+
+## visiblePage
+
+<a id="api-c09b0d62ddec3cd50441aeb7" />
+
+## info
+
+<a id="api-9e2f2f4f2f52c7eeed5c85a8" />
+
+## modifier
+
+<a id="api-e9d61c1198fe9518ecd6118e" />
+
+## start
+
+<a id="api-165ded5ff59cd426e6972838" />
+
+## tint
+
+<a id="api-9e2ee37995b5205376b5aa53" />
+
+## activation
+
+<a id="api-12d567373d7f4ae5d75cc1fd" />
+
+## TextSelectionOverlay
+
+```kotlin
+@Composablefun TextSelectionOverlay(model: TextSelectionModel, visiblePage: StageVisiblePage, info: PageInfo, modifier: Modifier = Modifier, start: TextSelectionModel.Start = TextSelectionModel.Start.CARET, tint: Color = MaterialTheme.colorScheme.primary.copy(alpha = 0.3f), activation: TextSelectionActivation = TextSelectionActivation.DRAG)
+```
+
+An overlay for a page a stage shows, turned as the stage turns it, view rotation included. [info](/docs/native/android/reference/embedpdf-compose#api-c09b0d62ddec3cd50441aeb7) is the same page's `PageInfo`, for its unrotated size.
+
+### Param model
+
+the [TextSelectionModel](/docs/native/android/reference/embedpdf-models#api-e4af1480177e7491d047d5d0) the drag drives and whose rects are drawn.
+
+<a id="api-ab86535f8082a25fdbc081f3" />
+
+## model
+
+### Param model
+
+the [ThumbnailModel](/docs/native/android/reference/embedpdf-models#api-a653ac7a6817a6ef1abfe30b) built from [pages](/docs/native/android/reference/embedpdf-compose#api-924bd1d9372c3e0e768d4b15) and the document's render capability.
+
+<a id="api-924bd1d9372c3e0e768d4b15" />
+
+## pages
+
+<a id="api-0cdf8130d121eae8041e39ee" />
+
+## current
+
+<a id="api-4b372d009b8d69c754cd20da" />
+
+## onSelect
+
+<a id="api-a90a79b917c149053fddb160" />
+
+## modifier
+
+<a id="api-2a85c182630db3cab4c334b0" />
+
+## orientation
+
+<a id="api-1ba13894aa6251763bec7094" />
+
+## ThumbnailStrip
+
+```kotlin
+@Composablefun ThumbnailStrip(model: ThumbnailModel, pages: List<PageInfo>, current: PageRef?, onSelect: (PageInfo) -> Unit, modifier: Modifier = Modifier, orientation: Orientation = Orientation.Horizontal)
+```
+
+A scrolling strip of page thumbnails over a [ThumbnailModel](/docs/native/android/reference/embedpdf-models#api-a653ac7a6817a6ef1abfe30b).
+
+The strip is a lazy row, or a lazy column with [Orientation.Vertical](https://developer.android.com/reference/kotlin/androidx/compose/foundation/gestures/Orientation.html#Vertical). Each cell is 96 dp across the strip and as long as the page's shape as shown makes it, so a cell keeps its size when its image lands. A cell loads its thumbnail when it is composed and again when the engine invalidates its page; when it leaves, its load is cancelled, which cancels the render unless another load of that page still waits on it. Until an image lands the cell is a plain placeholder. The cell for [current](/docs/native/android/reference/embedpdf-compose#api-0cdf8130d121eae8041e39ee) has an outline in the theme's primary colour. The strip runs the model while it is composed, so the app does not run it as well.
+
+Each cell is a button that calls [onSelect](/docs/native/android/reference/embedpdf-compose#api-4b372d009b8d69c754cd20da) with its page. TalkBack reads a cell as "Page" and its one-based number, and [current](/docs/native/android/reference/embedpdf-compose#api-0cdf8130d121eae8041e39ee) as selected. The strip shows no error and does not scroll to [current](/docs/native/android/reference/embedpdf-compose#api-0cdf8130d121eae8041e39ee); the app does both where it needs them. Under a right-to-left layout a row starts at the right.
+
+Give the strip the same [pages](/docs/native/android/reference/embedpdf-compose#api-924bd1d9372c3e0e768d4b15) the model was made from, and a new model when the page list changes.
+
+### Param model
+
+the [ThumbnailModel](/docs/native/android/reference/embedpdf-models#api-a653ac7a6817a6ef1abfe30b) built from [pages](/docs/native/android/reference/embedpdf-compose#api-924bd1d9372c3e0e768d4b15) and the document's render capability.
+
+```kotlin
+val phase by model.phase.collectAsState()
+val session = (phase as? PdfReaderModel.Phase.Ready)?.session ?: return
+val scope = rememberCoroutineScope()
+val search = session.search
+val pageIndex by session.reader.pageIndex.collectAsState()
+// ThumbnailModel needs the render capability, which takes a suspend call to get.
+val thumbnails by produceState<ThumbnailModel?>(null, session) {
+    value = try {
+        ThumbnailModel(session.viewer.render(session.document), session.pages)
+    } catch (e: PdfException) {
+        Log.w("Reader", e.detail) // the document closed, say
+        null
+    }
+}
+
+Column(Modifier.fillMaxSize()) {
+    // Each piece runs its model while it's composed.
+    if (search != null) SearchBar(search)
+    StageReader(session.reader, Modifier.weight(1f)) { visiblePage ->
+        val info = session.pageInfo(visiblePage) ?: return@StageReader
+        // The overlays draw a model something else runs: here, the search bar.
+        if (search != null) SearchHighlightOverlay(search, visiblePage, info, Modifier.fillMaxSize())
+    }
+    thumbnails?.let { strip ->
+        ThumbnailStrip(
+            strip,
+            session.pages,
+            current = session.pages.getOrNull(pageIndex)?.page,
+            onSelect = { page ->
+                scope.launch {
+                    try {
+                        session.viewer.pageNavigator(session.document).goToPage(page.page)
+                    } catch (e: PdfException) {
+                        Log.w("Reader", e.detail) // the document closed, say
+                    }
+                }
+            },
+        )
+    }
+}
+```
+
+<a id="api-9eb2a0df8c353e9e0a186e19" />
+
+## model
+
+### Param model
+
+the retained [TiledPageModel](/docs/native/android/reference/embedpdf-models#api-7ce3517d5b612cbcf06aca04) for one page and the surface's shared demand.
+
+<a id="api-eeaa0299f268d964f49fee02" />
+
+## unrotatedSize
+
+### Param unrotatedSize
+
+the page's size in points, without its rotation.
+
+<a id="api-e6d8f0a5b3c367402714730f" />
+
+## deviceScale
+
+### Param deviceScale
+
+positive device pixels per page point at the current zoom.
+
+<a id="api-765d89114a70c06f7833fbf2" />
+
+## visibleRect
+
+### Param visibleRect
+
+the visible region in unrotated page points; `null` is the whole page and a zero-area rectangle is a page built but off screen.
+
+<a id="api-f1d9a3d32c8543f17ca59d3c" />
+
+## modifier
+
+<a id="api-d1a2eff1a85a037cbbf29250" />
+
+## revision
+
+### Param revision
+
+a host revision, initially zero. Change it after `RenderCapability.invalidate` to restart the update and check the base key, even when scale and visibility are unchanged.
+
+<a id="api-c6d58e877c4fd51b8a0b2edb" />
+
+## onPhase
+
+### Param onPhase
+
+an optional observer of the update, called on the main thread. A cancelled update sends no [TiledPagePhase.SETTLED](/docs/native/android/reference/embedpdf-compose#api-441914ec77b36ea56177fba2), and [TiledPagePhase.PAINTED](/docs/native/android/reference/embedpdf-compose#api-d724dab0f5f60ba3b4edd412) is not guaranteed for every update.
+
+<a id="api-e87750a9e6369fd971801833" />
+
+## TiledPageImage
+
+```kotlin
+@Composablefun TiledPageImage(model: TiledPageModel, unrotatedSize: Size, deviceScale: Double, visibleRect: Rect?, modifier: Modifier = Modifier, revision: Int = 0, onPhase: (TiledPagePhase) -> Unit? = null)
+```
+
+Draws a page's budgeted base image and its detail tiles from [model](/docs/native/android/reference/embedpdf-compose#api-9eb2a0df8c353e9e0a186e19).
+
+Give it the page's unrotated aspect ratio through [modifier](/docs/native/android/reference/embedpdf-compose#api-f1d9a3d32c8543f17ca59d3c) and bounded dimensions; rotate the whole view if the page is shown turned. An update starts when [deviceScale](/docs/native/android/reference/embedpdf-compose#api-e6d8f0a5b3c367402714730f), [visibleRect](/docs/native/android/reference/embedpdf-compose#api-765d89114a70c06f7833fbf2) or [revision](/docs/native/android/reference/embedpdf-compose#api-d1a2eff1a85a037cbbf29250) changes. The view attaches to the model as its painter and acknowledges each frame it draws from the draw phase, so the model's pool never refills a bitmap a frame may still show; it acknowledges each tile two frames after the tile first appears, so the plan can drop the coarser tiles under it. When it leaves the composition, or when [model](/docs/native/android/reference/embedpdf-compose#api-9eb2a0df8c353e9e0a186e19) is replaced, it detaches and releases the page's demand. The host keeps the model. The images are decorative: the host gives the page its accessible label and text.
+
+### Param model
+
+the retained [TiledPageModel](/docs/native/android/reference/embedpdf-models#api-7ce3517d5b612cbcf06aca04) for one page and the surface's shared demand.
+
+### Param unrotatedSize
+
+the page's size in points, without its rotation.
+
+### Param deviceScale
+
+positive device pixels per page point at the current zoom.
+
+### Param visibleRect
+
+the visible region in unrotated page points; `null` is the whole page and a zero-area rectangle is a page built but off screen.
+
+### Param revision
+
+a host revision, initially zero. Change it after `RenderCapability.invalidate` to restart the update and check the base key, even when scale and visibility are unchanged.
+
+### Param onPhase
+
+an optional observer of the update, called on the main thread. A cancelled update sends no [TiledPagePhase.SETTLED](/docs/native/android/reference/embedpdf-compose#api-441914ec77b36ea56177fba2), and [TiledPagePhase.PAINTED](/docs/native/android/reference/embedpdf-compose#api-d724dab0f5f60ba3b4edd412) is not guaranteed for every update.
+
+<a id="api-27df12d2731ff557dccfccbf" />
+
+## model
+
+### Param model
+
+the [ToolModel](/docs/native/android/reference/embedpdf-models#api-b5b96c608ffea2b2e005f685) for the document's active tool and available tools.
+
+<a id="api-495b5f0748ffdb3386b1c962" />
+
+## tools
+
+<a id="api-e83ff0b692b4c854f0a2826e" />
+
+## label
+
+<a id="api-cf50b6d32c92aa4632055b70" />
+
+## modifier
+
+<a id="api-d5bdc1537b8c091ef663748b" />
+
+## icon
+
+<a id="api-9e32c0e3a6e9134c72087f16" />
+
+## ToolPicker
+
+```kotlin
+@Composablefun ToolPicker(model: ToolModel, tools: List<ToolId>, label: @Composable (ToolId) -> String, modifier: Modifier = Modifier, icon: @Composable (ToolId) -> Unit? = null)
+```
+
+One toggle chip per tool in [tools](/docs/native/android/reference/embedpdf-compose#api-495b5f0748ffdb3386b1c962), in that order, selected for the active tool. A chip is disabled while its tool is neither active nor in `ToolModel.usable`, and every chip while `ToolModel.submitting`, which lasts for an activation's hub call. TalkBack reads each chip's label and whether it is selected or disabled.
+
+Tapping a tool activates it; tapping the active tool returns to the default tool. [label](/docs/native/android/reference/embedpdf-compose#api-e83ff0b692b4c854f0a2826e) names each tool, and [icon](/docs/native/android/reference/embedpdf-compose#api-d5bdc1537b8c091ef663748b), when given, draws its leading icon. The picker runs the model while it is composed, so the app does not run it as well.
+
+```kotlin
+ToolPicker(tools, listOf(ToolId.POINTER, ToolId.INK), label = { toolLabel(it) })
+```
+
+### Param model
+
+the [ToolModel](/docs/native/android/reference/embedpdf-models#api-b5b96c608ffea2b2e005f685) for the document's active tool and available tools.
+
+<a id="api-f6b45f8694c77a072180e0ac" />
+
+## rememberHapticFeedback
+
+```kotlin
+@Composablefun rememberHapticFeedback(): HapticFeedback
+```
+
+The viewer feedback provider for the view this composition draws in: a [HapticFeedback](/docs/native/android/reference/embedpdf#api-40181a02fb1c52987a4bc829) over `LocalView`, for `FeedbackConfig(provider)` when the viewer is made in composition. It holds the view weakly, so a viewer that outlives the screen drops its feedback rather than keep the screen alive. A viewer made outside composition, as `PdfViewerViewModel` makes it, takes `HapticFeedback(view)` directly.
+
+<a id="api-9f36943a1d2b8426767166c3" />
+
+## rememberHistoryStrings
+
+```kotlin
+@Composablefun rememberHistoryStrings(): HistoryStrings
+```
+
+[ResourceHistoryStrings](/docs/native/android/reference/embedpdf-compose#api-cfcf29568d5796499480338b) for the current resources, made again when the configuration changes.
+
+<a id="api-c6452679d607e85c36308bd1" />
+
+## rememberSearchStrings
+
+```kotlin
+@Composablefun rememberSearchStrings(): SearchStrings
+```
+
+[ResourceSearchStrings](/docs/native/android/reference/embedpdf-compose#api-4f7627d7df99321b80f807b1) for the current resources, made again when the configuration changes.
+
+<a id="api-3a513908b72e2a13ed9328f6" />
+
+## toAnnotationColor
+
+```kotlin
+fun Color.toAnnotationColor(): AnnotationColor
+```
+
+The red, green and blue of this colour as an annotation colour, converted to sRGB first. Its alpha is dropped: an annotation's opacity is its own member.
+
+<a id="api-c62a8c71e5aef786931895f4" />
+
+## toColor
+
+```kotlin
+fun AnnotationColor.toColor(): Color
+```
+
+The annotation colour as an opaque Compose [Color](https://developer.android.com/reference/kotlin/androidx/compose/ui/graphics/Color.html).
+
+<a id="api-fb52f1f04c278aacedda990a" />
+
+## toImageBitmap
+
+```kotlin
+fun PageImage.toImageBitmap(): ImageBitmap
+```
+
+These pixels as an [ImageBitmap](https://developer.android.com/reference/kotlin/androidx/compose/ui/graphics/ImageBitmap.html), through [PageImage.toBitmap](/docs/native/android/reference/embedpdf#api-52f5d5f6c41900730ce6f1ff): a new `ARGB_8888` bitmap of `width * height * 4` bytes, premultiplied so a translucent pixel keeps its colour. An empty raster throws `invalid-input`.
+
+<a id="api-819db02bbd9bc22e03bf3f2d" />
+
+## id
+
+<a id="api-ea0742d1a4f3ec1dbc524eb1" />
+
+## toolLabel
+
+```kotlin
+@Composablefun toolLabel(id: ToolId): String
+```
+
+A label for the tools the module names in its resources, translated with the app's locale: pointer, pan, ink, highlight and note. Any other tool reads as its id.
+
+<a id="api-6403c547505abf9870a6182d" />
+
+## onChange
+
+<a id="api-b71d97ddbea78641779f3248" />
+
+## trackingScrollVisibility
+
+```kotlin
+fun Modifier.trackingScrollVisibility(onChange: (Boolean) -> Unit): Modifier
+```
+
+Reports whether any of this element is on screen, for choosing a page's raster resolution: [onChange](/docs/native/android/reference/embedpdf-compose#api-6403c547505abf9870a6182d) receives `true` once at least 1% of it is visible in the window and `false` when it no longer is. Pass the value to [PageImageView](/docs/native/android/reference/embedpdf-compose#api-286f38786e08836e48b9bf1f)'s `isOnScreen`; choose its initial value in the host.
+
+Lazy lists compose a few neighbours beyond the viewport; they report `false` until they scroll in.
+
+<a id="api-138ecbbf39847a5b9f545e87" />
+
+## AttachmentExportDocument
+
+```kotlin
+object AttachmentExportDocument
+```
+
+Saves an attachment's bytes to a document the user creates with the system's document picker, as [AttachmentPanel](/docs/native/android/reference/embedpdf-compose#api-c4879115e9dfa775cf66d9eb) does for "Save copy…".
+
+Arbitrary attachment bytes are offered as [MIME\_TYPE](/docs/native/android/reference/embedpdf-compose#api-9f69bcf10db860f658f2c48c) whatever the attachment's own type; the suggested file name keeps the attachment's extension.
+
+<a id="api-9f69bcf10db860f658f2c48c" />
+
+## MIME\_TYPE
+
+```kotlin
+const val MIME_TYPE: String
+```
+
+The type every saved copy is offered as.
+
+<a id="api-c725a796b03d72fbace78062" />
+
+## contract
+
+```kotlin
+fun contract(): ActivityResultContracts.CreateDocument
+```
+
+The picker contract: its input is the suggested file name, its result the created document or `null`.
+
+<a id="api-fe46b2d675b9cf4ddd907780" />
+
+## mimeType
+
+<a id="api-7db043b459a1ad9bbd70dfab" />
+
+## mimeType
+
+```kotlin
+fun mimeType(mimeType: String?): String
+```
+
+The type a copy of an attachment of [mimeType](/docs/native/android/reference/embedpdf-compose#api-7db043b459a1ad9bbd70dfab) is offered as: always [MIME\_TYPE](/docs/native/android/reference/embedpdf-compose#api-9f69bcf10db860f658f2c48c).
+
+<a id="api-fecd9c338dee34a6b8676064" />
+
+## data
+
+<a id="api-e21bb0561b229fd922463003" />
+
+## uri
+
+<a id="api-bd6de5725bdc58f6b271ea77" />
+
+## resolver
+
+<a id="api-ae11040088de9dcebf911f87" />
+
+## write
+
+```kotlin
+suspend fun write(data: ByteArray, uri: Uri, resolver: ContentResolver)
+```
+
+Writes [data](/docs/native/android/reference/embedpdf-compose#api-fecd9c338dee34a6b8676064) to the document at [uri](/docs/native/android/reference/embedpdf-compose#api-e21bb0561b229fd922463003), replacing what it held, on `Dispatchers.IO`.
+
+<a id="api-cfcf29568d5796499480338b" />
+
+## ResourceHistoryStrings
+
+```kotlin
+class ResourceHistoryStrings(resources: Resources) : HistoryStrings
+```
+
+[HistoryStrings](/docs/native/android/reference/embedpdf-models#api-3127f883098eace8ae6d83b1) read from this module's string resources, so a `HistoryModel` speaks the app's locale. Translations override the `embedpdf_history_*` strings.
+
+<a id="api-3859ed857f2c46a7dfa81b74" />
+
+## resources
+
+<a id="api-cbfe9759ffc4a9a455db4444" />
+
+## ResourceHistoryStrings
+
+```kotlin
+constructor(resources: Resources)
+```
+
+<a id="api-0265006bdde07f269d18a19a" />
+
+## change
+
+```kotlin
+open override val change: String
+```
+
+The localized fallback description for a change.
+
+<a id="api-d81e74103397172df43d153f" />
+
+## notice
+
+<a id="api-d0235641a484007e8f57abfc" />
+
+## notice
+
+```kotlin
+open override fun notice(notice: HistoryNotice): String
+```
+
+Returns the localized message for a skipped undo or redo.
+
+<a id="api-299f25b42b14b43b4b1852bf" />
+
+## redo
+
+```kotlin
+open override val redo: String
+```
+
+The localized redo title when there's no change to name.
+
+<a id="api-6c19d965866925a8a5f0fd3e" />
+
+## label
+
+<a id="api-ed26319b4a223ac1ed381267" />
+
+## redoTitle
+
+```kotlin
+open override fun redoTitle(label: String): String
+```
+
+Formats a redo title with the supplied change [label](/docs/native/android/reference/embedpdf-compose#api-6c19d965866925a8a5f0fd3e).
+
+<a id="api-76e648b45fbb0a8f5c07dee0" />
+
+## undo
+
+```kotlin
+open override val undo: String
+```
+
+The localized undo title when there's no change to name.
+
+<a id="api-2b7fc999e654368a59ecd825" />
+
+## label
+
+<a id="api-1460ee79907e9c8644163255" />
+
+## undoTitle
+
+```kotlin
+open override fun undoTitle(label: String): String
+```
+
+Formats an undo title with the supplied change [label](/docs/native/android/reference/embedpdf-compose#api-2b7fc999e654368a59ecd825).
+
+<a id="api-4f7627d7df99321b80f807b1" />
+
+## ResourceSearchStrings
+
+```kotlin
+class ResourceSearchStrings(resources: Resources) : SearchStrings
+```
+
+[SearchStrings](/docs/native/android/reference/embedpdf-models#api-d4801e69ffdad5c812a43c8b) read from this module's string resources. The numbers group digits as the resources' locale does: "1,234 of 5,678" in English.
+
+<a id="api-1e7744de7fb2ff3222d84d5c" />
+
+## resources
+
+<a id="api-ea5e6749eb812a80b1ea34f4" />
+
+## ResourceSearchStrings
+
+```kotlin
+constructor(resources: Resources)
+```
+
+<a id="api-db4cd557c82f02a95ff0f798" />
+
+## index
+
+<a id="api-abb3fe1c626b054609ee5f0c" />
+
+## count
+
+<a id="api-3478b7d10fe1daf1b5542d4e" />
+
+## searching
+
+<a id="api-c82e60df7741001f7e6f45ba" />
+
+## searchSummary
+
+```kotlin
+open override fun searchSummary(index: Int, count: Int, searching: Boolean): String
+```
+
+Formats [index](/docs/native/android/reference/embedpdf-compose#api-db4cd557c82f02a95ff0f798) (one-based) and [count](/docs/native/android/reference/embedpdf-compose#api-abb3fe1c626b054609ee5f0c) using the resource locale. Pass `true` for [searching](/docs/native/android/reference/embedpdf-compose#api-3478b7d10fe1daf1b5542d4e) while more hits can arrive.
+
+<a id="api-ff5cabc6c28a48379b595099" />
+
+## DRAG
+
+```kotlin
+DRAG
+```
+
+A touch begins the selection where it lands, and the overlay takes every touch in its frame.
+
+<a id="api-89398f2c7a76781f5ffe93c7" />
+
+## LONG\_PRESS
+
+```kotlin
+LONG_PRESS
+```
+
+A long press, of the platform's long-press timeout, arms the selection. It begins where the finger is when it next moves, and extends while the finger drags. A touch that moves or lifts before the press completes is not the overlay's, so a gesture behind it, such as a stage reader's pan, keeps it.
+
+<a id="api-fc2b9d37b848c9a8a4a2dc52" />
+
+## TextSelectionActivation
+
+```kotlin
+enum class TextSelectionActivation : Enum<TextSelectionActivation> 
+```
+
+What starts a [TextSelectionOverlay](/docs/native/android/reference/embedpdf-compose#api-c98ad89fa0fbb77d5d9869e3) drag.
+
+<a id="api-75512d81dfcf6f2ab8d7ef11" />
+
+## entries
+
+```kotlin
+val entries: EnumEntries<TextSelectionActivation>
+```
+
+Returns an immutable [kotlin.enums.EnumEntries](https://kotlinlang.org/api/core/kotlin-stdlib/kotlin.enums/-enum-entries/index.html) list containing the constants of this enum type, in the order they're declared.
+
+<a id="api-c8c93b5e890b289966ea8fe2" />
+
+## value
+
+<a id="api-2e0cb70ea627f7c4d7d897fe" />
+
+## valueOf
+
+```kotlin
+fun valueOf(value: String): TextSelectionActivation
+```
+
+Returns the enum constant of this type with the specified name. The string must match exactly an identifier used to declare an enum constant in this type. (Extraneous whitespace characters are not permitted.)
+
+### Throws kotlin.IllegalArgumentException
+
+if this enum type has no constant with the specified name
+
+<a id="api-c89f308b246cfe3ecfab87f1" />
+
+## values
+
+```kotlin
+fun values(): Array<TextSelectionActivation>
+```
+
+Returns an array containing the constants of this enum type, in the order they're declared.
+
+This method may be used to iterate over the constants.
+
+The function returns a new instance of the array on every call. The array could be mutated, so working with it may also require defensive copying. Consider using `entries` property as a more efficient alternative returning an immutable list of enum entries.
+
+<a id="api-5d024c95cfffec12392b6d04" />
+
+## BEGAN
+
+```kotlin
+BEGAN
+```
+
+The view is about to submit its current scale and visible region.
+
+<a id="api-d724dab0f5f60ba3b4edd412" />
+
+## PAINTED
+
+```kotlin
+PAINTED
+```
+
+The base is current and a plan that is not waiting has all its requested pixels. May come for a base-only plan; it does not confirm that anything is on screen.
+
+<a id="api-441914ec77b36ea56177fba2" />
+
+## SETTLED
+
+```kotlin
+SETTLED
+```
+
+The update returned while its effect was not cancelled. It also comes after a suppressed error or the model's polling limit, so it does not prove that the tile plan settled.
+
+<a id="api-27724652cc494704dc70cea0" />
+
+## TiledPagePhase
+
+```kotlin
+enum class TiledPagePhase : Enum<TiledPagePhase> 
+```
+
+Notifications for a view-driven raster update of a [TiledPageImage](/docs/native/android/reference/embedpdf-compose#api-e87750a9e6369fd971801833).
+
+<a id="api-05f17f3e6a97cbb66eb02700" />
+
+## entries
+
+```kotlin
+val entries: EnumEntries<TiledPagePhase>
+```
+
+Returns an immutable [kotlin.enums.EnumEntries](https://kotlinlang.org/api/core/kotlin-stdlib/kotlin.enums/-enum-entries/index.html) list containing the constants of this enum type, in the order they're declared.
+
+<a id="api-6c9920afde1fcc6e2c7e71f8" />
+
+## value
+
+<a id="api-ebb20c3c664657e6a6768329" />
+
+## valueOf
+
+```kotlin
+fun valueOf(value: String): TiledPagePhase
+```
+
+Returns the enum constant of this type with the specified name. The string must match exactly an identifier used to declare an enum constant in this type. (Extraneous whitespace characters are not permitted.)
+
+### Throws kotlin.IllegalArgumentException
+
+if this enum type has no constant with the specified name
+
+<a id="api-dbd33880a0fdc2df4e374306" />
+
+## values
+
+```kotlin
+fun values(): Array<TiledPagePhase>
+```
+
+Returns an array containing the constants of this enum type, in the order they're declared.
+
+This method may be used to iterate over the constants.
+
+The function returns a new instance of the array on every call. The array could be mutated, so working with it may also require defensive copying. Consider using `entries` property as a more efficient alternative returning an immutable list of enum entries.
+
+<a id="api-79cdbbd5c4ea0f846b9b66f8" />
+
+## name
+
+```kotlin
+val name: String
+```
+
+<a id="api-d048b44333dfb929bf64c573" />
+
+## ordinal
+
+```kotlin
+val ordinal: Int
+```

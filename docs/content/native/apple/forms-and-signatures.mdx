@@ -1,0 +1,140 @@
+---
+title: "Forms and signatures"
+---
+
+# Forms and signatures
+
+Fill a document's form fields, design new ones, and validate and sign its signatures with a key
+in the Keychain.
+
+Here `data` holds the bytes of a PDF with a form, from a file or the network:
+
+```swift
+let viewer = try PDFViewer(ViewerConfigBuilder().interaction().form(FormConfig()))
+try await viewer.start()
+let document = try await viewer.open(data)
+
+let form = try await viewer.form(for: document)
+try await form.refresh()
+
+let fields = try await form.fields()
+for field in fields {
+  print(field.name, field.readOnly ? "(read-only)" : "")
+}
+
+if let field = fields.first(where: { !$0.readOnly && $0.family == .text }) {
+  // The result holds the field and its widgets as they read after the write.
+  let updated = try await form.setValue(.value(value: "Jane Appleseed"), for: field.fieldRef)
+  print(updated.field.name)
+}
+
+let filled = try await viewer.save(document)
+print("\(filled.count) bytes")
+
+try await viewer.destroy()
+```
+
+## Fill a form
+
+The form plugin needs interaction. [`PDFViewer/form(for:)`](/docs/native/apple/reference/embedpdf#api-c5b8c3f39f88290619bf1f83) gives you a [`FormCapability`](/docs/native/apple/reference/embedpdf#api-be61913ae70f125a28778ac2) over
+the document's AcroForm. [`FormCapability/fields(_:)`](/docs/native/apple/reference/embedpdf#api-d759d4c3cd42ab0506624acd) lists the fields, and
+[`FormCapability/setValue(_:for:)`](/docs/native/apple/reference/embedpdf#api-07307e7200a103d34ab74411) writes one and answers the field and its widgets as they
+read after the write. [`FormCapability/setValues(_:)`](/docs/native/apple/reference/embedpdf#api-c2756e4d6c13b34897f508d5) writes several at once.
+
+A value the form's own validation refuses comes back in the result rather than as a throw, so
+check its status.
+
+## Design fields
+
+The typed calls create fields, add widgets and change them. For what the typed layer doesn't
+cover yet, three overloads take the engine's own JSON payload:
+[`FormCapability/create(draftJSON:)`](/docs/native/apple/reference/embedpdf#api-c8ad102d4658bcc071cf5984), [`FormCapability/update(_:patchJSON:)`](/docs/native/apple/reference/embedpdf#api-d90033a32cf92ec7fba9ecaa) and
+[`FormCapability/addWidget(to:placementJSON:)`](/docs/native/apple/reference/embedpdf#api-52b21cea790fe8c5a5948590).
+
+In a patch, a member you leave out keeps its value, and an explicit `null` removes a nullable
+one. A field script is written as `{"type":"javascript","script":"event.value = 7"}` inside its
+event, not in the read tree's `root` wrapper. Malformed JSON, or JSON that isn't an object,
+throws [`PDFError/Code/invalidInput`](/docs/native/apple/reference/embedpdf#api-f7c682ba80445ab9f12c2fbc) before anything changes.
+
+[`FormCapability/fieldSettings(_:)`](/docs/native/apple/reference/embedpdf#api-056b4da14077c9d5fe9d86b2) returns a field's settings panel: typed descriptors for its
+family, with the current values as JSON.
+
+## Validate signatures
+
+Here `data` holds the bytes of a signed PDF, and `rootCertificateDER` is the DER encoding of the
+root certificate you trust, such as your organization's:
+
+```swift
+let viewer = try PDFViewer(
+  ViewerConfigBuilder().interaction().form(FormConfig()).signature(SignatureConfig()))
+
+// Without anchors a good signature reads as valid but untrusted.
+viewer.setTrust(TrustAnchors(der: [rootCertificateDER]))
+try await viewer.start()
+let document = try await viewer.open(data)
+
+let signatures = try await viewer.signatures(for: document)
+for verdict in try await signatures.validate() {
+  print(verdict.signature.fieldName, verdict.summary, verdict.trust)
+}
+
+try await viewer.destroy()
+```
+
+The signature plugin needs form. [`SignatureCapability/validate(_:)-(SignatureValidateRequest)`](/docs/native/apple/reference/embedpdf#api-86a37e602d01e9c33d6dab5c)
+judges every signature and answers a [`SignatureVerdict`](/docs/native/apple/reference/embedpdf#api-5b1bce74d5d6be70e5fe6406) for each.
+
+Trust anchors are your app's own, set with [`PDFViewer/setTrust(_:)`](/docs/native/apple/reference/embedpdf#api-18231671d730e5470d55a560), usually as
+[`TrustAnchors`](/docs/native/apple/reference/embedpdf#api-a32e3e4c428cb2c47b8da5cb) built from your organization's root certificate.
+
+> Important: Without anchors, a good signature tops out at `.validUntrusted`. iOS can't list the
+> system's root certificates (`SecTrustCopyAnchorCertificates` is macOS only), so the package
+> can't validate against the system store.
+
+What the document lets you do still follows the scope you gave the viewer; a `nil` scope grants
+everything.
+
+## Sign
+
+[`SignatureCapability/sign(_:with:)`](/docs/native/apple/reference/embedpdf#api-ce9ee5faf8d4d88ad57501d5) seals a field with the signer you pass, or the viewer's
+from [`PDFViewer/setSigner(_:)`](/docs/native/apple/reference/embedpdf#api-e3bfea51f7cff5aa85c2af41). [`KeychainSigner`](/docs/native/apple/reference/embedpdf#api-1c3dd0ea0e79be0abafbfe1e) signs with a `SecKey` and its certificate
+chain, so a Keychain or Secure Enclave key stays where it is. Build one from a `SecIdentity` your
+app imported, or from a key and its certificates, leaf first.
+
+> Note: [`KeychainSigner`](/docs/native/apple/reference/embedpdf#api-1c3dd0ea0e79be0abafbfe1e) runs no Keychain query of its own and sets no access control. Any
+> prompt at signing time comes from the access control the item already has.
+
+[`SignatureCapability/finish(_:with:)`](/docs/native/apple/reference/embedpdf#api-83bb8057197323ab2075066c) seals a signer's part as the last step of a flow where
+marks were drawn in first, and [`SignatureCapability/canFinish()`](/docs/native/apple/reference/embedpdf#api-b64b03d1e5cf5dfc9565f52a) says whether a part is left
+to seal. A part with a field still empty comes back as `.incomplete`, naming the fields, and
+nothing is signed.
+
+`sign` writes the form plugin's pending text before signing, and `prepareSignature` writes it
+before preparing the digest. Both calls refuse if the form rejects the text. `finish` also writes
+the text. If the form rejects a value, `finish` returns `.incomplete(missing:invalid:)` and adds
+no signature.
+
+> Important: The form layer in `EmbedPDFUI` keeps its own drafts, which the form plugin doesn't
+> know about. Called directly, `sign` or `finish` seals the value a field held before its editor
+> opened. Sign through `FormLayerModel.sign(_:with:)` or `finish(_:with:)` in `EmbedPDFModels`
+> instead: each commits the drafts first, and stops before anything is sealed when one doesn't
+> land.
+
+## Timestamps and revocation
+
+Timestamps and revocation answers come over the network, through one transport per viewer that
+you set with [`PDFViewer/setSignatureTransport(_:)`](/docs/native/apple/reference/embedpdf#api-4d0d826a5bbfd7386c534fba). The package ships
+[`URLSessionSignatureTransport`](/docs/native/apple/reference/embedpdf#api-7689beeeb0025bb582d226b7). Without a transport every request fails with no reply.
+
+The authority and the route are data, on `SignatureConfig` (`timestampAuthority`, `revocation`)
+or on one call (`SignatureSignInput.timestampAuthority`). The RFC 3161 query, retries and what a
+status means stay in the engine. The transport only posts:
+
+* It makes one attempt per call.
+* It holds the exchange to the request's `timeoutMs`, from connecting to the last byte.
+* It stops reading a 2xx reply past `maxReplyBytes`.
+* It answers every status as a reply. A status outside 2xx whose body runs long, breaks off or
+  stalls is answered with no body.
+
+> Note: On iOS, a cleartext `http://` authority or route also needs App Transport Security to
+> allow it.

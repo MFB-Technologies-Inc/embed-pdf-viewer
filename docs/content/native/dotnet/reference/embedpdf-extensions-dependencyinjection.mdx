@@ -1,0 +1,114 @@
+---
+title: "EmbedPDF.Extensions.DependencyInjection"
+---
+
+# EmbedPDF.Extensions.DependencyInjection
+
+<a id="api-d45c5e047d763db3fe1388d0" />
+
+## Microsoft.Extensions.DependencyInjection
+
+<a id="api-cd9cbc1cd6c9965ae253ba66" />
+
+## EmbedPdfServiceCollectionExtensions
+
+```csharp
+public static class EmbedPdfServiceCollectionExtensions
+```
+
+```vb
+Public Module EmbedPdfServiceCollectionExtensions
+```
+
+Registers EmbedPDF with a service collection.
+
+### Inheritance
+
+* [object](https://learn.microsoft.com/dotnet/api/system.object)
+
+### Inherited Members
+
+* [object.Equals(object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object\))
+
+* [object.Equals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object-system-object\))
+
+* [object.GetHashCode()](https://learn.microsoft.com/dotnet/api/system.object.gethashcode)
+
+* [object.GetType()](https://learn.microsoft.com/dotnet/api/system.object.gettype)
+
+* [object.MemberwiseClone()](https://learn.microsoft.com/dotnet/api/system.object.memberwiseclone)
+
+* [object.ReferenceEquals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.referenceequals)
+
+* [object.ToString()](https://learn.microsoft.com/dotnet/api/system.object.tostring)
+
+<a id="api-32f87ff0d22bc9a623d417e8" />
+
+<a id="api-215beb9086b062c2dc0422e2" />
+
+## AddEmbedPdf(IServiceCollection)
+
+```csharp
+public static IServiceCollection AddEmbedPdf(this IServiceCollection services)
+```
+
+```vb
+Public Shared Function AddEmbedPdf(services As IServiceCollection) As IServiceCollection
+```
+
+Registers a [PdfViewer](/docs/native/dotnet/reference/embedpdf-viewer#api-544758d91311132bdea30465) with no plugin installed, as [AddEmbedPdf(IServiceCollection, PdfViewerOptions)](/docs/native/dotnet/reference/embedpdf-extensions-dependencyinjection#api-4fcc2eecb0758008fd3efe2d) does.
+
+#### services
+
+The collection to add to.
+
+<a id="api-4fcc2eecb0758008fd3efe2d" />
+
+## AddEmbedPdf(IServiceCollection, PdfViewerOptions)
+
+```csharp
+public static IServiceCollection AddEmbedPdf(this IServiceCollection services, PdfViewerOptions options)
+```
+
+```vb
+Public Shared Function AddEmbedPdf(services As IServiceCollection, options As PdfViewerOptions) As IServiceCollection
+```
+
+Registers <code class="paramref">options</code> and one [PdfViewer](/docs/native/dotnet/reference/embedpdf-viewer#api-544758d91311132bdea30465)
+made from them. When the options keep the default null logger and the
+container has an [ILoggerFactory](https://learn.microsoft.com/dotnet/api/microsoft.extensions.logging.iloggerfactory), the viewer logs through
+a logger from that factory. A second call adds nothing: the first
+registration stands, as with the framework's own <code>Add</code> helpers.
+
+#### services
+
+The collection to add to.
+
+#### options
+
+What the viewer installs.
+
+<a id="api-6fbe1d7119f7268ad08a537b" />
+
+## AddEmbedPdf(IServiceCollection, Func\<PdfViewerOptionsBuilder, PdfViewerOptionsBuilder>)
+
+```csharp
+public static IServiceCollection AddEmbedPdf(this IServiceCollection services, Func<PdfViewerOptionsBuilder, PdfViewerOptionsBuilder> configure)
+```
+
+```vb
+Public Shared Function AddEmbedPdf(services As IServiceCollection, configure As Func(Of PdfViewerOptionsBuilder, PdfViewerOptionsBuilder)) As IServiceCollection
+```
+
+Registers [PdfViewerOptions](/docs/native/dotnet/reference/embedpdf-viewer#api-e2e5d64a34d9e63876fe8484) built by <code class="paramref">configure</code>
+and one [PdfViewer](/docs/native/dotnet/reference/embedpdf-viewer#api-544758d91311132bdea30465) made from them. The viewer is created on
+first resolve and is not started: call [StartAsync(CancellationToken)](/docs/native/dotnet/reference/embedpdf-viewer#api-93e3f1dfeb6505a538f8d249)
+once before using it. The container disposes it.
+
+#### services
+
+The collection to add to.
+
+#### configure
+
+Chooses the plugins.

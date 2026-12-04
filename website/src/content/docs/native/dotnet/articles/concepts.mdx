@@ -1,0 +1,261 @@
+---
+title: "Concepts"
+---
+
+{/* Generated from docs/content — edit there, then `pnpm docs:sync`. */}
+
+# Concepts
+
+A few rules hold across every plugin: how geometry is measured, how things are named, what a
+document allows, how changes reach you, how calls fail, and which thread runs what. This page
+covers each once, so the topic pages don't have to.
+
+The examples take `viewer`, a started [PdfViewer](/docs/native/dotnet/reference/embedpdf-viewer#api-544758d91311132bdea30465), and `document`, an open
+[DocumentInfo](/docs/native/dotnet/reference/embedpdf-viewer#api-29ef643090f687f696142882).
+
+## Coordinates
+
+Every geometry the engine gives you or takes from you is in page space: PDF points (1/72 inch),
+measured from the top left of the unrotated page, with y growing downward. Annotation rectangles,
+text boxes, search hits and link targets all use it.
+
+A page's `/Rotate` doesn't change page space. When you show a rotated page, convert with the
+page's [PageGeometry](/docs/native/dotnet/reference/embedpdf-viewer#api-56a60e47b11479cc19366858):
+
+```csharp
+// Page space is PDF points (1/72 inch) from the top left of the unrotated page, y down.
+// PageGeometry maps between page space and the rotated page you display.
+var page = (await viewer.GetPagesAsync(document))[0];
+var geometry = page.Geometry;
+
+var onScreen = geometry.ToDisplay(new PdfPoint(72, 72));
+var backOnPage = geometry.ToPage(onScreen);
+Console.WriteLine($"{geometry.PageSize} rotated {geometry.Rotation} shows as {geometry.DisplaySize}");
+```
+
+`ToDisplay` maps a point on the unrotated page to the page as shown, turned clockwise by its
+rotation, and `ToPage` maps back. For a 90-degree page of unrotated width `w` and height `h`,
+`(x, y)` shows at `(h - y, x)`. `DisplaySize` swaps width and height at 90 and 270 degrees.
+A render with no `Rotation` in its [RenderPageOptions](/docs/native/dotnet/reference/embedpdf-viewer#api-9b841f749dd1ef1e067b1d8d) is unrotated page space
+too. Set `Rotation` to the page's turn, or turn the image afterwards with
+`PageGeometry.ToDisplay(PixelBuffer)`.
+
+> \[!NOTE]
+> Page space is in points, not pixels. Multiply by your render scale to get pixels, and by your
+> display's pixel density on top of that for a high-density screen.
+
+## Identity
+
+The engine names things by what survives an edit, and positions are a separate value.
+
+A document is its [Id](/docs/native/dotnet/reference/embedpdf-viewer#api-02b8983fdf47420dfff6b170), a tab identity. It holds for as long as the
+tab is open, with one exception: retrying a failed URL open may give the tab a new id, so use the
+document that [RetryAsync](/docs/native/dotnet/reference/embedpdf-viewer#api-0c1ea2dfd1b61384692f0e8c) returns.
+
+A page is a [PageRef](/docs/native/dotnet/reference/embedpdf-viewer#api-5e795f1fc1cfc7500cb7ac5c), the page object's number in the PDF. It survives page
+moves. [PageInfo](/docs/native/dotnet/reference/embedpdf-viewer#api-2903bceff52b157e0a2520b7) carries both the ref and the page's current `Index`, from 0,
+which changes when pages move. Keep the ref; read the index when you need to show a page number.
+
+An annotation is an [AnnotationRef](/docs/native/dotnet/reference/embedpdf-viewer#api-94c4ae5e50051d04f90c9e16): its page and its object number, or, for an
+annotation with no object number, its position in the page's annotation list.
+
+## Permissions
+
+Two things limit what a document lets you do. The document's own permissions, set by its author
+and enforced by its password, are one. The other is the scope you give the viewer in
+[Scope](/docs/native/dotnet/reference/embedpdf-viewer#api-e01503f4fb692f82b3795667): a list of capabilities such as `doc.download` or
+`doc.annotate.modify` that every document opens with. A `null` scope is `["*"]`: everything.
+
+Ask before you offer an action:
+
+```csharp
+// Ask before you offer an action. A refused call throws PdfErrorCode.PermissionDenied.
+if (await viewer.AllowsAsync(DocumentPermission.Print, document))
+{
+    Console.WriteLine("printing is allowed");
+}
+
+if (!await viewer.CanDownloadAsync(document))
+{
+    Console.WriteLine("this document may not be saved");
+}
+```
+
+A call the document or scope refuses throws [PdfException](/docs/native/dotnet/reference/embedpdf-viewer#api-a734a2a0c87d4ab0fa42c148) with
+`permission-denied`. [DocumentPermission](/docs/native/dotnet/reference/embedpdf-viewer#api-79dfffe3b150b16c3e6a92dd) lists the permissions the engine knows;
+the set is open, so a plugin's own permission is a string.
+
+## Events
+
+The viewer pushes changes to you as `IAsyncEnumerable<T>` streams. Each call to an `Observe...`
+method is a fresh subscription, installed before the method returns, so nothing that happens
+after the call is missed. You end one by cancelling its token, and it ends by itself when the
+viewer is disposed.
+
+Here `stop` is a token you cancel when the view that wants events goes away:
+
+```csharp
+// A subscription keeps every event until you read it. Cancel the token to end it.
+await foreach (var change in viewer.ObserveDocumentEvents(stop))
+{
+    switch (change)
+    {
+        case DocumentEvent.Opened opened:
+            Console.WriteLine($"opened {opened.Document.Name}");
+            break;
+        case DocumentEvent.Locked locked:
+            Console.WriteLine($"{locked.DocumentId} needs a password");
+            break;
+        case DocumentEvent.OpenFailed failed:
+            Console.WriteLine($"{failed.DocumentId} failed: {failed.Error.Message}");
+            break;
+        case DocumentEvent.Closed closed:
+            Console.WriteLine($"closed {closed.DocumentId}");
+            break;
+    }
+}
+```
+
+Every capability has its own `ObserveEvents` stream with the same rules. Here `search` is a
+[SearchCapability](/docs/native/dotnet/reference/embedpdf-viewer#api-a0e7cc230402e7f23d65d16d) you took for the document:
+
+```csharp
+// Every capability has its own ObserveEvents stream with the same rules.
+await foreach (var change in search.ObserveEvents(stop))
+{
+    if (change is SearchEvent.ProgressChanged progress)
+    {
+        Console.WriteLine($"{progress.PagesSearched}/{progress.PageCount} pages, {progress.HitCount} hits");
+    }
+}
+```
+
+The streams don't all buffer the same way, and it matters for a reader that falls behind:
+
+* Document events and plugin events keep every event until you read it. A subscription you stop
+  reading holds every later event in memory, so cancel it rather than abandon it.
+* [ObserveStateRevisions](/docs/native/dotnet/reference/embedpdf-viewer#api-231366d9564dce4cacc8e78a) coalesces: a slow reader sees the newest
+  revision. Read a snapshot after you subscribe; each later revision says it's stale.
+* [ObserveReportedErrors](/docs/native/dotnet/reference/embedpdf-viewer#api-0269f970f4abc9cad0f75151) keeps the newest 16 errors the kernel reports
+  rather than throws, such as a callback of yours that threw.
+
+Enumerate each subscription once.
+
+## Errors
+
+Every viewer and capability call throws [PdfException](/docs/native/dotnet/reference/embedpdf-viewer#api-a734a2a0c87d4ab0fa42c148). Match its
+[Code](/docs/native/dotnet/reference/embedpdf-viewer#api-a683cecd0f453b6bf285bd40) with an exception filter:
+
+```csharp
+try
+{
+    using var redaction = await viewer.GetRedactionAsync(document);
+}
+catch (PdfException error) when (error.Code == PdfErrorCode.Unsupported)
+{
+    // The plugin isn't in this viewer's options.
+    Console.WriteLine($"{error.Name}: {error.Detail}");
+}
+
+using var search = await viewer.GetSearchAsync(document);
+try
+{
+    // Always demands snippets, which a document that forbids copying text refuses.
+    var hits = await search.FindAllAsync(new SearchQuery("total"), ContentInclusion.Always);
+}
+catch (PdfException error) when (error.Code == PdfErrorCode.PermissionDenied)
+{
+    Console.WriteLine($"the document refuses this: {error.Detail}");
+}
+```
+
+[PdfErrorCode](/docs/native/dotnet/reference/embedpdf-viewer#api-cb7f1d5fab8cd770e4925849) is a struct rather than an enum, so a code the engine adds later
+needs no new constant and breaks no `switch` of yours. `Detail` is the engine's message, for your
+logs. `Name` says what raised the error and is for logging too, not for matching.
+
+A few failures aren't a [PdfException](/docs/native/dotnet/reference/embedpdf-viewer#api-a734a2a0c87d4ab0fa42c148):
+
+* A null argument throws `ArgumentNullException`. A present but invalid one, such as a negative
+  page index, is a [PdfException](/docs/native/dotnet/reference/embedpdf-viewer#api-a734a2a0c87d4ab0fa42c148) with `invalid-input`.
+* An open that reads your file or stream lets that read's own exception through, unwrapped.
+* A cancelled call throws `OperationCanceledException`, as the next section explains.
+
+## Cancellation
+
+Every call takes a [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) last. A token that has already fired
+throws before the call is posted to the engine. Here `search` is a
+[SearchCapability](/docs/native/dotnet/reference/embedpdf-viewer#api-a0e7cc230402e7f23d65d16d):
+
+```csharp
+// Every call takes a CancellationToken last. Long reads and writes pass it to the engine,
+// which stops at its next check.
+using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+try
+{
+    var result = await search.SearchAsync(new SearchQuery("total"), cancellationToken: timeout.Token);
+    Console.WriteLine($"{result.HitCount} hits");
+}
+catch (OperationCanceledException)
+{
+    Console.WriteLine("the search took longer than 5 seconds");
+}
+```
+
+Long work passes your token on to the engine: opening from a URL, saving, and the long reads and
+writes of search, render, outline, attachments, page editing, metadata, selection, annotations,
+forms, redaction, measurement, stamps and signatures. Cancel the token while one runs and the
+engine stops at its next check. The rest run to completion once posted, because the engine has no
+way to abandon them.
+
+A cancelled call throws `OperationCanceledException`. When the engine saw the cancel, its
+[PdfException](/docs/native/dotnet/reference/embedpdf-viewer#api-a734a2a0c87d4ab0fa42c148) with `operation-cancelled` is the inner exception.
+
+> \[!NOTE]
+> Work on the engine's thread sees a cancel only when it next yields. Marking every search match
+> for redaction, for example, stops between search slices or between two marks, and keeps the
+> marks it already made.
+
+## Threading
+
+Every member of [PdfViewer](/docs/native/dotnet/reference/embedpdf-viewer#api-544758d91311132bdea30465) and of every capability is safe to call from any
+thread. The viewer runs one engine, the kernel, on a thread of its own, and runs your calls there
+one at a time.
+
+Your callbacks run on one of two threads, and each interface's remarks say which:
+
+* On the kernel thread, synchronously: [IInteractionHandler](/docs/native/dotnet/reference/embedpdf-viewer#api-b6c7e4c6480ee1f4730b3108),
+  [IPlatformFeedback](/docs/native/dotnet/reference/embedpdf-viewer#api-863f43744d0fdb51c18047ac), [IStageInitialViewProvider](/docs/native/dotnet/reference/embedpdf-viewer#api-ef2bdfae20b6ddb76fa2f8f3),
+  [IStampLibraryStore](/docs/native/dotnet/reference/embedpdf-viewer#api-1a480434a85a0bb35c6e602a), [IFormFocusTarget](/docs/native/dotnet/reference/embedpdf-viewer#api-2126ee7d65bde0bba496ca0a), script engines, the
+  action UI and submit handlers, a command's state hooks, and the signing members that answer at
+  once, such as [ISignatureTrust](/docs/native/dotnet/reference/embedpdf-viewer#api-384df90648151296c27bf3db). Return quickly, and never wait for the viewer
+  there: the viewer's next call needs the thread you're holding.
+* On the thread pool: [IDocumentFetcher](/docs/native/dotnet/reference/embedpdf-viewer#api-8592a33fa2faa82388b49ef8), [ILocaleLoader](/docs/native/dotnet/reference/embedpdf-viewer#api-f91d9e3e67e5566f99bdc200),
+  [IActionExecutor](/docs/native/dotnet/reference/embedpdf-viewer#api-7fe8d52eafc006486a1e8e3b), [IAnnotationFilePicker](/docs/native/dotnet/reference/embedpdf-viewer#api-80c0478fb37124ccd3a22ee7), a command's run, and
+  the signing members that do slow work, `ISignatureSigner.SignAsync` and
+  `ISignatureTransport.PostAsync`. These may take their time.
+
+A callback that throws never crashes the engine. A member that can return an error answers the
+kernel with your exception's message, a `bool` member answers `false`, and the rest are logged
+through the viewer's `ILogger` and dropped. Set the logger with
+[Logger](/docs/native/dotnet/reference/embedpdf-viewer#api-622408e7b3a223e5be1d07f8) to see them.
+
+## Lifetime
+
+Dispose the viewer with `await using`. [DisposeAsync](/docs/native/dotnet/reference/embedpdf-viewer#api-9ddcef4a10f315ac7689ebcf) ends calls in
+flight, closes every document, finishes every event stream and shuts the engine down. A second
+call shares the first one's task. After it, every call throws `instance-closed`.
+
+Capabilities are `IDisposable` too, and disposing one releases only its native handle.
+
+> \[!IMPORTANT]
+> Shutting the engine down needs the kernel thread. From inside a kernel-thread callback, start
+> disposal with `DisposeAsync()` and don't wait for it there. `Dispose()` from that thread
+> throws `InvalidOperationException` instead of deadlocking, and so does
+> `DisposeAsync().GetAwaiter().GetResult()`. Blocking with `AsTask().Wait()` can't be detected,
+> and hangs. The same goes for an event stream's enumerator: await its `DisposeAsync()`, or
+> dispose it on another thread.
+
+A viewer you forget to dispose is released on a thread-pool thread after the garbage collector
+finds it. A live event stream, or a callback that captures nothing of the viewer, doesn't keep it
+alive. Don't rely on this: the engine and its open documents stay in memory until the collector
+runs.

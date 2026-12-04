@@ -116,6 +116,9 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v6
+        with:
+          # The native migration test reads its pinned ancestor.
+          fetch-depth: 0
       - uses: pnpm/action-setup@v5
         with:
           run_install: false

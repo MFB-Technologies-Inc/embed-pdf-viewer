@@ -1,0 +1,123 @@
+---
+title: "EmbedPDF"
+---
+
+# `EmbedPDF`
+
+Open, render, search, annotate, fill and sign PDF documents from Swift on iOS and macOS.
+
+## Overview
+
+You build a [`PDFViewer`](/docs/native/apple/reference/embedpdf#api-a6d100c0e726ade4e1a484ca) from a [`ViewerConfigBuilder`](/docs/native/apple/reference/embedpdf#api-3a928f9ec7e7da224d005e53), then reach each feature through a typed
+capability, such as [`SearchCapability`](/docs/native/apple/reference/embedpdf#api-6bf77992ef51f41e652f71f5) or [`AnnotationCapability`](/docs/native/apple/reference/embedpdf#api-74501b457f021bf55d8ff1c5). The viewer engine owns the
+documents and their state; your app supplies the platform pieces it can't, like the network
+transport and the signer.
+
+## Topics
+
+### Getting started
+
+* [Getting started](/docs/native/apple/getting-started)
+* [`PDFViewer`](/docs/native/apple/reference/embedpdf#api-a6d100c0e726ade4e1a484ca)
+* [`ViewerConfigBuilder`](/docs/native/apple/reference/embedpdf#api-3a928f9ec7e7da224d005e53)
+* [`ViewerConfig`](/docs/native/apple/reference/embedpdf#api-9528366bdd5d51f6682f8bd2)
+* [`Registration`](/docs/native/apple/reference/embedpdf#api-dbce305e0904e4ef4aad7186)
+
+### Opening and saving
+
+* [Opening and saving documents](/docs/native/apple/opening-and-saving)
+* [`DocumentFetcher`](/docs/native/apple/reference/embedpdf#api-455f8352abdb666ef83fa7a5)
+* [`URLSessionDocumentFetcher`](/docs/native/apple/reference/embedpdf#api-927125e1281a2e91342eefc6)
+* [`PDFDocument`](/docs/native/apple/reference/embedpdf#api-638f096ca5c8591f76fa88ee)
+* [`DocumentInfo`](/docs/native/apple/reference/embedpdf#api-546bfb524eb876d37625ccd6)
+* [`SaveMode`](/docs/native/apple/reference/embedpdf#api-339de8348f3954052bc2a052)
+* [`DocumentPermission`](/docs/native/apple/reference/embedpdf#api-53ac168e386459997ed4c378)
+* [`DocumentProtection`](/docs/native/apple/reference/embedpdf#api-dc2033c9a39d7aeefd02988b)
+
+### Concepts
+
+* [Concepts](/docs/native/apple/concepts)
+* [`PageRef`](/docs/native/apple/reference/embedpdf#api-b959cf245b5f2f3f2086ed2b)
+* [`PageGeometry`](/docs/native/apple/reference/embedpdf#api-76de57b0653c609a94a3e1b5)
+* [`Point`](/docs/native/apple/reference/embedpdf#api-c6a094ccc9d175210859d629)
+* [`Size`](/docs/native/apple/reference/embedpdf#api-9b1087af7088b30ddde77100)
+* [`Rect`](/docs/native/apple/reference/embedpdf#api-ef7204ed21dd153c49d49a9b)
+* [`Quad`](/docs/native/apple/reference/embedpdf#api-57db3c38ddadf5e5d0842af9)
+* [`DocumentEvent`](/docs/native/apple/reference/embedpdf#api-8eba3e6e3729ed558dd9f08d)
+* [`PDFError`](/docs/native/apple/reference/embedpdf#api-566cd64b967966a468a8a4b5)
+* [`ViewerError`](/docs/native/apple/reference/embedpdf#api-3ae1760c79a063de0ae2e87c)
+* [`JSONValue`](/docs/native/apple/reference/embedpdf#api-fac1e3ce3f68292ef0f06f6c)
+* [`Nullable`](/docs/native/apple/reference/embedpdf#api-bf544b2a4441c713c572d28d)
+
+### Plugins
+
+* [Plugins](/docs/native/apple/plugins)
+* [`StageCapability`](/docs/native/apple/reference/embedpdf#api-941e511f10e24b4cea3a2a0d)
+* [`PageNavigator`](/docs/native/apple/reference/embedpdf#api-74ee7eb3d0586221c3087331)
+* [`PageZoom`](/docs/native/apple/reference/embedpdf#api-426196c1fce30228ab50642f)
+* [`RenderCapability`](/docs/native/apple/reference/embedpdf#api-ada02e3a9f1fe12755fd6830)
+* [`RenderSnapshot`](/docs/native/apple/reference/embedpdf#api-8076a265459148080d6f6d81)
+* [`RenderedPage`](/docs/native/apple/reference/embedpdf#api-edaf638dff4f68694fdd5dee)
+* [`PageRenderResolution`](/docs/native/apple/reference/embedpdf#api-a38a2c522226bdc31dc1480b)
+* [`InteractionCapability`](/docs/native/apple/reference/embedpdf#api-09144a896c7140fa50a9c011)
+* [`ToolSwitcher`](/docs/native/apple/reference/embedpdf#api-5b06ce47ab49dd4ebad1aa78)
+* [`ToolID`](/docs/native/apple/reference/embedpdf#api-3a5aafbe7e4ff830a537c798)
+* [`LinkCapability`](/docs/native/apple/reference/embedpdf#api-a8632e394fb753efac743494)
+* [`ActionsCapability`](/docs/native/apple/reference/embedpdf#api-41f7fb09803e0855cd42bfb6)
+* [`JavaScriptCoreEngineFactory`](/docs/native/apple/reference/embedpdf#api-45280e942ac6c75b9bc2fffb)
+* [`CommandsCapability`](/docs/native/apple/reference/embedpdf#api-94ae9a278954df44973c833e)
+* [`CommandHandler`](/docs/native/apple/reference/embedpdf#api-26988ae9967ce07f80afceca)
+* [`ShellCapability`](/docs/native/apple/reference/embedpdf#api-7203a8fe2ffa30e80a02977a)
+* [`ViewManagerCapability`](/docs/native/apple/reference/embedpdf#api-dc78743f407bebd2281b04f4)
+* [`FeedbackCapability`](/docs/native/apple/reference/embedpdf#api-daea7ded73e4506b3ca8de30)
+* [`I18nCapability`](/docs/native/apple/reference/embedpdf#api-d4e74200cc2cb499ced974cc)
+* [`BundleLocaleLoader`](/docs/native/apple/reference/embedpdf#api-efefd606b330923fbd3ef4d0)
+
+### Text
+
+* [Text](/docs/native/apple/text)
+* [`SearchCapability`](/docs/native/apple/reference/embedpdf#api-6bf77992ef51f41e652f71f5)
+* [`SelectionCapability`](/docs/native/apple/reference/embedpdf#api-bcdd9629a2435818c3167334)
+
+### Annotations
+
+* [Annotations](/docs/native/apple/annotations)
+* [`AnnotationCapability`](/docs/native/apple/reference/embedpdf#api-74501b457f021bf55d8ff1c5)
+* [`AnnotationDraftsCapability`](/docs/native/apple/reference/embedpdf#api-5f5dd9bb006c8b40feefaaab)
+* [`AnnotationSelectionCapability`](/docs/native/apple/reference/embedpdf#api-01f2c9e7c6f3fc14d1136c58)
+* [`AnnotationThreadsCapability`](/docs/native/apple/reference/embedpdf#api-890f7903ce478d4774f8fb97)
+* [`AnnotationToolsCapability`](/docs/native/apple/reference/embedpdf#api-a1b3d036a1746e2d8adf6b9e)
+* [`AnnotationDraft`](/docs/native/apple/reference/embedpdf#api-4d366cc2c0e725af595aee37)
+* [`AnnotationPatch`](/docs/native/apple/reference/embedpdf#api-fe451467a8d1bd5946ec6997)
+* [`AnnotationInfo`](/docs/native/apple/reference/embedpdf#api-116dd0e075116554b486debd)
+* [`AnnotationSubtype`](/docs/native/apple/reference/embedpdf#api-dd1481f34a936e483e82d94c)
+* [`AnnotationColor`](/docs/native/apple/reference/embedpdf#api-7f8c5b18b73f1f4791319fe7)
+* [`MeasurementCapability`](/docs/native/apple/reference/embedpdf#api-f46788986feeb9e6cc0be6c7)
+* [`RedactionCapability`](/docs/native/apple/reference/embedpdf#api-0bd09742c43e1c6d5326d1c2)
+* [`StampCapability`](/docs/native/apple/reference/embedpdf#api-dee098b8d39769043f3a3604)
+* [`StampPreview`](/docs/native/apple/reference/embedpdf#api-de34af39594198d7e639d54f)
+* [`FileStampLibraryStore`](/docs/native/apple/reference/embedpdf#api-e1aa9e3349b1f5fdcb5b8a3d)
+
+### Forms and signatures
+
+* [Forms and signatures](/docs/native/apple/forms-and-signatures)
+* [`FormCapability`](/docs/native/apple/reference/embedpdf#api-be61913ae70f125a28778ac2)
+* [`SignatureCapability`](/docs/native/apple/reference/embedpdf#api-a0822e943fa4d9e1e4990214)
+* [`KeychainSigner`](/docs/native/apple/reference/embedpdf#api-1c3dd0ea0e79be0abafbfe1e)
+* [`KeychainSignerError`](/docs/native/apple/reference/embedpdf#api-a67b6c13c6205e383807a85a)
+* [`TrustAnchors`](/docs/native/apple/reference/embedpdf#api-a32e3e4c428cb2c47b8da5cb)
+* [`URLSessionSignatureTransport`](/docs/native/apple/reference/embedpdf#api-7689beeeb0025bb582d226b7)
+
+### Pages, outline, attachments, metadata, history
+
+* [Pages, outline, attachments, metadata and history](/docs/native/apple/document-structure)
+* [`PageEditCapability`](/docs/native/apple/reference/embedpdf#api-35c8d68a4c11f0baa20f88c6)
+* [`OutlineCapability`](/docs/native/apple/reference/embedpdf#api-9537a1f3a95208d417f3d1dc)
+* [`AttachmentCapability`](/docs/native/apple/reference/embedpdf#api-0ec829e12fcfc5ce13d935a4)
+* [`MetadataCapability`](/docs/native/apple/reference/embedpdf#api-95842e268428b499373d614a)
+* [`HistoryCapability`](/docs/native/apple/reference/embedpdf#api-2557a4311829a8039357443e)
+
+### Updating
+
+* [Moving from 0.0.0-swift.4](/docs/native/apple/migrating-from-swift4)
+* [Names that overlap Apple frameworks](/docs/native/apple/name-collisions)

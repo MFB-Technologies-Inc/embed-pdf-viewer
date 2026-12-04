@@ -82,8 +82,8 @@ function walkInSidebarOrder(directory: string): string[] {
 }
 
 /** Every docs content page with its frontmatter identity, in the order the sidebar has them. */
-export function listDocsPages(contentRoot: string): LlmsPage[] {
-  return walkInSidebarOrder(path.join(contentRoot, 'docs')).map((absolutePath) => {
+export function listDocsPages(contentRoot: string, directory = 'docs'): LlmsPage[] {
+  return walkInSidebarOrder(path.join(contentRoot, directory)).map((absolutePath) => {
     const frontmatter = readFrontmatter(fs.readFileSync(absolutePath, 'utf-8'));
     const contentPath = contentPathFor(contentRoot, absolutePath);
     const fallback = contentPath

@@ -1,0 +1,192 @@
+---
+title: "EmbedPDF.Scripting.Jint"
+---
+
+{/* Generated from docs/content — edit there, then `pnpm docs:sync`. */}
+
+# EmbedPDF.Scripting.Jint
+
+<a id="api-b9a85787cc04fc6d4f9913b9" />
+
+## EmbedPDF.Scripting.Jint
+
+<a id="api-9b2e6235810d9b345c8a878a" />
+
+## JintScriptEngineFactory
+
+```csharp
+public sealed class JintScriptEngineFactory : IScriptEngineFactory
+```
+
+```vb
+Public NotInheritable Class JintScriptEngineFactory Implements IScriptEngineFactory
+```
+
+PDF JavaScript in Jint, one engine per realm. Pass it as <code>new ActionsJavaScriptConfig(true) \{ Engine = new JintScriptEngineFactory() }</code>.
+
+#### Remarks
+
+Each realm runs on its own background thread. Scripts get no .NET
+interop: no CLR types, namespaces or assemblies are exposed. The time
+limit is enforced inside the interpreter, so a runaway script stops and
+frees its thread; the realm is then poisoned, as the viewer expects.
+
+### Inheritance
+
+* [object](https://learn.microsoft.com/dotnet/api/system.object)
+
+### Implements
+
+* [IScriptEngineFactory](/docs/native/dotnet/reference/embedpdf-viewer#api-647f121d77f86375d022125a)
+
+### Inherited Members
+
+* [object.Equals(object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object\))
+
+* [object.Equals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object-system-object\))
+
+* [object.GetHashCode()](https://learn.microsoft.com/dotnet/api/system.object.gethashcode)
+
+* [object.GetType()](https://learn.microsoft.com/dotnet/api/system.object.gettype)
+
+* [object.ReferenceEquals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.referenceequals)
+
+* [object.ToString()](https://learn.microsoft.com/dotnet/api/system.object.tostring)
+
+<a id="api-bd6a8f6eecc6fb928b805a6a" />
+
+<a id="api-1a78a2eb3474668d17a072a0" />
+
+## JintScriptEngineFactory(JintScriptEngineOptions?)
+
+```csharp
+public JintScriptEngineFactory(JintScriptEngineOptions? options = null)
+```
+
+```vb
+Public Sub New(options As JintScriptEngineOptions = Nothing)
+```
+
+A factory with <code class="paramref">options</code>, or the defaults.
+
+#### System.ArgumentOutOfRangeException
+
+A limit is not positive, or the thread stack is under 1 MiB.
+
+<a id="api-e32ffd82e25451d9194a1c19" />
+
+<a id="api-5f293e1b78fa5a929a88cd24" />
+
+## Create()
+
+```csharp
+public IScriptEngine Create()
+```
+
+```vb
+Public Function Create() As IScriptEngine
+```
+
+A fresh realm.
+
+### Implements
+
+* [IScriptEngineFactory.Create()](/docs/native/dotnet/reference/embedpdf-viewer#api-4f82024204a9ca7bb0cda4ff)
+
+<a id="api-f76bd434a3f47169bd0eaad0" />
+
+## JintScriptEngineOptions
+
+```csharp
+public sealed record JintScriptEngineOptions : IEquatable<JintScriptEngineOptions>
+```
+
+```vb
+Public NotInheritable Class JintScriptEngineOptions Implements IEquatable(Of JintScriptEngineOptions)
+```
+
+Limits for each realm a [JintScriptEngineFactory](/docs/native/dotnet/reference/embedpdf-scripting-jint#api-9b2e6235810d9b345c8a878a) makes.
+
+### Inheritance
+
+* [object](https://learn.microsoft.com/dotnet/api/system.object)
+
+### Implements
+
+* [IEquatable\<JintScriptEngineOptions>](https://learn.microsoft.com/dotnet/api/system.iequatable-1)
+
+### Inherited Members
+
+* [object.Equals(object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object\))
+
+* [object.Equals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object-system-object\))
+
+* [object.GetHashCode()](https://learn.microsoft.com/dotnet/api/system.object.gethashcode)
+
+* [object.GetType()](https://learn.microsoft.com/dotnet/api/system.object.gettype)
+
+* [object.ReferenceEquals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.referenceequals)
+
+* [object.ToString()](https://learn.microsoft.com/dotnet/api/system.object.tostring)
+
+<a id="api-d6f590da6a4b77c5ffdadcc2" />
+
+<a id="api-d1a42a784e8cacdb981e2181" />
+
+## MaxMemoryBytes
+
+```csharp
+public long MaxMemoryBytes { get; init; }
+```
+
+```vb
+Public Property MaxMemoryBytes As Long
+```
+
+What one evaluation may allocate, in bytes. Past it the evaluation
+stops and the realm is poisoned. It counts the interpreter's own
+allocations too (parsing the viewer's 48 KB prelude among them), so
+it sits above the script budget's 16 MiB. Default 64 MiB.
+
+<a id="api-d6ad06a03c548885577bbf7b" />
+
+<a id="api-b0b71d4b56e3d15b2388906b" />
+
+## RegexTimeout
+
+```csharp
+public TimeSpan RegexTimeout { get; init; }
+```
+
+```vb
+Public Property RegexTimeout As TimeSpan
+```
+
+How long one regular expression match may run. A match runs inside one
+interpreter step, where the evaluation's time limit can't stop it, and
+Jint fixes this timeout when a realm is built, so it can't follow each
+evaluation's limit. Default 300 ms: the default script budget (50 ms)
+plus the 250 ms the viewer waits past a limit before abandoning a realm.
+Past it the evaluation fails and, once its limit has passed, times out.
+
+<a id="api-81da301d3dfa484b7a65dc27" />
+
+<a id="api-589796955d74f6e7bdd694d5" />
+
+## ThreadStackBytes
+
+```csharp
+public int ThreadStackBytes { get; init; }
+```
+
+```vb
+Public Property ThreadStackBytes As Integer
+```
+
+The stack of each realm's thread, in bytes, which is what bounds a
+script's recursion. The interpreter measures the stack left on every
+entry into a script function (a call, <code>new</code>, an accessor, a
+coercion, a Proxy trap, <code>eval</code>) and raises <code>RangeError: Maximum call stack size exceeded</code>, which the viewer
+reports as a budget failure, while there is still stack to unwind on.
+A plain recursive call takes about 2 KiB, so the default 16 MiB allows
+about 8,000 levels and the 1 MiB minimum about 400.

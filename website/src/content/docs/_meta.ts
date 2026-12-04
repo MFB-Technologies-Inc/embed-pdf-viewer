@@ -8,6 +8,10 @@ export default {
     title: 'Headless',
     type: 'page',
   },
+  native: {
+    title: 'Native SDKs',
+    type: 'page',
+  },
   engine: {
     title: 'Engine',
     type: 'page',

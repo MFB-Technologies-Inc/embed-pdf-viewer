@@ -13,6 +13,10 @@ export const DOCS_PRODUCTS = {
     label: 'Headless',
     href: '/docs/headless',
   },
+  native: {
+    label: 'Native SDKs',
+    href: '/docs/native',
+  },
   engine: {
     label: 'Engine',
     href: '/docs/engine',
@@ -36,7 +40,7 @@ export function docsProductHref(
   currentIntegration: DocsIntegration | null,
 ): string {
   const route = DOCS_PRODUCTS[product].href;
-  if (product === 'engine' || !currentIntegration) return route;
+  if (product === 'engine' || product === 'native' || !currentIntegration) return route;
 
   return docsIntegrationHref(route, integrationForProduct(product, currentIntegration));
 }

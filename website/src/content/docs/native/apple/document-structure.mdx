@@ -1,0 +1,111 @@
+---
+title: "Pages, outline, attachments, metadata and history"
+---
+
+{/* Generated from docs/content — edit there, then `pnpm docs:sync`. */}
+
+# Pages, outline, attachments, metadata and history
+
+Rearrange pages, read and edit the outline, attach files, edit the document's metadata, and undo
+what you changed.
+
+Here `data` holds the bytes of a PDF you've read, from a file or the network:
+
+```swift
+let viewer = try PDFViewer(
+  ViewerConfigBuilder().outline().metadata().pageEdit().history())
+try await viewer.start()
+let document = try await viewer.open(data)
+
+let outline = try await viewer.outline(for: document)
+for row in try await outline.rows() {
+  print(String(repeating: "  ", count: Int(row.depth)) + row.item.title)
+}
+
+let metadata = try await viewer.metadata(for: document)
+print(try await metadata.snapshot()?.title ?? "untitled")
+
+let pageEdit = try await viewer.pageEdit(for: document)
+let first = try await viewer.pages(of: document)[0].page
+_ = try await pageEdit.rotate([first], by: .clockwise)
+
+let history = try await viewer.history(for: document)
+if try await history.canUndo() {
+  try await history.undo()
+}
+
+try await viewer.destroy()
+```
+
+None of these plugins needs another beside it. Each works on one document and keeps its viewer
+alive, and after the document closes every call throws [`PDFError/Code/instanceClosed`](/docs/native/apple/reference/embedpdf#api-636a2d5165097aeac0a80bf3).
+
+## Pages
+
+[`PageEditCapability`](/docs/native/apple/reference/embedpdf#api-35c8d68a4c11f0baa20f88c6) rotates, moves, deletes, inserts, duplicates and extracts pages, addressed
+by [`PageRef`](/docs/native/apple/reference/embedpdf#api-b959cf245b5f2f3f2086ed2b). Editing pages needs `doc.pages.assemble`, which
+[`PageEditCapability/canEdit()`](/docs/native/apple/reference/embedpdf#api-c2c24f63dea3433eb938ade0) asks about.
+
+[`PageEditCapability/movePages(_:to:)`](/docs/native/apple/reference/embedpdf#api-02364313ada4b6a7e2fa1348) moves the pages as one contiguous block. An index in its
+placement counts the pages left once the moved ones are lifted out, so an index past them throws
+[`PDFError/Code/invalidInput`](/docs/native/apple/reference/embedpdf#api-f7c682ba80445ab9f12c2fbc). The engine refuses to delete every page.
+
+Copying pages out needs `doc.download`: [`PageEditCapability/extract(_:)`](/docs/native/apple/reference/embedpdf#api-e81f646c72814ff6e816d059) on this document,
+and [`PageEditCapability/insert(_:from:at:)`](/docs/native/apple/reference/embedpdf#api-13ee18fae5b5cd4c9ec2b70a) on the document it copies from.
+[`PageEditCapability/duplicate(_:at:)`](/docs/native/apple/reference/embedpdf#api-5f7e88f3c699fd315e88c272) doesn't, because its copies stay in the document.
+
+After a page edit, read [`PDFViewer/pages(of:)`](/docs/native/apple/reference/embedpdf#api-e7b4c7db201e6c9de1096f1a) again: [`PDFViewer/documentEvents`](/docs/native/apple/reference/embedpdf#api-1d98601b36cfce1ca578bda6) delivers
+`.pagesChanged` when the list changes.
+
+## Outline
+
+[`OutlineCapability`](/docs/native/apple/reference/embedpdf#api-9537a1f3a95208d417f3d1dc) reads the document's bookmarks as a tree and edits them.
+[`OutlineCapability/rows()`](/docs/native/apple/reference/embedpdf#api-3a4a792ca69fb4e54f1eafd2) gives the tree flattened in order, with each row's depth, which is
+what a list view draws.
+
+[`OutlineCapability/activate(_:)`](/docs/native/apple/reference/embedpdf#api-771d6eea5570a63a177429a9) follows an item as a click does. With the stage plugin
+installed, an item's page target moves the view. The result says what happened, or what's left
+for you to do, such as opening a web address.
+
+An [`OutlineItemPatch`](/docs/native/apple/reference/embedpdf#api-a8d0ebb7040ed546c20d5343) changes only what it sets: a `nil` field keeps its value. To remove an
+item's target or color, name it in `clear`, as `clear: [.target, .color]`. Action data the
+engine doesn't understand stays on the item. The engine works out destinations and the tree;
+the package never rebuilds them in Swift.
+
+## Attachments
+
+[`AttachmentCapability`](/docs/native/apple/reference/embedpdf#api-0ec829e12fcfc5ce13d935a4) lists the document's embedded files and, with the annotation plugin
+installed, its file attachment annotations beside them.
+
+Files go in and out as `Data` you own, so zero-byte files, Unicode names and MIME types survive
+the trip. [`AttachmentCapability/add(_:)`](/docs/native/apple/reference/embedpdf#api-fb4ddfdbcad857b68021fdf3) needs a name for each file; a name the document
+already has gets a number, such as `notes (2).txt`, so nothing is replaced.
+[`AttachmentCapability/download(_:)`](/docs/native/apple/reference/embedpdf#api-652b4f4f43e50d28bd8b67ff) needs `doc.download`, and answers the bytes, a cleaned
+name and the declared type.
+
+> Note: The package never opens or runs a downloaded file. What you do with the bytes is up to
+> your app.
+
+## Metadata
+
+[`MetadataCapability`](/docs/native/apple/reference/embedpdf#api-95842e268428b499373d614a) reads and edits the document's Info dictionary: title, author and the
+other standard fields with [`MetadataCapability/snapshot()`](/docs/native/apple/reference/embedpdf#api-4e1222fc143a32c594594cbf) and
+[`MetadataCapability/update(_:)`](/docs/native/apple/reference/embedpdf#api-a24844a440a8d7ead3f16344), and custom keys with
+[`MetadataCapability/customSnapshot()`](/docs/native/apple/reference/embedpdf#api-e446fafa92bc9f29ced1ec04) and [`MetadataCapability/updateCustom(_:)`](/docs/native/apple/reference/embedpdf#api-1347db93f496c7c3bbdfa492).
+
+## History
+
+[`HistoryCapability`](/docs/native/apple/reference/embedpdf#api-2557a4311829a8039357443e) undoes and redoes the document's changes.
+
+[`HistoryCapability/undo()`](/docs/native/apple/reference/embedpdf#api-e7905151a9c5684646af86ba) and [`HistoryCapability/redo()`](/docs/native/apple/reference/embedpdf#api-cd64a5895ffe40a0b332976a) return once the step is submitted,
+not once it's applied. The document shows the change at once, and
+[`HistoryCapability/events`](/docs/native/apple/reference/embedpdf#api-ff848e6d56da9f4afe8511c0) delivers `.undone` when the engine applies it, or `.undoFailed`
+when it refuses. With nothing to undo, `undo()` does nothing and no event arrives.
+
+Set the history's limit with [`HistoryCapability/updateSettings(_:)`](/docs/native/apple/reference/embedpdf#api-b36f27e3a2aa3734cc65e1b7). With the i18n plugin
+installed, `EmbedPDFModels`' `HistoryModel` translates the change labels it shows.
+
+## In your interface
+
+`EmbedPDFModels` has `OutlineModel`, `AttachmentModel` and `HistoryModel`, and `EmbedPDFUI` has
+the `OutlinePanel`, `AttachmentPanel` and `HistoryControls` views over them.

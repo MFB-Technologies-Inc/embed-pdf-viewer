@@ -1,0 +1,119 @@
+---
+title: "Opening and saving documents"
+---
+
+{/* Generated from docs/content — edit there, then `pnpm docs:sync`. */}
+
+# Opening and saving documents
+
+Open a PDF from bytes or a URL, unlock a protected one, and get its bytes back after you've
+edited it.
+
+Here `url` is the file URL of a protected PDF, `password` is its password, and `output` is the
+file URL to write the copy to:
+
+```swift
+let viewer = try PDFViewer(ViewerConfig())
+try await viewer.start()
+
+// For a remote PDF, pass its https URL to open(_:) instead. The viewer's DocumentFetcher downloads it.
+var document = try await viewer.open(try Data(contentsOf: url), name: "Sample.pdf")
+
+// Without a password, or with a wrong one, the open succeeds and the document is locked.
+if document.status == .locked {
+  do {
+    try await viewer.unlock(document, password: password)
+  } catch PDFError.Code.permissionDenied {
+    print("Wrong password")
+  }
+  document = try await viewer.document(id: document.id) ?? document
+}
+
+// A wrong password leaves the document locked, so check before saving.
+if document.status == .ready {
+  // .incremental appends your changes to the original bytes; .rewrite writes a fresh file.
+  let bytes = try await viewer.save(document, mode: .incremental)
+  try bytes.write(to: output)
+}
+
+try await viewer.close(document)
+try await viewer.destroy()
+```
+
+## Open a document
+
+Each open makes a tab in the viewer and returns its [`DocumentInfo`](/docs/native/apple/reference/embedpdf#api-546bfb524eb876d37625ccd6). A tab is loading, locked,
+ready or failed, and `status` says which. The viewer keeps failed and locked tabs, so
+[`PDFViewer/documents()`](/docs/native/apple/reference/embedpdf#api-7157444b6610c54667f5592f) lists them beside the ready ones.
+
+There are three ways in:
+
+* `open(_:name:password:activate:)` with `Data` opens bytes you already hold. Bytes that aren't a
+  PDF throw [`PDFError/Code/operationFailed`](/docs/native/apple/reference/embedpdf#api-f7d25e74a74d770ebd672d15) ("failed to open base document") and leave a
+  failed tab.
+* `open(_:name:password:activate:)` with a `URL` downloads through the viewer's
+  [`DocumentFetcher`](/docs/native/apple/reference/embedpdf#api-455f8352abdb666ef83fa7a5). An HTTP failure or a response that isn't a PDF leaves a failed tab that you
+  can [`PDFViewer/retry(_:)`](/docs/native/apple/reference/embedpdf#api-ef5039e9d96c1c387fe5ae1b). Cancelling the task closes the tab and cancels the download.
+* `open(base:layer:name:password:activate:)` restores an editing layer from
+  [`PDFViewer/saveLayer(_:)`](/docs/native/apple/reference/embedpdf#api-fb3aae6e7ecab472450542e3) over the original PDF it was made from.
+
+`activate` makes the new tab the active one, which the calls that take an optional document act
+on when you pass `nil`.
+
+> Important: Use the document [`PDFViewer/retry(_:)`](/docs/native/apple/reference/embedpdf#api-ef5039e9d96c1c387fe5ae1b) returns. The engine may give the retried tab
+> a new id, so the [`DocumentInfo`](/docs/native/apple/reference/embedpdf#api-546bfb524eb876d37625ccd6) you passed in can name a tab that's gone. Task cancellation
+> doesn't cancel a retry; close its loading tab instead.
+
+## Passwords
+
+A wrong password, or none, doesn't fail the open. The document opens locked, and
+[`PDFViewer/documentEvents`](/docs/native/apple/reference/embedpdf#api-1d98601b36cfce1ca578bda6) delivers `.locked(documentId:passwordProvided:)`, where
+`passwordProvided` tells you whether a password was given. Call
+[`PDFViewer/unlock(_:password:)`](/docs/native/apple/reference/embedpdf#api-659dc166df04f078c15b9919) with the next one. A wrong password throws
+[`PDFError/Code/permissionDenied`](/docs/native/apple/reference/embedpdf#api-a5df2646f917e64f6d8d0991) ("incorrect document password") and the tab stays locked.
+
+Read the document again after unlocking, with [`PDFViewer/document(id:)`](/docs/native/apple/reference/embedpdf#api-3234cba0e2cd37308ae90a22): the [`DocumentInfo`](/docs/native/apple/reference/embedpdf#api-546bfb524eb876d37625ccd6)
+you hold is a snapshot, and its `status` still says locked.
+
+## Save
+
+[`PDFViewer/save(_:mode:)`](/docs/native/apple/reference/embedpdf#api-eb9730979cc0ddfa094930f6) returns the whole document as PDF bytes, for you to write wherever
+your app keeps files. [`SaveMode`](/docs/native/apple/reference/embedpdf#api-339de8348f3954052bc2a052) picks how:
+
+* `.incremental`, the default, appends your edits after the original bytes. Every existing
+  signature stays valid.
+* `.rewrite` writes a fresh, smaller file without the revision history. A signed document refuses
+  it with [`PDFError/Code/permissionDenied`](/docs/native/apple/reference/embedpdf#api-a5df2646f917e64f6d8d0991).
+
+Saving needs the [`DocumentPermission/download`](/docs/native/apple/reference/embedpdf#api-7c3cf3b5594e9ced4a1d28ee) permission, which
+[`PDFViewer/canDownload(_:)`](/docs/native/apple/reference/embedpdf#api-5e0eb565d1123ce7559586b5) asks about. Cancelling the task throws
+[`PDFError/Code/operationCancelled`](/docs/native/apple/reference/embedpdf#api-b18c35dcdc1f2742e0ed8955).
+
+[`PDFViewer/saveLayer(_:)`](/docs/native/apple/reference/embedpdf#api-fb3aae6e7ecab472450542e3) is the other way out: an artifact that holds only your edits, which
+needs its original PDF to open again. It's smaller to store than a full save when the base PDF
+is kept elsewhere anyway. The cost is that the artifact is useless without that exact base.
+
+> Note: Text still open in a form layer's editor isn't in the document yet. When you show forms
+> with `EmbedPDFUI`'s form layer, call `commitDrafts()` on its `FormLayerModel` before you save.
+
+## Close
+
+[`PDFViewer/close(_:)`](/docs/native/apple/reference/embedpdf#api-4b535aa86fe5b746aff2d68b) closes one tab in any state; closing a loading tab cancels its load.
+Unsaved edits are gone, and the tab's capabilities throw [`PDFError/Code/instanceClosed`](/docs/native/apple/reference/embedpdf#api-636a2d5165097aeac0a80bf3) from
+then on. [`PDFViewer/closeAll()`](/docs/native/apple/reference/embedpdf#api-c3b7b28dcdccfb7b90fdc35f) closes every tab in order.
+
+## Fetch documents yourself
+
+The default fetcher is a [`URLSessionDocumentFetcher`](/docs/native/apple/reference/embedpdf#api-927125e1281a2e91342eefc6) on `URLSession.shared`. To add headers,
+cookies or authentication, pass it a session of your own:
+`PDFViewer(config, documentFetcher: URLSessionDocumentFetcher(session: session))`.
+
+To fetch some other way, conform to [`DocumentFetcher`](/docs/native/apple/reference/embedpdf#api-455f8352abdb666ef83fa7a5). Your `fetch(url:completion:)` answers
+its [`DocumentFetchCompletion`](/docs/native/apple/reference/embedpdf#api-e777b1d3ae6473f48398e9a7) once, with `finish(status:bytes:)` for any HTTP status or
+`failWith(failure:)` with a [`HostFailure`](/docs/native/apple/reference/embedpdf#api-d238b3f3f7652ed047c07461), and returns a [`DocumentFetchCancellation`](/docs/native/apple/reference/embedpdf#api-9c1b0e6ab5c37a477b74c7f7) the
+viewer calls when the loading tab closes. The viewer decides what each status means, so your
+fetcher never checks it.
+
+> Note: [`DocumentFetcher`](/docs/native/apple/reference/embedpdf#api-455f8352abdb666ef83fa7a5), [`DocumentFetchCompletion`](/docs/native/apple/reference/embedpdf#api-e777b1d3ae6473f48398e9a7) and [`DocumentFetchCancellation`](/docs/native/apple/reference/embedpdf#api-9c1b0e6ab5c37a477b74c7f7) come
+> from the engine's generated interface, so a conformer imports only `EmbedPDF`. The cost is that
+> their shape follows the engine's interface, not a protocol written for Swift.

@@ -1,0 +1,149 @@
+---
+title: "Document structure"
+---
+
+# Document structure
+
+This page covers the parts of a document around its content: its pages, its outline, the files
+attached to it, its Info metadata, and the undo history of your edits. Each is its own plugin
+except the page list, which every viewer has.
+
+The examples take `viewer`, a started [PdfViewer](/docs/native/dotnet/reference/embedpdf-viewer#api-544758d91311132bdea30465), and `document`, an open
+[DocumentInfo](/docs/native/dotnet/reference/embedpdf-viewer#api-29ef643090f687f696142882).
+
+## Pages
+
+```csharp
+// Width and Height are PDF points; Rotation is the page's /Rotate in degrees.
+foreach (var page in await viewer.GetPagesAsync(document))
+{
+    Console.WriteLine($"page {page.Index + 1}: {page.Width}x{page.Height} pt, rotated {page.Rotation}");
+}
+```
+
+Each [PageInfo](/docs/native/dotnet/reference/embedpdf-viewer#api-2903bceff52b157e0a2520b7) has the page's [PageRef](/docs/native/dotnet/reference/embedpdf-viewer#api-5e795f1fc1cfc7500cb7ac5c), which survives page moves,
+and its current `Index`. Sizes are unrotated, in PDF points. [Concepts](/docs/native/dotnet/articles/concepts#coordinates)
+shows how to map them to the rotated page you display.
+
+## Edit pages
+
+The `PageEdit` plugin rotates, moves, deletes and extracts pages:
+
+```csharp
+using var pageEdit = await viewer.GetPageEditAsync(document);
+var pages = await viewer.GetPagesAsync(document);
+
+await pageEdit.RotateAsync([pages[0].Page], PageEditTurn.Clockwise);
+await pageEdit.MovePagesAsync([pages[^1].Page], new PageEditPlacement.Start());
+await pageEdit.DeletePagesAsync([pages[1].Page]);
+
+// A new PDF of these pages; the open document is unchanged.
+byte[] extracted = await pageEdit.ExtractAsync([pages[0].Page]);
+```
+
+Every edit names pages by their refs, and a [PageEditPlacement](/docs/native/dotnet/reference/embedpdf-viewer#api-352df4fb0a6c58b9747609a1) names a neighbour
+page or an end of the document, never an index, so an edit means the same thing whatever moved
+before it. Read the page list again after an edit for the new order.
+
+`ExtractAsync` returns a new PDF of the pages you name and leaves the open document as it was.
+
+> \[!NOTE]
+> Deleting every page throws and keeps them all.
+
+## Outline
+
+The outline is the document's bookmarks, a tree you read one level at a time:
+
+```csharp
+using var outline = await viewer.GetOutlineAsync(document);
+
+// Top-level bookmarks; pass an item's ItemRef to read its children.
+foreach (var item in await outline.GetChildrenAsync())
+{
+    Console.WriteLine(item.Title);
+    foreach (var child in await outline.GetChildrenAsync(item.ItemRef))
+    {
+        Console.WriteLine($"  {child.Title}");
+    }
+}
+
+// Follow a bookmark the way a click does.
+var first = (await outline.GetChildrenAsync())[0];
+await outline.ActivateAsync(first.ItemRef);
+```
+
+`ActivateAsync` follows a bookmark the way a click does.
+
+## Attachments
+
+Here `directory` is a folder you write the attached files to and read `data.csv` from:
+
+```csharp
+using var attachments = await viewer.GetAttachmentsAsync(document);
+
+foreach (var file in await attachments.ListAsync())
+{
+    var content = await attachments.DownloadAsync(file);
+    await File.WriteAllBytesAsync(Path.Combine(directory, Path.GetFileName(content.Name)), content.Data);
+}
+
+var csv = await File.ReadAllBytesAsync(Path.Combine(directory, "data.csv"));
+await attachments.AddAsync([new AttachmentFileSource(csv) { Name = "data.csv", MimeType = "text/csv" }]);
+```
+
+> \[!IMPORTANT]
+> An attachment's name comes from the document, so treat it like any input from outside. The
+> example keeps only the file name part with `Path.GetFileName` before it writes anything.
+
+## Metadata
+
+The `Metadata` plugin reads and edits the document's Info dictionary: title, author, subject,
+keywords and the rest of its entries.
+
+```csharp
+using var metadata = await viewer.GetMetadataAsync(document);
+
+// Nothing reads the fields until EnsureLoadedAsync or RefreshAsync asks.
+await metadata.EnsureLoadedAsync();
+if (await metadata.GetSnapshotAsync() is { } info)
+{
+    Console.WriteLine($"{info.Title} by {info.Author}");
+}
+
+// Members you leave null keep their value.
+var updated = await metadata.UpdateAsync(new MetadataPatch { Title = "Quarterly report", Author = "Finance" });
+```
+
+Nothing reads the fields until you ask, so a viewer that never shows them never pays for the
+read. `UpdateAsync` returns once the change has reached the snapshot and the plugin's events. A
+member you leave `null` in the [MetadataPatch](/docs/native/dotnet/reference/embedpdf-viewer#api-a2b288babafca8d63789cb14) keeps its value; to remove a field,
+name it in the patch's `Clear`.
+
+## History
+
+The `History` plugin records the document's changes so they can be undone and redone:
+
+```csharp
+using var history = await viewer.GetHistoryAsync(document);
+
+if (await history.CanUndoAsync())
+{
+    // The label names the change, as a key and values for your own strings.
+    var label = await history.GetUndoLabelAsync();
+    Console.WriteLine($"undo {label?.Key}");
+    await history.UndoAsync();
+}
+
+if (await history.CanRedoAsync())
+{
+    await history.RedoAsync();
+}
+```
+
+A [HistoryChangeLabel](/docs/native/dotnet/reference/embedpdf-viewer#api-1da00b8d6a609dd973b98fb9) names the change as a localization key and the values it
+interpolates, not as display text, so you build the menu item's text in your own language.
+
+> \[!TIP]
+> For an undo button bound to your UI, [HistoryModel](/docs/native/dotnet/reference/embedpdf-models#api-53d22f59ff96da82059ed383) follows the history and
+> gives you `CanUndo` and `UndoTitle` to bind. See [Binding the models to your
+> UI](/docs/native/dotnet/articles/binding-models).

@@ -1,0 +1,48 @@
+---
+title: "Names that overlap Apple frameworks"
+---
+
+# Names that overlap Apple frameworks
+
+Which of the package's type names clash with an Apple framework's, and how to write around them.
+
+Only two names clash, and both are deprecated aliases:
+
+| Name                                                                                | Framework                              | What happens              | Workaround                                                                                                                   |
+| ----------------------------------------------------------------------------------- | -------------------------------------- | ------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| [`PDFDocument`](/docs/native/apple/reference/embedpdf#api-638f096ca5c8591f76fa88ee) | PDFKit                                 | ambiguous for type lookup | write `EmbedPDF.PDFDocument`, or use [`DocumentInfo`](/docs/native/apple/reference/embedpdf#api-546bfb524eb876d37625ccd6)    |
+| `Annotation`                                                                        | MapKit with SwiftUI (iOS 17, macOS 14) | ambiguous for type lookup | write `EmbedPDF.Annotation`, or use [`AnnotationRecord`](/docs/native/apple/reference/embedpdf#api-cf212e9956258dbe3229b2a5) |
+
+Every other name has no clash, including [`Rect`](/docs/native/apple/reference/embedpdf#api-ef7204ed21dd153c49d49a9b), [`Point`](/docs/native/apple/reference/embedpdf#api-c6a094ccc9d175210859d629), [`Size`](/docs/native/apple/reference/embedpdf#api-9b1087af7088b30ddde77100), [`PageInfo`](/docs/native/apple/reference/embedpdf#api-7f3e18945c4521745d24fd52), [`Quad`](/docs/native/apple/reference/embedpdf#api-57db3c38ddadf5e5d0842af9)
+and `Camera`. None collides with the Swift standard library. [`Point`](/docs/native/apple/reference/embedpdf#api-c6a094ccc9d175210859d629), [`Size`](/docs/native/apple/reference/embedpdf#api-9b1087af7088b30ddde77100) and [`Rect`](/docs/native/apple/reference/embedpdf#api-ef7204ed21dd153c49d49a9b)
+aren't CoreGraphics' `CGPoint`, `CGSize` and `CGRect`, so they never meet them.
+
+A clash only shows in a file that imports both modules. When one does, write the module name:
+`EmbedPDF.Rect`.
+
+## The two renamed types
+
+The document record is [`DocumentInfo`](/docs/native/apple/reference/embedpdf#api-546bfb524eb876d37625ccd6). It was `PDFDocument` until 2026-10-16, which PDFKit also
+declares, so any file that imported both modules got "'PDFDocument' is ambiguous for type lookup
+in this context".
+
+The annotation read record is [`AnnotationRecord`](/docs/native/apple/reference/embedpdf#api-cf212e9956258dbe3229b2a5) for the same reason. It was `Annotation`, and
+MapKit's SwiftUI overlay declares a generic `Annotation` view, so a file importing EmbedPDF,
+SwiftUI and MapKit couldn't write `[Annotation]`. Reads now hand out [`AnnotationInfo`](/docs/native/apple/reference/embedpdf#api-116dd0e075116554b486debd), a typed
+struct over the record.
+
+Both old names stay as deprecated aliases until a future release, not yet chosen. They keep old
+code compiling only in files that don't import the clashing framework.
+
+## How this was checked
+
+We compiled a probe that imports `EmbedPDF` and one Apple framework and uses each unqualified
+public type name in a type position. It covered the 600 top-level public names `EmbedPDF` and
+`EmbedPDFUI` declare or re-export, and 687 further public names in the generated layer under
+them. The frameworks were Foundation, CoreGraphics, CoreImage, CoreText, SwiftUI, PDFKit, AppKit,
+UIKit (iOS 17 simulator SDK), MapKit, Combine, Observation, UniformTypeIdentifiers, Security and
+Vision, then SwiftUI, MapKit, PDFKit and AppKit together.
+
+> Note: The probe ran on Xcode 27.2 (Swift 6.4.2) against a stub module that declares the same
+> names, so it tests name lookup and not the types themselves. A name added since then hasn't
+> been probed.

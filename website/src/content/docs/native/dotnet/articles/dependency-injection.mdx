@@ -1,0 +1,67 @@
+---
+title: "Dependency injection"
+---
+
+{/* Generated from docs/content — edit there, then `pnpm docs:sync`. */}
+
+# Dependency injection
+
+`EmbedPDF.Extensions.DependencyInjection` registers one [PdfViewer](/docs/native/dotnet/reference/embedpdf-viewer#api-544758d91311132bdea30465) with an
+`IServiceCollection`, so the rest of your app takes the viewer as a constructor parameter. Add the
+package beside `EmbedPDF`, at the same version.
+
+## Register the viewer
+
+`AddEmbedPdf` takes the same builder you'd use to create a viewer yourself. Here `path` is a PDF
+file:
+
+```csharp
+var services = new ServiceCollection();
+services.AddEmbedPdf(options => options
+    .Search(new SearchConfig())
+    .Render(new RenderConfig())
+    .Interaction()
+    .Annotation());
+
+// The container creates the viewer on first resolve and disposes it.
+await using var provider = services.BuildServiceProvider();
+var viewer = provider.GetRequiredService<PdfViewer>();
+
+// A resolved viewer isn't started. Start it once before any other call.
+await viewer.StartAsync();
+var document = await viewer.OpenFileAsync(path);
+```
+
+The viewer and its options are singletons. The container creates the viewer on first resolve and
+disposes it with the container.
+
+> \[!IMPORTANT]
+> A resolved viewer isn't started. Call [StartAsync](/docs/native/dotnet/reference/embedpdf-viewer#api-7f125e11e7014185b67a1245) once before any
+> other call on it, for example from a hosted service's `StartAsync`.
+
+## Register options you built elsewhere
+
+When the options come from your own configuration code, pass them in whole. Here `services` is
+your collection and `options` a [PdfViewerOptions](/docs/native/dotnet/reference/embedpdf-viewer#api-e2e5d64a34d9e63876fe8484):
+
+```csharp
+// Options you built elsewhere. A second AddEmbedPdf adds nothing; the first stands.
+services.AddEmbedPdf(options);
+```
+
+A second `AddEmbedPdf` adds nothing: the first registration stands, as with the framework's own
+`Add...` helpers.
+
+## Logging
+
+When your options keep the default null logger and the container has an `ILoggerFactory`, the
+viewer logs through a logger from that factory, under the `EmbedPDF.PdfViewer` category. That's
+where you'll see the exceptions your callbacks throw that the viewer logs and drops. To log
+somewhere else, set [Logger](/docs/native/dotnet/reference/embedpdf-viewer#api-622408e7b3a223e5be1d07f8) yourself.
+
+## Disposal
+
+The container disposes the viewer synchronously when it's disposed synchronously. That's safe:
+[Dispose](/docs/native/dotnet/reference/embedpdf-viewer#api-5e40e50f4a291c653e343390) runs disposal on the thread pool and blocks until it ends,
+so it doesn't deadlock a thread that owns a synchronization context. Prefer `await using` on the
+provider, as the example does.

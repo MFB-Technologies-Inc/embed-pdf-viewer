@@ -5,6 +5,7 @@ import {
   DocsProductSwitcher as KitSwitcher,
   EngineIcon,
   PuzzleBadgeIcon,
+  ServerBadgeIcon,
   type DocsProductItem,
 } from '@embedpdf/docs-kit';
 import Link from 'next/link';
@@ -23,12 +24,14 @@ const PRODUCT_ICONS: Record<DocsProduct, ReactNode> = {
   viewer: <BoltBadgeIcon />,
   headless: <PuzzleBadgeIcon />,
   engine: <EngineIcon />,
+  native: <ServerBadgeIcon />,
 };
 
 const PRODUCT_TINTS: Record<DocsProduct, string> = {
   viewer: 'bg-[#E3EFFF] text-[#0876FD]',
   headless: 'bg-[#EEE5FF] text-[#7C3AED]',
   engine: 'bg-[#DFF5F1] text-[#087F73]',
+  native: 'bg-[#E3EFFF] text-[#0876FD]',
 };
 
 /** Site binding over the kit switcher: EmbedPDF's products, with hrefs that

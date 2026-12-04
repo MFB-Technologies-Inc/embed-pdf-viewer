@@ -1,0 +1,115 @@
+---
+title: "Opening and saving"
+---
+
+# Opening and saving
+
+The viewer opens a PDF from a file, a stream, bytes or a URL, and gives it back to you as bytes
+when you save. It never writes a file on its own: where the saved bytes go is up to you.
+
+The examples on this page take `viewer`, a started [PdfViewer](/docs/native/dotnet/reference/embedpdf-viewer#api-544758d91311132bdea30465), and `document`, a
+[DocumentInfo](/docs/native/dotnet/reference/embedpdf-viewer#api-29ef643090f687f696142882) one of the opens returned.
+
+## Open a document
+
+Here `path` is a file, `stream` a stream you own and `bytes` a PDF already in memory:
+
+```csharp
+// From a path, a stream you own, or bytes already in memory.
+var fromFile = await viewer.OpenFileAsync(path);
+var fromStream = await viewer.OpenAsync(stream, new OpenDocumentOptions { Name = "upload.pdf" });
+
+// Activate = false opens beside the active document instead of replacing it in the view.
+var fromBytes = await viewer.OpenAsync(bytes, new OpenDocumentOptions { Activate = false });
+```
+
+Each open makes a tab in the viewer and returns its [DocumentInfo](/docs/native/dotnet/reference/embedpdf-viewer#api-29ef643090f687f696142882). A new tab
+becomes the active document unless you set `Activate = false`. Set `Name` in the options to name the tab.
+When you omit it, `OpenFileAsync` uses the file name.
+
+The stream stays open after the call: the viewer reads it to its end and leaves disposal to you.
+When the file or stream can't be read, you get the reader's own exception, such as a
+`FileNotFoundException` or an `IOException`, not a [PdfException](/docs/native/dotnet/reference/embedpdf-viewer#api-a734a2a0c87d4ab0fa42c148). It's your file
+that failed, not the engine.
+
+> \[!NOTE]
+> Bytes that aren't a PDF throw a [PdfException](/docs/native/dotnet/reference/embedpdf-viewer#api-a734a2a0c87d4ab0fa42c148) with the code `operation-failed`,
+> and the open still leaves a tab behind. Its [Status](/docs/native/dotnet/reference/embedpdf-viewer#api-2debc6cf45032295f841444a) is `Failed` and
+> its `Error` says why. You'll find it in [GetDocumentsAsync](/docs/native/dotnet/reference/embedpdf-viewer#api-43e1dec5d222a71b4b126532), and
+> [CloseAsync](/docs/native/dotnet/reference/embedpdf-viewer#api-262be5148221eac0a3f6d526) removes it.
+
+## Open from a URL
+
+```csharp
+// A Uri goes through PdfViewerOptions.DocumentFetcher, HttpClientDocumentFetcher by default.
+var document = await viewer.OpenAsync(new Uri("https://example.com/report.pdf"));
+```
+
+The viewer downloads the document through [DocumentFetcher](/docs/native/dotnet/reference/embedpdf-viewer#api-caf743cce26081d3f850516f). The
+default, [HttpClientDocumentFetcher](/docs/native/dotnet/reference/embedpdf-viewer#api-88de237831e7aabfec509021), sends a `GET` through an `HttpClient` and also
+reads `file:` URLs. Give it your own `HttpClient`, or implement [IDocumentFetcher](/docs/native/dotnet/reference/embedpdf-viewer#api-8592a33fa2faa82388b49ef8),
+when you need control of the request. The tab's status is `Loading` while the bytes arrive.
+
+Cancelling the token closes the loading tab and cancels the download. An HTTP failure or a
+response that isn't a PDF leaves a failed tab and throws a [PdfException](/docs/native/dotnet/reference/embedpdf-viewer#api-a734a2a0c87d4ab0fa42c148); a `404`,
+for example, throws `not-found`. [RetryAsync](/docs/native/dotnet/reference/embedpdf-viewer#api-0c1ea2dfd1b61384692f0e8c) fetches the failed tab
+again in the same position. Use the document `RetryAsync` returns: the engine may give the tab
+a new id.
+
+## Open a password-protected document
+
+A wrong password, or none, doesn't fail the open. The document opens with the status `Locked`,
+and you unlock it once you have the password. Here `bytes` is the PDF and `password` what your
+user typed:
+
+```csharp
+var document = await viewer.OpenAsync(bytes);
+if (document.Status is DocumentStatus.Locked)
+{
+    // A wrong password throws PdfException with PdfErrorCode.PermissionDenied, and the
+    // document stays locked.
+    await viewer.UnlockAsync(document, password);
+}
+```
+
+When you know the password before you open, pass it with the options instead:
+
+```csharp
+// When you already know the password, pass it with the open.
+var document = await viewer.OpenAsync(bytes, new OpenDocumentOptions { Password = password });
+```
+
+## Save
+
+`SaveAsync` returns the whole document as PDF bytes. Here `path` is where you want them:
+
+```csharp
+// Incremental (the default) appends your changes after the original bytes and keeps every
+// signature valid. Rewrite writes a smaller file without the revision history; a signed
+// document refuses it with permission-denied.
+byte[] incremental = await viewer.SaveAsync(document);
+byte[] rewritten = await viewer.SaveAsync(document, SaveMode.Rewrite);
+await File.WriteAllBytesAsync(path, incremental);
+```
+
+Pick the [SaveMode](/docs/native/dotnet/reference/embedpdf-viewer#api-d3de8f27f0fdfed2d579ba50) by what the document carries. `Incremental` appends your edits
+after the original bytes, so every existing signature stays valid; the file grows with each save.
+`Rewrite` writes a smaller file without the revision history, and a signed document refuses it.
+
+> \[!IMPORTANT]
+> Saving needs the `doc.download` permission in the document's scope. A scope without it throws
+> `permission-denied`; ask [CanDownloadAsync](/docs/native/dotnet/reference/embedpdf-viewer#api-8ebe4ad01745b6df830819db) first if you show a save
+> button. [Concepts](/docs/native/dotnet/articles/concepts#permissions) explains scopes.
+
+## Close
+
+```csharp
+await viewer.CloseAsync(document);
+
+// Or close every open document, leaving the viewer running.
+await viewer.CloseAllAsync();
+```
+
+Closing a document ends its event streams and makes the capabilities you took for it stop
+working. Closing every document leaves the viewer running, ready for the next open. Disposing the
+viewer closes everything and shuts the engine down.

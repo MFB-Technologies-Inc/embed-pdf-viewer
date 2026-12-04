@@ -1,0 +1,264 @@
+---
+title: "Binding the models to your UI"
+---
+
+{/* Generated from docs/content — edit there, then `pnpm docs:sync`. */}
+
+# Binding the models to your UI
+
+`EmbedPDF.Models` is the layer your views bind to. Each model is an `INotifyPropertyChanged`
+class that follows the viewer for you, so a view reads properties and calls methods instead of
+subscribing to event streams and re-reading state.
+
+There's no UI package for .NET, and that's deliberate. .NET has several UI frameworks and no one
+of them is the default, so the packages stop below the UI: the models reference no UI framework,
+and any framework, or a console, binds them with the same code. The cost is real. Each app writes
+its own page view, its tiling ([TiledPageModel](/docs/native/dotnet/reference/embedpdf-models#api-8ad51fd74783d676a8fd46a4) does the bookkeeping) and its
+gesture plumbing. The Swift package's `EmbedPDFUI` target implements the same contract, and it's
+a useful reference while you write yours.
+
+## The pattern
+
+Every model follows the same four rules, so once you've bound one you've bound them all:
+
+* Properties raise `PropertyChanged`, and your framework's binding reads them.
+* Actions are `...Async` methods that your framework's commands wrap.
+* Lists are read-only snapshots, replaced whole with one notification. Rebind rather than diff.
+* Images are [PixelBuffer](/docs/native/dotnet/reference/embedpdf-viewer#api-8444cf4344d76c07fee16ffd)s that you copy into your framework's bitmap, as
+  [Getting started](/docs/native/dotnet/articles/getting-started#3-draw-the-page) shows.
+
+Any binding engine reads a model through the interface alone. Here `model` is any of them:
+
+```csharp
+// Every model is an INotifyPropertyChanged, so any binding engine reads it.
+model.PropertyChanged += (sender, e) => Console.WriteLine($"{sender?.GetType().Name}.{e.PropertyName} changed");
+```
+
+## Threads
+
+A model has one home `SynchronizationContext`: the one you pass its constructor, or else the one
+current when you construct it. It keeps its state there and raises every `PropertyChanged` there,
+including the ones a plugin event or an engine callback causes. So construct your models on the
+UI thread and every notification arrives where your view can apply it. You may call a model from
+any thread; it moves to its home context before it touches state.
+
+Without a context, as in a console app, the model makes a private one that runs its work one item
+at a time on the thread pool. Notifications then arrive on pool threads, never two at once.
+
+> \[!IMPORTANT]
+> On that private context, a `PropertyChanged` handler that throws rethrows on a pool thread and
+> ends the process, as an unhandled exception on a UI dispatcher would. Catch what your handler
+> can raise inside the handler.
+
+## Open a document
+
+[PdfReaderModel](/docs/native/dotnet/reference/embedpdf-models#api-d8e603c00f4f68174e21c549) is a whole reader in one model: it starts a viewer with the
+plugins its [ReaderFeatures](/docs/native/dotnet/reference/embedpdf-models#api-19265285c6ca206cae4ebcc8) need, opens one document at a time, and builds
+the models a reader view shows. Here `pdf` is the document's bytes:
+
+```csharp
+// Construct models on the UI thread: every PropertyChanged then arrives there.
+await using var reader = new PdfReaderModel(ReaderFeatures.Search | ReaderFeatures.Links);
+await reader.OpenAsync(pdf);
+
+switch (reader.Phase)
+{
+    case ReaderPhase.Ready ready:
+        Console.WriteLine($"{ready.Session.Pages.Count} pages");
+        break;
+    case ReaderPhase.Locked:
+        await reader.UnlockAsync("password");
+        break;
+    case ReaderPhase.Failed failed:
+        Console.WriteLine(failed.Error.Message);
+        break;
+}
+```
+
+Your view draws [Phase](/docs/native/dotnet/reference/embedpdf-models#api-f03197c1cc288ef4151f16e6). None of the opens throw: a failure is
+`ReaderPhase.Failed`. An open made while an earlier one is still loading supersedes it. The model
+owns its viewer, and closing or disposing the model shuts the viewer down, so the capabilities and
+models a session handed out stop working with it.
+
+## Follow the document
+
+Models that follow the document have a `RunAsync(CancellationToken)`. Start it when the view
+appears and cancel its token when the view goes; it returns without throwing. A model's
+properties are snapshots that `RunAsync` keeps fresh, so until its first read lands they hold
+their starting values: [HistoryModel](/docs/native/dotnet/reference/embedpdf-models#api-53d22f59ff96da82059ed383)'s `CanUndo`, for example, starts
+`false`.
+
+## Show the pages
+
+[StageReaderModel](/docs/native/dotnet/reference/embedpdf-models#api-65804adcd4c8ff80011b1a7c) is the whole contract a page view implements. Here
+`session` is the `Session` of the ready phase from above:
+
+```csharp
+// The stage owns scrolling. Report the view's size and gestures; draw VisiblePages.
+var pages = session.Reader;
+using var shown = new CancellationTokenSource();
+var following = pages.RunAsync(shown.Token);
+
+pages.PropertyChanged += (_, e) =>
+{
+    if (e.PropertyName == nameof(StageReaderModel.VisiblePages))
+    {
+        Console.WriteLine($"{pages.VisiblePages.Count} pages in view");
+    }
+};
+
+await pages.SizeChangedAsync(800, 600, displayScale: 2);
+await pages.DragChangedAsync(0, -120);
+await pages.DragEndedAsync(0, -900);
+
+// When the view goes away. RunAsync returns without throwing.
+shown.Cancel();
+await following;
+```
+
+The stage owns the scroll position. Your view never sets an offset: it reports its size and its
+gestures, and draws `VisiblePages`, each at its `ScreenX` and `ScreenY`, rendered at
+`StageReaderModel.RenderScale(...)`. Everything is in viewport units, with the origin at the top
+left and y growing downward.
+
+| When your view sees                                          | It calls                                                                                               |
+| ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------ |
+| Its size, and device pixels per unit                         | `SizeChangedAsync(width, height, displayScale)`                                                        |
+| A drag's total translation, then its end velocity per second | `DragChangedAsync(x, y)`, `DragEndedAsync(vx, vy)`, `DragCancelledAsync()`                             |
+| A pinch's total magnification around a point, then its end   | `MagnifyChanged(scale, x, y)`, `MagnifyEndedAsync()`                                                   |
+| A double tap                                                 | `DoubleTappedAsync(x, y)`                                                                              |
+| Pointer events while `ForwardsDrags` is true, and taps       | `PointerDown`, `PointerMoved`, `PointerUp(PointerInput)`, `PointerCancelled()`, `Tapped(PointerInput)` |
+
+A point on a page overlay maps to page space with
+[PagePoint](/docs/native/dotnet/reference/embedpdf-models#api-cdc784ebdad775d25fd94964). Given an
+[InteractionCapability](/docs/native/dotnet/reference/embedpdf-viewer#api-fd73ee158445c921866f1555), the stage also sends pointer events to the active tool, and
+given a [LinkCapability](/docs/native/dotnet/reference/embedpdf-viewer#api-110ecab5d1e57ada53364a19) too, a tap on a link activates it. `PdfReaderModel` passes
+both when its features install them.
+
+## Bind a find bar
+
+Here `search` is the document's [SearchCapability](/docs/native/dotnet/reference/embedpdf-viewer#api-a0e7cc230402e7f23d65d16d):
+
+```csharp
+var model = new SearchModel(search);
+model.PropertyChanged += (_, e) =>
+{
+    if (e.PropertyName == nameof(SearchModel.Summary))
+    {
+        Console.WriteLine(model.Summary); // "3 of 12"
+    }
+};
+
+// Follow the engine for as long as the find bar shows.
+using var shown = new CancellationTokenSource();
+var following = model.RunAsync(shown.Token);
+
+model.Text = "revenue";
+await model.SubmitSearchAsync();
+await model.NextHitAsync();
+
+// When the find bar closes. RunAsync returns without throwing.
+shown.Cancel();
+await following;
+```
+
+[SearchModel](/docs/native/dotnet/reference/embedpdf-models#api-aaceae1eb2f697230d52735e)'s properties are snapshots, refreshed after every change while
+`RunAsync` runs. Read right after an action, a property can still hold the value from before it;
+bind to it and the next notification brings the new value.
+
+## Show thumbnails
+
+The thumbnail and history models don't need a reader session. They work from a viewer you started
+yourself: here `viewer` is a started [PdfViewer](/docs/native/dotnet/reference/embedpdf-viewer#api-544758d91311132bdea30465) and `document` a
+[DocumentInfo](/docs/native/dotnet/reference/embedpdf-viewer#api-29ef643090f687f696142882) it opened.
+
+```csharp
+using var render = await viewer.GetRenderAsync(document);
+var pages = await viewer.GetPagesAsync(document);
+using var thumbnails = new ThumbnailModel(render, pages);
+
+// Load the thumbnails a list shows; Images updates as each one lands.
+foreach (var page in pages.Take(8))
+{
+    await thumbnails.LoadAsync(page.Page);
+}
+
+if (thumbnails.GetImage(pages[0].Page) is { } image)
+{
+    Console.WriteLine($"{image.Width}x{image.Height}");
+}
+```
+
+[ThumbnailModel](/docs/native/dotnet/reference/embedpdf-models#api-51d012826fa4c8eae0e6e9b6) renders each page 512 pixels on its long side and turns it
+to the page as shown. Its page list is a snapshot, so make a new model after a page edit that
+rotates, inserts or removes pages.
+
+## Bind undo and redo
+
+This model takes the same `viewer` and `document`:
+
+```csharp
+using var history = await viewer.GetHistoryAsync(document);
+var model = new HistoryModel(viewer, history);
+
+// Bind a button's enabled state to CanUndo and its text to UndoTitle. Both start
+// false and "Undo", and change once RunAsync has read the history.
+model.PropertyChanged += (_, e) =>
+{
+    if (e.PropertyName is nameof(HistoryModel.CanUndo) or nameof(HistoryModel.UndoTitle))
+    {
+        Console.WriteLine($"{model.UndoTitle}, enabled: {model.CanUndo}");
+    }
+};
+
+using var shown = new CancellationTokenSource();
+var following = model.RunAsync(shown.Token);
+
+// The button's click. Enable the button only while CanUndo is true.
+await model.UndoAsync();
+
+// When the view goes away. RunAsync returns without throwing.
+shown.Cancel();
+await following;
+```
+
+[HistoryModel](/docs/native/dotnet/reference/embedpdf-models#api-53d22f59ff96da82059ed383)'s `UndoTitle` and `RedoTitle` are English. To word them
+yourself, build your own text from `UndoLabel` and `RedoLabel`.
+
+## The whole picture
+
+This example opens the PDF at `path`, follows the stage, feeds it the events a view would, and
+runs a search. The test suite runs it, line for line, on a UI-like thread and with no context at
+all.
+
+```csharp
+using EmbedPDF;
+using EmbedPDF.Models;
+
+// On the UI thread, so the models' notifications arrive there.
+await using var reader = new PdfReaderModel(ReaderFeatures.Search | ReaderFeatures.Links);
+await reader.OpenAsync(File.ReadAllBytes(path));
+if (reader.Phase is not ReaderPhase.Ready ready) return;
+
+var pages = ready.Session.Reader;
+using var shown = new CancellationTokenSource();
+var following = pages.RunAsync(shown.Token); // for as long as the view shows the document
+pages.PropertyChanged += (_, e) =>
+{
+    if (e.PropertyName == nameof(StageReaderModel.VisiblePages)) Console.WriteLine($"{pages.VisiblePages.Count} pages in view");
+};
+
+// What the view's own events turn into.
+await pages.SizeChangedAsync(800, 600, displayScale: 2);
+await pages.DragChangedAsync(0, -120);
+await pages.DragEndedAsync(0, -900);
+pages.Tapped(new PointerInput(400, 300) { Kind = PointerKind.Mouse });
+
+var search = ready.Session.Search!;
+search.Text = "the";
+await search.SubmitSearchAsync();
+Console.WriteLine(search.Summary); // "1 of 985"
+
+shown.Cancel();
+await following;
+```

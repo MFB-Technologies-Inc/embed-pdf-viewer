@@ -24,10 +24,18 @@ import { SITE_ORIGIN } from './site';
  * agent working in Vue reads the Vue pages. Each file links the others.
  */
 
+export const NATIVE_PLATFORMS = { apple: 'Apple', android: 'Android', dotnet: '.NET' } as const;
+export type NativePlatform = keyof typeof NATIVE_PLATFORMS;
+
+export function isNativePlatform(value: string): value is NativePlatform {
+  return Object.hasOwn(NATIVE_PLATFORMS, value);
+}
+
 const SECTIONS: Array<{ label: string; product: string }> = [
   { label: 'Ready-made Viewer', product: 'viewer' },
   { label: 'Headless Components', product: 'headless' },
   { label: 'EmbedPDF Engine', product: 'engine' },
+  { label: 'Native SDKs', product: 'native' },
 ];
 
 const ABOUT =
@@ -36,7 +44,12 @@ const LINKS = 'Every link below is a Markdown version of the page.';
 
 /** What a file says it lists: every page for one integration, or each page in its default. */
 function framing(only: DocsIntegration | null): { title: string; summary: string } {
-  if (!only) return { title: 'EmbedPDF', summary: `${ABOUT} ${LINKS}` };
+  if (!only) {
+    return {
+      title: 'EmbedPDF',
+      summary: ABOUT + ' Native SDK guides cover Apple, Android, and .NET. ' + LINKS,
+    };
+  }
   const label = DOCS_INTEGRATION_LABELS[only];
   const lists =
     only === 'vanilla'
@@ -64,6 +77,7 @@ function integrationFile(integration: DocsIntegration): LlmsSection['pages'][num
  */
 function markdownUrl(contentPath: string, only: DocsIntegration | null): string | null {
   const product = contentPath.split('/')[1];
+  if (product === 'native' && only) return null;
   let integration: DocsIntegration | null = null;
   if (product === 'viewer' || product === 'headless') {
     integration = only ?? DEFAULT_PRODUCT_INTEGRATION[product];
@@ -100,6 +114,17 @@ export function renderLlms(only: DocsIntegration | null): string {
     },
     // The file for everything lists each integration's file first: most readers want one.
     ...(only ? [] : [{ label: 'By framework', pages: DOCS_INTEGRATIONS.map(integrationFile) }]),
+    ...(!only && grouped.get('native')?.length
+      ? [
+          {
+            label: 'By native platform',
+            pages: Object.entries(NATIVE_PLATFORMS).map(([id, title]) => ({
+              title,
+              url: SITE_ORIGIN + '/llms/' + id + '.txt',
+            })),
+          },
+        ]
+      : []),
     ...SECTIONS.map(({ label, product }) => ({ label, pages: grouped.get(product) ?? [] })),
     { label: 'More', pages: rest },
     ...(only
@@ -127,4 +152,24 @@ export function llmsResponse(only: DocsIntegration | null): Response {
   return new Response(renderLlms(only), {
     headers: { 'Content-Type': 'text/plain; charset=utf-8' },
   });
+}
+
+export function nativeLlmsResponse(platform: NativePlatform): Response {
+  const prefix = 'docs/native/' + platform;
+  const pages = listDocsPages(path.join(process.cwd(), 'src', 'content')).flatMap((page) => {
+    if (page.contentPath !== prefix && !page.contentPath.startsWith(prefix + '/')) return [];
+    const url = markdownUrl(page.contentPath, null);
+    return url ? [{ ...page, url }] : [];
+  });
+  const label = NATIVE_PLATFORMS[platform];
+  return new Response(
+    renderLlmsTxt({
+      title: 'EmbedPDF for ' + label,
+      summary: 'Native PDF SDK documentation for ' + label + '. ' + LINKS,
+      sections: [{ label: 'Documentation', pages }],
+    }),
+    {
+      headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+    },
+  );
 }

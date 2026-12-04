@@ -26,6 +26,10 @@ on:
       - 'platforms/android/**'
       - 'platforms/dotnet/**'
       - 'perf-compare/history/**'
+      - 'docs/content/native/**'
+      - 'docs/content/scripts/native-*.mjs'
+      - 'docs/kit/**'
+      - 'pnpm-lock.yaml'
   workflow_dispatch:
 
 permissions:
@@ -135,6 +139,24 @@ jobs:
             platforms/android/docs platforms/android/embedpdf/build/dokka/html/guides
           DOCS
 
+      - name: Export and verify the universal documentation
+        run: |
+          docker run --rm -i -u node -w /workspaces/repo \
+            -e NPM_TOKEN="" -e NODE_OPTIONS=--max-old-space-size=6144 \
+            -v "$GITHUB_WORKSPACE:/workspaces/repo" "$IMAGE" bash -seuo pipefail <<'DOCS'
+          pnpm install --frozen-lockfile --ignore-scripts \
+            --filter @embedpdf/docs-kit --filter @embedpdf/docs-content
+          source_ref="$(node --input-type=module -e \
+            'import { SOURCE_REF } from "./docs/content/scripts/native-import.mjs"; console.log(SOURCE_REF)')"
+          git cat-file -e "$source_ref^{commit}" || git fetch --no-tags --depth=1 origin "$source_ref"
+          node docs/content/scripts/native-rebuild.mjs --check
+          NATIVE_DOCS_REFERENCE_INDEX="$PWD/docs/content/native/migration-links.json" \
+            pnpm --filter @embedpdf/docs-kit exec vitest run test/native-docs.test.ts
+          pnpm --filter @embedpdf/docs-content exec tsx ../kit/scripts/export-native-pages.ts \
+            --content . --out ../../.pages-universal \
+            --url "https://mfb-technologies-inc.github.io/embed-pdf-viewer/universal"
+          DOCS
+
       - name: Restore checkout ownership
         if: always()
         run: sudo chown -R "$(id -u):$(id -g)" "$GITHUB_WORKSPACE"
@@ -153,17 +175,20 @@ jobs:
           if-no-files-found: error
           overwrite: true
 
-  deploy:
+      - uses: actions/upload-artifact@v7
+        with:
+          name: pages-universal
+          path: .pages-universal
+          include-hidden-files: true
+          if-no-files-found: error
+          overwrite: true
+
+  assemble:
     needs: [swift, linux]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    permissions:
-      contents: read
-      pages: write
-      id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+    outputs:
+      artifact-name: ${{ steps.artifact.outputs.name }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -193,12 +218,22 @@ jobs:
           name: pages-dotnet
           path: ${{ runner.temp }}/pages/dotnet
 
+      - uses: actions/download-artifact@v8
+        with:
+          name: pages-universal
+          path: ${{ runner.temp }}/pages/universal
+
       - name: Verify the site entry points
         run: |
           cd "$RUNNER_TEMP/pages"
           for page in index.html swift/index.html swift/documentation/index.html \
             swift/documentation/{embedpdf,embedpdfmodels,embedpdfui}/index.html \
-            android/index.html android/guides/index.html dotnet/index.html; do
+            android/index.html android/guides/index.html dotnet/index.html \
+            universal/docs/native/index.html universal/docs/native/{apple,android,dotnet}/index.html \
+            universal/docs/native/{apple,android}/getting-started{.md,/index.html} \
+            universal/docs/native/dotnet/articles/getting-started{.md,/index.html} \
+            universal/sitemap.xml universal/llms.txt universal/llms/{apple,android,dotnet}.txt \
+            universal/search.json; do
             if [[ ! -s "$page" ]]; then
               echo "::error::The Pages artifact is missing $page"
               exit 1
@@ -207,15 +242,38 @@ jobs:
           grep -Fq 'href="documentation/"' swift/index.html
           grep -Fq 'baseUrl = "/embed-pdf-viewer/swift/"' swift/documentation/index.html
 
-      - uses: actions/configure-pages@v6
+          for platform in apple android dotnet; do
+            grep -rlE 'id="api-[a-f0-9]{24}"' "universal/docs/native/$platform/reference" \
+              --include=index.html | sed -n '1p' | grep -q .
+          done
+          grep -Fq '/embed-pdf-viewer/universal/docs/native/' universal/sitemap.xml
+          grep -Fq '/embed-pdf-viewer/universal/llms/apple.txt' universal/llms.txt
+
+      - name: Name the Pages artifact
+        id: artifact
+        run: echo "name=github-pages-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
 
       - uses: actions/upload-pages-artifact@v5
         with:
-          name: github-pages-${{ github.run_attempt }}
+          name: ${{ steps.artifact.outputs.name }}
           path: ${{ runner.temp }}/pages
+
+  deploy:
+    needs: [assemble]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/configure-pages@v6
 
       - name: Deploy
         id: deployment
         uses: actions/deploy-pages@v5
         with:
-          artifact_name: github-pages-${{ github.run_attempt }}
+          artifact_name: ${{ needs.assemble.outputs.artifact-name }}

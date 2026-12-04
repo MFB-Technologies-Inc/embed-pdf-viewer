@@ -328,6 +328,39 @@ to a line.
 integration, and fails on a link that isn't a full URL or a docs link that names
 no page.
 
+## Native SDK guides
+
+The native guides live in `docs/content/native/<platform>/` and sync to
+`/docs/native/<platform>/` on embedpdf.com. Each guide has the same HTML and
+Markdown outputs as the web docs. The main `/llms.txt` links to the Apple, Android,
+and .NET indexes. Native guide and sample content bypasses the web engine substitutions.
+
+The migration inventory records each original file and Git blob. The importer
+reads that pinned checkout, resolves the original snippet selectors, and moves one
+source page to one MDX page. It verifies the source and destination content before
+writing the output. The Markdown fidelity test also checks what the site's
+existing Markdown renderer exports. The three platform READMEs are generated
+from their original install and quick-start sections under `docs/content/native/`.
+
+### GitHub Pages
+
+The Pages workflow publishes both versions using distinct paths under the
+repository base path, `/embed-pdf-viewer/`. The performance history uses that
+base path. DocC is at `swift/`, Dokka at `android/`, and DocFX at `dotnet/`.
+The shared native docs start at `universal/docs/native/` and have platform
+routes for `apple/`, `android/`, and `dotnet/`.
+
+From the devcontainer, run `node docs/content/scripts/native-rebuild.mjs --check`
+to replay the migration and compare the generated files byte for byte. To
+regenerate the snapshots and MDX, pass `--docc` with the iOS and macOS archive
+directory, `--dokka` with the Dokka publication directory built with
+`-Pembedpdf.exportDocsModel=true`, and `--docfx` with the directory containing
+DocFX's `api/` and `_site/` output.
+
+The static build reads the shared MDX, uses the docs-kit Markdown projection
+and lexical search, and writes HTML, Markdown downloads, a sitemap, and LLM
+indexes under `universal/`. The GitHub Pages export uses explicit `.md` URLs.
+
 ## Package READMEs
 
 A package's `README.md` is the page npm shows for it. It is written from the

@@ -1,0 +1,162 @@
+---
+title: "Plugins"
+---
+
+{/* Generated from docs/content — edit there, then `pnpm docs:sync`. */}
+
+# Plugins
+
+Choose the plugins a viewer installs, reach each one through its capability, and know what each
+needs beside it.
+
+Here `data` holds the bytes of a PDF you've read, from a file or the network:
+
+```swift
+// Each method turns one plugin on. A plugin you leave out throws unsupported at its accessor.
+let config = ViewerConfigBuilder()
+  .stage(StageConfig())
+  .render(RenderConfig())
+  .interaction()
+  .metadata()
+
+let viewer = try PDFViewer(config)
+try await viewer.start()
+let document = try await viewer.open(data)
+
+let navigator = try await viewer.pageNavigator(for: document)
+if try await navigator.canGoNext() {
+  try await navigator.nextPage()
+}
+
+let zoom = try await viewer.pageZoom(for: document)
+try await zoom.fitWidth()
+
+do {
+  _ = try await viewer.search(for: document)
+} catch PDFError.Code.unsupported {
+  print("search is not in this viewer's config")
+}
+
+try await viewer.destroy()
+```
+
+## Choose the plugins
+
+Everything past opening and saving is a plugin, and none is installed until you ask for it. The
+viewer reads its [`ViewerConfig`](/docs/native/apple/reference/embedpdf#api-9528366bdd5d51f6682f8bd2) once, when you create it.
+
+[`ViewerConfigBuilder`](/docs/native/apple/reference/embedpdf#api-3a928f9ec7e7da224d005e53) has one method per plugin, and each returns a changed copy, so a builder
+is a plain value you can keep and extend. A field you don't set is the engine's default: the
+plugin is left out, and the scope is `nil`, which grants everything. So
+`ViewerConfigBuilder().build()` equals `ViewerConfig()`, and [`PDFViewer`](/docs/native/apple/reference/embedpdf#api-a6d100c0e726ade4e1a484ca) takes either.
+
+`ViewerConfig`'s memberwise initializer works too, as `ViewerConfig(search: SearchConfig())`.
+Its parameter list grows with every plugin we add, which is why the builder exists. The cost is
+a second spelling we keep in step; a test fails when `ViewerConfig` gains a field the builder
+lacks.
+
+## Reach a plugin
+
+Each plugin has an accessor on [`PDFViewer`](/docs/native/apple/reference/embedpdf#api-a6d100c0e726ade4e1a484ca). A per-document plugin takes the document, as
+[`PDFViewer/search(for:)`](/docs/native/apple/reference/embedpdf#api-cd0cfb9f93e443ac51580d10) does; a workspace plugin takes nothing, as [`PDFViewer/stamps()`](/docs/native/apple/reference/embedpdf#api-f101289d2cea9a9987c79691)
+does. The capability it returns keeps the viewer alive, and after its document closes every
+call throws [`PDFError/Code/instanceClosed`](/docs/native/apple/reference/embedpdf#api-636a2d5165097aeac0a80bf3).
+
+A plugin you left out is refused at its accessor with [`PDFError/Code/unsupported`](/docs/native/apple/reference/embedpdf#api-1f3c7ad90d41cd0d8f78caed), even for a
+document that's closed or still loading. So a capability you hold always has its plugin.
+
+## What each plugin needs
+
+Some plugins need another beside them;
+[`PDFViewer/init(_:documentFetcher:)-(ViewerConfig,_)`](/docs/native/apple/reference/embedpdf#api-9e47c83469694f5a721136b4) throws when one is
+missing. Some call back into your app through a protocol you implement or one the package ships.
+
+| Plugin       | Builder                     | Accessor                                                                                            | Needs                        | Your app provides                                                                                                                                                                                                                                                                                   |
+| ------------ | --------------------------- | --------------------------------------------------------------------------------------------------- | ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| metadata     | `metadata()`                | [`PDFViewer/metadata(for:)`](/docs/native/apple/reference/embedpdf#api-4056dbf6e5582a2edd331338)    |                              |                                                                                                                                                                                                                                                                                                     |
+| search       | `search(_:)`                | [`PDFViewer/search(for:)`](/docs/native/apple/reference/embedpdf#api-cd0cfb9f93e443ac51580d10)      |                              |                                                                                                                                                                                                                                                                                                     |
+| render       | `render(_:)`                | [`PDFViewer/render(for:)`](/docs/native/apple/reference/embedpdf#api-ef9a6b83b6dd51d66bde6a1d)      |                              |                                                                                                                                                                                                                                                                                                     |
+| interaction  | `interaction()`             | [`PDFViewer/interaction(for:)`](/docs/native/apple/reference/embedpdf#api-7dde8d5c4f3b3d991962583d) |                              | [`InteractionHandler`](/docs/native/apple/reference/embedpdf#api-bbedb8e51742514d32dc3bdb)                                                                                                                                                                                                          |
+| feedback     | `feedback(_:)`              | [`PDFViewer/feedback()`](/docs/native/apple/reference/embedpdf#api-377286bc11b2363a6133939e)        |                              | [`PlatformFeedback`](/docs/native/apple/reference/embedpdf#api-7102c89155f7e9b03882b66a), or `EmbedPDFUI`'s `HapticFeedback`                                                                                                                                                                        |
+| stage        | `stage(_:)`                 | [`PDFViewer/stage(for:)`](/docs/native/apple/reference/embedpdf#api-f597ebf1057a47ee56785dba)       |                              | [`StageInitialViewProvider`](/docs/native/apple/reference/embedpdf#api-e4eaa3cc195bec65bad1c0ff)                                                                                                                                                                                                    |
+| selection    | `selection()`               | [`PDFViewer/selection(for:)`](/docs/native/apple/reference/embedpdf#api-758ae4d55a91ed8a958950b3)   | interaction                  |                                                                                                                                                                                                                                                                                                     |
+| link         | `link()`                    | [`PDFViewer/link(for:)`](/docs/native/apple/reference/embedpdf#api-6aaa556516ff44c229527e84)        | interaction                  |                                                                                                                                                                                                                                                                                                     |
+| annotation   | `annotation(settingsJSON:)` | [`PDFViewer/annotations(for:)`](/docs/native/apple/reference/embedpdf#api-41136b5a53b9a039de0c6d80) | interaction                  | [`AnnotationFilePicker`](/docs/native/apple/reference/embedpdf#api-e0d700f0af0417cb08a4c5e8)                                                                                                                                                                                                        |
+| history      | `history()`                 | [`PDFViewer/history(for:)`](/docs/native/apple/reference/embedpdf#api-5d659b0e601e14d301a69768)     |                              |                                                                                                                                                                                                                                                                                                     |
+| outline      | `outline()`                 | [`PDFViewer/outline(for:)`](/docs/native/apple/reference/embedpdf#api-cd346afd420f33cb2f5672d1)     |                              |                                                                                                                                                                                                                                                                                                     |
+| attachment   | `attachment()`              | [`PDFViewer/attachments(for:)`](/docs/native/apple/reference/embedpdf#api-62fc209a68f93964616e78c1) |                              |                                                                                                                                                                                                                                                                                                     |
+| form         | `form(_:)`                  | [`PDFViewer/form(for:)`](/docs/native/apple/reference/embedpdf#api-c5b8c3f39f88290619bf1f83)        | interaction                  | [`FormFocusTarget`](/docs/native/apple/reference/embedpdf#api-447fc67fabb597d97cb4c27a)                                                                                                                                                                                                             |
+| redaction    | `redaction(_:)`             | [`PDFViewer/redaction(for:)`](/docs/native/apple/reference/embedpdf#api-7f41a1cbdff4d89e8e452301)   | annotation                   |                                                                                                                                                                                                                                                                                                     |
+| measurement  | `measurement(_:)`           | [`PDFViewer/measurement(for:)`](/docs/native/apple/reference/embedpdf#api-42e5171898d43d0c5bfa9828) | interaction, annotation      |                                                                                                                                                                                                                                                                                                     |
+| stamp        | `stamp(_:)`                 | [`PDFViewer/stamps()`](/docs/native/apple/reference/embedpdf#api-f101289d2cea9a9987c79691)          | annotation, to place a stamp | [`StampLibraryStore`](/docs/native/apple/reference/embedpdf#api-38c55a9fe008bf4fcb898a76), or [`FileStampLibraryStore`](/docs/native/apple/reference/embedpdf#api-e1aa9e3349b1f5fdcb5b8a3d)                                                                                                         |
+| page-edit    | `pageEdit()`                | [`PDFViewer/pageEdit(for:)`](/docs/native/apple/reference/embedpdf#api-0086fd62180eb15853bdb0fe)    |                              |                                                                                                                                                                                                                                                                                                     |
+| view-manager | `viewManager()`             | [`PDFViewer/viewManager()`](/docs/native/apple/reference/embedpdf#api-11b1a59d7e274276ffa73a19)     |                              |                                                                                                                                                                                                                                                                                                     |
+| shell        | `shell()`                   | [`PDFViewer/shell(for:)`](/docs/native/apple/reference/embedpdf#api-35439682c2558fa3cb1be4a4)       |                              |                                                                                                                                                                                                                                                                                                     |
+| i18n         | `i18n(_:)`                  | [`PDFViewer/i18n()`](/docs/native/apple/reference/embedpdf#api-dceeef2b3e5e8c2e681b48a8)            |                              | [`LocaleLoader`](/docs/native/apple/reference/embedpdf#api-61ae8ee4fdd9e09f8de1e8e8), or [`BundleLocaleLoader`](/docs/native/apple/reference/embedpdf#api-efefd606b330923fbd3ef4d0)                                                                                                                 |
+| commands     | `commands()`                | [`PDFViewer/commands()`](/docs/native/apple/reference/embedpdf#api-c06ef78973084945f4c81e63)        |                              | [`CommandHandler`](/docs/native/apple/reference/embedpdf#api-26988ae9967ce07f80afceca), [`StandardCommandsPlatform`](/docs/native/apple/reference/embedpdf#api-5cc745cedd18296633c59867)                                                                                                            |
+| actions      | `actions(_:)`               | [`PDFViewer/actions(for:)`](/docs/native/apple/reference/embedpdf#api-ffd73134b458f835289bf6cd)     |                              | [`ActionExecutor`](/docs/native/apple/reference/embedpdf#api-1ae5aff877e033cdfa1a46cb), and a script engine such as [`JavaScriptCoreEngineFactory`](/docs/native/apple/reference/embedpdf#api-45280e942ac6c75b9bc2fffb)                                                                             |
+| signature    | `signature(_:)`             | [`PDFViewer/signatures(for:)`](/docs/native/apple/reference/embedpdf#api-5d36f133a1d5ac43e5be4fa6)  | form                         | a signer such as [`KeychainSigner`](/docs/native/apple/reference/embedpdf#api-1c3dd0ea0e79be0abafbfe1e), [`TrustAnchors`](/docs/native/apple/reference/embedpdf#api-a32e3e4c428cb2c47b8da5cb), [`URLSessionSignatureTransport`](/docs/native/apple/reference/embedpdf#api-7689beeeb0025bb582d226b7) |
+
+Redaction needs annotation, and signature needs form, and each of those needs interaction in
+turn. Installed alongside, some plugins use each other without needing to: annotation uses
+selection for markup from selected text and history for undo; outline uses stage, actions, link,
+selection and i18n; attachment uses annotation and stage.
+
+> Note: A few calls need a companion plugin and refuse on the call, with
+> [`PDFError/Code/unsupported`](/docs/native/apple/reference/embedpdf#api-1f3c7ad90d41cd0d8f78caed), when it's left out.
+> [`RedactionCapability/markSelection()`](/docs/native/apple/reference/embedpdf#api-d1fa7c64989209f1a94fc528) needs selection, and
+> [`RedactionCapability/markMatches(_:on:)`](/docs/native/apple/reference/embedpdf#api-7d8f1cf927784e87889a473e) needs search.
+> [`StageCapability/registerScrollHandler(panFallback:)-(Bool)`](/docs/native/apple/reference/embedpdf#api-3ee165dc7c14ad555ab0eac7) needs interaction.
+> [`SignatureCapability/place(_:at:)`](/docs/native/apple/reference/embedpdf#api-a6e7613081bfc7f1eacbb801) with a `.free` target needs stamp for an `.asset` mark and
+> annotation for a `.source` mark. Placing a stamp without annotation throws
+> [`PDFError/Code/permissionDenied`](/docs/native/apple/reference/embedpdf#api-a5df2646f917e64f6d8d0991) instead, and [`StampCapability/canPlace(in:)`](/docs/native/apple/reference/embedpdf#api-85b5dc1a0ac9141523a27f46) reads `false`.
+> Every other optional companion is skipped without an error.
+
+> Note: Printing isn't implemented. It needs a native `HostPrinter`, with prepared PDF or picture
+> representations and their disposal, which the package doesn't have yet.
+
+## Task-named entry points
+
+[`StageCapability`](/docs/native/apple/reference/embedpdf#api-941e511f10e24b4cea3a2a0d) and [`InteractionCapability`](/docs/native/apple/reference/embedpdf#api-09144a896c7140fa50a9c011) are named after the engine part that does the
+work, and each has dozens of members. Three small entry points are named after what you want to
+do instead. Each forwards to its capability, and every member has the capability member's name,
+signature and errors:
+
+| To                   | Get                                                                                                   | It forwards to                                                                                | For everything else                                                                              |
+| -------------------- | ----------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| move between pages   | [`PDFViewer/pageNavigator(for:)`](/docs/native/apple/reference/embedpdf#api-3c7beb6260a3a33906273218) | [`StageCapability`](/docs/native/apple/reference/embedpdf#api-941e511f10e24b4cea3a2a0d)       | [`PageNavigator/stage`](/docs/native/apple/reference/embedpdf#api-2ad651301f3ec14e53a22e7d)      |
+| zoom and fit pages   | [`PDFViewer/pageZoom(for:)`](/docs/native/apple/reference/embedpdf#api-12e3d2aa1aa730e92b195d10)      | [`StageCapability`](/docs/native/apple/reference/embedpdf#api-941e511f10e24b4cea3a2a0d)       | [`PageZoom/stage`](/docs/native/apple/reference/embedpdf#api-87336338c7b052ea565d8b4f)           |
+| pick the active tool | [`PDFViewer/toolSwitcher(for:)`](/docs/native/apple/reference/embedpdf#api-75f7954f3dc589bcd0c60453)  | [`InteractionCapability`](/docs/native/apple/reference/embedpdf#api-09144a896c7140fa50a9c011) | [`ToolSwitcher/interaction`](/docs/native/apple/reference/embedpdf#api-6efa6e2269653514330755af) |
+
+They're additive. An entry point needs the same plugin and throws the same [`PDFError`](/docs/native/apple/reference/embedpdf#api-566cd64b967966a468a8a4b5) as its
+capability. [`ShellCapability`](/docs/native/apple/reference/embedpdf#api-7203a8fe2ffa30e80a02977a) (which panels, sheets and menus are open) and
+[`ViewManagerCapability`](/docs/native/apple/reference/embedpdf#api-dc78743f407bebd2281b04f4) (documents as tabs in panes) don't get one: they're small, and their
+members already say the task.
+
+## When the typed API doesn't cover a field
+
+A few calls take the engine's own JSON payload, for a field the typed layer doesn't cover yet:
+[`ViewerConfigBuilder/annotation(settingsJSON:)`](/docs/native/apple/reference/embedpdf#api-e6da61329fdfd6abdebc6ad4), the annotation field bag
+[`AnnotationCapability/update(_:_:)-(AnnotationRef,String)`](/docs/native/apple/reference/embedpdf#api-8be9bfcb701f9bff975c594c), and the form overloads
+[`FormCapability/create(draftJSON:)`](/docs/native/apple/reference/embedpdf#api-c8ad102d4658bcc071cf5984), [`FormCapability/update(_:patchJSON:)`](/docs/native/apple/reference/embedpdf#api-d90033a32cf92ec7fba9ecaa) and
+[`FormCapability/addWidget(to:placementJSON:)`](/docs/native/apple/reference/embedpdf#api-52b21cea790fe8c5a5948590).
+
+The generated layer under the package isn't a product, so you can't import it. If you need
+something only it has, ask us for a typed member.
+
+## Scripts
+
+The actions plugin runs a document's JavaScript through the script engine you give it, set on
+the [`ActionsConfig`](/docs/native/apple/reference/embedpdf#api-8b871964dc2e5d19c22825c9) that the actions plugin installs with. Build that config with
+[`EmbedPDFBindings/ActionsConfig/forCurrentTimeZone(policy:triggers:openSequence:javascript:)`](/docs/native/apple/reference/embedpdf#api-0d3145ac47b93254fb34417f)
+to capture the device's current UTC offset for script dates. You can pass `policy`, `triggers`,
+`openSequence` and `javascript` as needed. The offset stays fixed for the viewer's lifetime.
+
+The package ships a script engine on JavaScriptCore. Pass
+`ActionsJavaScriptConfig(enabled: true, engine: JavaScriptCoreEngineFactory())` as `javascript`.
+
+> Important: JavaScriptCore has no public execution time limit, so
+> [`JavaScriptCoreEngineFactory`](/docs/native/apple/reference/embedpdf#api-45280e942ac6c75b9bc2fffb) enforces a script's time budget by abandoning its realm. A
+> runaway script keeps one thread busy until the app exits. Memory and stack budgets aren't
+> enforced. JavaScript on a real document also needs the form and annotation plugins, whose
+> engine paths the script world reads.

@@ -68,6 +68,7 @@ const MOUNTS = {
     { from: 'engine', to: 'src/content/docs/engine', swapsEngineImports: true },
     // Its code blocks name the local viewer; each flavor's copy names its own (`swapViewer`).
     { from: 'viewer', to: 'src/content/docs/viewer', swapsViewer: true },
+    { from: 'native', to: 'src/content/docs/native', engine: 'local', preservesContent: true },
   ],
   // Every folder of live examples (samples/<area>/), so a new area needs no entry here.
   samples: [
@@ -195,6 +196,7 @@ const pageEngines = (source) =>
  * `skipped` collects, per directory, the keys of the pages rung 4 left out.
  */
 function mountPages(mount, engine, skipped = new Map()) {
+  if (mount.engine && mount.engine !== engine) return [];
   const root = path.join(contentRoot, mount.from);
   const files = walk(root).map((file) => toPosix(path.relative(root, file)));
   const pages = [];
@@ -215,7 +217,7 @@ function mountPages(mount, engine, skipped = new Map()) {
     let mdx = source;
     if (mount.swapsEngineImports) mdx = swapEngineImports(mdx, engine);
     if (mount.swapsViewer) mdx = swapViewerCode(mdx, engine);
-    mdx = swapDocumentSite(mdx, engine);
+    if (!mount.preservesContent) mdx = swapDocumentSite(mdx, engine);
     pages.push({ source: `${mount.from}/${relative}`, emitAs, mdx });
   }
   return pages;
@@ -575,6 +577,7 @@ function buildExpected(engine, frameworks) {
   const expected = new Map();
 
   for (const mount of MOUNTS.mdx) {
+    if (mount.engine && mount.engine !== engine) continue;
     // Rung-4 pages skipped for this engine, per directory — their keys must
     // also leave the directory's _meta (Nextra fails on keys with no page).
     const skippedKeysByDir = new Map();
@@ -585,7 +588,11 @@ function buildExpected(engine, frameworks) {
 
     const root = path.join(contentRoot, mount.from);
     for (const relative of walk(root).map((file) => toPosix(path.relative(root, file)))) {
-      if (relative.endsWith('.mdx')) continue;
+      const migrationInput =
+        relative === 'migration.json' ||
+        relative === 'migration-links.json' ||
+        relative.startsWith('snapshots/');
+      if (relative.endsWith('.mdx') || (mount.preservesContent && migrationInput)) continue;
       const source = fs.readFileSync(path.join(root, relative), 'utf8');
       if (!relative.endsWith('_meta.ts')) {
         expected.set(path.join(mount.to, relative), source);

@@ -28,3 +28,5 @@ include(":models")
 include(":compose")
 include(":smoke")
 include(":samples")
+
+include(":docs-exporter")

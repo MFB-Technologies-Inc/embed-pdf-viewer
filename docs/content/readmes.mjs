@@ -108,3 +108,11 @@ export const READMES = {
   '@cloudpdf/contract': BY_HAND,
   '@cloudpdf/sdk': { by: 'api:sync' },
 };
+
+// The original platform README was imported as a guide. Reuse its existing
+// install and compiled quick-start sections, in their original order.
+export const NATIVE_READMES = {
+  apple: ['Install', 'Quick start'],
+  android: ['Install and show a PDF'],
+  dotnet: ['Install', 'Quick start'],
+};

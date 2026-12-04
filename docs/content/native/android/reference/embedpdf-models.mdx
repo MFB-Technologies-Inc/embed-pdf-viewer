@@ -1,0 +1,4124 @@
+---
+title: "embedpdf-models"
+---
+
+# embedpdf-models
+
+<a id="api-e0c9388d379bc880a85c8f1b" />
+
+## embedpdf-models
+
+Observable models over a `PdfViewer`, one per feature: the reader, the stage, search, text selection, thumbnails, the outline, attachments, forms, tools and history. Each one exposes its state as `StateFlow`s, so you can drive a View-based screen or a Compose one from the same model. The module takes no Compose dependency. `PdfViewerViewModel` keeps one viewer alive across configuration changes.
+
+See the [Android guides](https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/guides/) for installation and examples.
+
+<a id="api-7f8157d7559263b1ea29eca9" />
+
+## getApplication
+
+```kotlin
+open fun <T : Application> getApplication(): T
+```
+
+<a id="api-72e02e498694152c14513b1f" />
+
+## closeable
+
+<a id="api-103463e9274ae7356b30f69c" />
+
+## addCloseable
+
+```kotlin
+open fun addCloseable(closeable: AutoCloseable)
+```
+
+<a id="api-f1a5fe5974918572978f156f" />
+
+## key
+
+<a id="api-32c47b52dad12a7d7e3aa533" />
+
+## closeable
+
+<a id="api-806db7b50b20fb792600806e" />
+
+## addCloseable
+
+```kotlin
+fun addCloseable(key: String, closeable: AutoCloseable)
+```
+
+<a id="api-946aa9ac7b3a223d61bfa2f5" />
+
+## key
+
+<a id="api-0c04dedc1aafb383bac67f58" />
+
+## getCloseable
+
+```kotlin
+fun <T : AutoCloseable> getCloseable(key: String): T?
+```
+
+<a id="api-5cf94eae533f44b811fcb34b" />
+
+## com.embedpdf.models
+
+<a id="api-fb8e28f35a6219f9a5da11e4" />
+
+## info
+
+### Param info
+
+this page's [PageInfo](/docs/native/android/reference/embedpdf#api-d395df6d1008b22de4f92f26), for its unrotated size.
+
+<a id="api-f3e6175d38bb0d8415ab174f" />
+
+## geometry
+
+```kotlin
+fun StageVisiblePage.geometry(info: PageInfo): PageGeometry
+```
+
+The geometry of the page as the stage shows it. Its turn comes from `transform.rotation`, which includes the stage's view rotation; `PageInfo.geometry` has only the page's own rotation.
+
+### Param info
+
+this page's [PageInfo](/docs/native/android/reference/embedpdf#api-d395df6d1008b22de4f92f26), for its unrotated size.
+
+<a id="api-d4677ac64fb0cb5d035b1c70" />
+
+## pageRect
+
+<a id="api-540c2bb9d3b91de4a40b7e99" />
+
+## info
+
+<a id="api-31ec537fab4fabd911ea9f26" />
+
+## localRect
+
+```kotlin
+fun StageVisiblePage.localRect(pageRect: Rect, info: PageInfo): RectF
+```
+
+Where [pageRect](/docs/native/android/reference/embedpdf-models#api-d4677ac64fb0cb5d035b1c70), a rect in unrotated page space, sits in this page's overlay, with the origin at the page's top left. The inverse of [pagePoint](/docs/native/android/reference/embedpdf-models#api-f8be6855dc917a06499075bc).
+
+When the page's width as shown is not greater than zero, the result is an empty rect at the origin, and it is too when `transform.viewWidth` is zero.
+
+<a id="api-46da1845ef7b630d66364e53" />
+
+## local
+
+<a id="api-3fe9582af20fd2f365c0107f" />
+
+## info
+
+<a id="api-f8be6855dc917a06499075bc" />
+
+## pagePoint
+
+```kotlin
+fun StageVisiblePage.pagePoint(local: PointF, info: PageInfo): Point
+```
+
+The point in unrotated page space at [local](/docs/native/android/reference/embedpdf-models#api-46da1845ef7b630d66364e53), a point in this page's overlay with its origin at the page's top left. Both axes scale by the page's width as shown over `transform.viewWidth`.
+
+When `transform.viewWidth` is not greater than zero, every [local](/docs/native/android/reference/embedpdf-models#api-46da1845ef7b630d66364e53) maps to the page point at the top left of the page as shown, so the result is finite for a page the stage has not sized.
+
+<a id="api-e5d175a3963ac62e358f656d" />
+
+## pool
+
+<a id="api-8c7ee031c0a48ed2a58910c6" />
+
+## toBitmap
+
+```kotlin
+fun PageImage.toBitmap(pool: BitmapPool): Bitmap
+```
+
+These pixels in a bitmap from [pool](/docs/native/android/reference/embedpdf-models#api-e5d175a3963ac62e358f656d), premultiplied as `Bitmap.setPixels` premultiplies them, so a translucent pixel keeps its color as [PageImage.toBitmap](/docs/native/android/reference/embedpdf#api-52f5d5f6c41900730ce6f1ff) keeps it. An empty raster throws `invalid-input`.
+
+<a id="api-c92295ca740966493da6a3b7" />
+
+## local
+
+<a id="api-855a885e8d8138cb021ce39a" />
+
+## viewportPoint
+
+```kotlin
+fun StageVisiblePage.viewportPoint(local: PointF): Point
+```
+
+The viewport point at [local](/docs/native/android/reference/embedpdf-models#api-c92295ca740966493da6a3b7), a point in this page's overlay with its origin at the page's top left. Pass it to `StageCapability.viewportToPage` for the page point.
+
+<a id="api-368b6e90a1d3832091d55198" />
+
+## AnnotationModel
+
+```kotlin
+class AnnotationModel(annotations: AnnotationCapability)
+```
+
+An observable model of what the session may do with a document's annotations, which a view reads.
+
+[canRead](/docs/native/android/reference/embedpdf-models#api-a20d51016525cfeb7a3e2fa4) and [canCreate](/docs/native/android/reference/embedpdf-models#api-06d966f3e956e3618c9f51cd) are snapshots of the kernel, read again after each state revision and annotation event while [run](/docs/native/android/reference/embedpdf-models#api-307309df5b6bc479eb1b881f) runs. A snapshot is one revision behind the kernel until its refresh lands: read right after a change, it still holds the value from before. The [AnnotationCapability](/docs/native/android/reference/embedpdf#api-63dfbcef6c72af381748b704) reads answer with the kernel's current value. A refresh that started earlier never overwrites one that started later. Both are `false` until the first refresh lands and after a read fails, as when the document closes.
+
+The state lives on the main thread: every call switches to `Dispatchers.Main.immediate` itself.
+
+<a id="api-9ad3045c32c0994b54bbf836" />
+
+## annotations
+
+<a id="api-3ebf28da336f046f67734fc3" />
+
+## AnnotationModel
+
+```kotlin
+constructor(annotations: AnnotationCapability)
+```
+
+<a id="api-06d966f3e956e3618c9f51cd" />
+
+## canCreate
+
+```kotlin
+val canCreate: StateFlow<Boolean>
+```
+
+Whether the session can create annotations. Starts at `false`.
+
+<a id="api-a20d51016525cfeb7a3e2fa4" />
+
+## canRead
+
+```kotlin
+val canRead: StateFlow<Boolean>
+```
+
+Whether the session can read annotations. Starts at `false`.
+
+<a id="api-3d753b3ac19d9600448534b3" />
+
+## error
+
+```kotlin
+val error: StateFlow<PdfException?>
+```
+
+The latest permission-read failure. A successful refresh clears it.
+
+<a id="api-f4848ddc45e4a121dc8f611d" />
+
+## refresh
+
+```kotlin
+suspend fun refresh()
+```
+
+Reads both annotation permissions again. A failed read clears both flags and sets [error](/docs/native/android/reference/embedpdf-models#api-3d753b3ac19d9600448534b3).
+
+<a id="api-307309df5b6bc479eb1b881f" />
+
+## run
+
+```kotlin
+suspend fun run()
+```
+
+Observes until the document closes or the calling coroutine is cancelled.
+
+<a id="api-456b18f5d09640484ba5e5bd" />
+
+## AttachmentModel
+
+```kotlin
+class AttachmentModel(viewer: PdfViewer, attachments: AttachmentCapability)
+```
+
+An observable model of a document's attached files, which an attachment panel reads.
+
+Every state is a snapshot of the kernel, read again after each state revision and attachment event while [run](/docs/native/android/reference/embedpdf-models#api-0ca19ac8c505e7a7526460e4) runs, and after each action. A refresh that started earlier never overwrites one that started later, and a revision that leaves the files as they were notifies no one. [run](/docs/native/android/reference/embedpdf-models#api-0ca19ac8c505e7a7526460e4) loads the attachments first. A failed read, as when the document closes, empties the model and sets [error](/docs/native/android/reference/embedpdf-models#api-29eb6fad3e85eb69f269225a); [run](/docs/native/android/reference/embedpdf-models#api-0ca19ac8c505e7a7526460e4) ends with one more refresh, so a closed document leaves it empty.
+
+[error](/docs/native/android/reference/embedpdf-models#api-29eb6fad3e85eb69f269225a) is the latest failure of an action, a file operation or a read. A successful load clears a read's failure and keeps the others. An action asked for while another is [performing](/docs/native/android/reference/embedpdf-models#api-46c4b89f563211044f19c453) is ignored.
+
+The state lives on the main thread: every call switches to `Dispatchers.Main.immediate` itself, and files are read on `Dispatchers.IO`. An action whose caller is cancelled records `operation-cancelled` in [error](/docs/native/android/reference/embedpdf-models#api-29eb6fad3e85eb69f269225a) and rethrows the cancellation; an add the kernel had already started may still land, so read the state again after one.
+
+<a id="api-cdebbdc14865ad2d68dbbc0d" />
+
+## viewer
+
+<a id="api-a6154f3d4ab047eee74896fa" />
+
+## attachments
+
+<a id="api-46ff8ceb2d119911d623a2f5" />
+
+## AttachmentModel
+
+```kotlin
+constructor(viewer: PdfViewer, attachments: AttachmentCapability)
+```
+
+<a id="api-f1890714f5a8480834c612b9" />
+
+## sources
+
+<a id="api-c727eeb7849109f0093ab8a4" />
+
+## add
+
+```kotlin
+suspend fun add(sources: List<AttachmentFileSource>)
+```
+
+Attaches the bytes and names supplied in [sources](/docs/native/android/reference/embedpdf-models#api-f1890714f5a8480834c612b9) to the document.
+
+<a id="api-58ff3b8c19be3cff8cc7a15f" />
+
+## canAdd
+
+```kotlin
+val canAdd: StateFlow<Boolean>
+```
+
+Whether the session can add document attachments.
+
+<a id="api-23b2305bbaf9558d45e9faec" />
+
+## canDownload
+
+```kotlin
+val canDownload: StateFlow<Boolean>
+```
+
+Whether the session can download attached files.
+
+<a id="api-f7762068848de51b8af17c52" />
+
+## canRemoveSelection
+
+```kotlin
+val canRemoveSelection: StateFlow<Boolean>
+```
+
+Whether something is selected and every selected file may be removed.
+
+<a id="api-4bd2609c4fc5cf09434a1a95" />
+
+## file
+
+<a id="api-1aa8fe2263ce6a93471b3a88" />
+
+## download
+
+```kotlin
+suspend fun download(file: AttachedFile): AttachmentContent?
+```
+
+The file's bytes, or `null` when the download failed (see [error](/docs/native/android/reference/embedpdf-models#api-29eb6fad3e85eb69f269225a)) or was ignored.
+
+<a id="api-29eb6fad3e85eb69f269225a" />
+
+## error
+
+```kotlin
+val error: StateFlow<PdfException?>
+```
+
+The latest attachment read, action, or file-operation failure, if any.
+
+<a id="api-e09076347ee1ee3b75c26183" />
+
+## failure
+
+<a id="api-36e177861069339538952505" />
+
+## fileOperationFailed
+
+```kotlin
+fun fileOperationFailed(failure: Throwable)
+```
+
+Shows the failure of a file operation the app ran itself, such as writing a download out, on the main thread. A cancellation is not a failure and is ignored.
+
+<a id="api-c031e28325ef7f4729a63336" />
+
+## files
+
+```kotlin
+val files: StateFlow<List<AttachedFile>>
+```
+
+The document's attached files, including file annotations. Empty before the first read.
+
+<a id="api-f67f1df70f67108bf62a18bd" />
+
+## uris
+
+<a id="api-d90a9f1ea50c56642bb35841" />
+
+## resolver
+
+<a id="api-2314ffc1b1734d9a2cb65de6" />
+
+## importFiles
+
+```kotlin
+suspend fun importFiles(uris: List<Uri>, resolver: ContentResolver)
+```
+
+Attaches each document [resolver](/docs/native/android/reference/embedpdf-models#api-d90a9f1ea50c56642bb35841) opens, as a document picker returns them, named by its display name, with the type the resolver reports. One that can't be read sets [error](/docs/native/android/reference/embedpdf-models#api-29eb6fad3e85eb69f269225a) and attaches none of them.
+
+<a id="api-440fd890fea57750592478ab" />
+
+## files
+
+<a id="api-a3988bf81058c9b031b1c0fe" />
+
+## importFiles
+
+```kotlin
+suspend fun importFiles(files: List<File>)
+```
+
+Attaches each file, named by its file name, with the MIME type its extension suggests. A file that can't be read sets [error](/docs/native/android/reference/embedpdf-models#api-29eb6fad3e85eb69f269225a) and attaches none of them.
+
+<a id="api-158ec864ba8f9717e4c96fa7" />
+
+## pendingIds
+
+```kotlin
+val pendingIds: StateFlow<Set<String>>
+```
+
+The ids of the files whose bytes are still loading.
+
+<a id="api-46c4b89f563211044f19c453" />
+
+## performing
+
+```kotlin
+val performing: StateFlow<Boolean>
+```
+
+Whether an attachment action or file operation is in progress.
+
+<a id="api-6268b8ce5c051eed1b6f09f2" />
+
+## refresh
+
+```kotlin
+suspend fun refresh()
+```
+
+Reads the current attachment list, selection, status, and permissions from the plugin.
+
+<a id="api-2a7d06cbdec6a356d87ca003" />
+
+## reload
+
+```kotlin
+suspend fun reload()
+```
+
+Reads the attachment index from the document again. A failure lands in [error](/docs/native/android/reference/embedpdf-models#api-29eb6fad3e85eb69f269225a).
+
+<a id="api-19f20cea57c1e4bde922f5c7" />
+
+## file
+
+<a id="api-3aa820ca5c95a885075f165b" />
+
+## remove
+
+```kotlin
+suspend fun remove(file: AttachedFile)
+```
+
+Removes [file](/docs/native/android/reference/embedpdf-models#api-19f20cea57c1e4bde922f5c7) from the document. A failure lands in [error](/docs/native/android/reference/embedpdf-models#api-29eb6fad3e85eb69f269225a).
+
+<a id="api-cdf0c266e0dc8383c9a35178" />
+
+## file
+
+<a id="api-a72cf8d863711fbe50cf2bae" />
+
+## reveal
+
+```kotlin
+suspend fun reveal(file: AttachedFile)
+```
+
+Selects [file](/docs/native/android/reference/embedpdf-models#api-cdf0c266e0dc8383c9a35178)'s page annotation and brings it into view when the needed plugins are installed. A document-level attachment has no page to reveal.
+
+<a id="api-0ca19ac8c505e7a7526460e4" />
+
+## run
+
+```kotlin
+suspend fun run()
+```
+
+Loads the attachments and observes until the document closes or the calling coroutine is cancelled.
+
+<a id="api-f87f3353d8262fa5b62f0ffe" />
+
+## files
+
+<a id="api-5a9561b752e7e8f7845afb3a" />
+
+## select
+
+```kotlin
+suspend fun select(files: List<AttachedFile>)
+```
+
+Replaces the selection with [files](/docs/native/android/reference/embedpdf-models#api-f87f3353d8262fa5b62f0ffe). Pass an empty list to clear it.
+
+<a id="api-79079f7e54a48b2433b4914d" />
+
+## selectedFiles
+
+```kotlin
+val selectedFiles: StateFlow<List<AttachedFile>>
+```
+
+The current selection of attached files. An empty list means nothing is selected.
+
+<a id="api-88e45f15361ba25059fc721e" />
+
+## status
+
+```kotlin
+val status: StateFlow<ResourceStatus>
+```
+
+The attachment index's last read status, initially `IDLE`.
+
+<a id="api-c14cd79c664f0de7cc5aab24" />
+
+## BitmapPool
+
+```kotlin
+class BitmapPool(val maxBytes: Long)
+```
+
+Bitmaps kept for reuse, at most [maxBytes](/docs/native/android/reference/embedpdf-models#api-96951749190de757a8f79b78) of them, so a page's tiles, which come and go as the user scrolls and zooms, are drawn into bitmaps already allocated instead of new ones. Thread-safe.
+
+[acquire](/docs/native/android/reference/embedpdf-models#api-2179c4c7f140562f77fa405f) hands out a pooled `ARGB_8888` bitmap of the size asked for, or a new one. [release](/docs/native/android/reference/embedpdf-models#api-b633a03716704cf0dcdeeb49) takes one back when it fits in the budget, evicting the bitmaps released longest ago to make room; one that is larger than the whole budget, immutable or recycled is dropped for the garbage collector. The pool never recycles a bitmap itself.
+
+Release a bitmap only once nothing draws it any more: the pool hands it to the next [acquire](/docs/native/android/reference/embedpdf-models#api-2179c4c7f140562f77fa405f), which overwrites its pixels.
+
+### Property maxBytes
+
+the nonnegative limit on the bytes held by cached bitmaps.
+
+<a id="api-2f51e78bd27235cbc56d0c04" />
+
+## maxBytes
+
+### Property maxBytes
+
+the nonnegative limit on the bytes held by cached bitmaps.
+
+<a id="api-59348a537c4ea7b52286498b" />
+
+## BitmapPool
+
+```kotlin
+constructor(maxBytes: Long)
+```
+
+<a id="api-3aecc12170e1ca547e5aa4d0" />
+
+## width
+
+<a id="api-0cffa1864572c70a444103dc" />
+
+## height
+
+<a id="api-2179c4c7f140562f77fa405f" />
+
+## acquire
+
+```kotlin
+fun acquire(width: Int, height: Int): Bitmap
+```
+
+A mutable `ARGB_8888` bitmap of [width](/docs/native/android/reference/embedpdf-models#api-3aecc12170e1ca547e5aa4d0) by [height](/docs/native/android/reference/embedpdf-models#api-0cffa1864572c70a444103dc) pixels, from the pool when it holds one.
+
+<a id="api-da59e08f2510a24e209faac4" />
+
+## clear
+
+```kotlin
+fun clear()
+```
+
+Drops every pooled bitmap.
+
+<a id="api-96951749190de757a8f79b78" />
+
+## maxBytes
+
+```kotlin
+val maxBytes: Long
+```
+
+### Property maxBytes
+
+the nonnegative limit on the bytes held by cached bitmaps.
+
+<a id="api-0065dcfed05d8eafee915f08" />
+
+## pooledBytes
+
+```kotlin
+val pooledBytes: Long
+```
+
+The bytes of the bitmaps the pool holds now.
+
+<a id="api-b90c6df5a95f960c9f19303e" />
+
+## bitmap
+
+<a id="api-b633a03716704cf0dcdeeb49" />
+
+## release
+
+```kotlin
+fun release(bitmap: Bitmap)
+```
+
+Takes [bitmap](/docs/native/android/reference/embedpdf-models#api-b90c6df5a95f960c9f19303e) back for a later [acquire](/docs/native/android/reference/embedpdf-models#api-2179c4c7f140562f77fa405f) when it fits the budget.
+
+<a id="api-ee77d81fd66395a57f8b2987" />
+
+## FormLayerModel
+
+```kotlin
+class FormLayerModel(form: FormCapability, signature: SignatureCapability?, scope: CoroutineScope)
+```
+
+An observable model of a document's form layer: the widgets a native overlay draws on each page it has loaded, and the writes its controls make.
+
+[items](/docs/native/android/reference/embedpdf-models#api-01ca0cde622409c116e39546) holds the widgets of each page [load](/docs/native/android/reference/embedpdf-models#api-cabffd95f5babcb9ccb207ce) read, until [unload](/docs/native/android/reference/embedpdf-models#api-d3d21580583abba945e8df57). A write reads every loaded page again once it lands, so a control that reads its item right after shows the new value. While [start](/docs/native/android/reference/embedpdf-models#api-bfc7644ce9aafadd0272c0fa)'s observation runs, a confirmed change made elsewhere reads them again too, and [mode](/docs/native/android/reference/embedpdf-models#api-017ccf4955fc8c14cabb3cfd), [settings](/docs/native/android/reference/embedpdf-models#api-25ab2a8b942d589fc4767722) and [focusedWidget](/docs/native/android/reference/embedpdf-models#api-f16091c4eafe6fdc664d1dba) follow the form and the active tool.
+
+While [mode](/docs/native/android/reference/embedpdf-models#api-017ccf4955fc8c14cabb3cfd) is `SHOW` or `DESIGN`, [press](/docs/native/android/reference/embedpdf-models#api-c4ca8e07894535eaf6fa1a91), [commitText](/docs/native/android/reference/embedpdf-models#api-37e4f7208649643b5350f30a) and [select](/docs/native/android/reference/embedpdf-models#api-bccfcc6e1114dbc82920f69d) do nothing: the fields take no input then. [mode](/docs/native/android/reference/embedpdf-models#api-017ccf4955fc8c14cabb3cfd) is `FILL` until [start](/docs/native/android/reference/embedpdf-models#api-bfc7644ce9aafadd0272c0fa) first reads it.
+
+A text control types into a draft ([setDraft](/docs/native/android/reference/embedpdf-models#api-41b25b6db3be9d7fdd0a7f72)) and commits it with [commitText](/docs/native/android/reference/embedpdf-models#api-37e4f7208649643b5350f30a). The committed text stays in [committedText](/docs/native/android/reference/embedpdf-models#api-7780fccd8a07be1376a7444f) until the page image shows it, which the view tells with [pageRendered](/docs/native/android/reference/embedpdf-models#api-bf463b93218f20f08f5a8ab7), so the control can keep drawing it in the meantime. [commitDraft](/docs/native/android/reference/embedpdf-models#api-b7716ef014bf23ab79131532), [commitDrafts](/docs/native/android/reference/embedpdf-models#api-608141735dc3748a68653e6a) and unloading a page commit pending drafts whatever [mode](/docs/native/android/reference/embedpdf-models#api-017ccf4955fc8c14cabb3cfd) is by then: the mode keeps new input out, not text already typed. Those commits run in scope and finish even when it is cancelled. A commit that fails puts its text back as the widget's draft.
+
+The model lends the form a cursor target for each loaded widget that isn't `disabled`, so [focus](/docs/native/android/reference/embedpdf-models#api-d6ac82b6d7118b40dd50dbfd) and [focusNext](/docs/native/android/reference/embedpdf-models#api-14466a34b692a97b094d588e) move the cursor: the form asks the target, and the model publishes the widget as [focusedWidget](/docs/native/android/reference/embedpdf-models#api-f16091c4eafe6fdc664d1dba). Only a text box takes the cursor, and only while [mode](/docs/native/android/reference/embedpdf-models#api-017ccf4955fc8c14cabb3cfd) is `FILL`: every other box's target (a toggle, a choice, a button, a signature or image box) declines it, so focus, Tab and [focusNext](/docs/native/android/reference/embedpdf-models#api-14466a34b692a97b094d588e) pass over them. On a touch screen only a text box's editor holds the keyboard; any other box taking the cursor would close the keyboard with nothing shown where the cursor went. A page's targets go with its [unload](/docs/native/android/reference/embedpdf-models#api-d3d21580583abba945e8df57), and every target goes when [start](/docs/native/android/reference/embedpdf-models#api-bfc7644ce9aafadd0272c0fa)'s observation ends. The view tells the form where the cursor is with [controlFocused](/docs/native/android/reference/embedpdf-models#api-c63f61db9243b5f00ec928ff) and [controlBlurred](/docs/native/android/reference/embedpdf-models#api-3238bb77630a36de0d7ebc07), so the next move starts from there.
+
+A failed read leaves the model as it was. A failed write leaves it as it was too, and lands in [error](/docs/native/android/reference/embedpdf-models#api-b0bb7ab267504e3487db2fd3); a cancelled read or write is expected whenever a view goes away, and lands nowhere.
+
+The state lives on the main thread: every suspending call switches to `Dispatchers.Main.immediate` itself. Call [items](/docs/native/android/reference/embedpdf-models#api-01ca0cde622409c116e39546), [unload](/docs/native/android/reference/embedpdf-models#api-d3d21580583abba945e8df57), [setDraft](/docs/native/android/reference/embedpdf-models#api-41b25b6db3be9d7fdd0a7f72), [draft](/docs/native/android/reference/embedpdf-models#api-ddf646870ca0c204681b61dc), [committedText](/docs/native/android/reference/embedpdf-models#api-7780fccd8a07be1376a7444f) and [pageRendered](/docs/native/android/reference/embedpdf-models#api-bf463b93218f20f08f5a8ab7) on the main thread.
+
+<a id="api-59484b0b284e97789e075d10" />
+
+## form
+
+<a id="api-3fe593295de44090b5a24b00" />
+
+## signature
+
+<a id="api-329cf349c1e3d5c9b443d0ee" />
+
+## scope
+
+Where [start](/docs/native/android/reference/embedpdf-models#api-bfc7644ce9aafadd0272c0fa) observes and where pending drafts commit.
+
+<a id="api-ace9f5d225a552de3247a0b1" />
+
+## FormLayerModel
+
+```kotlin
+constructor(form: FormCapability, signature: SignatureCapability?, scope: CoroutineScope)
+```
+
+<a id="api-6fcdfa44d9dc72cf20e49bd2" />
+
+## item
+
+<a id="api-b7716ef014bf23ab79131532" />
+
+## commitDraft
+
+```kotlin
+suspend fun commitDraft(item: FormFillItem)
+```
+
+Writes [item](/docs/native/android/reference/embedpdf-models#api-6fcdfa44d9dc72cf20e49bd2)'s draft, if it has one, in any [mode](/docs/native/android/reference/embedpdf-models#api-017ccf4955fc8c14cabb3cfd): the mode keeps new input out, not text already typed. An editor that closes calls this, even when it closes because a tool was picked mid-edit.
+
+<a id="api-608141735dc3748a68653e6a" />
+
+## commitDrafts
+
+```kotlin
+suspend fun commitDrafts()
+```
+
+Writes every draft typed on a loaded page, in any [mode](/docs/native/android/reference/embedpdf-models#api-017ccf4955fc8c14cabb3cfd), and returns once those writes have landed, along with any an [unload](/docs/native/android/reference/embedpdf-models#api-d3d21580583abba945e8df57) started. Call it before saving or exporting the document, so text still in an open editor is in the file, and before signing; [sign](/docs/native/android/reference/embedpdf-models#api-5888fa0f18be616d8a398e17) and [finish](/docs/native/android/reference/embedpdf-models#api-40fddc0d5cb5b5e0289895a3) call it themselves.
+
+<a id="api-18956114a1c6ec08f464b931" />
+
+## text
+
+<a id="api-3a2706bfd055300c2088e288" />
+
+## item
+
+<a id="api-37e4f7208649643b5350f30a" />
+
+## commitText
+
+```kotlin
+suspend fun commitText(text: String, item: FormFillItem)
+```
+
+Writes a text field's value; an empty text clears it. Clears the widget's draft, and holds the text in [committedText](/docs/native/android/reference/embedpdf-models#api-7780fccd8a07be1376a7444f) until the page is drawn again, unless the form refused it or it changed nothing. A write that fails puts the text back as the draft.
+
+<a id="api-63f3868e7e031c68a64ceb88" />
+
+## item
+
+<a id="api-7780fccd8a07be1376a7444f" />
+
+## committedText
+
+```kotlin
+fun committedText(item: FormFillItem): String?
+```
+
+Text [commitText](/docs/native/android/reference/embedpdf-models#api-37e4f7208649643b5350f30a) wrote to [item](/docs/native/android/reference/embedpdf-models#api-63f3868e7e031c68a64ceb88) that the page image may not show yet.
+
+<a id="api-2e70f8b5d069571909644d5e" />
+
+## committedTexts
+
+```kotlin
+val committedTexts: StateFlow<Map<FormWidgetKey, String>>
+```
+
+The text [commitText](/docs/native/android/reference/embedpdf-models#api-37e4f7208649643b5350f30a) wrote to each widget that its page image may not show yet.
+
+<a id="api-03b8eb69c226505e13644f12" />
+
+## item
+
+<a id="api-3238bb77630a36de0d7ebc07" />
+
+## controlBlurred
+
+```kotlin
+suspend fun controlBlurred(item: FormFillItem)
+```
+
+The view's control lost the cursor.
+
+<a id="api-944202681d23604565304ec4" />
+
+## item
+
+<a id="api-c63f61db9243b5f00ec928ff" />
+
+## controlFocused
+
+```kotlin
+suspend fun controlFocused(item: FormFillItem)
+```
+
+The view's control took the cursor: the form's next move starts from [item](/docs/native/android/reference/embedpdf-models#api-944202681d23604565304ec4).
+
+<a id="api-6ba0d9408d0798f39b5e193d" />
+
+## item
+
+<a id="api-ddf646870ca0c204681b61dc" />
+
+## draft
+
+```kotlin
+fun draft(item: FormFillItem): String?
+```
+
+The text typed into [item](/docs/native/android/reference/embedpdf-models#api-6ba0d9408d0798f39b5e193d) and not yet committed.
+
+<a id="api-0725d3bf779393f5d891293a" />
+
+## drafts
+
+```kotlin
+val drafts: StateFlow<Map<FormWidgetKey, String>>
+```
+
+The text typed into each widget and not yet committed.
+
+<a id="api-b0bb7ab267504e3487db2fd3" />
+
+## error
+
+```kotlin
+val error: StateFlow<PdfException?>
+```
+
+The latest write that failed, cancellation aside: a value, a widget's action or a signature target. A value the form takes clears it.
+
+<a id="api-c34ceaf8d7dbe446f247cca9" />
+
+## options
+
+<a id="api-99ff1fd720af146cf9fb867b" />
+
+## signer
+
+<a id="api-40fddc0d5cb5b5e0289895a3" />
+
+## finish
+
+```kotlin
+suspend fun finish(options: SignatureFinishOptions = SignatureFinishOptions(), signer: SignatureSigner? = null): SignatureFinishResult
+```
+
+[commitDrafts](/docs/native/android/reference/embedpdf-models#api-608141735dc3748a68653e6a), then [SignatureCapability.finish](/docs/native/android/reference/embedpdf#api-1638a862e0af8b477f8d7fe1), so what is sealed is the text on screen. Nothing is signed when a draft does not land, as for [sign](/docs/native/android/reference/embedpdf-models#api-5888fa0f18be616d8a398e17): a draft whose write fails stays a draft, lands in [error](/docs/native/android/reference/embedpdf-models#api-b0bb7ab267504e3487db2fd3) and `finish` throws that error; a draft the form refuses lands in [lastRejection](/docs/native/android/reference/embedpdf-models#api-6c7e294531f6f90126ac7276) and `finish` throws `invalid-input`. Cancelling the caller throws its `CancellationException`, as the capability's `finish` does. Throws `unsupported` when the model has no signature plugin.
+
+<a id="api-4c4339ee983bdcf786b244b7" />
+
+## item
+
+<a id="api-d6ac82b6d7118b40dd50dbfd" />
+
+## focus
+
+```kotlin
+suspend fun focus(item: FormFillItem): Boolean
+```
+
+Asks the widget's control for the cursor. Whether a control took it; [focusedWidget](/docs/native/android/reference/embedpdf-models#api-f16091c4eafe6fdc664d1dba) follows on the main thread.
+
+<a id="api-8e37c0225e91964072763096" />
+
+## backward
+
+<a id="api-14466a34b692a97b094d588e" />
+
+## focusNext
+
+```kotlin
+suspend fun focusNext(backward: Boolean): Boolean
+```
+
+Moves the cursor to the next field in Tab's order, or the previous one. Whether a control took it; `false` when the cursor leaves the form. [focusedWidget](/docs/native/android/reference/embedpdf-models#api-f16091c4eafe6fdc664d1dba) follows on the main thread.
+
+<a id="api-f16091c4eafe6fdc664d1dba" />
+
+## focusedWidget
+
+```kotlin
+val focusedWidget: StateFlow<AnnotationRef?>
+```
+
+The widget holding the form cursor, or `null` when no widget holds it.
+
+<a id="api-342c0418c80f8950328f4e27" />
+
+## page
+
+<a id="api-01ca0cde622409c116e39546" />
+
+## items
+
+```kotlin
+fun items(page: PageRef): StateFlow<List<FormFillItem>>
+```
+
+One item per widget on [page](/docs/native/android/reference/embedpdf-models#api-342c0418c80f8950328f4e27), empty until [load](/docs/native/android/reference/embedpdf-models#api-cabffd95f5babcb9ccb207ce) has read it and again after [unload](/docs/native/android/reference/embedpdf-models#api-d3d21580583abba945e8df57). Each call for a page returns the same flow.
+
+<a id="api-6c7e294531f6f90126ac7276" />
+
+## lastRejection
+
+```kotlin
+val lastRejection: StateFlow<FormSetValueResult?>
+```
+
+The latest write the form's validation refused; a write it takes clears it.
+
+<a id="api-bfed675a8af662ef8004f4ad" />
+
+## page
+
+<a id="api-cabffd95f5babcb9ccb207ce" />
+
+## load
+
+```kotlin
+suspend fun load(page: PageRef)
+```
+
+Reads [page](/docs/native/android/reference/embedpdf-models#api-bfed675a8af662ef8004f4ad)'s widgets once the form has read the page.
+
+<a id="api-017ccf4955fc8c14cabb3cfd" />
+
+## mode
+
+```kotlin
+val mode: StateFlow<FormLayerMode>
+```
+
+The form layer's current mode. Starts in `FILL` before observation reads it.
+
+<a id="api-87017112df98d99c7ce3bc21" />
+
+## page
+
+<a id="api-bf463b93218f20f08f5a8ab7" />
+
+## pageRendered
+
+```kotlin
+fun pageRendered(page: PageRef)
+```
+
+The page image of [page](/docs/native/android/reference/embedpdf-models#api-87017112df98d99c7ce3bc21) was drawn again, so it shows every value committed on it.
+
+<a id="api-4b2e86294f74b668e00259e5" />
+
+## item
+
+<a id="api-c4ca8e07894535eaf6fa1a91" />
+
+## press
+
+```kotlin
+suspend fun press(item: FormFillItem)
+```
+
+A tap on a widget. A checkbox or radio takes its new value, then its action runs (`activate` runs the action only), whether the value took or not, as the web's `pressToggle` does; a disabled one only runs the action. A button, a text field's box and a choice field's box run their action and write no value, disabled or not, as a click on the web's box does. A signature or image box becomes the target of the next picked mark or picture.
+
+<a id="api-8405360420bc887311bfec37" />
+
+## values
+
+<a id="api-0f3b94724f1e57c025cc1ea7" />
+
+## item
+
+<a id="api-bccfcc6e1114dbc82920f69d" />
+
+## select
+
+```kotlin
+suspend fun select(values: List<String>, item: FormFillItem)
+```
+
+Writes a choice: a dropdown takes the first value, a list box all of them.
+
+<a id="api-915a4a155ed12ca190ca3f19" />
+
+## text
+
+<a id="api-d0eec55cdc997777a15de6db" />
+
+## item
+
+<a id="api-41b25b6db3be9d7fdd0a7f72" />
+
+## setDraft
+
+```kotlin
+fun setDraft(text: String, item: FormFillItem)
+```
+
+Sets the text typed into a widget and not yet committed.
+
+<a id="api-25ab2a8b942d589fc4767722" />
+
+## settings
+
+```kotlin
+val settings: StateFlow<FormFieldSettings>
+```
+
+The form's current field settings, for drawing and editing widgets.
+
+<a id="api-85b549339f1bdd5ba97b63e3" />
+
+## input
+
+<a id="api-d944e3cdd7404fff34d1d878" />
+
+## signer
+
+<a id="api-5888fa0f18be616d8a398e17" />
+
+## sign
+
+```kotlin
+suspend fun sign(input: SignatureSignInput, signer: SignatureSigner? = null): SignatureCompletion
+```
+
+[commitDrafts](/docs/native/android/reference/embedpdf-models#api-608141735dc3748a68653e6a), then [SignatureCapability.sign](/docs/native/android/reference/embedpdf#api-6bedd39cc43a99d12907237e). The plugin writes the text typed into its own drafts before it seals, but this model's drafts are not the plugin's: signing through the capability alone seals the value the field held before the editor opened. Nothing is signed when a draft does not land: a draft whose write fails stays a draft, lands in [error](/docs/native/android/reference/embedpdf-models#api-b0bb7ab267504e3487db2fd3) and `sign` throws that error; a draft the form refuses lands in [lastRejection](/docs/native/android/reference/embedpdf-models#api-6c7e294531f6f90126ac7276) and `sign` throws `invalid-input`. Throws `unsupported` when the model has no signature plugin.
+
+<a id="api-bfc7644ce9aafadd0272c0fa" />
+
+## start
+
+```kotlin
+fun start(): Job
+```
+
+Follows the form in scope until the returned job or the scope is cancelled, or the document closes. A second call takes over from the first.
+
+<a id="api-7a23173ba9ab8a0e4fdc0f86" />
+
+## page
+
+<a id="api-d3d21580583abba945e8df57" />
+
+## unload
+
+```kotlin
+fun unload(page: PageRef)
+```
+
+Drops [page](/docs/native/android/reference/embedpdf-models#api-7a23173ba9ab8a0e4fdc0f86)'s widgets, committing any draft typed on it first, in any [mode](/docs/native/android/reference/embedpdf-models#api-017ccf4955fc8c14cabb3cfd).
+
+<a id="api-e5fa4de03fb2a77be9b8c0ea" />
+
+## FormWidgetKey
+
+```kotlin
+data class FormWidgetKey(val fieldRef: FormFieldRef, val annotObjectNumber: UInt)
+```
+
+A widget across reads of its page: its [FormFillItem](/docs/native/android/reference/embedpdf#api-00af02296449e161eb390310)'s other fields change with its value, so [FormLayerModel.drafts](/docs/native/android/reference/embedpdf-models#api-0725d3bf779393f5d891293a) and [FormLayerModel.committedTexts](/docs/native/android/reference/embedpdf-models#api-2e70f8b5d069571909644d5e) key by this.
+
+<a id="api-0aa34174274104ff1b145877" />
+
+## fieldRef
+
+The field that owns the widget.
+
+<a id="api-12d8f65ce3e31f023c43e7fe" />
+
+## annotObjectNumber
+
+The widget annotation's PDF object number.
+
+<a id="api-2e26b0e5819ce2a50b0b1bc6" />
+
+## FormWidgetKey
+
+```kotlin
+constructor(fieldRef: FormFieldRef, annotObjectNumber: UInt)
+```
+
+<a id="api-68b84776e364cc3850fba301" />
+
+## item
+
+<a id="api-1eae1d8c96a79a9c9712efc7" />
+
+## FormWidgetKey
+
+```kotlin
+constructor(item: FormFillItem)
+```
+
+<a id="api-0ba5ef3c3177c4d5a653b891" />
+
+## annotObjectNumber
+
+```kotlin
+val annotObjectNumber: UInt
+```
+
+The widget annotation's PDF object number.
+
+<a id="api-1c406fd704fe04a326af9c8a" />
+
+## fieldRef
+
+```kotlin
+val fieldRef: FormFieldRef
+```
+
+The field that owns the widget.
+
+<a id="api-bca1a46c8d302bb3b5eca012" />
+
+## HistoryModel
+
+```kotlin
+class HistoryModel(viewer: PdfViewer, history: HistoryCapability, translator: I18nCapability? = null, strings: HistoryStrings = HistoryStrings.English)
+```
+
+An observable model of a document's undo history, which undo and redo controls read.
+
+Every state is a snapshot of the kernel, read again after each state revision and history event while [run](/docs/native/android/reference/embedpdf-models#api-bdfc9cd54c06052b8754bda5) runs, and after each action. A refresh that started earlier never overwrites one that started later. A failed read, as when the document closes, turns [canUndo](/docs/native/android/reference/embedpdf-models#api-4f74448ababaf6913f1ff659) and [canRedo](/docs/native/android/reference/embedpdf-models#api-70db8a92e8342f344b92f00e) off and sets [error](/docs/native/android/reference/embedpdf-models#api-f836de007f2c18607aa89516); [run](/docs/native/android/reference/embedpdf-models#api-bdfc9cd54c06052b8754bda5) ends with one more refresh, so a closed document leaves them off.
+
+[undoTitle](/docs/native/android/reference/embedpdf-models#api-c78144a8a7f66e8c091c2eff) and [redoTitle](/docs/native/android/reference/embedpdf-models#api-eb00034fcdcc7740629708cf) are [HistoryStrings.undo](/docs/native/android/reference/embedpdf-models#api-fd803746aa76a6bf8a3a8fbb) and [HistoryStrings.redo](/docs/native/android/reference/embedpdf-models#api-241af79ab08c97b50ad30755), or, when the model has a translator and there is a change to name, [HistoryStrings.undoTitle](/docs/native/android/reference/embedpdf-models#api-8d8307ec4dfcc121b51d827e) and [HistoryStrings.redoTitle](/docs/native/android/reference/embedpdf-models#api-f936f19879860890f48dbc00) of the change's description: "Undo Rotate pages". [notice](/docs/native/android/reference/embedpdf-models#api-457860ef3edd659dc584abc5) is a value and [noticeText](/docs/native/android/reference/embedpdf-models#api-d723cfa9b501dda100c6d780) its words from [HistoryStrings.notice](/docs/native/android/reference/embedpdf-models#api-7991fc8d4c1075f5c7828b4e). The strings default to English; a Compose layer passes resource-backed ones.
+
+The state lives on the main thread: every call switches to `Dispatchers.Main.immediate` itself.
+
+```kotlin
+owner.lifecycleScope.launch {
+    owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+        launch { history.run() }
+        launch { history.canUndo.collect { button.isEnabled = it } }
+        // "Undo", or "Undo Rotate pages" with a translator for the change's label.
+        launch { history.undoTitle.collect { button.text = it } }
+    }
+}
+button.setOnClickListener { owner.lifecycleScope.launch { history.undo() } }
+```
+
+<a id="api-24d84d4e373cbab7991cdf89" />
+
+## viewer
+
+<a id="api-339cd056d3d96f3ea4cd747a" />
+
+## history
+
+<a id="api-6d8198936d0abd2469fae6d4" />
+
+## translator
+
+<a id="api-e68e815b0abe74315bdd7dc1" />
+
+## strings
+
+The words of [undoTitle](/docs/native/android/reference/embedpdf-models#api-c78144a8a7f66e8c091c2eff), [redoTitle](/docs/native/android/reference/embedpdf-models#api-eb00034fcdcc7740629708cf) and [noticeText](/docs/native/android/reference/embedpdf-models#api-d723cfa9b501dda100c6d780); English by default.
+
+<a id="api-c0edfdb327ddf9d7d8646d9a" />
+
+## HistoryModel
+
+```kotlin
+constructor(viewer: PdfViewer, history: HistoryCapability, translator: I18nCapability? = null, strings: HistoryStrings = HistoryStrings.English)
+```
+
+<a id="api-70db8a92e8342f344b92f00e" />
+
+## canRedo
+
+```kotlin
+val canRedo: StateFlow<Boolean>
+```
+
+Whether history can redo a change, as of the latest read.
+
+<a id="api-4f74448ababaf6913f1ff659" />
+
+## canUndo
+
+```kotlin
+val canUndo: StateFlow<Boolean>
+```
+
+Whether history can undo a change, as of the latest read.
+
+<a id="api-f836de007f2c18607aa89516" />
+
+## error
+
+```kotlin
+val error: StateFlow<PdfException?>
+```
+
+The latest history read, submission, or undo or redo failure, if any.
+
+<a id="api-457860ef3edd659dc584abc5" />
+
+## notice
+
+```kotlin
+val notice: StateFlow<HistoryNotice?>
+```
+
+Why the last undo or redo skipped some of its parts, `null` when it skipped none.
+
+<a id="api-d723cfa9b501dda100c6d780" />
+
+## noticeText
+
+```kotlin
+val noticeText: StateFlow<String?>
+```
+
+[notice](/docs/native/android/reference/embedpdf-models#api-457860ef3edd659dc584abc5) in words, from [HistoryStrings.notice](/docs/native/android/reference/embedpdf-models#api-7991fc8d4c1075f5c7828b4e); `null` with it.
+
+<a id="api-e873574e38d3fddcd92d2f87" />
+
+## redo
+
+```kotlin
+suspend fun redo()
+```
+
+Submits a redo and refreshes the controls. A submission in progress suppresses the request.
+
+<a id="api-0ac48145121edd72246dfb02" />
+
+## redoLabel
+
+```kotlin
+val redoLabel: StateFlow<HistoryChangeLabel?>
+```
+
+The next redo entry's label, or `null` when there's no label.
+
+<a id="api-eb00034fcdcc7740629708cf" />
+
+## redoTitle
+
+```kotlin
+val redoTitle: StateFlow<String>
+```
+
+The redo control's title, with the change's description when translation is available.
+
+<a id="api-89f2c5ce26296515f7be51a8" />
+
+## refresh
+
+```kotlin
+suspend fun refresh()
+```
+
+Reads the current undo and redo availability and labels, and updates the control titles.
+
+<a id="api-bdfc9cd54c06052b8754bda5" />
+
+## run
+
+```kotlin
+suspend fun run()
+```
+
+Observes until the document closes or the calling coroutine is cancelled.
+
+<a id="api-f246c1bf43667c72bc1f1ab9" />
+
+## submitting
+
+```kotlin
+val submitting: StateFlow<Boolean>
+```
+
+Whether an [undo](/docs/native/android/reference/embedpdf-models#api-bf18daba8dc3e57ed6d3d594) or [redo](/docs/native/android/reference/embedpdf-models#api-e873574e38d3fddcd92d2f87) is out; a second one asked for meanwhile is ignored.
+
+<a id="api-bf18daba8dc3e57ed6d3d594" />
+
+## undo
+
+```kotlin
+suspend fun undo()
+```
+
+Submits an undo and refreshes the controls. A submission in progress suppresses the request.
+
+<a id="api-0542864cd25abe926c6c3baa" />
+
+## undoLabel
+
+```kotlin
+val undoLabel: StateFlow<HistoryChangeLabel?>
+```
+
+The next undo entry's label, or `null` when there's no label.
+
+<a id="api-c78144a8a7f66e8c091c2eff" />
+
+## undoTitle
+
+```kotlin
+val undoTitle: StateFlow<String>
+```
+
+The undo control's title, with the change's description when translation is available.
+
+<a id="api-fd95344e9c447a3861c2ff09" />
+
+## SkippedRedo
+
+```kotlin
+data class SkippedRedo(val count: Long) : HistoryNotice
+```
+
+A redo skipped one or more items in whole or in part.
+
+### Property count
+
+the number of items skipped in whole or in part. Each item counts once.
+
+<a id="api-8aa90a18069a49ca18a2012c" />
+
+## count
+
+### Property count
+
+the number of items skipped in whole or in part. Each item counts once.
+
+<a id="api-8a894b2a418b4cff629be405" />
+
+## SkippedRedo
+
+```kotlin
+constructor(count: Long)
+```
+
+<a id="api-8c6d9032f6ea15d6789708ba" />
+
+## count
+
+```kotlin
+val count: Long
+```
+
+### Property count
+
+the number of items skipped in whole or in part. Each item counts once.
+
+<a id="api-e157df931f9763e56440b5f9" />
+
+## SkippedUndo
+
+```kotlin
+data class SkippedUndo(val count: Long) : HistoryNotice
+```
+
+An undo skipped one or more items in whole or in part.
+
+### Property count
+
+the number of items skipped in whole or in part. Each item counts once.
+
+<a id="api-18f1e23c955df3f47fd17f8b" />
+
+## count
+
+### Property count
+
+the number of items skipped in whole or in part. Each item counts once.
+
+<a id="api-89e444a0161aa43d6073cec4" />
+
+## SkippedUndo
+
+```kotlin
+constructor(count: Long)
+```
+
+<a id="api-49b766397b3fd52c7e7b41d4" />
+
+## count
+
+```kotlin
+val count: Long
+```
+
+### Property count
+
+the number of items skipped in whole or in part. Each item counts once.
+
+<a id="api-d07b1e436d2178a3338f4d22" />
+
+## HistoryNotice
+
+```kotlin
+sealed interface HistoryNotice
+```
+
+Why the last undo or redo skipped some of its parts.
+
+<a id="api-f3f538aa0785aa695eb04e46" />
+
+## Companion
+
+```kotlin
+object Companion
+```
+
+Supplies default labels for undo and redo controls.
+
+<a id="api-16b278d6f377fcde51d81f72" />
+
+## English
+
+```kotlin
+val English: HistoryStrings
+```
+
+Every default, in English.
+
+<a id="api-3127f883098eace8ae6d83b1" />
+
+## HistoryStrings
+
+```kotlin
+interface HistoryStrings
+```
+
+The words [HistoryModel](/docs/native/android/reference/embedpdf-models#api-bca1a46c8d302bb3b5eca012) shows. Every member has an English default, so an app overrides only what it words another way; a Compose layer passes one backed by string resources.
+
+<a id="api-a4be691c9cc07ff4574bf6b7" />
+
+## change
+
+```kotlin
+open val change: String
+```
+
+The change's description when the translator has none: "change".
+
+<a id="api-2e8a390ea8be87a58364db3e" />
+
+## notice
+
+<a id="api-7991fc8d4c1075f5c7828b4e" />
+
+## notice
+
+```kotlin
+open fun notice(notice: HistoryNotice): String
+```
+
+The text of [notice](/docs/native/android/reference/embedpdf-models#api-7991fc8d4c1075f5c7828b4e): "Some changes could not be undone."
+
+<a id="api-241af79ab08c97b50ad30755" />
+
+## redo
+
+```kotlin
+open val redo: String
+```
+
+The redo control's title when there is no change to name: "Redo".
+
+<a id="api-69e458c2bd3608baf1973d07" />
+
+## label
+
+<a id="api-f936f19879860890f48dbc00" />
+
+## redoTitle
+
+```kotlin
+open fun redoTitle(label: String): String
+```
+
+The redo title naming the change [label](/docs/native/android/reference/embedpdf-models#api-69e458c2bd3608baf1973d07) describes: "Redo Rotate pages".
+
+<a id="api-fd803746aa76a6bf8a3a8fbb" />
+
+## undo
+
+```kotlin
+open val undo: String
+```
+
+The undo control's title when there is no change to name: "Undo".
+
+<a id="api-46fda710e012464f37691911" />
+
+## label
+
+<a id="api-8d8307ec4dfcc121b51d827e" />
+
+## undoTitle
+
+```kotlin
+open fun undoTitle(label: String): String
+```
+
+The undo title naming the change [label](/docs/native/android/reference/embedpdf-models#api-46fda710e012464f37691911) describes: "Undo Rotate pages".
+
+<a id="api-e46dfaa5ba4f81b2649f747a" />
+
+## OutlineModel
+
+```kotlin
+class OutlineModel(viewer: PdfViewer, outline: OutlineCapability)
+```
+
+An observable model of a document's outline (its bookmarks), which an outline panel reads.
+
+Every state is a snapshot of the kernel, read again after each state revision and outline event while [run](/docs/native/android/reference/embedpdf-models#api-7fe3775fdfb8ad213c76e790) runs, and after each action. A refresh that started earlier never overwrites one that started later, and a revision that leaves the outline as it was notifies no one. [run](/docs/native/android/reference/embedpdf-models#api-7fe3775fdfb8ad213c76e790) loads the outline first. A failed read, as when the document closes, empties the model and sets [error](/docs/native/android/reference/embedpdf-models#api-3f952480551e4bb81d5ae7a8); [run](/docs/native/android/reference/embedpdf-models#api-7fe3775fdfb8ad213c76e790) ends with one more refresh, so a closed document leaves it empty.
+
+[error](/docs/native/android/reference/embedpdf-models#api-3f952480551e4bb81d5ae7a8) is the latest failure of an action or a read. A successful load clears a read's failure and keeps an action's. An action asked for while another is [performing](/docs/native/android/reference/embedpdf-models#api-ff6ac092bf5cb4ad5d63dc35) is ignored and returns `null`.
+
+The state lives on the main thread: every call switches to `Dispatchers.Main.immediate` itself. An action whose caller is cancelled records `operation-cancelled` in [error](/docs/native/android/reference/embedpdf-models#api-3f952480551e4bb81d5ae7a8) and rethrows the cancellation; the kernel may still have made the change (see the [Cancellation guide](https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/guides/concepts.html#cancellation)), so read the state again after one.
+
+<a id="api-45a5b8864d39550b7f4c6dd8" />
+
+## viewer
+
+<a id="api-4f22c773be7d9f747ece691b" />
+
+## outline
+
+<a id="api-963046b8ddd8abb264fd84c1" />
+
+## OutlineModel
+
+```kotlin
+constructor(viewer: PdfViewer, outline: OutlineCapability)
+```
+
+<a id="api-ea01becbae21b08996277d00" />
+
+## ref
+
+<a id="api-aba06d1c1556485c8689a73f" />
+
+## activate
+
+```kotlin
+suspend fun activate(ref: OutlineItemRef): LinkActivation?
+```
+
+Selects the item and follows its target or action; also in [lastActivation](/docs/native/android/reference/embedpdf-models#api-e300cb8e9e727f1ee97d805f).
+
+<a id="api-8d1322a79ef4154fb2380e39" />
+
+## canEdit
+
+```kotlin
+val canEdit: StateFlow<Boolean>
+```
+
+Whether the current session can edit bookmarks.
+
+<a id="api-e92a302313964608c1a925dc" />
+
+## ref
+
+<a id="api-76147e7211a88af8b84794f1" />
+
+## collapse
+
+```kotlin
+suspend fun collapse(ref: OutlineItemRef)
+```
+
+Collapses the bookmark at [ref](/docs/native/android/reference/embedpdf-models#api-e92a302313964608c1a925dc) to hide its descendants.
+
+<a id="api-8196c27c870567f3bbc18a0c" />
+
+## input
+
+<a id="api-225d19d2d9ba589cc01acd8f" />
+
+## options
+
+<a id="api-fdcd15512863b907cad22eb0" />
+
+## create
+
+```kotlin
+suspend fun create(input: OutlineItemInput, options: OutlineCreateOptions = OutlineCreateOptions(select = true)): OutlineItem?
+```
+
+The new item, or `null` when the create failed (see [error](/docs/native/android/reference/embedpdf-models#api-3f952480551e4bb81d5ae7a8)) or was ignored.
+
+<a id="api-28afd90c679cfb755007661e" />
+
+## currentItem
+
+```kotlin
+val currentItem: StateFlow<OutlineItemRef?>
+```
+
+The bookmark for the current reading position, or `null` when there isn't one.
+
+<a id="api-52fd4caeee24158f1112a230" />
+
+## refs
+
+<a id="api-53f3b367420c3b7aa56040a0" />
+
+## delete
+
+```kotlin
+suspend fun delete(refs: List<OutlineItemRef>)
+```
+
+Deletes the bookmarks in [refs](/docs/native/android/reference/embedpdf-models#api-52fd4caeee24158f1112a230) together with their descendants.
+
+<a id="api-3f952480551e4bb81d5ae7a8" />
+
+## error
+
+```kotlin
+val error: StateFlow<PdfException?>
+```
+
+The latest outline read or action failure, if any.
+
+<a id="api-7cb16b3c443eb67651dabb8f" />
+
+## ref
+
+<a id="api-518efa0a3d04f9f5b6f90f78" />
+
+## expand
+
+```kotlin
+suspend fun expand(ref: OutlineItemRef)
+```
+
+Expands the bookmark at [ref](/docs/native/android/reference/embedpdf-models#api-7cb16b3c443eb67651dabb8f) to show its children.
+
+<a id="api-163e67c570aa1e3e3ecdbac2" />
+
+## incomplete
+
+```kotlin
+val incomplete: StateFlow<Boolean>
+```
+
+Whether the last outline read was incomplete.
+
+<a id="api-90db344c8a10272ddc417472" />
+
+## items
+
+```kotlin
+val items: StateFlow<List<OutlineItem>>
+```
+
+All loaded bookmarks in depth-first order, including edits from this session.
+
+<a id="api-e300cb8e9e727f1ee97d805f" />
+
+## lastActivation
+
+```kotlin
+val lastActivation: StateFlow<LinkActivation?>
+```
+
+What the last [activate](/docs/native/android/reference/embedpdf-models#api-aba06d1c1556485c8689a73f) did, `null` before one and after one that failed.
+
+<a id="api-168dd5f1794180c52d11dad4" />
+
+## refs
+
+<a id="api-24c9a4b2e80cd26495349fcc" />
+
+## parent
+
+<a id="api-9a96f694dad0b90665f171ed" />
+
+## position
+
+<a id="api-ab1ce8f646ba99d63f2705b8" />
+
+## move
+
+```kotlin
+suspend fun move(refs: List<OutlineItemRef>, parent: OutlineItemRef?, position: OutlinePosition = OutlinePositionEnd)
+```
+
+Moves [refs](/docs/native/android/reference/embedpdf-models#api-168dd5f1794180c52d11dad4) with their descendants to [position](/docs/native/android/reference/embedpdf-models#api-9a96f694dad0b90665f171ed) under [parent](/docs/native/android/reference/embedpdf-models#api-24c9a4b2e80cd26495349fcc). Pass `null` for the top level.
+
+<a id="api-ff6ac092bf5cb4ad5d63dc35" />
+
+## performing
+
+```kotlin
+val performing: StateFlow<Boolean>
+```
+
+Whether an outline action is in progress. The model ignores other actions while this is true.
+
+<a id="api-e93bef47d468f34db7e2b1a5" />
+
+## refresh
+
+```kotlin
+suspend fun refresh()
+```
+
+Reads the outline snapshot again, including rows, selection, and editing permission.
+
+<a id="api-a6cac8ff414b67e52da12740" />
+
+## reload
+
+```kotlin
+suspend fun reload()
+```
+
+Reads the outline from the document again. A failure lands in [error](/docs/native/android/reference/embedpdf-models#api-3f952480551e4bb81d5ae7a8).
+
+<a id="api-702a658bcc41be0acbb53480" />
+
+## rows
+
+```kotlin
+val rows: StateFlow<List<OutlineRow>>
+```
+
+The visible tree rows in depth-first order. A collapsed item's descendants are hidden.
+
+<a id="api-7fe3775fdfb8ad213c76e790" />
+
+## run
+
+```kotlin
+suspend fun run()
+```
+
+Loads the outline and observes until the document closes or the calling coroutine is cancelled.
+
+<a id="api-258e28233b2f345726d26332" />
+
+## refs
+
+<a id="api-1019dfaf8b07e8d21227bd98" />
+
+## select
+
+```kotlin
+suspend fun select(refs: List<OutlineItemRef>)
+```
+
+Replaces the selection with [refs](/docs/native/android/reference/embedpdf-models#api-258e28233b2f345726d26332). Pass an empty list to clear it.
+
+<a id="api-4e16e3d7569303f7a679b477" />
+
+## selectedItems
+
+```kotlin
+val selectedItems: StateFlow<List<OutlineItemRef>>
+```
+
+The selected bookmark references. An empty list means nothing is selected.
+
+<a id="api-ab69cf52ca3098355c5f5804" />
+
+## status
+
+```kotlin
+val status: StateFlow<ResourceStatus>
+```
+
+The outline's last read status, initially `IDLE`.
+
+<a id="api-4e49afd637de3ba9e35e3564" />
+
+## ref
+
+<a id="api-6ec35f4d1ea7d94aea565323" />
+
+## toggle
+
+```kotlin
+suspend fun toggle(ref: OutlineItemRef)
+```
+
+Flips whether the bookmark at [ref](/docs/native/android/reference/embedpdf-models#api-4e49afd637de3ba9e35e3564) is expanded.
+
+<a id="api-a4ef02bf4646ebe3af1ed06c" />
+
+## ref
+
+<a id="api-870b7f79f5c0682ac7ce658f" />
+
+## patch
+
+<a id="api-2607e368e5234a4e9aba09cf" />
+
+## update
+
+```kotlin
+suspend fun update(ref: OutlineItemRef, patch: OutlineItemPatch): OutlineItem?
+```
+
+The updated item, or `null` when the update failed (see [error](/docs/native/android/reference/embedpdf-models#api-3f952480551e4bb81d5ae7a8)) or was ignored.
+
+<a id="api-d995c449a1ea4fae38a12e2b" />
+
+## FORMS
+
+```kotlin
+FORMS
+```
+
+Form fields: [Session.form](/docs/native/android/reference/embedpdf-models#api-b76aa0a035068ba6acc8af48). Installs the form plugin and the signature plugin, so a tap on a signature or image box makes it the target of the next mark or picture. Not in the default features.
+
+<a id="api-7c5a3f19366a73ed1d9686fe" />
+
+## LINKS
+
+```kotlin
+LINKS
+```
+
+Links: a tap on one activates it, and the outcome arrives on the reader's `linkActivations`.
+
+<a id="api-413267671be72c05ba7d3509" />
+
+## SEARCH
+
+```kotlin
+SEARCH
+```
+
+Text search: [Session.search](/docs/native/android/reference/embedpdf-models#api-46ded107bb0c2751dd58febb).
+
+<a id="api-a767b8f9fa7ecad88f0ab24f" />
+
+## SELECTION
+
+```kotlin
+SELECTION
+```
+
+Text selection: [Session.selection](/docs/native/android/reference/embedpdf-models#api-013b98e7529afe151a025e79).
+
+<a id="api-82325d3162943bc691b0c6ed" />
+
+## TOOLS
+
+```kotlin
+TOOLS
+```
+
+The interaction tools, the annotation tools included: [Session.tools](/docs/native/android/reference/embedpdf-models#api-13b2874c6429efec99ce323f).
+
+<a id="api-bd122f76ce7bf8ea683b04fd" />
+
+## Feature
+
+```kotlin
+enum class Feature : Enum<PdfReaderModel.Feature> 
+```
+
+What the reader offers beyond showing and scrolling pages. Each installs the plugins it needs.
+
+<a id="api-1e6ef96544f6d27a1c0bc7b4" />
+
+## entries
+
+```kotlin
+val entries: EnumEntries<PdfReaderModel.Feature>
+```
+
+Returns an immutable [kotlin.enums.EnumEntries](https://kotlinlang.org/api/core/kotlin-stdlib/kotlin.enums/-enum-entries/index.html) list containing the constants of this enum type, in the order they're declared.
+
+<a id="api-c9a50f6161d12240cafd46e2" />
+
+## value
+
+<a id="api-1c1d7d63730118b491468959" />
+
+## valueOf
+
+```kotlin
+fun valueOf(value: String): PdfReaderModel.Feature
+```
+
+Returns the enum constant of this type with the specified name. The string must match exactly an identifier used to declare an enum constant in this type. (Extraneous whitespace characters are not permitted.)
+
+### Throws kotlin.IllegalArgumentException
+
+if this enum type has no constant with the specified name
+
+<a id="api-813cc6448fc5fe5945662ebf" />
+
+## values
+
+```kotlin
+fun values(): Array<PdfReaderModel.Feature>
+```
+
+Returns an array containing the constants of this enum type, in the order they're declared.
+
+This method may be used to iterate over the constants.
+
+The function returns a new instance of the array on every call. The array could be mutated, so working with it may also require defensive copying. Consider using `entries` property as a more efficient alternative returning an immutable list of enum entries.
+
+<a id="api-a95fba63caa540703d24f131" />
+
+## Failed
+
+```kotlin
+data class Failed(val error: PdfException) : PdfReaderModel.Phase
+```
+
+The reader couldn't open the document or build its session. It attempts to close open tabs before publishing this phase. The next open attempts cleanup again before opening its source.
+
+### Property error
+
+the failure that prevented the session from opening.
+
+<a id="api-8e1c25307ffecc6d5633b1b5" />
+
+## error
+
+### Property error
+
+the failure that prevented the session from opening.
+
+<a id="api-5e11e8951c45dd96161c1786" />
+
+## Failed
+
+```kotlin
+constructor(error: PdfException)
+```
+
+<a id="api-c8b03df34fb9936bf15cd6e2" />
+
+## error
+
+```kotlin
+val error: PdfException
+```
+
+### Property error
+
+the failure that prevented the session from opening.
+
+<a id="api-40ac6605bf9fbcbb9207e234" />
+
+## Idle
+
+```kotlin
+data object Idle : PdfReaderModel.Phase
+```
+
+Nothing is open: before the first open and after [close](/docs/native/android/reference/embedpdf-models#api-f946c1082d62bb7a7d61fbd0).
+
+<a id="api-da2e6067f55cf1452edead20" />
+
+## Loading
+
+```kotlin
+data object Loading : PdfReaderModel.Phase
+```
+
+An open is under way.
+
+<a id="api-ed9b8580be868c255cd534ae" />
+
+## Locked
+
+```kotlin
+data class Locked(val document: DocumentInfo) : PdfReaderModel.Phase
+```
+
+The document needs a password. [unlock](/docs/native/android/reference/embedpdf-models#api-d5d15ccdb35ba4c29b7ee92e) takes it.
+
+### Property document
+
+the locked document waiting for a password.
+
+<a id="api-a3994fdc18808bd257f66e33" />
+
+## document
+
+### Property document
+
+the locked document waiting for a password.
+
+<a id="api-b35781559f59779337647508" />
+
+## Locked
+
+```kotlin
+constructor(document: DocumentInfo)
+```
+
+<a id="api-dca77d87dc661f65fa2e00cc" />
+
+## document
+
+```kotlin
+val document: DocumentInfo
+```
+
+### Property document
+
+the locked document waiting for a password.
+
+<a id="api-76dcfebc4a43edd9764ba515" />
+
+## Ready
+
+```kotlin
+data class Ready(val session: PdfReaderModel.Session) : PdfReaderModel.Phase
+```
+
+The document's ready to display and use.
+
+### Property session
+
+the open document and its reader models.
+
+<a id="api-24ffb346b9ff340df575c8c0" />
+
+## session
+
+### Property session
+
+the open document and its reader models.
+
+<a id="api-fd77bacdebd31aa0858106be" />
+
+## Ready
+
+```kotlin
+constructor(session: PdfReaderModel.Session)
+```
+
+<a id="api-f1ceeae786ef35cb5e672b74" />
+
+## session
+
+```kotlin
+val session: PdfReaderModel.Session
+```
+
+### Property session
+
+the open document and its reader models.
+
+<a id="api-c2c5fccb1e00422dbb00daf0" />
+
+## Phase
+
+```kotlin
+sealed interface Phase
+```
+
+Where the reader stands.
+
+<a id="api-feb4cd2cfa68211aaa776e81" />
+
+## Session
+
+```kotlin
+class Session
+```
+
+One open document and the models over it. A session belongs to that document: the next open, and [close](/docs/native/android/reference/embedpdf-models#api-f946c1082d62bb7a7d61fbd0), replace it. Its models stop working when the document closes, so read the session from [phase](/docs/native/android/reference/embedpdf-models#api-71dceb2cc4737fa0393df5f9) each time instead of keeping one.
+
+```kotlin
+// Read the session each time: the next open or close replaces it.
+val session = (reader.phase.value as? PdfReaderModel.Phase.Ready)?.session ?: return
+session.viewer.pageNavigator(session.document).goToLastPage()
+```
+
+<a id="api-753b086d3a331431d3447eb2" />
+
+## document
+
+```kotlin
+val document: DocumentInfo
+```
+
+The document the session opened or unlocked.
+
+<a id="api-b76aa0a035068ba6acc8af48" />
+
+## form
+
+```kotlin
+val form: FormLayerModel?
+```
+
+`null` without [Feature.FORMS](/docs/native/android/reference/embedpdf-models#api-d995c449a1ea4fae38a12e2b). `PdfReader` runs its [FormLayerModel.start](/docs/native/android/reference/embedpdf-models#api-bfc7644ce9aafadd0272c0fa) while the document shows.
+
+<a id="api-6e8d0c9d07de35e4fb94c700" />
+
+## visiblePage
+
+<a id="api-891283a338df8165c135681d" />
+
+## pageInfo
+
+```kotlin
+fun pageInfo(visiblePage: StageVisiblePage): PageInfo?
+```
+
+The [PageInfo](/docs/native/android/reference/embedpdf#api-d395df6d1008b22de4f92f26) of a page the stage shows, or `null` for a page added after the document opened.
+
+<a id="api-a6ce36b753adb67bf7cd72ff" />
+
+## pages
+
+```kotlin
+val pages: List<PageInfo>
+```
+
+The document's pages as they were when it opened.
+
+<a id="api-fe24df722fa9f846f06d13d7" />
+
+## reader
+
+```kotlin
+val reader: StageReaderModel
+```
+
+The model that lays out and renders the document's pages and sends gestures to the stage.
+
+<a id="api-46ded107bb0c2751dd58febb" />
+
+## search
+
+```kotlin
+val search: SearchModel?
+```
+
+`null` without [Feature.SEARCH](/docs/native/android/reference/embedpdf-models#api-413267671be72c05ba7d3509).
+
+<a id="api-013b98e7529afe151a025e79" />
+
+## selection
+
+```kotlin
+val selection: TextSelectionModel?
+```
+
+`null` without [Feature.SELECTION](/docs/native/android/reference/embedpdf-models#api-a767b8f9fa7ecad88f0ab24f).
+
+<a id="api-13b2874c6429efec99ce323f" />
+
+## tools
+
+```kotlin
+val tools: ToolModel?
+```
+
+`null` without [Feature.TOOLS](/docs/native/android/reference/embedpdf-models#api-82325d3162943bc691b0c6ed).
+
+<a id="api-bf6c71213ba04fb970215d20" />
+
+## viewer
+
+```kotlin
+val viewer: PdfViewer
+```
+
+The viewer that owns this session's document.
+
+<a id="api-2ae228e635b5244e073ca13d" />
+
+## PdfReaderModel
+
+```kotlin
+class PdfReaderModel(val features: Set<PdfReaderModel.Feature> = Feature.entries.toSet() - Feature.FORMS, configure: (ViewerConfigBuilder) -> ViewerConfigBuilder = { it }, actionScope: CoroutineScope? = null, searchStrings: SearchStrings = SearchStrings.English)
+```
+
+A reader in one model: it starts a viewer with the plugins its [features](/docs/native/android/reference/embedpdf-models#api-67ebd0817eaf5df0cfbb7890) need and those configure adds, opens one document at a time and builds the models a reader view shows.
+
+```kotlin
+val model = PdfReaderModel()model.open(bytes, name = "report.pdf")
+```
+
+[open](/docs/native/android/reference/embedpdf-models#api-dcc3e7b48f057c8dac34fb82), [unlock](/docs/native/android/reference/embedpdf-models#api-d5d15ccdb35ba4c29b7ee92e) and [close](/docs/native/android/reference/embedpdf-models#api-f946c1082d62bb7a7d61fbd0) run one at a time, in the order they are called, and none of them throws a [PdfException](/docs/native/android/reference/embedpdf#api-3accdfa0918b5b8fbe372527): a failure is [Phase.Failed](/docs/native/android/reference/embedpdf-models#api-a95fba63caa540703d24f131). A call made while an earlier open is still loading supersedes it. The earlier open then returns without touching [phase](/docs/native/android/reference/embedpdf-models#api-71dceb2cc4737fa0393df5f9), and [phase](/docs/native/android/reference/embedpdf-models#api-71dceb2cc4737fa0393df5f9) follows the later call. A caller cancelled while its call runs sees its cancellation, and [phase](/docs/native/android/reference/embedpdf-models#api-71dceb2cc4737fa0393df5f9) then follows whatever call comes next.
+
+The model owns its viewer. [close](/docs/native/android/reference/embedpdf-models#api-f946c1082d62bb7a7d61fbd0) destroys it and returns when the engine has shut down, unless an open made while it waited superseded it. A model dropped without [close](/docs/native/android/reference/embedpdf-models#api-f946c1082d62bb7a7d61fbd0) leaves the viewer to its own `close()` at garbage collection; call [close](/docs/native/android/reference/embedpdf-models#api-f946c1082d62bb7a7d61fbd0) when the reader goes away.
+
+Each session's [StageReaderModel](/docs/native/android/reference/embedpdf-models#api-464bb5fe096e0110e9ae39de), and its [TextSelectionModel](/docs/native/android/reference/embedpdf-models#api-e4af1480177e7491d047d5d0) when it has one, wants its `run()` running while a view shows it; with an `actionScope` their calls that return at once still go out without it. Its [FormLayerModel](/docs/native/android/reference/embedpdf-models#api-ee77d81fd66395a57f8b2987), with [Feature.FORMS](/docs/native/android/reference/embedpdf-models#api-d995c449a1ea4fae38a12e2b), wants its `start()` running while a view shows it. The model cancels that observation when the session goes away.
+
+The state lives on the main thread: every call switches to `Dispatchers.Main.immediate` itself.
+
+```kotlin
+// Each feature installs the plugins it needs. FORMS also installs signatures.
+val reader = PdfReaderModel(
+    features = setOf(
+        PdfReaderModel.Feature.SEARCH,
+        PdfReaderModel.Feature.SELECTION,
+        PdfReaderModel.Feature.TOOLS,
+        PdfReaderModel.Feature.LINKS,
+        PdfReaderModel.Feature.FORMS,
+    ),
+    configure = { it.history() },
+)
+return reader
+```
+
+<a id="api-772dc756da07ab002f143757" />
+
+## features
+
+The features the model was made with: every feature but [Feature.FORMS](/docs/native/android/reference/embedpdf-models#api-d995c449a1ea4fae38a12e2b) by default.
+
+<a id="api-26d0b65dcf0f28c0cd286738" />
+
+## configure
+
+Changes the features' viewer configuration before a viewer starts. It gets the builder the model has prepared, with the render and stage plugins and the plugins [features](/docs/native/android/reference/embedpdf-models#api-772dc756da07ab002f143757) need, and returns the builder to start the viewer with: `PdfReaderModel(configure = { it.history().outline() })`. Called on the main thread once for each viewer the model starts. A `configure` that turns off a plugin a feature needs makes every open end in [Phase.Failed](/docs/native/android/reference/embedpdf-models#api-a95fba63caa540703d24f131) with that capability's `unsupported` error.
+
+<a id="api-d09f2fb9eebc313a5a74bfb5" />
+
+## actionScope
+
+Passed to each session's [StageReaderModel](/docs/native/android/reference/embedpdf-models#api-464bb5fe096e0110e9ae39de) and [TextSelectionModel](/docs/native/android/reference/embedpdf-models#api-e4af1480177e7491d047d5d0): where a call that returns at once, made while that model's `run()` is not running, starts the drain that sends it.
+
+<a id="api-58b60f558d62ba0da4410df5" />
+
+## searchStrings
+
+The words of each session's [SearchModel](/docs/native/android/reference/embedpdf-models#api-e91e29339632c0b07787edca); English by default.
+
+<a id="api-f0e6b6697869e0bf400060a4" />
+
+## PdfReaderModel
+
+```kotlin
+constructor(features: Set<PdfReaderModel.Feature> = Feature.entries.toSet() - Feature.FORMS, configure: (ViewerConfigBuilder) -> ViewerConfigBuilder = { it }, actionScope: CoroutineScope? = null, searchStrings: SearchStrings = SearchStrings.English)
+```
+
+<a id="api-f946c1082d62bb7a7d61fbd0" />
+
+## close
+
+```kotlin
+suspend fun close()
+```
+
+Closes the document and destroys the viewer, after writing the text typed into its form fields ([FormLayerModel.commitDrafts](/docs/native/android/reference/embedpdf-models#api-608141735dc3748a68653e6a)). [phase](/docs/native/android/reference/embedpdf-models#api-71dceb2cc4737fa0393df5f9) is [Phase.Idle](/docs/native/android/reference/embedpdf-models#api-40ac6605bf9fbcbb9207e234) at once, and the engine has shut down when this returns unless an open made before the close ran superseded it.
+
+<a id="api-67ebd0817eaf5df0cfbb7890" />
+
+## features
+
+```kotlin
+val features: Set<PdfReaderModel.Feature>
+```
+
+The features the model was made with: every feature but [Feature.FORMS](/docs/native/android/reference/embedpdf-models#api-d995c449a1ea4fae38a12e2b) by default.
+
+<a id="api-0ec8d1bed7ad7b74d14b6b74" />
+
+## url
+
+<a id="api-3a3bddc6c10bea1621f3e09d" />
+
+## name
+
+<a id="api-410a6d658b76a6d10aa49ef6" />
+
+## open
+
+```kotlin
+suspend fun open(url: URL, name: String? = null)
+```
+
+Opens the PDF at [url](/docs/native/android/reference/embedpdf-models#api-0ec8d1bed7ad7b74d14b6b74), closing the document that was open. A download that fails ends in [Phase.Failed](/docs/native/android/reference/embedpdf-models#api-a95fba63caa540703d24f131).
+
+<a id="api-81f8be72b3582c496e1bd968" />
+
+## bytes
+
+<a id="api-81dfb01eed49c2a4ccf4b742" />
+
+## name
+
+<a id="api-76f68780a121317cce9e4bf5" />
+
+## password
+
+<a id="api-dcc3e7b48f057c8dac34fb82" />
+
+## open
+
+```kotlin
+suspend fun open(bytes: ByteArray, name: String? = null, password: String? = null)
+```
+
+Opens PDF bytes, closing the document that was open once the text typed into its form fields is written. Ends in [Phase.Ready](/docs/native/android/reference/embedpdf-models#api-76dcfebc4a43edd9764ba515), in [Phase.Locked](/docs/native/android/reference/embedpdf-models#api-ed9b8580be868c255cd534ae) for a protected document opened with no password or a wrong one, or in [Phase.Failed](/docs/native/android/reference/embedpdf-models#api-a95fba63caa540703d24f131), as for bytes that are not a PDF.
+
+<a id="api-71dceb2cc4737fa0393df5f9" />
+
+## phase
+
+```kotlin
+val phase: StateFlow<PdfReaderModel.Phase>
+```
+
+The current reader phase. Collect it to get the latest session or open failure.
+
+<a id="api-639131250c8da7ec430bad46" />
+
+## password
+
+<a id="api-d5d15ccdb35ba4c29b7ee92e" />
+
+## unlock
+
+```kotlin
+suspend fun unlock(password: String)
+```
+
+Unlocks the document [Phase.Locked](/docs/native/android/reference/embedpdf-models#api-ed9b8580be868c255cd534ae) holds. A wrong password leaves it locked with the reason in [unlockError](/docs/native/android/reference/embedpdf-models#api-f7895de33a614abb7fa40493); any other failure ends in [Phase.Failed](/docs/native/android/reference/embedpdf-models#api-a95fba63caa540703d24f131). Does nothing unless [phase](/docs/native/android/reference/embedpdf-models#api-71dceb2cc4737fa0393df5f9) is [Phase.Locked](/docs/native/android/reference/embedpdf-models#api-ed9b8580be868c255cd534ae).
+
+<a id="api-f7895de33a614abb7fa40493" />
+
+## unlockError
+
+```kotlin
+val unlockError: StateFlow<PdfException?>
+```
+
+Why the last [unlock](/docs/native/android/reference/embedpdf-models#api-d5d15ccdb35ba4c29b7ee92e) left the document locked: a wrong password is `permission-denied`. `null` once an unlock succeeds and after the next open or [close](/docs/native/android/reference/embedpdf-models#api-f946c1082d62bb7a7d61fbd0).
+
+<a id="api-6bf1ed9e6011cbceaf6682b8" />
+
+## Companion
+
+```kotlin
+object Companion
+```
+
+Creates a lifecycle-owned viewer model for use with an Android view model delegate.
+
+<a id="api-6ccb0c64ee68c4355f91c21c" />
+
+## config
+
+<a id="api-223c5d33763cc034dfb0198b" />
+
+## documentFetcher
+
+<a id="api-47ef1ac84c132bb590855081" />
+
+## factory
+
+```kotlin
+fun factory(config: ViewerConfig, documentFetcher: DocumentFetcher = HttpDocumentFetcher()): ViewModelProvider.Factory
+```
+
+A factory for `by viewModels { ... }` that makes the view model with [config](/docs/native/android/reference/embedpdf-models#api-6ccb0c64ee68c4355f91c21c).
+
+<a id="api-60889772cc6e3f63dd2f47d9" />
+
+## PdfViewerViewModel
+
+```kotlin
+class PdfViewerViewModel(application: Application, config: ViewerConfig, documentFetcher: DocumentFetcher = HttpDocumentFetcher()) : AndroidViewModel
+```
+
+Holds one [PdfViewer](/docs/native/android/reference/embedpdf#api-a351d9c040e72491c0f5664a) across configuration changes. The viewer is made and started when the view model is created, and destroyed once when the view model is cleared, so a rotation keeps the open documents and the models over them.
+
+```kotlin
+private val holder: PdfViewerViewModel by viewModels {    PdfViewerViewModel.factory(ViewerConfig(render = RenderConfig(), stage = StageConfig()))}
+```
+
+Read [viewer](/docs/native/android/reference/embedpdf-models#api-c418a72b7f92db1a26d67dbd) at once to subscribe to it, and await [startedViewer](/docs/native/android/reference/embedpdf-models#api-7a385b85c6a64783a6b72644) before the first call that needs a started viewer, such as an open.
+
+<a id="api-ce60e5f8661281ef8cd46937" />
+
+## application
+
+<a id="api-73b5b1c489c5b4d370ccc40a" />
+
+## config
+
+<a id="api-f42272b91dfedf01e648b5c4" />
+
+## documentFetcher
+
+<a id="api-ccc85c1e0cd248671c4f1b6b" />
+
+## PdfViewerViewModel
+
+```kotlin
+constructor(application: Application, config: ViewerConfig, documentFetcher: DocumentFetcher = HttpDocumentFetcher())
+```
+
+<a id="api-7a385b85c6a64783a6b72644" />
+
+## startedViewer
+
+```kotlin
+suspend fun startedViewer(): PdfViewer
+```
+
+The viewer once it has started. Throws the start's [PdfException](/docs/native/android/reference/embedpdf#api-3accdfa0918b5b8fbe372527) when it failed, and `instance-closed` once the view model is cleared, whether or not the start had finished.
+
+<a id="api-c418a72b7f92db1a26d67dbd" />
+
+## viewer
+
+```kotlin
+val viewer: PdfViewer
+```
+
+The viewer this view model holds; destroyed when it is cleared.
+
+<a id="api-c8919a3ccdd98e1263511d1c" />
+
+## RenderRevisions
+
+```kotlin
+class RenderRevisions(render: RenderCapability)
+```
+
+A per-page counter that rises each time the engine invalidates a page's render. Views key their page images on it, so an edit redraws only the pages it touched.
+
+Swift's model counts from `init` with a task of its own. A model here owns no scope, so it counts while [run](/docs/native/android/reference/embedpdf-models#api-db90e6494a3e1609b918bd9b) runs: from the moment [run](/docs/native/android/reference/embedpdf-models#api-db90e6494a3e1609b918bd9b) subscribes until the document closes or the calling coroutine is cancelled. Start [run](/docs/native/android/reference/embedpdf-models#api-db90e6494a3e1609b918bd9b) before the first edit that should count.
+
+<a id="api-c0e82f758517be87b9e1fb65" />
+
+## render
+
+<a id="api-67360c0980a1c1c3e20f04ee" />
+
+## RenderRevisions
+
+```kotlin
+constructor(render: RenderCapability)
+```
+
+<a id="api-5564acd55de742297b0eefda" />
+
+## page
+
+<a id="api-0a218b4a53c71086d7199cbf" />
+
+## revision
+
+```kotlin
+fun revision(page: PageRef): Long
+```
+
+`0` for a page never invalidated.
+
+<a id="api-bd5be7cc6158ed58f472e514" />
+
+## revisions
+
+```kotlin
+val revisions: StateFlow<Map<PageRef, Long>>
+```
+
+Each invalidated page's revision; a page never invalidated is absent.
+
+<a id="api-db90e6494a3e1609b918bd9b" />
+
+## run
+
+```kotlin
+suspend fun run()
+```
+
+Counts invalidations until the document closes or the calling coroutine is cancelled.
+
+<a id="api-e91e29339632c0b07787edca" />
+
+## SearchModel
+
+```kotlin
+class SearchModel(search: SearchCapability, strings: SearchStrings = SearchStrings.English)
+```
+
+An observable model of a document's search session, which a view reads.
+
+[status](/docs/native/android/reference/embedpdf-models#api-d2bce6a8b57272352a5b1d44), [activeHitIndex](/docs/native/android/reference/embedpdf-models#api-d0b1c147b6e585006096ee02), [hitCount](/docs/native/android/reference/embedpdf-models#api-e487b475995299223ad90988), [progress](/docs/native/android/reference/embedpdf-models#api-73608ac2ffc211f2a8251511), [hits](/docs/native/android/reference/embedpdf-models#api-69ac2c89286733be1d4147d7) and [highlight](/docs/native/android/reference/embedpdf-models#api-15811bf9fc948bdba89f0092) are snapshots of the kernel, read again after each state revision and search event while [run](/docs/native/android/reference/embedpdf-models#api-587389d5cc68f7b8b3f15b88) runs, and after each action. A snapshot is one revision behind the kernel until its refresh lands: read right after a change, it still holds the value from before. The [SearchCapability](/docs/native/android/reference/embedpdf#api-9bebf79c57b19fb529e929c1) reads answer with the kernel's current value. A refresh that started earlier never overwrites one that started later. A failed read, as when the document closes, empties the model and sets [error](/docs/native/android/reference/embedpdf-models#api-c99377a722908975f113636d); [run](/docs/native/android/reference/embedpdf-models#api-587389d5cc68f7b8b3f15b88) ends with one more refresh, so a closed document leaves the model empty.
+
+[error](/docs/native/android/reference/embedpdf-models#api-c99377a722908975f113636d) is the latest failure of an action or a read. A successful background refresh does not clear it; a successful [searchSubmitted](/docs/native/android/reference/embedpdf-models#api-9b31459a251c27e153a23a63) or [clearButtonTapped](/docs/native/android/reference/embedpdf-models#api-e64b0e39f6f117a6a4443855) does, so a caller that polls it can miss a failure one of those cleared. After a refused [searchSubmitted](/docs/native/android/reference/embedpdf-models#api-9b31459a251c27e153a23a63), [status](/docs/native/android/reference/embedpdf-models#api-d2bce6a8b57272352a5b1d44) stays `ERROR` through background refreshes until the next submitted search or [clearButtonTapped](/docs/native/android/reference/embedpdf-models#api-e64b0e39f6f117a6a4443855).
+
+The search plugin reruns its query by itself after every confirmed edit. Each search event rereads [hits](/docs/native/android/reference/embedpdf-models#api-69ac2c89286733be1d4147d7), so a rerun that finds as many hits in other places still reaches the model.
+
+The state lives on the main thread: every call switches to `Dispatchers.Main.immediate` itself. Set [text](/docs/native/android/reference/embedpdf-models#api-02c99bea8a01d462eccc13cf) on the main thread.
+
+```kotlin
+owner.lifecycleScope.launch {
+    owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+        // run() follows the engine while the screen shows. The flows hold its snapshots.
+        launch { search.run() }
+        launch { search.summary.collect { summary.text = it.orEmpty() } }
+        launch { search.error.collect { error -> if (error != null) summary.text = error.detail } }
+    }
+}
+submit.setOnClickListener {
+    // Set the text on the main thread, then submit it.
+    search.text = field.text.toString()
+    owner.lifecycleScope.launch { search.searchSubmitted() }
+}
+```
+
+<a id="api-5a8e89457fb8166d5175dd85" />
+
+## search
+
+<a id="api-22b8c8a8cb027e88b799c11d" />
+
+## strings
+
+The words of summary; English by default.
+
+<a id="api-1a0e1e177abac7e5d96d6fb6" />
+
+## SearchModel
+
+```kotlin
+constructor(search: SearchCapability, strings: SearchStrings = SearchStrings.English)
+```
+
+<a id="api-32a0947379c75fdca199bd0a" />
+
+## activeHit
+
+```kotlin
+val activeHit: StateFlow<SearchHit?>
+```
+
+The hit at [activeHitIndex](/docs/native/android/reference/embedpdf-models#api-d0b1c147b6e585006096ee02) in [hits](/docs/native/android/reference/embedpdf-models#api-69ac2c89286733be1d4147d7), `null` when no hit is active.
+
+The index and the list come from separate reads. A refresh already reading when a new search starts can apply the old search's index with the new search's list. For that one refresh the index either points past the list, which reads `null`, or lands inside it, and this is then a hit of the new search that may not be its active one. The next refresh corrects it.
+
+<a id="api-d0b1c147b6e585006096ee02" />
+
+## activeHitIndex
+
+```kotlin
+val activeHitIndex: StateFlow<Int?>
+```
+
+The active hit's position in [hits](/docs/native/android/reference/embedpdf-models#api-69ac2c89286733be1d4147d7), `null` when no hit is active.
+
+<a id="api-5164c0b54123cbca1ca5ad02" />
+
+## canClear
+
+```kotlin
+val canClear: StateFlow<Boolean>
+```
+
+Whether a clear button has anything to clear: text in the field, hits, or a session that is not idle. A running scan with no hits yet and a refused search's `ERROR` both count, with an empty field too.
+
+<a id="api-e64b0e39f6f117a6a4443855" />
+
+## clearButtonTapped
+
+```kotlin
+suspend fun clearButtonTapped()
+```
+
+Stops the scan and clears the search session and its error. The text field keeps its text.
+
+<a id="api-c99377a722908975f113636d" />
+
+## error
+
+```kotlin
+val error: StateFlow<PdfException?>
+```
+
+The latest failed search submission, action, or state read, if any.
+
+<a id="api-15811bf9fc948bdba89f0092" />
+
+## highlight
+
+```kotlin
+val highlight: StateFlow<SearchHighlightSettings>
+```
+
+The search plugin's `highlight` setting: the fill of every hit, of the active one, and how they blend with the page. It starts at the plugin's defaults (`#ffd500`, `#ff9632`, `MULTIPLY`) and follows `SearchCapability.updateSettings` and `resetSettings` through the state revision each of them makes. A failed read leaves it as it was, since the settings outlive the document.
+
+<a id="api-7555e5c69f8a88629f30e7b9" />
+
+## hitCount
+
+```kotlin
+val hitCount: StateFlow<Int>
+```
+
+Hits found so far in the whole document.
+
+<a id="api-edc1f9144496ad8743f23048" />
+
+## page
+
+<a id="api-e487b475995299223ad90988" />
+
+## hitCount
+
+```kotlin
+fun hitCount(page: PageRef): Int
+```
+
+Hits found so far on one page, counted from [hits](/docs/native/android/reference/embedpdf-models#api-69ac2c89286733be1d4147d7).
+
+<a id="api-69ac2c89286733be1d4147d7" />
+
+## hits
+
+```kotlin
+val hits: StateFlow<List<SearchHit>>
+```
+
+The document's hits found so far, in search order. More can arrive while a scan runs.
+
+<a id="api-abf71d4e2f515180f9ffcfad" />
+
+## nextButtonTapped
+
+```kotlin
+suspend fun nextButtonTapped()
+```
+
+Moves to the next hit, wrapping at the end, and reveals it when there's a stage.
+
+<a id="api-9c42453631f4e4ad510c2139" />
+
+## previousButtonTapped
+
+```kotlin
+suspend fun previousButtonTapped()
+```
+
+Moves to the previous hit, wrapping at the start, and reveals it when there's a stage.
+
+<a id="api-73608ac2ffc211f2a8251511" />
+
+## progress
+
+```kotlin
+val progress: StateFlow<SearchProgress>
+```
+
+How many pages the scan has searched and how many it has to search.
+
+<a id="api-ab85bd1825fb6decc2e3ddb6" />
+
+## refresh
+
+```kotlin
+suspend fun refresh()
+```
+
+Updates the hit list, active hit, progress, and highlight settings from the search plugin.
+
+<a id="api-a25c20bfbb2297e17411e10e" />
+
+## revealActiveHit
+
+```kotlin
+suspend fun revealActiveHit()
+```
+
+Scrolls the document's stage to the active hit, placed as the search settings say: the reveal a next or previous step already makes. The first hit of a new search becomes active without one, so a view calls this to bring it into view. Repeating it is safe, and it leaves the active hit as it is. A failure lands in [error](/docs/native/android/reference/embedpdf-models#api-c99377a722908975f113636d).
+
+<a id="api-587389d5cc68f7b8b3f15b88" />
+
+## run
+
+```kotlin
+suspend fun run()
+```
+
+Observes until the document closes or the calling coroutine is cancelled.
+
+<a id="api-9b31459a251c27e153a23a63" />
+
+## searchSubmitted
+
+```kotlin
+suspend fun searchSubmitted()
+```
+
+Searches for [text](/docs/native/android/reference/embedpdf-models#api-02c99bea8a01d462eccc13cf). A refused search sets [error](/docs/native/android/reference/embedpdf-models#api-c99377a722908975f113636d) and [status](/docs/native/android/reference/embedpdf-models#api-d2bce6a8b57272352a5b1d44) `ERROR`.
+
+<a id="api-d2bce6a8b57272352a5b1d44" />
+
+## status
+
+```kotlin
+val status: StateFlow<SearchStatus>
+```
+
+The current search state, including a refused submission as `ERROR`.
+
+<a id="api-82261b8ca5499ca2fd8ade43" />
+
+## summary
+
+```kotlin
+val summary: StateFlow<String?>
+```
+
+The active hit's place among the hits, counted from 1, in the words of [SearchStrings.searchSummary](/docs/native/android/reference/embedpdf-models#api-dac6268cec27cf683b72af9c); `null` when no hit is active, which includes a session with no hits. The English default reads `"3 of 12"`, and `"3 of 12+"` while [status](/docs/native/android/reference/embedpdf-models#api-d2bce6a8b57272352a5b1d44) is `SEARCHING` and the count still grows, with the numbers grouped as the default locale groups them. A Compose layer passes resource-backed [SearchStrings](/docs/native/android/reference/embedpdf-models#api-d4801e69ffdad5c812a43c8b) to the constructor.
+
+<a id="api-02c99bea8a01d462eccc13cf" />
+
+## text
+
+```kotlin
+var text: String
+```
+
+The search field's text, which [searchSubmitted](/docs/native/android/reference/embedpdf-models#api-9b31459a251c27e153a23a63) searches for; [textFlow](/docs/native/android/reference/embedpdf-models#api-1e7c51c13602e1c812331e8b) follows it.
+
+<a id="api-1e7c51c13602e1c812331e8b" />
+
+## textFlow
+
+```kotlin
+val textFlow: StateFlow<String>
+```
+
+[text](/docs/native/android/reference/embedpdf-models#api-02c99bea8a01d462eccc13cf) as a flow.
+
+<a id="api-fc1a7f43de0e7d11bac3cb22" />
+
+## Companion
+
+```kotlin
+object Companion
+```
+
+Supplies the default search summary format.
+
+<a id="api-ae199e4e3f31c12c3163feae" />
+
+## English
+
+```kotlin
+val English: SearchStrings
+```
+
+Every default, in English.
+
+<a id="api-d4801e69ffdad5c812a43c8b" />
+
+## SearchStrings
+
+```kotlin
+interface SearchStrings
+```
+
+The words [SearchModel](/docs/native/android/reference/embedpdf-models#api-e91e29339632c0b07787edca) shows. Every member has an English default; a Compose layer passes one backed by string resources.
+
+<a id="api-4c875a8b7d1826c07ec8fe4b" />
+
+## index
+
+<a id="api-85de27b707bd0b4a23ab8ce6" />
+
+## count
+
+<a id="api-47489d1723bc1938a75f03fb" />
+
+## searching
+
+<a id="api-dac6268cec27cf683b72af9c" />
+
+## searchSummary
+
+```kotlin
+open fun searchSummary(index: Int, count: Int, searching: Boolean): String
+```
+
+The active hit's place among the hits: [index](/docs/native/android/reference/embedpdf-models#api-4c875a8b7d1826c07ec8fe4b) is one-based and [count](/docs/native/android/reference/embedpdf-models#api-85de27b707bd0b4a23ab8ce6) is the hits found so far, with [searching](/docs/native/android/reference/embedpdf-models#api-47489d1723bc1938a75f03fb) true while the search still runs. The default groups digits as the locale does: "3 of 12", and "3 of 12+" while searching.
+
+<a id="api-18f5211e7fc20fe1e7453a57" />
+
+## Companion
+
+```kotlin
+object Companion
+```
+
+Controls the reader's drag threshold and raster size budget.
+
+<a id="api-1fe918879a129606e3c488a3" />
+
+## MAX\_PAGE\_PIXELS
+
+```kotlin
+const val MAX_PAGE_PIXELS: Double
+```
+
+The most pixels one page renders at: 4096 by 4096, 64 MB of RGBA.
+
+<a id="api-d1b38ad557e0b0ea04f17d0e" />
+
+## PAN\_MOVEMENT\_THRESHOLD
+
+```kotlin
+const val PAN_MOVEMENT_THRESHOLD: Double = 10.0
+```
+
+How far a drag moves before it pans while [panBeginsOnMovement](/docs/native/android/reference/embedpdf-models#api-8c261d2ded7cb7116290f9aa) is on.
+
+<a id="api-c62cf96671f9c8a68d1a5892" />
+
+## scale
+
+<a id="api-1fa47ccafd4657f951227507" />
+
+## contentWidth
+
+<a id="api-8467ebb9edf3871e1469965a" />
+
+## contentHeight
+
+<a id="api-1ea967623aa7bc2bcab2316a" />
+
+## zooming
+
+<a id="api-bdbf475c457da78284336c3a" />
+
+## renderScale
+
+```kotlin
+fun renderScale(scale: Double, contentWidth: Double, contentHeight: Double, zooming: Boolean = false): Double
+```
+
+The scale to render a page at: the stage's `renderScale`, capped so the whole page stays within [MAX\_PAGE\_PIXELS](/docs/native/android/reference/embedpdf-models#api-1fe918879a129606e3c488a3). While zooming the scale is first rounded up to a width band ([PageRenderResolution.bandedScale](/docs/native/android/reference/embedpdf#api-e09b06405d11851d12e3b877)), so a pinch restarts a page's render only when it crosses a band. Otherwise it is the stage's scale itself. Sizes in page points.
+
+<a id="api-464bb5fe096e0110e9ae39de" />
+
+## StageReaderModel
+
+```kotlin
+class StageReaderModel(val stage: StageCapability, val render: RenderCapability, interaction: InteractionCapability? = null, link: LinkCapability? = null, actionScope: CoroutineScope? = null)
+```
+
+What a scrolling reader shows, and the gestures it forwards. The stage lays out; this model only mirrors its visible pages and camera onto the main thread and turns gesture values into stage calls. Points and sizes are in the reader's viewport, in the units the stage's viewport size uses.
+
+Given an [InteractionCapability](/docs/native/android/reference/embedpdf#api-62810130ce2b61c78a3d6be6), it also sends touches to the document's pointer hub ([pointerDown](/docs/native/android/reference/embedpdf-models#api-7efe26cb34fe843fe4b3cd5c) and its siblings, [tapped](/docs/native/android/reference/embedpdf-models#api-87dbc0c5bb45de8435b56cc8)), so the active tool draws and a tap reaches whatever handles taps. Given a [LinkCapability](/docs/native/android/reference/embedpdf#api-9a2559c4a2c82064c19a3003) too, a tap on a link activates it and the outcome arrives on [linkActivations](/docs/native/android/reference/embedpdf-models#api-99e3934fad3bb7eb088bec11); the model loads the links of each page as it comes into view, so the app calls no `ensureLoaded`. Without an [InteractionCapability](/docs/native/android/reference/embedpdf#api-62810130ce2b61c78a3d6be6) the pointer calls do nothing.
+
+The pointer calls, [isPanEnabled](/docs/native/android/reference/embedpdf-models#api-889e622e3cf97ac53a3aab6c)'s drag end and the link loads return at once and reach the engine as [run](/docs/native/android/reference/embedpdf-models#api-166adb399fbb1b337ec28132) drains them, in the order they were made: run [run](/docs/native/android/reference/embedpdf-models#api-166adb399fbb1b337ec28132) for the reader's lifetime. When one of them is made while [run](/docs/native/android/reference/embedpdf-models#api-166adb399fbb1b337ec28132) is not running, the model starts one drain in `actionScope`, the caller's scope, when the constructor was given one; without one the call waits until a later suspend call of its kind or [run](/docs/native/android/reference/embedpdf-models#api-166adb399fbb1b337ec28132), and the first such call sets [error](/docs/native/android/reference/embedpdf-models#api-0d179ed46da1b58ea1ef63ae) to `invalid-state` to say that [run](/docs/native/android/reference/embedpdf-models#api-166adb399fbb1b337ec28132) is not running. The state lives on the main thread: every call switches to `Dispatchers.Main.immediate` itself, and the calls that return at once are made there.
+
+<a id="api-a026067853d119587beb91cf" />
+
+## stage
+
+The document's stage for page layout, camera position, and gestures.
+
+<a id="api-2cdb45f36dc9d91216207899" />
+
+## render
+
+The render capability used to draw this stage's document.
+
+<a id="api-0f054f708a510a8b2f287ac7" />
+
+## interaction
+
+<a id="api-e53840d798c715f41dc846a2" />
+
+## link
+
+<a id="api-eb8b52ac01384a1facfdf90b" />
+
+## actionScope
+
+Where a call that returns at once, made while [run](/docs/native/android/reference/embedpdf-models#api-166adb399fbb1b337ec28132) is not running, starts the drain that sends it; `null` leaves it queued.
+
+<a id="api-1b6e5a016397c8634e2f2d07" />
+
+## StageReaderModel
+
+```kotlin
+constructor(stage: StageCapability, render: RenderCapability, interaction: InteractionCapability? = null, link: LinkCapability? = null, actionScope: CoroutineScope? = null)
+```
+
+<a id="api-c8c0039be92853657d680fdd" />
+
+## activeToolId
+
+```kotlin
+val activeToolId: StateFlow<ToolId?>
+```
+
+The hub's active tool, read when [run](/docs/native/android/reference/embedpdf-models#api-166adb399fbb1b337ec28132) starts and followed from the hub's `toolChanged` events while it runs. `null` before the first read, after a failed one, and always without an [InteractionCapability](/docs/native/android/reference/embedpdf#api-62810130ce2b61c78a3d6be6).
+
+<a id="api-dec3138a5cd7a168ce0c822f" />
+
+## camera
+
+```kotlin
+val camera: StateFlow<Camera?>
+```
+
+The last camera snapshot, or `null` before the first one arrives.
+
+<a id="api-c8764c5b8ec8a479f4bf04dc" />
+
+## x
+
+<a id="api-2cdad5db17ff86feab805fc8" />
+
+## y
+
+<a id="api-69b412426c2ec60d7e392ec4" />
+
+## doubleTapped
+
+```kotlin
+suspend fun doubleTapped(x: Float, y: Float)
+```
+
+Starts the stage's double-tap zoom at ([x](/docs/native/android/reference/embedpdf-models#api-c8764c5b8ec8a479f4bf04dc), [y](/docs/native/android/reference/embedpdf-models#api-2cdad5db17ff86feab805fc8)) in viewport points. A failure lands in [error](/docs/native/android/reference/embedpdf-models#api-0d179ed46da1b58ea1ef63ae).
+
+<a id="api-7f32079cff61e9de80d88ed7" />
+
+## dragCancelled
+
+```kotlin
+suspend fun dragCancelled()
+```
+
+Ends a pan the gesture system took away without ending it: closes the open stage gesture with no fling. Runs after every earlier drag call.
+
+<a id="api-27a6335dd38810dce596f641" />
+
+## translationX
+
+<a id="api-4be3783a6baeb3ccbe4f567c" />
+
+## translationY
+
+<a id="api-85033b1577018960ca8557d9" />
+
+## dragChanged
+
+```kotlin
+suspend fun dragChanged(translationX: Float, translationY: Float)
+```
+
+The drag's translation from where it began. Runs after every earlier drag call has finished. Changes made while an earlier one is still waiting collapse into it, so only the newest translation reaches the stage, and each of those calls returns once it has. Does nothing to the stage while [isPanEnabled](/docs/native/android/reference/embedpdf-models#api-889e622e3cf97ac53a3aab6c) is false.
+
+<a id="api-d04612b7e456764c4ba82298" />
+
+## velocityX
+
+<a id="api-337e6746fe1fa2effe9b3afe" />
+
+## velocityY
+
+<a id="api-a0f5e4e6e598e3f024a30dbf" />
+
+## dragEnded
+
+```kotlin
+suspend fun dragEnded(velocityX: Float, velocityY: Float)
+```
+
+Ends the drag with its velocity in viewport units per second. Runs after every earlier drag call has finished. Skips the fling while [isPanEnabled](/docs/native/android/reference/embedpdf-models#api-889e622e3cf97ac53a3aab6c) is false, and for a drag that never began a pan under [panBeginsOnMovement](/docs/native/android/reference/embedpdf-models#api-8c261d2ded7cb7116290f9aa).
+
+<a id="api-0d179ed46da1b58ea1ef63ae" />
+
+## error
+
+```kotlin
+val error: StateFlow<PdfException?>
+```
+
+The latest failure of one of the model's calls, `null` when the latest call of that kind succeeded. The kinds are: a read of the stage's pages and camera, [sizeChanged](/docs/native/android/reference/embedpdf-models#api-a9b4369d56f70a235a0997cd), a drag call, [wheelScrolled](/docs/native/android/reference/embedpdf-models#api-2f9b23021810ad67f2da52ab), [doubleTapped](/docs/native/android/reference/embedpdf-models#api-69b412426c2ec60d7e392ec4), the tool read, the link tap registration in [run](/docs/native/android/reference/embedpdf-models#api-166adb399fbb1b337ec28132), a page's link load, a pointer sample's page lookup, and a call queued while neither [run](/docs/native/android/reference/embedpdf-models#api-166adb399fbb1b337ec28132) nor an action scope can send it (reported once, and cleared when [run](/docs/native/android/reference/embedpdf-models#api-166adb399fbb1b337ec28132) starts). A failure of any kind replaces the error. Only a later success of the kind that set it clears it, so a good read of the pages does not hide a failed link load, and the next good link load does. The cost: a caller that polls this can miss a failure a later success cleared. Collect it to see each one.
+
+<a id="api-1d2c1bd362bb2ec198c94be5" />
+
+## forwardsDrags
+
+```kotlin
+val forwardsDrags: StateFlow<Boolean>
+```
+
+Whether a drag belongs to the active tool rather than to the pan: true when the model has an [InteractionCapability](/docs/native/android/reference/embedpdf#api-62810130ce2b61c78a3d6be6) and [activeToolId](/docs/native/android/reference/embedpdf-models#api-c8c0039be92853657d680fdd) is not the hub's default tool. A reader view reads it when a drag starts: true sends the drag to [pointerDown](/docs/native/android/reference/embedpdf-models#api-7efe26cb34fe843fe4b3cd5c), [pointerMoved](/docs/native/android/reference/embedpdf-models#api-60368dab5d910e483963e3be) and [pointerUp](/docs/native/android/reference/embedpdf-models#api-1516c4727d496c0f98d178bf) instead of [dragChanged](/docs/native/android/reference/embedpdf-models#api-85033b1577018960ca8557d9). [isPanEnabled](/docs/native/android/reference/embedpdf-models#api-889e622e3cf97ac53a3aab6c) does not gate it.
+
+<a id="api-889e622e3cf97ac53a3aab6c" />
+
+## isPanEnabled
+
+```kotlin
+var isPanEnabled: Boolean
+```
+
+Whether a drag pans the stage; [isPanEnabledFlow](/docs/native/android/reference/embedpdf-models#api-382e27a619b38e8cc41975f0) follows it. Turn it off while a page overlay needs every touch. Turning it off mid-drag ends the open stage gesture without a fling. It gates the pan only: while [forwardsDrags](/docs/native/android/reference/embedpdf-models#api-1d2c1bd362bb2ec198c94be5) is true a drag still goes to the active tool, and a tap still reaches [tapped](/docs/native/android/reference/embedpdf-models#api-87dbc0c5bb45de8435b56cc8). Set it on the main thread.
+
+<a id="api-382e27a619b38e8cc41975f0" />
+
+## isPanEnabledFlow
+
+```kotlin
+val isPanEnabledFlow: StateFlow<Boolean>
+```
+
+[isPanEnabled](/docs/native/android/reference/embedpdf-models#api-889e622e3cf97ac53a3aab6c) as a flow.
+
+<a id="api-050a054ed4cfb94907d9bb37" />
+
+## isZooming
+
+```kotlin
+val isZooming: StateFlow<Boolean>
+```
+
+Whether the zoom is changing: a pinch is under way, or the zoom animation a pinch's end or a double tap starts hasn't settled. Pages render at banded scales while it is ([renderScale](/docs/native/android/reference/embedpdf-models#api-bdbf475c457da78284336c3a)). A pan or a fling moves the camera without changing the scale, so it leaves this false.
+
+<a id="api-99e3934fad3bb7eb088bec11" />
+
+## linkActivations
+
+```kotlin
+val linkActivations: SharedFlow<LinkActivation>
+```
+
+Link activations the document reports while [run](/docs/native/android/reference/embedpdf-models#api-166adb399fbb1b337ec28132) runs: the outcome of a tap that lands on a link, and also of an activation the app makes itself through [LinkCapability](/docs/native/android/reference/embedpdf#api-9a2559c4a2c82064c19a3003). A `Uri` is the app's to open. Never emits without a [LinkCapability](/docs/native/android/reference/embedpdf#api-9a2559c4a2c82064c19a3003). Every collector gets every activation from when it started collecting; none gets one from before.
+
+<a id="api-4fd735b198246d17680693f3" />
+
+## magnification
+
+<a id="api-746078687536728ee26f9814" />
+
+## x
+
+<a id="api-8d5ce91e053f7d65704d8254" />
+
+## y
+
+<a id="api-78d7250b47773ce4044881c7" />
+
+## magnifyChanged
+
+```kotlin
+fun magnifyChanged(magnification: Float, x: Float, y: Float)
+```
+
+A pinch's step: [magnification](/docs/native/android/reference/embedpdf-models#api-4fd735b198246d17680693f3) since the pinch began, around ([x](/docs/native/android/reference/embedpdf-models#api-746078687536728ee26f9814), [y](/docs/native/android/reference/embedpdf-models#api-8d5ce91e053f7d65704d8254)). A pinch's first finger may already have opened a pointer gesture; the pinch cancels it at the hub, and the pointer calls for the rest of that touch send nothing. Call it on the main thread.
+
+<a id="api-022e8def2d87c29ab6266219" />
+
+## magnifyEnded
+
+```kotlin
+suspend fun magnifyEnded()
+```
+
+Ends the pinch, resets the gesture's magnification baseline, and refreshes the stage as it settles.
+
+<a id="api-84fc42591ebaf51d6ce3655b" />
+
+## pageIndex
+
+```kotlin
+val pageIndex: StateFlow<Int>
+```
+
+The stage's current page as a zero-based display position.
+
+<a id="api-8c261d2ded7cb7116290f9aa" />
+
+## panBeginsOnMovement
+
+```kotlin
+var panBeginsOnMovement: Boolean
+```
+
+Whether a pan begins only once the finger has moved more than [PAN\_MOVEMENT\_THRESHOLD](/docs/native/android/reference/embedpdf-models#api-d1b38ad557e0b0ea04f17d0e) from where it landed. Until then a drag's changes open no stage gesture, and a drag that ends before then flings nothing. False by default, so a touch opens the gesture where it lands and stops a fling under it. Turn it on when something above the reader delays its drag until the touch moves or lifts, as a long-press gesture does. The pan begins from the point where the drag crosses the threshold, so the page does not jump. The cost: the first stretch of a drag does not scroll, and a still touch or a tap does not stop a fling.
+
+<a id="api-55b177658050d034045fe828" />
+
+## pointerCancelled
+
+```kotlin
+fun pointerCancelled()
+```
+
+Sends a pointer cancel at the last location, so the tool drops the gesture instead of committing it. Call it when the system takes a drag away without ending it.
+
+<a id="api-7e964c581aa08a666d7a3e70" />
+
+## x
+
+<a id="api-1273d54cc4557bde1d3d39cc" />
+
+## y
+
+<a id="api-7efe26cb34fe843fe4b3cd5c" />
+
+## pointerDown
+
+```kotlin
+fun pointerDown(x: Float, y: Float)
+```
+
+Sends a pointer down at ([x](/docs/native/android/reference/embedpdf-models#api-7e964c581aa08a666d7a3e70), [y](/docs/native/android/reference/embedpdf-models#api-1273d54cc4557bde1d3d39cc)) in the reader's viewport to the hub, with the page the stage finds under it. Returns at once; the pointer calls reach the hub in the order they are made.
+
+<a id="api-2446686ff3dc60b2f3c1a539" />
+
+## x
+
+<a id="api-37989f3706b738e49efdf0a2" />
+
+## y
+
+<a id="api-60368dab5d910e483963e3be" />
+
+## pointerMoved
+
+```kotlin
+fun pointerMoved(x: Float, y: Float)
+```
+
+Sends a pointer move. Moves that arrive while an earlier pointer call is still on its way collapse into the newest, so the hub sees fewer samples than a fast drag makes and always the latest position. A collapsed move reaches the hub before the up or cancel that follows it and never joins another gesture.
+
+<a id="api-1816d99112a9826660c9a527" />
+
+## x
+
+<a id="api-d25e2890de60c09afe985963" />
+
+## y
+
+<a id="api-1516c4727d496c0f98d178bf" />
+
+## pointerUp
+
+```kotlin
+fun pointerUp(x: Float, y: Float)
+```
+
+Sends a pointer up, after any move still waiting.
+
+<a id="api-9b3e338f061b1bad39f05692" />
+
+## render
+
+```kotlin
+val render: RenderCapability
+```
+
+The render capability used to draw this stage's document.
+
+<a id="api-68a6992564b16cb32b2d6cc0" />
+
+## page
+
+<a id="api-8a234d0edcac90618f25ed4e" />
+
+## renderRevision
+
+```kotlin
+fun renderRevision(page: PageRef): Long
+```
+
+A presentation revision that changes when the engine invalidates this page.
+
+<a id="api-de4d2bf982e3e813a3422145" />
+
+## revisions
+
+```kotlin
+val revisions: RenderRevisions
+```
+
+Per-page render revisions, counted while [run](/docs/native/android/reference/embedpdf-models#api-166adb399fbb1b337ec28132) runs.
+
+<a id="api-166adb399fbb1b337ec28132" />
+
+## run
+
+```kotlin
+suspend fun run()
+```
+
+Run for the view's lifetime: projects stage events, counts render revisions, and sends the queued pointer, drag and link calls. With an [InteractionCapability](/docs/native/android/reference/embedpdf#api-62810130ce2b61c78a3d6be6) it also follows the active tool, and with a [LinkCapability](/docs/native/android/reference/embedpdf#api-9a2559c4a2c82064c19a3003) as well it registers the link tap handler, once, and keeps the registration until it returns. Returns when the document closes.
+
+<a id="api-255447ca92710bd4ff76f3fd" />
+
+## width
+
+<a id="api-b285c3c0adf4487e9db23f63" />
+
+## height
+
+<a id="api-1b87d3e19e1a6da96dd3f6c8" />
+
+## displayScale
+
+<a id="api-a9b4369d56f70a235a0997cd" />
+
+## sizeChanged
+
+```kotlin
+suspend fun sizeChanged(width: Float, height: Float, displayScale: Float)
+```
+
+Applies the viewport size in points and the display's pixels per point.
+
+<a id="api-81f88867090e186d8541a094" />
+
+## stage
+
+```kotlin
+val stage: StageCapability
+```
+
+The document's stage for page layout, camera position, and gestures.
+
+<a id="api-22f7e78391652b535e5a80cd" />
+
+## x
+
+<a id="api-98db9650d564ed1c0d5e9658" />
+
+## y
+
+<a id="api-87dbc0c5bb45de8435b56cc8" />
+
+## tapped
+
+```kotlin
+fun tapped(x: Float, y: Float)
+```
+
+Sends a down and an up at ([x](/docs/native/android/reference/embedpdf-models#api-22f7e78391652b535e5a80cd), [y](/docs/native/android/reference/embedpdf-models#api-98db9650d564ed1c0d5e9658)), each with a click count of 1: a tap for the active tool, and for a link under the default tool. A pointer gesture still open is cancelled first.
+
+<a id="api-ae4c16e07c228e2348e3d9ea" />
+
+## visiblePages
+
+```kotlin
+val visiblePages: StateFlow<List<StageVisiblePage>>
+```
+
+The pages visible in the stage, with their viewport positions. Empty before the first read.
+
+<a id="api-36f398bb8513133c3080ba77" />
+
+## dx
+
+<a id="api-f38daf6dde6d66b97735d5f7" />
+
+## dy
+
+<a id="api-25f4e73681c811eaf2b1943b" />
+
+## timeMs
+
+<a id="api-2f9b23021810ad67f2da52ab" />
+
+## wheelScrolled
+
+```kotlin
+suspend fun wheelScrolled(dx: Float, dy: Float, timeMs: Long): Boolean
+```
+
+Scrolls by wheel deltas in dp, signed like [StageCapability.panBy](/docs/native/android/reference/embedpdf#api-3f7818282f9f218253580edf). Pass [timeMs](/docs/native/android/reference/embedpdf-models#api-25f4e73681c811eaf2b1943b) from the event's own clock. Returns `false` when the stage leaves the wheel to the view around the reader. The Compose reader consumes each wheel it sends to this model, including wheels the stage leaves.
+
+<a id="api-4407f68a4fd421986b9eeb43" />
+
+## CARET
+
+```kotlin
+CARET
+```
+
+An empty selection at the point, grown by the drag.
+
+<a id="api-58aebb199d1ac10971db3b0e" />
+
+## WORD
+
+```kotlin
+WORD
+```
+
+The word under the point, grown by the drag.
+
+<a id="api-8f5e23b47721b81e2fcad842" />
+
+## Start
+
+```kotlin
+enum class Start : Enum<TextSelectionModel.Start> 
+```
+
+What a drag's first point selects.
+
+<a id="api-a1cc6e4c5e83ec9d68f796d9" />
+
+## entries
+
+```kotlin
+val entries: EnumEntries<TextSelectionModel.Start>
+```
+
+Returns an immutable [kotlin.enums.EnumEntries](https://kotlinlang.org/api/core/kotlin-stdlib/kotlin.enums/-enum-entries/index.html) list containing the constants of this enum type, in the order they're declared.
+
+<a id="api-19ffd7fa9d30b27eaa0ca3f2" />
+
+## value
+
+<a id="api-1cd1cca7d6a3347d1b81b870" />
+
+## valueOf
+
+```kotlin
+fun valueOf(value: String): TextSelectionModel.Start
+```
+
+Returns the enum constant of this type with the specified name. The string must match exactly an identifier used to declare an enum constant in this type. (Extraneous whitespace characters are not permitted.)
+
+### Throws kotlin.IllegalArgumentException
+
+if this enum type has no constant with the specified name
+
+<a id="api-525592418bb4e5e84ce0b52d" />
+
+## values
+
+```kotlin
+fun values(): Array<TextSelectionModel.Start>
+```
+
+Returns an array containing the constants of this enum type, in the order they're declared.
+
+This method may be used to iterate over the constants.
+
+The function returns a new instance of the array on every call. The array could be mutated, so working with it may also require defensive copying. Consider using `entries` property as a more efficient alternative returning an immutable list of enum entries.
+
+<a id="api-e4af1480177e7491d047d5d0" />
+
+## TextSelectionModel
+
+```kotlin
+class TextSelectionModel(selection: SelectionCapability, actionScope: CoroutineScope? = null)
+```
+
+Turns a drag over a page into a text selection and mirrors the selection's rects onto the main thread. Every call runs after the calls made before it, drag points that arrive while an extension waits collapse into the newest one, and a point only ever extends its own drag.
+
+Swift's model follows the selection from `init` with a task of its own. A model here owns no scope, so [run](/docs/native/android/reference/embedpdf-models#api-de81894f2d1f754c1b44b1c3) does both jobs: it follows selection events into [rects](/docs/native/android/reference/embedpdf-models#api-4f2c79f206195b5d226fc928) and sends the drag calls as they are made. When [dragBegan](/docs/native/android/reference/embedpdf-models#api-baf6775fa1ee4f6b3dca236f) or [dragChanged](/docs/native/android/reference/embedpdf-models#api-af4d6655f7ec0ab8dede6097) is called while [run](/docs/native/android/reference/embedpdf-models#api-de81894f2d1f754c1b44b1c3) is not running, the model starts one drain of its queue in `actionScope`, the caller's scope, when the constructor was given one. Without one the call waits in the queue until the next [dragEnded](/docs/native/android/reference/embedpdf-models#api-f2d2554ebac558966c3a9c3d) or [clear](/docs/native/android/reference/embedpdf-models#api-4ae7b1af8def35a8d94adc63), which sends everything queued before it, and the first such call sets [error](/docs/native/android/reference/embedpdf-models#api-596e2abf8bffadee2db4bb1c) to `invalid-state` to say that [run](/docs/native/android/reference/embedpdf-models#api-de81894f2d1f754c1b44b1c3) is not running.
+
+The state lives on the main thread: every call switches to `Dispatchers.Main.immediate` itself, and [dragBegan](/docs/native/android/reference/embedpdf-models#api-baf6775fa1ee4f6b3dca236f) and [dragChanged](/docs/native/android/reference/embedpdf-models#api-af4d6655f7ec0ab8dede6097) are made there.
+
+<a id="api-860db37f5dc2d8b7c3dc5eb7" />
+
+## selection
+
+<a id="api-1c3c2c86a8349e43161208ba" />
+
+## actionScope
+
+Where a drag call made while [run](/docs/native/android/reference/embedpdf-models#api-de81894f2d1f754c1b44b1c3) is not running starts the drain that sends it; `null` leaves the call queued until the next suspend call.
+
+<a id="api-9c1537ab2f5928f9bbbbaab6" />
+
+## TextSelectionModel
+
+```kotlin
+constructor(selection: SelectionCapability, actionScope: CoroutineScope? = null)
+```
+
+<a id="api-4ae7b1af8def35a8d94adc63" />
+
+## clear
+
+```kotlin
+suspend fun clear()
+```
+
+Clears the selection, [rects](/docs/native/android/reference/embedpdf-models#api-4f2c79f206195b5d226fc928) and [error](/docs/native/android/reference/embedpdf-models#api-596e2abf8bffadee2db4bb1c).
+
+<a id="api-cf16c874ee601d63a7140429" />
+
+## point
+
+<a id="api-22e5b007165543b2e44d0183" />
+
+## page
+
+<a id="api-ba46d55f6f4e58e39f0aa98e" />
+
+## start
+
+<a id="api-baf6775fa1ee4f6b3dca236f" />
+
+## dragBegan
+
+```kotlin
+fun dragBegan(point: Point, page: PageRef, start: TextSelectionModel.Start = Start.CARET)
+```
+
+Starts a selection at [point](/docs/native/android/reference/embedpdf-models#api-cf16c874ee601d63a7140429). Returns at once: the begin runs after the calls made before it, and [error](/docs/native/android/reference/embedpdf-models#api-596e2abf8bffadee2db4bb1c) clears when it runs. [isSelecting](/docs/native/android/reference/embedpdf-models#api-a391d4a49afa5e0d317837bd) turns true when the engine finds text at the point, and [dragEnded](/docs/native/android/reference/embedpdf-models#api-f2d2554ebac558966c3a9c3d) reports whether it did. With [Start.WORD](/docs/native/android/reference/embedpdf-models#api-58aebb199d1ac10971db3b0e), a failure after the word is selected leaves it selected with [isSelecting](/docs/native/android/reference/embedpdf-models#api-a391d4a49afa5e0d317837bd) false and the error in [error](/docs/native/android/reference/embedpdf-models#api-596e2abf8bffadee2db4bb1c).
+
+<a id="api-c704fa8de55999dceb66cd0b" />
+
+## point
+
+<a id="api-ee04deea2cea387794535612" />
+
+## page
+
+<a id="api-af4d6655f7ec0ab8dede6097" />
+
+## dragChanged
+
+```kotlin
+fun dragChanged(point: Point, page: PageRef)
+```
+
+Moves the selection's focus to [point](/docs/native/android/reference/embedpdf-models#api-c704fa8de55999dceb66cd0b). Points that arrive while an extension waits replace each other, and only the newest reaches the engine. A point belongs to the drag the latest [dragBegan](/docs/native/android/reference/embedpdf-models#api-baf6775fa1ee4f6b3dca236f) opened and never extends an earlier drag whose calls are still queued.
+
+<a id="api-f2d2554ebac558966c3a9c3d" />
+
+## dragEnded
+
+```kotlin
+suspend fun dragEnded(): Boolean
+```
+
+Ends the drag, keeping the selection. True when the drag began on text; false when the point had no text, the begin failed, or no drag was open. [rects](/docs/native/android/reference/embedpdf-models#api-4f2c79f206195b5d226fc928) are final when this returns: every refresh queued before the end, a selection event's included, has been applied in order.
+
+<a id="api-596e2abf8bffadee2db4bb1c" />
+
+## error
+
+```kotlin
+val error: StateFlow<PdfException?>
+```
+
+The last error the engine threw, kept until the next [dragBegan](/docs/native/android/reference/embedpdf-models#api-baf6775fa1ee4f6b3dca236f) or [clear](/docs/native/android/reference/embedpdf-models#api-4ae7b1af8def35a8d94adc63) runs.
+
+<a id="api-a391d4a49afa5e0d317837bd" />
+
+## isSelecting
+
+```kotlin
+val isSelecting: StateFlow<Boolean>
+```
+
+Whether a drag has begun on text and not yet ended.
+
+<a id="api-4f2c79f206195b5d226fc928" />
+
+## rects
+
+```kotlin
+val rects: StateFlow<Map<PageRef, List<Rect>>>
+```
+
+Selected rects per page, in unrotated page points.
+
+<a id="api-de81894f2d1f754c1b44b1c3" />
+
+## run
+
+```kotlin
+suspend fun run()
+```
+
+Follows selection events into [rects](/docs/native/android/reference/embedpdf-models#api-4f2c79f206195b5d226fc928) and sends the queued calls until the document closes or the calling coroutine is cancelled.
+
+<a id="api-047845baa03897e337e57491" />
+
+## selectedText
+
+```kotlin
+suspend fun selectedText(): String?
+```
+
+The selected text, for a copy: read after every call made before this one, so it includes a drag that has just ended. Empty when nothing is selected. A failed read sets [error](/docs/native/android/reference/embedpdf-models#api-596e2abf8bffadee2db4bb1c) and returns `null`. Swift's model has no counterpart; its views copy nothing.
+
+<a id="api-a653ac7a6817a6ef1abfe30b" />
+
+## ThumbnailModel
+
+```kotlin
+class ThumbnailModel(render: RenderCapability, pages: List<PageInfo>)
+```
+
+An observable model of a document's page thumbnails, which a view reads, each turned to the page as shown.
+
+[load](/docs/native/android/reference/embedpdf-models#api-b9aaff00145b72843c043eca) renders a page with `RenderCapability.renderThumbnail`, which takes no size: the engine draws the whole page 512 pixels on its long side, so neither the model nor a view picks the pixel size. The engine's thumbnail is unrotated; the model turns it with [PageGeometry](/docs/native/android/reference/embedpdf#api-cb7de53ae5be08919b20474d), using the rotation [pages](/docs/native/android/reference/embedpdf-models#api-1b08453be4a86caa04a98d87) reports. [pages](/docs/native/android/reference/embedpdf-models#api-1b08453be4a86caa04a98d87) is a snapshot. After a page edit that rotates, inserts or removes pages, make a new model from the new page list.
+
+The model keeps its own [RenderRevisions](/docs/native/android/reference/embedpdf-models#api-c8919a3ccdd98e1263511d1c) over render, which counts invalidations while [run](/docs/native/android/reference/embedpdf-models#api-6ba57dcd727fd13b7a9d4e36) runs. A thumbnail is cached with the page's render revision at the time its render started. [image](/docs/native/android/reference/embedpdf-models#api-56af155ac008c4dd59cf5356) keeps answering with that image after the page is invalidated, so a cell shows the old thumbnail until the next [load](/docs/native/android/reference/embedpdf-models#api-b9aaff00145b72843c043eca) replaces it.
+
+The cache holds the 128 pages used most recently, where a use is a [load](/docs/native/android/reference/embedpdf-models#api-b9aaff00145b72843c043eca) call: up to 1 MiB of pixels a thumbnail, so about 128 MiB however long the document is. A page dropped from the cache has no image until it is loaded again.
+
+Calls for one page at one revision share a single render. While [run](/docs/native/android/reference/embedpdf-models#api-6ba57dcd727fd13b7a9d4e36) runs, the render runs in [run](/docs/native/android/reference/embedpdf-models#api-6ba57dcd727fd13b7a9d4e36)'s coroutine, so it outlives the call that started it; without [run](/docs/native/android/reference/embedpdf-models#api-6ba57dcd727fd13b7a9d4e36) it runs in that call's coroutine, and cancelling that call cancels it for every call waiting on it. A cancelled [load](/docs/native/android/reference/embedpdf-models#api-b9aaff00145b72843c043eca) gives up its claim on the render and throws its cancellation at once; the render is cancelled when no call waits on it any more.
+
+[error](/docs/native/android/reference/embedpdf-models#api-f13e6cd112116056325abc45) is the latest failed load. It clears when the page it is for loads; another page's thumbnail leaves it. A failed load leaves the page's earlier image, if it has one. A cancelled load is not a failure.
+
+The state lives on the main thread: every call switches to `Dispatchers.Main.immediate` itself; the turn and the bitmap are made on `Dispatchers.Default`.
+
+<a id="api-68f67b5b12c135e5b7678ad8" />
+
+## render
+
+<a id="api-1b08453be4a86caa04a98d87" />
+
+## pages
+
+<a id="api-e243e7773a539f2dda1d5be1" />
+
+## ThumbnailModel
+
+```kotlin
+constructor(render: RenderCapability, pages: List<PageInfo>)
+```
+
+<a id="api-f13e6cd112116056325abc45" />
+
+## error
+
+```kotlin
+val error: StateFlow<PdfException?>
+```
+
+The latest thumbnail load failure. Reloading that page successfully clears it.
+
+<a id="api-f50834f5c03d91f97775abf7" />
+
+## page
+
+<a id="api-56af155ac008c4dd59cf5356" />
+
+## image
+
+```kotlin
+fun image(page: PageRef): Bitmap?
+```
+
+The page's cached thumbnail as shown, `null` until a load of it lands.
+
+<a id="api-fae212ce6ca301850434c2dc" />
+
+## images
+
+```kotlin
+val images: StateFlow<Map<PageRef, Bitmap>>
+```
+
+Every cached thumbnail, as shown.
+
+<a id="api-4c0a1542121de13c88488dae" />
+
+## page
+
+<a id="api-b9aaff00145b72843c043eca" />
+
+## load
+
+```kotlin
+suspend fun load(page: PageRef)
+```
+
+Renders the page's thumbnail unless the cache holds one for the page's current render revision, and returns when that render ends: with the image cached, with [error](/docs/native/android/reference/embedpdf-models#api-f13e6cd112116056325abc45) set, or with neither when the render was superseded. A page that is not in the model's pages sets [error](/docs/native/android/reference/embedpdf-models#api-f13e6cd112116056325abc45) to `not-found` without rendering.
+
+<a id="api-5adba1116744812dd91af99e" />
+
+## pageRevisions
+
+```kotlin
+val pageRevisions: StateFlow<Map<PageRef, Long>>
+```
+
+Every invalidated page's render revision, as [revision](/docs/native/android/reference/embedpdf-models#api-3c5873b42f26bcd7457fc141) answers it; a page never invalidated is absent. A view keys a cell's load on its page's entry, so an invalidation loads that thumbnail again.
+
+<a id="api-41bcf45430676148ce415251" />
+
+## page
+
+<a id="api-3c5873b42f26bcd7457fc141" />
+
+## revision
+
+```kotlin
+fun revision(page: PageRef): Long
+```
+
+The page's render revision, which rises each time the engine invalidates the page.
+
+<a id="api-6ba57dcd727fd13b7a9d4e36" />
+
+## run
+
+```kotlin
+suspend fun run()
+```
+
+Counts invalidations and carries shared renders until the document closes or the calling coroutine is cancelled.
+
+<a id="api-91175156c3c20308baacd866" />
+
+## Tile
+
+```kotlin
+class Tile(val id: String, val rect: Rect, val z: Double, val image: Bitmap)
+```
+
+An owned tile image positioned in unrotated page points. Equality compares identity, rectangle and stacking order, not pixels.
+
+<a id="api-07a44dd8d5c8505f94771829" />
+
+## id
+
+Opaque raster-source key used for display acknowledgments.
+
+<a id="api-0cd2fc3e148a1264c159535e" />
+
+## rect
+
+Placement rectangle in unrotated page points with a top-left origin.
+
+<a id="api-8f3176e691d327df9e81aaeb" />
+
+## z
+
+Stacking order; larger values draw above coarser tiles.
+
+<a id="api-877549020ed5de25ff7278bf" />
+
+## image
+
+The tile bitmap to draw in [rect](/docs/native/android/reference/embedpdf-models#api-0cd2fc3e148a1264c159535e) at stacking order [z](/docs/native/android/reference/embedpdf-models#api-8f3176e691d327df9e81aaeb).
+
+<a id="api-b9b16de39a79734436949a58" />
+
+## Tile
+
+```kotlin
+constructor(id: String, rect: Rect, z: Double, image: Bitmap)
+```
+
+<a id="api-fb9b44fbf888748d82b91a65" />
+
+## other
+
+<a id="api-bd404bb2c6a702f968f7547e" />
+
+## equals
+
+```kotlin
+open operator override fun equals(other: Any?): Boolean
+```
+
+Compares the tile's raster key, placement, and stacking order.
+
+<a id="api-cda87ca08ca3055966714ea8" />
+
+## hashCode
+
+```kotlin
+open override fun hashCode(): Int
+```
+
+Hashes the tile's raster key, placement, and stacking order.
+
+<a id="api-2a60caae6fe001bae33abb59" />
+
+## id
+
+```kotlin
+val id: String
+```
+
+Opaque raster-source key used for display acknowledgments.
+
+<a id="api-0be1650e101470999b13812e" />
+
+## image
+
+```kotlin
+val image: Bitmap
+```
+
+The tile bitmap to draw in [rect](/docs/native/android/reference/embedpdf-models#api-0cd2fc3e148a1264c159535e) at stacking order [z](/docs/native/android/reference/embedpdf-models#api-8f3176e691d327df9e81aaeb).
+
+<a id="api-4d2732e5099e55c2ea02a88e" />
+
+## rect
+
+```kotlin
+val rect: Rect
+```
+
+Placement rectangle in unrotated page points with a top-left origin.
+
+<a id="api-e5a383b9c4eff777669d7522" />
+
+## z
+
+```kotlin
+val z: Double
+```
+
+Stacking order; larger values draw above coarser tiles.
+
+<a id="api-7ce3517d5b612cbcf06aca04" />
+
+## TiledPageModel
+
+```kotlin
+class TiledPageModel(render: RenderCapability, demand: RenderViewDemand, val page: PageRef, val includeAnnotations: Boolean = true, pool: BitmapPool? = null)
+```
+
+Raster state for one page with a budgeted base and detail tiles.
+
+Retain one model per page, sharing a [RenderViewDemand](/docs/native/android/reference/embedpdf#api-b6c7fa53e351b76309b4fa62) across pages in the same reader surface. Demand, visibility, and tile rectangles all use the page's unrotated point space, with x rightward and y downward. Rotate the composed view as a whole when displaying a rotated page.
+
+[update](/docs/native/android/reference/embedpdf-models#api-aeaaed3d9622592facbd2062) polls for tiles rather than subscribing to render events. The host must request an update after pixel changes. Errors are suppressed; a missing base or incomplete tiles do not provide a diagnostic error.
+
+With a pool, tile and base bitmaps come from it, and a bitmap that left [tiles](/docs/native/android/reference/embedpdf-models#api-3ce1c1b3cb0d729baf74b8e7) or [base](/docs/native/android/reference/embedpdf-models#api-2ebb4d7310fa6ed691f91333) goes back to it only once no frame can still show it. A painter says when: it calls [painterAttached](/docs/native/android/reference/embedpdf-models#api-a93cbf1748d84dd0d43cc2a5) when it starts showing the page, [frameDrawn](/docs/native/android/reference/embedpdf-models#api-f84a38548eda5e751fcc5a86) from its draw phase each time it draws the page, and [painterDetached](/docs/native/android/reference/embedpdf-models#api-688a337139cc2ceaa035cbd7) when it stops. While exactly one painter is attached, a bitmap goes back after the second [frameDrawn](/docs/native/android/reference/embedpdf-models#api-f84a38548eda5e751fcc5a86) that follows its leaving, since the frame of the first was drawn without it and the frame that drew it has finished by the second. Frames count per attachment: a bitmap that left under an earlier attachment, or while none or several painters were attached, waits on time alone. Time is the backstop either way: a bitmap goes back once it left at least 250 milliseconds ago, so a painter that stops drawing, or a View host that never calls any of these, strands nothing. [update](/docs/native/android/reference/embedpdf-models#api-aeaaed3d9622592facbd2062), [tileDisplayed](/docs/native/android/reference/embedpdf-models#api-4d6e24047614d11133bafbc6) and [release](/docs/native/android/reference/embedpdf-models#api-f3fceb0758d1934846c23f27) keep polling until every bitmap they hold that way has gone back. A painter draws only from the current [tiles](/docs/native/android/reference/embedpdf-models#api-3ce1c1b3cb0d729baf74b8e7) and [base](/docs/native/android/reference/embedpdf-models#api-2ebb4d7310fa6ed691f91333), read on the main thread, and never keeps a bitmap past the next value. Without a pool every bitmap is new and left to the garbage collector.
+
+The state lives on the main thread: every call switches to `Dispatchers.Main.immediate` itself; bitmaps are filled on `Dispatchers.Default`.
+
+<a id="api-18b1be32167ce9df6989965d" />
+
+## render
+
+<a id="api-7cb0447c1edd785ec06e9e5b" />
+
+## demand
+
+<a id="api-f6ff800a717f87a8d1a65f51" />
+
+## page
+
+Stable page reference served by this model for its entire lifetime.
+
+<a id="api-e43e1036abc8fbf83d91da21" />
+
+## includeAnnotations
+
+Whether both raster planes include annotations; fixed at construction.
+
+<a id="api-4dbefb54002f1ffe271a1120" />
+
+## pool
+
+<a id="api-3ae220a9ce15a7c71f7f0fd7" />
+
+## TiledPageModel
+
+```kotlin
+constructor(render: RenderCapability, demand: RenderViewDemand, page: PageRef, includeAnnotations: Boolean = true, pool: BitmapPool? = null)
+```
+
+<a id="api-2ebb4d7310fa6ed691f91333" />
+
+## base
+
+```kotlin
+val base: StateFlow<Bitmap?>
+```
+
+Budgeted whole-page raster, initially `null`; kept by [release](/docs/native/android/reference/embedpdf-models#api-f3fceb0758d1934846c23f27).
+
+<a id="api-f84a38548eda5e751fcc5a86" />
+
+## frameDrawn
+
+```kotlin
+fun frameDrawn()
+```
+
+Acknowledges a frame the attached painter drew, which shows only the [tiles](/docs/native/android/reference/embedpdf-models#api-3ce1c1b3cb0d729baf74b8e7) and [base](/docs/native/android/reference/embedpdf-models#api-2ebb4d7310fa6ed691f91333) it read while drawing. Call it on the main thread from the draw phase, once for each time the page is drawn, never for a frame that did not draw it. While exactly one painter is attached, a bitmap that left the model goes back to the pool after the second call that follows its leaving.
+
+<a id="api-16a8dde1d792a2b4a29c96a3" />
+
+## includeAnnotations
+
+```kotlin
+val includeAnnotations: Boolean
+```
+
+Whether both raster planes include annotations; fixed at construction.
+
+<a id="api-f83c5fc57e5a219d20dee958" />
+
+## page
+
+```kotlin
+val page: PageRef
+```
+
+Stable page reference served by this model for its entire lifetime.
+
+<a id="api-a93cbf1748d84dd0d43cc2a5" />
+
+## painterAttached
+
+```kotlin
+fun painterAttached()
+```
+
+Says that a painter has started showing this page. Call it on the main thread when the painter enters the screen, as a Compose painter does from a `DisposableEffect`, and pair it with [painterDetached](/docs/native/android/reference/embedpdf-models#api-688a337139cc2ceaa035cbd7).
+
+<a id="api-688a337139cc2ceaa035cbd7" />
+
+## painterDetached
+
+```kotlin
+fun painterDetached()
+```
+
+Says that a painter attached with [painterAttached](/docs/native/android/reference/embedpdf-models#api-a93cbf1748d84dd0d43cc2a5) no longer shows this page.
+
+<a id="api-f3fceb0758d1934846c23f27" />
+
+## release
+
+```kotlin
+suspend fun release()
+```
+
+Releases this page's tile demand and clears local tile images. Cancels and joins previous page work first, so an in-flight response cannot repopulate the retired tiles. With a pool, returns once the retired tiles have gone back to it. The base raster and its key remain; discard the model to release them. Dispose the shared demand separately after all pages stop using it.
+
+<a id="api-3e6071c346eb0e71f1ba8201" />
+
+## key
+
+<a id="api-4d6e24047614d11133bafbc6" />
+
+## tileDisplayed
+
+```kotlin
+suspend fun tileDisplayed(key: String)
+```
+
+Acknowledges that a tile has appeared so coarser covering tiles can retire. Ignores unknown and already acknowledged keys and suppresses capability errors. When no update owns the page it then polls until the plan settles, in the calling coroutine: Swift starts that polling as a task of its own and returns at once, so a caller here launches this rather than waiting on it.
+
+<a id="api-3ce1c1b3cb0d729baf74b8e7" />
+
+## tiles
+
+```kotlin
+val tiles: StateFlow<List<TiledPageModel.Tile>>
+```
+
+The current plan's available tile images in paint order; initially empty.
+
+<a id="api-b0a05cc8471e8a9f3cc66c18" />
+
+## deviceScale
+
+### Param deviceScale
+
+positive device pixels per page point at the current zoom.
+
+<a id="api-64c92e5027c836bbaf2e131f" />
+
+## unrotatedWidth
+
+### Param unrotatedWidth
+
+positive page width in points, without its rotation.
+
+<a id="api-f70aafc6fb8a40581ff70ef9" />
+
+## visibleRect
+
+### Param visibleRect
+
+the visible region in unrotated page points, y-down; `null` is the whole page and a zero-area rectangle is a page built but off screen.
+
+<a id="api-d992e7b7e81aa8fc3c670e41" />
+
+## onPainted
+
+### Param onPainted
+
+called on the main thread at most once, after the base is current and every tile in a plan that is not waiting has pixels. It acknowledges available pixels, not display, and may never run on error, cancellation, or timeout.
+
+<a id="api-aeaaed3d9622592facbd2062" />
+
+## update
+
+```kotlin
+suspend fun update(deviceScale: Double, unrotatedWidth: Double, visibleRect: Rect?, onPainted: () -> Unit? = null)
+```
+
+Declares raster demand, refreshes the base, and polls for detail tiles.
+
+Polls every 32 milliseconds until the plan stays quiet for 250 milliseconds, the calling coroutine is cancelled, a plan request fails, or five seconds elapse. Returns without throwing a capability failure; returning does not guarantee that every requested pixel exists. Keeps an earlier image if refreshing fails. A new update cancels and waits for the previous work before declaring its demand.
+
+### Param deviceScale
+
+positive device pixels per page point at the current zoom.
+
+### Param unrotatedWidth
+
+positive page width in points, without its rotation.
+
+### Param visibleRect
+
+the visible region in unrotated page points, y-down; `null` is the whole page and a zero-area rectangle is a page built but off screen.
+
+### Param onPainted
+
+called on the main thread at most once, after the base is current and every tile in a plan that is not waiting has pixels. It acknowledges available pixels, not display, and may never run on error, cancellation, or timeout.
+
+<a id="api-b5b96c608ffea2b2e005f685" />
+
+## ToolModel
+
+```kotlin
+class ToolModel(interaction: InteractionCapability)
+```
+
+An observable model of a document's interaction tools, which a view reads: which are registered, which is active, and which the user may use now.
+
+[tools](/docs/native/android/reference/embedpdf-models#api-f773d9ee0e2c66173ef88d06), [activeToolId](/docs/native/android/reference/embedpdf-models#api-b3fa5b2a65b9982dd6e9c8e8) and [usable](/docs/native/android/reference/embedpdf-models#api-23614d024214b31c2de8e0be) are snapshots of the hub, read again after each state revision and each `toolChanged` event while [run](/docs/native/android/reference/embedpdf-models#api-3e88337d51f15e07960115dd) runs, and after each action. A snapshot is one revision behind the hub until its refresh lands; the [InteractionCapability](/docs/native/android/reference/embedpdf#api-62810130ce2b61c78a3d6be6) reads answer with the hub's current value. A refresh that started earlier never overwrites one that started later, and that rule is the only arbitration between the reads. A failed read, as when the document closes, empties the model and sets [error](/docs/native/android/reference/embedpdf-models#api-b0e67fd6d136c467d3bbe566); [run](/docs/native/android/reference/embedpdf-models#api-3e88337d51f15e07960115dd) ends with one more refresh, so a closed document leaves the model empty.
+
+[activate](/docs/native/android/reference/embedpdf-models#api-86789d6bd9e4e71c257b4e27) and [activateDefault](/docs/native/android/reference/embedpdf-models#api-beb673de8756400f873c940a) write [activeToolId](/docs/native/android/reference/embedpdf-models#api-b3fa5b2a65b9982dd6e9c8e8) themselves when the hub accepts, then start one refresh for [tools](/docs/native/android/reference/embedpdf-models#api-f773d9ee0e2c66173ef88d06) and [usable](/docs/native/android/reference/embedpdf-models#api-23614d024214b31c2de8e0be). So [activeToolId](/docs/native/android/reference/embedpdf-models#api-b3fa5b2a65b9982dd6e9c8e8) holds the action's result when the action returns, with or without [run](/docs/native/android/reference/embedpdf-models#api-3e88337d51f15e07960115dd) running, and [tools](/docs/native/android/reference/embedpdf-models#api-f773d9ee0e2c66173ef88d06) and [usable](/docs/native/android/reference/embedpdf-models#api-23614d024214b31c2de8e0be) can trail it by one read: the action's refresh is dropped when a newer read supersedes it or the calling coroutine is cancelled, and the newer read, or the next one [run](/docs/native/android/reference/embedpdf-models#api-3e88337d51f15e07960115dd) makes, brings them. After an action whose caller was cancelled, without [run](/docs/native/android/reference/embedpdf-models#api-3e88337d51f15e07960115dd) running, call [refresh](/docs/native/android/reference/embedpdf-models#api-eabe564e12820db905b14eb0).
+
+[submitting](/docs/native/android/reference/embedpdf-models#api-993c1d9de858030a43e8cb39) is `true` while the hub call of [activate](/docs/native/android/reference/embedpdf-models#api-86789d6bd9e4e71c257b4e27) or [activateDefault](/docs/native/android/reference/embedpdf-models#api-beb673de8756400f873c940a) is out, and `false` again before the action's refresh starts. A second action asked for while it is `true` is ignored.
+
+[usable](/docs/native/android/reference/embedpdf-models#api-23614d024214b31c2de8e0be) holds each registered tool whose `canUseTool` is `true`. A tool registered or removed is a state revision, so [usable](/docs/native/android/reference/embedpdf-models#api-23614d024214b31c2de8e0be) follows it while [run](/docs/native/android/reference/embedpdf-models#api-3e88337d51f15e07960115dd) runs. A tool's permission can start to answer differently with no revision and no event: the document's rights after an unlock or a signing, or a `ToolPermission` the app registered. Call [refresh](/docs/native/android/reference/embedpdf-models#api-eabe564e12820db905b14eb0) after such a change.
+
+[error](/docs/native/android/reference/embedpdf-models#api-b0e67fd6d136c467d3bbe566) is the latest failure of an action or a read. A successful [activate](/docs/native/android/reference/embedpdf-models#api-86789d6bd9e4e71c257b4e27) or [activateDefault](/docs/native/android/reference/embedpdf-models#api-beb673de8756400f873c940a) clears it. A successful background refresh clears the error of an earlier read and keeps the error of an action. A caller that polls it can miss a failure one of those cleared.
+
+The state lives on the main thread: every call switches to `Dispatchers.Main.immediate` itself.
+
+<a id="api-50075ecc8a2e5da386a91313" />
+
+## interaction
+
+<a id="api-7614d9f938c76251bcf0c8ee" />
+
+## ToolModel
+
+```kotlin
+constructor(interaction: InteractionCapability)
+```
+
+<a id="api-d965cbb3cfa41d667ea958d7" />
+
+## id
+
+<a id="api-86789d6bd9e4e71c257b4e27" />
+
+## activate
+
+```kotlin
+suspend fun activate(id: ToolId)
+```
+
+Makes [id](/docs/native/android/reference/embedpdf-models#api-d965cbb3cfa41d667ea958d7) the active tool. [activeToolId](/docs/native/android/reference/embedpdf-models#api-b3fa5b2a65b9982dd6e9c8e8) is [id](/docs/native/android/reference/embedpdf-models#api-d965cbb3cfa41d667ea958d7) when this returns after the hub accepted. An id nobody registered sets [error](/docs/native/android/reference/embedpdf-models#api-b0e67fd6d136c467d3bbe566) to `not-found` and leaves [activeToolId](/docs/native/android/reference/embedpdf-models#api-b3fa5b2a65b9982dd6e9c8e8).
+
+<a id="api-beb673de8756400f873c940a" />
+
+## activateDefault
+
+```kotlin
+suspend fun activateDefault()
+```
+
+Returns to the hub's default tool. [activeToolId](/docs/native/android/reference/embedpdf-models#api-b3fa5b2a65b9982dd6e9c8e8) is that tool when this returns after the hub accepted.
+
+<a id="api-b3fa5b2a65b9982dd6e9c8e8" />
+
+## activeToolId
+
+```kotlin
+val activeToolId: StateFlow<ToolId?>
+```
+
+`null` before the first read lands and after a failed one.
+
+<a id="api-d95a22374ae2ebca9bf8817b" />
+
+## id
+
+<a id="api-da00e4c17e7549e3c740954c" />
+
+## buttonTapped
+
+```kotlin
+suspend fun buttonTapped(id: ToolId)
+```
+
+A tap on [id](/docs/native/android/reference/embedpdf-models#api-d95a22374ae2ebca9bf8817b)'s button in a picker: the active tool's button returns to the default tool, any other activates its tool. Public so a picker in another module can use it; Swift keeps it package-wide.
+
+<a id="api-b0e67fd6d136c467d3bbe566" />
+
+## error
+
+```kotlin
+val error: StateFlow<PdfException?>
+```
+
+The latest tool action or snapshot-read failure, if any.
+
+<a id="api-c250814143a2a3a1e4336615" />
+
+## id
+
+<a id="api-5b175dd64c66816362c1a8ca" />
+
+## isDisabled
+
+```kotlin
+fun isDisabled(id: ToolId): Boolean
+```
+
+Whether a picker disables [id](/docs/native/android/reference/embedpdf-models#api-c250814143a2a3a1e4336615)'s button: [submitting](/docs/native/android/reference/embedpdf-models#api-993c1d9de858030a43e8cb39) is `true`, or the tool is not in [usable](/docs/native/android/reference/embedpdf-models#api-23614d024214b31c2de8e0be) and not active. The active tool's button stays enabled when its tool stops being usable, so a tap on it can always return to the default tool. An id nobody registered is disabled.
+
+<a id="api-e9a4eedfcf8eb2341f6f6f05" />
+
+## id
+
+<a id="api-3f78de5a5c5f7ec2853a32c7" />
+
+## isSelected
+
+```kotlin
+fun isSelected(id: ToolId): Boolean
+```
+
+Whether a picker shows [id](/docs/native/android/reference/embedpdf-models#api-e9a4eedfcf8eb2341f6f6f05)'s button as on: [id](/docs/native/android/reference/embedpdf-models#api-e9a4eedfcf8eb2341f6f6f05) is [activeToolId](/docs/native/android/reference/embedpdf-models#api-b3fa5b2a65b9982dd6e9c8e8).
+
+<a id="api-eabe564e12820db905b14eb0" />
+
+## refresh
+
+```kotlin
+suspend fun refresh()
+```
+
+Reads the tool list, active tool, and per-tool permissions. Call after a permission change the hub hasn't reported.
+
+<a id="api-3e88337d51f15e07960115dd" />
+
+## run
+
+```kotlin
+suspend fun run()
+```
+
+Observes until the document closes or the calling coroutine is cancelled.
+
+<a id="api-993c1d9de858030a43e8cb39" />
+
+## submitting
+
+```kotlin
+val submitting: StateFlow<Boolean>
+```
+
+Whether the hub call of an [activate](/docs/native/android/reference/embedpdf-models#api-86789d6bd9e4e71c257b4e27) or [activateDefault](/docs/native/android/reference/embedpdf-models#api-beb673de8756400f873c940a) is out.
+
+<a id="api-f773d9ee0e2c66173ef88d06" />
+
+## tools
+
+```kotlin
+val tools: StateFlow<List<InteractionTool>>
+```
+
+The registered tools, in the hub's order.
+
+<a id="api-23614d024214b31c2de8e0be" />
+
+## usable
+
+```kotlin
+val usable: StateFlow<Set<ToolId>>
+```
+
+The registered tool IDs the current session may activate, as of the latest read.
+
+<a id="api-8efbed1557cb9ea255f61478" />
+
+## ViewerModel
+
+```kotlin
+class ViewerModel(viewer: PdfViewer)
+```
+
+An observable model of the viewer's open documents, which a view reads.
+
+[activeDocument](/docs/native/android/reference/embedpdf-models#api-d75e9ad775b89c698e862517) and [documentCount](/docs/native/android/reference/embedpdf-models#api-4dbadd9fe6da7ec887c87bd7) are snapshots of the kernel, read again after each state revision while [run](/docs/native/android/reference/embedpdf-models#api-a0026bfb5df3765459749408) runs. A snapshot is one revision behind the kernel until its refresh lands: read right after an open or a close, it still holds the value from before. The [PdfViewer](/docs/native/android/reference/embedpdf#api-a351d9c040e72491c0f5664a) reads answer with the kernel's current value. A refresh that started earlier never overwrites one that started later. A failed read, as when the viewer is destroyed, empties the model and sets [error](/docs/native/android/reference/embedpdf-models#api-8b35546abf10fe42f78f2aa3); [run](/docs/native/android/reference/embedpdf-models#api-a0026bfb5df3765459749408) ends with one more refresh, so a destroyed viewer leaves it empty.
+
+The state lives on the main thread: every call switches to `Dispatchers.Main.immediate` itself.
+
+<a id="api-9ebe47cd70b075a86892b6e0" />
+
+## viewer
+
+<a id="api-4dee3cc723594b9de7967abf" />
+
+## ViewerModel
+
+```kotlin
+constructor(viewer: PdfViewer)
+```
+
+<a id="api-d75e9ad775b89c698e862517" />
+
+## activeDocument
+
+```kotlin
+val activeDocument: StateFlow<DocumentInfo?>
+```
+
+The active tab, which may be loading, failed or locked; `null` when no document is open.
+
+<a id="api-4dbadd9fe6da7ec887c87bd7" />
+
+## documentCount
+
+```kotlin
+val documentCount: StateFlow<Int>
+```
+
+Open tabs, including loading, failed and locked ones.
+
+<a id="api-8b35546abf10fe42f78f2aa3" />
+
+## error
+
+```kotlin
+val error: StateFlow<PdfException?>
+```
+
+The latest failed viewer-state read. A successful refresh clears it.
+
+<a id="api-089764a1d2791fc7a6d701c7" />
+
+## refresh
+
+```kotlin
+suspend fun refresh()
+```
+
+Reads the current active document and number of open tabs from the viewer.
+
+<a id="api-a0026bfb5df3765459749408" />
+
+## run
+
+```kotlin
+suspend fun run()
+```
+
+Observes until the viewer is destroyed or the calling coroutine is cancelled. A later `run()` takes over from an earlier one still running.
+
+<a id="api-ec9f5555876f8694f01f9181" />
+
+## name
+
+```kotlin
+val name: String
+```
+
+<a id="api-f230edad8bd638104d6a0cde" />
+
+## ordinal
+
+```kotlin
+val ordinal: Int
+```

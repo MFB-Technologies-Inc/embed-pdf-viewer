@@ -1,0 +1,139 @@
+---
+title: "Getting started"
+---
+
+{/* Generated from docs/content — edit there, then `pnpm docs:sync`. */}
+
+# Getting started
+
+This guide opens a PDF from .NET 10, searches it and renders its first page, then shows where to
+go next.
+
+## 1. Install
+
+The packages come from a GitHub Packages NuGet feed, which needs a token even to read. Add the
+feed to your `nuget.config` as [Installing](/docs/native/dotnet/articles/installing) shows, then reference the viewer:
+
+```xml
+<PackageReference Include="EmbedPDF" Version="0.0.0-dotnet.<n>" />
+```
+
+`EmbedPDF` brings the native engine with it, in `EmbedPDF.Runtime`, for `linux-x64`,
+`linux-arm64`, `osx-arm64`, `osx-x64` and `win-x64`. There's nothing else to build or copy.
+
+## 2. Show a PDF
+
+Here `path` is the PDF file you want to open:
+
+```csharp
+// Install only the plugins you call. Each is off until you set it.
+await using var viewer = await PdfViewer.CreateAsync(new PdfViewerOptions
+{
+    Search = new SearchConfig(),
+    Render = new RenderConfig(),
+});
+
+var document = await viewer.OpenFileAsync(path);
+Console.WriteLine($"{document.Name}: {document.PageCount} pages");
+
+// Plugins are reached per document. Each capability is IDisposable.
+using var search = await viewer.GetSearchAsync(document);
+var result = await search.SearchAsync(new SearchQuery("invoice"));
+Console.WriteLine($"{result.HitCount} hits ({result.Status})");
+
+using var render = await viewer.GetRenderAsync(document);
+var firstPage = (await viewer.GetPagesAsync(document))[0];
+var rendered = await render.RenderPageAsync(firstPage.Page, new RenderPageOptions { Scale = 2 });
+Console.WriteLine($"page 1 rendered at {rendered.Width}x{rendered.Height} pixels");
+
+await viewer.CloseAsync(document);
+```
+
+[PdfViewer](/docs/native/dotnet/reference/embedpdf-viewer#api-544758d91311132bdea30465) is your handle to everything. It starts the engine on a thread of its
+own, and every call you make on it is a `Task` you await, from any thread.
+
+A plugin you don't name in [PdfViewerOptions](/docs/native/dotnet/reference/embedpdf-viewer#api-e2e5d64a34d9e63876fe8484) isn't installed. Asking for it later
+throws a [PdfException](/docs/native/dotnet/reference/embedpdf-viewer#api-a734a2a0c87d4ab0fa42c148) whose code is `unsupported`, so install what you call.
+
+`OpenFileAsync` gives you a [DocumentInfo](/docs/native/dotnet/reference/embedpdf-viewer#api-29ef643090f687f696142882). You pass it to anything that works on
+one document, including each plugin's accessor. The accessor returns a capability, such as
+[SearchCapability](/docs/native/dotnet/reference/embedpdf-viewer#api-a0e7cc230402e7f23d65d16d), that you dispose when you're done with it.
+
+## 3. Draw the page
+
+`rendered` is the page the previous step rendered. Its image is a [PixelBuffer](/docs/native/dotnet/reference/embedpdf-viewer#api-8444cf4344d76c07fee16ffd):
+owned bytes that don't depend on the viewer, so they outlive it. Most UI frameworks want a
+different byte order than the engine renders, so convert once and copy:
+
+```csharp
+// The engine renders RGBA8 with straight alpha. Convert once if your framework's bitmap
+// wants BGRA, premultiplied, then copy with the destination's own row stride.
+var image = rendered.Image.ToFormat(PixelFormat.Bgra8).ToPremultiplied();
+var bitmap = new byte[image.Width * image.Height * 4];
+image.CopyPixelsTo(bitmap, destinationStride: image.Width * 4);
+```
+
+> \[!NOTE]
+> There's no UI package for .NET. You copy the pixels into your framework's bitmap and draw it
+> yourself. [Binding the models to your UI](/docs/native/dotnet/articles/binding-models) explains why, and what the models
+> in `EmbedPDF.Models` do for you.
+
+## 4. Make it yours
+
+Install more plugins by setting more options. The chained
+[PdfViewerOptionsBuilder](/docs/native/dotnet/reference/embedpdf-viewer#api-172bc11b3496f35fa8013eb8) reads well once the list grows:
+
+```csharp
+// Each builder method installs one plugin. Some need a companion:
+// Selection, Annotation and Form need Interaction.
+var options = new PdfViewerOptionsBuilder()
+    .Search(new SearchConfig())
+    .Render(new RenderConfig())
+    .Interaction()
+    .Selection()
+    .Annotation()
+    .History()
+    .Outline()
+    .Metadata()
+    .Build();
+
+await using var viewer = await PdfViewer.CreateAsync(options);
+```
+
+[Plugins](/docs/native/dotnet/articles/plugins) lists what each one needs beside it.
+
+## 5. Talk to the viewer
+
+The viewer tells you what changed through event streams. Each one is an `IAsyncEnumerable<T>`
+that you read with `await foreach` and end by cancelling its token. Here `viewer` is the viewer
+from step 2, and `stop` is a token you cancel when you no longer want events:
+
+```csharp
+// A subscription keeps every event until you read it. Cancel the token to end it.
+await foreach (var change in viewer.ObserveDocumentEvents(stop))
+{
+    switch (change)
+    {
+        case DocumentEvent.Opened opened:
+            Console.WriteLine($"opened {opened.Document.Name}");
+            break;
+        case DocumentEvent.Locked locked:
+            Console.WriteLine($"{locked.DocumentId} needs a password");
+            break;
+        case DocumentEvent.OpenFailed failed:
+            Console.WriteLine($"{failed.DocumentId} failed: {failed.Error.Message}");
+            break;
+        case DocumentEvent.Closed closed:
+            Console.WriteLine($"closed {closed.DocumentId}");
+            break;
+    }
+}
+```
+
+## Next steps
+
+* [Opening and saving](/docs/native/dotnet/articles/opening-and-saving): streams, URLs, passwords and save modes.
+* [Concepts](/docs/native/dotnet/articles/concepts): coordinates, identity, permissions, events, errors and threading.
+* [Binding the models to your UI](/docs/native/dotnet/articles/binding-models): the observable models a view binds to.
+* [Dependency injection](/docs/native/dotnet/articles/dependency-injection): `services.AddEmbedPdf(...)`.
+* [The engine reader](/docs/native/dotnet/articles/engine-reader): a narrower package for servers that only read PDFs.

@@ -1,0 +1,5255 @@
+---
+title: "EmbedPDF.Models"
+---
+
+{/* Generated from docs/content — edit there, then `pnpm docs:sync`. */}
+
+# EmbedPDF.Models
+
+<a id="api-b5d9c724bac3e822924e5a46" />
+
+## EmbedPDF.Models
+
+<a id="api-e053b0c08f89c8e8d397046a" />
+
+## AnnotationModel
+
+```csharp
+public sealed class AnnotationModel : ObservableModel, INotifyPropertyChanged
+```
+
+```vb
+Public NotInheritable Class AnnotationModel Inherits ObservableModel Implements INotifyPropertyChanged
+```
+
+An observable model of what the session may do with a document's
+annotations, which a view reads.
+
+#### Remarks
+
+[CanRead](/docs/native/dotnet/reference/embedpdf-models#api-9ff7c076a41b8e9b2c6234e5) and [CanCreate](/docs/native/dotnet/reference/embedpdf-models#api-cebce48e2af7154299e03f0d) are snapshots of the
+kernel, read again after each state revision and annotation event while
+[RunAsync(CancellationToken)](/docs/native/dotnet/reference/embedpdf-models#api-850703f84f1cee79bc1f9711) runs. A snapshot is one revision behind the
+kernel until its refresh lands: read right after a change, it still holds
+the value from before. The [AnnotationCapability](/docs/native/dotnet/reference/embedpdf-viewer#api-3dc1116cb6f0e04a868d52bb) reads
+answer with the kernel's current value. A refresh that started earlier
+never overwrites one that started later. Both are <code>false</code> until the
+first refresh lands and after a read fails, as when the document closes.
+
+### Inheritance
+
+* [object](https://learn.microsoft.com/dotnet/api/system.object)
+
+* [ObservableModel](/docs/native/dotnet/reference/embedpdf-models#api-1e76658b6529668f68f1bfbd)
+
+### Implements
+
+* [INotifyPropertyChanged](https://learn.microsoft.com/dotnet/api/system.componentmodel.inotifypropertychanged)
+
+### Inherited Members
+
+* [ObservableModel.PropertyChanged](/docs/native/dotnet/reference/embedpdf-models#api-d8980871f9a834c997a23821)
+
+* [ObservableModel.Context](/docs/native/dotnet/reference/embedpdf-models#api-674cbfde59c96a0a60858c44)
+
+* [object.Equals(object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object\))
+
+* [object.Equals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object-system-object\))
+
+* [object.GetHashCode()](https://learn.microsoft.com/dotnet/api/system.object.gethashcode)
+
+* [object.GetType()](https://learn.microsoft.com/dotnet/api/system.object.gettype)
+
+* [object.ReferenceEquals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.referenceequals)
+
+* [object.ToString()](https://learn.microsoft.com/dotnet/api/system.object.tostring)
+
+<a id="api-26ce1c62b9edaf2dee5c5edb" />
+
+<a id="api-5dc002b62798383b69bf02f1" />
+
+## AnnotationModel(AnnotationCapability, SynchronizationContext?)
+
+```csharp
+public AnnotationModel(AnnotationCapability annotations, SynchronizationContext? context = null)
+```
+
+```vb
+Public Sub New(annotations As AnnotationCapability, context As SynchronizationContext = Nothing)
+```
+
+#### annotations
+
+The document's annotation capability. The model does not dispose it.
+
+#### context
+
+The home context; see [ObservableModel](/docs/native/dotnet/reference/embedpdf-models#api-1e76658b6529668f68f1bfbd).
+
+<a id="api-5bcbfba0e54fc813d5fcbf73" />
+
+<a id="api-cebce48e2af7154299e03f0d" />
+
+## CanCreate
+
+```csharp
+public bool CanCreate { get; }
+```
+
+```vb
+Public Property CanCreate As Boolean
+```
+
+Whether the session may create annotations.
+
+<a id="api-f56c0679784496338a3d76fe" />
+
+<a id="api-9ff7c076a41b8e9b2c6234e5" />
+
+## CanRead
+
+```csharp
+public bool CanRead { get; }
+```
+
+```vb
+Public Property CanRead As Boolean
+```
+
+Whether the session may read the document's annotations.
+
+<a id="api-82d32cd82c7c56908464da5b" />
+
+<a id="api-0eeeaf7e66702bd6cad5119c" />
+
+## Error
+
+```csharp
+public PdfException? Error { get; }
+```
+
+```vb
+Public Property [Error] As PdfException
+```
+
+The latest failed read; a successful one clears it.
+
+<a id="api-bbab3a864fcbcedf472ec526" />
+
+<a id="api-6b1619df7e06e79a9ca2ac66" />
+
+## RefreshAsync(CancellationToken)
+
+```csharp
+public Task RefreshAsync(CancellationToken cancellationToken = default)
+```
+
+```vb
+Public Function RefreshAsync(cancellationToken As CancellationToken = Nothing) As Task
+```
+
+Reads the kernel once and applies the result unless a newer read overtakes it.
+
+<a id="api-71cf33f5a636543b43a54767" />
+
+<a id="api-850703f84f1cee79bc1f9711" />
+
+## RunAsync(CancellationToken)
+
+```csharp
+public Task RunAsync(CancellationToken cancellationToken = default)
+```
+
+```vb
+Public Function RunAsync(cancellationToken As CancellationToken = Nothing) As Task
+```
+
+Observes until the document closes or <code class="paramref">cancellationToken</code>
+is cancelled, and then returns without throwing. A later call
+supersedes an earlier one still running.
+
+<a id="api-1d16e4e12325c09bfe3e9590" />
+
+## AttachmentModel
+
+```csharp
+public sealed class AttachmentModel : ObservableModel, INotifyPropertyChanged
+```
+
+```vb
+Public NotInheritable Class AttachmentModel Inherits ObservableModel Implements INotifyPropertyChanged
+```
+
+An observable model of a document's attached files, which an attachments panel reads.
+
+#### Remarks
+
+<p>
+Every property but [Performing](/docs/native/dotnet/reference/embedpdf-models#api-a2efd2181ccecd02fc8556c8) is a snapshot of the kernel,
+read again after each state revision and attachment event while
+[RunAsync&#40;CancellationToken&#41;](/docs/native/dotnet/reference/embedpdf-models#api-cd3b5a90446f0ca4850bbca8) runs, and after each action. [RunAsync&#40;CancellationToken&#41;](/docs/native/dotnet/reference/embedpdf-models#api-cd3b5a90446f0ca4850bbca8)
+first loads the list. A refresh that started earlier never overwrites one
+that started later. A failed read, as when the document closes, empties
+the lists, turns the abilities off and sets [Error](/docs/native/dotnet/reference/embedpdf-models#api-b3fafc86745bc9d683271d0e).
+</p>
+<p>
+Actions run one at a time: one asked for while [Performing](/docs/native/dotnet/reference/embedpdf-models#api-a2efd2181ccecd02fc8556c8)
+is <code>true</code> is ignored and returns <code>null</code>. An action clears
+[Error](/docs/native/dotnet/reference/embedpdf-models#api-b3fafc86745bc9d683271d0e) when it starts and sets it when it fails, a
+cancellation of its token included. The error of a failed read is
+cleared by the next successful load.
+</p>
+
+### Inheritance
+
+* [object](https://learn.microsoft.com/dotnet/api/system.object)
+
+* [ObservableModel](/docs/native/dotnet/reference/embedpdf-models#api-1e76658b6529668f68f1bfbd)
+
+### Implements
+
+* [INotifyPropertyChanged](https://learn.microsoft.com/dotnet/api/system.componentmodel.inotifypropertychanged)
+
+### Inherited Members
+
+* [ObservableModel.PropertyChanged](/docs/native/dotnet/reference/embedpdf-models#api-d8980871f9a834c997a23821)
+
+* [ObservableModel.Context](/docs/native/dotnet/reference/embedpdf-models#api-674cbfde59c96a0a60858c44)
+
+* [object.Equals(object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object\))
+
+* [object.Equals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object-system-object\))
+
+* [object.GetHashCode()](https://learn.microsoft.com/dotnet/api/system.object.gethashcode)
+
+* [object.GetType()](https://learn.microsoft.com/dotnet/api/system.object.gettype)
+
+* [object.ReferenceEquals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.referenceequals)
+
+* [object.ToString()](https://learn.microsoft.com/dotnet/api/system.object.tostring)
+
+<a id="api-9f48c33584b16ac21b1fa583" />
+
+<a id="api-702dccd6c057ec78bc81baea" />
+
+## AttachmentModel(PdfViewer, AttachmentCapability, SynchronizationContext?)
+
+```csharp
+public AttachmentModel(PdfViewer viewer, AttachmentCapability attachments, SynchronizationContext? context = null)
+```
+
+```vb
+Public Sub New(viewer As PdfViewer, attachments As AttachmentCapability, context As SynchronizationContext = Nothing)
+```
+
+#### viewer
+
+The viewer the document belongs to, for its state revisions. The model does not dispose it.
+
+#### attachments
+
+The document's attachment capability. The model does not dispose it.
+
+#### context
+
+The home context; see [ObservableModel](/docs/native/dotnet/reference/embedpdf-models#api-1e76658b6529668f68f1bfbd).
+
+<a id="api-0e5af88263b69d1fc8eaa674" />
+
+<a id="api-b4fe4ddd90c5f076ea00df73" />
+
+## AddAsync(IEnumerable\<AttachmentFileSource>, CancellationToken)
+
+```csharp
+public Task AddAsync(IEnumerable<AttachmentFileSource> sources, CancellationToken cancellationToken = default)
+```
+
+```vb
+Public Function AddAsync(sources As IEnumerable(Of AttachmentFileSource), cancellationToken As CancellationToken = Nothing) As Task
+```
+
+Attaches files.
+
+<a id="api-463ac6e64376aefc39498ca4" />
+
+<a id="api-7171e75163a30f3f643d53d7" />
+
+## CanAdd
+
+```csharp
+public bool CanAdd { get; }
+```
+
+```vb
+Public Property CanAdd As Boolean
+```
+
+Whether the session may attach files.
+
+<a id="api-c7c373f625be3b1c285efe92" />
+
+<a id="api-937128299eb4c7266b8e4ef6" />
+
+## CanDownload
+
+```csharp
+public bool CanDownload { get; }
+```
+
+```vb
+Public Property CanDownload As Boolean
+```
+
+Whether the session may download attached files.
+
+<a id="api-0b48cc55063fd6fe43a38ddf" />
+
+<a id="api-bf79b0d37808a58c4f8aa76b" />
+
+## CanRemoveSelection
+
+```csharp
+public bool CanRemoveSelection { get; }
+```
+
+```vb
+Public Property CanRemoveSelection As Boolean
+```
+
+Whether a selection exists and every selected file may be removed.
+
+<a id="api-1fa2177a1edae232625d57cd" />
+
+<a id="api-e5d29adaa02be2f018619a9f" />
+
+## DownloadAsync(AttachedFile, CancellationToken)
+
+```csharp
+public Task<AttachmentContent?> DownloadAsync(AttachedFile file, CancellationToken cancellationToken = default)
+```
+
+```vb
+Public Function DownloadAsync(file As AttachedFile, cancellationToken As CancellationToken = Nothing) As Task(Of AttachmentContent)
+```
+
+A file's bytes; <code>null</code> when the download failed or was ignored.
+
+<a id="api-e3eb7f040b8af7aeb406400f" />
+
+<a id="api-b3fafc86745bc9d683271d0e" />
+
+## Error
+
+```csharp
+public PdfException? Error { get; }
+```
+
+```vb
+Public Property [Error] As PdfException
+```
+
+The latest failure.
+
+<a id="api-6a4b723eb7c89269e754bf15" />
+
+<a id="api-3d2c131a1629c53d922fe5e8" />
+
+## FileOperationFailed(Exception)
+
+```csharp
+public void FileOperationFailed(Exception failure)
+```
+
+```vb
+Public Sub FileOperationFailed(failure As Exception)
+```
+
+Records a failure of the app's own file work, as a save panel's, in
+[Error](/docs/native/dotnet/reference/embedpdf-models#api-b3fafc86745bc9d683271d0e). A cancellation is the user's choice and is ignored.
+
+<a id="api-2a799971caa60b03de57145e" />
+
+<a id="api-fb233ddbe383741488c4750a" />
+
+## Files
+
+```csharp
+public IReadOnlyList<AttachedFile> Files { get; }
+```
+
+```vb
+Public Property Files As IReadOnlyList(Of AttachedFile)
+```
+
+Every attached file.
+
+<a id="api-632ff986aaa7505fd1957797" />
+
+<a id="api-106e12bd06a28a6c6e4a35ea" />
+
+## ImportFilesAsync(IEnumerable\<string>, CancellationToken)
+
+```csharp
+public Task ImportFilesAsync(IEnumerable<string> paths, CancellationToken cancellationToken = default)
+```
+
+```vb
+Public Function ImportFilesAsync(paths As IEnumerable(Of String), cancellationToken As CancellationToken = Nothing) As Task
+```
+
+Reads files from disk on the thread pool and attaches them, named by
+their file names. The media type comes from the extension for common
+types, and is left out otherwise. A file that cannot be read fails the
+whole import, which attaches nothing.
+
+<a id="api-8636431633c5d9a718c93cf7" />
+
+<a id="api-087039a2ff723aa28f1db911" />
+
+## PendingIds
+
+```csharp
+public IReadOnlySet<string> PendingIds { get; }
+```
+
+```vb
+Public ReadOnly Property PendingIds As IReadOnlySet(Of String)
+```
+
+The ids of files added but not yet saved.
+
+<a id="api-fd5f3384b8293bf0b516b491" />
+
+<a id="api-a2efd2181ccecd02fc8556c8" />
+
+## Performing
+
+```csharp
+public bool Performing { get; }
+```
+
+```vb
+Public Property Performing As Boolean
+```
+
+Whether an action is out.
+
+<a id="api-849f4610ab0bcaefaf3fdf34" />
+
+<a id="api-cd148b4226576df1d2fcb3b7" />
+
+## RefreshAsync(CancellationToken)
+
+```csharp
+public Task RefreshAsync(CancellationToken cancellationToken = default)
+```
+
+```vb
+Public Function RefreshAsync(cancellationToken As CancellationToken = Nothing) As Task
+```
+
+Reads the list once and applies the result unless a newer read overtakes it.
+
+<a id="api-549176aa226ce80f9ce1cec0" />
+
+<a id="api-ccf80e91be0d4117a5b4b552" />
+
+## ReloadAsync(CancellationToken)
+
+```csharp
+public Task ReloadAsync(CancellationToken cancellationToken = default)
+```
+
+```vb
+Public Function ReloadAsync(cancellationToken As CancellationToken = Nothing) As Task
+```
+
+Reads the list from the document again.
+
+<a id="api-23d7555dbff895af71df503d" />
+
+<a id="api-84bc6e6b71bb6b6a0bf96288" />
+
+## RemoveAsync(AttachedFile, CancellationToken)
+
+```csharp
+public Task RemoveAsync(AttachedFile file, CancellationToken cancellationToken = default)
+```
+
+```vb
+Public Function RemoveAsync(file As AttachedFile, cancellationToken As CancellationToken = Nothing) As Task
+```
+
+Removes a file.
+
+<a id="api-d4ddb2333f5b37d67cee6c1f" />
+
+<a id="api-0f6c55898bf374d7b34a6932" />
+
+## RevealAsync(AttachedFile, CancellationToken)
+
+```csharp
+public Task RevealAsync(AttachedFile file, CancellationToken cancellationToken = default)
+```
+
+```vb
+Public Function RevealAsync(file As AttachedFile, cancellationToken As CancellationToken = Nothing) As Task
+```
+
+Shows where a file lives, as a page attachment's page.
+
+<a id="api-8c92bb7fd1921d97fcb33c8c" />
+
+<a id="api-cd3b5a90446f0ca4850bbca8" />
+
+## RunAsync(CancellationToken)
+
+```csharp
+public Task RunAsync(CancellationToken cancellationToken = default)
+```
+
+```vb
+Public Function RunAsync(cancellationToken As CancellationToken = Nothing) As Task
+```
+
+Loads the list, then observes until the document closes or <code class="paramref">cancellationToken</code> is cancelled, and returns without throwing.
+
+<a id="api-326c9883f79014ad3c8e6ac1" />
+
+<a id="api-741a7589221cc37e948c207e" />
+
+## SelectAsync(IEnumerable\<AttachedFile>, CancellationToken)
+
+```csharp
+public Task SelectAsync(IEnumerable<AttachedFile> selection, CancellationToken cancellationToken = default)
+```
+
+```vb
+Public Function SelectAsync(selection As IEnumerable(Of AttachedFile), cancellationToken As CancellationToken = Nothing) As Task
+```
+
+Selects <code class="paramref">selection</code>.
+
+<a id="api-d510af555095a247d1bd2159" />
+
+<a id="api-24989a389e4a7ed00852dddb" />
+
+## SelectedFiles
+
+```csharp
+public IReadOnlyList<AttachedFile> SelectedFiles { get; }
+```
+
+```vb
+Public Property SelectedFiles As IReadOnlyList(Of AttachedFile)
+```
+
+The selected files.
+
+<a id="api-258421f85473b3ab85b97b20" />
+
+<a id="api-ef0245c5abee459d69b61b9c" />
+
+## Status
+
+```csharp
+public ResourceStatus Status { get; }
+```
+
+```vb
+Public Property Status As ResourceStatus
+```
+
+Where loading the list stands.
+
+<a id="api-53d22f59ff96da82059ed383" />
+
+## HistoryModel
+
+```csharp
+public sealed class HistoryModel : ObservableModel, INotifyPropertyChanged
+```
+
+```vb
+Public NotInheritable Class HistoryModel Inherits ObservableModel Implements INotifyPropertyChanged
+```
+
+An observable model of a document's undo history, which an undo and a redo button read.
+
+#### Remarks
+
+<p>
+[CanUndo](/docs/native/dotnet/reference/embedpdf-models#api-cf27a2fcab9db26c07ab341f), [CanRedo](/docs/native/dotnet/reference/embedpdf-models#api-6513b5f7b756a9eb8b363f8b), the labels and the titles
+are snapshots of the kernel, read again after each state revision and
+history event while [RunAsync&#40;CancellationToken&#41;](/docs/native/dotnet/reference/embedpdf-models#api-1cc33193127f9a4d3b2a9385) runs, and after each action.
+A snapshot is one revision behind the kernel until its refresh lands. A
+refresh that started earlier never overwrites one that started later. A
+failed read, as when the document closes, turns both buttons off and sets
+[Error](/docs/native/dotnet/reference/embedpdf-models#api-06afc25a7ec0ba35bc151e23); [RunAsync&#40;CancellationToken&#41;](/docs/native/dotnet/reference/embedpdf-models#api-1cc33193127f9a4d3b2a9385) ends with one more refresh.
+</p>
+<p>
+[Error](/docs/native/dotnet/reference/embedpdf-models#api-06afc25a7ec0ba35bc151e23) is the latest failed action, failed read or reported
+[HistoryEvent&#46;UndoFailed](/docs/native/dotnet/reference/embedpdf-viewer#api-dff8af3622c016b342342b9f); an action clears it when it
+starts, and an [HistoryEvent&#46;Undone](/docs/native/dotnet/reference/embedpdf-viewer#api-8669ff539d239f1d0f197a36) clears it.
+[Notice](/docs/native/dotnet/reference/embedpdf-models#api-5187a497faf28c79e3c53b1d) says when an undo or a redo skipped changes it
+could not apply. The titles are English ("Undo", "Redo", and "Undo " plus
+the translated label when a translator is given); an app that words them
+otherwise builds its own from [UndoLabel](/docs/native/dotnet/reference/embedpdf-models#api-323df412169b3eebd42fc3eb) and
+[RedoLabel](/docs/native/dotnet/reference/embedpdf-models#api-05c52ae1db664261b5a831d0).
+</p>
+
+### Inheritance
+
+* [object](https://learn.microsoft.com/dotnet/api/system.object)
+
+* [ObservableModel](/docs/native/dotnet/reference/embedpdf-models#api-1e76658b6529668f68f1bfbd)
+
+### Implements
+
+* [INotifyPropertyChanged](https://learn.microsoft.com/dotnet/api/system.componentmodel.inotifypropertychanged)
+
+### Inherited Members
+
+* [ObservableModel.PropertyChanged](/docs/native/dotnet/reference/embedpdf-models#api-d8980871f9a834c997a23821)
+
+* [ObservableModel.Context](/docs/native/dotnet/reference/embedpdf-models#api-674cbfde59c96a0a60858c44)
+
+* [object.Equals(object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object\))
+
+* [object.Equals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object-system-object\))
+
+* [object.GetHashCode()](https://learn.microsoft.com/dotnet/api/system.object.gethashcode)
+
+* [object.GetType()](https://learn.microsoft.com/dotnet/api/system.object.gettype)
+
+* [object.ReferenceEquals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.referenceequals)
+
+* [object.ToString()](https://learn.microsoft.com/dotnet/api/system.object.tostring)
+
+<a id="api-839a5f9a585e27199918ea35" />
+
+<a id="api-eadba64e69ddad31de31a9d6" />
+
+## HistoryModel(PdfViewer, HistoryCapability, I18nCapability?, SynchronizationContext?)
+
+```csharp
+public HistoryModel(PdfViewer viewer, HistoryCapability history, I18nCapability? translator = null, SynchronizationContext? context = null)
+```
+
+```vb
+Public Sub New(viewer As PdfViewer, history As HistoryCapability, translator As I18nCapability = Nothing, context As SynchronizationContext = Nothing)
+```
+
+#### viewer
+
+The viewer the document belongs to, for its state revisions. The model does not dispose it.
+
+#### history
+
+The document's history capability. The model does not dispose it.
+
+#### translator
+
+Translates the change labels into the titles; <code>null</code> leaves the plain verbs.
+
+#### context
+
+The home context; see [ObservableModel](/docs/native/dotnet/reference/embedpdf-models#api-1e76658b6529668f68f1bfbd).
+
+<a id="api-ba5d0c53147c4e9a842e3995" />
+
+<a id="api-6513b5f7b756a9eb8b363f8b" />
+
+## CanRedo
+
+```csharp
+public bool CanRedo { get; }
+```
+
+```vb
+Public Property CanRedo As Boolean
+```
+
+Whether there is a change to redo.
+
+<a id="api-fde66f5a1375dd05368888cb" />
+
+<a id="api-cf27a2fcab9db26c07ab341f" />
+
+## CanUndo
+
+```csharp
+public bool CanUndo { get; }
+```
+
+```vb
+Public Property CanUndo As Boolean
+```
+
+Whether there is a change to undo.
+
+<a id="api-3daadb2c9d4ee50b4a4d3b37" />
+
+<a id="api-06afc25a7ec0ba35bc151e23" />
+
+## Error
+
+```csharp
+public PdfException? Error { get; }
+```
+
+```vb
+Public Property [Error] As PdfException
+```
+
+The latest failure.
+
+<a id="api-7721febf248ccb72f6e02356" />
+
+<a id="api-5187a497faf28c79e3c53b1d" />
+
+## Notice
+
+```csharp
+public string? Notice { get; }
+```
+
+```vb
+Public Property Notice As String
+```
+
+Set when an undo or a redo skipped changes it could not apply.
+
+<a id="api-28e5899d7ddfd5dd9f4c102d" />
+
+<a id="api-d0fed06b8dd7d7e42ec0dd65" />
+
+## RedoAsync()
+
+```csharp
+public Task RedoAsync()
+```
+
+```vb
+Public Function RedoAsync() As Task
+```
+
+Redoes the latest undone change. Ignored while another action is out; a failure lands in [Error](/docs/native/dotnet/reference/embedpdf-models#api-06afc25a7ec0ba35bc151e23).
+
+<a id="api-a05d2f4ba916a7b34501c4de" />
+
+<a id="api-05c52ae1db664261b5a831d0" />
+
+## RedoLabel
+
+```csharp
+public HistoryChangeLabel? RedoLabel { get; }
+```
+
+```vb
+Public ReadOnly Property RedoLabel As HistoryChangeLabel
+```
+
+What a redo would apply again.
+
+<a id="api-61b0af2fc285098bd1538017" />
+
+<a id="api-cda1dd7dd9f5272a40fa36f3" />
+
+## RedoTitle
+
+```csharp
+public string RedoTitle { get; }
+```
+
+```vb
+Public Property RedoTitle As String
+```
+
+The redo button's title.
+
+<a id="api-307467fc95ddd9c1c03366e7" />
+
+<a id="api-2e2d3d4cd9af50c5bf38bae6" />
+
+## RefreshAsync(CancellationToken)
+
+```csharp
+public Task RefreshAsync(CancellationToken cancellationToken = default)
+```
+
+```vb
+Public Function RefreshAsync(cancellationToken As CancellationToken = Nothing) As Task
+```
+
+Reads the history once and applies the result unless a newer read overtakes it.
+
+<a id="api-dc671c12f7cc47f7988462b8" />
+
+<a id="api-1cc33193127f9a4d3b2a9385" />
+
+## RunAsync(CancellationToken)
+
+```csharp
+public Task RunAsync(CancellationToken cancellationToken = default)
+```
+
+```vb
+Public Function RunAsync(cancellationToken As CancellationToken = Nothing) As Task
+```
+
+Observes until the document closes or <code class="paramref">cancellationToken</code>
+is cancelled, and then returns without throwing.
+
+<a id="api-7c46a2e1b39dcc72e4c02d9f" />
+
+<a id="api-0cba9c1a898c42fe78648d27" />
+
+## Submitting
+
+```csharp
+public bool Submitting { get; }
+```
+
+```vb
+Public Property Submitting As Boolean
+```
+
+Whether an undo or a redo is out.
+
+<a id="api-bd73527db8cda42099701808" />
+
+<a id="api-c18741f0b5f50b9aacd0d6a5" />
+
+## UndoAsync()
+
+```csharp
+public Task UndoAsync()
+```
+
+```vb
+Public Function UndoAsync() As Task
+```
+
+Undoes the latest change. Ignored while another action is out; a failure lands in [Error](/docs/native/dotnet/reference/embedpdf-models#api-06afc25a7ec0ba35bc151e23).
+
+<a id="api-fb1b2b755b015e574dfbb2b6" />
+
+<a id="api-323df412169b3eebd42fc3eb" />
+
+## UndoLabel
+
+```csharp
+public HistoryChangeLabel? UndoLabel { get; }
+```
+
+```vb
+Public ReadOnly Property UndoLabel As HistoryChangeLabel
+```
+
+What an undo would revert.
+
+<a id="api-90649433055e7bb719f4cfea" />
+
+<a id="api-14dba13f4c10f4333e5fac5e" />
+
+## UndoTitle
+
+```csharp
+public string UndoTitle { get; }
+```
+
+```vb
+Public Property UndoTitle As String
+```
+
+The undo button's title.
+
+<a id="api-1e76658b6529668f68f1bfbd" />
+
+## ObservableModel
+
+```csharp
+public abstract class ObservableModel : INotifyPropertyChanged
+```
+
+```vb
+Public MustInherit Class ObservableModel Implements INotifyPropertyChanged
+```
+
+The base of every model: an [INotifyPropertyChanged](https://learn.microsoft.com/dotnet/api/system.componentmodel.inotifypropertychanged) object
+with one home [SynchronizationContext](https://learn.microsoft.com/dotnet/api/system.threading.synchronizationcontext).
+
+#### Remarks
+
+The home context is the one passed to the model's constructor, else
+[Current](https://learn.microsoft.com/dotnet/api/system.threading.synchronizationcontext.current) at construction, else a
+private context that runs the model's work one item at a time on the
+thread pool. The model keeps its state there: each method moves to it
+before it reads or writes, so a view may call one from any thread, and
+every [PropertyChanged](/docs/native/dotnet/reference/embedpdf-models#api-d8980871f9a834c997a23821) is raised there. Construct a model on
+the UI thread, or pass the UI thread's context, and its notifications
+arrive where the view can apply them.
+
+### Inheritance
+
+* [object](https://learn.microsoft.com/dotnet/api/system.object)
+
+### Derived
+
+* [EmbedPDF.Models.AnnotationModel](/docs/native/dotnet/reference/embedpdf-models#api-e053b0c08f89c8e8d397046a)
+
+* [EmbedPDF.Models.AttachmentModel](/docs/native/dotnet/reference/embedpdf-models#api-1d16e4e12325c09bfe3e9590)
+
+* [EmbedPDF.Models.HistoryModel](/docs/native/dotnet/reference/embedpdf-models#api-53d22f59ff96da82059ed383)
+
+* [EmbedPDF.Models.OutlineModel](/docs/native/dotnet/reference/embedpdf-models#api-bc7ddc896e6326dabe857599)
+
+* [EmbedPDF.Models.PdfReaderModel](/docs/native/dotnet/reference/embedpdf-models#api-d8e603c00f4f68174e21c549)
+
+* [EmbedPDF.Models.RenderRevisions](/docs/native/dotnet/reference/embedpdf-models#api-fa80239e1e648df5f385de85)
+
+* [EmbedPDF.Models.SearchModel](/docs/native/dotnet/reference/embedpdf-models#api-aaceae1eb2f697230d52735e)
+
+* [EmbedPDF.Models.StageReaderModel](/docs/native/dotnet/reference/embedpdf-models#api-65804adcd4c8ff80011b1a7c)
+
+* [EmbedPDF.Models.TextSelectionModel](/docs/native/dotnet/reference/embedpdf-models#api-5f414037957298a80de1541d)
+
+* [EmbedPDF.Models.ThumbnailModel](/docs/native/dotnet/reference/embedpdf-models#api-51d012826fa4c8eae0e6e9b6)
+
+* [EmbedPDF.Models.TiledPageModel](/docs/native/dotnet/reference/embedpdf-models#api-8ad51fd74783d676a8fd46a4)
+
+* [EmbedPDF.Models.ToolModel](/docs/native/dotnet/reference/embedpdf-models#api-8374590c797fdfedc48de4bc)
+
+* [EmbedPDF.Models.ViewerModel](/docs/native/dotnet/reference/embedpdf-models#api-c42c874daf12ab92d1841bfa)
+
+### Implements
+
+* [INotifyPropertyChanged](https://learn.microsoft.com/dotnet/api/system.componentmodel.inotifypropertychanged)
+
+### Inherited Members
+
+* [object.Equals(object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object\))
+
+* [object.Equals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object-system-object\))
+
+* [object.GetHashCode()](https://learn.microsoft.com/dotnet/api/system.object.gethashcode)
+
+* [object.GetType()](https://learn.microsoft.com/dotnet/api/system.object.gettype)
+
+* [object.MemberwiseClone()](https://learn.microsoft.com/dotnet/api/system.object.memberwiseclone)
+
+* [object.ReferenceEquals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.referenceequals)
+
+* [object.ToString()](https://learn.microsoft.com/dotnet/api/system.object.tostring)
+
+<a id="api-b81a093c7e6273e81aa22d56" />
+
+<a id="api-674cbfde59c96a0a60858c44" />
+
+## Context
+
+```csharp
+public SynchronizationContext Context { get; }
+```
+
+```vb
+Public ReadOnly Property Context As SynchronizationContext
+```
+
+The context this model raises [PropertyChanged](/docs/native/dotnet/reference/embedpdf-models#api-d8980871f9a834c997a23821) on.
+
+<a id="api-d8980871f9a834c997a23821" />
+
+## PropertyChanged
+
+```csharp
+public event PropertyChangedEventHandler? PropertyChanged
+```
+
+```vb
+Public Event PropertyChanged As PropertyChangedEventHandler
+```
+
+Occurs when a property value changes.
+
+### Implements
+
+* [INotifyPropertyChanged.PropertyChanged](https://learn.microsoft.com/dotnet/api/system.componentmodel.inotifypropertychanged.propertychanged)
+
+<a id="api-bc7ddc896e6326dabe857599" />
+
+## OutlineModel
+
+```csharp
+public sealed class OutlineModel : ObservableModel, INotifyPropertyChanged
+```
+
+```vb
+Public NotInheritable Class OutlineModel Inherits ObservableModel Implements INotifyPropertyChanged
+```
+
+An observable model of a document's outline (bookmarks), which an outline panel reads.
+
+#### Remarks
+
+<p>
+Every property but [Performing](/docs/native/dotnet/reference/embedpdf-models#api-853492b74690ff5ffd3c59b1) and [LastActivation](/docs/native/dotnet/reference/embedpdf-models#api-c89d1d238dfaf03c5e983c98)
+is a snapshot of the kernel, read again after each state revision and
+outline event while [RunAsync&#40;CancellationToken&#41;](/docs/native/dotnet/reference/embedpdf-models#api-eeb768b9e1745749efbe48a0) runs, and after each action.
+[RunAsync&#40;CancellationToken&#41;](/docs/native/dotnet/reference/embedpdf-models#api-eeb768b9e1745749efbe48a0) first loads the outline. A refresh that started
+earlier never overwrites one that started later. A failed read, as when
+the document closes, empties the lists and sets [Error](/docs/native/dotnet/reference/embedpdf-models#api-cd38f41624bab738607a9501).
+</p>
+<p>
+Actions run one at a time: one asked for while [Performing](/docs/native/dotnet/reference/embedpdf-models#api-853492b74690ff5ffd3c59b1)
+is <code>true</code> is ignored and returns <code>null</code>. An action clears
+[Error](/docs/native/dotnet/reference/embedpdf-models#api-cd38f41624bab738607a9501) when it starts and sets it when it fails. The error of
+a failed read is cleared by the next successful load.
+</p>
+<p>
+An [OutlineItem](/docs/native/dotnet/reference/embedpdf-viewer#api-7387014f30b4470c4771d67c) holds its action as a
+[PdfActionTree](/docs/native/dotnet/reference/embedpdf-viewer#api-8a9e739b3128892879dd2790) handle; each read lifts new handles, and the
+model compares items by the actions' JSON, so a revision that leaves the
+outline as it was raises nothing.
+</p>
+
+### Inheritance
+
+* [object](https://learn.microsoft.com/dotnet/api/system.object)
+
+* [ObservableModel](/docs/native/dotnet/reference/embedpdf-models#api-1e76658b6529668f68f1bfbd)
+
+### Implements
+
+* [INotifyPropertyChanged](https://learn.microsoft.com/dotnet/api/system.componentmodel.inotifypropertychanged)
+
+### Inherited Members
+
+* [ObservableModel.PropertyChanged](/docs/native/dotnet/reference/embedpdf-models#api-d8980871f9a834c997a23821)
+
+* [ObservableModel.Context](/docs/native/dotnet/reference/embedpdf-models#api-674cbfde59c96a0a60858c44)
+
+* [object.Equals(object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object\))
+
+* [object.Equals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object-system-object\))
+
+* [object.GetHashCode()](https://learn.microsoft.com/dotnet/api/system.object.gethashcode)
+
+* [object.GetType()](https://learn.microsoft.com/dotnet/api/system.object.gettype)
+
+* [object.ReferenceEquals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.referenceequals)
+
+* [object.ToString()](https://learn.microsoft.com/dotnet/api/system.object.tostring)
+
+<a id="api-6cea8da90e993e9f80f7a62a" />
+
+<a id="api-a4edc8b837d8e988b46de633" />
+
+## OutlineModel(PdfViewer, OutlineCapability, SynchronizationContext?)
+
+```csharp
+public OutlineModel(PdfViewer viewer, OutlineCapability outline, SynchronizationContext? context = null)
+```
+
+```vb
+Public Sub New(viewer As PdfViewer, outline As OutlineCapability, context As SynchronizationContext = Nothing)
+```
+
+#### viewer
+
+The viewer the document belongs to, for its state revisions. The model does not dispose it.
+
+#### outline
+
+The document's outline capability. The model does not dispose it.
+
+#### context
+
+The home context; see [ObservableModel](/docs/native/dotnet/reference/embedpdf-models#api-1e76658b6529668f68f1bfbd).
+
+<a id="api-a89688b4556f11201be63ed1" />
+
+<a id="api-4de1b828def84f6189410034" />
+
+## ActivateAsync(OutlineItemRef)
+
+```csharp
+public Task<LinkActivation?> ActivateAsync(OutlineItemRef item)
+```
+
+```vb
+Public Function ActivateAsync(item As OutlineItemRef) As Task(Of LinkActivation)
+```
+
+Selects an item and follows it. The outcome is also
+[LastActivation](/docs/native/dotnet/reference/embedpdf-models#api-c89d1d238dfaf03c5e983c98); <code>null</code> when it failed or was ignored.
+
+<a id="api-2bbce7daa69100469e492604" />
+
+<a id="api-ffe0380b89569e7376ed3bd7" />
+
+## CanEdit
+
+```csharp
+public bool CanEdit { get; }
+```
+
+```vb
+Public Property CanEdit As Boolean
+```
+
+Whether the session may edit the outline.
+
+<a id="api-7bac43665e22115b5c821ff2" />
+
+<a id="api-d5c8cd278eda8f3f0a4253a9" />
+
+## CollapseAsync(OutlineItemRef)
+
+```csharp
+public Task CollapseAsync(OutlineItemRef item)
+```
+
+```vb
+Public Function CollapseAsync(item As OutlineItemRef) As Task
+```
+
+Collapses an item.
+
+<a id="api-ce489cfb44005cd1d93ca413" />
+
+<a id="api-6802575e59b4e57e77c02243" />
+
+## CreateAsync(OutlineItemInput, OutlineCreateOptions?)
+
+```csharp
+public Task<OutlineItem?> CreateAsync(OutlineItemInput input, OutlineCreateOptions? options = null)
+```
+
+```vb
+Public Function CreateAsync(input As OutlineItemInput, options As OutlineCreateOptions = Nothing) As Task(Of OutlineItem)
+```
+
+Creates an item, selected unless <code class="paramref">options</code> says otherwise; <code>null</code> when it failed or was ignored.
+
+<a id="api-bbb029cb9db54bcf8c7ce425" />
+
+<a id="api-179b9be7881cfa9a64873b66" />
+
+## CurrentItem
+
+```csharp
+public OutlineItemRef? CurrentItem { get; }
+```
+
+```vb
+Public Property CurrentItem As OutlineItemRef?
+```
+
+The item for the page in view.
+
+<a id="api-efd1af9874094af8fbdade25" />
+
+<a id="api-581c22a0fcac8f5e9b77afee" />
+
+## DeleteAsync(IEnumerable\<OutlineItemRef>)
+
+```csharp
+public Task DeleteAsync(IEnumerable<OutlineItemRef> refs)
+```
+
+```vb
+Public Function DeleteAsync(refs As IEnumerable(Of OutlineItemRef)) As Task
+```
+
+Deletes items.
+
+<a id="api-04b68c7914bc40cd1ce9eeb7" />
+
+<a id="api-cd38f41624bab738607a9501" />
+
+## Error
+
+```csharp
+public PdfException? Error { get; }
+```
+
+```vb
+Public Property [Error] As PdfException
+```
+
+The latest failure.
+
+<a id="api-bba2adeb0b1836ddfce4ce3f" />
+
+<a id="api-c98b9165bfcac9c6594f3222" />
+
+## ExpandAsync(OutlineItemRef)
+
+```csharp
+public Task ExpandAsync(OutlineItemRef item)
+```
+
+```vb
+Public Function ExpandAsync(item As OutlineItemRef) As Task
+```
+
+Expands an item.
+
+<a id="api-9720ffeda667c687ee2e98e3" />
+
+<a id="api-2868a895622b7b419bafd778" />
+
+## Incomplete
+
+```csharp
+public bool Incomplete { get; }
+```
+
+```vb
+Public Property Incomplete As Boolean
+```
+
+Whether reading the outline stopped early.
+
+<a id="api-1597050f9e38e9526cee6934" />
+
+<a id="api-f78ce9319d49a146a7b26c2f" />
+
+## Items
+
+```csharp
+public IReadOnlyList<OutlineItem> Items { get; }
+```
+
+```vb
+Public ReadOnly Property Items As IReadOnlyList(Of OutlineItem)
+```
+
+Every item, in document order.
+
+<a id="api-dbaccab195e6b19ffeb1e2ab" />
+
+<a id="api-c89d1d238dfaf03c5e983c98" />
+
+## LastActivation
+
+```csharp
+public LinkActivation? LastActivation { get; }
+```
+
+```vb
+Public Property LastActivation As LinkActivation
+```
+
+What the latest [ActivateAsync(OutlineItemRef)](/docs/native/dotnet/reference/embedpdf-models#api-4de1b828def84f6189410034) did; <code>null</code> after one that failed.
+
+<a id="api-1b1b499405ccec131678c461" />
+
+<a id="api-fe31b599e145b1d904bd555f" />
+
+## MoveAsync(IEnumerable\<OutlineItemRef>, OutlineItemRef?, OutlinePosition?)
+
+```csharp
+public Task MoveAsync(IEnumerable<OutlineItemRef> refs, OutlineItemRef? parent, OutlinePosition? position = null)
+```
+
+```vb
+Public Function MoveAsync(refs As IEnumerable(Of OutlineItemRef), parent As OutlineItemRef?, position As OutlinePosition = Nothing) As Task
+```
+
+Moves items under <code class="paramref">parent</code>, at the end unless <code class="paramref">position</code> says otherwise.
+
+<a id="api-3ac11c78ad97a3dc6132f28e" />
+
+<a id="api-853492b74690ff5ffd3c59b1" />
+
+## Performing
+
+```csharp
+public bool Performing { get; }
+```
+
+```vb
+Public Property Performing As Boolean
+```
+
+Whether an action is out.
+
+<a id="api-22d424c128638527b49df468" />
+
+<a id="api-1347ead555332d990384b8d9" />
+
+## RefreshAsync(CancellationToken)
+
+```csharp
+public Task RefreshAsync(CancellationToken cancellationToken = default)
+```
+
+```vb
+Public Function RefreshAsync(cancellationToken As CancellationToken = Nothing) As Task
+```
+
+Reads the outline once and applies the result unless a newer read overtakes it.
+
+<a id="api-c51920ca542d7c3b57c068a9" />
+
+<a id="api-5763bfc573e5e79dfcd9f523" />
+
+## ReloadAsync()
+
+```csharp
+public Task ReloadAsync()
+```
+
+```vb
+Public Function ReloadAsync() As Task
+```
+
+Reads the outline from the document again.
+
+<a id="api-9a57f2adbe6d9278b380cb0e" />
+
+<a id="api-26411f94a74befb3f23d19bd" />
+
+## Rows
+
+```csharp
+public IReadOnlyList<OutlineRow> Rows { get; }
+```
+
+```vb
+Public ReadOnly Property Rows As IReadOnlyList(Of OutlineRow)
+```
+
+The visible rows of the tree, as a list view shows them.
+
+<a id="api-0a6d32bd59043c13225e18ea" />
+
+<a id="api-eeb768b9e1745749efbe48a0" />
+
+## RunAsync(CancellationToken)
+
+```csharp
+public Task RunAsync(CancellationToken cancellationToken = default)
+```
+
+```vb
+Public Function RunAsync(cancellationToken As CancellationToken = Nothing) As Task
+```
+
+Loads the outline, then observes until the document closes or <code class="paramref">cancellationToken</code> is cancelled, and returns without throwing.
+
+<a id="api-e855c4fb6d59ca3663bb4d41" />
+
+<a id="api-6afc4d79c5d4ba7b7a9290f9" />
+
+## SelectAsync(IEnumerable\<OutlineItemRef>)
+
+```csharp
+public Task SelectAsync(IEnumerable<OutlineItemRef> refs)
+```
+
+```vb
+Public Function SelectAsync(refs As IEnumerable(Of OutlineItemRef)) As Task
+```
+
+Selects <code class="paramref">refs</code>.
+
+<a id="api-a13948d10afa6b3534d97810" />
+
+<a id="api-78a35da0b918f425f73f1ecc" />
+
+## SelectedItems
+
+```csharp
+public IReadOnlyList<OutlineItemRef> SelectedItems { get; }
+```
+
+```vb
+Public Property SelectedItems As IReadOnlyList(Of OutlineItemRef)
+```
+
+The selected items.
+
+<a id="api-6ca62cdff6af353c2d832efc" />
+
+<a id="api-5e51508ee5e572276ae8b0ba" />
+
+## Status
+
+```csharp
+public ResourceStatus Status { get; }
+```
+
+```vb
+Public Property Status As ResourceStatus
+```
+
+Where loading the outline stands.
+
+<a id="api-a6e8740b340462d1b84db4fb" />
+
+<a id="api-3c823d53f995f7cfdd1f0c16" />
+
+## ToggleAsync(OutlineItemRef)
+
+```csharp
+public Task ToggleAsync(OutlineItemRef item)
+```
+
+```vb
+Public Function ToggleAsync(item As OutlineItemRef) As Task
+```
+
+Expands or collapses an item.
+
+<a id="api-678977efcb401e994364b9f2" />
+
+<a id="api-71f99f2b8d8be01a3690d67e" />
+
+## UpdateAsync(OutlineItemRef, OutlineItemPatch)
+
+```csharp
+public Task<OutlineItem?> UpdateAsync(OutlineItemRef item, OutlineItemPatch patch)
+```
+
+```vb
+Public Function UpdateAsync(item As OutlineItemRef, patch As OutlineItemPatch) As Task(Of OutlineItem)
+```
+
+Changes an item; <code>null</code> when it failed or was ignored.
+
+<a id="api-a883e6b7cb1a987c7a35a016" />
+
+## PageTile
+
+```csharp
+public sealed record PageTile : IEquatable<PageTile>
+```
+
+```vb
+Public NotInheritable Class PageTile Implements IEquatable(Of PageTile)
+```
+
+An owned tile image positioned in unrotated page points.
+
+#### Remarks
+
+Equality compares identity, rectangle and stacking order, not pixels.
+
+### Inheritance
+
+* [object](https://learn.microsoft.com/dotnet/api/system.object)
+
+### Implements
+
+* [IEquatable\<PageTile>](https://learn.microsoft.com/dotnet/api/system.iequatable-1)
+
+### Inherited Members
+
+* [object.Equals(object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object\))
+
+* [object.Equals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object-system-object\))
+
+* [object.GetType()](https://learn.microsoft.com/dotnet/api/system.object.gettype)
+
+* [object.ReferenceEquals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.referenceequals)
+
+* [object.ToString()](https://learn.microsoft.com/dotnet/api/system.object.tostring)
+
+<a id="api-4104d60774bccfb5a2f40e13" />
+
+<a id="api-0410d179ad82a9da8831d13a" />
+
+## PageTile(string, PdfRect, double, PixelBuffer)
+
+```csharp
+public PageTile(string Id, PdfRect Rect, double Z, PixelBuffer Image)
+```
+
+```vb
+Public Sub New(Id As String, Rect As PdfRect, Z As Double, Image As PixelBuffer)
+```
+
+An owned tile image positioned in unrotated page points.
+
+#### Remarks
+
+Equality compares identity, rectangle and stacking order, not pixels.
+
+#### Id
+
+Opaque raster-source key used for display acknowledgments.
+
+#### Rect
+
+Placement rectangle in unrotated page points with a top-left origin.
+
+#### Z
+
+Stacking order; larger values draw above coarser tiles.
+
+#### Image
+
+The tile's pixels, owned independently of the document.
+
+<a id="api-a4f8bc4770472bebcd9ddd71" />
+
+<a id="api-f5b5f3675f8e83f5498041ad" />
+
+## Equals(PageTile?)
+
+```csharp
+public bool Equals(PageTile? other)
+```
+
+```vb
+Public Function Equals(other As PageTile) As Boolean
+```
+
+Compares identity and placement without comparing pixels.
+
+### Implements
+
+* [IEquatable\<PageTile>.Equals(PageTile)](https://learn.microsoft.com/dotnet/api/system.iequatable-1.equals)
+
+<a id="api-a253ed096f505ffb7a4c0256" />
+
+<a id="api-c88ed9fa27ee007c338a420c" />
+
+## GetHashCode()
+
+```csharp
+public override int GetHashCode()
+```
+
+```vb
+Public Overrides Function GetHashCode() As Integer
+```
+
+Serves as the default hash function.
+
+#### Returns
+
+A hash code for the current object.
+
+<a id="api-06668e108e7980ec3c6306b8" />
+
+<a id="api-5950461505bc81feb24a3915" />
+
+## Id
+
+```csharp
+public string Id { get; init; }
+```
+
+```vb
+Public Property Id As String
+```
+
+Opaque raster-source key used for display acknowledgments.
+
+<a id="api-6ea3ff8f957ff3fc778b58fa" />
+
+<a id="api-3de72bdf68074b7885533ae2" />
+
+## Image
+
+```csharp
+public PixelBuffer Image { get; init; }
+```
+
+```vb
+Public Property Image As PixelBuffer
+```
+
+The tile's pixels, owned independently of the document.
+
+<a id="api-acf1cbee1df4073c42781a7a" />
+
+<a id="api-3cbc28ba45a0c50a0716dd30" />
+
+## Rect
+
+```csharp
+public PdfRect Rect { get; init; }
+```
+
+```vb
+Public Property Rect As PdfRect
+```
+
+Placement rectangle in unrotated page points with a top-left origin.
+
+<a id="api-0e4a9c259b095f1efed8d31d" />
+
+<a id="api-d9bba9b5ae68649f5298d8da" />
+
+## Z
+
+```csharp
+public double Z { get; init; }
+```
+
+```vb
+Public Property Z As Double
+```
+
+Stacking order; larger values draw above coarser tiles.
+
+<a id="api-d8e603c00f4f68174e21c549" />
+
+## PdfReaderModel
+
+```csharp
+[SuppressMessage("ApiDesign", "RS0026:Do not add multiple public overloads with optional parameters", Justification = "The byte and URL opens, as in Swift.")]
+public sealed class PdfReaderModel : ObservableModel, INotifyPropertyChanged, IAsyncDisposable
+```
+
+```vb
+<SuppressMessage("ApiDesign", "RS0026:Do not add multiple public overloads with optional parameters", Justification:="The byte and URL opens, as in Swift.")>
+Public NotInheritable Class PdfReaderModel Inherits ObservableModel Implements INotifyPropertyChanged, IAsyncDisposable
+```
+
+A reader in one model: it starts a viewer with the plugins its
+[ReaderFeatures](/docs/native/dotnet/reference/embedpdf-models#api-19265285c6ca206cae4ebcc8) need and those its configure callback adds,
+opens one document at a time and builds the models a reader view shows.
+A view draws [Phase](/docs/native/dotnet/reference/embedpdf-models#api-f03197c1cc288ef4151f16e6).
+
+#### Remarks
+
+<p>
+The opens, [UnlockAsync&#40;string&#41;](/docs/native/dotnet/reference/embedpdf-models#api-06b797065a756a24ed78e59c) and [CloseAsync&#40;&#41;](/docs/native/dotnet/reference/embedpdf-models#api-7e376ba545e48b220bbe7325) run one
+at a time, in the order they are called, and none of them throws: a
+failure is [ReaderPhase&#46;Failed](/docs/native/dotnet/reference/embedpdf-models#api-cd766b7bd58aaa37f163fcd2). A call made while an earlier
+open is still loading supersedes it. The earlier open then returns
+without touching [Phase](/docs/native/dotnet/reference/embedpdf-models#api-f03197c1cc288ef4151f16e6), and [Phase](/docs/native/dotnet/reference/embedpdf-models#api-f03197c1cc288ef4151f16e6) follows the
+later call; a URL still downloading for it is cancelled.
+</p>
+<p>
+The model owns its viewer. [CloseAsync&#40;&#41;](/docs/native/dotnet/reference/embedpdf-models#api-7e376ba545e48b220bbe7325), and
+[DisposeAsync&#40;&#41;](/docs/native/dotnet/reference/embedpdf-models#api-6428de8d4aee0ddbe62caeae), dispose it and return when the engine has shut
+down, unless an open made while it waited superseded it. A capability or
+model taken from a session stops working then.
+</p>
+
+### Inheritance
+
+* [object](https://learn.microsoft.com/dotnet/api/system.object)
+
+* [ObservableModel](/docs/native/dotnet/reference/embedpdf-models#api-1e76658b6529668f68f1bfbd)
+
+### Implements
+
+* [INotifyPropertyChanged](https://learn.microsoft.com/dotnet/api/system.componentmodel.inotifypropertychanged)
+
+* [IAsyncDisposable](https://learn.microsoft.com/dotnet/api/system.iasyncdisposable)
+
+### Inherited Members
+
+* [ObservableModel.PropertyChanged](/docs/native/dotnet/reference/embedpdf-models#api-d8980871f9a834c997a23821)
+
+* [ObservableModel.Context](/docs/native/dotnet/reference/embedpdf-models#api-674cbfde59c96a0a60858c44)
+
+* [object.Equals(object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object\))
+
+* [object.Equals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object-system-object\))
+
+* [object.GetHashCode()](https://learn.microsoft.com/dotnet/api/system.object.gethashcode)
+
+* [object.GetType()](https://learn.microsoft.com/dotnet/api/system.object.gettype)
+
+* [object.ReferenceEquals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.referenceequals)
+
+* [object.ToString()](https://learn.microsoft.com/dotnet/api/system.object.tostring)
+
+<a id="api-53f2bb19d8f0521e09f1d081" />
+
+<a id="api-06381eda02a7e5f62bef6d8c" />
+
+## PdfReaderModel(ReaderFeatures, Func\<PdfViewerOptionsBuilder, PdfViewerOptionsBuilder>?, SynchronizationContext?)
+
+```csharp
+public PdfReaderModel(ReaderFeatures features = ReaderFeatures.All, Func<PdfViewerOptionsBuilder, PdfViewerOptionsBuilder>? configure = null, SynchronizationContext? context = null)
+```
+
+```vb
+Public Sub New(features As ReaderFeatures = ReaderFeatures.All, configure As Func(Of PdfViewerOptionsBuilder, PdfViewerOptionsBuilder) = Nothing, context As SynchronizationContext = Nothing)
+```
+
+Creates a reader with <code class="paramref">features</code>.
+
+#### features
+
+What the reader offers.
+
+#### configure
+
+Adds what the features leave out. It gets the builder the model has
+prepared, with the render and stage plugins and the plugins the
+features need, and returns the builder to start the viewer with, as <code>b => b.History().Outline()</code>. The model calls it on the home
+context once for each viewer it starts: at the first open, and at the
+first open after each close. A callback that turns off a plugin a
+feature needs makes every open end in [ReaderPhase.Failed](/docs/native/dotnet/reference/embedpdf-models#api-cd766b7bd58aaa37f163fcd2)
+with that capability's <code>unsupported</code> error.
+
+#### context
+
+The home context; see [ObservableModel](/docs/native/dotnet/reference/embedpdf-models#api-1e76658b6529668f68f1bfbd).
+
+<a id="api-e6c147e5e46ab62944759f7c" />
+
+<a id="api-7e376ba545e48b220bbe7325" />
+
+## CloseAsync()
+
+```csharp
+public Task CloseAsync()
+```
+
+```vb
+Public Function CloseAsync() As Task
+```
+
+Closes the document and disposes the viewer. [Phase](/docs/native/dotnet/reference/embedpdf-models#api-f03197c1cc288ef4151f16e6) is
+[ReaderPhase.Idle](/docs/native/dotnet/reference/embedpdf-models#api-90003bc5fb9777275cb88eae) at once, and the engine has shut down
+when this returns unless an open made before the close ran superseded
+it: the close then returns with the viewer still running, and that open
+uses it. An open made after the close has run starts a new viewer.
+
+<a id="api-52eef36372398fe157029faf" />
+
+<a id="api-6428de8d4aee0ddbe62caeae" />
+
+## DisposeAsync()
+
+```csharp
+public ValueTask DisposeAsync()
+```
+
+```vb
+Public Function DisposeAsync() As ValueTask
+```
+
+Closes, as [CloseAsync()](/docs/native/dotnet/reference/embedpdf-models#api-7e376ba545e48b220bbe7325) does.
+
+### Implements
+
+* [IAsyncDisposable.DisposeAsync()](https://learn.microsoft.com/dotnet/api/system.iasyncdisposable.disposeasync)
+
+<a id="api-2487a448690d9e50988feb12" />
+
+<a id="api-c13c20dfbbb309104fe7e5b3" />
+
+## Features
+
+```csharp
+public ReaderFeatures Features { get; }
+```
+
+```vb
+Public ReadOnly Property Features As ReaderFeatures
+```
+
+The features the model was made with.
+
+<a id="api-434b797ce7c416aa4fd93446" />
+
+<a id="api-c144a6eca7aea289c4ce6848" />
+
+## OpenAsync(ReadOnlyMemory\<byte>, OpenDocumentOptions?)
+
+```csharp
+public Task OpenAsync(ReadOnlyMemory<byte> pdf, OpenDocumentOptions? options = null)
+```
+
+```vb
+Public Function OpenAsync(pdf As ReadOnlyMemory(Of Byte), options As OpenDocumentOptions = Nothing) As Task
+```
+
+Opens PDF bytes, closing the document that was open. Ends in
+[ReaderPhase.Ready](/docs/native/dotnet/reference/embedpdf-models#api-b648e6fc4c828c207975502e), in [ReaderPhase.Locked](/docs/native/dotnet/reference/embedpdf-models#api-098b18247808eb287a8a77d6)
+for a protected document opened with no password or a wrong one, or in
+[ReaderPhase.Failed](/docs/native/dotnet/reference/embedpdf-models#api-cd766b7bd58aaa37f163fcd2), as for bytes that are not a PDF.
+[Name](/docs/native/dotnet/reference/embedpdf-viewer#api-cedb260df9bc3987486e9634) and
+[Password](/docs/native/dotnet/reference/embedpdf-viewer#api-f71ba4a46afac15d6914d4d9) apply; the document is
+always made active.
+
+<a id="api-9d34707471d41ee7fd68103c" />
+
+## OpenAsync(Uri, string?)
+
+```csharp
+public Task OpenAsync(Uri url, string? name = null)
+```
+
+```vb
+Public Function OpenAsync(url As Uri, name As String = Nothing) As Task
+```
+
+Opens the PDF at <code class="paramref">url</code>, a file or a remote address,
+closing the document that was open. Ends as the byte open does; a
+download that fails ends in [ReaderPhase.Failed](/docs/native/dotnet/reference/embedpdf-models#api-cd766b7bd58aaa37f163fcd2).
+
+<a id="api-7ce1acdccece33285e871970" />
+
+<a id="api-f03197c1cc288ef4151f16e6" />
+
+## Phase
+
+```csharp
+public ReaderPhase Phase { get; }
+```
+
+```vb
+Public Property Phase As ReaderPhase
+```
+
+Where the reader stands.
+
+#### Remarks
+
+When the phase leaves [ReaderPhase.Ready](/docs/native/dotnet/reference/embedpdf-models#api-b648e6fc4c828c207975502e), for another open,
+an unlock, a failure or a close, the session's models and the
+capabilities under them are disposed.
+
+<a id="api-fefad8138c5d8836a105e413" />
+
+<a id="api-06b797065a756a24ed78e59c" />
+
+## UnlockAsync(string)
+
+```csharp
+public Task UnlockAsync(string password)
+```
+
+```vb
+Public Function UnlockAsync(password As String) As Task
+```
+
+Unlocks the document [ReaderPhase.Locked](/docs/native/dotnet/reference/embedpdf-models#api-098b18247808eb287a8a77d6) holds. A wrong
+password leaves it locked with the reason in [UnlockError](/docs/native/dotnet/reference/embedpdf-models#api-5807ddaec747f654a0530fd0);
+any other failure ends in [ReaderPhase.Failed](/docs/native/dotnet/reference/embedpdf-models#api-cd766b7bd58aaa37f163fcd2). Does
+nothing unless [Phase](/docs/native/dotnet/reference/embedpdf-models#api-f03197c1cc288ef4151f16e6) is [ReaderPhase.Locked](/docs/native/dotnet/reference/embedpdf-models#api-098b18247808eb287a8a77d6).
+
+<a id="api-4c54a870f4ab4bee2c0353c6" />
+
+<a id="api-5807ddaec747f654a0530fd0" />
+
+## UnlockError
+
+```csharp
+public PdfException? UnlockError { get; }
+```
+
+```vb
+Public Property UnlockError As PdfException
+```
+
+Why the last [UnlockAsync(string)](/docs/native/dotnet/reference/embedpdf-models#api-06b797065a756a24ed78e59c) left the document locked: a wrong
+password is <code>permission-denied</code>. <code>null</code> once an unlock
+succeeds and after the next open or close.
+
+<a id="api-a3c0588090163ce00a3b626c" />
+
+## PointerInput
+
+```csharp
+public readonly record struct PointerInput : IEquatable<PointerInput>
+```
+
+```vb
+Public Structure PointerInput Implements IEquatable(Of PointerInput)
+```
+
+One pointer event as a view reports it to [StageReaderModel](/docs/native/dotnet/reference/embedpdf-models#api-65804adcd4c8ff80011b1a7c):
+a point in the reader's viewport, in the same units as the viewport size
+the view passes to [SizeChangedAsync(double, double, double)](/docs/native/dotnet/reference/embedpdf-models#api-eaf62c95c7ebac4eb4ed9f37), with
+the origin at the viewport's top left and y growing downward.
+
+#### Remarks
+
+The model looks up the page under the point and builds the
+[PointerSample](/docs/native/dotnet/reference/embedpdf-viewer#api-22a0e564f834d1397d8d923a) the interaction hub takes; the phase comes from
+the method the view calls. [Kind](/docs/native/dotnet/reference/embedpdf-models#api-8f881e45ee87dfd478fc1ce1) is
+[Touch](/docs/native/dotnet/reference/embedpdf-viewer#api-fd7c346dc47883944bb73213) unless the view says otherwise, as for a
+mouse or a pen.
+
+### Implements
+
+* [IEquatable\<PointerInput>](https://learn.microsoft.com/dotnet/api/system.iequatable-1)
+
+### Inherited Members
+
+* [ValueType.Equals(object)](https://learn.microsoft.com/dotnet/api/system.valuetype.equals)
+
+* [ValueType.GetHashCode()](https://learn.microsoft.com/dotnet/api/system.valuetype.gethashcode)
+
+* [ValueType.ToString()](https://learn.microsoft.com/dotnet/api/system.valuetype.tostring)
+
+* [object.Equals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object-system-object\))
+
+* [object.GetType()](https://learn.microsoft.com/dotnet/api/system.object.gettype)
+
+* [object.ReferenceEquals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.referenceequals)
+
+<a id="api-f2f053c85fb75ace7520c656" />
+
+<a id="api-016b02a85c06e0c36634c79f" />
+
+## PointerInput(double, double)
+
+```csharp
+public PointerInput(double X, double Y)
+```
+
+```vb
+Public Sub New(X As Double, Y As Double)
+```
+
+One pointer event as a view reports it to [StageReaderModel](/docs/native/dotnet/reference/embedpdf-models#api-65804adcd4c8ff80011b1a7c):
+a point in the reader's viewport, in the same units as the viewport size
+the view passes to [SizeChangedAsync(double, double, double)](/docs/native/dotnet/reference/embedpdf-models#api-eaf62c95c7ebac4eb4ed9f37), with
+the origin at the viewport's top left and y growing downward.
+
+#### Remarks
+
+The model looks up the page under the point and builds the
+[PointerSample](/docs/native/dotnet/reference/embedpdf-viewer#api-22a0e564f834d1397d8d923a) the interaction hub takes; the phase comes from
+the method the view calls. [Kind](/docs/native/dotnet/reference/embedpdf-models#api-8f881e45ee87dfd478fc1ce1) is
+[Touch](/docs/native/dotnet/reference/embedpdf-viewer#api-fd7c346dc47883944bb73213) unless the view says otherwise, as for a
+mouse or a pen.
+
+#### X
+
+The viewport x.
+
+#### Y
+
+The viewport y.
+
+<a id="api-1e297fd024e4a784b44a844d" />
+
+<a id="api-8f881e45ee87dfd478fc1ce1" />
+
+## Kind
+
+```csharp
+public PointerKind Kind { get; init; }
+```
+
+```vb
+Public Property Kind As PointerKind
+```
+
+What made the event.
+
+<a id="api-c5d8b5f41c6acfc3ef7190e4" />
+
+<a id="api-44a4f6a85842eb4305b3ca42" />
+
+## Modifiers
+
+```csharp
+public PointerModifiers Modifiers { get; init; }
+```
+
+```vb
+Public Property Modifiers As PointerModifiers
+```
+
+The keys held during the event.
+
+<a id="api-63282a15bbe9d9d22b446df5" />
+
+<a id="api-3d4bc48336524d869ddace3c" />
+
+## X
+
+```csharp
+public double X { get; init; }
+```
+
+```vb
+Public Property X As Double
+```
+
+The viewport x.
+
+<a id="api-30252038b8025ae453365c72" />
+
+<a id="api-16e6e95d00ca677be7944637" />
+
+## Y
+
+```csharp
+public double Y { get; init; }
+```
+
+```vb
+Public Property Y As Double
+```
+
+The viewport y.
+
+<a id="api-19265285c6ca206cae4ebcc8" />
+
+## ReaderFeatures
+
+```csharp
+[Flags]
+public enum ReaderFeatures
+```
+
+```vb
+<Flags>
+Public Enum ReaderFeatures
+```
+
+What a [PdfReaderModel](/docs/native/dotnet/reference/embedpdf-models#api-d8e603c00f4f68174e21c549) offers beyond showing and scrolling pages. Each feature installs the plugins it needs and nothing else.
+
+<a id="api-176b6c6b40bb72bc4ca8baee" />
+
+## All
+
+```csharp
+All = Search | Selection | Tools | Links
+```
+
+```vb
+All = Search Or Selection Or Tools Or Links
+```
+
+Every feature.
+
+<a id="api-019178eff52a699c1db4eed2" />
+
+## Links
+
+```csharp
+Links = 8
+```
+
+Links: a tap on one activates it, and the outcome arrives on the session reader's [ObserveLinkActivations(CancellationToken)](/docs/native/dotnet/reference/embedpdf-models#api-d2e7d0922a9361d26bef9838).
+
+<a id="api-bc9340af6c797c2facd71ffc" />
+
+## None
+
+```csharp
+None = 0
+```
+
+Pages only.
+
+<a id="api-bac89f959dd11f37448c1f17" />
+
+## Search
+
+```csharp
+Search = 1
+```
+
+Text search: [Search](/docs/native/dotnet/reference/embedpdf-models#api-e2bf8fea97735030a0d5d2cb).
+
+<a id="api-6950423cb7405a3f2f514fd8" />
+
+## Selection
+
+```csharp
+Selection = 2
+```
+
+Text selection: [Selection](/docs/native/dotnet/reference/embedpdf-models#api-c12352f0e64567aba39a1d6f).
+
+<a id="api-0718f65fce60ce9f3ae76f04" />
+
+## Tools
+
+```csharp
+Tools = 4
+```
+
+The interaction tools, the annotation tools included:
+[Tools](/docs/native/dotnet/reference/embedpdf-models#api-3d1a4d2bfa1369e71998ae33). A drag under a tool other than the
+default goes to that tool, and the built-in pan tool scrolls.
+
+<a id="api-11e787490169ebf0cc0e071b" />
+
+## ReaderPhase
+
+```csharp
+public abstract record ReaderPhase : IEquatable<ReaderPhase>
+```
+
+```vb
+Public MustInherit Class ReaderPhase Implements IEquatable(Of ReaderPhase)
+```
+
+Where a [PdfReaderModel](/docs/native/dotnet/reference/embedpdf-models#api-d8e603c00f4f68174e21c549) stands.
+
+### Inheritance
+
+* [object](https://learn.microsoft.com/dotnet/api/system.object)
+
+### Derived
+
+* [EmbedPDF.Models.ReaderPhase.Failed](/docs/native/dotnet/reference/embedpdf-models#api-cd766b7bd58aaa37f163fcd2)
+
+* [EmbedPDF.Models.ReaderPhase.Idle](/docs/native/dotnet/reference/embedpdf-models#api-90003bc5fb9777275cb88eae)
+
+* [EmbedPDF.Models.ReaderPhase.Loading](/docs/native/dotnet/reference/embedpdf-models#api-91fcc6bd15e943d2f5b32b09)
+
+* [EmbedPDF.Models.ReaderPhase.Locked](/docs/native/dotnet/reference/embedpdf-models#api-098b18247808eb287a8a77d6)
+
+* [EmbedPDF.Models.ReaderPhase.Ready](/docs/native/dotnet/reference/embedpdf-models#api-b648e6fc4c828c207975502e)
+
+### Implements
+
+* [IEquatable\<ReaderPhase>](https://learn.microsoft.com/dotnet/api/system.iequatable-1)
+
+### Inherited Members
+
+* [object.Equals(object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object\))
+
+* [object.Equals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object-system-object\))
+
+* [object.GetHashCode()](https://learn.microsoft.com/dotnet/api/system.object.gethashcode)
+
+* [object.GetType()](https://learn.microsoft.com/dotnet/api/system.object.gettype)
+
+* [object.MemberwiseClone()](https://learn.microsoft.com/dotnet/api/system.object.memberwiseclone)
+
+* [object.ReferenceEquals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.referenceequals)
+
+* [object.ToString()](https://learn.microsoft.com/dotnet/api/system.object.tostring)
+
+<a id="api-cd766b7bd58aaa37f163fcd2" />
+
+## ReaderPhase.Failed
+
+```csharp
+public sealed record ReaderPhase.Failed : ReaderPhase, IEquatable<ReaderPhase>, IEquatable<ReaderPhase.Failed>
+```
+
+```vb
+Public NotInheritable Class ReaderPhase.Failed Inherits ReaderPhase Implements IEquatable(Of ReaderPhase), IEquatable(Of ReaderPhase.Failed)
+```
+
+The open, or what followed it, failed. Nothing is left open, and the next open starts again.
+
+### Inheritance
+
+* [object](https://learn.microsoft.com/dotnet/api/system.object)
+
+* [ReaderPhase](/docs/native/dotnet/reference/embedpdf-models#api-11e787490169ebf0cc0e071b)
+
+### Implements
+
+* [IEquatable\<ReaderPhase>](https://learn.microsoft.com/dotnet/api/system.iequatable-1)
+
+* [IEquatable\<ReaderPhase.Failed>](https://learn.microsoft.com/dotnet/api/system.iequatable-1)
+
+### Inherited Members
+
+* [object.Equals(object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object\))
+
+* [object.Equals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object-system-object\))
+
+* [object.GetHashCode()](https://learn.microsoft.com/dotnet/api/system.object.gethashcode)
+
+* [object.GetType()](https://learn.microsoft.com/dotnet/api/system.object.gettype)
+
+* [object.ReferenceEquals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.referenceequals)
+
+* [object.ToString()](https://learn.microsoft.com/dotnet/api/system.object.tostring)
+
+<a id="api-fc276056133fa77124e9c9bb" />
+
+<a id="api-c225af65896495670bc962ad" />
+
+## Failed(PdfException)
+
+```csharp
+public Failed(PdfException Error)
+```
+
+```vb
+Public Sub New([Error] As PdfException)
+```
+
+The open, or what followed it, failed. Nothing is left open, and the next open starts again.
+
+#### Error
+
+Why.
+
+<a id="api-87a8b5e48f5ed6133a5c0c7f" />
+
+<a id="api-3efd712abd67d79bcd11c000" />
+
+## Error
+
+```csharp
+public PdfException Error { get; init; }
+```
+
+```vb
+Public Property [Error] As PdfException
+```
+
+Why.
+
+<a id="api-90003bc5fb9777275cb88eae" />
+
+## ReaderPhase.Idle
+
+```csharp
+public sealed record ReaderPhase.Idle : ReaderPhase, IEquatable<ReaderPhase>, IEquatable<ReaderPhase.Idle>
+```
+
+```vb
+Public NotInheritable Class ReaderPhase.Idle Inherits ReaderPhase Implements IEquatable(Of ReaderPhase), IEquatable(Of ReaderPhase.Idle)
+```
+
+Nothing is open: before the first open and after a close.
+
+### Inheritance
+
+* [object](https://learn.microsoft.com/dotnet/api/system.object)
+
+* [ReaderPhase](/docs/native/dotnet/reference/embedpdf-models#api-11e787490169ebf0cc0e071b)
+
+### Implements
+
+* [IEquatable\<ReaderPhase>](https://learn.microsoft.com/dotnet/api/system.iequatable-1)
+
+* [IEquatable\<ReaderPhase.Idle>](https://learn.microsoft.com/dotnet/api/system.iequatable-1)
+
+### Inherited Members
+
+* [object.Equals(object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object\))
+
+* [object.Equals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object-system-object\))
+
+* [object.GetHashCode()](https://learn.microsoft.com/dotnet/api/system.object.gethashcode)
+
+* [object.GetType()](https://learn.microsoft.com/dotnet/api/system.object.gettype)
+
+* [object.ReferenceEquals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.referenceequals)
+
+* [object.ToString()](https://learn.microsoft.com/dotnet/api/system.object.tostring)
+
+<a id="api-91fcc6bd15e943d2f5b32b09" />
+
+## ReaderPhase.Loading
+
+```csharp
+public sealed record ReaderPhase.Loading : ReaderPhase, IEquatable<ReaderPhase>, IEquatable<ReaderPhase.Loading>
+```
+
+```vb
+Public NotInheritable Class ReaderPhase.Loading Inherits ReaderPhase Implements IEquatable(Of ReaderPhase), IEquatable(Of ReaderPhase.Loading)
+```
+
+An open is under way.
+
+### Inheritance
+
+* [object](https://learn.microsoft.com/dotnet/api/system.object)
+
+* [ReaderPhase](/docs/native/dotnet/reference/embedpdf-models#api-11e787490169ebf0cc0e071b)
+
+### Implements
+
+* [IEquatable\<ReaderPhase>](https://learn.microsoft.com/dotnet/api/system.iequatable-1)
+
+* [IEquatable\<ReaderPhase.Loading>](https://learn.microsoft.com/dotnet/api/system.iequatable-1)
+
+### Inherited Members
+
+* [object.Equals(object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object\))
+
+* [object.Equals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object-system-object\))
+
+* [object.GetHashCode()](https://learn.microsoft.com/dotnet/api/system.object.gethashcode)
+
+* [object.GetType()](https://learn.microsoft.com/dotnet/api/system.object.gettype)
+
+* [object.ReferenceEquals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.referenceequals)
+
+* [object.ToString()](https://learn.microsoft.com/dotnet/api/system.object.tostring)
+
+<a id="api-098b18247808eb287a8a77d6" />
+
+## ReaderPhase.Locked
+
+```csharp
+public sealed record ReaderPhase.Locked : ReaderPhase, IEquatable<ReaderPhase>, IEquatable<ReaderPhase.Locked>
+```
+
+```vb
+Public NotInheritable Class ReaderPhase.Locked Inherits ReaderPhase Implements IEquatable(Of ReaderPhase), IEquatable(Of ReaderPhase.Locked)
+```
+
+The document needs a password; [UnlockAsync(string)](/docs/native/dotnet/reference/embedpdf-models#api-06b797065a756a24ed78e59c) takes it.
+
+### Inheritance
+
+* [object](https://learn.microsoft.com/dotnet/api/system.object)
+
+* [ReaderPhase](/docs/native/dotnet/reference/embedpdf-models#api-11e787490169ebf0cc0e071b)
+
+### Implements
+
+* [IEquatable\<ReaderPhase>](https://learn.microsoft.com/dotnet/api/system.iequatable-1)
+
+* [IEquatable\<ReaderPhase.Locked>](https://learn.microsoft.com/dotnet/api/system.iequatable-1)
+
+### Inherited Members
+
+* [object.Equals(object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object\))
+
+* [object.Equals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object-system-object\))
+
+* [object.GetHashCode()](https://learn.microsoft.com/dotnet/api/system.object.gethashcode)
+
+* [object.GetType()](https://learn.microsoft.com/dotnet/api/system.object.gettype)
+
+* [object.ReferenceEquals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.referenceequals)
+
+* [object.ToString()](https://learn.microsoft.com/dotnet/api/system.object.tostring)
+
+<a id="api-7906f33ad1cd871a5c24b963" />
+
+<a id="api-bda595fb1affe18fb5e277cf" />
+
+## Locked(DocumentInfo)
+
+```csharp
+public Locked(DocumentInfo Document)
+```
+
+```vb
+Public Sub New(Document As DocumentInfo)
+```
+
+The document needs a password; [UnlockAsync(string)](/docs/native/dotnet/reference/embedpdf-models#api-06b797065a756a24ed78e59c) takes it.
+
+#### Document
+
+The locked document.
+
+<a id="api-0715a86a4efc9cedca3d97b8" />
+
+<a id="api-33be0e01ac51e6aba51bda5b" />
+
+## Document
+
+```csharp
+public DocumentInfo Document { get; init; }
+```
+
+```vb
+Public Property Document As DocumentInfo
+```
+
+The locked document.
+
+<a id="api-b648e6fc4c828c207975502e" />
+
+## ReaderPhase.Ready
+
+```csharp
+public sealed record ReaderPhase.Ready : ReaderPhase, IEquatable<ReaderPhase>, IEquatable<ReaderPhase.Ready>
+```
+
+```vb
+Public NotInheritable Class ReaderPhase.Ready Inherits ReaderPhase Implements IEquatable(Of ReaderPhase), IEquatable(Of ReaderPhase.Ready)
+```
+
+The document is open.
+
+### Inheritance
+
+* [object](https://learn.microsoft.com/dotnet/api/system.object)
+
+* [ReaderPhase](/docs/native/dotnet/reference/embedpdf-models#api-11e787490169ebf0cc0e071b)
+
+### Implements
+
+* [IEquatable\<ReaderPhase>](https://learn.microsoft.com/dotnet/api/system.iequatable-1)
+
+* [IEquatable\<ReaderPhase.Ready>](https://learn.microsoft.com/dotnet/api/system.iequatable-1)
+
+### Inherited Members
+
+* [object.Equals(object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object\))
+
+* [object.Equals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object-system-object\))
+
+* [object.GetHashCode()](https://learn.microsoft.com/dotnet/api/system.object.gethashcode)
+
+* [object.GetType()](https://learn.microsoft.com/dotnet/api/system.object.gettype)
+
+* [object.ReferenceEquals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.referenceequals)
+
+* [object.ToString()](https://learn.microsoft.com/dotnet/api/system.object.tostring)
+
+<a id="api-7f6065f1ab164ca4841e1df1" />
+
+<a id="api-08edb1695f3b047dc5a56f02" />
+
+## Ready(ReaderSession)
+
+```csharp
+public Ready(ReaderSession Session)
+```
+
+```vb
+Public Sub New(Session As ReaderSession)
+```
+
+The document is open.
+
+#### Session
+
+The open document and the models over it.
+
+<a id="api-168f1362789ae1d9a40d7993" />
+
+<a id="api-f5c921ac7c31c88d4882b660" />
+
+## Session
+
+```csharp
+public ReaderSession Session { get; init; }
+```
+
+```vb
+Public Property Session As ReaderSession
+```
+
+The open document and the models over it.
+
+<a id="api-201a42c142108c3b9a7f479a" />
+
+## ReaderSession
+
+```csharp
+public sealed record ReaderSession : IEquatable<ReaderSession>
+```
+
+```vb
+Public NotInheritable Class ReaderSession Implements IEquatable(Of ReaderSession)
+```
+
+One open document and the models over it. A session belongs to that
+document: the next open, and a close, replace it with a new value and
+never change this one. When the phase leaves it, the reader model
+disposes its models and the capabilities under them, so read the session
+from [Phase](/docs/native/dotnet/reference/embedpdf-models#api-f03197c1cc288ef4151f16e6) each time instead of keeping one.
+
+### Inheritance
+
+* [object](https://learn.microsoft.com/dotnet/api/system.object)
+
+### Implements
+
+* [IEquatable\<ReaderSession>](https://learn.microsoft.com/dotnet/api/system.iequatable-1)
+
+### Inherited Members
+
+* [object.Equals(object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object\))
+
+* [object.Equals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object-system-object\))
+
+* [object.GetHashCode()](https://learn.microsoft.com/dotnet/api/system.object.gethashcode)
+
+* [object.GetType()](https://learn.microsoft.com/dotnet/api/system.object.gettype)
+
+* [object.ReferenceEquals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.referenceequals)
+
+* [object.ToString()](https://learn.microsoft.com/dotnet/api/system.object.tostring)
+
+<a id="api-f5997dcf927f4aed11756908" />
+
+<a id="api-c0c181e56fa1b6975c3ec5d6" />
+
+## ReaderSession(PdfViewer, DocumentInfo, IReadOnlyList\<PageInfo>, StageReaderModel, SearchModel?, TextSelectionModel?, ToolModel?)
+
+```csharp
+public ReaderSession(PdfViewer Viewer, DocumentInfo Document, IReadOnlyList<PageInfo> Pages, StageReaderModel Reader, SearchModel? Search, TextSelectionModel? Selection, ToolModel? Tools)
+```
+
+```vb
+Public Sub New(Viewer As PdfViewer, Document As DocumentInfo, Pages As IReadOnlyList(Of PageInfo), Reader As StageReaderModel, Search As SearchModel, Selection As TextSelectionModel, Tools As ToolModel)
+```
+
+One open document and the models over it. A session belongs to that
+document: the next open, and a close, replace it with a new value and
+never change this one. When the phase leaves it, the reader model
+disposes its models and the capabilities under them, so read the session
+from [Phase](/docs/native/dotnet/reference/embedpdf-models#api-f03197c1cc288ef4151f16e6) each time instead of keeping one.
+
+#### Viewer
+
+The model's viewer.
+
+#### Document
+
+The open document.
+
+#### Pages
+
+The document's pages as they were when it opened.
+
+#### Reader
+
+The reader model a page view draws.
+
+#### Search
+
+<code>null</code> without [Search](/docs/native/dotnet/reference/embedpdf-models#api-bac89f959dd11f37448c1f17).
+
+#### Selection
+
+<code>null</code> without [Selection](/docs/native/dotnet/reference/embedpdf-models#api-6950423cb7405a3f2f514fd8).
+
+#### Tools
+
+<code>null</code> without [Tools](/docs/native/dotnet/reference/embedpdf-models#api-0718f65fce60ce9f3ae76f04).
+
+<a id="api-e5e597129d194a31ff8e6006" />
+
+<a id="api-8a6f7ff62a17a077fadc457f" />
+
+## Document
+
+```csharp
+public DocumentInfo Document { get; init; }
+```
+
+```vb
+Public Property Document As DocumentInfo
+```
+
+The open document.
+
+<a id="api-26d0d095a26f747847ea9d42" />
+
+<a id="api-e57543af6e9456fa0dcf6edb" />
+
+## GetPageInfo(StageVisiblePage)
+
+```csharp
+public PageInfo? GetPageInfo(StageVisiblePage visiblePage)
+```
+
+```vb
+Public Function GetPageInfo(visiblePage As StageVisiblePage) As PageInfo
+```
+
+The [PageInfo](/docs/native/dotnet/reference/embedpdf-viewer#api-2903bceff52b157e0a2520b7) of a page the stage shows, or <code>null</code> for a page added after the document opened.
+
+<a id="api-8c6dc73f1464273d2b36f351" />
+
+<a id="api-022d748142363e8034783e2f" />
+
+## Pages
+
+```csharp
+public IReadOnlyList<PageInfo> Pages { get; init; }
+```
+
+```vb
+Public Property Pages As IReadOnlyList(Of PageInfo)
+```
+
+The document's pages as they were when it opened.
+
+<a id="api-d4acff6c58bce3b3ffd481e7" />
+
+<a id="api-5b00169579be09d0f3ab84ff" />
+
+## Reader
+
+```csharp
+public StageReaderModel Reader { get; init; }
+```
+
+```vb
+Public Property Reader As StageReaderModel
+```
+
+The reader model a page view draws.
+
+<a id="api-c992a6f01fc471049d5763df" />
+
+<a id="api-e2bf8fea97735030a0d5d2cb" />
+
+## Search
+
+```csharp
+public SearchModel? Search { get; init; }
+```
+
+```vb
+Public Property Search As SearchModel
+```
+
+<code>null</code> without [Search](/docs/native/dotnet/reference/embedpdf-models#api-bac89f959dd11f37448c1f17).
+
+<a id="api-e3152580ade1ab99156335ee" />
+
+<a id="api-c12352f0e64567aba39a1d6f" />
+
+## Selection
+
+```csharp
+public TextSelectionModel? Selection { get; init; }
+```
+
+```vb
+Public Property Selection As TextSelectionModel
+```
+
+<code>null</code> without [Selection](/docs/native/dotnet/reference/embedpdf-models#api-6950423cb7405a3f2f514fd8).
+
+<a id="api-5cdd560f23e13b718c08a16a" />
+
+<a id="api-3d1a4d2bfa1369e71998ae33" />
+
+## Tools
+
+```csharp
+public ToolModel? Tools { get; init; }
+```
+
+```vb
+Public Property Tools As ToolModel
+```
+
+<code>null</code> without [Tools](/docs/native/dotnet/reference/embedpdf-models#api-0718f65fce60ce9f3ae76f04).
+
+<a id="api-0a311bed2d67456bf2fdfe9c" />
+
+<a id="api-32a344fa280276e6612feee1" />
+
+## Viewer
+
+```csharp
+public PdfViewer Viewer { get; init; }
+```
+
+```vb
+Public Property Viewer As PdfViewer
+```
+
+The model's viewer.
+
+<a id="api-fa80239e1e648df5f385de85" />
+
+## RenderRevisions
+
+```csharp
+public sealed class RenderRevisions : ObservableModel, INotifyPropertyChanged, IDisposable
+```
+
+```vb
+Public NotInheritable Class RenderRevisions Inherits ObservableModel Implements INotifyPropertyChanged, IDisposable
+```
+
+A per-page counter that rises each time the engine invalidates a page's
+render. Views key their page images on it, so an edit redraws only the
+pages it touched.
+
+#### Remarks
+
+The model observes by itself from construction until the document closes,
+the model is disposed, or it is collected; there is no <code>RunAsync</code>. Its loop holds the model weakly, so an abandoned model
+is collectable, and disposing or collecting it ends its event
+subscription, so nothing buffers for a model no one holds. A change
+raises <code>PropertyChanged</code> for [Revisions](/docs/native/dotnet/reference/embedpdf-models#api-35ac1ee18425a51ebb99867d).
+
+### Inheritance
+
+* [object](https://learn.microsoft.com/dotnet/api/system.object)
+
+* [ObservableModel](/docs/native/dotnet/reference/embedpdf-models#api-1e76658b6529668f68f1bfbd)
+
+### Implements
+
+* [INotifyPropertyChanged](https://learn.microsoft.com/dotnet/api/system.componentmodel.inotifypropertychanged)
+
+* [IDisposable](https://learn.microsoft.com/dotnet/api/system.idisposable)
+
+### Inherited Members
+
+* [ObservableModel.PropertyChanged](/docs/native/dotnet/reference/embedpdf-models#api-d8980871f9a834c997a23821)
+
+* [ObservableModel.Context](/docs/native/dotnet/reference/embedpdf-models#api-674cbfde59c96a0a60858c44)
+
+* [object.Equals(object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object\))
+
+* [object.Equals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object-system-object\))
+
+* [object.GetHashCode()](https://learn.microsoft.com/dotnet/api/system.object.gethashcode)
+
+* [object.GetType()](https://learn.microsoft.com/dotnet/api/system.object.gettype)
+
+* [object.ReferenceEquals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.referenceequals)
+
+* [object.ToString()](https://learn.microsoft.com/dotnet/api/system.object.tostring)
+
+<a id="api-efa5773f6a69f34cf75333f4" />
+
+<a id="api-2965b1a45601e5c86d39b664" />
+
+## RenderRevisions(RenderCapability, SynchronizationContext?)
+
+```csharp
+public RenderRevisions(RenderCapability render, SynchronizationContext? context = null)
+```
+
+```vb
+Public Sub New(render As RenderCapability, context As SynchronizationContext = Nothing)
+```
+
+Subscribes at once, so a page invalidated right after construction counts.
+
+#### render
+
+The document's render capability. The model does not dispose it.
+
+#### context
+
+The home context; see [ObservableModel](/docs/native/dotnet/reference/embedpdf-models#api-1e76658b6529668f68f1bfbd).
+
+<a id="api-52fd6c26264d950c3b6118e8" />
+
+<a id="api-aa5b1f3c7186fbed6bf06ebc" />
+
+## Dispose()
+
+```csharp
+public void Dispose()
+```
+
+```vb
+Public Sub Dispose()
+```
+
+Ends the subscription. The counts stay.
+
+### Implements
+
+* [IDisposable.Dispose()](https://learn.microsoft.com/dotnet/api/system.idisposable.dispose)
+
+<a id="api-2a60eb7fcabdf7f36bf5aa61" />
+
+<a id="api-47543bd05fafb0f811d751db" />
+
+## \~RenderRevisions()
+
+```csharp
+protected ~RenderRevisions()
+```
+
+```vb
+Protected 
+```
+
+Finalizes a model that was never disposed: ends its loop.
+
+<a id="api-91156b6d79a62af102ab6db4" />
+
+<a id="api-a4beb6052787d75e0e6765da" />
+
+## GetRevision(PageRef)
+
+```csharp
+public long GetRevision(PageRef page)
+```
+
+```vb
+Public Function GetRevision(page As PageRef) As Long
+```
+
+The page's revision; <code>0</code> for a page never invalidated.
+
+<a id="api-d3603ac59a2699ae7dc770aa" />
+
+<a id="api-35ac1ee18425a51ebb99867d" />
+
+## Revisions
+
+```csharp
+public IReadOnlyDictionary<PageRef, long> Revisions { get; }
+```
+
+```vb
+Public ReadOnly Property Revisions As IReadOnlyDictionary(Of PageRef, Long)
+```
+
+Every page invalidated so far and its revision, replaced as a whole
+on each invalidation.
+
+<a id="api-aaceae1eb2f697230d52735e" />
+
+## SearchModel
+
+```csharp
+public sealed class SearchModel : ObservableModel, INotifyPropertyChanged
+```
+
+```vb
+Public NotInheritable Class SearchModel Inherits ObservableModel Implements INotifyPropertyChanged
+```
+
+An observable model of a document's search session, which a view reads.
+
+#### Remarks
+
+<p>
+[Status](/docs/native/dotnet/reference/embedpdf-models#api-1cb9567910ce9196ca8b2cda), [ActiveHitIndex](/docs/native/dotnet/reference/embedpdf-models#api-3e0e5810fafd186a6cc14991), [HitCount](/docs/native/dotnet/reference/embedpdf-models#api-50da13e794609095d6741f88),
+[Progress](/docs/native/dotnet/reference/embedpdf-models#api-8b99b30d538739924b31e6c7) and [Hits](/docs/native/dotnet/reference/embedpdf-models#api-accd03c01aa1a2e093d627d0) are snapshots of the kernel,
+read again after each state revision and search event while
+[RunAsync&#40;CancellationToken&#41;](/docs/native/dotnet/reference/embedpdf-models#api-2b6862ff88f0fb976f1a5078) runs, and after each action. A snapshot is one
+revision behind the kernel until its refresh lands: read right after a
+change, it still holds the value from before. The
+[SearchCapability](/docs/native/dotnet/reference/embedpdf-viewer#api-a0e7cc230402e7f23d65d16d) reads answer with the kernel's current
+value. A refresh that started earlier never overwrites one that started
+later. A failed read, as when the document closes, empties the model and
+sets [Error](/docs/native/dotnet/reference/embedpdf-models#api-d807fabf96291b2eb01a1d41); [RunAsync&#40;CancellationToken&#41;](/docs/native/dotnet/reference/embedpdf-models#api-2b6862ff88f0fb976f1a5078) ends with one more
+refresh, so a closed document leaves the model empty.
+</p>
+<p>
+[Error](/docs/native/dotnet/reference/embedpdf-models#api-d807fabf96291b2eb01a1d41) is the latest failure of an action or a read. A
+successful background refresh does not clear it; a successful
+[SubmitSearchAsync&#40;&#41;](/docs/native/dotnet/reference/embedpdf-models#api-0165793581de0f6c486f74a2) or [ClearAsync&#40;&#41;](/docs/native/dotnet/reference/embedpdf-models#api-7700458dafef53923b83f203) does, so a
+caller that polls it can miss a failure one of those cleared. After a
+refused [SubmitSearchAsync&#40;&#41;](/docs/native/dotnet/reference/embedpdf-models#api-0165793581de0f6c486f74a2), [Status](/docs/native/dotnet/reference/embedpdf-models#api-1cb9567910ce9196ca8b2cda) stays
+[Error](/docs/native/dotnet/reference/embedpdf-viewer#api-15756b492d3bb68c4716e0d1) through background refreshes until the
+next submitted search or [ClearAsync&#40;&#41;](/docs/native/dotnet/reference/embedpdf-models#api-7700458dafef53923b83f203).
+</p>
+<p>
+The search plugin reruns its query by itself after every confirmed edit.
+Each search event rereads [Hits](/docs/native/dotnet/reference/embedpdf-models#api-accd03c01aa1a2e093d627d0), so a rerun that finds as
+many hits in other places still reaches the model.
+</p>
+
+### Inheritance
+
+* [object](https://learn.microsoft.com/dotnet/api/system.object)
+
+* [ObservableModel](/docs/native/dotnet/reference/embedpdf-models#api-1e76658b6529668f68f1bfbd)
+
+### Implements
+
+* [INotifyPropertyChanged](https://learn.microsoft.com/dotnet/api/system.componentmodel.inotifypropertychanged)
+
+### Inherited Members
+
+* [ObservableModel.PropertyChanged](/docs/native/dotnet/reference/embedpdf-models#api-d8980871f9a834c997a23821)
+
+* [ObservableModel.Context](/docs/native/dotnet/reference/embedpdf-models#api-674cbfde59c96a0a60858c44)
+
+* [object.Equals(object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object\))
+
+* [object.Equals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object-system-object\))
+
+* [object.GetHashCode()](https://learn.microsoft.com/dotnet/api/system.object.gethashcode)
+
+* [object.GetType()](https://learn.microsoft.com/dotnet/api/system.object.gettype)
+
+* [object.ReferenceEquals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.referenceequals)
+
+* [object.ToString()](https://learn.microsoft.com/dotnet/api/system.object.tostring)
+
+<a id="api-ed240a6e8868c2a1bd352952" />
+
+<a id="api-77d775b19e1ce83cac66b73e" />
+
+## SearchModel(SearchCapability, SynchronizationContext?)
+
+```csharp
+public SearchModel(SearchCapability search, SynchronizationContext? context = null)
+```
+
+```vb
+Public Sub New(search As SearchCapability, context As SynchronizationContext = Nothing)
+```
+
+#### search
+
+The document's search capability. The model does not dispose it.
+
+#### context
+
+The home context; see [ObservableModel](/docs/native/dotnet/reference/embedpdf-models#api-1e76658b6529668f68f1bfbd).
+
+<a id="api-bd863b30ac08297a4e0652b6" />
+
+<a id="api-8bafecbd2b2216dac8e02d79" />
+
+## ActiveHit
+
+```csharp
+public SearchHit? ActiveHit { get; }
+```
+
+```vb
+Public ReadOnly Property ActiveHit As SearchHit
+```
+
+The hit at [ActiveHitIndex](/docs/native/dotnet/reference/embedpdf-models#api-3e0e5810fafd186a6cc14991) in [Hits](/docs/native/dotnet/reference/embedpdf-models#api-accd03c01aa1a2e093d627d0), <code>null</code> when no hit is active.
+
+#### Remarks
+
+The index and the list come from separate reads. A refresh already
+reading when a new search starts can apply the old search's index with
+the new search's list. For that one refresh the index either points
+past the list, which reads <code>null</code>, or lands inside it, and this is
+then a hit of the new search that may not be its active one. The next
+refresh corrects it.
+
+<a id="api-61cade3c4db3cf9e2936a04a" />
+
+<a id="api-3e0e5810fafd186a6cc14991" />
+
+## ActiveHitIndex
+
+```csharp
+public int? ActiveHitIndex { get; }
+```
+
+```vb
+Public ReadOnly Property ActiveHitIndex As Integer?
+```
+
+The active hit's position in [Hits](/docs/native/dotnet/reference/embedpdf-models#api-accd03c01aa1a2e093d627d0), <code>null</code> when no hit is active.
+
+<a id="api-909971be7a2487a2abbc5b54" />
+
+<a id="api-0bb9ab20d9b3f501d5b09261" />
+
+## CanClear
+
+```csharp
+public bool CanClear { get; }
+```
+
+```vb
+Public ReadOnly Property CanClear As Boolean
+```
+
+Whether a clear button has anything to clear: text in the field, hits,
+or a session that is not idle. A running scan with no hits yet and a
+refused search's [Error](/docs/native/dotnet/reference/embedpdf-viewer#api-15756b492d3bb68c4716e0d1) both count, with an
+empty field too.
+
+<a id="api-0bb6a3fb7f3b534dbd3f82f4" />
+
+<a id="api-7700458dafef53923b83f203" />
+
+## ClearAsync()
+
+```csharp
+public Task ClearAsync()
+```
+
+```vb
+Public Function ClearAsync() As Task
+```
+
+Ends the session and empties the model. Success clears [Error](/docs/native/dotnet/reference/embedpdf-models#api-d807fabf96291b2eb01a1d41).
+
+<a id="api-5a80208a7c63d3a7d2fa24fe" />
+
+<a id="api-d807fabf96291b2eb01a1d41" />
+
+## Error
+
+```csharp
+public PdfException? Error { get; }
+```
+
+```vb
+Public Property [Error] As PdfException
+```
+
+The latest failure of an action or a read.
+
+<a id="api-1e6976dfe48755bef081d278" />
+
+<a id="api-e0d5f7fa8cb172c3d2cbdd59" />
+
+## GetHitCount(PageRef)
+
+```csharp
+public int GetHitCount(PageRef page)
+```
+
+```vb
+Public Function GetHitCount(page As PageRef) As Integer
+```
+
+Hits found so far on one page, counted from [Hits](/docs/native/dotnet/reference/embedpdf-models#api-accd03c01aa1a2e093d627d0).
+
+<a id="api-5b19c3ecbcd212e77f1e66ed" />
+
+<a id="api-50da13e794609095d6741f88" />
+
+## HitCount
+
+```csharp
+public int HitCount { get; }
+```
+
+```vb
+Public ReadOnly Property HitCount As Integer
+```
+
+Hits found so far in the whole document.
+
+<a id="api-2a6094c687aecc202a6ccb96" />
+
+<a id="api-accd03c01aa1a2e093d627d0" />
+
+## Hits
+
+```csharp
+public IReadOnlyList<SearchHit> Hits { get; }
+```
+
+```vb
+Public ReadOnly Property Hits As IReadOnlyList(Of SearchHit)
+```
+
+The hits found so far, replaced as a whole when they change.
+
+<a id="api-f2dee31be5d496285806a699" />
+
+<a id="api-0390038460d00220a78aa514" />
+
+## NextHitAsync()
+
+```csharp
+public Task NextHitAsync()
+```
+
+```vb
+Public Function NextHitAsync() As Task
+```
+
+Makes the next hit active. A failure lands in [Error](/docs/native/dotnet/reference/embedpdf-models#api-d807fabf96291b2eb01a1d41).
+
+<a id="api-beccc6f173eb80e84074b0e5" />
+
+<a id="api-103e3816e37853a5ac7e2be8" />
+
+## PreviousHitAsync()
+
+```csharp
+public Task PreviousHitAsync()
+```
+
+```vb
+Public Function PreviousHitAsync() As Task
+```
+
+Makes the previous hit active. A failure lands in [Error](/docs/native/dotnet/reference/embedpdf-models#api-d807fabf96291b2eb01a1d41).
+
+<a id="api-2e591e0e385f662bdb1005d4" />
+
+<a id="api-8b99b30d538739924b31e6c7" />
+
+## Progress
+
+```csharp
+public SearchProgress Progress { get; }
+```
+
+```vb
+Public Property Progress As SearchProgress
+```
+
+How far the scan has come.
+
+<a id="api-096e9720fab941d862c3fa0e" />
+
+<a id="api-fb97c8930f03872c5697b991" />
+
+## RefreshAsync(CancellationToken)
+
+```csharp
+public Task RefreshAsync(CancellationToken cancellationToken = default)
+```
+
+```vb
+Public Function RefreshAsync(cancellationToken As CancellationToken = Nothing) As Task
+```
+
+Reads the session once and applies the result unless a newer read overtakes it.
+
+<a id="api-f23d2f28430a9c05ac6087b3" />
+
+<a id="api-5c40f3cedc96c59b052f8cea" />
+
+## RevealActiveHitAsync()
+
+```csharp
+public Task RevealActiveHitAsync()
+```
+
+```vb
+Public Function RevealActiveHitAsync() As Task
+```
+
+Scrolls the document's stage to the active hit, placed as the search
+settings say: the reveal a next or previous step already makes. The
+first hit of a new search becomes active without one, so a view calls
+this to bring it into view. Repeating it is safe, and it leaves the
+active hit as it is. A failure lands in [Error](/docs/native/dotnet/reference/embedpdf-models#api-d807fabf96291b2eb01a1d41).
+
+<a id="api-c1b73e81c3df7e640c32db26" />
+
+<a id="api-2b6862ff88f0fb976f1a5078" />
+
+## RunAsync(CancellationToken)
+
+```csharp
+public Task RunAsync(CancellationToken cancellationToken = default)
+```
+
+```vb
+Public Function RunAsync(cancellationToken As CancellationToken = Nothing) As Task
+```
+
+Observes until the document closes or <code class="paramref">cancellationToken</code>
+is cancelled, and then returns without throwing. A later call
+supersedes an earlier one still running.
+
+<a id="api-e138749627cd07ef289bcce8" />
+
+<a id="api-1cb9567910ce9196ca8b2cda" />
+
+## Status
+
+```csharp
+public SearchStatus Status { get; }
+```
+
+```vb
+Public ReadOnly Property Status As SearchStatus
+```
+
+Where the session stands.
+
+<a id="api-267e50e27c636d38fa316051" />
+
+<a id="api-0165793581de0f6c486f74a2" />
+
+## SubmitSearchAsync()
+
+```csharp
+public Task SubmitSearchAsync()
+```
+
+```vb
+Public Function SubmitSearchAsync() As Task
+```
+
+Searches for [Text](/docs/native/dotnet/reference/embedpdf-models#api-3f531e7e5ed86abc7a5945ba). Success clears [Error](/docs/native/dotnet/reference/embedpdf-models#api-d807fabf96291b2eb01a1d41); a
+refusal sets it and holds [Status](/docs/native/dotnet/reference/embedpdf-models#api-1cb9567910ce9196ca8b2cda) at
+[Error](/docs/native/dotnet/reference/embedpdf-viewer#api-15756b492d3bb68c4716e0d1).
+
+<a id="api-725ec9df87eb9fb637f63c7b" />
+
+<a id="api-2e00b3b8150750a7ba92aaac" />
+
+## Summary
+
+```csharp
+public string? Summary { get; }
+```
+
+```vb
+Public ReadOnly Property Summary As String
+```
+
+The active hit's place among the hits, counted from 1, as <code>"3 of 12"</code>; <code>null</code> when no hit is active, which includes a
+session with no hits.
+
+#### Remarks
+
+While [Status](/docs/native/dotnet/reference/embedpdf-models#api-1cb9567910ce9196ca8b2cda) is [Searching](/docs/native/dotnet/reference/embedpdf-viewer#api-9478fca966bdd799647ae799),
+[HitCount](/docs/native/dotnet/reference/embedpdf-models#api-50da13e794609095d6741f88) is the hits found so far and still grows, so the
+text ends in a plus sign: <code>"3 of 12+"</code>. After a cancelled or failed
+scan it is the count of the hits that scan kept, which is every hit the
+session navigates. The text is English, with the numbers grouped as
+[CurrentCulture](https://learn.microsoft.com/dotnet/api/system.globalization.cultureinfo.currentculture) groups them. An app that words
+it another way builds its own from [ActiveHitIndex](/docs/native/dotnet/reference/embedpdf-models#api-3e0e5810fafd186a6cc14991),
+[HitCount](/docs/native/dotnet/reference/embedpdf-models#api-50da13e794609095d6741f88) and [Status](/docs/native/dotnet/reference/embedpdf-models#api-1cb9567910ce9196ca8b2cda).
+
+<a id="api-7f0720f54237b346f53e9767" />
+
+<a id="api-3f531e7e5ed86abc7a5945ba" />
+
+## Text
+
+```csharp
+public string Text { get; set; }
+```
+
+```vb
+Public Property Text As String
+```
+
+The search field's text, which [SubmitSearchAsync()](/docs/native/dotnet/reference/embedpdf-models#api-0165793581de0f6c486f74a2) searches
+for. Set from another thread, the write is posted to the home context
+and lands after this returns.
+
+<a id="api-bf64569cc890c872c628d830" />
+
+## SelectionStart
+
+```csharp
+public enum SelectionStart
+```
+
+```vb
+Public Enum SelectionStart
+```
+
+What a drag's first point selects.
+
+<a id="api-345f0093c6c861901cce1ea2" />
+
+## Caret
+
+```csharp
+Caret = 0
+```
+
+An empty selection at the point, grown by the drag.
+
+<a id="api-a5c3112b1b69b9d814c114ff" />
+
+## Word
+
+```csharp
+Word = 1
+```
+
+The word under the point, grown by the drag.
+
+<a id="api-65804adcd4c8ff80011b1a7c" />
+
+## StageReaderModel
+
+```csharp
+public sealed class StageReaderModel : ObservableModel, INotifyPropertyChanged, IDisposable
+```
+
+```vb
+Public NotInheritable Class StageReaderModel Inherits ObservableModel Implements INotifyPropertyChanged, IDisposable
+```
+
+What a scrolling reader shows, and the gestures it forwards. The stage
+lays out; this model only mirrors its visible pages and camera onto the
+home context and turns a view's gesture values into stage calls.
+
+#### Remarks
+
+<p>
+A view feeds it plain values, in viewport units with the origin at the
+viewport's top left and y growing downward: the viewport size and the
+display scale ([SizeChangedAsync&#40;double&#44; double&#44; double&#41;](/docs/native/dotnet/reference/embedpdf-models#api-eaf62c95c7ebac4eb4ed9f37)), a drag's total
+translation and its end velocity ([DragChangedAsync&#40;double&#44; double&#41;](/docs/native/dotnet/reference/embedpdf-models#api-52e06bff8b64a76b282511e4),
+[DragEndedAsync&#40;double&#44; double&#41;](/docs/native/dotnet/reference/embedpdf-models#api-2bdf1fd9fd829af82caf98ad)), a pinch's total magnification and centre
+([MagnifyChanged&#40;double&#44; double&#44; double&#41;](/docs/native/dotnet/reference/embedpdf-models#api-5275e2ace7a809175dcd2e7c), [MagnifyEndedAsync&#40;&#41;](/docs/native/dotnet/reference/embedpdf-models#api-cc86211705dfdf61123440e0)), a double
+tap ([DoubleTappedAsync&#40;double&#44; double&#41;](/docs/native/dotnet/reference/embedpdf-models#api-70311bd7c437c17e4bd45a6c)), and pointer events as
+[PointerInput](/docs/native/dotnet/reference/embedpdf-models#api-a3c0588090163ce00a3b626c) ([PointerDown&#40;PointerInput&#41;](/docs/native/dotnet/reference/embedpdf-models#api-e2bfef318bd4d38269038f68) and its siblings,
+[Tapped&#40;PointerInput&#41;](/docs/native/dotnet/reference/embedpdf-models#api-75ea86b721a79c0a3e014e1f)). It draws [VisiblePages](/docs/native/dotnet/reference/embedpdf-models#api-c132958c1b76f984d4fe5dcf), each at its
+screen position, rendering a page at [RenderScale&#40;double&#44; double&#44; double&#44; bool&#41;](/docs/native/dotnet/reference/embedpdf-models#api-4fc56a66c3a0b9469e7e56ce). The
+stage owns the scroll position: a drag pans it, and a view never sets a
+scroll offset of its own.
+</p>
+<p>
+Given an [InteractionCapability](/docs/native/dotnet/reference/embedpdf-viewer#api-fd73ee158445c921866f1555), it also sends pointer
+events to the document's pointer hub, so the active tool draws and a tap
+reaches whatever handles taps. Given a [LinkCapability](/docs/native/dotnet/reference/embedpdf-viewer#api-110ecab5d1e57ada53364a19) too, a
+tap on a link activates it and the outcome arrives on
+[ObserveLinkActivations&#40;CancellationToken&#41;](/docs/native/dotnet/reference/embedpdf-models#api-d2e7d0922a9361d26bef9838); the model loads the links of each
+page as it comes into view, so the app calls no <code>EnsureLoadedAsync</code>.
+Without an [InteractionCapability](/docs/native/dotnet/reference/embedpdf-viewer#api-fd73ee158445c921866f1555) the pointer calls do
+nothing.
+</p>
+<p>
+[Error](/docs/native/dotnet/reference/embedpdf-models#api-fed2ea5255b9c26ef50210b3) is the latest failure of one of the model's calls,
+<code>null</code> when the latest call of that kind succeeded. The kinds are: a
+read of the stage's pages and camera, [SizeChangedAsync&#40;double&#44; double&#44; double&#41;](/docs/native/dotnet/reference/embedpdf-models#api-eaf62c95c7ebac4eb4ed9f37), a
+drag call, [DoubleTappedAsync&#40;double&#44; double&#41;](/docs/native/dotnet/reference/embedpdf-models#api-70311bd7c437c17e4bd45a6c), the tool read, the link tap
+registration in [RunAsync&#40;CancellationToken&#41;](/docs/native/dotnet/reference/embedpdf-models#api-503a9c44502f38ce324d41c5), a page's link load, and a pointer
+event's page lookup. A failure of any kind replaces the error. Only a
+later success of the kind that set it clears it, so a good read of the
+pages does not hide a failed link load, and the next good link load does.
+The cost: a caller that polls this can miss a failure a later success
+cleared. Observe it to see each one.
+</p>
+
+### Inheritance
+
+* [object](https://learn.microsoft.com/dotnet/api/system.object)
+
+* [ObservableModel](/docs/native/dotnet/reference/embedpdf-models#api-1e76658b6529668f68f1bfbd)
+
+### Implements
+
+* [INotifyPropertyChanged](https://learn.microsoft.com/dotnet/api/system.componentmodel.inotifypropertychanged)
+
+* [IDisposable](https://learn.microsoft.com/dotnet/api/system.idisposable)
+
+### Inherited Members
+
+* [ObservableModel.PropertyChanged](/docs/native/dotnet/reference/embedpdf-models#api-d8980871f9a834c997a23821)
+
+* [ObservableModel.Context](/docs/native/dotnet/reference/embedpdf-models#api-674cbfde59c96a0a60858c44)
+
+* [object.Equals(object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object\))
+
+* [object.Equals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object-system-object\))
+
+* [object.GetHashCode()](https://learn.microsoft.com/dotnet/api/system.object.gethashcode)
+
+* [object.GetType()](https://learn.microsoft.com/dotnet/api/system.object.gettype)
+
+* [object.ReferenceEquals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.referenceequals)
+
+* [object.ToString()](https://learn.microsoft.com/dotnet/api/system.object.tostring)
+
+<a id="api-b1d11e6657aaf2d71c94d671" />
+
+<a id="api-f30b23ae544d3b10c6110b5a" />
+
+## StageReaderModel(StageCapability, RenderCapability, InteractionCapability?, LinkCapability?, SynchronizationContext?)
+
+```csharp
+public StageReaderModel(StageCapability stage, RenderCapability render, InteractionCapability? interaction = null, LinkCapability? link = null, SynchronizationContext? context = null)
+```
+
+```vb
+Public Sub New(stage As StageCapability, render As RenderCapability, interaction As InteractionCapability = Nothing, link As LinkCapability = Nothing, context As SynchronizationContext = Nothing)
+```
+
+Creates a reader model.
+
+#### stage
+
+The stage that lays the pages out. The model does not dispose it.
+
+#### render
+
+The capability that renders them. The model does not dispose it.
+
+#### interaction
+
+The document's pointer hub. With it the model follows the active tool
+and the pointer calls reach the hub; without it they do nothing.
+
+#### link
+
+The document's links. With it [RunAsync(CancellationToken)](/docs/native/dotnet/reference/embedpdf-models#api-503a9c44502f38ce324d41c5) lets taps on the
+hub follow links and [ObserveLinkActivations(CancellationToken)](/docs/native/dotnet/reference/embedpdf-models#api-d2e7d0922a9361d26bef9838) reports them,
+and the model loads each page's links when the page first comes into
+view. A tap that lands before its page's load has finished finds no link.
+
+#### context
+
+The home context; see [ObservableModel](/docs/native/dotnet/reference/embedpdf-models#api-1e76658b6529668f68f1bfbd).
+
+<a id="api-8eeeb5f2017ca3679afd279f" />
+
+<a id="api-6ff6e52ed74cfb350fbabef7" />
+
+## ActiveToolId
+
+```csharp
+public ToolId? ActiveToolId { get; }
+```
+
+```vb
+Public Property ActiveToolId As ToolId?
+```
+
+The hub's active tool, read when [RunAsync(CancellationToken)](/docs/native/dotnet/reference/embedpdf-models#api-503a9c44502f38ce324d41c5) starts and
+followed from the hub's tool changes while it runs. <code>null</code> before
+the first read, after a failed one, and always without an
+[InteractionCapability](/docs/native/dotnet/reference/embedpdf-viewer#api-fd73ee158445c921866f1555).
+
+<a id="api-4a5902a24f0c253aeac9f2cc" />
+
+<a id="api-f2a1701459acb51fa2887fa9" />
+
+## Camera
+
+```csharp
+public Camera? Camera { get; }
+```
+
+```vb
+Public Property Camera As Camera?
+```
+
+The stage's camera; <code>null</code> before the first read.
+
+<a id="api-4152cafc9a54e9dfb6d07ecf" />
+
+<a id="api-07b72867d9fef9eca3b5da89" />
+
+## Dispose()
+
+```csharp
+public void Dispose()
+```
+
+```vb
+Public Sub Dispose()
+```
+
+Ends the render revision subscription and every link activation stream.
+
+### Implements
+
+* [IDisposable.Dispose()](https://learn.microsoft.com/dotnet/api/system.idisposable.dispose)
+
+<a id="api-2c551f6bcefc6e3ec16a09ad" />
+
+<a id="api-70311bd7c437c17e4bd45a6c" />
+
+## DoubleTappedAsync(double, double)
+
+```csharp
+public Task DoubleTappedAsync(double x, double y)
+```
+
+```vb
+Public Function DoubleTappedAsync(x As Double, y As Double) As Task
+```
+
+A double tap at (<code class="paramref">x</code>, <code class="paramref">y</code>) in the viewport: the stage's zoom step around it.
+
+<a id="api-8a829c42cff68d620408716a" />
+
+<a id="api-9903b1401ff3fc4a278bc4c6" />
+
+## DragCancelledAsync()
+
+```csharp
+public Task DragCancelledAsync()
+```
+
+```vb
+Public Function DragCancelledAsync() As Task
+```
+
+Ends a pan the gesture system took away without ending it: closes the
+open stage gesture with no fling, so the next drag begins a gesture of
+its own. Runs after every earlier drag call has finished, and does
+nothing to the stage's gesture when none is open.
+
+<a id="api-dd9b3c20413bcc7225b3bfa5" />
+
+<a id="api-52e06bff8b64a76b282511e4" />
+
+## DragChangedAsync(double, double)
+
+```csharp
+public Task DragChangedAsync(double translationX, double translationY)
+```
+
+```vb
+Public Function DragChangedAsync(translationX As Double, translationY As Double) As Task
+```
+
+A drag moved: its total translation since it began. A finger moving up
+scrolls down. Runs after every earlier drag call has finished. Does
+nothing to the stage while [IsPanEnabled](/docs/native/dotnet/reference/embedpdf-models#api-4173c2bda44f2a578592fec1) is false.
+
+<a id="api-93af176c8b319453d8b8a83b" />
+
+<a id="api-2bdf1fd9fd829af82caf98ad" />
+
+## DragEndedAsync(double, double)
+
+```csharp
+public Task DragEndedAsync(double velocityX, double velocityY)
+```
+
+```vb
+Public Function DragEndedAsync(velocityX As Double, velocityY As Double) As Task
+```
+
+A drag ended with a velocity in viewport units per second. Runs after
+every earlier drag call has finished. Skips the fling while
+[IsPanEnabled](/docs/native/dotnet/reference/embedpdf-models#api-4173c2bda44f2a578592fec1) is false, and for a drag that never began a
+pan under [PanBeginsOnMovement](/docs/native/dotnet/reference/embedpdf-models#api-f5b728d297c72cbb36a8abb3).
+
+<a id="api-befed17f26c078bc899caf65" />
+
+<a id="api-fed2ea5255b9c26ef50210b3" />
+
+## Error
+
+```csharp
+public PdfException? Error { get; }
+```
+
+```vb
+Public Property [Error] As PdfException
+```
+
+The latest failure; see the remarks on the type.
+
+<a id="api-de19068dd087d2df36e6e9a8" />
+
+<a id="api-0a96b84a495a272739177c39" />
+
+## ForwardsDrags
+
+```csharp
+public bool ForwardsDrags { get; }
+```
+
+```vb
+Public Property ForwardsDrags As Boolean
+```
+
+Whether a drag belongs to the active tool rather than to the pan: true
+when the model has an [InteractionCapability](/docs/native/dotnet/reference/embedpdf-viewer#api-fd73ee158445c921866f1555) and
+[ActiveToolId](/docs/native/dotnet/reference/embedpdf-models#api-6ff6e52ed74cfb350fbabef7) is not the hub's default tool. A view reads
+it when a drag starts: true sends the drag to [PointerDown(PointerInput)](/docs/native/dotnet/reference/embedpdf-models#api-e2bfef318bd4d38269038f68),
+[PointerMoved(PointerInput)](/docs/native/dotnet/reference/embedpdf-models#api-129576c3f52dc2d46b949b2e) and [PointerUp(PointerInput)](/docs/native/dotnet/reference/embedpdf-models#api-fa3054049f1b845bd16c21cf) instead of
+[DragChangedAsync(double, double)](/docs/native/dotnet/reference/embedpdf-models#api-52e06bff8b64a76b282511e4). It replaces only the pan:
+[IsPanEnabled](/docs/native/dotnet/reference/embedpdf-models#api-4173c2bda44f2a578592fec1) does not gate it, and a tap goes to
+[Tapped(PointerInput)](/docs/native/dotnet/reference/embedpdf-models#api-75ea86b721a79c0a3e014e1f) either way.
+
+<a id="api-f3c98fb898c3ea05fd07d758" />
+
+<a id="api-abbe43ecd55a22f0b12a6800" />
+
+## GetRenderRevision(PageRef)
+
+```csharp
+public long GetRenderRevision(PageRef page)
+```
+
+```vb
+Public Function GetRenderRevision(page As PageRef) As Long
+```
+
+A revision that changes when the engine invalidates this page's render.
+
+<a id="api-e6444668d96f38e11a21762e" />
+
+<a id="api-4173c2bda44f2a578592fec1" />
+
+## IsPanEnabled
+
+```csharp
+public bool IsPanEnabled { get; set; }
+```
+
+```vb
+Public Property IsPanEnabled As Boolean
+```
+
+Whether a drag pans the stage. Turn it off while a page overlay needs
+every touch. Turning it off mid-drag ends the open stage gesture without
+a fling. It gates the pan only. Set from another thread, the write is
+posted to the home context and lands after this returns.
+
+<a id="api-e0106c97ef451ec62a81814f" />
+
+<a id="api-6fcc84bb15b2af02569cbddf" />
+
+## IsZooming
+
+```csharp
+public bool IsZooming { get; }
+```
+
+```vb
+Public Property IsZooming As Boolean
+```
+
+Whether the zoom is changing: a pinch is under way, or the zoom
+animation a pinch's end or a double tap starts hasn't settled. Pages
+render at banded scales while it is, and at the stage's own scale
+otherwise ([RenderScale(double, double, double, bool)](/docs/native/dotnet/reference/embedpdf-models#api-4fc56a66c3a0b9469e7e56ce)). A pan or a fling moves the
+camera without changing the scale, so it leaves this false.
+
+<a id="api-57c3e3e19b5021af740ed327" />
+
+<a id="api-5275e2ace7a809175dcd2e7c" />
+
+## MagnifyChanged(double, double, double)
+
+```csharp
+public void MagnifyChanged(double magnification, double x, double y)
+```
+
+```vb
+Public Sub MagnifyChanged(magnification As Double, x As Double, y As Double)
+```
+
+A pinch changed: its total magnification since it began, around
+(<code class="paramref">x</code>, <code class="paramref">y</code>) in the viewport. A pinch's
+first finger may already have opened a pointer gesture
+([PointerDown(PointerInput)](/docs/native/dotnet/reference/embedpdf-models#api-e2bfef318bd4d38269038f68)). The pinch cancels it at the hub, so the
+tool commits nothing, and the pointer calls for the rest of that touch
+send nothing; the next [PointerDown(PointerInput)](/docs/native/dotnet/reference/embedpdf-models#api-e2bfef318bd4d38269038f68) or [Tapped(PointerInput)](/docs/native/dotnet/reference/embedpdf-models#api-75ea86b721a79c0a3e014e1f)
+sends again.
+
+<a id="api-2e9af4e59a2868e722036973" />
+
+<a id="api-cc86211705dfdf61123440e0" />
+
+## MagnifyEndedAsync()
+
+```csharp
+public Task MagnifyEndedAsync()
+```
+
+```vb
+Public Function MagnifyEndedAsync() As Task
+```
+
+A pinch ended. [IsZooming](/docs/native/dotnet/reference/embedpdf-models#api-6fcc84bb15b2af02569cbddf) turns false once the stage stops moving.
+
+<a id="api-2a2fa41af58d5036fd513ddf" />
+
+## MaxPagePixels
+
+```csharp
+public const double MaxPagePixels = 16777216
+```
+
+```vb
+Public Const MaxPagePixels As Double = 16777216
+```
+
+The most pixels one page renders at: 4096 by 4096, 64 MB of RGBA.
+
+<a id="api-96eaba83886afb38210edcb2" />
+
+<a id="api-d2e7d0922a9361d26bef9838" />
+
+## ObserveLinkActivations(CancellationToken)
+
+```csharp
+public IAsyncEnumerable<LinkActivation> ObserveLinkActivations(CancellationToken cancellationToken = default)
+```
+
+```vb
+Public Function ObserveLinkActivations(cancellationToken As CancellationToken = Nothing) As IAsyncEnumerable(Of LinkActivation)
+```
+
+Link activations the document reports while [RunAsync(CancellationToken)](/docs/native/dotnet/reference/embedpdf-models#api-503a9c44502f38ce324d41c5)
+runs: the outcome of a tap that lands on a link, and also of an
+activation the app makes itself through [LinkCapability](/docs/native/dotnet/reference/embedpdf-viewer#api-110ecab5d1e57ada53364a19).
+A [LinkActivation](/docs/native/dotnet/reference/embedpdf-viewer#api-5f57ad6a04824e39e2af4f6c) naming a URI is the app's to open. Never
+yields without a [LinkCapability](/docs/native/dotnet/reference/embedpdf-viewer#api-110ecab5d1e57ada53364a19).
+
+#### Remarks
+
+Each call is a new stream, subscribed before this returns, and every
+stream open when an activation arrives gets it. A stream gets no
+activation from before it was made. It ends when its enumeration ends, <code class="paramref">cancellationToken</code> is cancelled, or the model is disposed.
+
+<a id="api-bd2904e0ff133a2446114618" />
+
+<a id="api-2c4ff1e2fb4d700ac38d9dd7" />
+
+## PageIndex
+
+```csharp
+public int PageIndex { get; }
+```
+
+```vb
+Public Property PageIndex As Integer
+```
+
+The stage's current page as a zero-based display position.
+
+<a id="api-b7fcd16e3caf98bc026fb942" />
+
+<a id="api-f5b728d297c72cbb36a8abb3" />
+
+## PanBeginsOnMovement
+
+```csharp
+public bool PanBeginsOnMovement { get; set; }
+```
+
+```vb
+Public Property PanBeginsOnMovement As Boolean
+```
+
+Whether a pan begins only once the drag has moved more than 10
+viewport units from where it landed. Until then its changes open no
+stage gesture, and a drag that ends before then flings nothing. False
+by default, so a touch opens the gesture where it lands and stops a
+fling under it. Turn it on when something above the reader delays its
+drag until the touch moves or lifts, as a long-press gesture does. The
+pan begins from the point where the drag crosses the threshold, so the
+page does not jump. The cost: with it on, the first 10 units of a drag
+do not scroll, and a still touch or a tap does not stop a fling.
+
+<a id="api-553c788f0e75dffd3950f214" />
+
+<a id="api-e5f5c9c39462cd0a42b6e7b8" />
+
+## PointerCancelled()
+
+```csharp
+public void PointerCancelled()
+```
+
+```vb
+Public Sub PointerCancelled()
+```
+
+Sends a pointer cancel at the last location, so the tool drops the
+gesture instead of committing it. A move of this gesture still waiting
+is dropped; an earlier gesture's samples are not. Call it when the
+system takes a drag away without ending it.
+
+<a id="api-c9976c72668a4dea700f0edf" />
+
+<a id="api-e2bfef318bd4d38269038f68" />
+
+## PointerDown(PointerInput)
+
+```csharp
+public void PointerDown(PointerInput input)
+```
+
+```vb
+Public Sub PointerDown(input As PointerInput)
+```
+
+Sends a pointer down at <code class="paramref">input</code> to the hub, with the page the stage finds under it. Returns at once; the pointer calls reach the hub in the order they are made.
+
+<a id="api-9ac25ef69631e16e158d9d49" />
+
+<a id="api-129576c3f52dc2d46b949b2e" />
+
+## PointerMoved(PointerInput)
+
+```csharp
+public void PointerMoved(PointerInput input)
+```
+
+```vb
+Public Sub PointerMoved(input As PointerInput)
+```
+
+Sends a pointer move. Moves that arrive while an earlier pointer call
+is still on its way collapse into the newest, so the hub sees fewer
+samples than a fast drag makes and always the latest position. A
+collapsed move reaches the hub before the up or cancel that follows it
+and never joins another gesture.
+
+<a id="api-6a2cc4d8e55a1580f119befc" />
+
+<a id="api-fa3054049f1b845bd16c21cf" />
+
+## PointerUp(PointerInput)
+
+```csharp
+public void PointerUp(PointerInput input)
+```
+
+```vb
+Public Sub PointerUp(input As PointerInput)
+```
+
+Sends a pointer up, after any move still waiting.
+
+<a id="api-65f86910bbec7d420a5756c5" />
+
+<a id="api-9e938f219e0aaf44ea23b48f" />
+
+## Render
+
+```csharp
+public RenderCapability Render { get; }
+```
+
+```vb
+Public ReadOnly Property Render As RenderCapability
+```
+
+The capability that renders the pages.
+
+<a id="api-999de554c672b27a201c9fd3" />
+
+<a id="api-4fc56a66c3a0b9469e7e56ce" />
+
+## RenderScale(double, double, double, bool)
+
+```csharp
+public static double RenderScale(double scale, double contentWidth, double contentHeight, bool zooming = false)
+```
+
+```vb
+Public Shared Function RenderScale(scale As Double, contentWidth As Double, contentHeight As Double, zooming As Boolean = False) As Double
+```
+
+The scale to render a page at: the stage's render scale, capped so the
+whole page stays within [MaxPagePixels](/docs/native/dotnet/reference/embedpdf-models#api-2a2fa41af58d5036fd513ddf). Past the cap a deep
+zoom is soft rather than hundreds of megabytes a page. Sizes in page
+points. While zooming the scale is first rounded up to a width band
+([BandedScale(double, double)](/docs/native/dotnet/reference/embedpdf-viewer#api-c44e311a511fd40c2882978f)), so a pinch restarts a
+page's render only when it crosses a band.
+
+<a id="api-2feb38262f307c7930ad7e68" />
+
+<a id="api-3faedca21b8ad1eb3ce6b46d" />
+
+## Revisions
+
+```csharp
+public RenderRevisions Revisions { get; }
+```
+
+```vb
+Public ReadOnly Property Revisions As RenderRevisions
+```
+
+Per-page render revisions. The counter observes by itself, whether or not [RunAsync(CancellationToken)](/docs/native/dotnet/reference/embedpdf-models#api-503a9c44502f38ce324d41c5) runs.
+
+<a id="api-0640be86af232dac02c36acc" />
+
+<a id="api-503a9c44502f38ce324d41c5" />
+
+## RunAsync(CancellationToken)
+
+```csharp
+public Task RunAsync(CancellationToken cancellationToken = default)
+```
+
+```vb
+Public Function RunAsync(cancellationToken As CancellationToken = Nothing) As Task
+```
+
+Runs for the view's lifetime, projecting stage events, until the
+document closes or <code class="paramref">cancellationToken</code> is cancelled,
+and returns without throwing. With an [InteractionCapability](/docs/native/dotnet/reference/embedpdf-viewer#api-fd73ee158445c921866f1555)
+it also follows the active tool, and with a [LinkCapability](/docs/native/dotnet/reference/embedpdf-viewer#api-110ecab5d1e57ada53364a19)
+as well it registers the link tap handler, once, and keeps the
+registration until it returns.
+
+<a id="api-90317599cd32d28a31c88224" />
+
+<a id="api-eaf62c95c7ebac4eb4ed9f37" />
+
+## SizeChangedAsync(double, double, double)
+
+```csharp
+public Task SizeChangedAsync(double width, double height, double displayScale)
+```
+
+```vb
+Public Function SizeChangedAsync(width As Double, height As Double, displayScale As Double) As Task
+```
+
+Tells the stage the viewport's size, in viewport units, and how many
+device pixels make one unit, then rereads the pages.
+
+<a id="api-6127c5c56135f165ce4ae4ae" />
+
+<a id="api-d24cb0b4aca5e4b50ca6df4b" />
+
+## Stage
+
+```csharp
+public StageCapability Stage { get; }
+```
+
+```vb
+Public ReadOnly Property Stage As StageCapability
+```
+
+The stage the model drives.
+
+<a id="api-43e24491c35affeb80f0d7fe" />
+
+<a id="api-75ea86b721a79c0a3e014e1f" />
+
+## Tapped(PointerInput)
+
+```csharp
+public void Tapped(PointerInput input)
+```
+
+```vb
+Public Sub Tapped(input As PointerInput)
+```
+
+Sends a down and an up at <code class="paramref">input</code>, each with a click
+count of 1: a tap for the active tool, and for a link under the default
+tool. A pointer gesture [PointerDown(PointerInput)](/docs/native/dotnet/reference/embedpdf-models#api-e2bfef318bd4d38269038f68) opened and nothing
+closed is cancelled first, as [PointerCancelled()](/docs/native/dotnet/reference/embedpdf-models#api-e5f5c9c39462cd0a42b6e7b8) does.
+
+<a id="api-a6b43e4f8ebee671f12a50af" />
+
+<a id="api-c132958c1b76f984d4fe5dcf" />
+
+## VisiblePages
+
+```csharp
+public IReadOnlyList<StageVisiblePage> VisiblePages { get; }
+```
+
+```vb
+Public ReadOnly Property VisiblePages As IReadOnlyList(Of StageVisiblePage)
+```
+
+The pages in view, each with its place on screen, replaced as a whole when they change.
+
+<a id="api-0366544806839d442e66dcbf" />
+
+## StageVisiblePageExtensions
+
+```csharp
+public static class StageVisiblePageExtensions
+```
+
+```vb
+Public Module StageVisiblePageExtensions
+```
+
+Maps between a visible page's overlay (a view drawn over the page, with
+its origin at the page's top left, in viewport units) and the page's
+unrotated page space.
+
+### Inheritance
+
+* [object](https://learn.microsoft.com/dotnet/api/system.object)
+
+### Inherited Members
+
+* [object.Equals(object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object\))
+
+* [object.Equals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object-system-object\))
+
+* [object.GetHashCode()](https://learn.microsoft.com/dotnet/api/system.object.gethashcode)
+
+* [object.GetType()](https://learn.microsoft.com/dotnet/api/system.object.gettype)
+
+* [object.MemberwiseClone()](https://learn.microsoft.com/dotnet/api/system.object.memberwiseclone)
+
+* [object.ReferenceEquals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.referenceequals)
+
+* [object.ToString()](https://learn.microsoft.com/dotnet/api/system.object.tostring)
+
+<a id="api-d90dbe34c6c06850e5beecf4" />
+
+<a id="api-097cc7cb8a9312f128dadffc" />
+
+## GetGeometry(StageVisiblePage, PageInfo)
+
+```csharp
+public static PageGeometry GetGeometry(this StageVisiblePage page, PageInfo info)
+```
+
+```vb
+Public Shared Function GetGeometry(page As StageVisiblePage, info As PageInfo) As PageGeometry
+```
+
+The geometry of the page as the stage shows it. Its turn comes from the
+transform's rotation, which includes the stage's view rotation;
+[Geometry](/docs/native/dotnet/reference/embedpdf-viewer#api-aec2c7df2be4edb74836ce73) has only the page's own rotation.
+
+#### page
+
+The page as the stage shows it.
+
+#### info
+
+This page's [PageInfo](/docs/native/dotnet/reference/embedpdf-viewer#api-2903bceff52b157e0a2520b7), for its unrotated size.
+
+<a id="api-4f7468ab962a1e13e7e78606" />
+
+<a id="api-5fd1cefc3d3c54887a76ff72" />
+
+## LocalRect(StageVisiblePage, PdfRect, PageInfo)
+
+```csharp
+public static PdfRect LocalRect(this StageVisiblePage page, PdfRect pageRect, PageInfo info)
+```
+
+```vb
+Public Shared Function LocalRect(page As StageVisiblePage, pageRect As PdfRect, info As PageInfo) As PdfRect
+```
+
+Where <code class="paramref">pageRect</code>, a rect in unrotated page space, sits
+in this page's overlay, with the origin at the page's top left. The
+inverse of [PagePoint(StageVisiblePage, double, double, PageInfo)](/docs/native/dotnet/reference/embedpdf-models#api-a9d9789cf9a4750e94150dfe). When the page's width as shown or
+the transform's view width is not greater than zero, the result is the
+empty rect at the origin.
+
+<a id="api-cdc784ebdad775d25fd94964" />
+
+<a id="api-a9d9789cf9a4750e94150dfe" />
+
+## PagePoint(StageVisiblePage, double, double, PageInfo)
+
+```csharp
+public static PdfPoint PagePoint(this StageVisiblePage page, double localX, double localY, PageInfo info)
+```
+
+```vb
+Public Shared Function PagePoint(page As StageVisiblePage, localX As Double, localY As Double, info As PageInfo) As PdfPoint
+```
+
+The point in unrotated page space at (<code class="paramref">localX</code>, <code class="paramref">localY</code>), a point in this page's overlay. Both axes
+scale by the page's width as shown over the transform's view width.
+When the view width is not greater than zero, every point maps to the
+page point at the top left of the page as shown, so the result is
+finite for a page the stage has not sized.
+
+<a id="api-08fb3c781a3ba154ddc197b7" />
+
+<a id="api-29ead98ef1c576877348f180" />
+
+## ViewportPoint(StageVisiblePage, double, double)
+
+```csharp
+public static PdfPoint ViewportPoint(this StageVisiblePage page, double localX, double localY)
+```
+
+```vb
+Public Shared Function ViewportPoint(page As StageVisiblePage, localX As Double, localY As Double) As PdfPoint
+```
+
+The viewport point at (<code class="paramref">localX</code>, <code class="paramref">localY</code>),
+a point in this page's overlay. Pass it to
+[ViewportToPageAsync(PageRef, PdfPoint, CancellationToken)](/docs/native/dotnet/reference/embedpdf-viewer#api-381504fd7382b5d1bd6b6b3a) for the page point.
+
+<a id="api-5f414037957298a80de1541d" />
+
+## TextSelectionModel
+
+```csharp
+public sealed class TextSelectionModel : ObservableModel, INotifyPropertyChanged, IDisposable
+```
+
+```vb
+Public NotInheritable Class TextSelectionModel Inherits ObservableModel Implements INotifyPropertyChanged, IDisposable
+```
+
+Turns a drag over a page into a text selection and mirrors the
+selection's rects onto the home context. Every call runs after the calls
+made before it, and drag points that arrive while an extension waits
+collapse into the newest one.
+
+#### Remarks
+
+The model observes by itself from construction until the document closes,
+the model is disposed, or it is collected; there is no <code>RunAsync</code>.
+Its loop holds the model weakly, and disposing or collecting it ends its
+event subscription, so nothing buffers for a model no one holds. Points
+are in unrotated page space; a view turns its own coordinates into them
+with [PagePoint(StageVisiblePage, double, double, PageInfo)](/docs/native/dotnet/reference/embedpdf-models#api-a9d9789cf9a4750e94150dfe).
+
+### Inheritance
+
+* [object](https://learn.microsoft.com/dotnet/api/system.object)
+
+* [ObservableModel](/docs/native/dotnet/reference/embedpdf-models#api-1e76658b6529668f68f1bfbd)
+
+### Implements
+
+* [INotifyPropertyChanged](https://learn.microsoft.com/dotnet/api/system.componentmodel.inotifypropertychanged)
+
+* [IDisposable](https://learn.microsoft.com/dotnet/api/system.idisposable)
+
+### Inherited Members
+
+* [ObservableModel.PropertyChanged](/docs/native/dotnet/reference/embedpdf-models#api-d8980871f9a834c997a23821)
+
+* [ObservableModel.Context](/docs/native/dotnet/reference/embedpdf-models#api-674cbfde59c96a0a60858c44)
+
+* [object.Equals(object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object\))
+
+* [object.Equals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object-system-object\))
+
+* [object.GetHashCode()](https://learn.microsoft.com/dotnet/api/system.object.gethashcode)
+
+* [object.GetType()](https://learn.microsoft.com/dotnet/api/system.object.gettype)
+
+* [object.ReferenceEquals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.referenceequals)
+
+* [object.ToString()](https://learn.microsoft.com/dotnet/api/system.object.tostring)
+
+<a id="api-55abbc139d04422f542b2be6" />
+
+<a id="api-af8f18943c8e78dafbfff578" />
+
+## TextSelectionModel(SelectionCapability, SynchronizationContext?)
+
+```csharp
+public TextSelectionModel(SelectionCapability selection, SynchronizationContext? context = null)
+```
+
+```vb
+Public Sub New(selection As SelectionCapability, context As SynchronizationContext = Nothing)
+```
+
+Subscribes at once, so a selection made right after construction still reaches [Rects](/docs/native/dotnet/reference/embedpdf-models#api-6558fff0e3bceb84ed62085a).
+
+#### selection
+
+The document's selection capability. The model does not dispose it.
+
+#### context
+
+The home context; see [ObservableModel](/docs/native/dotnet/reference/embedpdf-models#api-1e76658b6529668f68f1bfbd).
+
+<a id="api-04a2cd3d996847864127529f" />
+
+<a id="api-f66730cf3af3eb954cadb790" />
+
+## ClearAsync()
+
+```csharp
+public Task ClearAsync()
+```
+
+```vb
+Public Function ClearAsync() As Task
+```
+
+Clears the selection, [Rects](/docs/native/dotnet/reference/embedpdf-models#api-6558fff0e3bceb84ed62085a) and [Error](/docs/native/dotnet/reference/embedpdf-models#api-62933bef6ca947b1a76208ec).
+
+<a id="api-2c74fc111ac096fd0dc803a4" />
+
+<a id="api-6a4ffcec1e55703005ef0879" />
+
+## Dispose()
+
+```csharp
+public void Dispose()
+```
+
+```vb
+Public Sub Dispose()
+```
+
+Ends the event subscription.
+
+### Implements
+
+* [IDisposable.Dispose()](https://learn.microsoft.com/dotnet/api/system.idisposable.dispose)
+
+<a id="api-83129eb414d7fd2861c7839f" />
+
+<a id="api-884453770abd43125f24d01a" />
+
+## DragBegan(PdfPoint, PageRef, SelectionStart)
+
+```csharp
+public void DragBegan(PdfPoint point, PageRef page, SelectionStart start = SelectionStart.Caret)
+```
+
+```vb
+Public Sub DragBegan(point As PdfPoint, page As PageRef, start As SelectionStart = SelectionStart.Caret)
+```
+
+Starts a selection at <code class="paramref">point</code>. Returns at once: the
+begin runs after the calls made before it, and [Error](/docs/native/dotnet/reference/embedpdf-models#api-62933bef6ca947b1a76208ec)
+clears when it runs, not when this returns. [IsSelecting](/docs/native/dotnet/reference/embedpdf-models#api-1210926199fa169f022b0b00)
+turns true when the engine finds text at the point, and
+[DragEndedAsync()](/docs/native/dotnet/reference/embedpdf-models#api-452aef21912e8f079b56f79a) reports whether it did. With
+[Word](/docs/native/dotnet/reference/embedpdf-models#api-a5c3112b1b69b9d814c114ff), a failure after the word is selected
+leaves it selected with [IsSelecting](/docs/native/dotnet/reference/embedpdf-models#api-1210926199fa169f022b0b00) false and the error
+in [Error](/docs/native/dotnet/reference/embedpdf-models#api-62933bef6ca947b1a76208ec).
+
+<a id="api-7cd466e60be3a216863fb099" />
+
+<a id="api-861b68383581440e3773bfb6" />
+
+## DragChanged(PdfPoint, PageRef)
+
+```csharp
+public void DragChanged(PdfPoint point, PageRef page)
+```
+
+```vb
+Public Sub DragChanged(point As PdfPoint, page As PageRef)
+```
+
+Moves the selection's focus to <code class="paramref">point</code>. Points that
+arrive while an extension waits replace each other, and only the newest
+reaches the engine.
+
+<a id="api-1e254da2d844c0a94fb7b5e1" />
+
+<a id="api-452aef21912e8f079b56f79a" />
+
+## DragEndedAsync()
+
+```csharp
+public Task<bool> DragEndedAsync()
+```
+
+```vb
+Public Function DragEndedAsync() As Task(Of Boolean)
+```
+
+Ends the drag, keeping the selection. True when the drag began on text;
+false when the point had no text, the begin failed, or no drag was
+open. [Rects](/docs/native/dotnet/reference/embedpdf-models#api-6558fff0e3bceb84ed62085a) are final when this returns: every refresh
+queued before the end, a selection event's included, has been applied
+in order.
+
+<a id="api-9195446b2dfeff7cf8d10743" />
+
+<a id="api-62933bef6ca947b1a76208ec" />
+
+## Error
+
+```csharp
+public PdfException? Error { get; }
+```
+
+```vb
+Public Property [Error] As PdfException
+```
+
+The last error the engine threw, kept until the next [DragBegan(PdfPoint, PageRef, SelectionStart)](/docs/native/dotnet/reference/embedpdf-models#api-884453770abd43125f24d01a) or [ClearAsync()](/docs/native/dotnet/reference/embedpdf-models#api-f66730cf3af3eb954cadb790) runs.
+
+<a id="api-3a2749e1c98d510e2c129bff" />
+
+<a id="api-9de330dc1752d5905a648214" />
+
+## \~TextSelectionModel()
+
+```csharp
+protected ~TextSelectionModel()
+```
+
+```vb
+Protected 
+```
+
+Finalizes a model that was never disposed: ends its loop.
+
+<a id="api-9381bf5f1a292e7bb5e42c93" />
+
+<a id="api-1210926199fa169f022b0b00" />
+
+## IsSelecting
+
+```csharp
+public bool IsSelecting { get; }
+```
+
+```vb
+Public Property IsSelecting As Boolean
+```
+
+Whether a drag has begun on text and not yet ended.
+
+<a id="api-e880ae39ddb7bc75b3d635fa" />
+
+<a id="api-6558fff0e3bceb84ed62085a" />
+
+## Rects
+
+```csharp
+public IReadOnlyDictionary<PageRef, IReadOnlyList<PdfRect>> Rects { get; }
+```
+
+```vb
+Public ReadOnly Property Rects As IReadOnlyDictionary(Of PageRef, IReadOnlyList(Of PdfRect))
+```
+
+Selected rects per page, in unrotated page points, replaced as a whole when they change.
+
+<a id="api-51d012826fa4c8eae0e6e9b6" />
+
+## ThumbnailModel
+
+```csharp
+public sealed class ThumbnailModel : ObservableModel, INotifyPropertyChanged, IDisposable
+```
+
+```vb
+Public NotInheritable Class ThumbnailModel Inherits ObservableModel Implements INotifyPropertyChanged, IDisposable
+```
+
+An observable model of a document's page thumbnails, which a view reads,
+each turned to the page as shown.
+
+#### Remarks
+
+<p>
+[LoadAsync&#40;PageRef&#44; CancellationToken&#41;](/docs/native/dotnet/reference/embedpdf-models#api-e2c4cfcede0bc38b8941156b) renders a page with
+[RenderThumbnailAsync&#40;PageRef&#44; ContentInclusion&#44; ContentInclusion&#44; CancellationToken&#41;](/docs/native/dotnet/reference/embedpdf-viewer#api-4f5e755aa799ee2ab85b63b7), which takes no size:
+the engine draws the whole page 512 pixels on its long side, so neither
+the model nor a view picks the pixel size. The engine's thumbnail is
+unrotated; the model turns it with [PageGeometry](/docs/native/dotnet/reference/embedpdf-viewer#api-56a60e47b11479cc19366858), using the
+rotation the given pages report. The pages are a snapshot. After a page
+edit that rotates, inserts or removes pages, make a new model from the
+new page list.
+</p>
+<p>
+The model keeps its own [RenderRevisions](/docs/native/dotnet/reference/embedpdf-models#api-fa80239e1e648df5f385de85) over the render
+capability, so it observes invalidations from construction until the
+document closes or the model is disposed or collected, with no
+<code>RunAsync</code>. A thumbnail is cached with the page's render revision
+at the time its render started. [GetImage&#40;PageRef&#41;](/docs/native/dotnet/reference/embedpdf-models#api-48896c9941f8376a600c8c75) keeps answering
+with that image after the page is invalidated, so a cell shows the old
+thumbnail until the next [LoadAsync&#40;PageRef&#44; CancellationToken&#41;](/docs/native/dotnet/reference/embedpdf-models#api-e2c4cfcede0bc38b8941156b) replaces it.
+</p>
+<p>
+The cache holds the 128 pages used most recently, where a use is a
+[LoadAsync&#40;PageRef&#44; CancellationToken&#41;](/docs/native/dotnet/reference/embedpdf-models#api-e2c4cfcede0bc38b8941156b) call. A thumbnail is up to 1 MiB of pixels (512
+by 512 at 4 bytes each), so the cache stays within about 128 MiB however
+long the document is. A page dropped from the cache has no image until it
+is loaded again. Nothing loads it by itself: a cell still on screen when
+its page is dropped, as can happen when two views share one model, shows
+no image until something calls [LoadAsync&#40;PageRef&#44; CancellationToken&#41;](/docs/native/dotnet/reference/embedpdf-models#api-e2c4cfcede0bc38b8941156b) for it.
+</p>
+<p>
+[Error](/docs/native/dotnet/reference/embedpdf-models#api-053505177ae51981ab0eb087) is the latest failed load. It clears when the page it
+is for loads; another page's thumbnail leaves it. The failure for a page
+that is not among the model's pages therefore never clears, since that
+page cannot load in this model. A failed load leaves the page's earlier
+image, if it has one, and the next [LoadAsync&#40;PageRef&#44; CancellationToken&#41;](/docs/native/dotnet/reference/embedpdf-models#api-e2c4cfcede0bc38b8941156b) of that page
+renders again. A cancelled load is not a failure.
+</p>
+
+### Inheritance
+
+* [object](https://learn.microsoft.com/dotnet/api/system.object)
+
+* [ObservableModel](/docs/native/dotnet/reference/embedpdf-models#api-1e76658b6529668f68f1bfbd)
+
+### Implements
+
+* [INotifyPropertyChanged](https://learn.microsoft.com/dotnet/api/system.componentmodel.inotifypropertychanged)
+
+* [IDisposable](https://learn.microsoft.com/dotnet/api/system.idisposable)
+
+### Inherited Members
+
+* [ObservableModel.PropertyChanged](/docs/native/dotnet/reference/embedpdf-models#api-d8980871f9a834c997a23821)
+
+* [ObservableModel.Context](/docs/native/dotnet/reference/embedpdf-models#api-674cbfde59c96a0a60858c44)
+
+* [object.Equals(object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object\))
+
+* [object.Equals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object-system-object\))
+
+* [object.GetHashCode()](https://learn.microsoft.com/dotnet/api/system.object.gethashcode)
+
+* [object.GetType()](https://learn.microsoft.com/dotnet/api/system.object.gettype)
+
+* [object.ReferenceEquals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.referenceequals)
+
+* [object.ToString()](https://learn.microsoft.com/dotnet/api/system.object.tostring)
+
+<a id="api-03ee72eb81b69f03c86537e9" />
+
+<a id="api-fd2f108414da521dad5c5c74" />
+
+## ThumbnailModel(RenderCapability, IEnumerable\<PageInfo>, SynchronizationContext?)
+
+```csharp
+public ThumbnailModel(RenderCapability render, IEnumerable<PageInfo> pages, SynchronizationContext? context = null)
+```
+
+```vb
+Public Sub New(render As RenderCapability, pages As IEnumerable(Of PageInfo), context As SynchronizationContext = Nothing)
+```
+
+#### render
+
+The document's render capability. The model does not dispose it.
+
+#### pages
+
+The document's pages, which give each thumbnail its turn.
+
+#### context
+
+The home context; see [ObservableModel](/docs/native/dotnet/reference/embedpdf-models#api-1e76658b6529668f68f1bfbd).
+
+<a id="api-a926c24023e586e907903cb5" />
+
+<a id="api-e66170a5c0c1177eac105aa8" />
+
+## Dispose()
+
+```csharp
+public void Dispose()
+```
+
+```vb
+Public Sub Dispose()
+```
+
+Ends the model's invalidation subscription. The cache stays.
+
+### Implements
+
+* [IDisposable.Dispose()](https://learn.microsoft.com/dotnet/api/system.idisposable.dispose)
+
+<a id="api-dbbdfbfa7e9951f001efad4b" />
+
+<a id="api-053505177ae51981ab0eb087" />
+
+## Error
+
+```csharp
+public PdfException? Error { get; }
+```
+
+```vb
+Public Property [Error] As PdfException
+```
+
+The latest failed load.
+
+<a id="api-356f9431390ccde7454283b6" />
+
+<a id="api-48896c9941f8376a600c8c75" />
+
+## GetImage(PageRef)
+
+```csharp
+public PixelBuffer? GetImage(PageRef page)
+```
+
+```vb
+Public Function GetImage(page As PageRef) As PixelBuffer
+```
+
+The page's cached thumbnail as shown, <code>null</code> until a load of it lands.
+
+<a id="api-40ae8bc595378e68ec8c2093" />
+
+<a id="api-86b3956dfd6437a42afc7ce8" />
+
+## GetRevision(PageRef)
+
+```csharp
+public long GetRevision(PageRef page)
+```
+
+```vb
+Public Function GetRevision(page As PageRef) As Long
+```
+
+The page's render revision.
+
+<a id="api-a6be17091b57ecafe7430b90" />
+
+<a id="api-2e01c7827558b80631668fc2" />
+
+## Images
+
+```csharp
+public IReadOnlyDictionary<PageRef, PixelBuffer> Images { get; }
+```
+
+```vb
+Public ReadOnly Property Images As IReadOnlyDictionary(Of PageRef, PixelBuffer)
+```
+
+The cached thumbnails as shown, replaced as a whole when one lands or leaves.
+
+<a id="api-8da1c94ce0e06f4b151aa066" />
+
+<a id="api-e2c4cfcede0bc38b8941156b" />
+
+## LoadAsync(PageRef, CancellationToken)
+
+```csharp
+public Task LoadAsync(PageRef page, CancellationToken cancellationToken = default)
+```
+
+```vb
+Public Function LoadAsync(page As PageRef, cancellationToken As CancellationToken = Nothing) As Task
+```
+
+Renders the page's thumbnail unless the cache holds one for the page's
+current render revision, and returns when that render ends.
+
+#### Remarks
+
+Calls for one page at one revision share a single render, and each
+returns when it ends: with the image cached, with [Error](/docs/native/dotnet/reference/embedpdf-models#api-053505177ae51981ab0eb087)
+set, or with neither when the render was cancelled or superseded. The
+render is cancelled when every call waiting on it is cancelled, or when
+a call arrives after the page's revision has moved on; the later call's
+render supersedes it. Cancelling one call does not return it early. It
+gives up its claim on the render and still returns when the render
+ends, which is when the image lands if another call is still waiting.
+A page that is not among the model's pages sets [Error](/docs/native/dotnet/reference/embedpdf-models#api-053505177ae51981ab0eb087) to <code>not-found</code> without rendering.
+
+<a id="api-b4d3e7236de8aa91f42bc28d" />
+
+<a id="api-43a931c83b37b2d8247c2441" />
+
+## Revisions
+
+```csharp
+public IReadOnlyDictionary<PageRef, long> Revisions { get; }
+```
+
+```vb
+Public ReadOnly Property Revisions As IReadOnlyDictionary(Of PageRef, Long)
+```
+
+Every page's render revision, which rises each time the engine
+invalidates the page. A view keys a cell's load on it, so an edit loads
+that cell again.
+
+<a id="api-8ad51fd74783d676a8fd46a4" />
+
+## TiledPageModel
+
+```csharp
+public sealed class TiledPageModel : ObservableModel, INotifyPropertyChanged
+```
+
+```vb
+Public NotInheritable Class TiledPageModel Inherits ObservableModel Implements INotifyPropertyChanged
+```
+
+Raster state for one page with a budgeted base and detail tiles.
+
+#### Remarks
+
+<p>
+Keep one model per page, sharing a [RenderViewDemand](/docs/native/dotnet/reference/embedpdf-viewer#api-3e362209727f4b7be650b4bd) across
+the pages of one reader surface. Demand, visibility and tile rectangles
+all use the page's unrotated point space, with x rightward and y
+downward. Rotate the composed view as a whole when showing a rotated page.
+</p>
+<p>
+[UpdateAsync&#40;double&#44; double&#44; PdfRect&#63;&#44; Action&#63;&#44; CancellationToken&#41;](/docs/native/dotnet/reference/embedpdf-models#api-6ed9532ff40081c28881e3c3) polls for tiles rather than subscribing to
+render events. The host must ask for an update after pixel changes.
+Errors are suppressed; a missing base or incomplete tiles have no
+diagnostic error property. Images are [PixelBuffer](/docs/native/dotnet/reference/embedpdf-viewer#api-8444cf4344d76c07fee16ffd)s, which a
+view copies into its framework's bitmap.
+</p>
+
+### Inheritance
+
+* [object](https://learn.microsoft.com/dotnet/api/system.object)
+
+* [ObservableModel](/docs/native/dotnet/reference/embedpdf-models#api-1e76658b6529668f68f1bfbd)
+
+### Implements
+
+* [INotifyPropertyChanged](https://learn.microsoft.com/dotnet/api/system.componentmodel.inotifypropertychanged)
+
+### Inherited Members
+
+* [ObservableModel.PropertyChanged](/docs/native/dotnet/reference/embedpdf-models#api-d8980871f9a834c997a23821)
+
+* [ObservableModel.Context](/docs/native/dotnet/reference/embedpdf-models#api-674cbfde59c96a0a60858c44)
+
+* [object.Equals(object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object\))
+
+* [object.Equals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object-system-object\))
+
+* [object.GetHashCode()](https://learn.microsoft.com/dotnet/api/system.object.gethashcode)
+
+* [object.GetType()](https://learn.microsoft.com/dotnet/api/system.object.gettype)
+
+* [object.ReferenceEquals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.referenceequals)
+
+* [object.ToString()](https://learn.microsoft.com/dotnet/api/system.object.tostring)
+
+<a id="api-5bc94389b1f46827dbce1c46" />
+
+<a id="api-c11dcf9fb71ff8faa3441139" />
+
+## TiledPageModel(RenderCapability, RenderViewDemand, PageRef, bool, SynchronizationContext?)
+
+```csharp
+public TiledPageModel(RenderCapability render, RenderViewDemand demand, PageRef page, bool includeAnnotations = true, SynchronizationContext? context = null)
+```
+
+```vb
+Public Sub New(render As RenderCapability, demand As RenderViewDemand, page As PageRef, includeAnnotations As Boolean = True, context As SynchronizationContext = Nothing)
+```
+
+Creates a tiled raster model for one page in a reader surface.
+
+#### render
+
+Render capability for the page's open document. The model does not dispose it.
+
+#### demand
+
+Surface handle from [CreateViewDemandAsync(string, CancellationToken)](/docs/native/dotnet/reference/embedpdf-viewer#api-dd965588b42107604167a520),
+shared across this surface's pages. The owner disposes it when done;
+the model does not, and does not close the document.
+
+#### page
+
+Page belonging to the renderer's document.
+
+#### includeAnnotations
+
+Whether both raster planes include annotations.
+
+#### context
+
+The home context; see [ObservableModel](/docs/native/dotnet/reference/embedpdf-models#api-1e76658b6529668f68f1bfbd).
+
+<a id="api-57e6d944d283c8be2318e1ad" />
+
+<a id="api-343d66056f86dcda19f7b0e2" />
+
+## Base
+
+```csharp
+public PixelBuffer? Base { get; }
+```
+
+```vb
+Public Property Base As PixelBuffer
+```
+
+Budgeted whole-page raster, <code>null</code> at first; kept by [ReleaseAsync()](/docs/native/dotnet/reference/embedpdf-models#api-36b84905a41b961c37d740da).
+
+<a id="api-a09d998210c8ea72464b8ac4" />
+
+<a id="api-0469809a6414993ebfc88940" />
+
+## IncludeAnnotations
+
+```csharp
+public bool IncludeAnnotations { get; }
+```
+
+```vb
+Public ReadOnly Property IncludeAnnotations As Boolean
+```
+
+Whether both raster planes include annotations.
+
+<a id="api-4156554ef8db7d849487a954" />
+
+<a id="api-6a93519ae637066422ed855d" />
+
+## Page
+
+```csharp
+public PageRef Page { get; }
+```
+
+```vb
+Public ReadOnly Property Page As PageRef
+```
+
+The page this model serves for its whole lifetime.
+
+<a id="api-3886b25aac00f8852b34ca05" />
+
+<a id="api-36b84905a41b961c37d740da" />
+
+## ReleaseAsync()
+
+```csharp
+public Task ReleaseAsync()
+```
+
+```vb
+Public Function ReleaseAsync() As Task
+```
+
+Releases this page's tile demand and clears local tile images. Cancels
+and joins earlier page work first, so an in-flight response cannot
+repopulate the retired tiles. The base raster stays; drop the model to
+release it. Dispose the shared demand separately after all pages stop
+using it.
+
+<a id="api-aeb24c6196980be6219aea83" />
+
+<a id="api-a93c7c97e181e8dfcc42aa98" />
+
+## TileDisplayedAsync(string)
+
+```csharp
+public Task TileDisplayedAsync(string key)
+```
+
+```vb
+Public Function TileDisplayedAsync(key As String) As Task
+```
+
+Acknowledges that a tile has appeared so coarser covering tiles can
+retire. Call it after the view presents the tile. Ignores unknown and
+already acknowledged keys; suppresses capability errors and starts
+background polling.
+
+#### key
+
+A key from [Id](/docs/native/dotnet/reference/embedpdf-models#api-5950461505bc81feb24a3915) this model holds.
+
+<a id="api-3951fa2c2494b9cd8829c92d" />
+
+<a id="api-c6ebf7aaf49ec170410ee21a" />
+
+## Tiles
+
+```csharp
+public IReadOnlyList<PageTile> Tiles { get; }
+```
+
+```vb
+Public Property Tiles As IReadOnlyList(Of PageTile)
+```
+
+The current plan's available tile images in paint order; empty at first.
+
+<a id="api-ac6e01934cf0dbefa5c1dd3f" />
+
+<a id="api-6ed9532ff40081c28881e3c3" />
+
+## UpdateAsync(double, double, PdfRect?, Action?, CancellationToken)
+
+```csharp
+public Task UpdateAsync(double deviceScale, double unrotatedWidth, PdfRect? visibleRect, Action? onPainted = null, CancellationToken cancellationToken = default)
+```
+
+```vb
+Public Function UpdateAsync(deviceScale As Double, unrotatedWidth As Double, visibleRect As PdfRect?, onPainted As Action = Nothing, cancellationToken As CancellationToken = Nothing) As Task
+```
+
+Declares raster demand, refreshes the base, and polls for detail tiles.
+
+#### Remarks
+
+Polls every 32 ms until the plan stays quiet for 250 ms, <code class="paramref">cancellationToken</code> is cancelled, a plan request fails,
+or five seconds pass. Returns without throwing and suppresses
+capability failures; returning does not promise every requested pixel
+exists. Keeps an earlier image if refreshing fails. A new update
+cancels and waits for the previous work before declaring its demand.
+
+#### deviceScale
+
+Positive device pixels per page point at the current zoom.
+
+#### unrotatedWidth
+
+Positive page width in points, without its rotation.
+
+#### visibleRect
+
+The visible region in unrotated page points, y down; <code>null</code> is the
+whole page and a zero-area rect is a page built but off screen.
+
+#### onPainted
+
+Runs on the home context at most once, after the base is current and
+every tile in a plan that is not waiting has pixels. It can run for a
+base-only plan. It acknowledges available pixels, not display, and may
+never run on error, cancellation or timeout.
+
+#### cancellationToken
+
+Cancels this update's work.
+
+<a id="api-8374590c797fdfedc48de4bc" />
+
+## ToolModel
+
+```csharp
+public sealed class ToolModel : ObservableModel, INotifyPropertyChanged
+```
+
+```vb
+Public NotInheritable Class ToolModel Inherits ObservableModel Implements INotifyPropertyChanged
+```
+
+An observable model of a document's interaction tools, which a view
+reads: which are registered, which is active, and which the user may use
+now.
+
+#### Remarks
+
+<p>
+[Tools](/docs/native/dotnet/reference/embedpdf-models#api-5332804357acda00ac5d43e5), [ActiveToolId](/docs/native/dotnet/reference/embedpdf-models#api-4b7ad74a6dc22f9b528cb2d4) and [Usable](/docs/native/dotnet/reference/embedpdf-models#api-57eef8b8b47974fe4dd9c410)
+are snapshots of the hub, read again after each state revision and each
+[InteractionEvent&#46;ToolChanged](/docs/native/dotnet/reference/embedpdf-viewer#api-98d4a28caa21a9e496d899cd) event while
+[RunAsync&#40;CancellationToken&#41;](/docs/native/dotnet/reference/embedpdf-models#api-d7c8185e69036fe2cee72f13) runs, and after each action. A snapshot is one
+revision behind the hub until its refresh lands; the
+[InteractionCapability](/docs/native/dotnet/reference/embedpdf-viewer#api-fd73ee158445c921866f1555) reads answer with the hub's current
+value. A refresh that started earlier never overwrites one that started
+later, and that rule is the only arbitration between the reads. A failed
+read, as when the document closes, empties the model and sets
+[Error](/docs/native/dotnet/reference/embedpdf-models#api-4d92cfef3e4d3a41fd98794b); [RunAsync&#40;CancellationToken&#41;](/docs/native/dotnet/reference/embedpdf-models#api-d7c8185e69036fe2cee72f13) ends with one more refresh,
+so a closed document leaves the model empty.
+</p>
+<p>
+[ActivateAsync&#40;ToolId&#44; CancellationToken&#41;](/docs/native/dotnet/reference/embedpdf-models#api-c50f86fb61965c8f80a87c90) and [ActivateDefaultAsync&#40;CancellationToken&#41;](/docs/native/dotnet/reference/embedpdf-models#api-e226b5ce3cfd288b5c9c4cf4) write
+[ActiveToolId](/docs/native/dotnet/reference/embedpdf-models#api-4b7ad74a6dc22f9b528cb2d4) themselves when the hub accepts, then start one
+refresh for [Tools](/docs/native/dotnet/reference/embedpdf-models#api-5332804357acda00ac5d43e5) and [Usable](/docs/native/dotnet/reference/embedpdf-models#api-57eef8b8b47974fe4dd9c410). So
+[ActiveToolId](/docs/native/dotnet/reference/embedpdf-models#api-4b7ad74a6dc22f9b528cb2d4) holds the action's result when the action
+returns, with or without [RunAsync&#40;CancellationToken&#41;](/docs/native/dotnet/reference/embedpdf-models#api-d7c8185e69036fe2cee72f13) running, and
+[Tools](/docs/native/dotnet/reference/embedpdf-models#api-5332804357acda00ac5d43e5) and [Usable](/docs/native/dotnet/reference/embedpdf-models#api-57eef8b8b47974fe4dd9c410) can trail it by one read:
+the action's refresh is dropped when a newer read supersedes it or the
+action's token is cancelled, and the newer read, or the next one
+[RunAsync&#40;CancellationToken&#41;](/docs/native/dotnet/reference/embedpdf-models#api-d7c8185e69036fe2cee72f13) makes, brings them. After an action whose token was
+cancelled, without [RunAsync&#40;CancellationToken&#41;](/docs/native/dotnet/reference/embedpdf-models#api-d7c8185e69036fe2cee72f13) running, call
+[RefreshAsync&#40;CancellationToken&#41;](/docs/native/dotnet/reference/embedpdf-models#api-339b7cddd18dc24ef1d2288e).
+</p>
+<p>
+[Submitting](/docs/native/dotnet/reference/embedpdf-models#api-3be582409efc80e857d0a265) is <code>true</code> while the hub call of an action is
+out, and <code>false</code> again before the action's refresh starts. A second
+action asked for while it is <code>true</code> is ignored.
+</p>
+<p>
+[Usable](/docs/native/dotnet/reference/embedpdf-models#api-57eef8b8b47974fe4dd9c410) holds each registered tool whose
+<code>CanUseToolAsync</code> is <code>true</code>. A tool registered or removed is a
+state revision, so [Usable](/docs/native/dotnet/reference/embedpdf-models#api-57eef8b8b47974fe4dd9c410) follows it while
+[RunAsync&#40;CancellationToken&#41;](/docs/native/dotnet/reference/embedpdf-models#api-d7c8185e69036fe2cee72f13) runs. A tool's permission can start to answer
+differently with no revision and no event: the document's rights after an
+unlock or a signing, or a permission the app registered. Call
+[RefreshAsync&#40;CancellationToken&#41;](/docs/native/dotnet/reference/embedpdf-models#api-339b7cddd18dc24ef1d2288e) after such a change.
+</p>
+<p>
+[Error](/docs/native/dotnet/reference/embedpdf-models#api-4d92cfef3e4d3a41fd98794b) is the latest failure of an action or a read. A
+successful action clears it. A successful background refresh clears the
+error of an earlier read and keeps the error of an action. A caller that
+polls it can miss a failure one of those cleared.
+</p>
+
+### Inheritance
+
+* [object](https://learn.microsoft.com/dotnet/api/system.object)
+
+* [ObservableModel](/docs/native/dotnet/reference/embedpdf-models#api-1e76658b6529668f68f1bfbd)
+
+### Implements
+
+* [INotifyPropertyChanged](https://learn.microsoft.com/dotnet/api/system.componentmodel.inotifypropertychanged)
+
+### Inherited Members
+
+* [ObservableModel.PropertyChanged](/docs/native/dotnet/reference/embedpdf-models#api-d8980871f9a834c997a23821)
+
+* [ObservableModel.Context](/docs/native/dotnet/reference/embedpdf-models#api-674cbfde59c96a0a60858c44)
+
+* [object.Equals(object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object\))
+
+* [object.Equals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object-system-object\))
+
+* [object.GetHashCode()](https://learn.microsoft.com/dotnet/api/system.object.gethashcode)
+
+* [object.GetType()](https://learn.microsoft.com/dotnet/api/system.object.gettype)
+
+* [object.ReferenceEquals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.referenceequals)
+
+* [object.ToString()](https://learn.microsoft.com/dotnet/api/system.object.tostring)
+
+<a id="api-d37f85514f770eb8114f89b9" />
+
+<a id="api-4f446f508fa10efcf00e1b9a" />
+
+## ToolModel(InteractionCapability, SynchronizationContext?)
+
+```csharp
+public ToolModel(InteractionCapability interaction, SynchronizationContext? context = null)
+```
+
+```vb
+Public Sub New(interaction As InteractionCapability, context As SynchronizationContext = Nothing)
+```
+
+#### interaction
+
+The document's interaction capability. The model does not dispose it.
+
+#### context
+
+The home context; see [ObservableModel](/docs/native/dotnet/reference/embedpdf-models#api-1e76658b6529668f68f1bfbd).
+
+<a id="api-b90982ab107773d5ae746ab5" />
+
+<a id="api-c50f86fb61965c8f80a87c90" />
+
+## ActivateAsync(ToolId, CancellationToken)
+
+```csharp
+public Task ActivateAsync(ToolId id, CancellationToken cancellationToken = default)
+```
+
+```vb
+Public Function ActivateAsync(id As ToolId, cancellationToken As CancellationToken = Nothing) As Task
+```
+
+Makes <code class="paramref">id</code> the active tool. [ActiveToolId](/docs/native/dotnet/reference/embedpdf-models#api-4b7ad74a6dc22f9b528cb2d4)
+is <code class="paramref">id</code> when this returns after the hub accepted. An id
+nobody registered sets [Error](/docs/native/dotnet/reference/embedpdf-models#api-4d92cfef3e4d3a41fd98794b) to <code>not-found</code> and
+leaves [ActiveToolId](/docs/native/dotnet/reference/embedpdf-models#api-4b7ad74a6dc22f9b528cb2d4). Cancelling <code class="paramref">cancellationToken</code> drops the action's refresh.
+
+<a id="api-2e0f993c546959d5d43f8f54" />
+
+<a id="api-e226b5ce3cfd288b5c9c4cf4" />
+
+## ActivateDefaultAsync(CancellationToken)
+
+```csharp
+public Task ActivateDefaultAsync(CancellationToken cancellationToken = default)
+```
+
+```vb
+Public Function ActivateDefaultAsync(cancellationToken As CancellationToken = Nothing) As Task
+```
+
+Returns to the hub's default tool. [ActiveToolId](/docs/native/dotnet/reference/embedpdf-models#api-4b7ad74a6dc22f9b528cb2d4) is that
+tool when this returns after the hub accepted.
+
+<a id="api-6f89f2a731ce1fd921bdc4ef" />
+
+<a id="api-4b7ad74a6dc22f9b528cb2d4" />
+
+## ActiveToolId
+
+```csharp
+public ToolId? ActiveToolId { get; }
+```
+
+```vb
+Public Property ActiveToolId As ToolId?
+```
+
+<code>null</code> before the first read lands and after a failed one.
+
+<a id="api-33f29e82b56c6d592dd44649" />
+
+<a id="api-c56e30420b300c1db140e696" />
+
+## ButtonTappedAsync(ToolId, CancellationToken)
+
+```csharp
+public Task ButtonTappedAsync(ToolId id, CancellationToken cancellationToken = default)
+```
+
+```vb
+Public Function ButtonTappedAsync(id As ToolId, cancellationToken As CancellationToken = Nothing) As Task
+```
+
+A tap on <code class="paramref">id</code>'s button in a picker: the active tool's
+button returns to the default tool, any other activates its tool.
+
+<a id="api-4504627326ca682c6ac03a59" />
+
+<a id="api-4d92cfef3e4d3a41fd98794b" />
+
+## Error
+
+```csharp
+public PdfException? Error { get; }
+```
+
+```vb
+Public Property [Error] As PdfException
+```
+
+The latest failure of an action or a read.
+
+<a id="api-dd4061de67075dd6af8011fa" />
+
+<a id="api-253a7b0e3de9e78358f926e3" />
+
+## IsDisabled(ToolId)
+
+```csharp
+public bool IsDisabled(ToolId id)
+```
+
+```vb
+Public Function IsDisabled(id As ToolId) As Boolean
+```
+
+Whether a picker disables <code class="paramref">id</code>'s button:
+[Submitting](/docs/native/dotnet/reference/embedpdf-models#api-3be582409efc80e857d0a265) is <code>true</code>, or the tool is not in
+[Usable](/docs/native/dotnet/reference/embedpdf-models#api-57eef8b8b47974fe4dd9c410) and not active. The active tool's button stays
+enabled when its tool stops being usable, so a tap on it can always
+return to the default tool. An id nobody registered is disabled.
+
+<a id="api-cfd52fa63f97421376e22416" />
+
+<a id="api-5781ba91829be4d87f1894c7" />
+
+## IsSelected(ToolId)
+
+```csharp
+public bool IsSelected(ToolId id)
+```
+
+```vb
+Public Function IsSelected(id As ToolId) As Boolean
+```
+
+Whether a picker shows <code class="paramref">id</code>'s button as on: it is [ActiveToolId](/docs/native/dotnet/reference/embedpdf-models#api-4b7ad74a6dc22f9b528cb2d4).
+
+<a id="api-c4f707fd160a0e7dec2abc57" />
+
+<a id="api-339b7cddd18dc24ef1d2288e" />
+
+## RefreshAsync(CancellationToken)
+
+```csharp
+public Task RefreshAsync(CancellationToken cancellationToken = default)
+```
+
+```vb
+Public Function RefreshAsync(cancellationToken As CancellationToken = Nothing) As Task
+```
+
+Reads the hub once and applies the result unless a newer read overtakes it.
+
+<a id="api-39af8dc3bc560be944d5c4ff" />
+
+<a id="api-d7c8185e69036fe2cee72f13" />
+
+## RunAsync(CancellationToken)
+
+```csharp
+public Task RunAsync(CancellationToken cancellationToken = default)
+```
+
+```vb
+Public Function RunAsync(cancellationToken As CancellationToken = Nothing) As Task
+```
+
+Observes until the document closes or <code class="paramref">cancellationToken</code>
+is cancelled, and then returns without throwing. A later call
+supersedes an earlier one still running.
+
+<a id="api-5d609a8a2c398d99f3751813" />
+
+<a id="api-3be582409efc80e857d0a265" />
+
+## Submitting
+
+```csharp
+public bool Submitting { get; }
+```
+
+```vb
+Public Property Submitting As Boolean
+```
+
+Whether the hub call of an [ActivateAsync(ToolId, CancellationToken)](/docs/native/dotnet/reference/embedpdf-models#api-c50f86fb61965c8f80a87c90) or [ActivateDefaultAsync(CancellationToken)](/docs/native/dotnet/reference/embedpdf-models#api-e226b5ce3cfd288b5c9c4cf4) is out.
+
+<a id="api-f0627e136544f3a93d5f72a2" />
+
+<a id="api-5332804357acda00ac5d43e5" />
+
+## Tools
+
+```csharp
+public IReadOnlyList<InteractionTool> Tools { get; }
+```
+
+```vb
+Public ReadOnly Property Tools As IReadOnlyList(Of InteractionTool)
+```
+
+The registered tools, in the hub's order.
+
+<a id="api-4321273c535f84fb1cd3e8ec" />
+
+<a id="api-57eef8b8b47974fe4dd9c410" />
+
+## Usable
+
+```csharp
+public IReadOnlySet<ToolId> Usable { get; }
+```
+
+```vb
+Public ReadOnly Property Usable As IReadOnlySet(Of ToolId)
+```
+
+The registered tools the user may use now.
+
+<a id="api-c42c874daf12ab92d1841bfa" />
+
+## ViewerModel
+
+```csharp
+public sealed class ViewerModel : ObservableModel, INotifyPropertyChanged
+```
+
+```vb
+Public NotInheritable Class ViewerModel Inherits ObservableModel Implements INotifyPropertyChanged
+```
+
+An observable model of the viewer's open documents, which a view reads.
+
+#### Remarks
+
+[ActiveDocument](/docs/native/dotnet/reference/embedpdf-models#api-e35e552cb8bc58ffabd2f650) and [DocumentCount](/docs/native/dotnet/reference/embedpdf-models#api-3bca4e8752bf268cf1c77bb5) are snapshots
+of the kernel, read again after each state revision while
+[RunAsync(CancellationToken)](/docs/native/dotnet/reference/embedpdf-models#api-7441feaf48d8edad51917bfd) runs. A snapshot is one revision behind the kernel
+until its refresh lands: read right after an open or a close, it still
+holds the value from before. The [PdfViewer](/docs/native/dotnet/reference/embedpdf-viewer#api-544758d91311132bdea30465) reads answer
+with the kernel's current value. A refresh that started earlier never
+overwrites one that started later. A failed read, as when the viewer is
+disposed, empties the model and sets [Error](/docs/native/dotnet/reference/embedpdf-models#api-ab2027510cc3df6434f26c9d);
+[RunAsync(CancellationToken)](/docs/native/dotnet/reference/embedpdf-models#api-7441feaf48d8edad51917bfd) ends with one more refresh, so a disposed viewer
+leaves it empty.
+
+### Inheritance
+
+* [object](https://learn.microsoft.com/dotnet/api/system.object)
+
+* [ObservableModel](/docs/native/dotnet/reference/embedpdf-models#api-1e76658b6529668f68f1bfbd)
+
+### Implements
+
+* [INotifyPropertyChanged](https://learn.microsoft.com/dotnet/api/system.componentmodel.inotifypropertychanged)
+
+### Inherited Members
+
+* [ObservableModel.PropertyChanged](/docs/native/dotnet/reference/embedpdf-models#api-d8980871f9a834c997a23821)
+
+* [ObservableModel.Context](/docs/native/dotnet/reference/embedpdf-models#api-674cbfde59c96a0a60858c44)
+
+* [object.Equals(object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object\))
+
+* [object.Equals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object-system-object\))
+
+* [object.GetHashCode()](https://learn.microsoft.com/dotnet/api/system.object.gethashcode)
+
+* [object.GetType()](https://learn.microsoft.com/dotnet/api/system.object.gettype)
+
+* [object.ReferenceEquals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.referenceequals)
+
+* [object.ToString()](https://learn.microsoft.com/dotnet/api/system.object.tostring)
+
+<a id="api-7eac46c477684afc4b73eb63" />
+
+<a id="api-a7fbb44f55a8c4d8b7f66012" />
+
+## ViewerModel(PdfViewer, SynchronizationContext?)
+
+```csharp
+public ViewerModel(PdfViewer viewer, SynchronizationContext? context = null)
+```
+
+```vb
+Public Sub New(viewer As PdfViewer, context As SynchronizationContext = Nothing)
+```
+
+#### viewer
+
+The viewer to follow. The model does not dispose it.
+
+#### context
+
+The home context; see [ObservableModel](/docs/native/dotnet/reference/embedpdf-models#api-1e76658b6529668f68f1bfbd).
+
+<a id="api-a088213c21c285376e3c7b3a" />
+
+<a id="api-e35e552cb8bc58ffabd2f650" />
+
+## ActiveDocument
+
+```csharp
+public DocumentInfo? ActiveDocument { get; }
+```
+
+```vb
+Public Property ActiveDocument As DocumentInfo
+```
+
+The active tab, which may be loading, failed or locked; <code>null</code> when no document is open.
+
+<a id="api-17cc72c9115800063da411b8" />
+
+<a id="api-3bca4e8752bf268cf1c77bb5" />
+
+## DocumentCount
+
+```csharp
+public int DocumentCount { get; }
+```
+
+```vb
+Public Property DocumentCount As Integer
+```
+
+Open tabs, including loading, failed and locked ones.
+
+<a id="api-981667758d641fe0e49d79bd" />
+
+<a id="api-ab2027510cc3df6434f26c9d" />
+
+## Error
+
+```csharp
+public PdfException? Error { get; }
+```
+
+```vb
+Public Property [Error] As PdfException
+```
+
+The latest failed read; a successful one clears it.
+
+<a id="api-5274c2baa2befe5c494e57cf" />
+
+<a id="api-c8a10562726d7a031be05092" />
+
+## RefreshAsync(CancellationToken)
+
+```csharp
+public Task RefreshAsync(CancellationToken cancellationToken = default)
+```
+
+```vb
+Public Function RefreshAsync(cancellationToken As CancellationToken = Nothing) As Task
+```
+
+Reads the kernel once and applies the result unless a newer read overtakes it.
+
+<a id="api-f44da5c27e8b5be0d5d7c303" />
+
+<a id="api-7441feaf48d8edad51917bfd" />
+
+## RunAsync(CancellationToken)
+
+```csharp
+public Task RunAsync(CancellationToken cancellationToken = default)
+```
+
+```vb
+Public Function RunAsync(cancellationToken As CancellationToken = Nothing) As Task
+```
+
+Observes until the viewer is disposed or <code class="paramref">cancellationToken</code>
+is cancelled, and then returns without throwing. A later call
+supersedes an earlier one still running.

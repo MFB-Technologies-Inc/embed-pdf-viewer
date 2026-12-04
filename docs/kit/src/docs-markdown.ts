@@ -418,6 +418,59 @@ function createResolver(
           ]);
         }
 
+        if (node.name === 'a' && node.attributes?.length === 1) {
+          const id = getAttribute(node, 'id')?.value;
+          if (typeof id === 'string' && /^api-[a-f0-9]{24}$/.test(id) && !node.children?.length) {
+            return [{ type: 'html', value: '<a id="' + id + '"></a>' }];
+          }
+          const href = getAttribute(node, 'href')?.value;
+          if (typeof href === 'string' && /^https?:/.test(href)) {
+            return [
+              { type: 'link', url: linkUrl(href), children: resolveNodes(node.children ?? []) },
+            ];
+          }
+        }
+
+        if (
+          node.name === 'code' &&
+          !node.attributes?.length &&
+          node.children?.every((child) => child.type === 'text' && typeof child.value === 'string')
+        ) {
+          return [
+            { type: 'inlineCode', value: node.children.map((child) => child.value).join('') },
+          ];
+        }
+
+        if (
+          node.name === 'p' &&
+          !node.attributes?.length &&
+          node.children?.every((child) => child.type === 'paragraph')
+        ) {
+          return resolveNodes(node.children);
+        }
+
+        if (node.name === 'pre' && !node.attributes?.length && node.children?.length === 1) {
+          const [code] = node.children;
+          const className = getAttribute(code, 'class')?.value;
+          if (
+            code.name === 'code' &&
+            typeof className === 'string' &&
+            /^lang-[\w-]+$/.test(className) &&
+            code.attributes?.length === 1 &&
+            code.children?.every(
+              (child) => child.type === 'text' && typeof child.value === 'string',
+            )
+          ) {
+            return [
+              {
+                type: 'code',
+                lang: className.slice(5),
+                value: code.children.map((child) => child.value).join(''),
+              },
+            ];
+          }
+        }
+
         if (node.name === 'Callout') {
           // Projection: a callout is a blockquote in Markdown.
           return [{ type: 'blockquote', children: resolveNodes(node.children ?? []) }];
@@ -582,6 +635,13 @@ function createResolver(
         node.value = frameworkName(node.value, names.framework, spot?.context, spot?.owner);
       }
 
+      if (
+        node.type === 'paragraph' &&
+        node.children?.length === 1 &&
+        node.children[0].name === 'pre'
+      ) {
+        return resolveNodes(node.children);
+      }
       if (node.children) node.children = resolveNodes(node.children);
       return [node];
     });

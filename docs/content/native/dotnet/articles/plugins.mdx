@@ -1,0 +1,104 @@
+---
+title: "Plugins"
+---
+
+# Plugins
+
+Everything the viewer does past opening and saving is a plugin, and no plugin is installed until
+you ask for it. You choose them once, when you create the viewer, and reach each one through an
+accessor that returns a capability.
+
+## Choose the plugins
+
+[PdfViewerOptionsBuilder](/docs/native/dotnet/reference/embedpdf-viewer#api-172bc11b3496f35fa8013eb8) installs one plugin per method:
+
+```csharp
+// Each builder method installs one plugin. Some need a companion:
+// Selection, Annotation and Form need Interaction.
+var options = new PdfViewerOptionsBuilder()
+    .Search(new SearchConfig())
+    .Render(new RenderConfig())
+    .Interaction()
+    .Selection()
+    .Annotation()
+    .History()
+    .Outline()
+    .Metadata()
+    .Build();
+
+await using var viewer = await PdfViewer.CreateAsync(options);
+```
+
+Each method returns a changed copy, so a builder is a value you can keep and extend. The same
+options work as an object initializer on [PdfViewerOptions](/docs/native/dotnet/reference/embedpdf-viewer#api-e2e5d64a34d9e63876fe8484), if you prefer that:
+
+```csharp
+// The same options as an object initializer.
+await using var viewer = await PdfViewer.CreateAsync(new PdfViewerOptions
+{
+    Search = new SearchConfig(),
+    Render = new RenderConfig(),
+    Interaction = true,
+    Selection = true,
+});
+```
+
+Install only what you call. Asking for a plugin you left out throws
+[PdfException](/docs/native/dotnet/reference/embedpdf-viewer#api-a734a2a0c87d4ab0fa42c148) with `unsupported`, even for a document that's closed or still
+loading, so a capability you hold always has its plugin.
+
+## Reach a plugin
+
+Every accessor is a `Get...Async` method on [PdfViewer](/docs/native/dotnet/reference/embedpdf-viewer#api-544758d91311132bdea30465). A plugin that works on one
+document takes that document; a viewer-wide one takes nothing. Here `viewer` is a started viewer
+and `document` an open document:
+
+```csharp
+// A per-document plugin takes the document; a viewer-wide one takes nothing.
+// Dispose a capability when you are done; that releases only its native handle.
+using var outline = await viewer.GetOutlineAsync(document);
+using var commands = await viewer.GetCommandsAsync();
+```
+
+The capability is `IDisposable`. Disposing it releases its native handle and nothing else, so
+take one when you need it and dispose it when you're done.
+
+## What each plugin needs
+
+Some plugins need another installed beside them, and some call back into your app through an
+interface you implement or one the packages ship. Each capability's reference page has its
+members.
+
+| Option        | Accessor                        | Needs                                        | Your app provides                                                                                                                                                                                                                                                                                                                                                                                |
+| ------------- | ------------------------------- | -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `Metadata`    | `GetMetadataAsync(document)`    |                                              |                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `Search`      | `GetSearchAsync(document)`      |                                              |                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `Render`      | `GetRenderAsync(document)`      |                                              |                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `Interaction` | `GetInteractionAsync(document)` |                                              | [IInteractionHandler](/docs/native/dotnet/reference/embedpdf-viewer#api-b6c7e4c6480ee1f4730b3108)                                                                                                                                                                                                                                                                                                |
+| `Feedback`    | `GetFeedbackAsync()`            |                                              | [IPlatformFeedback](/docs/native/dotnet/reference/embedpdf-viewer#api-863f43744d0fdb51c18047ac)                                                                                                                                                                                                                                                                                                  |
+| `Stage`       | `GetStageAsync(document)`       |                                              | [IStageInitialViewProvider](/docs/native/dotnet/reference/embedpdf-viewer#api-ef2bdfae20b6ddb76fa2f8f3)                                                                                                                                                                                                                                                                                          |
+| `Selection`   | `GetSelectionAsync(document)`   | `Interaction`                                |                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `Link`        | `GetLinkAsync(document)`        | `Interaction`                                |                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `Annotation`  | `GetAnnotationAsync(document)`  | `Interaction`                                | [IAnnotationFilePicker](/docs/native/dotnet/reference/embedpdf-viewer#api-80c0478fb37124ccd3a22ee7)                                                                                                                                                                                                                                                                                              |
+| `History`     | `GetHistoryAsync(document)`     |                                              |                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `Outline`     | `GetOutlineAsync(document)`     |                                              |                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `Attachment`  | `GetAttachmentsAsync(document)` |                                              |                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `Form`        | `GetFormAsync(document)`        | `Interaction`                                | [IFormFocusTarget](/docs/native/dotnet/reference/embedpdf-viewer#api-2126ee7d65bde0bba496ca0a)                                                                                                                                                                                                                                                                                                   |
+| `Redaction`   | `GetRedactionAsync(document)`   | `Annotation`                                 |                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `Measurement` | `GetMeasurementAsync(document)` | `Interaction`, `Annotation`                  |                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `Stamp`       | `GetStampsAsync()`              | `Interaction`, `Annotation` to place a stamp | [IStampLibraryStore](/docs/native/dotnet/reference/embedpdf-viewer#api-1a480434a85a0bb35c6e602a), or [FileStampLibraryStore](/docs/native/dotnet/reference/embedpdf-viewer#api-89e0a336ab28aed8f500eae4)                                                                                                                                                                                         |
+| `PageEdit`    | `GetPageEditAsync(document)`    |                                              |                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `ViewManager` | `GetViewManagerAsync()`         |                                              |                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `Shell`       | `GetShellAsync(document)`       |                                              |                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `I18n`        | `GetI18nAsync()`                |                                              | [ILocaleLoader](/docs/native/dotnet/reference/embedpdf-viewer#api-f91d9e3e67e5566f99bdc200), or [EmbeddedResourceLocaleLoader](/docs/native/dotnet/reference/embedpdf-viewer#api-ea3ccbe4516dbce27004481d)                                                                                                                                                                                       |
+| `Commands`    | `GetCommandsAsync()`            |                                              | [IStandardCommandsPlatform](/docs/native/dotnet/reference/embedpdf-viewer#api-618986ecf2152cfdae467719)                                                                                                                                                                                                                                                                                          |
+| `Actions`     | `GetActionsAsync(document)`     |                                              | [IActionExecutor](/docs/native/dotnet/reference/embedpdf-viewer#api-7fe8d52eafc006486a1e8e3b), a script engine such as [JintScriptEngineFactory](/docs/native/dotnet/reference/embedpdf-scripting-jint#api-9b2e6235810d9b345c8a878a)                                                                                                                                                             |
+| `Signature`   | `GetSignaturesAsync(document)`  | `Form`                                       | [ISignatureSigner](/docs/native/dotnet/reference/embedpdf-viewer#api-4272d0d1d8efb94351238cb7) ([X509CertificateSigner](/docs/native/dotnet/reference/embedpdf-viewer#api-baf65254aa654a0f5c6a453e)), [ISignatureTrust](/docs/native/dotnet/reference/embedpdf-viewer#api-384df90648151296c27bf3db) ([TrustAnchors](/docs/native/dotnet/reference/embedpdf-viewer#api-c4d766a0f2ee6f354d20e6cc)) |
+
+`Redaction` needs `Annotation`, and `Signature` needs `Form`, which each need `Interaction` in
+turn. [Concepts](/docs/native/dotnet/articles/concepts#threading) says which thread calls each one.
+
+> \[!NOTE]
+> A few calls need a second plugin and refuse on the call, not at the accessor:
+> `RedactionCapability` needs `Selection` to mark a selection and `Search` to mark search
+> matches, and `StageCapability.RegisterScrollHandlerAsync` needs `Interaction`.
