@@ -12,6 +12,10 @@ patchedDependencies:
     hash: f292f23a86ba2e56560b860f1a85f22624cf2e9a3757649247a73399653fc04f
     path: patches/@changesets__assemble-release-plan@6.0.9.patch
 
+  parse-latin@7.0.0:
+    hash: d610019c36d83762dbcb6bed3495d2cfeb295426781e32bc4d121de66d2844d0
+    path: patches/parse-latin@7.0.0.patch
+
 importers:
 
   .:
@@ -27192,7 +27196,7 @@ snapshots:
       is-decimal: 2.0.1
       is-hexadecimal: 2.0.1
 
-  parse-latin@7.0.0:
+  parse-latin@7.0.0(patch_hash=d610019c36d83762dbcb6bed3495d2cfeb295426781e32bc4d121de66d2844d0):
     dependencies:
       '@types/nlcst': 2.0.3
       '@types/unist': 3.0.3
@@ -27984,7 +27988,7 @@ snapshots:
   retext-latin@4.0.0:
     dependencies:
       '@types/nlcst': 2.0.3
-      parse-latin: 7.0.0
+      parse-latin: 7.0.0(patch_hash=d610019c36d83762dbcb6bed3495d2cfeb295426781e32bc4d121de66d2844d0)
       unified: 11.0.5
 
   retext-smartypants@6.2.0:

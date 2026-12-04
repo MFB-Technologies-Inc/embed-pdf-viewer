@@ -70,7 +70,8 @@
       "@types/node": "^22.0.0"
     },
     "patchedDependencies": {
-      "@changesets/assemble-release-plan@6.0.9": "patches/@changesets__assemble-release-plan@6.0.9.patch"
+      "@changesets/assemble-release-plan@6.0.9": "patches/@changesets__assemble-release-plan@6.0.9.patch",
+      "parse-latin@7.0.0": "patches/parse-latin@7.0.0.patch"
     },
     "onlyBuiltDependencies": [
       "better-sqlite3"

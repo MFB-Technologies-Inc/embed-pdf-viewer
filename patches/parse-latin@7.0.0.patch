@@ -1,0 +1,16 @@
+diff --git a/lib/plugin/merge-initial-lower-case-letter-sentences.js b/lib/plugin/merge-initial-lower-case-letter-sentences.js
+index f5a86ebf2043ea3e8c851eb924bd69d5883fdcfe..a6c0dea01efeb4c07fbdf60be4357a9670f65563 100644
+--- a/lib/plugin/merge-initial-lower-case-letter-sentences.js
++++ b/lib/plugin/merge-initial-lower-case-letter-sentences.js
+@@ -29,7 +29,10 @@ export const mergeInitialLowerCaseLetterSentences = modifyChildren(
+               return
+             }
+ 
+-            previous.children.push(...children)
++            // Long reference pages can create more tokens than a call can accept.
++            for (const token of children) {
++              previous.children.push(token)
++            }
+ 
+             parent.children.splice(index, 1)
+ 
