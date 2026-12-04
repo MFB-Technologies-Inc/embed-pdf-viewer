@@ -52,6 +52,7 @@ import {
   walk,
   workspacePackages,
 } from './compile.mjs';
+import { addAndroidReadmeSampleMarkers } from './native-guide.mjs';
 import { pendingByPage } from './publish-gate.mjs';
 import {
   fillFrame,
@@ -567,23 +568,27 @@ function nativeReadmes() {
     const problems = cuts.flatMap((cut, index) =>
       cut ? [] : [page.source + ' is missing ' + sections[index]],
     );
+    const text =
+      [
+        marker([page.source]),
+        '# ' + page.title,
+        introduction,
+        ...cuts,
+        '## Documentation\n\n[Full documentation](' +
+          NATIVE_PAGES_URL +
+          '/docs/native/' +
+          platform +
+          '/)',
+      ]
+        .filter(Boolean)
+        .join('\n\n') + '\n';
     return {
       file,
       problems,
       text:
-        [
-          marker([page.source]),
-          '# ' + page.title,
-          introduction,
-          ...cuts,
-          '## Documentation\n\n[Full documentation](' +
-            NATIVE_PAGES_URL +
-            '/docs/native/' +
-            platform +
-            '/)',
-        ]
-          .filter(Boolean)
-          .join('\n\n') + '\n',
+        platform === 'android'
+          ? addAndroidReadmeSampleMarkers(text, readFrontmatter(page.mdx).sampleSources)
+          : text,
     };
   });
 }

@@ -15,6 +15,7 @@ registry, or a local build to Gradle. For Compose, add
 In your `ReaderScreen` composable, use the guide's `ReaderViewModel` as `model` and call
 `model.open(bytes)` when you have the PDF. Pass `model.reader` to `PdfReader`.
 
+<!-- sample: GettingStarted.kt#reader-screen -->
 ```kotlin
 PdfReader(
     model.reader,

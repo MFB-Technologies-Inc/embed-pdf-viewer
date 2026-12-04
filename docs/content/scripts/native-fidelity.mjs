@@ -25,8 +25,16 @@ export function verifyGuide(page, source, emitted, inputs) {
   if (expected.title) {
     const frontmatter = restored.children.shift();
     assert.deepEqual(
-      [frontmatter?.type, frontmatter?.value],
-      ['yaml', 'title: ' + JSON.stringify(expected.title)],
+      [frontmatter?.type, parseNativeYaml(frontmatter?.value ?? '')],
+      [
+        'yaml',
+        {
+          title: expected.title,
+          ...(Object.keys(expected.sampleSources).length
+            ? { sampleSources: expected.sampleSources }
+            : {}),
+        },
+      ],
       page.source + ': title content differs',
     );
   }
