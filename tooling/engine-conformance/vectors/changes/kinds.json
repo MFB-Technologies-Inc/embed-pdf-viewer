@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "kind": "wire.changeKinds",
-  "apiVersion": "3.5",
+  "apiVersion": "3.6",
   "validationInfoSince": "3.3",
   "markImageOrNoneSince": "3.4",
   "fieldPurposeAndFormatSince": "3.4",
