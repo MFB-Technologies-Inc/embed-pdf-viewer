@@ -1,8 +1,8 @@
 {
   "total": {
-    "statements": "84392/88597",
-    "branches": "16617/18319",
-    "unsnapshottedOnlyLines": 2176,
+    "statements": "84400/88597",
+    "branches": "16629/18326",
+    "unsnapshottedOnlyLines": 2184,
     "unloadedFiles": 42
   },
   "unloaded": [
@@ -3099,28 +3099,20 @@
       ]
     },
     "packages/core/signature/src/room.ts": {
-      "statements": "143/150",
-      "branches": "43/49",
-      "uncoveredLines": [
-        59,
-        72,
-        73,
-        74,
-        75,
-        76,
-        92
-      ],
+      "statements": "150/150",
+      "branches": "48/51",
+      "uncoveredLines": [],
       "uncoveredBranches": [
-        "58:20#0",
-        "71:38#0",
-        "91:16#0",
         "142:26#0",
         "147:32#0",
         "149:2#0"
       ],
       "unsnapshottedOnly": [
+        "59",
         "66-70",
+        "72-76",
         "82",
+        "92",
         "105-111",
         "145-149"
       ]
@@ -3403,7 +3395,7 @@
     },
     "packages/core/signature/src/trust.ts": {
       "statements": "363/375",
-      "branches": "97/107",
+      "branches": "98/108",
       "uncoveredLines": [
         149,
         167,
@@ -9287,7 +9279,7 @@
     },
     "packages/plugin/signature/src/write/finish.ts": {
       "statements": "366/366",
-      "branches": "84/95",
+      "branches": "82/93",
       "uncoveredLines": [],
       "uncoveredBranches": [
         "239:44#0",
@@ -9343,8 +9335,8 @@
       ]
     },
     "packages/plugin/signature/src/write/sign.ts": {
-      "statements": "297/311",
-      "branches": "56/73",
+      "statements": "298/311",
+      "branches": "64/79",
       "uncoveredLines": [
         74,
         75,
@@ -9358,13 +9350,10 @@
         94,
         95,
         96,
-        201,
         278
       ],
       "uncoveredBranches": [
         "87:4#0",
-        "200:38#0",
-        "203:10#0",
         "169:39#0",
         "188:16#0",
         "188:33#0",
@@ -9382,7 +9371,8 @@
       ],
       "unsnapshottedOnly": [
         "139-144",
-        "187-190"
+        "187-190",
+        "201"
       ]
     },
     "packages/plugin/signature/src/write/validation-info.ts": {
