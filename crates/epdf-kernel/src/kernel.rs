@@ -292,6 +292,9 @@ impl SessionView for Session {
         let key = plugin as *const PluginDef;
         self.leases.borrow().iter().find(|(p, _)| *p == key).map(|(_, l)| l.clone())
     }
+    fn closing(&self) -> bool {
+        self.phase.get() == Phase::Closing
+    }
 }
 
 /// Push `wrap` and return what removes it again (the first equal one).

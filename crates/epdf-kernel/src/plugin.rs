@@ -119,6 +119,9 @@ pub(crate) trait SessionView {
     fn staged_meta(&self) -> Option<Rc<DocumentMeta>>;
     fn scope(&self) -> Scope;
     fn lease(&self, plugin: &PluginDef) -> Option<SliceLease>;
+    /// Whether the session's phase is `closing`: from the first step of
+    /// its close on.
+    fn closing(&self) -> bool;
 }
 
 pub fn slice_key(plugin_id: &str, document_id: Option<&str>) -> String {
@@ -588,6 +591,37 @@ impl ControllerContext {
     /// workspace plugin when the kernel is destroyed.
     pub fn lifetime(&self) -> &AbortSignal {
         &self.0.lifetime
+    }
+
+    /// `ctx.isOpen()`: whether this instance is still open, false from the
+    /// moment its document starts closing (for a workspace plugin, the
+    /// kernel being destroyed), also inside the store subscribers the
+    /// close's own steps call. From then on a state write is dropped and
+    /// reported. A verb asks it right before it writes state or fires an
+    /// event where the close can have come since its last check: a store
+    /// subscriber can close the document while a state write runs, before
+    /// the event that follows it.
+    ///
+    /// A document's close marks the session closing, hides the document,
+    /// revokes the state lease and only then aborts the lifetime, telling
+    /// the store's subscribers of each step as it happens. The kernel's
+    /// destroy aborts the lifetime first for a workspace plugin.
+    pub fn is_open(&self) -> bool {
+        !self.0.lifetime.aborted()
+            && self.0.ctx.lease.live()
+            && !self.0.session.as_ref().is_some_and(|session| session.closing())
+    }
+
+    /// `ctx.whileOpen(task)`: wait for `task` while the instance is open.
+    /// When it closes, the task is aborted (if it can be) and the returned
+    /// promise rejects `instance-closed` at once. For work a verb waits for
+    /// that isn't the engine's, such as an app's callback or a network
+    /// check: an engine call through [`doc`](Self::doc) ends at the close
+    /// already. An instance already closed rejects straight away. In
+    /// `cancellable(signal, while_open(task))`, the caller's cancel reaches
+    /// the task too.
+    pub fn while_open<T: Clone + 'static>(&self, task: Promise<T>) -> Promise<T> {
+        crate::cancellable::race(&self.0.capability, None, task, Some(self.0.lifetime.clone()))
     }
 
     fn report(&self) -> Report {
