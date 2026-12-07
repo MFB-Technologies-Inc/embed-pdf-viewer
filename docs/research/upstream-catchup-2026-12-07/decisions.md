@@ -5,6 +5,12 @@ divergence has been taken in this run.
 
 | Id | Decision | Divergence |
 |---|---|---|
+| CU-C5-D5 | Question for the user: `core-wasm`'s init-only JS plugin context gets neither `isOpen` nor `whileOpen` | no (asked) |
+| CU-C5-D1 | The lifetime race is `cancellable::race`; `cancellable` keeps three arguments | no |
+| CU-C5-D2 | `is_open` and `while_open` live on `ControllerContext`; `SessionView` gains `closing()` | no |
+| CU-C5-D3 | The plugin's validation tests replace the validator through the `harness` feature | no |
+| CU-C5-D4 | `validation.integration.test.ts` is two vectors and the unit tests, not a real-engine test | no |
+| CU-C5-D6 | The two new vectors cover part of CU-C6's coverage list | no |
 | CU-C4-D2 | The issuer-cycle guard and its README deviation go: #1209's search ends without it (removes a Rust-only divergence) | no |
 | CU-C4-D1 | #1209's cases are 6 trust vectors and a Rust test for the timestamp authority | no |
 | CU-C4-D3 | #1208's cases are 12 room vectors over a document whose prepare refuses; two parts not ported | no |
