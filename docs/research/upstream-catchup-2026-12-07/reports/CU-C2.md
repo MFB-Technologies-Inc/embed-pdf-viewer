@@ -89,8 +89,11 @@ unlike 2026-12-01, no upstream fixture type gained a member the harness lacks.
 `@embedpdf/core-signature` fails the same 2 tests as on 2026-12-01: `answers another program made
 (certomancer) > OpenSSL reads the same answers the same way` and `OpenSSL as the reader > the test
 authority's answers verify, and say what the checker reads in them`, both with "certificate.pem:
-WARNING: Status times invalid." The fixtures' OCSP answers expired `2026-11-25T00:00:00Z`
-(`packages/core/signature/test/revocation/interop.test.ts:82`).
+WARNING: Status times invalid." That is OpenSSL refusing an OCSP answer's validity window: the
+assertions that fail are `packages/core/signature/test/revocation/interop.test.ts:126`, in the test
+that starts at `interop.test.ts:119`, and `interop.test.ts:248`, in the one at `:225`. The
+certomancer fixture's OCSP answer was valid only until `2026-11-14T21:39:30Z`
+(`interop.test.ts:67`).
 
 The baseline also fails `@embedpdf/viewer` `test/fullscreen.test.ts > full screen > fills the screen
 with the viewer's own box, not the page, through a transform around it`. Run alone,

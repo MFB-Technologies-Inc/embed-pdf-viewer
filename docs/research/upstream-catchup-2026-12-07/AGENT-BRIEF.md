@@ -42,7 +42,7 @@ native viewers need nothing. D-3: no push, merge or release without the user's g
    payloads and bundles once used. Stop builds when the host has under 150 GB free.
 4. Git: commit by explicit path, never `-A` or `-a`. Never `git stash`, `git worktree prune` or
    `git worktree repair`; remove only your own worktree by exact path. Container git identity is
-   `Andrew Roan <roanutil@users.noreply.github.com>`. No Claude attribution anywhere: no
+   `roanutil@users.noreply.github.com`. No Claude attribution anywhere: no
    Co-Authored-By trailer, no session URL, no "Generated with" footer.
 5. No push to any remote, no merge or fast-forward into `research/multi-platform-rust-core-impl-plugins`,
    and never touch `research/multi-platform-rust-core-impl` (frozen). Branches come from the
