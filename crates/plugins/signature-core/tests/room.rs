@@ -139,3 +139,22 @@ fn http_timestamp_authority_carries_max_cms_bytes_only_when_given() {
     assert_eq!(authority(Some(9000.0)).max_cms_bytes, Some(9000.0));
     assert_eq!(authority(None).max_cms_bytes, None);
 }
+
+/// `new Date().toISOString()` throws its RangeError when the clock is past
+/// the `Date` range, so measuring a PKCS#7 key refuses as the TypeScript
+/// does (`room.ts:126`) instead of measuring with an empty signing time.
+#[test]
+fn a_pkcs7_measurement_past_the_date_range_throws_as_to_iso_string_does() {
+    use epdf_signature_core::room::room_for;
+    use epdf_signature_core::{CompletionProfile, SignerPort};
+    rt::reset();
+    rt::advance(8.64e15 + 1.0);
+    let key = SignerPort::Raw(leaf_signer(vec![fixture("certs", "leaf", None)]));
+    let error = room_for(&key, CompletionProfile::Signature(Profile::Pkcs7), None, None)
+        .err()
+        .expect("the measurement throws");
+    assert_eq!((error.name.as_str(), error.message.as_str()), ("RangeError", "Invalid time value"));
+    // The CAdES profile carries no signing time and is measured as ever.
+    assert!(room_for(&key, CompletionProfile::Signature(Profile::CadesB), None, None).is_ok());
+    rt::reset();
+}

@@ -390,13 +390,20 @@ async fn cms_for(
             let hash = Digest::from_name(&algorithm).ok_or_else(|| {
                 Error::new(format!("digest is {} bytes; {algorithm} needs undefined", digest.len()))
             })?;
+            // `new Date().toISOString()`, which throws past the `Date` range.
+            let signing_time = match profile {
+                Profile::Pkcs7 => Some(
+                    crate::der::iso_string(epdf_kernel::rt::now())
+                        .ok_or_else(|| Error::named("RangeError", "Invalid time value"))?,
+                ),
+                Profile::CadesB => None,
+            };
             build_detached_cms(BuildInput {
                 digest,
                 hash,
                 profile,
                 signer: raw.clone(),
-                signing_time: (profile == Profile::Pkcs7)
-                    .then(|| crate::der::iso_string(epdf_kernel::rt::now()).unwrap_or_default()),
+                signing_time,
             })
             .await
         }

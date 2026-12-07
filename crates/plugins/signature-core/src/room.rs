@@ -141,7 +141,11 @@ fn declared_size(signer: &CmsSigner) -> Result<Option<f64>, Error> {
 fn measured_size(key: &RawSigner, profile: Profile) -> Result<Option<f64>, Error> {
     let Some(signature_length) = longest_signature_of(key)? else { return Ok(None) };
     let signing_time = match profile {
-        Profile::Pkcs7 => Some(crate::der::iso_string(epdf_kernel::rt::now()).unwrap_or_default()),
+        // `new Date().toISOString()`, which throws past the `Date` range.
+        Profile::Pkcs7 => Some(
+            crate::der::iso_string(epdf_kernel::rt::now())
+                .ok_or_else(|| Error::named("RangeError", "Invalid time value"))?,
+        ),
         Profile::CadesB => None,
     };
     let size = detached_cms_size(
