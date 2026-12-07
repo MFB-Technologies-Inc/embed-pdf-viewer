@@ -319,3 +319,12 @@ fn a_workspace_controllers_is_open_ends_when_the_kernel_is_destroyed() {
     run(&destroying).unwrap();
     assert!(!ctx.is_open());
 }
+
+#[test]
+fn cancellable_without_a_signal_returns_the_call_as_it_is() {
+    let (kernel, _ctx) = workspace_context();
+    let (call, resolve, _) = engine_call();
+    assert!(epdf_kernel::cancellable::cancellable("probe", None, call.clone()).same(&call));
+    resolve.resolve(1.0);
+    run(&kernel.destroy()).unwrap();
+}
