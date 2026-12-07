@@ -5,6 +5,10 @@ divergence has been taken in this run.
 
 | Id | Decision | Divergence |
 |---|---|---|
+| CU-C8-D1 | Swift exposes the room through the generated records, documented on its aliases | no |
+| CU-C8-D2 | RED is the published engine `apple-engine-d180c7cfc165e8bc`, which lacks the fields | no |
+| CU-C8-D3 | The Swift route tests reach upstream's routes in the container through a relay | no |
+| CU-C8-D4 | The base iOS column is its second run (the attachment flake) | no |
 | CU-C7-D1 | The room crosses the native records as `Option<u32>`; .NET takes `int?` | no |
 | CU-C7-D2 | `maxCmsBytes` goes on the timestamp authority only (R10) | no |
 | CU-C7-D3 | A signed file's room is read from its byte range, not `contentsSizeBytes` | no |
