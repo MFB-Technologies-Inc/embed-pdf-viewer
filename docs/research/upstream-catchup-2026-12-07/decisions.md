@@ -5,6 +5,17 @@ divergence has been taken in this run.
 
 | Id | Decision | Divergence |
 |---|---|---|
+| CU-C7-D1 | The room crosses the native records as `Option<u32>`; .NET takes `int?` | no |
+| CU-C7-D2 | `maxCmsBytes` goes on the timestamp authority only (R10) | no |
+| CU-C7-D3 | A signed file's room is read from its byte range, not `contentsSizeBytes` | no |
+| CU-C7-D4 | Kotlin and the browser are proved RED by mutation | no |
+| CU-C7-D5 | The .NET route tests run with upstream's routes, one framework at a time | no |
+| CU-C7-D6 | Linux `validate.sh` runs again with the container's image id | no |
+| CU-C7-D7 | The Android slices are built locally at runtime `15ef16e5f` | no |
+| CU-C7-D8 | Engine pins are left for CU-C9 | no |
+| CU-C7-D9 | Layout: a second amd64 container and three host worktrees | no |
+| CU-C7-D10 | The linux-x64 parity and C# coverage rows run again on a clean build | no |
+| CU-C7-D11 | The emulator's one failure is the lock screen, at head and base | no |
 | CU-C6-D12 | Without Web Crypto a Rust UUID fails with TypeScript's error instead of trapping `epdf-web` (fix round) | no |
 | CU-C6-D2 | The browser adapter reads a registered `signingKey` (closes an older parity gap) | no |
 | CU-C6-D3 | The validator seam sits behind `test-seams`, out of `epdf-web` (corrects CU-C5-D3's Cost) | no |
