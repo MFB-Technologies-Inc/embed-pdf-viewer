@@ -192,7 +192,7 @@ fn a_validate_the_close_overtakes_rejects_instance_closed_and_reports_nothing() 
     assert!(rig.asked() > asked, "validate() asks for the anchors too");
 
     let closing = rig.kernel.documents().close("a");
-    let rejected = settle(&validating).err().expect("validate() rejects");
+    let rejected = settle(&validating).expect_err("validate() rejects");
     assert!(rejected.is_plugin_error(Some(code::INSTANCE_CLOSED)), "{rejected:?}");
     settle(&closing).expect("close");
     rig.assert_quiet("at the close");

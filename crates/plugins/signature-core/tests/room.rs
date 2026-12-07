@@ -151,8 +151,7 @@ fn a_pkcs7_measurement_past_the_date_range_throws_as_to_iso_string_does() {
     rt::advance(8.64e15 + 1.0);
     let key = SignerPort::Raw(leaf_signer(vec![fixture("certs", "leaf", None)]));
     let error = room_for(&key, CompletionProfile::Signature(Profile::Pkcs7), None, None)
-        .err()
-        .expect("the measurement throws");
+        .expect_err("the measurement throws");
     assert_eq!((error.name.as_str(), error.message.as_str()), ("RangeError", "Invalid time value"));
     // The CAdES profile carries no signing time and is measured as ever.
     assert!(room_for(&key, CompletionProfile::Signature(Profile::CadesB), None, None).is_ok());
