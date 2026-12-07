@@ -203,18 +203,43 @@ fn to_number(value: &Value) -> f64 {
         Value::Null => 0.0,
         Value::Bool(b) => f64::from(u8::from(*b)),
         Value::Number(n) => n.as_f64().unwrap_or(f64::NAN),
-        Value::String(s) => {
-            let s = s.trim_matches(epdf_kernel::mirror::is_js_white_space);
-            if s.is_empty() {
-                0.0
-            } else if s.bytes().all(|b| b.is_ascii_digit() || b"+-.eE".contains(&b)) {
-                s.parse().unwrap_or(f64::NAN)
-            } else {
-                f64::NAN
-            }
-        }
-        _ => f64::NAN,
+        Value::String(s) => string_to_number(s),
+        // `ToPrimitive` of an array is its `join(",")`.
+        Value::Array(items) => match items.as_slice() {
+            [] => 0.0,
+            [item] if !item.is_boolean() => to_number(item),
+            _ => f64::NAN,
+        },
+        Value::Object(_) => f64::NAN,
     }
+}
+
+/// `StringToNumber`: a decimal literal, `Infinity`, or a `0x`, `0o` or
+/// `0b` integer, trimmed of JavaScript's white space; NaN otherwise.
+fn string_to_number(text: &str) -> f64 {
+    let text = text.trim_matches(epdf_kernel::mirror::is_js_white_space);
+    if text.is_empty() {
+        return 0.0;
+    }
+    for (prefix, radix) in [("0x", 16), ("0X", 16), ("0o", 8), ("0O", 8), ("0b", 2), ("0B", 2)] {
+        if let Some(digits) = text.strip_prefix(prefix) {
+            if digits.is_empty() || !digits.chars().all(|c| c.is_digit(radix)) {
+                return f64::NAN;
+            }
+            return digits.chars().fold(0.0, |n, c| {
+                n * f64::from(radix) + f64::from(c.to_digit(radix).unwrap_or(0))
+            });
+        }
+    }
+    let unsigned = text.strip_prefix(['+', '-']).unwrap_or(text);
+    if unsigned == "Infinity" {
+        return if text.starts_with('-') { f64::NEG_INFINITY } else { f64::INFINITY };
+    }
+    // Rust's parser also takes `inf` and `NaN`, which JavaScript does not.
+    if !unsigned.bytes().all(|b| b.is_ascii_digit() || b".eE+-".contains(&b)) {
+        return f64::NAN;
+    }
+    text.parse().unwrap_or(f64::NAN)
 }
 
 /// The room a caller passed, as a template string prints it.
@@ -231,5 +256,36 @@ fn js_text(value: &Value) -> String {
             .collect::<Vec<_>>()
             .join(","),
         Value::Object(_) => "[object Object]".into(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::to_number;
+    use serde_json::json;
+
+    #[test]
+    fn a_room_passed_as_another_type_compares_as_javascript_converts_it() {
+        let cases = [
+            (json!(null), 0.0),
+            (json!(true), 1.0),
+            (json!(" 12\n"), 12.0),
+            (json!(""), 0.0),
+            (json!("0x10"), 16.0),
+            (json!("0b101"), 5.0),
+            (json!("1e3"), 1000.0),
+            (json!(".5"), 0.5),
+            (json!("-Infinity"), f64::NEG_INFINITY),
+            (json!([]), 0.0),
+            (json!(["7"]), 7.0),
+        ];
+        for (value, expected) in cases {
+            assert_eq!(to_number(&value), expected, "{value}");
+        }
+        for value in
+            [json!("inf"), json!("NaN"), json!("0x"), json!("12px"), json!([1, 2]), json!({})]
+        {
+            assert!(to_number(&value).is_nan(), "{value}");
+        }
     }
 }
