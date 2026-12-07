@@ -168,6 +168,16 @@ export interface SignFieldInput {
   appearance?: BinarySource;
   certify?: { permission: DocMdpPermission };
   lock?: FieldLockSpec;
+  /**
+   * The room the file reserves for the signature, in bytes, from 256 to 4 MiB. Left out, it is
+   * worked out from the key and the timestamp authority as `sign()` of `@embedpdf/core-signature`
+   * works it out: 8192, or 16384 with a timestamp authority, and more when a raw key's
+   * signature needs it or a CMS key's `maxCmsBytes` says so. A signature larger than the room is
+   * refused after the key signed, and the key has to sign again: a signature made for one room
+   * fits no other. A room a raw key's signature can't fit is refused before the key signs. The
+   * file grows by twice the room, filled or not.
+   */
+  contentsSizeBytes?: number;
 }
 
 /**
@@ -198,6 +208,8 @@ export interface SignatureFinishOptions extends OperationOptions {
    * itself.
    */
   readonly lock?: FieldLockSpec | null;
+  /** The room reserved for the signature, as for {@link SignFieldInput.contentsSizeBytes}. */
+  readonly contentsSizeBytes?: number;
 }
 
 /**
@@ -231,6 +243,12 @@ export interface PrepareSignatureInput {
   digest?: Exclude<DigestAlgorithm, 'sha1'>;
   /** A per-call timestamp authority; `null` seals this one without a timestamp. The setting otherwise. */
   timestampAuthority?: CmsSigner | null;
+  /**
+   * The room reserved for the signature, as for {@link SignFieldInput.contentsSizeBytes}. Left
+   * out, it is 8192, or 16384 with a timestamp authority: the key signs outside the plugin, so
+   * nothing here says how large its signature is.
+   */
+  contentsSizeBytes?: number;
 }
 
 /** The stamp-library kind that holds people's marks: one library per person. */
