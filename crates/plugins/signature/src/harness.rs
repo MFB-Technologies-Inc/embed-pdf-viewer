@@ -770,3 +770,13 @@ pub fn functions() -> FunctionTable {
         ("sameRef", same_ref_fn),
     ]
 }
+
+// ── seams for the plugin's own tests ──────────────────────────────────────────
+
+pub use crate::sync::validation::{Validator, replace_validator};
+
+/// `validation.validateNow()`: one of the plugin's own judgements, as
+/// `packages/plugin/signature/test/sync/validation.test.ts` starts one.
+pub fn validate_now(signature: &SignatureCapability) {
+    signature.validate_now();
+}

@@ -207,11 +207,17 @@ impl SignatureCapability {
         self.state().verdicts.clone()
     }
 
+    /// `findVerdict(field, verdicts)`: a field's verdict among `verdicts`,
+    /// or `None`.
+    pub(crate) fn find_verdict(&self, field: &Value, verdicts: Option<&Value>) -> Option<Value> {
+        let signature = self.find_signature(field)?;
+        Self::verdict_in(verdicts, &signature)
+    }
+
     /// `getVerdict(address)`: one signed field's verdict from the last
     /// check, or `None`.
     pub fn get_verdict(&self, field: &Value) -> Option<Value> {
-        let signature = self.find_signature(field)?;
-        Self::verdict_in(self.state().verdicts.as_deref(), &signature)
+        self.find_verdict(field, self.state().verdicts.as_deref())
     }
 
     /// `getProtection()`: what the document's signatures allow, or `None`

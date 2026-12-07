@@ -39,8 +39,10 @@ impl SignatureCapability {
     ) -> Promise<Value> {
         let this = self.clone();
         verb(Promise::spawn(async move {
-            this.validate_raw(options).await?;
-            this.get_verdict(&field).ok_or_else(|| {
+            // This call's own verdicts: another check may have published
+            // others since it ended.
+            let verdicts = this.validate_raw(options).await?;
+            this.find_verdict(&field, Some(&verdicts)).ok_or_else(|| {
                 plugin_error(
                     code::NOT_FOUND,
                     "signature",

@@ -56,5 +56,9 @@ name = "behavior"
 required-features = ["harness"]
 
 [[test]]
+name = "validation"
+required-features = ["harness"]
+
+[[test]]
 name = "ffi"
 required-features = ["uniffi"]
