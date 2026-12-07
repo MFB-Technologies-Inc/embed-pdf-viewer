@@ -337,6 +337,8 @@ describe.each(sources)('the Rust handlers, driven by the pointer source of %s', 
       ['mouse 1 move', 'mouse 1 down', 'mouse 1 move', 'mouse 1 leave', 'mouse 1 move off'],
       300,
     );
+    // The press placed a stamp and the arm stays: the ghost is still up until the up.
+    expect(ghost()).not.toBeNull();
     play(s, ['mouse 1 up off'], 300);
     expect(s.heard).toEqual(['move', 'down', 'move', 'move', 'up', 'move off']);
     expect(ghost()).toBeNull();
@@ -346,6 +348,9 @@ describe.each(sources)('the Rust handlers, driven by the pointer source of %s', 
     const s = source();
     play(s, ['mouse 1 move', 'mouse 1 down', 'mouse 1 move', 'mouse 1 leave', 'mouse 1 move off']);
     expect(s.heard).toEqual(['move', 'down', 'move', 'move']);
+    // The press holds the hover it started over the square until its up.
+    expect(hovered()).not.toBeNull();
+    expect(lastHover()).not.toBeNull();
     play(s, ['mouse 1 up off']);
     expect(s.heard.slice(-2)).toEqual(['up', 'move off']);
     expect(hovered()).toBeNull();
