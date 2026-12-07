@@ -147,6 +147,26 @@ class SignatureRoutesTest {
         viewer.destroy()
     }
 
+    /**
+     * D-1 (2026-12-07): an authority's `maxCmsBytes` sizes the room `sign`
+     * reserves. With none the token gets 10240 and the room is the 16384
+     * least; with 20000 it is the key's measured CMS plus 20000 plus 64,
+     * rounded up to 4096 (`room.ts:79-85`).
+     */
+    @Test
+    fun anAuthoritysMaxCmsBytesSizesTheRoom() = viewerTest {
+        for ((maxCmsBytes, room) in listOf(null to 16384uL, 20000u to 24576uL)) {
+            val viewer = viewer(SignatureConfig())
+            val (signatures, field) = unsigned(viewer)
+            val call = SignatureCallAuthorityHttp(authority.copy(maxCmsBytes = maxCmsBytes))
+            val done = signatures.sign(SignatureSignInput(field = field, mark = mark(), timestampAuthority = call))
+            assertTrue(done.signature.signed)
+            assertEquals("maxCmsBytes $maxCmsBytes", room, roomOf(done.signature))
+            assertEquals(SignatureCryptography.VALID, signatures.validate(field).timestamp?.cryptography)
+            viewer.destroy()
+        }
+    }
+
     private fun <T : Any> assertNotNullValue(value: T?, message: String): T {
         assertNotNull(message, value)
         return value!!

@@ -521,4 +521,90 @@ class SignatureTest {
         assertFalse(signatures.canAddValidationInfo())
         viewer.destroy()
     }
+
+    // D-1 (2026-12-07): the signature's room.
+
+    /** [TestSigner], counting the times it is asked to sign. */
+    private class CountingSigner : SignatureSigner {
+        private val inner = TestSigner()
+        val calls = java.util.concurrent.atomic.AtomicInteger()
+
+        override fun certificateChain(): List<ByteArray> = inner.certificateChain()
+
+        override fun algorithm(): SignatureKeyAlgorithm = inner.algorithm()
+
+        override fun digest(): SignatureDigest = inner.digest()
+
+        override fun sign(message: ByteArray, completion: SignatureSignCompletion) {
+            calls.incrementAndGet()
+            inner.sign(message, completion)
+        }
+    }
+
+    /**
+     * A room of 32768 asked of `sign`, `prepareSignature` and `finish` is the
+     * room the file holds (#1207): the gap the signed signature's byte range
+     * leaves, and the prepared signing's `contentsSizeBytes`.
+     */
+    @Test
+    fun aRoomAskedForReachesTheFile() = viewerTest {
+        var (viewer, _, signatures) = opened("unsigned_sigfield")
+        val signed = signatures.sign(signInput(unsignedField(signatures)).copy(contentsSizeBytes = 32768u))
+        assertTrue(signed.signature.signed)
+        assertEquals(32768uL, roomOf(signed.signature))
+        viewer.destroy()
+
+        opened("unsigned_sigfield", signer = false).let { viewer = it.viewer; signatures = it.signatures }
+        val prepared = signatures.prepareSignature(SignaturePrepareInput(field = unsignedField(signatures), contentsSizeBytes = 32768u))
+        assertEquals(32768uL, prepared.contentsSizeBytes)
+        signatures.cancelPending()
+        viewer.destroy()
+
+        opened("unsigned_sigfield").let { viewer = it.viewer; signatures = it.signatures }
+        signatures.fill(unsignedField(signatures), SignatureMarkSource(Fixture.bytes("signature_artwork")))
+        val finished = signatures.finish(SignatureFinishOptions(contentsSizeBytes = 32768u)) as SignatureFinishResultSigned
+        assertEquals(32768uL, roomOf(finished.result.signature))
+        viewer.destroy()
+    }
+
+    /**
+     * A room the key's signature can't fit (128), or one past 4 MiB, is
+     * refused before the key is asked to sign, with upstream's text; nothing
+     * is sealed or left pending.
+     */
+    @Test
+    fun aRoomOutOfRangeIsRefusedBeforeTheKeySigns() = viewerTest {
+        val (viewer, _, signatures) = opened("unsigned_sigfield", signer = false)
+        val signer = CountingSigner()
+        viewer.setSigner(signer)
+        val field = unsignedField(signatures)
+        for ((room, text) in listOf(
+            128u to "and 128 were asked for: pass `contentsSizeBytes: 4096`",
+            (5u * 1024u * 1024u) to "contentsSize must be an integer in [256, 4194304]",
+        )) {
+            val refused = runCatching { signatures.sign(signInput(field).copy(contentsSizeBytes = room)) }.exceptionOrNull()
+            assertTrue("$room: $refused", refused is PdfException && refused.detail.contains(text))
+            assertNull(signatures.pending())
+            assertTrue(signatures.signatures().none { it.signed })
+        }
+        assertEquals(0, signer.calls.get())
+        viewer.destroy()
+    }
+
+    /**
+     * An authority's `maxCmsBytes` reaches the room's reckoning: one past 4
+     * MiB is refused as upstream refuses it, before the key signs.
+     */
+    @Test
+    fun anAuthoritysMaxCmsBytesOutOfRangeIsRefusedBeforeTheKeySigns() = viewerTest {
+        val (viewer, _, signatures) = opened("unsigned_sigfield", signer = false)
+        val signer = CountingSigner()
+        viewer.setSigner(signer)
+        val authority = SignatureTimestampAuthority(url = "https://tsa.example/stamp", retries = 0u, maxCmsBytes = 5u * 1024u * 1024u)
+        val input = signInput(unsignedField(signatures)).copy(timestampAuthority = SignatureCallAuthorityHttp(authority))
+        val refused = expectCode(PdfException.Code.INVALID_INPUT) { signatures.sign(input) }
+        assertTrue(refused.detail, refused.detail.contains("maxCmsBytes must be a whole number of bytes from 1 to 4194304"))
+        assertEquals(0, signer.calls.get())
+        viewer.destroy()
+    }
 }

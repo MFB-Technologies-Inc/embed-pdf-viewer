@@ -11,6 +11,16 @@ import java.util.Base64
 fun pemBody(pem: String): ByteArray =
     Base64.getMimeDecoder().decode(pem.lines().filter { !it.startsWith("-----") }.joinToString(""))
 
+/**
+ * The room a sealed signature's `/Contents` holds in the file, in bytes: the gap its byte range
+ * leaves, without the two brackets, as hex digits. (`contentsSizeBytes` on the signature is the CMS
+ * it holds, not the room.)
+ */
+fun roomOf(info: SignatureInfo): ULong {
+    val range = checkNotNull(info.byteRange) { "a sealed signature has a byte range" }
+    return (range[2] - range[0] - range[1] - 2uL) / 2uL
+}
+
 /** The test-only key and certificate the Rust and Swift signature tests sign with. */
 object TestKeys {
     val privateKey: PrivateKey by lazy {

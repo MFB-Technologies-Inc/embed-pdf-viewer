@@ -272,13 +272,18 @@ public typealias SignatureSignerInput = uniffi.epdf_plugin_signature.SignatureSi
  * `certify` is a DocMDP permission, 1 to 3: it needs `allowCertify`, `doc.sign.certify` and no
  * earlier signature in the document. `lock` is a field lock for this signature, also written as the
  * field's `/Lock`. `timestampAuthority` overrides the setting for this call; `null` uses it.
+ *
+ * `contentsSizeBytes` is the room the file reserves for the signature, 256 bytes to 4 MiB; `null`
+ * works it out from the key and the authority. A room the key's signature can't fit, or one out of
+ * that range, is refused before the key is asked to sign.
  */
 public typealias SignatureSignInput = uniffi.epdf_plugin_signature.SignatureSignInput
 /**
  * What [SignatureCapability.prepareSignature] takes: what `sign` takes, plus the CMS profile
  * (`subFilter`, `ETSI.CAdES.detached` when `null`, or `adbe.pkcs7.detached`) and the digest the
  * external signer will use. `timestampAuthority` is the one the second step stamps with; the first
- * step reserves room for its token.
+ * step reserves room for its token. `contentsSizeBytes` is the room the file reserves for the
+ * signature, 256 bytes to 4 MiB; `null` is 8192, or 16384 with a timestamp authority.
  */
 public typealias SignaturePrepareInput = uniffi.epdf_plugin_signature.SignaturePrepareInput
 /**
@@ -311,8 +316,8 @@ public typealias SignatureCompletion = uniffi.epdf_plugin_signature.SignatureCom
 public typealias SignatureCompletionStatus = uniffi.epdf_plugin_signature.SignatureCompletionStatus
 /**
  * What [SignatureCapability.finish] takes: which field to sign, and what
- * [SignatureCapability.sign] takes about the signature. Everything can be
- * left out.
+ * [SignatureCapability.sign] takes about the signature, `contentsSizeBytes`
+ * included. Everything can be left out.
  */
 public typealias SignatureFinishOptions = uniffi.epdf_plugin_signature.SignatureFinishOptions
 /**
@@ -498,7 +503,11 @@ public typealias SignatureCallAuthorityWithout = uniffi.epdf_plugin_signature.Si
  * A [SignatureCallAuthority]: this call's own authority, in place of the settings' one.
  */
 public typealias SignatureCallAuthorityHttp = uniffi.epdf_plugin_signature.SignatureCallAuthority.Http
-/** A timestamp authority reached over the viewer's transport ([PdfViewer.setSignatureTransport]). */
+/**
+ * A timestamp authority reached over the viewer's transport ([PdfViewer.setSignatureTransport]).
+ * `maxCmsBytes` is the most bytes its token takes, 1 to 4 MiB, and the room a signing reserves for
+ * it; `null` allows 10240.
+ */
 public typealias SignatureTimestampAuthority = uniffi.epdf_plugin_signature.SignatureTimestampAuthority
 /** The app's revocation route, reached over the viewer's transport. */
 public typealias SignatureRevocationRoute = uniffi.epdf_plugin_signature.SignatureRevocationRoute
