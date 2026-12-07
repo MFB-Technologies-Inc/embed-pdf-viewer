@@ -33,7 +33,7 @@ Upstream stays canonical: the Rust port, the conformance tooling and `platforms/
 2. A `contentsSizeBytes` outside 256 to 4 MiB, or one a raw key's signature can't fit, is refused
    before the key signs, with upstream's error, on every surface that takes it.
 3. A signature validation that settles after its document closed publishes nothing and throws
-   nothing (#1211), in the plugin crate and in the Swift and browser hosts that drive it.
+   nothing (#1211), in the plugin crate and in all four hosts that drive it (browser, Swift, Kotlin, .NET).
 4. The wasm payload with no `globalThis.crypto` fails the save with an error and keeps the module
    alive (runtime#140); it must not abort.
 5. A trust path that reaches an anchor through a cross-signed copy of it is trusted (#1209), and
@@ -92,29 +92,43 @@ fails. Nothing is added, removed or renamed.
 |---|---|---|
 | #1212, runtime#140 | A candidate's digest tells nothing about the document: random second half of `/ID`, two prepares give two digests. `runSignatureConformance` gains `runCandidateDigestTests` and an `encrypted` fixture (`encrypted_hello_world_r3.pdf`). No Web Crypto in wasm fails the save instead of aborting. | `pdfium` save path (nothing to call, only behaviour), `epdf-engine` signature vectors and tests (`crates/epdf-engine/tests/signature_sign.rs`), the wasm payload |
 | #1208 | The signature's room worked out from the key (new `core/signature/src/room.ts`, 150 lines; `reserveAdvice` moves there from `gate.ts`); a CMS signer service declares `maxCmsBytes`; `cms/build.ts`, `sign.ts`, `signers/remote.ts`, `signers/timestamp-http.ts`. | `signature-core`: new `room.rs`, `gate.rs:165-175`, `sign.rs`, `cms.rs`, `signers.rs`, `timestamp_http.rs` |
-| #1207 | `contentsSizeBytes` on `SignFieldInput`, `SignatureFinishOptions` and `PrepareSignatureInput` of the signature plugin. | plugin `signature` contract and write path; browser and Swift (D-1) |
+| #1207 | `contentsSizeBytes` on `SignFieldInput`, `SignatureFinishOptions` and `PrepareSignatureInput` of the signature plugin. | plugin `signature` contract and write path; all four wrappers (D-1) |
 | #1211 | `PluginContext.isOpen()` and `whileOpen(task)`, `SessionRef.phase` with `'closing'`; `cancellable.ts` reworked; signature validation publishes nothing once the document closed. | `epdf-kernel` (`cancellable.rs`, the plugin context, `kernel.rs`); plugin `signature` `read/judging.rs`, `read/signatures.rs`, `sync/validation.rs` |
 | #1209 | Trust a path through an anchor when a cross-signed copy of it is offered. | `signature-core` `trust.rs` |
-| #1204 | Hover ends when the pointer leaves the surface; a `PageView` press stays with its own pointer. Code in `framework/web`; `plugin/interaction` gets a contract comment only. | none expected in `interaction`; native pointer sources checked (D-2) |
+| #1204 | Hover ends when the pointer leaves the surface; a `PageView` press stays with its own pointer. Code in `framework/web`; `plugin/interaction` gets a contract comment only. | none in `interaction`; the browser Rust viewer gets it by merge, proved by a test (D-2) |
 | #1210, #1206, #1220 | Cloud test versions, the release (version bumps, changelogs), the website header. | none |
 
 `framework/web`, `cloudpdf/**`, `api/`, the website and docs arrive by the merge alone, as in the
 12-01 run.
 
-## Decisions (for the user to rule)
+## Decisions (ruled by the user, 2026-12-07)
 
-D-1. The signature's room in the wrappers. Recommended: expose `contentsSizeBytes` on sign,
-finish and prepare, and `maxCmsBytes` on a CMS signer service, where signing already exists, in
-`epdf-web` (browser) and Swift. Android stays engine-only (CU-C8c-D2) and .NET has no signing
-(CU-C8a-D6), so neither gets it. Cost: about half a day in CU-C7 and CU-C8. The alternative,
-default room only, keeps the wrappers working but a key with a large signature then fails after it
-signed, with no way to ask for more room.
+D-1. The signature's room in every wrapper. Expose `contentsSizeBytes` on sign, finish and
+prepare, and `maxCmsBytes` on a CMS signer service, in `epdf-web` (browser), Swift, Kotlin and
+.NET. All four sign today: Kotlin's `SignatureCapability` has `sign`, `finish` and `canFinish`,
+and .NET's `Signature.cs` has `SignAsync`, `FinishAsync` and `PrepareSignatureAsync`
+(`platforms/dotnet/EmbedPDF.Viewer/Plugins/Signature.cs:159, :186, :197`). The 2026-11-18
+rulings CU-C8a-D6 and CU-C8c-D2 that kept signing off those two were superseded when the 12-01
+run gave `finish()` to all four platforms. Cost: about half a day per wrapper, in CU-C7 and
+CU-C8. Without it, a key whose signature outgrows the default room fails after it signed, with no
+way to ask for more.
 
-D-2. Pointer leave on native sources. Recommended: CU-C3 checks whether the macOS, iPadOS
-pointer and Android hover sources already send a page-less move when the pointer leaves the view;
-any that don't get it in CU-C7 or CU-C8 so hover ends as #1204 makes it end in the browser. Cost:
-an hour or two per source that needs it. The alternative leaves a hover highlight stuck on a
-native view after the pointer leaves, which upstream now treats as a bug.
+D-2. Parity with #1204 in the browser Rust viewer, added if missing. Checked while writing
+this plan: `packages/rust-viewer-bundle` redirects only `@embedpdf/core` and
+`@embedpdf/plugin-*` to the Rust kernel (`packages/rust-viewer-bundle/vite.config.ts:36`), so its
+pointer sources are upstream's own `attachPagePointer` and `createStageSurface` from
+`@embedpdf/web`, reached through `@embedpdf/react` (`packages/framework/react/src/interaction.tsx:49`,
+`packages/framework/react/src/stage.tsx:36`). The merge brings #1204's source changes with no
+port. The Rust hub already takes what they now send: `PointerSample.page` is optional, `Cancel` is
+a phase, and a move with no page reaches every handler's `on_hover`, as in TS
+(`crates/plugins/interaction/src/controller.rs:623-653, :776-779` against
+`packages/plugin/interaction/src/controller.ts:285, :357-358`). What isn't proved is that the Rust
+annotation, stamp and link handlers clear their hover state on that move as the TS ones do, so
+CU-C6 adds a `core-wasm` test that drives both sources against the Rust plugins and ports any
+handler that doesn't. The native viewers need nothing: Swift (`StageReaderView.swift:165`) and
+Android (`StageReader.kt:436`) send moves only during a drag, .NET ships no view, so none has a
+hover to end. Native hover itself (macOS mouse, iPad pointer, Android mouse) was missing before
+#1204 and stays out of scope.
 
 D-3. Releases and pushes. As in every run: CU-C0 to CU-C8 stay local. The runtime fork push, the
 plugins fast-forward, the push to `fork` and the `release-train.yml` dispatch wait for the user's
@@ -159,7 +173,7 @@ then `pnpm install`. Done when `cargo build --workspace`, the TS package tests a
 CU-C3, measurement (about 2 hours). Regenerate engine and plugin vectors twice each. The signature
 vectors will differ between runs because of #1212; record which fields differ and confirm they are
 only the `/ID` second half and what hashes over it. Check H3's guards are still in `edit.ts` and
-`edit-commit.ts`. Answer D-2's question for each native pointer source. Done when the report lists
+`edit-commit.ts`. Done when the report lists
 every failing `cargo test` by crate and cause, each new signature conformance case
 (`runCandidateDigestTests`, room sizing, cross-signed anchor, validation on close) without a Rust
 pass, and the new API each wrapper must expose. That list is the work order.
@@ -187,21 +201,29 @@ contract and write path. Then the 12-01 CU-C6 rows (`cargo test --workspace`, en
 vitest and `test:gc`, `epdf-web`, `epdf-node`) against `30d1e2535`. Build
 `packages/rust-viewer-bundle` and drive `rust-kernel-eval` in a browser: sign a field twice and
 see two digests, sign with a `contentsSizeBytes` of 32768 and see the file grow by twice that,
-close a document while its signatures validate and see no error, move the pointer off the viewer
-and see hover end. Done when nothing is worse than the start, the checks pass or each failure is
+close a document while its signatures validate and see no error, arm a stamp, hover an annotation
+and move fast off the viewer and see the ghost and the hover end. D-2's test, in `core-wasm`
+vitest, runs upstream's `packages/framework/web/test/pointer-sources.test.ts` table against the
+Rust interaction plugin instead of a fake hub: a leave with no press clears `onHoverChanged` and the
+stamp ghost, a press that ends outside clears them after its up, a touch leave sends nothing, a
+second finger cancels a finger's press. Any Rust handler that keeps hover state through a
+page-less move is fixed to match its TS handler. Done when nothing is worse than the start, the checks pass or each failure is
 listed, and every new divergence is listed first in `decisions.md`.
 
-CU-C7, browser, Kotlin and .NET (about half a day). D-1's `contentsSizeBytes` and `maxCmsBytes`
-through `epdf-web`; D-2's pointer leave on Android if CU-C3 found it missing. Kotlin and .NET get
-no new API, only the rebuilt engine. Container: `epdf-web` tests, AAR build and 16 KB checks,
+CU-C7, browser, Kotlin and .NET (about 1.5 days). D-1's `contentsSizeBytes` and `maxCmsBytes`
+through `epdf-web`, `epdf-uniffi` (Kotlin `SignatureSignInput`, the finish options, the prepare
+input and the CMS signer service) and `epdf-capi` (.NET `SignatureSignInput`,
+`SignatureFinishOptions`, `SignaturePrepareInput`, `ISignatureSigner`), each with a test that a
+32768 room reaches the file and an out-of-range one is refused before the signer is called.
+Container: `epdf-web` tests, AAR build and 16 KB checks,
 Kotlin `test-command-context.sh`, `dotnet test`, parity, `pack.sh`, `check-dotnet-engine.sh`,
 `validate.sh` for `linux-arm64` and `linux-x64`. Mac: Android emulator smoke test, `validate.sh`
-for `osx-arm64` and `osx-x64`; `win-x64` reported as not run. Done when each new browser call has
-a test and results are no worse than `30d1e2535`.
+for `osx-arm64` and `osx-x64`; `win-x64` reported as not run. Done when each new call on the
+three platforms has a test and results are no worse than `30d1e2535`.
 
 CU-C8, Swift (about 1 day, Mac). Build the iOS and macOS fork slices for CU-C1's merge, package
 locally (`EMBEDPDF_PREBUILT_ENGINE=local`, `EMBEDPDF_NM` set), expose D-1's room options in
-`platforms/apple/EmbedPDF`, add D-2's pointer leave if CU-C3 found it missing, run
+`platforms/apple/EmbedPDF` with the same two tests as CU-C7, run
 `check-swift-api-coverage.py`, then the Swift tests on the iOS simulator, macOS arm64 and x86_64.
 Done when coverage has no new gap and the three runs are no worse than `30d1e2535`.
 
@@ -227,6 +249,6 @@ worktree list`, `git branch` or `docker ps -a`.
 ## Estimate
 
 CU-C0 to CU-C3 take most of a day, the Rust port (CU-C4 to CU-C6) 3 to 3.5 days, the platforms
-(CU-C7, CU-C8) 1.5 days, CU-C9 and CU-C10 half a day: 6 to 6.5 days in all. The risks are CU-C4's
+(CU-C7, CU-C8) 2.5 days, CU-C9 and CU-C10 half a day: about 7 days in all. The risks are CU-C4's
 vectors, now that signing output is random by design, and CU-C1's S21 build, which no fork slice
 has built yet. This is the fourth run in a row to change what signing does.
