@@ -18,7 +18,7 @@
     ".github/workflows/apple-swift.yml",
     ".github/workflows/devcontainer-pins.yml",
     ".github/workflows/engine-rust.yml",
-    ".github/workflows/perf-history-pages.yml",
+    ".github/workflows/pages.yml",
     ".github/workflows/plugin-rust.yml",
     ".github/workflows/release-android.yml",
     ".github/workflows/release-apple.yml",
@@ -28,6 +28,7 @@
     ".github/workflows/release-probe.yml",
     ".github/workflows/release-runtime.yml",
     ".github/workflows/release-rust-viewer.yml",
+    ".github/workflows/release-swift.yml",
     ".github/workflows/release-train.yml",
     ".github/workflows/renovate-paths.yml",
     ".github/workflows/viewer-e2e.yml",
@@ -88,7 +89,7 @@
         ".github/actions/**",
         ".github/workflows/android-release.yml",
         ".github/workflows/apple-swift.yml",
-        ".github/workflows/perf-history-pages.yml",
+        ".github/workflows/pages.yml",
         ".github/workflows/release-*.yml"
       ],
       "groupName": "GitHub Actions (release workflows)"
@@ -98,7 +99,7 @@
         ".github/actions/**",
         ".github/workflows/android-release.yml",
         ".github/workflows/apple-swift.yml",
-        ".github/workflows/perf-history-pages.yml",
+        ".github/workflows/pages.yml",
         ".github/workflows/release-*.yml"
       ],
       "dependencyDashboardApproval": true
