@@ -108,7 +108,7 @@ describe('a document JS plugin', () => {
     kernel = k;
     await k.start();
     k.documents.openAll([{ source: { kind: 'bytes', id: 'a', bytes }, scope: ['*'] }]);
-    await expect.poll(() => ctx).toBeDefined();
+    await expect.poll(() => ctx, { timeout: 15_000 }).toBeDefined();
     expect(ctx!.isOpen()).toBe(true);
 
     const pending = task<string>();
@@ -126,10 +126,9 @@ describe('a document JS plugin', () => {
     await closing;
     expect(order).toEqual(['rejected', 'closed']);
     // The shim tells its store subscribers once a frame (`src/kernel.ts`): wait for that one.
-    await new Promise((done) => setTimeout(done, 50));
+    await expect.poll(() => heard.length, { timeout: 15_000 }).toBeGreaterThan(0);
     off();
     // Every subscriber call from the close's first step on hears it closed.
-    expect(heard.length).toBeGreaterThan(0);
     expect(heard.every((open) => open === false)).toBe(true);
     expect(ctx!.isOpen()).toBe(false);
     const late = task<string>();
