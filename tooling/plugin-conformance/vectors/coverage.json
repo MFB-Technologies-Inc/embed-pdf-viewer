@@ -1,8 +1,8 @@
 {
   "total": {
-    "statements": "84378/88597",
-    "branches": "16613/18316",
-    "unsnapshottedOnlyLines": 2188,
+    "statements": "84392/88597",
+    "branches": "16617/18319",
+    "unsnapshottedOnlyLines": 2176,
     "unloadedFiles": 42
   },
   "unloaded": [
@@ -1178,22 +1178,9 @@
       ]
     },
     "packages/core/main/src/cancellable.ts": {
-      "statements": "73/85",
-      "branches": "20/22",
-      "uncoveredLines": [
-        52,
-        53,
-        54,
-        55,
-        56,
-        57,
-        59,
-        60,
-        61,
-        62,
-        63,
-        64
-      ],
+      "statements": "85/85",
+      "branches": "22/24",
+      "uncoveredLines": [],
       "uncoveredBranches": [
         "77:27#0",
         "39:16#0"
@@ -3473,8 +3460,7 @@
         "215-216",
         "248-262",
         "277-282",
-        "302",
-        "312-317"
+        "302"
       ]
     },
     "packages/core/stage/src/index.ts": {
@@ -9216,28 +9202,21 @@
       ]
     },
     "packages/plugin/signature/src/sync/validation.ts": {
-      "statements": "115/123",
-      "branches": "21/26",
+      "statements": "117/123",
+      "branches": "23/27",
       "uncoveredLines": [
         73,
         74,
         75,
         76,
         77,
-        78,
-        100,
-        101
+        78
       ],
       "uncoveredBranches": [
         "45:29#0",
         "49:39#0",
         "71:19#0",
-        "72:23#0",
-        "99:10#0"
-      ],
-      "unsnapshottedOnly": [
-        "95-99",
-        "102"
+        "72:23#0"
       ]
     },
     "packages/plugin/signature/src/token.ts": {
