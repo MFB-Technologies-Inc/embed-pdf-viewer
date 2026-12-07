@@ -1,0 +1,53 @@
+packages/core/main/test/cancellable.test.ts	changed	ctx.cancellable > without a signal the call is returned as it is
+packages/core/main/test/cancellable.test.ts	added	ctx.whileOpen > settles as the task does while the instance is open
+packages/core/main/test/cancellable.test.ts	added	ctx.whileOpen > the close rejects instance-closed at once and aborts the task
+packages/core/main/test/cancellable.test.ts	added	ctx.whileOpen > an instance already closed rejects at once
+packages/core/main/test/cancellable.test.ts	added	ctx.whileOpen > nested in ctx.cancellable, the caller's cancel reaches the task and lets go of the close
+packages/core/main/test/cancellable.test.ts	added	ctx.whileOpen > nested in ctx.cancellable, %s in one turn abort the task once
+packages/core/main/test/plugin-context.test.ts	added	create() controller hook > isOpen() is false from the moment the close starts, also to the subscribers it tells
+packages/core/main/test/plugin-context.test.ts	changed	create() controller hook > a workspace controller cannot touch `doc` and its lifetime is the kernel’s
+packages/core/signature/test/room.test.ts	added	the room a raw key is measured for > ${name}: a chain of one to four certificates is measured as the key signs it
+packages/core/signature/test/room.test.ts	added	the room a raw key is measured for > a chain larger than the default gets its size, rounded up, and a token 10 KB more
+packages/core/signature/test/room.test.ts	added	the room a raw key is measured for > the PKCS#7 profile carries a signing time, and is measured with it
+packages/core/signature/test/room.test.ts	added	the room sign() reserves > a raw key whose signature and token need more than 16 KB signs in one go
+packages/core/signature/test/room.test.ts	added	the room sign() reserves > a room a raw key cannot fit is refused before anything is prepared
+packages/core/signature/test/room.test.ts	added	the room sign() reserves > a CMS key's maxCmsBytes is the room it gets, with an authority's token on top
+packages/core/signature/test/room.test.ts	added	the room sign() reserves > the room a call asks for wins over a key's maxCmsBytes
+packages/core/signature/test/room.test.ts	added	the room sign() reserves > a document timestamp's room is its authority's maxCmsBytes
+packages/core/signature/test/room.test.ts	added	the room sign() reserves > a maxCmsBytes that is no size is refused before anything is prepared
+packages/core/signature/test/room.test.ts	added	the room sign() reserves > remoteSigner() and httpTimestampAuthority() carry maxCmsBytes, and only when given
+packages/core/signature/test/trust.test.ts	added	cross-signed and reissued certificates > a signer is trusted through its anchor when the CMS carries a cross-signed copy of it
+packages/core/signature/test/trust.test.ts	added	cross-signed and reissued certificates > a timestamp authority is trusted through its anchor when a cross-signed copy is offered
+packages/core/signature/test/trust.test.ts	added	cross-signed and reissued certificates > a cross-signed intermediate whose other issuer is not offered validates through the one that is
+packages/core/signature/test/trust.test.ts	added	cross-signed and reissued certificates > a root rolled over to a new key leads to the old root
+packages/core/signature/test/trust.test.ts	added	cross-signed and reissued certificates > a dead end at the cross-signed copy is named when no anchor is reached
+packages/core/signature/test/trust.test.ts	added	cross-signed and reissued certificates > a path that reaches the anchor and fails there is not blamed on the copy
+packages/core/signature/test/trust.test.ts	added	cross-signed and reissued certificates > certificates that issued each other end the search
+packages/engine/core/src/conformance/runSignatureConformance.ts	changed	signatures conformance: ${options.label} > well-formed ranges that seal no revision are partial, with no revision index
+packages/engine/core/src/conformance/runSignatureConformance.ts	changed	sign: a layer session keeps its kind, with an empty layer over the new base
+packages/engine/core/src/conformance/runSignatureConformance.ts	added	digest: two candidates from the same inputs and signing time differ
+packages/engine/core/src/conformance/runSignatureConformance.ts	added	digest: two candidates of an encrypted file differ too
+packages/engine/core/src/conformance/runSignatureConformance.ts	added	digest: a signed revision's /ID gets a new second half; an encrypted file keeps its first
+packages/engine/core/src/conformance/runSignatureConformance.ts	changed	validation data: a certification that allows no changes refuses it, unless protection is off
+packages/framework/web/test/pointer-sources.test.ts	added	the pointer source of %s > $rule
+packages/plugin/signature/test/finish.integration.test.ts	added	a form with no groups > the room reserved for the signature is the one the call asks for
+packages/plugin/signature/test/read/judging.test.ts	added	validateField() resolves its own check's verdict when another check publishes as it ends
+packages/plugin/signature/test/signature.test.ts	added	the room reserved for the signature > sign() reserves the room the call asks for, and 8192 when it asks for none
+packages/plugin/signature/test/signature.test.ts	added	the room reserved for the signature > sign() with a signing service in the settings reserves the service's maxCmsBytes
+packages/plugin/signature/test/signature.test.ts	added	the room reserved for the signature > prepareSignature() reserves the room the call asks for, also with a timestamp authority
+packages/plugin/signature/test/signature.test.ts	added	the room reserved for the signature > a signature larger than the room is refused with the room to ask for, and that room takes it
+packages/plugin/signature/test/signature.test.ts	added	the room reserved for the signature > a room outside 256 bytes to 4 MiB is refused, and nothing is prepared
+packages/plugin/signature/test/sync/validation.test.ts	added	the plugin's own judgements > keep the newer verdicts when the older judgement ends last
+packages/plugin/signature/test/sync/validation.test.ts	added	the plugin's own judgements > publish nothing and log nothing when the document closes first
+packages/plugin/signature/test/sync/validation.test.ts	added	the plugin's own judgements > fire no onValidated when a state listener closes the document as the verdicts land
+packages/plugin/signature/test/sync/validation.test.ts	added	the plugin's own judgements > log a judgement that failed
+packages/plugin/signature/test/sync/validation.test.ts	added	the judgements a caller asks for > resolve with their own verdicts and publish them, whatever the plugin's own do meanwhile
+packages/plugin/signature/test/sync/validation.test.ts	added	the judgements a caller asks for > run side by side, each resolving with its own verdicts
+packages/plugin/signature/test/sync/validation.test.ts	added	the judgements a caller asks for > reject instance-closed at once and publish nothing when the document closes first
+packages/plugin/signature/test/sync/validation.test.ts	added	the judgements a caller asks for > fire no onValidated when a state listener closes the document as the verdicts land
+packages/plugin/signature/test/sync/validation.test.ts	added	the judgements a caller asks for > resolve with their verdicts when an onValidated listener closes the document
+packages/plugin/signature/test/sync/validation.test.ts	added	the judgements a caller asks for > reject operation-cancelled at once when their caller cancels, also while another runs
+packages/plugin/signature/test/validation.integration.test.ts	added	a document closed while its signatures are judged > reports nothing and logs nothing when it closes a moment after sign() resolves
+packages/plugin/signature/test/validation.integration.test.ts	added	a document closed while its signatures are judged > reports nothing and logs nothing when it closes while a judgement waits for the anchors
+packages/plugin/signature/test/validation.integration.test.ts	added	a document closed while its signatures are judged > rejects a validate() it overtakes with instance-closed, and reports and logs nothing
+packages/plugin/signature/test/validation.integration.test.ts	added	a document closed while its signatures are judged > fires no onValidated when a store subscriber closes it as the verdicts land

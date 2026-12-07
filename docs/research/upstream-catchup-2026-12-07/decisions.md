@@ -5,6 +5,11 @@ divergence has been taken in this run.
 
 | Id | Decision | Divergence |
 |---|---|---|
+| CU-C3-D5 | D-1 natively is the UniFFI records; `maxCmsBytes` goes on `SignatureTimestampAuthority` (no native CMS signer port exists) | no |
+| CU-C3-D4 | The container default wasm32-eh pin is now R7's `15ef16e5f` archive | no |
+| CU-C3-D3 | Regenerated vectors committed before the Rust catches up | no |
+| CU-C3-D2 | CU-C3 works in `/workspaces/wt/CU-C2` | no |
+| CU-C3-D1 | No signature vector needs normalising for #1212: both runs identical | no |
 | CU-C2-D1 | `runtime-src` gets `15ef16e5f` from CU-C1's bundle; the merge pins it | no |
 | CU-C2-D2 | `pnpm-lock.yaml` stays as merged (upstream does not touch it) | no |
 | CU-C2-D3 | The `30d1e2535` baseline is measured fresh on its own pins, both without a published payload | no |
