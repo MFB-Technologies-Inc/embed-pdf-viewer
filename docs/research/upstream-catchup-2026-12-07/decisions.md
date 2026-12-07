@@ -5,6 +5,17 @@ divergence has been taken in this run.
 
 | Id | Decision | Divergence |
 |---|---|---|
+| CU-C6-D2 | The browser adapter reads a registered `signingKey` (closes an older parity gap) | no |
+| CU-C6-D3 | The validator seam sits behind `test-seams`, out of `epdf-web` (corrects CU-C5-D3's Cost) | no |
+| CU-C6-D4 | A real-engine Rust test for the close during validation (corrects CU-C5-D4's Cost) | no |
+| CU-C6-D5 | `isOpen` and `whileOpen` on `core-wasm`'s JS plugin context (answers CU-C5-D5) | no |
+| CU-C6-D1 | The plugin carries `contentsSizeBytes` as the caller's value; native records wait for CU-C7 | no |
+| CU-C6-D6 | The PKCS#7 signing time throws where `toISOString` does, in `room.rs` and `sign.rs` | no |
+| CU-C6-D7 | The no-Web-Crypto check hides `crypto` from the runtime only | no |
+| CU-C6-D8 | Coverage: `room.ts:59` covered, `validation.ts:73-78` left with its reason | no |
+| CU-C6-D9 | D-2 needed no Rust handler change | no |
+| CU-C6-D10 | The browser checks run on the prepped payload, as CU-C6b-D4 of 2026-12-01 | no |
+| CU-C6-D11 | Two viewer tests that failed in the full TS run are load timing | no |
 | CU-C5-D5 | Question for the user: `core-wasm`'s init-only JS plugin context gets neither `isOpen` nor `whileOpen` | no (asked) |
 | CU-C5-D1 | The lifetime race is `cancellable::race`; `cancellable` keeps three arguments | no |
 | CU-C5-D2 | `is_open` and `while_open` live on `ControllerContext`; `SessionView` gains `closing()` | no |

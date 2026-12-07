@@ -1,0 +1,158 @@
+# CU-C6 decisions
+
+Decisions made while bringing #1207's room through the signature plugin and running the
+integration rows. None adds a Rust-only divergence. CU-C6-D2 removes an older parity gap, and
+CU-C6-D3 and CU-C6-D4 correct the Cost lines of CU-C5-D3 and CU-C5-D4. CU-C6-D5 answers the
+question CU-C5-D5 asked.
+
+## CU-C6-D1. The plugin carries `contentsSizeBytes` as the caller's value
+
+Decision: `SignFieldInput`, `PrepareSignatureInput` and `SignatureFinishOptions`
+(`crates/plugins/signature/src/contract.rs`, `src/write/finish.rs`) gain
+`contents_size_bytes: Option<Value>`, the JavaScript value as the caller gave it, and `seal` and
+`prepare_signature` (`src/write/sign.rs`) put it on the request that `room_for` reads. A CMS key
+and a timestamp authority read `maxCmsBytes` through `transport::max_cms_bytes_of`, in place of
+the `None` CU-C4-D6 left.
+Reason: `epdf-signature-core::room_for` already takes the raw value, so a room of `"32768"`, `1.5`
+or `NaN` is refused with upstream's `InvalidArg` text rather than lost in a conversion first. An
+`undefined` and a missing member are the same, as in TypeScript.
+Cost: the native records (`src/ffi/records.rs`) pass `None` until D-1's wrappers give them a
+field in CU-C7; until then a native caller can't ask for a room.
+Reverse: type the member as `Option<f64>` and move the range check into the readers.
+
+## CU-C6-D2. The browser adapter reads a registered `signingKey`
+
+Decision: `harness::config_of` (`crates/plugins/signature/src/harness.rs`) reads the
+registration config's `signingKey`, through `call_key`, when the vector's `signer` member is
+absent (`dae1e7dab`).
+Reason: `epdf-web` registers the plugin through this adapter. Upstream's `signature.test.ts` room
+cases register the key in the plugin config; ported to `packages/core-wasm/test/signature-room.test.ts`,
+all of them failed with "no key", because the adapter read a key only from the vector-only
+`signer` member. The gap is older than this run; the TypeScript plugin has always read the
+setting.
+Cost: none. Vectors that pass `signer` read it first, as before.
+Reverse: revert `dae1e7dab`.
+
+## CU-C6-D3. The validator seam sits behind `test-seams`, out of `epdf-web`
+
+Decision: `crates/plugins/signature/Cargo.toml` gains `test-seams = ["harness"]`, in the default
+set; `replace_validator` and its thread-local read compile only with it, and `tests/validation.rs`
+requires it. `crates/epdf-web/Cargo.toml` takes the plugin with `default-features = false,
+features = ["harness"]` (`08da94e41`).
+Reason: CU-C5-D3's Cost line said the seam compiles only with `harness`, "which a shipping host
+turns off". `epdf-web` ships with `harness` on, since the adapter is its bridge, so the seam was in
+the browser build. The feature trees before and after are in
+`/workspaces/logs/CU-C6/seam-tree-before.log` and `seam-tree-after.log`; the build without the
+seam has 0 warnings (`seam-check.log`). CU-C5-D3's Cost line should now read: one thread-local read
+per judgement in a `test-seams` build, which no shipping host turns on.
+Cost: `cargo test -p epdf-plugin-signature --no-default-features --features harness` skips
+`tests/validation.rs`.
+Reverse: revert `08da94e41`.
+
+## CU-C6-D4. A real-engine Rust test for the close during validation
+
+Decision: `crates/plugins/signature/tests/validation_engine.rs` runs the real
+`validate_signatures` over the `validation-info-added` case's engine, every signature marked
+chain-valid and its times removed, with a trust port whose `anchors()` stays pending until the
+test answers it (`dfc829638`). Three tests: the plugin's own judgement closed while it waits is
+quiet, and stays quiet once the anchors answer; `validate()` overtaken by the close rejects
+`instance-closed` and is quiet; left open, the same judgement publishes once. Quiet means no
+kernel report, no console line and no `onValidated`.
+Reason: R16(b), and the gap CU-C5-D4's Cost line named.
+Cost: the mutation that drops `while_open` from `while_wanted` fails only the `validate()` test.
+The background test survives it, because the newest-wins lane and the `is_open` guard before
+`publish` already stop that judgement. CU-C5-D4's Cost line should now read: the real
+`validate_signatures` with a pending trust port is tested; the background path is held by two
+guards, and the test proves the pair, not `while_open` alone.
+Reverse: delete the file.
+
+## CU-C6-D5. `isOpen` and `whileOpen` on `core-wasm`'s JS plugin context
+
+Decision: `makeContext` in `packages/core-wasm/src/kernel.ts` gives each JS plugin instance
+`isOpen()` and `whileOpen(task)` (`360db51fe`, test `0843058bb`). `isOpen` reads the Rust core
+state: a document plugin is open while its document is in `core.documents`, a workspace plugin
+until the kernel's destroy begins. `whileOpen` races the task against the instance's lifetime, as
+`packages/core/main` does: the close rejects it with `PluginError('instance-closed', <plugin id>,
+'the instance closed during the call')` and calls the task's `abort`. The close is noticed in a
+microtask queued from `rust.subscribe`, before the batched `onClosed`.
+Reason: R15; this answers CU-C5-D5. Upstream's `PluginContext` has both, and a JS plugin on the
+Rust kernel had neither.
+Cost: one microtask per core state change while a `whileOpen` is pending; none otherwise.
+Reverse: revert `360db51fe` and `0843058bb`.
+
+## CU-C6-D6. The PKCS#7 signing time throws where `toISOString` does, in both places
+
+Decision: `room.rs` and the raw-key build in `sign.rs` (`crates/plugins/signature-core/src/`)
+take the signing time with `iso_string(now()).ok_or_else(|| RangeError "Invalid time value")`
+(`1a08953ac`).
+Reason: R14(b). TypeScript's `new Date().toISOString()` throws past the Date range; the Rust
+measured with an empty time. `sign.rs` had the same pattern; there it can't be reached, since
+`room_for` throws first, but the two now read alike.
+Cost: none.
+Reverse: revert `1a08953ac`.
+
+## CU-C6-D7. The no-Web-Crypto check hides `crypto` from the runtime only
+
+Decision: `packages/core-wasm/test/no-web-crypto.test.ts` (`c7a05f1f9`) replaces
+`globalThis.crypto` with a getter that answers `undefined` when the caller's stack is the wasm
+runtime's glue (`npm/wasm32/lib/embedpdf.*`) and the real object otherwise. Without Web Crypto
+the signing candidate's save rejects ("failed to save the signing candidate"), the document reads
+and another one opens; with it back, the same kernel signs and the signature validates.
+Reason: upstream's `wasm-no-web-crypto.test.mjs` removes `crypto` for everyone, but it drives the
+runtime alone. One level up, the TS engine names the candidate with `generateUuid`
+(`packages/engine/services/src/features/signature/SignatureMutator.ts:220`) and `epdf-web` seeds
+from `getrandom`, so a `crypto` gone for every caller fails those before the save runtime#140 is
+about. Measured: with `crypto` removed outright, `prepareSignature` failed on
+`getRandomValues` in the engine and a second open failed too.
+Cost: the test depends on the glue's file names in a stack trace. A payload renamed or inlined
+differently makes `asked` lack `'runtime'`, and the test fails on that assertion, not silently.
+Reverse: delete the file.
+
+## CU-C6-D8. Coverage: one line covered, six left with their reason
+
+Decision: of the 46 uncovered upstream lines on CU-C3's list, 7 were left once CU-C4 and CU-C5
+landed. `room-rfc3161-raw-key` (`903d54e51`) covers `packages/core/signature/src/room.ts:59`: a
+raw key asked for an `ETSI.RFC3161` signature is not measured. `packages/plugin/signature/src/sync/validation.ts:73-78`
+stays uncovered.
+Reason: those lines run only when the document closes after `whileOpen` settled with the verdicts
+and before `validate()` resumes, a microtask window no scenario step can be placed in. A close any
+earlier rejects inside `whileOpen`, which the CU-C5 vectors and CU-C6-D4's test cover. The Rust
+twin is `crates/plugins/signature/src/sync/validation.rs:136-140`.
+Cost: that guard has no vector in either language.
+Reverse: a scenario step kind that runs inside a settling promise's continuation.
+
+## CU-C6-D9. D-2 needed no Rust handler change
+
+Decision: `packages/core-wasm/test/pointer-sources.test.ts` (`c212cefd7`) plays upstream's
+`pointer-sources.test.ts` table through both sources into the Rust interaction host and the Rust
+annotation plugin. All 30 tests passed at once; no handler was changed.
+Reason: the Rust annotation handler ends the hover and the stamp ghost on a page-less move, as
+CU-C3's table expected. The mutation that keeps hover and ghost through a page-less move fails 6
+of the 30 (the hover and ghost rows), so the tests can see the difference.
+Cost: none.
+Reverse: delete the file.
+
+## CU-C6-D10. The browser checks run on the prepped payload
+
+Decision: `examples/rust-kernel-eval` is built and driven on the `wasm32` payload prep put in
+`packages/engine/runtime/npm/wasm32/lib` (`1e947d52`), as 2026-12-01's CU-C6b-D4 did. The run on
+the Rust-core `wasm32-eh` payload (`a52b77be`) is kept in `/workspaces/logs/CU-C6/ui-rustcore-payload/`.
+Reason: with `PAYLOAD` set, `ui.sh` swaps the library but the engine worker
+(`packages/engine/main/workers/embedpdf-worker.js`) still carries the plain build's glue, so the
+worker fails to link (`LinkError: ... "env" "__throw_exception_with_stack_trace": function import
+requires a callable`) and every document opens as `error`. The Rust-core payload is exercised in
+Node instead: `core-wasm` vitest, `test:gc` and the no-Web-Crypto test (CU-C6-D7) all run on it.
+Cost: no browser run on the Rust-core payload in this job, as in 12-01.
+Reverse: rebuild the worker from the `wasm32-eh` glue before `eval`.
+
+## CU-C6-D11. Two viewer tests that failed under the full TypeScript run are timing, not this job
+
+Decision: `packages/viewer/main/test/documents.test.ts` ("asks before a tab with unsaved changes
+closes …") and `test/places.test.ts` ("rests a floating bar out of sight …") failed in the
+`turbo --force --concurrency=6` run and are recorded as load timing.
+Reason: no file under `packages/` outside `packages/core-wasm` changed since `e289f92aa`
+(`git diff --name-only e289f92aa HEAD -- packages`). Run alone, the two files pass 18 of 18 twice
+(`/workspaces/logs/CU-C6/viewer-rerun-1.log`, `-2.log`). The two `core-signature` interop
+failures are the ones CU-C2 recorded at the head.
+Cost: the TypeScript row shows 4 failures where CU-C2's head showed 2.
+Reverse: none needed.
