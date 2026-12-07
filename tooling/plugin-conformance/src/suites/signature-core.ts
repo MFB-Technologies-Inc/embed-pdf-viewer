@@ -811,6 +811,29 @@ trustCases.push(
   scenario('trust-policy-two-certificates', 'A two-certificate path still runs the policy checks.', [chain('leafInhibitsOwnMapping', anchors('inter'))]),
   scenario('trust-anchor-constraints-ignored',
     "The anchor's own name constraints are not applied.", [chain('leafOnly', anchors('interExcludingLeaf'))]),
+  // Cross-signed and reissued certificates (upstream #1209, trust.test.ts).
+  scenario('trust-cross-signed-anchor', 'A signer is trusted through its anchor when the CMS carries a cross-signed copy of it, in either order.', [
+    chain('crossAnchorCaFirst', anchors('crossAnchor')),
+    chain('crossAnchorCopyFirst', anchors('crossAnchor')),
+  ]),
+  scenario('trust-cross-signed-intermediate', 'A cross-signed intermediate whose other issuer is not offered validates through the one that is.', [
+    chain('crossIntOriginalFirst', anchors('crossIntRoot')),
+    chain('crossIntCopyFirst', anchors('crossIntRoot')),
+  ]),
+  scenario('trust-rolled-over-root', 'A root rolled over to a new key leads to the old root.', [chain('rollover', anchors('rolloverOldRoot'))]),
+  scenario('trust-cross-signed-dead-end', 'A dead end at the cross-signed copy is named when no anchor is reached.', [
+    chain('crossAnchorCaFirst', anchors('crossUnrelatedRoot')),
+  ]),
+  scenario('trust-cross-signed-fails-at-anchor', 'A path that reaches the anchor and fails there is not blamed on the copy.', [
+    chain('crossAnchorExpired', anchors('crossAnchor')),
+  ]),
+  scenario('trust-issued-each-other', 'Certificates that issued each other end the search, with a way out and without one.', [
+    chain('loopWithWayOut', anchors('loopRoot')),
+    chain('loopWithout', anchors('loopRoot')),
+  ]),
+  scenario('trust-cyclic-issuers', 'Two CAs over one key that issue each other\'s children: the search toward the anchor ends.', [
+    chain('cyclicIssuers', anchors('root')),
+  ]),
 );
 
 // ── sign ─────────────────────────────────────────────────────────────────────

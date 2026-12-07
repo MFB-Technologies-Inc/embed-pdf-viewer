@@ -276,6 +276,12 @@ const keys = {
   rsa8192: storedKey('rsa8192') ?? (await generate('rsa', 8192)),
   // A timestamp authority's key (CU-C4b).
   tsa: storedKey('tsa') ?? (await generate('rsa')),
+  // Cross-signed and reissued certificates (2026-12-07 CU-C4, upstream #1209): four keys each
+  // chain shares out, so no two certificates of one chain hold one key unless the case asks.
+  cross1: storedKey('cross1') ?? (await generate('rsa')),
+  cross2: storedKey('cross2') ?? (await generate('rsa')),
+  cross3: storedKey('cross3') ?? (await generate('rsa')),
+  cross4: storedKey('cross4') ?? (await generate('rsa')),
 };
 
 const rootName = 'Conformance Root CA';
@@ -1219,8 +1225,8 @@ for (const [id, chainLevels] of Object.entries(deepChains)) {
 }
 
 // Two CAs over one key under a CA between them, so each of the outer two issues the
-// other's child: pkijs's buildPath never returns on it, so no vector uses it.
-// crates/plugins/signature-core/tests/chain_cycle.rs checks the Rust ends it.
+// other's child. Before upstream #1209 pkijs's buildPath never returned on it; its
+// `issuersTowardAnchors` ends the search, and `trust-cyclic-issuers` pins the verdict.
 {
   const ca1 = await certificate({
     subject: 'Cycle CA', issuer: rootIssuer, key: keys.inter, serial: 400, ...VALID, ca: true, keyUsage: [0x06, 1], ski: true, aki: true,
@@ -1237,6 +1243,92 @@ for (const [id, chainLevels] of Object.entries(deepChains)) {
     subject: 'Cycle Signer', issuer: { name: 'Cycle Sub-CA 2', key: keys.inter }, key: keys.leaf, serial: 403, ...VALID, ski: true, aki: true,
   });
   cms.cyclicIssuers = await build(rawSigner(keys.leaf, [signerCert, ca1, ca2, ca3], 'RSA-PKCS1-v1_5', 'sha256'), 'cades-b');
+}
+
+// Cross-signed and reissued certificates (2026-12-07 CU-C4), the chains upstream's
+// packages/core/signature/test/trust.test.ts "cross-signed and reissued certificates" builds with
+// helpers/pki.ts: no key identifiers, so issuers are found by name; a CA's key usage is
+// digitalSignature | keyCertSign and a signer's digitalSignature alone, as `createIdentity` makes
+// them. A reissued certificate (`reissued`) has the original's subject, key, validity and
+// extensions under another issuer and serial number.
+{
+  const caSpec = { ...VALID, ca: true, keyUsage: [0x84, 2] as [number, number] };
+  const leafSpec = { ...VALID, ca: false, keyUsage: [0x80, 7] as [number, number] };
+  const sign = (key: KeyPair, chain: Uint8Array[]) => build(rawSigner(key, chain, 'RSA-PKCS1-v1_5', 'sha256'), 'cades-b');
+  const { cross1, cross2, cross3, cross4 } = keys;
+
+  // An anchor, a cross-signed copy of it under another root, and a CA the anchor issued.
+  certs.crossAnchor = await certificate({ subject: 'Cross Anchor', key: cross1, serial: 700, ...caSpec });
+  certs.crossOlderRoot = await certificate({ subject: 'Cross Older Root', key: cross2, serial: 701, ...caSpec });
+  certs.crossAnchorCopy = await certificate({
+    subject: 'Cross Anchor', issuer: { name: 'Cross Older Root', key: cross2 }, key: cross1, serial: 702, ...caSpec,
+  });
+  certs.crossCa = await certificate({
+    subject: 'Cross Issuing CA', issuer: { name: 'Cross Anchor', key: cross1 }, key: cross3, serial: 703, ...caSpec,
+  });
+  const caIssuer = { name: 'Cross Issuing CA', key: cross3 };
+  certs.crossSigner = await certificate({ subject: 'Cross Signer', issuer: caIssuer, key: cross4, serial: 704, ...leafSpec });
+  certs.crossSignerExpired = await certificate({
+    subject: 'Cross Expired Signer', issuer: caIssuer, key: cross4, serial: 705, ...leafSpec,
+    notBefore: '2020-01-01T00:00:00Z', notAfter: '2021-01-01T00:00:00Z',
+  });
+  certs.crossUnrelatedRoot = await certificate({ subject: 'Cross Unrelated Root', key: keys.other, serial: 706, ...caSpec });
+  certs.crossTsa = await certificate({
+    subject: 'Cross Timestamp Authority', issuer: caIssuer, key: keys.tsa, serial: 707, ...leafSpec,
+    extra: [['2.5.29.37', eku(TIME_STAMPING), true]],
+  });
+  cms.crossAnchorCaFirst = await sign(cross4, [certs.crossSigner, certs.crossCa, certs.crossAnchorCopy]);
+  cms.crossAnchorCopyFirst = await sign(cross4, [certs.crossSigner, certs.crossAnchorCopy, certs.crossCa]);
+  cms.crossAnchorExpired = await sign(cross4, [certs.crossSignerExpired, certs.crossCa, certs.crossAnchorCopy]);
+  // A CMS by the timestamp authority alone: `tests/cross_signed.rs` reads its signer as a token's.
+  cms.crossTsa = await sign(keys.tsa, [certs.crossTsa]);
+
+  // A cross-signed intermediate whose other issuer is not offered.
+  certs.crossIntRoot = await certificate({ subject: 'Cross Intermediate Root', key: cross1, serial: 710, ...caSpec });
+  certs.crossInt = await certificate({
+    subject: 'Cross Intermediate', issuer: { name: 'Cross Intermediate Root', key: cross1 }, key: cross2, serial: 711, ...caSpec,
+  });
+  certs.crossIntCopy = await certificate({
+    subject: 'Cross Intermediate', issuer: { name: 'Cross Another Root', key: cross3 }, key: cross2, serial: 712, ...caSpec,
+  });
+  certs.crossIntSigner = await certificate({
+    subject: 'Cross Intermediate Signer', issuer: { name: 'Cross Intermediate', key: cross2 }, key: cross4, serial: 713, ...leafSpec,
+  });
+  cms.crossIntOriginalFirst = await sign(cross4, [certs.crossIntSigner, certs.crossInt, certs.crossIntCopy]);
+  cms.crossIntCopyFirst = await sign(cross4, [certs.crossIntSigner, certs.crossIntCopy, certs.crossInt]);
+
+  // A root rolled over to a new key: the new root's certificate signed by the old root's key,
+  // under the same name.
+  certs.rolloverOldRoot = await certificate({ subject: 'Rollover Root', key: cross1, serial: 720, ...caSpec });
+  certs.rolloverNewRoot = await certificate({ subject: 'Rollover Root', key: cross2, serial: 721, ...caSpec });
+  certs.rollover = await certificate({
+    subject: 'Rollover Root', issuer: { name: 'Rollover Root', key: cross1 }, key: cross2, serial: 722, ...caSpec,
+  });
+  certs.rolloverCa = await certificate({
+    subject: 'Rollover Issuing CA', issuer: { name: 'Rollover Root', key: cross2 }, key: cross3, serial: 723, ...caSpec,
+  });
+  certs.rolloverSigner = await certificate({
+    subject: 'Rollover Signer', issuer: { name: 'Rollover Issuing CA', key: cross3 }, key: cross4, serial: 724, ...leafSpec,
+  });
+  cms.rollover = await sign(cross4, [certs.rolloverSigner, certs.rolloverCa, certs.rollover]);
+
+  // Certificates that issued each other: the intermediate reissued by a bridge, and the bridge
+  // reissued by the intermediate.
+  certs.loopRoot = await certificate({ subject: 'Loop Root', key: cross1, serial: 730, ...caSpec });
+  certs.loopInt = await certificate({
+    subject: 'Loop Intermediate', issuer: { name: 'Loop Root', key: cross1 }, key: cross2, serial: 731, ...caSpec,
+  });
+  certs.loopIntByBridge = await certificate({
+    subject: 'Loop Intermediate', issuer: { name: 'Loop Bridge', key: cross3 }, key: cross2, serial: 732, ...caSpec,
+  });
+  certs.loopBridgeByInt = await certificate({
+    subject: 'Loop Bridge', issuer: { name: 'Loop Intermediate', key: cross2 }, key: cross3, serial: 733, ...caSpec,
+  });
+  certs.loopSigner = await certificate({
+    subject: 'Loop Signer', issuer: { name: 'Loop Intermediate', key: cross2 }, key: cross4, serial: 734, ...leafSpec,
+  });
+  cms.loopWithWayOut = await sign(cross4, [certs.loopSigner, certs.loopIntByBridge, certs.loopBridgeByInt, certs.loopInt]);
+  cms.loopWithout = await sign(cross4, [certs.loopSigner, certs.loopIntByBridge, certs.loopBridgeByInt]);
 }
 
 const out = {
