@@ -67,7 +67,8 @@ pub trait WebCrypto {
     fn sign(&self, params: Value, key: &CryptoKey, data: Vec<u8>) -> Promise<Vec<u8>>;
     /// `exportKey('jwk', key)`.
     fn export_jwk(&self, key: &CryptoKey) -> Promise<Value>;
-    fn get_random_values(&self, buffer: &mut [u8]);
+    /// `crypto.getRandomValues(buffer)`, or what it throws.
+    fn get_random_values(&self, buffer: &mut [u8]) -> Result<(), Error>;
 }
 
 fn hash_from_webcrypto(name: &str) -> Result<Digest, Error> {
@@ -249,11 +250,11 @@ const DAY_MS: f64 = 24.0 * 3600.0 * 1000.0;
 /// `randomPositiveInteger` (`cms/engine.ts`): random octets that are a
 /// positive integer in DER as they are, for a serial number or a nonce: the
 /// first octet is between `40` and `7f`.
-pub fn random_positive_integer(crypto: &dyn WebCrypto) -> [u8; 8] {
+pub fn random_positive_integer(crypto: &dyn WebCrypto) -> Result<[u8; 8], Error> {
     let mut octets = [0u8; 8];
-    crypto.get_random_values(&mut octets);
+    crypto.get_random_values(&mut octets)?;
     octets[0] = (octets[0] & 0x7f) | 0x40;
-    octets
+    Ok(octets)
 }
 
 /// What a self-signed certificate is for.
@@ -319,7 +320,7 @@ pub async fn build_self_signed_certificate(
     validity_days: Option<f64>,
     purpose: CertificatePurpose,
 ) -> Result<Vec<u8>, Error> {
-    let serial = random_positive_integer(&*crypto);
+    let serial = random_positive_integer(&*crypto)?;
     let name = der::sequence(&[der::set(&[der::sequence(&[
         der::oid(oids::COMMON_NAME),
         der::utf8_string(&common_name),

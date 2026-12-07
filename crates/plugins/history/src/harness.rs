@@ -111,8 +111,10 @@ fn call_actor(actor: &Actor, method: &str, args: &[Value]) -> Outcome {
         "set" => {
             let held = actor.holds.borrow()[num_arg(args, 0) as usize].clone();
             let x = num_arg(args, 1);
-            held.set(vec![move_op(10.0, x)], vec![move_op(10.0, x - 1.0)]);
-            Outcome::undefined()
+            match held.set(vec![move_op(10.0, x)], vec![move_op(10.0, x - 1.0)]) {
+                Ok(()) => Outcome::undefined(),
+                Err(error) => Outcome::Threw(error),
+            }
         }
         "send" => {
             let held = actor.holds.borrow()[num_arg(args, 0) as usize].clone();

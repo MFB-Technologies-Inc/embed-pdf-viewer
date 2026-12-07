@@ -57,10 +57,13 @@ impl WebCrypto for NonceCrypto {
         Promise::rejected(not_here())
     }
 
-    fn get_random_values(&self, buffer: &mut [u8]) {
+    fn get_random_values(&self, buffer: &mut [u8]) -> Result<(), Error> {
         match self.0 {
-            NonceSource::Fixed(octet) => buffer.fill(octet),
-            NonceSource::Random => epdf_kernel::identity::fill_random(buffer),
+            NonceSource::Fixed(octet) => {
+                buffer.fill(octet);
+                Ok(())
+            }
+            NonceSource::Random => epdf_kernel::identity::try_fill_random(buffer),
         }
     }
 }
@@ -311,8 +314,24 @@ mod tests {
     #[test]
     fn a_fixed_nonce_source_fills_every_octet() {
         let mut octets = [0u8; 8];
-        NonceCrypto(NonceSource::Fixed(0x5a)).get_random_values(&mut octets);
+        NonceCrypto(NonceSource::Fixed(0x5a)).get_random_values(&mut octets).unwrap();
         assert_eq!(octets, [0x5a; 8]);
+    }
+
+    /// With no Web Crypto the host's source fails, and so does the nonce, with its error, as
+    /// `crypto.getRandomValues` throws in `randomPositiveInteger` (`cms/engine.ts`).
+    #[test]
+    fn a_random_nonce_fails_with_the_sources_error() {
+        let failed = Error::named("TypeError", "no Web Crypto");
+        let _source = epdf_kernel::identity::with_fallible_uuid_source(
+            std::rc::Rc::new({
+                let failed = failed.clone();
+                move |_| Err(failed.clone())
+            }),
+            std::rc::Rc::new(|| 0.0),
+        );
+        let crypto = NonceCrypto(NonceSource::Random);
+        assert_eq!(epdf_signature_core::signers::random_positive_integer(&crypto), Err(failed));
     }
 
     /// Upstream's nonce: 8 octets, positive, no leading zero octet
@@ -320,8 +339,8 @@ mod tests {
     #[test]
     fn random_nonces_differ_and_have_upstreams_shape() {
         let crypto = NonceCrypto(NonceSource::Random);
-        let a = epdf_signature_core::signers::random_positive_integer(&crypto);
-        let b = epdf_signature_core::signers::random_positive_integer(&crypto);
+        let a = epdf_signature_core::signers::random_positive_integer(&crypto).unwrap();
+        let b = epdf_signature_core::signers::random_positive_integer(&crypto).unwrap();
         assert_ne!(a, b);
         for nonce in [a, b] {
             assert_eq!(nonce.len(), 8);

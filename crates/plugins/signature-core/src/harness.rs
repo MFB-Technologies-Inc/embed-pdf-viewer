@@ -236,9 +236,10 @@ impl WebCrypto for ScriptedWebCrypto {
         Promise::resolved(jwk)
     }
 
-    fn get_random_values(&self, buffer: &mut [u8]) {
+    fn get_random_values(&self, buffer: &mut [u8]) -> Result<(), Error> {
         self.harness.log("webcrypto.getRandomValues", vec![json!(buffer.len())]);
         buffer.fill(0x5a);
+        Ok(())
     }
 }
 

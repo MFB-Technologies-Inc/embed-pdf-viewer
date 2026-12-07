@@ -92,7 +92,7 @@ async fn ask_authority(
         Error::named("TypeError", "Cannot read properties of undefined (reading 'byteLength')")
     })?;
     // Positive, and without a leading zero octet, so it reads back as it was sent.
-    let nonce = random_positive_integer(crypto);
+    let nonce = random_positive_integer(crypto)?;
     let query =
         build_timestamp_request(&request.digest, algorithm, options.policy.as_deref(), &nonce);
     let timeout_ms = options.timeout_ms.unwrap_or(DEFAULT_TIMEOUT_MS);

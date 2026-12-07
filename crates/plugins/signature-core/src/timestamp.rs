@@ -356,7 +356,7 @@ pub async fn build_timestamp_token(
         ));
     };
     let authority_cert = Certificate::from_ber(authority_der)?;
-    let serial = crate::signers::random_positive_integer(crypto);
+    let serial = crate::signers::random_positive_integer(crypto)?;
     let gen_time = input.gen_time.unwrap_or_else(epdf_kernel::rt::now);
     let e_content = der::sequence(&[
         der::integer(1),

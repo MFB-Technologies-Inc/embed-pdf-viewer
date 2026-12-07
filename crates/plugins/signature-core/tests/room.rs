@@ -114,7 +114,7 @@ impl WebCrypto for NoCrypto {
     fn export_jwk(&self, _: &CryptoKey) -> Promise<Value> {
         unreachable!()
     }
-    fn get_random_values(&self, _: &mut [u8]) {
+    fn get_random_values(&self, _: &mut [u8]) -> Result<(), epdf_kernel::Error> {
         unreachable!()
     }
 }

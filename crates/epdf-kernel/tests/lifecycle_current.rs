@@ -312,7 +312,7 @@ fn close_revokes_retained_state_mirror_and_pending_change() {
     let changes = ctx.changes().unwrap();
     assert_eq!(changes.take_object_number().unwrap(), Some(100));
     let held = changes.hold(json!({"key":"edit"}), None).unwrap();
-    held.set(vec![json!({"type":"metadata.set"})], vec![]);
+    held.set(vec![json!({"type":"metadata.set"})], vec![]).unwrap();
     let pending = held.change().unwrap();
     run(kernel.documents().close("doc")).unwrap();
     assert!(!ctx.update_state(|_| Rc::new(json!({"n":2}))));
@@ -460,7 +460,7 @@ fn save_and_layer_send_holds_wait_for_apply_and_keep_the_original_session() {
         run(kernel.documents().open(input(), OpenOptions::default())).unwrap();
         let ctx = kernel.try_capability(&token, Some("doc")).unwrap().unwrap();
         let held = ctx.changes().unwrap().hold(json!({"key":"typing"}), None).unwrap();
-        held.set(vec![json!({"type":"metadata.set","values":{"Title":"held"}})], vec![]);
+        held.set(vec![json!({"type":"metadata.set","values":{"Title":"held"}})], vec![]).unwrap();
         let saved = if layer {
             kernel.documents().save_layer(None)
         } else {

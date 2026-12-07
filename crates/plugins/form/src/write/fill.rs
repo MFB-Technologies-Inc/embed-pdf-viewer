@@ -143,7 +143,7 @@ impl crate::controller::Core {
             return Ok(Begun { request, before, shown, hold: None });
         }
         let hold = self.cx.changes()?.hold(self.label_of(&request, &before, &request.ops), None)?;
-        hold.set(request.ops.clone(), undo_look_of(&before, &request.ops));
+        hold.set(request.ops.clone(), undo_look_of(&before, &request.ops))?;
         Ok(Begun { request, before, shown, hold: Some(hold) })
     }
 
@@ -193,7 +193,7 @@ impl crate::controller::Core {
             return Ok(Sent { script, scripted: None, changes: vec![change], after: self.view() });
         };
         if hold.open() {
-            hold.set(ops.clone(), undo_look_of(&self.base_of(begun), &ops));
+            hold.set(ops.clone(), undo_look_of(&self.base_of(begun), &ops))?;
             let change = hold.send();
             return Ok(Sent {
                 script,

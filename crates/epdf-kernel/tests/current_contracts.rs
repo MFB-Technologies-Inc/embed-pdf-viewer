@@ -449,7 +449,7 @@ fn pending_holds_groups_and_dependency_refusal_keep_staging_order() {
     );
     let queue = q.for_plugin("test");
     let held = queue.hold(json!({"key":"typing"}), Some("text".into())).unwrap();
-    held.set(vec![json!({"type":"annotations.create","objectNumber":42})], vec![]);
+    held.set(vec![json!({"type":"annotations.create","objectNumber":42})], vec![]).unwrap();
     assert!(sent.borrow().is_empty());
     let first = held.change().unwrap();
     let later=queue.stage(StagedChange::ops(json!({"key":"edit"}),vec![json!({"type":"annotations.update","ref":{"kind":"objectNumber","objectNumber":42}})])).unwrap();
@@ -1078,7 +1078,7 @@ fn when_settled_takes_the_typescripts_turns_and_skips_held_changes() {
         // Held after the staged change, so staging didn't send it.
         let _hold = if held {
             let hold = plugin.hold(json!({"key":"typing"}), None).unwrap();
-            hold.set(vec![json!({"type":"metadata.set","value":1})], vec![]);
+            hold.set(vec![json!({"type":"metadata.set","value":1})], vec![]).unwrap();
             Some(hold)
         } else {
             None
@@ -1194,14 +1194,14 @@ fn a_hold_sends_its_entry_or_cancels_it() {
     );
     let queue = q.for_plugin("test");
     let held = queue.hold(json!({"key":"typing"}), None).unwrap();
-    held.set(vec![json!({"type":"metadata.set","value":1})], vec![]);
+    held.set(vec![json!({"type":"metadata.set","value":1})], vec![]).unwrap();
     assert!(sent.borrow().is_empty(), "a hold waits");
     let entry = held.send().expect("send() answers the held entry");
     assert_eq!(entry.op_id(), held.change().unwrap().op_id());
     assert_eq!(sent.borrow().len(), 1, "send() sends it");
 
     let other = queue.hold(json!({"key":"other"}), None).unwrap();
-    other.set(vec![json!({"type":"metadata.set","value":2})], vec![]);
+    other.set(vec![json!({"type":"metadata.set","value":2})], vec![]).unwrap();
     let withdrawn = other.change().unwrap();
     other.cancel();
     assert!(!other.open());

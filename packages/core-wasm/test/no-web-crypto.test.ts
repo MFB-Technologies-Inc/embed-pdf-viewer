@@ -7,6 +7,11 @@
  * this is the same rule one level up, over whichever wasm payload the checkout's
  * `packages/engine/runtime/npm/wasm32/lib` holds (the Rust-core wasm32-eh payload in the
  * integration run).
+ *
+ * The second test takes `crypto` away from everyone, as a host without Web Crypto has it. The
+ * Rust kernel names a change it stages with a UUID drawn from Web Crypto, as `generateUuidV7` in
+ * `packages/core/main/src/changes.ts` does; with none, the call that stages it fails with
+ * TypeScript's error, and the kernel lives on.
  */
 import { readFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
@@ -16,9 +21,11 @@ import { createLocalEngine } from '@embedpdf/engine';
 import type { Kernel } from '@embedpdf/core';
 import { buildDetachedCms, createTestSigner, profileFor } from '@embedpdf/core-signature';
 import { SignatureToken } from '@embedpdf/plugin-signature';
+import { AnnotationToken } from '@embedpdf/plugin-annotation';
 
 import { WasmKernel, set_host_bytes_source, set_host_release } from '../wasm-node/epdf_web.js';
 import {
+  annotationPlugin,
   createKernel,
   formPlugin,
   interactionPlugin,
@@ -149,4 +156,51 @@ test('without Web Crypto a signing candidate fails to save with an error, and no
   expect(result.signature).toMatchObject({ fieldName: 'sig', signed: true });
   const [verdict] = await signature.validate();
   expect(verdict).toMatchObject({ integrity: 'valid' });
+}, 30_000);
+
+test('without Web Crypto at all, a change fails to stage with an error, and the kernel lives on', async () => {
+  const k = createKernel({
+    engine: createLocalEngine({ runtime: { prefer: 'wasm' } }),
+    plugins: [stagePlugin(), interactionPlugin(), annotationPlugin()],
+  });
+  kernel = k;
+  await k.start();
+  await k.documents.open({ kind: 'bytes', id: 'hello', bytes: hello }, { scope: ['*'] });
+  const stage = k.capability({ name: 'stage' } as never, 'hello') as unknown as Record<
+    string,
+    (...args: any[]) => any
+  >;
+  stage.setViewportSize({ width: 800, height: 600 });
+  const page = stage.listVisiblePages()[0].ref;
+  const annotation = k.capability(AnnotationToken, 'hello') as unknown as Record<
+    string,
+    (...args: any[]) => any
+  >;
+  const square = { subtype: 'square', rect: { x: 50, y: 50, width: 100, height: 100 } };
+  const before = annotation.list().length;
+
+  const webCrypto = Object.getOwnPropertyDescriptor(globalThis, 'crypto')!;
+  Object.defineProperty(globalThis, 'crypto', { value: undefined, configurable: true });
+  try {
+    let failure: unknown = null;
+    try {
+      await annotation.create(page, square);
+    } catch (error) {
+      failure = error;
+    }
+    // TypeScript's `generateUuidV7` reading `globalThis.crypto.getRandomValues`: a TypeError, not
+    // a trap of the wasm module (`RuntimeError: unreachable`).
+    expect(String(failure)).toMatch(
+      /Cannot read properties of undefined \(reading 'getRandomValues'\)/,
+    );
+    expect(String(failure)).not.toMatch(/unreachable/);
+    // Still without Web Crypto: what needs no entropy answers.
+    expect(annotation.list().length).toBe(before);
+    expect(stage.listVisiblePages()).toHaveLength(1);
+  } finally {
+    Object.defineProperty(globalThis, 'crypto', webCrypto);
+  }
+  // Web Crypto back: the same kernel stages the change.
+  await annotation.create(page, square);
+  expect(annotation.list().length).toBe(before + 1);
 }, 30_000);

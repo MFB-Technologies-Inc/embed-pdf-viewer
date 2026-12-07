@@ -130,6 +130,27 @@ pub fn reset() {
     rt::reset();
 }
 
+/// The browser's UUID bytes, from Web Crypto. Where the host has none, the error TypeScript's
+/// `generateUuid` throws reading `globalThis.crypto.getRandomValues`
+/// (`packages/engine/core/src/identity/uuid.ts`), so the call that wanted the UUID fails and
+/// the module goes on; a panic here would trap it.
+#[cfg(target_arch = "wasm32")]
+fn web_crypto_bytes(bytes: &mut [u8; 16]) -> Result<(), Error> {
+    getrandom::fill(bytes).map_err(|error| {
+        let crypto = js_sys::Reflect::get(&js_sys::global(), &JsValue::from_str("crypto"))
+            .unwrap_or(JsValue::UNDEFINED);
+        if crypto.is_undefined() || crypto.is_null() {
+            let what = if crypto.is_null() { "null" } else { "undefined" };
+            Error::named(
+                "TypeError",
+                format!("Cannot read properties of {what} (reading 'getRandomValues')"),
+            )
+        } else {
+            Error::new(error.to_string())
+        }
+    })
+}
+
 /// Move the virtual clock forward to `Date.now()`, and keep it following
 /// wall time at every [`after_entry`] from here on. Call once, when the
 /// kernel is created, so what plugins timestamp with `rt::now()` is a date.
@@ -137,7 +158,7 @@ pub fn reset() {
 /// work inside one entry, where the virtual clock stands still. On wasm32,
 /// the first call also retains a UUID source using JavaScript wall time and
 /// Web Crypto entropy; subsequent calls leave scoped overrides in place.
-/// The host must provide Web Crypto when a UUID is generated.
+/// Without Web Crypto a UUID fails with TypeScript's error (`web_crypto_bytes`).
 ///
 /// Call it before anything schedules a timer. The jump is one
 /// `rt::advance` across decades, and an interval set before it would fire
@@ -147,8 +168,8 @@ pub fn start_clock() {
     UUID_SOURCE.with(|source| {
         let mut source = source.borrow_mut();
         if source.is_none() {
-            *source = Some(epdf_kernel::identity::with_uuid_source(
-                Rc::new(|bytes| getrandom::fill(bytes).expect("browser UUID entropy")),
+            *source = Some(epdf_kernel::identity::with_fallible_uuid_source(
+                Rc::new(web_crypto_bytes),
                 Rc::new(js_sys::Date::now),
             ));
         }

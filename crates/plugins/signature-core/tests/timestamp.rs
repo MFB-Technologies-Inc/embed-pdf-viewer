@@ -94,8 +94,9 @@ impl WebCrypto for LeafCrypto {
         )
     }
 
-    fn get_random_values(&self, buffer: &mut [u8]) {
+    fn get_random_values(&self, buffer: &mut [u8]) -> Result<(), Error> {
         buffer.fill(0xa5);
+        Ok(())
     }
 }
 

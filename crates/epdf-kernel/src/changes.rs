@@ -207,12 +207,17 @@ impl DocumentChanges {
         change: StagedChange,
         held: bool,
         merge: Option<String>,
-    ) -> PendingChange {
-        let op_id = change.op_id.clone().unwrap_or_else(|| crate::identity::generate_uuid_v7(None));
-        let (result, resolver) = Promise::pending();
+    ) -> Result<PendingChange, Error> {
+        // `createEntry`: the number is taken before the id, which throws where the host's UUID
+        // source fails (no Web Crypto).
         let seq = self.0.seq.get();
         self.0.seq.set(seq + 1);
-        PendingChange(Rc::new(Entry {
+        let op_id = match change.op_id.clone() {
+            Some(id) => id,
+            None => crate::identity::try_generate_uuid_v7(None)?,
+        };
+        let (result, resolver) = Promise::pending();
+        Ok(PendingChange(Rc::new(Entry {
             seq,
             op_id,
             capability: capability.into(),
@@ -224,7 +229,7 @@ impl DocumentChanges {
             result,
             resolve: Rc::new(move |r| resolver.settle(r)),
             abort: RefCell::new(None),
-        }))
+        })))
     }
     fn remove(&self, e: &PendingChange) {
         self.0.entries.borrow_mut().retain(|c| c.op_id() != e.op_id());
@@ -414,7 +419,7 @@ impl ChangeQueue {
             } else {
                 let mut change = change;
                 change.label = label;
-                let e = self.changes.entry(&capability, change, false, None);
+                let e = self.changes.entry(&capability, change, false, None)?;
                 self.changes.0.entries.borrow_mut().push(e.clone());
                 self.changes.0.group.borrow_mut().as_mut().unwrap().2 = Some(e.clone());
                 e
@@ -423,7 +428,7 @@ impl ChangeQueue {
             return Ok(e);
         }
         self.changes.send_holds();
-        let e = self.changes.entry(&self.capability, change, false, None);
+        let e = self.changes.entry(&self.capability, change, false, None)?;
         self.changes.0.entries.borrow_mut().push(e.clone());
         self.changes.changed();
         self.changes.0.staged.emit(&e);
@@ -524,9 +529,11 @@ impl HeldChange {
     pub fn change(&self) -> Option<PendingChange> {
         self.0.entry.borrow().clone()
     }
-    pub fn set(&self, ops: Vec<Value>, undo: Vec<Value>) {
+    /// The host's error when the change is new and its UUID source fails, as TypeScript's
+    /// `set` throws `generateUuidV7`'s.
+    pub fn set(&self, ops: Vec<Value>, undo: Vec<Value>) -> Result<(), Error> {
         if !self.open() {
-            return;
+            return Ok(());
         }
         let existing = self.change();
         if let Some(e) = existing {
@@ -537,12 +544,17 @@ impl HeldChange {
         } else {
             let mut c = StagedChange::ops(self.0.label.clone(), ops);
             c.undo = undo;
-            let e =
-                self.0.queue.changes.entry(&self.0.queue.capability, c, true, self.0.merge.clone());
+            let e = self.0.queue.changes.entry(
+                &self.0.queue.capability,
+                c,
+                true,
+                self.0.merge.clone(),
+            )?;
             self.0.queue.changes.0.entries.borrow_mut().push(e.clone());
             *self.0.entry.borrow_mut() = Some(e);
         }
         self.0.queue.changes.changed();
+        Ok(())
     }
     pub fn send(&self) -> Option<PendingChange> {
         let e = self.change();

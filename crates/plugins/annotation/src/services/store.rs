@@ -544,7 +544,7 @@ impl Core {
                     *into.base.borrow_mut() = Some(shown.clone());
                 }
                 let base = into.base.borrow().clone().unwrap_or(shown.clone());
-                into.held.set(ops.clone(), undo_of(&base, &ops));
+                into.held.set(ops.clone(), undo_of(&base, &ops))?;
                 if let Some(change) = into.held.change() {
                     self.store.mine.borrow_mut().insert(change.op_id().to_string());
                     self.remember(change.op_id(), &before.selected, &result.session.selected);
