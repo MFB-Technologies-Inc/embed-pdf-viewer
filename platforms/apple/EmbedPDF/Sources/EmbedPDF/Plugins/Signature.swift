@@ -193,12 +193,19 @@ public typealias SignatureSignerInput = EmbedPDFBindings.SignatureSignerInput
 /// a field lock for this signature, also written as the field's `/Lock`.
 /// `timestampAuthority` overrides the setting for this call; `nil` uses
 /// it.
+///
+/// `contentsSizeBytes` is the room the file reserves for the signature,
+/// 256 bytes to 4 MiB; `nil` works it out from the key and the authority.
+/// A room the key's signature can't fit, or one out of that range, is
+/// refused before the key is asked to sign.
 public typealias SignatureSignInput = EmbedPDFBindings.SignatureSignInput
 /// What `SignatureCapability.prepareSignature(_:)` takes: what `sign`
 /// takes, plus the CMS profile (`subFilter`, `ETSI.CAdES.detached` when
 /// `nil`, or `adbe.pkcs7.detached`) and the digest the external signer
 /// will use. `timestampAuthority` is the one the second step stamps with;
-/// the first step reserves room for its token.
+/// the first step reserves room for its token. `contentsSizeBytes` is the
+/// room the file reserves for the signature, 256 bytes to 4 MiB; `nil` is
+/// 8192, or 16384 with a timestamp authority.
 public typealias SignaturePrepareInput = EmbedPDFBindings.SignaturePrepareInput
 /// The first step of a two-step signing: the digest to sign elsewhere and
 /// its algorithm (`sha256`, `sha384` or `sha512`), the `signingId` to
@@ -223,7 +230,8 @@ public typealias SignatureCompletion = EmbedPDFBindings.SignatureCompletion
 /// already completed with the same CMS (`.alreadyCompleted`).
 public typealias SignatureCompletionStatus = EmbedPDFBindings.SignatureCompletionStatus
 /// What `finish(_:with:)` takes: which field to sign, and what `sign` takes
-/// about the signature. Everything can be left out.
+/// about the signature, `contentsSizeBytes` included. Everything can be
+/// left out.
 public typealias SignatureFinishOptions = EmbedPDFBindings.SignatureFinishOptions
 /// What `finish(_:with:)` locks over the signer's part: `.without`, no lock of
 /// its own, or `.fields(lock:)`. Left out, it is the signer's part.
@@ -318,7 +326,9 @@ public typealias SignatureFailure = EmbedPDFBindings.SignatureFailure
 /// `.without` for none, `.http(authority:)` for another.
 public typealias SignatureCallAuthority = EmbedPDFBindings.SignatureCallAuthority
 /// A timestamp authority reached over the viewer's transport
-/// (`PDFViewer.setSignatureTransport(_:)`).
+/// (`PDFViewer.setSignatureTransport(_:)`). `maxCmsBytes` is the most bytes
+/// its token takes, 1 to 4 MiB, and the room a signing reserves for it;
+/// `nil` allows 10240.
 public typealias SignatureTimestampAuthority = EmbedPDFBindings.SignatureTimestampAuthority
 /// The app's revocation route, reached over the viewer's transport.
 public typealias SignatureRevocationRoute = EmbedPDFBindings.SignatureRevocationRoute

@@ -313,6 +313,27 @@ extension BaseSuite {
       try await viewer.destroy()
     }
 
+    /// D-1 (2026-12-07): an authority's `maxCmsBytes` sizes the room `sign`
+    /// reserves. With none the token gets 10240 and the room is the 16384
+    /// least; with 20000 it is the key's measured CMS plus 20000 plus 64,
+    /// rounded up to 4096 (`packages/core/signature/src/room.ts:79-85`).
+    @Test(.enabled(if: routes != nil)) func anAuthoritysMaxCmsBytesSizesTheRoom() async throws {
+      let routes = try #require(routes)
+      let material = try await Material.load(routes)
+      for (maxCmsBytes, room) in [(UInt32?.none, UInt64(16384)), (UInt32(20000), UInt64(24576))] {
+        let authority = SignatureTimestampAuthority(url: routes + "/api/timestamp", maxCmsBytes: maxCmsBytes)
+        let viewer = try await Self.viewer(SignatureConfig(), material)
+        let (signatures, field) = try await Self.unsigned(viewer)
+        let done = try await signatures.sign(
+          SignatureSignInput(field: field, mark: try Self.mark(), timestampAuthority: .http(authority: authority)))
+        #expect(done.signature.signed)
+        expectNoDifference(try roomOf(done.signature), room, "maxCmsBytes \(String(describing: maxCmsBytes))")
+        let stamp = try await signatures.validate(field).timestamp
+        expectNoDifference(stamp?.cryptography, .valid)
+        try await viewer.destroy()
+      }
+    }
+
     /// A long-term fill from the settings' authority and route: `sign`
     /// seals, then fills; the settings patch; `addValidationInfo` asked
     /// directly.
