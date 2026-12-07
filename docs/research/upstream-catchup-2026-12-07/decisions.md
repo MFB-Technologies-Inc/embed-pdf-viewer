@@ -5,6 +5,12 @@ divergence has been taken in this run.
 
 | Id | Decision | Divergence |
 |---|---|---|
+| CU-C4-D2 | The issuer-cycle guard and its README deviation go: #1209's search ends without it (removes a Rust-only divergence) | no |
+| CU-C4-D1 | #1209's cases are 6 trust vectors and a Rust test for the timestamp authority | no |
+| CU-C4-D3 | #1208's cases are 12 room vectors over a document whose prepare refuses; two parts not ported | no |
+| CU-C4-D4 | R11: a file with no `/ID` gets equal halves in both engines; no change | no |
+| CU-C4-D5 | #1212's tests pass at once; a mutated copy shows they fail | no |
+| CU-C4-D6 | The signature plugin passes `max_cms_bytes: None` until CU-C6 | no |
 | CU-C3-D5 | D-1 natively is the UniFFI records; `maxCmsBytes` goes on `SignatureTimestampAuthority` (no native CMS signer port exists) | no |
 | CU-C3-D4 | The container default wasm32-eh pin is now R7's `15ef16e5f` archive | no |
 | CU-C3-D3 | Regenerated vectors committed before the Rust catches up | no |

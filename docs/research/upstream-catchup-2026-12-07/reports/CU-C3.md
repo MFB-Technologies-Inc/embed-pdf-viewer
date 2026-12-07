@@ -2,8 +2,9 @@
 
 The engine vectors and the plugin vectors were each regenerated twice, byte-identical both times
 (engine sha list `d7c2479b` twice over 76 files, plugin `9c9b67dd` twice over 129). The plan
-expected the signature vectors to differ between runs because of #1212. They don't: no vector
-records a digest, a candidate's bytes or an `/ID`, so there is nothing to normalise (CU-C3-D1).
+expected the signature vectors to differ between runs because of #1212. They don't: no engine
+vector records a digest or an `/ID`, and the plugin vectors' digests are fixed test inputs, so there
+is nothing to normalise (CU-C3-D1).
 Two vector files changed, the two CU-C2 named: `changes/kinds.json` (`apiVersion` `3.5` to `3.6`)
 and `core/signature-trust.json` (9 of 96 cases). All 36 engine `:check` scripts and all 4 plugin
 checks pass again. `cargo test --workspace` goes from 3,805 passed at the merge to 3,803 passed and
