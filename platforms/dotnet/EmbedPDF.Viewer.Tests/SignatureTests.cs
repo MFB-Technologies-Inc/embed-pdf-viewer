@@ -525,4 +525,128 @@ public sealed class SignatureTests
         await signatures.RequestInspectionAsync(field);
         Assert.Equal(field, (await Fixture.First(events, e => e as SignatureEvent.InspectionRequested)).Field);
     }
+
+    // D-1 (2026-12-07): the signature's room.
+
+    /// <summary>The test key, counting the times it is asked to sign.</summary>
+    sealed class CountingSigner : ISignatureSigner
+    {
+        readonly ISignatureSigner inner = TestKeys.Signer();
+        public int Calls;
+        public IReadOnlyList<ReadOnlyMemory<byte>> GetCertificateChain() => inner.GetCertificateChain();
+        public SignatureKeyAlgorithm Algorithm => inner.Algorithm;
+        public SignatureDigest Digest => inner.Digest;
+        public Task<ReadOnlyMemory<byte>> SignAsync(ReadOnlyMemory<byte> message)
+        {
+            Interlocked.Increment(ref Calls);
+            return inner.SignAsync(message);
+        }
+    }
+
+    /// <summary>
+    /// The room a sealed signature's /Contents holds in the file, in bytes:
+    /// the gap its byte range leaves, without the two brackets, as hex
+    /// digits. (ContentsSizeBytes on the signature is the CMS it holds.)
+    /// </summary>
+    internal static long RoomOf(SignatureInfo info)
+    {
+        var range = info.ByteRange ?? throw new InvalidOperationException("a sealed signature has a byte range");
+        return (range[2] - range[0] - range[1] - 2) / 2;
+    }
+
+    /// <summary>
+    /// A room of 32768 asked of SignAsync, PrepareSignatureAsync and
+    /// FinishAsync is the room the file holds (#1207): the gap the signed
+    /// signature's byte range leaves, and the prepared signing's
+    /// ContentsSizeBytes.
+    /// </summary>
+    [Fact]
+    public async Task ARoomAskedForReachesTheFile()
+    {
+        {
+            var (viewer, _, signatures) = await Opened("unsigned_sigfield");
+            await using var _v = viewer;
+            var done = await signatures.SignAsync(SignInput(await UnsignedField(signatures)) with { ContentsSizeBytes = 32768 });
+            Assert.True(done.Signature.Signed);
+            Assert.Equal(32768, RoomOf(done.Signature));
+        }
+        {
+            var (viewer, _, signatures) = await Opened("unsigned_sigfield", signer: false);
+            await using var _v = viewer;
+            var prepared = await signatures.PrepareSignatureAsync(new SignaturePrepareInput(await UnsignedField(signatures)) { ContentsSizeBytes = 32768 });
+            Assert.Equal(32768, prepared.ContentsSizeBytes);
+            await signatures.CancelPendingAsync();
+        }
+        {
+            var (viewer, _, signatures) = await Opened("unsigned_sigfield");
+            await using var _v = viewer;
+            await signatures.FillAsync(await UnsignedField(signatures), Artwork());
+            var signed = Assert.IsType<SignatureFinishResult.Signed>(await signatures.FinishAsync(new SignatureFinishOptions { ContentsSizeBytes = 32768 }));
+            Assert.Equal(32768, RoomOf(signed.Result.Signature));
+        }
+    }
+
+    /// <summary>
+    /// A room the key's signature can't fit (128), or one past 4 MiB, is
+    /// refused before the key is asked to sign, with upstream's text;
+    /// nothing is sealed or left pending.
+    /// </summary>
+    [Theory]
+    [InlineData(128, "and 128 were asked for: pass `contentsSizeBytes: 4096`")]
+    [InlineData(5 * 1024 * 1024, "contentsSize must be an integer in [256, 4194304]")]
+    public async Task ARoomOutOfRangeIsRefusedBeforeTheKeySigns(int room, string text)
+    {
+        var (viewer, _, signatures) = await Opened("unsigned_sigfield", signer: false);
+        await using var _v = viewer;
+        var signer = new CountingSigner();
+        viewer.SetSigner(signer);
+        var field = await UnsignedField(signatures);
+        var refused = await Assert.ThrowsAsync<PdfException>(() => signatures.SignAsync(SignInput(field) with { ContentsSizeBytes = room }));
+        Assert.Contains(text, refused.Detail);
+        Assert.Null(await signatures.GetPendingAsync());
+        Assert.All(await signatures.GetSignaturesAsync(), s => Assert.False(s.Signed));
+        Assert.Equal(0, signer.Calls);
+    }
+
+    /// <summary>
+    /// An authority's MaxCmsBytes reaches the room's reckoning: one past 4
+    /// MiB is refused as upstream refuses it, before the key signs.
+    /// </summary>
+    [Fact]
+    public async Task AnAuthoritysMaxCmsBytesOutOfRangeIsRefusedBeforeTheKeySigns()
+    {
+        var (viewer, _, signatures) = await Opened("unsigned_sigfield", signer: false);
+        await using var _v = viewer;
+        var signer = new CountingSigner();
+        viewer.SetSigner(signer);
+        var authority = new SignatureTimestampAuthority("https://tsa.example/stamp") { Retries = 0, MaxCmsBytes = 5 * 1024 * 1024 };
+        var input = SignInput(await UnsignedField(signatures)) with { TimestampAuthority = new SignatureCallAuthority.Http(authority) };
+        var refused = await Assert.ThrowsAsync<PdfException>(() => signatures.SignAsync(input));
+        Assert.Equal(PdfErrorCode.InvalidInput, refused.Code);
+        Assert.Contains("maxCmsBytes must be a whole number of bytes from 1 to 4194304", refused.Detail);
+        Assert.Equal(0, signer.Calls);
+    }
+
+    /// <summary>A room or a MaxCmsBytes below zero can't cross: it throws RangeError before anything is sent.</summary>
+    [Fact]
+    public async Task ANegativeRoomThrowsBeforeAnythingIsSent()
+    {
+        var (viewer, _, signatures) = await Opened("unsigned_sigfield", signer: false);
+        await using var _v = viewer;
+        var signer = new CountingSigner();
+        viewer.SetSigner(signer);
+        var field = await UnsignedField(signatures);
+        static async Task RangeError(Func<Task> call)
+        {
+            var refused = await Assert.ThrowsAsync<PdfException>(call);
+            Assert.Equal(("RangeError", PdfErrorCode.InvalidInput), (refused.Name, refused.Code));
+        }
+        await RangeError(() => signatures.SignAsync(SignInput(field) with { ContentsSizeBytes = -1 }));
+        await RangeError(() => signatures.PrepareSignatureAsync(new SignaturePrepareInput(field) { ContentsSizeBytes = -1 }));
+        await RangeError(() => signatures.FinishAsync(new SignatureFinishOptions { ContentsSizeBytes = -1 }));
+        var authority = new SignatureTimestampAuthority("https://tsa.example/stamp") { MaxCmsBytes = -1 };
+        await RangeError(() => signatures.SignAsync(SignInput(field) with { TimestampAuthority = new SignatureCallAuthority.Http(authority) }));
+        Assert.Null(await signatures.GetPendingAsync());
+        Assert.Equal(0, signer.Calls);
+    }
 }

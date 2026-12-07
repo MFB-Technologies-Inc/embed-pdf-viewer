@@ -7498,6 +7498,8 @@ EmbedPDF.SignatureFinishOptions
 EmbedPDF.SignatureFinishOptions.<Clone>$() -> EmbedPDF.SignatureFinishOptions!
 EmbedPDF.SignatureFinishOptions.Certify.get -> int?
 EmbedPDF.SignatureFinishOptions.Certify.init -> void
+EmbedPDF.SignatureFinishOptions.ContentsSizeBytes.get -> int?
+EmbedPDF.SignatureFinishOptions.ContentsSizeBytes.init -> void
 EmbedPDF.SignatureFinishOptions.Equals(EmbedPDF.SignatureFinishOptions? other) -> bool
 EmbedPDF.SignatureFinishOptions.Field.get -> EmbedPDF.FormFieldRef?
 EmbedPDF.SignatureFinishOptions.Field.init -> void
@@ -7715,6 +7717,8 @@ EmbedPDF.SignaturePrepareInput
 EmbedPDF.SignaturePrepareInput.<Clone>$() -> EmbedPDF.SignaturePrepareInput!
 EmbedPDF.SignaturePrepareInput.Certify.get -> int?
 EmbedPDF.SignaturePrepareInput.Certify.init -> void
+EmbedPDF.SignaturePrepareInput.ContentsSizeBytes.get -> int?
+EmbedPDF.SignaturePrepareInput.ContentsSizeBytes.init -> void
 EmbedPDF.SignaturePrepareInput.Deconstruct(out EmbedPDF.FormFieldRef! Field) -> void
 EmbedPDF.SignaturePrepareInput.Digest.get -> EmbedPDF.SignatureDigest?
 EmbedPDF.SignaturePrepareInput.Digest.init -> void
@@ -7867,6 +7871,8 @@ EmbedPDF.SignatureSignInput
 EmbedPDF.SignatureSignInput.<Clone>$() -> EmbedPDF.SignatureSignInput!
 EmbedPDF.SignatureSignInput.Certify.get -> int?
 EmbedPDF.SignatureSignInput.Certify.init -> void
+EmbedPDF.SignatureSignInput.ContentsSizeBytes.get -> int?
+EmbedPDF.SignatureSignInput.ContentsSizeBytes.init -> void
 EmbedPDF.SignatureSignInput.Deconstruct(out EmbedPDF.FormFieldRef! Field) -> void
 EmbedPDF.SignatureSignInput.Equals(EmbedPDF.SignatureSignInput? other) -> bool
 EmbedPDF.SignatureSignInput.Field.get -> EmbedPDF.FormFieldRef!
@@ -7933,6 +7939,8 @@ EmbedPDF.SignatureTimestampAuthority.Hash.get -> EmbedPDF.SignatureDigest?
 EmbedPDF.SignatureTimestampAuthority.Hash.init -> void
 EmbedPDF.SignatureTimestampAuthority.Headers.get -> System.Collections.Generic.IReadOnlyList<EmbedPDF.SignatureTransportHeader!>?
 EmbedPDF.SignatureTimestampAuthority.Headers.init -> void
+EmbedPDF.SignatureTimestampAuthority.MaxCmsBytes.get -> int?
+EmbedPDF.SignatureTimestampAuthority.MaxCmsBytes.init -> void
 EmbedPDF.SignatureTimestampAuthority.Policy.get -> string?
 EmbedPDF.SignatureTimestampAuthority.Policy.init -> void
 EmbedPDF.SignatureTimestampAuthority.Retries.get -> int?

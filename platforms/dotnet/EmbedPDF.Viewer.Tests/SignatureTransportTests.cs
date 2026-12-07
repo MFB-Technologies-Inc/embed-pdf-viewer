@@ -442,6 +442,29 @@ public sealed class SignatureTransportTests
         Assert.Equal(before, Queries(await Log(routes)));
     }
 
+    /// <summary>
+    /// D-1 (2026-12-07): an authority's MaxCmsBytes sizes the room SignAsync
+    /// reserves. With none the token gets 10240 and the room is the 16384
+    /// least; with 20000 it is the key's measured CMS plus 20000 plus 64,
+    /// rounded up to 4096 (room.ts:79-85).
+    /// </summary>
+    [SkippableRouteFact]
+    public async Task AnAuthoritysMaxCmsBytesSizesTheRoom()
+    {
+        var routes = Routes!;
+        var material = await Material.Load(routes);
+        foreach (var (maxCmsBytes, room) in new (int?, long)[] { (null, 16384), (20000, 24576) })
+        {
+            var (viewer, signatures, field) = await RouteViewer(new SignatureConfig(), material);
+            await using var _v = viewer;
+            var authority = new SignatureTimestampAuthority(routes + "/api/timestamp") { MaxCmsBytes = maxCmsBytes };
+            var done = await signatures.SignAsync(SignatureTests.SignInput(field) with { TimestampAuthority = new SignatureCallAuthority.Http(authority) });
+            Assert.True(done.Signature.Signed);
+            Assert.Equal(room, SignatureTests.RoomOf(done.Signature));
+            Assert.Equal(SignatureCryptography.Valid, (await signatures.ValidateFieldAsync(field)).Timestamp?.Cryptography);
+        }
+    }
+
     sealed class SkippableRouteFactAttribute : FactAttribute
     {
         public SkippableRouteFactAttribute()

@@ -129,6 +129,8 @@ public sealed record SignaturePrepareInput(FormFieldRef Field)
     public SignatureDigest? Digest { get; init; }
     /// <summary>The authority complete_signature will timestamp with; prepare reserves room for its token. <see langword="null"/> is the setting.</summary>
     public SignatureCallAuthority? TimestampAuthority { get; init; }
+    /// <summary>The room the file reserves for the signature, in bytes, from 256 to 4 MiB. <see langword="null"/> is the engine's 8192, or 16384 with a timestamp authority.</summary>
+    public int? ContentsSizeBytes { get; init; }
 }
 
 /// <summary>Phase one of an external signing: the digest to sign elsewhere.</summary>
@@ -221,6 +223,8 @@ public sealed record SignatureSignInput(FormFieldRef Field)
     public SignatureFieldLock? Lock { get; init; }
     /// <summary>This call's timestamp authority. <see langword="null"/> is the setting.</summary>
     public SignatureCallAuthority? TimestampAuthority { get; init; }
+    /// <summary>The room the file reserves for the signature, in bytes, from 256 to 4 MiB. <see langword="null"/> works it out from the key and the authority. A room the key's signature can't fit is refused before the key signs.</summary>
+    public int? ContentsSizeBytes { get; init; }
 }
 
 /// <summary>
@@ -240,6 +244,8 @@ public sealed record SignatureFinishOptions
     public SignatureFinishLock? Lock { get; init; }
     /// <summary>This call's timestamp authority. <see langword="null"/> is the setting.</summary>
     public SignatureCallAuthority? TimestampAuthority { get; init; }
+    /// <summary>The room the file reserves for the signature, in bytes, from 256 to 4 MiB. <see langword="null"/> works it out from the key and the authority. A room the key's signature can't fit is refused before the key signs.</summary>
+    public int? ContentsSizeBytes { get; init; }
 }
 
 /// <summary>What <see cref="SignatureCapability.FinishAsync"/> locks over the signer's part. Left out, it is the signer's part.</summary>
@@ -313,6 +319,8 @@ public sealed record SignatureTimestampAuthority(string Url)
     public int? TimeoutMs { get; init; }
     /// <summary>Further attempts when no answer came. <see langword="null"/> is 1.</summary>
     public int? Retries { get; init; }
+    /// <summary>The most bytes a token from this authority takes, from 1 to 4 MiB: SignAsync reserves room for it. <see langword="null"/> allows 10 KB (10240).</summary>
+    public int? MaxCmsBytes { get; init; }
 }
 
 /// <summary>What an RFC 3161 token is worth (TimestampVerdict).</summary>
