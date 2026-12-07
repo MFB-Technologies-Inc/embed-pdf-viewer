@@ -152,3 +152,31 @@ Worktree `/workspaces/wt/CU-C2`, `CARGO_TARGET_DIR=/workspaces/target`, PDFium l
 `d70edea37`. The checkout's `npm/wasm32/lib` is prep's payload (`1e947d52`), as `wasm.sh` leaves
 it. The Rust-core payload this run built is in `/workspaces/logs/CU-C6/wasm/rust-core-lib/`. The
 scripts are in [`../scripts/cu-c6/`](../scripts/cu-c6/).
+
+## Fix round 1
+
+The task review found two problems. Both are fixed at `13c810b1b`, after `a0b7dd25c`.
+
+The press-out ghost row in `packages/core-wasm/test/pointer-sources.test.ts` passed under the
+page-less mutation, so it looked vacuous. It wasn't: the ghost is still up before the up, and the
+place handler's own up clears it (`packages/plugin/annotation/src/tools/handlers.ts:93`), as does
+the page-less move the source sends after the up. `a0b7dd25c` makes both press-out rows assert the
+ghost and the hover just before the up. `scripts/cu-c6/d2mut.sh` runs three mutations: page-less
+fails 6 of 30 (`fix1-mut-pageless.log`), place-up fails none (`fix1-mut-place-up.log`), and both
+fail 8, the press-out ghost row in both sources among them (`fix1-mut-both.log`). Clean it is 30
+of 30 (`fix1-clean.log`). CU-C6-D9 now says this.
+
+With `crypto` removed outright, the second open fails in the TypeScript engine, which is
+upstream's behaviour. A change the Rust kernel stages traps `epdf-web` instead: `RuntimeError:
+unreachable`, from the `expect` at `crates/epdf-web/src/runtime.rs:151`
+(`fix2-probe.log`). `13c810b1b` makes the UUID source fallible and passes TypeScript's
+`TypeError` on (CU-C6-D12). RED: the new `core-wasm` case got `RuntimeError: unreachable`
+(`fix2-red-corewasm.log`); `epdf-web`'s `no_web_crypto` trapped (`fix2-red-epdfweb.log`); the
+kernel test didn't compile against `HeldChange::set` returning `()` (`fix2-red-kernel.log`).
+GREEN: all three, and the nonce test (`fix2-green-*.log`, `nocrypto-fix2-rustcore.log`).
+
+After the fix, at `13c810b1b`'s tree (`/workspaces/logs/CU-C6/fix1/`): `cargo test --workspace`
+3,838 passed, 0 failed, 2 ignored; engine `:check` 36 of 36; plugin checks 4 of 4;
+`replay:check` exit 0; clippy 2 diagnostics, both the unused `uniffi` dependency; `core-wasm`
+vitest 224 of 224 on the Rust-core payload; `epdf-web` 81 passed in 14 binaries. The bundle was
+rebuilt, and the browser drive passed 4 of 4 again (`fix1-ui/`).

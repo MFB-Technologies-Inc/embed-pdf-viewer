@@ -3,7 +3,7 @@
 Decisions made while bringing #1207's room through the signature plugin and running the
 integration rows. None adds a Rust-only divergence. CU-C6-D2 removes an older parity gap, and
 CU-C6-D3 and CU-C6-D4 correct the Cost lines of CU-C5-D3 and CU-C5-D4. CU-C6-D5 answers the
-question CU-C5-D5 asked.
+question CU-C5-D5 asked. CU-C6-D9 and CU-C6-D12 come from the review's fix round.
 
 ## CU-C6-D1. The plugin carries `contentsSizeBytes` as the caller's value
 
@@ -104,6 +104,12 @@ runtime alone. One level up, the TS engine names the candidate with `generateUui
 from `getrandom`, so a `crypto` gone for every caller fails those before the save runtime#140 is
 about. Measured: with `crypto` removed outright, `prepareSignature` failed on
 `getRandomValues` in the engine and a second open failed too.
+Measured in the fix round (`/workspaces/logs/CU-C6/fix2-probe.log`): with `crypto` removed
+outright, the second open failed in the TypeScript engine (`generateUuid`, the only reader of
+`crypto` during the open), which is upstream's behaviour. A change the Rust kernel staged in the
+same state trapped the `epdf-web` module (`RuntimeError: unreachable`, the panic at
+`crates/epdf-web/src/runtime.rs:151`). CU-C6-D12 fixes that, and the test's second case takes
+`crypto` away from every caller.
 Cost: the test depends on the glue's file names in a stack trace. A payload renamed or inlined
 differently makes `asked` lack `'runtime'`, and the test fails on that assertion, not silently.
 Reverse: delete the file.
@@ -123,13 +129,22 @@ Reverse: a scenario step kind that runs inside a settling promise's continuation
 
 ## CU-C6-D9. D-2 needed no Rust handler change
 
-Decision: `packages/core-wasm/test/pointer-sources.test.ts` (`c212cefd7`) plays upstream's
-`pointer-sources.test.ts` table through both sources into the Rust interaction host and the Rust
-annotation plugin. All 30 tests passed at once; no handler was changed.
-Reason: the Rust annotation handler ends the hover and the stamp ghost on a page-less move, as
-CU-C3's table expected. The mutation that keeps hover and ghost through a page-less move fails 6
-of the 30 (the hover and ghost rows), so the tests can see the difference.
-Cost: none.
+Decision: `packages/core-wasm/test/pointer-sources.test.ts` (`c212cefd7`, `a0b7dd25c`) plays
+upstream's `pointer-sources.test.ts` table through both sources into the Rust interaction host and
+the Rust annotation plugin. All 30 tests passed when written; no handler was changed.
+Reason: the Rust annotation handlers end the hover and the stamp ghost on a page-less move, as
+CU-C3's table expected. Three mutations of `crates/plugins/annotation/src/tools/handlers.rs`
+show what each row holds (`scripts/cu-c6/d2mut.sh`, logs `fix1-mut-*.log`). Keeping the hover
+and the ghost through a page-less move fails 6 of 30: the two leave rows and the press-out hover
+row, in both sources. Keeping the ghost through the place handler's up fails none. Both together
+fail 8, the press-out ghost row too. The press-out ghost row is held twice, as in TypeScript: the
+place handler's `onPointerUp` clears the ghost
+(`packages/plugin/annotation/src/tools/handlers.ts:93`), and so does the page-less move the
+source sends after the up (`followGhost`, `handlers.ts:54`). `a0b7dd25c` makes both press-out
+rows assert that the ghost and the hover are still there just before the up, so neither passes
+by finding them already gone.
+Cost: the press-out ghost row can't tell which of the two clears the ghost; it fails only when
+both are gone.
 Reverse: delete the file.
 
 ## CU-C6-D10. The browser checks run on the prepped payload
@@ -156,3 +171,33 @@ Reason: no file under `packages/` outside `packages/core-wasm` changed since `e2
 failures are the ones CU-C2 recorded at the head.
 Cost: the TypeScript row shows 4 failures where CU-C2's head showed 2.
 Reverse: none needed.
+
+## CU-C6-D12. Without Web Crypto, a Rust UUID fails with TypeScript's error instead of trapping
+
+Decision: the kernel's UUID source can fail. `epdf_kernel::identity` gains
+`with_fallible_uuid_source`, `try_generate_uuid`, `try_generate_uuid_v7` and `try_fill_random`;
+`epdf-web`'s source (`web_crypto_bytes` in `crates/epdf-web/src/runtime.rs`) returns
+`TypeError: Cannot read properties of undefined (reading 'getRandomValues')` where
+`globalThis.crypto` is missing, in place of `getrandom::fill(..).expect(..)`. The kernel passes
+the error on where TypeScript's throw lands: `ChangeQueue::stage` and `HeldChange::set` return
+it (`set` now returns `Result`, and its four callers pass it on), and the signature port's
+`get_random_values` and `random_positive_integer` return it, so a timestamp request's nonce or a
+self-signed certificate's serial fails the call that wanted it. The change's sequence number is
+taken before the id, as `createEntry` in `packages/core/main/src/changes.ts` does.
+Reason: the reviewer's finding, ruled by the controller: an ordinary error over a divergence.
+TypeScript's `generateUuidV7` throws a catchable `TypeError`; the Rust panic trapped the wasm
+module, and the kernel was dead afterwards (the probe's destroy timed out).
+Tests: `crates/epdf-kernel/tests/uuid_source_fails.rs` (2), `crates/epdf-web/tests/no_web_crypto.rs`
+(1, wasm), `a_random_nonce_fails_with_the_sources_error` in
+`crates/plugins/signature/src/transport.rs`, and the second case of
+`packages/core-wasm/test/no-web-crypto.test.ts`: `crypto` gone for every caller,
+`annotation.create` rejects with the `TypeError`, `annotation.list()` and the stage still answer,
+and with `crypto` back the same kernel creates the square.
+Cost: `HeldChange::set` and the `WebCrypto` port changed signature; a host or test that
+implements the port, or calls `set`, has to handle a `Result`. The infallible `generate_uuid`,
+`generate_uuid_v7` and `fill_random` stay, and panic if an installed source fails; no browser
+path calls them. The `TypeError` text is V8's, as the rest of the port writes it; another
+browser's own text differs. The `getrandom` error with `crypto` present (a host whose
+`getRandomValues` throws) is passed on as a plain `Error` with `getrandom`'s text, not the
+host's.
+Reverse: revert the fix-round commit.
