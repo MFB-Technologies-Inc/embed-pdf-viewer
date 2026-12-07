@@ -40,8 +40,8 @@ use plugin_conformance::{
 };
 
 use crate::transport::{
-    JsonTransport, NonceSource, authority_options_from_json, revocation_options_from_json,
-    revocation_source, timestamp_authority,
+    JsonTransport, NonceSource, authority_options_from_json, max_cms_bytes_of,
+    revocation_options_from_json, revocation_source, timestamp_authority,
 };
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -166,7 +166,7 @@ fn port_from(sign: Callback, value: &Value) -> Result<SignerPort, Error> {
                 answer(sign.call(vec![request.to_json()])).map(|v| Ok(bytes(&v)))
             }),
             hash: None,
-            max_cms_bytes: None,
+            max_cms_bytes: max_cms_bytes_of(value),
         }));
     }
     Ok(SignerPort::Raw(RawSigner {
@@ -259,14 +259,15 @@ fn scripted(name: &str, spec: &Value, h: &Harness) -> Callback {
     h.callback(&callback)
 }
 
-/// A CMS key over a scripted `sign`.
-fn cms_signer(sign: Callback) -> CmsSigner {
+/// A CMS key over a scripted `sign`, with the `maxCmsBytes` its spec
+/// declares.
+fn cms_signer(sign: Callback, spec: &Value) -> CmsSigner {
     CmsSigner {
         sign: Rc::new(move |request: CmsSignRequest| {
             answer(sign.call(vec![request.to_json()])).map(|v| Ok(bytes(&v)))
         }),
         hash: None,
-        max_cms_bytes: None,
+        max_cms_bytes: max_cms_bytes_of(spec),
     }
 }
 
@@ -288,11 +289,11 @@ pub fn timestamp_authority_of(spec: &Value, h: &Harness) -> Result<CmsSigner, Er
         return Ok(timestamp_authority(transport, options, NonceSource::Random));
     }
     if let Some(sign) = spec.get("sign").filter(|s| s.get("$fn").is_some()) {
-        let mut signer = cms_signer(h.callback(sign));
+        let mut signer = cms_signer(h.callback(sign), spec);
         signer.hash = spec.get("hash").and_then(Value::as_str).and_then(Digest::from_name);
         return Ok(signer);
     }
-    Ok(cms_signer(scripted("authority.sign", spec, h)))
+    Ok(cms_signer(scripted("authority.sign", spec, h), spec))
 }
 
 /// A revocation source from a spec: over a host transport (`transport` and
@@ -319,7 +320,7 @@ fn call_authority(value: Option<&Value>, h: &Harness) -> Result<Option<Option<Cm
         let options = authority_options_from_json(&value)?;
         return Ok(Some(Some(timestamp_authority(transport, options, NonceSource::Random))));
     }
-    Ok(Some(Some(cms_signer(h.callback(value.get("sign").unwrap_or(&Value::Null))))))
+    Ok(Some(Some(cms_signer(h.callback(value.get("sign").unwrap_or(&Value::Null)), &value))))
 }
 
 /// `configOf(spec, env)`: only the settings the spec names.
@@ -407,6 +408,7 @@ fn sign_input(value: &Value, h: &Harness) -> Result<SignFieldInput, Error> {
         certify: defined(value.get("certify")),
         lock: defined(value.get("lock")),
         timestamp_authority: call_authority(value.get("timestampAuthority"), h)?,
+        contents_size_bytes: defined(value.get("contentsSizeBytes")),
     })
 }
 
@@ -434,6 +436,7 @@ fn finish_options(
         signer: defined(value.get("signer")),
         certify: defined(value.get("certify")),
         lock,
+        contents_size_bytes: defined(value.get("contentsSizeBytes")),
         signal: Some(signal),
     })
 }
@@ -449,6 +452,7 @@ fn prepare_input(value: &Value, h: &Harness) -> Result<PrepareSignatureInput, Er
         sub_filter: defined(value.get("subFilter")),
         digest: defined(value.get("digest")),
         timestamp_authority: call_authority(value.get("timestampAuthority"), h)?,
+        contents_size_bytes: defined(value.get("contentsSizeBytes")),
     })
 }
 

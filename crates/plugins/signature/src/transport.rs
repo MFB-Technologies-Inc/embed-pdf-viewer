@@ -148,8 +148,19 @@ pub fn authority_options_from_json(spec: &Value) -> Result<HttpTimestampAuthorit
         headers: headers_of(spec),
         timeout_ms: whole(spec, "timeoutMs")?,
         retries: whole(spec, "retries")?,
-        max_cms_bytes: None,
+        max_cms_bytes: max_cms_bytes_of(spec),
     })
+}
+
+/// A CMS key's or an authority's `maxCmsBytes` (#1208): `None` when it has
+/// none. A value that is no number is NaN, which `sign()` refuses as no
+/// size, as `Number.isInteger` refuses it.
+pub fn max_cms_bytes_of(spec: &Value) -> Option<f64> {
+    match spec.get("maxCmsBytes") {
+        None => None,
+        Some(v) if epdf_kernel::is_undefined(v) => None,
+        Some(v) => Some(v.as_f64().unwrap_or(f64::NAN)),
+    }
 }
 
 /// `HttpRevocationSourceOptions` from upstream's camelCase JSON.

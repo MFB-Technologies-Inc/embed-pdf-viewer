@@ -58,6 +58,9 @@ pub struct SignatureFinishOptions {
     /// What the signature locks: `None` is the signer's part, `Some(None)`
     /// (`null`) adds no lock of `finish()`'s own.
     pub lock: Option<Option<Value>>,
+    /// The room reserved for the signature, as for
+    /// [`SignFieldInput::contents_size_bytes`](crate::contract::SignFieldInput).
+    pub contents_size_bytes: Option<Value>,
     pub signal: Option<AbortSignal>,
 }
 
@@ -348,6 +351,7 @@ impl SignatureCapability {
                 certify: options.certify.clone(),
                 lock: chosen.lock.clone(),
                 timestamp_authority: options.timestamp_authority.clone(),
+                contents_size_bytes: options.contents_size_bytes.clone(),
             };
             let sealed = this
                 .seal(

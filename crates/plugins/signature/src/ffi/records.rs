@@ -1425,6 +1425,8 @@ impl SignatureSignInput {
             certify: self.certify.map(|p| json!({ "permission": p })),
             lock: self.lock.map(|l| l.to_json()),
             timestamp_authority,
+            // The record gains its room with D-1's wrappers (CU-C7).
+            contents_size_bytes: None,
         }
     }
 }
@@ -1475,6 +1477,8 @@ impl SignaturePrepareInput {
             sub_filter: self.sub_filter.map(Value::String),
             digest: self.digest.map(|d| json!(d.name())),
             timestamp_authority,
+            // The record gains its room with D-1's wrappers (CU-C7).
+            contents_size_bytes: None,
         }
     }
 }
@@ -1530,6 +1534,8 @@ impl SignatureFinishOptions {
                 SignatureFinishLock::Without => None,
                 SignatureFinishLock::Fields { lock } => Some(lock.to_json()),
             }),
+            // The record gains its room with D-1's wrappers (CU-C7).
+            contents_size_bytes: None,
             signal: None,
         }
     }

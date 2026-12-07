@@ -200,6 +200,16 @@ pub struct SignFieldInput {
     /// A per-call timestamp authority: `Some(None)` signs this one without a
     /// timestamp; `None` is the setting.
     pub timestamp_authority: Option<Option<CmsSigner>>,
+    /// The room the file reserves for the signature, in bytes, from 256 to
+    /// 4 MiB, as the caller passed it (a JavaScript number). Left out, it is
+    /// worked out from the key and the timestamp authority as `sign()` of
+    /// `epdf-signature-core` works it out: 8192, or 16384 with a timestamp
+    /// authority, and more when a raw key's signature needs it or a CMS
+    /// key's `maxCmsBytes` says so. A signature larger than the room is
+    /// refused after the key signed, and the key has to sign again. A room a
+    /// raw key's signature can't fit is refused before the key signs. The
+    /// file grows by twice the room, filled or not.
+    pub contents_size_bytes: Option<Value>,
 }
 
 impl SignFieldInput {
@@ -214,6 +224,7 @@ impl SignFieldInput {
             certify: None,
             lock: None,
             timestamp_authority: None,
+            contents_size_bytes: None,
         }
     }
 }
@@ -233,6 +244,11 @@ pub struct PrepareSignatureInput {
     /// A per-call timestamp authority: `Some(None)` seals this one without a
     /// timestamp; `None` is the setting.
     pub timestamp_authority: Option<Option<CmsSigner>>,
+    /// The room reserved for the signature, as for
+    /// [`SignFieldInput::contents_size_bytes`]. Left out (or `null`), it is
+    /// 8192, or 16384 with a timestamp authority: the key signs outside the
+    /// plugin, so nothing here says how large its signature is.
+    pub contents_size_bytes: Option<Value>,
 }
 
 /// `SIGNATURES_LIBRARY_KIND`: the stamp-library kind that holds people's

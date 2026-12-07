@@ -344,6 +344,13 @@ impl SignatureCapability {
             if appearance.is_some() {
                 request.insert("appearance".into(), appearance_json(appearance));
             }
+            // Left out, `sign()` of `epdf-signature-core` works it out from
+            // the key and the authority.
+            if let Some(room) =
+                input.contents_size_bytes.as_ref().filter(|v| !epdf_kernel::is_undefined(v))
+            {
+                request.insert("contentsSizeBytes".into(), room.clone());
+            }
             let timestamp = match timestamp_authority {
                 Some(authority) => TimestampOptions {
                     timestamp_authority: Some(authority),
@@ -427,6 +434,15 @@ impl SignatureCapability {
                         .await?;
                     let timestamp_authority =
                         busy.resolve_timestamp_authority(input.timestamp_authority.clone());
+                    // The token has to fit the room reserved now: the
+                    // completion can't make more.
+                    let contents_size_bytes = input
+                        .contents_size_bytes
+                        .clone()
+                        .filter(|v| !v.is_null() && !epdf_kernel::is_undefined(v))
+                        .or_else(|| {
+                            timestamp_authority.as_ref().map(|_| json!(TIMESTAMPED_CONTENTS_SIZE))
+                        });
                     busy.require_typing_written().await?;
                     let mut request = Map::new();
                     request.insert("field".into(), input.field.clone());
@@ -444,11 +460,8 @@ impl SignatureCapability {
                     if appearance.is_some() {
                         request.insert("appearance".into(), appearance_json(appearance));
                     }
-                    // The token has to fit the room reserved now: the
-                    // completion can't make more.
-                    if timestamp_authority.is_some() {
-                        request
-                            .insert("contentsSizeBytes".into(), json!(TIMESTAMPED_CONTENTS_SIZE));
+                    if let Some(room) = contents_size_bytes {
+                        request.insert("contentsSizeBytes".into(), room);
                     }
                     let pending =
                         doc.call("signatures.prepare", None, vec![Value::Object(request)]);
