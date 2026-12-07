@@ -5,6 +5,10 @@ divergence has been taken in this run.
 
 | Id | Decision | Divergence |
 |---|---|---|
+| CU-C2-D1 | `runtime-src` gets `15ef16e5f` from CU-C1's bundle; the merge pins it | no |
+| CU-C2-D2 | `pnpm-lock.yaml` stays as merged (upstream does not touch it) | no |
+| CU-C2-D3 | The `30d1e2535` baseline is measured fresh on its own pins, both without a published payload | no |
+| CU-C2-D4 | `changes:check` and plugin `vectors:check` measured, not regenerated (CU-C3) | no |
 | CU-C1-D8 | Runtime `15ef16e5f` adds `patches/embedpdf-runtime/apple/build.patch` so `gn gen` works for `ios-*` after S21 | no (fork build script) |
 | CU-C1-D9 | wasm32-eh and android-arm64 archives name `756731b45`; only ios-arm64 was rebuilt at `15ef16e5f` | no |
 | CU-C1-D1 | Runtime merge made on the host with `merge-tree` and `commit-tree`, bundled to the container | no |
