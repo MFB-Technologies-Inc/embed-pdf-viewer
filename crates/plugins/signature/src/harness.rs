@@ -344,7 +344,14 @@ fn config_of(spec: &Value, h: &Harness) -> Result<SignatureConfig, Error> {
     Ok(SignatureConfig {
         mode: defined(spec.get("mode")).map(|m| m.as_str().and_then(SignatureMode::from_name)),
         allow_certify: spec.get("allowCertify").and_then(Value::as_bool),
-        signing_key: present(spec.get("signer")).map(|s| config_key(s, h)).transpose()?.map(Some),
+        // `signer` is a vector's scripted key; `signingKey` the setting as an
+        // app registers it (a browser host through `epdf-web`), read as a
+        // per-call key is.
+        signing_key: match present(spec.get("signer")) {
+            Some(spec) => Some(config_key(spec, h)?),
+            None => present(spec.get("signingKey")).map(|k| call_key(k, h)).transpose()?,
+        }
+        .map(Some),
         trust,
         timestamp_authority,
         revocation,
