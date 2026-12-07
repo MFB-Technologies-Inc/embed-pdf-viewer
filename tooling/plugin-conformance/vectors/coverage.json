@@ -1,8 +1,8 @@
 {
   "total": {
-    "statements": "84360/88597",
-    "branches": "16593/18305",
-    "unsnapshottedOnlyLines": 2170,
+    "statements": "84378/88597",
+    "branches": "16613/18316",
+    "unsnapshottedOnlyLines": 2188,
     "unloadedFiles": 42
   },
   "unloaded": [
@@ -3112,49 +3112,30 @@
       ]
     },
     "packages/core/signature/src/room.ts": {
-      "statements": "125/150",
-      "branches": "25/38",
+      "statements": "143/150",
+      "branches": "43/49",
       "uncoveredLines": [
         59,
-        66,
-        67,
-        68,
-        69,
-        70,
         72,
         73,
         74,
         75,
         76,
-        82,
-        92,
-        105,
-        106,
-        107,
-        108,
-        109,
-        110,
-        111,
-        145,
-        146,
-        147,
-        148,
-        149
+        92
       ],
       "uncoveredBranches": [
         "58:20#0",
-        "61:20#0",
-        "65:18#0",
-        "65:54#0",
         "71:38#0",
-        "79:16#0",
-        "81:17#0",
-        "85:26#0",
         "91:16#0",
-        "104:2#0",
-        "104:66#0",
         "142:26#0",
-        "144:2#0"
+        "147:32#0",
+        "149:2#0"
+      ],
+      "unsnapshottedOnly": [
+        "66-70",
+        "82",
+        "105-111",
+        "145-149"
       ]
     },
     "packages/core/signature/src/sign.ts": {
@@ -3435,7 +3416,7 @@
     },
     "packages/core/signature/src/trust.ts": {
       "statements": "363/375",
-      "branches": "95/107",
+      "branches": "97/107",
       "uncoveredLines": [
         149,
         167,
@@ -3460,8 +3441,6 @@
         "275:24#0",
         "276:59#0",
         "302:35#0",
-        "329:34#0",
-        "370:2#0",
         "374:51#0"
       ],
       "unsnapshottedOnly": [
