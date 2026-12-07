@@ -1282,6 +1282,14 @@ for (const [id, chainLevels] of Object.entries(deepChains)) {
   cms.crossAnchorCaFirst = await sign(cross4, [certs.crossSigner, certs.crossCa, certs.crossAnchorCopy]);
   cms.crossAnchorCopyFirst = await sign(cross4, [certs.crossSigner, certs.crossAnchorCopy, certs.crossCa]);
   cms.crossAnchorExpired = await sign(cross4, [certs.crossSignerExpired, certs.crossCa, certs.crossAnchorCopy]);
+  // The cross-signed copy expired (2026-12-07 CU-C6, review R14): the anchor itself is still
+  // offered as trusted.
+  certs.crossAnchorCopyExpired = await certificate({
+    subject: 'Cross Anchor', issuer: { name: 'Cross Older Root', key: cross2 }, key: cross1, serial: 708, ...caSpec,
+    notBefore: '2020-01-01T00:00:00Z', notAfter: '2021-01-01T00:00:00Z',
+  });
+  cms.crossAnchorCopyExpiredCaFirst = await sign(cross4, [certs.crossSigner, certs.crossCa, certs.crossAnchorCopyExpired]);
+  cms.crossAnchorCopyExpiredFirst = await sign(cross4, [certs.crossSigner, certs.crossAnchorCopyExpired, certs.crossCa]);
   // A CMS by the timestamp authority alone: `tests/cross_signed.rs` reads its signer as a token's.
   cms.crossTsa = await sign(keys.tsa, [certs.crossTsa]);
 

@@ -813,9 +813,11 @@ trustCases.push(
   scenario('trust-anchor-constraints-ignored',
     "The anchor's own name constraints are not applied.", [chain('leafOnly', anchors('interExcludingLeaf'))]),
   // Cross-signed and reissued certificates (upstream #1209, trust.test.ts).
-  scenario('trust-cross-signed-anchor', 'A signer is trusted through its anchor when the CMS carries a cross-signed copy of it, in either order.', [
+  scenario('trust-cross-signed-anchor', 'A signer is trusted through its anchor when the CMS carries a cross-signed copy of it, in either order, and when that copy expired.', [
     chain('crossAnchorCaFirst', anchors('crossAnchor')),
     chain('crossAnchorCopyFirst', anchors('crossAnchor')),
+    chain('crossAnchorCopyExpiredCaFirst', anchors('crossAnchor')),
+    chain('crossAnchorCopyExpiredFirst', anchors('crossAnchor')),
   ]),
   scenario('trust-cross-signed-intermediate', 'A cross-signed intermediate whose other issuer is not offered validates through the one that is.', [
     chain('crossIntOriginalFirst', anchors('crossIntRoot')),
