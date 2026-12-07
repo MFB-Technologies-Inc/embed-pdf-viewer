@@ -29,6 +29,7 @@ import type {
   SettingsChangedEvent,
   Unsubscribe,
 } from '@embedpdf/core';
+import { PluginError, toPluginError } from '@embedpdf/core';
 import { createEngineBridge, type EngineBridge } from './engine-bridge';
 import { hostsNextFrame, isRustPlugin, type RustPluginDef } from './plugins';
 import { rusty, toError, Wire, type RustKernelClass } from './proxy';
@@ -250,9 +251,21 @@ export function createKernel(opts: {
     flushedAt = performance.now();
     for (const listener of [...listeners]) listener();
   };
+  /** The open checks of the document JS plugins' contexts (`makeContext`). */
+  const openChecks = new Set<() => void>();
+  let checking = false;
   const subscription = rust.subscribe(() => {
     wire.changes++;
     wire.bump();
+    // Once the Rust call that changed the store returns, not from inside it:
+    // a check reads the state, and an aborted task may call back into Rust.
+    if (openChecks.size > 0 && !checking) {
+      checking = true;
+      queueMicrotask(() => {
+        checking = false;
+        for (const check of [...openChecks]) check();
+      });
+    }
     if (flushing) return;
     flushing = true;
     const wait = flushedAt + FRAME_MS - performance.now();
@@ -312,6 +325,8 @@ export function createKernel(opts: {
   /** Teardowns by owner (`null` for the workspace), until the owner goes:
    *  a document's entry leaves with it. */
   const cleanups = new Map<string | null, Cleanup[]>();
+  /** Each init-only JS plugin instance's lifetime, by owner (a document id, or null). */
+  const lifetimes = new Map<string | null, AbortController[]>();
   /** Every teardown `fn` returned a promise from, as `destroy` awaits. */
   const teardowns: Promise<void>[] = [];
   const runCleanup = (fn: Cleanup) => {
@@ -333,6 +348,65 @@ export function createKernel(opts: {
     const list: Cleanup[] = cleanups.get(doc) ?? [];
     cleanups.set(doc, list);
     const core = () => (kernel.getState() as GlobalState).core;
+    // The instance's lifetime (#1211). Aborted when its owner's teardown
+    // runs (`runCleanups`), and for a document plugin once the Rust call
+    // that took the document out of the Rust kernel's state returns: that
+    // is the close's first step (`close_session`, `unpublish_slot`), from
+    // which the Rust kernel's own `is_open()` answers false for the
+    // document's plugins. `isOpen()` reads that state, so it is false from
+    // the same step.
+    const lifetime = new AbortController();
+    const ended = lifetimes.get(doc) ?? [];
+    lifetimes.set(doc, ended);
+    ended.push(lifetime);
+    const present = () =>
+      doc === null
+        ? wire.lifecycle !== 'ending' && !finalState
+        : !finalState && core().documents[doc] !== undefined;
+    const isOpen = () => !lifetime.signal.aborted && present();
+    if (doc !== null) {
+      const check = () => {
+        if (!present()) lifetime.abort();
+      };
+      openChecks.add(check);
+      lifetime.signal.addEventListener('abort', () => openChecks.delete(check), { once: true });
+    }
+    /** `cancellable(capability, undefined, task, lifetime)` of `@embedpdf/core`. */
+    const whileOpen = <T>(task: Promise<T>): Promise<T> => {
+      if (!isOpen()) lifetime.abort();
+      const { signal } = lifetime;
+      const abortable = task as Promise<T> & { abort?: (reason?: unknown) => void };
+      return new Promise<T>((resolve, reject) => {
+        let over = false;
+        const onClose = () => {
+          if (over) return;
+          over = true;
+          abortable.abort?.(signal.reason);
+          reject(
+            new PluginError('instance-closed', plugin.id, 'the instance closed during the call', {
+              cause: signal.reason,
+            }),
+          );
+        };
+        const detach = () => {
+          over = true;
+          signal.removeEventListener('abort', onClose);
+        };
+        // Listened to even after the close: a late rejection is never left unhandled.
+        task.then(
+          (value) => {
+            detach();
+            resolve(value);
+          },
+          (error) => {
+            detach();
+            reject(toPluginError(plugin.id, error));
+          },
+        );
+        if (signal.aborted) onClose();
+        else signal.addEventListener('abort', onClose, { once: true });
+      });
+    };
     const ctx = {
       id: plugin.id,
       engine,
@@ -361,11 +435,15 @@ export function createKernel(opts: {
       // Once its owner is gone, at once, as the TS kernel does: a late
       // registration cannot leak.
       cleanup: (fn: Cleanup) => (cleanups.get(doc) === list ? list.push(fn) : runCleanup(fn)),
+      isOpen,
+      whileOpen,
     };
     Object.defineProperty(ctx, 'doc', { enumerable: true, get: unsupported(plugin, 'doc') });
     return ctx;
   };
   const runCleanups = (doc: string | null) => {
+    for (const lifetime of lifetimes.get(doc) ?? []) lifetime.abort();
+    lifetimes.delete(doc);
     const list = cleanups.get(doc);
     cleanups.delete(doc);
     for (const fn of list ?? []) runCleanup(fn);
