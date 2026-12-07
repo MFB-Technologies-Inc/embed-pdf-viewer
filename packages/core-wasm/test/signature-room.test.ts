@@ -251,7 +251,12 @@ describe('the room reserved for the signature, on the Rust signature plugin', ()
     expect(outOfRange.message).toMatch(/256/);
     // Too small for the key's signature: refused before anything is prepared.
     const tooSmall = await refusal(
-      signature.sign({ field: FIELD, appearance: artwork, signingKey: key, contentsSizeBytes: 255 }),
+      signature.sign({
+        field: FIELD,
+        appearance: artwork,
+        signingKey: key,
+        contentsSizeBytes: 255,
+      }),
     );
     expect(tooSmall).toMatchObject({ cause: { code: 'SignatureRefused' } });
     expect(tooSmall.message).toContain('and 255 were asked for: pass `contentsSizeBytes: 4096`');
