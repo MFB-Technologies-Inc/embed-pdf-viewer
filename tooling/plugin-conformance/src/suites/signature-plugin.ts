@@ -181,6 +181,8 @@ interface SignerSpec {
   readonly algorithm?: string;
   readonly hash?: string;
   readonly thunk?: boolean;
+  /** A CMS key's `maxCmsBytes` (#1208). */
+  readonly maxCmsBytes?: number;
 }
 
 interface SignatureSpec {
@@ -188,7 +190,7 @@ interface SignatureSpec {
   readonly allowCertify?: boolean;
   readonly signer?: SignerSpec;
   readonly trust?: { readonly anchors: AnswerSpec };
-  readonly timestampAuthority?: { readonly answer: AnswerSpec };
+  readonly timestampAuthority?: { readonly answer: AnswerSpec; readonly maxCmsBytes?: number };
   readonly revocation?: { readonly answer: AnswerSpec };
   readonly documentTimestamp?: boolean;
   readonly shape?: 'controller';
@@ -198,7 +200,11 @@ function signerOf(spec: SignerSpec, env: PluginEnv): NonNullable<SignatureConfig
   const sign = answering('signer.sign', spec.answer, env);
   const port =
     spec.kind === 'cms'
-      ? { kind: 'cms' as const, sign: sign as never }
+      ? {
+          kind: 'cms' as const,
+          sign: sign as never,
+          ...(spec.maxCmsBytes !== undefined ? { maxCmsBytes: spec.maxCmsBytes } : {}),
+        }
       : {
           kind: 'raw' as const,
           certificateChain: (spec.certificateChain ?? []).map((c) => decodeBytes(c) as Uint8Array),
@@ -226,6 +232,9 @@ function configOf(spec: SignatureSpec, env: PluginEnv): SignatureConfig {
           timestampAuthority: {
             kind: 'cms' as const,
             sign: answering('authority.sign', spec.timestampAuthority.answer, env) as never,
+            ...(spec.timestampAuthority.maxCmsBytes !== undefined
+              ? { maxCmsBytes: spec.timestampAuthority.maxCmsBytes }
+              : {}),
           },
         }
       : {}),
@@ -1389,6 +1398,18 @@ const COMPLETE: ResponseSpec = {
   ],
 };
 
+/** A prepare the engine refuses: a signing case that ends at the room it asked for. */
+const PREPARE_STOPS: ResponseSpec = {
+  path: 'signatures.prepare',
+  error: { name: 'EngineError', code: 'Conflict', message: 'stop after prepare' },
+};
+/** A signing service that declares the largest CMS it returns (#1208). */
+const ROOM_SERVICE = {
+  kind: 'cms',
+  sign: fn('call.sign', { resolves: cmsArg('rsaCades') }),
+  maxCmsBytes: 12_000,
+};
+
 const signing: ScenarioCase[] = [
   {
     name: 'two-phase-signing',
@@ -1594,6 +1615,74 @@ const signing: ScenarioCase[] = [
       sig('completeSignature', 'signing-1', $b('AAEC')),
       sig('getPending'),
       sig('prepareSignature', { field: ref(2), timestampAuthority: null }),
+    ],
+  },
+  {
+    name: 'sign-reserves-the-room-asked-for',
+    covers:
+      "sign() prepares with the room the call asks for (#1207); asked for none, the room is core-signature's: none with a CMS key that declares nothing, a signing service's maxCmsBytes rounded up, and that plus its timestamp authority's on top (#1208). The engine refuses the prepare, so each call ends there and no key signs.",
+    plugins: FORM_SIG({ signer: CMS_SIGNER }),
+    engine: {
+      documents: {
+        a: docOf({ responses: [listed([SIG1, SIG2], {}, { times: 2 }), PREPARE_STOPS] }),
+      },
+    },
+    ...UNSNAPSHOTTED,
+    steps: [
+      ...boot,
+      drain,
+      sig('sign', { field: ref(2), mark: MARK, contentsSizeBytes: 32768 }),
+      drain,
+      sig('sign', { field: ref(2), mark: MARK }),
+      drain,
+      sig('sign', { field: ref(2), mark: MARK, signingKey: ROOM_SERVICE }),
+      drain,
+      sig('sign', {
+        field: ref(2),
+        mark: MARK,
+        signingKey: ROOM_SERVICE,
+        timestampAuthority: { kind: 'cms', sign: fn('call.tsa'), maxCmsBytes: 9000 },
+      }),
+      drain,
+      sig('sign', { field: ref(2), mark: MARK, signingKey: ROOM_SERVICE, contentsSizeBytes: 4096 }),
+      drain,
+    ],
+  },
+  {
+    name: 'sign-reserves-a-configured-services-room',
+    covers:
+      "A signing service and a timestamp authority in the settings carry their maxCmsBytes to the room sign() asks for when the call names none: 12000 and 9000, with the token's attribute, rounded up to 24576 (#1207, #1208).",
+    plugins: FORM_SIG({
+      signer: { ...CMS_SIGNER, maxCmsBytes: 12_000 },
+      timestampAuthority: { answer: { resolves: $b('') }, maxCmsBytes: 9000 },
+    }),
+    engine: {
+      documents: {
+        a: docOf({ responses: [listed([SIG1, SIG2], {}, { times: 2 }), PREPARE_STOPS] }),
+      },
+    },
+    ...UNSNAPSHOTTED,
+    steps: [...boot, drain, sig('sign', { field: ref(2), mark: MARK }), drain],
+  },
+  {
+    name: 'prepare-reserves-the-room-asked-for',
+    covers:
+      "prepareSignature() prepares with the room the call asks for, with or without a timestamp authority; asked for none, 16384 with an authority and the engine's default without one (#1207).",
+    plugins: FORM_SIG({ timestampAuthority: { answer: { resolves: $b('') } } }),
+    engine: {
+      documents: {
+        a: docOf({ responses: [listed([SIG1, SIG2], {}, { times: 2 }), PREPARE_STOPS] }),
+      },
+    },
+    ...UNSNAPSHOTTED,
+    steps: [
+      ...boot,
+      drain,
+      sig('prepareSignature', { field: ref(2), contentsSizeBytes: 32768 }),
+      sig('prepareSignature', { field: ref(2) }),
+      sig('prepareSignature', { field: ref(2), timestampAuthority: null, contentsSizeBytes: 1024 }),
+      sig('prepareSignature', { field: ref(2), timestampAuthority: null }),
+      sig('getPending'),
     ],
   },
   {
@@ -1828,6 +1917,26 @@ const finishing: ScenarioCase[] = [
     ...UNSNAPSHOTTED,
     awaitCalls: true,
     steps: [...boot, drain, sig('finish', { signer: { reason: 'approve' } }), drain],
+  },
+  {
+    name: 'finish-reserves-the-room-asked-for',
+    covers:
+      "finish() passes the room the call asks for on to the prepare, as sign() does (#1207).",
+    plugins: FORM_SIG({ signer: CMS_SIGNER }),
+    engine: {
+      documents: {
+        a: finishDoc(
+          [
+            [...F_BASE, F_SIGNED_ON],
+            [...F_BASE, F_SIGNED_ON_TODAY],
+          ],
+          [...SIGNED_AFTER, apply(valuesAnswer(1, [F_SIGNED_ON_TODAY]))],
+        ),
+      },
+    },
+    ...UNSNAPSHOTTED,
+    awaitCalls: true,
+    steps: [...boot, drain, sig('finish', { contentsSizeBytes: 32768 }), drain],
   },
   {
     name: 'finish-prepares-again-when-the-lock-changed',
