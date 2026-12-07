@@ -29,7 +29,8 @@ epdf-plugin-render = { path = "../plugins/render" }
 epdf-plugin-search = { path = "../plugins/search" }
 epdf-plugin-selection = { path = "../plugins/selection" }
 epdf-plugin-shell = { path = "../plugins/shell" }
-epdf-plugin-signature = { path = "../plugins/signature" }
+# The `harness` adapter is the browser's bridge; the plugin's test seams stay out.
+epdf-plugin-signature = { path = "../plugins/signature", default-features = false, features = ["harness"] }
 epdf-plugin-stage = { path = "../plugins/stage" }
 epdf-plugin-stamp = { path = "../plugins/stamp" }
 epdf-plugin-view-manager = { path = "../plugins/view-manager" }

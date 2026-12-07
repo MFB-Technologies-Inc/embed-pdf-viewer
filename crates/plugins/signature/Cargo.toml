@@ -12,7 +12,7 @@ crate-type = ["rlib"]
 # The conformance adapter (`harness` module). On by default so `cargo test`
 # replays the vectors with no flags; a host that ships the plugin turns it
 # off with `default-features = false`.
-default = ["harness"]
+default = ["harness", "test-seams"]
 harness = [
   "dep:plugin-conformance",
   "epdf-plugin-interaction/harness",
@@ -20,6 +20,11 @@ harness = [
   "epdf-plugin-form/harness",
   "epdf-plugin-stamp/harness",
 ]
+# The validator seam the plugin's own tests replace `validateSignatures`
+# through (`harness::replace_validator`). On by default for `cargo test`; a
+# browser host that ships the `harness` adapter (`epdf-web`) takes `harness`
+# alone, so the seam is not in what it ships.
+test-seams = ["harness"]
 # The uniffi exports (`ffi` module), for `epdf-viewer-host`.
 uniffi = ["dep:uniffi", "dep:epdf-ffi", "dep:epdf-annotation-core", "epdf-plugin-form/uniffi"]
 
@@ -57,7 +62,7 @@ required-features = ["harness"]
 
 [[test]]
 name = "validation"
-required-features = ["harness"]
+required-features = ["harness", "test-seams"]
 
 [[test]]
 name = "ffi"

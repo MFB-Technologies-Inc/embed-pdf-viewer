@@ -32,24 +32,24 @@ const REVALIDATE_DELAY_MS: f64 = 300.0;
 /// A stand-in for `validateSignatures`, as the plugin's own tests put one
 /// in its place (`vi.mock('@embedpdf/core-signature')`), so a test decides
 /// when each judgement ends and what it finds.
-#[cfg(feature = "harness")]
+#[cfg(feature = "test-seams")]
 pub type Validator = Rc<dyn Fn(Rc<dyn DocumentHandle>, ValidateOptions) -> Promise<Value>>;
 
-#[cfg(feature = "harness")]
+#[cfg(feature = "test-seams")]
 thread_local! {
     static VALIDATOR: std::cell::RefCell<Option<Validator>> = const { std::cell::RefCell::new(None) };
 }
 
 /// Put `validator` in the place of `validateSignatures` on this thread, or
 /// the real one back with `None`; returns the one it replaces.
-#[cfg(feature = "harness")]
+#[cfg(feature = "test-seams")]
 pub fn replace_validator(validator: Option<Validator>) -> Option<Validator> {
     VALIDATOR.with(|v| std::mem::replace(&mut *v.borrow_mut(), validator))
 }
 
 /// `validateSignatures(doc, options)`.
 fn validate_signatures_of(doc: Rc<dyn DocumentHandle>, options: ValidateOptions) -> Promise<Value> {
-    #[cfg(feature = "harness")]
+    #[cfg(feature = "test-seams")]
     if let Some(validator) = VALIDATOR.with(|v| v.borrow().clone()) {
         return validator(doc, options);
     }

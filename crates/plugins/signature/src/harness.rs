@@ -784,6 +784,7 @@ pub fn functions() -> FunctionTable {
 
 // ── seams for the plugin's own tests ──────────────────────────────────────────
 
+#[cfg(feature = "test-seams")]
 pub use crate::sync::validation::{Validator, replace_validator};
 
 /// `validation.validateNow()`: one of the plugin's own judgements, as
