@@ -148,6 +148,7 @@ pub fn authority_options_from_json(spec: &Value) -> Result<HttpTimestampAuthorit
         headers: headers_of(spec),
         timeout_ms: whole(spec, "timeoutMs")?,
         retries: whole(spec, "retries")?,
+        max_cms_bytes: None,
     })
 }
 

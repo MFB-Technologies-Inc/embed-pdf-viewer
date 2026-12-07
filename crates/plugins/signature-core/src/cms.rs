@@ -273,11 +273,78 @@ pub async fn build_detached_cms(input: BuildInput) -> Result<Vec<u8>, Error> {
             input.hash.name()
         )));
     }
-    if input.signer.certificate_chain.is_empty() {
+    let certificate_hash = match input.signer.certificate_chain.first() {
+        Some(certificate) if input.profile == Profile::CadesB => {
+            Some(Digest::Sha256.hash(certificate))
+        }
+        _ => None,
+    };
+    let draft = draft_cms(DraftInput {
+        digest: &input.digest,
+        hash: input.hash,
+        profile: input.profile,
+        certificate_chain: &input.signer.certificate_chain,
+        algorithm: input.signer.algorithm,
+        signing_time: input.signing_time.as_deref(),
+        certificate_hash,
+    })?;
+    let raw = (input.signer.sign)(der::set(&draft.attributes)).await?;
+    Ok(draft.with_signature(raw))
+}
+
+/// `detachedCmsSize`: the size of the CMS [`build_detached_cms`] makes for a
+/// signer with `certificate_chain` and `algorithm`, and a raw signature of
+/// `signature_length` bytes. Nothing is signed or hashed: the sizes don't
+/// depend on the values.
+pub fn detached_cms_size(
+    hash: Digest,
+    profile: Profile,
+    certificate_chain: &[Vec<u8>],
+    algorithm: RawAlgorithm,
+    signature_length: usize,
+    signing_time: Option<&str>,
+) -> Result<usize, Error> {
+    let draft = draft_cms(DraftInput {
+        digest: &vec![0; hash.size()],
+        hash,
+        profile,
+        certificate_chain,
+        algorithm,
+        signing_time,
+        certificate_hash: (profile == Profile::CadesB).then(|| vec![0; 32]),
+    })?;
+    // Every bit set: an ECDSA number then takes its longest DER, with a
+    // leading zero.
+    Ok(draft.with_signature(vec![0xff; signature_length]).len())
+}
+
+/// What `draftCms` is given.
+struct DraftInput<'a> {
+    digest: &'a [u8],
+    hash: Digest,
+    profile: Profile,
+    certificate_chain: &'a [Vec<u8>],
+    algorithm: RawAlgorithm,
+    signing_time: Option<&'a str>,
+    /// The SHA-256 of the signer's certificate, for CAdES-B's
+    /// signing-certificate-v2.
+    certificate_hash: Option<Vec<u8>>,
+}
+
+/// `draftCms`: the CMS up to its signature, the signed attributes the key
+/// signs and the SignedData around them once the raw signature is in.
+struct Draft {
+    attributes: Vec<Vec<u8>>,
+    hash: Digest,
+    algorithm: RawAlgorithm,
+    chain: Vec<Certificate>,
+}
+
+fn draft_cms(input: DraftInput) -> Result<Draft, Error> {
+    if input.certificate_chain.is_empty() {
         return Err(Error::new("the signer carries no certificate"));
     }
     let chain = input
-        .signer
         .certificate_chain
         .iter()
         .map(|der| Certificate::from_ber(der))
@@ -286,47 +353,59 @@ pub async fn build_detached_cms(input: BuildInput) -> Result<Vec<u8>, Error> {
 
     let mut attributes = vec![
         attribute(oids::CONTENT_TYPE, der::oid(oids::DATA)),
-        attribute(oids::MESSAGE_DIGEST, der::octet_string(&input.digest)),
+        attribute(oids::MESSAGE_DIGEST, der::octet_string(input.digest)),
     ];
     if input.profile == Profile::Pkcs7
-        && let Some(time) = &input.signing_time
+        && let Some(time) = input.signing_time
     {
         let time = der::date_from_iso(time);
         attributes.push(attribute(oids::SIGNING_TIME, der::cms_time(time)));
     }
-    if input.profile == Profile::CadesB {
-        let cert_hash = Digest::Sha256.hash(&input.signer.certificate_chain[0]);
+    if input.profile == Profile::CadesB
+        && let Some(cert_hash) = &input.certificate_hash
+    {
         let issuer_serial = der::sequence(&[
             der::sequence(&[der::context(4, std::slice::from_ref(&signer_cert.issuer.raw))]),
             der::integer_bytes(&signer_cert.serial),
         ]);
-        let ess_cert_id = der::sequence(&[der::octet_string(&cert_hash), issuer_serial]);
+        let ess_cert_id = der::sequence(&[der::octet_string(cert_hash), issuer_serial]);
         attributes.push(attribute(
             oids::SIGNING_CERTIFICATE_V2,
             der::sequence(&[der::sequence(&[ess_cert_id])]),
         ));
     }
+    Ok(Draft {
+        attributes: signed_attributes_of(attributes),
+        hash: input.hash,
+        algorithm: input.algorithm,
+        chain,
+    })
+}
 
-    let attributes = signed_attributes_of(attributes);
-    let digest_algorithm = der::sequence(&[der::oid(input.hash.oid())]);
-    let to_sign = der::set(&attributes);
-    let raw = (input.signer.sign)(to_sign).await?;
-    let signature = cms_signature_value(input.signer.algorithm, raw);
-
-    let signer_info = der::sequence(&[
-        der::integer(1),
-        der::sequence(&[signer_cert.issuer.raw.clone(), der::integer_bytes(&signer_cert.serial)]),
-        digest_algorithm.clone(),
-        der::context(0, &attributes),
-        signature_algorithm_for(input.signer.algorithm, input.hash),
-        der::octet_string(&signature),
-    ]);
-    let signed_data = der::sequence(&[
-        der::integer(1),
-        der::set(&[digest_algorithm]),
-        der::sequence(&[der::oid(oids::DATA)]),
-        der::context(0, &chain.iter().map(|c| c.raw.clone()).collect::<Vec<_>>()),
-        der::set(&[signer_info]),
-    ]);
-    Ok(der::sequence(&[der::oid(oids::SIGNED_DATA), der::context(0, &[signed_data])]))
+impl Draft {
+    /// The CMS with `raw` as its signature.
+    fn with_signature(&self, raw: Vec<u8>) -> Vec<u8> {
+        let signer_cert = &self.chain[0];
+        let digest_algorithm = der::sequence(&[der::oid(self.hash.oid())]);
+        let signature = cms_signature_value(self.algorithm, raw);
+        let signer_info = der::sequence(&[
+            der::integer(1),
+            der::sequence(&[
+                signer_cert.issuer.raw.clone(),
+                der::integer_bytes(&signer_cert.serial),
+            ]),
+            digest_algorithm.clone(),
+            der::context(0, &self.attributes),
+            signature_algorithm_for(self.algorithm, self.hash),
+            der::octet_string(&signature),
+        ]);
+        let signed_data = der::sequence(&[
+            der::integer(1),
+            der::set(&[digest_algorithm]),
+            der::sequence(&[der::oid(oids::DATA)]),
+            der::context(0, &self.chain.iter().map(|c| c.raw.clone()).collect::<Vec<_>>()),
+            der::set(&[signer_info]),
+        ]);
+        der::sequence(&[der::oid(oids::SIGNED_DATA), der::context(0, &[signed_data])])
+    }
 }

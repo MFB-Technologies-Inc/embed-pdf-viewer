@@ -187,6 +187,7 @@ fn cms_key(on_sign: impl Fn() + 'static) -> SigningKey {
             Promise::resolved(cms.clone())
         }),
         hash: None,
+        max_cms_bytes: None,
     }))
 }
 

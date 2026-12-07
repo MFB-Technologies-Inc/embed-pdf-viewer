@@ -166,6 +166,7 @@ fn port_from(sign: Callback, value: &Value) -> Result<SignerPort, Error> {
                 answer(sign.call(vec![request.to_json()])).map(|v| Ok(bytes(&v)))
             }),
             hash: None,
+            max_cms_bytes: None,
         }));
     }
     Ok(SignerPort::Raw(RawSigner {
@@ -265,6 +266,7 @@ fn cms_signer(sign: Callback) -> CmsSigner {
             answer(sign.call(vec![request.to_json()])).map(|v| Ok(bytes(&v)))
         }),
         hash: None,
+        max_cms_bytes: None,
     }
 }
 

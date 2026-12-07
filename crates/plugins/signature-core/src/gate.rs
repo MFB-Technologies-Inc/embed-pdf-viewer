@@ -4,6 +4,7 @@ use serde_json::{Value, json};
 
 use crate::cms::{Cryptography, Profile, verify_parsed};
 use crate::parse::parse_cms_internal;
+use crate::room::reserve_advice;
 use crate::verify_timestamp::{
     Stamped, TimestampProblem, check_timestamp_token, signature_value_of,
 };
@@ -160,21 +161,6 @@ pub fn verify_for_completion(
         }
     }
     Gate::Ok
-}
-
-const RESERVE_STEP: usize = 4096;
-/// The most room `prepare` reserves for a signature: 4 MiB.
-const LARGEST_RESERVE: usize = 4 * 1024 * 1024;
-
-/// `reserveAdvice`: the reserve to prepare with for a signature of `size`
-/// bytes, in whole steps of 4096.
-fn reserve_advice(size: usize) -> String {
-    let reserve = size.div_ceil(RESERVE_STEP) * RESERVE_STEP;
-    if reserve > LARGEST_RESERVE {
-        "that is more than a signature may reserve".into()
-    } else {
-        format!("pass `contentsSizeBytes: {reserve}`")
-    }
 }
 
 /// `verifyDocumentTimestamp`: a document timestamp's token must stamp the

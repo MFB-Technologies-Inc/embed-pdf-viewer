@@ -324,6 +324,7 @@ fn a_document_timestamp_prepares_without_a_sub_filter_and_installs_the_token() {
             ))
         }),
         hash: None,
+        max_cms_bytes: None,
     };
     let result =
         block_on(sign(doc.clone(), timestamp_input(), SignerPort::Cms(authority))).unwrap();
@@ -373,6 +374,7 @@ fn a_gate_refusal_is_a_signature_refused_engine_error_and_cancels() {
     let wrong = CmsSigner {
         sign: Rc::new(|_| Promise::resolved(fixture("cms", "rsaCades", None))),
         hash: None,
+        max_cms_bytes: None,
     };
     let error = block_on(sign(doc.clone(), timestamp_input(), SignerPort::Cms(wrong))).unwrap_err();
     assert_eq!(error.name, "EngineError");

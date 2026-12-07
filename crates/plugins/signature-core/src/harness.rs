@@ -33,7 +33,7 @@ use crate::parse::{bytes_json, parse_detached_cms};
 use crate::revocation::answer::{AnswerKind, RevocationAnswer, check_revocation_answer};
 use crate::revocation::http_source::{HttpRevocationSourceOptions, http_revocation_source};
 use crate::revocation::source::{RevocationRequest, RevocationSource};
-use crate::sign::{CmsSignRequest, CmsSigner, SignerPort, profile_for, sign};
+use crate::sign::{CmsSignRequest, CmsSigner, SignerPort, profile_for, sign_with};
 use crate::sign::{TimestampOptions, complete_signature};
 use crate::signers::{
     CryptoKey, CryptoKeyPair, MemoryKeyStore, PersonalKeyRecord, PersonalKeyStore, WebCrypto,
@@ -285,6 +285,18 @@ fn cms_signer(h: &Harness, value: &Value) -> CmsSigner {
             answer(callback.call(vec![request.to_json()])).map(|v| Ok(bytes(&v)))
         }),
         hash: value.get("hash").and_then(Value::as_str).and_then(Digest::from_name),
+        max_cms_bytes: max_cms_bytes(value),
+    }
+}
+
+/// A key's `maxCmsBytes`: `None` when it has none. A value that is no
+/// number is NaN, which `sign()` refuses as no size, as `Number.isInteger`
+/// refuses it.
+fn max_cms_bytes(value: &Value) -> Option<f64> {
+    match value.get("maxCmsBytes") {
+        None => None,
+        Some(v) if epdf_kernel::is_undefined(v) => None,
+        Some(v) => Some(v.as_f64().unwrap_or(f64::NAN)),
     }
 }
 
@@ -574,9 +586,16 @@ impl SignatureCapability {
                 let mut input = arg(1).as_object().cloned().unwrap_or_default();
                 let key = input.remove("key").unwrap_or(Value::Null);
                 let port = signer_port(&h, &key);
+                // `SignInput`'s own members, which `sign()` takes out before
+                // it prepares.
+                let options = TimestampOptions {
+                    timestamp_authority: present(input.remove("timestampAuthority").as_ref())
+                        .map(|a| cms_signer(&h, a)),
+                    timestamp_trust: trust_port(&h, input.remove("timestampTrust").as_ref()),
+                };
                 spawn(async move {
                     let doc = doc.ok_or_else(|| Error::new("[signature-core] no document"))?;
-                    sign(doc, input, port?).await
+                    sign_with(doc, input, port?, options).await
                 })
             }
             "validateSignatures" => {
@@ -675,9 +694,12 @@ impl SignatureCapability {
             "remoteSign" => {
                 let spec = arg(0)["sign"].clone();
                 let callback = h.callback(&spec);
-                let signer = remote_signer(Rc::new(move |request: CmsSignRequest| {
-                    answer(callback.call(vec![request.to_json()])).map(|v| Ok(bytes(&v)))
-                }));
+                let signer = remote_signer(
+                    Rc::new(move |request: CmsSignRequest| {
+                        answer(callback.call(vec![request.to_json()])).map(|v| Ok(bytes(&v)))
+                    }),
+                    max_cms_bytes(&arg(0)),
+                );
                 let request = arg(1);
                 spawn(async move {
                     let cms = (signer.sign)(CmsSignRequest {
@@ -709,6 +731,7 @@ impl SignatureCapability {
                             .and_then(Value::as_u64)
                             .map(|n| n as u32),
                         retries: options.get("retries").and_then(Value::as_u64).map(|n| n as u32),
+                        max_cms_bytes: max_cms_bytes(&options),
                     },
                 );
                 let request = CmsSignRequest {

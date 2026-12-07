@@ -40,6 +40,7 @@ pub mod oids;
 pub mod parse;
 pub mod policy;
 pub mod revocation;
+pub mod room;
 pub mod sign;
 pub mod signers;
 pub mod splice;

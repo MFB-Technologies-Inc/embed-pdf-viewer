@@ -489,7 +489,7 @@ pub async fn create_test_timestamp_authority(
         })
     });
     Ok(TestTimestampAuthority {
-        signer: CmsSigner { sign, hash: None },
+        signer: CmsSigner { sign, hash: None, max_cms_bytes: None },
         certificate: authority.certificate,
     })
 }
@@ -612,7 +612,18 @@ pub async fn personal_signer(
     Ok(PersonalSigner { signer, certificate: record.certificate, subject })
 }
 
-/// `remoteSigner`: a CMS signer over the customer's own signing service.
-pub fn remote_signer(sign: Rc<dyn Fn(CmsSignRequest) -> Promise<Vec<u8>>>) -> CmsSigner {
-    CmsSigner { sign, hash: None }
+/// `remoteSigner`: a CMS signer over the customer's own signing service,
+/// with the largest CMS it returns when the service says
+/// ([`CmsSigner::max_cms_bytes`]).
+///
+/// The digest tells the service nothing about the document: every
+/// signing's revision holds 16 new random bytes (the second half of the
+/// trailer's `/ID`), so the same document and inputs never give the same
+/// digest twice, and a guess at a templated document's values can't be
+/// confirmed from it.
+pub fn remote_signer(
+    sign: Rc<dyn Fn(CmsSignRequest) -> Promise<Vec<u8>>>,
+    max_cms_bytes: Option<f64>,
+) -> CmsSigner {
+    CmsSigner { sign, hash: None, max_cms_bytes }
 }

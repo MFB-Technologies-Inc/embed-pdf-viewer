@@ -186,6 +186,7 @@ impl SignatureTimestampAuthority {
             headers: self.headers.into_iter().map(Into::into).collect(),
             timeout_ms: self.timeout_ms,
             retries: self.retries,
+            max_cms_bytes: None,
         };
         timestamp_authority(transport, options, NonceSource::Random)
     }

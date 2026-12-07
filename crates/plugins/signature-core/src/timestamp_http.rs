@@ -33,6 +33,10 @@ pub struct HttpTimestampAuthorityOptions {
     pub timeout_ms: Option<u32>,
     /// Further attempts when no answer came. Default 1.
     pub retries: Option<u32>,
+    /// The largest token the authority returns, in bytes:
+    /// [`CmsSigner::max_cms_bytes`]. Left out, `sign()` allows 10 KB for a
+    /// signature's token.
+    pub max_cms_bytes: Option<f64>,
 }
 
 /// `httpTimestampAuthority`: a timestamp authority reached over the host's
@@ -46,13 +50,14 @@ pub fn http_timestamp_authority(
     options: HttpTimestampAuthorityOptions,
 ) -> CmsSigner {
     let hash = Some(options.hash.unwrap_or(Digest::Sha256));
+    let max_cms_bytes = options.max_cms_bytes;
     let sign = Rc::new(move |request: CmsSignRequest| {
         let transport = transport.clone();
         let crypto = crypto.clone();
         let options = options.clone();
         Promise::spawn(async move { ask_authority(&transport, &*crypto, &options, request).await })
     });
-    CmsSigner { sign, hash }
+    CmsSigner { sign, hash, max_cms_bytes }
 }
 
 fn details(url: &str, more: Value) -> Value {

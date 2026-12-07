@@ -13,6 +13,7 @@ use crate::cms::Cryptography;
 use crate::cms::{BuildInput, Profile, RawSigner, build_detached_cms};
 use crate::gate::{CompletionProfile, Gate, Prepared, verify_for_completion};
 use crate::oids::Digest;
+use crate::room::room_for;
 use crate::trust::TrustPort;
 use crate::verify_timestamp::{Stamped, check_timestamp_token};
 
@@ -38,6 +39,13 @@ pub struct CmsSigner {
     pub sign: Rc<dyn Fn(CmsSignRequest) -> Promise<Vec<u8>>>,
     /// The hash this key prefers: the default digest of `sign()`.
     pub hash: Option<Digest>,
+    /// The largest CMS this service returns, in bytes, from 1 to 4 MiB: a
+    /// signature with all it carries, or a timestamp token. `sign()`
+    /// reserves room for it when the call gives no `contentsSizeBytes`; the
+    /// `contentsSizeBytes` of a call always wins. Left out, the room is the
+    /// default, and a larger answer is refused once the service has
+    /// answered. A JavaScript number, checked when `sign()` reads it.
+    pub max_cms_bytes: Option<f64>,
 }
 
 /// The timestamp options of a `SignInput` and of `completeSignature`.
@@ -57,9 +65,6 @@ pub struct TimestampOptions {
 /// of it. Reject to stop the signing: the candidate is cancelled, the key
 /// signs nothing, and the signing rejects with the same error.
 pub type AfterPrepare = Rc<dyn Fn(Value) -> Promise<()>>;
-
-/// The room `sign()` reserves for a signature that will carry a token.
-const TIMESTAMPED_CONTENTS_SIZE: f64 = 16384.0;
 
 /// `SignerPort`: the `key` of a `SignInput`.
 #[derive(Clone)]
@@ -137,6 +142,17 @@ fn js_string(value: &Value) -> String {
 /// passed to `signatures.prepare` in the caller's order. For a document
 /// timestamp (`kind: 'timestamp'`) the key is a timestamp authority: a CMS
 /// key that returns an RFC 3161 token.
+///
+/// Left out, `contentsSizeBytes` is worked out from what is known before
+/// the key signs ([`crate::room::room_for`]). A raw key's signature is
+/// measured: its CMS is built around a stand-in as long as the key's
+/// longest signature. A CMS key's is its [`CmsSigner::max_cms_bytes`]. A
+/// timestamp token adds its authority's `maxCmsBytes`, or 10 KB. The sum is
+/// rounded up to 4096 and is never less than 8192, or 16384 with a
+/// `timestampAuthority`: a signing that fits those reserves just that. A
+/// room given that a raw key's signature can't fit is refused before
+/// anything is prepared, with `SignatureRefused` and `details.reason:
+/// 'too-large'`.
 pub async fn sign(
     doc: Rc<dyn DocumentHandle>,
     input: Map<String, Value>,
@@ -193,6 +209,12 @@ pub async fn sign_after_prepare(
         }
     };
     let sub_filter = js_string(&sub_filter);
+    let contents_size_bytes = room_for(
+        &key,
+        profile,
+        options.timestamp_authority.as_ref(),
+        input.get("contentsSizeBytes"),
+    )?;
     let digest = match present(&input, "digest") {
         Some(d) => d.clone(),
         None => json!(
@@ -204,16 +226,13 @@ pub async fn sign_after_prepare(
             .name()
         ),
     };
-    let reserve = options.timestamp_authority.is_some()
-        && input.get("contentsSizeBytes").is_none_or(epdf_kernel::is_undefined);
     let mut request = input;
     if !timestamp {
         request.insert("subFilter".into(), json!(sub_filter));
     }
     request.insert("digest".into(), digest);
-    if reserve {
-        // A token is commonly 1.5 to 6 KB: the default reserve would fail late.
-        request.insert("contentsSizeBytes".into(), json!(TIMESTAMPED_CONTENTS_SIZE));
+    if let Some(contents_size_bytes) = contents_size_bytes {
+        request.insert("contentsSizeBytes".into(), contents_size_bytes);
     }
     let prepared = doc.call("signatures.prepare", None, vec![Value::Object(request)]).await?;
     let signing_id = member(&prepared, "signingId");
