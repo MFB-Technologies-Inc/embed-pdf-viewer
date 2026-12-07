@@ -461,6 +461,7 @@ fn unsigned_input(s: &SignatureHandle) -> SignatureSignInput {
         certify: None,
         lock: None,
         timestamp_authority: None,
+        contents_size_bytes: None,
     }
 }
 
@@ -519,6 +520,7 @@ fn a_two_phase_signing_parks_and_a_refused_cms_leaves_it_parked() {
             sub_filter: None,
             digest: Some(SignatureDigest::Sha256),
             timestamp_authority: None,
+            contents_size_bytes: None,
         },
         CancelToken::new(),
     ))
@@ -772,6 +774,7 @@ fn authority() -> SignatureTimestampAuthority {
         headers: vec![SignatureTransportHeader { name: "x-api-key".into(), value: "k".into() }],
         timeout_ms: Some(5_000),
         retries: Some(1),
+        max_cms_bytes: None,
     }
 }
 
@@ -923,4 +926,69 @@ fn a_verdict_carries_revocation_timestamp_and_long_term() {
         verdicts[0].validation_time,
         epdf_plugin_signature::ffi::SignatureValidationTime::Now
     );
+}
+
+// ── D-1 (2026-12-07): the room through the records ──────────────────────────
+
+/// What the last `signatures.prepare` was sent, read on the kernel thread.
+fn prepare_input(thread: &KernelThread<TestKernel>) -> Value {
+    block_on(thread.call(|_| PREPARE_INPUT.with(|p| p.borrow().clone()))).unwrap()
+}
+
+/// `sign` and `prepare_signature` put the record's `contents_size_bytes` on
+/// the engine's prepare as `contentsSizeBytes` (#1207); left out, the engine
+/// takes its default.
+#[test]
+fn the_records_room_reaches_the_engines_prepare() {
+    let (thread, s) = handle_with(SignatureConfig::default, || signing_spec(Arc::default()));
+    let input = SignatureSignInput { contents_size_bytes: Some(32768), ..unsigned_input(&s) };
+    let field = input.field.clone();
+    block_on(s.sign(input, Some(Arc::new(TestSigner::load(false))), CancelToken::new())).unwrap();
+    assert_eq!(prepare_input(&thread)["contentsSizeBytes"].as_f64(), Some(32768.0));
+
+    let (thread, s) = handle_with(SignatureConfig::default, || signing_spec(Arc::default()));
+    block_on(s.refresh(CancelToken::new())).unwrap();
+    let prepare = |contents_size_bytes| epdf_plugin_signature::ffi::SignaturePrepareInput {
+        field: field.clone(),
+        mark: None,
+        signer: None,
+        certify: None,
+        lock: None,
+        sub_filter: None,
+        digest: None,
+        timestamp_authority: None,
+        contents_size_bytes,
+    };
+    block_on(s.prepare_signature(prepare(Some(32768)), CancelToken::new())).unwrap();
+    assert_eq!(prepare_input(&thread)["contentsSizeBytes"].as_f64(), Some(32768.0));
+    block_on(s.cancel_pending(CancelToken::new())).unwrap();
+    block_on(s.prepare_signature(prepare(None), CancelToken::new())).unwrap();
+    assert_eq!(prepare_input(&thread).get("contentsSizeBytes"), None, "{}", prepare_input(&thread));
+}
+
+/// A call's authority with `max_cms_bytes` sizes the room `sign` prepares:
+/// the key's measured CMS, plus 20000 for the token, plus 64, rounded up to
+/// 4096 (`room.ts:79-85`). Without it the token gets 10240, and the room is
+/// the 16384 least.
+#[test]
+fn an_authoritys_max_cms_bytes_sizes_the_room_sign_prepares() {
+    for (max_cms_bytes, room) in [(None, 16384), (Some(20000), 24576)] {
+        let host = Recorded::new(vec![Canned::Failed("down")]);
+        let (thread, s) =
+            host_handle(Default::default(), Some(host), || signing_spec(Arc::default()));
+        let authority =
+            SignatureTimestampAuthority { max_cms_bytes, retries: Some(0), ..authority() };
+        let input = SignatureSignInput {
+            timestamp_authority: Some(SignatureCallAuthority::Http { authority }),
+            ..unsigned_input(&s)
+        };
+        // The token is asked for after the key signed, and the authority is down.
+        block_on(s.sign(input, Some(Arc::new(TestSigner::load(false))), CancelToken::new()))
+            .unwrap_err();
+        assert_eq!(
+            prepare_input(&thread)["contentsSizeBytes"].as_f64(),
+            Some(room as f64),
+            "max_cms_bytes {max_cms_bytes:?}"
+        );
+    }
 }

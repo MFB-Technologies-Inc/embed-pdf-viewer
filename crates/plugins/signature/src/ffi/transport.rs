@@ -174,6 +174,10 @@ pub struct SignatureTimestampAuthority {
     /// Further attempts when no answer came. `None` is 1.
     #[uniffi(default = None)]
     pub retries: Option<u32>,
+    /// The most bytes a token from this authority takes, from 1 to 4 MiB:
+    /// `sign` reserves room for it. `None` allows 10 KB (10240).
+    #[uniffi(default = None)]
+    pub max_cms_bytes: Option<u32>,
 }
 
 impl SignatureTimestampAuthority {
@@ -186,7 +190,7 @@ impl SignatureTimestampAuthority {
             headers: self.headers.into_iter().map(Into::into).collect(),
             timeout_ms: self.timeout_ms,
             retries: self.retries,
-            max_cms_bytes: None,
+            max_cms_bytes: self.max_cms_bytes.map(f64::from),
         };
         timestamp_authority(transport, options, NonceSource::Random)
     }

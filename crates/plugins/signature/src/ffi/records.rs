@@ -1385,6 +1385,12 @@ pub struct SignatureSignInput {
     /// This call's timestamp authority. `None` is the setting.
     #[uniffi(default = None)]
     pub timestamp_authority: Option<SignatureCallAuthority>,
+    /// The room the file reserves for the signature, in bytes, from 256 to
+    /// 4 MiB. `None` works it out from the key and the authority, as
+    /// upstream's `contentsSizeBytes` left out does. A room the key's
+    /// signature can't fit is refused before the key signs.
+    #[uniffi(default = None)]
+    pub contents_size_bytes: Option<u32>,
 }
 
 /// A call's timestamp authority, over the `timestampAuthority` setting.
@@ -1425,8 +1431,7 @@ impl SignatureSignInput {
             certify: self.certify.map(|p| json!({ "permission": p })),
             lock: self.lock.map(|l| l.to_json()),
             timestamp_authority,
-            // The record gains its room with D-1's wrappers (CU-C7).
-            contents_size_bytes: None,
+            contents_size_bytes: self.contents_size_bytes.map(|n| json!(n)),
         }
     }
 }
@@ -1460,6 +1465,11 @@ pub struct SignaturePrepareInput {
     /// reserves room for its token. `None` is the setting.
     #[uniffi(default = None)]
     pub timestamp_authority: Option<SignatureCallAuthority>,
+    /// The room the file reserves for the signature, in bytes, from 256 to
+    /// 4 MiB. `None` is the engine's 8192, or 16384 with a timestamp
+    /// authority, as upstream's `contentsSizeBytes` left out is.
+    #[uniffi(default = None)]
+    pub contents_size_bytes: Option<u32>,
 }
 
 impl SignaturePrepareInput {
@@ -1477,8 +1487,7 @@ impl SignaturePrepareInput {
             sub_filter: self.sub_filter.map(Value::String),
             digest: self.digest.map(|d| json!(d.name())),
             timestamp_authority,
-            // The record gains its room with D-1's wrappers (CU-C7).
-            contents_size_bytes: None,
+            contents_size_bytes: self.contents_size_bytes.map(|n| json!(n)),
         }
     }
 }
@@ -1514,6 +1523,12 @@ pub struct SignatureFinishOptions {
     /// This call's timestamp authority. `None` is the setting.
     #[uniffi(default = None)]
     pub timestamp_authority: Option<SignatureCallAuthority>,
+    /// The room the file reserves for the signature, in bytes, from 256 to
+    /// 4 MiB. `None` works it out from the key and the authority, as
+    /// upstream's `contentsSizeBytes` left out does. A room the key's
+    /// signature can't fit is refused before the key signs.
+    #[uniffi(default = None)]
+    pub contents_size_bytes: Option<u32>,
 }
 
 impl SignatureFinishOptions {
@@ -1534,8 +1549,7 @@ impl SignatureFinishOptions {
                 SignatureFinishLock::Without => None,
                 SignatureFinishLock::Fields { lock } => Some(lock.to_json()),
             }),
-            // The record gains its room with D-1's wrappers (CU-C7).
-            contents_size_bytes: None,
+            contents_size_bytes: self.contents_size_bytes.map(|n| json!(n)),
             signal: None,
         }
     }
@@ -1777,21 +1791,25 @@ mod tests {
             certify: Some(2),
             lock: Some(SignatureFinishLock::Without),
             timestamp_authority: None,
+            contents_size_bytes: Some(32768),
         }
         .into_core(None, None);
         assert_eq!(core.field, Some(json!({ "kind": "fqn", "name": "Sig1" })));
         assert_eq!(core.certify, Some(json!({ "permission": 2 })));
         assert_eq!(core.lock, Some(None));
         assert!(core.signing_key.is_none() && core.timestamp_authority.is_none());
+        assert_eq!(core.contents_size_bytes, Some(json!(32768)));
         let left_out = SignatureFinishOptions {
             field: None,
             signer: None,
             certify: None,
             lock: None,
             timestamp_authority: None,
+            contents_size_bytes: None,
         }
         .into_core(None, None);
         assert_eq!(left_out.lock, None);
+        assert_eq!(left_out.contents_size_bytes, None);
         assert_eq!(left_out.field, None);
     }
 

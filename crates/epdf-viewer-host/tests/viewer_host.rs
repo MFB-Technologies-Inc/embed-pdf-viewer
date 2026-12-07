@@ -2455,6 +2455,7 @@ fn sign_input(field: epdf_ffi::FormFieldRef) -> SignatureSignInput {
         certify: None,
         lock: None,
         timestamp_authority: None,
+        contents_size_bytes: None,
     }
 }
 
@@ -2496,6 +2497,7 @@ fn finish_lists_a_markless_field_then_seals_it_over_pdfium() {
         certify: None,
         lock: None,
         timestamp_authority: None,
+        contents_size_bytes: None,
     };
     match block_on(s.finish(options.clone(), None, CancelToken::new())).unwrap() {
         SignatureFinishResult::Incomplete { missing, invalid } => {
@@ -2579,6 +2581,7 @@ fn finish_lists_a_required_empty_field_then_signs_once_it_is_filled() {
         certify: None,
         lock: None,
         timestamp_authority: None,
+        contents_size_bytes: None,
     };
     match block_on(s.finish(options.clone(), None, CancelToken::new())).unwrap() {
         SignatureFinishResult::Incomplete { missing, .. } => {
@@ -2726,6 +2729,7 @@ fn a_finish_cancelled_while_the_signer_is_held_seals_nothing() {
             certify: None,
             lock: None,
             timestamp_authority: None,
+            contents_size_bytes: None,
         };
         std::thread::spawn(move || block_on(s.finish(options, None, cancel)))
     };
@@ -3079,6 +3083,7 @@ fn timestamped_host() -> Arc<ViewerHost> {
                         headers: vec![],
                         timeout_ms: None,
                         retries: Some(0),
+                        max_cms_bytes: None,
                     },
                 ),
                 ..Default::default()
@@ -3312,4 +3317,177 @@ fn selection_copy_with_nothing_selected_is_rejected() {
     // the platform either way.
     let result = block_on(commands.execute("selection:copy".into(), Some(doc), None)).unwrap();
     assert!(matches!(result, CommandExecuteResult::Rejected { .. }), "{result:?}");
+}
+
+// ── D-1 (2026-12-07): the signature's room ─────────────────────────────────
+
+/// `common::TestSigner`, counting the times it is asked to sign.
+struct CountingSigner {
+    inner: common::TestSigner,
+    calls: Arc<std::sync::atomic::AtomicUsize>,
+}
+
+impl CountingSigner {
+    fn new() -> (Arc<Self>, Arc<std::sync::atomic::AtomicUsize>) {
+        let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        (
+            Arc::new(CountingSigner {
+                inner: common::TestSigner::load(false),
+                calls: calls.clone(),
+            }),
+            calls,
+        )
+    }
+}
+
+impl epdf_plugin_signature::ffi::SignatureSigner for CountingSigner {
+    fn certificate_chain(&self) -> Result<Vec<Vec<u8>>, ViewerError> {
+        self.inner.certificate_chain()
+    }
+    fn algorithm(&self) -> epdf_plugin_signature::ffi::SignatureKeyAlgorithm {
+        self.inner.algorithm()
+    }
+    fn digest(&self) -> epdf_plugin_signature::ffi::SignatureDigest {
+        self.inner.digest()
+    }
+    fn sign(
+        &self,
+        message: Vec<u8>,
+        completion: Arc<epdf_plugin_signature::ffi::SignatureSignCompletion>,
+    ) {
+        self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        self.inner.sign(message, completion)
+    }
+}
+
+/// An open `unsigned_sigfield.pdf`, its signature handle and its field.
+fn unsigned_field(
+    host: &ViewerHost,
+) -> (Arc<epdf_plugin_signature::ffi::SignatureHandle>, epdf_ffi::FormFieldRef) {
+    let doc = open_signing(host, "unsigned_sigfield.pdf");
+    let s = block_on(host.signature(doc)).unwrap();
+    block_on(s.refresh(CancelToken::new())).unwrap();
+    let field = block_on(s.unsigned_fields()).unwrap()[0].field.clone();
+    (s, field)
+}
+
+/// The room a sealed signature's `/Contents` holds in the file, in bytes:
+/// the gap its byte range leaves, without the two brackets, as hex digits.
+/// (`contents_size_bytes` on the signature is the CMS it holds, not the room.)
+fn room_of(info: &epdf_plugin_signature::ffi::SignatureInfo) -> u64 {
+    let range = info.byte_range.as_ref().expect("a sealed signature has a byte range");
+    (range[2] - range[0] - range[1] - 2) / 2
+}
+
+/// A room of 32768 asked of `sign`, `prepare_signature` and `finish` is the
+/// room the file holds (#1207): the gap the signed signature's byte range
+/// leaves, and the prepared signing's `contents_size_bytes`.
+#[test]
+fn a_room_asked_for_reaches_the_file_over_pdfium() {
+    use epdf_plugin_signature::ffi::{
+        SignatureFinishOptions, SignatureFinishResult, SignaturePrepareInput,
+    };
+    let host = signature_host();
+    host.set_signature_signer(Some(Arc::new(common::TestSigner::load(false))));
+
+    let (s, field) = unsigned_field(&host);
+    let input = SignatureSignInput { contents_size_bytes: Some(32768), ..sign_input(field) };
+    let done = block_on(s.sign(input, None, CancelToken::new())).unwrap();
+    assert!(done.signature.signed);
+    assert_eq!(room_of(&done.signature), 32768);
+
+    let (s, field) = unsigned_field(&host);
+    let prepared = block_on(s.prepare_signature(
+        SignaturePrepareInput {
+            field: field.clone(),
+            mark: sign_input(field).mark,
+            signer: None,
+            certify: None,
+            lock: None,
+            sub_filter: None,
+            digest: None,
+            timestamp_authority: None,
+            contents_size_bytes: Some(32768),
+        },
+        CancelToken::new(),
+    ))
+    .unwrap();
+    assert_eq!(prepared.contents_size_bytes, 32768);
+    block_on(s.cancel_pending(CancelToken::new())).unwrap();
+
+    let (s, field) = unsigned_field(&host);
+    block_on(s.fill_field(field.clone(), sign_input(field).mark.unwrap(), CancelToken::new()))
+        .unwrap();
+    let options = SignatureFinishOptions {
+        field: None,
+        signer: None,
+        certify: None,
+        lock: None,
+        timestamp_authority: None,
+        contents_size_bytes: Some(32768),
+    };
+    match block_on(s.finish(options, None, CancelToken::new())).unwrap() {
+        SignatureFinishResult::Signed { result, .. } => {
+            assert_eq!(room_of(&result.signature), 32768)
+        }
+        other => panic!("expected signed, got {other:?}"),
+    }
+}
+
+/// A room the key's signature can't fit (128), or one past 4 MiB, is
+/// refused before the key is asked to sign, with upstream's text; nothing is
+/// sealed or left pending.
+#[test]
+fn a_room_out_of_range_is_refused_before_the_key_signs_over_pdfium() {
+    let host = signature_host();
+    let (signer, calls) = CountingSigner::new();
+    host.set_signature_signer(Some(signer));
+    for (room, text) in [
+        (128, "and 128 were asked for: pass `contentsSizeBytes: 4096`"),
+        (5 * 1024 * 1024, "contentsSize must be an integer in [256, 4194304]"),
+    ] {
+        let (s, field) = unsigned_field(&host);
+        let input = SignatureSignInput { contents_size_bytes: Some(room), ..sign_input(field) };
+        let error = block_on(s.sign(input, None, CancelToken::new())).unwrap_err();
+        assert!(kernel_detail(&error).contains(text), "{room}: {error:?}");
+        assert_eq!(block_on(s.pending()).unwrap(), None);
+        assert!(block_on(s.signatures()).unwrap().iter().all(|info| !info.signed));
+    }
+    assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 0);
+}
+
+/// An authority's `max_cms_bytes` reaches the room's reckoning: one past 4
+/// MiB is refused as upstream refuses it, before the key signs and before
+/// the authority is asked.
+#[test]
+fn an_authoritys_max_cms_bytes_out_of_range_is_refused_before_the_key_signs() {
+    use epdf_plugin_signature::ffi::{SignatureCallAuthority, SignatureTimestampAuthority};
+    let host = signature_host();
+    let (signer, calls) = CountingSigner::new();
+    host.set_signature_signer(Some(signer));
+    let transport = Arc::new(RecordedTransport::default());
+    host.set_signature_transport(Some(transport.clone()));
+    let (s, field) = unsigned_field(&host);
+    let authority = SignatureTimestampAuthority {
+        url: "https://tsa.example/stamp".into(),
+        hash: None,
+        policy: None,
+        headers: vec![],
+        timeout_ms: None,
+        retries: Some(0),
+        max_cms_bytes: Some(5 * 1024 * 1024),
+    };
+    let input = SignatureSignInput {
+        timestamp_authority: Some(SignatureCallAuthority::Http { authority }),
+        ..sign_input(field)
+    };
+    let error = block_on(s.sign(input, None, CancelToken::new())).unwrap_err();
+    assert!(
+        kernel_detail(&error)
+            .contains("maxCmsBytes must be a whole number of bytes from 1 to 4194304"),
+        "{error:?}"
+    );
+    assert_eq!(kernel_code(&error), Some("invalid-input"), "{error:?}");
+    assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 0);
+    assert!(transport.sent.lock().unwrap().is_empty());
 }
