@@ -145,13 +145,6 @@ These are recorded rather than fixed; the TypeScript is the oracle.
 - An ECDSA hash shorter than half the curve's field (SHA-256 over P-521) is left-padded before
   `verify_prehash`, which is what WebCrypto's integer conversion does; the `ecdsa` crate would
   otherwise refuse it.
-- Two CA certificates that issue each other send pkijs's `buildPath` into a recursion that never
-  returns: `validateChain` hangs. A straight port overflows the stack instead, which aborts the
-  process, and a hostile PDF can carry such a chain. `ChainEngine::build_path` refuses an issuer
-  it was reached from, and the chain is `untrusted` with "Certificate issuers form a cycle". No
-  vector can pin a hang, so `tests/chain_cycle.rs` checks this over the `cyclicIssuers` fixture;
-  before the guard, that test aborted with a stack overflow. The cost: a chain pkijs would never
-  finish gets a verdict here that the TypeScript cannot confirm.
 
 ## Coverage
 

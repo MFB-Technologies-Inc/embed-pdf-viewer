@@ -12,6 +12,7 @@
 //!   every such failure reads "One of intermediate certificates is not a
 //!   CA certificate".
 
+use std::cell::OnceCell;
 use std::rc::Rc;
 
 use epdf_kernel::Error;
@@ -325,12 +326,21 @@ pub fn validate_path(
     } else {
         ((0..anchor_count).collect(), (anchor_count..=target_id).collect())
     };
-    let engine = ChainEngine { pool, trusted, certs, check_date: at };
+    // The anchors `first_without_issuer` looks in: the trusted list, the
+    // target last when it is an anchor itself.
+    let anchor_ids = trusted.clone();
+    let engine = ChainEngine {
+        pool,
+        trusted,
+        certs,
+        check_date: at,
+        target: target_id,
+        graph: OnceCell::new(),
+    };
     match engine.verify() {
         Err(message) => {
-            let mut search = others.clone();
-            search.extend(other_anchors.iter().cloned());
-            match first_without_issuer(target, &search) {
+            let other_ids: Vec<usize> = (anchor_count..target_id).collect();
+            match first_without_issuer(&engine.pool, target_id, &anchor_ids, &other_ids) {
                 Some(orphan) => TrustVerdict {
                     reason: Some(format!(
                         "no certificate was found that issued \"{}\"",
@@ -354,24 +364,29 @@ pub fn validate_path(
 }
 
 /// `firstWithoutIssuer`: the first certificate on the way up from `target`
-/// whose issuer is not in `pool`, or `None` when the way ends at a
-/// certificate that issued itself.
+/// whose issuer is not offered, or `None` when the way ends at an anchor or
+/// at a certificate that issued itself. Anchors are looked in first: a
+/// cross-signed copy of an anchor has the anchor's name, and its own issuer
+/// is often not offered. Certificates are positions in `pool`, compared by
+/// identity as pkijs compares objects.
 fn first_without_issuer<'a>(
-    target: &'a Certificate,
     pool: &'a [Certificate],
+    target: usize,
+    anchors: &[usize],
+    others: &[usize],
 ) -> Option<&'a Certificate> {
-    // Identity: the target, or an index into `pool`.
-    let mut visited: Vec<Option<usize>> = Vec::new();
-    let mut current: (Option<usize>, &Certificate) = (None, target);
-    while !visited.contains(&current.0) {
-        visited.push(current.0);
-        let cert = current.1;
-        if cert.issuer.is_equal(&cert.subject) {
+    let search: Vec<usize> = anchors.iter().chain(others).copied().collect();
+    let mut visited: Vec<usize> = Vec::new();
+    let mut current = target;
+    while !visited.contains(&current) {
+        visited.push(current);
+        let cert = &pool[current];
+        if anchors.contains(&current) || cert.issuer.is_equal(&cert.subject) {
             return None;
         }
-        match pool.iter().position(|c| c.subject.is_equal(&cert.issuer)) {
+        match search.iter().find(|&&c| pool[c].subject.is_equal(&cert.issuer)) {
             None => return Some(cert),
-            Some(index) => current = (Some(index), &pool[index]),
+            Some(&index) => current = index,
         }
     }
     None
@@ -393,10 +408,34 @@ struct ChainEngine {
     trusted: Vec<usize>,
     certs: Vec<usize>,
     check_date: f64,
+    /// The target `issuersTowardAnchors` is made for: `validatePath` hands
+    /// the engine that `findIssuer` in place of pkijs's own.
+    target: usize,
+    /// The target's issuer graph, built at the first issuer search.
+    graph: OnceCell<IssuerGraph>,
+}
+
+/// `IssuerGraph`.
+struct IssuerGraph {
+    /// The verified issuers of each certificate reached from the target,
+    /// itself left out, in the order pkijs finds them.
+    issuers: Vec<(usize, Vec<usize>)>,
+    /// How many issuers up the closest anchor is, for each certificate that
+    /// leads to one.
+    steps: Vec<(usize, usize)>,
+}
+
+impl IssuerGraph {
+    fn steps_of(&self, id: usize) -> Option<usize> {
+        self.steps.iter().find(|(c, _)| *c == id).map(|(_, s)| *s)
+    }
+
+    fn issuers_of(&self, id: usize) -> &[usize] {
+        self.issuers.iter().find(|(c, _)| *c == id).map(|(_, up)| up.as_slice()).unwrap_or(&[])
+    }
 }
 
 const NO_VALID_PATH: &str = "No valid certificate paths found";
-const ISSUER_CYCLE: &str = "Certificate issuers form a cycle";
 
 impl ChainEngine {
     fn tbs_equal(&self, a: usize, b: usize) -> bool {
@@ -424,8 +463,61 @@ impl ChainEngine {
         )
     }
 
-    /// `defaultFindIssuer`.
+    /// The engine's `findIssuer`, `issuersTowardAnchors`: only the issuers
+    /// one step closer to an anchor. pkijs gives up on the whole search when
+    /// any issuer it tries has no issuer of its own, so a cross-signed copy
+    /// of an anchor would hide the path through the anchor itself. Each step
+    /// getting closer also keeps the search out of loops between
+    /// certificates that issued each other.
     fn find_issuer(&self, id: usize) -> Vec<usize> {
+        let graph = self.graph.get_or_init(|| self.issuer_graph(self.target));
+        let Some(own) = graph.steps_of(id) else { return Vec::new() };
+        graph
+            .issuers_of(id)
+            .iter()
+            .copied()
+            .filter(|&issuer| graph.steps_of(issuer).is_some_and(|s| s + 1 == own))
+            .collect()
+    }
+
+    /// `issuerGraph`: every certificate reachable up from `target` among
+    /// those the engine holds, with how far each is from an anchor.
+    fn issuer_graph(&self, target: usize) -> IssuerGraph {
+        let mut issuers: Vec<(usize, Vec<usize>)> = Vec::new();
+        let mut pending = vec![target];
+        while let Some(id) = pending.pop() {
+            if issuers.iter().any(|(c, _)| *c == id) {
+                continue;
+            }
+            let found = if self.is_trusted(id) { Vec::new() } else { self.default_find_issuer(id) };
+            let up: Vec<usize> =
+                found.into_iter().filter(|&issuer| !self.tbs_equal(issuer, id)).collect();
+            pending.extend(&up);
+            issuers.push((id, up));
+        }
+        let mut steps: Vec<(usize, usize)> = Vec::new();
+        let mut reached: Vec<usize> =
+            issuers.iter().map(|(c, _)| *c).filter(|&c| self.is_trusted(c)).collect();
+        let mut step = 0;
+        while !reached.is_empty() {
+            for &id in &reached {
+                steps.push((id, step));
+            }
+            reached = issuers
+                .iter()
+                .filter(|(c, up)| {
+                    !steps.iter().any(|(s, _)| s == c)
+                        && up.iter().any(|i| steps.iter().any(|(s, _)| s == i))
+                })
+                .map(|(c, _)| *c)
+                .collect();
+            step += 1;
+        }
+        IssuerGraph { issuers, steps }
+    }
+
+    /// `defaultFindIssuer`.
+    fn default_find_issuer(&self, id: usize) -> Vec<usize> {
         let cert = &self.pool[id];
         if cert.subject.is_equal(&cert.issuer) && self.verify_signature(id, None) == Ok(true) {
             return vec![id];
@@ -471,11 +563,9 @@ impl ChainEngine {
         result
     }
 
-    /// `buildPath`. `below` holds the certificates this one was reached
-    /// from. Deliberate deviation: pkijs has no cycle check, so two CAs that
-    /// issue each other recurse until it never returns; here an issuer that
-    /// is already below fails the validation instead of the stack.
-    fn build_path(&self, id: usize, below: &mut Vec<usize>) -> Result<Vec<Vec<usize>>, String> {
+    /// `buildPath`. Every issuer `find_issuer` gives is a step closer to an
+    /// anchor, so the recursion ends.
+    fn build_path(&self, id: usize) -> Result<Vec<Vec<usize>>, String> {
         if self.is_trusted(id) {
             return Ok(vec![vec![id]]);
         }
@@ -483,17 +573,13 @@ impl ChainEngine {
         if issuers.is_empty() {
             return Err(NO_VALID_PATH.into());
         }
-        below.push(id);
         let mut result = Vec::new();
         for issuer in issuers {
             if self.tbs_equal(issuer, id) {
                 result.push(vec![issuer]);
                 continue;
             }
-            if below.iter().any(|&b| self.tbs_equal(b, issuer)) {
-                return Err(ISSUER_CYCLE.into());
-            }
-            for path in self.build_path(issuer, below)? {
+            for path in self.build_path(issuer)? {
                 let mut copy = vec![issuer];
                 copy.extend(&path);
                 let unique =
@@ -501,7 +587,6 @@ impl ChainEngine {
                 result.push(if unique { copy } else { path });
             }
         }
-        below.pop();
         Ok(result)
     }
 
@@ -597,7 +682,7 @@ impl ChainEngine {
             i += 1;
         }
         let leaf = *local.last().ok_or("Empty certificate array")?;
-        let mut result = self.build_path(leaf, &mut Vec::new())?;
+        let mut result = self.build_path(leaf)?;
         if result.is_empty() {
             return Err("Unable to find certificate path".into());
         }
