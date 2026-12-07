@@ -1,0 +1,10 @@
+{
+  "fork": "MFB-Technologies-Inc/embed-pdf-runtime",
+  "sha": "b1b66a3f957ba1f3a70130d5d5b7770a020be7d5",
+  "artifacts": {
+    "wasm32-eh": {
+      "url": "file:///workspaces/pdfium/archives/libembedpdf-runtime-wasm32-eh-b1b66a3f9.tar.gz",
+      "sha256": "8a1e84d6d9c423ce12dfcf7a650c0032102f083dc34f13d066890035bbbadbeb"
+    }
+  }
+}
