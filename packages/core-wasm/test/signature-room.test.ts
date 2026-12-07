@@ -234,6 +234,32 @@ describe('the room reserved for the signature, on the Rust signature plugin', ()
     }
   });
 
+  test('sign() refuses a room out of range, or one a raw key cannot fit, before the key signs (Review Focus 2)', async () => {
+    const signer = await createTestSigner();
+    let signed = 0;
+    const key = { ...plainPort(signer), sign: (data: Uint8Array) => (signed++, signer.sign(data)) };
+    const signature = await signatureKernel();
+    // Out of range and larger than the key's signature: the engine's prepare refuses it.
+    const outOfRange = await refusal(
+      signature.sign({
+        field: FIELD,
+        appearance: artwork,
+        signingKey: key,
+        contentsSizeBytes: 4 * 1024 * 1024 + 1,
+      }),
+    );
+    expect(outOfRange.message).toMatch(/256/);
+    // Too small for the key's signature: refused before anything is prepared.
+    const tooSmall = await refusal(
+      signature.sign({ field: FIELD, appearance: artwork, signingKey: key, contentsSizeBytes: 255 }),
+    );
+    expect(tooSmall).toMatchObject({ cause: { code: 'SignatureRefused' } });
+    expect(tooSmall.message).toContain('and 255 were asked for: pass `contentsSizeBytes: 4096`');
+    expect(signed).toBe(0);
+    expect(signature.getPending()).toBeNull();
+    expect(signature.getSignature(FIELD)?.signed).toBe(false);
+  });
+
   test('finish(): the room reserved for the signature is the one the call asks for', async () => {
     const signer = await createTestSigner();
     const signature = await signatureKernel(
