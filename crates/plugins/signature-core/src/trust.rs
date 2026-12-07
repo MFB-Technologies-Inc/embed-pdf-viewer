@@ -425,6 +425,13 @@ struct IssuerGraph {
     steps: Vec<(usize, usize)>,
 }
 
+// PERF: `steps_of` and `issuers_of` scan these lists, where the TypeScript's
+// `issuerGraph` keeps a `Map` (`packages/core/signature/src/trust.ts`). With
+// the step loop in `issuer_graph` scanning them again for every certificate,
+// building the graph is roughly cubic in the pool's size, and `find_issuer`
+// pays a scan per call. A signature's chain is a handful of certificates, so
+// it doesn't show; a hostile CMS carrying thousands of certificates would.
+// The fix is a `HashMap<usize, …>` index for both lists.
 impl IssuerGraph {
     fn steps_of(&self, id: usize) -> Option<usize> {
         self.steps.iter().find(|(c, _)| *c == id).map(|(_, s)| *s)
@@ -499,6 +506,8 @@ impl ChainEngine {
         let mut reached: Vec<usize> =
             issuers.iter().map(|(c, _)| *c).filter(|&c| self.is_trusted(c)).collect();
         let mut step = 0;
+        // PERF: each step scans `issuers` and, per entry, `steps` twice: see
+        // the note on `IssuerGraph`.
         while !reached.is_empty() {
             for &id in &reached {
                 steps.push((id, step));
