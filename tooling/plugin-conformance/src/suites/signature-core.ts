@@ -1047,6 +1047,10 @@ const roomCases: ScenarioCase[] = [
     signCall({ kind: 'timestamp', signer: declaring('tsa.sign', 9000) }),
     signCall({ kind: 'timestamp', signer: declaring('tsa.sign') }),
   ], roomDoc()),
+  scenario('room-rfc3161-raw-key', "A raw key asked for an ETSI.RFC3161 signature is not measured: it gets the room asked for, or the engine's default.", [
+    signCall({ subFilter: 'ETSI.RFC3161', signer: roomKey('Rsa2048', 1, 'RSA-PKCS1-v1_5') }),
+    signCall({ subFilter: 'ETSI.RFC3161', signer: roomKey('Rsa2048', 1, 'RSA-PKCS1-v1_5'), contentsSizeBytes: 4096 }),
+  ], roomDoc()),
   scenario('room-raw-past-4mib', 'A raw key whose signature passes 4 MiB is refused before anything is prepared, asked for a room or not: no room holds it.', (() => {
     // One padded certificate repeated until the measured CMS passes 4 MiB: no fixture that large.
     const one = roomMeasured(roomChain('Pad3000', 1), 'RSA-PKCS1-v1_5', 256);
