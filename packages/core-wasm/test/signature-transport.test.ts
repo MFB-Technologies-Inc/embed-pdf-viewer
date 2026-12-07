@@ -975,6 +975,56 @@ describe('the Rust signature plugin over the transport', () => {
     expect(verdict.timestamp!.authorityCertificate).toEqual(authority.certificate);
   });
 
+  test("httpTimestampAuthority's maxCmsBytes sizes the room sign() reserves (D-1, 2026-12-07)", async () => {
+    // With none the token gets 10240 and the room is the 16384 least; with 20000 it is the key's
+    // measured CMS plus 20000 plus 64, rounded up to 4096 (`packages/core/signature/src/room.ts:79-85`).
+    for (const [maxCmsBytes, room] of [
+      [undefined, 16384],
+      [20000, 24576],
+    ] as const) {
+      const authority = await stampingAuthority(true);
+      const route = timestampRoute({ url: 'https://tsa.example/', fetch: authority.fetch });
+      const signature = await signatureKernel();
+      const signed = (await signature.sign({
+        field: FIELD,
+        signingKey: await signingKey(),
+        appearance: artwork,
+        timestampAuthority: httpTimestampAuthority({
+          url: 'https://app.example/api/timestamp',
+          fetch: routeFetch(route),
+          ...(maxCmsBytes ? { maxCmsBytes } : {}),
+        }),
+      } as never)) as { signature: { byteRange: number[] } };
+      const [start, firstLength, secondStart] = signed.signature.byteRange;
+      expect((secondStart! - start! - firstLength! - 2) / 2, String(maxCmsBytes)).toBe(room);
+      expect((await signature.validateField(FIELD)).timestamp).toMatchObject({ cryptography: 'valid' });
+      await kernel!.destroy();
+      kernel = undefined;
+    }
+  });
+
+  test("httpTimestampAuthority's maxCmsBytes out of range is refused before the key signs", async () => {
+    const key = await signingKey();
+    let signed = 0;
+    const counting = { ...key, sign: (data: Uint8Array) => (signed++, key.sign(data)) };
+    const signature = await signatureKernel();
+    const error = await refusal(
+      signature.sign({
+        field: FIELD,
+        signingKey: counting,
+        appearance: artwork,
+        timestampAuthority: httpTimestampAuthority({
+          url: 'https://app.example/api/timestamp',
+          fetch: hangingFetch,
+          maxCmsBytes: 5 * 1024 * 1024,
+        }),
+      } as never),
+    );
+    expect(error.message).toContain('maxCmsBytes must be a whole number of bytes from 1 to 4194304');
+    expect(signed).toBe(0);
+    expect(signature.getSignature(FIELD)?.signed).toBe(false);
+  });
+
   test('a long-term fill: the revocation answers come through revocationRoute, and the verdict reads enabled', async () => {
     const ca = await createTestCertificateAuthority();
     const issued = await ca.issueSigner({ commonName: 'Ada' });
