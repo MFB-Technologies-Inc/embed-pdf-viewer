@@ -1228,6 +1228,48 @@ const events: ScenarioCase[] = [
       advance(400),
     ],
   },
+  {
+    name: 'close-during-the-plugins-own-judgement',
+    covers:
+      "A document closed while the plugin's own judgement waits for the engine ends it at once: the judgement publishes nothing, fires no onValidated and logs nothing, also once the engine answers (#1211).",
+    plugins: FORM_SIG(),
+    engine: {
+      documents: { a: docOf({ responses: [{ ...PERMITTED, times: 1, defer: 'judging' }] }) },
+    },
+    snapshot: ['signature::a'],
+    steps: [
+      ...boot,
+      sig('onValidated', fn('validated')),
+      close(),
+      settle('judging', PERMITTED.value),
+      advance(400),
+    ],
+  },
+  {
+    name: 'close-overtakes-validate',
+    covers:
+      'A validate() the document closes during rejects instance-closed at once, without waiting for the engine, and publishes nothing; the late answer changes nothing (#1211).',
+    plugins: FORM_SIG(),
+    engine: {
+      documents: {
+        a: docOf({
+          responses: [
+            { ...PERMITTED, times: 1 },
+            { ...PERMITTED, times: 1, defer: 'judging' },
+          ],
+        }),
+      },
+    },
+    snapshot: ['signature::a'],
+    steps: [
+      ...boot,
+      sig('onValidated', fn('validated')),
+      sig('validate'),
+      close(),
+      settle('judging', PERMITTED.value),
+      advance(400),
+    ],
+  },
 ];
 
 // ── the act: fills, the target, signing ───────────────────────────────────────
