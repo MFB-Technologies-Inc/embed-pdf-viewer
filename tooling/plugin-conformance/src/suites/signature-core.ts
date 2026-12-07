@@ -1045,6 +1045,17 @@ const roomCases: ScenarioCase[] = [
     signCall({ kind: 'timestamp', signer: declaring('tsa.sign', 9000) }),
     signCall({ kind: 'timestamp', signer: declaring('tsa.sign') }),
   ], roomDoc()),
+  scenario('room-raw-past-4mib', 'A raw key whose signature passes 4 MiB is refused before anything is prepared, asked for a room or not: no room holds it.', (() => {
+    // One padded certificate repeated until the measured CMS passes 4 MiB: no fixture that large.
+    const one = roomMeasured(roomChain('Pad3000', 1), 'RSA-PKCS1-v1_5', 256);
+    const two = roomMeasured([...roomChain('Pad3000', 1), 'roomPad30000'], 'RSA-PKCS1-v1_5', 256);
+    const length = Math.ceil((4 * 1024 * 1024 - one) / (two - one)) + 2;
+    const key = rawSignerArg(Array.from({ length }, () => 'roomPad30000'), 'RSA-PKCS1-v1_5', 'sha256', unasked);
+    return [
+      signCall({ signer: key }),
+      signCall({ signer: key, contentsSizeBytes: 4 * 1024 * 1024 }),
+    ];
+  })(), roomDoc()),
   scenario('room-max-cms-no-size', 'A maxCmsBytes that is no size is refused before anything is prepared, on a key or on an authority.',
     [0, 1.5, 4 * 1024 * 1024 + 1].flatMap((maxCmsBytes) => [
       signCall({ signer: declaring('cms.sign', maxCmsBytes) }),
