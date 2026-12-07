@@ -282,6 +282,8 @@ const keys = {
   cross2: storedKey('cross2') ?? (await generate('rsa')),
   cross3: storedKey('cross3') ?? (await generate('rsa')),
   cross4: storedKey('cross4') ?? (await generate('rsa')),
+  // A 4096-bit key for the room cases (2026-12-07 CU-C4, upstream #1208).
+  rsa4096: storedKey('rsa4096') ?? (await generate('rsa', 4096)),
 };
 
 const rootName = 'Conformance Root CA';
@@ -1329,6 +1331,40 @@ for (const [id, chainLevels] of Object.entries(deepChains)) {
   });
   cms.loopWithWayOut = await sign(cross4, [certs.loopSigner, certs.loopIntByBridge, certs.loopBridgeByInt, certs.loopInt]);
   cms.loopWithout = await sign(cross4, [certs.loopSigner, certs.loopIntByBridge, certs.loopBridgeByInt]);
+}
+
+// The room a signing reserves (2026-12-07 CU-C4, upstream #1208): the chains upstream's
+// packages/core/signature/test/room.test.ts measures, made as its `chainOf(length, key, padding)`
+// makes them: a signer and its issuers 'CA 1' to 'CA 3', each issued by the next, every one
+// with the key type and `padding` bytes of filler in a private extension under the enterprise
+// number RFC 5612 sets aside for examples. One key per chain signs every level: the room cases
+// measure, and nothing validates these chains. `room<Name>0` is the signer, `room<Name>3` the
+// last CA.
+{
+  const FILLER = '1.3.6.1.4.1.32473.1';
+  const filler = (bytes: number): [string, ArrayBuffer, boolean][] =>
+    bytes ? [[FILLER, new asn1js.OctetString({ valueHex: new Uint8Array(bytes).buffer }).toBER(false), false]] : [];
+  const chains: [string, KeyPair, number][] = [
+    ['Rsa2048', keys.other, 0],
+    ['Rsa4096', keys.rsa4096, 0],
+    ['P256', keys.p256, 0],
+    ['P384', keys.p384, 0],
+    ['Pad2500', keys.other, 2500],
+    ['Pad3000', keys.other, 3000],
+  ];
+  let serial = 800;
+  for (const [chainName, key, padding] of chains) {
+    for (let depth = 3; depth >= 0; depth--) {
+      const subject = depth === 0 ? 'Signer' : `CA ${depth}`;
+      certs[`room${chainName}${depth}`] = await certificate({
+        subject,
+        ...(depth < 3 ? { issuer: { name: `CA ${depth + 1}`, key } } : {}),
+        key, serial: serial++, ...VALID,
+        ca: depth > 0, keyUsage: depth > 0 ? [0x84, 2] : [0x80, 7],
+        extra: filler(padding),
+      });
+    }
+  }
 }
 
 const out = {

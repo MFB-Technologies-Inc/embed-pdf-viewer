@@ -59,6 +59,7 @@ import {
   type RawSigner,
 } from '../../../../packages/core/signature/src/index';
 import { buildTestToken } from '../../../../packages/core/signature/test/helpers/tokens';
+import { detachedCmsSize } from '../../../../packages/core/signature/src/cms/build';
 import { certificateFromDer, parseCmsInternal } from '../../../../packages/core/signature/src/cms/parse';
 import { timestampTokenAttribute } from '../../../../packages/core/signature/src/cms/attach';
 import { addUnsignedAttribute } from '../../../../packages/core/signature/src/cms/splice';
@@ -951,6 +952,108 @@ const signCases: ScenarioCase[] = [
     { path: 'signatures.prepare', value: prepared() },
     { path: 'signatures.cancel', value: { status: 'aborted' } },
   ])),
+];
+
+// ── the room sign() reserves (#1208) ─────────────────────────────────────────
+
+/**
+ * upstream `room.test.ts` over the scripted document: `prepare` refuses, so each call shows the
+ * `contentsSizeBytes` it was asked to prepare with (in the engine trace) or the refusal that
+ * came before it, and no key is asked to sign. The fixture chains are `chainOf()`'s
+ * (`fixtures/signature/generate.ts`, "The room a signing reserves").
+ */
+const roomDoc = () =>
+  signDoc([{ path: 'signatures.prepare', error: { name: 'EngineError', code: 'Conflict', message: 'stop after prepare' } }]);
+const roomChain = (name: string, length: number) => Array.from({ length }, (_, depth) => `room${name}${depth}`);
+const unasked = { resolves: $b('') };
+const roomKey = (name: string, length: number, algorithm: RawSigner['algorithm']) =>
+  rawSignerArg(roomChain(name, length), algorithm, 'sha256', unasked);
+const declaring = (fn: string, maxCmsBytes?: number) => ({
+  kind: 'cms',
+  ...(maxCmsBytes !== undefined ? { maxCmsBytes } : {}),
+  sign: { $fn: fn, ...unasked },
+});
+/** The size `buildDetachedCms` gives `chain`'s key with its longest signature: the boundary. */
+const roomMeasured = (
+  chain: string[],
+  algorithm: RawSigner['algorithm'],
+  signatureLength: number,
+  profile: 'pkcs7' | 'cades-b' = 'cades-b',
+) =>
+  detachedCmsSize({
+    hash: 'sha256',
+    profile,
+    signer: { certificateChain: chain.map((name) => bytesOf(fixtures.certs[name]!)), algorithm },
+    signatureLength,
+    signingTime: profile === 'pkcs7' ? new Date(JAN_2026).toISOString() : undefined,
+  });
+const roomKeys: [string, RawSigner['algorithm'], number][] = [
+  ['Rsa2048', 'RSA-PKCS1-v1_5', 256],
+  ['Rsa4096', 'RSA-PKCS1-v1_5', 512],
+  ['P256', 'ECDSA', 64],
+  ['P384', 'ECDSA', 96],
+];
+const roomCases: ScenarioCase[] = [
+  ...roomKeys.map(([name, algorithm, signatureLength]) =>
+    scenario(`room-raw-${name.toLowerCase()}`,
+      `A ${name} chain of one to four certificates is measured: a room a byte short is refused, the measured one is asked for, and a small chain keeps the defaults (none, or 16384 with an authority).`,
+      roomChain(name, 4).flatMap((_, index) => {
+        const key = roomKey(name, index + 1, algorithm);
+        const longest = roomMeasured(roomChain(name, index + 1), algorithm, signatureLength);
+        return [
+          signCall({ contentsSizeBytes: longest - 1, signer: key }),
+          signCall({ contentsSizeBytes: longest, signer: key }),
+          signCall({ signer: key }),
+          signCall({ signer: key, timestampAuthority: declaring('tsa.sign') }),
+        ];
+      }),
+      roomDoc()),
+  ),
+  scenario('room-large-chain', 'A chain larger than the default gets its size rounded up, and a token 10 KB more, or its authority\'s maxCmsBytes.', [
+    signCall({ signer: roomKey('Pad2500', 4, 'RSA-PKCS1-v1_5') }),
+    signCall({ signer: roomKey('Pad2500', 4, 'RSA-PKCS1-v1_5'), timestampAuthority: declaring('tsa.sign') }),
+    signCall({ signer: roomKey('Pad2500', 4, 'RSA-PKCS1-v1_5'), timestampAuthority: declaring('tsa.sign', 3000) }),
+  ], roomDoc()),
+  scenario('room-pkcs7', 'The PKCS#7 profile carries a signing time, and is measured with it.', (() => {
+    const longest = roomMeasured(roomChain('Rsa2048', 1), 'RSA-PKCS1-v1_5', 256, 'pkcs7');
+    const key = roomKey('Rsa2048', 1, 'RSA-PKCS1-v1_5');
+    return [
+      signCall({ subFilter: 'adbe.pkcs7.detached', contentsSizeBytes: longest - 1, signer: key }),
+      signCall({ subFilter: 'adbe.pkcs7.detached', contentsSizeBytes: longest, signer: key }),
+    ];
+  })(), roomDoc()),
+  scenario('room-past-16k', 'A raw key whose signature and token need more than 16 KB gets the room they need; 16384 asked for is prepared as asked.', [
+    signCall({ signer: roomKey('Pad3000', 4, 'RSA-PKCS1-v1_5'), timestampAuthority: declaring('tsa.sign') }),
+    signCall({ signer: roomKey('Pad3000', 4, 'RSA-PKCS1-v1_5'), timestampAuthority: declaring('tsa.sign'), contentsSizeBytes: 16384 }),
+  ], roomDoc()),
+  scenario('room-refused-before-prepare', 'A room a raw key cannot fit is refused before anything is prepared, with the room to ask for.', [
+    signCall({ signer: rawSignerArg(leafChain, 'RSA-PKCS1-v1_5', 'sha256', unasked), contentsSizeBytes: 1024 }),
+  ], roomDoc()),
+  scenario('room-cms-key', "A CMS key's maxCmsBytes is the room it gets, with an authority's token on top; a size the defaults hold, or none, gets the defaults.", [
+    signCall({ signer: declaring('cms.sign', 12_000) }),
+    signCall({ signer: declaring('cms.sign', 12_000), timestampAuthority: declaring('tsa.sign') }),
+    signCall({ signer: declaring('cms.sign', 12_000), timestampAuthority: declaring('tsa.sign', 3000) }),
+    signCall({ signer: declaring('cms.sign', 1000) }),
+    signCall({ signer: declaring('cms.sign', 1000), timestampAuthority: declaring('tsa.sign') }),
+    signCall({ signer: declaring('cms.sign') }),
+    signCall({ signer: declaring('cms.sign'), timestampAuthority: declaring('tsa.sign') }),
+  ], roomDoc()),
+  scenario('room-call-wins', "The room a call asks for wins over a key's maxCmsBytes.", [
+    signCall({ signer: declaring('cms.sign', 12_000), contentsSizeBytes: 4096 }),
+  ], roomDoc()),
+  scenario('room-document-timestamp', "A document timestamp's room is its authority's maxCmsBytes.", [
+    signCall({ kind: 'timestamp', signer: declaring('tsa.sign', 9000) }),
+    signCall({ kind: 'timestamp', signer: declaring('tsa.sign') }),
+  ], roomDoc()),
+  scenario('room-max-cms-no-size', 'A maxCmsBytes that is no size is refused before anything is prepared, on a key or on an authority.',
+    [0, 1.5, 4 * 1024 * 1024 + 1].flatMap((maxCmsBytes) => [
+      signCall({ signer: declaring('cms.sign', maxCmsBytes) }),
+      signCall({
+        signer: rawSignerArg(leafChain, 'RSA-PKCS1-v1_5', 'sha256', unasked),
+        timestampAuthority: declaring('tsa.sign', maxCmsBytes),
+      }),
+    ]),
+    roomDoc()),
 ];
 
 // ── validateSignatures ───────────────────────────────────────────────────────
@@ -1930,7 +2033,7 @@ export const suites: Suite[] = [
     file: 'core/signature-document.json',
     describes:
       "packages/core/signature: sign() and validateSignatures() over a document handle's signatures service.",
-    cases: [...signCases, ...validateCases],
+    cases: [...signCases, ...roomCases, ...validateCases],
   },
   {
     kind: 'scenario',
