@@ -3,7 +3,7 @@
 The runtime fork branch `catchup/2026-12-07-runtime` merges upstream runtime `d70edea37` into
 `b1b66a3f9` with no conflicts, to tree `61dfe800f`, the tree the plan's probe predicted (merge commit
 `756731b45`). One fix commit sits on top: `15ef16e5f`, a fork patch without which no `ios-*` target
-gets past `gn gen` after S21 (CU-C1-D8). The branch is local in `/Users/andrew/repos/embed-pdf-runtime`
+gets past `gn gen` after S21 (CU-C1-D8). The branch is local in `~/repos/embed-pdf-runtime`
 and in the container's `/workspaces/runtime`, and is not pushed.
 
 No export is added or removed: the linux-arm64 and wasm32-eh diffs are both empty, and the
@@ -24,9 +24,9 @@ pass, 0 fail, 0 skipped) and fails against the `b1b66a3f9` build, as it should. 
 ## Runtime merge
 
 `git -c core.commitGraph=false merge-tree --write-tree b1b66a3f9 d70edea37` and `git commit-tree`
-with both parents, on the host (CU-C1-D1). Upstream brought 22 commits (18 non-merge) since
-`42f70f654`: runtime#140, #141 and #142. The plan counts 21; the 22nd is a merge commit. They touch
-35 files, 1,268 insertions and 945 deletions, and two of them are also fork files:
+with both parents, on the host (CU-C1-D1). Upstream brought 22 commits since `42f70f654` (18
+non-merge, 4 merges, 3 on the first-parent line): runtime#140, #141 and #142. The plan's 21 was off
+by one. They touch 35 files, 1,268 insertions and 945 deletions, and two of them are also fork files:
 `core/fxcrt/epdf_secure_random.cpp` and `docs/embedpdf/fork-ledger.md`. Both merged cleanly.
 `scripts/runtime-verify.sh` confirms both parents are ancestors of the merge.
 
@@ -36,8 +36,10 @@ difference is one context line in the `epdf_secure_random.cpp` hunk: upstream re
 `#include <unistd.h>` with `#include <emscripten/em_js.h>` beside the fork's line. The fork's change
 is still its two `|| BUILDFLAG(IS_ANDROID)` additions, now next to upstream's new `EM_JS` function
 `EPDF_FillFromHostCrypto` (Android keeps `arc4random_buf`, wasm uses the host's
-`crypto.getRandomValues`). `check-fork-tags.py --base d70edea37…` exits 0 and reports the same 2
-untagged blocks as 2026-12-01, now at lines 16 and 61 of that file because upstream's insertions
+`crypto.getRandomValues`). A second file, `docs/embedpdf/fork-ledger.md`, also shows new blob ids
+(`ec965b8ea` to `37d825e1e` before, `3b7b06e7e` to `08d329e9f` after), but only because upstream
+edited the ledger outside the fork's hunks: the fork's two hunks change the same lines in both
+diffs. `check-fork-tags.py --base d70edea37…` exits 0 and reports the same 2 untagged blocks as 2026-12-01, now at lines 16 and 61 of that file because upstream's insertions
 moved the second one. The fork's `tests/emsdk-version.test.sh` and `tests/target-args.test.sh` pass,
 at `756731b45` with the same log hashes as 2026-12-01 (`4e11ce45`, `d485a117`), and pass again at
 `15ef16e5f`.
@@ -95,7 +97,7 @@ The wasm32-eh pair was built in `embedpdf-runtime-build-c1207` (`debian:trixie`,
 `BUILD-METADATA.json` names its full commit, and both wasm32-eh archives `emsdkVersion` `4.0.0`.
 The ios-arm64 archive from the uncommitted fix (`3d4c508a…`, metadata `756731b45`) is kept in
 `ios/try2-uncommitted/`; the one above was packaged again after the commit (ninja had 3 steps left).
-Host copies, with `SHA256SUMS` and logs: `/Users/andrew/repos/embed-pdf-runtime-builds/c1207-756731b45/`
+Host copies, with `SHA256SUMS` and logs: `~/repos/embed-pdf-runtime-builds/c1207-756731b45/`
 (wasm32-eh at the top, `android/`, `ios/artifacts/`). All three `SHA256SUMS` check out with
 `shasum -a 256 -c`.
 
@@ -185,7 +187,7 @@ sha256, first 8 hex digits.
 | No Web Crypto, `b1b66a3f9` | the same with the `b1b66a3f9` archive | 1, as intended | `CU-C1-no-web-crypto-negative-b1b66a3f9.log` | `17c5c21d` |
 | Host archives | `shasum -a 256 -c SHA256SUMS` in the three host folders | 0 | (output `OK` four times) | |
 
-Host paths are under `/Users/andrew/repos/embed-pdf-runtime-builds/c1207-756731b45/`.
+Host paths are under `~/repos/embed-pdf-runtime-builds/c1207-756731b45/`.
 
 ## Scripts
 
@@ -210,6 +212,6 @@ Removed: container `embedpdf-runtime-build-c1207` and volume `embedpdf-runtime-b
 volume `cu-c1207-android`, after `docker ps -a --filter volume=` showed no other user and the host
 copies passed `shasum -c`; the build input folder; the iOS build checkout (4.4 GB with its synced
 dependencies) and its gclient state; the 317 MB viewer bundle in the session scratchpad. Kept: the
-`debian:trixie` image and `/Users/andrew/repos/embed-pdf-runtime-builds/c1207-756731b45/` (42 MB).
-No worktree was added to `/Users/andrew/repos/embed-pdf-runtime`; its checkout (`embedpdf/main`) was
+`debian:trixie` image and `~/repos/embed-pdf-runtime-builds/c1207-756731b45/` (42 MB).
+No worktree was added to `~/repos/embed-pdf-runtime`; its checkout (`embedpdf/main`) was
 not switched.

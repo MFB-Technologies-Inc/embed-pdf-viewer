@@ -30,8 +30,8 @@ from `571ae44f4` to the committed pin `b1b66a3f9`. Host free space was 660 GB at
 
 Container `embed-pdf-catchup1207`, image `embedpdf-dev:latest` (`a3b58f11b8e0`), volume
 `embedpdf-catchup1207` at `/workspaces`, `--init`, `sleep infinity`, user `node`, `NPM_TOKEN=""`,
-`EMBEDPDF_GIT_NAME` and `EMBEDPDF_GIT_EMAIL` set. Git identity `Andrew Roan
-<roanutil@users.noreply.github.com>` is set globally. The layout is 2026-11-30's
+`EMBEDPDF_GIT_NAME` and `EMBEDPDF_GIT_EMAIL` set. The container git identity
+(`roanutil@users.noreply.github.com`) is set globally. The layout is 2026-11-30's
 (`../../upstream-catchup-2026-11-30/reports/CU-C2.md`, "CU-C0: image, container, history") with
 `1130` read as `1207`; [`CU-C1.md`](CU-C1.md#container) lists what is in it now.
 

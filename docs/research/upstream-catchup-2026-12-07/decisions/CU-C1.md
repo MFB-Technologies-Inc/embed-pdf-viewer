@@ -5,10 +5,10 @@ runtime fork and building the PDFium libraries (CU-C1). None is a Rust-only dive
 
 ## CU-C1-D1. Make the runtime merge on the host with `merge-tree` and `commit-tree`
 
-Decision: `catchup/2026-12-07-runtime` (`756731b45`) was made in `/Users/andrew/repos/embed-pdf-runtime`
+Decision: `catchup/2026-12-07-runtime` (`756731b45`) was made in `~/repos/embed-pdf-runtime`
 by `git -c core.commitGraph=false merge-tree --write-tree b1b66a3f9 d70edea37` (tree `61dfe800f`, the
-plan's probe) and `git commit-tree` with both parents, author and committer `Andrew Roan
-<roanutil@users.noreply.github.com>`, the message in the style of `b1b66a3f9`. The container's
+plan's probe) and `git commit-tree` with both parents, author and committer the container git identity
+(`roanutil@users.noreply.github.com`), the message in the style of `b1b66a3f9`. The container's
 `/workspaces/runtime` (a blobless clone of the fork) got the commit from a 2,155-byte bundle.
 Reason: the merge is clean, so there is nothing to resolve in a working tree, and this leaves the
 host checkout (`embedpdf/main` at `47f0d9967`) untouched. The 2026-12-01 run merged in the

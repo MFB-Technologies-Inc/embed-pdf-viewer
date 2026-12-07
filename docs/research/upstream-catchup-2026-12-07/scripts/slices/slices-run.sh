@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # CU-C1 (2026-12-07): 2026-12-01 CU-C7's, for android-arm64 only of catchup/2026-12-07-runtime, folder
 # c1207-756731b45, volume cu-c1207-android, as a smoke test (not for release).
+# The rest of this header is 2026-12-01 CU-C7's and describes that run, not this one.
 # 2026-12-01 (CU-C7). Run on the Mac host. Builds the android-arm64 and android-x64 fork slices of
 # CU-C1's runtime (b1b66a3f9) in a temporary linux/amd64 debian:trixie container on volume
 # cu-c7-android, with the host runtime repo read-only at /src, and copies the archives to
