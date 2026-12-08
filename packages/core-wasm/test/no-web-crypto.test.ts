@@ -199,6 +199,17 @@ test('without Web Crypto at all, a change fails to stage with an error, and the 
       /Cannot read properties of undefined \(reading 'getRandomValues'\)/,
     );
     expect(String(failure)).not.toMatch(/unreachable/);
+    // A `crypto` with no `getRandomValues`: V8 names the call as TypeScript's source spells it.
+    Object.defineProperty(globalThis, 'crypto', { value: {}, configurable: true });
+    failure = null;
+    try {
+      await annotation.create(page, square);
+    } catch (error) {
+      failure = error;
+    }
+    expect(failure).toBeInstanceOf(Error);
+    expect((failure as Error).name).toBe('TypeError');
+    expect((failure as Error).message).toBe('globalThis.crypto.getRandomValues is not a function');
     // Still without Web Crypto: what needs no entropy answers.
     expect(annotation.list().length).toBe(before);
     expect(stage.listVisiblePages()).toHaveLength(1);

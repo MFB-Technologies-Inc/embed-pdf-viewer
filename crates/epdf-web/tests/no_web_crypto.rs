@@ -64,8 +64,11 @@ fn without_web_crypto_a_uuid_fails_with_typescripts_error_and_the_module_goes_on
 }
 
 /// Every way `globalThis.crypto.getRandomValues(bytes)` fails reaches the draw as the host
-/// threw it: `crypto` null, and a `getRandomValues` that throws its own error. Before, the
-/// source rebuilt the text for an undefined `crypto` and gave `getrandom`'s otherwise.
+/// threw it: `crypto` null, a `crypto` with no `getRandomValues`, and a `getRandomValues` that
+/// throws its own error. Before, the source rebuilt the text for an undefined `crypto` and gave
+/// `getrandom`'s otherwise; then V8 named the call `arg0.getRandomValues`, where TypeScript's
+/// `generateUuid` (`packages/engine/core/src/identity/uuid.ts`) gets
+/// `globalThis.crypto.getRandomValues`.
 #[wasm_bindgen_test]
 fn the_hosts_own_error_reaches_the_draw() {
     reset();
@@ -75,6 +78,13 @@ fn the_hosts_own_error_reaches_the_draw() {
         assert_eq!(
             (failure.0.as_str(), failure.1.as_str()),
             ("TypeError", "Cannot read properties of null (reading 'getRandomValues')")
+        );
+    }
+    let empty = with_crypto(&Object::new(), draw_failures);
+    for failure in empty {
+        assert_eq!(
+            (failure.0.as_str(), failure.1.as_str()),
+            ("TypeError", "globalThis.crypto.getRandomValues is not a function")
         );
     }
     let throwing = Object::new();

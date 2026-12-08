@@ -130,30 +130,24 @@ pub fn reset() {
     rt::reset();
 }
 
+// `globalThis.crypto.getRandomValues(bytes)` spelled as TypeScript's `generateUuid` spells it
+// (`packages/engine/core/src/identity/uuid.ts`), so what V8 throws names the call the same way
+// for every shape of `crypto`: "Cannot read properties of undefined (reading 'getRandomValues')",
+// "globalThis.crypto.getRandomValues is not a function", or the host's own error.
 #[cfg(target_arch = "wasm32")]
-#[wasm_bindgen]
+#[wasm_bindgen(inline_js = "export function fill_from_web_crypto(bytes) { globalThis.crypto.getRandomValues(bytes); }")]
 extern "C" {
-    /// Whatever `globalThis.crypto` holds: a `Crypto`, or `undefined` where the host has none.
-    type WebCrypto;
-    /// `crypto.getRandomValues(bytes)`, with what it throws caught: a `TypeError` for reading it
-    /// off `undefined` or `null`, or the host's own error.
-    #[wasm_bindgen(method, catch, js_name = getRandomValues)]
-    fn get_random_values(this: &WebCrypto, bytes: &mut [u8]) -> Result<JsValue, JsValue>;
+    #[wasm_bindgen(catch)]
+    fn fill_from_web_crypto(bytes: &mut [u8]) -> Result<(), JsValue>;
 }
 
 /// The browser's UUID bytes, from Web Crypto: `globalThis.crypto.getRandomValues(bytes)`, as
-/// TypeScript's `generateUuid` reads it (`packages/engine/core/src/identity/uuid.ts`). What that
-/// throws is the error, the host's own name and text, so the call that wanted the UUID fails as
-/// TypeScript's does and the module goes on; a panic here would trap it.
+/// TypeScript's `generateUuid` reads it. What that throws is the error, the host's own name and
+/// text, so the call that wanted the UUID fails as TypeScript's does and the module goes on; a
+/// panic here would trap it.
 #[cfg(target_arch = "wasm32")]
 fn web_crypto_bytes(bytes: &mut [u8; 16]) -> Result<(), Error> {
-    let crypto = js_sys::Reflect::get(&js_sys::global(), &JsValue::from_str("crypto"))
-        .map_err(|thrown| js_to_error(&thrown))?;
-    crypto
-        .unchecked_into::<WebCrypto>()
-        .get_random_values(bytes)
-        .map(|_| ())
-        .map_err(|thrown| js_to_error(&thrown))
+    fill_from_web_crypto(bytes).map_err(|thrown| js_to_error(&thrown))
 }
 
 /// Move the virtual clock forward to `Date.now()`, and keep it following
