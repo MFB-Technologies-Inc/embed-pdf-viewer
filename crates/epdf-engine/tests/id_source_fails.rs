@@ -227,3 +227,77 @@ fn a_malformed_signing_the_gate_lets_through_draws_its_id_first() {
         );
     }
 }
+
+/// A prepare with no `input` is refused before the gate and the draw, as
+/// TypeScript's `prepare` throws reading `input.field` before it mints.
+#[test]
+fn a_prepare_without_input_draws_no_id() {
+    let left = Rc::new(Cell::new(None));
+    let mut host = Host::new().with_determinism(
+        Box::new(epdf_engine::clock::SystemClock),
+        Box::new(Budgeted { left: left.clone(), seeded: SeededIdSource::new(11) }),
+    );
+    let (doc, _) = open_fixture(&mut host, SIGNING);
+    for request in [
+        json!({ "kind": "signatures.prepare", "docId": doc }),
+        json!({ "kind": "signatures.prepare", "docId": doc, "input": null }),
+    ] {
+        left.set(Some(1));
+        let error = call_err(&mut host, request.clone());
+        assert_eq!(error["code"], json!("WireFormat"), "{request}: {error}");
+        assert_eq!(left.get(), Some(1), "{request} drew an id");
+    }
+}
+
+/// The caller's `opId` names the notice and nothing is drawn for it, as
+/// `opIdFor(options)` takes the caller's; one that is not an `opId` is
+/// refused once the gate let the call through, before the work.
+#[test]
+fn a_signing_with_the_callers_op_id_draws_none_for_it() {
+    let left = Rc::new(Cell::new(None));
+    let mut host = Host::new().with_determinism(
+        Box::new(epdf_engine::clock::SystemClock),
+        Box::new(Budgeted { left: left.clone(), seeded: SeededIdSource::new(13) }),
+    );
+    let (doc, _) = open_fixture(&mut host, SIGNING);
+    let field = json!({ "kind": "objectNumber", "objectNumber": 6 });
+    let send = |host: &mut Host, request: Value| -> Value {
+        let response = host.call_filled(&request.to_string(), Vec::new());
+        serde_json::from_str(&response.json).unwrap()
+    };
+
+    // An `opId` that is not one: refused, nothing drawn, nothing parked.
+    left.set(Some(0));
+    let refused = send(
+        &mut host,
+        json!({ "kind": "signatures.prepare", "jobId": 2, "docId": doc,
+        "opId": "", "input": { "field": field } }),
+    );
+    assert_eq!(refused["error"]["code"], json!("InvalidArg"), "{refused}");
+
+    // The prepare draws its `signingId` only.
+    left.set(Some(1));
+    let prepared = send(
+        &mut host,
+        json!({ "kind": "signatures.prepare", "jobId": 3, "docId": doc,
+        "opId": "op-prepare", "input": { "field": field } }),
+    );
+    assert!(prepared.get("error").is_none(), "{prepared}");
+    assert_eq!(left.get(), Some(0));
+    assert_eq!(prepared["event"]["origin"]["transaction"]["id"], json!("op-prepare"), "{prepared}");
+    let signing_id = prepared["result"]["result"]["signingId"].clone();
+
+    // The cancel draws nothing.
+    let cancelled = send(
+        &mut host,
+        json!({ "kind": "signatures.cancel", "jobId": 4, "docId": doc,
+        "opId": "op-cancel", "signingId": signing_id }),
+    );
+    assert!(cancelled.get("error").is_none(), "{cancelled}");
+    assert_eq!(cancelled["result"]["result"]["status"], json!("cancelled"), "{cancelled}");
+    assert_eq!(
+        cancelled["event"]["origin"]["transaction"]["id"],
+        json!("op-cancel"),
+        "{cancelled}"
+    );
+}

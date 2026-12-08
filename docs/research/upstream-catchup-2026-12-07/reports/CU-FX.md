@@ -246,7 +246,7 @@ sleep are gone (CU-FX-D13). `g2-green.log`: 2 passed. With `mut-f7-report.py` ap
 `g2-mutation-report.log`: the background test fails at
 `crates/epdf-viewer-host/tests/viewer_host.rs:2773:9`, as before the change.
 
-G3. `signatures.prepare` and `signatures.cancel` draw the notice `opId` first (CU-FX-D14). Test:
+G3. `signatures.prepare` and `signatures.cancel` draw the notice `opId` first (CU-FX-D14; superseded by fix wave 4: gate, draw, parse). Test:
 `crates/epdf-engine/tests/id_source_fails.rs`,
 `a_signing_whose_notice_id_cannot_be_drawn_changes_nothing`, over a source that answers a set
 number of draws. The prepare half was fixed first, so each half has its own RED.
@@ -352,3 +352,42 @@ n3-engine.log:     cargo test -p epdf-engine: passed=1723 failed=0
 | `cargo test --workspace` | 3,849 | 3,850 passed, 0 failed, 2 ignored (+1) |
 | fmt and clippy `-D warnings` on the touched crates; workspace clippy | clean; 1 warning | clean; the same `uniffi` warning |
 | Swift `SignatureTests` and `SignatureTransportTests`, iOS simulator, framework rebuilt (`w4b/`) | 51 passed | 51 passed |
+
+## Fix wave 5
+
+A re-review of `9b9d4ac32..5ae924784` found one minor finding and three loose ends. All four are
+closed in one commit, which also carries this section. Item 4 turned up a real gap, so the commit
+changes code as well as records.
+
+1. `js_truthy` sat between `require_some_signing` and that function's doc comment. The comment
+   is back on `require_some_signing`, and `js_truthy` has its own. The prepare arm's comment now
+   says "truthy". `cargo doc -p epdf-engine --no-deps` gives no warning in `host.rs`. Its 19
+   warnings all come from earlier commits in other files (`n5-doc.log`).
+2. A prepare whose `input` is absent or `null` is now refused `WireFormat` before the gate and
+   the draw. TypeScript throws at `input.field` there. Test: `a_prepare_without_input_draws_no_id`.
+3. The wave 3 G3 paragraph above notes that wave 4 superseded it.
+4. TypeScript's `opIdFor(options)` takes the caller's `opId` and mints none. `translate`
+   (`crates/epdf-viewer-host/src/translate.rs`) read the options at argument 1 for prepare and
+   cancel, but neither kind is in `WRITE_KINDS`, so it dropped the caller's `opId` and the host
+   drew one. Now `translate` carries it. The host's `notice_op_id` checks it after the gate, as
+   `opIdFor` does, and draws only when there is none. The plugins send neither call with options,
+   so through them nothing changes (CU-FX-D14 has the call sites). Tests:
+   `a_signing_with_the_callers_op_id_draws_none_for_it` (`id_source_fails`) and
+   `a_signing_call_carries_the_callers_op_id_and_draws_none_here` (`crates/epdf-viewer-host/tests/translate.rs`).
+
+```
+n5-red-engine.log:    {"kind":"signatures.prepare","docId":"d"} drew an id
+                      the caller's opId: {"error":{"code":"Unknown","message":"the test's id source has no entropy"}}
+n5-red-translate.log: assertion `left == right` failed: signatures.prepare   (no opId carried)
+n5-green-engine.log:  test result: ok. 6 passed (id_source_fails)
+n5-green-translate.log: test result: ok. 56 passed (translate)
+```
+
+| Row | Before | After |
+|---|---|---|
+| `cargo test --workspace` | 3,850 | 3,853 passed, 0 failed, 2 ignored (+3) |
+| fmt and clippy `-D warnings` on the touched crates; workspace clippy | clean; 1 warning | clean; the same `uniffi` warning |
+| Swift `SignatureTests` and `SignatureTransportTests`, iOS simulator, framework rebuilt (`w5/`) | 51 passed | 51 passed |
+
+The rows ran on the container checkout with this commit's files synced in, before the commit
+(`6 dirty` in the summary).

@@ -1234,11 +1234,18 @@ impl Host {
             "signatures.prepare" => {
                 // `LocalDocumentSignaturesService.prepare`'s order: the gate,
                 // which reads only whether `input.field` and `input.certify`
-                // are there, then the notice's `opId`, then the request the
+                // are truthy, then the notice's `opId`, then the request the
                 // worker parses. A refusal draws nothing; a malformed request
                 // the gate lets through has drawn its `opId`; a draw that
-                // fails parks nothing.
-                let raw = body.get("input");
+                // fails parks nothing. With no `input` at all, TypeScript
+                // throws reading `input.field`, before the gate.
+                let raw = body.get("input").filter(|input| !input.is_null());
+                if raw.is_none() {
+                    return Err(EngineError::with_message(
+                        EngineErrorCode::WireFormat,
+                        "the request has no 'input'",
+                    ));
+                }
                 let names_field = raw.and_then(|input| input.get("field")).is_some_and(js_truthy);
                 let certifies = raw.and_then(|input| input.get("certify")).is_some_and(js_truthy);
                 let session = self.sessions.session(&key)?;
@@ -1252,7 +1259,7 @@ impl Host {
                 if certifies {
                     session.require(DocCapability::DocSignCertify)?;
                 }
-                let op_id = self.ids.next_uuid_v4()?;
+                let op_id = self.notice_op_id(body)?;
                 let input: f::signature::mutator::SignaturePrepareInput = field(body, "input")?;
                 let job = JobEnvelope::parse(&header.kind, body)?;
                 let authority = job.change_authority()?;
@@ -1339,7 +1346,7 @@ impl Host {
                 // prepare (`LocalDocumentSignaturesService.cancel`).
                 let session = self.sessions.session(&key)?;
                 require_some_signing(session)?;
-                let op_id = self.ids.next_uuid_v4()?;
+                let op_id = self.notice_op_id(body)?;
                 let signing_id = string_field(body, "signingId")?;
                 let result = f::signature::mutator::cancel(session, &signing_id);
                 let cancelled = result.status == f::signature::mutator::CancelStatus::Cancelled;
@@ -2648,6 +2655,19 @@ impl Host {
     /// The `opId` a write runs under: the request's, which
     /// [`JobEnvelope::parse`] required. It must be 1 to 255 visible ASCII
     /// characters, or the write is refused with `InvalidArg` (`opIdOf`).
+    /// A signing notice's `opId`, as `opIdFor(options)` gives it: the
+    /// caller's, checked, else a fresh one.
+    fn notice_op_id(&self, body: &serde_json::Value) -> Result<String, EngineError> {
+        match body.get("opId").filter(|op_id| !op_id.is_null()) {
+            None => self.ids.next_uuid_v4(),
+            Some(serde_json::Value::String(op_id)) => {
+                check_op_id(op_id)?;
+                Ok(op_id.clone())
+            }
+            Some(_) => Err(op_id_refusal()),
+        }
+    }
+
     fn op_id_of(&self, job: &JobEnvelope) -> Result<String, EngineError> {
         let op_id = job.op_id.as_ref().ok_or_else(|| {
             EngineError::with_message(EngineErrorCode::WireFormat, "the write names no 'opId'")
@@ -3302,11 +3322,8 @@ fn bundle_response(bundle: crate::features::transfer::Bundle) -> Reply {
     Reply::new(serde_json::json!({ "bundle": answer }), payloads)
 }
 
-/// `gate('sign-some-field')` (`ScopeGuard.assertSomeFieldWrite('sign')`):
-/// the session may sign some signature field, its group's or any; the
-/// write checks which.
-/// JavaScript's truthiness of a JSON value, for a gate that reads a member
-/// as `input.field ? … : …` and `input.certify ? … : …` do.
+/// Whether a JSON value is truthy in JavaScript, for the prepare's gate,
+/// which reads `input.field` and `input.certify` as conditions.
 fn js_truthy(value: &serde_json::Value) -> bool {
     match value {
         serde_json::Value::Null => false,
@@ -3317,6 +3334,9 @@ fn js_truthy(value: &serde_json::Value) -> bool {
     }
 }
 
+/// `gate('sign-some-field')` (`ScopeGuard.assertSomeFieldWrite('sign')`):
+/// the session may sign some signature field, its group's or any; the
+/// write checks which.
 fn require_some_signing(
     session: &crate::session::document::DocumentSession,
 ) -> Result<(), EngineError> {
@@ -3527,11 +3547,16 @@ fn check_op_id(op_id: &str) -> Result<(), EngineError> {
     if visible && (1..=255).contains(&op_id.len()) {
         return Ok(());
     }
-    Err(EngineError::with_message(
+    Err(op_id_refusal())
+}
+
+/// What an `opId` that is not one is refused with.
+fn op_id_refusal() -> EngineError {
+    EngineError::with_message(
         EngineErrorCode::InvalidArg,
         "opId must be 1 to 255 visible ASCII characters",
     )
-    .with_details(serde_json::json!({ "field": "opId" })))
+    .with_details(serde_json::json!({ "field": "opId" }))
 }
 
 /// One change of a `document.applyChanges` request (`ServerChange`).

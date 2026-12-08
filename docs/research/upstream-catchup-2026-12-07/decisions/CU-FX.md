@@ -181,26 +181,33 @@ Reverse: none needed.
 
 ## CU-FX-D14. Prepare and cancel run in upstream's order: gate, `opId`, request
 
-Decision: `signatures.prepare` and `signatures.cancel` (`crates/epdf-engine/src/host.rs`) first
-run the gate: the document open, `sign-some-field` or `doc.sign`, and `doc.sign.certify` for a
+Decision: `signatures.prepare` and `signatures.cancel` (`crates/epdf-engine/src/host.rs`) run the
+gate first: the document open, `sign-some-field` or `doc.sign`, and `doc.sign.certify` for a
 certification. For a prepare the gate reads only whether `input.field` and `input.certify` are
-truthy, as JavaScript would (`js_truthy`). Then they draw the notice's `opId` and pass it to
-`answer_with_notice`, which no longer draws. Only after that do they read the request: the
-prepare's `input` and job envelope, and the cancel's `signingId`.
-Fix wave 3 drew the `opId` before everything. Fix wave 4 moved it below the gate (N1), then moved
-the request's parse below the draw.
-Reason: G3 and N1. `LocalDocumentSignaturesService` gates first
-(`packages/engine/main/src/document/LocalDocumentSignaturesService.ts:130-133`, `:214-215`), then
-mints the `opId` (`:134`, `:216`), and the worker parses the request after that. So a refused
-call draws nothing and answers its refusal. A malformed request that the gate lets through has
-drawn its `opId`, and with a failing source it answers the source's error. A failed draw changes
-nothing. Before G3, a prepare parked its candidate and a cancel discarded one, and only then did
-the call fail on the draw.
+truthy, as JavaScript would (`js_truthy`). A prepare whose `input` is absent or `null` is refused
+`WireFormat` before the gate, where TypeScript's `prepare` throws reading `input.field`
+(`packages/engine/main/src/document/LocalDocumentSignaturesService.ts:131`).
+Then they take the notice's `opId` (`notice_op_id`): the caller's, checked as `opIdFor` checks
+it, else a fresh draw. `answer_with_notice` no longer draws. Only after that do they read the
+request: the prepare's `input` and job envelope, and the cancel's `signingId`. The native viewers
+carry the caller's `opId` to the host: `translate` in `crates/epdf-viewer-host/src/translate.rs`
+reads the options at argument 1 for both calls. Neither is a `WRITE_KINDS` member, so before this
+fix the caller's `opId` was read and dropped, and the host always drew.
+Fix wave 3 drew the `opId` before everything. Fix wave 4 moved the draw below the gate, then the
+parse below the draw. Fix wave 5 added the `input` check, the caller's `opId` and its carriage.
+Reason: G3, N1 and fix wave 5's item 4. `LocalDocumentSignaturesService` gates first (`:130-133`,
+`:214-215`), then takes the caller's `opId` or mints one (`opIdFor`, `:134`, `:216`), and the
+worker parses the request after that. So a refused call draws nothing and answers its refusal. A
+malformed request that the gate lets through has drawn its `opId`, and with a failing source it
+answers the source's error. A call that names its `opId` draws none for it. A failed draw
+changes nothing. The plugins call both kinds without options (`crates/plugins/signature/src/write/sign.rs:467`,
+`:553`; `crates/plugins/signature-core/src/sign.rs:237`, `:250`), so through them the host draws,
+as TypeScript mints. In the browser the TypeScript engine takes the caller's `opId` itself.
 Cost: a cancel draws an id even when nothing was parked, and a prepare's `signingId` is now its
 second draw, not its first. Seeded runs give different ids from before; no test or vector pinned
-them. The gate reads two members of the raw JSON before the typed parse, so the two reads must
-stay in step with `SignaturePrepareInput`.
-Reverse: revert the three engine commits.
+them. The gate reads members of the raw JSON before the typed parse, so those reads must stay in
+step with `SignaturePrepareInput`.
+Reverse: revert the four engine commits and the `translate.rs` hunk.
 
 ## CU-FX-D15. The session usage file is named by an environment variable
 

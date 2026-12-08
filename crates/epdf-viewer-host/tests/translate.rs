@@ -113,6 +113,29 @@ fn a_write_whose_fresh_op_id_cannot_be_drawn_fails_with_the_sources_error() {
     assert!(fresh.request["opId"].as_str().is_some_and(|id| !id.is_empty()));
 }
 
+/// A prepare or cancel carries the caller's `opId` to the host, which uses
+/// it for the notice instead of drawing one, as `opIdFor(options)` does in
+/// `LocalDocumentSignaturesService`. Without one the request names none and
+/// the host draws after its gate. Before, the options were read and dropped.
+#[test]
+fn a_signing_call_carries_the_callers_op_id_and_draws_none_here() {
+    use epdf_kernel::identity::with_fallible_uuid_source;
+    let _failing = with_fallible_uuid_source(
+        Rc::new(|_: &mut [u8; 16]| {
+            Err(epdf_kernel::Error::named("TypeError", "the test's source has no entropy"))
+        }),
+        Rc::new(|| 0.0),
+    );
+    for (path, first) in [("signatures.prepare", json!({})), ("signatures.cancel", json!("s"))] {
+        let named =
+            translate("d", path, None, &[first.clone(), json!({ "opId": "op-1" })], 7, &client())
+                .unwrap();
+        assert_eq!(named.request["opId"], "op-1", "{path}");
+        let unnamed = translate("d", path, None, &[first], 8, &client()).unwrap();
+        assert!(unnamed.request.get("opId").is_none(), "{path}: {}", unnamed.request);
+    }
+}
+
 #[test]
 fn a_write_carries_its_op_id_and_a_change_its_authority() {
     // `opIdOf(options)`: the caller's, else a fresh one.

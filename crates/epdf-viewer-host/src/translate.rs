@@ -514,6 +514,13 @@ pub fn translate(
     request.insert("jobId".into(), job.into());
     if WRITE_KINDS.contains(&kind) {
         request.insert("opId".into(), op_id_of(&options)?.into());
+    } else if matches!(kind, "signatures.prepare" | "signatures.cancel") {
+        // The caller's `opId` for the notice, as `opIdFor(options)` takes
+        // it; without one the host draws it after its gate. The host checks
+        // it there, after the gate, as `opIdFor` does.
+        if let Some(op_id) = member(&options, "opId") {
+            request.insert("opId".into(), op_id);
+        }
     }
     request.insert("docId".into(), doc.into());
     request.extend(body);
