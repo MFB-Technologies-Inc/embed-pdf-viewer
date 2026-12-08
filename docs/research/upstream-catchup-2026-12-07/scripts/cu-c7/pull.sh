@@ -5,7 +5,8 @@
 # Copies the container worktree's changed and untracked files back into the host edit worktree
 # (after cargo fmt or a generator ran there).
 set -euo pipefail
-H=/Users/andrew/repos/embed-pdf-viewer/.claude/worktrees/c7-1207-edit
+# EMBEDPDF_EDIT_WORKTREE is the host edit worktree (CU-C7 used .claude/worktrees/c7-1207-edit of the viewer repo).
+H=${EMBEDPDF_EDIT_WORKTREE:?set EMBEDPDF_EDIT_WORKTREE to the host edit worktree}
 files=$(docker exec -u node embed-pdf-catchup1207 bash -c 'cd /workspaces/wt/CU-C7 && { git diff --name-only HEAD; git ls-files --others --exclude-standard; } | sort -u')
 [[ -z "$files" ]] && { echo "nothing to pull"; exit 0; }
 docker exec -u node embed-pdf-catchup1207 bash -c "cd /workspaces/wt/CU-C7 && tar -cf - $(echo $files)" | tar -xf - -C "$H"

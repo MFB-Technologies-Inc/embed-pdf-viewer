@@ -5,6 +5,17 @@ divergence has been taken in this run.
 
 | Id | Decision | Divergence |
 |---|---|---|
+| CU-FX-D1 | Host paths in the records come from environment variables, with no default | no |
+| CU-FX-D2 | The browser UUID source passes the host's own error through | no |
+| CU-FX-D3 | CU-C6-D4's engine is a replay; the close during validation over PDFium is a new `ViewerHost` test | no |
+| CU-FX-D4 | The second-finger row draws a square, not a stamp | no |
+| CU-FX-D5 | A prepare's out-of-range 128 is the engine's refusal; every refusal is `operation-failed` | no |
+| CU-FX-D6 | A native id source that fails names the system's error | no |
+| CU-FX-D7 | `whileOpen` matches upstream's `cancellable`, with `abort()` | no |
+| CU-FX-D8 | The no-Web-Crypto error is checked by name, not by class | no |
+| CU-FX-D9 | `SignatureTransportTests` reaches the transport's seam through `@_spi(Testing)` | no |
+| CU-FX-D10 | Edits on the host, tests in the CU-C7 container worktree | no |
+| CU-FX-D11 | Swift's behavioural RED is a mutation of a locally built engine | no |
 | CU-C8-D1 | Swift exposes the room through the generated records, documented on its aliases | no |
 | CU-C8-D2 | RED is the published engine `apple-engine-d180c7cfc165e8bc`, which lacks the fields | no |
 | CU-C8-D3 | The Swift route tests reach upstream's routes in the container through a relay | no |
@@ -23,14 +34,14 @@ divergence has been taken in this run.
 | CU-C6-D12 | Without Web Crypto a Rust UUID fails with TypeScript's error instead of trapping `epdf-web` (fix round) | no |
 | CU-C6-D2 | The browser adapter reads a registered `signingKey` (closes an older parity gap) | no |
 | CU-C6-D3 | The validator seam sits behind `test-seams`, out of `epdf-web` (corrects CU-C5-D3's Cost) | no |
-| CU-C6-D4 | A real-engine Rust test for the close during validation (corrects CU-C5-D4's Cost) | no |
+| CU-C6-D4 | A Rust test of the close during validation: the real validator over a `FakeEngine` replay (corrects CU-C5-D4's Cost; wording corrected by CU-FX-D3) | no |
 | CU-C6-D5 | `isOpen` and `whileOpen` on `core-wasm`'s JS plugin context (answers CU-C5-D5) | no |
 | CU-C6-D1 | The plugin carries `contentsSizeBytes` as the caller's value; native records wait for CU-C7 | no |
 | CU-C6-D6 | The PKCS#7 signing time throws where `toISOString` does, in `room.rs` and `sign.rs` | no |
 | CU-C6-D7 | The no-Web-Crypto check hides `crypto` from the runtime only | no |
 | CU-C6-D8 | Coverage: `room.ts:59` covered, `validation.ts:73-78` left with its reason | no |
 | CU-C6-D9 | D-2 needed no Rust handler change; the press-out ghost row is held by two paths (corrected in the fix round) | no |
-| CU-C6-D10 | The browser checks run on the prepped payload, as CU-C6b-D4 of 2026-12-01 | no |
+| CU-C6-D10 | The browser checks run on the prepped payload; 12-01 never attempted the Rust-core payload in a browser | no |
 | CU-C6-D11 | Two viewer tests that failed in the full TS run are load timing | no |
 | CU-C5-D5 | Question for the user: `core-wasm`'s init-only JS plugin context gets neither `isOpen` nor `whileOpen` (answered by CU-C6-D5) | no |
 | CU-C5-D1 | The lifetime race is `cancellable::race`; `cancellable` keeps three arguments | no |

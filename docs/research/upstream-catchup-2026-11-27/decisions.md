@@ -65,7 +65,7 @@ The divergences accepted in earlier catch-ups stand as before
   built from `7f399f838`, not the merge.
 - CU-C1-D4. The image's emsdk 4.0.0 (`/opt/emsdk-eh`) replaces `/workspaces/emsdk4`. Cost: none
   while the Dockerfile pin stays 4.0.0.
-- CU-C1-D5. The wasm32-eh build is from a merge-only bundle, cloning the MFB fork. Cost: it needs
+- CU-C1-D5. The wasm32-eh build is from a merge-only bundle, cloning the fork. Cost: it needs
   network access to both repositories.
 
 ## CU-C2: merge, image, container, start state ([record](decisions/CU-C2.md))

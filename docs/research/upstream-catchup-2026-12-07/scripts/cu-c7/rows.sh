@@ -6,7 +6,8 @@
 # base /workspaces/target-base), amd64 rows in cu-c7-x64-1207 (target /workspaces/target-x64, base
 # /workspaces/target-x64-base) with .NET SDK 11.0.100 and runtime 10.0.15 from /workspaces/tools.
 set -u
-HB=/private/tmp/claude-501/s/192688272608/scratchpad/heavy-build.sh
+# EMBEDPDF_SCRATCH is the host scratch directory that holds heavy-build.sh.
+HB=${EMBEDPDF_SCRATCH:?set EMBEDPDF_SCRATCH to the host scratch directory that holds heavy-build.sh}/heavy-build.sh
 P=/workspaces/wt/CU-C7/docs/research/upstream-catchup-2026-12-07/scripts/cu-c7
 A=/workspaces/pdfium/archives
 arm() { docker exec -u node embed-pdf-catchup1207 bash -c "$1"; }

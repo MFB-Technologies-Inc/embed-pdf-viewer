@@ -1,0 +1,151 @@
+# Decisions, CU-FX (fix wave 2)
+
+The review's twenty findings, all fixed on `research/catchup-2026-12-07-swift` after `f84c8afc7`.
+Where a finding as written was wrong or out of reach, the nearest correct thing is recorded here.
+None of these is a Rust-only divergence.
+
+## CU-FX-D1. Host paths in the records come from environment variables
+
+Decision: `scripts/cu-c7/pull.sh` and `sync.sh` read the host edit worktree from
+`EMBEDPDF_EDIT_WORKTREE`, `scripts/cu-c7/rows.sh` and `scripts/cu-fx/rows.sh` read the host
+scratch directory from `EMBEDPDF_SCRATCH`, and `scripts/cu-fx/framework.sh` reads
+`PERF_WORK_DIR`. Each stops with `${VAR:?...}`'s message when the variable is unset; none has a
+default. `AGENT-BRIEF.md` names `EMBEDPDF_VIEWER_REPO`, `EMBEDPDF_RUNTIME_REPO` and
+`EMBEDPDF_SCRATCH`.
+Reason: F1. The records are on a public fork.
+Cost: an agent copying a script has to set the variable first; the message says which.
+Reverse: none needed.
+
+## CU-FX-D2. The browser UUID source passes the host's own error through
+
+Decision: `web_crypto_bytes` (`crates/epdf-web/src/runtime.rs`) reads `globalThis.crypto` with
+`Reflect.get` and calls `getRandomValues` on it through a `wasm-bindgen` method binding with
+`catch`. What the call throws becomes the kernel error through `js_to_error`, name and message
+kept.
+Reason: F6. CU-C6-D12 rebuilt V8's `TypeError` text for a missing `crypto` and passed
+`getrandom`'s text ("Web Crypto API is unavailable") for a `getRandomValues` that throws. Now
+the engine's own `TypeError` and the host's own error reach the caller, as in TypeScript.
+Cost: none known. `getrandom` stays a dependency of `epdf-web`, because its `wasm_js` backend
+serves the other crates' draws on `wasm32`.
+Reverse: revert the `epdf-web` commit.
+
+## CU-FX-D3. CU-C6-D4's engine is a replay; the PDFium test is new
+
+Decision: CU-C6-D4 and its ledger line now say the engine in `validation_engine.rs` is the
+`FakeEngine` replay of the `validation-info-added` case, with the real validator. F7's two tests
+in `crates/epdf-viewer-host/tests/viewer_host.rs` cover the close during validation over PDFium,
+through the `ViewerHost` that Kotlin, .NET and Swift share. A trust port, `GateAnchors`, holds the
+kernel thread inside the judgement; the test sends the close, waits 300 ms for it to queue behind
+the judgement, and releases the anchors.
+Reason: F3 and F7.
+Cost: the 300 ms wait is a margin, not a handshake: `close_document` is an `async fn`, so the
+test cannot see the close reach the kernel thread's queue. On a host loaded enough to take longer,
+the close would land after the judgement and `validate()` would resolve, failing the test loudly
+rather than passing wrongly. Mutations show what each test holds (`scripts/cu-fx/mut-f7*.py`):
+dropping the plugin's three close checks fails the `validate()` test only, as CU-C6-D4 found
+for its own pair; the background test is held by the newest-wins lane and is what fails when the
+lane's `instance-closed` is reported to `console.error`. A late publish after the close cannot be
+seen at this layer at all, since the event stream ends with the document.
+Reverse: delete the two tests.
+
+## CU-FX-D4. The second-finger row draws a square, not a stamp
+
+Decision: F8 asked for a positive control, "a one-finger tap places a stamp", beside the row "a
+second finger cancels a finger's press: the armed stamp lands nowhere". With the control in place
+and the press moved off the existing square (y 300), the row failed on both sources: a stamp
+landed (`f8-f11-red.log`). The place handler places on the down
+(`packages/plugin/annotation/src/tools/handlers.ts`, `onPointerDown` calls `placeAt`), before any
+second finger, in TypeScript and in Rust alike; the row had passed only because its press landed
+on the square, where the edit handler takes it. The row now activates the square tool, whose
+draft starts on the down and lands on the up: one finger's drag draws a square (the control), and
+the same drag with a second finger down before the lift draws nothing.
+Reason: F8, done as the nearest correct thing: a row about a second finger cancelling a press has
+to use a tool the cancel can stop.
+Cost: the row no longer mentions the stamp. Nothing tests the armed stamp under a second finger,
+since nothing about it changes there.
+Reverse: none; the old row was vacuous.
+
+## CU-FX-D5. A prepare's out-of-range 128 is the engine's refusal
+
+Decision: F12 and F15's prepare rows expect "contentsSize must be an integer in [256, 4194304]"
+for 128 as well as for 5 MiB, where `sign` and `finish` give the raw key's "and 128 were asked
+for" text for 128. Every refusal has the code `operation-failed` (Rust, Kotlin
+`OPERATION_FAILED`, .NET `OperationFailed`, Swift `.operationFailed`), which the tests now check.
+Reason: a prepare signs with no key, so nothing measures one; the engine's range check refuses.
+Measured on PDFium (`/workspaces/logs/CU-FX/f12-codeprobe.log`).
+Cost: none.
+Reverse: none needed.
+
+## CU-FX-D6. A native id source that fails names the system's error
+
+Decision: `SystemIdSource::fill_random` (`crates/epdf-engine/src/ids.rs`) returns `Unknown` with
+"no system entropy source: " and `getrandom`'s text. `IdSource::fill_random`, `next_uuid_v4` and
+`uuid_v7` return `Result`, and every caller passes the error on. A new widget's `/NM` is drawn
+before `create_annotation_raw`, so a failed draw leaves no nameless widget.
+Reason: F4. TypeScript's `generateUuid` throws a catchable error; the panic took the host down.
+Cost: a host that implements `IdSource` has to return `Result`. The seeded source draws in the
+same order as before, so no vector changed.
+Reverse: revert the engine commit.
+
+## CU-FX-D7. `whileOpen` matches upstream's `cancellable`, with `abort()`
+
+Decision: F10 offered a comment or upstream's shape; `whileOpen` in
+`packages/core-wasm/src/kernel.ts` now returns `cancellable`'s shape. `abort(reason)` rejects
+`operation-cancelled` at once with the reason as its cause, aborts the task once, and lets go of
+the lifetime, so a later close aborts nothing more.
+Reason: a JS plugin's task can be nested in its own race, and upstream's promise carries
+`abort()` for that, `ctx.cancellable` or not.
+Cost: none.
+Reverse: revert the `core-wasm` commit's `kernel.ts` hunk.
+
+## CU-FX-D8. The no-Web-Crypto error is checked by name, not by class
+
+Decision: F11's assertions are `toBeInstanceOf(Error)`, `name === 'TypeError'` and the exact
+message, not `toBeInstanceOf(TypeError)`.
+Reason: the kernel's error crosses into JavaScript as an `Error` whose `name` is set
+(`error_to_js`, `crates/epdf-web/src/runtime.rs`), as every kernel error does.
+Cost: a caller testing `instanceof TypeError` would not match, here or for any other kernel error.
+Reverse: none needed.
+
+## CU-FX-D9. `SignatureTransportTests` reaches the transport's test seam through `@_spi(Testing)`
+
+Decision: `URLSessionSignatureTransport.send(_:answer:)`, `SignatureTransportAnswer`, its
+`Outcome` and its closure `init` are `@_spi(Testing) public`
+(`platforms/apple/EmbedPDF/Sources/EmbedPDF/SignatureTransport.swift`), and the test file imports
+`@_spi(Testing) import EmbedPDF`.
+Reason: F19 and the repository rule against `@testable import`.
+Cost: the members are public to any importer that opts into the SPI. Nine files in
+`Tests/EmbedPDFModelsTests` and one in `Tests/EmbedPDFBindingsSmokeTests` still use
+`@testable import`; F19 named only this one, so they are left as they are.
+Reverse: revert the two Swift files.
+
+## CU-FX-D10. Edits on the host, tests in the CU-C7 container worktree
+
+Decision: the edits were made in the host worktree `.claude/worktrees/c8-1207-swift` and committed
+there; `scripts/cu-c7/sync.sh` (with `EMBEDPDF_EDIT_WORKTREE`) copied them into the container
+worktree `/workspaces/wt/CU-C7`, which this job switched to a branch
+`research/catchup-2026-12-07-fx` fetched from a bundle of the host branch at `f84c8afc7`. The
+final rows ran after a second bundle brought the host commits into that branch, so the container
+checkout was clean.
+Reason: the CU-C7 worktree already had the node modules, the PDFium libraries and the generated
+Android bindings; no commit had to travel back.
+Cost: the worktree's `target` link points at the amd64 container's `/workspaces/target-x64`;
+`scripts/cu-fx/with-target.sh` and `corewasm.sh` point it at `/workspaces/target` for the arm64
+.NET and `build:wasm` steps and put it back.
+Reverse: none needed.
+
+## CU-FX-D11. Swift's behavioural RED is a mutation of a locally built engine
+
+Decision: F20 is proved on a local framework (`scripts/cu-fx/framework.sh`, then
+`EMBEDPDF_PREBUILT_ENGINE=local`) built with `contents_size_bytes: None` in
+`SignatureSignInput::into_core` (`crates/plugins/signature/src/ffi/records.rs`). On the iOS
+simulator `aRoomAskedForReachesTheFile` reads a room of 8192 where 32768 was asked, and
+`aRoomOutOfRangeIsRefusedBeforeTheKeySigns` sees `sign` at 128 succeed; the later rows of that test
+then fail on a field already signed. The file was restored, the framework rebuilt clean, and the
+same tests pass.
+Reason: CU-C8-D2's RED was a compile failure against the published engine, which shows the fields
+were missing, not that the tests read them.
+Cost: one extra framework build of about 13 minutes. The mutation proves the `sign` path only;
+`prepareSignature` and `finish` carry the room through their own records and are held by the same
+test's other rows.
+Reverse: none needed.

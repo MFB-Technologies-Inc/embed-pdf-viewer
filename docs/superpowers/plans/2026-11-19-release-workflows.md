@@ -2,13 +2,13 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** One `workflow_dispatch` run on the MFB viewer fork builds, tests and publishes the six Rust-port releases (`runtime-<sha>`, `runtime-payloads-<hash>`, `apple-engine-<hash>`, `0.0.0-swift.N`, `rust-viewer-0.0.0-preview.N`, `dotnet-engine-0.0.0-local-<sha12>`) on GitHub-hosted runners, with every independent piece running in parallel and every slow, deterministic piece cached.
+**Goal:** One `workflow_dispatch` run on the viewer fork builds, tests and publishes the six Rust-port releases (`runtime-<sha>`, `runtime-payloads-<hash>`, `apple-engine-<hash>`, `0.0.0-swift.N`, `rust-viewer-0.0.0-preview.N`, `dotnet-engine-0.0.0-local-<sha12>`) on GitHub-hosted runners, with every independent piece running in parallel and every slow, deterministic piece cached.
 
 **Architecture:** A `release-train.yml` orchestrator calls reusable workflows. Fork PDFium slices are built once per target in a parallel matrix and handed to consumers as artifacts, cached by runtime-src commit and recipe. The payload and Apple jobs feed those slices to `scripts/publish-engine-payload.mjs` through the stamp files `buildFork` already reuses, so the publish script stays the single place that decides hashes, notes and skips. A pin job commits the two `Package.swift` bumps; the Swift, viewer bundle and .NET releases are tagged at that pin commit.
 
 **Tech Stack:** GitHub Actions (hosted `ubuntu-24.04`, `ubuntu-24.04-arm`, `xcode-27` preview), Node 24 + pnpm 10.34.0, Rust 1.98.0, emsdk 3.1.72 and 4.0.0, Xcode 27.2, .NET SDK 10.0.403, `gh`, `actions/cache@v5`, `actions/upload-artifact@v4`, `Swatinem/rust-cache@v2`, `actions/create-github-app-token@v2`.
 
-**Spec:** the "Release workflows for the MFB embed-pdf forks" doc (https://claude.ai/artifact/T1TP5vPGrWpF4uxsv684Sd) plus the current-process map in this plan's Background section.
+**Spec:** the "Release workflows for the embed-pdf forks" doc (https://claude.ai/artifact/T1TP5vPGrWpF4uxsv684Sd) plus the current-process map in this plan's Background section.
 
 ## Global Constraints
 
@@ -29,7 +29,7 @@
 2. A cache entry whose key matches but whose archive is for another commit or target. Expected: the stamp check rejects it and the slice rebuilds. Task 2 test `rejects a staging dir from another commit`.
 3. `dry_run: true`. Expected: every build and test job runs, nothing is published, tagged or pushed. Task 9 verification runs it.
 4. The pin job racing a human push to the branch. Expected: the push fails fast on non-fast-forward and the train stops before any tag is made. Task 9 step.
-5. Upstream's own workflows firing on the fork (it already happened: `Build PDF Runtime` failed on the 2026-11-19 20:09 push). Expected: none of upstream's 16 workflows run on the MFB forks. Task 10.
+5. Upstream's own workflows firing on the fork (it already happened: `Build PDF Runtime` failed on the 2026-11-19 20:09 push). Expected: none of upstream's 16 workflows run on the forks. Task 10.
 
 ---
 
@@ -119,7 +119,7 @@ Expected: all three jobs green. If Rosetta can't be installed, stop and raise it
 - Produces:
   - `node scripts/release/build-fork-slice.mjs <target> <out-dir>`: calls `buildFork(repo, target)` for the five `FORK_TARGETS`, or the fork's `build-target.sh` + `package-target.sh` for `linux-arm64|android-arm64|android-x64|wasm32`; copies the staging dir to `<out-dir>/staging` and the archive to `<out-dir>/`. Exit 0 on success.
   - `node scripts/release/stamp-fork-slice.mjs <target> <staging-dir>`: writes `$PERF_WORK_DIR/fork/<runtime-src sha>/<target>.json` as `{recipe: FORK_RECIPE, sha, target, seeded: false, staging, libSha256}` after checking `staging/BUILD-METADATA.json` `sha` and `target` against the gitlink. Exit 65 on mismatch.
-  - `RELEASE_REPO = process.env.EMBEDPDF_RELEASE_REPO ?? 'MFB-Technologies-Inc/embed-pdf-runtime'` and `RUNTIME_REPO="${EMBEDPDF_RUNTIME_REPO:-MFB-Technologies-Inc/embed-pdf-runtime}"` in `check-apple-engine.sh`. The MFB defaults landed in `fce494ae8`; this adds only the overrides (`fetch-payload.sh` already has `EPDF_PAYLOAD_REPO`).
+  - `RELEASE_REPO = process.env.EMBEDPDF_RELEASE_REPO ?? 'MFB-Technologies-Inc/embed-pdf-runtime'` and `RUNTIME_REPO="${EMBEDPDF_RUNTIME_REPO:-MFB-Technologies-Inc/embed-pdf-runtime}"` in `check-apple-engine.sh`. The fork defaults landed in `fce494ae8`; this adds only the overrides (`fetch-payload.sh` already has `EPDF_PAYLOAD_REPO`).
   - `publish-engine-payload.mjs --only apple --stage build`: everything up to and including `package-engine-framework.sh`, then exits leaving `platforms/apple/.build/publish/EmbedPDFBindings.xcframework.zip`. `--stage publish`: requires that zip, skips build and tests, creates the release, pins. No `--stage`: unchanged behavior.
   - `pinEngine` also rewrites the root `Package.swift` `url:` and `checksum:` lines of the `EmbedPDFBindings` binary target. The root URL's tag segment changes; its host already names `MFB-Technologies-Inc/embed-pdf-runtime` since `fce494ae8`.
 - Consumes: `buildFork`, `forkStampMatches`, `FORK_RECIPE` from `perf-compare/scripts/build-arm.mjs` (export `FORK_RECIPE` and `FORK_TARGETS`).
@@ -364,11 +364,11 @@ Expected: `gh workflow list` shows them `disabled_manually`; a push to a researc
 
 A `release` environment on the viewer fork with a required reviewer. Notes files written under `docs/releases/`.
 
-- [ ] **Step 2: Dispatch with `dry_run=false`**, approve the environment gate. Expected: six prereleases on the MFB repos, both manifests pinned to the new Apple engine in the pin commit, three tags at the pin commit.
+- [ ] **Step 2: Dispatch with `dry_run=false`**, approve the environment gate. Expected: six prereleases on the fork repos, both manifests pinned to the new Apple engine in the pin commit, three tags at the pin commit.
 - [ ] **Step 3: Verify consumers**
 
 Run: `swift package resolve` in a scratch package depending on `.package(url: "https://github.com/MFB-Technologies-Inc/embed-pdf-viewer", exact: "<swift tag>")`; `EPDF_PAYLOAD_REPO` unset `fetch-payload.sh wasm32` in a clean checkout.
-Expected: both succeed against the MFB repos.
+Expected: both succeed against the fork repos.
 
 - [ ] **Step 4: Remove the probe, update the docs**
 

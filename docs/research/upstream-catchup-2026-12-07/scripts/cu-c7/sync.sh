@@ -5,7 +5,8 @@
 # Copies the host edit worktree's changed and untracked files into the container worktree, with
 # fresh mtimes (tar -m), as the container user. Deleted files are removed there too.
 set -euo pipefail
-H=/Users/andrew/repos/embed-pdf-viewer/.claude/worktrees/c7-1207-edit
+# EMBEDPDF_EDIT_WORKTREE is the host edit worktree (CU-C7 used .claude/worktrees/c7-1207-edit of the viewer repo).
+H=${EMBEDPDF_EDIT_WORKTREE:?set EMBEDPDF_EDIT_WORKTREE to the host edit worktree}
 cd "$H"
 files=$( { git diff --name-only HEAD; git ls-files --others --exclude-standard; } | sort -u)
 present=(); gone=()

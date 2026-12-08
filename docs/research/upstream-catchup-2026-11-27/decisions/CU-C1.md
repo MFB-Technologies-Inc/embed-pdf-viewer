@@ -40,12 +40,12 @@ Reason: plugins added it to the image after 2026-11-18; a second copy is 1 GB of
 Cost: none while the Dockerfile pin stays 4.0.0, the runtime fork's wasm32-eh pin.
 Reverse: install emsdk into `/workspaces/emsdk4` and point the scripts back.
 
-## CU-C1-D5. wasm32-eh build from a merge-only bundle, cloning the MFB fork
+## CU-C1-D5. wasm32-eh build from a merge-only bundle, cloning the fork
 
 Decision: `scripts/build-wasm32-eh.sh` is 2026-11-18's with three values changed: branch
 `catchup/2026-11-27-runtime`, upstream tag `runtime-7f399f838df31a96393fdac0f8faa0ef30468f68`, and
 the fork clone URL `https://github.com/MFB-Technologies-Inc/embed-pdf-runtime.git` (the fork moved
-to the MFB organization on 2026-11-19). The bundle holds only `9472117ed`.
+to that organization on 2026-11-19). The bundle holds only `9472117ed`.
 Reason: both parents are on GitHub (`af480d0ce` on the fork's `research/multi-platform-rust-core`,
 `7f399f838` behind upstream's release tag).
 Cost: the build needs network access to both repositories.

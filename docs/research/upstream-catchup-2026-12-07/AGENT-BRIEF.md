@@ -6,8 +6,10 @@ Every agent on this run reads this file first, then the plan,
 
 ## Where things are
 
-- Host viewer repo: `/Users/andrew/repos/embed-pdf-viewer`. Host runtime fork:
-  `/Users/andrew/repos/embed-pdf-runtime` (remotes `fork`, `origin` = embedpdf/runtime).
+- Host paths come from environment variables, which every agent sets before it starts: the host
+  viewer repo is `$EMBEDPDF_VIEWER_REPO`, the host runtime fork `$EMBEDPDF_RUNTIME_REPO` (remotes
+  `fork`, `origin` = embedpdf/runtime), and the host scratch directory that holds `heavy-build.sh`
+  is `$EMBEDPDF_SCRATCH`. Scripts that need one stop with a message naming it when it is unset.
 - Plan branch tip (base for the catch-up branch): `research/catchup-2026-12-07-plan`, a few doc
   commits on top of plugins `30d1e2535`. `research/catchup-2026-12-07-plugins` starts from it.
 - Dev container `embed-pdf-catchup1207`, volume `embedpdf-catchup1207` at `/workspaces`, image
@@ -36,7 +38,7 @@ native viewers need nothing. D-3: no push, merge or release without the user's g
    (`docker exec embed-pdf-catchup1207 bash -c '...'`). Nothing Node (`node`, `npm`, `npx`, `pnpm`,
    `corepack`, or scripts that call them) ever runs on the Mac. Swift, Xcode and the Android
    emulator run on the Mac; cargo on the Mac only for Apple targets.
-2. Every heavy build or test suite goes through `/private/tmp/claude-501/s/192688272608/scratchpad/heavy-build.sh <JOB> -- <command>` on the host
+2. Every heavy build or test suite goes through `$EMBEDPDF_SCRATCH/heavy-build.sh <JOB> -- <command>` on the host
    (it wraps `docker exec` too). Exit 75 means under 150 GB free: wait 10 minutes and retry. It holds one lock, so heavy steps run one at a time.
 3. Clean as you go: one `CARGO_TARGET_DIR` per container, delete probes, coverage builds, one-off
    payloads and bundles once used. Stop builds when the host has under 150 GB free.

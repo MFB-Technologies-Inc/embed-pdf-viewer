@@ -51,8 +51,8 @@ overturn them before CU-C7. D-3: no push, merge or release without the user's go
    A fix that needs any other TS change is skipped with the reason and reported as a question.
 7. Rust matches the TS reference. A new Rust-only divergence is allowed only if it is unavoidable,
    and then it is listed first in `decisions.md` and in your final report as needing the user.
-8. Nothing in the repo names other projects, companies or people: no PDFAbner, MCP, PdfPig, MFB
-   (except in GitHub URLs that need it), no person names, no external ticket ids.
+8. Nothing in the repo names other projects, companies or people (a GitHub URL that needs an
+   organization name is the one exception), and nothing cites an external ticket id.
 9. Prose you write (reports, decisions, release notes) follows the house voice: no em dashes, exact
    commits and paths, prose over bullets, name the cost of a recommendation.
 10. Usage limits: between steps, read `~/.claude-work/statusline-last.json`

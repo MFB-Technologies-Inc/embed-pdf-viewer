@@ -49,10 +49,16 @@ Cost: `cargo test -p epdf-plugin-signature --no-default-features --features harn
 `tests/validation.rs`.
 Reverse: revert `08da94e41`.
 
-## CU-C6-D4. A real-engine Rust test for the close during validation
+## CU-C6-D4. A Rust test of the close during validation with the real validator
+
+Corrected in fix wave 2 (CU-FX-D3): the engine here is not PDFium. It is the
+`validation-info-added` case's recorded answers, replayed by `plugin_conformance`'s `FakeEngine`;
+what is real is the validator, `validate_signatures`, which no seam replaces. The test over PDFium
+is `a_validate_overtaken_by_the_close_rejects_instance_closed_and_publishes_nothing` and its
+background twin in `crates/epdf-viewer-host/tests/viewer_host.rs` (CU-FX, F7).
 
 Decision: `crates/plugins/signature/tests/validation_engine.rs` runs the real
-`validate_signatures` over the `validation-info-added` case's engine, every signature marked
+`validate_signatures` over the `validation-info-added` case's `FakeEngine` replay, every signature marked
 chain-valid and its times removed, with a trust port whose `anchors()` stays pending until the
 test answers it (`dfc829638`). Three tests: the plugin's own judgement closed while it waits is
 quiet, and stays quiet once the anchors answer; `validate()` overtaken by the close rejects
@@ -144,20 +150,30 @@ source sends after the up (`followGhost`, `handlers.ts:54`). `a0b7dd25c` makes b
 rows assert that the ghost and the hover are still there just before the up, so neither passes
 by finding them already gone.
 Cost: the press-out ghost row can't tell which of the two clears the ghost; it fails only when
-both are gone.
+both are gone. The Stage source's hub stubs two members as upstream's table does: `getActiveTool`
+answers `{ touch: 'draw' }` whatever tool is active, and `wouldClaimTouch` answers `false`
+(`pointer-sources.test.ts`, `stageSource`). So the Rust interaction plugin's own answers to both
+are not exercised, and the Stage source forwards a finger at once even for a tool whose touch is
+`tap`, such as the armed stamp.
+Fix wave 2 (CU-FX-D4): the stub hid that the second-finger row could not fail. The place handler
+places the stamp on the first finger's down, before any second finger, and the row passed only
+because its press landed on the existing square. The row now draws with the square tool, beside a
+one-finger control; a new row isolates the place handler's own up (`mut-f8-f9.sh`).
 Reverse: delete the file.
 
 ## CU-C6-D10. The browser checks run on the prepped payload
 
 Decision: `examples/rust-kernel-eval` is built and driven on the `wasm32` payload prep put in
-`packages/engine/runtime/npm/wasm32/lib` (`1e947d52`), as 2026-12-01's CU-C6b-D4 did. The run on
+`packages/engine/runtime/npm/wasm32/lib` (`1e947d52`). 2026-12-01's CU-C6b-D4 chose prep's
+payload too, but 12-01 never attempted the Rust-core payload in a browser, so the `LinkError` below
+is first seen here and was not shown to be the failure 12-01 would have met. The run on
 the Rust-core `wasm32-eh` payload (`a52b77be`) is kept in `/workspaces/logs/CU-C6/ui-rustcore-payload/`.
 Reason: with `PAYLOAD` set, `ui.sh` swaps the library but the engine worker
 (`packages/engine/main/workers/embedpdf-worker.js`) still carries the plain build's glue, so the
 worker fails to link (`LinkError: ... "env" "__throw_exception_with_stack_trace": function import
 requires a callable`) and every document opens as `error`. The Rust-core payload is exercised in
 Node instead: `core-wasm` vitest, `test:gc` and the no-Web-Crypto test (CU-C6-D7) all run on it.
-Cost: no browser run on the Rust-core payload in this job, as in 12-01.
+Cost: no browser run on the Rust-core payload in this job; 12-01 never attempted one.
 Reverse: rebuild the worker from the `wasm32-eh` glue before `eval`.
 
 ## CU-C6-D11. Two viewer tests that failed under the full TypeScript run are timing, not this job
@@ -199,5 +215,7 @@ implements the port, or calls `set`, has to handle a `Result`. The infallible `g
 path calls them. The `TypeError` text is V8's, as the rest of the port writes it; another
 browser's own text differs. The `getrandom` error with `crypto` present (a host whose
 `getRandomValues` throws) is passed on as a plain `Error` with `getrandom`'s text, not the
-host's.
+host's. Fix wave 2 (CU-FX-D2) removes both limits: `web_crypto_bytes` calls
+`getRandomValues` through a binding with `catch`, so the engine's own `TypeError` and a host's own
+error pass through as thrown.
 Reverse: revert the fix-round commit.
