@@ -1,0 +1,210 @@
+# CU-FX: fix wave 2
+
+All twenty review findings are fixed on `research/catchup-2026-12-07-swift` after `f84c8afc7`.
+Every row passes at `fc9279258`, and each count moved only by the tests this wave added. Four
+findings changed behaviour (F4, F5, F6, F10), and each has a RED. So do the new tests whose first
+version could not fail (F7, F8, F9, F20). The rest are records or stronger assertions. No
+Rust-only divergence was taken. Decisions are in [`../decisions/CU-FX.md`](../decisions/CU-FX.md).
+
+## Commits
+
+| Commit | Summary | Findings |
+|---|---|---|
+| `431daa9ad` | `fix(engine)`: a failing id source fails the call instead of panicking | F4 |
+| `cb0dc6e7d` | `fix(viewer-host)`: a fresh `opId` that cannot be drawn fails the call; close-during-validation and room tests | F5, F7, F12 (Rust) |
+| `e4147f910` | `fix(epdf-web)`: the UUID source passes the host's own `getRandomValues` error through | F6 |
+| `14c3a1d88` | `fix(core-wasm)`: `whileOpen`'s promise carries `abort()`; pointer-source and no-Web-Crypto rows that can fail | F8, F9, F10, F11 |
+| `a5d13bc8e` | `test(android)`: rooms out of range on prepare and finish; the transport sends nothing; viewers destroyed on every path | F12, F13, F14 |
+| `21b096e1b` | `test(dotnet)`: the same for .NET | F12, F13 |
+| `ebb4b8f26` | `test(swift)`: prepare and finish rows with the code, viewers destroyed on every path, `roomOf` checks the range, `@_spi(Testing)` | F15 to F20 |
+| `fc9279258` | `docs(catchup)`: host paths from environment variables, neutral wording, CU-C6 records, CU-FX decisions and scripts | F1, F2, F3 |
+| the report commit | this report | |
+
+## Findings
+
+Container logs are in `/workspaces/logs/CU-FX/` unless named otherwise; host logs are under the
+host worktree's `tmp/cu1207/logs/CU-FX/`. Container commands ran through
+[`../scripts/cu-fx/step.sh`](../scripts/cu-fx/step.sh) in `embed-pdf-catchup1207`.
+
+F1. No committed file under `docs/research/upstream-catchup-2026-12-07` names a home or scratch
+path. `scripts/cu-c7/pull.sh` and `sync.sh` read `EMBEDPDF_EDIT_WORKTREE`, `scripts/cu-c7/rows.sh`
+and `scripts/cu-fx/rows.sh` read `EMBEDPDF_SCRATCH`, `scripts/cu-fx/framework.sh` reads
+`PERF_WORK_DIR`, and `AGENT-BRIEF.md` names `EMBEDPDF_VIEWER_REPO`, `EMBEDPDF_RUNTIME_REPO` and
+`EMBEDPDF_SCRATCH` (CU-FX-D1). Check: `git grep -n -E '/Use[r]s/|/private/tmp/clau[d]e-' HEAD --
+docs/research/upstream-catchup-2026-12-07` prints nothing (exit 1). The brackets keep this line
+from matching itself; the pattern is the same.
+
+F2. The 2026-11-30 and 2026-12-01 `AGENT-BRIEF.md` rule 8, the 2026-11-27 `decisions.md` and
+`decisions/CU-C1.md`, and six places in `docs/superpowers/plans/2026-11-19-release-workflows.md`
+no longer name the organization. The `@mfb` package scope is a package name and stays.
+
+F3. `decisions/CU-C6.md` D4 says the engine is the `FakeEngine` replay and points to F7's
+PDFium test (CU-FX-D3); D9 names the `getActiveTool` and `wouldClaimTouch` stubs and notes the
+second-finger row's rewrite; D10 says the row was never tried in the 2026-12-01 run; D12 points to
+CU-FX-D2. The ledger lines for D4 and D10 follow.
+
+F4. `IdSource::fill_random`, `next_uuid_v4` and `uuid_v7` return `Result<_, EngineError>`;
+`SystemIdSource` returns `Unknown` with `getrandom`'s text; a new widget's `/NM` is drawn before
+`create_annotation_raw` (CU-FX-D6). Test: `crates/epdf-engine/tests/id_source_fails.rs`,
+`a_failing_id_source_fails_the_call_and_the_host_goes_on`.
+
+```
+f4-red.log:   error[E0053]: method `fill_random` has an incompatible type for trait
+              expected signature `fn(&Switchable, &mut _) -> ()`
+f4-green.log: test a_failing_id_source_fails_the_call_and_the_host_goes_on ... ok
+```
+
+F5. `op_id_of` in `crates/epdf-viewer-host/src/translate.rs` uses `try_generate_uuid()`. Test:
+`crates/epdf-viewer-host/tests/translate.rs`,
+`a_write_whose_fresh_op_id_cannot_be_drawn_fails_with_the_sources_error`.
+
+```
+f5-red.log:   test a_write_whose_fresh_op_id_cannot_be_drawn_fails_with_the_sources_error ... FAILED
+              panicked at crates/epdf-kernel/src/identity.rs:91:48
+f5-green.log: the translate suite, all ok
+```
+
+F6. `web_crypto_bytes` (`crates/epdf-web/src/runtime.rs`) calls `getRandomValues` through a
+`wasm-bindgen` method binding with `catch`, and the host's error reaches the caller through
+`js_to_error` (CU-FX-D2). Test: `crates/epdf-web/tests/no_web_crypto.rs`,
+`the_hosts_own_error_reaches_the_draw`.
+
+```
+f6-red.log:   left: ("Error", "Web Crypto API is unavailable")
+              right: ("RangeError", "the quota of this host is spent")
+f6-green.log: test result: ok. 2 passed (no_web_crypto); 4 passed (signature_transport)
+```
+
+F7. Two `ViewerHost` tests over PDFium in `crates/epdf-viewer-host/tests/viewer_host.rs`:
+`a_judgement_overtaken_by_the_close_publishes_and_reports_nothing` and
+`a_validate_overtaken_by_the_close_rejects_instance_closed_and_publishes_nothing`. A trust port
+holds the kernel thread inside the judgement while the close queues (CU-FX-D3, which names the
+300 ms margin as the cost). Both passed when written (`f7-second.log`, 2 passed), so the RED is
+by mutation, with [`mut-f7.py`](../scripts/cu-fx/mut-f7.py), `mut-f7-lane.py` and
+`mut-f7-report.py`:
+
+```
+f7-red-mutation.log (the plugin's close checks dropped):
+  a_validate_overtaken_by_the_close_... FAILED, panicked at crates/epdf-viewer-host/tests/viewer_host.rs:2815:53
+f7-red-mutation-lane.log: the same test fails, the background test passes
+f7-red-mutation-report.log (the lane's instance-closed sent to console.error):
+  a_judgement_overtaken_by_the_close_... FAILED, panicked at crates/epdf-viewer-host/tests/viewer_host.rs:2772:9
+  ["[signature] validation failed: ... \"validation: instance closed\" ..."]
+```
+
+F8. With the positive control added, the old second-finger stamp row failed: the place handler
+places on the down (CU-FX-D4). The row now drives the square tool in
+`packages/core-wasm/test/pointer-sources.test.ts`: one finger's drag draws a square, and the same
+drag with a second finger down draws nothing.
+
+```
+f8-f11-red.log: a second finger cancels a finger's press: the armed stamp lands nowhere
+                expected 4 to be 3 (Stage); expected 8 to be 7 (page)
+mut-cancel-commits.log (scripts/cu-fx/mut-f8-f9.sh, the cancel lands the draft):
+                a second finger cancels a finger's drawing: the square lands nowhere
+                expected 4 to be 3; expected 8 to be 7; Tests 2 failed | 30 passed (32)
+mut-clean.log:  Tests 32 passed (32)
+```
+
+F9. New row, both sources: "the place handler's own up ends the armed stamp's ghost".
+
+```
+mut-place-up.log: expected { page: { …(2) }, …(4) } to be null, both sources; Tests 2 failed | 30 passed (32)
+mut-clean.log:    Tests 32 passed (32)
+```
+
+F10. `whileOpen` in `packages/core-wasm/src/kernel.ts` returns upstream's `cancellable` shape with
+`abort()` (CU-FX-D7). Test: `packages/core-wasm/test/plugin-context-open.test.ts`, "whileOpen's
+abort()".
+
+```
+f8-f11-red.log:   × whileOpen's abort() > rejects operation-cancelled at once, aborts the task once, and lets go of the lifetime
+                  expected 'undefined' to be 'function'
+f8-f11-green.log: Tests 37 passed (37)
+```
+
+F11. `packages/core-wasm/test/no-web-crypto.test.ts` also asserts `toBeInstanceOf(Error)`, `name`
+`TypeError` and the exact message (CU-FX-D8). An added assertion over unchanged behaviour: it
+passed when written, in `f8-f11-green.log`.
+
+F12. The out-of-range rows cover `sign`, `prepare` and `finish` at 128 and at 5 MiB, and check the
+code `operation-failed` in Rust (`a_room_out_of_range_is_refused_before_the_key_signs_over_pdfium`),
+Kotlin (`SignatureTest.kt`) and .NET. A prepare's 128 gets the engine's range text (CU-FX-D5,
+`f12-codeprobe.log`). Test-only; passed when written: `f12-rust-green.log`, Kotlin
+`SignatureTest` 41 of 41 (`/workspaces/logs/CU-C7/kotlin-tdd-fx-green`), .NET 4 of 4 on net10.0
+and net11.0 (`/workspaces/logs/CU-C7/dotnet-tdd-fx-green`).
+
+F13. Kotlin's and .NET's `maxCmsBytes` out-of-range tests assert the recording transport sent
+nothing, as Rust's does. Test-only; same logs as F12.
+
+F14. Kotlin's `aRoomAskedForReachesTheFile` opens each viewer through `withOpened`, which destroys
+it on success and on a throw. Test-only; same Kotlin log.
+
+F15, F16. Swift's `aRoomOutOfRangeIsRefusedBeforeTheKeySigns`
+(`platforms/apple/EmbedPDF/Tests/EmbedPDFTests/SignatureTests.swift`) covers `sign`,
+`prepareSignature` and `finish` and checks `error.code == .operationFailed`.
+
+F17. The three D-1 Swift tests open their viewers through `withOpened`, which destroys the viewer
+on success and on a throw.
+
+F18. `roomOf` `#require`s `range[1] <= UInt64.max - range[0] - 2` and
+`range[2] >= range[0] + range[1] + 2` before it subtracts.
+
+F19. `SignatureTransportTests.swift` imports `@_spi(Testing) import EmbedPDF`; the transport's
+`send(_:answer:)`, `SignatureTransportAnswer`, its `Outcome` and its closure `init` are
+`@_spi(Testing) public` (CU-FX-D9).
+
+F20. Swift's behavioural RED, on a local framework built with the room dropped from
+`SignatureSignInput::into_core` (`crates/plugins/signature/src/ffi/records.rs`), then restored
+and rebuilt clean (CU-FX-D11).
+
+```
+PERF_WORK_DIR=<viewer repo>/perf-compare/.work bash scripts/cu-fx/framework.sh . tmp/cu1207/logs/CU-FX/mut
+EMBEDPDF_PREBUILT_ENGINE=local xcodebuild test -scheme EmbedPDF-Package \
+  -destination id=<iOS simulator> -only-testing:EmbedPDFTests/BaseSuite/SignatureTests
+mut/swift-red.log:
+✘ Test aRoomAskedForReachesTheFile() recorded an issue at SignatureTests.swift:451:27
+    − 8192
+    + 32768
+✘ Test aRoomOutOfRangeIsRefusedBeforeTheKeySigns() recorded an issue at SignatureTests.swift:500:19:
+    an error was expected but none was thrown   (sign 128)
+✘ Test run with 37 tests in 2 suites failed after 0.447 seconds with 14 issues.
+** TEST FAILED **
+
+green/swift-green.log (clean framework, routes through scripts/cu-c8/routes-bridge.py):
+✔ Test aRoomAskedForReachesTheFile() passed after 0.037 seconds.
+✔ Test aRoomOutOfRangeIsRefusedBeforeTheKeySigns() passed after 0.010 seconds.
+✔ Test anAuthoritysMaxCmsBytesOutOfRangeIsRefusedBeforeTheKeySigns() passed after 0.008 seconds.
+✔ Test anAuthoritysMaxCmsBytesSizesTheRoom() passed after 0.042 seconds.
+✔ Test run with 51 tests in 3 suites passed after 4.265 seconds.
+```
+
+## Verification at `fc9279258`
+
+The container rows ran with `EMBEDPDF_SCRATCH=<scratch> bash scripts/cu-fx/rows.sh rust browser
+dotnet kotlin` on a clean checkout (`0 dirty` in each summary); Swift with
+`scripts/cu-c8/swift-tests.sh . <logs> local`, counted by `swift-counts.py`.
+
+| Row | Before (`f84c8afc7`) | Head | Difference |
+|---|---|---|---|
+| `cargo test --workspace` | 3,843 | 3,847 passed, 0 failed, 2 ignored | +4: F4, F5, F7 (2) |
+| fmt, clippy `-D warnings` on `epdf-engine`, `epdf-viewer-host`, `epdf-web` (wasm32) | clean | clean | |
+| clippy, workspace | 1 warning | 1 warning, unused dependency `uniffi` | the same warning as CU-C7's head |
+| Kotlin JVM | 1,076 | 1,076, 1 skipped | tests changed, none added |
+| .NET Viewer, net10.0 and net11.0 | 1,186 passed, 5 skipped | 1,186 passed, 5 skipped, each | tests changed, none added |
+| `core-wasm` vitest | 226 | 229; `test:gc` 16; typecheck clean | +3: F10, F9 (2) |
+| `epdf-web` wasm tests | 81 | 82 | +1: F6 |
+| Swift, iOS simulator | 108, 647, 183 | 108, 647, 183 | tests changed, none added |
+| Swift, macOS arm64 and x86_64 | 122, 647, 183 | 122, 647, 183 each | |
+| `check-swift-api-coverage.py` | exit 0 | exit 0; 910 members, 762 mapped, 148 exclusions | |
+| F1 grep | | prints nothing | |
+
+## Left as they are
+
+`docs/research/upstream-catchup-2026-12-01/AGENT-BRIEF.md:37` still names a scratch path under
+`/private/tmp`; F1 scoped the grep to the 2026-12-07 records. Nine files in
+`Tests/EmbedPDFModelsTests` and one in `Tests/EmbedPDFBindingsSmokeTests` still use
+`@testable import` (CU-FX-D9). `docs/superpowers/plans/2026-11-19-release-workflows.md` still
+links a hosted artifact page.
+
+Scripts: [`../scripts/cu-fx/`](../scripts/cu-fx/).
