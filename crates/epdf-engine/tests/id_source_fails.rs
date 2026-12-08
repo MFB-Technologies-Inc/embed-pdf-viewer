@@ -151,15 +151,10 @@ fn a_refused_signing_draws_no_id() {
         Box::new(epdf_engine::clock::SystemClock),
         Box::new(Budgeted { left: left.clone(), seeded: SeededIdSource::new(7) }),
     );
-    // A document whose handle may open it and nothing more.
-    let opened = host.call_filled(
-        &json!({ "kind": "open.fatMem", "jobId": 1, "docId": "ro", "effect": "open",
-                 "scope": ["doc.open"] })
-        .to_string(),
-        vec![test_support::fixture(SIGNING)],
-    );
-    let opened: Value = serde_json::from_str(&opened.json).unwrap();
-    assert!(opened.get("error").is_none(), "{opened}");
+    // A document whose handle may open it and nothing more, and one whose
+    // handle may sign but not certify.
+    open_scoped(&mut host, "ro", json!(["doc.open"]));
+    open_scoped(&mut host, "signer", json!(["doc.open", "doc.sign"]));
     let field = json!({ "kind": "objectNumber", "objectNumber": 6 });
     let mut refused = Vec::new();
     for doc in ["closed", "ro"] {
@@ -169,6 +164,8 @@ fn a_refused_signing_draws_no_id() {
         refused.push(json!({ "kind": "signatures.prepare", "docId": doc, "input": {} }));
         refused.push(json!({ "kind": "signatures.cancel", "docId": doc, "signingId": "s" }));
     }
+    refused.push(json!({ "kind": "signatures.prepare", "docId": "signer",
+                         "input": { "field": field, "certify": { "permission": 2 } } }));
     for request in refused {
         left.set(Some(1));
         let refusal = call_err(&mut host, request.clone());
@@ -176,9 +173,57 @@ fn a_refused_signing_draws_no_id() {
         if request["docId"] == "closed" {
             assert_eq!(refusal["code"], json!("DocNotOpen"), "{request}: {refusal}");
         }
+        if request["docId"] == "signer" {
+            assert!(refusal.to_string().contains("doc.sign.certify"), "{request}: {refusal}");
+        }
         assert_eq!(left.get(), Some(1), "{request} drew an id");
         left.set(Some(0));
         let error = call_err(&mut host, request.clone());
         assert_eq!(error, refusal, "{request}");
+    }
+}
+
+/// Open the signing fixture as `doc` with the handle's `scope`.
+fn open_scoped(host: &mut Host, doc: &str, scope: Value) {
+    let opened = host.call_filled(
+        &json!({ "kind": "open.fatMem", "jobId": 1, "docId": doc, "effect": "open",
+                 "scope": scope })
+        .to_string(),
+        vec![test_support::fixture(SIGNING)],
+    );
+    let opened: Value = serde_json::from_str(&opened.json).unwrap();
+    assert!(opened.get("error").is_none(), "{opened}");
+}
+
+/// A malformed prepare or cancel the gate lets through draws its `opId`
+/// before the request is read, as TypeScript's main thread mints it before
+/// the worker parses the request: with one draw left, the call fails on the
+/// request and the draw is spent; with none, it fails with the source's
+/// error.
+#[test]
+fn a_malformed_signing_the_gate_lets_through_draws_its_id_first() {
+    let left = Rc::new(Cell::new(None));
+    let mut host = Host::new().with_determinism(
+        Box::new(epdf_engine::clock::SystemClock),
+        Box::new(Budgeted { left: left.clone(), seeded: SeededIdSource::new(9) }),
+    );
+    let (doc, _) = open_fixture(&mut host, SIGNING);
+    let malformed = [
+        json!({ "kind": "signatures.prepare", "docId": doc, "input": { "field": 42 } }),
+        json!({ "kind": "signatures.cancel", "docId": doc, "signingId": 42 }),
+    ];
+    for request in malformed {
+        left.set(Some(1));
+        let error = call_err(&mut host, request.clone());
+        assert_ne!(error["code"], json!("Unknown"), "{request}: {error}");
+        assert_eq!(left.get(), Some(0), "{request} drew no id");
+        let error = call_err(&mut host, request.clone());
+        assert_eq!(error["code"], json!("Unknown"), "{request}: {error}");
+        assert!(
+            error["message"]
+                .as_str()
+                .is_some_and(|m| m.contains("the test's id source has no entropy")),
+            "{request}: {error}"
+        );
     }
 }

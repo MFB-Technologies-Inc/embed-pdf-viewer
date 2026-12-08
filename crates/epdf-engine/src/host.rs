@@ -1232,24 +1232,29 @@ impl Host {
             // request authority's to sign.
             // Answers `{ result }`, the digest a payload its `digest` names.
             "signatures.prepare" => {
-                let input: f::signature::mutator::SignaturePrepareInput = field(body, "input")?;
-                let job = JobEnvelope::parse(&header.kind, body)?;
+                // `LocalDocumentSignaturesService.prepare`'s order: the gate,
+                // which reads only whether `input.field` and `input.certify`
+                // are there, then the notice's `opId`, then the request the
+                // worker parses. A refusal draws nothing; a malformed request
+                // the gate lets through has drawn its `opId`; a draw that
+                // fails parks nothing.
+                let raw = body.get("input");
+                let names_field = raw.and_then(|input| input.get("field")).is_some_and(js_truthy);
+                let certifies = raw.and_then(|input| input.get("certify")).is_some_and(js_truthy);
                 let session = self.sessions.session(&key)?;
                 // A timestamp with no field gets one made for it, which takes
                 // the right to sign the document itself (ba5f54d5f).
-                if input.field.is_some() {
+                if names_field {
                     require_some_signing(session)?;
                 } else {
                     session.require(DocCapability::DocSign)?;
                 }
-                if input.certify.is_some() {
+                if certifies {
                     session.require(DocCapability::DocSignCertify)?;
                 }
-                // The notice's `opId` once the gate let the call through, as
-                // `LocalDocumentSignaturesService` mints it before it sends
-                // the call: a refusal draws nothing, and a draw that fails
-                // parks nothing.
                 let op_id = self.ids.next_uuid_v4()?;
+                let input: f::signature::mutator::SignaturePrepareInput = field(body, "input")?;
+                let job = JobEnvelope::parse(&header.kind, body)?;
                 let authority = job.change_authority()?;
                 // The mark in the spelling its caller chose (fcb69611f).
                 let mark = match &input.appearance {
@@ -1330,12 +1335,12 @@ impl Host {
             // write. Answers `{ result }`; a cancel that discarded a
             // candidate also publishes its notice.
             "signatures.cancel" => {
-                let signing_id = string_field(body, "signingId")?;
+                // The gate, the notice's `opId`, then the request, as for a
+                // prepare (`LocalDocumentSignaturesService.cancel`).
                 let session = self.sessions.session(&key)?;
                 require_some_signing(session)?;
-                // The notice's `opId` once the gate let the call through, as
-                // for a prepare: a draw that fails discards nothing.
                 let op_id = self.ids.next_uuid_v4()?;
+                let signing_id = string_field(body, "signingId")?;
                 let result = f::signature::mutator::cancel(session, &signing_id);
                 let cancelled = result.status == f::signature::mutator::CancelStatus::Cancelled;
                 let answer = serde_json::json!({ "result": value(&result)? });
@@ -3300,6 +3305,18 @@ fn bundle_response(bundle: crate::features::transfer::Bundle) -> Reply {
 /// `gate('sign-some-field')` (`ScopeGuard.assertSomeFieldWrite('sign')`):
 /// the session may sign some signature field, its group's or any; the
 /// write checks which.
+/// JavaScript's truthiness of a JSON value, for a gate that reads a member
+/// as `input.field ? … : …` and `input.certify ? … : …` do.
+fn js_truthy(value: &serde_json::Value) -> bool {
+    match value {
+        serde_json::Value::Null => false,
+        serde_json::Value::Bool(b) => *b,
+        serde_json::Value::Number(n) => n.as_f64().is_some_and(|n| n != 0.0),
+        serde_json::Value::String(s) => !s.is_empty(),
+        serde_json::Value::Array(_) | serde_json::Value::Object(_) => true,
+    }
+}
+
 fn require_some_signing(
     session: &crate::session::document::DocumentSession,
 ) -> Result<(), EngineError> {
