@@ -80,17 +80,12 @@ impl crate::controller::Core {
             if attribution == "restore" {
                 me.assert_allowed("doc.forms.import", "form.import")?;
             }
+            // `opIdOf` reads a numeric `opId` as `String(n)`; one it cannot read is
+            // refused before anything is staged.
+            let op_id = epdf_kernel::js::staged_op_id(import_options.get("opId"))?;
             let run = {
                 let (me, signal) = (me.clone(), signal.clone());
                 move || -> Result<Promise<Value>, Error> {
-                    // `opIdOf` reads a numeric `opId` as `String(n)`. One it cannot read
-                    // goes to the verb as given, for its `opIdOf` to refuse.
-                    let given = import_options
-                        .get("opId")
-                        .filter(|v| !v.is_null() && !epdf_kernel::is_undefined(v))
-                        .cloned();
-                    let op_id = given.as_ref().and_then(epdf_kernel::js::op_id_string);
-                    let unreadable = given.filter(|_| op_id.is_none());
                     let send: SendChange = {
                         let (me, signal) = (me.clone(), signal.clone());
                         Rc::new(move |write: Value| {
@@ -101,9 +96,7 @@ impl crate::controller::Core {
                             let mut options = import_options.clone();
                             options.insert(
                                 "opId".into(),
-                                unreadable.clone().unwrap_or_else(|| {
-                                    get(&write, "opId").cloned().unwrap_or(Value::Null)
-                                }),
+                                get(&write, "opId").cloned().unwrap_or(Value::Null),
                             );
                             let call = me.cancellable(
                                 signal.clone(),

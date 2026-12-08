@@ -585,3 +585,50 @@ envelopes it builds and no `opId`; writes go to the TypeScript `WorkerHost`. D17
 | epdf-web wasm tests | 82 passed | 82 passed |
 
 The container rows ran on `04f102c94` with waves 7 and 8 synced in (`13 dirty`).
+
+## Fix wave 9
+
+The wave 8 re-review found two minor items. The first was a regression from wave 8: on the browser
+path a plugin import with `opId: true` or `[1,2]` staged its change under a fresh id but sent the
+verb `true`, which upstream's `opIdOf` accepts. The engine then recorded the change under `true`
+while history kept the fresh id, so undo named an id the engine never recorded.
+
+1. One rule on every Rust path now. An `opId` that `op_id_string` cannot read (anything but a
+string, a number, `null` or absent) is refused with `InvalidArg` before anything is staged or sent:
+`staged_op_id` in `crates/epdf-kernel/src/js.rs`, called by both plugin imports. `null` and absent
+still mint one id, and the verb runs under it. The staged id and the sent id are now always the
+same. Test: `an_import_refuses_an_op_id_it_cannot_read_before_staging`, which replaces
+`an_import_sends_an_op_id_it_cannot_read_to_the_verb` in `crates/plugins/annotation/tests/ffi.rs`
+and `crates/plugins/form/tests/ffi.rs`.
+
+```
+w9-red-*.log:     an_import_refuses_an_op_id_it_cannot_read_before_staging FAILED, annotation
+                  and form ({"opId":{}}: the import was sent, Object {})
+w9-green2-*.log:  annotation ffi 36 passed; form ffi 36 passed
+```
+
+The kernel hands a plugin caller this refusal as `invalid-input`, which is how it hands over an
+engine's `InvalidArg`, and the test pins that code and the message. The first workspace run failed
+the annotation test with "`async fn` resumed after completion": under the workspace's unified
+features the import settles on its first poll, and the helper polled it again. The helper now
+polls a second time only while the import is pending.
+
+2. D17 cites `packages/engine/services/src/worker-host/WorkerHost.ts` by its full path. It also
+names the public `createHost` (`packages/engine/runtime/src/core/pdf-runtime-module.ts:110`): an
+embedder's own write envelope with a numeric `opId` gets `WireFormat`. That is not upstream's
+caller-option path, and the record says so. D17's cost now states that a browser import with
+`opId: true` or an array fails in the Rust plugin and succeeds upstream.
+
+| Row | Before (wave 8) | After |
+|---|---|---|
+| `cargo test --workspace` | 3,861 | 3,861 passed, 0 failed, 2 ignored (one test renamed and widened) |
+| fmt (with `epdf-kernel` and both plugins), clippy `-D warnings`, clippy-web, workspace clippy | clean; 1 warning | clean; the same `uniffi` warning |
+| core-wasm vitest on a fresh epdf-web build; `test:gc`; typecheck | 229; 16; exit 0 | 229; 16; exit 0 |
+| epdf-web wasm tests | 82 passed | 82 passed |
+
+The container rows ran on `04f102c94` with waves 7 to 9 synced in. The browser row ran before the
+helper fix, which touches only the two plugin test files.
+
+Staged equals sent is not pinned on the history and undo path. The test kernel exposes no pending
+change list, so it would need the history plugin and a settled import. With `staged_op_id`, the
+`send` closure always uses the staged change's `opId`.

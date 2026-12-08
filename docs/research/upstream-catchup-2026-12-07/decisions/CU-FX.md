@@ -275,17 +275,18 @@ places read a caller's `opId`, and each now applies it:
   `signatures.cancel` (`LocalDocumentSignaturesService.ts:134`, `:216`, through `opIdFor`), with
   the engine's own `js_string` copy in `crates/epdf-engine/src/features/measure/derive.rs`.
 - The annotation and form plugin imports (`crates/plugins/annotation/src/write/crud.rs`,
-  `crates/plugins/form/src/write/interchange.rs`). Upstream stages the change under
-  `importOptions.opId` as given (`packages/plugin/annotation/src/write/crud.ts:291`,
+  `crates/plugins/form/src/write/interchange.rs`), through the new `staged_op_id` in
+  `crates/epdf-kernel/src/js.rs`. Upstream stages the change under `importOptions.opId` as given
+  (`packages/plugin/annotation/src/write/crud.ts:291`,
   `packages/plugin/form/src/write/interchange.ts:45`), minting one only for a nullish one
   (`init.opId ?? generateUuidV7()`, `packages/core/main/src/changes.ts:352`), and its `send` hands
-  that `opId` to the verb, whose `opIdOf` refuses what fails `OP_ID.test`. Before, the Rust read
-  only a string, so a number was dropped and the change ran under a fresh id. Now a string or
-  number stages as `op_id_string` reads it. Any other value (`true`, `{}`, an array) stages under a
-  fresh id, and `send` hands the verb the caller's value as given instead of that id, so the verb's
-  own check answers it, as upstream's does. `an_import_sends_an_op_id_it_cannot_read_to_the_verb`
-  in each plugin's `tests/ffi.rs` pins `{}` and `true` sent as given and `null` sent as the
-  change's fresh id.
+  that `opId` to the verb. Before, the Rust read only a string, so a number was dropped and the
+  change ran under a fresh id. Now a string or a number stages as `op_id_string` reads it, a
+  `null` or absent one stages a fresh id, and anything else (`true`, `{}`, an array) is refused
+  with `InvalidArg` before anything is staged or sent, the refusal `op_id_of` gives. So the
+  change's id and the id its verb runs under are always the same, which history's undo relies on.
+  `an_import_refuses_an_op_id_it_cannot_read_before_staging` in each plugin's `tests/ffi.rs` pins
+  `{}`, `true` and `[1,2]` refused with nothing sent, and `null` sent as the one fresh id.
 
 Not changed: the job envelope's `opId` (`JobEnvelope::parse`, `crates/epdf-engine/src/host.rs`)
 stays a string, and `a_malformed_envelope_is_a_wire_error` in
@@ -302,30 +303,34 @@ not the caller's option, and no caller can put a number there:
   It builds its own envelopes, for `open.fatMem`, `document.checkPasswordPermissions`,
   `document.probeSecurityFile`, `close` and `layer.close` (`RustSessionRehearsal.ts:82`, `:100`,
   `:111`, `:121`, `:128`), with no `opId` (`:160-163`). The worker routes it only the open, the
-  password check, and the two closes (`WorkerHost.ts:934-940`, `:2379-2383`, `:2512`, `:2525`).
+  password check, and the two closes
+  (`packages/engine/services/src/worker-host/WorkerHost.ts:934-940`, `:2379-2383`, `:2512`,
+  `:2525`).
   A write's pack, numeric `opId` and all, goes to the TypeScript `WorkerHost`, never to
   `JobEnvelope::parse`. `epdf-web` runs the kernel and the plugins on the main thread against the
   TypeScript engine (`crates/epdf-web/src/engine.rs:1-4`), so its plugin imports reach that engine's
   `opIdOf`, not this host.
+
+The runtime's public `createHost` (`packages/engine/runtime/src/core/pdf-runtime-module.ts:110`)
+lets an embedder build its own write envelope, and one with a numeric `opId` gets `WireFormat`.
+That envelope is the embedder's own wire request, not upstream's caller-option path, which ends at
+`opIdOf`; that is why the envelope stays string-only.
 
 Reason: the 2026-12-08 ruling: match upstream, so a numeric `opId` names the write instead of
 being refused with `InvalidArg`.
 Cost: upstream keeps the number itself, so its events carry `origin.transaction.id: 42` and its
 ledger tells `42` from `"42"`; the Rust carries `"42"` in both and treats them as one `opId`.
 `OP_ID.test` also lets `true`, `null` and arrays whose joined text fits (`[1, 2]` is `"1,2"`)
-through. Each Rust path answers those its own way:
-
-- `op_id_of` (native writes) and `notice_op_id` (prepare, cancel) refuse `true` and an array with
-  `InvalidArg`, and read a JSON `null` as no `opId`, so a fresh one is drawn. Upstream's `opIdOf`
-  writes under `true`, `"1,2"` or `null`.
-- The plugin imports stage `true` and an array under a fresh id and send the verb the value as
-  given; on native, `op_id_of` then refuses it with `InvalidArg`, and in the browser upstream's
-  `opIdOf` takes it. A `null` stages a fresh id and sends it, as upstream's `??` does. An object
-  is refused by the verb on both, as upstream refuses it, though the refused change was staged
-  under a fresh id where upstream stages the object.
+through. The Rust refuses `true` and arrays with `InvalidArg` on every path (`op_id_of`,
+`notice_op_id`, `staged_op_id`), where upstream writes under them as `"true"` or `"1,2"`; `[]`
+reads as `""`, which upstream refuses too. So a browser import with such an `opId` fails in the
+Rust plugin and succeeds upstream. A JSON `null` is no `opId` on every Rust path, so a fresh one is
+drawn; upstream's `opIdOf` writes under `null` itself, while its staged imports mint one for it,
+as the Rust does. An object is refused on both sides, but the Rust refuses an import's before
+staging, where upstream stages it and its verb refuses it.
 
 `NaN` and the infinities pass upstream too, but JSON cannot carry them. No seeded vector carries a
 numeric `opId`, and upstream's prepare and cancel packs carry no `opId` at all, so the wasm host's
 reading is unchanged.
-Reverse: revert `op_id_string`, the number arm of `notice_op_id`, and the two plugin reads and
-sends.
+Reverse: revert `op_id_string`, `staged_op_id`, the number arm of `notice_op_id`, and the two
+plugin reads.

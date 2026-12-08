@@ -310,14 +310,12 @@ impl Core {
         let mut import_options = options.as_object().cloned().unwrap_or_default();
         import_options.shift_remove("signal");
         import_options.shift_remove("history");
-        // `opIdOf` reads a numeric `opId` as `String(n)`. One it cannot read
-        // goes to the verb as given, for its `opIdOf` to refuse.
-        let given = import_options
-            .get("opId")
-            .filter(|v| !v.is_null() && !epdf_kernel::is_undefined(v))
-            .cloned();
-        let op_id = given.as_ref().and_then(epdf_kernel::js::op_id_string);
-        let unreadable = given.filter(|_| op_id.is_none());
+        // `opIdOf` reads a numeric `opId` as `String(n)`; one it cannot read is
+        // refused before anything is staged.
+        let op_id = match epdf_kernel::js::staged_op_id(import_options.get("opId")) {
+            Ok(op_id) => op_id,
+            Err(e) => return Promise::rejected(e),
+        };
         let send: SendChange = {
             let me = self.weak();
             Rc::new(move |write: Value| {
@@ -329,12 +327,7 @@ impl Core {
                     Err(e) => return Promise::rejected(e),
                 };
                 let mut options = import_options.clone();
-                options.insert(
-                    "opId".into(),
-                    unreadable
-                        .clone()
-                        .unwrap_or_else(|| write.get("opId").cloned().unwrap_or(Value::Null)),
-                );
+                options.insert("opId".into(), write.get("opId").cloned().unwrap_or(Value::Null));
                 let call = core.cancellable(
                     signal.clone(),
                     doc.call(

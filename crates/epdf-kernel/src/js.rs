@@ -76,6 +76,24 @@ pub fn op_id_string(value: &Value) -> Option<String> {
     }
 }
 
+/// The `opId` a caller's options stage a change under: `None` when it is
+/// absent, `null` or `undefined` (the stage mints one), else what
+/// [`op_id_string`] reads. Anything it cannot read is refused with
+/// `InvalidArg`, as a native write's `opIdOf` refuses it, so a change is
+/// never staged under one id and sent under another.
+pub fn staged_op_id(given: Option<&Value>) -> Result<Option<String>, crate::Error> {
+    let Some(given) = given.filter(|v| !v.is_null() && !crate::is_undefined(v)) else {
+        return Ok(None);
+    };
+    op_id_string(given).map(Some).ok_or_else(|| {
+        crate::Error::engine(
+            "InvalidArg",
+            format!("opId must be 1 to 255 visible ASCII characters: {given}"),
+        )
+        .with("details", serde_json::json!({ "field": "opId" }))
+    })
+}
+
 /// `Number.prototype.toString()` (ECMAScript `Number::toString`, radix 10):
 /// the shortest round-trip digits, laid out in plain notation for exponents
 /// from -7 to 20 and scientific (`1e+21`, `1.5e-7`) outside it. Rust's `{}`

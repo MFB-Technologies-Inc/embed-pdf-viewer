@@ -1521,10 +1521,10 @@ fn the_new_look_settings_read_and_change_and_the_panel_offers_assignment_and_for
 }
 
 /// The `opId` an `import(bundle, options)` sends its verb, `options` as
-/// JSON text.
-fn import_op_id(options: &str) -> Value {
+/// JSON text, or the import's refusal when it sends nothing.
+fn import_op_id(options: &str) -> Result<Value, String> {
     use std::future::Future;
-    use std::task::Context;
+    use std::task::{Context, Poll};
     let thread = KernelThread::spawn(|_| {
         let mut spec = spec();
         spec.engine["documents"]["a"]["responses"] =
@@ -1546,14 +1546,28 @@ fn import_op_id(options: &str) -> Value {
     let bundle = json!({"format":"embedpdf/forms","version":1,"fields":[],"resources":{}});
     let mut import = Box::pin(handle.import(bundle.to_string(), options.into(), token.clone()));
     let mut cx = Context::from_waker(futures::task::noop_waker_ref());
-    assert!(import.as_mut().poll(&mut cx).is_pending());
+    // Polled again only while pending: a settled `async fn` must not resume.
+    let first = import.as_mut().poll(&mut cx);
+    block_on(thread.call(|_| ())).unwrap();
     let sent = block_on(
         thread.call(|k| k.engine.log_since(0).into_iter().find(|e| e["path"] == "forms.import")),
     )
-    .unwrap()
-    .expect("the import reached the engine");
-    token.cancel();
-    sent["args"][1]["opId"].clone()
+    .unwrap();
+    let settled = match first {
+        Poll::Pending => import.as_mut().poll(&mut cx),
+        ready => ready,
+    };
+    match settled {
+        Poll::Ready(Err(error)) => {
+            assert!(sent.is_none(), "a refused import reached the engine: {sent:?}");
+            Err(format!("{error:?}"))
+        }
+        Poll::Ready(Ok(_)) => panic!("a deferred import settled"),
+        Poll::Pending => {
+            token.cancel();
+            Ok(sent.expect("the import reached the engine")["args"][1]["opId"].clone())
+        }
+    }
 }
 
 /// `import(bundle, { opId })` stages its change under the caller's `opId`
@@ -1561,17 +1575,22 @@ fn import_op_id(options: &str) -> Value {
 /// under `"42"`, not under an id of its own.
 #[test]
 fn an_import_runs_under_a_numeric_op_id_as_its_string() {
-    assert_eq!(import_op_id(r#"{"opId":42}"#), json!("42"));
+    assert_eq!(import_op_id(r#"{"opId":42}"#), Ok(json!("42")));
 }
 
-/// An `opId` that is neither a string nor a number goes to the verb as
-/// given, whose `opIdOf` refuses it (`InvalidArg`), as upstream's staged
-/// change sends it; it is not swapped for a fresh id. A `null` one is no
-/// `opId` (`init.opId ?? generateUuidV7()`), so the change's own id is sent.
+/// One rule on every path: an `opId` that is neither a string nor a
+/// number is refused with `InvalidArg` before anything is staged or sent,
+/// as `op_id_of` refuses it, so the change's id and the id its verb runs
+/// under are always the same. A `null` one is no `opId`: one fresh id is
+/// minted, and the verb runs under it.
 #[test]
-fn an_import_sends_an_op_id_it_cannot_read_to_the_verb() {
-    assert_eq!(import_op_id(r#"{"opId":{}}"#), json!({}));
-    assert_eq!(import_op_id(r#"{"opId":true}"#), json!(true));
-    let fresh = import_op_id(r#"{"opId":null}"#);
+fn an_import_refuses_an_op_id_it_cannot_read_before_staging() {
+    for options in [r#"{"opId":{}}"#, r#"{"opId":true}"#, r#"{"opId":[1,2]}"#] {
+        let refused = import_op_id(options).expect_err(options);
+        // `InvalidArg`, as the kernel hands a plugin caller an engine refusal.
+        assert!(refused.contains(r#"code: Some("invalid-input")"#), "{options}: {refused}");
+        assert!(refused.contains("opId must be 1 to 255"), "{options}: {refused}");
+    }
+    let fresh = import_op_id(r#"{"opId":null}"#).unwrap();
     assert!(fresh.as_str().is_some_and(|id| id.len() == 36), "{fresh}");
 }
