@@ -179,17 +179,24 @@ could never be seen there, and the wait guarded nothing. The report mutation
 Cost: none. The tests never could hold a late publish; now their names don't claim it.
 Reverse: none needed.
 
-## CU-FX-D14. A signing's notice `opId` is drawn before the work
+## CU-FX-D14. A signing's notice `opId` is drawn after the gate, before the work
 
 Decision: `signatures.prepare` and `signatures.cancel` (`crates/epdf-engine/src/host.rs`) draw
-the notice's `opId` first and pass it to `answer_with_notice`, which no longer draws.
-Reason: G3. `LocalDocumentSignaturesService` mints the `opId` before it sends either call, so a
-failed draw there changes nothing. Here a prepare parked its candidate and a cancel discarded
-one, then the call failed on the draw.
-Cost: a cancel draws an id even when nothing was parked, and a prepare's `signingId` is now its
-second draw, not its first. Seeded runs give different ids from before; no test or vector pinned
-them (`cargo test --workspace` passes unchanged otherwise).
-Reverse: revert the engine commit.
+the notice's `opId` once the session and capability checks pass (the document open,
+`sign-some-field` or `doc.sign`, and `doc.sign.certify` for a certification) and before the work,
+and pass it to `answer_with_notice`, which no longer draws. Fix wave 3 drew it before the gate;
+fix wave 4 moved it below (N1).
+Reason: G3 and N1. `LocalDocumentSignaturesService` gates first
+(`packages/engine/main/src/document/LocalDocumentSignaturesService.ts:130-133`, `:214-215`) and
+then mints the `opId` (`:134`, `:216`), before it sends either call. So a refused call draws
+nothing and answers its refusal, and a failed draw changes nothing. Before G3, a prepare parked
+its candidate and a cancel discarded one, then the call failed on the draw.
+Cost: a cancel the gate lets through draws an id even when nothing was parked, and a prepare's
+`signingId` is now its second draw, not its first. Seeded runs give different ids from before;
+no test or vector pinned them. A malformed request (an `input` or `signingId` that does not parse)
+is refused here before the draw; in TypeScript the main thread mints the `opId` before the worker
+parses the request, so there it draws one. No seeded test sends one.
+Reverse: revert the two engine commits.
 
 ## CU-FX-D15. The session usage file is named by an environment variable
 

@@ -289,3 +289,36 @@ itself.
 
 Kotlin and .NET did not run again. The wave changes none of their files, and G3 changes the engine
 only on a failed draw, which no Kotlin or .NET test makes.
+
+## Fix wave 4
+
+A re-review of `84c0d6b50..9b9d4ac32` found two minor findings, N1 and N2. Both are fixed. CU-FX-D14
+now describes the new order.
+
+| Commit | Summary | Findings |
+|---|---|---|
+| `27884e19d` | `fix(engine)`: the notice `opId` is drawn after the gate, so a refused prepare or cancel draws nothing | N1 |
+| the docs commit | CU-FX-D14 and its ledger line, CU-C6-D4's pointer, this section | N1, N2 |
+
+N1. `signatures.prepare` draws the notice `opId` after the session check, `sign-some-field` or
+`doc.sign`, and `doc.sign.certify`, and before the `signingId`. `signatures.cancel` draws it after
+`require_some_signing` and before `mutator::cancel`, as `LocalDocumentSignaturesService` gates
+before it mints (`packages/engine/main/src/document/LocalDocumentSignaturesService.ts:130-134`,
+`:214-216`). Test: `crates/epdf-engine/tests/id_source_fails.rs`, `a_refused_signing_draws_no_id`.
+It covers prepare with a field, prepare without one, and cancel, each on a document that is not
+open and on one opened with the scope `["doc.open"]` only. With one draw left, the refusal leaves
+it. With none left, the call still answers the same refusal.
+
+```
+n1-red-closed.log: assertion `left == right` failed: {"kind":"signatures.prepare","docId":"closed",...} drew an id
+n1-red.log (with the scoped rows): the same failure, at crates/epdf-engine/tests/id_source_fails.rs:177:9
+n1-green-file.log: test result: ok. 3 passed (id_source_fails)
+```
+
+N2. `decisions/CU-C6.md` D4 says the rename is CU-FX-D13.
+
+| Row, at `27884e19d` | Wave 3 head | Wave 4 head |
+|---|---|---|
+| `cargo test --workspace` (the `epdf-engine` tests among them) | 3,848 | 3,849 passed, 0 failed, 2 ignored (+1: N1) |
+| fmt and clippy `-D warnings` on `epdf-engine`, `epdf-viewer-host`, `epdf-web`; workspace clippy | clean; 1 warning | clean; the same `uniffi` warning |
+| Swift `SignatureTests` and `SignatureTransportTests`, iOS simulator, framework rebuilt (`w4/`) | 51 passed | 51 passed |
