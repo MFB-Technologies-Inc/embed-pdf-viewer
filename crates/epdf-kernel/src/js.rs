@@ -64,6 +64,18 @@ pub fn json_number(value: f64) -> Value {
     number(value)
 }
 
+/// A caller's `opId` as `opIdOf`'s `OP_ID.test` reads it, for the values
+/// JSON carries that it reads as one: a string as it is, a number as
+/// `String(n)` ([`number_to_string`]), so `42` is `"42"` and `1e21` is
+/// `"1e+21"`. `None` for anything else, which the caller refuses.
+pub fn op_id_string(value: &Value) -> Option<String> {
+    match value {
+        Value::String(op_id) => Some(op_id.clone()),
+        Value::Number(number) => number.as_f64().map(number_to_string),
+        _ => None,
+    }
+}
+
 /// `Number.prototype.toString()` (ECMAScript `Number::toString`, radix 10):
 /// the shortest round-trip digits, laid out in plain notation for exponents
 /// from -7 to 20 and scientific (`1e+21`, `1.5e-7`) outside it. Rust's `{}`

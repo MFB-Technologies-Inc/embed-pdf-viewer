@@ -2652,13 +2652,21 @@ impl Host {
     }
 
     /// A signing notice's `opId`, as `opIdFor(options)` gives it: the
-    /// caller's, checked, else a fresh one.
+    /// caller's, checked, else a fresh one. `OP_ID.test` reads a number as
+    /// `String(n)`, so a numeric `opId` is that string.
     fn notice_op_id(&self, body: &serde_json::Value) -> Result<String, EngineError> {
         match body.get("opId").filter(|op_id| !op_id.is_null()) {
             None => self.ids.next_uuid_v4(),
             Some(serde_json::Value::String(op_id)) => {
                 check_op_id(op_id)?;
                 Ok(op_id.clone())
+            }
+            Some(serde_json::Value::Number(number)) => {
+                let op_id = crate::features::measure::derive::js_string(
+                    number.as_f64().ok_or_else(op_id_refusal)?,
+                );
+                check_op_id(&op_id)?;
+                Ok(op_id)
             }
             Some(_) => Err(op_id_refusal()),
         }

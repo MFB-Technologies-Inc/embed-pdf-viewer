@@ -1031,3 +1031,42 @@ fn an_owned_record_has_no_accent() {
     let all = block_on(annotations.list(None)).unwrap();
     assert_eq!(all[0].accent, None);
 }
+
+/// `import(bundle, { opId })` stages its change under the caller's `opId`
+/// as given, and `opIdOf` reads a number as `String(n)`: the import is sent
+/// under `"42"`, not under an id of its own.
+#[test]
+fn an_import_runs_under_a_numeric_op_id_as_its_string() {
+    use std::future::Future;
+    use std::task::Context;
+    let thread = KernelThread::spawn(|_| {
+        let mut spec = spec(vec![]);
+        spec.engine["documents"]["a"]["responses"] =
+            json!([{"path":"annotations.import","defer":"import"}]);
+        TestKernel::open(
+            vec![interaction_plugin(InteractionConfig::default()), annotation_plugin(None)],
+            spec,
+        )
+    })
+    .unwrap();
+    let post = thread.post();
+    let annotation = block_on(
+        thread.call(move |k| AnnotationHandle::new(k.capability(&ANNOTATION).unwrap(), post)),
+    )
+    .unwrap();
+    let token = CancelToken::new();
+    let bundle =
+        json!({"format":"embedpdf/annotations","version":1,"pages":[],"items":[],"resources":{}});
+    let mut import =
+        Box::pin(annotation.import(bundle.to_string(), r#"{"opId":42}"#.into(), token.clone()));
+    let mut cx = Context::from_waker(futures::task::noop_waker_ref());
+    assert!(import.as_mut().poll(&mut cx).is_pending());
+    let sent =
+        block_on(thread.call(|k| {
+            k.engine.log_since(0).into_iter().find(|e| e["path"] == "annotations.import")
+        }))
+        .unwrap()
+        .expect("the import reached the engine");
+    assert_eq!(sent["args"][1]["opId"], json!("42"), "{sent}");
+    token.cancel();
+}

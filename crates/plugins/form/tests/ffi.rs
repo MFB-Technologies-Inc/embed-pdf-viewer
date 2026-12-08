@@ -1519,3 +1519,42 @@ fn the_new_look_settings_read_and_change_and_the_panel_offers_assignment_and_for
         panel.properties.iter().find(|p| p.key == "placeholder").expect("a placeholder");
     assert_eq!((placeholder.trimmed, placeholder.max_length), (Some(true), Some(256)));
 }
+
+/// `import(bundle, { opId })` stages its change under the caller's `opId`
+/// as given, and `opIdOf` reads a number as `String(n)`: the import is sent
+/// under `"42"`, not under an id of its own.
+#[test]
+fn an_import_runs_under_a_numeric_op_id_as_its_string() {
+    use std::future::Future;
+    use std::task::Context;
+    let thread = KernelThread::spawn(|_| {
+        let mut spec = spec();
+        spec.engine["documents"]["a"]["responses"] =
+            json!([{"path":"forms.import","defer":"import"}]);
+        TestKernel::open(
+            vec![
+                interaction_plugin(InteractionConfig::default()),
+                form_plugin(FormConfig { validation: Some(FormValidation::None) }.into()),
+            ],
+            spec,
+        )
+    })
+    .unwrap();
+    let post = thread.post();
+    let handle =
+        block_on(thread.call(move |k| FormHandle::new(k.capability(&FORM).unwrap(), post)))
+            .unwrap();
+    let token = CancelToken::new();
+    let bundle = json!({"format":"embedpdf/forms","version":1,"fields":[],"resources":{}});
+    let mut import =
+        Box::pin(handle.import(bundle.to_string(), r#"{"opId":42}"#.into(), token.clone()));
+    let mut cx = Context::from_waker(futures::task::noop_waker_ref());
+    assert!(import.as_mut().poll(&mut cx).is_pending());
+    let sent = block_on(
+        thread.call(|k| k.engine.log_since(0).into_iter().find(|e| e["path"] == "forms.import")),
+    )
+    .unwrap()
+    .expect("the import reached the engine");
+    assert_eq!(sent["args"][1]["opId"], json!("42"), "{sent}");
+    token.cancel();
+}

@@ -611,18 +611,21 @@ fn member(options: &Value, key: &str) -> Option<Value> {
 }
 
 /// `opIdOf(options)`: the caller's `opId`, else a fresh one, or the UUID
-/// source's error, as `generateUuid` throws. The host checks it as `opIdOf`
+/// source's error, as `generateUuid` throws. `OP_ID.test` reads a number
+/// as `String(n)`, so a numeric `opId` is that string
+/// ([`epdf_kernel::js::op_id_string`]). The host checks it as `opIdOf`
 /// does.
 fn op_id_of(options: &Value) -> Result<String, Error> {
-    match options.get("opId").filter(|v| !is_absent(v)) {
+    let given = options.get("opId").filter(|v| !is_absent(v));
+    match given.map(|op_id| (op_id, epdf_kernel::js::op_id_string(op_id))) {
         None => epdf_kernel::identity::try_generate_uuid(),
-        Some(Value::String(op_id))
+        Some((_, Some(op_id)))
             if (1..=255).contains(&op_id.len())
                 && op_id.bytes().all(|byte| (0x21..=0x7e).contains(&byte)) =>
         {
-            Ok(op_id.clone())
+            Ok(op_id)
         }
-        Some(other) => Err(Error::engine(
+        Some((other, _)) => Err(Error::engine(
             "InvalidArg",
             format!("opId must be 1 to 255 visible ASCII characters: {other}"),
         )

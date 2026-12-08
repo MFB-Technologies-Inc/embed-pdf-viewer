@@ -237,7 +237,7 @@ handle's right, as their service does before `opIdOf`:
   `packages/engine/main/src/document/LocalDocumentFormsService.ts:195`, `:566`).
 - `forms.setSignatureAppearance` and `signatures.complete` check `assertSomeFieldWrite('sign')`
   (`LocalDocumentFormsService.ts:306`, `LocalDocumentSignaturesService.ts:179`).
-- `signatures.addValidationInfo` checks `doc.sign` (`LocalDocumentSignaturesService.ts:249`).
+- `signatures.addValidationInfo` checks `doc.sign` (`LocalDocumentSignaturesService.ts:250`).
 
 The other writes take their `opId` after the closed check and before their right, as their
 services do. That covers metadata (`LocalMetadataService.ts:56`), page names and flatten
@@ -257,3 +257,40 @@ TypeScript checks it on the main thread and again in the worker. No seeded vecto
 depends on the native draw order: `translate` draws from the kernel's identity source, which no
 vector seeds, and the workspace passes without regenerating anything.
 Reverse: revert `check_before_op_id`, `translate::writes` and the `op_id_of` check.
+
+## CU-FX-D17. A numeric caller `opId` is its JavaScript string
+
+Decision: a caller's `opId` that is a JSON number is the string `String(n)` makes of it, as
+`opIdOf` reads it, and the write runs under that string. `42` is `"42"`, `-0` is `"0"`, `1.5` is
+`"1.5"`, `1e21` is `"1e+21"`, `1.5e-7` is `"1.5e-7"`, and an integer past 2^53 is the double it
+reads as (`9007199254740993` is `"9007199254740992"`). Every finite number makes 1 to 255 visible
+ASCII characters, so none is refused. The rule is upstream's
+`packages/engine/core/src/mutation/WriteOptions.ts:21` and `:28-39`: `opIdOf` refuses only what
+fails `OP_ID.test(opId)`, and `RegExp.prototype.test` reads its argument through `ToString`. Four
+places read a caller's `opId`, and each now applies it:
+
+- `op_id_of` in `crates/epdf-viewer-host/src/translate.rs`, for every native write, through the new
+  `op_id_string` in `crates/epdf-kernel/src/js.rs` (`number_to_string`).
+- `notice_op_id` in `crates/epdf-engine/src/host.rs`, for `signatures.prepare` and
+  `signatures.cancel` (`LocalDocumentSignaturesService.ts:134`, `:216`, through `opIdFor`), with
+  the engine's own `js_string` copy in `crates/epdf-engine/src/features/measure/derive.rs`.
+- The annotation and form plugin imports (`crates/plugins/annotation/src/write/crud.rs`,
+  `crates/plugins/form/src/write/interchange.rs`). Upstream stages the change under
+  `importOptions.opId` as given (`packages/plugin/annotation/src/write/crud.ts:291`,
+  `packages/plugin/form/src/write/interchange.ts:45`). Before, the Rust read only a string, so a
+  number was dropped and the change ran under a fresh id.
+
+Not changed: the job envelope's `opId` (`JobEnvelope::parse`, `crates/epdf-engine/src/host.rs`)
+stays a string, and `a_malformed_envelope_is_a_wire_error` in
+`crates/epdf-engine/tests/wire_contract.rs` still pins `"opId": 3` there as `WireFormat`. It is the
+worker protocol's field (`packages/engine/core/src/wire/worker-protocol.ts:149`, `opId: string`),
+not the caller's option, and the native caller reaches it only through `op_id_of`.
+Reason: the 2026-12-08 ruling: match upstream, so a numeric `opId` names the write instead of
+being refused with `InvalidArg`.
+Cost: upstream keeps the number itself, so its events carry `origin.transaction.id: 42` and its
+ledger tells `42` from `"42"`; the Rust carries `"42"` in both and treats them as one `opId`.
+`OP_ID.test` also lets `true`, `null` and arrays whose joined text fits (`[1, 2]` is `"1,2"`)
+through; the Rust still refuses those, and a JSON `null` stays no `opId`. `NaN` and the infinities
+pass upstream too, but JSON cannot carry them. No seeded vector carries a numeric `opId`, and
+upstream's prepare and cancel packs carry no `opId` at all, so the wasm host's reading is unchanged.
+Reverse: revert `op_id_string`, the number arm of `notice_op_id`, and the two plugin reads.

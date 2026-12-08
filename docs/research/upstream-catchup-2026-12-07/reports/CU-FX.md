@@ -487,3 +487,61 @@ branch touched (`w6-doc.log`).
 The container rows ran on `7a17d417c` with this commit's files synced in (`14 dirty`). core-wasm
 and epdf-web did not run again. O1 changes only the native handle, which the browser does not use,
 and `runtime.rs` changes only a doc comment, which `clippy-web` compiled.
+
+## Fix wave 7
+
+Three items from the 2026-12-08 ruling, in one commit with CU-FX-D17.
+
+1. The `check_before_op_id` doc in `crates/epdf-viewer-host/src/native_engine.rs` said the host
+checks the right of every write that takes its `opId` first. It now says the handle checks it after
+`translate` for `page.annotations.create` and `annotations.import`, and the host for the rest, as
+CU-FX-D16 says.
+
+2. CU-FX-D16 cited `LocalDocumentSignaturesService.ts:249` for `addValidationInfo`'s `doc.sign`
+gate. The gate is on `:250` at upstream `00d5eaf190` (`git show
+00d5eaf190:packages/engine/main/src/document/LocalDocumentSignaturesService.ts`), and this branch's
+copy is the same. The citation now reads `:250`.
+
+3. A numeric caller `opId` is its JavaScript string (CU-FX-D17). `opIdOf`
+(`packages/engine/core/src/mutation/WriteOptions.ts:28-39`, unchanged from upstream) refuses only
+what fails `OP_ID.test(opId)`, and `test` reads its argument through `ToString`, so every finite
+number passes as `String(n)`. The Rust now reads a number that way in `translate`'s `op_id_of`, the
+host's `notice_op_id`, and the annotation and form plugin imports. RED first, every new test
+failing for the reason it names:
+
+```
+w7-red-engine.log:      a_numeric_op_id_names_the_notice_as_its_javascript_string FAILED
+                        (-1: {"error":{"code":"InvalidArg",...}})
+                        a_callers_op_id_is_checked_after_the_gate FAILED (42 answered InvalidArg)
+w7-red-translate.log:   a_numeric_op_id_is_its_javascript_string FAILED
+                        ("opId must be 1 to 255 visible ASCII characters: 42")
+w7-red-plugin-*.log:    an_import_runs_under_a_numeric_op_id_as_its_string FAILED, annotation
+                        and form (sent under a fresh "01a25630-..." id, not "42")
+w7-green-*.log:         id_source_fails 8 passed; translate 58 passed; annotation ffi 35 passed;
+                        form ffi 35 passed
+```
+
+The edge cases pinned, as JSON text in, `opId` out: `42` to `"42"`, `-1` to `"-1"`, `1.5` to
+`"1.5"`, `-0.0` to `"0"`, `1e21` to `"1e+21"`, `1.5e-7` to `"1.5e-7"`, `0.000001` to `"0.000001"`,
+`100000000000000000000` to the same digits, `9007199254740993` to `"9007199254740992"`,
+`18446744073709551615` to `"18446744073709552000"`, and `-9223372036854775808` to
+`"-9223372036854776000"`. An object `opId` is still `InvalidArg` (`[object Object]` has a space).
+`NaN` and the infinities cannot be written in JSON, so no test sends them.
+`a_write_checks_what_typescript_checks_before_its_op_id` used `42` as its malformed `opId`; it now
+uses `{}`.
+
+No wrapper types a caller's `opId`. The Swift, Kotlin and .NET wrappers pass write options as JSON
+text, and the only typed `opId` is the redaction result's `String?` (Swift `epdf_plugin_redaction`,
+Kotlin `Redaction.kt`, .NET `Redaction.Types.cs`), which the Rust always fills with a string.
+
+| Row | Before (wave 6) | After |
+|---|---|---|
+| `cargo test --workspace` | 3,855 | 3,859 passed, 0 failed, 2 ignored (+4) |
+| fmt (with `epdf-kernel` and both plugins), clippy `-D warnings`, clippy-web, workspace clippy | clean; 1 warning | clean; the same `uniffi` warning |
+| core-wasm vitest on a fresh epdf-web build | not run | 229 passed (19 files) |
+| core-wasm `test:gc`, typecheck | not run | 16 passed; exit 0 |
+| epdf-web wasm tests | not run | 82 passed |
+
+The container rows ran on `04f102c94` with this commit's files synced in (`13 dirty`). Kotlin,
+.NET and Swift did not run again: no wrapper test sends a numeric `opId`, and the wrappers reach
+the change only through `op_id_of`, which the translate rows cover.

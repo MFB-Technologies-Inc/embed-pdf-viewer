@@ -136,6 +136,38 @@ fn a_signing_call_carries_the_callers_op_id_and_draws_none_here() {
     }
 }
 
+/// `opIdOf` tests a caller's `opId` with `OP_ID.test`, which reads a
+/// number as `String(n)`: JavaScript's shortest round-trip digits, plain
+/// from 1e-7 to 1e21 and scientific outside it. A write runs under that
+/// string. What `String` makes into no `opId` is still refused: an object
+/// is `[object Object]`, which has a space.
+#[test]
+fn a_numeric_op_id_is_its_javascript_string() {
+    // As JSON text: `serde_json` would print `-0.0` and `1e21` its own way.
+    for (number, string) in [
+        ("42", "42"),
+        ("-1", "-1"),
+        ("1.5", "1.5"),
+        ("-0.0", "0"),
+        ("1e21", "1e+21"),
+        ("1.5e-7", "1.5e-7"),
+        ("0.000001", "0.000001"),
+        ("100000000000000000000", "100000000000000000000"),
+        ("9007199254740993", "9007199254740992"),
+        ("18446744073709551615", "18446744073709552000"),
+        ("-9223372036854775808", "-9223372036854776000"),
+    ] {
+        let options: Value = serde_json::from_str(&format!(r#"{{"opId":{number}}}"#)).unwrap();
+        let call =
+            translate("d", "metadata.update", None, &[json!({}), options], 8, &client()).unwrap();
+        assert_eq!(call.request["opId"], json!(string), "{number}");
+    }
+    let refused =
+        translate("d", "metadata.update", None, &[json!({}), json!({ "opId": {} })], 8, &client());
+    let refused = refused.err().expect("an object is no opId");
+    assert!(format!("{refused:?}").contains("InvalidArg"), "{refused:?}");
+}
+
 #[test]
 fn a_write_carries_its_op_id_and_a_change_its_authority() {
     // `opIdOf(options)`: the caller's, else a fresh one.
@@ -1404,10 +1436,10 @@ fn a_write_checks_what_typescript_checks_before_its_op_id() {
     let gated = answers_without_entropy(
         &["doc.open"],
         vec![
-            ("forms.repair", vec![bad(json!(42))]),
+            ("forms.repair", vec![bad(json!({}))]),
             ("forms.repair", vec![none.clone()]),
             ("forms.import", vec![json!({ "items": [] }), bad(json!(""))]),
-            ("forms.setSignatureAppearance", vec![json!({}), Value::Null, bad(json!(42))]),
+            ("forms.setSignatureAppearance", vec![json!({}), Value::Null, bad(json!({}))]),
             ("signatures.complete", vec![json!({ "signingId": "s", "cms": [] }), none.clone()]),
             ("signatures.addValidationInfo", vec![json!({}), bad(json!(""))]),
             // `opIdOf` before the right: the malformed `opId` answers.
@@ -1415,7 +1447,7 @@ fn a_write_checks_what_typescript_checks_before_its_op_id() {
             ("metadata.update", vec![json!({}), none.clone()]),
             ("close", vec![]),
             ("metadata.update", vec![json!({}), none.clone()]),
-            ("forms.repair", vec![bad(json!(42))]),
+            ("forms.repair", vec![bad(json!({}))]),
         ],
     );
     assert_eq!(

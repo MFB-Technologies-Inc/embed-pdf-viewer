@@ -83,8 +83,8 @@ impl crate::controller::Core {
             let run = {
                 let (me, signal) = (me.clone(), signal.clone());
                 move || -> Result<Promise<Value>, Error> {
-                    let op_id =
-                        import_options.get("opId").and_then(Value::as_str).map(str::to_string);
+                    // `opIdOf` reads a numeric `opId` as `String(n)`.
+                    let op_id = import_options.get("opId").and_then(epdf_kernel::js::op_id_string);
                     let send: SendChange = {
                         let (me, signal) = (me.clone(), signal.clone());
                         Rc::new(move |write: Value| {

@@ -310,7 +310,8 @@ impl Core {
         let mut import_options = options.as_object().cloned().unwrap_or_default();
         import_options.shift_remove("signal");
         import_options.shift_remove("history");
-        let op_id = import_options.get("opId").and_then(Value::as_str).map(str::to_string);
+        // `opIdOf` reads a numeric `opId` as `String(n)`.
+        let op_id = import_options.get("opId").and_then(epdf_kernel::js::op_id_string);
         let send: SendChange = {
             let me = self.weak();
             Rc::new(move |write: Value| {

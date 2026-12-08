@@ -199,7 +199,7 @@ pub(crate) fn js_hypot(a: f64, b: f64) -> f64 {
 
 /// `String(n)`: the shortest round-trip digits, plain from 1e-7 to 1e21
 /// and scientific outside it.
-fn js_string(x: f64) -> String {
+pub(crate) fn js_string(x: f64) -> String {
     if x.is_nan() {
         return "NaN".into();
     }

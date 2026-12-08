@@ -634,7 +634,9 @@ impl NativeDocumentState {
     /// document first. The forms and signature writes then check the
     /// handle's right (`beginWrite`, `beginFieldWrite`, the signatures'
     /// `gate`), so a refused one draws no `opId`; the other writes take
-    /// their `opId` before their right, which the host checks.
+    /// their `opId` before their right. The handle checks that right after
+    /// `translate` for `page.annotations.create` and `annotations.import`,
+    /// and the host checks it for the rest.
     fn check_before_op_id(&self, path: &str) -> Result<(), Error> {
         if !translate::writes(path) {
             return Ok(());
