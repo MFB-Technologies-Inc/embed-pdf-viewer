@@ -598,11 +598,12 @@ fn member(options: &Value, key: &str) -> Option<Value> {
     options.get(key).filter(|v| !is_absent(v)).cloned()
 }
 
-/// `opIdOf(options)`: the caller's `opId`, else a fresh one. The host checks
-/// it as `opIdOf` does.
+/// `opIdOf(options)`: the caller's `opId`, else a fresh one, or the UUID
+/// source's error, as `generateUuid` throws. The host checks it as `opIdOf`
+/// does.
 fn op_id_of(options: &Value) -> Result<String, Error> {
     match options.get("opId").filter(|v| !is_absent(v)) {
-        None => Ok(epdf_kernel::identity::generate_uuid()),
+        None => epdf_kernel::identity::try_generate_uuid(),
         Some(Value::String(op_id)) => Ok(op_id.clone()),
         Some(other) => Err(Error::engine(
             "InvalidArg",

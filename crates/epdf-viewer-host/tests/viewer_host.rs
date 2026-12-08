@@ -2635,6 +2635,190 @@ fn without_anchors_a_good_signature_is_valid_untrusted() {
     assert!(verdicts.iter().all(|v| v.summary != SignatureSummary::Valid), "{verdicts:?}");
 }
 
+/// Trust anchors that, once armed, hold the kernel thread inside the
+/// plugin's judgement until the test releases them, so a close the test
+/// sends meanwhile lands while the judgement is under way. The first armed
+/// call also installs a console sink on the kernel thread, recording what
+/// the plugin reports to `console.error`.
+struct GateAnchors {
+    armed: std::sync::atomic::AtomicBool,
+    entered: Mutex<mpsc::Sender<()>>,
+    release: Mutex<mpsc::Receiver<()>>,
+    console: Arc<Mutex<Vec<String>>>,
+}
+
+impl epdf_plugin_signature::ffi::SignatureTrust for GateAnchors {
+    fn anchors(&self) -> Result<Vec<Vec<u8>>, ViewerError> {
+        if self.armed.swap(false, std::sync::atomic::Ordering::SeqCst) {
+            let console = self.console.clone();
+            epdf_plugin_signature::console::set_sink(Some(std::rc::Rc::new(
+                move |message: &str, error: &epdf_kernel::Error| {
+                    console.lock().unwrap().push(format!("{message} {error:?}"));
+                },
+            )));
+            self.entered.lock().unwrap().send(()).unwrap();
+            self.release.lock().unwrap().recv_timeout(Duration::from_secs(10)).unwrap();
+        }
+        Ok(Vec::new())
+    }
+}
+
+#[derive(Default)]
+struct SignatureEvents(Mutex<Vec<String>>);
+impl epdf_plugin_signature::ffi::SignatureEventListener for SignatureEvents {
+    fn on_event(&self, event: epdf_plugin_signature::ffi::SignatureEvent) {
+        self.0.lock().unwrap().push(format!("{event:?}"));
+    }
+    fn on_end(&self) {
+        self.0.lock().unwrap().push("end".into());
+    }
+}
+
+/// A signed document with its signatures judged once and a listener on
+/// them, over a host whose anchors are a disarmed [`GateAnchors`]: the
+/// handle, the document, the gate's two ends, the events, the console and
+/// the delegate's reports.
+struct ClosingDuringValidation {
+    host: Arc<ViewerHost>,
+    doc: String,
+    signatures: Arc<epdf_plugin_signature::ffi::SignatureHandle>,
+    gate: Arc<GateAnchors>,
+    entered: mpsc::Receiver<()>,
+    release: mpsc::Sender<()>,
+    events: Arc<SignatureEvents>,
+    reports: Arc<Reports>,
+    _subscription: Arc<epdf_ffi::Subscription>,
+}
+
+impl ClosingDuringValidation {
+    fn new() -> Self {
+        let reports = Arc::new(Reports::default());
+        let host = ViewerHost::new(
+            ViewerConfig {
+                interaction: true,
+                annotation: Some(Default::default()),
+                form: Some(Default::default()),
+                page_edit: true,
+                signature: Some(SignatureConfig::default()),
+                ..Default::default()
+            },
+            reports.clone(),
+        )
+        .unwrap();
+        block_on(host.start()).unwrap();
+        let (entered_tx, entered) = mpsc::channel();
+        let (release, release_rx) = mpsc::channel();
+        let gate = Arc::new(GateAnchors {
+            armed: false.into(),
+            entered: Mutex::new(entered_tx),
+            release: Mutex::new(release_rx),
+            console: Arc::default(),
+        });
+        host.set_signature_trust(Some(gate.clone()));
+        let doc = open_signing(&host, "signed_two_approvals.pdf");
+        let signatures = block_on(host.signature(doc.clone())).unwrap();
+        block_on(signatures.refresh(CancelToken::new())).unwrap();
+        // Judged once, disarmed: the load's own judgement has settled too.
+        block_on(signatures.validate(SignatureValidateRequest::default(), CancelToken::new()))
+            .unwrap();
+        let events = Arc::new(SignatureEvents::default());
+        let _subscription = signatures.subscribe(events.clone());
+        // Any reply after the subscription means it is in place.
+        block_on(signatures.pending()).unwrap();
+        ClosingDuringValidation {
+            host,
+            doc,
+            signatures,
+            gate,
+            entered,
+            release,
+            events,
+            reports,
+            _subscription,
+        }
+    }
+
+    /// Arm the gate. `start` begins a judgement; once it holds the kernel
+    /// thread in the anchors, the document's close is sent and, after it had
+    /// time to queue behind the judgement, the anchors answer.
+    fn close_during(&self, start: impl FnOnce()) {
+        self.gate.armed.store(true, std::sync::atomic::Ordering::SeqCst);
+        start();
+        self.entered.recv_timeout(Duration::from_secs(10)).expect("the judgement asks for anchors");
+        let closing = {
+            let host = self.host.clone();
+            let doc = self.doc.clone();
+            std::thread::spawn(move || block_on(host.close_document(doc)))
+        };
+        // The close is queued on the kernel thread the anchors hold.
+        std::thread::sleep(Duration::from_millis(300));
+        self.release.send(()).unwrap();
+        closing.join().unwrap().unwrap();
+    }
+
+    /// Nothing published, nothing reported, and the host serves the next call.
+    fn assert_quiet(&self) {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !self.events.0.lock().unwrap().iter().any(|e| e == "end") {
+            assert!(Instant::now() < deadline, "the event stream never ended");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        // A judgement that settles late would publish within a few turns.
+        std::thread::sleep(Duration::from_millis(500));
+        let documents = block_on(self.host.documents()).unwrap();
+        assert!(documents.iter().all(|d| d.id != self.doc), "{documents:?}");
+        let events = self.events.0.lock().unwrap();
+        assert!(events.iter().all(|e| !e.starts_with("Validated")), "{events:?}");
+        assert!(self.gate.console.lock().unwrap().is_empty(), "{:?}", self.gate.console);
+        assert!(self.reports.0.lock().unwrap().is_empty(), "{:?}", self.reports.0);
+    }
+}
+
+/// #1211 over the layer the Kotlin, .NET and Swift viewers share: the
+/// plugin's own judgement after an edit, overtaken by the document's close
+/// while it waits for the anchors, publishes nothing and reports nothing.
+#[test]
+fn a_judgement_overtaken_by_the_close_publishes_and_reports_nothing() {
+    let run = ClosingDuringValidation::new();
+    let page = block_on(run.host.pages(run.doc.clone())).unwrap()[0].page;
+    let annotations = block_on(run.host.annotation(run.doc.clone())).unwrap();
+    run.close_during(|| {
+        // An edit of a signed document's working copy re-judges it once the
+        // edits pause.
+        block_on(
+            annotations.create(
+                page,
+                serde_json::json!({
+                    "subtype": "square", "box": { "x": 72, "y": 72, "width": 100, "height": 50 }
+                })
+                .to_string(),
+                None,
+                None,
+                CancelToken::new(),
+            ),
+        )
+        .unwrap();
+    });
+    run.assert_quiet();
+}
+
+/// The same for `validate()`: it rejects `instance-closed`, and nothing is
+/// published or reported.
+#[test]
+fn a_validate_overtaken_by_the_close_rejects_instance_closed_and_publishes_nothing() {
+    let run = ClosingDuringValidation::new();
+    let mut validating = None;
+    run.close_during(|| {
+        let s = run.signatures.clone();
+        validating = Some(std::thread::spawn(move || {
+            block_on(s.validate(SignatureValidateRequest::default(), CancelToken::new()))
+        }));
+    });
+    let error = validating.unwrap().join().unwrap().unwrap_err();
+    assert_eq!(kernel_code(&error), Some("instance-closed"), "{error:?}");
+    run.assert_quiet();
+}
+
 #[test]
 fn a_changed_document_validates_invalid() {
     let host = signature_host();
@@ -3435,23 +3619,64 @@ fn a_room_asked_for_reaches_the_file_over_pdfium() {
 }
 
 /// A room the key's signature can't fit (128), or one past 4 MiB, is
-/// refused before the key is asked to sign, with upstream's text; nothing is
-/// sealed or left pending.
+/// refused before the key is asked to sign, with upstream's text, by `sign`,
+/// `prepare_signature` and `finish` alike; nothing is sealed or left pending.
+/// A prepare measures no key, so its 128 is the engine's range refusal.
 #[test]
 fn a_room_out_of_range_is_refused_before_the_key_signs_over_pdfium() {
+    use epdf_plugin_signature::ffi::{SignatureFinishOptions, SignaturePrepareInput};
+    const RANGE: &str = "contentsSize must be an integer in [256, 4194304]";
     let host = signature_host();
     let (signer, calls) = CountingSigner::new();
     host.set_signature_signer(Some(signer));
-    for (room, text) in [
-        (128, "and 128 were asked for: pass `contentsSizeBytes: 4096`"),
-        (5 * 1024 * 1024, "contentsSize must be an integer in [256, 4194304]"),
-    ] {
+    for (room, text) in
+        [(128, "and 128 were asked for: pass `contentsSizeBytes: 4096`"), (5 * 1024 * 1024, RANGE)]
+    {
         let (s, field) = unsigned_field(&host);
-        let input = SignatureSignInput { contents_size_bytes: Some(room), ..sign_input(field) };
-        let error = block_on(s.sign(input, None, CancelToken::new())).unwrap_err();
-        assert!(kernel_detail(&error).contains(text), "{room}: {error:?}");
-        assert_eq!(block_on(s.pending()).unwrap(), None);
-        assert!(block_on(s.signatures()).unwrap().iter().all(|info| !info.signed));
+        let input =
+            SignatureSignInput { contents_size_bytes: Some(room), ..sign_input(field.clone()) };
+        let refused = [
+            ("sign", block_on(s.sign(input, None, CancelToken::new())).map(|_| ())),
+            (
+                "prepare",
+                block_on(s.prepare_signature(
+                    SignaturePrepareInput {
+                        field: field.clone(),
+                        mark: sign_input(field.clone()).mark,
+                        signer: None,
+                        certify: None,
+                        lock: None,
+                        sub_filter: None,
+                        digest: None,
+                        timestamp_authority: None,
+                        contents_size_bytes: Some(room),
+                    },
+                    CancelToken::new(),
+                ))
+                .map(|_| ()),
+            ),
+            ("finish", {
+                let mark = sign_input(field.clone()).mark.unwrap();
+                block_on(s.fill_field(field.clone(), mark, CancelToken::new())).unwrap();
+                let options = SignatureFinishOptions {
+                    field: None,
+                    signer: None,
+                    certify: None,
+                    lock: None,
+                    timestamp_authority: None,
+                    contents_size_bytes: Some(room),
+                };
+                block_on(s.finish(options, None, CancelToken::new())).map(|_| ())
+            }),
+        ];
+        for (call, outcome) in refused {
+            let error = outcome.expect_err(call);
+            let text = if call == "prepare" { RANGE } else { text };
+            assert!(kernel_detail(&error).contains(text), "{call} {room}: {error:?}");
+            assert_eq!(kernel_code(&error), Some("operation-failed"), "{call} {room}: {error:?}");
+            assert_eq!(block_on(s.pending()).unwrap(), None, "{call} {room}");
+            assert!(block_on(s.signatures()).unwrap().iter().all(|info| !info.signed));
+        }
     }
     assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 0);
 }

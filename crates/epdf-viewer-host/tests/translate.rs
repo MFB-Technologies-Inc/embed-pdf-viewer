@@ -79,6 +79,40 @@ fn a_read_goes_out_as_its_wire_kind_with_its_envelope() {
     assert!(matches!(call.decode, Decode::Field("metadata")));
 }
 
+/// `opIdOf(options)` draws a fresh id with `generateUuid`, which throws
+/// where the UUID source fails: the call fails with the source's error, and
+/// the thread goes on (before, the infallible draw panicked).
+#[test]
+fn a_write_whose_fresh_op_id_cannot_be_drawn_fails_with_the_sources_error() {
+    use epdf_kernel::identity::with_fallible_uuid_source;
+    let failing = with_fallible_uuid_source(
+        Rc::new(|_: &mut [u8; 16]| {
+            Err(epdf_kernel::Error::named("TypeError", "the test's source has no entropy"))
+        }),
+        Rc::new(|| 0.0),
+    );
+    let fresh = translate("d", "metadata.update", None, &[json!({})], 9, &client());
+    let error = fresh.err().expect("a fresh opId with no entropy fails the call");
+    assert_eq!(
+        (error.name.as_str(), error.message.as_str()),
+        ("TypeError", "the test's source has no entropy")
+    );
+    // The caller's own opId needs no draw.
+    let named = translate(
+        "d",
+        "metadata.update",
+        None,
+        &[json!({}), json!({ "opId": "op-1" })],
+        10,
+        &client(),
+    )
+    .unwrap();
+    assert_eq!(named.request["opId"], "op-1");
+    drop(failing);
+    let fresh = translate("d", "metadata.update", None, &[json!({})], 11, &client()).unwrap();
+    assert!(fresh.request["opId"].as_str().is_some_and(|id| !id.is_empty()));
+}
+
 #[test]
 fn a_write_carries_its_op_id_and_a_change_its_authority() {
     // `opIdOf(options)`: the caller's, else a fresh one.
