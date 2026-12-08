@@ -2756,19 +2756,20 @@ impl ClosingDuringValidation {
         closing.join().unwrap().unwrap();
     }
 
-    /// Nothing published, nothing reported, and the host serves the next call.
-    fn assert_quiet(&self) {
+    /// The document closed and its event stream ended, nothing went to
+    /// `console.error` or the delegate, and the host serves the next call.
+    /// Whether a judgement publishes after the close cannot be seen here:
+    /// the stream ends with the document (CU-FX-D3).
+    fn assert_closed_and_unreported(&self) {
         let deadline = Instant::now() + Duration::from_secs(10);
         while !self.events.0.lock().unwrap().iter().any(|e| e == "end") {
             assert!(Instant::now() < deadline, "the event stream never ended");
             std::thread::sleep(Duration::from_millis(10));
         }
-        // A judgement that settles late would publish within a few turns.
-        std::thread::sleep(Duration::from_millis(500));
+        // A call on the kernel thread: whatever the close left queued there
+        // ran before it answers.
         let documents = block_on(self.host.documents()).unwrap();
         assert!(documents.iter().all(|d| d.id != self.doc), "{documents:?}");
-        let events = self.events.0.lock().unwrap();
-        assert!(events.iter().all(|e| !e.starts_with("Validated")), "{events:?}");
         assert!(self.gate.console.lock().unwrap().is_empty(), "{:?}", self.gate.console);
         assert!(self.reports.0.lock().unwrap().is_empty(), "{:?}", self.reports.0);
     }
@@ -2776,9 +2777,10 @@ impl ClosingDuringValidation {
 
 /// #1211 over the layer the Kotlin, .NET and Swift viewers share: the
 /// plugin's own judgement after an edit, overtaken by the document's close
-/// while it waits for the anchors, publishes nothing and reports nothing.
+/// while it waits for the anchors, reports nothing to `console.error` or the
+/// delegate.
 #[test]
-fn a_judgement_overtaken_by_the_close_publishes_and_reports_nothing() {
+fn a_judgement_overtaken_by_the_close_reports_nothing() {
     let run = ClosingDuringValidation::new();
     let page = block_on(run.host.pages(run.doc.clone())).unwrap()[0].page;
     let annotations = block_on(run.host.annotation(run.doc.clone())).unwrap();
@@ -2799,13 +2801,13 @@ fn a_judgement_overtaken_by_the_close_publishes_and_reports_nothing() {
         )
         .unwrap();
     });
-    run.assert_quiet();
+    run.assert_closed_and_unreported();
 }
 
 /// The same for `validate()`: it rejects `instance-closed`, and nothing is
-/// published or reported.
+/// reported.
 #[test]
-fn a_validate_overtaken_by_the_close_rejects_instance_closed_and_publishes_nothing() {
+fn a_validate_overtaken_by_the_close_rejects_instance_closed() {
     let run = ClosingDuringValidation::new();
     let mut validating = None;
     run.close_during(|| {
@@ -2816,7 +2818,7 @@ fn a_validate_overtaken_by_the_close_rejects_instance_closed_and_publishes_nothi
     });
     let error = validating.unwrap().join().unwrap().unwrap_err();
     assert_eq!(kernel_code(&error), Some("instance-closed"), "{error:?}");
-    run.assert_quiet();
+    run.assert_closed_and_unreported();
 }
 
 #[test]
