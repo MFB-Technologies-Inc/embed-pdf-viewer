@@ -1032,11 +1032,9 @@ fn an_owned_record_has_no_accent() {
     assert_eq!(all[0].accent, None);
 }
 
-/// `import(bundle, { opId })` stages its change under the caller's `opId`
-/// as given, and `opIdOf` reads a number as `String(n)`: the import is sent
-/// under `"42"`, not under an id of its own.
-#[test]
-fn an_import_runs_under_a_numeric_op_id_as_its_string() {
+/// The `opId` an `import(bundle, options)` sends its verb, `options` as
+/// JSON text.
+fn import_op_id(options: &str) -> Value {
     use std::future::Future;
     use std::task::Context;
     let thread = KernelThread::spawn(|_| {
@@ -1057,8 +1055,7 @@ fn an_import_runs_under_a_numeric_op_id_as_its_string() {
     let token = CancelToken::new();
     let bundle =
         json!({"format":"embedpdf/annotations","version":1,"pages":[],"items":[],"resources":{}});
-    let mut import =
-        Box::pin(annotation.import(bundle.to_string(), r#"{"opId":42}"#.into(), token.clone()));
+    let mut import = Box::pin(annotation.import(bundle.to_string(), options.into(), token.clone()));
     let mut cx = Context::from_waker(futures::task::noop_waker_ref());
     assert!(import.as_mut().poll(&mut cx).is_pending());
     let sent =
@@ -1067,6 +1064,26 @@ fn an_import_runs_under_a_numeric_op_id_as_its_string() {
         }))
         .unwrap()
         .expect("the import reached the engine");
-    assert_eq!(sent["args"][1]["opId"], json!("42"), "{sent}");
     token.cancel();
+    sent["args"][1]["opId"].clone()
+}
+
+/// `import(bundle, { opId })` stages its change under the caller's `opId`
+/// as given, and `opIdOf` reads a number as `String(n)`: the import is sent
+/// under `"42"`, not under an id of its own.
+#[test]
+fn an_import_runs_under_a_numeric_op_id_as_its_string() {
+    assert_eq!(import_op_id(r#"{"opId":42}"#), json!("42"));
+}
+
+/// An `opId` that is neither a string nor a number goes to the verb as
+/// given, whose `opIdOf` refuses it (`InvalidArg`), as upstream's staged
+/// change sends it; it is not swapped for a fresh id. A `null` one is no
+/// `opId` (`init.opId ?? generateUuidV7()`), so the change's own id is sent.
+#[test]
+fn an_import_sends_an_op_id_it_cannot_read_to_the_verb() {
+    assert_eq!(import_op_id(r#"{"opId":{}}"#), json!({}));
+    assert_eq!(import_op_id(r#"{"opId":true}"#), json!(true));
+    let fresh = import_op_id(r#"{"opId":null}"#);
+    assert!(fresh.as_str().is_some_and(|id| id.len() == 36), "{fresh}");
 }

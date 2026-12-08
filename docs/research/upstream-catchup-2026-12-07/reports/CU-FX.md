@@ -545,3 +545,43 @@ Kotlin `Redaction.kt`, .NET `Redaction.Types.cs`), which the Rust always fills w
 The container rows ran on `04f102c94` with this commit's files synced in (`13 dirty`). Kotlin,
 .NET and Swift did not run again: no wrapper test sends a numeric `opId`, and the wrappers reach
 the change only through `op_id_of`, which the translate rows cover.
+
+## Fix wave 8
+
+The wave 7 re-review left one minor finding and one question. Both are closed in one commit, which
+also corrects CU-FX-D17.
+
+1. D17 said the Rust still refuses `true`, `null` and arrays. That held for `op_id_of` and
+`notice_op_id`, not for the plugin imports, which minted a fresh id for any `opId` that was not a
+string or a number and sent the verb that id. Upstream stages the caller's value
+(`packages/plugin/annotation/src/write/crud.ts:291`), mints only for a nullish one
+(`packages/core/main/src/changes.ts:352`), and its verb's `opIdOf` refuses what fails
+`OP_ID.test`, so an object is refused when the verb runs, after staging. The imports now send the
+verb an `opId` they cannot read as given, so the verb's check answers it, and D17 lists what each
+path does with `true`, `null`, arrays and objects. Test:
+`an_import_sends_an_op_id_it_cannot_read_to_the_verb`, in
+`crates/plugins/annotation/tests/ffi.rs` and `crates/plugins/form/tests/ffi.rs`, on the
+`import_op_id` helper that `an_import_runs_under_a_numeric_op_id_as_its_string` now shares.
+
+```
+w8-red-annotation.log: an_import_sends_an_op_id_it_cannot_read_to_the_verb FAILED
+                       left: String("01a2563d-96cd-...")  right: Object {}
+w8-red-form.log:       an_import_sends_an_op_id_it_cannot_read_to_the_verb FAILED
+                       left: String("01a2563d-b175-...")  right: Object {}
+w8-green-*.log:        annotation ffi 36 passed; form ffi 36 passed
+```
+
+2. No numeric `opId` reaches `JobEnvelope::parse` from the browser, so the envelope stays a string
+and `wire_contract.rs` keeps its `"opId": 3` pin. Upstream at `00d5eaf190` has no Rust host in
+the browser at all: its `wasm-runtime.ts` binds no `_epdf_host_call`. On this branch the only
+TypeScript caller of the host is `RustSessionRehearsal`, which sends five session kinds with
+envelopes it builds and no `opId`; writes go to the TypeScript `WorkerHost`. D17 cites the lines.
+
+| Row | Before (wave 7) | After |
+|---|---|---|
+| `cargo test --workspace` | 3,859 | 3,861 passed, 0 failed, 2 ignored (+2) |
+| fmt (with both plugins), clippy `-D warnings`, clippy-web, workspace clippy | clean; 1 warning | clean; the same `uniffi` warning |
+| core-wasm vitest on a fresh epdf-web build; `test:gc`; typecheck | 229; 16; exit 0 | 229; 16; exit 0 |
+| epdf-web wasm tests | 82 passed | 82 passed |
+
+The container rows ran on `04f102c94` with waves 7 and 8 synced in (`13 dirty`).

@@ -277,20 +277,55 @@ places read a caller's `opId`, and each now applies it:
 - The annotation and form plugin imports (`crates/plugins/annotation/src/write/crud.rs`,
   `crates/plugins/form/src/write/interchange.rs`). Upstream stages the change under
   `importOptions.opId` as given (`packages/plugin/annotation/src/write/crud.ts:291`,
-  `packages/plugin/form/src/write/interchange.ts:45`). Before, the Rust read only a string, so a
-  number was dropped and the change ran under a fresh id.
+  `packages/plugin/form/src/write/interchange.ts:45`), minting one only for a nullish one
+  (`init.opId ?? generateUuidV7()`, `packages/core/main/src/changes.ts:352`), and its `send` hands
+  that `opId` to the verb, whose `opIdOf` refuses what fails `OP_ID.test`. Before, the Rust read
+  only a string, so a number was dropped and the change ran under a fresh id. Now a string or
+  number stages as `op_id_string` reads it. Any other value (`true`, `{}`, an array) stages under a
+  fresh id, and `send` hands the verb the caller's value as given instead of that id, so the verb's
+  own check answers it, as upstream's does. `an_import_sends_an_op_id_it_cannot_read_to_the_verb`
+  in each plugin's `tests/ffi.rs` pins `{}` and `true` sent as given and `null` sent as the
+  change's fresh id.
 
 Not changed: the job envelope's `opId` (`JobEnvelope::parse`, `crates/epdf-engine/src/host.rs`)
 stays a string, and `a_malformed_envelope_is_a_wire_error` in
 `crates/epdf-engine/tests/wire_contract.rs` still pins `"opId": 3` there as `WireFormat`. It is the
 worker protocol's field (`packages/engine/core/src/wire/worker-protocol.ts:149`, `opId: string`),
-not the caller's option, and the native caller reaches it only through `op_id_of`.
+not the caller's option, and no caller can put a number there:
+
+- Native: the handle builds the envelope, and its `opId` comes from `op_id_of`, always a string.
+- Browser: upstream at `00d5eaf190` has no Rust host. Its
+  `packages/engine/runtime/src/wasm/wasm-runtime.ts` binds no `_epdf_host_call`; this branch's
+  binding is `wasm-runtime.ts:107`. On this branch the TypeScript worker's only caller of the Rust
+  host is `RustSessionRehearsal`
+  (`packages/engine/services/src/worker-host/RustSessionRehearsal.ts`).
+  It builds its own envelopes, for `open.fatMem`, `document.checkPasswordPermissions`,
+  `document.probeSecurityFile`, `close` and `layer.close` (`RustSessionRehearsal.ts:82`, `:100`,
+  `:111`, `:121`, `:128`), with no `opId` (`:160-163`). The worker routes it only the open, the
+  password check, and the two closes (`WorkerHost.ts:934-940`, `:2379-2383`, `:2512`, `:2525`).
+  A write's pack, numeric `opId` and all, goes to the TypeScript `WorkerHost`, never to
+  `JobEnvelope::parse`. `epdf-web` runs the kernel and the plugins on the main thread against the
+  TypeScript engine (`crates/epdf-web/src/engine.rs:1-4`), so its plugin imports reach that engine's
+  `opIdOf`, not this host.
+
 Reason: the 2026-12-08 ruling: match upstream, so a numeric `opId` names the write instead of
 being refused with `InvalidArg`.
 Cost: upstream keeps the number itself, so its events carry `origin.transaction.id: 42` and its
 ledger tells `42` from `"42"`; the Rust carries `"42"` in both and treats them as one `opId`.
 `OP_ID.test` also lets `true`, `null` and arrays whose joined text fits (`[1, 2]` is `"1,2"`)
-through; the Rust still refuses those, and a JSON `null` stays no `opId`. `NaN` and the infinities
-pass upstream too, but JSON cannot carry them. No seeded vector carries a numeric `opId`, and
-upstream's prepare and cancel packs carry no `opId` at all, so the wasm host's reading is unchanged.
-Reverse: revert `op_id_string`, the number arm of `notice_op_id`, and the two plugin reads.
+through. Each Rust path answers those its own way:
+
+- `op_id_of` (native writes) and `notice_op_id` (prepare, cancel) refuse `true` and an array with
+  `InvalidArg`, and read a JSON `null` as no `opId`, so a fresh one is drawn. Upstream's `opIdOf`
+  writes under `true`, `"1,2"` or `null`.
+- The plugin imports stage `true` and an array under a fresh id and send the verb the value as
+  given; on native, `op_id_of` then refuses it with `InvalidArg`, and in the browser upstream's
+  `opIdOf` takes it. A `null` stages a fresh id and sends it, as upstream's `??` does. An object
+  is refused by the verb on both, as upstream refuses it, though the refused change was staged
+  under a fresh id where upstream stages the object.
+
+`NaN` and the infinities pass upstream too, but JSON cannot carry them. No seeded vector carries a
+numeric `opId`, and upstream's prepare and cancel packs carry no `opId` at all, so the wasm host's
+reading is unchanged.
+Reverse: revert `op_id_string`, the number arm of `notice_op_id`, and the two plugin reads and
+sends.
