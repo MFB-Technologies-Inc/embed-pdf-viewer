@@ -208,3 +208,84 @@ dotnet kotlin` on a clean checkout (`0 dirty` in each summary); Swift with
 links a hosted artifact page.
 
 Scripts: [`../scripts/cu-fx/`](../scripts/cu-fx/).
+
+## Fix wave 3
+
+A second review of `84c0d6b50` found eight minor findings, G1 to G8, all fixed. Decisions
+CU-FX-D12 to D15. Container logs are in `/workspaces/logs/CU-FX/`, host logs under
+`tmp/cu1207/logs/CU-FX/w3/`.
+
+| Commit | Summary | Findings |
+|---|---|---|
+| `c41cc8771` | `fix(epdf-web)`: the Web Crypto draw is spelled as TypeScript's | G1 |
+| `e1ff69654` | `test(viewer-host)`: the close-during-validation tests named for what they hold | G2 |
+| `28b879443` | `fix(engine)`: a signing's notice `opId` is drawn before the work | G3 |
+| `0a35c0b3b` | `test(swift)`: the authority's out-of-range `maxCmsBytes` posts nothing; `roomOf`'s guard | G4, G5 |
+| `6c7f78670` | `style`: rustfmt of the G1 and G3 lines | G1, G3 |
+| the docs commit | briefs, plan, CU-C6's test name, decisions, this section | G2, G6, G7, G8 |
+
+G1. `web_crypto_bytes` calls an `inline_js` `globalThis.crypto.getRandomValues(bytes)` with
+`catch` (CU-FX-D12). Tests: a `{}` case in `crates/epdf-web/tests/no_web_crypto.rs`
+(`the_hosts_own_error_reaches_the_draw`) and in `packages/core-wasm/test/no-web-crypto.test.ts`
+(the kernel-wide row).
+
+```
+g1-red.log:            left: ("TypeError", "arg0.getRandomValues is not a function")
+                       right: ("TypeError", "globalThis.crypto.getRandomValues is not a function")
+g1-corewasm-red-vitest.log:   Expected: "globalThis.crypto.getRandomValues is not a function"
+                              Received: "arg0.getRandomValues is not a function"
+g1-green.log:          no_web_crypto 2 passed; signature_transport 4 passed
+g1-corewasm-green-vitest.log (after build:wasm):   Tests 2 passed (2)
+g1-bundle.log:         packages/rust-viewer-bundle builds; the chunk holds
+                       function G5(e) { globalThis.crypto.getRandomValues(e); }
+```
+
+G2. The tests are `a_judgement_overtaken_by_the_close_reports_nothing` and
+`a_validate_overtaken_by_the_close_rejects_instance_closed`; the `Validated` check and the 500 ms
+sleep are gone (CU-FX-D13). `g2-green.log`: 2 passed. With `mut-f7-report.py` applied,
+`g2-mutation-report.log`: the background test fails at
+`crates/epdf-viewer-host/tests/viewer_host.rs:2773:9`, as before the change.
+
+G3. `signatures.prepare` and `signatures.cancel` draw the notice `opId` first (CU-FX-D14). Test:
+`crates/epdf-engine/tests/id_source_fails.rs`,
+`a_signing_whose_notice_id_cannot_be_drawn_changes_nothing`, over a source that answers a set
+number of draws. The prepare half was fixed first, so each half has its own RED.
+
+```
+g3-red.log:         prepare: {"code":"SigningPending","message":"a signing is pending (5ac389a3-...); complete or cancel it first"}
+g3-red-cancel.log:  (prepare fixed) cancel: assertion `left == right` failed: {"result":{"status":"unknown"}}
+g3-green.log:       cargo test -p epdf-engine: passed=1721 failed=0
+```
+
+`epdf-engine` is in `APPLE_CRATES`, so the framework was rebuilt (`w3/build-xcframework.log`) and
+the Swift rows ran again on it.
+
+G4. `anAuthoritysMaxCmsBytesOutOfRangeIsRefusedBeforeTheKeySigns` sets a `CountingTransport`,
+which counts posts and fails each, and expects 0 posts. A control in the same test sends the
+authority without `maxCmsBytes` and expects 1 post, so the counter is known to be wired. Test-only;
+passed when written (`w3/swift-signature.log`, 51 tests in 3 suites).
+
+G5. `roomOf` requires `range[0] <= UInt64.max - 2 && range[1] <= UInt64.max - 2 - range[0]`
+before it subtracts, so the guard itself cannot underflow. Same log.
+
+G6, G7, G8. The release-workflows plan keeps the spec's title without its hosted link. The
+2026-12-01 brief names the repositories, the scratch directory and the usage file by environment
+variable, and the 2026-12-07 brief names the usage file `$EMBEDPDF_USAGE_FILE` (CU-FX-D15). The
+widened check prints nothing (exit 1):
+`git grep -n -E '/Use[r]s/|/private/tmp/clau[d]e-|~/\.clau[d]e|clau[d]e\.ai/' HEAD --
+docs/research/upstream-catchup-2026-12-07 docs/research/upstream-catchup-2026-12-01/AGENT-BRIEF.md
+docs/superpowers/plans/2026-11-19-release-workflows.md`. The brackets keep this text from matching
+itself.
+
+| Row, at `0a35c0b3b` (`6c7f78670` for fmt) | Wave 2 head | Wave 3 head |
+|---|---|---|
+| `cargo test --workspace` | 3,847 | 3,848 passed, 0 failed, 2 ignored (+1: G3) |
+| fmt and clippy `-D warnings` on the touched crates; workspace clippy | clean; 1 warning | clean; the same `uniffi` warning |
+| `core-wasm` vitest, `test:gc`, typecheck | 229, 16, clean | 229, 16, clean (G1 is a new case in an existing row) |
+| `epdf-web` wasm tests | 82 | 82 |
+| Swift iOS simulator | 108, 647, 183 | 108, 647, 183 |
+| Swift macOS arm64 and x86_64 | 122, 647, 183 | 122, 647, 183 each |
+| `check-swift-api-coverage.py` | exit 0 | exit 0; 910, 762, 148 |
+
+Kotlin and .NET did not run again. The wave changes none of their files, and G3 changes the engine
+only on a failed draw, which no Kotlin or .NET test makes.

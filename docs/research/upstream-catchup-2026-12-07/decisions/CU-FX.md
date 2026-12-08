@@ -149,3 +149,58 @@ Cost: one extra framework build of about 13 minutes. The mutation proves the `si
 `prepareSignature` and `finish` carry the room through their own records and are held by the same
 test's other rows.
 Reverse: none needed.
+
+## CU-FX-D12. The Web Crypto draw is an `inline_js` import spelled as TypeScript's
+
+Decision: `web_crypto_bytes` (`crates/epdf-web/src/runtime.rs`) calls an `inline_js` function,
+`globalThis.crypto.getRandomValues(bytes)`, with `catch`, in place of CU-FX-D2's method binding.
+V8 names a failed call after its source text, so a `crypto` without `getRandomValues` now throws
+"globalThis.crypto.getRandomValues is not a function", as TypeScript's `generateUuid` does
+(`packages/engine/core/src/identity/uuid.ts`); the method binding gave
+"arg0.getRandomValues is not a function". An undefined or null `crypto` and a throwing
+`getRandomValues` give what they gave before.
+Reason: G1.
+Cost: `wasm-bindgen` now writes a snippet, `snippets/epdf-web-<hash>/inline0.js`, beside the glue
+in `packages/core-wasm/wasm/` and `wasm-node/`. The rust-viewer-bundle build picks it up as an
+ordinary import (checked on a build of `packages/rust-viewer-bundle`). Anything that copies the
+glue by file name would have to copy the `snippets/` directory too.
+Reverse: revert the `epdf-web` commit.
+
+## CU-FX-D13. The close-during-validation tests claim what they can see
+
+Decision: F7's tests are now `a_judgement_overtaken_by_the_close_reports_nothing` and
+`a_validate_overtaken_by_the_close_rejects_instance_closed`. Their shared check,
+`assert_closed_and_unreported`, waits for the event stream's end, then makes a kernel-thread call
+(`documents()`) as the barrier, and checks the console and the delegate. The check for a
+`Validated` event and the 500 ms sleep are gone.
+Reason: G2. The stream ends with the document (CU-FX-D3), so a `Validated` event after the close
+could never be seen there, and the wait guarded nothing. The report mutation
+(`mut-f7-report.py`) still fails the background test without the sleep (`g2-mutation-report.log`).
+Cost: none. The tests never could hold a late publish; now their names don't claim it.
+Reverse: none needed.
+
+## CU-FX-D14. A signing's notice `opId` is drawn before the work
+
+Decision: `signatures.prepare` and `signatures.cancel` (`crates/epdf-engine/src/host.rs`) draw
+the notice's `opId` first and pass it to `answer_with_notice`, which no longer draws.
+Reason: G3. `LocalDocumentSignaturesService` mints the `opId` before it sends either call, so a
+failed draw there changes nothing. Here a prepare parked its candidate and a cancel discarded
+one, then the call failed on the draw.
+Cost: a cancel draws an id even when nothing was parked, and a prepare's `signingId` is now its
+second draw, not its first. Seeded runs give different ids from before; no test or vector pinned
+them (`cargo test --workspace` passes unchanged otherwise).
+Reverse: revert the engine commit.
+
+## CU-FX-D15. The session usage file is named by an environment variable
+
+Decision: the 2026-12-01 and 2026-12-07 `AGENT-BRIEF.md` name the usage file
+`$EMBEDPDF_USAGE_FILE`, and the 2026-12-01 brief names the host repositories and scratch directory
+by CU-FX-D1's variables. The release-workflows plan keeps the spec's title and drops its hosted
+link. The F1 check widens to
+`git grep -n -E '/Use[r]s/|/private/tmp/clau[d]e-|~/\.clau[d]e|clau[d]e\.ai/' HEAD --` over
+`docs/research/upstream-catchup-2026-12-07`, `docs/research/upstream-catchup-2026-12-01/AGENT-BRIEF.md`
+and `docs/superpowers/plans/2026-11-19-release-workflows.md` (the brackets keep this text from
+matching itself), and prints nothing.
+Reason: G6, G7, G8.
+Cost: the plan no longer links its spec; a reader has the title only.
+Reverse: none needed.

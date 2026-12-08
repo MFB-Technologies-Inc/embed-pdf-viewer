@@ -6,8 +6,9 @@ Every agent on this run reads this file first, then the plan,
 
 ## Where things are
 
-- Host viewer repo: `/Users/andrew/repos/embed-pdf-viewer`. Host runtime fork:
-  `/Users/andrew/repos/embed-pdf-runtime` (remotes `fork`, `origin` = embedpdf/runtime).
+- Host paths come from environment variables: the host viewer repo is `$EMBEDPDF_VIEWER_REPO`,
+  the host runtime fork `$EMBEDPDF_RUNTIME_REPO` (remotes `fork`, `origin` = embedpdf/runtime), and
+  the host scratch directory that holds `heavy-build.sh` is `$EMBEDPDF_SCRATCH`.
 - Plan branch tip (base for the catch-up branch): `research/catchup-2026-12-01-plan`, a few doc
   commits on top of plugins `8981b9b5d`. `research/catchup-2026-12-01-plugins` starts from it.
 - Dev container `embed-pdf-catchup1201`, volume `embedpdf-catchup1201` at `/workspaces`, image
@@ -34,7 +35,7 @@ overturn them before CU-C7. D-3: no push, merge or release without the user's go
    (`docker exec embed-pdf-catchup1201 bash -c '...'`). Nothing Node (`node`, `npm`, `npx`, `pnpm`,
    `corepack`, or scripts that call them) ever runs on the Mac. Swift, Xcode and the Android
    emulator run on the Mac; cargo on the Mac only for Apple targets.
-2. Every heavy build or test suite goes through `/private/tmp/claude-501/-Users-andrew-repos-embed-pdf-viewer/38f774cf-9022-4f1d-bb09-79b743447da2/scratchpad/heavy-build.sh <JOB> -- <command>` on the host
+2. Every heavy build or test suite goes through `$EMBEDPDF_SCRATCH/heavy-build.sh <JOB> -- <command>` on the host
    (it wraps `docker exec` too). Exit 75 means disk low: wait 10 minutes and retry.
 3. Clean as you go: one `CARGO_TARGET_DIR` per container, delete probes, coverage builds, one-off
    payloads and bundles once used. Stop builds when the host has under 150 GB free.
@@ -55,7 +56,7 @@ overturn them before CU-C7. D-3: no push, merge or release without the user's go
    organization name is the one exception), and nothing cites an external ticket id.
 9. Prose you write (reports, decisions, release notes) follows the house voice: no em dashes, exact
    commits and paths, prose over bullets, name the cost of a recommendation.
-10. Usage limits: between steps, read `~/.claude-work/statusline-last.json`
+10. Usage limits: between steps, read the usage file `$EMBEDPDF_USAGE_FILE`
     (`rate_limits.five_hour.used_percentage`, `rate_limits.seven_day.used_percentage`). At 90 or
     more on either, stop: commit what is done (WIP commit if needed), write where you stopped into
     your report, and end with `PAUSED: <job> <what is left>`.

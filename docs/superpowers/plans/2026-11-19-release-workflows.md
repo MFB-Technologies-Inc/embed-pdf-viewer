@@ -8,7 +8,7 @@
 
 **Tech Stack:** GitHub Actions (hosted `ubuntu-24.04`, `ubuntu-24.04-arm`, `xcode-27` preview), Node 24 + pnpm 10.34.0, Rust 1.98.0, emsdk 3.1.72 and 4.0.0, Xcode 27.2, .NET SDK 10.0.403, `gh`, `actions/cache@v5`, `actions/upload-artifact@v4`, `Swatinem/rust-cache@v2`, `actions/create-github-app-token@v2`.
 
-**Spec:** the "Release workflows for the embed-pdf forks" doc (https://claude.ai/artifact/T1TP5vPGrWpF4uxsv684Sd) plus the current-process map in this plan's Background section.
+**Spec:** the "Release workflows for the embed-pdf forks" doc plus the current-process map in this plan's Background section.
 
 ## Global Constraints
 

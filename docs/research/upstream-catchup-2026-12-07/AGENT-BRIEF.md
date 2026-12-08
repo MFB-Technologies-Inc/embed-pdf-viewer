@@ -9,7 +9,8 @@ Every agent on this run reads this file first, then the plan,
 - Host paths come from environment variables, which every agent sets before it starts: the host
   viewer repo is `$EMBEDPDF_VIEWER_REPO`, the host runtime fork `$EMBEDPDF_RUNTIME_REPO` (remotes
   `fork`, `origin` = embedpdf/runtime), and the host scratch directory that holds `heavy-build.sh`
-  is `$EMBEDPDF_SCRATCH`. Scripts that need one stop with a message naming it when it is unset.
+  is `$EMBEDPDF_SCRATCH`; the session usage file is `$EMBEDPDF_USAGE_FILE`. Scripts that need one
+  stop with a message naming it when it is unset.
 - Plan branch tip (base for the catch-up branch): `research/catchup-2026-12-07-plan`, a few doc
   commits on top of plugins `30d1e2535`. `research/catchup-2026-12-07-plugins` starts from it.
 - Dev container `embed-pdf-catchup1207`, volume `embedpdf-catchup1207` at `/workspaces`, image
@@ -59,7 +60,7 @@ native viewers need nothing. D-3: no push, merge or release without the user's g
    organization name is the one exception), and nothing cites an external ticket id.
 9. Prose you write (reports, decisions, release notes) follows the house voice: no em dashes, exact
    commits and paths, prose over bullets, name the cost of a recommendation.
-10. Usage limits: between steps, read `~/.claude-work/statusline-last.json`
+10. Usage limits: between steps, read the usage file `$EMBEDPDF_USAGE_FILE`
     (`rate_limits.five_hour.used_percentage`, `rate_limits.seven_day.used_percentage`). At 90 or
     more on either, stop: commit what is done (WIP commit if needed), write where you stopped into
     your report, and end with `PAUSED: <job> <what is left>`.

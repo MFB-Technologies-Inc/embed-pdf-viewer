@@ -16,6 +16,10 @@ divergence has been taken in this run.
 | CU-FX-D9 | `SignatureTransportTests` reaches the transport's seam through `@_spi(Testing)` | no |
 | CU-FX-D10 | Edits on the host, tests in the CU-C7 container worktree | no |
 | CU-FX-D11 | Swift's behavioural RED is a mutation of a locally built engine | no |
+| CU-FX-D12 | The Web Crypto draw is an `inline_js` import spelled as TypeScript's | no |
+| CU-FX-D13 | The close-during-validation tests claim what they can see | no |
+| CU-FX-D14 | A signing's notice `opId` is drawn before the work | no |
+| CU-FX-D15 | The session usage file is named by an environment variable; the path check widens | no |
 | CU-C8-D1 | Swift exposes the room through the generated records, documented on its aliases | no |
 | CU-C8-D2 | RED is the published engine `apple-engine-d180c7cfc165e8bc`, which lacks the fields | no |
 | CU-C8-D3 | The Swift route tests reach upstream's routes in the container through a relay | no |

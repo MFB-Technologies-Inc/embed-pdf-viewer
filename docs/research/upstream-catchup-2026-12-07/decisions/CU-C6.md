@@ -54,8 +54,8 @@ Reverse: revert `08da94e41`.
 Corrected in fix wave 2 (CU-FX-D3): the engine here is not PDFium. It is the
 `validation-info-added` case's recorded answers, replayed by `plugin_conformance`'s `FakeEngine`;
 what is real is the validator, `validate_signatures`, which no seam replaces. The test over PDFium
-is `a_validate_overtaken_by_the_close_rejects_instance_closed_and_publishes_nothing` and its
-background twin in `crates/epdf-viewer-host/tests/viewer_host.rs` (CU-FX, F7).
+is `a_validate_overtaken_by_the_close_rejects_instance_closed` and its background twin in
+`crates/epdf-viewer-host/tests/viewer_host.rs` (CU-FX, F7; renamed by CU-FX-D12).
 
 Decision: `crates/plugins/signature/tests/validation_engine.rs` runs the real
 `validate_signatures` over the `validation-info-added` case's `FakeEngine` replay, every signature marked
