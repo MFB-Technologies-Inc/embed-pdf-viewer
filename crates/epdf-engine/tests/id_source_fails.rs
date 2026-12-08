@@ -75,3 +75,66 @@ fn a_failing_id_source_fails_the_call_and_the_host_goes_on() {
     assert_eq!(created["event"]["type"], json!("annotations.created"), "{created}");
     assert_eq!(listed(&mut host, &page), before + 1);
 }
+
+const SIGNING: &str = "packages/engine/main/test/fixtures/unsigned_sigfield.pdf";
+
+/// A seeded source that answers `left` more draws, when set, then fails.
+#[derive(Debug)]
+struct Budgeted {
+    left: Rc<Cell<Option<u32>>>,
+    seeded: SeededIdSource,
+}
+
+impl IdSource for Budgeted {
+    fn fill_random(&self, bytes: &mut [u8; 16]) -> Result<(), EngineError> {
+        match self.left.get() {
+            Some(0) => {
+                return Err(EngineError::with_message(
+                    EngineErrorCode::Unknown,
+                    "the test's id source has no entropy",
+                ));
+            }
+            Some(n) => self.left.set(Some(n - 1)),
+            None => {}
+        }
+        self.seeded.fill_random(bytes)
+    }
+}
+
+/// A prepare or cancel whose notice `opId` cannot be drawn changes nothing,
+/// as TypeScript's `LocalDocumentSignaturesService` mints the `opId` before
+/// it sends either call (`packages/engine/main/src/document/LocalDocumentSignaturesService.ts`).
+/// Before, the host drew it after the work: the prepare parked its candidate
+/// and the cancel discarded it, then the call failed.
+#[test]
+fn a_signing_whose_notice_id_cannot_be_drawn_changes_nothing() {
+    let left = Rc::new(Cell::new(None));
+    let mut host = Host::new().with_determinism(
+        Box::new(epdf_engine::clock::SystemClock),
+        Box::new(Budgeted { left: left.clone(), seeded: SeededIdSource::new(5) }),
+    );
+    let (doc, _) = open_fixture(&mut host, SIGNING);
+    let field = call(&mut host, json!({ "kind": "signatures.list", "docId": doc }))["snapshot"]
+        ["signatures"][0]["field"]
+        .clone();
+    let prepare = json!({ "kind": "signatures.prepare", "docId": doc, "input": { "field": field } });
+
+    // One draw, then none: the prepare needs two (its `signingId`, its notice).
+    left.set(Some(1));
+    let error = call_err(&mut host, prepare.clone());
+    assert_eq!(error["code"], json!("Unknown"), "{error}");
+    left.set(None);
+    // Nothing was parked: the next prepare is not refused as pending.
+    let prepared = call(&mut host, prepare);
+    let signing_id = prepared["result"]["signingId"].clone();
+    assert!(signing_id.is_string(), "{prepared}");
+
+    let cancel = json!({ "kind": "signatures.cancel", "docId": doc, "signingId": signing_id });
+    left.set(Some(0));
+    let error = call_err(&mut host, cancel.clone());
+    assert_eq!(error["code"], json!("Unknown"), "{error}");
+    left.set(None);
+    // The candidate is still parked: the next cancel discards it.
+    let cancelled = call(&mut host, cancel);
+    assert_eq!(cancelled["result"]["status"], json!("cancelled"), "{cancelled}");
+}

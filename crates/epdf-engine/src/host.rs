@@ -1232,6 +1232,10 @@ impl Host {
             // request authority's to sign.
             // Answers `{ result }`, the digest a payload its `digest` names.
             "signatures.prepare" => {
+                // The notice's `opId` first, as `LocalDocumentSignaturesService`
+                // mints it before it sends the call: a draw that fails parks
+                // nothing.
+                let op_id = self.ids.next_uuid_v4()?;
                 let input: f::signature::mutator::SignaturePrepareInput = field(body, "input")?;
                 let job = JobEnvelope::parse(&header.kind, body)?;
                 let session = self.sessions.session(&key)?;
@@ -1290,7 +1294,7 @@ impl Host {
                     "result": prepared,
                     "fieldObjectNumber": field_object_number,
                 });
-                self.answer_with_notice(&key, answer, notice, vec![digest])
+                self.answer_with_notice(&key, &op_id, answer, notice, vec![digest])
             }
             // `WorkerHost.handleSignaturesComplete`: under the request's
             // `opId`, final and never undoable, the field still the
@@ -1325,6 +1329,9 @@ impl Host {
             // write. Answers `{ result }`; a cancel that discarded a
             // candidate also publishes its notice.
             "signatures.cancel" => {
+                // The notice's `opId` first, as for a prepare: a draw that
+                // fails discards nothing.
+                let op_id = self.ids.next_uuid_v4()?;
                 let signing_id = string_field(body, "signingId")?;
                 let session = self.sessions.session(&key)?;
                 require_some_signing(session)?;
@@ -1336,7 +1343,7 @@ impl Host {
                 }
                 let notice =
                     crate::session::save::DocumentEventInit::SignaturesCancelled { signing_id };
-                self.answer_with_notice(&key, answer, notice, Vec::new())
+                self.answer_with_notice(&key, &op_id, answer, notice, Vec::new())
             }
             // `WorkerHost.handleFormsSetSignatureAppearance`: a one-op
             // change under the request's authority. The mark is the field's
@@ -2904,12 +2911,12 @@ impl Host {
     fn answer_with_notice(
         &self,
         key: &SessionKey,
+        op_id: &str,
         result: serde_json::Value,
         notice: crate::session::save::DocumentEventInit,
         payloads: Vec<Vec<u8>>,
     ) -> Result<Reply, EngineError> {
-        let op_id = self.ids.next_uuid_v4()?;
-        let event = self.stamp_write(key, &op_id, notice)?;
+        let event = self.stamp_write(key, op_id, notice)?;
         Ok(Reply { result, event: Some(event), payloads })
     }
 
