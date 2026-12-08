@@ -322,3 +322,33 @@ N2. `decisions/CU-C6.md` D4 says the rename is CU-FX-D13.
 | `cargo test --workspace` (the `epdf-engine` tests among them) | 3,848 | 3,849 passed, 0 failed, 2 ignored (+1: N1) |
 | fmt and clippy `-D warnings` on `epdf-engine`, `epdf-viewer-host`, `epdf-web`; workspace clippy | clean; 1 warning | clean; the same `uniffi` warning |
 | Swift `SignatureTests` and `SignatureTransportTests`, iOS simulator, framework rebuilt (`w4/`) | 51 passed | 51 passed |
+
+The wave 4 handback recorded two concerns, and both are closed. The first: a malformed prepare
+or cancel drew no id in Rust, while TypeScript draws one. The second: no row tested a
+`doc.sign.certify` refusal on its own.
+
+| Commit | Summary |
+|---|---|
+| `e5909d8e9` | `fix(engine)`: prepare and cancel run the gate, then draw the notice `opId`, then read the request; a certify-only refusal row |
+| the docs commit | CU-FX-D14 rewritten without the divergence, its ledger line, this addendum |
+
+The prepare's gate now reads only whether `input.field` and `input.certify` are truthy
+(`js_truthy`). The typed `input`, the job envelope and the cancel's `signingId` are parsed after
+the draw (CU-FX-D14). New test: `a_malformed_signing_the_gate_lets_through_draws_its_id_first`.
+It sends a prepare with `field: 42` and a cancel with `signingId: 42` to an open document that
+permits them. Each spends its one draw, and with no draws left each answers the source's error.
+`a_refused_signing_draws_no_id` gains a prepare with `certify` on a document opened with
+`["doc.open", "doc.sign"]`. It is refused with `doc.sign.certify` and draws nothing. That row
+passed against `27884e19d`, because the gate already checked certify there.
+
+```
+n3-red.log:        assertion `left == right` failed: {"kind":"signatures.prepare","docId":"d","input":{"field":42}} drew no id
+n3-green-file.log: test result: ok. 4 passed (id_source_fails)
+n3-engine.log:     cargo test -p epdf-engine: passed=1723 failed=0
+```
+
+| Row, at `e5909d8e9` | Before | After |
+|---|---|---|
+| `cargo test --workspace` | 3,849 | 3,850 passed, 0 failed, 2 ignored (+1) |
+| fmt and clippy `-D warnings` on the touched crates; workspace clippy | clean; 1 warning | clean; the same `uniffi` warning |
+| Swift `SignatureTests` and `SignatureTransportTests`, iOS simulator, framework rebuilt (`w4b/`) | 51 passed | 51 passed |

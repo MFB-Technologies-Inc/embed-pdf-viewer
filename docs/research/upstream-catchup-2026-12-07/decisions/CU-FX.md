@@ -179,24 +179,28 @@ could never be seen there, and the wait guarded nothing. The report mutation
 Cost: none. The tests never could hold a late publish; now their names don't claim it.
 Reverse: none needed.
 
-## CU-FX-D14. A signing's notice `opId` is drawn after the gate, before the work
+## CU-FX-D14. Prepare and cancel run in upstream's order: gate, `opId`, request
 
-Decision: `signatures.prepare` and `signatures.cancel` (`crates/epdf-engine/src/host.rs`) draw
-the notice's `opId` once the session and capability checks pass (the document open,
-`sign-some-field` or `doc.sign`, and `doc.sign.certify` for a certification) and before the work,
-and pass it to `answer_with_notice`, which no longer draws. Fix wave 3 drew it before the gate;
-fix wave 4 moved it below (N1).
+Decision: `signatures.prepare` and `signatures.cancel` (`crates/epdf-engine/src/host.rs`) first
+run the gate: the document open, `sign-some-field` or `doc.sign`, and `doc.sign.certify` for a
+certification. For a prepare the gate reads only whether `input.field` and `input.certify` are
+truthy, as JavaScript would (`js_truthy`). Then they draw the notice's `opId` and pass it to
+`answer_with_notice`, which no longer draws. Only after that do they read the request: the
+prepare's `input` and job envelope, and the cancel's `signingId`.
+Fix wave 3 drew the `opId` before everything. Fix wave 4 moved it below the gate (N1), then moved
+the request's parse below the draw.
 Reason: G3 and N1. `LocalDocumentSignaturesService` gates first
-(`packages/engine/main/src/document/LocalDocumentSignaturesService.ts:130-133`, `:214-215`) and
-then mints the `opId` (`:134`, `:216`), before it sends either call. So a refused call draws
-nothing and answers its refusal, and a failed draw changes nothing. Before G3, a prepare parked
-its candidate and a cancel discarded one, then the call failed on the draw.
-Cost: a cancel the gate lets through draws an id even when nothing was parked, and a prepare's
-`signingId` is now its second draw, not its first. Seeded runs give different ids from before;
-no test or vector pinned them. A malformed request (an `input` or `signingId` that does not parse)
-is refused here before the draw; in TypeScript the main thread mints the `opId` before the worker
-parses the request, so there it draws one. No seeded test sends one.
-Reverse: revert the two engine commits.
+(`packages/engine/main/src/document/LocalDocumentSignaturesService.ts:130-133`, `:214-215`), then
+mints the `opId` (`:134`, `:216`), and the worker parses the request after that. So a refused
+call draws nothing and answers its refusal. A malformed request that the gate lets through has
+drawn its `opId`, and with a failing source it answers the source's error. A failed draw changes
+nothing. Before G3, a prepare parked its candidate and a cancel discarded one, and only then did
+the call fail on the draw.
+Cost: a cancel draws an id even when nothing was parked, and a prepare's `signingId` is now its
+second draw, not its first. Seeded runs give different ids from before; no test or vector pinned
+them. The gate reads two members of the raw JSON before the typed parse, so the two reads must
+stay in step with `SignaturePrepareInput`.
+Reverse: revert the three engine commits.
 
 ## CU-FX-D15. The session usage file is named by an environment variable
 
