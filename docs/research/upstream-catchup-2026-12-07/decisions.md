@@ -32,7 +32,7 @@ divergence has been taken in this run.
 | CU-C6-D9 | D-2 needed no Rust handler change; the press-out ghost row is held by two paths (corrected in the fix round) | no |
 | CU-C6-D10 | The browser checks run on the prepped payload, as CU-C6b-D4 of 2026-12-01 | no |
 | CU-C6-D11 | Two viewer tests that failed in the full TS run are load timing | no |
-| CU-C5-D5 | Question for the user: `core-wasm`'s init-only JS plugin context gets neither `isOpen` nor `whileOpen` | no (asked) |
+| CU-C5-D5 | Question for the user: `core-wasm`'s init-only JS plugin context gets neither `isOpen` nor `whileOpen` (answered by CU-C6-D5) | no |
 | CU-C5-D1 | The lifetime race is `cancellable::race`; `cancellable` keeps three arguments | no |
 | CU-C5-D2 | `is_open` and `while_open` live on `ControllerContext`; `SessionView` gains `closing()` | no |
 | CU-C5-D3 | The plugin's validation tests replace the validator through the `harness` feature | no |

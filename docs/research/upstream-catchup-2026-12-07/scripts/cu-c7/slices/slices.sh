@@ -4,7 +4,7 @@
 # 2026-11-30 (CU-C8), from ../../../upstream-catchup-2026-11-27/scripts/cu-c8/, from ../../../upstream-catchup-2026-11-18/scripts/cu-c8c/.
 # Run inside the temporary linux/amd64 container (CU-C8-D4), /work its volume, /logs the host log dir.
 # Builds and packages the android-arm64 and android-x64 fork slices in cu-c8-android (2026-11-30
-# CU-C8's wording; this run builds android-arm64 only).
+# CU-C8's wording; this run builds both).
 set -uo pipefail
 export PATH=/work/depot_tools:$PATH DEPOT_TOOLS_UPDATE=0
 export PDF_RUNTIME_TARGET_OS_LIST="linux android"
