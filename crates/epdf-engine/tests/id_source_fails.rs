@@ -139,3 +139,46 @@ fn a_signing_whose_notice_id_cannot_be_drawn_changes_nothing() {
     let cancelled = call(&mut host, cancel);
     assert_eq!(cancelled["result"]["status"], json!("cancelled"), "{cancelled}");
 }
+
+/// A prepare or cancel the gate refuses draws no id, as TypeScript's
+/// `LocalDocumentSignaturesService` gates before it mints the `opId`: with
+/// one draw left, the refusal leaves it; with none, the refusal is still
+/// the answer, not the source's error.
+#[test]
+fn a_refused_signing_draws_no_id() {
+    let left = Rc::new(Cell::new(None));
+    let mut host = Host::new().with_determinism(
+        Box::new(epdf_engine::clock::SystemClock),
+        Box::new(Budgeted { left: left.clone(), seeded: SeededIdSource::new(7) }),
+    );
+    // A document whose handle may open it and nothing more.
+    let opened = host.call_filled(
+        &json!({ "kind": "open.fatMem", "jobId": 1, "docId": "ro", "effect": "open",
+                 "scope": ["doc.open"] })
+        .to_string(),
+        vec![test_support::fixture(SIGNING)],
+    );
+    let opened: Value = serde_json::from_str(&opened.json).unwrap();
+    assert!(opened.get("error").is_none(), "{opened}");
+    let field = json!({ "kind": "objectNumber", "objectNumber": 6 });
+    let mut refused = Vec::new();
+    for doc in ["closed", "ro"] {
+        refused.push(
+            json!({ "kind": "signatures.prepare", "docId": doc, "input": { "field": field } }),
+        );
+        refused.push(json!({ "kind": "signatures.prepare", "docId": doc, "input": {} }));
+        refused.push(json!({ "kind": "signatures.cancel", "docId": doc, "signingId": "s" }));
+    }
+    for request in refused {
+        left.set(Some(1));
+        let refusal = call_err(&mut host, request.clone());
+        assert_ne!(refusal["code"], json!("Unknown"), "{request}: {refusal}");
+        if request["docId"] == "closed" {
+            assert_eq!(refusal["code"], json!("DocNotOpen"), "{request}: {refusal}");
+        }
+        assert_eq!(left.get(), Some(1), "{request} drew an id");
+        left.set(Some(0));
+        let error = call_err(&mut host, request.clone());
+        assert_eq!(error, refusal, "{request}");
+    }
+}

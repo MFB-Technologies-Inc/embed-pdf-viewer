@@ -1232,10 +1232,6 @@ impl Host {
             // request authority's to sign.
             // Answers `{ result }`, the digest a payload its `digest` names.
             "signatures.prepare" => {
-                // The notice's `opId` first, as `LocalDocumentSignaturesService`
-                // mints it before it sends the call: a draw that fails parks
-                // nothing.
-                let op_id = self.ids.next_uuid_v4()?;
                 let input: f::signature::mutator::SignaturePrepareInput = field(body, "input")?;
                 let job = JobEnvelope::parse(&header.kind, body)?;
                 let session = self.sessions.session(&key)?;
@@ -1249,6 +1245,11 @@ impl Host {
                 if input.certify.is_some() {
                     session.require(DocCapability::DocSignCertify)?;
                 }
+                // The notice's `opId` once the gate let the call through, as
+                // `LocalDocumentSignaturesService` mints it before it sends
+                // the call: a refusal draws nothing, and a draw that fails
+                // parks nothing.
+                let op_id = self.ids.next_uuid_v4()?;
                 let authority = job.change_authority()?;
                 // The mark in the spelling its caller chose (fcb69611f).
                 let mark = match &input.appearance {
@@ -1329,12 +1330,12 @@ impl Host {
             // write. Answers `{ result }`; a cancel that discarded a
             // candidate also publishes its notice.
             "signatures.cancel" => {
-                // The notice's `opId` first, as for a prepare: a draw that
-                // fails discards nothing.
-                let op_id = self.ids.next_uuid_v4()?;
                 let signing_id = string_field(body, "signingId")?;
                 let session = self.sessions.session(&key)?;
                 require_some_signing(session)?;
+                // The notice's `opId` once the gate let the call through, as
+                // for a prepare: a draw that fails discards nothing.
+                let op_id = self.ids.next_uuid_v4()?;
                 let result = f::signature::mutator::cancel(session, &signing_id);
                 let cancelled = result.status == f::signature::mutator::CancelStatus::Cancelled;
                 let answer = serde_json::json!({ "result": value(&result)? });
