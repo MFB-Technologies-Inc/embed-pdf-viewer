@@ -556,8 +556,10 @@ class SignatureTest {
 
     /** A transport that records each request and answers it with a failure. */
     private class RecordingTransport : SignatureTransport {
+        /** How many requests were posted. */
         val sent = java.util.concurrent.atomic.AtomicInteger()
 
+        /** Counts the request and answers it with a failure. */
         override fun post(request: SignatureTransportRequest, completion: SignatureTransportCompletion) {
             sent.incrementAndGet()
             completion.failed("no reply is recorded")

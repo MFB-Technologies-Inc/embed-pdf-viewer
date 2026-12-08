@@ -624,12 +624,16 @@ public sealed class SignatureTests
         Assert.Equal(0, signer.Calls);
     }
 
+    /// <summary>The engine's refusal of a room outside its range.</summary>
     const string Range = "contentsSize must be an integer in [256, 4194304]";
 
     /// <summary>A transport that records each request and answers it with a failure.</summary>
     sealed class RecordingTransport : ISignatureTransport
     {
+        /// <summary>How many requests were posted.</summary>
         public int Sent;
+
+        /// <summary>Counts the request and answers it with a failure.</summary>
         public Task<SignatureTransportOutcome> PostAsync(SignatureTransportRequest request)
         {
             Interlocked.Increment(ref Sent);

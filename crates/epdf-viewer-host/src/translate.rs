@@ -194,6 +194,11 @@ pub fn maps(path: &str) -> bool {
     PATHS.iter().any(listed) || LOCAL_PATHS.iter().any(listed)
 }
 
+/// Whether `path` is a write whose request carries an `opId`.
+pub fn writes(path: &str) -> bool {
+    route(path).is_some_and(|(kind, _)| WRITE_KINDS.contains(&kind))
+}
+
 /// The wire kind and answer of one kernel path.
 fn route(path: &str) -> Option<(&'static str, Decode)> {
     Some(match path {
@@ -611,7 +616,12 @@ fn member(options: &Value, key: &str) -> Option<Value> {
 fn op_id_of(options: &Value) -> Result<String, Error> {
     match options.get("opId").filter(|v| !is_absent(v)) {
         None => epdf_kernel::identity::try_generate_uuid(),
-        Some(Value::String(op_id)) => Ok(op_id.clone()),
+        Some(Value::String(op_id))
+            if (1..=255).contains(&op_id.len())
+                && op_id.bytes().all(|byte| (0x21..=0x7e).contains(&byte)) =>
+        {
+            Ok(op_id.clone())
+        }
         Some(other) => Err(Error::engine(
             "InvalidArg",
             format!("opId must be 1 to 255 visible ASCII characters: {other}"),

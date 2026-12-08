@@ -23,6 +23,7 @@ pub trait IdSource: std::fmt::Debug {
     /// which is shared by every implementation so the format cannot drift.
     fn fill_random(&self, bytes: &mut [u8; 16]) -> Result<(), EngineError>;
 
+    /// A fresh UUIDv4 from [`Self::fill_random`], or its error.
     fn next_uuid_v4(&self) -> Result<String, EngineError> {
         let mut bytes = [0u8; 16];
         self.fill_random(&mut bytes)?;

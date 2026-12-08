@@ -614,6 +614,7 @@ impl NativeDocumentState {
         args: &[Value],
         job: u64,
     ) -> Result<WireCall, Error> {
+        self.check_before_op_id(path)?;
         let call = translate::translate(&self.id, path, pon, args, job, &self.client())?;
         // The handle's own checks, after `opIdOf` as the TypeScript makes
         // them, and before anything is sent.
@@ -626,6 +627,43 @@ impl NativeDocumentState {
             _ => {}
         }
         Ok(call)
+    }
+
+    /// What a write's `Local*Service` checks before `opIdOf` gives it an
+    /// `opId`, which `translate` does. Every write refuses a closed
+    /// document first. The forms and signature writes then check the
+    /// handle's right (`beginWrite`, `beginFieldWrite`, the signatures'
+    /// `gate`), so a refused one draws no `opId`; the other writes take
+    /// their `opId` before their right, which the host checks.
+    fn check_before_op_id(&self, path: &str) -> Result<(), Error> {
+        if !translate::writes(path) {
+            return Ok(());
+        }
+        if !STATES.with(|s| s.borrow().contains_key(&self.id)) {
+            return Err(Error::engine("DocNotOpen", format!("document not open: {}", self.id)));
+        }
+        match path {
+            "forms.import" | "forms.repair" => {
+                self.assert_capability(DocCapability::DocFormsModify)
+            }
+            "forms.setSignatureAppearance" | "signatures.complete" => {
+                self.assert_some_field_write(FieldWriteAction::Sign)
+            }
+            "signatures.addValidationInfo" => self.assert_capability(DocCapability::DocSign),
+            _ => Ok(()),
+        }
+    }
+
+    /// `ScopeGuard.assertSomeFieldWrite`: the handle may write some field
+    /// for `action`, else it needs the capability that covers every field.
+    fn assert_some_field_write(&self, action: FieldWriteAction) -> Result<(), Error> {
+        if self.authority.borrow().allows_some_field_write(action) {
+            return Ok(());
+        }
+        self.assert_capability(match action {
+            FieldWriteAction::Fill => DocCapability::DocFormsFill,
+            FieldWriteAction::Sign => DocCapability::DocSign,
+        })
     }
 
     /// `ScopeGuard.assertCapability`: a capability the signatures forbid is

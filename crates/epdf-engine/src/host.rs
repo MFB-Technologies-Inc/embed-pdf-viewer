@@ -1239,15 +1239,14 @@ impl Host {
                 // the gate lets through has drawn its `opId`; a draw that
                 // fails parks nothing. With no `input` at all, TypeScript
                 // throws reading `input.field`, before the gate.
-                let raw = body.get("input").filter(|input| !input.is_null());
-                if raw.is_none() {
+                let Some(raw) = body.get("input").filter(|input| !input.is_null()) else {
                     return Err(EngineError::with_message(
                         EngineErrorCode::WireFormat,
                         "the request has no 'input'",
                     ));
-                }
-                let names_field = raw.and_then(|input| input.get("field")).is_some_and(js_truthy);
-                let certifies = raw.and_then(|input| input.get("certify")).is_some_and(js_truthy);
+                };
+                let names_field = raw.get("field").is_some_and(js_truthy);
+                let certifies = raw.get("certify").is_some_and(js_truthy);
                 let session = self.sessions.session(&key)?;
                 // A timestamp with no field gets one made for it, which takes
                 // the right to sign the document itself (ba5f54d5f).
@@ -2652,9 +2651,6 @@ impl Host {
         Ok(stamped)
     }
 
-    /// The `opId` a write runs under: the request's, which
-    /// [`JobEnvelope::parse`] required. It must be 1 to 255 visible ASCII
-    /// characters, or the write is refused with `InvalidArg` (`opIdOf`).
     /// A signing notice's `opId`, as `opIdFor(options)` gives it: the
     /// caller's, checked, else a fresh one.
     fn notice_op_id(&self, body: &serde_json::Value) -> Result<String, EngineError> {
@@ -2668,6 +2664,9 @@ impl Host {
         }
     }
 
+    /// The `opId` a write runs under: the request's, which
+    /// [`JobEnvelope::parse`] required. It must be 1 to 255 visible ASCII
+    /// characters, or the write is refused with `InvalidArg` (`opIdOf`).
     fn op_id_of(&self, job: &JobEnvelope) -> Result<String, EngineError> {
         let op_id = job.op_id.as_ref().ok_or_else(|| {
             EngineError::with_message(EngineErrorCode::WireFormat, "the write names no 'opId'")

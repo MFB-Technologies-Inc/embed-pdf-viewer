@@ -14,6 +14,7 @@ use epdf_engine::host::Host;
 use epdf_engine::ids::{IdSource, SeededIdSource};
 use serde_json::{Value, json};
 
+/// A document with annotations of every kind, to create one in.
 const RICH: &str = "tooling/engine-conformance/fixtures/annotation_kinds.pdf";
 
 /// A seeded source that fails while `failing` is set.
@@ -35,17 +36,22 @@ impl IdSource for Switchable {
     }
 }
 
+/// An `annotations.create` of a square on `page`, with no name, so the
+/// create draws one.
 fn square(page: &Value) -> Value {
     json!({ "kind": "annotations.create", "docId": "d", "page": page,
             "draft": { "subtype": "square",
                        "box": { "x": 10.0, "y": 10.0, "width": 40.0, "height": 40.0 } } })
 }
 
+/// How many annotations `page` holds.
 fn listed(host: &mut Host, page: &Value) -> usize {
     let list = call(host, json!({ "kind": "annotations.list", "docId": "d", "pages": [page] }));
     list["annotations"].as_array().map_or(0, Vec::len)
 }
 
+/// A create whose name cannot be drawn answers the source's error and
+/// writes nothing; once the source draws again, the same create lands.
 #[test]
 fn a_failing_id_source_fails_the_call_and_the_host_goes_on() {
     let failing = Rc::new(Cell::new(false));
@@ -76,6 +82,7 @@ fn a_failing_id_source_fails_the_call_and_the_host_goes_on() {
     assert_eq!(listed(&mut host, &page), before + 1);
 }
 
+/// A document with one unsigned signature field (object 6).
 const SIGNING: &str = "packages/engine/main/test/fixtures/unsigned_sigfield.pdf";
 
 /// A seeded source that answers `left` more draws, when set, then fails.
@@ -300,4 +307,65 @@ fn a_signing_with_the_callers_op_id_draws_none_for_it() {
         json!("op-cancel"),
         "{cancelled}"
     );
+}
+
+/// The caller's `opId` is checked where `opIdFor(options)` checks it: after
+/// the gate. A refused prepare or cancel answers its refusal whatever
+/// `opId` it was given, and draws nothing; one the gate lets through
+/// refuses an `opId` that is not one (`InvalidArg`) before the work; a
+/// `null` `opId` is no `opId`, so a fresh one is drawn and names the notice.
+#[test]
+fn a_callers_op_id_is_checked_after_the_gate() {
+    let left = Rc::new(Cell::new(None));
+    let mut host = Host::new().with_determinism(
+        Box::new(epdf_engine::clock::SystemClock),
+        Box::new(Budgeted { left: left.clone(), seeded: SeededIdSource::new(17) }),
+    );
+    let (doc, _) = open_fixture(&mut host, SIGNING);
+    open_scoped(&mut host, "ro", json!(["doc.open"]));
+    let field = json!({ "kind": "objectNumber", "objectNumber": 6 });
+    let send = |host: &mut Host, mut request: Value| -> Value {
+        request["jobId"] = json!(5);
+        let response = host.call_filled(&request.to_string(), Vec::new());
+        serde_json::from_str(&response.json).unwrap()
+    };
+    let prepare = |doc: &str, op_id: Value| {
+        json!({ "kind": "signatures.prepare", "docId": doc, "opId": op_id,
+                "input": { "field": field } })
+    };
+    let cancel = |doc: &str, op_id: Value| json!({ "kind": "signatures.cancel", "docId": doc, "opId": op_id, "signingId": "s" });
+
+    for op_id in [json!(""), json!(42)] {
+        for (request, refusal) in [
+            (prepare("closed", op_id.clone()), "DocNotOpen"),
+            (cancel("closed", op_id.clone()), "DocNotOpen"),
+            (prepare("ro", op_id.clone()), "Forbidden"),
+            (cancel("ro", op_id.clone()), "Forbidden"),
+        ] {
+            left.set(Some(1));
+            let answer = send(&mut host, request.clone());
+            let code = answer["error"]["code"].as_str().unwrap_or_default();
+            assert!(
+                code == refusal || answer["error"].to_string().contains(refusal),
+                "{request}: {answer}"
+            );
+            assert_eq!(left.get(), Some(1), "{request} drew an id");
+        }
+        // Let through: the `opId` itself is refused, before the work.
+        for request in [prepare(&doc, op_id.clone()), cancel(&doc, op_id.clone())] {
+            left.set(Some(1));
+            let answer = send(&mut host, request.clone());
+            assert_eq!(answer["error"]["code"], json!("InvalidArg"), "{request}: {answer}");
+            assert_eq!(left.get(), Some(1), "{request} drew an id");
+        }
+    }
+
+    // `null`: a fresh `opId` names the notice, and the `signingId` after it.
+    left.set(Some(2));
+    let prepared = send(&mut host, prepare(&doc, Value::Null));
+    assert!(prepared.get("error").is_none(), "{prepared}");
+    assert_eq!(left.get(), Some(0));
+    let notice = prepared["event"]["origin"]["transaction"]["id"].as_str().unwrap_or_default();
+    assert_eq!(notice.len(), 36, "{prepared}");
+    left.set(None);
 }

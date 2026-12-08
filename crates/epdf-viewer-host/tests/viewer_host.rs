@@ -2663,6 +2663,7 @@ impl epdf_plugin_signature::ffi::SignatureTrust for GateAnchors {
     }
 }
 
+/// What a signature listener heard: each event's debug text, then `end`.
 #[derive(Default)]
 struct SignatureEvents(Mutex<Vec<String>>);
 impl epdf_plugin_signature::ffi::SignatureEventListener for SignatureEvents {
@@ -3627,6 +3628,7 @@ fn a_room_asked_for_reaches_the_file_over_pdfium() {
 #[test]
 fn a_room_out_of_range_is_refused_before_the_key_signs_over_pdfium() {
     use epdf_plugin_signature::ffi::{SignatureFinishOptions, SignaturePrepareInput};
+    /// The engine's refusal of a room outside its range.
     const RANGE: &str = "contentsSize must be an integer in [256, 4194304]";
     let host = signature_host();
     let (signer, calls) = CountingSigner::new();

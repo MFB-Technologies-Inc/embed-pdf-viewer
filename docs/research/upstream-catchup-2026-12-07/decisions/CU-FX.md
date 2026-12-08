@@ -200,9 +200,10 @@ Reason: G3, N1 and fix wave 5's item 4. `LocalDocumentSignaturesService` gates f
 worker parses the request after that. So a refused call draws nothing and answers its refusal. A
 malformed request that the gate lets through has drawn its `opId`, and with a failing source it
 answers the source's error. A call that names its `opId` draws none for it. A failed draw
-changes nothing. The plugins call both kinds without options (`crates/plugins/signature/src/write/sign.rs:467`,
-`:553`; `crates/plugins/signature-core/src/sign.rs:237`, `:250`), so through them the host draws,
-as TypeScript mints. In the browser the TypeScript engine takes the caller's `opId` itself.
+changes nothing. The plugins call both kinds without options
+(`crates/plugins/signature/src/write/sign.rs:467`, `:553`;
+`crates/plugins/signature-core/src/sign.rs:237`, `:250`), so through them the host draws, as
+TypeScript mints. In the browser the TypeScript engine takes the caller's `opId` itself.
 Cost: a cancel draws an id even when nothing was parked, and a prepare's `signingId` is now its
 second draw, not its first. Seeded runs give different ids from before; no test or vector pinned
 them. The gate reads members of the raw JSON before the typed parse, so those reads must stay in
@@ -216,9 +217,42 @@ Decision: the 2026-12-01 and 2026-12-07 `AGENT-BRIEF.md` name the usage file
 by CU-FX-D1's variables. The release-workflows plan keeps the spec's title and drops its hosted
 link. The F1 check widens to
 `git grep -n -E '/Use[r]s/|/private/tmp/clau[d]e-|~/\.clau[d]e|clau[d]e\.ai/' HEAD --` over
-`docs/research/upstream-catchup-2026-12-07`, `docs/research/upstream-catchup-2026-12-01/AGENT-BRIEF.md`
-and `docs/superpowers/plans/2026-11-19-release-workflows.md` (the brackets keep this text from
+`docs/research/upstream-catchup-2026-12-07`,
+`docs/research/upstream-catchup-2026-12-01/AGENT-BRIEF.md` and
+`docs/superpowers/plans/2026-11-19-release-workflows.md` (the brackets keep this text from
 matching itself), and prints nothing.
 Reason: G6, G7, G8.
 Cost: the plan no longer links its spec; a reader has the title only.
 Reverse: none needed.
+
+## CU-FX-D16. A native write checks what its TypeScript service checks before its `opId`
+
+Decision: the native handle runs `check_before_op_id`
+(`crates/epdf-viewer-host/src/native_engine.rs`) before `translate` gives a write its `opId`. Every
+write whose request carries an `opId` (`translate::writes`, the `WRITE_KINDS` members) first
+refuses a closed document with `DocNotOpen` ("document not open: <id>"). Five writes then check the
+handle's right, as their service does before `opIdOf`:
+
+- `forms.import` and `forms.repair` check `doc.forms.modify` (`beginWrite`,
+  `packages/engine/main/src/document/LocalDocumentFormsService.ts:195`, `:566`).
+- `forms.setSignatureAppearance` and `signatures.complete` check `assertSomeFieldWrite('sign')`
+  (`LocalDocumentFormsService.ts:306`, `LocalDocumentSignaturesService.ts:179`).
+- `signatures.addValidationInfo` checks `doc.sign` (`LocalDocumentSignaturesService.ts:249`).
+
+The other writes take their `opId` after the closed check and before their right, as their
+services do. That covers metadata (`LocalMetadataService.ts:56`), page names and flatten
+(`LocalDocumentPagesService.ts:121`, `:157`), annotations (`LocalPageAnnotationsService.ts:198`,
+`LocalDocumentAnnotationsService.ts:94`), piece info (`LocalPieceInfoService.ts:144`), redaction
+(`LocalDocumentRedactionService.ts:48`), and `apply` (`LocalDocumentChanges.ts:51`), which
+TypeScript's `page.measure.setScale` goes through. Their rights stay where they were checked: in
+the handle after `translate` for the annotation writes, and in the host for the rest. `translate`'s `op_id_of` now
+refuses a caller's `opId` that is not 1 to 255 visible ASCII characters, as `opIdOf` does. Before,
+it passed any string, and the host refused it only after its own gate.
+Reason: O1. Before, `translate` drew or refused the `opId` before any check. A gate-refused or
+closed write then answered the `opId`'s refusal or the source's error, not the refusal
+TypeScript gives, and it drew an id that TypeScript does not draw.
+Cost: the five gated writes now check their right in the handle and again in the host, as
+TypeScript checks it on the main thread and again in the worker. No seeded vector or snapshot
+depends on the native draw order: `translate` draws from the kernel's identity source, which no
+vector seeds, and the workspace passes without regenerating anything.
+Reverse: revert `check_before_op_id`, `translate::writes` and the `op_id_of` check.

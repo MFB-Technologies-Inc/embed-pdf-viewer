@@ -139,6 +139,8 @@ pub fn reset() {
     inline_js = "export function fill_from_web_crypto(bytes) { globalThis.crypto.getRandomValues(bytes); }"
 )]
 extern "C" {
+    /// Fill `bytes` from `globalThis.crypto.getRandomValues`, with what it
+    /// throws as the error.
     #[wasm_bindgen(catch)]
     fn fill_from_web_crypto(bytes: &mut [u8]) -> Result<(), JsValue>;
 }

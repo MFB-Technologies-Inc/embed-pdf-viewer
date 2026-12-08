@@ -90,6 +90,7 @@ public final class URLSessionSignatureTransport: SignatureTransport, Sendable {
   private let answered = OSAllocatedUnfairLock(initialState: false)
   private let deliver: @Sendable (Outcome) -> Void
 
+  /// One of the four answers an exchange can get.
   @_spi(Testing) public enum Outcome: Sendable, Equatable {
     case replied(UInt16, Data)
     case timedOut
@@ -108,6 +109,7 @@ public final class URLSessionSignatureTransport: SignatureTransport, Sendable {
     }
   }
 
+  /// An answer that hands its outcome to `deliver`, for a test to record.
   @_spi(Testing) public init(_ deliver: @escaping @Sendable (Outcome) -> Void) {
     self.deliver = deliver
   }

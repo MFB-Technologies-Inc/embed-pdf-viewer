@@ -1348,3 +1348,90 @@ fn validation_data_is_stored_once_and_read_back_as_bytes() {
     let refused = format!("{refused:?}");
     assert!(refused.contains("InvalidArg") && refused.contains("certificates"), "{refused}");
 }
+
+/// What a native handle opened under `scope` answers to `calls`, made in
+/// order on the kernel thread with a UUID source that always fails: each
+/// refusal's `required`, else its code, else its name; `sent` for a call
+/// that went to the host. A call that drew a fresh `opId` answers the
+/// source's `TypeError`.
+fn answers_without_entropy(scope: &[&str], calls: Vec<(&'static str, Vec<Value>)>) -> Vec<String> {
+    let scope: Vec<String> = scope.iter().map(|s| s.to_string()).collect();
+    let worker = EngineWorker::spawn();
+    let thread =
+        KernelThread::spawn(move |post| Ok(NativeEngine::new(worker, post, Some(scope)))).unwrap();
+    let answer = futures::executor::block_on(thread.call(move |engine: &mut NativeEngine| {
+        let (tx, rx) = oneshot::channel();
+        engine.open(open_input(test_support::REPORT), None).on_settle(move |doc| {
+            let doc = doc.as_ref().ok().cloned().expect("opened");
+            let failing = epdf_kernel::identity::with_fallible_uuid_source(
+                Rc::new(|_: &mut [u8; 16]| {
+                    Err(epdf_kernel::Error::named("TypeError", "the test's source has no entropy"))
+                }),
+                Rc::new(|| 0.0),
+            );
+            let answers: Vec<String> = calls
+                .into_iter()
+                .map(|(path, args)| match doc.call(path, None, args).peek() {
+                    Some(Err(e)) => e
+                        .member("required")
+                        .and_then(Value::as_str)
+                        .map(str::to_owned)
+                        .or_else(|| e.code().map(str::to_owned))
+                        .unwrap_or_else(|| e.name.clone()),
+                    _ => "sent".to_owned(),
+                })
+                .collect();
+            drop(failing);
+            let _ = tx.send(answers);
+        });
+        rx
+    }))
+    .unwrap();
+    futures::executor::block_on(answer).unwrap()
+}
+
+/// Each write checks what its `Local*Service` checks before `opIdOf`, in
+/// that order: the forms and signature writes check the handle's right
+/// first (`beginWrite`, `beginFieldWrite`, `gate`), so a refused one draws
+/// no `opId` and refuses whatever `opId` it was given; the others take the
+/// `opId` first, so a malformed one is `InvalidArg` before their right is
+/// checked; and every write on a closed document is `DocNotOpen` before
+/// any `opId`.
+#[test]
+fn a_write_checks_what_typescript_checks_before_its_op_id() {
+    let bad = |op_id: Value| json!({ "opId": op_id });
+    let none = Value::Null;
+    let gated = answers_without_entropy(
+        &["doc.open"],
+        vec![
+            ("forms.repair", vec![bad(json!(42))]),
+            ("forms.repair", vec![none.clone()]),
+            ("forms.import", vec![json!({ "items": [] }), bad(json!(""))]),
+            ("forms.setSignatureAppearance", vec![json!({}), Value::Null, bad(json!(42))]),
+            ("signatures.complete", vec![json!({ "signingId": "s", "cms": [] }), none.clone()]),
+            ("signatures.addValidationInfo", vec![json!({}), bad(json!(""))]),
+            // `opIdOf` before the right: the malformed `opId` answers.
+            ("metadata.update", vec![json!({}), bad(json!(""))]),
+            ("metadata.update", vec![json!({}), none.clone()]),
+            ("close", vec![]),
+            ("metadata.update", vec![json!({}), none.clone()]),
+            ("forms.repair", vec![bad(json!(42))]),
+        ],
+    );
+    assert_eq!(
+        gated,
+        [
+            "doc.forms.modify",
+            "doc.forms.modify",
+            "doc.forms.modify",
+            "doc.sign",
+            "doc.sign",
+            "doc.sign",
+            "InvalidArg",
+            "TypeError",
+            "sent",
+            "DocNotOpen",
+            "DocNotOpen",
+        ]
+    );
+}

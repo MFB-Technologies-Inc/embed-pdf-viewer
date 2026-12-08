@@ -246,8 +246,8 @@ sleep are gone (CU-FX-D13). `g2-green.log`: 2 passed. With `mut-f7-report.py` ap
 `g2-mutation-report.log`: the background test fails at
 `crates/epdf-viewer-host/tests/viewer_host.rs:2773:9`, as before the change.
 
-G3. `signatures.prepare` and `signatures.cancel` draw the notice `opId` first (CU-FX-D14; superseded by fix wave 4: gate, draw, parse). Test:
-`crates/epdf-engine/tests/id_source_fails.rs`,
+G3. `signatures.prepare` and `signatures.cancel` draw the notice `opId` first (CU-FX-D14;
+superseded by fix wave 4: gate, draw, parse). Test: `crates/epdf-engine/tests/id_source_fails.rs`,
 `a_signing_whose_notice_id_cannot_be_drawn_changes_nothing`, over a source that answers a set
 number of draws. The prepare half was fixed first, so each half has its own RED.
 
@@ -373,7 +373,8 @@ changes code as well as records.
    `opIdFor` does, and draws only when there is none. The plugins send neither call with options,
    so through them nothing changes (CU-FX-D14 has the call sites). Tests:
    `a_signing_with_the_callers_op_id_draws_none_for_it` (`id_source_fails`) and
-   `a_signing_call_carries_the_callers_op_id_and_draws_none_here` (`crates/epdf-viewer-host/tests/translate.rs`).
+   `a_signing_call_carries_the_callers_op_id_and_draws_none_here`
+   (`crates/epdf-viewer-host/tests/translate.rs`).
 
 ```
 n5-red-engine.log:    {"kind":"signatures.prepare","docId":"d"} drew an id
@@ -391,3 +392,98 @@ n5-green-translate.log: test result: ok. 56 passed (translate)
 
 The rows ran on the container checkout with this commit's files synced in, before the commit
 (`6 dirty` in the summary).
+
+## Fix wave 6
+
+A re-review of `5ae924784..7a17d417c` found two minor findings, N1 and N2, and three
+observations, O1 to O3. All five are closed in one commit, which also carries this section and
+CU-FX-D16.
+
+N1. `notice_op_id`'s doc comment had landed on `op_id_of`, and `op_id_of`'s on `notice_op_id`.
+Each doc is back on its own function. The sweep below found no other misplaced doc.
+
+N2. `a_callers_op_id_is_checked_after_the_gate` (`crates/epdf-engine/tests/id_source_fails.rs`)
+sends prepare and cancel with the caller's `opId` set to `""` and to `42`. On a closed document
+they answer `DocNotOpen`. On a `["doc.open"]` handle they answer `Forbidden`. In both cases they
+draw nothing. On an open, permitted document the same `opId` is `InvalidArg`, for prepare and for
+cancel, with nothing drawn. A `null` `opId` counts as none: one id is drawn and names the notice.
+The mutation `scripts/cu-fx/mut-n2.py` moves `notice_op_id` above the gate. With it, the new test
+and `a_refused_signing_draws_no_id` both fail (`n2-mutation.log`: "drew an id", and `InvalidArg`
+where `DocNotOpen` was due). Without it, `id_source_fails` passes 7 of 7.
+
+O1. The native handle now checks what each write's TypeScript service checks before `opIdOf`
+(CU-FX-D16). A write on a closed document is refused `DocNotOpen` first. `forms.import`,
+`forms.repair`, `forms.setSignatureAppearance`, `signatures.complete` and
+`signatures.addValidationInfo` then check the handle's right. `translate`'s `op_id_of` checks a
+caller's `opId` the way `opIdOf` does. Test:
+`a_write_checks_what_typescript_checks_before_its_op_id`
+(`crates/epdf-viewer-host/tests/translate.rs`). It runs on a kernel thread whose UUID source
+always fails, so a call that drew answers `TypeError`.
+
+```
+o1-red.log:   left:  ["InvalidArg", "TypeError", "sent", "InvalidArg", "invalid-input", "sent", "sent",
+                      "TypeError", "sent", "TypeError", "InvalidArg"]
+              right: ["doc.forms.modify", "doc.forms.modify", "doc.forms.modify", "doc.sign", "doc.sign",
+                      "doc.sign", "InvalidArg", "TypeError", "sent", "DocNotOpen", "DocNotOpen"]
+o1-green.log: test result: ok. 57 passed (translate)
+```
+
+No seeded vector or snapshot depends on the native draw order, and nothing was regenerated.
+
+O2. `decisions/CU-FX.md` (the D14 call sites and the D15 path list) and this report's G3
+paragraph are rewrapped to 100 columns. So is the wave 5 test-name line.
+
+O3. The prepare gate binds `input` with `let Some(raw) = ... else`.
+
+The sweep covered every function, method, type, constant and test added or moved in
+`f84c8afc7..HEAD`, in the touched Rust, Kotlin, C#, Swift and TypeScript files. The script lists
+each item, the first line of the doc above it, and whether that doc sits directly on it. Every doc
+sits on its item and describes it:
+
+- `create.rs` `uuid_v7`.
+- `ids.rs` `IdSource`, `fill_random`, `next_uuid_v4` (doc added).
+- `host.rs` `notice_op_id`, `op_id_of`, `js_truthy`, `require_some_signing`, `op_id_refusal`.
+- `native_engine.rs` `check_before_op_id`, `assert_some_field_write`, `assert_capability`.
+- `translate.rs` `writes`, `route`, `op_id_of`.
+- `runtime.rs` `fill_from_web_crypto` (doc added), `web_crypto_bytes`.
+- `id_source_fails.rs`:
+  - helpers: `Switchable`, `Budgeted`, `open_scoped`, and `RICH`, `SIGNING`, `square`, `listed`
+    (docs added);
+  - tests: `a_failing_id_source_fails_the_call_and_the_host_goes_on` (doc added) and the six later
+    tests.
+- `viewer_host.rs`:
+  - `GateAnchors`, `SignatureEvents` (doc added), `ClosingDuringValidation`, `close_during`,
+    `assert_closed_and_unreported`;
+  - the two close tests, the room test and its `RANGE` (doc added).
+- `translate.rs` tests: `answers_without_entropy`,
+  `a_write_checks_what_typescript_checks_before_its_op_id`,
+  `a_signing_call_carries_the_callers_op_id_and_draws_none_here`.
+- `no_web_crypto.rs` `without_web_crypto`, `with_crypto`, `draw_failures`,
+  `the_hosts_own_error_reaches_the_draw`.
+- `kernel.ts` `whileOpen`.
+- `SignatureTest.kt` `RecordingTransport`, its `sent` and `post` (docs added), and the three D-1
+  tests.
+- `SignatureTests.cs` `Range`, and `RecordingTransport`'s `Sent` and `PostAsync` (docs added).
+- `SignatureTransport.swift` `send`, `SignatureTransportAnswer`, `Outcome` and its closure `init`
+  (docs added).
+- `SignatureTests.swift` `withOpened`, the three D-1 tests, `roomOf`, `CountingTransport` and its
+  `posts` and `post` (docs added).
+
+Three items carry no doc and had none at `f84c8afc7` either:
+`a_write_carries_its_op_id_and_a_change_its_authority`, `a_changed_document_validates_invalid` and
+`without_web_crypto_a_uuid_fails_with_typescripts_error_and_the_module_goes_on`. No existing item
+lost its doc. `cargo doc -p epdf-engine --no-deps` gives 19 warnings, and none is in a file this
+branch touched (`w6-doc.log`).
+
+| Row | Before (wave 5) | After |
+|---|---|---|
+| `cargo test --workspace` | 3,853 | 3,855 passed, 0 failed, 2 ignored (+2) |
+| fmt and clippy `-D warnings` on the touched crates; workspace clippy | clean; 1 warning | clean; the same `uniffi` warning |
+| Kotlin JVM | 1,076 | 1,076, 1 skipped |
+| .NET Viewer, net10.0 and net11.0 | 1,186 passed, 5 skipped | 1,186 passed, 5 skipped, each |
+| Swift `SignatureTests` and `SignatureTransportTests`, iOS simulator, framework rebuilt (`w6/`) | 51 passed | 51 passed |
+| `check-swift-api-coverage.py` | exit 0 | exit 0; 910, 762, 148 |
+
+The container rows ran on `7a17d417c` with this commit's files synced in (`14 dirty`). core-wasm
+and epdf-web did not run again. O1 changes only the native handle, which the browser does not use,
+and `runtime.rs` changes only a doc comment, which `clippy-web` compiled.

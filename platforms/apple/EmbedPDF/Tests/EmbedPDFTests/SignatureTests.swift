@@ -579,8 +579,10 @@ final class CountingTransport: SignatureTransport, @unchecked Sendable {
   private let lock = NSLock()
   private var count = 0
 
+  /// How many requests were posted.
   var posts: Int { lock.withLock { count } }
 
+  /// Counts the request and answers it with a failure.
   func post(request: SignatureTransportRequest, completion: SignatureTransportCompletion) {
     lock.withLock { count += 1 }
     completion.failed(message: "the test's transport posts nowhere")
