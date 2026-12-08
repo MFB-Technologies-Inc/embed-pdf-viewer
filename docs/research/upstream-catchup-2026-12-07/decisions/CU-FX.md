@@ -245,9 +245,10 @@ services do. That covers metadata (`LocalMetadataService.ts:56`), page names and
 `LocalDocumentAnnotationsService.ts:94`), piece info (`LocalPieceInfoService.ts:144`), redaction
 (`LocalDocumentRedactionService.ts:48`), and `apply` (`LocalDocumentChanges.ts:51`), which
 TypeScript's `page.measure.setScale` goes through. Their rights stay where they were checked: in
-the handle after `translate` for the annotation writes, and in the host for the rest. `translate`'s `op_id_of` now
-refuses a caller's `opId` that is not 1 to 255 visible ASCII characters, as `opIdOf` does. Before,
-it passed any string, and the host refused it only after its own gate.
+the handle after `translate` for the annotation writes, and in the host for the rest.
+`translate`'s `op_id_of` now refuses a caller's `opId` that is not 1 to 255 visible ASCII
+characters, as `opIdOf` does. Before, it passed any string, and the host refused it only after its
+own gate.
 Reason: O1. Before, `translate` drew or refused the `opId` before any check. A gate-refused or
 closed write then answered the `opId`'s refusal or the source's error, not the refusal
 TypeScript gives, and it drew an id that TypeScript does not draw.
