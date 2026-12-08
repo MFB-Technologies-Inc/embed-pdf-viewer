@@ -2,6 +2,10 @@ C# engine evaluation package, `EmbedPDF.Engine` version `0.0.0-local`, for .NET 
 
 Start with the attached `EmbedPDF-CSharp-Existing-App.md`. It walks through adding the package to an existing application on Linux arm64: download and check the package, add a local NuGet feed, reference the package, register the bundled font, and render a page. It's written for `linux-arm64`. On another RID, download that RID's package instead; the macOS and Windows packages carry no font for the guide's registration step to read.
 
+## Since `dotnet-engine-0.0.0-local-caadf103ee9c`
+
+PDFium is upstream's runtime release `d70edea37`, up from `42f70f654`, as `packages/engine/runtime/engine-runtime-build.json` pins it ([`3abb49188`](https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/commit/3abb49188)). It brings embedpdf/runtime#140: every save gives the file's `/ID` a new second half from the system's secure random source, and an encrypted file keeps the first half. No export was added or removed. In the Rust engine, a system entropy source that fails now fails the call with `Unknown` and the system's error instead of panicking ([`431daa9ad`](https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/commit/431daa9ad)). The package's API is unchanged; it now carries XML documentation for it ([`1a2eb79e0`](https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/commit/1a2eb79e0)).
+
 ## What's in a package
 
 Each package carries the managed `net10.0` library, the native libraries for one RID, manifests and license notices. The native libraries are `epdf-capi` (the Rust engine's C ABI) and PDFium, which is upstream's runtime release archive for that RID, pinned by `packages/engine/runtime/engine-runtime-build.json`. No companion native package is needed.
