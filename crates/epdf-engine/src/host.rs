@@ -1257,7 +1257,7 @@ impl Host {
                     }),
                     None => None,
                 };
-                let signing_id = self.ids.next_uuid_v4();
+                let signing_id = self.ids.next_uuid_v4()?;
                 let (prepared, digest) =
                     f::signature::mutator::prepare(session, &input, mark, signing_id, &authority)?;
                 let mut prepared = value(&prepared)?;
@@ -2908,7 +2908,7 @@ impl Host {
         notice: crate::session::save::DocumentEventInit,
         payloads: Vec<Vec<u8>>,
     ) -> Result<Reply, EngineError> {
-        let op_id = self.ids.next_uuid_v4();
+        let op_id = self.ids.next_uuid_v4()?;
         let event = self.stamp_write(key, &op_id, notice)?;
         Ok(Reply { result, event: Some(event), payloads })
     }

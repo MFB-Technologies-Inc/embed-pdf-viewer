@@ -913,7 +913,7 @@ pub struct FieldWriter<'a> {
     pub mutator: FormMutator<'a>,
     pub context: AnnotationWriteContext<'a>,
     /// A new widget's `/NM`, a fresh UUIDv7.
-    pub new_name: Box<dyn Fn() -> String + 'a>,
+    pub new_name: Box<dyn Fn() -> Result<String, EngineError> + 'a>,
     /// The creation stamp's date, as a PDF date.
     pub now: Option<String>,
 }
@@ -1265,6 +1265,9 @@ fn create_unattached_widget(
 ) -> Result<u32, EngineError> {
     use crate::features::annotation::subtype::AnnotationSubtype;
     let document = writer.owned.document();
+    // Drawn before the widget exists: an id source that fails leaves no
+    // nameless widget behind.
+    let name = (writer.new_name)()?;
     let annotation = document
         .create_annotation_raw(
             page_index,
@@ -1278,11 +1281,7 @@ fn create_unattached_widget(
                 "failed to create widget annotation",
             ),
         })?;
-    crate::features::annotation::write::primitives::set_string(
-        &annotation,
-        "NM",
-        &(writer.new_name)(),
-    )?;
+    crate::features::annotation::write::primitives::set_string(&annotation, "NM", &name)?;
     crate::features::annotation::write::primitives::set_rect(&annotation, placed.rect)?;
     if let Some(turn) = placed.rotation {
         crate::features::annotation::write::widget::set_widget_turn(&annotation, Some(turn))?;

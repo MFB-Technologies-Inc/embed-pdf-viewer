@@ -170,7 +170,7 @@ pub fn create_annotation(
     // A stamped create is a new annotation: left without a name it gets a
     // fresh one, never taken. `nm: null` (or empty) asks for none.
     if prepared.fields.nm.is_none() {
-        let fresh = uuid_v7(services.clock.now().epoch_millis, services.ids);
+        let fresh = uuid_v7(services.clock.now().epoch_millis, services.ids)?;
         prepared.fields.nm = Some(Some(fresh));
     }
     let reply_to = reply
@@ -281,10 +281,11 @@ fn read_reply(value: &Value) -> Result<(AnnotationRef, AnnotationReplyType), Eng
 }
 
 /// A UUIDv7 (RFC 9562 §5.7): 48 bits of milliseconds, then random bits
-/// under the version and variant nibbles (`generateUuidV7`).
-pub fn uuid_v7(epoch_millis: i64, ids: &dyn IdSource) -> String {
+/// under the version and variant nibbles (`generateUuidV7`), or the id
+/// source's error, as `generateUuidV7` throws.
+pub fn uuid_v7(epoch_millis: i64, ids: &dyn IdSource) -> Result<String, EngineError> {
     let mut bytes = [0u8; 16];
-    ids.fill_random(&mut bytes);
+    ids.fill_random(&mut bytes)?;
     let mut time = epoch_millis.max(0) as u64;
     for at in (0..6).rev() {
         bytes[at] = (time % 256) as u8;
@@ -293,7 +294,7 @@ pub fn uuid_v7(epoch_millis: i64, ids: &dyn IdSource) -> String {
     bytes[6] = (bytes[6] & 0x0f) | 0x70;
     bytes[8] = (bytes[8] & 0x3f) | 0x80;
     let hex: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
-    format!("{}-{}-{}-{}-{}", &hex[0..8], &hex[8..12], &hex[12..16], &hex[16..20], &hex[20..])
+    Ok(format!("{}-{}-{}-{}-{}", &hex[0..8], &hex[8..12], &hex[12..16], &hex[16..20], &hex[20..]))
 }
 
 /// A name must be free on its page (ISO 32000-2 §12.5.2, `claimName`).
@@ -964,7 +965,7 @@ mod tests {
     #[test]
     fn a_fresh_name_is_a_uuid_v7_of_its_moment() {
         let ids = crate::ids::SeededIdSource::new(7);
-        let name = uuid_v7(0x0123_4567_89ab, &ids);
+        let name = uuid_v7(0x0123_4567_89ab, &ids).unwrap();
         assert_eq!(&name[..13], "01234567-89ab");
         assert_eq!(&name[14..15], "7", "the version nibble");
         assert!(matches!(&name[19..20], "8" | "9" | "a" | "b"), "the variant: {name}");
@@ -1113,7 +1114,7 @@ pub fn create_batch(
         {
             // A create of your own left without a name gets a fresh one,
             // never taken: no claim needed. `nm: null` asks for none.
-            draft.fields.nm = Some(Some(uuid_v7(services.clock.now().epoch_millis, services.ids)));
+            draft.fields.nm = Some(Some(uuid_v7(services.clock.now().epoch_millis, services.ids)?));
         }
         for Planned(at) in create.reply_to.map(|(to, _)| to).into_iter().chain(create.parent) {
             if at >= count {

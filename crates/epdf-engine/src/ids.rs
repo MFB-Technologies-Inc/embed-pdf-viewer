@@ -11,16 +11,22 @@
 //! source does not, because `globalThis.crypto.getRandomValues` is a host
 //! object.
 
+use crate::error::{EngineError, EngineErrorCode};
+
 /// The engine's only source of fresh identifiers.
+///
+/// A draw can fail, as `crypto.getRandomValues` throws where a host has no
+/// Web Crypto: the call that wanted the id answers the error, and the host
+/// serves the next call. A panic here would take the host down with it.
 pub trait IdSource: std::fmt::Debug {
     /// 16 random bytes. Formatting them as a UUID is [`uuid_v4_from_bytes`],
     /// which is shared by every implementation so the format cannot drift.
-    fn fill_random(&self, bytes: &mut [u8; 16]);
+    fn fill_random(&self, bytes: &mut [u8; 16]) -> Result<(), EngineError>;
 
-    fn next_uuid_v4(&self) -> String {
+    fn next_uuid_v4(&self) -> Result<String, EngineError> {
         let mut bytes = [0u8; 16];
-        self.fill_random(&mut bytes);
-        uuid_v4_from_bytes(bytes)
+        self.fill_random(&mut bytes)?;
+        Ok(uuid_v4_from_bytes(bytes))
     }
 }
 
@@ -29,10 +35,15 @@ pub trait IdSource: std::fmt::Debug {
 pub struct SystemIdSource;
 
 impl IdSource for SystemIdSource {
-    fn fill_random(&self, bytes: &mut [u8; 16]) {
-        // A failure here means the platform has no entropy at all, which is
-        // not a condition an engine operation can carry on through.
-        getrandom::fill(bytes).expect("no system entropy source");
+    fn fill_random(&self, bytes: &mut [u8; 16]) -> Result<(), EngineError> {
+        // The platform has no entropy: the operation that wanted the id
+        // fails, as TypeScript's `generateUuid` throws, and the host goes on.
+        getrandom::fill(bytes).map_err(|error| {
+            EngineError::with_message(
+                EngineErrorCode::Unknown,
+                format!("no system entropy source: {error}"),
+            )
+        })
     }
 }
 
@@ -60,9 +71,10 @@ impl SeededIdSource {
 }
 
 impl IdSource for SeededIdSource {
-    fn fill_random(&self, bytes: &mut [u8; 16]) {
+    fn fill_random(&self, bytes: &mut [u8; 16]) -> Result<(), EngineError> {
         bytes[..8].copy_from_slice(&self.next_u64().to_le_bytes());
         bytes[8..].copy_from_slice(&self.next_u64().to_le_bytes());
+        Ok(())
     }
 }
 
@@ -106,9 +118,10 @@ mod tests {
 
     #[test]
     fn a_seeded_source_repeats_exactly_for_the_same_seed() {
-        let first: Vec<String> = (0..3).map(|_| SeededIdSource::new(7).next_uuid_v4()).collect();
+        let first: Vec<String> =
+            (0..3).map(|_| SeededIdSource::new(7).next_uuid_v4().unwrap()).collect();
         let source = SeededIdSource::new(7);
-        let sequence: Vec<String> = (0..3).map(|_| source.next_uuid_v4()).collect();
+        let sequence: Vec<String> = (0..3).map(|_| source.next_uuid_v4().unwrap()).collect();
 
         // Each fresh source at seed 7 gives the same first value...
         assert!(first.iter().all(|id| *id == first[0]));
@@ -121,8 +134,8 @@ mod tests {
     #[test]
     fn the_system_source_produces_well_formed_distinct_ids() {
         let source = SystemIdSource;
-        let a = source.next_uuid_v4();
-        let b = source.next_uuid_v4();
+        let a = source.next_uuid_v4().unwrap();
+        let b = source.next_uuid_v4().unwrap();
         assert_ne!(a, b);
         assert_eq!(a.len(), 36);
         assert_eq!(a.as_bytes()[14], b'4');
