@@ -79,7 +79,7 @@ pub fn op_id_string(value: &Value) -> Option<String> {
 /// The `opId` a caller's options stage a change under: `None` when it is
 /// absent, `null` or `undefined` (the stage mints one), else what
 /// [`op_id_string`] reads. Anything it cannot read is refused with
-/// `InvalidArg`, as a native write's `opIdOf` refuses it, so a change is
+/// `InvalidArg`, as a native write's `op_id_of` refuses it, so a change is
 /// never staged under one id and sent under another.
 pub fn staged_op_id(given: Option<&Value>) -> Result<Option<String>, crate::Error> {
     let Some(given) = given.filter(|v| !v.is_null() && !crate::is_undefined(v)) else {

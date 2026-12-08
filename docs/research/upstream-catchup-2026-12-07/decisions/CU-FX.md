@@ -236,19 +236,23 @@ handle's right, as their service does before `opIdOf`:
 - `forms.import` and `forms.repair` check `doc.forms.modify` (`beginWrite`,
   `packages/engine/main/src/document/LocalDocumentFormsService.ts:195`, `:566`).
 - `forms.setSignatureAppearance` and `signatures.complete` check `assertSomeFieldWrite('sign')`
-  (`LocalDocumentFormsService.ts:306`, `LocalDocumentSignaturesService.ts:179`).
-- `signatures.addValidationInfo` checks `doc.sign` (`LocalDocumentSignaturesService.ts:250`).
+  (`packages/engine/main/src/document/LocalDocumentFormsService.ts:306`,
+  `packages/engine/main/src/document/LocalDocumentSignaturesService.ts:179`).
+- `signatures.addValidationInfo` checks `doc.sign`
+  (`packages/engine/main/src/document/LocalDocumentSignaturesService.ts:250`).
 
-The other writes take their `opId` after the closed check and before their right, as their
-services do. That covers metadata (`LocalMetadataService.ts:56`), page names and flatten
-(`LocalDocumentPagesService.ts:121`, `:157`), annotations (`LocalPageAnnotationsService.ts:198`,
-`LocalDocumentAnnotationsService.ts:94`), piece info (`LocalPieceInfoService.ts:144`), redaction
-(`LocalDocumentRedactionService.ts:48`), and `apply` (`LocalDocumentChanges.ts:51`), which
-TypeScript's `page.measure.setScale` goes through. Their rights stay where they were checked: in
-the handle after `translate` for the annotation writes, and in the host for the rest.
-`translate`'s `op_id_of` now refuses a caller's `opId` that is not 1 to 255 visible ASCII
-characters, as `opIdOf` does. Before, it passed any string, and the host refused it only after its
-own gate.
+The other writes take their `opId` after the closed check and before their right, as their services
+do. That covers metadata (`packages/engine/main/src/document/LocalMetadataService.ts:56`), page
+names and flatten (`packages/engine/main/src/document/LocalDocumentPagesService.ts:121`, `:157`),
+annotations (`packages/engine/main/src/document/LocalPageAnnotationsService.ts:198`,
+`packages/engine/main/src/document/LocalDocumentAnnotationsService.ts:94`), piece info
+(`packages/engine/main/src/document/LocalPieceInfoService.ts:144`), redaction
+(`packages/engine/main/src/document/LocalDocumentRedactionService.ts:48`), and `apply`
+(`packages/engine/main/src/document/LocalDocumentChanges.ts:51`), which TypeScript's
+`page.measure.setScale` goes through. Their rights stay where they were checked: in the handle after
+`translate` for the annotation writes, and in the host for the rest. `translate`'s `op_id_of` now
+refuses a caller's `opId` that is not 1 to 255 visible ASCII characters, as `opIdOf` does. Before,
+it passed any string, and the host refused it only after its own gate.
 Reason: O1. Before, `translate` drew or refused the `opId` before any check. A gate-refused or
 closed write then answered the `opId`'s refusal or the source's error, not the refusal
 TypeScript gives, and it drew an id that TypeScript does not draw.
@@ -272,8 +276,9 @@ places read a caller's `opId`, and each now applies it:
 - `op_id_of` in `crates/epdf-viewer-host/src/translate.rs`, for every native write, through the new
   `op_id_string` in `crates/epdf-kernel/src/js.rs` (`number_to_string`).
 - `notice_op_id` in `crates/epdf-engine/src/host.rs`, for `signatures.prepare` and
-  `signatures.cancel` (`LocalDocumentSignaturesService.ts:134`, `:216`, through `opIdFor`), with
-  the engine's own `js_string` copy in `crates/epdf-engine/src/features/measure/derive.rs`.
+  `signatures.cancel` (`packages/engine/main/src/document/LocalDocumentSignaturesService.ts:134`,
+  `:216`, through `opIdFor`), with the engine's own `js_string` copy in
+  `crates/epdf-engine/src/features/measure/derive.rs`.
 - The annotation and form plugin imports (`crates/plugins/annotation/src/write/crud.rs`,
   `crates/plugins/form/src/write/interchange.rs`), through the new `staged_op_id` in
   `crates/epdf-kernel/src/js.rs`. Upstream stages the change under `importOptions.opId` as given
@@ -297,16 +302,15 @@ not the caller's option, and no caller can put a number there:
 - Native: the handle builds the envelope, and its `opId` comes from `op_id_of`, always a string.
 - Browser: upstream at `00d5eaf190` has no Rust host. Its
   `packages/engine/runtime/src/wasm/wasm-runtime.ts` binds no `_epdf_host_call`; this branch's
-  binding is `wasm-runtime.ts:107`. On this branch the TypeScript worker's only caller of the Rust
-  host is `RustSessionRehearsal`
-  (`packages/engine/services/src/worker-host/RustSessionRehearsal.ts`).
-  It builds its own envelopes, for `open.fatMem`, `document.checkPasswordPermissions`,
-  `document.probeSecurityFile`, `close` and `layer.close` (`RustSessionRehearsal.ts:82`, `:100`,
+  binding is `packages/engine/runtime/src/wasm/wasm-runtime.ts:107`. On this branch the TypeScript
+  worker's only caller of the Rust host is `RustSessionRehearsal`
+  (`packages/engine/services/src/worker-host/RustSessionRehearsal.ts`). It builds its own envelopes,
+  for `open.fatMem`, `document.checkPasswordPermissions`, `document.probeSecurityFile`, `close` and
+  `layer.close` (`packages/engine/services/src/worker-host/RustSessionRehearsal.ts:82`, `:100`,
   `:111`, `:121`, `:128`), with no `opId` (`:160-163`). The worker routes it only the open, the
   password check, and the two closes
   (`packages/engine/services/src/worker-host/WorkerHost.ts:934-940`, `:2379-2383`, `:2512`,
-  `:2525`).
-  A write's pack, numeric `opId` and all, goes to the TypeScript `WorkerHost`, never to
+  `:2525`). A write's pack, numeric `opId` and all, goes to the TypeScript `WorkerHost`, never to
   `JobEnvelope::parse`. `epdf-web` runs the kernel and the plugins on the main thread against the
   TypeScript engine (`crates/epdf-web/src/engine.rs:1-4`), so its plugin imports reach that engine's
   `opIdOf`, not this host.
@@ -322,8 +326,10 @@ Cost: upstream keeps the number itself, so its events carry `origin.transaction.
 ledger tells `42` from `"42"`; the Rust carries `"42"` in both and treats them as one `opId`.
 `OP_ID.test` also lets `true`, `null` and arrays whose joined text fits (`[1, 2]` is `"1,2"`)
 through. The Rust refuses `true` and arrays with `InvalidArg` on every path (`op_id_of`,
-`notice_op_id`, `staged_op_id`), where upstream writes under them as `"true"` or `"1,2"`; `[]`
-reads as `""`, which upstream refuses too. So a browser import with such an `opId` fails in the
+`notice_op_id`, `staged_op_id`). Upstream's `opIdOf` returns the value itself
+(`packages/engine/core/src/mutation/WriteOptions.ts:38`), so it writes under `true` and `[1, 2]`,
+which pass `OP_ID` as `"true"` and `"1,2"`, and its events carry `origin.transaction.id: true`;
+`[]` reads as `""`, which upstream refuses too. So a browser import with such an `opId` fails in the
 Rust plugin and succeeds upstream. A JSON `null` is no `opId` on every Rust path, so a fresh one is
 drawn; upstream's `opIdOf` writes under `null` itself, while its staged imports mint one for it,
 as the Rust does. An object is refused on both sides, but the Rust refuses an import's before
