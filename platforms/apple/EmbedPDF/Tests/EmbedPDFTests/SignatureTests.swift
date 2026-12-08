@@ -512,11 +512,14 @@ extension BaseSuite {
     }
 
     /// An authority's `maxCmsBytes` reaches the room's reckoning: one past 4
-    /// MiB is refused as upstream refuses it, before the key signs.
+    /// MiB is refused as upstream refuses it, before the key signs and before
+    /// the transport posts anything.
     @Test func anAuthoritysMaxCmsBytesOutOfRangeIsRefusedBeforeTheKeySigns() async throws {
       try await withOpened("unsigned_sigfield", signer: false) { viewer, signatures in
         let signer = CountingSigner(try KeychainSignerTests.testSigner())
         viewer.setSigner(signer)
+        let transport = CountingTransport()
+        viewer.setSignatureTransport(transport)
         let authority = SignatureTimestampAuthority(
           url: "https://tsa.example/stamp", retries: 0, maxCmsBytes: 5 * 1024 * 1024)
         var input = try signInput(try await unsignedField(signatures))
@@ -529,6 +532,12 @@ extension BaseSuite {
             && error.detail.contains("maxCmsBytes must be a whole number of bytes from 1 to 4194304")
         }
         expectNoDifference(signer.calls, 0)
+        expectNoDifference(transport.posts, 0)
+        // The control: the same authority without `maxCmsBytes` is posted to.
+        input.timestampAuthority = .http(
+          authority: SignatureTimestampAuthority(url: "https://tsa.example/stamp", retries: 0))
+        _ = try? await signatures.sign(input)
+        expectNoDifference(transport.posts, 1)
       }
     }
   }
@@ -541,7 +550,7 @@ func roomOf(_ info: SignatureInfo) throws -> UInt64 {
   let range = try #require(info.byteRange, "a sealed signature has a byte range")
   try #require(range.count == 4)
   // The gap starts at the first part's end and holds at least its two brackets.
-  try #require(range[1] <= UInt64.max - range[0] - 2, "\(range)")
+  try #require(range[0] <= UInt64.max - 2 && range[1] <= UInt64.max - 2 - range[0], "\(range)")
   try #require(range[2] >= range[0] + range[1] + 2, "\(range)")
   return (range[2] - range[0] - range[1] - 2) / 2
 }
@@ -562,6 +571,19 @@ final class CountingSigner: SignatureSigner, @unchecked Sendable {
   func sign(message: Data, completion: SignatureSignCompletion) {
     lock.withLock { count += 1 }
     signer.sign(message: message, completion: completion)
+  }
+}
+
+/// A transport that counts its posts and fails each one.
+final class CountingTransport: SignatureTransport, @unchecked Sendable {
+  private let lock = NSLock()
+  private var count = 0
+
+  var posts: Int { lock.withLock { count } }
+
+  func post(request: SignatureTransportRequest, completion: SignatureTransportCompletion) {
+    lock.withLock { count += 1 }
+    completion.failed(message: "the test's transport posts nowhere")
   }
 }
 
