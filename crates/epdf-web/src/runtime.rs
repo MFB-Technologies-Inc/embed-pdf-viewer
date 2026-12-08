@@ -135,7 +135,9 @@ pub fn reset() {
 // for every shape of `crypto`: "Cannot read properties of undefined (reading 'getRandomValues')",
 // "globalThis.crypto.getRandomValues is not a function", or the host's own error.
 #[cfg(target_arch = "wasm32")]
-#[wasm_bindgen(inline_js = "export function fill_from_web_crypto(bytes) { globalThis.crypto.getRandomValues(bytes); }")]
+#[wasm_bindgen(
+    inline_js = "export function fill_from_web_crypto(bytes) { globalThis.crypto.getRandomValues(bytes); }"
+)]
 extern "C" {
     #[wasm_bindgen(catch)]
     fn fill_from_web_crypto(bytes: &mut [u8]) -> Result<(), JsValue>;

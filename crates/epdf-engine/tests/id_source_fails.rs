@@ -117,7 +117,8 @@ fn a_signing_whose_notice_id_cannot_be_drawn_changes_nothing() {
     let field = call(&mut host, json!({ "kind": "signatures.list", "docId": doc }))["snapshot"]
         ["signatures"][0]["field"]
         .clone();
-    let prepare = json!({ "kind": "signatures.prepare", "docId": doc, "input": { "field": field } });
+    let prepare =
+        json!({ "kind": "signatures.prepare", "docId": doc, "input": { "field": field } });
 
     // One draw, then none: the prepare needs two (its `signingId`, its notice).
     left.set(Some(1));
