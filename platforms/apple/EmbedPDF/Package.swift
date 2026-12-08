@@ -6,8 +6,8 @@ import PackageDescription
 // apple-engine release tag and the SHA-256 of its
 // EmbedPDFBindings.xcframework.zip. Both are "unpublished" until the first
 // publish.
-let engineRelease = "apple-engine-d180c7cfc165e8bc"
-let engineChecksum = "7941ac6e0a8cfd8c9210502565e59ca11e8c4a12bbcc1557a316b2d2fcf50733"
+let engineRelease = "apple-engine-de77bb14a18c30de"
+let engineChecksum = "5130a2d94869f87ce343c57a598722ce03ee55537f787290a237f30eaf1a612c"
 
 let package = Package(
   name: "EmbedPDF",
