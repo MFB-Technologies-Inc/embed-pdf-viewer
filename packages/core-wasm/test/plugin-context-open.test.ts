@@ -5,6 +5,8 @@
  * from the start of the close (a document plugin's document, a workspace plugin's kernel), also
  * to a store subscriber the close tells; `whileOpen` settles as its task does while open, and a
  * close rejects it `instance-closed` at once and aborts the task; once closed it rejects at once.
+ * Its promise carries `abort()`, as `cancellable`'s does: it rejects `operation-cancelled` at once
+ * and aborts the task, and a close after it changes nothing.
  */
 import { readFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
@@ -22,7 +24,7 @@ const fixtures = resolve(here, '..', '..', 'engine', 'main', 'test', 'fixtures')
 
 interface OpenContext {
   isOpen(): boolean;
-  whileOpen<T>(task: Promise<T>): Promise<T>;
+  whileOpen<T>(task: Promise<T>): Promise<T> & { abort(reason?: unknown): void };
 }
 
 let bytes: Uint8Array;
@@ -92,6 +94,32 @@ describe('a workspace JS plugin', () => {
     expect(isPluginError(await rejection(ctx.whileOpen(late.promise)), 'instance-closed')).toBe(
       true,
     );
+  });
+});
+
+describe("whileOpen's abort()", () => {
+  test('rejects operation-cancelled at once, aborts the task once, and lets go of the lifetime', async () => {
+    let ctx!: OpenContext;
+    const k = createKernel({
+      engine: {} as Engine,
+      plugins: [commandsPlugin(), { id: 'probe', init: (c: OpenContext) => void (ctx = c) }],
+    });
+    kernel = k;
+    await k.start();
+    const pending = task<number>();
+    const waiting = ctx.whileOpen(pending.promise);
+    expect(typeof waiting.abort).toBe('function');
+    waiting.abort('enough');
+    const error = await rejection(waiting);
+    expect(isPluginError(error, 'operation-cancelled')).toBe(true);
+    expect((error as Error).message).toBe('operation cancelled');
+    expect((error as { cause?: unknown }).cause).toBe('enough');
+    expect(pending.promise.aborted).toEqual(['enough']);
+    // A second stop, the close here, aborts nothing more.
+    waiting.abort('again');
+    await k.destroy();
+    kernel = undefined;
+    expect(pending.promise.aborted).toEqual(['enough']);
   });
 });
 

@@ -190,6 +190,11 @@ test('without Web Crypto at all, a change fails to stage with an error, and the 
     }
     // TypeScript's `generateUuidV7` reading `globalThis.crypto.getRandomValues`: a TypeError, not
     // a trap of the wasm module (`RuntimeError: unreachable`).
+    expect(failure).toBeInstanceOf(Error);
+    expect((failure as Error).name).toBe('TypeError');
+    expect((failure as Error).message).toBe(
+      "Cannot read properties of undefined (reading 'getRandomValues')",
+    );
     expect(String(failure)).toMatch(
       /Cannot read properties of undefined \(reading 'getRandomValues'\)/,
     );

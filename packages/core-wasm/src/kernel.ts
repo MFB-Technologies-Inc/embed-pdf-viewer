@@ -371,28 +371,46 @@ export function createKernel(opts: {
       openChecks.add(check);
       lifetime.signal.addEventListener('abort', () => openChecks.delete(check), { once: true });
     }
-    /** `cancellable(capability, undefined, task, lifetime)` of `@embedpdf/core`. */
-    const whileOpen = <T>(task: Promise<T>): Promise<T> => {
+    /**
+     * `cancellable(capability, undefined, task, lifetime)` of `@embedpdf/core`
+     * (`packages/core/main/src/cancellable.ts`): the close rejects it
+     * `instance-closed` and aborts the task, and its promise carries `abort()`,
+     * which rejects `operation-cancelled` and aborts the task the same way.
+     */
+    const whileOpen = <T>(task: Promise<T>): Promise<T> & { abort(reason?: unknown): void } => {
       if (!isOpen()) lifetime.abort();
       const { signal } = lifetime;
       const abortable = task as Promise<T> & { abort?: (reason?: unknown) => void };
-      return new Promise<T>((resolve, reject) => {
+      let abort!: (reason?: unknown) => void;
+      const raced = new Promise<T>((resolve, reject) => {
+        // Once it stopped or its task settled, the race is over: a second stop
+        // would abort the task twice.
         let over = false;
-        const onClose = () => {
-          if (over) return;
-          over = true;
-          abortable.abort?.(signal.reason);
-          reject(
-            new PluginError('instance-closed', plugin.id, 'the instance closed during the call', {
-              cause: signal.reason,
-            }),
-          );
-        };
         const detach = () => {
           over = true;
           signal.removeEventListener('abort', onClose);
         };
-        // Listened to even after the close: a late rejection is never left unhandled.
+        const stop = (reason: unknown, error: PluginError) => {
+          if (over) return;
+          detach();
+          abortable.abort?.(reason);
+          reject(error);
+        };
+        const onClose = () =>
+          stop(
+            signal.reason,
+            new PluginError('instance-closed', plugin.id, 'the instance closed during the call', {
+              cause: signal.reason,
+            }),
+          );
+        abort = (reason) =>
+          stop(
+            reason,
+            new PluginError('operation-cancelled', plugin.id, 'operation cancelled', {
+              cause: reason,
+            }),
+          );
+        // Listened to even after a stop: a late rejection is never left unhandled.
         task.then(
           (value) => {
             detach();
@@ -406,6 +424,7 @@ export function createKernel(opts: {
         if (signal.aborted) onClose();
         else signal.addEventListener('abort', onClose, { once: true });
       });
+      return Object.assign(raced, { abort });
     };
     const ctx = {
       id: plugin.id,

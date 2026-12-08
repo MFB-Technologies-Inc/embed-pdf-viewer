@@ -7,13 +7,15 @@
  * and it takes each of them. Then what the samples do to the Rust handlers: a leave with no
  * press ends the annotation hover (`onHoverChanged` with `null`) and the armed stamp's ghost; a
  * press that ends outside ends them after its up; a finger's leave sends nothing; a second
- * finger cancels a finger's press, so the armed stamp lands nowhere.
+ * finger cancels a finger's drawing, so the square lands nowhere, where one finger's drag
+ * draws it; and the place handler's own up ends the ghost, with no page-less move after it.
  */
 import { readFile } from 'node:fs/promises';
 import { afterAll, afterEach, beforeAll, describe, expect, it, test, vi } from 'vitest';
 import { createLocalEngine } from '@embedpdf/engine';
 import type { Kernel, PageRef } from '@embedpdf/core';
 import { AnnotationToken } from '@embedpdf/plugin-annotation/contract/host';
+import { InteractionToken } from '@embedpdf/plugin-interaction';
 import { InteractionToken as InteractionHostToken } from '@embedpdf/plugin-interaction/contract/host';
 
 import { attachPagePointer, type PagePointerPage } from '../../framework/web/src/page-pointer';
@@ -367,13 +369,56 @@ describe.each(sources)('the Rust handlers, driven by the pointer source of %s', 
     expect(hovered()).toEqual(before);
   });
 
-  test("a second finger cancels a finger's press: the armed stamp lands nowhere", async () => {
+  test("a second finger cancels a finger's drawing: the square lands nowhere", async () => {
+    // A drag tool (`touch: 'draw'`, as the Stage's hub says here): the draft starts on the down
+    // and lands on the up. An armed stamp would show nothing, since the place handler places on
+    // the down, before any second finger.
+    const tools = kernel.capability(InteractionToken, 'fixture') as unknown as Capability;
+    tools.activateTool('square');
+    try {
+      // The control: one finger's drag, below the existing square, draws one.
+      const before = annotation.list().length;
+      const drag = source();
+      play(
+        drag,
+        ['finger 1 down', 'finger 1 move', 'finger 1 move', 'finger 1 move', 'finger 1 up'],
+        300,
+      );
+      expect(drag.heard).toEqual(['down', 'move', 'move', 'move', 'up']);
+      await expect.poll(() => annotation.list().length, { timeout: 15_000 }).toBe(before + 1);
+      // The same drag with a second finger down before it lifts draws nothing.
+      const count = annotation.list().length;
+      const s = source();
+      play(
+        s,
+        [
+          'finger 1 down',
+          'finger 1 move',
+          'finger 1 move',
+          'finger 2 down',
+          'finger 2 up',
+          'finger 1 move',
+          'finger 1 up',
+        ],
+        300,
+      );
+      expect(s.heard).toEqual(['down', 'move', 'move', 'cancel']);
+      await new Promise((done) => setTimeout(done, 50));
+      expect(annotation.list().length).toBe(count);
+    } finally {
+      tools.activateTool('pointer');
+    }
+  });
+
+  test("the place handler's own up ends the armed stamp's ghost", async () => {
+    // A press that starts and ends on the page: no page-less move follows the up, so only
+    // the place handler's `onPointerUp` (`handlers.ts:93`) can clear the ghost.
     await annotation.stamps.arm({ source: PNG });
-    const count = annotation.list().length;
     const s = source();
-    play(s, ['finger 1 down', 'finger 1 move', 'finger 2 down', 'finger 2 up', 'finger 1 up']);
-    expect(s.heard).toEqual(['down', 'move', 'cancel']);
-    await new Promise((done) => setTimeout(done, 50));
-    expect(annotation.list().length).toBe(count);
+    play(s, ['mouse 1 move', 'mouse 1 move', 'mouse 1 down'], 300);
+    expect(ghost()).not.toBeNull();
+    play(s, ['mouse 1 up'], 300);
+    expect(s.heard).toEqual(['move', 'move', 'down', 'up']);
+    expect(ghost()).toBeNull();
   });
 });
