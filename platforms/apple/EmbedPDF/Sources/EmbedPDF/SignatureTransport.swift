@@ -53,7 +53,7 @@ public final class URLSessionSignatureTransport: SignatureTransport, Sendable {
   }
 
   /// `post` against any answer, so a test can count them.
-  func send(_ request: SignatureTransportRequest, answer: SignatureTransportAnswer) {
+  @_spi(Testing) public func send(_ request: SignatureTransportRequest, answer: SignatureTransportAnswer) {
     guard let url = URL(string: request.url), let scheme = url.scheme?.lowercased(),
       scheme == "http" || scheme == "https"
     else {
@@ -86,11 +86,11 @@ public final class URLSessionSignatureTransport: SignatureTransport, Sendable {
 
 /// The four answers of one exchange, kept to the first. Wraps the generated
 /// completion; tests count the calls through `init(_:)`'s closures.
-final class SignatureTransportAnswer: Sendable {
+@_spi(Testing) public final class SignatureTransportAnswer: Sendable {
   private let answered = OSAllocatedUnfairLock(initialState: false)
   private let deliver: @Sendable (Outcome) -> Void
 
-  enum Outcome: Sendable, Equatable {
+  @_spi(Testing) public enum Outcome: Sendable, Equatable {
     case replied(UInt16, Data)
     case timedOut
     case tooLarge
@@ -108,7 +108,7 @@ final class SignatureTransportAnswer: Sendable {
     }
   }
 
-  init(_ deliver: @escaping @Sendable (Outcome) -> Void) {
+  @_spi(Testing) public init(_ deliver: @escaping @Sendable (Outcome) -> Void) {
     self.deliver = deliver
   }
 

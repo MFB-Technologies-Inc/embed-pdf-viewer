@@ -1,5 +1,5 @@
 import CustomDump
-@testable import EmbedPDF
+@_spi(Testing) import EmbedPDF
 import Foundation
 import Security
 import Testing

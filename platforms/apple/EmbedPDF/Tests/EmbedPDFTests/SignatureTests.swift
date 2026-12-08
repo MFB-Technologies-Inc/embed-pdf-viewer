@@ -421,81 +421,115 @@ extension BaseSuite {
 
     // MARK: - D-1 (2026-12-07): the signature's room
 
+    /// `opened(_:signer:)`, with the viewer destroyed when `body` returns or
+    /// throws, so a failed `#require` or a thrown call leaks no viewer into
+    /// the next test.
+    func withOpened<T>(
+      _ fixture: String, signer: Bool = true,
+      _ body: (PDFViewer, SignatureCapability) async throws -> T
+    ) async throws -> T {
+      let (viewer, _, signatures) = try await opened(fixture, signer: signer)
+      do {
+        let result = try await body(viewer, signatures)
+        try await viewer.destroy()
+        return result
+      } catch {
+        try? await viewer.destroy()
+        throw error
+      }
+    }
+
     /// A room of 32768 asked of `sign`, `prepareSignature` and `finish` is
     /// the room the file holds (#1207): the gap the signed signature's byte
     /// range leaves, and the prepared signing's `contentsSizeBytes`.
     @Test func aRoomAskedForReachesTheFile() async throws {
-      var (viewer, _, signatures) = try await opened("unsigned_sigfield")
-      var input = try signInput(try await unsignedField(signatures))
-      input.contentsSizeBytes = 32768
-      let signed = try await signatures.sign(input)
-      #expect(signed.signature.signed)
-      expectNoDifference(try roomOf(signed.signature), 32768)
-      try await viewer.destroy()
-
-      (viewer, _, signatures) = try await opened("unsigned_sigfield", signer: false)
-      let prepared = try await signatures.prepareSignature(
-        SignaturePrepareInput(field: try await unsignedField(signatures), contentsSizeBytes: 32768))
-      expectNoDifference(prepared.contentsSizeBytes, 32768)
-      try await signatures.cancelPending()
-      try await viewer.destroy()
-
-      (viewer, _, signatures) = try await opened("unsigned_sigfield")
-      try await signatures.fill(try await unsignedField(signatures), with: .source(bytes: Fixture.data("signature_artwork")))
-      guard case let .signed(_, result) = try await signatures.finish(SignatureFinishOptions(contentsSizeBytes: 32768))
-      else {
-        Issue.record("expected signed")
-        return
+      try await withOpened("unsigned_sigfield") { _, signatures in
+        var input = try signInput(try await unsignedField(signatures))
+        input.contentsSizeBytes = 32768
+        let signed = try await signatures.sign(input)
+        #expect(signed.signature.signed)
+        expectNoDifference(try roomOf(signed.signature), 32768)
       }
-      expectNoDifference(try roomOf(result.signature), 32768)
-      try await viewer.destroy()
+      try await withOpened("unsigned_sigfield", signer: false) { _, signatures in
+        let prepared = try await signatures.prepareSignature(
+          SignaturePrepareInput(field: try await unsignedField(signatures), contentsSizeBytes: 32768))
+        expectNoDifference(prepared.contentsSizeBytes, 32768)
+        try await signatures.cancelPending()
+      }
+      try await withOpened("unsigned_sigfield") { _, signatures in
+        try await signatures.fill(
+          try await unsignedField(signatures), with: .source(bytes: Fixture.data("signature_artwork")))
+        let finished = try await signatures.finish(SignatureFinishOptions(contentsSizeBytes: 32768))
+        guard case let .signed(_, result) = finished else {
+          Issue.record("expected signed, got \(finished)")
+          return
+        }
+        expectNoDifference(try roomOf(result.signature), 32768)
+      }
     }
 
     /// A room the key's signature can't fit (128), or one past 4 MiB, is
-    /// refused before the key is asked to sign, with upstream's text;
-    /// nothing is sealed or left pending.
+    /// refused before the key is asked to sign, with upstream's text and
+    /// `operationFailed`, by `sign`, `prepareSignature` and `finish` alike;
+    /// nothing is sealed or left pending. A prepare measures no key, so its
+    /// 128 is the engine's range refusal.
     @Test func aRoomOutOfRangeIsRefusedBeforeTheKeySigns() async throws {
-      let (viewer, _, signatures) = try await opened("unsigned_sigfield", signer: false)
-      let signer = CountingSigner(try KeychainSignerTests.testSigner())
-      viewer.setSigner(signer)
-      let field = try await unsignedField(signatures)
-      for (room, text) in [
-        (UInt32(128), "and 128 were asked for: pass `contentsSizeBytes: 4096`"),
-        (UInt32(5 * 1024 * 1024), "contentsSize must be an integer in [256, 4194304]"),
-      ] {
-        var input = try signInput(field)
-        input.contentsSizeBytes = room
-        await #expect {
-          _ = try await signatures.sign(input)
-        } throws: { error in
-          ((error as? PDFError)?.detail ?? "").contains(text)
+      let range = "contentsSize must be an integer in [256, 4194304]"
+      try await withOpened("unsigned_sigfield", signer: false) { viewer, signatures in
+        let signer = CountingSigner(try KeychainSignerTests.testSigner())
+        viewer.setSigner(signer)
+        let field = try await unsignedField(signatures)
+        let artwork = try Fixture.data("signature_artwork")
+        for (room, text) in [
+          (UInt32(128), "and 128 were asked for: pass `contentsSizeBytes: 4096`"),
+          (UInt32(5 * 1024 * 1024), range),
+        ] {
+          var input = try signInput(field)
+          input.contentsSizeBytes = room
+          let calls: [(String, String, () async throws -> Void)] = [
+            ("sign", text, { _ = try await signatures.sign(input) }),
+            ("prepare", range, {
+              _ = try await signatures.prepareSignature(SignaturePrepareInput(field: field, contentsSizeBytes: room))
+            }),
+            ("finish", text, {
+              try await signatures.fill(field, with: .source(bytes: artwork))
+              _ = try await signatures.finish(SignatureFinishOptions(contentsSizeBytes: room))
+            }),
+          ]
+          for (call, expected, run) in calls {
+            await #expect("\(call) \(room)") {
+              try await run()
+            } throws: { error in
+              guard let error = error as? PDFError else { return false }
+              return error.code == .operationFailed && error.detail.contains(expected)
+            }
+            #expect(try await signatures.pending() == nil, "\(call) \(room)")
+            #expect(try await signatures.signatures().allSatisfy { !$0.signed }, "\(call) \(room)")
+          }
         }
-        #expect(try await signatures.pending() == nil)
-        #expect(try await signatures.signatures().allSatisfy { !$0.signed })
+        expectNoDifference(signer.calls, 0)
       }
-      expectNoDifference(signer.calls, 0)
-      try await viewer.destroy()
     }
 
     /// An authority's `maxCmsBytes` reaches the room's reckoning: one past 4
     /// MiB is refused as upstream refuses it, before the key signs.
     @Test func anAuthoritysMaxCmsBytesOutOfRangeIsRefusedBeforeTheKeySigns() async throws {
-      let (viewer, _, signatures) = try await opened("unsigned_sigfield", signer: false)
-      let signer = CountingSigner(try KeychainSignerTests.testSigner())
-      viewer.setSigner(signer)
-      let authority = SignatureTimestampAuthority(
-        url: "https://tsa.example/stamp", retries: 0, maxCmsBytes: 5 * 1024 * 1024)
-      var input = try signInput(try await unsignedField(signatures))
-      input.timestampAuthority = .http(authority: authority)
-      await #expect {
-        _ = try await signatures.sign(input)
-      } throws: { error in
-        guard let error = error as? PDFError else { return false }
-        return error.code == .invalidInput
-          && error.detail.contains("maxCmsBytes must be a whole number of bytes from 1 to 4194304")
+      try await withOpened("unsigned_sigfield", signer: false) { viewer, signatures in
+        let signer = CountingSigner(try KeychainSignerTests.testSigner())
+        viewer.setSigner(signer)
+        let authority = SignatureTimestampAuthority(
+          url: "https://tsa.example/stamp", retries: 0, maxCmsBytes: 5 * 1024 * 1024)
+        var input = try signInput(try await unsignedField(signatures))
+        input.timestampAuthority = .http(authority: authority)
+        await #expect {
+          _ = try await signatures.sign(input)
+        } throws: { error in
+          guard let error = error as? PDFError else { return false }
+          return error.code == .invalidInput
+            && error.detail.contains("maxCmsBytes must be a whole number of bytes from 1 to 4194304")
+        }
+        expectNoDifference(signer.calls, 0)
       }
-      expectNoDifference(signer.calls, 0)
-      try await viewer.destroy()
     }
   }
 }
@@ -506,6 +540,9 @@ extension BaseSuite {
 func roomOf(_ info: SignatureInfo) throws -> UInt64 {
   let range = try #require(info.byteRange, "a sealed signature has a byte range")
   try #require(range.count == 4)
+  // The gap starts at the first part's end and holds at least its two brackets.
+  try #require(range[1] <= UInt64.max - range[0] - 2, "\(range)")
+  try #require(range[2] >= range[0] + range[1] + 2, "\(range)")
   return (range[2] - range[0] - range[1] - 2) / 2
 }
 
