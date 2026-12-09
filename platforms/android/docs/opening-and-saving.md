@@ -163,6 +163,14 @@ val layer = viewer.saveLayer(document)
 val restored = viewer.open(base = original, layer = layer, name = "report.pdf")
 ```
 
+Saving is always your call. Nothing saves on its own, and the viewer never writes back to the
+file, URL or content URI a document came from: edits you don't save are gone when the tab closes.
+`save` and `saveLayer` both return a `ByteArray`, and your app sends it to wherever the document
+lives, on disk or on your server. To write back to a content URI, you need write access to it,
+which `ACTION_OPEN_DOCUMENT` grants when the provider supports writing. Open the stream with
+`contentResolver.openOutputStream(uri, "wt")`: the `t` truncates, so a shorter save doesn't leave
+the old file's tail behind.
+
 ## Close a tab and release the viewer
 
 In a suspend function, pass the `document` you want to close to its `viewer`. When you're done with

@@ -172,3 +172,21 @@ if (result == null) {
 
 > Note: If you also use the Swift SDK, its cancelled tasks receive the result returned
 > by the engine. Swift task cancellation is cooperative.
+
+## Memory and storage
+
+There's no cache to clear by hand. Three things do outlive a single call, and they're yours to
+manage.
+
+The models module's `ThumbnailModel` keeps the 128 thumbnails used most recently, up to about
+128 MiB, for as long as you hold the model. It doesn't respond to `onTrimMemory`: drop your
+reference to the model to free them.
+
+`FileStampLibraryStore` writes one PDF per stamp library into the directory you give it, and the
+files stay across runs. While `StampCapability.persist` is running, `deleteLibrary` removes the
+library's file too. Anything else in that directory, the directory included, is the app's to
+remove.
+
+`HttpDocumentFetcher` uses `HttpURLConnection`, which caches responses only when your app installs
+an `HttpResponseCache`. If it does, and a document shouldn't reach disk, set
+`connection.useCaches = false` in the fetcher's `configure` block.
