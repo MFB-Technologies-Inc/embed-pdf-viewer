@@ -193,8 +193,8 @@ class InteractionTest {
 
     @Test
     fun toolIdsKeepTheirWireStrings() {
-        assertEquals(37, ToolId.named.size)
-        assertEquals(ToolId.named.size, ToolId.named.toSet().size)
+        assertEquals(37, ToolId.builtIn.size)
+        assertEquals(ToolId.builtIn.size, ToolId.builtIn.toSet().size)
         assertEquals("form-signature", ToolId.FORM_SIGNATURE.value)
         assertEquals("free-text-callout", ToolId.FREE_TEXT_CALLOUT.toString())
         assertEquals(ToolId.PAN, InteractionTool(id = "pan", cursor = "grab", enables = emptyList()).toolId)

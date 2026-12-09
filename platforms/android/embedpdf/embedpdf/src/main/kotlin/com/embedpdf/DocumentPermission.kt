@@ -111,8 +111,12 @@ public value class DocumentPermission(public val value: String) {
         /** `annotations:create`: whether this caller may create annotations of their own. */
         public val ANNOTATIONS_CREATE: DocumentPermission = DocumentPermission("annotations:create")
 
-        /** Every constant this type names, the `doc.*` ones in the engine's order. */
-        public val named: List<DocumentPermission> = listOf(
+        /**
+         * The built-in permissions this type names, the `doc.*` ones in the
+         * engine's order. Not every possible value: a plugin's own permission
+         * is any string.
+         */
+        public val builtIn: List<DocumentPermission> = listOf(
             OPEN, RENDER, RENDER_THUMBNAIL, TEXT_SELECT, TEXT_COPY, TEXT_SEARCH, CONTENT_COPY, DOWNLOAD,
             DOWNLOAD_FLATTENED, PRINT, PRINT_HIGH, PAGES_MODIFY, PAGES_ASSEMBLE, FORMS_READ, FORMS_FILL,
             FORMS_MODIFY, FORMS_IMPORT, FORMS_SCRIPT, FORMS_SUBMIT, ANNOTATE_READ, ANNOTATE_MODIFY,

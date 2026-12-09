@@ -1393,6 +1393,7 @@ public final synthetic class com/embedpdf/AnnotationSubtype$$serializer : kotlin
 }
 
 public final class com/embedpdf/AnnotationSubtype$Companion {
+	public final fun getBuiltIn ()Ljava/util/List;
 	public final fun getCARET-76GEPIc ()Ljava/lang/String;
 	public final fun getCIRCLE-76GEPIc ()Ljava/lang/String;
 	public final fun getFILE_ATTACHMENT-76GEPIc ()Ljava/lang/String;
@@ -1401,7 +1402,6 @@ public final class com/embedpdf/AnnotationSubtype$Companion {
 	public final fun getINK-76GEPIc ()Ljava/lang/String;
 	public final fun getLINE-76GEPIc ()Ljava/lang/String;
 	public final fun getLINK-76GEPIc ()Ljava/lang/String;
-	public final fun getNamed ()Ljava/util/List;
 	public final fun getPOLYGON-76GEPIc ()Ljava/lang/String;
 	public final fun getPOLYLINE-76GEPIc ()Ljava/lang/String;
 	public final fun getPOPUP-76GEPIc ()Ljava/lang/String;
@@ -1753,6 +1753,7 @@ public final class com/embedpdf/DocumentPermission$Companion {
 	public final fun getANNOTATE_READ-P_4gTio ()Ljava/lang/String;
 	public final fun getANNOTATIONS_CREATE-P_4gTio ()Ljava/lang/String;
 	public final fun getATTACHMENTS_MODIFY-P_4gTio ()Ljava/lang/String;
+	public final fun getBuiltIn ()Ljava/util/List;
 	public final fun getCONTENT_COPY-P_4gTio ()Ljava/lang/String;
 	public final fun getDOWNLOAD-P_4gTio ()Ljava/lang/String;
 	public final fun getDOWNLOAD_FLATTENED-P_4gTio ()Ljava/lang/String;
@@ -1763,7 +1764,6 @@ public final class com/embedpdf/DocumentPermission$Companion {
 	public final fun getFORMS_SCRIPT-P_4gTio ()Ljava/lang/String;
 	public final fun getFORMS_SUBMIT-P_4gTio ()Ljava/lang/String;
 	public final fun getMETADATA_MODIFY-P_4gTio ()Ljava/lang/String;
-	public final fun getNamed ()Ljava/util/List;
 	public final fun getOPEN-P_4gTio ()Ljava/lang/String;
 	public final fun getOUTLINE_MODIFY-P_4gTio ()Ljava/lang/String;
 	public final fun getPAGES_ASSEMBLE-P_4gTio ()Ljava/lang/String;
@@ -3914,6 +3914,7 @@ public final synthetic class com/embedpdf/ToolId$$serializer : kotlinx/serializa
 public final class com/embedpdf/ToolId$Companion {
 	public final fun getAREA-10NITR4 ()Ljava/lang/String;
 	public final fun getATTACHMENT-10NITR4 ()Ljava/lang/String;
+	public final fun getBuiltIn ()Ljava/util/List;
 	public final fun getCALIBRATE-10NITR4 ()Ljava/lang/String;
 	public final fun getCIRCLE-10NITR4 ()Ljava/lang/String;
 	public final fun getDISTANCE-10NITR4 ()Ljava/lang/String;
@@ -3935,7 +3936,6 @@ public final class com/embedpdf/ToolId$Companion {
 	public final fun getLINE-10NITR4 ()Ljava/lang/String;
 	public final fun getLINK-10NITR4 ()Ljava/lang/String;
 	public final fun getNOTE-10NITR4 ()Ljava/lang/String;
-	public final fun getNamed ()Ljava/util/List;
 	public final fun getPAN-10NITR4 ()Ljava/lang/String;
 	public final fun getPERIMETER-10NITR4 ()Ljava/lang/String;
 	public final fun getPOINTER-10NITR4 ()Ljava/lang/String;

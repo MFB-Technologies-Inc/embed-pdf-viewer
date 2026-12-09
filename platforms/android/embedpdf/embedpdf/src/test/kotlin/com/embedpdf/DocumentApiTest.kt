@@ -68,7 +68,7 @@ class DocumentApiTest {
 
     @Test
     fun documentPermissionNamesEveryConstantOnce() {
-        val named = DocumentPermission.named
+        val named = DocumentPermission.builtIn
         assertEquals(29, named.size)
         assertEquals(named.size, named.toSet().size)
         assertEquals("doc.download", DocumentPermission.DOWNLOAD.value)
