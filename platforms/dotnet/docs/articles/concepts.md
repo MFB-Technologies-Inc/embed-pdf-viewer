@@ -170,3 +170,17 @@ A viewer you forget to dispose is released on a thread-pool thread after the gar
 finds it. A live event stream, or a callback that captures nothing of the viewer, doesn't keep it
 alive. Don't rely on this: the engine and its open documents stay in memory until the collector
 runs.
+
+## Memory and storage
+
+There's no cache to clear by hand. Two things do outlive a single call, and they're yours to
+manage.
+
+`EmbedPDF.Models`' <xref:EmbedPDF.Models.ThumbnailModel> keeps the 128 thumbnails used most
+recently, up to about 128 MiB, for as long as you hold the model. Disposing it doesn't empty the
+cache: drop your reference to the model to free them.
+
+<xref:EmbedPDF.FileStampLibraryStore> writes one PDF per stamp library into the directory you give
+it, and the files stay across runs. While the stamp capability's `PersistAsync` registration is
+running, `DeleteLibraryAsync` removes the library's file too. Anything else in that directory,
+the directory included, is the app's to remove.
