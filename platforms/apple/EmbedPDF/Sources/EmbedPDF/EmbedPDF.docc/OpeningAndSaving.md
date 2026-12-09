@@ -25,6 +25,11 @@ There are three ways in:
 - `open(base:layer:name:password:activate:)` restores an editing layer from
   ``PDFViewer/saveLayer(_:)`` over the original PDF it was made from.
 
+> Note: A file URL is read with your app's own access. In a sandboxed macOS app that takes User
+> Selected File for a file the user picked, plus the folder's entitlement for a protected folder
+> such as Downloads. A remote URL takes Outgoing Connections (Client). Without them the open
+> leaves a failed tab. <doc:GettingStarted> lists them.
+
 `activate` makes the new tab the active one, which the calls that take an optional document act
 on when you pass `nil`.
 

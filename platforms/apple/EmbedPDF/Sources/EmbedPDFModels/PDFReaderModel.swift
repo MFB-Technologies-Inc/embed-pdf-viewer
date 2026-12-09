@@ -193,6 +193,12 @@ public final class PDFReaderModel {
   /// Opens the PDF at `url`, a file or a remote address, closing the
   /// document that was open as ``open(_:name:password:)`` does. Ends as ``open(_:name:password:)`` does; a
   /// download that fails ends in ``Phase/failed(_:)``.
+  ///
+  /// The URL is read with the app's own access. A sandboxed macOS app needs
+  /// User Selected File for a file the user picked, the folder's own
+  /// entitlement for a protected folder such as Downloads, and Outgoing
+  /// Connections (Client) for a remote URL. Without them the open ends in
+  /// ``Phase/failed(_:)``.
   public func open(_ url: URL, name: String? = nil) async {
     await load(.url(url, name: name))
   }

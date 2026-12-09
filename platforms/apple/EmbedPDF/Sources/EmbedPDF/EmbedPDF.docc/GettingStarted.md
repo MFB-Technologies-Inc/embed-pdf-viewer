@@ -1,10 +1,11 @@
 # Getting started
 
-Add the package, open a PDF and search it, then change which plugins the viewer installs.
+Add the package and show a PDF in a SwiftUI reader, then add a tool picker, an outline and form
+input one step at a time.
 
 Here `url` is the file URL of the PDF to open:
 
-@Snippet(path: "EmbedPDF/Snippets/GettingStarted/SearchADocument")
+@Snippet(path: "EmbedPDF/Snippets/GettingStarted/ShowAReader")
 
 ## Add the package
 
@@ -18,11 +19,9 @@ For a `Package.swift` dependency, replace `<tag>` with your chosen version.
 // In the package's dependencies
 .package(url: "https://github.com/MFB-Technologies-Inc/embed-pdf-swift.git", exact: "<tag>")
 // In the target's dependencies
-.product(name: "EmbedPDF", package: "embed-pdf-swift")
+.product(name: "EmbedPDF", package: "embed-pdf-swift"),
+.product(name: "EmbedPDFUI", package: "embed-pdf-swift"),
 ```
-
-If you are moving from the monorepo, replace `package: "embed-pdf-viewer"` with
-`package: "embed-pdf-swift"` in every EmbedPDF product reference.
 
 The package runs on iOS 17 and macOS 14 or later, and has three products:
 
@@ -36,19 +35,99 @@ The engine is a prebuilt binary, `EmbedPDFBindings.xcframework.zip`, which Swift
 the release the manifest pins and checks against its checksum. Nothing builds Rust on your
 machine.
 
-> Important: The downloaded engine needs Xcode 27.1 or later. Its `.swiftinterface` was written by
-> Swift 6.4 in Swift 5 language mode, and only the Xcode 27.1 toolchain has been checked against
-> it.
+> Important: The package needs Xcode 27.1 or later.
 
 > Note: The engine archive is about 332 MiB, with four slices: `ios-arm64`, `ios-sim-arm64`,
 > `darwin-static-arm64` and `darwin-static-x64`. There's no x86_64 simulator slice, so an iOS
 > simulator on an Intel Mac can't run it.
 
+## Let a macOS app read the file
+
+A sandboxed macOS app opens a file only where its entitlements reach. Turn them on under
+Signing & Capabilities, App Sandbox:
+
+- User Selected File, Read Only or Read/Write, for a file the user picks with `fileImporter` or
+  an open panel.
+- The folder's own entitlement when the file sits in a protected folder, such as Downloads
+  Folder for a file in `~/Downloads`. User Selected File alone doesn't reach it.
+- Outgoing Connections (Client) to open a remote URL.
+
+Without them the open ends in `.failed`, and the error's `detail` carries the reason the read
+was refused.
+
 ## Show a PDF
 
-The snippet above is the whole flow. ``PDFViewer`` is your handle to everything. You build it
-from a ``ViewerConfigBuilder`` that names the plugins you want, then call ``PDFViewer/start()``
-once before you open anything.
+The snippet above is a whole reader. `PDFReaderModel` starts a viewer, opens one document at a
+time and builds the models a reader shows. `PDFReaderView` draws whatever the model's `phase`
+is: a progress view while the document loads, a password prompt for a protected one, the error
+after a failure, and the pages once it's ready.
+
+`open` never throws. The outcome is the model's `phase`, so there's nothing to catch. To open
+bytes you already hold, call `open(data, name:)` instead of `open(url)`.
+
+`PDFReaderModel()` turns on the default features, `.all`: search, text selection, tools and
+links. Each feature installs only the plugins it needs. The `EmbedPDFUI` documentation's article
+on the reader covers what each feature does to touch, and how to handle a tapped web link.
+
+A UIKit or AppKit app shows the same reader by hosting `PDFReaderView` in a `UIHostingController`
+or an `NSHostingView`. To draw the pages with your own views instead, start from the
+`EmbedPDFModels` article on using the models with UIKit and AppKit.
+
+## Add a tool picker
+
+The reader places no tool picker, because which tools to offer is up to you. A ready session
+already has a `ToolModel`, so give it to a `ToolPicker`:
+
+@Snippet(path: "EmbedPDF/Snippets/GettingStarted/AddAToolPicker")
+
+`.tools` installs the interaction and annotation plugins. Together they register the
+`pointer`, `pan` and `zoom` tools and the annotation tools, such as `ink`, `highlight`,
+`square`, `freeText` and `note`. You don't make a `ToolModel` or an `InteractionCapability`
+yourself.
+
+`ToolPicker` shows one button per tool you name, with the label you give it. A tool that isn't
+registered, such as a form tool without `.forms`, shows a disabled button. ``ToolID/builtIn``
+lists every tool id the package names, which is more than any one reader registers, so name
+the tools you want to offer.
+
+## Add an outline
+
+The features cover search, selection, tools, links and forms. For any other plugin, add it with
+`configure:` and build its model from the session's viewer. Here the outline plugin feeds an
+`OutlinePanel` in a sidebar:
+
+@Snippet(path: "EmbedPDF/Snippets/GettingStarted/AddAnOutline")
+
+The model belongs to one document, so the snippet makes a new one each time a document becomes
+ready, keyed on its id. The cost is one more async step per open, and the panel stays empty
+until it lands.
+
+History and attachments follow the same steps: add `history()` or `attachment()` in
+`configure:`, then make a `HistoryModel(viewer:history:)` for `HistoryControls` or an
+`AttachmentModel(viewer:attachments:)` for `AttachmentPanel`. <doc:Plugins> has a table of
+every plugin, its model and its view.
+
+## Take form input
+
+`PDFReaderModel(features: [.all, .forms])` gives a reader that fills form fields and takes
+signatures. `.forms` isn't part of `.all`. The reader lays its form layer over each page, so
+there's no view to add.
+
+Text still open in a field's editor isn't in the document yet. Before you save, call
+`await session.form?.commitDrafts()`.
+
+## Work with the viewer directly
+
+Under the reader is ``PDFViewer``, your handle to the engine. It isn't a view. Use it for work
+with no interface, such as reading or searching a document on a background task, or to reach a
+capability the reader's models don't wrap. A reader's viewer is the session's `viewer`.
+
+Here `url` is the file URL of the PDF to open:
+
+@Snippet(path: "EmbedPDF/Snippets/GettingStarted/SearchADocument")
+
+You build a viewer from a ``ViewerConfigBuilder`` that names the plugins you want, then call
+``PDFViewer/start()`` once before you open anything.
 
 `open(_:name:password:activate:)` gives you a ``DocumentInfo``, a tab in the viewer. You pass it
 to every call that works on one document, including each plugin's accessor, such as
@@ -62,8 +141,6 @@ stream the viewer handed out. After it, every call throws ``PDFError/Code/instan
 > thread of its own and starts your calls in the order you make them, but a call that waits on
 > document work, such as an open, a save or a close, can finish after a later call.
 
-## Change the config
-
 A plugin you don't name isn't installed, and its accessor throws ``PDFError/Code/unsupported``.
 Add a builder method for each plugin you call:
 
@@ -72,12 +149,6 @@ Here `data` holds the bytes of a PDF you've read, from a file or the network:
 @Snippet(path: "EmbedPDF/Snippets/Plugins/ConfigureAndNavigate")
 
 <doc:Plugins> lists every plugin, what it needs beside it, and what your app provides.
-
-## Show it on screen
-
-`EmbedPDFUI` has a reader in one view, `PDFReaderView`, with search, text selection, tools and
-links. Its documentation shows a complete screen. When you'd rather build your own interface, the
-models in `EmbedPDFModels` carry the state a view needs, whatever framework draws it.
 
 ## Next steps
 

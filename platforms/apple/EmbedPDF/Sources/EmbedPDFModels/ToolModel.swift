@@ -72,9 +72,14 @@ public final class ToolModel {
   ///
   /// Nothing is read until ``task()`` or ``refresh()`` runs.
   ///
+  /// A ``PDFReaderModel`` with `.tools` makes one for you, in
+  /// ``PDFReaderModel/Session/tools``. Make your own only for a viewer you
+  /// started yourself.
+  ///
   /// - Parameter interaction: The capability to read and drive, from
-  ///   `PDFViewer.interaction(for:)`. The model follows the state revisions of
-  ///   the viewer it came from.
+  ///   `PDFViewer.interaction(for:)`, which needs `interaction()` in the
+  ///   viewer's config. The model follows the state revisions of the viewer
+  ///   it came from.
   public init(interaction: InteractionCapability) {
     self.interaction = interaction
   }

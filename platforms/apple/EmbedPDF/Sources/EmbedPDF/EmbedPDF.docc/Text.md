@@ -17,14 +17,14 @@ returns when the scan completes, is superseded or is cancelled. Cancelling keeps
 so far. An empty query text clears the session.
 
 Step through the hits the way a find bar does, with ``SearchCapability/nextHit(reveal:)``,
-``SearchCapability/previousHit(reveal:)`` and ``SearchCapability/goToHit(_:reveal:)-(Int,_)``.
+``SearchCapability/previousHit(reveal:)`` and ``SearchCapability/goToHit(_:reveal:)``.
 ``SearchCapability/activeHit()`` is the hit the session is on. With the stage plugin installed
 too, search reveals each hit it moves to, and the scan starts from the stage's current page.
 
 Each ``SearchHit`` carries its page and its bounds in page space, ready to draw over a render.
 
 When you want every match without touching the session, for an index or an export, use
-``SearchCapability/findAll(_:snippets:)-(_,ContentInclusion)``.
+``SearchCapability/findAll(_:snippets:)``.
 
 > Note: A hit's snippet, the text around the match, needs the `doc.text.copy` permission. With
 > ``ContentInclusion/whenPermitted``, the default, a document that forbids copying gives you hits

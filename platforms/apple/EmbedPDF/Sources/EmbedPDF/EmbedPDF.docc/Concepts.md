@@ -59,7 +59,7 @@ and enforced by its password, and the scope you give the viewer with
 `doc.annotate.modify` that every document opens with. `nil` is `["*"]`: everything. The PDF's
 flags apply where the scope grants through `pdf.permissions`.
 
-Ask before you offer an action, with ``PDFViewer/allows(_:in:)-(DocumentPermission,_)`` and a
+Ask before you offer an action, with ``PDFViewer/allows(_:in:)`` and a
 ``DocumentPermission``. It answers `false` for a document that isn't open, is locked, or failed.
 The engine checks the same permission again when you make the call, and a refused call throws
 ``PDFError/Code/permissionDenied``.
@@ -99,9 +99,6 @@ its own subscription; nothing needs to forward revisions to anyone else.
 ``PDFViewer/observeReportedErrors()`` follows the same rules for errors the engine reports rather
 than throws, such as a callback of yours that threw. Each subscription keeps the newest 16, and
 sees only errors reported after it returns.
-
-> Note: The stored ``PDFViewer/stateRevisions`` and ``PDFViewer/reportedErrors`` properties are
-> deprecated. Each supports one consumer: a second `for await` gets nothing.
 
 ## Errors
 

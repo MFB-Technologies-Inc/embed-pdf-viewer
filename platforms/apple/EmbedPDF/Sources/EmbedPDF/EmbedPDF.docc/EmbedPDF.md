@@ -4,10 +4,14 @@ Open, render, search, annotate, fill and sign PDF documents from Swift on iOS an
 
 ## Overview
 
-You build a ``PDFViewer`` from a ``ViewerConfigBuilder``, then reach each feature through a typed
-capability, such as ``SearchCapability`` or ``AnnotationCapability``. The viewer engine owns the
-documents and their state; your app supplies the platform pieces it can't, like the network
-transport and the signer.
+A SwiftUI app shows a document with `PDFReaderView` and `PDFReaderModel`, from `EmbedPDFUI`
+and `EmbedPDFModels`. <doc:GettingStarted> starts there and adds tools, an outline and form
+input one step at a time.
+
+Under the reader, you build a ``PDFViewer`` from a ``ViewerConfigBuilder``, then reach each
+feature through a typed capability, such as ``SearchCapability`` or ``AnnotationCapability``.
+The viewer engine owns the documents and their state; your app supplies the platform pieces it
+can't, like the network transport and the signer.
 
 ## Topics
 
@@ -24,7 +28,6 @@ transport and the signer.
 - <doc:OpeningAndSaving>
 - ``DocumentFetcher``
 - ``URLSessionDocumentFetcher``
-- ``PDFDocument``
 - ``DocumentInfo``
 - ``SaveMode``
 - ``DocumentPermission``
@@ -113,7 +116,3 @@ transport and the signer.
 - ``MetadataCapability``
 - ``HistoryCapability``
 
-### Updating
-
-- <doc:MigratingFromSwift4>
-- <doc:NameCollisions>

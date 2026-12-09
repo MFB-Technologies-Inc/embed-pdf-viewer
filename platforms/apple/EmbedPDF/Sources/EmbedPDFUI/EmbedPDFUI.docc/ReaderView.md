@@ -23,7 +23,20 @@ shows under its field. A call made while an earlier open is still loading supers
 
 `PDFReaderModel(features:)` picks what the reader offers beyond showing and scrolling pages:
 `.search`, `.selection`, `.tools` and `.links`, which together are `.all`, the default, plus
-`.forms`, which isn't part of `.all`. Each feature installs only the plugins it needs.
+`.forms`, which isn't part of `.all`. Each feature installs only the plugins it needs:
+
+| Feature | Plugins | Session model |
+|---|---|---|
+| `.search` | search | `search` |
+| `.selection` | interaction, selection | `selection` |
+| `.tools` | interaction, annotation | `tools` |
+| `.links` | interaction, link | none: taps reach `onLinkActivation` |
+| `.forms` | interaction, form, signature | `form` |
+
+Every reader also installs the render and stage plugins. With `.tools`, the interaction plugin
+registers the `pointer`, `pan` and `zoom` tools and the annotation plugin registers its drawing
+and markup tools, such as `ink`, `highlight`, `square`, `freeText` and `note`. The annotation
+plugin is already there, so `configure:` doesn't need to add it.
 
 The `Session` in a ready phase holds the models for the open document: `reader`, and `search`,
 `selection`, `tools` and `form` when their feature is on, plus the `viewer`, the `document` and
@@ -57,7 +70,12 @@ The view scrolls to each search hit the bar reports active. Each page shows the 
 to turn it off.
 
 The view places no tool picker, because which tools to offer is your app's choice. Give
-`Session.tools` to a ``ToolPicker`` where your layout wants one.
+`Session.tools` to a ``ToolPicker`` where your layout wants one:
+
+@Snippet(path: "EmbedPDF/Snippets/GettingStarted/AddAToolPicker")
+
+A tool the reader's plugins don't register, such as a form tool without `.forms`, shows a
+disabled button.
 
 > Important: ``PDFReaderView`` runs the reader's and the search bar's `task()` and the form
 > layer's `start()`. Don't run them again.
@@ -84,9 +102,10 @@ selection.
 ## Form input
 
 `PDFReaderModel(features: [.all, .forms])` gives a reader that takes form input. `.forms`
-installs the form plugin, the signature plugin and the pointer hub, and the ready `Session` gets
-a `FormLayerModel` in `form`. Without `.forms`, `session.form` is `nil`. A `configure` that leaves
-the signature plugin out still opens; a tap on a signature or image box then does nothing.
+installs the form plugin, the signature plugin and the interaction plugin (the pointer hub), and
+the ready `Session` gets a `FormLayerModel` in `form`. Without `.forms`, `session.form` is `nil`.
+A `configure` that leaves the signature plugin out still opens; a tap on a signature or image box
+then does nothing.
 
 The view lays a ``FormLayer`` over each page, between the text selection and your page overlay.
 The page image paints the fields. The layer draws only the viewer's highlighting over each widget
