@@ -16,32 +16,20 @@ extension EventRelay: DocumentEventListener where Event == DocumentEvent {
 }
 
 final class StateRelay: ViewerDelegate, @unchecked Sendable {
-  let continuation: AsyncStream<UInt64>.Continuation
-  let errors: AsyncStream<PDFError>.Continuation
   let revisions: StateRevisionHub
   let errorHub: ReportedErrorHub
 
-  init(
-    _ continuation: AsyncStream<UInt64>.Continuation,
-    revisions: StateRevisionHub,
-    errors: AsyncStream<PDFError>.Continuation,
-    errorHub: ReportedErrorHub
-  ) {
-    self.continuation = continuation
-    self.errors = errors
+  init(revisions: StateRevisionHub, errorHub: ReportedErrorHub) {
     self.revisions = revisions
     self.errorHub = errorHub
   }
 
   func stateChanged(revision: UInt64) {
-    continuation.yield(revision)
     revisions.yield(revision)
   }
 
   func report(error: ViewerError) {
-    let reported = PDFError(error)
-    errors.yield(reported)
-    errorHub.yield(reported)
+    errorHub.yield(PDFError(error))
   }
 }
 

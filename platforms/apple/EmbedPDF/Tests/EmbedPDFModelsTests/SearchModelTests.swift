@@ -263,18 +263,6 @@ struct SearchModelTests {
     expectNoDifference(model.activeHitIndex, 0)
   }
 
-  /// The `UInt32` spelling reads the same hit as ``SearchModel/activeHitIndex``.
-  @available(*, deprecated)
-  @Test func theUInt32ActiveIndexFollowsActiveHitIndex() async throws {
-    let (model, _) = try await model()
-    expectNoDifference(model.activeIndex, nil)
-    model.text = "the"
-    await model.searchSubmitted()
-    await model.nextButtonTapped()
-    expectNoDifference(model.activeHitIndex, 1)
-    expectNoDifference(model.activeIndex, 1)
-  }
-
   /// The summary's text with both numbers in the host locale's digits and
   /// grouping, as `String(localized:)` formats them.
   func summary(_ position: Int, of count: Int) -> String {

@@ -65,8 +65,10 @@ public struct AnnotationSubtype: RawRepresentable, Hashable, Sendable, Codable,
   /// An annotation whose PDF subtype the engine has no reader for.
   public static let unsupported = AnnotationSubtype("unsupported")
 
-  /// Every constant this type names, in the engine catalog's order.
-  public static let named: [AnnotationSubtype] = [
+  /// The built-in constants above, in the engine catalog's order. It isn't
+  /// every subtype: any string is an `AnnotationSubtype`, and the annotation
+  /// plugin takes kinds this list doesn't name.
+  public static let builtIn: [AnnotationSubtype] = [
     .text, .link, .freeText, .line, .square, .circle, .polygon, .polyline, .highlight, .underline,
     .squiggly, .strikeout, .stamp, .caret, .ink, .popup, .fileAttachment, .redact, .widget,
     .unsupported,

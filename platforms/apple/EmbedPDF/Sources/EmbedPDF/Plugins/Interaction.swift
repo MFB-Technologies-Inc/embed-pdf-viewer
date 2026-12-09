@@ -138,22 +138,6 @@ public struct InteractionCapability: Sendable {
     ToolID(rawValue: try await bridged { try await handle.defaultToolId() })
   }
 
-  /// The active tool's id as a string.
-  ///
-  /// - Throws: ``PDFError/Code/instanceClosed`` when the document is closed.
-  @available(*, deprecated, message: "Use activeToolID(), which returns a ToolID; its rawValue is this string.")
-  public func activeToolId() async throws(PDFError) -> String {
-    try await activeToolID().rawValue
-  }
-
-  /// The default tool's id as a string.
-  ///
-  /// - Throws: ``PDFError/Code/instanceClosed`` when the document is closed.
-  @available(*, deprecated, message: "Use defaultToolID(), which returns a ToolID; its rawValue is this string.")
-  public func defaultToolId() async throws(PDFError) -> String {
-    try await defaultToolID().rawValue
-  }
-
   /// Every registered tool.
   ///
   /// - Throws: ``PDFError/Code/instanceClosed`` when the document is closed.
@@ -168,29 +152,11 @@ public struct InteractionCapability: Sendable {
     try await bridged { try await handle.tool(id: id.rawValue) }
   }
 
-  /// The registered tool with this id, taking the id as a string.
-  ///
-  /// - Throws: ``PDFError/Code/instanceClosed`` when the document is closed.
-  @available(*, deprecated, message: "Pass a ToolID: .pan for \"pan\", or ToolID(_:) for a string.")
-  @_disfavoredOverload
-  public func tool(_ id: String) async throws(PDFError) -> InteractionTool? {
-    try await tool(ToolID(rawValue: id))
-  }
-
   /// Whether a tool with this id is registered.
   ///
   /// - Throws: ``PDFError/Code/instanceClosed`` when the document is closed.
   public func hasTool(_ id: ToolID) async throws(PDFError) -> Bool {
     try await bridged { try await handle.hasTool(id: id.rawValue) }
-  }
-
-  /// Whether a tool with this id is registered, taking the id as a string.
-  ///
-  /// - Throws: ``PDFError/Code/instanceClosed`` when the document is closed.
-  @available(*, deprecated, message: "Pass a ToolID: .pan for \"pan\", or ToolID(_:) for a string.")
-  @_disfavoredOverload
-  public func hasTool(_ id: String) async throws(PDFError) -> Bool {
-    try await hasTool(ToolID(rawValue: id))
   }
 
   /// Whether the active tool enables a behavior tag, such as
@@ -204,16 +170,6 @@ public struct InteractionCapability: Sendable {
   /// Throws `not-found` for an id nobody registered.
   public func activateTool(_ id: ToolID) async throws(PDFError) {
     try await bridged { try await handle.activateTool(id: id.rawValue) }
-  }
-
-  /// Makes a tool active, taking the id as a string.
-  ///
-  /// - Throws: ``PDFError/Code/notFound`` for an id nobody registered, or
-  ///   ``PDFError/Code/instanceClosed`` when the document is closed.
-  @available(*, deprecated, message: "Pass a ToolID: .pan for \"pan\", or ToolID(_:) for a string.")
-  @_disfavoredOverload
-  public func activateTool(_ id: String) async throws(PDFError) {
-    try await activateTool(ToolID(rawValue: id))
   }
 
   /// Makes the default tool active, and fires `.toolChanged` on ``events``.
@@ -233,16 +189,6 @@ public struct InteractionCapability: Sendable {
     try await bridged { try await handle.pushTool(id: id.rawValue) }
   }
 
-  /// Makes a tool active for a moment, taking the id as a string.
-  ///
-  /// - Throws: ``PDFError/Code/notFound`` for an id nobody registered, or
-  ///   ``PDFError/Code/instanceClosed`` when the document is closed.
-  @available(*, deprecated, message: "Pass a ToolID: .pan for \"pan\", or ToolID(_:) for a string.")
-  @_disfavoredOverload
-  public func pushTool(_ id: String) async throws(PDFError) {
-    try await pushTool(ToolID(rawValue: id))
-  }
-
   /// Goes back to the tool that was active before the last `pushTool(_:)`.
   /// With nothing pushed, it does nothing.
   ///
@@ -255,16 +201,6 @@ public struct InteractionCapability: Sendable {
   /// Replace a tool's cursors by name; `nil` brings the tool's own back.
   public func setToolCursor(_ id: ToolID, cursors: [String: String]?) async throws(PDFError) {
     try await bridged { try await handle.setToolCursor(id: id.rawValue, cursors: cursors) }
-  }
-
-  /// Replaces a tool's cursors by name, taking the id as a string. `nil`
-  /// brings the tool's own back.
-  ///
-  /// - Throws: ``PDFError/Code/instanceClosed`` when the document is closed.
-  @available(*, deprecated, message: "Pass a ToolID: .pan for \"pan\", or ToolID(_:) for a string.")
-  @_disfavoredOverload
-  public func setToolCursor(_ id: String, cursors: [String: String]?) async throws(PDFError) {
-    try await setToolCursor(ToolID(rawValue: id), cursors: cursors)
   }
 
   /// Throws `conflict` for an id already registered unless `replace`.

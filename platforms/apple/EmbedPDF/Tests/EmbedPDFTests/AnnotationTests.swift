@@ -174,19 +174,6 @@ extension BaseSuite {
       expectNoDifference([omitted, cleared, kept], [false, false, true])
     }
 
-    @available(*, deprecated)
-    @Test func theBoolOverloadsPassNilThrough() async throws {
-      let (annotations, selection, page) = try await selectedText()
-      let unset: Bool? = nil
-      _ = try await annotations.create(Self.square, on: page, select: unset)
-      let selected = try await annotations.selection.refs()
-      expectNoDifference(selected, [])
-      try await selection.selectPage(page)
-      _ = try await annotations.drafts.createFromSelection(tool: .highlight, clear: unset)
-      let cleared = try await selection.hasSelection()
-      expectNoDifference(cleared, false)
-    }
-
     @Test func aClosedDocumentsCapabilityThrows() async throws {
       let (viewer, document, annotations) = try await opened()
       try await viewer.close(document)

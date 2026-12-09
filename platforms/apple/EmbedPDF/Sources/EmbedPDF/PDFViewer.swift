@@ -27,22 +27,8 @@ import Foundation
 public final class PDFViewer: Sendable {
   let host: ViewerHost
   let registry = StreamRegistry()
-  private let stateContinuation: AsyncStream<UInt64>.Continuation
-  private let errorContinuation: AsyncStream<PDFError>.Continuation
   private let revisionHub: StateRevisionHub
   private let errorHub: ReportedErrorHub
-  private let storedReportedErrors: AsyncStream<PDFError>
-  private let storedStateRevisions: AsyncStream<UInt64>
-
-  /// Errors the kernel reports rather than throws. Keeps the newest 16. The
-  /// stream supports a single consumer: a second `for await` gets nothing.
-  @available(*, deprecated, message: "Supports one consumer. Use observeReportedErrors(), which gives every caller its own stream.")
-  public var reportedErrors: AsyncStream<PDFError> { storedReportedErrors }
-
-  /// Revisions of the viewer's state. The stream supports a single consumer:
-  /// a second `for await` gets nothing.
-  @available(*, deprecated, message: "Supports one consumer. Use observeStateRevisions(), which gives every caller its own stream.")
-  public var stateRevisions: AsyncStream<UInt64> { storedStateRevisions }
 
   /// A fresh subscription installed before this method returns. Read an initial
   /// snapshot after subscribing; subsequent revisions invalidate that snapshot.
@@ -72,23 +58,17 @@ public final class PDFViewer: Sendable {
   ///   plugin installed without one it needs (`selection` without
   ///   `interaction`).
   public init(_ config: ViewerConfig, documentFetcher: any DocumentFetcher = URLSessionDocumentFetcher()) throws(PDFError) {
-    let (stream, continuation) = AsyncStream<UInt64>.makeStream(bufferingPolicy: .bufferingNewest(1))
-    let (errors, errorContinuation) = AsyncStream<PDFError>.makeStream(bufferingPolicy: .bufferingNewest(16))
     let revisions = StateRevisionHub()
     let reported = ReportedErrorHub()
     do {
       host = try ViewerHost.newWithFetcher(
         config: config,
-        delegate: StateRelay(continuation, revisions: revisions, errors: errorContinuation, errorHub: reported),
+        delegate: StateRelay(revisions: revisions, errorHub: reported),
         fetcher: documentFetcher
       )
     } catch {
       throw PDFError(error)
     }
-    storedStateRevisions = stream
-    stateContinuation = continuation
-    storedReportedErrors = errors
-    self.errorContinuation = errorContinuation
     revisionHub = revisions
     errorHub = reported
   }
@@ -197,16 +177,6 @@ public final class PDFViewer: Sendable {
     try await bridged { try await host.documentCount() }.toInt("document count")
   }
 
-  /// The number of tabs as a `UInt64`, from before `documentCount()`
-  /// returned an `Int`.
-  ///
-  /// - Throws: ``PDFError`` when the viewer is destroyed.
-  @available(*, deprecated, message: "documentCount() returns an Int.")
-  @_disfavoredOverload
-  public func documentCount() async throws(PDFError) -> UInt64 {
-    try await bridged { try await host.documentCount() }
-  }
-
   /// The tab the viewer treats as current, or `nil` when there is none.
   ///
   /// Calls that take an optional document, such as `page(at:in:)` and
@@ -252,16 +222,6 @@ public final class PDFViewer: Sendable {
     try await bridged { try await host.moveDocument(documentId: document.id, toIndex: index) }
   }
 
-  /// Moves a tab, taking the index as an `Int64`. The index is clamped into
-  /// the order, as the `Int` overload does.
-  ///
-  /// - Throws: ``PDFError`` when the viewer is destroyed.
-  @available(*, deprecated, message: "Pass an Int: move(_:to:) takes an Int index.")
-  @_disfavoredOverload
-  public func move(_ document: DocumentInfo, to index: Int64) async throws(PDFError) {
-    try await bridged { try await host.moveDocument(documentId: document.id, toIndex: index) }
-  }
-
   /// Exchanges the tab positions of two documents.
   ///
   /// When either document isn't in the order, nothing moves.
@@ -283,29 +243,9 @@ public final class PDFViewer: Sendable {
     return try await bridged { try await host.pageAt(index: index, documentId: document?.id) }
   }
 
-  /// The page at a zero-based index, taking the index as an `Int64`. `nil`
-  /// past the last page or below zero, as the `Int` overload answers.
-  ///
-  /// - Throws: ``PDFError`` when the viewer is destroyed.
-  @available(*, deprecated, message: "Pass an Int: page(at:in:) takes an Int index.")
-  @_disfavoredOverload
-  public func page(at index: Int64, in document: DocumentInfo? = nil) async throws(PDFError) -> PageInfo? {
-    try await bridged { try await host.pageAt(index: index, documentId: document?.id) }
-  }
-
   /// Returns -1 for a missing page or document.
   public func index(of page: PageRef, in document: DocumentInfo? = nil) async throws(PDFError) -> Int {
     try await bridged { try await host.pageIndex(page: page, documentId: document?.id) }.toInt("page index")
-  }
-
-  /// The page's zero-based index as an `Int64`, or -1 for a missing page or
-  /// document, from before the `Int` overload.
-  ///
-  /// - Throws: ``PDFError`` when the viewer is destroyed.
-  @available(*, deprecated, message: "index(of:in:) returns an Int.")
-  @_disfavoredOverload
-  public func index(of page: PageRef, in document: DocumentInfo? = nil) async throws(PDFError) -> Int64 {
-    try await bridged { try await host.pageIndex(page: page, documentId: document?.id) }
   }
 
   /// Page-list revision, or -1 when the document is absent.
@@ -327,16 +267,6 @@ public final class PDFViewer: Sendable {
   /// - Throws: ``PDFError`` when the viewer is destroyed.
   public func allows(_ permission: DocumentPermission, in document: DocumentInfo? = nil) async throws(PDFError) -> Bool {
     try await bridged { try await host.allows(capability: permission.rawValue, documentId: document?.id) }
-  }
-
-  /// Whether the document grants the permission spelled as its wire string,
-  /// such as `"doc.download"`.
-  ///
-  /// - Throws: ``PDFError`` when the viewer is destroyed.
-  @available(*, deprecated, message: "Pass a DocumentPermission: .download for \"doc.download\", or a string literal.")
-  @_disfavoredOverload
-  public func allows(_ capability: String, in document: DocumentInfo? = nil) async throws(PDFError) -> Bool {
-    try await allows(DocumentPermission(rawValue: capability), in: document)
   }
 
   /// Whether `save(_:mode:)` and ``saveLayer(_:)`` may hand out the
@@ -446,8 +376,6 @@ public final class PDFViewer: Sendable {
     registry.finishAll()
     revisionHub.finish()
     errorHub.finish()
-    stateContinuation.finish()
-    errorContinuation.finish()
   }
 
   deinit {

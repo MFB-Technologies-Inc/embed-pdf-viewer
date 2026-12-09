@@ -356,29 +356,5 @@ extension BaseSuite {
       }
       expectNoDifference(createdSubtypes, [.ink, .highlight, .text])
     }
-
-    @available(*, deprecated)
-    @Test func theGeneratedRecordSpellingsStillRead() async throws {
-      let viewer = try PDFViewer(ViewerConfig(interaction: true, annotation: ""))
-      try await viewer.start()
-      let document = try await viewer.open(Fixture.data("annotation_kinds"))
-      let annotations = try await viewer.annotations(for: document)
-      try await annotations.refresh()
-      let infos: [AnnotationInfo] = try await annotations.list()
-      let records: [AnnotationRecord] = try await annotations.list()
-      expectNoDifference(records, infos.map(\.record))
-      let first = try #require(infos.first)
-      let record: AnnotationRecord? = try await annotations.get(first.annotationRef)
-      expectNoDifference(record, first.record)
-      expectNoDifference(first.fieldsJson, record?.fieldsJson)
-      expectNoDifference(first.groupId, record?.groupId)
-      try await annotations.selection.select([first.annotationRef])
-      let selected: [AnnotationRecord] = try await annotations.selected()
-      expectNoDifference(selected, [first.record])
-      let center = Point(x: first.rect.x + first.rect.width / 2, y: first.rect.y + first.rect.height / 2)
-      let hitInfo: AnnotationInfo? = try await annotations.hitTest(at: center, on: first.page)
-      let hitRecord: AnnotationRecord? = try await annotations.hitTest(at: center, on: first.page)
-      expectNoDifference(hitRecord, hitInfo?.record)
-    }
   }
 }

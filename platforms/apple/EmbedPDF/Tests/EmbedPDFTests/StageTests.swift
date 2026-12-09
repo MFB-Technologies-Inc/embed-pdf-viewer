@@ -177,18 +177,6 @@ extension BaseSuite {
       #expect(without != "grab")
     }
 
-    @available(*, deprecated)
-    @Test func theBoolOverloadsPassNilThrough() async throws {
-      let unset: Bool? = nil
-      let zoom = try await clickZoom { try await $0.endZoomDrag(zoomOut: unset) }
-      #expect(zoom.after > zoom.before)
-      let gesture = try await overscrolled { try await $0.beginGesture(elastic: unset) }
-      let omitted = try await overscrolled { try await $0.beginGesture() }
-      expectNoDifference(gesture, omitted)
-      let cursor = try await gapCursor { try await $0.registerScrollHandler(panFallback: unset) }
-      expectNoDifference(cursor, "grab")
-    }
-
     @Test func aClosedDocumentsCapabilityThrows() async throws {
       let (viewer, document, stage) = try await opened()
       try await viewer.close(document)

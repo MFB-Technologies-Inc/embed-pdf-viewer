@@ -1,8 +1,9 @@
 public import EmbedPDFBindings
 
-/// A tool's id in a document's interaction hub, which every plugin's tools
-/// join: the annotation plugin's authoring tools, the form plugin's field
-/// tools, and the hub's own. `rawValue` is the wire string.
+/// A tool's id in a document's pointer hub, the interaction plugin's
+/// ``InteractionCapability``, which every plugin's tools join: the
+/// annotation plugin's authoring tools, the form plugin's field tools, and
+/// the hub's own. `rawValue` is the wire string.
 ///
 /// The set is open, so this is a struct rather than an enum, the way
 /// `Notification.Name` is: the constants are the built-in tools, and an app's
@@ -141,8 +142,9 @@ public struct ToolID: RawRepresentable, Hashable, Sendable, Codable,
   /// rotate with the page.
   public static let attachment = ToolID("attachment")
 
-  /// Every constant this type names.
-  public static let named: [ToolID] = [
+  /// The built-in constants above. It isn't every tool id: any string is a
+  /// `ToolID`, and an app registers tools of its own under ids of its own.
+  public static let builtIn: [ToolID] = [
     .pointer, .pan, .zoom, .snapshot, .formFill, .formEdit, .formText, .formCheckbox, .formRadio,
     .formCombobox, .formListbox, .formButton, .formSignature, .formImage, .signerSignature,
     .signerInitials, .signerDateSigned, .signerName, .signerEmail, .signerOrganization,

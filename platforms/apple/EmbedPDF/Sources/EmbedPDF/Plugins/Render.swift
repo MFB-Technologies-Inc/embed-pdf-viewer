@@ -299,16 +299,6 @@ public struct RenderCapability: Sendable {
       page, engineAnnotations: includeAnnotations.engineValue, engineFormFields: includeFormFields.engineValue)
   }
 
-  /// `nil` is ``ContentInclusion/whenPermitted``, `true` ``ContentInclusion/always`` and
-  /// `false` ``ContentInclusion/never``.
-  @available(*, deprecated, message: "Pass a ContentInclusion: leave it out for nil, .always for true, .never for false.")
-  @_disfavoredOverload
-  public func renderThumbnail(
-    _ page: PageRef, includeAnnotations: Bool? = nil, includeFormFields: Bool? = nil
-  ) async throws(PDFError) -> RenderedPage {
-    try await renderThumbnail(page, engineAnnotations: includeAnnotations, engineFormFields: includeFormFields)
-  }
-
   private func renderThumbnail(
     _ page: PageRef, engineAnnotations: Bool?, engineFormFields: Bool?
   ) async throws(PDFError) -> RenderedPage {
@@ -333,22 +323,6 @@ public struct RenderCapability: Sendable {
     return try await renderPages(pages, options: options, wireConcurrency: concurrency)
   }
 
-  /// Renders several pages, taking `concurrency` as a `UInt32?`. `nil` is the
-  /// engine's default of 4.
-  ///
-  /// - Throws: ``PDFError/Code/invalidInput`` for an option out of range,
-  ///   such as a `rect` without a positive area,
-  ///   ``PDFError/Code/operationCancelled`` when the task is cancelled, or
-  ///   ``PDFError/Code/instanceClosed`` when the document is closed.
-  @available(*, deprecated, message: "Pass an Int: renderPages(_:options:concurrency:) takes an Int concurrency. Leave it out for the engine's default of 4.")
-  @_disfavoredOverload
-  public func renderPages(
-    _ pages: [PageRef], options: RenderPageOptions = RenderPageOptions(),
-    concurrency: UInt32?
-  ) async throws(PDFError) -> RenderBatchResult {
-    try await renderPages(pages, options: options, wireConcurrency: concurrency)
-  }
-
   private func renderPages(
     _ pages: [PageRef], options: RenderPageOptions, wireConcurrency concurrency: UInt32?
   ) async throws(PDFError) -> RenderBatchResult {
@@ -370,16 +344,6 @@ public struct RenderCapability: Sendable {
   ) async throws(PDFError) -> UInt64 {
     try await renderEpoch(
       page, engineAnnotations: includeAnnotations.engineValue, engineFormFields: includeFormFields.engineValue)
-  }
-
-  /// `nil` is ``ContentInclusion/whenPermitted``, `true` ``ContentInclusion/always`` and
-  /// `false` ``ContentInclusion/never``.
-  @available(*, deprecated, message: "Pass a ContentInclusion: leave it out for nil, .always for true, .never for false.")
-  @_disfavoredOverload
-  public func renderEpoch(_ page: PageRef, includeAnnotations: Bool? = nil, includeFormFields: Bool? = nil) async throws(PDFError)
-    -> UInt64
-  {
-    try await renderEpoch(page, engineAnnotations: includeAnnotations, engineFormFields: includeFormFields)
   }
 
   private func renderEpoch(_ page: PageRef, engineAnnotations: Bool?, engineFormFields: Bool?) async throws(PDFError)
@@ -420,19 +384,6 @@ public struct RenderCapability: Sendable {
       engineFormFields: includeFormFields.engineValue, engineThumbnail: thumbnail)
   }
 
-  /// `nil` layers are ``ContentInclusion/whenPermitted``, `true` ``ContentInclusion/always``
-  /// and `false` ``ContentInclusion/never``; a `nil` `thumbnail` is `false`.
-  @available(*, deprecated, message: "Pass a ContentInclusion for each layer (leave it out for nil) and a Bool thumbnail (nil is false).")
-  @_disfavoredOverload
-  public func renderSource(
-    _ page: PageRef, scale: Double, includeAnnotations: Bool? = nil, includeFormFields: Bool? = nil,
-    thumbnail: Bool? = nil
-  ) async throws(PDFError) -> RenderedPage {
-    try await renderSource(
-      page, scale: scale, engineAnnotations: includeAnnotations, engineFormFields: includeFormFields,
-      engineThumbnail: thumbnail)
-  }
-
   private func renderSource(
     _ page: PageRef, scale: Double, engineAnnotations: Bool?, engineFormFields: Bool?, engineThumbnail: Bool?
   ) async throws(PDFError) -> RenderedPage {
@@ -454,19 +405,6 @@ public struct RenderCapability: Sendable {
     try await sourceKey(
       page, scale: scale, engineAnnotations: includeAnnotations.engineValue,
       engineFormFields: includeFormFields.engineValue, engineThumbnail: thumbnail)
-  }
-
-  /// `nil` layers are ``ContentInclusion/whenPermitted``, `true` ``ContentInclusion/always``
-  /// and `false` ``ContentInclusion/never``; a `nil` `thumbnail` is `false`.
-  @available(*, deprecated, message: "Pass a ContentInclusion for each layer (leave it out for nil) and a Bool thumbnail (nil is false).")
-  @_disfavoredOverload
-  public func sourceKey(
-    _ page: PageRef, scale: Double, includeAnnotations: Bool? = nil, includeFormFields: Bool? = nil,
-    thumbnail: Bool? = nil
-  ) async throws(PDFError) -> String {
-    try await sourceKey(
-      page, scale: scale, engineAnnotations: includeAnnotations, engineFormFields: includeFormFields,
-      engineThumbnail: thumbnail)
   }
 
   private func sourceKey(
@@ -525,14 +463,6 @@ public struct RenderViewDemand: Sendable {
   ) async throws(PDFError) {
     try await setDemand(
       page, demand, engineAnnotations: includeAnnotations.engineValue, engineFormFields: includeFormFields.engineValue)
-  }
-
-  /// `nil` is ``ContentInclusion/whenPermitted``, `true` ``ContentInclusion/always`` and
-  /// `false` ``ContentInclusion/never``.
-  @available(*, deprecated, message: "Pass a ContentInclusion: leave it out for nil, .always for true, .never for false.")
-  @_disfavoredOverload
-  public func setDemand(_ page: PageRef, _ demand: RenderPageViewDemand, includeAnnotations: Bool? = nil, includeFormFields: Bool? = nil) async throws(PDFError) {
-    try await setDemand(page, demand, engineAnnotations: includeAnnotations, engineFormFields: includeFormFields)
   }
 
   private func setDemand(
@@ -630,13 +560,5 @@ extension PDFViewer {
   public func render(for document: DocumentInfo) async throws(PDFError) -> RenderCapability {
     let handle = try await bridged { try await host.render(documentId: document.id) }
     return RenderCapability(handle: handle, viewer: self)
-  }
-
-  /// The page rasters of an open document, under its old name.
-  ///
-  /// - Throws: As `render(for:)` does.
-  @available(*, deprecated, renamed: "render(for:)")
-  public func render(in document: DocumentInfo) async throws(PDFError) -> RenderCapability {
-    try await render(for: document)
   }
 }

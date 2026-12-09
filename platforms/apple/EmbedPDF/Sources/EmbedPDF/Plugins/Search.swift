@@ -139,12 +139,6 @@ public struct SearchCapability: Sendable {
     try await bridged { try await handle.canSearch(snippets: snippets) }
   }
 
-  /// `nil` is `false`.
-  @available(*, deprecated, message: "Pass a Bool: canSearch() or canSearch(snippets: true). nil is false.")
-  public func canSearch(snippets: Bool?) async throws(PDFError) -> Bool {
-    try await bridged { try await handle.canSearch(snippets: snippets) }
-  }
-
   /// Start a new search, superseding a running one. Returns when the scan
   /// completes, is superseded or is cancelled (cancelling the task cancels
   /// the scan and keeps the hits found so far). An empty `query.text` clears
@@ -210,25 +204,6 @@ public struct SearchCapability: Sendable {
     return try await bridged { try await handle.goToHit(index: index, reveal: reveal) }
   }
 
-  /// Makes a hit active by index, taking the index as a `UInt32`, from
-  /// before `goToHit(_:reveal:)` took an `Int`. The index wraps modulo the hit
-  /// count.
-  ///
-  /// - Parameters:
-  ///   - index: The hit's position in the session's hits.
-  ///   - reveal: How the hit arrives for this call. `nil` uses the `reveal`
-  ///     setting.
-  /// - Returns: The hit, or `nil` when there are no hits.
-  /// - Throws: ``PDFError/Code/instanceClosed`` when the document is closed, or an
-  ///   error resolving the stage for the reveal. The new hit is already active then.
-  @available(*, deprecated, message: "Pass an Int: goToHit(_:reveal:) takes an Int index.")
-  @_disfavoredOverload
-  public func goToHit(_ index: UInt32, reveal: SearchRevealOptions? = nil) async throws(PDFError)
-    -> SearchHit?
-  {
-    try await bridged { try await handle.goToHit(index: index, reveal: reveal) }
-  }
-
   /// Brings the active hit back into view without changing it. It does
   /// nothing when no hit is active or no stage is installed.
   ///
@@ -270,17 +245,6 @@ public struct SearchCapability: Sendable {
     try await bridged { try await handle.hitCount(page: page) }.toInt("hit count")
   }
 
-  /// The hit count as a `UInt32`, from before `hitCount(on:)` returned an
-  /// `Int`.
-  ///
-  /// - Parameter page: Count only this page's hits. `nil` counts them all.
-  /// - Throws: ``PDFError/Code/instanceClosed`` when the document is closed.
-  @available(*, deprecated, message: "hitCount(on:) returns an Int.")
-  @_disfavoredOverload
-  public func hitCount(on page: PageRef? = nil) async throws(PDFError) -> UInt32 {
-    try await bridged { try await handle.hitCount(page: page) }
-  }
-
   /// The pages with at least one hit, in the page list's current order,
   /// which moving a page changes.
   ///
@@ -292,16 +256,6 @@ public struct SearchCapability: Sendable {
   /// `nil` when no hit is active.
   public func activeHitIndex() async throws(PDFError) -> Int? {
     try await bridged { try await handle.activeHitIndex() }?.toInt("active hit index")
-  }
-
-  /// The active hit's index as a `UInt32`, from before `activeHitIndex()`
-  /// returned an `Int`. `nil` when no hit is active.
-  ///
-  /// - Throws: ``PDFError/Code/instanceClosed`` when the document is closed.
-  @available(*, deprecated, message: "activeHitIndex() returns an Int?.")
-  @_disfavoredOverload
-  public func activeHitIndex() async throws(PDFError) -> UInt32? {
-    try await bridged { try await handle.activeHitIndex() }
   }
 
   /// The active hit, or `nil` when no hit is active.
@@ -333,13 +287,6 @@ public struct SearchCapability: Sendable {
     -> [SearchHit]
   {
     try await findAll(query, engineSnippets: snippets.engineValue)
-  }
-
-  /// `nil` is ``ContentInclusion/whenPermitted``, `true` ``ContentInclusion/always`` and
-  /// `false` ``ContentInclusion/never``.
-  @available(*, deprecated, message: "Pass a ContentInclusion: findAll(_:) for nil, snippets: .always for true, .never for false.")
-  public func findAll(_ query: SearchQuery, snippets: Bool?) async throws(PDFError) -> [SearchHit] {
-    try await findAll(query, engineSnippets: snippets)
   }
 
   private func findAll(_ query: SearchQuery, engineSnippets: Bool?) async throws(PDFError) -> [SearchHit] {
@@ -379,20 +326,5 @@ extension PDFViewer {
   public func search(for document: DocumentInfo) async throws(PDFError) -> SearchCapability {
     let handle = try await bridged { try await host.search(documentId: document.id) }
     return SearchCapability(handle: handle, viewer: self)
-  }
-
-  /// The search capability for an open document, under the label it had
-  /// before `search(for:)`.
-  ///
-  /// - Parameter document: A document this viewer opened.
-  /// - Returns: A capability bound to `document`. It keeps the viewer alive.
-  /// - Throws: ``PDFError/Code/unsupported`` when the viewer was configured
-  ///   without the search plugin, ``PDFError/Code/notFound`` for a document
-  ///   the viewer doesn't hold, ``PDFError/Code/notReady`` when it hasn't
-  ///   finished opening, or ``PDFError/Code/instanceClosed`` after the viewer
-  ///   shuts down.
-  @available(*, deprecated, renamed: "search(for:)")
-  public func search(in document: DocumentInfo) async throws(PDFError) -> SearchCapability {
-    try await search(for: document)
   }
 }

@@ -93,30 +93,6 @@ extension BaseSuite {
       #expect(omitted != thumbnail)
     }
 
-    @available(*, deprecated)
-    @Test func theBoolOverloadsPassNilThrough() async throws {
-      let (_, _, render, page) = try await opened()
-      let unset: Bool? = nil
-      let key = try await render.sourceKey(page, scale: 2, includeAnnotations: unset, includeFormFields: unset, thumbnail: unset)
-      let omitted = try await render.sourceKey(page, scale: 2)
-      expectNoDifference(key, omitted)
-      let off = try await render.sourceKey(page, scale: 2, includeAnnotations: false)
-      let never = try await render.sourceKey(page, scale: 2, includeAnnotations: .never)
-      expectNoDifference(off, never)
-      let epoch = try await render.renderEpoch(page, includeAnnotations: unset)
-      let omittedEpoch = try await render.renderEpoch(page)
-      expectNoDifference(epoch, omittedEpoch)
-      let rendered = try await render.renderSource(page, scale: 2, thumbnail: unset)
-      #expect(rendered.width > 0)
-      let thumbnail = try await render.renderThumbnail(page, includeAnnotations: unset)
-      #expect(thumbnail.width > 0)
-      let view = try await render.viewDemand("main")
-      try await view.setDemand(page, RenderPageViewDemand(desiredDeviceWidth: 80), includeAnnotations: unset)
-      let plan = try await view.plan(page)
-      expectNoDifference(plan.engaged, false)
-      try await view.dispose()
-    }
-
     @Test func aClosedDocumentsViewDemandThrows() async throws {
       let (viewer, document, render, page) = try await opened()
       let view = try await render.viewDemand("main")

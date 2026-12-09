@@ -64,32 +64,4 @@ extension BaseSuite {
       expectNoDifference(names, (4..<20).map { "E\($0)" })
     }
   }
-
-  /// The stored streams are deprecated but keep their single-consumer contract.
-  @Suite struct DeprecatedStreamTests {
-    @available(*, deprecated)
-    @Test func storedStateRevisionsStillDeliver() async throws {
-      let (viewer, _, metadata) = try await MetadataTests().opened()
-      try await metadata.ensureLoaded()
-      var legacy = viewer.stateRevisions.makeAsyncIterator()
-      let baseline = await legacy.next()
-      _ = try await metadata.update(MetadataPatch(title: "Legacy"))
-      let next = await legacy.next()
-      #expect(try #require(next) > #require(baseline))
-      try await viewer.destroy()
-    }
-
-    @available(*, deprecated)
-    @Test func storedReportedErrorsStillDeliverAndFinish() async throws {
-      let (viewer, interaction, page) = try await StreamRuleTests().viewerThatReports()
-      async let names = StreamRuleTests().take(1, from: viewer.reportedErrors)
-      interaction.dispatchPointer(sample(.down, page: page))
-      let received = await names
-      expectNoDifference(received, ["HostError"])
-      try await viewer.destroy()
-      var rest = 0
-      for await _ in viewer.reportedErrors { rest += 1 }
-      expectNoDifference(rest, 0)
-    }
-  }
 }

@@ -91,12 +91,5 @@ extension BaseSuite {
     @Test func descriptionLeadsWithTheCode() {
       expectNoDifference("\(PDFError(.notFound, detail: "no page p9"))", "not-found: no page p9")
     }
-
-    @available(*, deprecated)
-    @Test func theStringInitializerMapsKnownUnknownAndNilCodes() {
-      expectNoDifference(PDFError(name: "n", code: "not-found" as String?, detail: "d").code, .notFound)
-      expectNoDifference(PDFError(name: "n", code: "quota-exceeded" as String?, detail: "d").code, "quota-exceeded")
-      expectNoDifference(PDFError(name: "n", code: nil as String?, detail: "d").code, .operationFailed)
-    }
   }
 }

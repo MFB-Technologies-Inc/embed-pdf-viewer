@@ -115,21 +115,6 @@ extension BaseSuite {
       }
     }
 
-    @available(*, deprecated)
-    @Test func theBoolOverloadsPassNilThrough() async throws {
-      let search = try await openedWithoutCopy()
-      let nilSnippets: Bool? = nil
-      let can = try await search.canSearch(snippets: nilSnippets)
-      let omitted = try await search.canSearch()
-      expectNoDifference(can, omitted)
-      let hits = try await search.findAll(SearchQuery(text: "Report"), snippets: nilSnippets)
-      let defaulted = try await search.findAll(SearchQuery(text: "Report"))
-      expectNoDifference(hits, defaulted)
-      let pinned = try await search.findAll(SearchQuery(text: "Report"), snippets: false as Bool?)
-      let never = try await search.findAll(SearchQuery(text: "Report"), snippets: .never)
-      expectNoDifference(pinned, never)
-    }
-
     @Test func aClosedDocumentsCapabilityThrows() async throws {
       let (viewer, document, search) = try await opened()
       try await viewer.close(document)

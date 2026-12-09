@@ -25,10 +25,6 @@ public typealias DocumentInfo = EmbedPDFBindings.DocumentInfo
 /// and `@retroactive` is an error when it is built from source in this
 /// package. `Swift.Identifiable` is accepted in both.
 extension DocumentInfo: Swift.Identifiable {}
-/// The pre-rename name of `DocumentInfo`, kept until a future release. It
-/// collides with PDFKit's `PDFDocument` in any file that imports both modules.
-@available(*, deprecated, renamed: "DocumentInfo", message: "PDFDocument is removed in a future release.")
-public typealias PDFDocument = DocumentInfo
 /// Where a tab is in its life: `.loading`, `.locked` (it needs a password,
 /// see `PDFViewer.unlock(_:password:)`), `.ready`, or `.failed` (the open
 /// failed, and `DocumentInfo.error` says why).

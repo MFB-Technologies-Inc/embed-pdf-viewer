@@ -136,14 +136,6 @@ public struct PDFError: Error, Sendable, Equatable {
     self.code = code
     self.detail = detail
   }
-
-  /// The pre-``Code`` spelling, for a handler or port that still passes a
-  /// string. A `nil` code becomes ``Code/operationFailed``.
-  @available(*, deprecated, message: "Pass a PDFError.Code: PDFError(.notFound, detail:), or a string literal.")
-  @_disfavoredOverload
-  public init(name: String, code: String?, detail: String) {
-    self.init(name: name, code: code.map(Code.init(rawValue:)) ?? .operationFailed, detail: detail)
-  }
 }
 
 extension PDFError: LocalizedError {
