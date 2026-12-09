@@ -22,9 +22,6 @@ For a `Package.swift` dependency, replace `<tag>` with your chosen version.
 .product(name: "EmbedPDF", package: "embed-pdf-swift")
 ```
 
-If you are moving from the monorepo, replace `package: "embed-pdf-viewer"` with
-`package: "embed-pdf-swift"` in every EmbedPDF product reference.
-
 Depend on `EmbedPDF` for the viewer, `EmbedPDFModels` for observable models,
 and `EmbedPDFUI` for the SwiftUI views.
 
@@ -34,25 +31,22 @@ or later.
 ## Quick start
 
 Here `url` is the PDF to open. [Getting started](/docs/native/apple/getting-started)
-walks through each line.
+builds on this reader with a tool picker, an outline and form input.
 
 ```swift
 import EmbedPDF
-import Foundation
+import EmbedPDFUI
+import SwiftUI
 
-let viewer = try PDFViewer(ViewerConfigBuilder().search(SearchConfig()))
-try await viewer.start()
+struct ReaderScreen: View {
+  let url: URL
+  @State private var model = PDFReaderModel()
 
-let document = try await viewer.open(try Data(contentsOf: url), name: "Sample.pdf")
-print("\(document.pageCount) pages")
-
-// Each plugin you turned on is reached through a capability for one document.
-let search = try await viewer.search(for: document)
-for hit in try await search.findAll(SearchQuery(text: "invoice")) {
-  print("page \(hit.pageIndex + 1): \(hit.snippet?.matched ?? "")")
+  var body: some View {
+    PDFReaderView(model: model)
+      .task { await model.open(url) }
+  }
 }
-
-try await viewer.destroy()
 ```
 
 ## Documentation
@@ -71,8 +65,6 @@ catalogs under `EmbedPDF/Sources/`, and these are its articles:
   measurement, stamps and redaction
 * [Forms and signatures](/docs/native/apple/forms-and-signatures)
 * [Pages, outline, attachments, metadata and history](/docs/native/apple/document-structure)
-* [Moving from 0.0.0-swift.4](/docs/native/apple/migrating-from-swift4)
-* [Names that overlap Apple frameworks](/docs/native/apple/name-collisions)
 * [Using the models with UIKit and AppKit](/docs/native/apple/embed-pdf-models/using-models-with-ui-kit-and-app-kit)
 * [The reader in one view](/docs/native/apple/embed-pdf-ui/reader-view)
 * [Building your own reader](/docs/native/apple/embed-pdf-ui/components)
@@ -153,10 +145,9 @@ re-export, so a client that imports only `EmbedPDF` sees the generated types bel
 imports only `EmbedPDF` and names each of the 710 generated public types unqualified:
 
 * 539 resolve, through the same-name `public typealias X = EmbedPDFBindings.X` lines in
-  `Sources/EmbedPDF/Exports.swift` and `Sources/EmbedPDF/Plugins/*.swift`. (The deprecated
-  `PDFDocument` and `Annotation` aren't among them: they alias `DocumentInfo` and
-  `AnnotationRecord`.) `RenderSnapshot` also resolves, but to the handwritten
-  `EmbedPDF.RenderSnapshot` (`Plugins/Render.swift:58`), not the generated type.
+  `Sources/EmbedPDF/Exports.swift` and `Sources/EmbedPDF/Plugins/*.swift`. `RenderSnapshot`
+  also resolves, but to the handwritten `EmbedPDF.RenderSnapshot` (`Plugins/Render.swift:58`),
+  not the generated type.
 * 170 don't: `ViewerHost`, `CancelToken`, `Subscription` and `PdfError`, 60 `*Handle` and
   `*HandleProtocol` types, 22 `*EventListener` types, 45 `*Impl` types, 17 other `*Protocol`
   types, and 22 more records and callback types such as `PdfEngine`, `RenderBatch` and

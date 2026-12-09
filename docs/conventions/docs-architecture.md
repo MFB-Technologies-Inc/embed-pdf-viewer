@@ -335,12 +335,20 @@ The native guides live in `docs/content/native/<platform>/` and sync to
 Markdown outputs as the web docs. The main `/llms.txt` links to the Apple, Android,
 and .NET indexes. Native guide and sample content bypasses the web engine substitutions.
 
-The migration inventory records each original file and Git blob. The importer
-reads that pinned checkout, resolves the original snippet selectors, and moves one
-source page to one MDX page. It verifies the source and destination content before
-writing the output. The Markdown fidelity test also checks what the site's
-existing Markdown renderer exports. The three platform READMEs are generated
-from their original install and quick-start sections under `docs/content/native/`.
+The guides' source is the platform docs: the DocC catalogs under
+`platforms/apple/EmbedPDF/Sources/`, `platforms/android/docs/` and the Dokka module pages, and
+`platforms/dotnet/docs/`. Edit those, never the generated MDX. The importer reads them at the
+commit `SOURCE_REF` names (`docs/content/scripts/native-import.mjs`), resolves their snippet
+selectors, and writes one MDX page per source page, verifying the content before it writes.
+The Markdown fidelity test also checks what the site's existing Markdown renderer exports.
+`migration.json` records each source file and its Git blob at that commit. To publish a guide
+edit, commit it, move `SOURCE_REF` to that commit, and regenerate (below); CI replays the import
+at `SOURCE_REF` and fails on any difference.
+
+The one exception is each platform's `package-readme.mdx`. It's edited by hand, and the
+platform README (`platforms/<platform>/README.md`) is generated from it by `readmes.mjs`, so
+the importer leaves it alone and only lists it in the navigation. Importing it from the README
+would copy the generated README back over the page.
 
 ### GitHub Pages
 
@@ -351,7 +359,7 @@ The shared native docs start at `universal/docs/native/` and have platform
 routes for `apple/`, `android/`, and `dotnet/`.
 
 From the devcontainer, run `node docs/content/scripts/native-rebuild.mjs --check`
-to replay the migration and compare the generated files byte for byte. To
+to replay the import and compare the generated files byte for byte. To
 regenerate the snapshots and MDX, pass `--docc` with the iOS and macOS archive
 directory, `--dokka` with the Dokka publication directory built with
 `-Pembedpdf.exportDocsModel=true`, and `--docfx` with the directory containing
