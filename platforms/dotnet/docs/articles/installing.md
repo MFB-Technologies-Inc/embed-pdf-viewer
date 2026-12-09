@@ -65,17 +65,16 @@ would collide with the Windows PDFium library, `embedpdf.dll`, on a case-insensi
 
 ## Runtimes
 
-All five packages target `net10.0` and set `IsAotCompatible`. A .NET 11 app uses
-the same `net10.0` assemblies; the tests run on both runtimes. The target moves up only when
+All five packages target `net10.0` and set `IsAotCompatible`, so your app needs .NET 10 or
+later. A .NET 11 app uses the same `net10.0` assemblies. The target moves up only when
 .NET 10 leaves support, in November 2028.
 
 `EmbedPDF.Runtime` carries the native engine and the PDFium it links for five runtime
-identifiers: `linux-x64`, `linux-arm64`, `osx-arm64`, `osx-x64` and `win-x64`. Each was built and
-validated on its own native host.
+identifiers: `linux-x64`, `linux-arm64`, `osx-arm64`, `osx-x64` and `win-x64`.
 
 > [!NOTE]
-> NativeAOT publishing is validated on `linux-x64` and `linux-arm64` only. On `osx-arm64` and
-> `win-x64` the packages are tested framework-dependent. See [Known gaps](known-gaps.md).
+> NativeAOT publishing is supported on `linux-x64` and `linux-arm64` only. On the other runtime
+> identifiers, publish framework-dependent. See [Known gaps](known-gaps.md).
 
 ## Where the native library comes from
 
