@@ -12992,7 +12992,7 @@ static EmbedPDF.AnnotationSubtype.Highlight.get -> EmbedPDF.AnnotationSubtype
 static EmbedPDF.AnnotationSubtype.Ink.get -> EmbedPDF.AnnotationSubtype
 static EmbedPDF.AnnotationSubtype.Line.get -> EmbedPDF.AnnotationSubtype
 static EmbedPDF.AnnotationSubtype.Link.get -> EmbedPDF.AnnotationSubtype
-static EmbedPDF.AnnotationSubtype.Named.get -> System.Collections.Generic.IReadOnlyList<EmbedPDF.AnnotationSubtype>!
+static EmbedPDF.AnnotationSubtype.BuiltIn.get -> System.Collections.Generic.IReadOnlyList<EmbedPDF.AnnotationSubtype>!
 static EmbedPDF.AnnotationSubtype.Polygon.get -> EmbedPDF.AnnotationSubtype
 static EmbedPDF.AnnotationSubtype.Polyline.get -> EmbedPDF.AnnotationSubtype
 static EmbedPDF.AnnotationSubtype.Popup.get -> EmbedPDF.AnnotationSubtype
@@ -13133,7 +13133,7 @@ static EmbedPDF.DocumentPermission.FormsRead.get -> EmbedPDF.DocumentPermission
 static EmbedPDF.DocumentPermission.FormsScript.get -> EmbedPDF.DocumentPermission
 static EmbedPDF.DocumentPermission.FormsSubmit.get -> EmbedPDF.DocumentPermission
 static EmbedPDF.DocumentPermission.MetadataModify.get -> EmbedPDF.DocumentPermission
-static EmbedPDF.DocumentPermission.Named.get -> System.Collections.Generic.IReadOnlyList<EmbedPDF.DocumentPermission>!
+static EmbedPDF.DocumentPermission.BuiltIn.get -> System.Collections.Generic.IReadOnlyList<EmbedPDF.DocumentPermission>!
 static EmbedPDF.DocumentPermission.Open.get -> EmbedPDF.DocumentPermission
 static EmbedPDF.DocumentPermission.OutlineModify.get -> EmbedPDF.DocumentPermission
 static EmbedPDF.DocumentPermission.PagesAssemble.get -> EmbedPDF.DocumentPermission
@@ -14395,7 +14395,7 @@ static EmbedPDF.ToolId.InkHighlight.get -> EmbedPDF.ToolId
 static EmbedPDF.ToolId.InsertText.get -> EmbedPDF.ToolId
 static EmbedPDF.ToolId.Line.get -> EmbedPDF.ToolId
 static EmbedPDF.ToolId.Link.get -> EmbedPDF.ToolId
-static EmbedPDF.ToolId.Named.get -> System.Collections.Generic.IReadOnlyList<EmbedPDF.ToolId>!
+static EmbedPDF.ToolId.BuiltIn.get -> System.Collections.Generic.IReadOnlyList<EmbedPDF.ToolId>!
 static EmbedPDF.ToolId.Note.get -> EmbedPDF.ToolId
 static EmbedPDF.ToolId.Pan.get -> EmbedPDF.ToolId
 static EmbedPDF.ToolId.Perimeter.get -> EmbedPDF.ToolId

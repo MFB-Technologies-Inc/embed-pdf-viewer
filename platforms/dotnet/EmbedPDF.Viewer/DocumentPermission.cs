@@ -76,8 +76,12 @@ public readonly record struct DocumentPermission(string Value)
     /// <summary><c>annotations:create</c>: whether this caller may create annotations of their own.</summary>
     public static DocumentPermission AnnotationsCreate { get; } = new("annotations:create");
 
-    /// <summary>Every constant this type names, the <c>doc.*</c> ones in the engine's order.</summary>
-    public static IReadOnlyList<DocumentPermission> Named { get; } =
+    /// <summary>
+    /// The built-in permissions this type names, the <c>doc.*</c> ones in the
+    /// engine's order. Not every possible value: a plugin's own permission is
+    /// any string.
+    /// </summary>
+    public static IReadOnlyList<DocumentPermission> BuiltIn { get; } =
     [
         Open, Render, RenderThumbnail, TextSelect, TextCopy, TextSearch, ContentCopy, Download,
         DownloadFlattened, Print, PrintHigh, PagesModify, PagesAssemble, FormsRead, FormsFill,
