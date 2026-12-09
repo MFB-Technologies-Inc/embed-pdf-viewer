@@ -17,12 +17,7 @@ In your `ReaderScreen` composable, use the guide's `ReaderViewModel` as `model` 
 
 <!-- sample: GettingStarted.kt#reader-screen -->
 ```kotlin
-PdfReader(
-    model.reader,
-    Modifier.fillMaxSize(),
-    tools = listOf(ToolId.POINTER, ToolId.INK),
-    onError = { error -> Log.w("Reader", error.detail) },
-)
+PdfReader(model.reader, Modifier.fillMaxSize(), onError = { error -> Log.w("Reader", error.detail) })
 ```
 
 [Android guides](https://mfb-technologies-inc.github.io/embed-pdf-viewer/universal/docs/native/android) · [Kotlin API reference](https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/)

@@ -246,7 +246,13 @@ public class PdfReaderModel(
     public suspend fun open(bytes: ByteArray, name: String? = null, password: String? = null): Unit =
         load(Source.Bytes(bytes, name, password))
 
-    /** Opens the PDF at [url], closing the document that was open. A download that fails ends in [Phase.Failed]. */
+    /**
+     * Opens the PDF at [url], closing the document that was open. A download
+     * that fails ends in [Phase.Failed]. The app needs the
+     * `android.permission.INTERNET` permission; without it the open fails
+     * with the network error in the exception's detail. For a `content:`
+     * Uri, read its bytes with a `ContentResolver` and call the other [open].
+     */
     public suspend fun open(url: URL, name: String? = null): Unit = load(Source.Address(url, name))
 
     /**

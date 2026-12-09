@@ -17,13 +17,14 @@ import com.embedpdf.compose.PdfReader
 import com.embedpdf.models.PdfReaderModel
 import com.embedpdf.pageNavigator
 import com.embedpdf.search
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.GlobalScope
 import kotlinx.coroutines.launch
 
-// Getting started: a viewer with no UI, the ready-made Compose reader, and a
-// plugin call on the document the reader shows.
+// Getting started: the ready-made Compose reader built up one step at a time, a
+// plugin call on the document the reader shows, and a viewer with no UI.
 
 /** Starts a viewer with the search plugin, opens a PDF and lists the pages that mention a word. */
 suspend fun searchADocument(bytes: ByteArray) {
@@ -48,11 +49,8 @@ suspend fun searchADocument(bytes: ByteArray) {
 
 // region reader-view-model
 class ReaderViewModel(application: Application) : AndroidViewModel(application) {
-    // The model starts a viewer with the plugins its features need; `configure` adds more.
-    val reader = PdfReaderModel(
-        configure = { it.outline().attachment().history() },
-        actionScope = viewModelScope,
-    )
+    // The default features: search, text selection, tools and links.
+    val reader = PdfReaderModel(actionScope = viewModelScope)
 
     fun open(bytes: ByteArray) = viewModelScope.launch { reader.open(bytes, name = "report.pdf") }
 
@@ -69,14 +67,41 @@ class ReaderViewModel(application: Application) : AndroidViewModel(application) 
 @Composable
 fun ReaderScreen(model: ReaderViewModel = viewModel()) {
     // region reader-screen
+    PdfReader(model.reader, Modifier.fillMaxSize(), onError = { error -> Log.w("Reader", error.detail) })
+    // endregion
+}
+
+/** The reader with a tool picker under the pages. */
+@Composable
+fun AnnotatingReaderScreen(model: ReaderViewModel = viewModel()) {
+    // region reader-tools
     PdfReader(
         model.reader,
         Modifier.fillMaxSize(),
-        tools = listOf(ToolId.POINTER, ToolId.INK),
+        // The `TOOLS` feature registers these; the picker labels them in the app's language.
+        tools = listOf(ToolId.POINTER, ToolId.PAN, ToolId.INK, ToolId.HIGHLIGHT, ToolId.NOTE),
         onError = { error -> Log.w("Reader", error.detail) },
     )
     // endregion
 }
+
+/** A reader model whose reader shows bookmarks, attachments and undo and redo. */
+fun readerWithPanels(scope: CoroutineScope): PdfReaderModel =
+    // region reader-panels
+    // No feature installs these plugins, so `configure` adds them. The reader then
+    // shows a Bookmarks and an Attachments toggle, and undo and redo under the pages.
+    PdfReaderModel(
+        configure = { it.outline().attachment().history() },
+        actionScope = scope,
+    )
+    // endregion
+
+/** A reader model whose reader fills form fields and takes signatures. */
+fun readerWithForms(scope: CoroutineScope): PdfReaderModel =
+    // region reader-forms
+    // FORMS isn't a default feature. It installs the form and signature plugins.
+    PdfReaderModel(features = PdfReaderModel.Feature.entries.toSet(), actionScope = scope)
+    // endregion
 
 /** Calls a plugin on the document the reader shows. */
 suspend fun goToLastPage(reader: PdfReaderModel) {

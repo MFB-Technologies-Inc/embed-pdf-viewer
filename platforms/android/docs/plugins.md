@@ -8,7 +8,7 @@ Add more through its `configure` block. See the [Compose reader guide](compose-r
 
 Create `config` for your viewer by chaining [`ViewerConfigBuilder`] calls. Each call returns
 a changed copy. The pointer hub from `interaction()` serves selection, links, annotations,
-and forms.
+and forms; see [The pointer hub](#the-pointer-hub).
 
 [`ViewerConfigBuilder`]: https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/embedpdf/com.embedpdf/-viewer-config-builder/index.html
 
@@ -68,33 +68,46 @@ val tools = viewer.toolSwitcher(document)
 if (tools.hasTool(ToolId.INK)) tools.activateTool(ToolId.INK)
 ```
 
+## The pointer hub
+
+The interaction plugin, `interaction()`, is each document's pointer hub. It owns the active tool
+and sends every touch to the plugins that handle one, which is why selection, link, annotation,
+form and measurement need it. `InteractionCapability` is its capability, and the guides and KDoc
+call it the hub.
+
 ## Plugin settings
 
-| Plugin | Kotlin | `ViewerConfig` |
-|---|---|---|
-| `metadata` | `MetadataCapability` | `metadata = true` |
-| `search` | `SearchCapability`, `SearchModel`, `SearchBar` | `search = SearchConfig()` |
-| `render` | `RenderCapability`, `PageImageView`, `TiledPageImage` | `render = RenderConfig()` |
-| `interaction` | `InteractionCapability`, `ToolModel`, `ToolPicker` | `interaction = true` |
-| `feedback` | `FeedbackCapability`, `HapticFeedback` | `feedback = FeedbackConfig(HapticFeedback(view))` |
-| `stage` | `StageCapability`, `StageReaderModel`, `StageReader` | `stage = StageConfig()` |
-| `selection` | `SelectionCapability`, `TextSelectionModel`, `TextSelectionOverlay` | `interaction = true, selection = true` |
-| `link` | `LinkCapability` | `interaction = true, link = true` |
-| `annotation` | `AnnotationCapability`, `AnnotationModel` | `interaction = true, annotation = ""` |
-| `history` | `HistoryCapability`, `HistoryModel`, `HistoryControls` | `history = true` |
-| `outline` | `OutlineCapability`, `OutlineModel`, `OutlinePanel` | `outline = true` |
-| `attachment` | `AttachmentCapability`, `AttachmentModel`, `AttachmentPanel` | `attachment = true` |
-| `form` | `FormCapability` | `interaction = true, form = FormConfig()` |
-| `redaction` | `RedactionCapability` | `interaction = true, annotation = "", redaction = RedactionConfig()` |
-| `measurement` | `MeasurementCapability` | `interaction = true, annotation = "", measurement = MeasurementConfig()` |
-| `stamp` | `StampCapability`, `FileStampLibraryStore` | `stamp = StampConfig()` (with `interaction = true, annotation = ""` to place) |
-| `page-edit` | `PageEditCapability` | `pageEdit = true` |
-| `view-manager` | `ViewManagerCapability` | `viewManager = true` |
-| `shell` | `ShellCapability` | `shell = true` |
-| `i18n` | `I18nCapability`, `AssetLocaleLoader` | `i18n = I18nConfig(...)` with `AssetLocaleLoader(context.assets)` as its loader |
-| `commands` | `CommandsCapability`, `CommandHandler` | `commands = true` |
-| `actions` | `ActionsCapability`, `JavaScriptSandboxEngineFactory` (`embedpdf-javascript`) | `actions = ActionsConfig.forCurrentTimeZone(javascript = ActionsJavaScriptConfig(enabled = true, engine = JavaScriptSandboxEngineFactory(context)))` |
-| `signature` | `SignatureCapability`, `AndroidKeyStoreSigner`, `TrustAnchors`, `HttpSignatureTransport` | `interaction = true, form = FormConfig(), signature = SignatureConfig()` |
+| Plugin | `PdfReaderModel` feature | Kotlin | `ViewerConfig` |
+|---|---|---|---|
+| `metadata` | none | `MetadataCapability` | `metadata = true` |
+| `search` | `SEARCH` | `SearchCapability`, `SearchModel`, `SearchBar` | `search = SearchConfig()` |
+| `render` | every reader | `RenderCapability`, `PageImageView`, `TiledPageImage` | `render = RenderConfig()` |
+| `interaction` | `SELECTION`, `TOOLS`, `LINKS`, `FORMS` | `InteractionCapability`, `ToolModel`, `ToolPicker` | `interaction = true` |
+| `feedback` | none | `FeedbackCapability`, `HapticFeedback` | `feedback = FeedbackConfig(HapticFeedback(view))` |
+| `stage` | every reader | `StageCapability`, `StageReaderModel`, `StageReader` | `stage = StageConfig()` |
+| `selection` | `SELECTION` | `SelectionCapability`, `TextSelectionModel`, `TextSelectionOverlay` | `interaction = true, selection = true` |
+| `link` | `LINKS` | `LinkCapability` | `interaction = true, link = true` |
+| `annotation` | `TOOLS` | `AnnotationCapability`, `AnnotationModel` | `interaction = true, annotation = ""` |
+| `history` | none | `HistoryCapability`, `HistoryModel`, `HistoryControls` | `history = true` |
+| `outline` | none | `OutlineCapability`, `OutlineModel`, `OutlinePanel` | `outline = true` |
+| `attachment` | none | `AttachmentCapability`, `AttachmentModel`, `AttachmentPanel` | `attachment = true` |
+| `form` | `FORMS` | `FormCapability` | `interaction = true, form = FormConfig()` |
+| `redaction` | none | `RedactionCapability` | `interaction = true, annotation = "", redaction = RedactionConfig()` |
+| `measurement` | none | `MeasurementCapability` | `interaction = true, annotation = "", measurement = MeasurementConfig()` |
+| `stamp` | none | `StampCapability`, `FileStampLibraryStore` | `stamp = StampConfig()` (with `interaction = true, annotation = ""` to place) |
+| `page-edit` | none | `PageEditCapability` | `pageEdit = true` |
+| `view-manager` | none | `ViewManagerCapability` | `viewManager = true` |
+| `shell` | none | `ShellCapability` | `shell = true` |
+| `i18n` | none | `I18nCapability`, `AssetLocaleLoader` | `i18n = I18nConfig(...)` with `AssetLocaleLoader(context.assets)` as its loader |
+| `commands` | none | `CommandsCapability`, `CommandHandler` | `commands = true` |
+| `actions` | none | `ActionsCapability`, `JavaScriptSandboxEngineFactory` (`embedpdf-javascript`) | `actions = ActionsConfig.forCurrentTimeZone(javascript = ActionsJavaScriptConfig(enabled = true, engine = JavaScriptSandboxEngineFactory(context)))` |
+| `signature` | `FORMS` | `SignatureCapability`, `AndroidKeyStoreSigner`, `TrustAnchors`, `HttpSignatureTransport` | `interaction = true, form = FormConfig(), signature = SignatureConfig()` |
+
+A feature installs its plugins and makes their models in the ready session: `search`,
+`selection`, `tools` and `form`. For a plugin no feature installs, add it in the model's
+`configure`. `PdfReader` then shows the outline, attachment and history views itself. For any
+other plugin, make its model from `session.viewer`, as the
+[Compose reader guide](compose-reader.md#compose-the-pieces) does for thumbnails.
 
 > Note: The facade targets Kotlin callers. Its API can surface generated `uniffi.*` types
 > through typealiases. The supported API is `com.embedpdf.*`. An engine change can rename a
