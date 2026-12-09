@@ -62,8 +62,9 @@ for entry in "${versions[@]}"; do
   status="$(status_of "$BASE/$entry/$pom")"
   case "$status:$name" in
     404:*) uploads+=("$entry") ;;
-    200:embedpdf-bindings) echo "skipping $name $version: already published" ;;
-    200:*) echo "$name $version is already published to $2" >&2; exit 1 ;;
+    # The registry redirects a file it has to its storage host.
+    200:embedpdf-bindings | 302:embedpdf-bindings) echo "skipping $name $version: already published" ;;
+    200:* | 302:*) echo "$name $version is already published to $2" >&2; exit 1 ;;
     *) echo "asking $2 for $name $version returned HTTP $status" >&2; exit 1 ;;
   esac
 done

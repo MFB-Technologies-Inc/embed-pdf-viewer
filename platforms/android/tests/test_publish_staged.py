@@ -18,16 +18,17 @@ LIBRARY = 'embedpdf/1.0.0'
 
 
 class Registry(BaseHTTPRequestHandler):
-    """Answers GET with 200 for a path in `existing`, else `missing`, and keeps every PUT."""
+    """Answers GET with `found` for a path in `existing`, else `missing`, and keeps every PUT."""
 
     existing = set()
+    found = 200
     missing = 404
     puts = []
     auth = []
 
     def do_GET(self):
         self.auth.append(self.headers.get('Authorization'))
-        self.send_response(200 if self.path in self.existing else self.missing)
+        self.send_response(self.found if self.path in self.existing else self.missing)
         self.end_headers()
 
     def do_PUT(self):
@@ -43,6 +44,7 @@ class Registry(BaseHTTPRequestHandler):
 class PublishStagedTests(unittest.TestCase):
     def setUp(self):
         Registry.existing = set()
+        Registry.found = 200
         Registry.missing = 404
         Registry.puts = []
         Registry.auth = []
@@ -99,6 +101,15 @@ class PublishStagedTests(unittest.TestCase):
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertIn('skipping embedpdf-bindings', result.stdout)
         self.assertFalse(any('embedpdf-bindings' in path for path in self.paths()))
+        self.assertEqual(15, len(Registry.puts))
+
+    def test_a_redirect_to_storage_counts_as_published(self):
+        # GitHub Packages answers a file it has with a 302 to its storage host.
+        Registry.found = 302
+        Registry.existing = {f'/owner/repo/com/embedpdf/{ENGINE}/embedpdf-bindings-0.0.0-engine.abc.pom'}
+        result = self.publish()
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertIn('skipping embedpdf-bindings', result.stdout)
         self.assertEqual(15, len(Registry.puts))
 
     def test_a_published_library_version_uploads_nothing(self):

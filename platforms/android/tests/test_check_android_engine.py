@@ -74,6 +74,11 @@ class CheckAndroidEngineTests(unittest.TestCase):
         self.assertEqual(2, result.returncode, result.stderr)
         self.assertIn('commit the bump', result.stdout)
 
+    def test_a_redirect_to_storage_counts_as_published(self):
+        result, _ = self.run_check('android-engine-0000000000000000', curl_status='302', token='t')
+        self.assertEqual(2, result.returncode, result.stderr)
+        self.assertIn('commit the bump', result.stdout)
+
     def test_an_unreadable_registry_is_a_hard_error(self):
         result, _ = self.run_check('android-engine-0000000000000000', curl_status='401', token='t')
         self.assertEqual(69, result.returncode)

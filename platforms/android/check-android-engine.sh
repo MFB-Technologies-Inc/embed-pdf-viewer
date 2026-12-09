@@ -88,7 +88,8 @@ if ! status="$(curl -sS -o /dev/null -w '%{http_code}' -u "x-access-token:$token
   exit 69
 fi
 case "$status" in
-  200)
+  # The registry redirects a file it has to its storage host.
+  200 | 302)
     echo "commit the bump: set embedpdf.engineRelease=$current in $PROPERTIES"
     exit 2
     ;;

@@ -161,7 +161,7 @@ jobs:
           } >> "$GITHUB_OUTPUT"
           echo "engine android-engine-$hash"
 
-      # 200: published. 404: not yet. Anything else (a token that can't read
+      # 200 or 302: published. 404: not yet. Anything else (a token that can't read
       # the registry) stops a real run rather than guessing, and is a warning
       # on a dry run. An engine already there is reused; a library version
       # already there stops a real run, since a registry version can't be
@@ -177,7 +177,8 @@ jobs:
             local status
             status="$(curl -sS -o /dev/null -w '%{http_code}' -u "x-access-token:$TOKEN" "$base/$1/$2/$1-$2.pom")"
             case "$status" in
-              200) echo true ;;
+              # The registry redirects a file it has to its storage host.
+              200 | 302) echo true ;;
               404) echo false ;;
               *)
                 if [[ "$DRY_RUN" == true ]]; then
