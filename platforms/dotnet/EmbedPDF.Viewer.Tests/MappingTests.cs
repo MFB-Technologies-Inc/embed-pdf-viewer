@@ -66,10 +66,10 @@ public sealed class MappingTests
     [Fact]
     public void TheNamedPermissionsAreTheEnginesInOrder()
     {
-        Assert.Equal(29, DocumentPermission.Named.Count);
-        Assert.Equal(29, DocumentPermission.Named.Distinct().Count());
-        Assert.Equal("doc.open", DocumentPermission.Named[0].Value);
-        Assert.Equal("annotations:create", DocumentPermission.Named[^1].Value);
+        Assert.Equal(29, DocumentPermission.BuiltIn.Count);
+        Assert.Equal(29, DocumentPermission.BuiltIn.Distinct().Count());
+        Assert.Equal("doc.open", DocumentPermission.BuiltIn[0].Value);
+        Assert.Equal("annotations:create", DocumentPermission.BuiltIn[^1].Value);
         Assert.Equal(DocumentPermission.Download, (DocumentPermission)"doc.download");
         Assert.Equal("doc.render.thumbnail", DocumentPermission.RenderThumbnail.ToString());
     }

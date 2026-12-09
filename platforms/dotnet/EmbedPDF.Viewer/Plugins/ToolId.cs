@@ -99,8 +99,11 @@ public readonly record struct ToolId(string Value)
     /// <summary><c>attachment</c>.</summary>
     public static ToolId Attachment { get; } = new("attachment");
 
-    /// <summary>Every constant this type names.</summary>
-    public static IReadOnlyList<ToolId> Named { get; } =
+    /// <summary>
+    /// The built-in tools this type names, not every possible id: any string is
+    /// valid, and an app or a plugin registers its own.
+    /// </summary>
+    public static IReadOnlyList<ToolId> BuiltIn { get; } =
     [
         Pointer, Pan, Zoom, Snapshot, FormFill, FormEdit, FormText, FormCheckbox, FormRadio,
         FormCombobox, FormListbox, FormButton, FormSignature, Square, Circle, Line, Distance,

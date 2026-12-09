@@ -1,7 +1,9 @@
 # Getting started
 
-This guide opens a PDF from .NET 10, searches it and renders its first page, then shows where to
-go next.
+There's no UI package for .NET, so there are two ways in. A server or a batch job works with
+<xref:EmbedPDF.PdfViewer> directly: steps 2 and 3 open, search and render a PDF. An app with a UI
+binds its views to <xref:EmbedPDF.Models.PdfReaderModel>, which starts the viewer and builds the
+models a reader needs: steps 4 to 6 build that up one feature at a time.
 
 ## 1. Install
 
@@ -15,7 +17,7 @@ feed to your `nuget.config` as [Installing](installing.md) shows, then reference
 `EmbedPDF` brings the native engine with it, in `EmbedPDF.Runtime`, for `linux-x64`,
 `linux-arm64`, `osx-arm64`, `osx-x64` and `win-x64`. There's nothing else to build or copy.
 
-## 2. Show a PDF
+## 2. Read a PDF
 
 Here `path` is the PDF file you want to open:
 
@@ -44,16 +46,50 @@ different byte order than the engine renders, so convert once and copy:
 > yourself. [Binding the models to your UI](binding-models.md) explains why, and what the models
 > in `EmbedPDF.Models` do for you.
 
-## 4. Make it yours
+## 4. Back a reader view
 
-Install more plugins by setting more options. The chained
+Add `EmbedPDF.Models` at the same version as `EmbedPDF`. <xref:EmbedPDF.Models.PdfReaderModel>
+starts a viewer with the plugins its <xref:EmbedPDF.Models.ReaderFeatures> need, opens one
+document at a time, and hands your view a session. Here `pdf` is the document's bytes:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/ReaderSteps.cs#reader-pages)]
+
+`ReaderFeatures.None` gives you pages only. The default, `ReaderFeatures.All`, adds search, text
+selection, tools and links. [Binding the models to your UI](binding-models.md#what-each-feature-installs)
+lists what each feature installs and which session property it fills, and shows the page view
+contract.
+
+## 5. Add tools
+
+`ReaderFeatures.Tools` fills `Session.Tools`, a <xref:EmbedPDF.Models.ToolModel>, so you never
+make one yourself. It registers `Pointer`, `Pan` and `Zoom`, and the annotation tools such as
+`Ink`, `Highlight`, `Square`, `FreeText` and `Note`:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/ReaderSteps.cs#reader-tools)]
+
+`ToolId.BuiltIn` lists every tool id the SDK names, which is more than any one reader registers.
+
+## 6. Add an outline
+
+The features cover search, selection, tools and links. For any other plugin, add it with
+`configure` and make its model from the session's viewer and document. The outline, attachment
+and history models work this way:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/ReaderSteps.cs#reader-outline)]
+
+The model doesn't dispose the capability, and the session's viewer stops with the next open or
+close, so make the model again for each session.
+
+## 7. Choose plugins yourself
+
+Without the reader model, install plugins by setting more options. The chained
 <xref:EmbedPDF.PdfViewerOptionsBuilder> reads well once the list grows:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Plugins.cs#builder)]
 
 [Plugins](plugins.md) lists what each one needs beside it.
 
-## 5. Talk to the viewer
+## 8. Talk to the viewer
 
 The viewer tells you what changed through event streams. Each one is an `IAsyncEnumerable<T>`
 that you read with `await foreach` and end by cancelling its token. Here `viewer` is the viewer

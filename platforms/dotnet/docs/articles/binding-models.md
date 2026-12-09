@@ -54,6 +54,27 @@ Your view draws <xref:EmbedPDF.Models.PdfReaderModel.Phase>. None of the opens t
 owns its viewer, and closing or disposing the model shuts the viewer down, so the capabilities and
 models a session handed out stop working with it.
 
+## What each feature installs
+
+Each <xref:EmbedPDF.Models.ReaderFeatures> flag installs only the plugins it needs and fills one
+property of the ready session. Every reader also installs the render and stage plugins, and fills
+`Session.Reader`, the <xref:EmbedPDF.Models.StageReaderModel> a page view draws.
+
+| Feature | Plugins | Session property |
+|---|---|---|
+| `Search` | search | `Search`, a <xref:EmbedPDF.Models.SearchModel> |
+| `Selection` | interaction, selection | `Selection`, a <xref:EmbedPDF.Models.TextSelectionModel> |
+| `Tools` | interaction, annotation | `Tools`, a <xref:EmbedPDF.Models.ToolModel> |
+| `Links` | interaction, link | none: a tap activates a link, and the outcome arrives on `Session.Reader.ObserveLinkActivations` |
+
+With `Tools`, the interaction plugin registers `Pointer`, `Pan` and `Zoom`, and the annotation
+plugin registers its drawing and markup tools, such as `Ink`, `Highlight`, `Square`, `FreeText`
+and `Note`. The default is `ReaderFeatures.All`, every flag above.
+
+For a plugin no feature installs, pass `configure`, which adds to the reader's options. Then make
+its model from `Session.Viewer` and `Session.Document`, as
+[Getting started](getting-started.md#6-add-an-outline) does for the outline.
+
 ## Follow the document
 
 Models that follow the document have a `RunAsync(CancellationToken)`. Start it when the view
@@ -122,8 +143,7 @@ yourself, build your own text from `UndoLabel` and `RedoLabel`.
 ## The whole picture
 
 This example opens the PDF at `path`, follows the stage, feeds it the events a view would, and
-runs a search. The test suite runs it, line for line, on a UI-like thread and with no context at
-all.
+runs a search. It works the same on a UI thread and with no synchronization context at all.
 
 ```csharp
 using EmbedPDF;

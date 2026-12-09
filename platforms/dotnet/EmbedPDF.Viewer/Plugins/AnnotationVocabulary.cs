@@ -404,8 +404,11 @@ public readonly record struct AnnotationSubtype(string Value)
     /// <summary><c>unsupported</c>: a subtype the engine doesn't read.</summary>
     public static AnnotationSubtype Unsupported { get; } = new("unsupported");
 
-    /// <summary>Every named subtype, in the engine's order.</summary>
-    public static IReadOnlyList<AnnotationSubtype> Named { get; } =
+    /// <summary>
+    /// The built-in subtypes this type names, in the engine's order. Not every
+    /// possible value: any string is valid.
+    /// </summary>
+    public static IReadOnlyList<AnnotationSubtype> BuiltIn { get; } =
     [
         Text, Link, FreeText, Line, Square, Circle, Polygon, Polyline, Highlight, Underline, Squiggly, Strikeout, Stamp,
         Caret, Ink, Popup, FileAttachment, Redact, Widget, Unsupported,

@@ -52,7 +52,16 @@ public sealed class SearchModel : ObservableModel
     /// <summary>Set by a refused submission, so a background refresh keeps <see cref="Status"/> at <see cref="SearchStatus.Error"/>.</summary>
     bool submissionRefused;
 
-    /// <param name="search">The document's search capability. The model does not dispose it.</param>
+    /// <summary>
+    /// Makes a search model over a document. A <see cref="PdfReaderModel"/>
+    /// with <see cref="ReaderFeatures.Search"/> has one as
+    /// <see cref="ReaderSession.Search"/>.
+    /// </summary>
+    /// <param name="search">
+    /// The document's search capability, from
+    /// <see cref="PdfViewer.GetSearchAsync"/> on a viewer whose options
+    /// install <c>Search</c>. The model does not dispose it.
+    /// </param>
     /// <param name="context">The home context; see <see cref="ObservableModel"/>.</param>
     public SearchModel(SearchCapability search, SynchronizationContext? context = null)
         : base(context)

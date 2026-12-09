@@ -8,7 +8,8 @@ namespace EmbedPDF.Models;
 /// <remarks>
 /// <para>
 /// <see cref="Tools"/>, <see cref="ActiveToolId"/> and <see cref="Usable"/>
-/// are snapshots of the hub, read again after each state revision and each
+/// are snapshots of the hub (the interaction plugin, which owns the active
+/// tool), read again after each state revision and each
 /// <see cref="InteractionEvent.ToolChanged"/> event while
 /// <see cref="RunAsync"/> runs, and after each action. A snapshot is one
 /// revision behind the hub until its refresh lands; the
@@ -65,7 +66,17 @@ public sealed class ToolModel : ObservableModel
     /// <summary>Whether <see cref="Error"/> came from a read, which the next successful read clears.</summary>
     bool readFailed;
 
-    /// <param name="interaction">The document's interaction capability. The model does not dispose it.</param>
+    /// <summary>
+    /// Makes a tool model over a document's pointer hub. With a
+    /// <see cref="PdfReaderModel"/> you don't make one: a reader with
+    /// <see cref="ReaderFeatures.Tools"/> has it as
+    /// <see cref="ReaderSession.Tools"/>.
+    /// </summary>
+    /// <param name="interaction">
+    /// The document's interaction capability, from
+    /// <see cref="PdfViewer.GetInteractionAsync"/> on a viewer whose options
+    /// install <c>Interaction</c>. The model does not dispose it.
+    /// </param>
     /// <param name="context">The home context; see <see cref="ObservableModel"/>.</param>
     public ToolModel(InteractionCapability interaction, SynchronizationContext? context = null)
         : base(context)
