@@ -341,12 +341,7 @@ Touch on a ready document divides this way. A drag pans, a pinch zooms and a dou
 the [PdfReaderModel](/docs/native/android/reference/embedpdf-models#api-2ae228e635b5244e073ca13d) that opens the document and owns its session.
 
 ```kotlin
-PdfReader(
-    model.reader,
-    Modifier.fillMaxSize(),
-    tools = listOf(ToolId.POINTER, ToolId.INK),
-    onError = { error -> Log.w("Reader", error.detail) },
-)
+PdfReader(model.reader, Modifier.fillMaxSize(), onError = { error -> Log.w("Reader", error.detail) })
 ```
 
 ```kotlin

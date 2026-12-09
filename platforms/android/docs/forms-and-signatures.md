@@ -1,7 +1,7 @@
 # Fill forms and handle signatures
 
-Use [`FormCapability`] to list fields, set values, and validate them. Enable `interaction`,
-then `form`, and add `signature` for [`SignatureCapability`] to work with signatures. The ready-made
+Use [`FormCapability`] to list fields, set values, and validate them. Enable `interaction`
+(the [pointer hub](plugins.md#the-pointer-hub)), then `form`, and add `signature` for [`SignatureCapability`] to work with signatures. The ready-made
 [Compose reader](compose-reader.md#enable-form-input) can handle touches and editors for you.
 
 [`FormCapability`]: https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/embedpdf/com.embedpdf/-form-capability/index.html

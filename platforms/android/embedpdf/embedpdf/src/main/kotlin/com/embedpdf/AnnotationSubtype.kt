@@ -19,7 +19,7 @@ public value class AnnotationSubtype(public val value: String) {
     /** The wire string. */
     override fun toString(): String = value
 
-    /** The engine's subtype catalog, and [named], every one of them. */
+    /** The engine's subtype catalog, and [builtIn], every one of them. */
     public companion object {
         /** `/Text`: a sticky note, an icon that opens a comment. */
         public val TEXT: AnnotationSubtype = AnnotationSubtype("text")
@@ -63,8 +63,11 @@ public value class AnnotationSubtype(public val value: String) {
         /** An annotation whose PDF subtype the engine has no reader for. */
         public val UNSUPPORTED: AnnotationSubtype = AnnotationSubtype("unsupported")
 
-        /** Every constant this type names, in the engine catalog's order. */
-        public val named: List<AnnotationSubtype> = listOf(
+        /**
+         * The built-in subtypes this type names, in the engine catalog's
+         * order. Not every possible value: any string is valid.
+         */
+        public val builtIn: List<AnnotationSubtype> = listOf(
             TEXT, LINK, FREE_TEXT, LINE, SQUARE, CIRCLE, POLYGON, POLYLINE, HIGHLIGHT, UNDERLINE,
             SQUIGGLY, STRIKEOUT, STAMP, CARET, INK, POPUP, FILE_ATTACHMENT, REDACT, WIDGET, UNSUPPORTED,
         )

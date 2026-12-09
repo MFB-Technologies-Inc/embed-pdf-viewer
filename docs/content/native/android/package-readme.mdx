@@ -1,6 +1,6 @@
 ---
 title: "Android"
-sampleSources: {"411da3f2bd234237838805d27c7ae0ded413d1382a065b201925b258eb9542db":"GettingStarted.kt#reader-screen"}
+sampleSources: {"0dc0671211a14a47acc3e7fe7b8216431c9653a964f01f8b7006f8a72cfffcd8":"GettingStarted.kt#reader-screen"}
 ---
 
 # Android
@@ -19,12 +19,7 @@ In your `ReaderScreen` composable, use the guide's `ReaderViewModel` as `model` 
 `model.open(bytes)` when you have the PDF. Pass `model.reader` to `PdfReader`.
 
 ```kotlin
-PdfReader(
-    model.reader,
-    Modifier.fillMaxSize(),
-    tools = listOf(ToolId.POINTER, ToolId.INK),
-    onError = { error -> Log.w("Reader", error.detail) },
-)
+PdfReader(model.reader, Modifier.fillMaxSize(), onError = { error -> Log.w("Reader", error.detail) })
 ```
 
 [Android guides](/docs/native/android) · [Kotlin API reference](https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/)

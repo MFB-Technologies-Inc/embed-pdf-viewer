@@ -9,6 +9,9 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.activity.viewModels
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.ComposeView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
@@ -19,6 +22,7 @@ import com.embedpdf.PdfViewer
 import com.embedpdf.RenderConfig
 import com.embedpdf.RenderPageOptions
 import com.embedpdf.SearchConfig
+import com.embedpdf.compose.PdfReader
 import com.embedpdf.ViewerConfig
 import com.embedpdf.history
 import com.embedpdf.models.HistoryModel
@@ -116,3 +120,21 @@ fun bindUndo(owner: LifecycleOwner, history: HistoryModel, button: Button) {
     button.setOnClickListener { owner.lifecycleScope.launch { history.undo() } }
     // endregion
 }
+
+// region compose-view
+class ReaderActivity : ComponentActivity() {
+    // The same ViewModel as the Compose quick start: it keeps the document across rotations.
+    private val model: ReaderViewModel by viewModels()
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        // A ComposeView hosts the ready-made reader in a View hierarchy.
+        setContentView(ComposeView(this).apply { setContent { PdfReader(model.reader, Modifier.fillMaxSize()) } })
+        if (savedInstanceState == null) {
+            lifecycleScope.launch {
+                model.open(withContext(Dispatchers.IO) { assets.open("report.pdf").use { it.readBytes() } })
+            }
+        }
+    }
+}
+// endregion

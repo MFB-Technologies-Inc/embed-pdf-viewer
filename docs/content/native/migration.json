@@ -1,10 +1,10 @@
 {
-  "source": "25d51153dc16425769c4fafe8d947be5bb2e0a7c",
+  "source": "382f9a17d4195db154d33454f626b38865019d83",
   "pages": [
     {
       "platform": "android",
       "source": "platforms/android/docs/README.md",
-      "blob": "c21177b27df169dd5f89131672412b3a55de9711",
+      "blob": "b813d468ca8d4d8e4d5edd5d107ce8015d9b04a7",
       "destination": "android/index.mdx",
       "legacyRoutes": [
         "/android/guides"
@@ -22,7 +22,7 @@
     {
       "platform": "android",
       "source": "platforms/android/docs/compose-reader.md",
-      "blob": "2ff54ba0b39b600ff1a509586dc4011ddbd3cbf2",
+      "blob": "d4a20ff45b5cee8723dc0f89c617236950453c94",
       "destination": "android/compose-reader.mdx",
       "legacyRoutes": [
         "/android/guides/compose-reader.html"
@@ -49,7 +49,7 @@
     {
       "platform": "android",
       "source": "platforms/android/docs/forms-and-signatures.md",
-      "blob": "29ba03822274419c51405a7f299745a74b46471e",
+      "blob": "a6632f27d9fc792fd963d6825877f72fb7aadd4c",
       "destination": "android/forms-and-signatures.mdx",
       "legacyRoutes": [
         "/android/guides/forms-and-signatures.html"
@@ -58,7 +58,7 @@
     {
       "platform": "android",
       "source": "platforms/android/docs/getting-started.md",
-      "blob": "3a456c4abf0682287bf70c95b1923f502be36498",
+      "blob": "115aafa008ca8a7e2780faad2ceceb1603152b01",
       "destination": "android/getting-started.mdx",
       "legacyRoutes": [
         "/android/guides/getting-started.html"
@@ -85,7 +85,7 @@
     {
       "platform": "android",
       "source": "platforms/android/docs/plugins.md",
-      "blob": "410793560dc16b451fbe7f759798a1276b40ddbe",
+      "blob": "eb27f844354f08c3d10475756b3d367d61ef8d8d",
       "destination": "android/plugins.mdx",
       "legacyRoutes": [
         "/android/guides/plugins.html"
@@ -103,7 +103,7 @@
     {
       "platform": "android",
       "source": "platforms/android/docs/views-without-compose.md",
-      "blob": "ce416ba527d217693062dbb2ba9de484a635e13c",
+      "blob": "f3b847f514104e45f49345a479f38180096a7061",
       "destination": "android/views-without-compose.mdx",
       "legacyRoutes": [
         "/android/guides/views-without-compose.html"
@@ -140,7 +140,7 @@
     {
       "platform": "android",
       "source": "platforms/android/embedpdf/models/Module.md",
-      "blob": "65636efbdecf784881a6976544723fbb39debd53",
+      "blob": "6ffa56019ae721e088474a965364c2cc7730ed8e",
       "destination": "android/modules/models.mdx",
       "legacyRoutes": []
     },

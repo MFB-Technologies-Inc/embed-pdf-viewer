@@ -22,7 +22,7 @@ public value class ToolId(public val value: String) {
     /** The wire string. */
     override fun toString(): String = value
 
-    /** The built-in tools, and [named], the list of them. */
+    /** The built-in tools, and [builtIn], the list of them. */
     public companion object {
         // The hub's own.
 
@@ -155,8 +155,11 @@ public value class ToolId(public val value: String) {
          */
         public val ATTACHMENT: ToolId = ToolId("attachment")
 
-        /** Every constant this type names. */
-        public val named: List<ToolId> = listOf(
+        /**
+         * The built-in tools this type names, not every possible id: any
+         * string is valid, and an app or a plugin registers its own.
+         */
+        public val builtIn: List<ToolId> = listOf(
             POINTER, PAN, ZOOM, SNAPSHOT, FORM_FILL, FORM_EDIT, FORM_TEXT, FORM_CHECKBOX, FORM_RADIO,
             FORM_COMBOBOX, FORM_LISTBOX, FORM_BUTTON, FORM_SIGNATURE, SQUARE, CIRCLE, LINE, DISTANCE,
             CALIBRATE, POLYGON, POLYLINE, PERIMETER, AREA, INK, INK_HIGHLIGHT, FREE_TEXT,

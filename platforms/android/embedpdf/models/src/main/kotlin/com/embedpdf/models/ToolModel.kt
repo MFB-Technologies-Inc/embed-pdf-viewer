@@ -52,6 +52,11 @@ import kotlinx.coroutines.flow.asStateFlow
  *
  * The state lives on the main thread: every call switches to
  * `Dispatchers.Main.immediate` itself.
+ *
+ * With [PdfReaderModel] you don't make one: a reader with
+ * `PdfReaderModel.Feature.TOOLS` has it as `session.tools`. To make one
+ * yourself, add `interaction()` to the viewer's config, open a document, and
+ * pass `viewer.interaction(document)`, the document's pointer hub.
  */
 public class ToolModel(internal val interaction: InteractionCapability) {
     private val _tools = MutableStateFlow<List<InteractionTool>>(emptyList())

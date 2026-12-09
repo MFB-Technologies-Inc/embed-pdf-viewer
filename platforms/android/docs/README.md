@@ -8,12 +8,13 @@ come from the compiled Android samples.
 
 ## Start here
 
-- [Getting started](getting-started.md) covers requirements, installation, and your first reader.
-- [Open and save documents](opening-and-saving.md) covers fetchers, passwords, and saving edits.
-- [Coordinates, identity, permissions and events](concepts.md) covers engine conventions, errors,
-  and cancellation.
-- [Configure plugins](plugins.md) maps settings to typed capabilities.
-- [Build and consume a local engine](local-engine.md) covers a source build and the demo app.
+- [Getting started](getting-started.md) covers requirements, installation, and showing a PDF in
+  the ready-made reader, then adding tools, bookmarks and form input.
+
+## Build your interface
+
+- [Build a Compose reader](compose-reader.md)
+- [Use the models with Android Views](views-without-compose.md)
 
 ## Work with a PDF
 
@@ -22,7 +23,11 @@ come from the compiled Android samples.
 - [Fill forms and handle signatures](forms-and-signatures.md)
 - [Work with a document's structure](document-structure.md)
 
-## Build your interface
+## Work with the engine
 
-- [Use the models with Android Views](views-without-compose.md)
-- [Build a Compose reader](compose-reader.md)
+- [Open and save documents](opening-and-saving.md) covers fetchers, passwords, and saving edits.
+- [Coordinates, identity, permissions and events](concepts.md) covers engine conventions, errors,
+  and cancellation.
+- [Configure plugins](plugins.md) maps each plugin to its reader feature, capability, model and
+  view.
+- [Build and consume a local engine](local-engine.md) covers a source build and the demo app.

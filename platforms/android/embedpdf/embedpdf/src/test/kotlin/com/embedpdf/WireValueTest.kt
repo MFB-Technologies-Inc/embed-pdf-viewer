@@ -37,7 +37,7 @@ class WireValueTest {
 
     @Test
     fun everyNamedSubtypeIsListed() {
-        assertEquals(subtypes.map { it.second }, AnnotationSubtype.named.map { it.value })
+        assertEquals(subtypes.map { it.second }, AnnotationSubtype.builtIn.map { it.value })
     }
 
     @Test
@@ -56,7 +56,7 @@ class WireValueTest {
     fun anUnnamedStringRoundTripsAsItself() {
         val subtype = AnnotationSubtype("sound")
         assertEquals("sound", subtype.value)
-        assertFalse(subtype in AnnotationSubtype.named)
+        assertFalse(subtype in AnnotationSubtype.builtIn)
         assertEquals(subtype, roundTrip(AnnotationSubtype.serializer(), subtype).second)
         val intent = AnnotationIntent("cloudy")
         assertEquals(intent, roundTrip(AnnotationIntent.serializer(), intent).second)
@@ -335,7 +335,7 @@ class WireValueTest {
         val viewer = started(ViewerConfig(interaction = true, annotation = ""))
         val document = viewer.open(Fixture.bytes("report"))
         val annotationTools = viewer.annotations(document).tools.tools()
-        assertEquals(emptyList<ToolId>(), annotationTools.map { it.toolId }.filter { it !in ToolId.named })
+        assertEquals(emptyList<ToolId>(), annotationTools.map { it.toolId }.filter { it !in ToolId.builtIn })
         assertTrue(annotationTools.any { it.toolId == ToolId.HIGHLIGHT })
         viewer.destroy()
     }
