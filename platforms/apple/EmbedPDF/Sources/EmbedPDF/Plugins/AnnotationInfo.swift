@@ -127,14 +127,6 @@ public struct AnnotationInfo: Sendable, Hashable, Identifiable {
   /// `annotationRef`, so `ForEach(annotations)` needs no `id:`.
   public var id: AnnotationRef { annotationRef }
 
-  /// The old spelling of ``fieldsJSON``.
-  @available(*, deprecated, renamed: "fieldsJSON")
-  public var fieldsJson: String { fieldsJSON }
-
-  /// The old spelling of ``groupID``.
-  @available(*, deprecated, renamed: "groupID")
-  public var groupId: String? { groupID }
-
   /// `details`' ink members, or `nil` for any other subtype.
   public var ink: Ink? {
     if case let .ink(ink) = details { ink } else { nil }

@@ -7,6 +7,10 @@ title: "Using the models with UIKit and AppKit"
 Drive the observable models from a UIKit or AppKit controller, or from plain code, without
 SwiftUI.
 
+> Tip: To show the ready-made reader in a UIKit or AppKit app, host `EmbedPDFUI`'s
+> `PDFReaderView` in a `UIHostingController` or an `NSHostingView`. This page is for drawing the
+> pages with views of your own.
+
 Here `data` holds the bytes of a PDF you've read, from a file or the network:
 
 ```swift
@@ -52,6 +56,15 @@ Each model is an `@Observable` class on the main actor, made from a `PDFViewer` 
 capabilities. `EmbedPDFModels` imports no SwiftUI, UIKit or AppKit, so you observe a model with
 `withObservationTracking`, as the snippet does, or with whatever bridge your framework has to
 Observation. The SwiftUI views in `EmbedPDFUI` are built on exactly these models.
+
+## A whole reader in one model
+
+[`PDFReaderModel`](/docs/native/apple/reference/embedpdfmodels#api-313fec5bb510583c0b8dfe14) starts a viewer, opens one document at a time and builds the models a reader
+shows. Its [`PDFReaderModel/open(_:name:password:)`](/docs/native/apple/reference/embedpdfmodels#api-a2236d27dc1667be24ab8e98), [`PDFReaderModel/open(_:name:)`](/docs/native/apple/reference/embedpdfmodels#api-767de0a1bd72b887507bb93f),
+[`PDFReaderModel/unlock(password:)`](/docs/native/apple/reference/embedpdfmodels#api-93b86944ff8dbcacff3d1be3) and [`PDFReaderModel/close()`](/docs/native/apple/reference/embedpdfmodels#api-7efb4f9d0e32835a50b7137d) never throw. The outcome is
+[`PDFReaderModel/phase`](/docs/native/apple/reference/embedpdfmodels#api-65c43b2453b550a28a170997), and a ready phase carries a [`PDFReaderModel/Session`](/docs/native/apple/reference/embedpdfmodels#api-8008ab7c9fd1081708814a44) with the models
+for the open document. `EmbedPDFUI`'s `PDFReaderView` draws it, but nothing stops you drawing it
+with UIKit or AppKit instead.
 
 ## Own the models for a document's lifetime
 
@@ -106,8 +119,8 @@ own.
 current page. Feed it your viewport size with [`StageReaderModel/sizeChanged(_:displayScale:)`](/docs/native/apple/reference/embedpdfmodels#api-59bbc7d887c43a42f94d6774)
 and your gestures with its drag, pinch and tap calls.
 
-Made with an `InteractionCapability`, it sends touches to the document's pointer hub, so the
-active tool draws. Under the default tool a drag pans; under any other tool the drag goes to the
+Made with an `InteractionCapability`, it sends touches to the document's pointer hub, the
+interaction plugin, so the active tool draws. Under the default tool a drag pans; under any other tool the drag goes to the
 tool, and the route is chosen when the drag starts. A tap reaches the hub once either way. A
 pinch still zooms under a tool and cancels the drag its first finger opened, so a pinch draws
 nothing. A tool's annotation appears when its gesture commits: an ink stroke shows when the
@@ -156,15 +169,6 @@ The model takes unrotated page points, and [`TextSelectionModel/rects`](/docs/na
 into a page point, `localRect(_:info:)` turns a rect back for drawing, and `viewportPoint(_:)`
 gives the viewport point `StageCapability.viewportToPage(_:_:)` takes. Its `geometry(for:)`
 includes the stage's view rotation as well as the page's own.
-
-## A whole reader in one model
-
-[`PDFReaderModel`](/docs/native/apple/reference/embedpdfmodels#api-313fec5bb510583c0b8dfe14) starts a viewer, opens one document at a time and builds the models a reader
-shows. Its [`PDFReaderModel/open(_:name:password:)`](/docs/native/apple/reference/embedpdfmodels#api-a2236d27dc1667be24ab8e98), [`PDFReaderModel/open(_:name:)`](/docs/native/apple/reference/embedpdfmodels#api-767de0a1bd72b887507bb93f),
-[`PDFReaderModel/unlock(password:)`](/docs/native/apple/reference/embedpdfmodels#api-93b86944ff8dbcacff3d1be3) and [`PDFReaderModel/close()`](/docs/native/apple/reference/embedpdfmodels#api-7efb4f9d0e32835a50b7137d) never throw. The outcome is
-[`PDFReaderModel/phase`](/docs/native/apple/reference/embedpdfmodels#api-65c43b2453b550a28a170997), and a ready phase carries a [`PDFReaderModel/Session`](/docs/native/apple/reference/embedpdfmodels#api-8008ab7c9fd1081708814a44) with the models
-for the open document. `EmbedPDFUI`'s `PDFReaderView` draws it, but nothing stops you drawing it
-with UIKit or AppKit instead.
 
 ## Costs to know
 

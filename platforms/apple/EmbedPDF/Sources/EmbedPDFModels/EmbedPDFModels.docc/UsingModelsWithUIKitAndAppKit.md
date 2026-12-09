@@ -3,6 +3,10 @@
 Drive the observable models from a UIKit or AppKit controller, or from plain code, without
 SwiftUI.
 
+> Tip: To show the ready-made reader in a UIKit or AppKit app, host `EmbedPDFUI`'s
+> `PDFReaderView` in a `UIHostingController` or an `NSHostingView`. This page is for drawing the
+> pages with views of your own.
+
 Here `data` holds the bytes of a PDF you've read, from a file or the network:
 
 @Snippet(path: "EmbedPDF/Snippets/ModelsWithoutSwiftUI/ObserveASearchModel")
@@ -11,6 +15,15 @@ Each model is an `@Observable` class on the main actor, made from a `PDFViewer` 
 capabilities. `EmbedPDFModels` imports no SwiftUI, UIKit or AppKit, so you observe a model with
 `withObservationTracking`, as the snippet does, or with whatever bridge your framework has to
 Observation. The SwiftUI views in `EmbedPDFUI` are built on exactly these models.
+
+## A whole reader in one model
+
+``PDFReaderModel`` starts a viewer, opens one document at a time and builds the models a reader
+shows. Its ``PDFReaderModel/open(_:name:password:)``, ``PDFReaderModel/open(_:name:)``,
+``PDFReaderModel/unlock(password:)`` and ``PDFReaderModel/close()`` never throw. The outcome is
+``PDFReaderModel/phase``, and a ready phase carries a ``PDFReaderModel/Session`` with the models
+for the open document. `EmbedPDFUI`'s `PDFReaderView` draws it, but nothing stops you drawing it
+with UIKit or AppKit instead.
 
 ## Own the models for a document's lifetime
 
@@ -65,8 +78,8 @@ own.
 current page. Feed it your viewport size with ``StageReaderModel/sizeChanged(_:displayScale:)``
 and your gestures with its drag, pinch and tap calls.
 
-Made with an `InteractionCapability`, it sends touches to the document's pointer hub, so the
-active tool draws. Under the default tool a drag pans; under any other tool the drag goes to the
+Made with an `InteractionCapability`, it sends touches to the document's pointer hub, the
+interaction plugin, so the active tool draws. Under the default tool a drag pans; under any other tool the drag goes to the
 tool, and the route is chosen when the drag starts. A tap reaches the hub once either way. A
 pinch still zooms under a tool and cancels the drag its first finger opened, so a pinch draws
 nothing. A tool's annotation appears when its gesture commits: an ink stroke shows when the
@@ -115,15 +128,6 @@ The model takes unrotated page points, and ``TextSelectionModel/rects`` holds th
 into a page point, `localRect(_:info:)` turns a rect back for drawing, and `viewportPoint(_:)`
 gives the viewport point `StageCapability.viewportToPage(_:_:)` takes. Its `geometry(for:)`
 includes the stage's view rotation as well as the page's own.
-
-## A whole reader in one model
-
-``PDFReaderModel`` starts a viewer, opens one document at a time and builds the models a reader
-shows. Its ``PDFReaderModel/open(_:name:password:)``, ``PDFReaderModel/open(_:name:)``,
-``PDFReaderModel/unlock(password:)`` and ``PDFReaderModel/close()`` never throw. The outcome is
-``PDFReaderModel/phase``, and a ready phase carries a ``PDFReaderModel/Session`` with the models
-for the open document. `EmbedPDFUI`'s `PDFReaderView` draws it, but nothing stops you drawing it
-with UIKit or AppKit instead.
 
 ## Costs to know
 

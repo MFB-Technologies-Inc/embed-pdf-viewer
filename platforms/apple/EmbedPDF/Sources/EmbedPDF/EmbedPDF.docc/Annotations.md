@@ -11,10 +11,10 @@ The annotation plugin needs interaction. Reach it with ``PDFViewer/annotations(f
 
 ## Read
 
-``AnnotationCapability/get(_:)->AnnotationInfo?``,
-``AnnotationCapability/list(_:)->[AnnotationInfo]``,
-``AnnotationCapability/selected()->[AnnotationInfo]`` and
-``AnnotationCapability/hitTest(at:on:)->AnnotationInfo?`` return
+``AnnotationCapability/get(_:)``,
+``AnnotationCapability/list(_:)``,
+``AnnotationCapability/selected()`` and
+``AnnotationCapability/hitTest(at:on:)`` return
 ``AnnotationInfo``. It types what the engine keeps as text: `createdAt` and `modifiedAt` are
 `Date?`, the subtype is an ``AnnotationSubtype``, colors are ``AnnotationColor``, and every
 subtype except popup and widget has typed members of its own. `record` gives the generated
@@ -96,3 +96,12 @@ launches.
 ``RedactionCapability`` marks regions, by area, page, search match or text selection, then
 applies them. It needs annotation. ``RedactionCapability/markMatches(_:on:)`` honours a cancel:
 it aborts the search, or stops between marks and keeps the ones it made.
+
+## In your interface
+
+A `PDFReaderModel` with `.tools`, one of its default features, installs the interaction and
+annotation plugins, and its ready session's `tools` is a `ToolModel` over them. Give it to
+`EmbedPDFUI`'s `ToolPicker` to let the user pick a drawing or markup tool; <doc:GettingStarted>
+shows one above the reader. `AnnotationModel` in `EmbedPDFModels` reads and edits a document's
+annotations for a list or an inspector of your own: make it from
+``PDFViewer/annotations(for:)``.

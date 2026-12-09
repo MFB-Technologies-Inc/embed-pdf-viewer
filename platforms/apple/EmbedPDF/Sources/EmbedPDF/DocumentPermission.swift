@@ -103,8 +103,10 @@ public struct DocumentPermission: RawRepresentable, Hashable, Sendable, Codable,
   /// their own.
   public static let annotationsCreate = DocumentPermission("annotations:create")
 
-  /// Every constant this type names, the `doc.*` ones in the engine's order.
-  public static let named: [DocumentPermission] = [
+  /// The built-in constants above, the `doc.*` ones in the engine's order.
+  /// It isn't every permission: any string is a `DocumentPermission`, and a
+  /// plugin asks about permissions of its own.
+  public static let builtIn: [DocumentPermission] = [
     .open, .render, .renderThumbnail, .textSelect, .textCopy, .textSearch, .contentCopy, .download,
     .downloadFlattened, .print, .printHigh, .pagesModify, .pagesAssemble, .formsRead, .formsFill,
     .formsModify, .formsImport, .formsScript, .formsSubmit, .annotateRead, .annotateModify,

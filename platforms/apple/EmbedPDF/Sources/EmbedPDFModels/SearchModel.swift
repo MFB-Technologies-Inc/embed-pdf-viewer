@@ -36,9 +36,6 @@ public final class SearchModel {
   public private(set) var hits: [SearchHit] = []
   /// The active hit's position in `hits`, `nil` when no hit is active.
   public private(set) var activeHitIndex: Int?
-  /// ``activeHitIndex`` as the engine's `UInt32`.
-  @available(*, deprecated, message: "Use activeHitIndex, an Int?; this is the same position as a UInt32.")
-  public var activeIndex: UInt32? { activeHitIndex.flatMap { UInt32(exactly: $0) } }
   /// Where the session's scan is: `.idle`, `.searching`, `.complete`,
   /// `.cancelled` or `.error`. After a refused ``searchSubmitted()`` it stays
   /// `.error` until the next submitted search or ``clearButtonTapped()``.

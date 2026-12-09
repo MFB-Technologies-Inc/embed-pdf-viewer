@@ -39,10 +39,10 @@ The annotation plugin needs interaction. Reach it with [`PDFViewer/annotations(f
 
 ## Read
 
-[`AnnotationCapability/get(_:)->AnnotationInfo?`](/docs/native/apple/reference/embedpdf#api-cc40d32c916fea0cd8d1c228),
-[`AnnotationCapability/list(_:)->[AnnotationInfo]`](/docs/native/apple/reference/embedpdf#api-7e2627782aea44d76961918a),
-[`AnnotationCapability/selected()->[AnnotationInfo]`](/docs/native/apple/reference/embedpdf#api-9b32c92f668c8076267d0768) and
-[`AnnotationCapability/hitTest(at:on:)->AnnotationInfo?`](/docs/native/apple/reference/embedpdf#api-cfabb22a7483ddf4ba127393) return
+[`AnnotationCapability/get(_:)`](/docs/native/apple/reference/embedpdf#api-40450521c69ed8cb2b378fa2),
+[`AnnotationCapability/list(_:)`](/docs/native/apple/reference/embedpdf#api-fa38b8b0c00555736ac01157),
+[`AnnotationCapability/selected()`](/docs/native/apple/reference/embedpdf#api-dd2c00fcc119b3adce0912f7) and
+[`AnnotationCapability/hitTest(at:on:)`](/docs/native/apple/reference/embedpdf#api-69515477817c13a498f2c432) return
 [`AnnotationInfo`](/docs/native/apple/reference/embedpdf#api-116dd0e075116554b486debd). It types what the engine keeps as text: `createdAt` and `modifiedAt` are
 `Date?`, the subtype is an [`AnnotationSubtype`](/docs/native/apple/reference/embedpdf#api-dd1481f34a936e483e82d94c), colors are [`AnnotationColor`](/docs/native/apple/reference/embedpdf#api-7f8c5b18b73f1f4791319fe7), and every
 subtype except popup and widget has typed members of its own. `record` gives the generated
@@ -124,3 +124,12 @@ launches.
 [`RedactionCapability`](/docs/native/apple/reference/embedpdf#api-0bd09742c43e1c6d5326d1c2) marks regions, by area, page, search match or text selection, then
 applies them. It needs annotation. [`RedactionCapability/markMatches(_:on:)`](/docs/native/apple/reference/embedpdf#api-7d8f1cf927784e87889a473e) honours a cancel:
 it aborts the search, or stops between marks and keeps the ones it made.
+
+## In your interface
+
+A `PDFReaderModel` with `.tools`, one of its default features, installs the interaction and
+annotation plugins, and its ready session's `tools` is a `ToolModel` over them. Give it to
+`EmbedPDFUI`'s `ToolPicker` to let the user pick a drawing or markup tool; [Getting started](/docs/native/apple/getting-started)
+shows one above the reader. `AnnotationModel` in `EmbedPDFModels` reads and edits a document's
+annotations for a list or an inspector of your own: make it from
+[`PDFViewer/annotations(for:)`](/docs/native/apple/reference/embedpdf#api-41136b5a53b9a039de0c6d80).

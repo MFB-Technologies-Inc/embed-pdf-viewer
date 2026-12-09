@@ -20,9 +20,6 @@ For a `Package.swift` dependency, replace `<tag>` with your chosen version.
 .product(name: "EmbedPDF", package: "embed-pdf-swift")
 ```
 
-If you are moving from the monorepo, replace `package: "embed-pdf-viewer"` with
-`package: "embed-pdf-swift"` in every EmbedPDF product reference.
-
 Depend on `EmbedPDF` for the viewer, `EmbedPDFModels` for observable models,
 and `EmbedPDFUI` for the SwiftUI views.
 
@@ -32,25 +29,22 @@ or later.
 ## Quick start
 
 Here `url` is the PDF to open. [Getting started](https://mfb-technologies-inc.github.io/embed-pdf-viewer/universal/docs/native/apple/getting-started)
-walks through each line.
+builds on this reader with a tool picker, an outline and form input.
 
 ```swift
 import EmbedPDF
-import Foundation
+import EmbedPDFUI
+import SwiftUI
 
-let viewer = try PDFViewer(ViewerConfigBuilder().search(SearchConfig()))
-try await viewer.start()
+struct ReaderScreen: View {
+  let url: URL
+  @State private var model = PDFReaderModel()
 
-let document = try await viewer.open(try Data(contentsOf: url), name: "Sample.pdf")
-print("\(document.pageCount) pages")
-
-// Each plugin you turned on is reached through a capability for one document.
-let search = try await viewer.search(for: document)
-for hit in try await search.findAll(SearchQuery(text: "invoice")) {
-  print("page \(hit.pageIndex + 1): \(hit.snippet?.matched ?? "")")
+  var body: some View {
+    PDFReaderView(model: model)
+      .task { await model.open(url) }
+  }
 }
-
-try await viewer.destroy()
 ```
 
 ## Documentation

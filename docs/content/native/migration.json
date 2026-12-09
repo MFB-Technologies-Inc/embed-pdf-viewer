@@ -1,13 +1,6 @@
 {
-  "source": "b11360253470ac6c782763ccd2d4453a04d18f98",
+  "source": "25d51153dc16425769c4fafe8d947be5bb2e0a7c",
   "pages": [
-    {
-      "platform": "android",
-      "source": "platforms/android/README.md",
-      "blob": "d830483b82273db63224255b286c116c5eff7f56",
-      "destination": "android/package-readme.mdx",
-      "legacyRoutes": []
-    },
     {
       "platform": "android",
       "source": "platforms/android/docs/README.md",
@@ -154,7 +147,7 @@
     {
       "platform": "apple",
       "source": "platforms/apple/EmbedPDF/Sources/EmbedPDF/EmbedPDF.docc/Annotations.md",
-      "blob": "6dd31abc56b77159b03109882f2eb55535bfedf0",
+      "blob": "d827949ad5f44a7dc79e9fcacb35a496fa5695ed",
       "destination": "apple/annotations.mdx",
       "legacyRoutes": [
         "/swift/documentation/embedpdf/annotations"
@@ -163,7 +156,7 @@
     {
       "platform": "apple",
       "source": "platforms/apple/EmbedPDF/Sources/EmbedPDF/EmbedPDF.docc/Concepts.md",
-      "blob": "9bd6caa78edf6283ecb401d6d2481d16a99b8792",
+      "blob": "e64fbb5bb6606f55b32e88a012cceb323d3400e2",
       "destination": "apple/concepts.mdx",
       "legacyRoutes": [
         "/swift/documentation/embedpdf/concepts"
@@ -181,7 +174,7 @@
     {
       "platform": "apple",
       "source": "platforms/apple/EmbedPDF/Sources/EmbedPDF/EmbedPDF.docc/EmbedPDF.md",
-      "blob": "764cf6df0155274dd262dffbefe5044d20ec192f",
+      "blob": "7d68351fae5f6cfcfd691a7fdb5778de82d2e97f",
       "destination": "apple/index.mdx",
       "legacyRoutes": [
         "/swift/documentation/embedpdf",
@@ -201,7 +194,7 @@
     {
       "platform": "apple",
       "source": "platforms/apple/EmbedPDF/Sources/EmbedPDF/EmbedPDF.docc/GettingStarted.md",
-      "blob": "767c016b2603edd853bd8e45db7717e0f777c788",
+      "blob": "90d6d54d2b3a1c75873d83b21d9a7a622135ee25",
       "destination": "apple/getting-started.mdx",
       "legacyRoutes": [
         "/swift/documentation/embedpdf/gettingstarted"
@@ -209,26 +202,8 @@
     },
     {
       "platform": "apple",
-      "source": "platforms/apple/EmbedPDF/Sources/EmbedPDF/EmbedPDF.docc/MigratingFromSwift4.md",
-      "blob": "02720d00e7005212529c9397fb5f304699e85442",
-      "destination": "apple/migrating-from-swift4.mdx",
-      "legacyRoutes": [
-        "/swift/documentation/embedpdf/migratingfromswift4"
-      ]
-    },
-    {
-      "platform": "apple",
-      "source": "platforms/apple/EmbedPDF/Sources/EmbedPDF/EmbedPDF.docc/NameCollisions.md",
-      "blob": "6b2834706e13e6b768c6d681c66e55d171e38408",
-      "destination": "apple/name-collisions.mdx",
-      "legacyRoutes": [
-        "/swift/documentation/embedpdf/namecollisions"
-      ]
-    },
-    {
-      "platform": "apple",
       "source": "platforms/apple/EmbedPDF/Sources/EmbedPDF/EmbedPDF.docc/OpeningAndSaving.md",
-      "blob": "d95d57d0eedc26d7bbbe03f8230e0b78b9bb5f2d",
+      "blob": "2d1fbc40a9d1b15848108c7567ba3d39d404b838",
       "destination": "apple/opening-and-saving.mdx",
       "legacyRoutes": [
         "/swift/documentation/embedpdf/openingandsaving"
@@ -237,7 +212,7 @@
     {
       "platform": "apple",
       "source": "platforms/apple/EmbedPDF/Sources/EmbedPDF/EmbedPDF.docc/Plugins.md",
-      "blob": "18360127751b9c0905af23c056227d7e40f84939",
+      "blob": "ccd810d72af1fec43fa4c27033bc55f30dcce114",
       "destination": "apple/plugins.mdx",
       "legacyRoutes": [
         "/swift/documentation/embedpdf/plugins"
@@ -246,7 +221,7 @@
     {
       "platform": "apple",
       "source": "platforms/apple/EmbedPDF/Sources/EmbedPDF/EmbedPDF.docc/Text.md",
-      "blob": "6109c9f867994e321da3ae93775ff0b8c58e0530",
+      "blob": "3d487e106a50d5328968bf0b5f3ae057025313f8",
       "destination": "apple/text.mdx",
       "legacyRoutes": [
         "/swift/documentation/embedpdf/text"
@@ -255,7 +230,7 @@
     {
       "platform": "apple",
       "source": "platforms/apple/EmbedPDF/Sources/EmbedPDFModels/EmbedPDFModels.docc/EmbedPDFModels.md",
-      "blob": "e89cd14343057d39ef5e5e912ae921b6513c6893",
+      "blob": "b30c61a9c90b6cf29d08d8f371db5cdca5bef403",
       "destination": "apple/embed-pdf-models/index.mdx",
       "legacyRoutes": [
         "/swift/documentation/embedpdfmodels"
@@ -264,7 +239,7 @@
     {
       "platform": "apple",
       "source": "platforms/apple/EmbedPDF/Sources/EmbedPDFModels/EmbedPDFModels.docc/UsingModelsWithUIKitAndAppKit.md",
-      "blob": "898b0dc7d9a3b99d20e9b7ee0736e69db6e4adae",
+      "blob": "eaefa8be3bee039a1bb8270a912865d3b2e31568",
       "destination": "apple/embed-pdf-models/using-models-with-ui-kit-and-app-kit.mdx",
       "legacyRoutes": [
         "/swift/documentation/embedpdfmodels/usingmodelswithuikitandappkit"
@@ -273,7 +248,7 @@
     {
       "platform": "apple",
       "source": "platforms/apple/EmbedPDF/Sources/EmbedPDFUI/EmbedPDFUI.docc/Components.md",
-      "blob": "5835879c021b6f1e2a97b743eccb82a622809e4b",
+      "blob": "607d2ef0fd3aefd34c781c72bb233b542d1ee763",
       "destination": "apple/embed-pdf-ui/components.mdx",
       "legacyRoutes": [
         "/swift/documentation/embedpdfui/components"
@@ -291,25 +266,11 @@
     {
       "platform": "apple",
       "source": "platforms/apple/EmbedPDF/Sources/EmbedPDFUI/EmbedPDFUI.docc/ReaderView.md",
-      "blob": "425eb98242f327f17cefa8e25015783cd78f44c3",
+      "blob": "e728276cf15c147f930f46ee29a6a8badff2f978",
       "destination": "apple/embed-pdf-ui/reader-view.mdx",
       "legacyRoutes": [
         "/swift/documentation/embedpdfui/readerview"
       ]
-    },
-    {
-      "platform": "apple",
-      "source": "platforms/apple/README.md",
-      "blob": "cf46d911876dfe7028e2a513e3941e53641b7915",
-      "destination": "apple/package-readme.mdx",
-      "legacyRoutes": []
-    },
-    {
-      "platform": "dotnet",
-      "source": "platforms/dotnet/README.md",
-      "blob": "45cd84e6985c8800d367f32b1ce738ea517bb792",
-      "destination": "dotnet/package-readme.mdx",
-      "legacyRoutes": []
     },
     {
       "platform": "dotnet",

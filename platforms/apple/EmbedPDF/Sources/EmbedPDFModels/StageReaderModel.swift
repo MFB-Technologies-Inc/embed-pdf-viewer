@@ -28,10 +28,6 @@ public final class StageReaderModel {
   public private(set) var camera: Camera?
   /// The stage's current page as a zero-based display position.
   public private(set) var pageIndex = 0
-  /// ``pageIndex`` as the engine's `UInt32`, which always holds it: the
-  /// stage reports it as one.
-  @available(*, deprecated, message: "Use pageIndex, an Int; this is the same position as a UInt32.")
-  public var currentPageIndex: UInt32 { UInt32(exactly: pageIndex) ?? 0 }
   /// The latest failure of one of the model's calls, `nil` when the latest
   /// call of that kind succeeded. The kinds are: a read of the stage's
   /// pages and camera, ``sizeChanged(_:displayScale:)``, a drag call,

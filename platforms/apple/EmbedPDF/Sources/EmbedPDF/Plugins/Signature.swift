@@ -529,30 +529,6 @@ public struct SignatureCapability: Sendable {
     }
   }
 
-  /// What changed after signature `since`, with the index as a `UInt32`,
-  /// from before `analyzeChanges(since:until:)` took an `Int`.
-  ///
-  /// - Parameters:
-  ///   - since: The signature's index in the snapshot's list.
-  ///   - until: The bytes to compare: the working copy, with your unsaved
-  ///     changes, or the saved file.
-  /// - Returns: The verdict and the change that decided it.
-  /// - Throws: ``PDFError/Code/notFound`` for an index past the last
-  ///   signature, ``PDFError/Code/invalidInput`` for a signature that seals
-  ///   no whole revision, ``PDFError/Code/permissionDenied`` without
-  ///   `doc.forms.read`, ``PDFError/Code/operationCancelled`` when the task
-  ///   is cancelled, or ``PDFError/Code/instanceClosed`` when the document
-  ///   is closed.
-  @available(*, deprecated, message: "Pass an Int: analyzeChanges(since:until:) takes an Int index.")
-  @_disfavoredOverload
-  public func analyzeChanges(since: UInt32, until: SignatureModificationsBasis = .workingCopy)
-    async throws(PDFError) -> SignatureChangeAnalysis
-  {
-    try await bridgedCancellable { token in
-      try await handle.analyzeChanges(since: since, until: until, cancel: token)
-    }
-  }
-
   /// The revision the signature on `field` seals: a complete PDF of its own.
   public func readRevision(_ field: FormFieldRef) async throws(PDFError) -> Data {
     try await bridgedCancellable { token in try await handle.readRevision(field: field, cancel: token) }

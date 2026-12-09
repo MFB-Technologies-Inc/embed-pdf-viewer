@@ -56,9 +56,9 @@ extension BaseSuite {
     ]
 
     @Test func everyNamedCaseIsListed() {
-      expectNoDifference(AnnotationSubtype.named.map(\.rawValue), Self.subtypes.map(\.1))
-      expectNoDifference(ToolID.named.map(\.rawValue), Self.tools.map(\.1))
-      expectNoDifference(DocumentPermission.named.map(\.rawValue), Self.capabilities.map(\.1))
+      expectNoDifference(AnnotationSubtype.builtIn.map(\.rawValue), Self.subtypes.map(\.1))
+      expectNoDifference(ToolID.builtIn.map(\.rawValue), Self.tools.map(\.1))
+      expectNoDifference(DocumentPermission.builtIn.map(\.rawValue), Self.capabilities.map(\.1))
     }
 
     @Test(arguments: subtypes) func eachSubtypeRoundTripsItsWireString(subtype: AnnotationSubtype, wire: String) throws {
@@ -92,19 +92,19 @@ extension BaseSuite {
       let subtype = AnnotationSubtype(rawValue: "sound")
       expectNoDifference(subtype, "sound")
       expectNoDifference(subtype.rawValue, "sound")
-      #expect(!AnnotationSubtype.named.contains(subtype))
+      #expect(!AnnotationSubtype.builtIn.contains(subtype))
       expectNoDifference(try codableRoundTrip(subtype).decoded, "sound")
 
       let tool = ToolID(rawValue: "laser")
       expectNoDifference(tool, "laser")
       expectNoDifference(tool.rawValue, "laser")
-      #expect(!ToolID.named.contains(tool))
+      #expect(!ToolID.builtIn.contains(tool))
       expectNoDifference(try codableRoundTrip(tool).decoded, "laser")
 
       let permission = DocumentPermission(rawValue: "protected-display.view")
       expectNoDifference(permission, "protected-display.view")
       expectNoDifference(permission.rawValue, "protected-display.view")
-      #expect(!DocumentPermission.named.contains(permission))
+      #expect(!DocumentPermission.builtIn.contains(permission))
       expectNoDifference(try codableRoundTrip(permission).decoded, "protected-display.view")
     }
 
@@ -219,38 +219,6 @@ extension BaseSuite {
       expectNoDifference(beforeSecond[index - 1], first)
     }
 
-    @available(*, deprecated)
-    @Test func eachTypedPositionReordersAsItsJSONStringDoes() async throws {
-      for make in [
-        { (_: [AnnotationRef]) in AnnotationPosition.start },
-        { _ in .end },
-        { refs in .before(annotation: refs[2]) },
-        { refs in .after(annotation: refs[refs.count - 1]) },
-      ] as [([AnnotationRef]) -> AnnotationPosition] {
-        let (typed, refs) = try await crowdedPage()
-        let position = make(refs)
-        try await typed.reorder([refs[0]], to: position)
-        let (stringly, sameRefs) = try await crowdedPage()
-        expectNoDifference(sameRefs, refs)
-        try await stringly.reorder([refs[0]], to: position.json)
-        let page = page(of: refs[0])
-        let typedOrder = try await order(typed, on: page)
-        let stringOrder = try await order(stringly, on: page)
-        expectNoDifference(typedOrder, stringOrder)
-        #expect(typedOrder != refs || position == .start)
-      }
-    }
-
-    /// The vocabulary the engine reads is `start`, `end`, `before` and
-    /// `after`; `front` is not a position, and nothing moves.
-    @available(*, deprecated)
-    @Test func theEngineRefusesAPositionOutsideItsVocabulary() async throws {
-      let (annotations, original) = try await crowdedPage()
-      await #expect(throws: PDFError.self) { try await annotations.reorder([original[0]], to: #""front""#) }
-      let unmoved = try await order(annotations, on: page(of: original[0]))
-      expectNoDifference(unmoved, original)
-    }
-
     @Test func everyBuiltInToolIsANamedCase() async throws {
       let viewer = try PDFViewer(
         ViewerConfig(render: RenderConfig(), interaction: true, selection: true, annotation: "", form: FormConfig()))
@@ -258,9 +226,9 @@ extension BaseSuite {
       let document = try await viewer.open(Fixture.data("report"))
       let interaction = try await viewer.interaction(for: document)
       let registered = try await interaction.tools().map(\.toolID)
-      expectNoDifference(registered.filter { !ToolID.named.contains($0) }, [])
-      expectNoDifference(Set(registered), Set(ToolID.named))
-      for tool in ToolID.named {
+      expectNoDifference(registered.filter { !ToolID.builtIn.contains($0) }, [])
+      expectNoDifference(Set(registered), Set(ToolID.builtIn))
+      for tool in ToolID.builtIn {
         #expect(try await interaction.hasTool(tool), "\(tool.rawValue)")
       }
       #expect(try await !interaction.hasTool("laser"))
@@ -271,19 +239,8 @@ extension BaseSuite {
       expectNoDifference(fallback, .pointer)
 
       let annotationTools = try await viewer.annotations(for: document).tools.tools()
-      expectNoDifference(annotationTools.map(\.toolID).filter { !ToolID.named.contains($0) }, [])
+      expectNoDifference(annotationTools.map(\.toolID).filter { !ToolID.builtIn.contains($0) }, [])
       #expect(annotationTools.contains { $0.toolID == .highlight })
-    }
-
-    @available(*, deprecated)
-    @Test func theStringToolIdReadsMatchTheTypedOnes() async throws {
-      let viewer = try PDFViewer(ViewerConfig(interaction: true))
-      try await viewer.start()
-      let interaction = try await viewer.interaction(for: try await viewer.open(Fixture.data("report")))
-      try await interaction.activateTool(.pan)
-      let active = try await interaction.activeToolId()
-      let fallback = try await interaction.defaultToolId()
-      expectNoDifference([active, fallback], ["pan", "pointer"])
     }
 
     @Test func aTypedToolReachesTheAnnotationTools() async throws {
@@ -344,58 +301,6 @@ extension BaseSuite {
       #expect(try await viewer.allows(.render, in: document))
       #expect(try await !viewer.allows(.download, in: document))
       #expect(try await !viewer.allows("no.such-capability", in: document))
-    }
-
-    @available(*, deprecated)
-    @Test func theStringSpellingsStillWork() async throws {
-      let viewer = try PDFViewer(
-        ViewerConfig(interaction: true, selection: true, annotation: ""))
-      try await viewer.start()
-      let document = try await viewer.open(Fixture.data("report"))
-      for (capability, wire) in Self.capabilities {
-        let typed = try await viewer.allows(capability, in: document)
-        let stringly = try await viewer.allows(wire, in: document)
-        #expect(typed == stringly, "\(wire)")
-      }
-      #expect(try await viewer.allows("doc.render", in: document))
-
-      let interaction = try await viewer.interaction(for: document)
-      #expect(try await interaction.hasTool("pan"))
-      let panID = try await interaction.tool("pan")?.id
-      expectNoDifference(panID, "pan")
-      try await interaction.activateTool("highlight")
-      let activated = try await interaction.activeToolID()
-      expectNoDifference(activated, "highlight")
-      try await interaction.pushTool("pan")
-      let pushed = try await interaction.activeToolID()
-      expectNoDifference(pushed, "pan")
-      try await interaction.setToolCursor("pan", cursors: nil)
-
-      let annotations = try await viewer.annotations(for: document)
-      try await annotations.refresh()
-      let annotationHighlightID = try await annotations.tools.tool("highlight")?.id
-      expectNoDifference(annotationHighlightID, "highlight")
-      try await annotations.tools.updateDefaults(##"{"color": "#00ff00"}"##, for: "highlight")
-      #expect(try await annotations.tools.defaults(for: "highlight").contains("#00ff00"))
-      _ = try await annotations.tools.properties(for: "highlight")
-
-      let page = try await viewer.pages(of: document)[0].page
-      let drafts = annotations.drafts
-      _ = try await annotations.create(Self.square, on: page, tool: "square")
-      try await drafts.createMarkup("squiggly", quadsJSON: Self.quads, on: page, preset: "squiggly")
-      try await drafts.createReplaceText(quadsJSON: Self.quads, caretAt: Self.anchor, on: page, preset: "replace-text")
-      try await drafts.previewMarkup("highlight", pages: [AnnotationPageQuads(page: page, quadsJson: Self.quads)], preset: "highlight")
-      try await drafts.clearMarkupPreview()
-      try await drafts.hoverGhost(tool: "note", at: Point(x: 300, y: 300), on: page)
-      try await drafts.clearGhost()
-      try await drafts.previewPlacement(tool: "square", from: Point(x: 300, y: 300), to: Point(x: 340, y: 340), on: page)
-      try await drafts.clearPlacementPreview()
-      let selection = try await viewer.selection(for: document)
-      try await selection.ensureLoaded(page)
-      try await selection.selectPage(page)
-      #expect(!(try await drafts.createFromSelection(tool: "highlight")).isEmpty)
-      let subtypes = try await annotations.list().map(\.subtype.rawValue)
-      expectNoDifference(Set(subtypes), ["square", "squiggly", "strikeout", "caret", "highlight"])
     }
   }
 }

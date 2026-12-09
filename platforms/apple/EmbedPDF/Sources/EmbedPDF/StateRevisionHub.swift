@@ -52,8 +52,7 @@ final class BroadcastHub<Element: Sendable>: @unchecked Sendable {
 /// State revisions coalesce: a slow consumer keeps only the newest.
 typealias StateRevisionHub = BroadcastHub<UInt64>
 
-/// Reported errors keep the newest 16 per consumer, the depth the single
-/// consumer `PDFViewer.reportedErrors` has always had.
+/// Reported errors keep the newest 16 per consumer.
 typealias ReportedErrorHub = BroadcastHub<PDFError>
 
 extension ReportedErrorHub {

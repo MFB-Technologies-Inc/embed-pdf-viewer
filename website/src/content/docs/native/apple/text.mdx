@@ -41,14 +41,14 @@ returns when the scan completes, is superseded or is cancelled. Cancelling keeps
 so far. An empty query text clears the session.
 
 Step through the hits the way a find bar does, with [`SearchCapability/nextHit(reveal:)`](/docs/native/apple/reference/embedpdf#api-d2eb21876880b07502a0a4d1),
-[`SearchCapability/previousHit(reveal:)`](/docs/native/apple/reference/embedpdf#api-6c61f9145d0300bacf4b55b7) and [`SearchCapability/goToHit(_:reveal:)-(Int,_)`](/docs/native/apple/reference/embedpdf#api-ed63fe7883c7c6da9fb8f121).
+[`SearchCapability/previousHit(reveal:)`](/docs/native/apple/reference/embedpdf#api-6c61f9145d0300bacf4b55b7) and [`SearchCapability/goToHit(_:reveal:)`](/docs/native/apple/reference/embedpdf#api-be7a3d3805daa2fd72db0a2c).
 [`SearchCapability/activeHit()`](/docs/native/apple/reference/embedpdf#api-fda580693ad863c321f9f763) is the hit the session is on. With the stage plugin installed
 too, search reveals each hit it moves to, and the scan starts from the stage's current page.
 
 Each [`SearchHit`](/docs/native/apple/reference/embedpdf#api-089b6087cd43870790678cfe) carries its page and its bounds in page space, ready to draw over a render.
 
 When you want every match without touching the session, for an index or an export, use
-[`SearchCapability/findAll(_:snippets:)-(_,ContentInclusion)`](/docs/native/apple/reference/embedpdf#api-7529c64ac937265413663ec5).
+[`SearchCapability/findAll(_:snippets:)`](/docs/native/apple/reference/embedpdf#api-daa896d04e43e2dc2889ec84).
 
 > Note: A hit's snippet, the text around the match, needs the `doc.text.copy` permission. With
 > [`ContentInclusion/whenPermitted`](/docs/native/apple/reference/embedpdf#api-f07c1d6181b7279df7168001), the default, a document that forbids copying gives you hits

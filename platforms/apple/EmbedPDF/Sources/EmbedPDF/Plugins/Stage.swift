@@ -207,16 +207,6 @@ public struct StageCapability: Sendable {
     try await bridged { try await handle.pageCount() }.toInt("page count")
   }
 
-  /// The number of pages as a `UInt32`, from before `pageCount()` returned an
-  /// `Int`.
-  ///
-  /// - Throws: ``PDFError/Code/instanceClosed`` when the document is closed.
-  @available(*, deprecated, message: "pageCount() returns an Int.")
-  @_disfavoredOverload
-  public func pageCount() async throws(PDFError) -> UInt32 {
-    try await bridged { try await handle.pageCount() }
-  }
-
   /// Where the view is now, as a destination that keeps the zoom, or `nil`
   /// before a page is on screen.
   ///
@@ -288,13 +278,6 @@ public struct StageCapability: Sendable {
   public func currentPageIndex() async throws(PDFError) -> Int {
     try await bridged { try await handle.currentPageIndex() }.toInt("current page index")
   }
-  /// The current page's index as a `UInt32`, from before
-  /// `currentPageIndex()` returned an `Int`.
-  ///
-  /// - Throws: ``PDFError/Code/instanceClosed`` when the document is closed.
-  @available(*, deprecated, message: "currentPageIndex() returns an Int.")
-  @_disfavoredOverload
-  public func currentPageIndex() async throws(PDFError) -> UInt32 { try await bridged { try await handle.currentPageIndex() } }
   /// The current page, or `nil` before the document has pages.
   ///
   /// - Throws: ``PDFError/Code/instanceClosed`` when the document is closed.
@@ -325,12 +308,6 @@ public struct StageCapability: Sendable {
   /// (`StageCapability::end_zoom_drag` in
   /// `crates/plugins/stage/src/navigation/zoom_drag.rs`).
   public func endZoomDrag(zoomOut: Bool = false) async throws(PDFError) {
-    try await bridged { try await handle.endZoomDrag(zoomOut: zoomOut) }
-  }
-
-  /// `nil` is `false`.
-  @available(*, deprecated, message: "Pass a Bool: leave zoomOut out for nil, which is false.")
-  public func endZoomDrag(zoomOut: Bool?) async throws(PDFError) {
     try await bridged { try await handle.endZoomDrag(zoomOut: zoomOut) }
   }
 
@@ -461,9 +438,6 @@ public struct StageCapability: Sendable {
   /// (`StageCapability::begin_gesture` in
   /// `crates/plugins/stage/src/camera/gestures.rs`).
   public func beginGesture(elastic: Bool = false) async throws(PDFError) { try await bridged { try await handle.beginGesture(elastic: elastic) } }
-  /// `nil` is `false`.
-  @available(*, deprecated, message: "Pass a Bool: leave elastic out for nil, which is false.")
-  public func beginGesture(elastic: Bool?) async throws(PDFError) { try await bridged { try await handle.beginGesture(elastic: elastic) } }
   /// Closes the bracket `beginGesture(elastic:)` opened. Without an open
   /// bracket it does nothing.
   ///
@@ -477,13 +451,6 @@ public struct StageCapability: Sendable {
     let index: UInt32 = try index.toWire("page index")
     try await bridged { try await handle.goToPageIndex(index: index, options: options) }
   }
-  /// Goes to a page by index, taking the index as a `UInt32`. A past-the-end
-  /// index lands on the last page.
-  ///
-  /// - Throws: ``PDFError/Code/instanceClosed`` when the document is closed.
-  @available(*, deprecated, message: "Pass an Int: goToPageIndex(_:options:) takes an Int index.")
-  @_disfavoredOverload
-  public func goToPageIndex(_ index: UInt32, options: StageGoToOptions? = nil) async throws(PDFError) { try await bridged { try await handle.goToPageIndex(index: index, options: options) } }
   /// Goes to a page. The page lands where `arrivalAlign` says, or where
   /// `options` says for this call.
   ///
@@ -532,12 +499,6 @@ public struct StageCapability: Sendable {
     let index: UInt32 = try index.toWire("page index")
     try await bridged { try await handle.revealIndex(index: index, options: options) }
   }
-  /// Reveals a page by index, taking the index as a `UInt32`.
-  ///
-  /// - Throws: ``PDFError/Code/instanceClosed`` when the document is closed.
-  @available(*, deprecated, message: "Pass an Int: revealIndex(_:options:) takes an Int index.")
-  @_disfavoredOverload
-  public func revealIndex(_ index: UInt32, options: StageRevealOptions? = nil) async throws(PDFError) { try await bridged { try await handle.revealIndex(index: index, options: options) } }
 
   // MARK: Settings
 
@@ -699,12 +660,6 @@ public struct StageCapability: Sendable {
   /// (`create_scroll_handler` in `crates/plugins/stage/src/scroll_handler.rs`).
   /// Throws `unsupported` without `ViewerConfig(interaction: true)`.
   public func registerScrollHandler(panFallback: Bool = true) async throws(PDFError) -> Registration {
-    Registration(handle: try await bridged { try await handle.registerScrollHandler(panFallback: panFallback) })
-  }
-
-  /// `nil` is `true`.
-  @available(*, deprecated, message: "Pass a Bool: leave panFallback out for nil, which is true.")
-  public func registerScrollHandler(panFallback: Bool?) async throws(PDFError) -> Registration {
     Registration(handle: try await bridged { try await handle.registerScrollHandler(panFallback: panFallback) })
   }
 

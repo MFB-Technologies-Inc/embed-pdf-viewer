@@ -88,8 +88,11 @@ it begins where the finger is when it next moves.
 
 ## Tools
 
-[`ToolPicker`](/docs/native/apple/reference/embedpdfui#api-7274ae30496d3375187e3e92) shows one toggle per tool you name, over a `ToolModel`. Tapping a tool activates
-it, and tapping the active tool returns to the default one. `ToolModel.isSelected(_:)` and
+[`ToolPicker`](/docs/native/apple/reference/embedpdfui#api-7274ae30496d3375187e3e92) shows one toggle per tool you name, over a `ToolModel`. A `PDFReaderModel` session
+with `.tools` has one in `tools`. Without it, make one from the document's interaction plugin:
+`ToolModel(interaction: try await viewer.interaction(for: document))`, which needs
+`interaction()` in the viewer's config. Tapping a tool activates it, and tapping the active tool
+returns to the default one. `ToolModel.isSelected(_:)` and
 `isDisabled(_:)` give a picker of your own the same rules.
 
 A tool's annotation appears when its gesture commits. An ink stroke shows when the finger lifts,

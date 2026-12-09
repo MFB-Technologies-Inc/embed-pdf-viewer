@@ -151,14 +151,6 @@ public struct RedactionCapability: Sendable {
     try await bridged { try await handle.pendingCount(page: page) }.toInt("pending count")
   }
 
-  /// The pending count as a `UInt32`, from before `pendingCount(on:)`
-  /// returned an `Int`.
-  @available(*, deprecated, message: "pendingCount(on:) returns an Int.")
-  @_disfavoredOverload
-  public func pendingCount(on page: PageRef? = nil) async throws(PDFError) -> UInt32 {
-    try await bridged { try await handle.pendingCount(page: page) }
-  }
-
   /// What applying `refs` (every pending mark when `nil`) would also remove.
   public func estimateCollateral(_ refs: [AnnotationRef]? = nil) async throws(PDFError) -> RedactionCollateral {
     try await bridged { try await handle.estimateCollateral(refs: refs) }

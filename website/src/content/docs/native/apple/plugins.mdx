@@ -97,6 +97,11 @@ missing. Some call back into your app through a protocol you implement or one th
 | actions      | `actions(_:)`               | [`PDFViewer/actions(for:)`](/docs/native/apple/reference/embedpdf#api-ffd73134b458f835289bf6cd)     |                              | [`ActionExecutor`](/docs/native/apple/reference/embedpdf#api-1ae5aff877e033cdfa1a46cb), and a script engine such as [`JavaScriptCoreEngineFactory`](/docs/native/apple/reference/embedpdf#api-45280e942ac6c75b9bc2fffb)                                                                             |
 | signature    | `signature(_:)`             | [`PDFViewer/signatures(for:)`](/docs/native/apple/reference/embedpdf#api-5d36f133a1d5ac43e5be4fa6)  | form                         | a signer such as [`KeychainSigner`](/docs/native/apple/reference/embedpdf#api-1c3dd0ea0e79be0abafbfe1e), [`TrustAnchors`](/docs/native/apple/reference/embedpdf#api-a32e3e4c428cb2c47b8da5cb), [`URLSessionSignatureTransport`](/docs/native/apple/reference/embedpdf#api-7689beeeb0025bb582d226b7) |
 
+The interaction plugin is each document's pointer hub. It owns the active tool and sends every
+touch to the plugins that handle one, which is why selection, link, annotation, form and
+measurement need it. Other pages, and the doc comments of [`ToolID`](/docs/native/apple/reference/embedpdf#api-3a5aafbe7e4ff830a537c798) and
+[`InteractionCapability`](/docs/native/apple/reference/embedpdf#api-09144a896c7140fa50a9c011), call it the hub.
+
 Redaction needs annotation, and signature needs form, and each of those needs interaction in
 turn. Installed alongside, some plugins use each other without needing to: annotation uses
 selection for markup from selected text and history for undo; outline uses stage, actions, link,
@@ -106,7 +111,7 @@ selection and i18n; attachment uses annotation and stage.
 > [`PDFError/Code/unsupported`](/docs/native/apple/reference/embedpdf#api-1f3c7ad90d41cd0d8f78caed), when it's left out.
 > [`RedactionCapability/markSelection()`](/docs/native/apple/reference/embedpdf#api-d1fa7c64989209f1a94fc528) needs selection, and
 > [`RedactionCapability/markMatches(_:on:)`](/docs/native/apple/reference/embedpdf#api-7d8f1cf927784e87889a473e) needs search.
-> [`StageCapability/registerScrollHandler(panFallback:)-(Bool)`](/docs/native/apple/reference/embedpdf#api-3ee165dc7c14ad555ab0eac7) needs interaction.
+> [`StageCapability/registerScrollHandler(panFallback:)`](/docs/native/apple/reference/embedpdf#api-9851988def8d455502e1cce7) needs interaction.
 > [`SignatureCapability/place(_:at:)`](/docs/native/apple/reference/embedpdf#api-a6e7613081bfc7f1eacbb801) with a `.free` target needs stamp for an `.asset` mark and
 > annotation for a `.source` mark. Placing a stamp without annotation throws
 > [`PDFError/Code/permissionDenied`](/docs/native/apple/reference/embedpdf#api-a5df2646f917e64f6d8d0991) instead, and [`StampCapability/canPlace(in:)`](/docs/native/apple/reference/embedpdf#api-85b5dc1a0ac9141523a27f46) reads `false`.
@@ -114,6 +119,30 @@ selection and i18n; attachment uses annotation and stage.
 
 > Note: Printing isn't implemented. It needs a native `HostPrinter`, with prepared PDF or picture
 > representations and their disposal, which the package doesn't have yet.
+
+## From plugin to view
+
+`EmbedPDFModels` turns a capability into observable state, and `EmbedPDFUI` draws that state. A
+`PDFReaderModel` feature installs a plugin and makes its model for you, in the ready session.
+For a plugin no feature installs, add it with `configure:` and make the model from the session's
+viewer, as [Getting started](/docs/native/apple/getting-started) does for the outline.
+
+| Plugin                  | `PDFReaderModel` feature | Model                                                                       | View                                                                                         |
+| ----------------------- | ------------------------ | --------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| render, stage           | every reader             | `StageReaderModel`; `ThumbnailModel` and `TiledPageModel` are yours to make | `StageReaderView`; `ThumbnailStrip`, `PageImageView` and `TiledPageImage` are yours to place |
+| search                  | `.search`                | `SearchModel`                                                               | `SearchBar`, `SearchHighlightOverlay`                                                        |
+| selection               | `.selection`             | `TextSelectionModel`                                                        | `TextSelectionOverlay`                                                                       |
+| link                    | `.links`                 | `StageReaderModel`                                                          | `StageReaderView`                                                                            |
+| interaction, annotation | `.tools`                 | `ToolModel`; `AnnotationModel` is yours to make                             | `ToolPicker`, which you place                                                                |
+| form, signature         | `.forms`                 | `FormLayerModel`                                                            | `FormLayer`                                                                                  |
+| outline                 | none                     | `OutlineModel`                                                              | `OutlinePanel`                                                                               |
+| history                 | none                     | `HistoryModel`                                                              | `HistoryControls`                                                                            |
+| attachment              | none                     | `AttachmentModel`                                                           | `AttachmentPanel`                                                                            |
+| feedback                | none                     | none                                                                        | `HapticFeedback`                                                                             |
+
+`PDFReaderView` shows the views for its features itself, except `ToolPicker`. For a thumbnail
+strip, make a `ThumbnailModel` from `session.viewer.render(for: session.document)` and
+`session.pages`.
 
 ## Task-named entry points
 
@@ -127,6 +156,10 @@ signature and errors:
 | move between pages   | [`PDFViewer/pageNavigator(for:)`](/docs/native/apple/reference/embedpdf#api-3c7beb6260a3a33906273218) | [`StageCapability`](/docs/native/apple/reference/embedpdf#api-941e511f10e24b4cea3a2a0d)       | [`PageNavigator/stage`](/docs/native/apple/reference/embedpdf#api-2ad651301f3ec14e53a22e7d)      |
 | zoom and fit pages   | [`PDFViewer/pageZoom(for:)`](/docs/native/apple/reference/embedpdf#api-12e3d2aa1aa730e92b195d10)      | [`StageCapability`](/docs/native/apple/reference/embedpdf#api-941e511f10e24b4cea3a2a0d)       | [`PageZoom/stage`](/docs/native/apple/reference/embedpdf#api-87336338c7b052ea565d8b4f)           |
 | pick the active tool | [`PDFViewer/toolSwitcher(for:)`](/docs/native/apple/reference/embedpdf#api-75f7954f3dc589bcd0c60453)  | [`InteractionCapability`](/docs/native/apple/reference/embedpdf#api-09144a896c7140fa50a9c011) | [`ToolSwitcher/interaction`](/docs/native/apple/reference/embedpdf#api-6efa6e2269653514330755af) |
+
+The last column is the entry point's property that hands back the whole capability. A
+`PDFReaderModel` reader doesn't need [`PDFViewer/toolSwitcher(for:)`](/docs/native/apple/reference/embedpdf#api-75f7954f3dc589bcd0c60453): its session's `tools` is a
+`ToolModel` that already picks the active tool.
 
 They're additive. An entry point needs the same plugin and throws the same [`PDFError`](/docs/native/apple/reference/embedpdf#api-566cd64b967966a468a8a4b5) as its
 capability. [`ShellCapability`](/docs/native/apple/reference/embedpdf#api-7203a8fe2ffa30e80a02977a) (which panels, sheets and menus are open) and

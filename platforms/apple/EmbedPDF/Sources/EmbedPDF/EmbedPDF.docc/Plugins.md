@@ -64,6 +64,11 @@ missing. Some call back into your app through a protocol you implement or one th
 | actions | `actions(_:)` | ``PDFViewer/actions(for:)`` | | ``ActionExecutor``, and a script engine such as ``JavaScriptCoreEngineFactory`` |
 | signature | `signature(_:)` | ``PDFViewer/signatures(for:)`` | form | a signer such as ``KeychainSigner``, ``TrustAnchors``, ``URLSessionSignatureTransport`` |
 
+The interaction plugin is each document's pointer hub. It owns the active tool and sends every
+touch to the plugins that handle one, which is why selection, link, annotation, form and
+measurement need it. Other pages, and the doc comments of ``ToolID`` and
+``InteractionCapability``, call it the hub.
+
 Redaction needs annotation, and signature needs form, and each of those needs interaction in
 turn. Installed alongside, some plugins use each other without needing to: annotation uses
 selection for markup from selected text and history for undo; outline uses stage, actions, link,
@@ -73,7 +78,7 @@ selection and i18n; attachment uses annotation and stage.
 > ``PDFError/Code/unsupported``, when it's left out.
 > ``RedactionCapability/markSelection()`` needs selection, and
 > ``RedactionCapability/markMatches(_:on:)`` needs search.
-> ``StageCapability/registerScrollHandler(panFallback:)-(Bool)`` needs interaction.
+> ``StageCapability/registerScrollHandler(panFallback:)`` needs interaction.
 > ``SignatureCapability/place(_:at:)`` with a `.free` target needs stamp for an `.asset` mark and
 > annotation for a `.source` mark. Placing a stamp without annotation throws
 > ``PDFError/Code/permissionDenied`` instead, and ``StampCapability/canPlace(in:)`` reads `false`.
@@ -81,6 +86,30 @@ selection and i18n; attachment uses annotation and stage.
 
 > Note: Printing isn't implemented. It needs a native `HostPrinter`, with prepared PDF or picture
 > representations and their disposal, which the package doesn't have yet.
+
+## From plugin to view
+
+`EmbedPDFModels` turns a capability into observable state, and `EmbedPDFUI` draws that state. A
+`PDFReaderModel` feature installs a plugin and makes its model for you, in the ready session.
+For a plugin no feature installs, add it with `configure:` and make the model from the session's
+viewer, as <doc:GettingStarted> does for the outline.
+
+| Plugin | `PDFReaderModel` feature | Model | View |
+|---|---|---|---|
+| render, stage | every reader | `StageReaderModel`; `ThumbnailModel` and `TiledPageModel` are yours to make | `StageReaderView`; `ThumbnailStrip`, `PageImageView` and `TiledPageImage` are yours to place |
+| search | `.search` | `SearchModel` | `SearchBar`, `SearchHighlightOverlay` |
+| selection | `.selection` | `TextSelectionModel` | `TextSelectionOverlay` |
+| link | `.links` | `StageReaderModel` | `StageReaderView` |
+| interaction, annotation | `.tools` | `ToolModel`; `AnnotationModel` is yours to make | `ToolPicker`, which you place |
+| form, signature | `.forms` | `FormLayerModel` | `FormLayer` |
+| outline | none | `OutlineModel` | `OutlinePanel` |
+| history | none | `HistoryModel` | `HistoryControls` |
+| attachment | none | `AttachmentModel` | `AttachmentPanel` |
+| feedback | none | none | `HapticFeedback` |
+
+`PDFReaderView` shows the views for its features itself, except `ToolPicker`. For a thumbnail
+strip, make a `ThumbnailModel` from `session.viewer.render(for: session.document)` and
+`session.pages`.
 
 ## Task-named entry points
 
@@ -94,6 +123,10 @@ signature and errors:
 | move between pages | ``PDFViewer/pageNavigator(for:)`` | ``StageCapability`` | ``PageNavigator/stage`` |
 | zoom and fit pages | ``PDFViewer/pageZoom(for:)`` | ``StageCapability`` | ``PageZoom/stage`` |
 | pick the active tool | ``PDFViewer/toolSwitcher(for:)`` | ``InteractionCapability`` | ``ToolSwitcher/interaction`` |
+
+The last column is the entry point's property that hands back the whole capability. A
+`PDFReaderModel` reader doesn't need ``PDFViewer/toolSwitcher(for:)``: its session's `tools` is a
+`ToolModel` that already picks the active tool.
 
 They're additive. An entry point needs the same plugin and throws the same ``PDFError`` as its
 capability. ``ShellCapability`` (which panels, sheets and menus are open) and

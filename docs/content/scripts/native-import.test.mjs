@@ -25,7 +25,7 @@ test('inventories every native guide independently and emits stable routes', (t)
   assert.equal(manifest, readInventory(path.join(workingDir, 'second.json')));
   const { source, pages } = JSON.parse(manifest);
   assert.equal(source, sourceRef);
-  assert.equal(pages.length, 50);
+  assert.equal(pages.length, 47);
   assert.equal(new Set(pages.map((page) => page.source)).size, pages.length);
   assert.equal(new Set(pages.map((page) => page.destination)).size, pages.length);
   for (const [platform, destination] of [
@@ -36,7 +36,8 @@ test('inventories every native guide independently and emits stable routes', (t)
     const page = pages.find((entry) => entry.destination === destination);
     assert.equal(page.platform, platform);
     assert.match(page.blob, /^[0-9a-f]{40}$/);
-    assert.ok(pages.some((entry) => entry.destination === platform + '/package-readme.mdx'));
+    // The package page is the source of the platform README, so it isn't imported from it.
+    assert.ok(!pages.some((entry) => entry.destination === platform + '/package-readme.mdx'));
   }
 });
 

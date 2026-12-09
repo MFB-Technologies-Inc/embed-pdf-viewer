@@ -8,9 +8,10 @@ import { verifyGuide } from './native-fidelity.mjs';
 import { nativeNavigation } from './native-navigation.mjs';
 import { sampleFor } from './native-snippets.mjs';
 
-export const SOURCE_REF = 'b11360253470ac6c782763ccd2d4453a04d18f98';
+export const SOURCE_REF = '25d51153dc16425769c4fafe8d947be5bb2e0a7c';
 const repoRoot = fileURLToPath(new URL('../../../', import.meta.url));
 const platformRoot = /^platforms\/(apple|android|dotnet)\//;
+const nativeRoot = path.join(repoRoot, 'docs/content/native');
 
 function git(...args) {
   return execFileSync('git', args, { cwd: repoRoot, encoding: 'utf8' });
@@ -26,7 +27,9 @@ function slug(name) {
 function routeFor(source) {
   const platform = source.match(platformRoot)?.[1];
   if (!platform) return;
-  if (source === 'platforms/' + platform + '/README.md') return platform + '/package-readme.mdx';
+  // A platform README is generated from its package-readme.mdx page (readmes.mjs), so the page
+  // is the source and the import leaves it alone.
+  if (source === 'platforms/' + platform + '/README.md') return;
 
   const apple = source.match(
     /^platforms\/apple\/EmbedPDF\/Sources\/[^/]+\/([^/]+)\.docc\/([^/]+)\.md$/,
@@ -258,8 +261,13 @@ export function importGuides(manifest, symbols, selected = [], references = new 
       if (files.has(file)) throw new Error('API reference overlaps guide ' + file);
       files.set(file, source);
     }
+    // The package pages aren't imported, but the navigation still lists them.
+    const packagePages = ['apple', 'android', 'dotnet']
+      .map((platform) => platform + '/package-readme.mdx')
+      .filter((file) => fs.existsSync(path.join(nativeRoot, file)))
+      .map((file) => [file, fs.readFileSync(path.join(nativeRoot, file), 'utf8')]);
     for (const [file, source] of nativeNavigation(
-      files,
+      new Map([...files, ...packagePages]),
       inputs.read('platforms/dotnet/docs/toc.yml'),
     )) {
       files.set(file, source);
