@@ -8,10 +8,14 @@ Open, render, search, annotate, fill and sign PDF documents from Swift on iOS an
 
 ## Overview
 
-You build a [`PDFViewer`](/docs/native/apple/reference/embedpdf#api-a6d100c0e726ade4e1a484ca) from a [`ViewerConfigBuilder`](/docs/native/apple/reference/embedpdf#api-3a928f9ec7e7da224d005e53), then reach each feature through a typed
-capability, such as [`SearchCapability`](/docs/native/apple/reference/embedpdf#api-6bf77992ef51f41e652f71f5) or [`AnnotationCapability`](/docs/native/apple/reference/embedpdf#api-74501b457f021bf55d8ff1c5). The viewer engine owns the
-documents and their state; your app supplies the platform pieces it can't, like the network
-transport and the signer.
+A SwiftUI app shows a document with `PDFReaderView` and `PDFReaderModel`, from `EmbedPDFUI`
+and `EmbedPDFModels`. [Getting started](/docs/native/apple/getting-started) starts there and adds tools, an outline and form
+input one step at a time.
+
+Under the reader, you build a [`PDFViewer`](/docs/native/apple/reference/embedpdf#api-a6d100c0e726ade4e1a484ca) from a [`ViewerConfigBuilder`](/docs/native/apple/reference/embedpdf#api-3a928f9ec7e7da224d005e53), then reach each
+feature through a typed capability, such as [`SearchCapability`](/docs/native/apple/reference/embedpdf#api-6bf77992ef51f41e652f71f5) or [`AnnotationCapability`](/docs/native/apple/reference/embedpdf#api-74501b457f021bf55d8ff1c5).
+The viewer engine owns the documents and their state; your app supplies the platform pieces it
+can't, like the network transport and the signer.
 
 ## Topics
 
@@ -28,7 +32,6 @@ transport and the signer.
 * [Opening and saving documents](/docs/native/apple/opening-and-saving)
 * [`DocumentFetcher`](/docs/native/apple/reference/embedpdf#api-455f8352abdb666ef83fa7a5)
 * [`URLSessionDocumentFetcher`](/docs/native/apple/reference/embedpdf#api-927125e1281a2e91342eefc6)
-* [`PDFDocument`](/docs/native/apple/reference/embedpdf#api-638f096ca5c8591f76fa88ee)
 * [`DocumentInfo`](/docs/native/apple/reference/embedpdf#api-546bfb524eb876d37625ccd6)
 * [`SaveMode`](/docs/native/apple/reference/embedpdf#api-339de8348f3954052bc2a052)
 * [`DocumentPermission`](/docs/native/apple/reference/embedpdf#api-53ac168e386459997ed4c378)
@@ -116,8 +119,3 @@ transport and the signer.
 * [`AttachmentCapability`](/docs/native/apple/reference/embedpdf#api-0ec829e12fcfc5ce13d935a4)
 * [`MetadataCapability`](/docs/native/apple/reference/embedpdf#api-95842e268428b499373d614a)
 * [`HistoryCapability`](/docs/native/apple/reference/embedpdf#api-2557a4311829a8039357443e)
-
-### Updating
-
-* [Moving from 0.0.0-swift.4](/docs/native/apple/migrating-from-swift4)
-* [Names that overlap Apple frameworks](/docs/native/apple/name-collisions)

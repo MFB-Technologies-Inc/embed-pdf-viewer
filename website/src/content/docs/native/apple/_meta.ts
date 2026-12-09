@@ -9,8 +9,6 @@ export default {
   annotations: 'Annotations',
   'forms-and-signatures': 'Forms and signatures',
   'document-structure': 'Pages, outline, attachments, metadata and history',
-  'migrating-from-swift4': 'Moving from 0.0.0-swift.4',
-  'name-collisions': 'Names that overlap Apple frameworks',
   'embed-pdf-models': 'EmbedPDFModels',
   'embed-pdf-ui': 'EmbedPDFUI',
   'package-readme': 'Apple',

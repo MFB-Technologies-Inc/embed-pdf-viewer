@@ -14,23 +14,27 @@ Observable models that turn the viewer’s capabilities into state your interfac
 
 ### Overview
 
-Each model is an `@Observable` class on the main actor that you create from a `PDFViewer` or one of its capabilities. Nothing here imports SwiftUI, UIKit or AppKit, so you can drive any of them from the interface framework you already use.
+Start with [PDFReaderModel](/docs/native/apple/reference/embedpdfmodels#api-687639dad8d89fe4781ddad6): it starts a viewer, opens one document at a time and makes the models a reader shows, ready in its session. Every other model is an `@Observable` class on the main actor that you create from a `PDFViewer` or one of its capabilities, for a plugin the reader doesn’t wrap or a reader of your own. Nothing here imports SwiftUI, UIKit or AppKit, so you can drive any of them from the interface framework you already use.
 
-### Models without a UI framework
-
-* [Using the models with UIKit and AppKit](/docs/native/apple/embed-pdf-models/using-models-with-ui-kit-and-app-kit)
-
-* [ViewerModel](/docs/native/apple/reference/embedpdfmodels#api-d0007df98edfe36ae0d0b55b)
+### Reader
 
 * [PDFReaderModel](/docs/native/apple/reference/embedpdfmodels#api-687639dad8d89fe4781ddad6)
 
 * [StageReaderModel](/docs/native/apple/reference/embedpdfmodels#api-93e6652ef5b47c262af27321)
+
+* [ViewerModel](/docs/native/apple/reference/embedpdfmodels#api-d0007df98edfe36ae0d0b55b)
+
+* [Using the models with UIKit and AppKit](/docs/native/apple/embed-pdf-models/using-models-with-ui-kit-and-app-kit)
+
+### Pages and rendering
 
 * [RenderRevisions](/docs/native/apple/reference/embedpdfmodels#api-db6705c8e1501f6c83451323)
 
 * [TiledPageModel](/docs/native/apple/reference/embedpdfmodels#api-05b52845b6149545f72055d6)
 
 * [ThumbnailModel](/docs/native/apple/reference/embedpdfmodels#api-39732412e55e41acb1976789)
+
+### Tools
 
 * [ToolModel](/docs/native/apple/reference/embedpdfmodels#api-595f7af56726abaeeb959236)
 
@@ -68,23 +72,27 @@ Observable models that turn the viewer’s capabilities into state your interfac
 
 ### Overview
 
-Each model is an `@Observable` class on the main actor that you create from a `PDFViewer` or one of its capabilities. Nothing here imports SwiftUI, UIKit or AppKit, so you can drive any of them from the interface framework you already use.
+Start with [PDFReaderModel](/docs/native/apple/reference/embedpdfmodels#api-313fec5bb510583c0b8dfe14): it starts a viewer, opens one document at a time and makes the models a reader shows, ready in its session. Every other model is an `@Observable` class on the main actor that you create from a `PDFViewer` or one of its capabilities, for a plugin the reader doesn’t wrap or a reader of your own. Nothing here imports SwiftUI, UIKit or AppKit, so you can drive any of them from the interface framework you already use.
 
-### Models without a UI framework
-
-* [Using the models with UIKit and AppKit](/docs/native/apple/embed-pdf-models/using-models-with-ui-kit-and-app-kit)
-
-* [ViewerModel](/docs/native/apple/reference/embedpdfmodels#api-1f4cb9e26d106fffd4568943)
+### Reader
 
 * [PDFReaderModel](/docs/native/apple/reference/embedpdfmodels#api-313fec5bb510583c0b8dfe14)
 
 * [StageReaderModel](/docs/native/apple/reference/embedpdfmodels#api-a7c659b05adf817b22b3d597)
+
+* [ViewerModel](/docs/native/apple/reference/embedpdfmodels#api-1f4cb9e26d106fffd4568943)
+
+* [Using the models with UIKit and AppKit](/docs/native/apple/embed-pdf-models/using-models-with-ui-kit-and-app-kit)
+
+### Pages and rendering
 
 * [RenderRevisions](/docs/native/apple/reference/embedpdfmodels#api-823c45ea7cce6143f176f0b4)
 
 * [TiledPageModel](/docs/native/apple/reference/embedpdfmodels#api-1dd98575e2e379d517ec5fd2)
 
 * [ThumbnailModel](/docs/native/apple/reference/embedpdfmodels#api-3fb85bbd42152044dd37bb0d)
+
+### Tools
 
 * [ToolModel](/docs/native/apple/reference/embedpdfmodels#api-0adddd21702dadbc0a0dec0a)
 
@@ -342,8 +350,6 @@ The search plugin reruns its query by itself after every confirmed edit. Each se
 
 * [activeHitIndex](/docs/native/apple/reference/embedpdfmodels#api-cb2818050d3b7ed713ba9a87)
 
-* [activeIndex](/docs/native/apple/reference/embedpdfmodels#api-d19cb294028ffd05bb9f6b5f)
-
 * [canClear](/docs/native/apple/reference/embedpdfmodels#api-07e8a8accce21b609068aad4)
 
 * [error](/docs/native/apple/reference/embedpdfmodels#api-9c2a4d4e7e3e37c5f6984434)
@@ -426,8 +432,6 @@ The search plugin reruns its query by itself after every confirmed edit. Each se
 
 * [activeHitIndex](/docs/native/apple/reference/embedpdfmodels#api-93dfb87ac5a57556ad369cab)
 
-* [activeIndex](/docs/native/apple/reference/embedpdfmodels#api-356893b33fc01553ac5c8fbc)
-
 * [canClear](/docs/native/apple/reference/embedpdfmodels#api-626d6370e87d73412ad2c935)
 
 * [error](/docs/native/apple/reference/embedpdfmodels#api-4f75f8f5b28de0fdc2024a56)
@@ -477,34 +481,6 @@ The search plugin reruns its query by itself after every confirmed edit. Each se
 ### Text
 
 * [TextSelectionModel](/docs/native/apple/reference/embedpdfmodels#api-daa39cd62c5b9aed015eb4f2)
-
-<a id="api-d19cb294028ffd05bb9f6b5f" />
-
-## activeIndex
-
-```swift
-@MainActor var activeIndex: UInt32? { get }
-```
-
-[activeHitIndex](/docs/native/apple/reference/embedpdfmodels#api-cb2818050d3b7ed713ba9a87) as the engine’s `UInt32`.
-
-### Deprecation
-
-Use activeHitIndex, an Int?; this is the same position as a UInt32.
-
-<a id="api-356893b33fc01553ac5c8fbc" />
-
-## activeIndex
-
-```swift
-@MainActor var activeIndex: UInt32? { get }
-```
-
-[activeHitIndex](/docs/native/apple/reference/embedpdfmodels#api-93dfb87ac5a57556ad369cab) as the engine’s `UInt32`.
-
-### Deprecation
-
-Use activeHitIndex, an Int?; this is the same position as a UInt32.
 
 <a id="api-cb2818050d3b7ed713ba9a87" />
 
@@ -1036,21 +1012,13 @@ An observable model of the viewer’s open documents, which a view reads.
 
 * Swift.Sendable
 
-### Models without a UI framework
-
-* [Using the models with UIKit and AppKit](/docs/native/apple/embed-pdf-models/using-models-with-ui-kit-and-app-kit)
+### Reader
 
 * [PDFReaderModel](/docs/native/apple/reference/embedpdfmodels#api-687639dad8d89fe4781ddad6)
 
 * [StageReaderModel](/docs/native/apple/reference/embedpdfmodels#api-93e6652ef5b47c262af27321)
 
-* [RenderRevisions](/docs/native/apple/reference/embedpdfmodels#api-db6705c8e1501f6c83451323)
-
-* [TiledPageModel](/docs/native/apple/reference/embedpdfmodels#api-05b52845b6149545f72055d6)
-
-* [ThumbnailModel](/docs/native/apple/reference/embedpdfmodels#api-39732412e55e41acb1976789)
-
-* [ToolModel](/docs/native/apple/reference/embedpdfmodels#api-595f7af56726abaeeb959236)
+* [Using the models with UIKit and AppKit](/docs/native/apple/embed-pdf-models/using-models-with-ui-kit-and-app-kit)
 
 <a id="api-1f4cb9e26d106fffd4568943" />
 
@@ -1098,21 +1066,13 @@ An observable model of the viewer’s open documents, which a view reads.
 
 * Swift.Sendable
 
-### Models without a UI framework
-
-* [Using the models with UIKit and AppKit](/docs/native/apple/embed-pdf-models/using-models-with-ui-kit-and-app-kit)
+### Reader
 
 * [PDFReaderModel](/docs/native/apple/reference/embedpdfmodels#api-313fec5bb510583c0b8dfe14)
 
 * [StageReaderModel](/docs/native/apple/reference/embedpdfmodels#api-a7c659b05adf817b22b3d597)
 
-* [RenderRevisions](/docs/native/apple/reference/embedpdfmodels#api-823c45ea7cce6143f176f0b4)
-
-* [TiledPageModel](/docs/native/apple/reference/embedpdfmodels#api-1dd98575e2e379d517ec5fd2)
-
-* [ThumbnailModel](/docs/native/apple/reference/embedpdfmodels#api-3fb85bbd42152044dd37bb0d)
-
-* [ToolModel](/docs/native/apple/reference/embedpdfmodels#api-0adddd21702dadbc0a0dec0a)
+* [Using the models with UIKit and AppKit](/docs/native/apple/embed-pdf-models/using-models-with-ui-kit-and-app-kit)
 
 <a id="api-715c6ffd62d89dde2e8ab655" />
 
@@ -3379,21 +3339,13 @@ The model owns its viewer. [close()](/docs/native/apple/reference/embedpdfmodels
 
 * Swift.Sendable
 
-### Models without a UI framework
-
-* [Using the models with UIKit and AppKit](/docs/native/apple/embed-pdf-models/using-models-with-ui-kit-and-app-kit)
-
-* [ViewerModel](/docs/native/apple/reference/embedpdfmodels#api-d0007df98edfe36ae0d0b55b)
+### Reader
 
 * [StageReaderModel](/docs/native/apple/reference/embedpdfmodels#api-93e6652ef5b47c262af27321)
 
-* [RenderRevisions](/docs/native/apple/reference/embedpdfmodels#api-db6705c8e1501f6c83451323)
+* [ViewerModel](/docs/native/apple/reference/embedpdfmodels#api-d0007df98edfe36ae0d0b55b)
 
-* [TiledPageModel](/docs/native/apple/reference/embedpdfmodels#api-05b52845b6149545f72055d6)
-
-* [ThumbnailModel](/docs/native/apple/reference/embedpdfmodels#api-39732412e55e41acb1976789)
-
-* [ToolModel](/docs/native/apple/reference/embedpdfmodels#api-595f7af56726abaeeb959236)
+* [Using the models with UIKit and AppKit](/docs/native/apple/embed-pdf-models/using-models-with-ui-kit-and-app-kit)
 
 <a id="api-313fec5bb510583c0b8dfe14" />
 
@@ -3462,21 +3414,13 @@ The model owns its viewer. [close()](/docs/native/apple/reference/embedpdfmodels
 
 * Swift.Sendable
 
-### Models without a UI framework
-
-* [Using the models with UIKit and AppKit](/docs/native/apple/embed-pdf-models/using-models-with-ui-kit-and-app-kit)
-
-* [ViewerModel](/docs/native/apple/reference/embedpdfmodels#api-1f4cb9e26d106fffd4568943)
+### Reader
 
 * [StageReaderModel](/docs/native/apple/reference/embedpdfmodels#api-a7c659b05adf817b22b3d597)
 
-* [RenderRevisions](/docs/native/apple/reference/embedpdfmodels#api-823c45ea7cce6143f176f0b4)
+* [ViewerModel](/docs/native/apple/reference/embedpdfmodels#api-1f4cb9e26d106fffd4568943)
 
-* [TiledPageModel](/docs/native/apple/reference/embedpdfmodels#api-1dd98575e2e379d517ec5fd2)
-
-* [ThumbnailModel](/docs/native/apple/reference/embedpdfmodels#api-3fb85bbd42152044dd37bb0d)
-
-* [ToolModel](/docs/native/apple/reference/embedpdfmodels#api-0adddd21702dadbc0a0dec0a)
+* [Using the models with UIKit and AppKit](/docs/native/apple/embed-pdf-models/using-models-with-ui-kit-and-app-kit)
 
 <a id="api-c733b33b21c941b8e09fe1e3" />
 
@@ -3540,6 +3484,10 @@ Opens the PDF at `url`, a file or a remote address, closing the document that wa
 
 * [Using the models with UIKit and AppKit](/docs/native/apple/embed-pdf-models/using-models-with-ui-kit-and-app-kit)
 
+### Discussion
+
+The URL is read with the app’s own access. A sandboxed macOS app needs User Selected File for a file the user picked, the folder’s own entitlement for a protected folder such as Downloads, and Outgoing Connections (Client) for a remote URL. Without them the open ends in [PDFReaderModel.Phase.failed(\_:)](/docs/native/apple/reference/embedpdfmodels#api-879d840e09e8e2f68f441322).
+
 <a id="api-767de0a1bd72b887507bb93f" />
 
 ## open(\_:name:)
@@ -3553,6 +3501,10 @@ Opens the PDF at `url`, a file or a remote address, closing the document that wa
 ### Mentioned in
 
 * [Using the models with UIKit and AppKit](/docs/native/apple/embed-pdf-models/using-models-with-ui-kit-and-app-kit)
+
+### Discussion
+
+The URL is read with the app’s own access. A sandboxed macOS app needs User Selected File for a file the user picked, the folder’s own entitlement for a protected folder such as Downloads, and Outgoing Connections (Client) for a remote URL. Without them the open ends in [PDFReaderModel.Phase.failed(\_:)](/docs/native/apple/reference/embedpdfmodels#api-e97cf66cf2c0d5af3b5ed984).
 
 <a id="api-92f67679a60b67402c7b70d1" />
 
@@ -4424,21 +4376,11 @@ The cache holds the 128 pages used most recently, where a use is a [load(\_:)](/
 
 * Swift.Sendable
 
-### Models without a UI framework
-
-* [Using the models with UIKit and AppKit](/docs/native/apple/embed-pdf-models/using-models-with-ui-kit-and-app-kit)
-
-* [ViewerModel](/docs/native/apple/reference/embedpdfmodels#api-d0007df98edfe36ae0d0b55b)
-
-* [PDFReaderModel](/docs/native/apple/reference/embedpdfmodels#api-687639dad8d89fe4781ddad6)
-
-* [StageReaderModel](/docs/native/apple/reference/embedpdfmodels#api-93e6652ef5b47c262af27321)
+### Pages and rendering
 
 * [RenderRevisions](/docs/native/apple/reference/embedpdfmodels#api-db6705c8e1501f6c83451323)
 
 * [TiledPageModel](/docs/native/apple/reference/embedpdfmodels#api-05b52845b6149545f72055d6)
-
-* [ToolModel](/docs/native/apple/reference/embedpdfmodels#api-595f7af56726abaeeb959236)
 
 <a id="api-3fb85bbd42152044dd37bb0d" />
 
@@ -4490,21 +4432,11 @@ The cache holds the 128 pages used most recently, where a use is a [load(\_:)](/
 
 * Swift.Sendable
 
-### Models without a UI framework
-
-* [Using the models with UIKit and AppKit](/docs/native/apple/embed-pdf-models/using-models-with-ui-kit-and-app-kit)
-
-* [ViewerModel](/docs/native/apple/reference/embedpdfmodels#api-1f4cb9e26d106fffd4568943)
-
-* [PDFReaderModel](/docs/native/apple/reference/embedpdfmodels#api-313fec5bb510583c0b8dfe14)
-
-* [StageReaderModel](/docs/native/apple/reference/embedpdfmodels#api-a7c659b05adf817b22b3d597)
+### Pages and rendering
 
 * [RenderRevisions](/docs/native/apple/reference/embedpdfmodels#api-823c45ea7cce6143f176f0b4)
 
 * [TiledPageModel](/docs/native/apple/reference/embedpdfmodels#api-1dd98575e2e379d517ec5fd2)
-
-* [ToolModel](/docs/native/apple/reference/embedpdfmodels#api-0adddd21702dadbc0a0dec0a)
 
 <a id="api-c6bee32180dde0119e5e7bb9" />
 
@@ -4678,21 +4610,11 @@ Retain one model per page, sharing a `RenderViewDemand` across pages in the same
 
 * Swift.Sendable
 
-### Models without a UI framework
-
-* [Using the models with UIKit and AppKit](/docs/native/apple/embed-pdf-models/using-models-with-ui-kit-and-app-kit)
-
-* [ViewerModel](/docs/native/apple/reference/embedpdfmodels#api-d0007df98edfe36ae0d0b55b)
-
-* [PDFReaderModel](/docs/native/apple/reference/embedpdfmodels#api-687639dad8d89fe4781ddad6)
-
-* [StageReaderModel](/docs/native/apple/reference/embedpdfmodels#api-93e6652ef5b47c262af27321)
+### Pages and rendering
 
 * [RenderRevisions](/docs/native/apple/reference/embedpdfmodels#api-db6705c8e1501f6c83451323)
 
 * [ThumbnailModel](/docs/native/apple/reference/embedpdfmodels#api-39732412e55e41acb1976789)
-
-* [ToolModel](/docs/native/apple/reference/embedpdfmodels#api-595f7af56726abaeeb959236)
 
 <a id="api-1dd98575e2e379d517ec5fd2" />
 
@@ -4746,21 +4668,11 @@ Retain one model per page, sharing a `RenderViewDemand` across pages in the same
 
 * Swift.Sendable
 
-### Models without a UI framework
-
-* [Using the models with UIKit and AppKit](/docs/native/apple/embed-pdf-models/using-models-with-ui-kit-and-app-kit)
-
-* [ViewerModel](/docs/native/apple/reference/embedpdfmodels#api-1f4cb9e26d106fffd4568943)
-
-* [PDFReaderModel](/docs/native/apple/reference/embedpdfmodels#api-313fec5bb510583c0b8dfe14)
-
-* [StageReaderModel](/docs/native/apple/reference/embedpdfmodels#api-a7c659b05adf817b22b3d597)
+### Pages and rendering
 
 * [RenderRevisions](/docs/native/apple/reference/embedpdfmodels#api-823c45ea7cce6143f176f0b4)
 
 * [ThumbnailModel](/docs/native/apple/reference/embedpdfmodels#api-3fb85bbd42152044dd37bb0d)
-
-* [ToolModel](/docs/native/apple/reference/embedpdfmodels#api-0adddd21702dadbc0a0dec0a)
 
 <a id="api-bd8750ed3299965074e3fbe9" />
 
@@ -6187,21 +6099,11 @@ The model observes by itself from `init` until the document closes or the model 
 
 * Swift.Sendable
 
-### Models without a UI framework
-
-* [Using the models with UIKit and AppKit](/docs/native/apple/embed-pdf-models/using-models-with-ui-kit-and-app-kit)
-
-* [ViewerModel](/docs/native/apple/reference/embedpdfmodels#api-d0007df98edfe36ae0d0b55b)
-
-* [PDFReaderModel](/docs/native/apple/reference/embedpdfmodels#api-687639dad8d89fe4781ddad6)
-
-* [StageReaderModel](/docs/native/apple/reference/embedpdfmodels#api-93e6652ef5b47c262af27321)
+### Pages and rendering
 
 * [TiledPageModel](/docs/native/apple/reference/embedpdfmodels#api-05b52845b6149545f72055d6)
 
 * [ThumbnailModel](/docs/native/apple/reference/embedpdfmodels#api-39732412e55e41acb1976789)
-
-* [ToolModel](/docs/native/apple/reference/embedpdfmodels#api-595f7af56726abaeeb959236)
 
 <a id="api-823c45ea7cce6143f176f0b4" />
 
@@ -6239,21 +6141,11 @@ The model observes by itself from `init` until the document closes or the model 
 
 * Swift.Sendable
 
-### Models without a UI framework
-
-* [Using the models with UIKit and AppKit](/docs/native/apple/embed-pdf-models/using-models-with-ui-kit-and-app-kit)
-
-* [ViewerModel](/docs/native/apple/reference/embedpdfmodels#api-1f4cb9e26d106fffd4568943)
-
-* [PDFReaderModel](/docs/native/apple/reference/embedpdfmodels#api-313fec5bb510583c0b8dfe14)
-
-* [StageReaderModel](/docs/native/apple/reference/embedpdfmodels#api-a7c659b05adf817b22b3d597)
+### Pages and rendering
 
 * [TiledPageModel](/docs/native/apple/reference/embedpdfmodels#api-1dd98575e2e379d517ec5fd2)
 
 * [ThumbnailModel](/docs/native/apple/reference/embedpdfmodels#api-3fb85bbd42152044dd37bb0d)
-
-* [ToolModel](/docs/native/apple/reference/embedpdfmodels#api-0adddd21702dadbc0a0dec0a)
 
 <a id="api-ef7d32d09be507605ccda10d" />
 
@@ -6331,8 +6223,6 @@ Given an `InteractionCapability`, it also sends touches to the document’s poin
 
 * [camera](/docs/native/apple/reference/embedpdfmodels#api-d5d69bec190ae7011e6db3a5)
 
-* [currentPageIndex](/docs/native/apple/reference/embedpdfmodels#api-38b7b652e666e8ed0ae6f31f)
-
 * [error](/docs/native/apple/reference/embedpdfmodels#api-252e5b8ac99c4c87c8be1ec0)
 
 * [forwardsDrags](/docs/native/apple/reference/embedpdfmodels#api-eb4a26bcf0bc321177e5aac8)
@@ -6405,21 +6295,13 @@ Given an `InteractionCapability`, it also sends touches to the document’s poin
 
 * Swift.Sendable
 
-### Models without a UI framework
-
-* [Using the models with UIKit and AppKit](/docs/native/apple/embed-pdf-models/using-models-with-ui-kit-and-app-kit)
-
-* [ViewerModel](/docs/native/apple/reference/embedpdfmodels#api-d0007df98edfe36ae0d0b55b)
+### Reader
 
 * [PDFReaderModel](/docs/native/apple/reference/embedpdfmodels#api-687639dad8d89fe4781ddad6)
 
-* [RenderRevisions](/docs/native/apple/reference/embedpdfmodels#api-db6705c8e1501f6c83451323)
+* [ViewerModel](/docs/native/apple/reference/embedpdfmodels#api-d0007df98edfe36ae0d0b55b)
 
-* [TiledPageModel](/docs/native/apple/reference/embedpdfmodels#api-05b52845b6149545f72055d6)
-
-* [ThumbnailModel](/docs/native/apple/reference/embedpdfmodels#api-39732412e55e41acb1976789)
-
-* [ToolModel](/docs/native/apple/reference/embedpdfmodels#api-595f7af56726abaeeb959236)
+* [Using the models with UIKit and AppKit](/docs/native/apple/embed-pdf-models/using-models-with-ui-kit-and-app-kit)
 
 <a id="api-a7c659b05adf817b22b3d597" />
 
@@ -6448,8 +6330,6 @@ Given an `InteractionCapability`, it also sends touches to the document’s poin
 * [activeToolID](/docs/native/apple/reference/embedpdfmodels#api-ed06d68b6515345ec10c5f2f)
 
 * [camera](/docs/native/apple/reference/embedpdfmodels#api-0822e7e30f778f9d6574479e)
-
-* [currentPageIndex](/docs/native/apple/reference/embedpdfmodels#api-c844fbb1ea54759e4e82c6c7)
 
 * [error](/docs/native/apple/reference/embedpdfmodels#api-8cb23771c11c1f8811ab9378)
 
@@ -6523,21 +6403,13 @@ Given an `InteractionCapability`, it also sends touches to the document’s poin
 
 * Swift.Sendable
 
-### Models without a UI framework
-
-* [Using the models with UIKit and AppKit](/docs/native/apple/embed-pdf-models/using-models-with-ui-kit-and-app-kit)
-
-* [ViewerModel](/docs/native/apple/reference/embedpdfmodels#api-1f4cb9e26d106fffd4568943)
+### Reader
 
 * [PDFReaderModel](/docs/native/apple/reference/embedpdfmodels#api-313fec5bb510583c0b8dfe14)
 
-* [RenderRevisions](/docs/native/apple/reference/embedpdfmodels#api-823c45ea7cce6143f176f0b4)
+* [ViewerModel](/docs/native/apple/reference/embedpdfmodels#api-1f4cb9e26d106fffd4568943)
 
-* [TiledPageModel](/docs/native/apple/reference/embedpdfmodels#api-1dd98575e2e379d517ec5fd2)
-
-* [ThumbnailModel](/docs/native/apple/reference/embedpdfmodels#api-3fb85bbd42152044dd37bb0d)
-
-* [ToolModel](/docs/native/apple/reference/embedpdfmodels#api-0adddd21702dadbc0a0dec0a)
+* [Using the models with UIKit and AppKit](/docs/native/apple/embed-pdf-models/using-models-with-ui-kit-and-app-kit)
 
 <a id="api-23918f92d2887a877e290b56" />
 
@@ -6974,34 +6846,6 @@ Link activations the document reports while [task()](/docs/native/apple/referenc
 ### Discussion
 
 Each read is a new stream, and every stream open when an activation arrives gets it, so a second reader takes nothing from the first. A stream gets no activation from before it was read. It finishes when the model is released.
-
-<a id="api-38b7b652e666e8ed0ae6f31f" />
-
-## currentPageIndex
-
-```swift
-@MainActor var currentPageIndex: UInt32 { get }
-```
-
-[pageIndex](/docs/native/apple/reference/embedpdfmodels#api-9f9fc1b865f97eba51f6b1dc) as the engine’s `UInt32`, which always holds it: the stage reports it as one.
-
-### Deprecation
-
-Use pageIndex, an Int; this is the same position as a UInt32.
-
-<a id="api-c844fbb1ea54759e4e82c6c7" />
-
-## currentPageIndex
-
-```swift
-@MainActor var currentPageIndex: UInt32 { get }
-```
-
-[pageIndex](/docs/native/apple/reference/embedpdfmodels#api-719e7d46346f4e6c9a1ed90a) as the engine’s `UInt32`, which always holds it: the stage reports it as one.
-
-### Deprecation
-
-Use pageIndex, an Int; this is the same position as a UInt32.
 
 <a id="api-c7455faed5546150327d6200" />
 
@@ -7869,22 +7713,6 @@ An observable model of a document’s interaction tools, which a view reads: whi
 
 * Swift.Sendable
 
-### Models without a UI framework
-
-* [Using the models with UIKit and AppKit](/docs/native/apple/embed-pdf-models/using-models-with-ui-kit-and-app-kit)
-
-* [ViewerModel](/docs/native/apple/reference/embedpdfmodels#api-d0007df98edfe36ae0d0b55b)
-
-* [PDFReaderModel](/docs/native/apple/reference/embedpdfmodels#api-687639dad8d89fe4781ddad6)
-
-* [StageReaderModel](/docs/native/apple/reference/embedpdfmodels#api-93e6652ef5b47c262af27321)
-
-* [RenderRevisions](/docs/native/apple/reference/embedpdfmodels#api-db6705c8e1501f6c83451323)
-
-* [TiledPageModel](/docs/native/apple/reference/embedpdfmodels#api-05b52845b6149545f72055d6)
-
-* [ThumbnailModel](/docs/native/apple/reference/embedpdfmodels#api-39732412e55e41acb1976789)
-
 <a id="api-0adddd21702dadbc0a0dec0a" />
 
 ## ToolModel
@@ -7950,22 +7778,6 @@ An observable model of a document’s interaction tools, which a view reads: whi
 * Swift.Escapable
 
 * Swift.Sendable
-
-### Models without a UI framework
-
-* [Using the models with UIKit and AppKit](/docs/native/apple/embed-pdf-models/using-models-with-ui-kit-and-app-kit)
-
-* [ViewerModel](/docs/native/apple/reference/embedpdfmodels#api-1f4cb9e26d106fffd4568943)
-
-* [PDFReaderModel](/docs/native/apple/reference/embedpdfmodels#api-313fec5bb510583c0b8dfe14)
-
-* [StageReaderModel](/docs/native/apple/reference/embedpdfmodels#api-a7c659b05adf817b22b3d597)
-
-* [RenderRevisions](/docs/native/apple/reference/embedpdfmodels#api-823c45ea7cce6143f176f0b4)
-
-* [TiledPageModel](/docs/native/apple/reference/embedpdfmodels#api-1dd98575e2e379d517ec5fd2)
-
-* [ThumbnailModel](/docs/native/apple/reference/embedpdfmodels#api-3fb85bbd42152044dd37bb0d)
 
 <a id="api-c2a6c5bb69bdd82c5e30a1d8" />
 
@@ -8059,11 +7871,13 @@ Creates a model over a document’s interaction capability.
 
 ### interaction
 
-The capability to read and drive, from `PDFViewer.interaction(for:)`. The model follows the state revisions of the viewer it came from.
+The capability to read and drive, from `PDFViewer.interaction(for:)`, which needs `interaction()` in the viewer’s config. The model follows the state revisions of the viewer it came from.
 
 ### Discussion
 
 Nothing is read until [task()](/docs/native/apple/reference/embedpdfmodels#api-9ae399cc956d2069b65a1560) or [refresh()](/docs/native/apple/reference/embedpdfmodels#api-cd01f8beb5007a60d4426c15) runs.
+
+A [PDFReaderModel](/docs/native/apple/reference/embedpdfmodels#api-687639dad8d89fe4781ddad6) with `.tools` makes one for you, in [tools](/docs/native/apple/reference/embedpdfmodels#api-7a178b1de2fe0da4dcbdc844). Make your own only for a viewer you started yourself.
 
 <a id="api-2b47caccb6afa6e2ebd1b396" />
 
@@ -8077,11 +7891,13 @@ Creates a model over a document’s interaction capability.
 
 ### interaction
 
-The capability to read and drive, from `PDFViewer.interaction(for:)`. The model follows the state revisions of the viewer it came from.
+The capability to read and drive, from `PDFViewer.interaction(for:)`, which needs `interaction()` in the viewer’s config. The model follows the state revisions of the viewer it came from.
 
 ### Discussion
 
 Nothing is read until [task()](/docs/native/apple/reference/embedpdfmodels#api-13750565a3a34a3c1177766b) or [refresh()](/docs/native/apple/reference/embedpdfmodels#api-f996c329b1e24c942016b86f) runs.
+
+A [PDFReaderModel](/docs/native/apple/reference/embedpdfmodels#api-313fec5bb510583c0b8dfe14) with `.tools` makes one for you, in [tools](/docs/native/apple/reference/embedpdfmodels#api-07ff59a47f93440682b92bd5). Make your own only for a viewer you started yourself.
 
 <a id="api-5270a382d883f3c080fc35b7" />
 

@@ -8,21 +8,29 @@ Observable models that turn the viewer's capabilities into state your interface 
 
 ## Overview
 
-Each model is an `@Observable` class on the main actor that you create from a `PDFViewer` or one of
-its capabilities. Nothing here imports SwiftUI, UIKit or AppKit, so you can drive any of them from
-the interface framework you already use.
+Start with [`PDFReaderModel`](/docs/native/apple/reference/embedpdfmodels#api-313fec5bb510583c0b8dfe14): it starts a viewer, opens one document at a time and makes the
+models a reader shows, ready in its session. Every other model is an `@Observable` class on the
+main actor that you create from a `PDFViewer` or one of its capabilities, for a plugin the reader
+doesn't wrap or a reader of your own. Nothing here imports SwiftUI, UIKit or AppKit, so you can
+drive any of them from the interface framework you already use.
 
 ## Topics
 
-### Models without a UI framework
+### Reader
 
-* [Using the models with UIKit and AppKit](/docs/native/apple/embed-pdf-models/using-models-with-ui-kit-and-app-kit)
-* [`ViewerModel`](/docs/native/apple/reference/embedpdfmodels#api-1f4cb9e26d106fffd4568943)
 * [`PDFReaderModel`](/docs/native/apple/reference/embedpdfmodels#api-313fec5bb510583c0b8dfe14)
 * [`StageReaderModel`](/docs/native/apple/reference/embedpdfmodels#api-a7c659b05adf817b22b3d597)
+* [`ViewerModel`](/docs/native/apple/reference/embedpdfmodels#api-1f4cb9e26d106fffd4568943)
+* [Using the models with UIKit and AppKit](/docs/native/apple/embed-pdf-models/using-models-with-ui-kit-and-app-kit)
+
+### Pages and rendering
+
 * [`RenderRevisions`](/docs/native/apple/reference/embedpdfmodels#api-823c45ea7cce6143f176f0b4)
 * [`TiledPageModel`](/docs/native/apple/reference/embedpdfmodels#api-1dd98575e2e379d517ec5fd2)
 * [`ThumbnailModel`](/docs/native/apple/reference/embedpdfmodels#api-3fb85bbd42152044dd37bb0d)
+
+### Tools
+
 * [`ToolModel`](/docs/native/apple/reference/embedpdfmodels#api-0adddd21702dadbc0a0dec0a)
 
 ### Text
