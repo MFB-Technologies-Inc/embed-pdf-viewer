@@ -69,6 +69,15 @@ after the original bytes, so every existing signature stays valid; the file grow
 > `permission-denied`; ask <xref:EmbedPDF.PdfViewer.CanDownloadAsync*> first if you show a save
 > button. [Concepts](concepts.md#permissions) explains scopes.
 
+<xref:EmbedPDF.PdfViewer.SaveLayerAsync*> is the other way out: an artifact that holds only your
+edits. <xref:EmbedPDF.PdfViewer.OpenLayerAsync*> restores it over the exact original PDF it was
+made from, so store the two together. It's smaller than a full save when you keep the original
+anyway. The cost is that the artifact is useless without that original.
+
+Nothing saves on its own, and the viewer never writes back to the file, stream or URL a document
+came from: edits you don't save are gone when the document closes. Both calls return a `byte[]`,
+and your app sends it to wherever the document lives, on disk or on your server.
+
 ## Close
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/OpeningAndSaving.cs#close)]
