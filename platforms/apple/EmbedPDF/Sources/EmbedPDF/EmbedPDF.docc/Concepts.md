@@ -139,6 +139,24 @@ plugins and finishes every stream. Releasing the last reference without it stops
 thread and finishes the streams, but skips the orderly close, so no `.closed` document events
 arrive.
 
+## Memory and storage
+
+There's no cache to clear by hand. Three things do outlive a single call, and they're yours to
+manage.
+
+`EmbedPDFModels`' `ThumbnailModel` keeps the 128 thumbnails used most recently, up to about
+128 MiB, for as long as you hold the model. It doesn't empty itself on a memory warning: release
+the model to free them.
+
+``FileStampLibraryStore`` writes one PDF per stamp library into the folder you give it, and the
+files stay across launches. While ``StampCapability/persist(to:except:)`` is running,
+``StampCapability/deleteLibrary(_:)`` removes the library's file too. Anything else in that
+folder, the folder included, is the app's to remove.
+
+The default ``URLSessionDocumentFetcher`` uses `URLSession.shared`, so a downloaded PDF can land
+in the shared `URLCache` when the server's cache headers allow it. For documents that shouldn't
+reach disk, pass the fetcher a session made from `URLSessionConfiguration.ephemeral`.
+
 ## Profiling
 
 The package emits `os_signpost` intervals under Points of Interest, subsystem `com.embedpdf`:
