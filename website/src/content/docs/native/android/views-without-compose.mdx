@@ -6,9 +6,36 @@ title: "Use the models with Android Views"
 
 # Use the models with Android Views
 
-Depend on `embedpdf-models` to drive your own Android Views with `StateFlow`. The module
-also works with your own Compose UI and has no Compose dependency. See the
+A View-based app can show the ready-made Compose reader in a `ComposeView`, or draw its own
+views over the models in `embedpdf-models`. See the
 [installation guide](/docs/native/android/getting-started#choose-your-dependency) for coordinates.
+
+## Show the ready-made reader
+
+Depend on `embedpdf-compose` and host `PdfReader` in a `ComposeView`. The activity reuses the
+`ReaderViewModel` from the [Compose quick start](/docs/native/android/getting-started#show-a-pdf-in-compose), so
+the document survives a rotation, and the tools, panels and forms steps there apply unchanged.
+
+```kotlin
+class ReaderActivity : ComponentActivity() {
+    // The same ViewModel as the Compose quick start: it keeps the document across rotations.
+    private val model: ReaderViewModel by viewModels()
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        // A ComposeView hosts the ready-made reader in a View hierarchy.
+        setContentView(ComposeView(this).apply { setContent { PdfReader(model.reader, Modifier.fillMaxSize()) } })
+        if (savedInstanceState == null) {
+            lifecycleScope.launch {
+                model.open(withContext(Dispatchers.IO) { assets.open("report.pdf").use { it.readBytes() } })
+            }
+        }
+    }
+}
+```
+
+The cost is the Compose runtime in your APK. To draw the pages with your own Views instead,
+use the models below. `embedpdf-models` has no Compose dependency, and its state is `StateFlow`.
 
 ## Keep the viewer across rotations
 

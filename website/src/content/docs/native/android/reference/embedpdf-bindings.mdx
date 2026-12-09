@@ -66631,47 +66631,53 @@ object Companion
 ## SignatureFinishOptions
 
 ```kotlin
-data class SignatureFinishOptions(var field: FormFieldRef? = null, var signer: SignatureSignerInput? = null, var certify: UByte? = null, var lock: SignatureFinishLock? = null, var timestampAuthority: SignatureCallAuthority? = null)
+data class SignatureFinishOptions(var field: FormFieldRef? = null, var signer: SignatureSignerInput? = null, var certify: UByte? = null, var lock: SignatureFinishLock? = null, var timestampAuthority: SignatureCallAuthority? = null, var contentsSizeBytes: UInt? = null)
 ```
 
 `finish`'s input (`SignatureFinishOptions`): which field to sign, and what `sign` takes about the signature. Everything can be left out.
 
-<a id="api-d98ccbccdf87612c841dab3f" />
+<a id="api-eeaab08f86ab439de7aca5f4" />
 
 ## field
 
 The signature field to sign; `None` is the first one in document order that you may sign and haven't signed.
 
-<a id="api-82c1601d0b08e59e2bb99837" />
+<a id="api-8933230cbfca67cac4b5a026" />
 
 ## signer
 
 What the signature says about the signer. When absent, it takes the defaults.
 
-<a id="api-e8b07db7bb4b71d9a0742c3a" />
+<a id="api-61f20d47222820c508c82898" />
 
 ## certify
 
 The DocMDP permission (1, 2 or 3) to certify with.
 
-<a id="api-8e87f707fb2bd33426846c9a" />
+<a id="api-5d38ce1db1a66e8ae4e1ddd0" />
 
 ## lock
 
 `None` locks the signer's part.
 
-<a id="api-4f9fe7045b87e36e953bf8b9" />
+<a id="api-448120616a2621e6524195b7" />
 
 ## timestampAuthority
 
 This call's timestamp authority. `None` is the setting.
 
-<a id="api-0e76ca96f4fe5fdf11f892ee" />
+<a id="api-861b5a9d5be07547f3c680b7" />
+
+## contentsSizeBytes
+
+The room the file reserves for the signature, in bytes, from 256 to 4 MiB. `None` works it out from the key and the authority, as upstream's `contentsSizeBytes` left out does. A room the key's signature can't fit is refused before the key signs.
+
+<a id="api-044dcb0dfd40660b996914da" />
 
 ## SignatureFinishOptions
 
 ```kotlin
-constructor(field: FormFieldRef? = null, signer: SignatureSignerInput? = null, certify: UByte? = null, lock: SignatureFinishLock? = null, timestampAuthority: SignatureCallAuthority? = null)
+constructor(field: FormFieldRef? = null, signer: SignatureSignerInput? = null, certify: UByte? = null, lock: SignatureFinishLock? = null, timestampAuthority: SignatureCallAuthority? = null, contentsSizeBytes: UInt? = null)
 ```
 
 <a id="api-587a21220a1dd1c7c35257d8" />
@@ -66683,6 +66689,16 @@ var certify: UByte?
 ```
 
 The DocMDP permission (1, 2 or 3) to certify with.
+
+<a id="api-f0e258310a1270adee8511f4" />
+
+## contentsSizeBytes
+
+```kotlin
+var contentsSizeBytes: UInt?
+```
+
+The room the file reserves for the signature, in bytes, from 256 to 4 MiB. `None` works it out from the key and the authority, as upstream's `contentsSizeBytes` left out does. A room the key's signature can't fit is refused before the key signs.
 
 <a id="api-2ebb0ee859cb37cf16637e94" />
 
@@ -69813,65 +69829,71 @@ object Companion
 ## SignaturePrepareInput
 
 ```kotlin
-data class SignaturePrepareInput(var field: FormFieldRef, var mark: SignatureMark? = null, var signer: SignatureSignerInput? = null, var certify: UByte? = null, var lock: SignatureFieldLock? = null, var subFilter: String? = null, var digest: SignatureDigest? = null, var timestampAuthority: SignatureCallAuthority? = null)
+data class SignaturePrepareInput(var field: FormFieldRef, var mark: SignatureMark? = null, var signer: SignatureSignerInput? = null, var certify: UByte? = null, var lock: SignatureFieldLock? = null, var subFilter: String? = null, var digest: SignatureDigest? = null, var timestampAuthority: SignatureCallAuthority? = null, var contentsSizeBytes: UInt? = null)
 ```
 
 `prepare_signature`'s input: `sign`'s, plus the CMS profile and digest the external signer will use.
 
-<a id="api-9cc4ea534dabc8ac86b536fb" />
+<a id="api-c489dee9be1e4e13f95e868d" />
 
 ## field
 
 The signature field to sign.
 
-<a id="api-fe32a2f7fe85580ceee8d763" />
+<a id="api-e3d0f21296ab212aa2501c40" />
 
 ## mark
 
 The artwork drawn into the field. When absent, it signs with no appearance.
 
-<a id="api-4856c74259f5330e33c17398" />
+<a id="api-eef65db598e17bd337f6e50b" />
 
 ## signer
 
 What the signature says about the signer. When absent, it takes the defaults.
 
-<a id="api-64d3798c898b073f4e326bec" />
+<a id="api-68a20466421cccdd1fc46447" />
 
 ## certify
 
 The DocMDP permission (1, 2 or 3) to certify with. When absent, it doesn't certify.
 
-<a id="api-87be70c669bcf637069a798e" />
+<a id="api-8fb4ab65341b61aac82315c0" />
 
 ## lock
 
 A FieldMDP lock for this signature, mirrored as the field's `/Lock`. Absent when there's none.
 
-<a id="api-c8179b3eaed5819861360456" />
+<a id="api-9ff6d034b3ce7692a6f8b720" />
 
 ## subFilter
 
 `adbe.pkcs7.detached` or `ETSI.CAdES.detached` (the default).
 
-<a id="api-05d89f63520a5c35c533ec05" />
+<a id="api-68713fb733566561b0744e48" />
 
 ## digest
 
 The digest the external signer uses. When absent, it lets the engine choose.
 
-<a id="api-849144dc15f5ee2e7c8db7e2" />
+<a id="api-912091f3659522adadafcad3" />
 
 ## timestampAuthority
 
 The authority `complete_signature` will timestamp with; `prepare` reserves room for its token. `None` is the setting.
 
-<a id="api-b2e301d469ec55024bc7dab2" />
+<a id="api-3332b641a2de8ee160d773f9" />
+
+## contentsSizeBytes
+
+The room the file reserves for the signature, in bytes, from 256 to 4 MiB. `None` is the engine's 8192, or 16384 with a timestamp authority, as upstream's `contentsSizeBytes` left out is.
+
+<a id="api-1ef8e14c91e3dce04dabff2d" />
 
 ## SignaturePrepareInput
 
 ```kotlin
-constructor(field: FormFieldRef, mark: SignatureMark? = null, signer: SignatureSignerInput? = null, certify: UByte? = null, lock: SignatureFieldLock? = null, subFilter: String? = null, digest: SignatureDigest? = null, timestampAuthority: SignatureCallAuthority? = null)
+constructor(field: FormFieldRef, mark: SignatureMark? = null, signer: SignatureSignerInput? = null, certify: UByte? = null, lock: SignatureFieldLock? = null, subFilter: String? = null, digest: SignatureDigest? = null, timestampAuthority: SignatureCallAuthority? = null, contentsSizeBytes: UInt? = null)
 ```
 
 <a id="api-db4beff7c02f3b6a21ec8cf8" />
@@ -69883,6 +69905,16 @@ var certify: UByte?
 ```
 
 The DocMDP permission (1, 2 or 3) to certify with. When absent, it doesn't certify.
+
+<a id="api-60168ed046cc5f4dbba83e41" />
+
+## contentsSizeBytes
+
+```kotlin
+var contentsSizeBytes: UInt?
+```
+
+The room the file reserves for the signature, in bytes, from 256 to 4 MiB. `None` is the engine's 8192, or 16384 with a timestamp authority, as upstream's `contentsSizeBytes` left out is.
 
 <a id="api-d93324a0d4f3d49e62d12929" />
 
@@ -71103,53 +71135,59 @@ object Companion
 ## SignatureSignInput
 
 ```kotlin
-data class SignatureSignInput(var field: FormFieldRef, var mark: SignatureMark? = null, var signer: SignatureSignerInput? = null, var certify: UByte? = null, var lock: SignatureFieldLock? = null, var timestampAuthority: SignatureCallAuthority? = null)
+data class SignatureSignInput(var field: FormFieldRef, var mark: SignatureMark? = null, var signer: SignatureSignerInput? = null, var certify: UByte? = null, var lock: SignatureFieldLock? = null, var timestampAuthority: SignatureCallAuthority? = null, var contentsSizeBytes: UInt? = null)
 ```
 
 `sign`'s input.
 
-<a id="api-4cd28c8998d9625bbf4a364d" />
+<a id="api-e5085fd83f41b59e42e94f67" />
 
 ## field
 
 The signature field to sign.
 
-<a id="api-3b0ca188d6bc5d908f5fe4d2" />
+<a id="api-9c149126a58481a09187f2b9" />
 
 ## mark
 
 The artwork drawn into the field; `None` signs with no appearance.
 
-<a id="api-28c3ed0015a5784d2aa79bfb" />
+<a id="api-da827c7e882896279e705b80" />
 
 ## signer
 
 What the signature says about the signer. When absent, it takes the defaults.
 
-<a id="api-181bced0e727e0c73229ced4" />
+<a id="api-916db9b2ed06a0f6c284b4ed" />
 
 ## certify
 
 The DocMDP permission (1, 2 or 3) to certify with. Needs `allow_certify` and `doc.sign.certify`, and no earlier signature.
 
-<a id="api-f1aebaa3357df5bfa00ffcb7" />
+<a id="api-4cf2bbfb775a55863030eed6" />
 
 ## lock
 
 A FieldMDP for this signature, mirrored as the field's `/Lock`.
 
-<a id="api-229db8617f0d0a4e9460e297" />
+<a id="api-e5c7e18e445b2eabebb88316" />
 
 ## timestampAuthority
 
 This call's timestamp authority. `None` is the setting.
 
-<a id="api-998dc37ec0734ff9fcaa533b" />
+<a id="api-2bf852007e484fbf391c9d9a" />
+
+## contentsSizeBytes
+
+The room the file reserves for the signature, in bytes, from 256 to 4 MiB. `None` works it out from the key and the authority, as upstream's `contentsSizeBytes` left out does. A room the key's signature can't fit is refused before the key signs.
+
+<a id="api-809b97962b6659bff840f4c3" />
 
 ## SignatureSignInput
 
 ```kotlin
-constructor(field: FormFieldRef, mark: SignatureMark? = null, signer: SignatureSignerInput? = null, certify: UByte? = null, lock: SignatureFieldLock? = null, timestampAuthority: SignatureCallAuthority? = null)
+constructor(field: FormFieldRef, mark: SignatureMark? = null, signer: SignatureSignerInput? = null, certify: UByte? = null, lock: SignatureFieldLock? = null, timestampAuthority: SignatureCallAuthority? = null, contentsSizeBytes: UInt? = null)
 ```
 
 <a id="api-66e3dae31e050cd2adc4d544" />
@@ -71161,6 +71199,16 @@ var certify: UByte?
 ```
 
 The DocMDP permission (1, 2 or 3) to certify with. Needs `allow_certify` and `doc.sign.certify`, and no earlier signature.
+
+<a id="api-f21afbb46933aa803b49338c" />
+
+## contentsSizeBytes
+
+```kotlin
+var contentsSizeBytes: UInt?
+```
+
+The room the file reserves for the signature, in bytes, from 256 to 4 MiB. `None` works it out from the key and the authority, as upstream's `contentsSizeBytes` left out does. A room the key's signature can't fit is refused before the key signs.
 
 <a id="api-8abc7caac7e5cf5d0b75a3ce" />
 
@@ -71765,53 +71813,59 @@ object Companion
 ## SignatureTimestampAuthority
 
 ```kotlin
-data class SignatureTimestampAuthority(var url: String, var hash: SignatureDigest? = null, var policy: String? = null, var headers: List<SignatureTransportHeader> = listOf(), var timeoutMs: UInt? = null, var retries: UInt? = null)
+data class SignatureTimestampAuthority(var url: String, var hash: SignatureDigest? = null, var policy: String? = null, var headers: List<SignatureTransportHeader> = listOf(), var timeoutMs: UInt? = null, var retries: UInt? = null, var maxCmsBytes: UInt? = null)
 ```
 
 A timestamp authority reached over the host's transport (`httpTimestampAuthority`).
 
-<a id="api-af85a1fa2aee6dc20eda6144" />
+<a id="api-29d32ed489ddde5b62d09865" />
 
 ## url
 
 The authority's address, or the app's own route in front of it.
 
-<a id="api-4cadcd2093b22c2af2c0b0b1" />
+<a id="api-f4bc503e16e81ed72cfb893a" />
 
 ## hash
 
 What `sign` stamps with. `None` is sha256.
 
-<a id="api-0f38758835a247595c08755b" />
+<a id="api-b1f0cfb0d3450e028434180b" />
 
 ## policy
 
 The policy to ask for (an OID).
 
-<a id="api-4aebc18b38ea418e06e52cf4" />
+<a id="api-3d13191bfdb19e6bf5b90484" />
 
 ## headers
 
 More headers to send with each request.
 
-<a id="api-45c259c0e8207651c075dab1" />
+<a id="api-82930a058b4ff349e79d3283" />
 
 ## timeoutMs
 
 One attempt's limit. `None` is 10000.
 
-<a id="api-7a3c0ae6a1a0d1a25788bb01" />
+<a id="api-bd29d6bbc9377c3a1f31b332" />
 
 ## retries
 
 Further attempts when no answer came. `None` is 1.
 
-<a id="api-57cc872e45d1f218dba3b786" />
+<a id="api-22a848d53f7405b0139c83c7" />
+
+## maxCmsBytes
+
+The most bytes a token from this authority takes, from 1 to 4 MiB: `sign` reserves room for it. `None` allows 10 KB (10240).
+
+<a id="api-5526de02c16d9779a4a61255" />
 
 ## SignatureTimestampAuthority
 
 ```kotlin
-constructor(url: String, hash: SignatureDigest? = null, policy: String? = null, headers: List<SignatureTransportHeader> = listOf(), timeoutMs: UInt? = null, retries: UInt? = null)
+constructor(url: String, hash: SignatureDigest? = null, policy: String? = null, headers: List<SignatureTransportHeader> = listOf(), timeoutMs: UInt? = null, retries: UInt? = null, maxCmsBytes: UInt? = null)
 ```
 
 <a id="api-95aa61604459289e5fa5d90e" />
@@ -71833,6 +71887,16 @@ var headers: List<SignatureTransportHeader>
 ```
 
 More headers to send with each request.
+
+<a id="api-2d75555ee11600ae6196c9db" />
+
+## maxCmsBytes
+
+```kotlin
+var maxCmsBytes: UInt?
+```
+
+The most bytes a token from this authority takes, from 1 to 4 MiB: `sign` reserves room for it. `None` allows 10 KB (10240).
 
 <a id="api-62382593a795b01c1610a4ad" />
 

@@ -10,7 +10,7 @@ title: "embedpdf-models"
 
 ## embedpdf-models
 
-Observable models over a `PdfViewer`, one per feature: the reader, the stage, search, text selection, thumbnails, the outline, attachments, forms, tools and history. Each one exposes its state as `StateFlow`s, so you can drive a View-based screen or a Compose one from the same model. The module takes no Compose dependency. `PdfViewerViewModel` keeps one viewer alive across configuration changes.
+Observable models over a `PdfViewer`, one per feature. Start with `PdfReaderModel`: it starts the viewer, opens documents, and makes the models its features need, such as `SearchModel` and `ToolModel`. The others cover the stage, text selection, thumbnails, the outline, attachments, forms and history. Each one exposes its state as `StateFlow`s, so you can drive a View-based screen or a Compose one from the same model. The module takes no Compose dependency. `PdfViewerViewModel` keeps one viewer alive across configuration changes.
 
 See the [Android guides](https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/guides/) for installation and examples.
 
@@ -2219,7 +2219,7 @@ The features the model was made with: every feature but [Feature.FORMS](/docs/na
 suspend fun open(url: URL, name: String? = null)
 ```
 
-Opens the PDF at [url](/docs/native/android/reference/embedpdf-models#api-0ec8d1bed7ad7b74d14b6b74), closing the document that was open. A download that fails ends in [Phase.Failed](/docs/native/android/reference/embedpdf-models#api-a95fba63caa540703d24f131).
+Opens the PDF at [url](/docs/native/android/reference/embedpdf-models#api-0ec8d1bed7ad7b74d14b6b74), closing the document that was open. A download that fails ends in [Phase.Failed](/docs/native/android/reference/embedpdf-models#api-a95fba63caa540703d24f131). The app needs the `android.permission.INTERNET` permission; without it the open fails with the network error in the exception's detail. For a `content:` Uri, read its bytes with a `ContentResolver` and call the other [open](/docs/native/android/reference/embedpdf-models#api-410a6d658b76a6d10aa49ef6).
 
 <a id="api-81f8be72b3582c496e1bd968" />
 
@@ -3884,6 +3884,8 @@ An observable model of a document's interaction tools, which a view reads: which
 [error](/docs/native/android/reference/embedpdf-models#api-b0e67fd6d136c467d3bbe566) is the latest failure of an action or a read. A successful [activate](/docs/native/android/reference/embedpdf-models#api-86789d6bd9e4e71c257b4e27) or [activateDefault](/docs/native/android/reference/embedpdf-models#api-beb673de8756400f873c940a) clears it. A successful background refresh clears the error of an earlier read and keeps the error of an action. A caller that polls it can miss a failure one of those cleared.
 
 The state lives on the main thread: every call switches to `Dispatchers.Main.immediate` itself.
+
+With [PdfReaderModel](/docs/native/android/reference/embedpdf-models#api-2ae228e635b5244e073ca13d) you don't make one: a reader with `PdfReaderModel.Feature.TOOLS` has it as `session.tools`. To make one yourself, add `interaction()` to the viewer's config, open a document, and pass `viewer.interaction(document)`, the document's pointer hub.
 
 <a id="api-50075ecc8a2e5da386a91313" />
 

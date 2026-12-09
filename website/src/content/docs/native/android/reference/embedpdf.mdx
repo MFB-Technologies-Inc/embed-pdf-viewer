@@ -12311,7 +12311,7 @@ The function returns a new instance of the array on every call. The array could 
 object Companion
 ```
 
-The engine's subtype catalog, and [named](/docs/native/android/reference/embedpdf#api-9a3baad1862eee615df599ca), every one of them.
+The engine's subtype catalog, and [builtIn](/docs/native/android/reference/embedpdf#api-40b77ac9a4b810c7e2a85c43), every one of them.
 
 <a id="api-81c37e74bf606e4cec98495b" />
 
@@ -12513,15 +12513,15 @@ val WIDGET: AnnotationSubtype
 
 `/Widget`: a form field's appearance on the page.
 
-<a id="api-9a3baad1862eee615df599ca" />
+<a id="api-40b77ac9a4b810c7e2a85c43" />
 
-## named
+## builtIn
 
 ```kotlin
-val named: List<AnnotationSubtype>
+val builtIn: List<AnnotationSubtype>
 ```
 
-Every constant this type names, in the engine catalog's order.
+The built-in subtypes this type names, in the engine catalog's order. Not every possible value: any string is valid.
 
 <a id="api-7dfdf2b93f24e1874d2ac5b4" />
 
@@ -16619,15 +16619,15 @@ val TEXT_SELECT: DocumentPermission
 
 `doc.text.select`: where the text is, for selecting it and for the text layout.
 
-<a id="api-00c2acda2a16b0ba0ef2d288" />
+<a id="api-2aa83d289032ee20dd39f08d" />
 
-## named
+## builtIn
 
 ```kotlin
-val named: List<DocumentPermission>
+val builtIn: List<DocumentPermission>
 ```
 
-Every constant this type names, the `doc.*` ones in the engine's order.
+The built-in permissions this type names, the `doc.*` ones in the engine's order. Not every possible value: a plugin's own permission is any string.
 
 <a id="api-a51836087f0fe1fb19af1497" />
 
@@ -20987,11 +20987,11 @@ where the text sits in its box, top to bottom.
 class HapticFeedback(view: View) : PlatformFeedback
 ```
 
-Adapts viewer feedback requests to [View.performHapticFeedback](https://developer.android.com/reference/kotlin/android/view/View.html#performhapticfeedback) on [view](/docs/native/android/reference/embedpdf#api-f2745a9f8ce892e7d5eb5fa5). Pass it as `FeedbackConfig(HapticFeedback(view))`.
+Adapts viewer feedback requests to [View.performHapticFeedback](https://developer.android.com/reference/kotlin/android/view/View.html#performHapticFeedback\(kotlin.Int\)) on [view](/docs/native/android/reference/embedpdf#api-f2745a9f8ce892e7d5eb5fa5). Pass it as `FeedbackConfig(HapticFeedback(view))`.
 
-Safe to call from the viewer's kernel thread: each method posts to the main thread and returns before the view performs the feedback. Whether the device vibrates depends on the device, its settings and [View.isHapticFeedbackEnabled](https://developer.android.com/reference/kotlin/android/view/View.html#ishapticfeedbackenabled).
+Safe to call from the viewer's kernel thread: each method posts to the main thread and returns before the view performs the feedback. Whether the device vibrates depends on the device, its settings and [View.isHapticFeedbackEnabled](https://developer.android.com/reference/kotlin/android/view/View.html#isHapticFeedbackEnabled\(\)).
 
-The constants follow the iOS mapping as closely as Android allows: selection is [HapticFeedbackConstants.CLOCK\_TICK](https://developer.android.com/reference/kotlin/android/view/HapticFeedbackConstants.html#clock_tick); impact is [HapticFeedbackConstants.KEYBOARD\_TAP](https://developer.android.com/reference/kotlin/android/view/HapticFeedbackConstants.html#keyboard_tap) when light, [HapticFeedbackConstants.VIRTUAL\_KEY](https://developer.android.com/reference/kotlin/android/view/HapticFeedbackConstants.html#virtual_key) when medium or unweighted and [HapticFeedbackConstants.LONG\_PRESS](https://developer.android.com/reference/kotlin/android/view/HapticFeedbackConstants.html#long_press) when heavy; a success notification is [HapticFeedbackConstants.CONFIRM](https://developer.android.com/reference/kotlin/android/view/HapticFeedbackConstants.html#confirm) and an error [HapticFeedbackConstants.REJECT](https://developer.android.com/reference/kotlin/android/view/HapticFeedbackConstants.html#reject) from API 30, [HapticFeedbackConstants.VIRTUAL\_KEY](https://developer.android.com/reference/kotlin/android/view/HapticFeedbackConstants.html#virtual_key) and [HapticFeedbackConstants.LONG\_PRESS](https://developer.android.com/reference/kotlin/android/view/HapticFeedbackConstants.html#long_press) below it, and a warning is [HapticFeedbackConstants.LONG\_PRESS](https://developer.android.com/reference/kotlin/android/view/HapticFeedbackConstants.html#long_press).
+The constants follow the iOS mapping as closely as Android allows: selection is [HapticFeedbackConstants.CLOCK\_TICK](https://developer.android.com/reference/kotlin/android/view/HapticFeedbackConstants.html#CLOCK_TICK); impact is [HapticFeedbackConstants.KEYBOARD\_TAP](https://developer.android.com/reference/kotlin/android/view/HapticFeedbackConstants.html#KEYBOARD_TAP) when light, [HapticFeedbackConstants.VIRTUAL\_KEY](https://developer.android.com/reference/kotlin/android/view/HapticFeedbackConstants.html#VIRTUAL_KEY) when medium or unweighted and [HapticFeedbackConstants.LONG\_PRESS](https://developer.android.com/reference/kotlin/android/view/HapticFeedbackConstants.html#LONG_PRESS) when heavy; a success notification is [HapticFeedbackConstants.CONFIRM](https://developer.android.com/reference/kotlin/android/view/HapticFeedbackConstants.html#CONFIRM) and an error [HapticFeedbackConstants.REJECT](https://developer.android.com/reference/kotlin/android/view/HapticFeedbackConstants.html#REJECT) from API 30, [HapticFeedbackConstants.VIRTUAL\_KEY](https://developer.android.com/reference/kotlin/android/view/HapticFeedbackConstants.html#VIRTUAL_KEY) and [HapticFeedbackConstants.LONG\_PRESS](https://developer.android.com/reference/kotlin/android/view/HapticFeedbackConstants.html#LONG_PRESS) below it, and a warning is [HapticFeedbackConstants.LONG\_PRESS](https://developer.android.com/reference/kotlin/android/view/HapticFeedbackConstants.html#LONG_PRESS).
 
 It holds [view](/docs/native/android/reference/embedpdf#api-f2745a9f8ce892e7d5eb5fa5) weakly, so a viewer that outlives its screen doesn't keep the screen alive; feedback after the view is gone is dropped.
 
@@ -39169,7 +39169,7 @@ A [SignatureFinishLock](/docs/native/android/reference/embedpdf#api-628363607d2f
 typealias SignatureFinishOptions = uniffi.epdf_plugin_signature.SignatureFinishOptions
 ```
 
-What [SignatureCapability.finish](/docs/native/android/reference/embedpdf#api-1638a862e0af8b477f8d7fe1) takes: which field to sign, and what [SignatureCapability.sign](/docs/native/android/reference/embedpdf#api-6bedd39cc43a99d12907237e) takes about the signature. Everything can be left out.
+What [SignatureCapability.finish](/docs/native/android/reference/embedpdf#api-1638a862e0af8b477f8d7fe1) takes: which field to sign, and what [SignatureCapability.sign](/docs/native/android/reference/embedpdf#api-6bedd39cc43a99d12907237e) takes about the signature, `contentsSizeBytes` included. Everything can be left out.
 
 <a id="api-edb34c56edadc18c94b42f0a" />
 
@@ -39455,7 +39455,7 @@ A [SignaturePlaceTarget](/docs/native/android/reference/embedpdf#api-ab3f35c123d
 typealias SignaturePrepareInput = uniffi.epdf_plugin_signature.SignaturePrepareInput
 ```
 
-What [SignatureCapability.prepareSignature](/docs/native/android/reference/embedpdf#api-e912b4442cc23118cbf184c9) takes: what `sign` takes, plus the CMS profile (`subFilter`, `ETSI.CAdES.detached` when `null`, or `adbe.pkcs7.detached`) and the digest the external signer will use. `timestampAuthority` is the one the second step stamps with; the first step reserves room for its token.
+What [SignatureCapability.prepareSignature](/docs/native/android/reference/embedpdf#api-e912b4442cc23118cbf184c9) takes: what `sign` takes, plus the CMS profile (`subFilter`, `ETSI.CAdES.detached` when `null`, or `adbe.pkcs7.detached`) and the digest the external signer will use. `timestampAuthority` is the one the second step stamps with; the first step reserves room for its token. `contentsSizeBytes` is the room the file reserves for the signature, 256 bytes to 4 MiB; `null` is 8192, or 16384 with a timestamp authority.
 
 <a id="api-e69bcaafdc29e3d9e30a1014" />
 
@@ -39643,6 +39643,8 @@ What [SignatureCapability.sign](/docs/native/android/reference/embedpdf#api-6bed
 
 `certify` is a DocMDP permission, 1 to 3: it needs `allowCertify`, `doc.sign.certify` and no earlier signature in the document. `lock` is a field lock for this signature, also written as the field's `/Lock`. `timestampAuthority` overrides the setting for this call; `null` uses it.
 
+`contentsSizeBytes` is the room the file reserves for the signature, 256 bytes to 4 MiB; `null` works it out from the key and the authority. A room the key's signature can't fit, or one out of that range, is refused before the key is asked to sign.
+
 <a id="api-ab42a1af70b6b3a0b1bd6a68" />
 
 ## SignatureSigner
@@ -39705,7 +39707,7 @@ The one answer a UI shows for a signature or a timestamp: `VALID`, `VALID_UNTRUS
 typealias SignatureTimestampAuthority = uniffi.epdf_plugin_signature.SignatureTimestampAuthority
 ```
 
-A timestamp authority reached over the viewer's transport ([PdfViewer.setSignatureTransport](/docs/native/android/reference/embedpdf#api-d69677657f41dd23dda18511)).
+A timestamp authority reached over the viewer's transport ([PdfViewer.setSignatureTransport](/docs/native/android/reference/embedpdf#api-d69677657f41dd23dda18511)). `maxCmsBytes` is the most bytes its token takes, 1 to 4 MiB, and the room a signing reserves for it; `null` allows 10240.
 
 <a id="api-124891f3442b51c099471d4f" />
 
@@ -44951,7 +44953,7 @@ One visual line of a match, in page-space points with the origin at the top left
 object Companion
 ```
 
-The built-in tools, and [named](/docs/native/android/reference/embedpdf#api-0b986624b52f1074f008bd77), the list of them.
+The built-in tools, and [builtIn](/docs/native/android/reference/embedpdf#api-1affc16e47ec2b10fed11287), the list of them.
 
 <a id="api-1537f3280e927f08fe2713e6" />
 
@@ -45323,15 +45325,15 @@ val ZOOM: ToolId
 
 `zoom`: a drag draws a box and zooms to it. On a touch screen one finger draws the box.
 
-<a id="api-0b986624b52f1074f008bd77" />
+<a id="api-1affc16e47ec2b10fed11287" />
 
-## named
+## builtIn
 
 ```kotlin
-val named: List<ToolId>
+val builtIn: List<ToolId>
 ```
 
-Every constant this type names.
+The built-in tools this type names, not every possible id: any string is valid, and an app or a plugin registers its own.
 
 <a id="api-648e7e1c1de8b69abbec7f8d" />
 

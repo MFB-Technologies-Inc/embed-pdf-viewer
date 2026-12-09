@@ -6,8 +6,10 @@ title: "Getting started on Android"
 
 # Getting started on Android
 
-Use [`PdfReader`](/docs/native/android/reference/embedpdf-compose#api-d4dbf2665316bf3a64602d2a) to show a PDF in Compose, `embedpdf-models` to draw your own reader, or
-[`PdfViewer`](/docs/native/android/reference/embedpdf#api-a351d9c040e72491c0f5664a) to work directly with the engine. The SDK runs on Android 7.0 (API 24) or later.
+Show a PDF with [`PdfReader`](/docs/native/android/reference/embedpdf-compose#api-d4dbf2665316bf3a64602d2a), the ready-made Compose reader, then add tools, bookmarks and form
+input one step at a time. A View-based app hosts the same reader in a `ComposeView`. Under the
+reader is [`PdfViewer`](/docs/native/android/reference/embedpdf#api-a351d9c040e72491c0f5664a), the engine handle, for work with no interface. The SDK runs on
+Android 7.0 (API 24) or later.
 
 ## Choose your dependency
 
@@ -27,16 +29,14 @@ for your dependencies. The POMs pick `embedpdf-bindings` at its own engine versi
 | `minSdk`                | 24 or later                                                 |
 | `compileSdk`            | 36 or later                                                 |
 | ABIs                    | `arm64-v8a`, `x86_64`                                       |
-| Demo build              | AGP 9.5.3, Gradle 9.9.3, Kotlin 2.4.21, JDK 17 bytecode     |
 | Compose BOM in your app | 2026.06.01 or earlier (Compose UI 1.11.4, Material 3 1.4.0) |
 
-> Note: The Kotlin standard library comes in through the POMs. Kotlin compilers before 2.3 can't
-> read the libraries' metadata. The demo uses the exact versions above. We haven't tried
-> older AGP or Kotlin versions.
+> Note: The Kotlin standard library comes in through the POMs. Your app needs Kotlin 2.3 or
+> later to read the libraries' metadata.
 >
 > Compose BOM 2026.08.00 and later resolve Compose 1.12 or later and raise your `compileSdk`
-> floor to 37. The Compose module is checked against BOM 2026.06.01. Its BOM can raise the Compose
-> versions on your runtime classpath, while your app's own BOM controls its compile classpath.
+> floor to 37. The Compose module's BOM can raise the Compose versions on your runtime classpath,
+> while your app's own BOM controls its compile classpath.
 
 > Note: The JavaScript sandbox library declares `minSdk` 26. The `embedpdf-javascript` manifest
 > includes `tools:overrideLibrary="androidx.javascriptengine"`, so your `minSdk` 24 app can merge
@@ -155,22 +155,17 @@ local consumer check.
 ## Show a PDF in Compose
 
 Hold `PdfReaderModel` in an Android `ViewModel` so your screen keeps its document after rotation.
-The reader model installs the plugins its features need, and `configure` adds outline,
-attachments, and history. Add `androidx.lifecycle:lifecycle-viewmodel-compose:2.9.4` to your app
-for `viewModel()`. The [compiled sample](https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/blob/research/multi-platform-rust-core-impl-plugins/platforms/android/embedpdf/samples/src/main/kotlin/com/embedpdf/samples/GettingStarted.kt) has the full composable, view model, and imports.
-The demo's [`DocumentViewModel.kt`](https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/blob/research/multi-platform-rust-core-impl-plugins/platforms/android/EmbedPDFDemo/app/src/main/kotlin/com/embedpdf/demo/DocumentViewModel.kt) holds the reader and adds a document picker, a metadata
-sheet, and a note button.
+Add `androidx.lifecycle:lifecycle-viewmodel-compose:2.9.4` to your app for `viewModel()`. The
+[compiled sample](https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/blob/research/multi-platform-rust-core-impl-plugins/platforms/android/embedpdf/samples/src/main/kotlin/com/embedpdf/samples/GettingStarted.kt) has the full composables, view model, and imports. The demo's
+[`DocumentViewModel.kt`](https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/blob/research/multi-platform-rust-core-impl-plugins/platforms/android/EmbedPDFDemo/app/src/main/kotlin/com/embedpdf/demo/DocumentViewModel.kt) adds a document picker, a metadata sheet, and a note button.
 
 Give `ReaderViewModel.open` your PDF `bytes`. Keep `reader.close()` in a scope that outlives
 `viewModelScope`, which is already cancelled when `onCleared()` runs.
 
 ```kotlin
 class ReaderViewModel(application: Application) : AndroidViewModel(application) {
-    // The model starts a viewer with the plugins its features need; `configure` adds more.
-    val reader = PdfReaderModel(
-        configure = { it.outline().attachment().history() },
-        actionScope = viewModelScope,
-    )
+    // The default features: search, text selection, tools and links.
+    val reader = PdfReaderModel(actionScope = viewModelScope)
 
     fun open(bytes: ByteArray) = viewModelScope.launch { reader.open(bytes, name = "report.pdf") }
 
@@ -187,14 +182,10 @@ In your `ReaderScreen` composable, take `model: ReaderViewModel = viewModel()` a
 `model.reader` to `PdfReader`. Call `model.open(bytes)` when you have the PDF to display.
 
 ```kotlin
-PdfReader(
-    model.reader,
-    Modifier.fillMaxSize(),
-    tools = listOf(ToolId.POINTER, ToolId.INK),
-    onError = { error -> Log.w("Reader", error.detail) },
-)
+PdfReader(model.reader, Modifier.fillMaxSize(), onError = { error -> Log.w("Reader", error.detail) })
 ```
 
+That's a whole reader: pages, a search bar, a thumbnails panel, text selection and links.
 `PdfReaderModel.open` reports PDF errors as `Phase.Failed`. The reader shows that failure and
 passes the exception to `onError`. A locked document shows a password prompt. Use
 `reader.open(URL(url))` to open a URL. For an Android `content:` URI, read it with your
@@ -202,8 +193,45 @@ passes the exception to `onError`. A locked document shows a password prompt. Us
 `reader.open`. A raw `PdfViewer` can open that URI directly with a
 [content resolver fetcher](/docs/native/android/opening-and-saving#open-a-url-or-a-content-uri).
 
-Use the model's current ready session to call a plugin. This suspend function reads the
-session from your `reader`, a `PdfReaderModel`, and moves its stage to the last page.
+## Add a tool picker
+
+The `TOOLS` feature, on by default, registers the `POINTER`, `PAN` and `ZOOM` tools and the
+annotation tools, such as `INK`, `HIGHLIGHT`, `SQUARE`, `FREE_TEXT` and `NOTE`. Name the ones to
+offer in `tools`, and the reader shows a picker under the pages:
+
+```kotlin
+PdfReader(
+    model.reader,
+    Modifier.fillMaxSize(),
+    // The `TOOLS` feature registers these; the picker labels them in the app's language.
+    tools = listOf(ToolId.POINTER, ToolId.PAN, ToolId.INK, ToolId.HIGHLIGHT, ToolId.NOTE),
+    onError = { error -> Log.w("Reader", error.detail) },
+)
+```
+
+The picker has translated labels for those five tools. Any other tool reads as its id unless you
+pass `toolLabel`. A tool the session doesn't register, such as a form tool without `FORMS`,
+shows a disabled chip. `ToolId.builtIn` lists every tool id the SDK names, which is more than
+any one reader registers.
+
+## Add bookmarks, attachments and history
+
+The features cover search, selection, tools, links and forms. Add any other plugin in the
+model's `configure`. For the outline, attachment and history plugins, the reader adds their
+views itself:
+
+```kotlin
+// No feature installs these plugins, so `configure` adds them. The reader then
+// shows a Bookmarks and an Attachments toggle, and undo and redo under the pages.
+PdfReaderModel(
+    configure = { it.outline().attachment().history() },
+    actionScope = scope,
+)
+```
+
+For a plugin the reader shows no view for, reach its capability through the session. This
+suspend function reads the session from your `reader`, a `PdfReaderModel`, and moves its stage
+to the last page.
 
 ```kotlin
 // Read the session each time: the next open or close replaces it.
@@ -211,12 +239,28 @@ val session = (reader.phase.value as? PdfReaderModel.Phase.Ready)?.session ?: re
 session.viewer.pageNavigator(session.document).goToLastPage()
 ```
 
-The [Compose reader guide](/docs/native/android/compose-reader) shows a custom overlay and smaller components.
-For a View-based app, use the [Views guide](/docs/native/android/views-without-compose).
+## Take form input
 
-## Open a PDF without a UI
+Turn on `FORMS` to fill form fields and take signatures. The reader lays its form layer over
+each page, so there's no view to add.
 
-From a suspend function, pass your PDF `bytes` to a viewer configured with the search plugin.
+```kotlin
+// FORMS isn't a default feature. It installs the form and signature plugins.
+PdfReaderModel(features = PdfReaderModel.Feature.entries.toSet(), actionScope = scope)
+```
+
+Text still open in a field's editor isn't in the document yet. See
+[Save or sign with open editors](/docs/native/android/forms-and-signatures#save-or-sign-with-open-editors) before
+you export.
+
+The [Compose reader guide](/docs/native/android/compose-reader) shows a page overlay and the smaller pieces the
+reader is built from. A View-based app hosts the reader in a `ComposeView`, as the
+[Views guide](/docs/native/android/views-without-compose#show-the-ready-made-reader) shows.
+
+## Work with the viewer directly
+
+Under the reader is `PdfViewer`, the engine handle. It isn't a view. Use it for work with no
+interface, or to reach a capability the reader's models don't wrap. From a suspend function, pass your PDF `bytes` to a viewer configured with the search plugin.
 Start the viewer before opening the document, then use its search capability for that document.
 
 ```kotlin
@@ -244,14 +288,14 @@ list of capabilities.
 
 Add `<uses-permission android:name="android.permission.INTERNET" />` to your app's manifest if
 it opens a URL. The libraries request no permissions themselves. Opens from bytes and
-`content:` URIs need no network permission.
+`content:` URIs need no network permission. Without the permission, a URL open ends in
+`Phase.Failed`, and the exception's detail carries the network error.
 
 > Note: An `http://` URL also needs your network security config to allow cleartext traffic to
 > that host. Cleartext traffic is off by default starting in API 28.
 
 The `embedpdf-bindings` consumer rules keep JNA and the generated `uniffi.*` classes that JNA
-reaches by reflection. Your app needs no extra R8 rules. Before each release,
-[`android-consumer.sh`](https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/blob/0.0.0-android.8/platforms/android/android-consumer.sh) checks that on the minified demo.
+reaches by reflection. Your app needs no extra R8 rules.
 
 The engine ships stripped and stored uncompressed, so it can map directly from the APK on a
 16 KB page device. Use an App Bundle to deliver just one ABI per device, or configure ABI splits

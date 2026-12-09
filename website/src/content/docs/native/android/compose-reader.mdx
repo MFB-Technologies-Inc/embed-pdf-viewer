@@ -10,6 +10,28 @@ Use [`PdfReader`](/docs/native/android/reference/embedpdf-compose#api-d4dbf26653
 Keep the model in a `ViewModel` so your screen keeps its document after rotation.
 [Compose quick start](/docs/native/android/getting-started#show-a-pdf-in-compose).
 
+## What each feature installs
+
+Each `PdfReaderModel.Feature` installs only the plugins it needs, and fills one field of the
+ready session. Every reader also installs the render and stage plugins.
+
+| Feature     | Default | Plugins                      | Session field                       | What `PdfReader` shows                 |
+| ----------- | ------- | ---------------------------- | ----------------------------------- | -------------------------------------- |
+| `SEARCH`    | on      | search                       | `search`                            | the search bar and hit highlights      |
+| `SELECTION` | on      | interaction, selection       | `selection`                         | text selection                         |
+| `TOOLS`     | on      | interaction, annotation      | `tools`                             | a tool picker for the `tools` you name |
+| `LINKS`     | on      | interaction, link            | none: taps reach `onLinkActivation` | nothing extra                          |
+| `FORMS`     | off     | interaction, form, signature | `form`                              | the form layer                         |
+
+With `TOOLS`, the interaction plugin registers `POINTER`, `PAN` and `ZOOM`, and the annotation
+plugin registers its drawing and markup tools, such as `INK`, `HIGHLIGHT`, `SQUARE`,
+`FREE_TEXT` and `NOTE`. The annotation plugin is already there, so `configure` doesn't need to
+add it.
+
+Three panels need a plugin no feature installs. Add it in `configure`, and `PdfReader` shows
+its view: `outline()` adds a Bookmarks toggle, `attachment()` an Attachments toggle, and
+`history()` undo and redo under the pages. The thumbnails panel is always there.
+
 ## Use the ready-made reader
 
 A ready document shows pages, a search bar, a toggle for each enabled panel (thumbnails,
@@ -118,8 +140,9 @@ The overlay takes no touches and adds no semantics.
 ## Enable form input
 
 Choose `PdfReaderModel.Feature.FORMS` when you create the `reader` model. The defaults leave
-it off. It adds the form plugin, the signature plugin, and the pointer hub. You can enable every
-feature with `PdfReaderModel.Feature.entries.toSet()`.
+it off. It adds the form plugin, the signature plugin, and the
+[pointer hub](/docs/native/android/plugins#the-pointer-hub). You can enable every feature with
+`PdfReaderModel.Feature.entries.toSet()`.
 
 ```kotlin
 // Each feature installs the plugins it needs. FORMS also installs signatures.
@@ -158,9 +181,7 @@ all touches instead of the form layer.
 > Note: A widget gets a target of at least 48 dp per axis where space allows. The layer never
 > extends it more than halfway to its neighbour, and disables Compose's touch-target
 > expansion within the layer. A 12 dp checkbox can pick up a tap about 18 dp outside the
-> rendered box. The compose module checks the spacing in
-> `FormLayerTest.neighboursShareTheGapBetweenThem` and the rendered change after a tap in
-> `DeviceFormLayerTest`.
+> rendered box.
 
 Read `session.form?.error` for the last failed write and `session.form?.lastRejection` for
 the last rejected value. The layer leaves error display to your app. Listen for
