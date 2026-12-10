@@ -838,7 +838,9 @@ public struct AnnotationDraftsCapability: Sendable {
 
   /// Makes the ink drawing that waits for its next stroke an annotation
   /// now, instead of after the tool's pause. A stroke still being drawn is
-  /// left alone, and with no drawing waiting this does nothing.
+  /// left alone, and with no drawing waiting this does nothing. Call it
+  /// before ``PDFViewer/save(_:mode:)``: a drawing still waiting isn't in
+  /// the saved bytes.
   ///
   /// It returns once the annotation is shown, before the engine confirms
   /// it; the confirmed annotation arrives as a `.created` event on

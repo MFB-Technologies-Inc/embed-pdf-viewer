@@ -91,8 +91,15 @@ with `.tools` has one in `tools`. Without it, make one from the document's inter
 returns to the default one. `ToolModel.isSelected(_:)` and
 `isDisabled(_:)` give a picker of your own the same rules.
 
-A tool's annotation appears when its gesture commits. An ink stroke shows when the finger lifts,
-not while it moves: the reader draws no live preview.
+A tool's annotation appears when its gesture commits. The reader draws no live preview, so
+nothing shows while a stroke is being drawn.
+
+The `ink` tool commits later than the others. It holds each finished stroke for 800 ms so the
+next stroke can join the same annotation, and the drawing appears only when that wait runs out
+and the page redraws. Switching tools ends the wait at once, and so does `finishInkDraft()` on
+`try await session.viewer.annotations(for: session.document).drafts`. Call it before you save:
+a drawing still waiting isn't in the saved bytes. `inkHighlight` doesn't group strokes, so its
+strokes commit when the pointer lifts. Swift has no setting for the wait yet.
 
 ## Panels
 

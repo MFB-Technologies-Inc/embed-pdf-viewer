@@ -102,8 +102,17 @@ The model belongs to one document, so the snippet makes a new one each time a do
 ready, keyed on its id. The cost is one more async step per open, and the panel stays empty
 until it lands.
 
-History and attachments follow the same steps: add `history()` or `attachment()` in
-`configure:`, then make a `HistoryModel(viewer:history:)` for `HistoryControls` or an
+Undo and redo take the same steps. `.tools` makes edits but doesn't install the history plugin,
+so add `history()` in `configure:` and make a `HistoryModel(viewer:history:)` for
+`HistoryControls`:
+
+@Snippet(path: "EmbedPDF/Snippets/GettingStarted/AddUndoAndRedo")
+
+`HistoryControls` binds Command-Z to undo and Shift-Command-Z to redo, and runs the model's
+`task()` itself. A menu command or button of your own calls `undo()` and `redo()` on the same
+model; don't run `task()` a second time.
+
+Attachments follow the same steps: add `attachment()` in `configure:`, then make an
 `AttachmentModel(viewer:attachments:)` for `AttachmentPanel`. <doc:Plugins> has a table of
 every plugin, its model and its view.
 
