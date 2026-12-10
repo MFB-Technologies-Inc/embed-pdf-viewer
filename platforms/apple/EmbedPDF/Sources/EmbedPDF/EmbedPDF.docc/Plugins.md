@@ -100,7 +100,7 @@ viewer, as <doc:GettingStarted> does for the outline.
 | search | `.search` | `SearchModel` | `SearchBar`, `SearchHighlightOverlay` |
 | selection | `.selection` | `TextSelectionModel` | `TextSelectionOverlay` |
 | link | `.links` | `StageReaderModel` | `StageReaderView` |
-| interaction, annotation | `.tools` | `ToolModel`; `AnnotationModel` is yours to make | `ToolPicker`, which you place |
+| interaction, annotation | `.tools` | `ToolModel`, `AnnotationOverlayModel`; `AnnotationModel` is yours to make | `AnnotationOverlay`; `ToolPicker`, which you place |
 | form, signature | `.forms` | `FormLayerModel` | `FormLayer` |
 | outline | none | `OutlineModel` | `OutlinePanel` |
 | history | none | `HistoryModel` | `HistoryControls` |

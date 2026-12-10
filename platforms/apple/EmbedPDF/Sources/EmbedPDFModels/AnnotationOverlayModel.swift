@@ -10,11 +10,12 @@ import Observation
 /// every change the annotation plugin signals reads each loaded page again.
 ///
 /// A drawing that becomes an annotation leaves the page's items at once, but
-/// the page's bitmap shows the annotation only after its next render. So the
-/// model holds the drawing: when a commit empties a page, ``items(on:)``
-/// keeps returning the page's last items until the page's render revision
-/// moves from the one it had when the commit arrived. A cancelled drawing
-/// commits nothing and goes at once. ``unload(_:)`` drops a held drawing.
+/// the page's image shows the annotation only once a newer render of the
+/// page lands. So the model holds the drawing: when a commit empties a page,
+/// ``items(on:)`` keeps returning the page's last items until the revision
+/// the page's image shows moves from the one it showed when the commit
+/// arrived. A cancelled drawing commits nothing and goes at once.
+/// ``unload(_:)`` drops a held drawing.
 ///
 /// A failed or cancelled read leaves the page as it was.
 @MainActor
@@ -71,10 +72,14 @@ public final class AnnotationOverlayModel {
   /// - Parameters:
   ///   - drafts: The capability to read, from
   ///     `AnnotationCapability.drafts`.
-  ///   - revision: A page's render revision, which moves when the page's
-  ///     bitmap is drawn again: `StageReaderModel.renderRevision(for:)`, or
-  ///     `RenderRevisions.revision(for:)`. Read it from observed state, so a
-  ///     view reading ``items(on:)`` updates when it moves.
+  ///   - revision: The render revision the page's image shows, which moves
+  ///     only when a newer render of the page lands on screen:
+  ///     `StageReaderModel.presentedRevision(for:)`. A revision that moves
+  ///     when the page is invalidated, such as
+  ///     `StageReaderModel.renderRevision(for:)`, ends the hold while the
+  ///     image still shows the old render, so the drawing blinks out for a
+  ///     frame or more. Read it from observed state, so a view reading
+  ///     ``items(on:)`` updates when it moves.
   public init(drafts: AnnotationDraftsCapability, revision: @escaping @MainActor (PageRef) -> UInt64) {
     self.drafts = drafts
     self.revision = revision
@@ -110,7 +115,7 @@ public final class AnnotationOverlayModel {
     holds[page] = nil
   }
 
-  /// Follows ``AnnotationDraftsCapability/overlayChanges`` until the
+  /// Follows `AnnotationDraftsCapability.overlayChanges` until the
   /// document closes or the task is cancelled, reading every loaded page
   /// again after each change. Changes that arrive during a pass over the
   /// pages are read together by the next pass.

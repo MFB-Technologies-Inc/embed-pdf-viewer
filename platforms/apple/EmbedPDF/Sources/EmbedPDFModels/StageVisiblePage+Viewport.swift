@@ -61,6 +61,28 @@ extension StageVisiblePage {
     return CGPoint(x: shown.x * scale, y: shown.y * scale)
   }
 
+  /// The transform from unrotated page space to this page's overlay, with
+  /// the origin at the page's top left: a point it maps lands where
+  /// ``localPoint(_:info:)`` puts it. Concatenate it to draw page-space
+  /// geometry in the overlay; its x scale (`a`, or `b` at a quarter turn)
+  /// is the view points per page point.
+  ///
+  /// When the page's width as shown is not greater than zero, or
+  /// `transform.viewWidth` is zero, every point maps to `CGPoint.zero`.
+  public func pageToLocal(info: PageInfo) -> CGAffineTransform {
+    let geometry = geometry(for: info)
+    let s = Self.ratio(transform.viewWidth, over: geometry.displaySize.width)
+    let w = info.width * s
+    let h = info.height * s
+    switch geometry.turn {
+    case .none: return CGAffineTransform(a: s, b: 0, c: 0, d: s, tx: 0, ty: 0)
+    // (x, y) to (h - y, x), as `PageGeometry.toDisplay` turns a point.
+    case .clockwise90: return CGAffineTransform(a: 0, b: s, c: -s, d: 0, tx: h, ty: 0)
+    case .clockwise180: return CGAffineTransform(a: -s, b: 0, c: 0, d: -s, tx: w, ty: h)
+    case .clockwise270: return CGAffineTransform(a: 0, b: -s, c: s, d: 0, tx: 0, ty: w)
+    }
+  }
+
   /// `length / divisor`, or 0 when `divisor` is not greater than zero.
   private static func ratio(_ length: Double, over divisor: Double) -> Double {
     divisor > 0 ? length / divisor : 0
