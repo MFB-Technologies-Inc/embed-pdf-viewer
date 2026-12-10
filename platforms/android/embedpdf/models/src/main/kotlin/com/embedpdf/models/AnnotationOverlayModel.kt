@@ -123,8 +123,9 @@ public class AnnotationOverlayModel(
     /**
      * What to draw over [page], in drawing order: a held drawing first while
      * the page's render revision is the one its commit arrived at and the
-     * hold is younger than its 2-second cap, then the page's current items. Empty until [load] has read the page. Each call
-     * for a page returns the same flow.
+     * hold is younger than its 2-second cap, then the page's current items.
+     * Empty until [load] has read the page. Each call for a page returns the
+     * same flow.
      */
     public fun items(page: PageRef): StateFlow<List<AnnotationOverlayItem>> =
         readOnlyItemFlows.getOrPut(page) { itemFlow(page).asStateFlow() }
