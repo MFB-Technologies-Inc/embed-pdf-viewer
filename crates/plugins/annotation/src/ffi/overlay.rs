@@ -144,13 +144,21 @@ impl AnnotationDraftsHandle {
                 let (items, scenes) =
                     open(c)?.page_items_with_scenes(&page_json(page), Some(view))?;
                 let mut out = Vec::new();
-                // Perf: each call reads every draft and ghost item back from
+                // Perf: each pointer sample changes the draft, and the draft
+                // is part of the page's slice (`read/view.rs`, `page_model`),
+                // so the slice is new and `page_items_with_scenes` misses its
+                // cache. Each call then lays out and serialises every
+                // committed record on the drawing page, not only the draft,
+                // and this loop reads every draft and ghost item back from
                 // JSON and builds its scene again (an ink draft re-fits its
                 // finished strokes' curves). A host that reads this on every
-                // pointer move pays that per sample, which grows with the
-                // strokes a grouped pen draft holds. Caching the typed list
-                // beside `page_items_with_scenes`'s cache (same key) would
-                // make a repeat read free.
+                // pointer move pays all of that per sample. It bites on an
+                // annotation-heavy page, where the committed records are the
+                // dominant cost, and grows with the strokes a grouped pen
+                // draft holds. Laying out only the draft and ghost items for
+                // this export, or keying the committed items' cache on the
+                // records without the draft, would make a sample cost the
+                // draft alone.
                 for (index, value) in items.as_array().into_iter().flatten().enumerate() {
                     let source = match value.get("source").and_then(Value::as_str) {
                         Some("draft") => AnnotationOverlaySource::Draft,
@@ -279,6 +287,12 @@ fn create_page(model: &Model) -> Option<f64> {
     model.draft().filter(|d| d.is_create()).and_then(|d| d.page()).map(|p| p.object_number)
 }
 
+// Perf: scans every record in the document (`model.by_id`), not only the
+// page's, at each create draft's start and again at its end. It bites on a
+// document with many thousands of annotations, where starting or lifting a
+// stroke pays a full scan on the change path. Reading the page's records
+// from a per-page index, or from the page's slice, would make it cost the
+// page's records only.
 fn ids_on(model: &Model, page: f64) -> HashSet<Id> {
     model.by_id.values().filter(|r| r.page_number() == Some(page)).map(|r| r.id.clone()).collect()
 }
