@@ -37,6 +37,7 @@ drive any of them from the interface framework you already use.
 ### Annotations
 
 - ``AnnotationModel``
+- ``AnnotationOverlayModel``
 
 ### Forms and signatures
 

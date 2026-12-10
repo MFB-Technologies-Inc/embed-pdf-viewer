@@ -77,6 +77,32 @@ public typealias AnnotationRemeasureSkipReason = EmbedPDFBindings.AnnotationReme
 /// thread. `.writeFailed` is a change the user made that the engine
 /// refused; it's already gone from the view when this arrives.
 public typealias AnnotationEvent = EmbedPDFBindings.AnnotationEvent
+/// One annotation being made, as nodes to draw over its page's bitmap:
+/// its `id`, its `source` (`.draft` or `.ghost`), the `frame` it draws in
+/// and the `frameRotation` to turn its nodes by about the frame's centre,
+/// the `opacity` the whole item draws at, and its `nodes`, in unrotated
+/// page points. Read them with
+/// ``AnnotationDraftsCapability/overlayItems(on:view:)``.
+public typealias AnnotationOverlayItem = EmbedPDFBindings.AnnotationOverlayItem
+/// Why an overlay item is drawn: `.draft` for something being made (a
+/// stroke being drawn, a markup preview), `.ghost` for a see-through
+/// preview of what a tool would place.
+public typealias AnnotationOverlaySource = EmbedPDFBindings.AnnotationOverlaySource
+/// One thing an overlay item draws: a `.rect`, an `.ellipse`, a `.line`, a
+/// `.poly`, a `.path` or `.text`, each with its paint and an optional clip
+/// rect, in unrotated page points.
+public typealias AnnotationSceneNode = EmbedPDFBindings.AnnotationSceneNode
+/// How a scene node paints: `fill` and `stroke` colours (absent means
+/// none), stroke `width`, `opacity`, `dash`, `blend`, `lineCap`, `join`,
+/// the `evenOdd` fill rule, and `hairline` (a 1-point stroke in view space
+/// whatever the zoom).
+public typealias AnnotationScenePaint = EmbedPDFBindings.AnnotationScenePaint
+/// One step of a scene path: `.moveTo`, `.lineTo`, `.quadTo`, `.cubicTo` or
+/// `.close`.
+public typealias AnnotationPathSegment = EmbedPDFBindings.AnnotationPathSegment
+/// The view an overlay is laid out for: the `zoom` from page points to view
+/// points and the page's `rotation` in the view, in degrees clockwise.
+public typealias AnnotationViewEnv = EmbedPDFBindings.AnnotationViewEnv
 /// A created or updated annotation, as the engine confirmed it. Its
 /// `annotationInfo` is the record typed.
 public typealias AnnotationChangedEvent = EmbedPDFBindings.AnnotationChangedEvent
@@ -867,6 +893,33 @@ public struct AnnotationDraftsCapability: Sendable {
     try await bridged { try await handle.cancel() }
   }
 
+  /// What to draw over `page`'s bitmap for the annotations being made on
+  /// it: a stroke being drawn, a markup or placement preview. Empty when
+  /// nothing is in progress. Read it again on each
+  /// ``overlayChanges`` element.
+  ///
+  /// - Parameters:
+  ///   - page: The page to read.
+  ///   - view: The zoom and rotation the page is shown at.
+  /// - Throws: ``PDFError/Code/instanceClosed`` once the document has
+  ///   closed.
+  public func overlayItems(on page: PageRef, view: AnnotationViewEnv) async throws(PDFError)
+    -> [AnnotationOverlayItem]
+  {
+    try await bridged { try await handle.overlayItems(page: page, view: view) }
+  }
+
+  /// One element after every change that can move what
+  /// ``overlayItems(on:view:)`` gives: the pages where a drawing became an
+  /// annotation in that change, often none. Keep drawing a committed
+  /// drawing until its page's bitmap shows the annotation; a cancelled
+  /// drawing commits nothing. Finishes when the document closes (at once if
+  /// it already has) or the viewer is destroyed. Each read is a new
+  /// subscription.
+  public var overlayChanges: AsyncStream<[PageRef]> {
+    viewer.registry.stream { handle.subscribeOverlay(listener: $0) }
+  }
+
   /// Starts typing into an annotation's text, and selects it. An
   /// annotation whose text a person can't edit (locked contents, read-only,
   /// hidden) is left as it is.
@@ -1368,6 +1421,16 @@ public struct AnnotationThreadsCapability: Sendable {
 extension EventRelay: AnnotationEventListener where Event == AnnotationEvent {
   func onEvent(event: AnnotationEvent) {
     continuation.yield(event)
+  }
+
+  func onEnd() {
+    continuation.finish()
+  }
+}
+
+extension EventRelay: AnnotationOverlayListener where Event == [PageRef] {
+  func onChanged(committed: [PageRef]) {
+    continuation.yield(committed)
   }
 
   func onEnd() {

@@ -322,6 +322,8 @@ public final class com/embedpdf/AnnotationDraftsCapability {
 	public final fun hasCreationAwaitingClick (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun hoverGhost-RbNXG9E (Ljava/lang/String;Luniffi/epdf_ffi/Point;Luniffi/epdf_ffi/PageRef;Ljava/lang/Double;Ljava/lang/Double;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static synthetic fun hoverGhost-RbNXG9E$default (Lcom/embedpdf/AnnotationDraftsCapability;Ljava/lang/String;Luniffi/epdf_ffi/Point;Luniffi/epdf_ffi/PageRef;Ljava/lang/Double;Ljava/lang/Double;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public final fun observeOverlayChanges ()Lkotlinx/coroutines/flow/Flow;
+	public final fun overlayItems (Luniffi/epdf_ffi/PageRef;Luniffi/epdf_plugin_annotation/AnnotationViewEnv;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun place (Luniffi/epdf_ffi/Point;Luniffi/epdf_ffi/PageRef;Ljava/lang/Double;Ljava/lang/Double;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static synthetic fun place$default (Lcom/embedpdf/AnnotationDraftsCapability;Luniffi/epdf_ffi/Point;Luniffi/epdf_ffi/PageRef;Ljava/lang/Double;Ljava/lang/Double;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public final fun placeArmedStamp (Luniffi/epdf_ffi/Point;Luniffi/epdf_ffi/PageRef;Ljava/lang/Double;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;

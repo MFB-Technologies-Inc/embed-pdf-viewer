@@ -209,6 +209,7 @@ public fun StageReader(
                             StageReaderModel.renderScale(transform.renderScale, transform.contentWidth, transform.contentHeight, zooming),
                             Modifier.fillMaxSize(),
                             revision = revisions[page.page] ?: 0,
+                            onPresented = { revision -> reader.pagePresented(page.page, revision) },
                         )
                         pageOverlay(page)
                     }

@@ -21,6 +21,7 @@ public struct PageImageView: View {
   let scale: Double
   let isOnScreen: Bool
   let revision: UInt64
+  let onPresented: (@MainActor (UInt64) -> Void)?
   @State private var rendered: RenderedPage?
   @State private var error: PDFError?
   @State private var renderedPage: PageRef?
@@ -34,17 +35,24 @@ public struct PageImageView: View {
   ///   - isOnScreen: Whether to use `scale`; defaults to `true`. When `false`,
   ///     renders at `PageRenderResolution.offScreenDeviceWidth` instead.
   ///   - revision: A presentation revision from render invalidations; defaults to zero.
+  ///   - onPresented: Called with `revision` each time a render made for it
+  ///     replaces the image shown; defaults to `nil`. An overlay that draws
+  ///     what the next render will show keeps drawing it until then.
   ///
   /// Lazy scroll hosts can drive visibility with
   /// ``SwiftUICore/View/trackingScrollVisibility(_:)``. Change `revision` when
   /// Rust invalidates the page pixels. Recreate the view identity when switching
   /// render capabilities between documents.
-  public init(render: RenderCapability, page: PageRef, scale: Double, isOnScreen: Bool = true, revision: UInt64 = 0) {
+  public init(
+    render: RenderCapability, page: PageRef, scale: Double, isOnScreen: Bool = true, revision: UInt64 = 0,
+    onPresented: (@MainActor (UInt64) -> Void)? = nil
+  ) {
     self.render = render
     self.page = page
     self.scale = scale
     self.isOnScreen = isOnScreen
     self.revision = revision
+    self.onPresented = onPresented
   }
 
   /// The current page image, loading indicator, or render error.
@@ -87,6 +95,7 @@ public struct PageImageView: View {
       guard !Task.isCancelled else { return }
       rendered = image
       renderedPage = page
+      onPresented?(revision)
     } catch {
       guard !Task.isCancelled else { return }
       self.error = error

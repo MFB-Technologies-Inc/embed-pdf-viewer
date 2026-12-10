@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use epdf_ffi::{AnnotationRef, CancelToken, KernelBound, PageRef, Point, ViewerError};
+use epdf_ffi::{AnnotationRef, CancelToken, KernelBound, KernelPost, PageRef, Point, ViewerError};
 use epdf_kernel::bytes::Bytes;
 use serde_json::{Map, Value, json};
 
@@ -17,6 +17,8 @@ use crate::write::stamps::StampInput;
 #[derive(uniffi::Object)]
 pub struct AnnotationDraftsHandle {
     pub(crate) cap: KernelBound<AnnotationCapability>,
+    /// The kernel thread's queue, for the overlay subscription.
+    pub(crate) post: KernelPost,
 }
 
 /// An image or single-page PDF to stamp. The engine sniffs the format from

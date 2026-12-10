@@ -21,6 +21,7 @@ from `EmbedPDFModels`, which this module re-exports; ``PageImageView`` renders s
 - ``TiledPageImage``
 - ``ThumbnailStrip``
 - ``ToolPicker``
+- ``AnnotationOverlay``
 - ``HapticFeedback``
 
 ### Text

@@ -16,6 +16,8 @@ import androidx.compose.ui.test.performTextInput
 import com.embedpdf.EmbedPdfTestRunner
 import com.embedpdf.Fixture
 import com.embedpdf.ToolId
+import com.embedpdf.annotations
+import com.embedpdf.interaction
 import com.embedpdf.models.PdfReaderModel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -129,6 +131,44 @@ class PdfReaderTest {
         compose.onNodeWithContentDescription("Attachments").assertExists()
         compose.onNodeWithContentDescription("Thumbnails").assertExists()
         compose.onAllNodes(hasClickAction()).assertAll(hasLabel())
+    }
+
+    /**
+     * The reader starts the session's overlay and loads each page into it,
+     * so a stroke shows while it is drawn; once committed, it goes when the
+     * page image shows the re-render, which the reader records.
+     */
+    @Test
+    fun aStrokeShowsOnTheOverlayUntilThePageShowsItsRender() {
+        val model = reader(PdfReaderModel(features = setOf(PdfReaderModel.Feature.TOOLS)))
+        launchMain { model.open(Fixture.bytes("annotation_kinds")) }
+        ready(model)
+        val session = (model.phase.value as PdfReaderModel.Phase.Ready).session
+        val reader = session.reader
+        val overlay = checkNotNull(session.overlay)
+        compose.pumpUntil { reader.visiblePages.value.isNotEmpty() && reader.activeToolId.value != null }
+        val visible = reader.visiblePages.value.first()
+        val page = visible.page
+        val interaction = engine { session.viewer.interaction(session.document) }
+        engine { interaction.activateTool(ToolId.INK) }
+        compose.pumpUntil { reader.forwardsDrags.value }
+        fun at(fraction: Double): Pair<Float, Float> =
+            (visible.screenX + visible.transform.viewWidth * fraction).toFloat() to
+                (visible.screenY + visible.transform.viewHeight * fraction).toFloat()
+        val drawing = launchMain {
+            at(0.30).let { (x, y) -> reader.pointerDown(x, y) }
+            for (fraction in listOf(0.35, 0.40)) at(fraction).let { (x, y) -> reader.pointerMoved(x, y) }
+            at(0.40).let { (x, y) -> reader.pointerUp(x, y) }
+        }
+        compose.pumpUntil { drawing.isCompleted }
+        compose.pumpUntil(message = { "no draft on the overlay" }) { overlay.items(page).value.isNotEmpty() }
+        val before = reader.presentedRevision(page)
+        val annotations = engine { session.viewer.annotations(session.document) }
+        engine { annotations.drafts.finishInkDraft() }
+        compose.pumpUntil(message = { "presented ${reader.presentedRevision(page)}, rendered ${reader.renderRevision(page)}" }) {
+            reader.presentedRevision(page) > before && reader.presentedRevision(page) == reader.renderRevision(page)
+        }
+        compose.pumpUntil(message = { "the committed stroke stayed on the overlay" }) { overlay.items(page).value.isEmpty() }
     }
 
     @Test

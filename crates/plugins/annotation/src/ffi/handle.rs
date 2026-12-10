@@ -217,7 +217,7 @@ impl AnnotationHandle {
     /// The handle for work in progress: drawings, text edits, markup from text, stamps and click
     /// placement.
     pub fn drafts(&self) -> Arc<super::AnnotationDraftsHandle> {
-        Arc::new(super::AnnotationDraftsHandle { cap: self.cap.clone() })
+        Arc::new(super::AnnotationDraftsHandle { cap: self.cap.clone(), post: self.post.clone() })
     }
 
     /// The handle for comment threads and annotation links.

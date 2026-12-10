@@ -114,6 +114,12 @@ public final class StageReaderModel {
   /// Per-page render revisions. The counter observes by itself, whether or
   /// not ``task()`` runs.
   public let revisions: RenderRevisions
+  /// The render revision each page's image shows, as the view records it.
+  // Performance: one observed dictionary holds every page's presented
+  // revision, so one page's new render evaluates again every view that read
+  // any page's. It bites with many pages on screen while one re-renders; an
+  // observable box per page confines it to that page's views.
+  private var presented: [PageRef: UInt64] = [:]
   /// The stage the model drives. Use it for calls the model doesn't wrap,
   /// such as going to a page.
   @ObservationIgnored public let stage: StageCapability
@@ -327,13 +333,26 @@ public final class StageReaderModel {
   public func tapped(at location: CGPoint) { pointer?.tap(at: location) }
 
   /// Returns once every pointer call made so far has been handed to the hub.
-  func pointerCallsFinished() async { await pointer?.finished() }
+  @_spi(Testing) public func pointerCallsFinished() async { await pointer?.finished() }
 
   /// Returns once every link load started so far has finished.
   func linkLoadsFinished() async { await linkLoads.enqueue {}.value }
 
   /// A presentation revision that changes when Rust invalidates this page.
   public func renderRevision(for page: PageRef) -> UInt64 { revisions.revision(for: page) }
+
+  /// The newest ``renderRevision(for:)`` the page's image shows: `0` until
+  /// the page has shown a render, and it stays put after an invalidation
+  /// until a render for the new revision lands. `StageReaderView` records it
+  /// with ``pagePresented(_:revision:)``. Observable.
+  public func presentedRevision(for page: PageRef) -> UInt64 { presented[page, default: 0] }
+
+  /// Records that `page`'s image now shows a render made for `revision`.
+  /// A revision older than the one recorded changes nothing.
+  public func pagePresented(_ page: PageRef, revision: UInt64) {
+    guard revision > presented[page, default: 0] else { return }
+    presented[page] = revision
+  }
 
   private func receiveStage(_ event: StageEvent) async {
     switch event {

@@ -88,7 +88,8 @@ public struct StageReaderView<PageOverlay: View>: View {
                 scale: StageReaderModel.renderScale(
                   page.transform.renderScale, contentWidth: page.transform.contentWidth,
                   contentHeight: page.transform.contentHeight, zooming: model.isZooming),
-                revision: model.renderRevision(for: page.page))
+                revision: model.renderRevision(for: page.page),
+                onPresented: { [page = page.page] revision in model.pagePresented(page, revision: revision) })
                 .frame(width: page.transform.viewWidth, height: page.transform.viewHeight)
               pageOverlay(page)
             }

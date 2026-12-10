@@ -13,7 +13,9 @@
 //! Not exported: the hub's pointer and chrome members (`editPointer`,
 //! `marqueePointer`, `createPointer`, `hoverAt`, `getHitKind`,
 //! `claimsTouchAt`, `getCursorAt`, `listChromeNodes`, `selection.getAnchor`),
-//! the web render projections (`listPageItems`, `listTextItems`,
+//! the web render projections (`listPageItems`, partly exported as
+//! `drafts.overlayItems`, which carries only its draft and ghost items as
+//! typed draw lists; `listTextItems`,
 //! `listLinkItems`, `getAppearanceEpoch`, `renderAppearances`,
 //! `getCssFontFamily`, `getImageGhost`, `renderArmedStampPreview`), the
 //! rich-text editing members (`draftRichText`, `setTextSelection` ranges
@@ -26,6 +28,7 @@
 mod drafts;
 mod handle;
 mod interchange;
+mod overlay;
 mod picker;
 mod selection;
 mod threads;
@@ -50,6 +53,10 @@ pub use handle::{
     AnnotationRemeasureReport, AnnotationRemeasureSkip, AnnotationRemeasureSkipReason,
 };
 pub use interchange::{AnnotationImportResult, AnnotationRefMapping};
+pub use overlay::{
+    AnnotationOverlayItem, AnnotationOverlayListener, AnnotationOverlaySource,
+    AnnotationPathSegment, AnnotationSceneNode, AnnotationScenePaint, AnnotationViewEnv,
+};
 pub use picker::{AnnotationFilePicker, AnnotationFilePromptRequest, AnnotationPickedFile};
 pub use selection::{AnnotationSelectionHandle, AnnotationSelectionProps, AnnotationTextFormat};
 pub use threads::{

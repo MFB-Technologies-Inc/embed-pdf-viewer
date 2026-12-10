@@ -7,6 +7,15 @@ public final class com/embedpdf/models/AnnotationModel {
 	public final fun run (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 }
 
+public final class com/embedpdf/models/AnnotationOverlayModel {
+	public fun <init> (Lcom/embedpdf/AnnotationDraftsCapability;Lkotlinx/coroutines/CoroutineScope;Lkotlin/jvm/functions/Function1;)V
+	public final fun items (Luniffi/epdf_ffi/PageRef;)Lkotlinx/coroutines/flow/StateFlow;
+	public final fun load (Luniffi/epdf_ffi/PageRef;Luniffi/epdf_plugin_annotation/AnnotationViewEnv;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun pageRendered (Luniffi/epdf_ffi/PageRef;)V
+	public final fun start ()Lkotlinx/coroutines/Job;
+	public final fun unload (Luniffi/epdf_ffi/PageRef;)V
+}
+
 public final class com/embedpdf/models/AttachmentModel {
 	public fun <init> (Lcom/embedpdf/PdfViewer;Lcom/embedpdf/AttachmentCapability;)V
 	public final fun add (Ljava/util/List;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
@@ -264,6 +273,7 @@ public final class com/embedpdf/models/PdfReaderModel$Phase$Ready : com/embedpdf
 public final class com/embedpdf/models/PdfReaderModel$Session {
 	public final fun getDocument ()Luniffi/epdf_viewer_host/DocumentInfo;
 	public final fun getForm ()Lcom/embedpdf/models/FormLayerModel;
+	public final fun getOverlay ()Lcom/embedpdf/models/AnnotationOverlayModel;
 	public final fun getPages ()Ljava/util/List;
 	public final fun getReader ()Lcom/embedpdf/models/StageReaderModel;
 	public final fun getSearch ()Lcom/embedpdf/models/SearchModel;
@@ -349,6 +359,7 @@ public final class com/embedpdf/models/StageReaderModel {
 	public final fun getLinkActivations ()Lkotlinx/coroutines/flow/SharedFlow;
 	public final fun getPageIndex ()Lkotlinx/coroutines/flow/StateFlow;
 	public final fun getPanBeginsOnMovement ()Z
+	public final fun getPresentedRevisions ()Lkotlinx/coroutines/flow/StateFlow;
 	public final fun getRender ()Lcom/embedpdf/RenderCapability;
 	public final fun getRevisions ()Lcom/embedpdf/models/RenderRevisions;
 	public final fun getStage ()Lcom/embedpdf/StageCapability;
@@ -358,10 +369,12 @@ public final class com/embedpdf/models/StageReaderModel {
 	public final fun isZooming ()Lkotlinx/coroutines/flow/StateFlow;
 	public final fun magnifyChanged (FFF)V
 	public final fun magnifyEnded (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun pagePresented (Luniffi/epdf_ffi/PageRef;J)V
 	public final fun pointerCancelled ()V
 	public final fun pointerDown (FF)V
 	public final fun pointerMoved (FF)V
 	public final fun pointerUp (FF)V
+	public final fun presentedRevision (Luniffi/epdf_ffi/PageRef;)J
 	public final fun renderRevision (Luniffi/epdf_ffi/PageRef;)J
 	public final fun run (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun setPanBeginsOnMovement (Z)V
@@ -380,6 +393,7 @@ public final class com/embedpdf/models/StageVisiblePageViewportKt {
 	public static final fun geometry (Luniffi/epdf_plugin_stage/StageVisiblePage;Luniffi/epdf_ffi/PageInfo;)Lcom/embedpdf/PageGeometry;
 	public static final fun localRect (Luniffi/epdf_plugin_stage/StageVisiblePage;Luniffi/epdf_ffi/Rect;Luniffi/epdf_ffi/PageInfo;)Landroid/graphics/RectF;
 	public static final fun pagePoint (Luniffi/epdf_plugin_stage/StageVisiblePage;Landroid/graphics/PointF;Luniffi/epdf_ffi/PageInfo;)Luniffi/epdf_ffi/Point;
+	public static final fun pageToLocal (Luniffi/epdf_plugin_stage/StageVisiblePage;Luniffi/epdf_ffi/PageInfo;)Landroid/graphics/Matrix;
 	public static final fun viewportPoint (Luniffi/epdf_plugin_stage/StageVisiblePage;Landroid/graphics/PointF;)Luniffi/epdf_ffi/Point;
 }
 

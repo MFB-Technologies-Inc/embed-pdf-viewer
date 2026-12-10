@@ -1,7 +1,7 @@
 import CoreGraphics
 import CustomDump
 import EmbedPDF
-@testable import EmbedPDFModels
+@_spi(Testing) @testable import EmbedPDFModels
 import Testing
 
 @MainActor

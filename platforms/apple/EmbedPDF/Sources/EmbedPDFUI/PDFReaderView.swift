@@ -17,7 +17,9 @@ import SwiftUI
 /// not again when the view comes back with the same hit. Each page shows the
 /// search's hits with a `SearchHighlightOverlay`, under the text selection
 /// and the app's page overlay. With `.forms` each page also shows a
-/// `FormLayer` between the text selection and the app's page overlay.
+/// `FormLayer` between the text selection and the app's page overlay. With
+/// `.tools` each page shows an ``AnnotationOverlay`` above the form layer
+/// and below the app's page overlay, drawing an annotation while it is made.
 ///
 /// Touch on a ready document divides this way. A drag pans, a pinch zooms
 /// and a double tap zooms. With `.selection`, a long press and then a drag
@@ -36,8 +38,8 @@ import SwiftUI
 ///
 /// The view shows no tool picker: which tools to offer is the app's choice.
 /// Give `Session.tools` to a `ToolPicker`. The view runs the reader's and
-/// the search bar's `task()` and the form layer's `start()`; an app does
-/// not run them again.
+/// the search bar's `task()`, and the form layer's and the annotation
+/// overlay's `start()`; an app does not run them again.
 @MainActor
 public struct PDFReaderView<Overlay: View>: View {
   let model: PDFReaderModel
@@ -111,6 +113,7 @@ public struct PDFReaderView<Overlay: View>: View {
         // Follows the form while this document shows; the next session's
         // model takes over when the document changes.
         .task(id: session.form.map(ObjectIdentifier.init)) { await session.form?.start() }
+        .task(id: session.overlay.map(ObjectIdentifier.init)) { await session.overlay?.start() }
     }
   }
 }
@@ -124,8 +127,8 @@ extension PDFReaderView where Overlay == EmptyView {
 }
 
 /// What a ready `PDFReaderView` lays over one page, bottom to top: the
-/// search's hits, the text selection, the form fields and the app's
-/// `overlay`.
+/// search's hits, the text selection, the form fields, the annotations being
+/// made and the app's `overlay`.
 @MainActor
 struct ReaderPageOverlay<Overlay: View>: View {
   let session: PDFReaderModel.Session
@@ -148,6 +151,9 @@ struct ReaderPageOverlay<Overlay: View>: View {
         FormLayer(
           info: info, model: form, passesTouches: session.reader.forwardsDrags,
           revision: session.reader.renderRevision(for: page.page), visiblePage: page)
+      }
+      if let annotations = session.overlay, let info {
+        AnnotationOverlay(info: info, model: annotations, visiblePage: page)
       }
       overlay
     }
