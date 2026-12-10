@@ -18,7 +18,7 @@ class AnnotationOverlayTest {
     )
 
     private fun paintOf(node: AnnotationSceneNode): AnnotationScenePaint = when (node) {
-        is AnnotationSceneNodeRect -> node.paint
+        is AnnotationSceneNodeRectangle -> node.paint
         is AnnotationSceneNodeEllipse -> node.paint
         is AnnotationSceneNodeLine -> node.paint
         is AnnotationSceneNodePoly -> node.paint

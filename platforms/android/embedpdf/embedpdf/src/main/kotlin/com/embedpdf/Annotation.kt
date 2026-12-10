@@ -158,7 +158,7 @@ public typealias AnnotationOverlaySource = uniffi.epdf_plugin_annotation.Annotat
  */
 public typealias AnnotationSceneNode = uniffi.epdf_plugin_annotation.AnnotationSceneNode
 /** A box, `rect`. */
-public typealias AnnotationSceneNodeRect = uniffi.epdf_plugin_annotation.AnnotationSceneNode.Rect
+public typealias AnnotationSceneNodeRectangle = uniffi.epdf_plugin_annotation.AnnotationSceneNode.Rectangle
 /** The ellipse inside the box `rect`. */
 public typealias AnnotationSceneNodeEllipse = uniffi.epdf_plugin_annotation.AnnotationSceneNode.Ellipse
 /** A line from `a` to `b`. */
