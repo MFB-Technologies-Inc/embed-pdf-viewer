@@ -1106,3 +1106,209 @@ fn an_import_refuses_an_op_id_it_cannot_read_before_staging() {
     let fresh = import_op_id(r#"{"opId":null}"#).unwrap();
     assert!(fresh.as_str().is_some_and(|id| id.len() == 36), "{fresh}");
 }
+
+// ── overlay items: draft and ghost draw lists ───────────────────────────────
+
+use epdf_plugin_annotation::ffi::{
+    AnnotationOverlayItem, AnnotationOverlaySource, AnnotationPageQuads, AnnotationPathSegment,
+    AnnotationSceneNode, AnnotationScenePaint, AnnotationViewEnv,
+};
+
+fn overlay(annotations: &AnnotationHandle) -> Vec<AnnotationOverlayItem> {
+    block_on(annotations.drafts().overlay_items(
+        PageRef { page_object_number: 1 },
+        AnnotationViewEnv { zoom: 1.0, rotation: 0.0 },
+    ))
+    .unwrap()
+}
+
+/// Send one pointer sample of `tool`'s drawing, in page space, as the
+/// hub's draw handler does (`tools/handlers.rs`, `DrawHandler`).
+fn draw(
+    thread: &KernelThread<TestKernel>,
+    tool: &'static str,
+    phase: &'static str,
+    x: f64,
+    y: f64,
+) {
+    block_on(thread.call(move |k| {
+        k.capability(&ANNOTATION).unwrap().create_pointer(
+            tool,
+            phase,
+            &page_json(),
+            Point { x, y }.into(),
+            false,
+            None,
+        )
+    }))
+    .unwrap()
+    .unwrap();
+}
+
+/// Draw a stroke with `tool`, leaving the pointer down.
+fn stroke_down(thread: &KernelThread<TestKernel>, tool: &'static str) {
+    activate(thread, tool);
+    draw(thread, tool, "down", 100.0, 100.0);
+    draw(thread, tool, "move", 140.0, 120.0);
+    draw(thread, tool, "move", 180.0, 160.0);
+}
+
+fn paint_of(node: &AnnotationSceneNode) -> &AnnotationScenePaint {
+    match node {
+        AnnotationSceneNode::Rect { paint, .. }
+        | AnnotationSceneNode::Ellipse { paint, .. }
+        | AnnotationSceneNode::Line { paint, .. }
+        | AnnotationSceneNode::Poly { paint, .. }
+        | AnnotationSceneNode::Path { paint, .. }
+        | AnnotationSceneNode::Text { paint, .. } => paint,
+    }
+}
+
+fn tool_default(annotations: &AnnotationHandle, tool: &str, key: &str) -> Value {
+    let defaults: Value =
+        serde_json::from_str(&block_on(annotations.tools().defaults(tool.into())).unwrap())
+            .unwrap();
+    defaults[key].clone()
+}
+
+/// The pen groups strokes into one draft: a finished stroke draws as its
+/// fitted curves (a path), the one under the pointer as a polyline.
+#[test]
+fn an_ink_stroke_being_drawn_is_one_draft_item_with_a_path() {
+    let (thread, annotations) = handle_over(vec![]);
+    block_on(annotations.refresh(token())).unwrap();
+    stroke_down(&thread, "ink");
+    draw(&thread, "ink", "up", 180.0, 160.0);
+    draw(&thread, "ink", "down", 300.0, 300.0);
+    draw(&thread, "ink", "move", 320.0, 330.0);
+    let items = overlay(&annotations);
+    assert_eq!(items.len(), 1, "{items:?}");
+    let item = &items[0];
+    assert_eq!(item.source, AnnotationOverlaySource::Draft);
+    assert_eq!(item.opacity, 1.0);
+    assert!(!item.nodes.is_empty());
+    assert!(
+        item.nodes.iter().all(|n| matches!(
+            n,
+            AnnotationSceneNode::Path { .. } | AnnotationSceneNode::Poly { .. }
+        )),
+        "{:?}",
+        item.nodes
+    );
+    let first_path = item
+        .nodes
+        .iter()
+        .find_map(|n| match n {
+            AnnotationSceneNode::Path { segments, .. } => Some(segments),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("a path node: {:?}", item.nodes));
+    assert_eq!(first_path[0], AnnotationPathSegment::MoveTo { to: Point { x: 100.0, y: 100.0 } });
+    let colour = tool_default(&annotations, "ink", "color");
+    assert_eq!(paint_of(&item.nodes[0]).stroke.as_deref(), colour.as_str(), "{:?}", item.nodes);
+}
+
+/// A highlighter stroke keeps its blend on the exported paint, so the
+/// overlay composites it once, as the page will after commit.
+#[test]
+fn a_highlighter_stroke_carries_its_blend_and_opacity() {
+    let (thread, annotations) = handle_over(vec![]);
+    block_on(annotations.refresh(token())).unwrap();
+    stroke_down(&thread, "ink-highlight");
+    let items = overlay(&annotations);
+    assert_eq!(items.len(), 1, "{items:?}");
+    let paint = paint_of(&items[0].nodes[0]);
+    assert_eq!(paint.blend.as_deref(), Some("multiply"), "{paint:?}");
+    let opacity = tool_default(&annotations, "ink-highlight", "opacity").as_f64().unwrap_or(1.0);
+    assert_eq!(paint.opacity, opacity, "{paint:?}");
+}
+
+#[test]
+fn a_finished_stroke_leaves_no_overlay_item() {
+    let (thread, annotations) = handle_over(vec![]);
+    block_on(annotations.refresh(token())).unwrap();
+    stroke_down(&thread, "ink");
+    draw(&thread, "ink", "up", 180.0, 160.0);
+    block_on(annotations.drafts().finish_ink_draft()).unwrap();
+    let items = overlay(&annotations);
+    assert!(items.is_empty(), "{items:?}");
+}
+
+/// A sibling's drag-to-place preview is a draft (`ghost_items_on` makes it
+/// one), drawn at full opacity.
+#[test]
+fn a_drag_preview_is_a_draft_item() {
+    let (_thread, annotations) = handle_over(vec![]);
+    block_on(annotations.refresh(token())).unwrap();
+    block_on(annotations.drafts().preview_placement(
+        "free-text".into(),
+        PageRef { page_object_number: 1 },
+        Point { x: 100.0, y: 100.0 },
+        Point { x: 300.0, y: 160.0 },
+        None,
+    ))
+    .unwrap();
+    let items = overlay(&annotations);
+    assert_eq!(items.len(), 1, "{items:?}");
+    assert_eq!(items[0].source, AnnotationOverlaySource::Draft);
+    assert_eq!(items[0].opacity, 1.0);
+}
+
+/// A tool's hover ghost draws at `ghostOpacity ?? 0.5`.
+#[test]
+fn a_tool_ghost_is_a_ghost_at_its_opacity() {
+    let (thread, annotations) = handle_over(vec![]);
+    block_on(annotations.refresh(token())).unwrap();
+    block_on(annotations.drafts().hover_ghost_at(
+        "note".into(),
+        PageRef { page_object_number: 1 },
+        Point { x: 100.0, y: 100.0 },
+        None,
+        None,
+    ))
+    .unwrap();
+    let listed = block_on(thread.call(|k| {
+        k.capability(&ANNOTATION).unwrap().list_page_items(&page_json(), None).unwrap()[0].clone()
+    }))
+    .unwrap();
+    let items = overlay(&annotations);
+    assert_eq!(items.len(), 1, "{items:?}");
+    assert_eq!(items[0].source, AnnotationOverlaySource::Ghost);
+    assert_eq!(items[0].opacity, listed["ghostOpacity"].as_f64().unwrap_or(0.5), "{listed}");
+    assert!(!items[0].nodes.is_empty());
+}
+
+#[test]
+fn a_markup_preview_is_a_draft_item() {
+    let (_thread, annotations) = handle_over(vec![]);
+    block_on(annotations.refresh(token())).unwrap();
+    let quad = json!({
+        "upperLeft": { "x": 10, "y": 10 }, "upperRight": { "x": 110, "y": 10 },
+        "lowerLeft": { "x": 10, "y": 22 }, "lowerRight": { "x": 110, "y": 22 }
+    });
+    block_on(annotations.drafts().preview_markup(
+        "highlight".into(),
+        vec![AnnotationPageQuads {
+            page: PageRef { page_object_number: 1 },
+            quads_json: json!([quad]).to_string(),
+        }],
+        None,
+    ))
+    .unwrap();
+    let items = overlay(&annotations);
+    assert_eq!(items.len(), 1, "{items:?}");
+    assert_eq!(items[0].source, AnnotationOverlaySource::Draft);
+    assert!(!items[0].nodes.is_empty());
+    for node in &items[0].nodes {
+        assert!(matches!(node, AnnotationSceneNode::Poly { closed: true, .. }), "{node:?}");
+        assert_eq!(paint_of(node).blend.as_deref(), Some("multiply"), "{node:?}");
+    }
+}
+
+#[test]
+fn a_page_with_only_committed_annotations_has_no_overlay_items() {
+    let (_thread, annotations) = handle_over(vec![square(5, json!({}))]);
+    block_on(annotations.refresh(token())).unwrap();
+    let items = overlay(&annotations);
+    assert!(items.is_empty(), "{items:?}");
+}
