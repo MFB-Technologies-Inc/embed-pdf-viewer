@@ -16,6 +16,7 @@ import com.embedpdf.interaction
 import com.embedpdf.render
 import com.embedpdf.stage
 import com.embedpdf.started
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -24,6 +25,8 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
 
 class AnnotationOverlayModelTest {
     @get:Rule
@@ -144,6 +147,31 @@ class AnnotationOverlayModelTest {
         reader.revisions.thaw(page)
         overlay.pageRendered(page)
         assertEquals(emptyList<AnnotationOverlayItem>(), overlay.items(page).value)
+        assertFalse(overlay.isHolding(page))
+        reader.close()
+    }
+
+    /**
+     * A held stroke whose page never renders again stays until the hold's
+     * 2-second cap passes, and goes then.
+     */
+    @Test
+    fun aHeldStrokeGoesAtTheCapWhenThePageNeverRerenders() = mainTest {
+        val reader = reader()
+        val overlay = reader.overlay
+        val page = reader.page
+        val requested = mutableListOf<Duration>()
+        val cap = CompletableDeferred<Unit>()
+        overlay.holdSleep = {
+            requested.add(it)
+            cap.await()
+        }
+        drawWaitingInk(reader)
+        reader.revisions.freeze(page)
+        expectObserved({ overlay.isHolding(page) }, true) { reader.annotations.drafts.finishInkDraft() }
+        expectObserved({ requested.toList() }, listOf(2.seconds))
+        assertEquals(listOf(AnnotationOverlaySource.DRAFT), sources(reader))
+        expectObserved(overlay.items(page), emptyList()) { cap.complete(Unit) }
         assertFalse(overlay.isHolding(page))
         reader.close()
     }

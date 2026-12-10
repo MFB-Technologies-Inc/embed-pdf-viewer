@@ -6,16 +6,20 @@ import com.embedpdf.AnnotationViewEnv
 import com.embedpdf.PageRef
 import com.embedpdf.PdfException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlin.coroutines.cancellation.CancellationException
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
 
 /**
  * An observable model of what a native overlay draws over each page's bitmap
@@ -34,6 +38,13 @@ import kotlin.coroutines.cancellation.CancellationException
  * the model the image changed with [pageRendered], which drops a hold whose
  * revision has moved. A cancelled drawing commits nothing and goes at once.
  * [unload] drops a held drawing.
+ *
+ * A hold also ends 2 seconds after it began, whatever the revision. A commit
+ * that adds no annotation leaves the revision where it is: a write the store
+ * refuses, or a cancel the plugin reports as a commit because another record
+ * landed on the page during the drawing. Without the cap such a drawing would
+ * stay until the page unloads. The cost: a committed stroke blinks out if its
+ * page's render takes longer than 2 seconds to land.
  *
  * A failed or cancelled read leaves the page as it was.
  *
@@ -60,6 +71,9 @@ public class AnnotationOverlayModel(
 
     private val itemsByPage = HashMap<PageRef, List<AnnotationOverlayItem>>()
     private val holds = HashMap<PageRef, Hold>()
+
+    /** The job ending each page's hold at [HOLD_CAP]. */
+    private val holdCaps = HashMap<PageRef, Job>()
     private val itemFlows = HashMap<PageRef, MutableStateFlow<List<AnnotationOverlayItem>>>()
 
     /** [items]' read-only view of each page's flow, made once so a view collects the same flow each time. */
@@ -103,10 +117,13 @@ public class AnnotationOverlayModel(
      */
     private var reads = 0L
 
+    /** Waits out a hold's cap. Tests replace it to end a hold when they choose. */
+    internal var holdSleep: suspend (Duration) -> Unit = { delay(it) }
+
     /**
      * What to draw over [page], in drawing order: a held drawing first while
-     * the page's render revision is the one its commit arrived at, then the
-     * page's current items. Empty until [load] has read the page. Each call
+     * the page's render revision is the one its commit arrived at and the
+     * hold is younger than its 2-second cap, then the page's current items. Empty until [load] has read the page. Each call
      * for a page returns the same flow.
      */
     public fun items(page: PageRef): StateFlow<List<AnnotationOverlayItem>> =
@@ -130,7 +147,7 @@ public class AnnotationOverlayModel(
         commits.remove(page)
         emptied.remove(page)
         itemsByPage.remove(page)
-        holds.remove(page)
+        dropHold(page)
         publish(page)
     }
 
@@ -140,7 +157,7 @@ public class AnnotationOverlayModel(
      */
     public fun pageRendered(page: PageRef) {
         if (holds[page] != null && validHold(page) == null) {
-            holds.remove(page)
+            dropHold(page)
             publish(page)
         }
     }
@@ -181,9 +198,28 @@ public class AnnotationOverlayModel(
 
     private fun validHold(page: PageRef): Hold? = holds[page]?.takeIf { it.revision == revision(page) }
 
-    /** Holds [items] on [page] at [revision], after any drawing still held there. */
+    /**
+     * Holds [items] on [page] at [revision], after any drawing still held
+     * there, for at most [HOLD_CAP] from now.
+     */
     private fun hold(items: List<AnnotationOverlayItem>, page: PageRef, revision: Long) {
         holds[page] = Hold(validHold(page)?.items.orEmpty() + items, revision)
+        holdCaps.remove(page)?.cancel()
+        val sleep = holdSleep
+        holdCaps[page] = scope.launch(Dispatchers.Main.immediate) {
+            sleep(HOLD_CAP)
+            // A hold taken or dropped since cancelled this job; it may have
+            // been resuming already.
+            if (holdCaps[page] === coroutineContext[Job]) {
+                dropHold(page)
+                publish(page)
+            }
+        }
+    }
+
+    private fun dropHold(page: PageRef) {
+        holdCaps.remove(page)?.cancel()
+        holds.remove(page)
     }
 
     /**
@@ -248,7 +284,7 @@ public class AnnotationOverlayModel(
             val committedAt = commits.remove(page)
             if (committedAt != null) hold(previous, page, committedAt) else emptied[page] = previous
         }
-        if (holds[page] != null && validHold(page) == null) holds.remove(page)
+        if (holds[page] != null && validHold(page) == null) dropHold(page)
         itemsByPage[page] = items
         publish(page)
     }
@@ -262,4 +298,9 @@ public class AnnotationOverlayModel(
 
     private fun itemFlow(page: PageRef): MutableStateFlow<List<AnnotationOverlayItem>> =
         itemFlows.getOrPut(page) { MutableStateFlow(emptyList()) }
+
+    internal companion object {
+        /** How long a hold lasts at most when the page's revision never moves. */
+        val HOLD_CAP: Duration = 2.seconds
+    }
 }
