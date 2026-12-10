@@ -1,6 +1,6 @@
 #if canImport(UIKit)
 import EmbedPDF
-@testable import EmbedPDFUI
+import EmbedPDFUI
 import Foundation
 import Observation
 import SwiftUI
@@ -8,7 +8,7 @@ import Testing
 import UIKit
 
 @MainActor
-@Suite(.serialized, .timeLimit(.minutes(1)))
+@Suite(.serialized, .timeLimit(.minutes(3)))
 struct TiledPageImageLifecycleTests {
   @Observable
   final class Selection {
@@ -26,9 +26,15 @@ struct TiledPageImageLifecycleTests {
     }
   }
 
+  /// Each wait's bound. Every awaited step is a finite engine round trip on
+  /// the viewer's one FIFO owner thread, so a slow simulator delays it past
+  /// 10 s but never stalls it. A step that never happens still fails here,
+  /// and three bounded waits plus setup fit the suite limit.
+  private static let waitLimit: Duration = .seconds(45)
+
   private func waitUntil(_ condition: () async throws -> Bool) async throws -> Bool {
     let clock = ContinuousClock()
-    let deadline = clock.now + .seconds(10)
+    let deadline = clock.now + Self.waitLimit
     while clock.now < deadline {
       if try await condition() { return true }
       try await Task.sleep(for: .milliseconds(10))
@@ -36,7 +42,8 @@ struct TiledPageImageLifecycleTests {
     return false
   }
 
-  @Test func replacingTheModelWithEqualDemandUpdatesTheNewPageAndReleasesTheOldPage() async throws {
+  @Test
+  func replacingTheModelWithEqualDemandUpdatesTheNewPageAndReleasesTheOldPage() async throws {
     let viewer = try PDFViewer(ViewerConfig(render: RenderConfig()))
     try await viewer.start()
     do {
