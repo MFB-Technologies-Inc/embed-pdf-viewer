@@ -31,6 +31,23 @@ struct AnnotationOverlayModelTests {
     func thaw(_ page: PageRef) { frozen[page] = nil }
   }
 
+  /// A sleep that returns only once the test opens it, recording each
+  /// duration asked for.
+  @MainActor
+  @Observable
+  final class Cap {
+    private(set) var requested: [Duration] = []
+    @ObservationIgnored
+    private var opened = false
+
+    func sleep(for duration: Duration) async throws {
+      requested.append(duration)
+      while !opened { try await Task.sleep(for: .milliseconds(5)) }
+    }
+
+    func open() { opened = true }
+  }
+
   struct Reader {
     let viewer: PDFViewer
     let model: StageReaderModel
@@ -139,6 +156,27 @@ struct AnnotationOverlayModelTests {
     try await expectObserved({ overlay.items(on: page).isEmpty }, equals: true) {
       reader.revisions.thaw(page)
     }
+    expectNoDifference(overlay.isHolding(page), false)
+    try await reader.close()
+  }
+
+  /// A held stroke whose page never renders again stays until the hold's
+  /// 2-second cap passes, and goes then.
+  @Test
+  func aHeldStrokeGoesAtTheCapWhenThePageNeverRerenders() async throws {
+    let reader = try await reader()
+    let overlay = reader.overlay
+    let page = reader.page
+    let cap = Cap()
+    overlay.holdSleep = { try await cap.sleep(for: $0) }
+    try await drawWaitingInk(reader)
+    _ = reader.revisions.freeze(page)
+    try await expectObserved({ overlay.isHolding(page) }, equals: true) {
+      try await reader.annotations.drafts.finishInkDraft()
+    }
+    try await expectObserved({ cap.requested }, equals: [.seconds(2)]) {}
+    expectNoDifference(overlay.items(on: page).map(\.source), [.draft])
+    try await expectObserved({ overlay.items(on: page).isEmpty }, equals: true) { cap.open() }
     expectNoDifference(overlay.isHolding(page), false)
     try await reader.close()
   }

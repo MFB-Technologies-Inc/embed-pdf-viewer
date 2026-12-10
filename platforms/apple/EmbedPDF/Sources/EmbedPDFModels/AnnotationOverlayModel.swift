@@ -17,6 +17,14 @@ import Observation
 /// arrived. A cancelled drawing commits nothing and goes at once.
 /// ``unload(_:)`` drops a held drawing.
 ///
+/// A hold also ends 2 seconds after it began, whatever the revision. A
+/// commit that adds no annotation leaves the revision where it is: a write
+/// the store refuses, or a cancel the plugin reports as a commit because
+/// another record landed on the page during the drawing. Without the cap
+/// such a drawing would stay until the page unloads. The cost: a committed
+/// stroke blinks out if its page's render takes longer than 2 seconds to
+/// land.
+///
 /// A failed or cancelled read leaves the page as it was.
 @MainActor
 @Observable
@@ -28,12 +36,18 @@ public final class AnnotationOverlayModel {
     var revision: UInt64
   }
 
+  /// How long a hold lasts at most when the page's revision never moves.
+  static let holdCap: Duration = .seconds(2)
+
   private var itemsByPage: [PageRef: [AnnotationOverlayItem]] = [:]
   private var holds: [PageRef: Hold] = [:]
   @ObservationIgnored
   private let drafts: AnnotationDraftsCapability
   @ObservationIgnored
   private let revision: @MainActor (PageRef) -> UInt64
+  /// The task ending each page's hold at ``holdCap``.
+  @ObservationIgnored
+  private var holdCaps: [PageRef: Task<Void, Never>] = [:]
   /// The view each loaded page was last loaded for.
   @ObservationIgnored
   private var views: [PageRef: AnnotationViewEnv] = [:]
@@ -64,6 +78,10 @@ public final class AnnotationOverlayModel {
   /// unload never takes the number of a read still in flight.
   @ObservationIgnored
   private var reads: UInt64 = 0
+  /// Waits out a hold's cap. Tests replace it to end a hold when they choose.
+  @_spi(Testing)
+  @ObservationIgnored
+  public var holdSleep: @MainActor (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
 
   /// Creates a model over a document's drafts.
   ///
@@ -86,8 +104,8 @@ public final class AnnotationOverlayModel {
   }
 
   /// What to draw over `page`, in drawing order: a held drawing first while
-  /// the page's render revision is the one its commit arrived at, then the
-  /// page's current items. Empty until ``load(_:view:)`` has read the page.
+  /// the page's render revision is the one its commit arrived at and the
+  /// hold is younger than its 2-second cap, then the page's current items. Empty until ``load(_:view:)`` has read the page.
   public func items(on page: PageRef) -> [AnnotationOverlayItem] {
     let current = itemsByPage[page] ?? []
     guard let hold = validHold(on: page) else { return current }
@@ -112,7 +130,7 @@ public final class AnnotationOverlayModel {
     commits[page] = nil
     emptied[page] = nil
     itemsByPage[page] = nil
-    holds[page] = nil
+    dropHold(on: page)
   }
 
   /// Follows `AnnotationDraftsCapability.overlayChanges` until the
@@ -143,9 +161,21 @@ public final class AnnotationOverlayModel {
   }
 
   /// Holds `items` on `page` at `revision`, after any drawing still held
-  /// there.
+  /// there, for at most ``holdCap`` from now.
   private func hold(_ items: [AnnotationOverlayItem], on page: PageRef, at revision: UInt64) {
     holds[page] = Hold(items: (validHold(on: page)?.items ?? []) + items, revision: revision)
+    holdCaps[page]?.cancel()
+    let sleep = holdSleep
+    holdCaps[page] = Task { [weak self] in
+      do { try await sleep(Self.holdCap) } catch { return }
+      guard !Task.isCancelled else { return }
+      self?.dropHold(on: page)
+    }
+  }
+
+  private func dropHold(on page: PageRef) {
+    holdCaps.removeValue(forKey: page)?.cancel()
+    holds[page] = nil
   }
 
   /// Taken when the commit arrives, before the read that follows it: the
@@ -207,7 +237,7 @@ public final class AnnotationOverlayModel {
       }
     }
     if holds[page] != nil, validHold(on: page) == nil {
-      holds[page] = nil
+      dropHold(on: page)
     }
     itemsByPage[page] = items
   }
