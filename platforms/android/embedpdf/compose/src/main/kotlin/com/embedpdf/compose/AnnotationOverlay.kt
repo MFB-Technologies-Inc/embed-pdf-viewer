@@ -166,13 +166,17 @@ private fun DrawScope.drawItem(item: AnnotationOverlayItem, blend: BlendMode, un
             rotate(item.frameRotation.toFloat(), centre)
         }
     }) {
-        for (node in nodes) drawNode(node, scale)
+        for (node in nodes) drawNode(node, blend, scale)
     }
     if (faded) drawContext.canvas.restore()
 }
 
-/** Draws [node], filled and then stroked, in a scope already mapped to page points. */
-private fun DrawScope.drawNode(node: AnnotationSceneNode, scale: Float) {
+/**
+ * Draws [node], filled and then stroked, in a scope already mapped to page
+ * points, blending as [blend] with what its blend layer already holds, so
+ * overlapping nodes of one mode blend with each other too.
+ */
+private fun DrawScope.drawNode(node: AnnotationSceneNode, blend: BlendMode, scale: Float) {
     val paint = node.paint
     val fill = paint.fill?.let(::cssColor)
     val stroke = paint.stroke?.let(::cssColor)
@@ -180,7 +184,7 @@ private fun DrawScope.drawNode(node: AnnotationSceneNode, scale: Float) {
     val opacity = paint.opacity.toFloat().coerceIn(0f, 1f)
     clippedTo(node.clip) {
         if (node is AnnotationSceneNodeText) {
-            drawText(node, fill ?: stroke!!, opacity)
+            drawText(node, fill ?: stroke!!, opacity, blend)
             return@clippedTo
         }
         val path = pathFor(node) ?: return@clippedTo
@@ -191,11 +195,13 @@ private fun DrawScope.drawNode(node: AnnotationSceneNode, scale: Float) {
         if (layered) {
             val reach = style.width * style.miter / 2 + 1
             val bounds = path.getBounds().inflate(reach)
-            drawContext.canvas.saveLayer(bounds, Paint().apply { alpha = opacity })
+            // The faded node blends as one; inside, its stroke covers its fill.
+            drawContext.canvas.saveLayer(bounds, Paint().apply { alpha = opacity; blendMode = blend })
         }
         val alpha = if (layered) 1f else opacity
-        if (fill != null) drawPath(path, fill, alpha)
-        if (stroke != null) drawPath(path, stroke, alpha, style)
+        val mode = if (layered) BlendMode.SrcOver else blend
+        if (fill != null) drawPath(path, fill, alpha, blendMode = mode)
+        if (stroke != null) drawPath(path, stroke, alpha, style, blendMode = mode)
         if (layered) drawContext.canvas.restore()
     }
 }
@@ -210,10 +216,12 @@ private inline fun DrawScope.clippedTo(clip: PageRect?, crossinline draw: DrawSc
 }
 
 /** [node]'s text with its baseline start at its `at`, turned its `rotation` degrees clockwise about `at`. */
-private fun DrawScope.drawText(node: AnnotationSceneNodeText, color: Color, opacity: Float) {
+private fun DrawScope.drawText(node: AnnotationSceneNodeText, color: Color, opacity: Float, blend: BlendMode) {
     drawIntoCanvas { canvas ->
         val native = canvas.nativeCanvas
-        val text = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        // A Compose paint sets the blend mode the platform way for each API level.
+        val text = Paint().apply { blendMode = blend }.asFrameworkPaint().apply {
+            isAntiAlias = true
             this.color = color.copy(alpha = color.alpha * opacity).toArgb()
             textSize = node.fontSize.toFloat()
         }

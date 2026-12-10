@@ -219,6 +219,27 @@ class AnnotationOverlayTest {
         assertColor(Color(0xFF800000), image.pixelAt(box, page))
     }
 
+    /**
+     * Nodes of one blend mode blend with each other too, as a highlighter
+     * ink's many path nodes do: red multiplied by green is black where they
+     * overlap, where source over would leave green.
+     */
+    @Test
+    fun overlappingMultipliedNodesBlendWithEachOther() {
+        val page = visiblePage(0.0)
+        val first = Rect(100.0, 100.0, 80.0, 80.0)
+        val second = Rect(140.0, 140.0, 80.0, 80.0)
+        val overlap = Rect(140.0, 140.0, 40.0, 40.0)
+        val image = draw(
+            page,
+            Color.White,
+            listOf(item(filled(first, "#ff0000", blend = "multiply"), filled(second, "#00ff00", blend = "multiply"))),
+        )
+        assertColor(Color.Red, image.pixelAt(Rect(100.0, 100.0, 30.0, 30.0), page))
+        assertColor(Color.Green, image.pixelAt(Rect(190.0, 190.0, 30.0, 30.0), page))
+        assertColor(Color.Black, image.pixelAt(overlap, page))
+    }
+
     @Test
     fun aGhostDrawsAtItsOpacity() {
         val page = visiblePage(0.0)
