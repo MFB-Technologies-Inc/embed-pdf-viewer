@@ -105,7 +105,8 @@ public final class AnnotationOverlayModel {
 
   /// What to draw over `page`, in drawing order: a held drawing first while
   /// the page's render revision is the one its commit arrived at and the
-  /// hold is younger than its 2-second cap, then the page's current items. Empty until ``load(_:view:)`` has read the page.
+  /// hold is younger than its 2-second cap, then the page's current items.
+  /// Empty until ``load(_:view:)`` has read the page.
   public func items(on page: PageRef) -> [AnnotationOverlayItem] {
     let current = itemsByPage[page] ?? []
     guard let hold = validHold(on: page) else { return current }
