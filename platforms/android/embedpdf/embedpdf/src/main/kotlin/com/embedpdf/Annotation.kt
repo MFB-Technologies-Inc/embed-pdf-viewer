@@ -4,6 +4,7 @@ import kotlinx.coroutines.flow.Flow
 import uniffi.epdf_plugin_annotation.AnnotationDraftsHandle
 import uniffi.epdf_plugin_annotation.AnnotationEventListener
 import uniffi.epdf_plugin_annotation.AnnotationHandle
+import uniffi.epdf_plugin_annotation.AnnotationOverlayListener
 import uniffi.epdf_plugin_annotation.AnnotationSelectionHandle
 import uniffi.epdf_plugin_annotation.AnnotationThreadsHandle
 import uniffi.epdf_plugin_annotation.AnnotationToolsHandle
@@ -138,6 +139,62 @@ public typealias AnnotationEventThreadChanged = uniffi.epdf_plugin_annotation.An
  * already gone from the view.
  */
 public typealias AnnotationEventWriteFailed = uniffi.epdf_plugin_annotation.AnnotationEvent.WriteFailed
+/**
+ * One annotation being made, as nodes to draw over its page's bitmap: its `id`, its `source`
+ * ([AnnotationOverlaySource.DRAFT] or [AnnotationOverlaySource.GHOST]), the `frame` it draws in and
+ * the `frameRotation` to turn its nodes by about the frame's centre, the `opacity` the whole item
+ * draws at, and its `nodes`, in unrotated page points. Read them with
+ * [AnnotationDraftsCapability.overlayItems].
+ */
+public typealias AnnotationOverlayItem = uniffi.epdf_plugin_annotation.AnnotationOverlayItem
+/**
+ * Why an overlay item is drawn: `DRAFT` for something being made (a stroke being drawn, a markup
+ * preview), `GHOST` for a see-through preview of what a tool would place.
+ */
+public typealias AnnotationOverlaySource = uniffi.epdf_plugin_annotation.AnnotationOverlaySource
+/**
+ * One thing an overlay item draws: one of the `AnnotationSceneNode*` variants below, each with its
+ * `paint` and an optional `clip` rect, in unrotated page points.
+ */
+public typealias AnnotationSceneNode = uniffi.epdf_plugin_annotation.AnnotationSceneNode
+/** A box, `rect`. */
+public typealias AnnotationSceneNodeRect = uniffi.epdf_plugin_annotation.AnnotationSceneNode.Rect
+/** The ellipse inside the box `rect`. */
+public typealias AnnotationSceneNodeEllipse = uniffi.epdf_plugin_annotation.AnnotationSceneNode.Ellipse
+/** A line from `a` to `b`. */
+public typealias AnnotationSceneNodeLine = uniffi.epdf_plugin_annotation.AnnotationSceneNode.Line
+/** `points` joined by lines, and back to the first when `closed`. */
+public typealias AnnotationSceneNodePoly = uniffi.epdf_plugin_annotation.AnnotationSceneNode.Poly
+/** A path, as its `segments`. */
+public typealias AnnotationSceneNodePath = uniffi.epdf_plugin_annotation.AnnotationSceneNode.Path
+/**
+ * `text` at `fontSize` in `fontFamily` (the default font when `null`), its baseline starting at
+ * `at`, turned by `rotation` degrees clockwise about `at`.
+ */
+public typealias AnnotationSceneNodeText = uniffi.epdf_plugin_annotation.AnnotationSceneNode.Text
+/**
+ * How a scene node paints: `fill` and `stroke` colours (`null` means none), stroke `width`,
+ * `opacity`, `dash`, `blend`, `lineCap`, `join`, the `evenOdd` fill rule, and `hairline` (a 1-point
+ * stroke in view space whatever the zoom).
+ */
+public typealias AnnotationScenePaint = uniffi.epdf_plugin_annotation.AnnotationScenePaint
+/** One step of a scene path: one of the `AnnotationPathSegment*` variants below, in page points. */
+public typealias AnnotationPathSegment = uniffi.epdf_plugin_annotation.AnnotationPathSegment
+/** Starts a new subpath at `to`. */
+public typealias AnnotationPathSegmentMoveTo = uniffi.epdf_plugin_annotation.AnnotationPathSegment.MoveTo
+/** A straight line to `to`. */
+public typealias AnnotationPathSegmentLineTo = uniffi.epdf_plugin_annotation.AnnotationPathSegment.LineTo
+/** A quadratic curve to `to`, bent toward `control`. */
+public typealias AnnotationPathSegmentQuadTo = uniffi.epdf_plugin_annotation.AnnotationPathSegment.QuadTo
+/** A cubic curve to `to`, bent toward `control1` and then `control2`. */
+public typealias AnnotationPathSegmentCubicTo = uniffi.epdf_plugin_annotation.AnnotationPathSegment.CubicTo
+/** Closes the subpath with a line back to its start. */
+public typealias AnnotationPathSegmentClose = uniffi.epdf_plugin_annotation.AnnotationPathSegment.Close
+/**
+ * The view an overlay is laid out for: the `zoom` from page points to view points and the page's
+ * `rotation` in the view, in degrees clockwise.
+ */
+public typealias AnnotationViewEnv = uniffi.epdf_plugin_annotation.AnnotationViewEnv
 /**
  * A created or updated annotation, as the engine confirmed it: `annotation` is the record, and
  * [annotationInfo] the same record typed.
@@ -922,6 +979,39 @@ public class AnnotationDraftsCapability internal constructor(
     /** Drops every gesture in progress: drafts, ghosts, placement previews. */
     public suspend fun cancel() {
         viewer.call { handle.cancel() }
+    }
+
+    /**
+     * What to draw over [page]'s bitmap for the annotations being made on it: a stroke being
+     * drawn, a markup or placement preview. Empty when nothing is in progress. Read it again on
+     * each [observeOverlayChanges] value.
+     *
+     * @param view the zoom and rotation the page is shown at.
+     * @throws PdfException with [PdfException.Code.INSTANCE_CLOSED] after the document closes or
+     *   the viewer is destroyed.
+     */
+    public suspend fun overlayItems(page: PageRef, view: AnnotationViewEnv): List<AnnotationOverlayItem> =
+        viewer.call { handle.overlayItems(page, view) }
+
+    /**
+     * One value after every change that can move what [overlayItems] gives: the pages where a
+     * drawing became an annotation in that change, often none. Keep drawing a committed drawing
+     * until its page's bitmap shows the annotation; a cancelled drawing commits nothing. Completes
+     * when the document closes (at once if it already has) or the viewer is destroyed. Each
+     * collection is a new subscription.
+     */
+    public fun observeOverlayChanges(): Flow<List<PageRef>> = viewer.registry.stream { channel ->
+        handle.subscribeOverlay(
+            object : AnnotationOverlayListener {
+                override fun onChanged(committed: List<PageRef>) {
+                    channel.trySend(committed)
+                }
+
+                override fun onEnd() {
+                    channel.close()
+                }
+            },
+        )
     }
 
     /**
