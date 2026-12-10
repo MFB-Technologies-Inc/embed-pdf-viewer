@@ -141,7 +141,7 @@ public typealias AnnotationEventThreadChanged = uniffi.epdf_plugin_annotation.An
 public typealias AnnotationEventWriteFailed = uniffi.epdf_plugin_annotation.AnnotationEvent.WriteFailed
 /**
  * One annotation being made, as nodes to draw over its page's bitmap: its `id`, its `source`
- * ([AnnotationOverlaySource.DRAFT] or [AnnotationOverlaySource.GHOST]), the `frame` it draws in and
+ * (`DRAFT` or `GHOST`), the `frame` it draws in and
  * the `frameRotation` to turn its nodes by about the frame's centre, the `opacity` the whole item
  * draws at, and its `nodes`, in unrotated page points. Read them with
  * [AnnotationDraftsCapability.overlayItems].

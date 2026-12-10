@@ -33,6 +33,11 @@ shows the new render, so the mark never blinks out. In a `StageReader` of your o
 A model you build yourself also needs `pageRendered(page)` each time
 `StageReaderModel.presentedRevisions` moves; the session's model gets it already.
 
+Each annotation change reads every page the overlay shows again, a commit on another page
+included. Selection handles and a live move, resize or rotate aren't drawn by the overlay: they
+show once the page re-renders. A form-field tool's preview draws without the field's tint or
+placeholder.
+
 Three panels need a plugin no feature installs. Add it in `configure`, and `PdfReader` shows
 its view: `outline()` adds a Bookmarks toggle, `attachment()` an Attachments toggle, and
 `history()` undo and redo under the pages. The thumbnails panel is always there.
@@ -170,7 +175,9 @@ With forms enabled, `session.form` is a `FormLayerModel`. It is `null` without t
 A config that omits the signature plugin can still open a form. In that case, tapping a signature
 or image widget has no effect.
 
-`PdfReader` places `FormLayer` above text selection and below your `pageOverlay`. It runs
+`PdfReader` places `FormLayer` above text selection and below your `pageOverlay`. With `TOOLS`,
+the annotation overlay sits between the form layer and your `pageOverlay`, so a stroke drawn
+over a field shows. `PdfReader` runs
 the form model's `start()` while the document shows, and cancels observation when the
 session ends at a new open or close. The rendered page paints the fields. The form layer
 adds a tint, edge, placeholder, and controls. A tap toggles a checkbox or radio, runs a
