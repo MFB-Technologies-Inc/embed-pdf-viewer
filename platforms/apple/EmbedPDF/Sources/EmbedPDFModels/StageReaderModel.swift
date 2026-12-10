@@ -327,7 +327,7 @@ public final class StageReaderModel {
   public func tapped(at location: CGPoint) { pointer?.tap(at: location) }
 
   /// Returns once every pointer call made so far has been handed to the hub.
-  func pointerCallsFinished() async { await pointer?.finished() }
+  @_spi(Testing) public func pointerCallsFinished() async { await pointer?.finished() }
 
   /// Returns once every link load started so far has finished.
   func linkLoadsFinished() async { await linkLoads.enqueue {}.value }
