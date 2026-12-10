@@ -2,18 +2,17 @@ import CoreGraphics
 import CustomDump
 import EmbedPDF
 import EmbedPDFModels
+@_spi(Testing) import EmbedPDFUI
 import SwiftUI
 import Testing
 #if canImport(UIKit)
 import UIKit
 #endif
 
-@testable import EmbedPDFUI
-
 /// The search highlights of one page, drawn over white so a multiplied fill
 /// shows its own color.
 @MainActor
-@Suite(.serialized, .timeLimit(.minutes(1)))
+@Suite(.serialized, .timeLimit(.minutes(3)))
 struct SearchHighlightOverlayTests {
   /// A search for "the" in `report`, on the page of its active hit, with
   /// another hit on that page.

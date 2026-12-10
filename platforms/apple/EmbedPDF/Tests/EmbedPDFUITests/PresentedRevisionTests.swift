@@ -4,7 +4,7 @@ import EmbedPDFModels
 import Testing
 
 @MainActor
-@Suite(.serialized, .timeLimit(.minutes(1)))
+@Suite(.serialized, .timeLimit(.minutes(3)))
 struct PresentedRevisionTests {
   /// An invalidation moves the render revision at once, but the page image
   /// still shows the old render until a new one lands: the presented

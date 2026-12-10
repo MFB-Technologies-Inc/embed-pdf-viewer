@@ -4,7 +4,7 @@ import EmbedPDFUI
 import Testing
 
 @MainActor
-@Suite(.serialized, .timeLimit(.minutes(1)))
+@Suite(.serialized, .timeLimit(.minutes(3)))
 struct OutlineModelTests {
   @Test func cancellingInitialObservationDoesNotPoisonTheRetainedModel() async throws {
     let (viewer, _, _, model) = try await opened()

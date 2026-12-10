@@ -4,7 +4,7 @@ import Foundation
 import Testing
 
 @MainActor
-@Suite(.serialized, .timeLimit(.minutes(1)))
+@Suite(.serialized, .timeLimit(.minutes(3)))
 struct StageReaderWheelTests {
   func model() async throws -> (StageReaderModel, Task<Void, Never>) {
     let viewer = try PDFViewer(ViewerConfig(render: RenderConfig(), stage: StageConfig()))

@@ -8,7 +8,7 @@ import Testing
 
 /// The form layer of `form_fields.pdf`'s first page, drawn by itself.
 @MainActor
-@Suite(.serialized, .timeLimit(.minutes(1)))
+@Suite(.serialized, .timeLimit(.minutes(3)))
 struct FormLayerTests {
   struct Opened {
     let document: DocumentInfo

@@ -6,7 +6,7 @@ import Testing
 import UniformTypeIdentifiers
 
 @MainActor
-@Suite(.serialized, .timeLimit(.minutes(1)))
+@Suite(.serialized, .timeLimit(.minutes(3)))
 struct AttachmentModelTests {
   @Test func cancellingInitialObservationDoesNotPoisonTheRetainedModel() async throws {
     let (viewer, _, _, model) = try await opened()

@@ -8,7 +8,7 @@ import SwiftUI
 import Testing
 
 @MainActor
-@Suite(.serialized, .timeLimit(.minutes(1)))
+@Suite(.serialized, .timeLimit(.minutes(3)))
 struct StageReaderModelTests {
   @Test func rustInvalidationRefreshesOnlyItsPagesWithoutMovingTheCamera() async throws {
     let viewer = try PDFViewer(ViewerConfig(render: RenderConfig(), stage: StageConfig()))

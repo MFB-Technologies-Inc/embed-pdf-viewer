@@ -130,12 +130,19 @@ extension PDFReaderView where Overlay == EmptyView {
 /// search's hits, the text selection, the form fields, the annotations being
 /// made and the app's `overlay`.
 @MainActor
-struct ReaderPageOverlay<Overlay: View>: View {
+@_spi(Testing)
+public struct ReaderPageOverlay<Overlay: View>: View {
   let session: PDFReaderModel.Session
   let page: StageVisiblePage
   let overlay: Overlay
 
-  var body: some View {
+  public init(session: PDFReaderModel.Session, page: StageVisiblePage, overlay: Overlay) {
+    self.session = session
+    self.page = page
+    self.overlay = overlay
+  }
+
+  public var body: some View {
     let info = session.pageInfo(for: page)
     ZStack(alignment: .topLeading) {
       if let search = session.search, let info {

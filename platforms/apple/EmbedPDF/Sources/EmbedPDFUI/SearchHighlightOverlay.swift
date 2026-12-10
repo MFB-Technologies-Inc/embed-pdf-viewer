@@ -90,7 +90,8 @@ public struct SearchHighlightOverlay: View {
   /// The outline of one line of a hit in the overlay. A quad that is an
   /// axis-aligned box in page space, as the web layers test it, is a rect
   /// from its upper left corner to its lower right one.
-  static func path(_ quad: Quad, on visiblePage: StageVisiblePage, info: PageInfo) -> Path {
+  @_spi(Testing)
+  public static func path(_ quad: Quad, on visiblePage: StageVisiblePage, info: PageInfo) -> Path {
     let upright = quad.upperLeft.y == quad.upperRight.y && quad.lowerLeft.y == quad.lowerRight.y
       && quad.upperLeft.x == quad.lowerLeft.x
     if upright {
@@ -114,7 +115,8 @@ public struct SearchHighlightOverlay: View {
   }
 
   /// The SwiftUI blend mode of the same name as `mode`.
-  static func blendMode(_ mode: SearchBlendMode) -> BlendMode {
+  @_spi(Testing)
+  public static func blendMode(_ mode: SearchBlendMode) -> BlendMode {
     switch mode {
     case .normal: .normal
     case .multiply: .multiply
@@ -138,7 +140,8 @@ public struct SearchHighlightOverlay: View {
   /// `text` as a CSS color: hex in 3, 4, 6 or 8 digits, `rgb()` or `rgba()`
   /// with commas or spaces and an optional `/ alpha`, channels as numbers
   /// or percentages, or one of the named colors. `nil` for anything else.
-  nonisolated static func cssColor(_ text: String) -> CSSColor? {
+  @_spi(Testing)
+  public nonisolated static func cssColor(_ text: String) -> CSSColor? {
     let css = text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
     if css.hasPrefix("#") { return hexColor(css.dropFirst()) }
     if let named = namedColors[css] { return named }
@@ -218,11 +221,19 @@ public struct SearchHighlightOverlay: View {
 }
 
 /// A color read from CSS, each channel from 0 through 1 in sRGB.
-struct CSSColor: Equatable {
+@_spi(Testing)
+public struct CSSColor: Equatable, Sendable {
   var red: Double
   var green: Double
   var blue: Double
   var opacity: Double
+
+  public init(red: Double, green: Double, blue: Double, opacity: Double) {
+    self.red = red
+    self.green = green
+    self.blue = blue
+    self.opacity = opacity
+  }
 
   var color: Color { Color(.sRGB, red: red, green: green, blue: blue, opacity: opacity) }
 }

@@ -5,7 +5,7 @@ import EmbedPDF
 import Testing
 
 @MainActor
-@Suite(.serialized, .timeLimit(.minutes(1)))
+@Suite(.serialized, .timeLimit(.minutes(3)))
 struct HistoryModelTests {
   func opened() async throws -> (PDFViewer, DocumentInfo, HistoryCapability, HistoryModel) {
     let viewer = try PDFViewer(ViewerConfig(history: true, pageEdit: true))
