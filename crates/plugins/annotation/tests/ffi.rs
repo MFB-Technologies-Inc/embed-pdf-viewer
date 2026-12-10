@@ -1155,7 +1155,7 @@ fn stroke_down(thread: &KernelThread<TestKernel>, tool: &'static str) {
 
 fn paint_of(node: &AnnotationSceneNode) -> &AnnotationScenePaint {
     match node {
-        AnnotationSceneNode::Rect { paint, .. }
+        AnnotationSceneNode::Rectangle { paint, .. }
         | AnnotationSceneNode::Ellipse { paint, .. }
         | AnnotationSceneNode::Line { paint, .. }
         | AnnotationSceneNode::Poly { paint, .. }

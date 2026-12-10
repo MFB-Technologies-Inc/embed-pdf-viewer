@@ -106,8 +106,10 @@ pub enum AnnotationPathSegment {
 /// One thing to draw. `clip`, when present, clips the node to that box.
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
 pub enum AnnotationSceneNode {
+    // Not `Rect`: the C# bindings nest each variant in the enum's record, so a variant named
+    // after a field's type shadows that type and the bindings don't compile.
     /// A box.
-    Rect { rect: Rect, paint: AnnotationScenePaint, clip: Option<Rect> },
+    Rectangle { rect: Rect, paint: AnnotationScenePaint, clip: Option<Rect> },
     /// The ellipse inside a box.
     Ellipse { rect: Rect, paint: AnnotationScenePaint, clip: Option<Rect> },
     /// A line from `a` to `b`.
@@ -384,7 +386,7 @@ fn node_out(node: &SceneNode) -> Option<AnnotationSceneNode> {
     Some(match node {
         SceneNode::Rect(s) => {
             let (paint, clip) = shape(s);
-            AnnotationSceneNode::Rect { rect: s.rect?.into(), paint, clip }
+            AnnotationSceneNode::Rectangle { rect: s.rect?.into(), paint, clip }
         }
         SceneNode::Ellipse(s) => {
             let (paint, clip) = shape(s);
