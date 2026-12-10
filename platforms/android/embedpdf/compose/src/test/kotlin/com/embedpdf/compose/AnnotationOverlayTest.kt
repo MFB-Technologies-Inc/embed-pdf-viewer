@@ -31,7 +31,7 @@ import com.embedpdf.AnnotationSceneNodeEllipse
 import com.embedpdf.AnnotationSceneNodeLine
 import com.embedpdf.AnnotationSceneNodePath
 import com.embedpdf.AnnotationSceneNodePoly
-import com.embedpdf.AnnotationSceneNodeRect
+import com.embedpdf.AnnotationSceneNodeRectangle
 import com.embedpdf.AnnotationSceneNodeText
 import com.embedpdf.AnnotationScenePaint
 import com.embedpdf.EmbedPdfTestRunner
@@ -171,7 +171,7 @@ class AnnotationOverlayTest {
         )
 
     private fun filled(rect: Rect, fill: String, blend: String? = null) =
-        AnnotationSceneNodeRect(rect = rect, paint = paint.copy(fill = fill, stroke = null, blend = blend), clip = null)
+        AnnotationSceneNodeRectangle(rect = rect, paint = paint.copy(fill = fill, stroke = null, blend = blend), clip = null)
 
     /** Shows [items] over [background] on [page], and returns what was drawn. */
     private fun draw(page: StageVisiblePage, background: Color, items: List<AnnotationOverlayItem>): Bitmap {

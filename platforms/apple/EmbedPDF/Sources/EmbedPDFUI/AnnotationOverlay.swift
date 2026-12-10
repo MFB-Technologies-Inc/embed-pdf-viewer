@@ -83,7 +83,7 @@ public struct AnnotationOverlay: View {
   @_spi(Testing)
   public nonisolated static func path(for node: AnnotationSceneNode) -> Path? {
     switch node {
-    case let .rect(rect, _, _):
+    case let .rectangle(rect, _, _):
       Path(CGRect(rect))
     case let .ellipse(rect, _, _):
       Path(ellipseIn: CGRect(rect))
@@ -294,7 +294,7 @@ extension AnnotationSceneNode {
   /// The node's paint, whatever its kind.
   fileprivate var paint: AnnotationScenePaint {
     switch self {
-    case let .rect(_, paint, _), let .ellipse(_, paint, _), let .line(_, _, paint, _),
+    case let .rectangle(_, paint, _), let .ellipse(_, paint, _), let .line(_, _, paint, _),
       let .poly(_, _, paint, _), let .path(_, paint, _), let .text(_, _, _, _, _, paint, _):
       paint
     }
@@ -303,7 +303,7 @@ extension AnnotationSceneNode {
   /// The rect the node is clipped to, if any.
   fileprivate var clip: Rect? {
     switch self {
-    case let .rect(_, _, clip), let .ellipse(_, _, clip), let .line(_, _, _, clip),
+    case let .rectangle(_, _, clip), let .ellipse(_, _, clip), let .line(_, _, _, clip),
       let .poly(_, _, _, clip), let .path(_, _, clip), let .text(_, _, _, _, _, _, clip):
       clip
     }

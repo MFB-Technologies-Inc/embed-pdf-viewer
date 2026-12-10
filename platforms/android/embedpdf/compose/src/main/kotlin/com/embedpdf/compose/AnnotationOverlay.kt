@@ -40,7 +40,7 @@ import com.embedpdf.AnnotationSceneNodeEllipse
 import com.embedpdf.AnnotationSceneNodeLine
 import com.embedpdf.AnnotationSceneNodePath
 import com.embedpdf.AnnotationSceneNodePoly
-import com.embedpdf.AnnotationSceneNodeRect
+import com.embedpdf.AnnotationSceneNodeRectangle
 import com.embedpdf.AnnotationSceneNodeText
 import com.embedpdf.AnnotationScenePaint
 import com.embedpdf.AnnotationViewEnv
@@ -268,7 +268,7 @@ private fun dashEffect(dash: List<Double>): PathEffect? {
  * draws its glyphs instead.
  */
 internal fun pathFor(node: AnnotationSceneNode): Path? = when (node) {
-    is AnnotationSceneNodeRect -> Path().apply { addRect(node.rect.toLocalRect()) }
+    is AnnotationSceneNodeRectangle -> Path().apply { addRect(node.rect.toLocalRect()) }
     is AnnotationSceneNodeEllipse -> Path().apply { addOval(node.rect.toLocalRect()) }
     is AnnotationSceneNodeLine -> Path().apply {
         moveTo(node.a.x.toFloat(), node.a.y.toFloat())
@@ -345,7 +345,7 @@ internal fun blendMode(css: String?): BlendMode {
 /** The node's paint, whatever its kind. */
 private val AnnotationSceneNode.paint: AnnotationScenePaint
     get() = when (this) {
-        is AnnotationSceneNodeRect -> paint
+        is AnnotationSceneNodeRectangle -> paint
         is AnnotationSceneNodeEllipse -> paint
         is AnnotationSceneNodeLine -> paint
         is AnnotationSceneNodePoly -> paint
@@ -356,7 +356,7 @@ private val AnnotationSceneNode.paint: AnnotationScenePaint
 /** The rect the node is clipped to, if any. */
 private val AnnotationSceneNode.clip: PageRect?
     get() = when (this) {
-        is AnnotationSceneNodeRect -> clip
+        is AnnotationSceneNodeRectangle -> clip
         is AnnotationSceneNodeEllipse -> clip
         is AnnotationSceneNodeLine -> clip
         is AnnotationSceneNodePoly -> clip
