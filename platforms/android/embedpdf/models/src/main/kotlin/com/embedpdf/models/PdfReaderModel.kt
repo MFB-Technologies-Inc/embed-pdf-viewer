@@ -12,6 +12,7 @@ import com.embedpdf.SignatureConfig
 import com.embedpdf.StageConfig
 import com.embedpdf.StageVisiblePage
 import com.embedpdf.ViewerConfigBuilder
+import com.embedpdf.annotations
 import com.embedpdf.form
 import com.embedpdf.interaction
 import com.embedpdf.link
@@ -172,7 +173,15 @@ public class PdfReaderModel(
          * [FormLayerModel.start] while the document shows.
          */
         public val form: FormLayerModel?,
-        /** Where [form] observes and commits drafts; cancelled when the session goes away. */
+        /**
+         * What `AnnotationOverlay` draws over each page while an annotation
+         * is being made; `null` without [Feature.TOOLS]. `PdfReader` runs its
+         * [AnnotationOverlayModel.start] while the document shows. A
+         * committed drawing stays until the page's image shows it: until
+         * [StageReaderModel.presentedRevision] moves.
+         */
+        public val overlay: AnnotationOverlayModel?,
+        /** Where [form] and [overlay] observe and [form] commits drafts; cancelled when the session goes away. */
         internal val scope: CoroutineScope,
     ) {
         /** The [PageInfo] of a page the stage shows, or `null` for a page added after the document opened. */
@@ -457,15 +466,24 @@ public class PdfReaderModel(
         // count.
         val pages = viewer.pages(document)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        val reader = StageReaderModel(stage, render, interaction, link, actionScope)
+        val overlay = if (Feature.TOOLS in features) {
+            AnnotationOverlayModel(viewer.annotations(document).drafts, scope) { reader.presentedRevision(it) }
+                // A held drawing goes once its page's image shows a newer render.
+                .also { model -> reader.onPagePresented = model::pageRendered }
+        } else {
+            null
+        }
         return Session(
             viewer = viewer,
             document = document,
             pages = pages,
-            reader = StageReaderModel(stage, render, interaction, link, actionScope),
+            reader = reader,
             search = search,
             selection = selection,
             tools = if (Feature.TOOLS in features) interaction?.let { ToolModel(it) } else null,
             form = form?.let { FormLayerModel(it, signature, scope) },
+            overlay = overlay,
             scope = scope,
         )
     }

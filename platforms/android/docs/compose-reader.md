@@ -16,7 +16,7 @@ ready session. Every reader also installs the render and stage plugins.
 |---|---|---|---|---|
 | `SEARCH` | on | search | `search` | the search bar and hit highlights |
 | `SELECTION` | on | interaction, selection | `selection` | text selection |
-| `TOOLS` | on | interaction, annotation | `tools` | a tool picker for the `tools` you name |
+| `TOOLS` | on | interaction, annotation | `tools`, `overlay` | a tool picker for the `tools` you name, and annotations while they are drawn |
 | `LINKS` | on | interaction, link | none: taps reach `onLinkActivation` | nothing extra |
 | `FORMS` | off | interaction, form, signature | `form` | the form layer |
 
@@ -24,6 +24,14 @@ With `TOOLS`, the interaction plugin registers `POINTER`, `PAN` and `ZOOM`, and 
 plugin registers its drawing and markup tools, such as `INK`, `HIGHLIGHT`, `SQUARE`,
 `FREE_TEXT` and `NOTE`. The annotation plugin is already there, so `configure` doesn't need to
 add it.
+
+`session.overlay` is an `AnnotationOverlayModel`. `PdfReader` runs its `start()` and puts an
+`AnnotationOverlay` on each page, above the form layer and below your `pageOverlay`. It draws
+a stroke or shape while you make it. After a commit it keeps drawing it until the page image
+shows the new render, so the mark never blinks out. In a `StageReader` of your own, place
+`AnnotationOverlay` over each page with `session.overlay` and run its `start()` once yourself.
+A model you build yourself also needs `pageRendered(page)` each time
+`StageReaderModel.presentedRevisions` moves; the session's model gets it already.
 
 Three panels need a plugin no feature installs. Add it in `configure`, and `PdfReader` shows
 its view: `outline()` adds a Bookmarks toggle, `attachment()` an Attachments toggle, and

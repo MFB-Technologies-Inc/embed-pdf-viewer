@@ -32,6 +32,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.selects.select
 import kotlin.math.hypot
@@ -394,6 +395,40 @@ public class StageReaderModel(
 
     /** A presentation revision that changes when the engine invalidates this page. */
     public fun renderRevision(page: PageRef): Long = revisions.revision(page)
+
+    // Performance: one map holds every page's presented revision, so one
+    // page's new render notifies every collector of [presentedRevisions].
+    // It bites with many pages on screen while one re-renders; a flow per
+    // page confines it to that page's views.
+    private val _presentedRevisions = MutableStateFlow<Map<PageRef, Long>>(emptyMap())
+
+    /**
+     * The [renderRevision] each page's image shows, as the view records it
+     * with [pagePresented]; a page that has shown no render is absent.
+     */
+    public val presentedRevisions: StateFlow<Map<PageRef, Long>> = _presentedRevisions.asStateFlow()
+
+    /** Called on the main thread with each page whose presented revision moves. */
+    internal var onPagePresented: ((PageRef) -> Unit)? = null
+
+    /**
+     * The newest [renderRevision] the page's image shows: `0` until the page
+     * has shown a render, and it stays put after an invalidation until a
+     * render for the new revision lands. `StageReader` records it with
+     * [pagePresented].
+     */
+    public fun presentedRevision(page: PageRef): Long = _presentedRevisions.value[page] ?: 0
+
+    /**
+     * Records that [page]'s image now shows a render made for [revision].
+     * A revision not newer than the one recorded changes nothing. Call it on
+     * the main thread.
+     */
+    public fun pagePresented(page: PageRef, revision: Long) {
+        if (revision <= presentedRevision(page)) return
+        _presentedRevisions.update { it + (page to revision) }
+        onPagePresented?.invoke(page)
+    }
 
     private suspend fun receiveStage(event: StageEvent) {
         when (event) {

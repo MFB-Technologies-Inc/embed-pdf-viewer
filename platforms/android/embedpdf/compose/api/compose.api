@@ -1,3 +1,7 @@
+public final class com/embedpdf/compose/AnnotationOverlayKt {
+	public static final fun AnnotationOverlay (Lcom/embedpdf/models/AnnotationOverlayModel;Luniffi/epdf_plugin_stage/StageVisiblePage;Luniffi/epdf_ffi/PageInfo;Landroidx/compose/ui/Modifier;Landroidx/compose/runtime/Composer;II)V
+}
+
 public final class com/embedpdf/compose/AttachmentExportDocument {
 	public static final field $stable I
 	public static final field INSTANCE Lcom/embedpdf/compose/AttachmentExportDocument;
@@ -39,7 +43,7 @@ public final class com/embedpdf/compose/OutlinePanelKt {
 }
 
 public final class com/embedpdf/compose/PageImageViewKt {
-	public static final fun PageImageView (Lcom/embedpdf/RenderCapability;Luniffi/epdf_ffi/PageRef;DLandroidx/compose/ui/Modifier;ZJLkotlin/jvm/functions/Function1;Landroidx/compose/runtime/Composer;II)V
+	public static final fun PageImageView (Lcom/embedpdf/RenderCapability;Luniffi/epdf_ffi/PageRef;DLandroidx/compose/ui/Modifier;ZJLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Landroidx/compose/runtime/Composer;II)V
 }
 
 public final class com/embedpdf/compose/PdfReaderKt {

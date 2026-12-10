@@ -56,6 +56,9 @@ import kotlinx.coroutines.withContext
  *   `key` when switching render capabilities between documents.
  * @param onError receives each failed render's exception, on the main
  *   thread, for an app that logs or reports it.
+ * @param onPresented called on the main thread with [revision] each time a
+ *   render made for it replaces the image shown. An overlay that draws what
+ *   the next render will show keeps drawing it until then.
  */
 @Composable
 public fun PageImageView(
@@ -66,8 +69,10 @@ public fun PageImageView(
     isOnScreen: Boolean = true,
     revision: Long = 0,
     onError: (PdfException) -> Unit = {},
+    onPresented: ((Long) -> Unit)? = null,
 ) {
     val failed by rememberUpdatedState(onError)
+    val presented by rememberUpdatedState(onPresented)
     var rendered by remember { mutableStateOf<ImageBitmap?>(null) }
     var renderedPage by remember { mutableStateOf<PageRef?>(null) }
     var error by remember { mutableStateOf<PdfException?>(null) }
@@ -89,6 +94,7 @@ public fun PageImageView(
             val bitmap = withContext(Dispatchers.Default) { image.image.toImageBitmap() }
             rendered = bitmap
             renderedPage = page
+            presented?.invoke(revision)
         } catch (e: CancellationException) {
             // A newer render owns the view now.
             throw e

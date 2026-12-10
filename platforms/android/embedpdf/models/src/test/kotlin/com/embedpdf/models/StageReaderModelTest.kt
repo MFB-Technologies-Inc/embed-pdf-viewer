@@ -115,6 +115,36 @@ class StageReaderModelTest {
         assertTrue(ends(plain.observing))
     }
 
+    /**
+     * An invalidation moves the render revision at once, but the page image
+     * still shows the old render until a new one lands: the presented
+     * revision waits for the image to record it.
+     */
+    @Test
+    fun thePresentedRevisionMovesOnlyWhenThePageImageRecordsIt() = mainTest {
+        val plain = plain()
+        val model = plain.model
+        val pages = plain.viewer.pages(plain.document)
+        val page = pages[0].page
+        // Once pages show, the run is following the render events.
+        model.stage.setViewportSize(Size(800.0, 600.0))
+        expectObserved({ model.visiblePages.value.isNotEmpty() }, true)
+        assertEquals(0L, model.presentedRevision(page))
+        expectObserved({ model.renderRevision(page) }, 1L) {
+            model.render.invalidate(listOf(page), RenderInvalidateScope.ANNOTATIONS)
+        }
+        assertEquals(0L, model.presentedRevision(page))
+        model.pagePresented(page, 1L)
+        assertEquals(1L, model.presentedRevision(page))
+        assertEquals(mapOf(page to 1L), model.presentedRevisions.value)
+        // A render for an older revision that lands late moves nothing back.
+        model.pagePresented(page, 0L)
+        assertEquals(1L, model.presentedRevision(page))
+        assertEquals(0L, model.presentedRevision(pages[1].page))
+        plain.viewer.destroy()
+        assertTrue(ends(plain.observing))
+    }
+
     @Test
     fun sizingShowsPages() = mainTest {
         val reader = plain()

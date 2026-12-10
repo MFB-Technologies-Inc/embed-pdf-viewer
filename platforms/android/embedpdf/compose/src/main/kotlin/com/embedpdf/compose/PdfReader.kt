@@ -101,7 +101,9 @@ import kotlinx.coroutines.launch
  * with the model's `configure`). The reader scrolls to each hit the search
  * bar reports active, and a [SearchHighlightOverlay] on each page draws the
  * hits in the search settings' colors. With forms on, each page also shows
- * a [FormLayer] between the text selection and the app's overlay. On a window at least 600 dp wide an open panel sits
+ * a [FormLayer] between the text selection and the app's overlay. With tools
+ * on, each page shows an [AnnotationOverlay] above the form layer and below
+ * the app's overlay, drawing an annotation while it is made. On a window at least 600 dp wide an open panel sits
  * beside the pages; on a narrower one it is a modal bottom sheet. Under the
  * pages sits a [ToolPicker] for [tools] when the session has tools and
  * [tools] is not empty, and [HistoryControls] when the viewer has the
@@ -117,10 +119,12 @@ import kotlinx.coroutines.launch
  * `panBeginsOnMovement`, so a pan begins once the finger has moved 10 dp.
  *
  * [pageOverlay] is laid over each visible page, above the search
- * highlights, the text selection and the form fields, in the page's frame. [onLinkActivation] receives each link activation
+ * highlights, the text selection, the form fields and the annotations being
+ * made, in the page's frame. [onLinkActivation] receives each link activation
  * while a document shows, from the pages and from the bookmarks; opening a
  * `Uri` is the app's job. The reader runs the session's models, the form
- * layer's `start()` included; an app does not run them again.
+ * layer's and the annotation overlay's `start()` included; an app does not
+ * run them again.
  *
  * @param model the [PdfReaderModel] that opens the document and owns its session.
  * @sample com.embedpdf.samples.ReaderScreen
@@ -376,7 +380,10 @@ private fun ThumbnailPanel(
     }
 }
 
-/** The pages, with search highlights under text selection under the form fields, all under the app's overlay. */
+/**
+ * The pages, with search highlights under text selection under the form
+ * fields under the annotations being made, all under the app's overlay.
+ */
 @Composable
 private fun ReaderStage(
     session: PdfReaderModel.Session,
@@ -406,6 +413,19 @@ private fun ReaderStage(
             }
         }
     }
+    val overlay = session.overlay
+    // Follows the annotation plugin's changes while this document shows, as
+    // for the form.
+    if (overlay != null) {
+        LaunchedEffect(overlay) {
+            val following = overlay.start()
+            try {
+                awaitCancellation()
+            } finally {
+                following.cancel()
+            }
+        }
+    }
     StageReader(session.reader, modifier, onLinkActivation) { page ->
         Box(Modifier.fillMaxSize()) {
             val info = session.pageInfo(page)
@@ -428,6 +448,10 @@ private fun ReaderStage(
                     passesTouches = forwardsDrags,
                     modifier = Modifier.fillMaxSize(),
                 )
+            }
+            // Above the form fields, so a stroke drawn over a field shows.
+            if (overlay != null && info != null) {
+                AnnotationOverlay(overlay, page, info, Modifier.fillMaxSize())
             }
             pageOverlay(page, session)
         }

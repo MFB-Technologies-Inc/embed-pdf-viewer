@@ -1,12 +1,16 @@
 package com.embedpdf.models
 
+import com.embedpdf.AnnotationOverlayItem
+import com.embedpdf.AnnotationViewEnv
 import com.embedpdf.DocumentStatus
 import com.embedpdf.Fixture
 import com.embedpdf.FormFillControlText
 import com.embedpdf.FormValueInputChecked
 import com.embedpdf.PdfException
+import com.embedpdf.ToolId
 import com.embedpdf.ViewerConfigBuilder
 import com.embedpdf.expectCode
+import com.embedpdf.annotations
 import com.embedpdf.form
 import com.embedpdf.interaction
 import com.embedpdf.link
@@ -15,6 +19,7 @@ import com.embedpdf.signatures
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNotSame
@@ -56,6 +61,7 @@ class PdfReaderModelTest {
         assertNotNull(session.search)
         assertNotNull(session.selection)
         assertNotNull(session.tools)
+        assertNotNull(session.overlay)
         model.close()
         assertEquals(PdfReaderModel.Phase.Idle, model.phase.value)
         assertNull(model.viewer)
@@ -129,6 +135,7 @@ class PdfReaderModelTest {
         assertNull(session.search)
         assertNull(session.selection)
         assertNull(session.tools)
+        assertNull(session.overlay)
         expectCode(PdfException.Code.UNSUPPORTED) { session.viewer.interaction(session.document) }
         model.close()
     }
@@ -242,6 +249,49 @@ class PdfReaderModelTest {
         val again = second.start()
         model.close()
         assertTrue(again.isCancelled)
+    }
+
+    /**
+     * A committed stroke stays on the session's overlay until the page's
+     * image records a render made after the commit; recording it drops the
+     * stroke with no other call.
+     */
+    @Test
+    fun theOverlayDropsACommittedStrokeWhenThePageImageShowsItsRender() = mainTest {
+        val model = PdfReaderModel(features = setOf(PdfReaderModel.Feature.TOOLS))
+        model.open(Fixture.bytes("annotation_kinds"))
+        val session = session(model)
+        val overlay = session.overlay ?: run { fail("expected an overlay model"); return@mainTest }
+        val reader = session.reader
+        val running = launch { reader.run() }
+        reader.sizeChanged(390f, 844f, 2f)
+        expectObserved({ reader.activeToolId.value != null }, true)
+        val annotations = session.viewer.annotations(session.document)
+        annotations.refresh()
+        expectObserved(reader.forwardsDrags, true) { session.viewer.interaction(session.document).activateTool(ToolId.INK) }
+        val following = overlay.start()
+        val visible = reader.visiblePages.value.first()
+        val page = visible.page
+        overlay.load(page, AnnotationViewEnv(zoom = 1.0, rotation = 0.0))
+        fun at(fraction: Double): Pair<Float, Float> =
+            (visible.screenX + visible.transform.viewWidth * fraction).toFloat() to
+                (visible.screenY + visible.transform.viewHeight * fraction).toFloat()
+        expectObserved({ overlay.items(page).value.isNotEmpty() }, true) {
+            at(0.30).let { (x, y) -> reader.pointerDown(x, y) }
+            for (fraction in listOf(0.35, 0.40)) at(fraction).let { (x, y) -> reader.pointerMoved(x, y) }
+            at(0.40).let { (x, y) -> reader.pointerUp(x, y) }
+            reader.pointerCallsFinished()
+        }
+        expectObserved({ overlay.isHolding(page) }, true) { annotations.drafts.finishInkDraft() }
+        expectObserved({ reader.renderRevision(page) > reader.presentedRevision(page) }, true)
+        // The engine has re-rendered, but the image still shows the old render.
+        assertTrue(overlay.isHolding(page))
+        reader.pagePresented(page, reader.renderRevision(page))
+        assertFalse(overlay.isHolding(page))
+        assertEquals(emptyList<AnnotationOverlayItem>(), overlay.items(page).value)
+        following.cancel()
+        running.cancel()
+        model.close()
     }
 
     @Test
