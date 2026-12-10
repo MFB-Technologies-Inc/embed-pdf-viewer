@@ -54,8 +54,8 @@ pub use handle::{
 };
 pub use interchange::{AnnotationImportResult, AnnotationRefMapping};
 pub use overlay::{
-    AnnotationOverlayItem, AnnotationOverlaySource, AnnotationPathSegment, AnnotationSceneNode,
-    AnnotationScenePaint, AnnotationViewEnv,
+    AnnotationOverlayItem, AnnotationOverlayListener, AnnotationOverlaySource,
+    AnnotationPathSegment, AnnotationSceneNode, AnnotationScenePaint, AnnotationViewEnv,
 };
 pub use picker::{AnnotationFilePicker, AnnotationFilePromptRequest, AnnotationPickedFile};
 pub use selection::{AnnotationSelectionHandle, AnnotationSelectionProps, AnnotationTextFormat};

@@ -6,14 +6,24 @@
 //! or will be after the next render, so drawing them here would draw them
 //! twice.
 
+use std::cell::RefCell;
+use std::collections::HashSet;
+use std::rc::Rc;
+use std::sync::Arc;
+
 use epdf_annotation_core::object::Json;
 use epdf_annotation_core::scene::scene;
-use epdf_annotation_core::types::{LentScene, Paint, RenderItem, SceneNode, ShapeScene, ViewEnv};
-use epdf_ffi::{PageRef, Point, Rect, ViewerError};
+use epdf_annotation_core::types::{
+    Id, LentScene, Model, Paint, RenderItem, SceneNode, ShapeScene, ViewEnv,
+};
+use epdf_ffi::{PageRef, Point, Rect, Subscription, ViewerError};
 use epdf_kernel::error::{code, plugin_error};
+use epdf_kernel::store::Unsubscribe;
 use serde_json::Value;
 
 use super::{AnnotationDraftsHandle, open, page_json};
+use crate::controller::Core;
+use crate::model::{ForeignPlacement, GhostPointer};
 
 /// How the page is shown: what `listPageItems` lays its items out for.
 #[derive(Clone, Copy, Debug, PartialEq, uniffi::Record)]
@@ -153,6 +163,150 @@ impl AnnotationDraftsHandle {
             })
             .await
     }
+
+    /// Call `listener` after every change that can move what `overlay_items` gives, with the
+    /// pages whose drawing just became an annotation, and `on_end` once when the document closes.
+    /// Keep the returned subscription as long as you want the calls.
+    pub fn subscribe_overlay(
+        &self,
+        listener: Arc<dyn AnnotationOverlayListener>,
+    ) -> Arc<Subscription> {
+        let (subscription, slot) = Subscription::pending(self.post.clone());
+        self.cap.fire(move |c| {
+            let ending = listener.clone();
+            let core = c.weak();
+            let select = move || Ok(core.upgrade().map(|core| OverlayKey::of(&core)));
+            let armed = RefCell::new(Armed::of(&c.model()));
+            let cx = c.cx.clone();
+            slot.fill_until_end(
+                c.lifetime(),
+                move || {
+                    // Perf: this fires on every model change, a committed
+                    // annotation on another page included, and the hosts
+                    // read `overlay_items` again for every page they show.
+                    // Naming the pages whose items moved (their page-model
+                    // `Rc`s, compared here) would let them read one.
+                    let watched = cx.watch(
+                        select,
+                        move |next, previous| {
+                            let committed = match (next, previous) {
+                                (Some(next), Some(previous)) => {
+                                    committed(&armed, &next.model, &previous.model)
+                                }
+                                _ => Vec::new(),
+                            };
+                            listener.on_changed(committed);
+                            Ok(())
+                        },
+                        |a, b| match (a, b) {
+                            (Some(a), Some(b)) => a.same(b),
+                            (None, None) => true,
+                            _ => false,
+                        },
+                    );
+                    watched.unwrap_or_else(|_| Unsubscribe::noop())
+                },
+                move || ending.on_end(),
+            );
+        });
+        subscription
+    }
+}
+
+/// Told when the overlay may have changed. Called on the kernel thread: hand the work to your
+/// own queue and return.
+#[uniffi::export(with_foreign)]
+pub trait AnnotationOverlayListener: Send + Sync {
+    /// Something `overlay_items` keys on moved: read the pages you show again. `committed` lists
+    /// the pages where a drawing became an annotation in this change. Keep showing the drawing
+    /// there until the page's bitmap shows the annotation. A cancelled drawing commits nothing.
+    fn on_changed(&self, committed: Vec<PageRef>);
+    /// The document closed. No more calls follow.
+    fn on_end(&self);
+}
+
+/// What `page_items_with_scenes` keys a page's items on (`ItemsKey`), for
+/// every page at once: the whole model, the tool's ghost and a sibling's
+/// placement preview.
+#[derive(Clone)]
+struct OverlayKey {
+    model: Rc<Model>,
+    ghost_at: Option<Rc<GhostPointer>>,
+    placing: Option<Rc<ForeignPlacement>>,
+}
+
+impl OverlayKey {
+    fn of(core: &Core) -> Self {
+        let state = core.state();
+        OverlayKey {
+            model: core.model(),
+            ghost_at: state.ghost_at.clone(),
+            placing: state.placing.clone(),
+        }
+    }
+
+    fn same(&self, other: &Self) -> bool {
+        fn opt<T>(a: &Option<Rc<T>>, b: &Option<Rc<T>>) -> bool {
+            match (a, b) {
+                (Some(a), Some(b)) => Rc::ptr_eq(a, b),
+                (None, None) => true,
+                _ => false,
+            }
+        }
+        Rc::ptr_eq(&self.model, &other.model)
+            && opt(&self.ghost_at, &other.ghost_at)
+            && opt(&self.placing, &other.placing)
+    }
+}
+
+/// The create draft in progress: its page, and the records that page held
+/// when the drawing started. The record a commit adds is the one not among
+/// them.
+struct Armed {
+    page: f64,
+    before: HashSet<Id>,
+}
+
+impl Armed {
+    fn of(model: &Model) -> Option<Self> {
+        let page = create_page(model)?;
+        Some(Armed { page, before: ids_on(model, page) })
+    }
+}
+
+/// The page of the model's create draft (`Draft::is_create`), if it has one.
+fn create_page(model: &Model) -> Option<f64> {
+    model.draft().filter(|d| d.is_create()).and_then(|d| d.page()).map(|p| p.object_number)
+}
+
+fn ids_on(model: &Model, page: f64) -> HashSet<Id> {
+    model.by_id.values().filter(|r| r.page_number() == Some(page)).map(|r| r.id.clone()).collect()
+}
+
+/// The pages whose create draft ended in the change from `previous` to
+/// `next` while the page holds a record it didn't when the drawing started.
+/// A commit stages the record before it clears the draft, so by the change
+/// that ends the draft the record is there, whether it arrived in that
+/// change or an earlier one. A cancel ends the draft with no new record.
+fn committed(armed: &RefCell<Option<Armed>>, next: &Model, previous: &Model) -> Vec<PageRef> {
+    let (was, now) = (create_page(previous), create_page(next));
+    let mut out = Vec::new();
+    if let Some(page) = was
+        && now != Some(page)
+    {
+        let ended = armed.borrow_mut().take().filter(|a| a.page == page);
+        if let Some(ended) = ended
+            && ids_on(next, page).iter().any(|id| !ended.before.contains(id))
+        {
+            out.push(PageRef { page_object_number: page as u32 });
+        }
+    }
+    if let Some(page) = now
+        && was != Some(page)
+    {
+        *armed.borrow_mut() = Some(Armed { page, before: ids_on(next, page) });
+    }
+    out
 }
 
 fn overlay_item(

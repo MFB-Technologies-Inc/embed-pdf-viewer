@@ -1312,3 +1312,189 @@ fn a_page_with_only_committed_annotations_has_no_overlay_items() {
     let items = overlay(&annotations);
     assert!(items.is_empty(), "{items:?}");
 }
+
+// ── overlay subscription: change signal and commits ─────────────────────────
+
+use epdf_plugin_annotation::ffi::AnnotationOverlayListener;
+
+/// Every `on_changed` call's `committed` pages, in order, and the `on_end` count.
+#[derive(Default)]
+struct OverlayCalls(Mutex<Vec<Vec<PageRef>>>, AtomicUsize);
+
+impl AnnotationOverlayListener for OverlayCalls {
+    fn on_changed(&self, committed: Vec<PageRef>) {
+        self.0.lock().unwrap().push(committed);
+    }
+    fn on_end(&self) {
+        self.1.fetch_add(1, Ordering::SeqCst);
+    }
+}
+
+impl OverlayCalls {
+    fn calls(&self) -> Vec<Vec<PageRef>> {
+        self.0.lock().unwrap().clone()
+    }
+
+    /// Wait (bounded) until some call reports a commit; a create may wait
+    /// for its object number before it lands.
+    fn wait_for_commit(&self, thread: &KernelThread<TestKernel>) {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        while !self.calls().iter().any(|c| !c.is_empty()) && std::time::Instant::now() < deadline {
+            block_on(thread.call(|_| ())).unwrap();
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+    }
+}
+
+/// Subscribe a recorder, and wait until the kernel thread has registered it.
+fn overlay_listener(
+    thread: &KernelThread<TestKernel>,
+    annotations: &AnnotationHandle,
+) -> (Arc<OverlayCalls>, Arc<epdf_ffi::Subscription>) {
+    let calls = Arc::new(OverlayCalls::default());
+    let subscription = annotations.drafts().subscribe_overlay(calls.clone());
+    block_on(thread.call(|_| ())).unwrap();
+    (calls, subscription)
+}
+
+const PAGE_ONE: PageRef = PageRef { page_object_number: 1 };
+
+/// The calls hold exactly one commit, of page 1, and nothing commits before it.
+fn assert_one_commit_after(calls: &[Vec<PageRef>], before_finish: usize) {
+    let commits: Vec<usize> =
+        calls.iter().enumerate().filter(|(_, c)| !c.is_empty()).map(|(i, _)| i).collect();
+    assert_eq!(commits.len(), 1, "{calls:?}");
+    assert!(commits[0] >= before_finish, "committed before the finish: {calls:?}");
+    assert_eq!(calls[commits[0]], vec![PAGE_ONE], "{calls:?}");
+}
+
+#[test]
+fn an_ink_stroke_reports_each_move_and_its_commit() {
+    let (thread, annotations) = handle_over(vec![]);
+    block_on(annotations.refresh(token())).unwrap();
+    let (calls, _sub) = overlay_listener(&thread, &annotations);
+    stroke_down(&thread, "ink");
+    draw(&thread, "ink", "up", 180.0, 160.0);
+    let before_finish = calls.calls().len();
+    assert!(before_finish >= 3, "{:?}", calls.calls());
+    block_on(annotations.drafts().finish_ink_draft()).unwrap();
+    calls.wait_for_commit(&thread);
+    let all = calls.calls();
+    assert!(all.len() >= 3, "{all:?}");
+    assert!(all[..all.len() - 1].iter().all(Vec::is_empty), "{all:?}");
+    assert_eq!(all.last(), Some(&vec![PAGE_ONE]), "{all:?}");
+    assert_one_commit_after(&all, before_finish);
+}
+
+/// The pen's pause commits the drawing on its own (`wait_for_next_stroke`),
+/// with no `finish_ink_draft`.
+#[test]
+fn an_ink_stroke_left_to_pause_reports_its_commit() {
+    let (thread, annotations) = handle_over(vec![]);
+    block_on(annotations.refresh(token())).unwrap();
+    let (calls, _sub) = overlay_listener(&thread, &annotations);
+    stroke_down(&thread, "ink");
+    draw(&thread, "ink", "up", 180.0, 160.0);
+    let before_pause = calls.calls().len();
+    assert!(calls.calls().iter().all(Vec::is_empty), "{:?}", calls.calls());
+    block_on(thread.call(|_| epdf_kernel::rt::advance(60_000.0))).unwrap();
+    calls.wait_for_commit(&thread);
+    assert_one_commit_after(&calls.calls(), before_pause);
+}
+
+/// A commit spans several store changes: the record arrives while the
+/// draft is still shown, and the draft clears changes later. The commit is
+/// reported once, on the change that ends the draft, and that is the last.
+#[test]
+fn a_commit_over_several_changes_is_reported_when_the_draft_ends() {
+    let (thread, annotations) = handle_over(vec![]);
+    block_on(annotations.refresh(token())).unwrap();
+    let (calls, _sub) = overlay_listener(&thread, &annotations);
+    activate(&thread, "square");
+    draw(&thread, "square", "down", 100.0, 100.0);
+    draw(&thread, "square", "move", 200.0, 180.0);
+    let before_up = calls.calls().len();
+    draw(&thread, "square", "up", 200.0, 180.0);
+    calls.wait_for_commit(&thread);
+    let all = calls.calls();
+    assert!(all.len() - before_up >= 2, "the commit is one change: {all:?}");
+    assert_eq!(all.last(), Some(&vec![PAGE_ONE]), "{all:?}");
+    assert_one_commit_after(&all, before_up);
+}
+
+#[test]
+fn a_cancelled_stroke_commits_nothing() {
+    let (thread, annotations) = handle_over(vec![]);
+    block_on(annotations.refresh(token())).unwrap();
+    let (calls, _sub) = overlay_listener(&thread, &annotations);
+    stroke_down(&thread, "ink");
+    draw(&thread, "ink", "up", 180.0, 160.0);
+    let before_cancel = calls.calls().len();
+    block_on(annotations.drafts().cancel()).unwrap();
+    block_on(thread.call(|_| ())).unwrap();
+    let all = calls.calls();
+    assert!(all.len() > before_cancel, "the cancel signals: {all:?}");
+    assert_eq!(all.last(), Some(&vec![]), "{all:?}");
+    assert!(all.iter().all(Vec::is_empty), "{all:?}");
+}
+
+/// A cancelled stroke leaves nothing waiting to commit: a record that
+/// arrives on the page later (from code, not a drawing) is not a commit.
+#[test]
+fn a_record_after_a_cancelled_stroke_is_not_a_commit() {
+    let (thread, annotations) = handle_over(vec![]);
+    block_on(annotations.refresh(token())).unwrap();
+    let (calls, _sub) = overlay_listener(&thread, &annotations);
+    stroke_down(&thread, "ink");
+    draw(&thread, "ink", "up", 180.0, 160.0);
+    block_on(annotations.drafts().cancel()).unwrap();
+    let fields =
+        json!({ "subtype": "square", "box": { "x": 0, "y": 0, "width": 10, "height": 10 } });
+    block_on(annotations.create(PAGE_ONE, fields.to_string(), None, None, token())).unwrap();
+    block_on(thread.call(|_| ())).unwrap();
+    let all = calls.calls();
+    assert!(all.iter().all(Vec::is_empty), "{all:?}");
+}
+
+#[test]
+fn a_square_drag_reports_its_commit() {
+    let (thread, annotations) = handle_over(vec![]);
+    block_on(annotations.refresh(token())).unwrap();
+    let (calls, _sub) = overlay_listener(&thread, &annotations);
+    activate(&thread, "square");
+    draw(&thread, "square", "down", 100.0, 100.0);
+    draw(&thread, "square", "move", 200.0, 180.0);
+    let before_up = calls.calls().len();
+    draw(&thread, "square", "up", 200.0, 180.0);
+    calls.wait_for_commit(&thread);
+    assert_one_commit_after(&calls.calls(), before_up);
+}
+
+#[test]
+fn a_polygon_reports_its_commit_when_finished() {
+    let (thread, annotations) = handle_over(vec![]);
+    block_on(annotations.refresh(token())).unwrap();
+    let (calls, _sub) = overlay_listener(&thread, &annotations);
+    activate(&thread, "polygon");
+    for (x, y) in [(100.0, 100.0), (200.0, 100.0), (150.0, 200.0)] {
+        draw(&thread, "polygon", "down", x, y);
+        draw(&thread, "polygon", "up", x, y);
+    }
+    let before_finish = calls.calls().len();
+    assert!(
+        block_on(annotations.drafts().creation_draft()).unwrap().is_some(),
+        "{:?}",
+        calls.calls()
+    );
+    block_on(annotations.drafts().finish_creation_draft(token())).unwrap();
+    calls.wait_for_commit(&thread);
+    assert_one_commit_after(&calls.calls(), before_finish);
+}
+
+#[test]
+fn closing_the_document_ends_the_overlay_subscription() {
+    let (thread, annotations) = handle_over(vec![]);
+    let (calls, _sub) = overlay_listener(&thread, &annotations);
+    block_on(thread.call(|k| k.close())).unwrap().unwrap();
+    assert_eq!(calls.1.load(Ordering::SeqCst), 1);
+}
