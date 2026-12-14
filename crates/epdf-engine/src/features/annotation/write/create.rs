@@ -1349,6 +1349,7 @@ pub fn write_exact_attribution(
     let restored = &from.restored;
     match restored.author.as_deref() {
         None => p::remove_key(annotation, "T")?,
+        Some("") => {}
         Some(author) => p::set_string(annotation, "T", author)?,
     }
     for (key, date) in [("CreationDate", &restored.created_at), ("M", &restored.modified_at)] {
