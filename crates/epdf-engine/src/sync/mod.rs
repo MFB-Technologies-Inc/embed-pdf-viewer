@@ -12,11 +12,14 @@
 // it does, only the tests here do.
 #![cfg_attr(not(test), allow(dead_code))]
 
+pub(crate) mod answer;
 pub mod codec;
 pub mod key;
+pub(crate) mod local;
 pub(crate) mod ordering;
 pub mod owner;
 pub(crate) mod plan;
+pub(crate) mod records;
 pub mod revision;
 pub mod rights;
 pub(crate) mod state;
@@ -39,6 +42,5 @@ pub use rights::{SyncAuthor, SyncAuthorContext, SyncRightsVerdict, check_sync_re
 pub use types::{
     ResourceId, SYNC_CHANGE_FORMAT, SYNC_CHANGE_VERSION, SyncAnnotation, SyncAnswer,
     SyncApplyResult, SyncBase, SyncChange, SyncDrop, SyncDropReason, SyncExisting, SyncKey,
-    SyncOwner, SyncRecord, SyncReply, SyncResourceRoles, SyncResources, SyncRevision,
-    SyncSnapshot,
+    SyncOwner, SyncRecord, SyncReply, SyncResourceRoles, SyncResources, SyncRevision, SyncSnapshot,
 };
