@@ -12,8 +12,12 @@ pdfium = { path = "../pdfium" }
 serde = { version = "1", features = ["derive"] }
 # `preserve_order`: a patch keeps the key order the wire sent (a change
 # record and an undo's `skipped` list it in that order, as upstream's
-# `Object.keys` does).
-serde_json = { version = "1", features = ["preserve_order"] }
+# `Object.keys` does). `float_roundtrip`: a number reads as the double its
+# text names, as `JSON.parse` reads it, so the sync codec writes it again to
+# the same bytes (src/sync/codec.rs); without it, shipping crates that do not
+# pull a dev-dependency with the feature read some 17-digit doubles one unit
+# off in the last place.
+serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }
 # Sync keeps the insertion order of upstream's Map and Set (src/sync/).
 indexmap = "2"
 getrandom = "0.4"
