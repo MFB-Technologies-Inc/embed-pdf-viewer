@@ -426,6 +426,28 @@ fn the_redo_of_a_popups_create_is_skipped_when_its_note_changed_since() {
     }
 }
 
+/// The `:1358` case with a popup that opens its note: the undo puts the
+/// note's `/Open` back (the fork's `restore_parent`, CU-C4-D5), and the
+/// redo's guard must be the note as the undo left it, so the redo applies
+/// when nothing changed since.
+#[test]
+fn the_redo_of_a_popups_create_that_opened_its_note_applies_when_nothing_changed_since() {
+    let mut doc = Doc::open();
+    let popup = doc.take();
+    doc.apply(delete_popup());
+    let mut create = popup_op(popup);
+    create["data"]["open"] = json!(true);
+    let created = doc.apply(json!({ "ops": [create] }));
+    let after_create = doc.state();
+    let undo = doc.apply(undo_of(&created));
+
+    let redo = doc.apply(undo_of(&undo));
+    let restore = item_of_type(&redo, "annotations.restore");
+    assert_ne!(restore["type"], "skipped", "{redo}");
+    assert_eq!(doc.state(), after_create);
+    assert_eq!(doc.popups(), json!({ "popups": [at(popup)], "linked": at(popup) }));
+}
+
 /// "redo deletes a restored page after a second edit to its note is undone"
 #[test]
 fn redo_deletes_a_restored_page_after_a_second_edit_to_its_note_is_undone() {
