@@ -109,6 +109,45 @@ warning present since CU-C0. `a1` also failed `crates/epdf-ffi/tests/kernel_thre
 `a_timer_set_after_an_idle_gap_waits_its_full_delay` ("fired after 49.467333ms"), a timing test in
 a crate this job does not touch; it passed in `a2`.
 
+## Fix round 1
+
+The task review found one Important and four Minors; the controller had the Important and Minors
+1 to 3 fixed, and Minor 4 stays as recorded.
+
+| Commit | Summary |
+|---|---|
+| `a34a693e6` | `test(epdf-engine): the redo of a popup create that opened its note (#1239)` |
+| `a0eb49333` | `fix(epdf-engine): an undone popup create guards its note as restore_parent leaves it` |
+| `794b0b60b` | `fix(epdf-engine): a popup link restore reports a refused key removal` |
+| `890e08fda` | `test(epdf-engine): a permitted popup opens its note and stamps its creator` |
+
+Important 1. Undoing a popup's create runs `write_delete`, which takes the note's guard, and only
+then `restore_parent` puts the note's `/Open` back (CU-C4-D5). When the create had opened the note,
+the guard no longer matched and every redo was skipped. `undo_popups.rs`
+`the_redo_of_a_popups_create_that_opened_its_note_applies_when_nothing_changed_since` is the
+`:1358` case with `"open": true`; it failed at `a34a693e6` (`/workspaces/logs/CU-C4/f1-red.log`,
+the restore came back `"skipped"`) and passes at `a0eb49333`, which takes the guard again after
+`restore_parent` (`objects::retake_after`).
+
+Minor 1. `restore_popup_link` (`crates/epdf-engine/src/features/changes/popup_links.rs:79`, `:89`)
+now needs `Ok(true)` from `remove_key`, as `popupLinks.ts` throws on a `false`. No test makes
+PDFium refuse the call (CU-C4-D3's missing seam), so this has no RED.
+
+Minor 2. `annotation_attribution.rs`
+`a_new_popup_that_opens_an_editable_note_stamps_its_creator_on_the_note`: Bob, with
+`annotations:update:all`, opens Alice's note through a new popup, and the note reads
+`modifiedBy` `"bob"` and `userId` `"alice"`. It passes on the code already there
+(`crates/epdf-engine/src/features/annotation/write/create.rs:447-457`), so it has no RED.
+
+Minor 3. `one_create.rs`'s `with_note` says why it opens `hello_world.pdf`: upstream's
+`withNote()` opens `fixtures.authoring`, which `annotation-import.test.ts:28` resolves to
+`fixtures/hello_world.pdf`.
+
+GREEN, `scripts/cu-c4/fix1.sh f1g2` through `heavy-build.sh`: the `epdf-engine` unit tests 620
+passed, `annotation_attribution` 2, `one_create` 5, `undo_peers` 3, `undo_popups` 8, none failed;
+`cargo clippy -p epdf-engine --all-targets -- -D warnings` and `cargo fmt -p epdf-engine --check`
+exit 0. The full `after.sh` run was not repeated for this round.
+
 ## Decisions
 
 CU-C4-D1 to CU-C4-D5 are in [`../decisions.md`](../decisions.md). None is a new Rust-only
