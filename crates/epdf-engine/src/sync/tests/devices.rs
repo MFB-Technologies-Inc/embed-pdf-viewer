@@ -302,6 +302,8 @@ struct LinkedNote {
 /// took as it was and each annotation a popup it took showed, as the delete
 /// left it; or an update, with the fields it wrote as they were and as it
 /// wrote them.
+// A test's undo stack holds a few steps; boxing them buys nothing.
+#[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone)]
 enum SimStep {
     Delete { key: String, members: Vec<SimAnnotation>, parents: Vec<SimAnnotation> },
