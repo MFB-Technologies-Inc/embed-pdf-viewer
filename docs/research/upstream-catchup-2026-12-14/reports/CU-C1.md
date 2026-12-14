@@ -2,7 +2,8 @@
 
 The runtime fork branch `catchup/2026-12-14-runtime` merges upstream runtime `4e1acb1cf` into
 `15ef16e5f` as merge commit `84c80b866`, with the six conflicts the plan's probe found and one it
-didn't (CU-C1-D1). It is local in the container's `/workspaces/runtime` and in
+didn't (CU-C1-D1). Fix commit `97f36fbb2` on top keeps the fork's release path working with static
+mobile archives (CU-C1-D5). The branch tip is `97f36fbb2`. It is local in the container's `/workspaces/runtime` and in
 `~/repos/embed-pdf-runtime`, and is not pushed.
 
 No export is added or removed, and the one prototype that changed is the canonical export's: the
@@ -19,7 +20,9 @@ calls the six-argument export on a layer and passes (1 passed, 0 failed each). D
 | Repository | Branch | Commit | Summary |
 |---|---|---|---|
 | runtime fork | `catchup/2026-12-14-runtime` | `84c80b866` | Merge embedpdf/runtime 4e1acb1cf into research/multi-platform-rust-core |
-| viewer | `research/catchup-2026-12-14-plan` | the commit that adds this file | CU-C1 record and scripts |
+| runtime fork | `catchup/2026-12-14-runtime` | `97f36fbb2` | Keep the release paths working with static mobile archives |
+| viewer | `research/catchup-2026-12-14-plan` | `ef0365ce2b` | CU-C1 record and scripts |
+| viewer | `research/catchup-2026-12-14-plan` | the commit that updates this file | CU-C1 fix round 1 record |
 
 ## Runtime merge
 
@@ -79,6 +82,45 @@ declaration in the `include/` of each of the four built archives, and five param
 android-arm64 and ios-arm64 also export the same names as the new wasm32-eh. The fork's linux-x64
 `args.gn` is byte-identical to upstream's release archive, whose sha256 `36a99996…` is the one
 upstream viewer `5c27704b47` pins.
+
+## Fix round 1: release paths
+
+Upstream's `78fbfc5a0`, part of the merge, made `scripts/embedpdf-runtime/write-manifest.sh` exit 1
+when `EmbedPDFRuntime.xcframework.zip` is missing (`84c80b866`, lines 87 to 93). The fork builds no
+XCFramework, because `package-xcframework.sh` wants the shared `lib/libembedpdf.dylib`, and the
+viewer's `.github/workflows/release-runtime.yml` ("Write the manifest") hands the script five archives:
+android-arm64, android-x64, linux-arm64, wasm32 and wasm32-eh. The first train on this runtime would
+have stopped there. The merged `release-libpdfium.yml` also gained upstream's ios and android build
+rows and its apple job, none of which can take static archives.
+
+`97f36fbb2` changes three things in the runtime, each tagged `EmbedPDF(mobile-static)`.
+`write-manifest.sh` lists the XCFramework when it is there and asks for it only when the release
+holds an `ios-*` archive, which upstream's own release always does, so its refusal stands there.
+`release-libpdfium.yml` gets `if: github.repository == 'embedpdf/runtime'` on `upstream-gate`, which
+every other job needs, so nothing in it runs on the fork; the fork has never registered the workflow
+(the API answers 404 on its default branch). `docs/embedpdf/fork-ledger.md` gets a rule
+`mobile-static` naming the static archives, the skipped `check-exports.py` and
+`check-android-library.py`, and both changes. The runtime sync note now says `ios/build.patch` makes
+the same one-line change as the fork's `apple/build.patch`.
+
+`tests/write-manifest.test.py` has two new cases: the viewer's five archives without an XCFramework
+give a manifest of exactly those five targets and no `xcframework` key, and an archive set with
+`ios-arm64` and no XCFramework is refused with upstream's message. `tests/fork-targets.test.sh`
+checks the guard and that every other job needs `upstream-gate`. In the container at `97f36fbb2`:
+
+| Test | Exit | Last line | sha256 |
+|---|---|---|---|
+| `write-manifest.test.py` | 0 | "write-manifest.sh lists only files of its commit: 8 cases" | `bd33609b` |
+| `target-args.test.sh` | 0 | "target-args: 16 targets on a Linux and a Mac host: ok" | `3de5101a` |
+| `fork-targets.test.sh` | 0 | "all fork target assertions passed" (78 checks) | `6c40d2a0` |
+| `emsdk-version.test.sh` | 0 | "all emsdk-version assertions passed" | `4e11ce45` |
+| `write-manifest.test.py` with `84c80b866`'s script | 1, as intended | the fork-release case fails with "no EmbedPDFRuntime.xcframework.zip …" | |
+| `fork-targets.test.sh` with the guard deleted | 1, as intended | "FAIL: release-libpdfium.yml can run on the fork" | |
+
+`check-fork-tags.py --base 4e1acb1cf8 --strict` still finds 0 change blocks, with 52 ledger rules.
+No library changes: the fix touches only release scripts, a workflow, docs and tests, so the
+`84c80b866` archives below stand for `97f36fbb2` as well. The commit reached the host repo by a
+bundle of `84c80b866..97f36fbb2` (`/workspaces/bundles/runtime-c1214-fix1.bundle`).
 
 ## PDFium libraries
 
@@ -172,7 +214,7 @@ place of a clone; the probe with the canonical export block; and two new files, 
 
 ## Known gaps
 
-The runtime branch is local only (D-3), so a `runtime-src` pin at `84c80b866` names a commit
+The runtime branch is local only (D-3), so a `runtime-src` pin at `97f36fbb2` names a commit
 GitHub does not have until the user allows the push. android-arm64 and ios-arm64 are smoke builds:
 nobody linked them into the Rust engine or ran them, and android-x64, ios-sim-arm64 and the
 darwin-static targets were not built. linux-x64 replaces the plan's linux-arm64 because the
