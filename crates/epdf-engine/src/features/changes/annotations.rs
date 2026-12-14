@@ -138,6 +138,7 @@ pub fn create_annotation(
     }
     let appearance = resources.appearance.as_ref().map(|r| r.bytes()).transpose()?;
     let file = resources.file.as_ref().map(|r| r.bytes()).transpose()?;
+    let ctx = &*ctx;
     let session = &*ctx.session;
     let owned = session.document()?;
     let page_index = owned.page_index(page)?;
@@ -148,6 +149,9 @@ pub fn create_annotation(
         clock: ctx.clock,
         ids: ctx.ids,
     };
+    // A popup that opens or closes its note edits the note: the creator
+    // needs the rights an update of the note takes (#1239).
+    let note_update = |owner: &Map<String, Value>| authorize_update(ctx, owner, None);
     let result = create(
         owned.document(),
         page_index,
@@ -158,6 +162,7 @@ pub fn create_annotation(
             resources: DraftResources { appearance, file },
             object_number,
             actor,
+            note_update: Some(&note_update),
         },
         &services,
         ctx.cancel,
@@ -1086,6 +1091,7 @@ pub(super) fn write_update(
             patch,
             resources: DraftResources { appearance, file },
             actor,
+            attribution: None,
         },
         &services,
         ctx.cancel,

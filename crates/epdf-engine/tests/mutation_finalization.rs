@@ -188,6 +188,7 @@ fn an_event_carries_its_result_verbatim() {
             resources: Default::default(),
             object_number: None,
             actor: None,
+            note_update: None,
         },
         &CreateServices {
             context: &AnnotationWriteContext::empty(),

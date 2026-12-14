@@ -594,6 +594,13 @@ impl Annotation<'_> {
         })
     }
 
+    /// Remove the whole `/EMBD_Metadata` dictionary
+    /// (`EPDFAnnot_ClearEmbedMetadata`).
+    pub fn clear_embed_metadata(&self) -> bool {
+        // SAFETY: the handle is live.
+        unsafe { pdfium_sys::EPDFAnnot_ClearEmbedMetadata(self.as_raw()) != 0 }
+    }
+
     /// Remove one `/EMBD_Metadata` entry.
     pub fn clear_embed_metadata_key(&self, key: &str) -> Result<bool, PdfiumError> {
         let key = c_key(key)?;

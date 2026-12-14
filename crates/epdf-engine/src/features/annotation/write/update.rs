@@ -114,6 +114,10 @@ pub struct UpdateRequest<'a> {
     /// Who updates it, as the authority check answered: stamped as
     /// `UpdatedBy`, and a new group.
     pub actor: Option<AnnotationActor>,
+    /// The attribution to write instead of the session's: an annotation as
+    /// another device wrote it keeps who made it, who changed it and when
+    /// (#1235). `None` stamps `/M` and the actor.
+    pub attribution: Option<super::create::ExactAttribution>,
 }
 
 /// What an update writes with besides the request.
@@ -214,7 +218,7 @@ pub fn update_annotation(
     cancel: &CancelToken,
 ) -> Result<AnnotationUpdateResult, EngineError> {
     cancel.check()?;
-    let UpdateRequest { reference, patch, resources, actor } = request;
+    let UpdateRequest { reference, patch, resources, actor, attribution } = request;
     let page = reference.page();
     // An update edits in place, so the annotation keeps its position
     // throughout: opened again there after its appearance is baked.
@@ -315,6 +319,11 @@ pub fn update_annotation(
                 &other,
                 open_value,
                 resolved.subtype == AnnotationSubtype::Popup,
+                if attribution.is_some() {
+                    None
+                } else {
+                    actor.as_ref().and_then(|actor| actor.user_id.as_deref())
+                },
             )?
         {
             linked.push(name);
@@ -322,11 +331,16 @@ pub fn update_annotation(
     }
 
     // `/M` on every update, whatever the patch touched; then `UpdatedBy`
-    // (and a new group) when there is someone to name.
-    let modified = format_pdf_timestamp(services.clock.now())
-        .ok_or_else(|| unknown("the clock gave no PDF date"))?;
-    p::set_string(&annotation, "M", &modified)?;
-    apply_embed_metadata_on_update(&annotation, actor.as_ref())?;
+    // (and a new group) when there is someone to name. A write from another
+    // device writes the attribution it carries instead.
+    if let Some(attribution) = &attribution {
+        super::create::write_exact_attribution(&annotation, attribution)?;
+    } else {
+        let modified = format_pdf_timestamp(services.clock.now())
+            .ok_or_else(|| unknown("the clock gave no PDF date"))?;
+        p::set_string(&annotation, "M", &modified)?;
+        apply_embed_metadata_on_update(&annotation, actor.as_ref())?;
+    }
 
     // The appearance (`appearanceImpactOf`): an `/AP` is content, not
     // cache. An inert patch never touches it, and a verified rigid
@@ -1229,7 +1243,7 @@ fn write_popup_parent(
     };
     let at = link_target(document, page_index, page, parent, Link::Popup)?;
     let target = open_existing(document, page_index, at)?;
-    link_popup(popup, &target)?;
+    link_popup(popup, &target, None)?;
     Ok(Some(crate::features::annotation::read::record::annotation_ref_of(
         document, &target, page, at,
     )))
@@ -1237,7 +1251,9 @@ fn write_popup_parent(
 
 /// `writeLinkedOpen`: `/Open` on the other half of a note and its popup.
 /// Only a note shares it: `onlyNote` skips another parent, which keeps its
-/// own. Answers the name of the annotation it wrote.
+/// own. The shared flag travels in the note's record, so a popup's update
+/// attributes that edit of the note to `opener`, without changing its owner
+/// or group (#1235). Answers the name of the annotation it wrote.
 fn write_linked_open(
     document: &Document,
     page_index: u32,
@@ -1245,6 +1261,7 @@ fn write_linked_open(
     target: &AnnotationRef,
     open: bool,
     only_note: bool,
+    opener: Option<&str>,
 ) -> Result<Option<AnnotationRef>, EngineError> {
     let at = super::resolve::resolve_annotation_index_raw(document, page_index, target)?;
     let other = open_existing(document, page_index, at)?;
@@ -1252,6 +1269,10 @@ fn write_linked_open(
         return Ok(None);
     }
     p::set_boolean(&other, "Open", open)?;
+    if only_note && let Some(opener) = opener {
+        let actor = AnnotationActor { user_id: Some(opener.to_owned()), ..Default::default() };
+        apply_embed_metadata_on_update(&other, Some(&actor))?;
+    }
     Ok(Some(crate::features::annotation::read::record::annotation_ref_of(
         document, &other, page, at,
     )))
@@ -1260,7 +1281,7 @@ fn write_linked_open(
 /// `applyEmbedMetadataOnUpdate`: `UpdatedBy`, and the group the update
 /// gives it, when there is someone to name. `UserID`, `CreatedBy` and the
 /// rest stay.
-fn apply_embed_metadata_on_update(
+pub(super) fn apply_embed_metadata_on_update(
     annotation: &Annotation<'_>,
     actor: Option<&AnnotationActor>,
 ) -> Result<(), EngineError> {

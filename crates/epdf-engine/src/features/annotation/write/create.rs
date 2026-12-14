@@ -98,7 +98,6 @@ pub struct ParentBefore {
 }
 
 /// One create (`BatchCreate`, as `AnnotationMutator.create` builds it).
-#[derive(Debug)]
 pub struct CreateRequest<'a> {
     pub page: PageObjectNumber,
     /// The draft as the caller sent it, in the file's coordinates, with its
@@ -111,6 +110,30 @@ pub struct CreateRequest<'a> {
     pub object_number: Option<u32>,
     /// Who creates it, stamped as its author; `None` stamps no identity.
     pub actor: Option<AnnotationActor>,
+    /// For a popup that changes its note's `/Open`: the check an update of
+    /// the note takes (`authorizeAnnotationUpdate` with the creator's
+    /// authority, #1239). `None` checks nothing, as `linkPopup` without an
+    /// authority.
+    pub note_update: Option<&'a NoteUpdateCheck<'a>>,
+}
+
+/// The check a popup's create takes when it changes its note's `/Open`:
+/// given the note's owner as a record names it (`userId`, `groupId`), it
+/// refuses, or answers who to stamp as the note's last editor.
+pub type NoteUpdateCheck<'a> =
+    dyn Fn(&Map<String, Value>) -> Result<Option<AnnotationActor>, EngineError> + 'a;
+
+impl std::fmt::Debug for CreateRequest<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CreateRequest")
+            .field("page", &self.page)
+            .field("draft", &self.draft)
+            .field("resources", &self.resources)
+            .field("object_number", &self.object_number)
+            .field("actor", &self.actor)
+            .field("note_update", &self.note_update.is_some())
+            .finish()
+    }
 }
 
 /// What a create writes with besides the request.
@@ -136,7 +159,7 @@ pub fn create_annotation(
     cancel: &CancelToken,
 ) -> Result<AnnotationCreateResult, EngineError> {
     cancel.check()?;
-    let CreateRequest { page, mut draft, resources, object_number, actor } = request;
+    let CreateRequest { page, mut draft, resources, object_number, actor, note_update } = request;
     if draft.get("subtype").and_then(Value::as_str) == Some("widget") {
         return Err(EngineError::with_message(
             EngineErrorCode::InvalidArg,
@@ -236,7 +259,7 @@ pub fn create_annotation(
             popup: parent.linked_annotation("Popup").ok().flatten().map(|p| p.object_number()),
             open: parent.boolean_value("Open").ok().flatten(),
         });
-        link_popup(&created, &parent)?;
+        link_popup(&created, &parent, note_update)?;
         linked.push(reference);
     }
 
@@ -383,12 +406,16 @@ pub(super) fn link_reply(
 
 /// `linkPopup`: `/Parent` and `/Popup`, both ways. An annotation has one
 /// popup: a second is refused, naming the first. A note and its popup hold
-/// one `/Open`: on linking the popup's wins when it has one, else it takes
-/// the note's.
+/// one `/Open` (`syncNoteOpen`): on linking the popup's wins when it has
+/// one, else it takes the note's. A popup whose `/Open` changes the note's
+/// edits the note: with `note_update`, that edit is checked as an update of
+/// the note and stamps its last editor (#1239). Answers whether the popup
+/// changed the note's `/Open`.
 pub(super) fn link_popup(
     popup: &Annotation<'_>,
     parent: &Annotation<'_>,
-) -> Result<(), EngineError> {
+    note_update: Option<&NoteUpdateCheck<'_>>,
+) -> Result<bool, EngineError> {
     if let Ok(Some(existing)) = parent.linked_annotation("Popup") {
         let existing = existing.object_number();
         if existing != popup.object_number() {
@@ -406,17 +433,31 @@ pub(super) fn link_popup(
     if !linked {
         return Err(unknown("failed to link a popup to its parent"));
     }
-    if parent.subtype_code() == crate::features::annotation::subtype::code::TEXT {
-        match popup.boolean_value("Open").ok().flatten() {
-            Some(open) => p::set_boolean(parent, "Open", open)?,
-            None => {
-                if let Some(open) = parent.boolean_value("Open").ok().flatten() {
-                    p::set_boolean(popup, "Open", open)?;
-                }
+    if parent.subtype_code() != crate::features::annotation::subtype::code::TEXT {
+        return Ok(false);
+    }
+    let note_open = parent.boolean_value("Open").ok().flatten();
+    let Some(popup_open) = popup.boolean_value("Open").ok().flatten() else {
+        if let Some(open) = note_open {
+            p::set_boolean(popup, "Open", open)?;
+        }
+        return Ok(false);
+    };
+    let changed = popup_open != note_open.unwrap_or(false);
+    if changed && let Some(check) = note_update {
+        let owner = crate::features::annotation::read::embed_metadata::read_embed_metadata(parent)?
+            .unwrap_or_default();
+        let mut record = Map::new();
+        for (key, value) in [("userId", owner.user_id), ("groupId", owner.group_id)] {
+            if let Some(value) = value {
+                record.insert(key.to_owned(), Value::String(value));
             }
         }
+        let actor = check(&record)?;
+        super::update::apply_embed_metadata_on_update(parent, actor.as_ref())?;
     }
-    Ok(())
+    p::set_boolean(parent, "Open", popup_open)?;
+    Ok(changed)
 }
 
 /// `stampCreation`: `/T` from the actor's name, `/CreationDate` and `/M` at
@@ -1192,7 +1233,7 @@ pub fn create_batch(
             link_reply(&open(at)?, &open(&placed[to])?, reply_type)?;
         }
         if let Some(Planned(parent)) = create.parent {
-            link_popup(&open(at)?, &open(&placed[parent])?)?;
+            link_popup(&open(at)?, &open(&placed[parent])?, None)?;
         }
     }
 
@@ -1284,6 +1325,74 @@ fn restore_attribution(
     for (key, value) in fields {
         if let Some(value) = value.filter(|v| !v.is_empty()) {
             p::set_embed_string(annotation, key, value)?;
+        }
+    }
+    Ok(())
+}
+
+/// An annotation's whole attribution, `importedBy` included: what a write
+/// from another device carries (`ExactAttribution`, #1235).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ExactAttribution {
+    pub restored: RestoredAttribution,
+    pub imported_by: Option<String>,
+}
+
+/// `writeExactAttribution`: the attribution exactly as given, over what the
+/// annotation has: `/T`, `/CreationDate`, `/M` and every `/EMBD_Metadata`
+/// field, each removed where it is `None`. It runs last, as
+/// [`restore_attribution`] does.
+pub fn write_exact_attribution(
+    annotation: &Annotation<'_>,
+    from: &ExactAttribution,
+) -> Result<(), EngineError> {
+    let restored = &from.restored;
+    match restored.author.as_deref() {
+        None => p::remove_key(annotation, "T")?,
+        Some(author) => p::set_string(annotation, "T", author)?,
+    }
+    for (key, date) in [("CreationDate", &restored.created_at), ("M", &restored.modified_at)] {
+        match date {
+            None => p::remove_key(annotation, key)?,
+            Some(date) => p::set_string(annotation, key, &crate::clock::format_pdf_date(date)?)?,
+        }
+    }
+    apply_embed_metadata_exactly(annotation, from)
+}
+
+/// `applyEmbedMetadataExactly`: `/EMBD_Metadata` holds exactly the fields
+/// given, each written or removed where it is empty, and the dictionary
+/// goes when none is left.
+fn apply_embed_metadata_exactly(
+    annotation: &Annotation<'_>,
+    from: &ExactAttribution,
+) -> Result<(), EngineError> {
+    let restored = &from.restored;
+    let fields = [
+        ("UserID", restored.user_id.as_deref()),
+        ("CreatedBy", restored.created_by.as_deref()),
+        ("UpdatedBy", restored.modified_by.as_deref()),
+        ("GroupID", restored.group_id.as_deref()),
+        ("ImportedBy", from.imported_by.as_deref()),
+    ];
+    if fields.iter().all(|(_, value)| value.is_none_or(str::is_empty)) {
+        if annotation.has_embed_metadata() && !annotation.clear_embed_metadata() {
+            return Err(unknown("EPDFAnnot_ClearEmbedMetadata returned false"));
+        }
+        return Ok(());
+    }
+    p::written(
+        annotation.set_embed_metadata_number("SchemaVersion", p::EMBD_METADATA_SCHEMA_VERSION),
+        "EPDFAnnot_SetEmbedMetadataNumber",
+    )?;
+    for (key, value) in fields {
+        match value.filter(|v| !v.is_empty()) {
+            Some(value) => p::set_embed_string(annotation, key, value)?,
+            None => {
+                annotation
+                    .clear_embed_metadata_key(key)
+                    .map_err(|e| unknown(format!("EPDFAnnot_ClearEmbedMetadataKey failed: {e}")))?;
+            }
         }
     }
     Ok(())

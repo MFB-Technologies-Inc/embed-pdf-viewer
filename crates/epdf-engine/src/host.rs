@@ -181,6 +181,7 @@ pub const FLOOR_ONLY_KINDS: &[&str] = &["document.applyChanges"];
 /// The kinds whose request carries an `authority`: an `AnnotationAuthority`
 /// or a `ChangeAuthority` (`auth/scope/authority.ts`).
 pub const AUTHORITY_KINDS: &[&str] = &[
+    "annotations.create",
     "annotations.delete",
     "annotations.reorder",
     "annotations.update",
@@ -1929,10 +1930,12 @@ impl Host {
                 })))
             }
             // `WorkerHost.handleAnnotationsCreate`: the single verb as a
-            // one-op change, its caller's `actor` stamped and nothing else
-            // checked (`checkedAuthority`). The draft reached here in the
-            // file's coordinates (the boundary converted it); the bytes are
-            // the request's payloads, by role.
+            // one-op change under the creator's `authority` (#1239), with no
+            // protection (`{ ...req.authority, protection: null }`): its
+            // identity is stamped, and its grants decide the create and
+            // whether a popup may change its note's `/Open`. The draft
+            // reached here in the file's coordinates (the boundary
+            // converted it); the bytes are the request's payloads, by role.
             "annotations.create" => {
                 let page = page_field(body)?;
                 let data: serde_json::Map<String, serde_json::Value> = field(body, "draft")?;
@@ -1940,24 +1943,22 @@ impl Host {
                 let mut resources: f::changes::op::OpResources =
                     optional(body, "resources")?.unwrap_or_default();
                 resources.resolve(&payloads)?;
-                let actor = optional::<f::annotation::write::draft::AnnotationActor>(
-                    body, "actor",
-                )?
-                .map(|actor| IdentityClaims {
-                    user_id: actor.user_id,
-                    group_id: actor.group_id,
-                    groups: Vec::new(),
-                    display_name: actor.display_name,
-                });
                 let op = f::changes::op::ChangeOp::AnnotationsCreate {
                     page,
                     data,
                     object_number,
                     resources,
                 };
-                let op_id = self.op_id_of(&JobEnvelope::parse(&header.kind, body)?)?;
-                let authority =
-                    f::changes::applier::ChangeAuthority::checked(actor.unwrap_or_default());
+                let job = JobEnvelope::parse(&header.kind, body)?;
+                let op_id = self.op_id_of(&job)?;
+                let mut wire = job.authority.ok_or_else(|| {
+                    EngineError::with_message(
+                        EngineErrorCode::WireFormat,
+                        "the request has no 'authority'",
+                    )
+                })?;
+                wire.protection = None;
+                let authority = change_authority(&wire)?;
                 let item = self.apply_one(&key, &op_id, op, Some(authority), cancel)?;
                 let event = item.events()?.into_iter().next().ok_or_else(|| {
                     EngineError::with_message(EngineErrorCode::Unknown, "a write published nothing")
