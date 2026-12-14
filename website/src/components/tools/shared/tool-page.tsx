@@ -1,10 +1,4 @@
-import {
-  Attachment01Icon,
-  Bookmark02Icon,
-  FileEditIcon,
-  Files02Icon,
-  HelpCircleIcon,
-} from '@hugeicons/core-free-icons';
+import { HelpCircleIcon } from '@hugeicons/core-free-icons';
 import { HugeiconsIcon } from '@hugeicons/react';
 import Link from 'next/link';
 import type { ReactNode } from 'react';
@@ -18,23 +12,13 @@ import {
   type ToolSlug,
 } from '../content';
 import { TOOL_ANCHOR } from './tool-anchor';
+import { ToolIcon } from '../tool-icon';
 
 import { EpButton } from '@/components/site/button';
 import { Eyebrow, PillDivider } from '@/components/site/eyebrow';
 import { CodeWindow } from '@/components/site/framework-page/code-window';
 import { ArrowRightIcon, ShieldCheckIcon } from '@/components/site/icons';
 import { SITE_ORIGIN } from '@/lib/site';
-
-const ICONS = {
-  'pdf-merge': Files02Icon,
-  'pdf-metadata-editor': FileEditIcon,
-  'pdf-outline-editor': Bookmark02Icon,
-  'pdf-attachment-editor': Attachment01Icon,
-} satisfies Record<ToolSlug, unknown>;
-
-export function ToolIcon({ slug, size = 22 }: { slug: ToolSlug; size?: number }) {
-  return <HugeiconsIcon icon={ICONS[slug]} size={size} strokeWidth={2} />;
-}
 
 const WIDTH = 'mx-auto w-full px-[clamp(20px,4vw,80px)]';
 
