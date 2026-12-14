@@ -21,6 +21,9 @@ use serde_json::{Value, json};
 const FIXTURE: &str = "tooling/engine-conformance/fixtures/rich_metadata.pdf";
 const DOC: &str = "d";
 
+/// A peer's write to an annotation's dictionary.
+type PeerEdit = fn(&pdfium::Annotation<'_>);
+
 /// One session on the fixture, as Alice.
 struct Doc {
     host: Host,
@@ -169,7 +172,7 @@ fn an_undo_whose_annotation_differs_only_in_its_last_editor_still_applies() {
 /// removal").
 #[test]
 fn an_undo_whose_annotation_a_peer_edited_is_refused() {
-    let edits: [(&str, fn(&pdfium::Annotation<'_>)); 2] = [
+    let edits: [(&str, PeerEdit); 2] = [
         ("contents", |a| assert!(a.set_string_value("Contents", "Keep").unwrap())),
         ("modification date", |a| assert!(a.set_string_value("M", "D:20180101100000Z").unwrap())),
     ];
