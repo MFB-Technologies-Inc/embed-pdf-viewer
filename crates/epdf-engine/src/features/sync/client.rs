@@ -466,7 +466,10 @@ fn assert_every_resource(
     Ok(())
 }
 
-fn answer_of(response: HostResponse) -> Result<(Value, Option<Value>, Vec<Vec<u8>>), EngineError> {
+/// An answer's result, its sync facts and its payloads.
+type Answer = (Value, Option<Value>, Vec<Vec<u8>>);
+
+fn answer_of(response: HostResponse) -> Result<Answer, EngineError> {
     let mut envelope: Value = serde_json::from_str(&response.json).map_err(wire)?;
     if let Some(error) = envelope.get_mut("error").filter(|e| !e.is_null()) {
         return Err(serde_json::from_value(error.take()).map_err(wire)?);

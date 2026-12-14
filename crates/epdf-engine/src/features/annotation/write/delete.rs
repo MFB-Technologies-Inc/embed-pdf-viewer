@@ -22,6 +22,10 @@ use crate::error::{EngineError, EngineErrorCode};
 use crate::features::annotation::read::kinds::is_widget_code;
 use crate::features::annotation::read::relationship::deleted_with;
 use crate::identity::{AnnotationRef, PageObjectNumber};
+
+/// Called with the members of a delete before they go, so a caller can
+/// stage what it needs from them (the sync tracker's records).
+pub type RemovingHook<'a> = &'a dyn Fn(&[Value]) -> Result<(), EngineError>;
 use crate::session::document::WriteStamp;
 
 /// What a delete answers (`AnnotationDeleteResult`): nothing exists after
@@ -98,7 +102,7 @@ pub fn delete_annotation(
     authorize: &dyn Fn(&[Value]) -> Result<(), EngineError>,
     stamp: &WriteStamp,
     cancel: &CancelToken,
-    removing: Option<&dyn Fn(&[Value]) -> Result<(), EngineError>>,
+    removing: Option<RemovingHook<'_>>,
 ) -> Result<AnnotationDeleteResult, EngineError> {
     cancel.check()?;
     let page = reference.page();

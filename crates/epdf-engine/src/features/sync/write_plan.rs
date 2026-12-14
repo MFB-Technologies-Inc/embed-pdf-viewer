@@ -28,6 +28,9 @@ use crate::sync::plan::SyncWrite;
 use crate::sync::records::SyncKeyAssignment;
 use crate::sync::types::{SyncKey, SyncRecord};
 
+/// A record's appearance bytes and file bytes, each its own copy.
+type RecordBytes = (Option<Vec<u8>>, Option<Vec<u8>>);
+
 /// One write sync made, as its change item says, and the session whose
 /// record it shows (`SyncWritten`).
 #[derive(Debug, Clone)]
@@ -103,7 +106,7 @@ pub(crate) fn write_sync_plan(
     // Each write takes its own copy: a write may hand its bytes on.
     let resources_of = |record: &SyncRecord,
                         unless: Option<&Map<String, Value>>|
-     -> Result<(Option<Vec<u8>>, Option<Vec<u8>>), EngineError> {
+     -> Result<RecordBytes, EngineError> {
         let mut appearance = None;
         let mut file = None;
         for (role, id) in record.resources() {

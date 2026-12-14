@@ -150,11 +150,4 @@ impl SyncRecordStore {
             }
         }
     }
-
-    /// Every buffer's count, for tests that check a dropped job put them
-    /// back.
-    #[cfg(test)]
-    pub fn references(&self) -> &IndexMap<ResourceId, i64> {
-        &self.references
-    }
 }

@@ -150,11 +150,6 @@ impl<K: Clone + Eq + Hash, V: Clone> JournaledMap<K, V> {
     pub fn keys(&self) -> impl Iterator<Item = &K> {
         self.map.keys()
     }
-
-    #[cfg(test)]
-    pub fn len(&self) -> usize {
-        self.map.len()
-    }
 }
 
 #[cfg(test)]

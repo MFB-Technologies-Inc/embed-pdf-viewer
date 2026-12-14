@@ -329,7 +329,7 @@ fn keeps_the_same_records_with_and_without_a_listener_from_open() {
             // engine.
             let mut heard = f.copy("heard");
             heard.listen();
-            let mut quiet = f.copy_on_second("quiet");
+            let quiet = f.copy_on_second("quiet");
             let mut source = f.copy("source");
             let mut docs = [heard, quiet];
             // The same write on both, one after the other: what each

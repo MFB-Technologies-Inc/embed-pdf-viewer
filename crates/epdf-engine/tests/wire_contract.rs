@@ -224,7 +224,7 @@ fn payloads() -> Payloads {
 #[test]
 fn every_wire_kind_routes_to_an_implementation() {
     let cases = cases();
-    assert_eq!(cases.len(), 96, "the vector and the protocol disagree about how many kinds exist");
+    assert_eq!(cases.len(), 100, "the vector and the protocol disagree about how many kinds exist");
 
     let mut wrong = Vec::new();
     for case in &cases {

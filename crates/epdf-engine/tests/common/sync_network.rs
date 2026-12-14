@@ -1213,13 +1213,12 @@ pub fn make_png(width: u32, height: u32, rgba: [u8; 4]) -> Vec<u8> {
     ihdr.extend_from_slice(&width.to_be_bytes());
     ihdr.extend_from_slice(&height.to_be_bytes());
     ihdr.extend_from_slice(&[8, 6, 0, 0, 0]);
-    let mut raw = Vec::new();
-    for _ in 0..height {
-        raw.push(0);
-        for _ in 0..width {
-            raw.extend_from_slice(&rgba);
-        }
+    // Each row is its filter byte (0, none) and then its pixels.
+    let mut row = vec![0u8];
+    for _ in 0..width {
+        row.extend_from_slice(&rgba);
     }
+    let raw = row.repeat(height as usize);
     let mut png = vec![0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
     png.extend(chunk(b"IHDR", &ihdr));
     png.extend(chunk(b"IDAT", &zlib_stored(&raw)));

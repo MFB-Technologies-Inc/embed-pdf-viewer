@@ -36,6 +36,9 @@ use crate::sync::rights::SyncAuthorContext;
 use crate::sync::state::SyncServerState;
 use crate::sync::types::{SyncApplyResult, SyncBase, SyncKey, SyncRecord, SyncResourceRoles};
 
+/// The records a snapshot holds and the bytes they name.
+type Snapshot = (Vec<SyncRecord>, IndexMap<String, Vec<u8>>);
+
 /// What one local write sent, for its caller to hand on (`SyncLocalWrite`).
 #[derive(Debug, Clone)]
 pub(crate) struct SyncLocalWrite {
@@ -841,7 +844,7 @@ impl SyncTracker {
         &self,
         session: &DocumentSession,
         cancel: &CancelToken,
-    ) -> Result<(Vec<SyncRecord>, IndexMap<String, Vec<u8>>), EngineError> {
+    ) -> Result<Snapshot, EngineError> {
         let mut records = Vec::new();
         let store = self.store.borrow();
         for record in store.records() {

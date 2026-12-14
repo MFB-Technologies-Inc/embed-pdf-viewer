@@ -168,7 +168,7 @@ fn a_reviewer_cannot_edit_delete_or_resurrect_another_authors_annotation() {
     let change = f.submission();
     let record = change.records[0].clone();
     doc.apply_input(&SyncChangeInput::Snapshot(change.clone()), &by(alice())).unwrap();
-    let mut apply = |doc: &mut Doc, author: Value, records: Vec<SyncRecord>| {
+    let apply = |doc: &mut Doc, author: Value, records: Vec<SyncRecord>| {
         doc.apply_input(&with_records(&change, records), &by(author)).unwrap()
     };
     let denied =
