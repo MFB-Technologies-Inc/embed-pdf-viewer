@@ -377,7 +377,7 @@ fn every_kind_states_the_effect_its_interface_does() {
     }
     controls.sort();
     assert_eq!(controls, ["abort", "pages.workingSet", "shutdown"]);
-    assert_eq!(stated.len(), 93, "the protocol states an effect for a kind the vector lacks");
+    assert_eq!(stated.len(), 97, "the protocol states an effect for a kind the vector lacks");
 }
 
 /// The text between `prefix` and the next `'` of `line`.

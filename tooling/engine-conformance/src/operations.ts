@@ -1129,4 +1129,42 @@ export const OPERATIONS: readonly OperationRow[] = [
     rustStatus: 'routed',
     note: "Session-less, like document.renderPageFile: patches the caller's candidate file in place and reads it back through a document that is never a session. Kept at stage C though its effect is read: no session's document changes, but it opens, writes and closes a document of its own. queued-only, not after-first-write: the handler gets no AbortSignal (WorkerHost.ts:626-627, 1071-1083), so once it starts it runs to the end.",
   },
+  // New in the 2026-12-14 catch-up (CU-C6): the annotation sync a document
+  // opened with sync: true keeps beside it (features/sync).
+  {
+    kind: 'sync.apply',
+    group: 'G11',
+    stage: 'C',
+    phase: 4,
+    cancellation: 'after-first-write',
+    rustStatus: 'ported',
+    note: "Records from elsewhere applied as one write under the change's opId (WorkerHost.handleSyncApply): planned against the document's sync table (planSyncApply), checked against the author's rights when the request carries one (assertSyncAuthor, checkSyncRecord), written as one batch in page space and committed with the table; a refused or cancelled apply is taken back whole, table included. Gated by doc.annotate.read and doc.annotate.modify (doc.annotate.import with an author). No vector: gated by crates/epdf-engine/tests/sync_*.rs, the mixed-peer test packages/core-wasm/test/sync-mixed-peer.test.ts and the rollback test sync_rollback.rs.",
+  },
+  {
+    kind: 'sync.keyOf',
+    group: 'G11',
+    stage: 'A',
+    phase: 4,
+    cancellation: 'queued-only',
+    rustStatus: 'ported',
+    note: "The sync key of an annotation ref, its page's keys read first if they are not yet (readPageKeys, from the page's dictionary, the page unloaded). Gated by doc.annotate.read. Gated by crates/epdf-engine/tests/sync_keys_as_opened.rs.",
+  },
+  {
+    kind: 'sync.refOf',
+    group: 'G11',
+    stage: 'A',
+    phase: 4,
+    cancellation: 'queued-only',
+    rustStatus: 'ported',
+    note: "The annotation a sync key names now, or null. Gated by doc.annotate.read. Gated by crates/epdf-engine/tests/sync_keys_as_opened.rs.",
+  },
+  {
+    kind: 'sync.snapshot',
+    group: 'G11',
+    stage: 'A',
+    phase: 4,
+    cancellation: 'cooperative',
+    rustStatus: 'ported',
+    note: "Everything that differs from the file as opened, as records, and the bytes they name as payloads; refused with Conflict needs-new-base after a structural write. Gated by doc.annotate.read and doc.download. Gated by crates/epdf-engine/tests/sync_*.rs.",
+  },
 ];

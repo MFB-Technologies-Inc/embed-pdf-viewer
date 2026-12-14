@@ -418,7 +418,8 @@ files, draft 380 over 19, normalize 106 over 2);
 (152)
 
 **Operations:** `annotations.create`, `annotations.update`,
-`annotations.delete`, `annotations.move`
+`annotations.delete`, `annotations.move`; the annotation sync's `sync.apply`,
+`sync.keyOf`, `sync.refOf` and `sync.snapshot` (2026-12-14 catch-up)
 
 **Depends on:** G10
 
@@ -570,11 +571,11 @@ flowchart TB
 
 ## 6. Operation coverage check
 
-The `WorkerRequest` union (`worker-protocol.ts:1599`) has 92 members.
+The `WorkerRequest` union (`worker-protocol.ts:1710`) has 96 members.
 `OpenWorkerRequest` is a union alias expanding to three `open.*` kinds, and
 `WorkerControlMessage` one expanding to `abort`, `pages.workingSet` and
-`shutdown`, so there are 96 distinct request kinds. Four are control frames
-(`abort`, `close`, `layer.close`, `shutdown`), all in G3, leaving 92
+`shutdown`, so there are 100 distinct request kinds. Four are control frames
+(`abort`, `close`, `layer.close`, `shutdown`), all in G3, leaving 96
 non-control operations,
 including engine-wide font operations. Every one appears in exactly one group
 above. G3w routes a subset of G3's kinds to a second backend and adds no row.
