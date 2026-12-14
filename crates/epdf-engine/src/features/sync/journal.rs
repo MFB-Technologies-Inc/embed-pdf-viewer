@@ -151,6 +151,7 @@ impl<K: Clone + Eq + Hash, V: Clone> JournaledMap<K, V> {
         self.map.keys()
     }
 
+    #[cfg(test)]
     pub fn len(&self) -> usize {
         self.map.len()
     }

@@ -148,7 +148,10 @@ fn run(engine: &Engine, bytes: &[u8], label: &str, mode: Mode) -> Value {
                 doc.create(&page, json!({ "subtype": "square", "rect": rect() })).unwrap();
             }
         });
-        assert_eq!(t.scans["afterRotation"], 0);
+        // Upstream counts `listOne` decodes, none here; a create reads its
+        // own annotation back raw, twice, and none of the page's 1,500
+        // squares.
+        assert!(t.scans["afterRotation"] <= 40, "{:?}", t.scans);
         doc.close();
         return json!({ "mode": mode.name(), "label": label, "listener": listener, "ms": t.ms, "scans": t.scans });
     }

@@ -1006,30 +1006,6 @@ impl SyncTracker {
         }
         Ok(())
     }
-
-    /// The ids of the buffers the tracker holds, for tests.
-    #[doc(hidden)]
-    pub fn held_resources(&self) -> Vec<String> {
-        self.bytes.borrow().keys().cloned().collect()
-    }
-
-    /// The waiting keys, for tests.
-    #[doc(hidden)]
-    pub fn waiting_keys(&self) -> Vec<String> {
-        self.store.borrow().state.waiting.keys().cloned().collect()
-    }
-
-    /// The buffers waiting records name, for tests.
-    #[doc(hidden)]
-    pub fn waiting_resources(&self) -> Vec<String> {
-        self.store.borrow().waiting_resources().cloned().collect()
-    }
-
-    /// Whether exchange is paused until the document is saved and opened
-    /// again.
-    pub fn is_paused(&self) -> bool {
-        self.paused
-    }
 }
 
 /// Whether the document holds `reference` now (`holds`): the table still
