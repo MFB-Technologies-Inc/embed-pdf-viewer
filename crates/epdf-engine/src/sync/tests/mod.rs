@@ -4,6 +4,8 @@
 mod answer;
 mod codec;
 mod devices;
+mod gate;
+mod gate_server;
 mod key;
 mod local;
 mod plan;

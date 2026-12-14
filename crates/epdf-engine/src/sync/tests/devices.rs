@@ -42,13 +42,12 @@ use crate::sync::types::{SyncAnswer, SyncApplyResult, SyncKey, SyncRecord, SyncR
 /// mulberry32, bit for bit, so a seed gives the same numbers in both.
 #[derive(Debug, Clone)]
 pub(crate) struct Random {
-    pub seed: u32,
     value: u32,
 }
 
 impl Random {
     pub fn new(seed: u32) -> Self {
-        Self { seed, value: seed }
+        Self { value: seed }
     }
 
     /// A number in [0, 1).
@@ -1777,6 +1776,11 @@ pub(crate) fn differences(expected: &Value, actual: &Value) -> Vec<String> {
 /// device is that device's own undo or redo may differ there in
 /// `modifiedBy` alone.
 pub(crate) fn disagreements(devices: &[SimDevice]) -> Vec<String> {
+    disagreements_among(&devices.iter().collect::<Vec<_>>())
+}
+
+/// [`disagreements`] among some of a network's devices.
+pub(crate) fn disagreements_among(devices: &[&SimDevice]) -> Vec<String> {
     let mut problems = Vec::new();
     for (index, left) in devices.iter().enumerate() {
         for right in &devices[index + 1..] {

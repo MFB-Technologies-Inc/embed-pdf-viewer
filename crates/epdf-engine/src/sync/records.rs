@@ -191,6 +191,8 @@ impl SyncLocalWrites {
 
 /// After a base change only ref and key lookups survive; the events supply
 /// all the data they need (`localKeyAssignmentsOf`).
+// The engine's sync feature calls it (CU-C6); upstream has no test of it.
+#[cfg_attr(test, allow(dead_code))]
 pub(crate) fn local_key_assignments_of(
     events: &[Value],
     context: &dyn SyncKeyContext,
