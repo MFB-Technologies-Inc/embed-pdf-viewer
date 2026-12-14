@@ -1,0 +1,350 @@
+/**
+ * Review focus 1, mixed peers: the TypeScript local engine and the Rust
+ * engine open the same file, edit it, exchange their records both ways and
+ * in reverse order, and end with equal snapshots and equal annotations.
+ *
+ * The Rust engine is `crates/epdf-node`, the Node addon, driven on its wire
+ * the way a worker drives it: this side fills in what the Rust client
+ * (`crates/epdf-engine/src/features/sync/client.rs`) would, the envelope, the
+ * authority and the change a write's `sync` facts make. Build it first:
+ *   cargo build -p epdf-node --release
+ * The suite is skipped, saying so, when no addon is built. `EPDF_NODE_ADDON`
+ * names one elsewhere.
+ */
+import { copyFileSync, existsSync, mkdtempSync, readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import { createLocalEngine } from '@embedpdf/engine';
+import type { SyncChange, SyncRecord } from '@embedpdf/engine-core/runtime';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const repoRoot = resolve(here, '..', '..', '..');
+const FIXTURE = resolve(repoRoot, 'packages/engine/main/test/fixtures/hello_world.pdf');
+
+/** `SYNC_CHANGE_FORMAT` and `SYNC_CHANGE_VERSION` (`packages/engine/core/src/sync/types.ts:110-111`). */
+const FORMAT = 'embedpdf/sync';
+const VERSION = 1;
+
+function addonPath(): string | null {
+  const targets = [process.env.CARGO_TARGET_DIR, join(repoRoot, 'target')].filter(
+    Boolean,
+  ) as string[];
+  const candidates = [
+    process.env.EPDF_NODE_ADDON,
+    ...targets.flatMap((target) => [
+      join(target, 'release', 'libepdf_node.so'),
+      join(target, 'release', 'libepdf_node.dylib'),
+      join(target, 'debug', 'libepdf_node.so'),
+      join(target, 'debug', 'libepdf_node.dylib'),
+    ]),
+  ].filter(Boolean) as string[];
+  return candidates.find((path) => existsSync(path)) ?? null;
+}
+
+interface NativeEngine {
+  call(request: string, payloads: Buffer[]): { json: string; payloads: Buffer[] };
+  shutdown(): void;
+}
+
+type Snapshot = { base: unknown; records: SyncRecord[]; resources: Record<string, Uint8Array> };
+
+const ALL_FLAGS = {
+  print: true,
+  modifyContents: true,
+  copy: true,
+  modifyAnnotations: true,
+  fillForms: true,
+  copyForAccessibility: true,
+  assemble: true,
+  printHighQuality: true,
+};
+
+/** The Rust engine with one document open with sync, as its client drives it. */
+class RustPeer {
+  private job = 0;
+  private op = 0;
+  private protection: unknown = null;
+  /** The change each of its writes sent, in order. */
+  readonly sent: SyncChange[] = [];
+
+  constructor(
+    private readonly engine: NativeEngine,
+    private readonly docId: string,
+    bytes: Uint8Array,
+  ) {
+    const opened = this.call(
+      {
+        kind: 'open.fatMem',
+        effect: 'open',
+        scope: ['*'],
+        identity: { user_id: 'rust', display_name: 'Rust' },
+        sync: { session: `local:${crypto.randomUUID()}` },
+      },
+      [bytes],
+    );
+    this.protection = opened.result.protection;
+  }
+
+  call(request: Record<string, unknown>, payloads: Uint8Array[] = []) {
+    const response = this.engine.call(
+      JSON.stringify({ jobId: ++this.job, docId: this.docId, ...request }),
+      payloads.map((bytes) => Buffer.from(bytes)),
+    );
+    const envelope = JSON.parse(response.json);
+    if (envelope.error) throw Object.assign(new Error(envelope.error.message), envelope.error);
+    return { result: envelope.result, payloads: response.payloads };
+  }
+
+  /** A write, as `doc.sync` sends it: its change kept when it sent one. */
+  write(request: Record<string, unknown>, payloads: Uint8Array[] = []) {
+    const { result, payloads: out } = this.call(
+      {
+        effect: 'write',
+        opId: `rust-op-${++this.op}`,
+        authority: {
+          identity: { userId: 'rust', displayName: 'Rust', groupId: null },
+          grants: { scope: ['*'], permissionFlags: ALL_FLAGS },
+          protection: this.protection,
+        },
+        ...request,
+      },
+      payloads,
+    );
+    const facts = result.sync;
+    if (facts?.base && facts.records.length > 0) {
+      this.sent.push({
+        format: FORMAT,
+        version: VERSION,
+        base: facts.base,
+        opId: facts.opId,
+        records: facts.records,
+        resources: bytesOf(facts.resources ?? {}, out),
+      } as SyncChange);
+    }
+    return result.result;
+  }
+
+  apply(change: {
+    opId?: string;
+    base: unknown;
+    records: SyncRecord[];
+    resources: Record<string, Uint8Array>;
+  }) {
+    const named: Record<string, { payload: number }> = {};
+    const payloads: Uint8Array[] = [];
+    for (const [id, bytes] of Object.entries(change.resources)) {
+      named[id] = { payload: payloads.length };
+      payloads.push(bytes);
+    }
+    return this.call(
+      {
+        kind: 'sync.apply',
+        effect: 'write',
+        opId: change.opId ?? `rust-apply-${++this.op}`,
+        base: change.base,
+        records: change.records,
+        resources: named,
+      },
+      payloads,
+    ).result;
+  }
+
+  snapshot(): Snapshot {
+    const { result, payloads } = this.call({ kind: 'sync.snapshot', effect: 'snapshot' });
+    return {
+      base: result.base,
+      records: result.records,
+      resources: bytesOf(result.resources, payloads),
+    };
+  }
+
+  list(page: unknown) {
+    return this.call({ kind: 'annotations.list', effect: 'read', pages: [page] }).result
+      .annotations;
+  }
+
+  refOf(key: unknown) {
+    return this.call({
+      kind: 'sync.refOf',
+      effect: 'read',
+      page: (key as { page?: unknown }).page,
+      key,
+    }).result.ref;
+  }
+}
+
+function bytesOf(
+  named: Record<string, { payload: number }>,
+  payloads: Buffer[],
+): Record<string, Uint8Array> {
+  return Object.fromEntries(
+    Object.entries(named).map(([id, { payload }]) => [id, new Uint8Array(payloads[payload]!)]),
+  );
+}
+
+/** A snapshot in one order, its bytes as arrays: records by key, resources by id. */
+function sorted(snapshot: Snapshot) {
+  const keyText = (record: SyncRecord) => JSON.stringify(record.key);
+  return {
+    base: snapshot.base,
+    records: [...snapshot.records].sort((a, b) => keyText(a).localeCompare(keyText(b))),
+    resources: Object.entries(snapshot.resources)
+      .map(([id, bytes]) => [id, Array.from(bytes)] as const)
+      .sort(([a], [b]) => a.localeCompare(b)),
+  };
+}
+
+const flush = () => new Promise((done) => setTimeout(done, 0));
+const icon = (x: number, y: number) => ({ x, y, width: 20, height: 20 });
+/** A 1x1 red PNG (`tinyPng`). */
+const PNG = Uint8Array.from(
+  Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==',
+    'base64',
+  ),
+);
+
+const built = addonPath();
+if (!built)
+  console.warn(
+    'sync-mixed-peer: no epdf-node addon built; run `cargo build -p epdf-node --release`',
+  );
+
+describe.skipIf(!built)('a TypeScript peer and a Rust peer', () => {
+  let native: { Engine: new () => NativeEngine };
+  const ts = createLocalEngine({ runtime: { prefer: 'wasm' } });
+
+  beforeAll(() => {
+    const staged = join(mkdtempSync(join(tmpdir(), 'epdf-node-')), 'epdf.node');
+    copyFileSync(built!, staged);
+    native = createRequire(import.meta.url)(staged);
+  });
+  afterAll(async () => {
+    await ts.destroy();
+  });
+
+  test('exchange records both ways and in reverse order, and end with equal snapshots', async () => {
+    const bytes = new Uint8Array(readFileSync(FIXTURE));
+    const engine = new native.Engine();
+    const rust = new RustPeer(engine, 'mixed', bytes);
+    const doc = await ts.open(
+      { kind: 'bytes', id: 'mixed-ts', bytes: bytes.slice() },
+      { sync: true, scope: ['*'], identity: { userId: 'ts', displayName: 'TS' } },
+    );
+    try {
+      const tsSent: SyncChange[] = [];
+      doc.sync.onChange((change) => {
+        tsSent.push(change);
+      });
+      const page = (await doc.pages.list()).pages[0]!.ref;
+      const annotations = doc.page(page).annotations;
+
+      // Round one. The TypeScript peer: a note, a reply to it, a stamp with
+      // its drawing, and an edit of the note.
+      const { annotation: note } = await annotations.create({
+        subtype: 'text',
+        rect: icon(100, 100),
+        contents: 'from ts',
+      });
+      await annotations.create({
+        subtype: 'text',
+        rect: icon(100, 140),
+        contents: 'reply from ts',
+        reply: { to: note.ref },
+      });
+      await annotations.create(
+        { subtype: 'stamp', rect: { x: 200, y: 300, width: 160, height: 80 }, name: 'Approved' },
+        { resources: { appearance: PNG } },
+      );
+      await annotations.update(note.ref, { contents: 'from ts, edited' });
+      // The Rust peer: a square, a circle, an edit and a delete.
+      const square = rust.write({
+        kind: 'annotations.create',
+        page,
+        draft: {
+          subtype: 'square',
+          rect: { x: 300, y: 100, width: 40, height: 40 },
+          contents: 'from rust',
+        },
+      }).annotation;
+      const circle = rust.write({
+        kind: 'annotations.create',
+        page,
+        draft: { subtype: 'circle', rect: { x: 360, y: 100, width: 40, height: 40 } },
+      }).annotation;
+      rust.write({
+        kind: 'annotations.update',
+        ref: square.ref,
+        patch: { contents: 'from rust, edited' },
+      });
+      rust.write({ kind: 'annotations.delete', ref: circle.ref });
+      await flush();
+      expect(tsSent).toHaveLength(4);
+      expect(rust.sent).toHaveLength(4);
+
+      // Each side gets the other's changes last first: the reply before its
+      // note, the edit before the create.
+      for (const change of [...tsSent].reverse()) rust.apply(change);
+      for (const change of [...rust.sent].reverse()) await doc.sync.apply(change);
+      expect(sorted(rust.snapshot())).toEqual(sorted(await doc.sync.snapshot()));
+
+      // Round two: both change the same annotations, then exchange in order.
+      const tsMark = tsSent.length;
+      const rustMark = rust.sent.length;
+      const squareOnTs = await doc.sync.refOf(rust.sent[0]!.records[0]!.key);
+      expect(squareOnTs).toBeTruthy();
+      await annotations.update(squareOnTs!, { contents: 'ts edits the rust square' });
+      const noteOnRust = rust.refOf(tsSent[0]!.records[0]!.key);
+      expect(noteOnRust).toBeTruthy();
+      rust.write({
+        kind: 'annotations.update',
+        ref: noteOnRust,
+        patch: { contents: 'rust edits the ts note' },
+      });
+      await flush();
+      for (const change of tsSent.slice(tsMark)) rust.apply(change);
+      for (const change of rust.sent.slice(rustMark)) await doc.sync.apply(change);
+
+      // And each side's whole state, sent as a snapshot, changes nothing.
+      rust.apply(await doc.sync.snapshot());
+      await doc.sync.apply(rust.snapshot());
+
+      const fromRust = sorted(rust.snapshot());
+      const fromTs = sorted(await doc.sync.snapshot());
+      expect(fromRust).toEqual(fromTs);
+      expect(fromRust.records.length).toBeGreaterThanOrEqual(5);
+      expect(fromRust.resources.length).toBe(1);
+      // Both show the same annotations, by key.
+      const shown = async (
+        list: Array<{ ref: unknown; contents?: string | null }>,
+        keyOf: (ref: unknown) => Promise<unknown>,
+      ) => {
+        const rows: Array<[string, string | null]> = [];
+        for (const annotation of list) {
+          rows.push([JSON.stringify(await keyOf(annotation.ref)), annotation.contents ?? null]);
+        }
+        return rows.sort(([a], [b]) => a.localeCompare(b));
+      };
+      const tsShown = await shown((await annotations.list()).annotations, (ref) =>
+        doc.sync.keyOf(ref as never),
+      );
+      const rustShown = await shown(
+        rust.list(page),
+        async (ref) =>
+          rust.call({
+            kind: 'sync.keyOf',
+            effect: 'read',
+            page: (ref as { page: unknown }).page,
+            ref,
+          }).result.key,
+      );
+      expect(rustShown).toEqual(tsShown);
+    } finally {
+      await doc.close();
+      engine.shutdown();
+    }
+  });
+});
