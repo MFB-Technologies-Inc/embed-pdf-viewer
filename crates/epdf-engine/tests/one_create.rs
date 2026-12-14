@@ -78,7 +78,9 @@ fn first_page(host: &mut Host) -> Value {
     ok(host, json!({ "kind": "pages.list" }))["pages"][0]["ref"].take()
 }
 
-/// `withNote`: a note on the first page of `hello_world.pdf`.
+/// `withNote`: a note on the first page of `hello_world.pdf`. Upstream opens
+/// `fixtures.authoring`, which `annotation-import.test.ts:28` resolves to
+/// `fixtures/hello_world.pdf` (other test files give that name another file).
 fn with_note() -> (Host, Value, Value) {
     let mut host = open(HELLO_WORLD);
     let page = first_page(&mut host);

@@ -157,3 +157,31 @@ fn a_new_popup_can_change_the_open_flag_only_on_an_editable_note() {
     assert_eq!(after["popup"], created["annotation"]["ref"], "{after}");
     assert_eq!(after["modifiedBy"], "alice", "{after}");
 }
+
+/// The allowed side of the same rule: a creator who may update the note
+/// opens it through a new popup, and the note names that creator as its
+/// last editor (`syncNoteOpen`).
+#[test]
+fn a_new_popup_that_opens_an_editable_note_stamps_its_creator_on_the_note() {
+    let mut alice_doc = Doc::open(alice(), READ, test_support::fixture(AUTHORING));
+    let page = alice_doc.first_page();
+    let nm = "attribution-popup-opens";
+    let note = json!({ "subtype": "text", "rect": { "x": 40, "y": 40, "width": 20, "height": 20 },
+        "nm": nm, "open": false });
+    alice_doc.create(&page, note).expect("alice's note");
+    let scope: Vec<&str> = READ.iter().copied().chain(["annotations:update:all"]).collect();
+    let mut other = alice_doc.continue_as(bob(), &scope);
+    let page = other.first_page();
+    let note = other.find_by_nm(&page, nm);
+    assert_eq!(note["modifiedBy"], "alice", "{note}");
+
+    let popup = json!({ "subtype": "popup",
+        "rect": { "x": 100, "y": 120, "width": 120, "height": 60 },
+        "parent": note["ref"], "open": true });
+    let created = other.create(&page, popup).expect("a popup bob may open the note with");
+    let after = other.read_back(&page, &note["ref"]);
+    assert_eq!(after["open"], true, "{after}");
+    assert_eq!(after["popup"], created["annotation"]["ref"], "{after}");
+    assert_eq!(after["modifiedBy"], "bob", "{after}");
+    assert_eq!(after["userId"], "alice", "{after}");
+}
