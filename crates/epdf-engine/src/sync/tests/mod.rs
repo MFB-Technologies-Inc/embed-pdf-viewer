@@ -8,6 +8,7 @@ mod devices;
 mod exports;
 mod gate;
 mod gate_server;
+mod gate_trace;
 mod key;
 mod local;
 mod plan;
