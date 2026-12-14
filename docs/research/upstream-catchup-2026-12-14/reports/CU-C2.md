@@ -116,7 +116,7 @@ Floating-point output on amd64. `vectors:check` finds `vectors/core/annotation-g
 and `vectors/core/geometry-affine.json` stale, and `coverage:check` stops behind it. Regenerated,
 each changes in the last digit of one value: `6.4278760968653925` becomes `6.427876096865392` in the
 first (1 line), `0.5623790762907029` becomes `0.562379076290703` in the second (2 lines). Nothing the
-generators read changed: `git diff 237155ff0f 9f7c2479f -- tooling/plugin-conformance packages/core
+geometry and annotation-geometry suites read changed: `git diff 237155ff0f 9f7c2479f -- tooling/plugin-conformance packages/core
 packages/models` is empty. The vectors were last written on arm64 containers and this one is amd64
 (CU-C0), so we read this as the platform's math library rounding differently, not as an upstream
 change. We did not prove it by running the generator at `237155ff0f` here. The files were restored
@@ -135,7 +135,7 @@ Timing under emulation, at both commits. `@embedpdf/viewer` fails the same 3 tes
 added` (`packages/viewer/main/test/signature-long-term.test.ts:240`),
 `signature-timestamps.test.ts > an authority that does not answer` and `> an authority that refuses`
 (`packages/viewer/main/test/signature-timestamps.test.ts:193`, `:208`). 2026-12-07's arm64 baseline
-passed all 612, so we put these on the amd64 container under emulation. Two more failed only in the
+passed all 612, so the likely cause is the amd64 container under emulation. Two more failed only in the
 parallel suite run and passed alone: `small-screens.test.ts > slides in with its layer still`
 (3 animation frames, more than 5 expected) and `@embedpdf/viewer-react`
 `components.test.ts > measures the variant React draws`.

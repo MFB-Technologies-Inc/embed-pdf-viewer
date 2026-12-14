@@ -18,4 +18,4 @@ CU-C2-D1: `runtime-src` in the container worktree is cloned from `/workspaces/ru
 
 CU-C2-D2: no full baseline suite run. CU-C0 built `237155ff0f`, and only the packages that failed at the merge were rerun, alone at the merge and, for `@embedpdf/viewer`, at `237155ff0f`. Cost: a baseline difference in a package that passed at the merge would go unseen, which matters only if that package was failing before.
 
-CU-C2-D3: the plugin vectors were regenerated once to read why `vectors:check` failed and then restored, as on 2026-12-07; the two stale files differ in the last digit of three values, which we attribute to the amd64 container, not upstream.
+CU-C2-D3: the plugin vectors were regenerated once to read why `vectors:check` failed and then restored, as on 2026-12-07; the two stale files differ in the last digit of two values (three lines), which we attribute to the amd64 container, not upstream.
