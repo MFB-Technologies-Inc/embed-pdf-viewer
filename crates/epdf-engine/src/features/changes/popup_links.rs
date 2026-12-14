@@ -76,7 +76,7 @@ pub fn restore_popup_link(
                 let popup = open_raw(document, popup)?;
                 matches!(parent.set_linked_annotation("Popup", &popup), Ok(true))
             }
-            None => parent.remove_key("Popup").is_ok(),
+            None => matches!(parent.remove_key("Popup"), Ok(true)),
         };
         if !linked {
             return Err(unknown("failed to restore a popup link"));
@@ -86,7 +86,7 @@ pub fn restore_popup_link(
         && saved.open != current.open
     {
         let restored = match open {
-            None => parent.remove_key("Open").is_ok(),
+            None => matches!(parent.remove_key("Open"), Ok(true)),
             Some(open) => matches!(parent.set_boolean_value("Open", open), Ok(true)),
         };
         if !restored {
