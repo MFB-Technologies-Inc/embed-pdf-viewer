@@ -11,7 +11,10 @@
  * The fixtures: a change, an answer with resources, an answer without, a
  * snapshot as JSON (upstream has no stringify for one; a snapshot crosses
  * as JSON.stringify of its base and records, checked by assertSyncInput),
- * and a change whose base names its fields out of order.
+ * a change whose base names its fields out of order, and a change whose
+ * data holds 2,000 doubles that each take 17 significant digits, which a
+ * JSON reader without correct rounding reads one unit off in the last place
+ * (CU-C5 fix round 1).
  */
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -109,6 +112,35 @@ async function inputs() {
   return { change, answer, bare, snapshot, reordered };
 }
 
+/** mulberry32, as the gate's `Random`, so the doubles are the same every run. */
+function mulberry32(seed: number): () => number {
+  let value = seed >>> 0;
+  return () => {
+    value = (value + 0x6d2b79f5) >>> 0;
+    let mixed = value;
+    mixed = Math.imul(mixed ^ (mixed >>> 15), mixed | 1);
+    mixed ^= mixed + Math.imul(mixed ^ (mixed >>> 7), mixed | 61);
+    return (mixed ^ (mixed >>> 14)) >>> 0;
+  };
+}
+
+/** `count` doubles whose shortest form has 17 significant digits, across scales. */
+function seventeenDigitDoubles(count: number): number[] {
+  const next = mulberry32(20261214);
+  const scales = [1e-300, 1e-20, 1e-5, 1, 1e3, 1e15, 1e22, 1e100, 1e300];
+  const doubles: number[] = [];
+  while (doubles.length < count) {
+    const unit = (next() * 2 ** 21 + (next() >>> 11)) / 2 ** 53;
+    const value = unit * scales[doubles.length % scales.length]! * (next() % 2 ? -1 : 1);
+    const digits = String(Math.abs(value))
+      .replace(/e.*$/, '')
+      .replace('.', '')
+      .replace(/^0+/, '');
+    if (digits.length === 17 && Number.isFinite(value)) doubles.push(value);
+  }
+  return doubles;
+}
+
 async function fixtures(): Promise<Record<string, string>> {
   const { change, answer, bare, snapshot, reordered } = await inputs();
   assertSyncInput({ ...snapshot, resources: {} });
@@ -118,6 +150,16 @@ async function fixtures(): Promise<Record<string, string>> {
     'answer-bare.json': stringifySyncAnswer(bare),
     'snapshot.json': JSON.stringify(snapshot),
     'change-base-reordered.json': stringifySyncChange(reordered),
+    'change-doubles.json': stringifySyncChange({
+      ...change,
+      records: [
+        {
+          ...change.records[2]!,
+          data: { subtype: 'ink', page, doubles: seventeenDigitDoubles(2000) } as never,
+        },
+      ],
+      resources: {},
+    }),
   };
 }
 

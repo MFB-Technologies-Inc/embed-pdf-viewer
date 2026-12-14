@@ -18,6 +18,7 @@ const ANSWER: &str = include_str!("fixtures/codec/answer.json");
 const ANSWER_BARE: &str = include_str!("fixtures/codec/answer-bare.json");
 const SNAPSHOT: &str = include_str!("fixtures/codec/snapshot.json");
 const CHANGE_BASE_REORDERED: &str = include_str!("fixtures/codec/change-base-reordered.json");
+const CHANGE_DOUBLES: &str = include_str!("fixtures/codec/change-doubles.json");
 
 fn change_again(text: &str) -> String {
     let change = parse_sync_change(text, SyncTransferOptions::default()).unwrap();
@@ -69,6 +70,17 @@ fn a_snapshot_upstream_wrote_is_written_again_to_the_same_bytes() {
     let again = snapshot_again(SNAPSHOT);
     leave("snapshot.json", &again);
     assert_eq!(again, SNAPSHOT);
+}
+
+/// 2,000 doubles of 17 significant digits: read without `serde_json`'s
+/// `float_roundtrip`, about one in nine comes back one unit off in the last
+/// place, and the text written again differs. `crates/epdf-uniffi/tests/
+/// sync_codec_doubles.rs` reads the same text in a shipping crate's build.
+#[test]
+fn a_change_with_17_digit_doubles_upstream_wrote_is_written_again_to_the_same_bytes() {
+    let again = change_again(CHANGE_DOUBLES);
+    leave("change-doubles.json", &again);
+    assert_eq!(again, CHANGE_DOUBLES);
 }
 
 /// A divergence (CU-C5-D4): the typed base writes its fields in its own
