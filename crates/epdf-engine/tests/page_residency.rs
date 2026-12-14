@@ -564,8 +564,8 @@ mod host {
         // An annotation drawn over the page: new pixels, from the same parse.
         send(
             &mut host,
-            json!({ "kind": "annotations.create", "page": page(FIRST),
-                "draft": { "subtype": "square",
+            json!({ "kind": "annotations.create", "authority": { "identity": {}, "grants": null },
+                "page": page(FIRST), "draft": { "subtype": "square",
                     "box": { "x": 100, "y": 100, "width": 200, "height": 200 } } }),
             Vec::new(),
         );
