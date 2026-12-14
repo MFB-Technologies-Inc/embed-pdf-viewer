@@ -71,7 +71,7 @@ fn a_snapshot_upstream_wrote_is_written_again_to_the_same_bytes() {
     assert_eq!(again, SNAPSHOT);
 }
 
-/// A divergence (CU-C5-D5): the typed base writes its fields in its own
+/// A divergence (CU-C5-D4): the typed base writes its fields in its own
 /// order, where upstream keeps the order the text had. Every text the
 /// engine itself writes has them in that order.
 #[test]
@@ -80,4 +80,18 @@ fn a_change_whose_base_names_its_fields_out_of_order_is_written_with_them_in_ord
     leave("change-base-reordered.json", &again);
     assert_ne!(again, CHANGE_BASE_REORDERED);
     assert_eq!(again, CHANGE);
+}
+
+/// A divergence (CU-C5-D2): upstream's `JSON.parse` reads a lone surrogate,
+/// a number past `f64` and nesting past 128; `serde_json` refuses them, so
+/// the change is refused as text that is no change.
+#[test]
+fn text_json_parse_reads_and_serde_json_refuses_is_no_change() {
+    let deep = format!("{}1{}", "[".repeat(200), "]".repeat(200));
+    for contents in ["\"\\ud800\"", "1e400", deep.as_str()] {
+        let text = CHANGE.replacen("\"approved\"", contents, 1);
+        assert_ne!(text, CHANGE);
+        let error = parse_sync_change(&text, SyncTransferOptions::default()).unwrap_err();
+        assert_eq!(error.code, crate::error::EngineErrorCode::InvalidArg, "{contents}");
+    }
 }
