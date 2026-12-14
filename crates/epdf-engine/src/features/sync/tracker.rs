@@ -319,8 +319,6 @@ pub(crate) struct SyncTracker {
     /// The session the records of local writes carry.
     sync_session: String,
     watch: AnnotationWriteWatch,
-    /// How many times the layer was hashed, for tests.
-    layer_hashes: usize,
 }
 
 /// What a tracked write uses besides the document.
@@ -353,17 +351,10 @@ impl SyncTracker {
             layer,
             sync_session: sync_session.into(),
             watch: watch.clone(),
-            layer_hashes: 0,
         }));
         let watch = AnnotationWriteWatch { tracker: Rc::downgrade(&tracker), ..watch };
         tracker.borrow_mut().watch = watch.clone();
         (tracker, watch)
-    }
-
-    /// How many times the saved layer was hashed.
-    #[doc(hidden)]
-    pub fn layer_hashes(&self) -> usize {
-        self.layer_hashes
     }
 
     fn set_collecting(&self) {
@@ -428,8 +419,14 @@ impl SyncTracker {
         };
         let hash = match &self.layer {
             LayerHashSource::None => None,
-            LayerHashSource::Bytes(bytes) => Some(hex(bytes)?),
+            LayerHashSource::Bytes(bytes) => {
+                #[cfg(feature = "call-count")]
+                super::probe::layer_hashed(false);
+                Some(hex(bytes)?)
+            }
             LayerHashSource::File(path) => {
+                #[cfg(feature = "call-count")]
+                super::probe::layer_hashed(true);
                 let bytes = std::fs::read(path).map_err(|e| {
                     EngineError::with_message(
                         EngineErrorCode::Unknown,
@@ -439,9 +436,6 @@ impl SyncTracker {
                 Some(hex(&bytes)?)
             }
         };
-        if hash.is_some() {
-            self.layer_hashes += 1;
-        }
         self.layer_sha256 = Some(hash.clone());
         Ok(hash)
     }

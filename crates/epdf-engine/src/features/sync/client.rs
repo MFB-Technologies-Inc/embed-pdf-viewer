@@ -139,7 +139,13 @@ impl LocalDocumentSync {
     }
 
     /// `handler` gets the records of each write asked for from now on.
-    pub fn on_change(&mut self, handler: SyncChangeHandler) -> Result<u64, EngineError> {
+    pub fn on_change(
+        &mut self,
+        host: &Host,
+        handler: SyncChangeHandler,
+    ) -> Result<u64, EngineError> {
+        self.require_table()?;
+        host.require_sync_listener(&self.doc_id, self.layer_name.as_deref())?;
         Ok(self.require_table()?.on_change(handler))
     }
 
@@ -192,9 +198,10 @@ impl LocalDocumentSync {
         }
         let (result, event, payloads) =
             answer_of(host.call_with_cancel(&request.to_string(), payloads, cancel))?;
-        for event in
-            event.iter().chain(result.get("events").and_then(Value::as_array).into_iter().flatten())
-        {
+        // An answer carries its events as `events`, or one as `event`.
+        let one = result.get("event").filter(|event| !event.is_null());
+        let many = result.get("events").and_then(Value::as_array).into_iter().flatten();
+        for event in event.iter().chain(one).chain(many) {
             events(event);
         }
         if let (Some(ask), Some(facts)) = (ask, result.get("sync").filter(|s| !s.is_null())) {

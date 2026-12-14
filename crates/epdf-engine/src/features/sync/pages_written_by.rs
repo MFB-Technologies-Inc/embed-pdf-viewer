@@ -27,7 +27,7 @@ pub(crate) enum WrittenPages {
 /// wrong, only slower.
 pub(crate) fn pages_written_by(kind: &str, request: &Value) -> WrittenPages {
     #[cfg(feature = "call-count")]
-    if super::probe::pages_asked_names_none() {
+    if super::probe::pages_asked_names_none(kind, request) {
         return WrittenPages::Pages(Vec::new());
     }
     let pages = |values: &[Option<PageObjectNumber>]| -> WrittenPages {

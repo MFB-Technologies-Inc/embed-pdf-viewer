@@ -66,6 +66,12 @@ pub enum Source<'a> {
         base: &'a [u8],
         layer: Option<&'a [u8]>,
     },
+    /// A layer over the file at `base`, with the artifact at `layer`, or a
+    /// fresh layer (`layerFile`).
+    LayerFiles {
+        base: &'a str,
+        layer: Option<&'a str>,
+    },
 }
 
 /// One open document and its `doc.sync`.
@@ -76,6 +82,9 @@ pub struct Doc {
     pub sync: LocalDocumentSync,
     /// Every event published to the document's listeners, in order.
     pub events: Rc<RefCell<Vec<Value>>>,
+    /// The identity it opened with: what its main thread names as a
+    /// write's `actor`.
+    pub actor: Value,
     closed: bool,
 }
 
@@ -122,6 +131,17 @@ impl Engine {
                 }
                 (payloads, Some("layer".to_owned()))
             }
+            Source::LayerFiles { base, layer } => {
+                request["kind"] = json!("open.layerFileBase");
+                request["layerName"] = json!("layer");
+                request["baseKey"] = json!(format!("base-{id}"));
+                request["basePath"] = json!(base);
+                request["layer"] = match layer {
+                    Some(path) => json!({ "kind": "artifact-file", "path": path }),
+                    None => json!({ "kind": "fresh" }),
+                };
+                (Vec::new(), Some("layer".to_owned()))
+            }
         };
         let mut doc = Doc {
             engine: self.clone(),
@@ -129,6 +149,12 @@ impl Engine {
             layer_name: layer_name.clone(),
             sync: LocalDocumentSync::new(id, layer_name, options.sync),
             events: Rc::default(),
+            actor: match &options.user_id {
+                Some(user) => {
+                    json!({ "userId": user, "displayName": options.display_name.as_ref().unwrap_or(user) })
+                }
+                None => json!({}),
+            },
             closed: false,
         };
         doc.raw(request, payloads)?;
@@ -298,6 +324,39 @@ impl Doc {
         found
     }
 
+    /// `doc.annotations.export({ refs })`: the bundle and its payloads.
+    pub fn export(&mut self, refs: Option<&[Value]>) -> (Value, Vec<Vec<u8>>) {
+        let selection = match refs {
+            Some(refs) => json!({ "refs": refs }),
+            None => json!({}),
+        };
+        let (result, payloads) = self
+            .raw(json!({ "kind": "annotations.export", "selection": selection }), Vec::new())
+            .expect("export");
+        (result["bundle"].clone(), payloads)
+    }
+
+    /// `doc.annotations.import(bundle, { attribution })`.
+    pub fn import(
+        &mut self,
+        bundle: (Value, Vec<Vec<u8>>),
+        attribution: &str,
+    ) -> Result<Value, EngineError> {
+        let (bundle, payloads) = bundle;
+        Ok(self
+            .raw(
+                json!({ "kind": "annotations.import", "bundle": bundle, "attribution": attribution,
+                    "actor": self.actor }),
+                payloads,
+            )?
+            .0)
+    }
+
+    /// The events published to the document's listeners of `kind`.
+    pub fn events_of(&self, kind: &str) -> Vec<Value> {
+        self.events.borrow().iter().filter(|event| event["type"] == kind).cloned().collect()
+    }
+
     pub fn close(&mut self) {
         if self.closed {
             return;
@@ -311,13 +370,26 @@ impl Doc {
 
     /// Every change `doc` sends from now on. Adding the handler starts the
     /// sync.
+    /// `doc.sync.onChange(handler)`: the handler's id.
+    pub fn on_change(
+        &mut self,
+        handler: epdf_engine::features::sync::client::SyncChangeHandler,
+    ) -> Result<u64, EngineError> {
+        let host = self.engine.host.borrow();
+        self.sync.on_change(&host, handler)
+    }
+
     pub fn listen(&mut self) -> Rc<RefCell<Vec<SyncChange>>> {
         let sent: Rc<RefCell<Vec<SyncChange>>> = Rc::default();
         let into = sent.clone();
-        self.sync
-            .on_change(Box::new(move |change| into.borrow_mut().push(change.clone())))
+        self.on_change(Box::new(move |change| into.borrow_mut().push(change.clone())))
             .expect("onChange");
         sent
+    }
+
+    /// `doc.sync.onChange`, refused or not.
+    pub fn try_listen(&mut self) -> Result<(), EngineError> {
+        self.on_change(Box::new(|_| {})).map(|_| ())
     }
 
     pub fn snapshot(&mut self) -> Result<SyncSnapshot, EngineError> {
@@ -747,20 +819,15 @@ impl SyncNetwork {
             let mut doc = Doc::opened(engine, "sync-device", Source::Bytes(bytes), &user, &name);
             let mine: Rc<RefCell<Vec<SyncChange>>> = Rc::default();
             let (into, waiting) = (mine.clone(), pending.clone());
-            doc.sync
-                .on_change(Box::new(move |change| {
-                    into.borrow_mut().push(change.clone());
-                    for to in 0..count {
-                        if to != from {
-                            waiting.borrow_mut().push(SyncMessage {
-                                from,
-                                to,
-                                change: change.clone(),
-                            });
-                        }
+            doc.on_change(Box::new(move |change| {
+                into.borrow_mut().push(change.clone());
+                for to in 0..count {
+                    if to != from {
+                        waiting.borrow_mut().push(SyncMessage { from, to, change: change.clone() });
                     }
-                }))
-                .expect("onChange");
+                }
+            }))
+            .expect("onChange");
             devices.push(doc);
             sent.push(mine);
         }
@@ -860,9 +927,258 @@ impl SyncNetwork {
     }
 }
 
-/// A 1x1 red PNG (`tinyPng` is one, written another way).
+/// A 1x1 red PNG (`tinyPng`).
 pub fn tiny_png() -> Vec<u8> {
-    make_png(1, 1, [255, 0, 0, 255])
+    epdf_engine::features::transfer::codec::from_base64(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==",
+    )
+    .expect("base64")
+}
+
+/// `PNG_1X1`, the smallest source a stamp accepts.
+pub fn png_1x1() -> Vec<u8> {
+    epdf_engine::features::transfer::codec::from_base64(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==",
+    )
+    .expect("base64")
+}
+
+/// A create's draft and its resources by role (`Creatable`).
+pub type Creatable = (Value, Vec<(&'static str, Vec<u8>)>);
+
+/// One create for every kind the engine can create, inside a box near the
+/// page's top-left (`creatables`).
+pub fn creatables() -> Vec<Creatable> {
+    let page_box = |x: f64, y: f64, width: f64, height: f64| json!({ "x": x, "y": y, "width": width, "height": height });
+    let rect = page_box(40.0, 40.0, 100.0, 60.0);
+    let quad = json!({ "upperLeft": { "x": 40, "y": 40 }, "upperRight": { "x": 140, "y": 40 },
+        "lowerLeft": { "x": 40, "y": 60 }, "lowerRight": { "x": 140, "y": 60 } });
+    let vertices = json!([{ "x": 50, "y": 90 }, { "x": 130, "y": 90 }, { "x": 90, "y": 50 }]);
+    let drafts = vec![
+        json!({ "subtype": "highlight", "quadPoints": [quad] }),
+        json!({ "subtype": "underline", "quadPoints": [quad] }),
+        json!({ "subtype": "squiggly", "quadPoints": [quad] }),
+        json!({ "subtype": "strikeout", "quadPoints": [quad] }),
+        json!({ "subtype": "square", "box": rect }),
+        json!({ "subtype": "square", "box": page_box(60.0, 50.0, 60.0, 40.0), "rotation": 30 }),
+        json!({ "subtype": "square", "box": page_box(60.0, 50.0, 60.0, 40.0), "cloudyIntensity": 1 }),
+        json!({ "subtype": "circle", "box": rect }),
+        json!({ "subtype": "polygon", "rect": rect, "vertices": vertices }),
+        json!({ "subtype": "polygon", "rect": rect, "vertices": vertices, "captionEnabled": true,
+            "captionCenter": { "x": 90, "y": 80 } }),
+        json!({ "subtype": "polyline", "rect": rect, "vertices": vertices }),
+        json!({ "subtype": "line", "rect": rect,
+            "linePoints": { "start": { "x": 50, "y": 90 }, "end": { "x": 130, "y": 50 } } }),
+        json!({ "subtype": "ink", "rect": rect, "inkList": [vertices] }),
+        json!({ "subtype": "free-text", "box": rect, "intent": "free-text", "fontFamily": "helvetica",
+            "fontSize": 12, "textAlign": "left", "contents": "Declaration conformance" }),
+        json!({ "subtype": "free-text", "box": page_box(80.0, 40.0, 60.0, 40.0),
+            "intent": "free-text-callout", "fontFamily": "helvetica", "fontSize": 12,
+            "textAlign": "left", "contents": "A callout",
+            "calloutLine": [{ "x": 45, "y": 95 }, { "x": 60, "y": 70 }, { "x": 80, "y": 60 }],
+            "lineEnding": "open-arrow" }),
+        json!({ "subtype": "caret", "box": rect }),
+        json!({ "subtype": "text", "rect": icon_rect(40.0, 40.0) }),
+        json!({ "subtype": "link", "rect": rect, "target": { "kind": "uri", "uri": "https://example.com" } }),
+        json!({ "subtype": "redact", "rect": rect, "quadPoints": [quad] }),
+    ];
+    let mut all: Vec<Creatable> = drafts.into_iter().map(|draft| (draft, Vec::new())).collect();
+    all.push((json!({ "subtype": "stamp", "box": rect }), vec![("appearance", png_1x1())]));
+    all.push((
+        json!({ "subtype": "file-attachment", "rect": icon_rect(40.0, 40.0),
+            "file": { "name": "note.txt", "mimeType": "text/plain", "description": "A note" } }),
+        vec![("file", b"attached".to_vec())],
+    ));
+    all
+}
+
+/// A mixed batch writes the same annotation twice, creates a new one and
+/// removes another. Only the final value of each key belongs in its
+/// change (`mixedBatch`).
+pub fn mixed_batch(
+    doc: &mut Doc,
+    page: &Value,
+    target: &Value,
+    removed: &Value,
+    contents: &str,
+) -> Result<Value, EngineError> {
+    doc.apply(json!({ "ops": [
+        { "type": "annotations.update", "ref": target, "patch": { "contents": "intermediate" } },
+        { "type": "annotations.create", "page": page, "data": {
+            "subtype": "circle", "rect": { "x": 100, "y": 120, "width": 40, "height": 30 },
+            "contents": "created in batch" } },
+        { "type": "annotations.update", "ref": target, "patch": { "contents": contents } },
+        { "type": "annotations.delete", "ref": removed },
+    ] }))
+}
+
+/// One random local write on `doc`, on `page`; a write the engine refuses as
+/// the document stands is left out. `undoable` is the ids of its writes an
+/// undo may take back, last first (`randomEdit`).
+pub fn random_edit(doc: &mut Doc, page: &Value, random: &mut Random, undoable: &mut Vec<String>) {
+    let annotations = doc.list(page);
+    let markup: Vec<Value> =
+        annotations.iter().filter(|a| a["subtype"] != "popup").cloned().collect();
+    let notes: Vec<Value> = annotations
+        .iter()
+        .filter(|a| {
+            a["subtype"] == "text"
+                && !annotations.iter().any(|p| p["subtype"] == "popup" && p["parent"] == a["ref"])
+        })
+        .cloned()
+        .collect();
+    let popups: Vec<Value> =
+        annotations.iter().filter(|a| a["subtype"] == "popup").cloned().collect();
+    let at = |random: &mut Random| (40 + random.int(400), 40 + random.int(600));
+    let kinds = 13;
+    let kind = random.int(kinds);
+    let result: Result<Option<Value>, EngineError> = (|| match kind {
+        0 => {
+            let replies: Vec<&Value> = markup.iter().filter(|a| !a["reply"].is_null()).collect();
+            if replies.is_empty() {
+                return Ok(None);
+            }
+            let child = random.pick(&replies);
+            doc.apply(json!({ "ops": [
+                { "type": "annotations.update", "ref": child["ref"], "patch": { "contents": "edited reply" } },
+                { "type": "annotations.delete", "ref": child["reply"]["to"] },
+            ] }))
+            .map(Some)
+        }
+        1 => {
+            let (x, y) = at(random);
+            let names = [Some(json!("shared-a")), Some(json!("shared-b")), Some(Value::Null), None];
+            let nm = random.pick(&names);
+            let subtype = random.pick(&["square", "circle"]);
+            let mut data = json!({ "subtype": subtype, "rect": { "x": x, "y": y, "width": 30, "height": 30 } });
+            if let Some(nm) = nm {
+                data["nm"] = nm;
+            }
+            doc.create(page, data).map(Some)
+        }
+        2 => {
+            let (x, y) = at(random);
+            doc.create(page, json!({ "subtype": "text", "rect": icon_rect(x as f64, y as f64), "contents": "comment" }))
+                .map(Some)
+        }
+        3 => {
+            if markup.is_empty() {
+                return Ok(None);
+            }
+            let to = random.pick(&markup);
+            let (x, y) = (to["rect"]["x"].as_f64().unwrap(), to["rect"]["y"].as_f64().unwrap());
+            doc.create(
+                page,
+                json!({ "subtype": "text", "rect": icon_rect(x, y), "contents": "reply",
+                "reply": { "to": to["ref"] } }),
+            )
+            .map(Some)
+        }
+        4 => {
+            if notes.is_empty() {
+                return Ok(None);
+            }
+            let note = random.pick(&notes);
+            let (x, y) = (note["rect"]["x"].as_f64().unwrap(), note["rect"]["y"].as_f64().unwrap());
+            doc.create(page, json!({ "subtype": "popup", "rect": { "x": x + 30.0, "y": y, "width": 120, "height": 60 },
+                "parent": note["ref"] }))
+                .map(Some)
+        }
+        5 => {
+            if markup.is_empty() {
+                return Ok(None);
+            }
+            let target = random.pick(&markup);
+            let n = random.int(1000);
+            doc.update(&target["ref"], json!({ "contents": format!("edit {n}") })).map(Some)
+        }
+        6 => {
+            let movable: Vec<Value> = markup.iter().chain(popups.iter()).cloned().collect();
+            if movable.is_empty() {
+                // `random.pick` of nothing draws a number all the same.
+                random.next();
+                return Ok(None);
+            }
+            let moved = random.pick(&movable);
+            let (x, y) = at(random);
+            doc.update(
+                &moved["ref"],
+                json!({ "rect": { "x": x, "y": y,
+                "width": moved["rect"]["width"], "height": moved["rect"]["height"] } }),
+            )
+            .map(Some)
+        }
+        7 => {
+            let shown: Vec<&Value> =
+                annotations.iter().filter(|a| a["subtype"] == "text").collect();
+            if shown.is_empty() {
+                return Ok(None);
+            }
+            let note = random.pick(&shown);
+            let open = random.chance(0.5);
+            doc.update(&note["ref"], json!({ "open": open })).map(Some)
+        }
+        8 => {
+            if markup.is_empty() {
+                return Ok(None);
+            }
+            let target = random.pick(&markup);
+            let own = format!("own-{}", random.int(1000));
+            let nm = random.pick(&[json!("shared-a"), json!("shared-b"), json!(own), Value::Null]);
+            doc.update(&target["ref"], json!({ "nm": nm })).map(Some)
+        }
+        9 => {
+            if markup.is_empty() {
+                return Ok(None);
+            }
+            let target = random.pick(&markup);
+            doc.delete(&target["ref"]).map(Some)
+        }
+        10 => {
+            let Some(last) = undoable.pop() else { return Ok(None) };
+            doc.undo(&last).map(Some)
+        }
+        11 => {
+            let roots: Vec<&Value> = markup.iter().filter(|a| a["reply"].is_null()).collect();
+            if roots.len() < 2 {
+                return Ok(None);
+            }
+            let target = random.pick(&roots);
+            let others: Vec<&Value> = roots.iter().copied().filter(|a| *a != target).collect();
+            let removed = random.pick(&others);
+            let contents = format!("batch-{}", random.int(1000));
+            mixed_batch(doc, page, &target["ref"], &removed["ref"], &contents).map(Some)
+        }
+        _ => {
+            // Any kind a create makes, with the file or the drawing it
+            // carries.
+            let all = creatables();
+            let (data, resources) = random.pick(&all);
+            let roles: Vec<(&str, &[u8])> =
+                resources.iter().map(|(role, bytes)| (*role, bytes.as_slice())).collect();
+            doc.create_with(page, data, &roles, None).map(Some)
+        }
+    })();
+    match result {
+        Ok(Some(result)) => {
+            if result["meta"]["undoable"] == true {
+                undoable.push(result["meta"]["opId"].as_str().unwrap().to_owned());
+            }
+        }
+        Ok(None) => {}
+        // What the engine refuses as the document stands: a taken name, an
+        // undo of something changed since.
+        Err(error) => {
+            use epdf_engine::error::EngineErrorCode as C;
+            assert!(
+                matches!(
+                    error.code,
+                    C::InvalidArg | C::ChangeConflict | C::UndoUnavailable | C::NotFound
+                ),
+                "{error:?}"
+            );
+        }
+    }
 }
 
 /// A minimal valid PNG of one colour (`makePng`).

@@ -22,7 +22,7 @@ pub(crate) fn read_page_keys(
     page: PageObjectNumber,
 ) -> Result<Vec<SyncKeyAssignment>, EngineError> {
     #[cfg(feature = "call-count")]
-    super::probe::key_read()?;
+    super::probe::key_read(page.get().into())?;
     let count = document.raw_annotation_count(page_index).ok_or_else(|| {
         EngineError::with_message(
             EngineErrorCode::Unknown,

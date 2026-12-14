@@ -704,6 +704,24 @@ impl Host {
         }))
     }
 
+    /// Whether the session's authority may hear its sync's changes
+    /// (`LocalDocumentSync.onChange`): like an annotation export, a change
+    /// can carry files and drawings, so it needs `doc.annotate.read` and
+    /// `doc.download`. `NotFound` for a document not open.
+    pub fn require_sync_listener(
+        &self,
+        doc_id: &str,
+        layer: Option<&str>,
+    ) -> Result<(), EngineError> {
+        let key = match layer {
+            Some(layer) => SessionKey::layer(doc_id, layer),
+            None => SessionKey::document(doc_id),
+        };
+        let session = self.sessions.session(&key)?;
+        session.require(DocCapability::DocAnnotateRead)?;
+        session.require(DocCapability::DocDownload)
+    }
+
     /// [`Host::call`] with the envelope filled in ([`Host::fill_envelope`]).
     /// A request that is not JSON goes as it came, for [`Host::call`] to
     /// refuse. Not for wire bindings; Task 13 deletes it with
@@ -2175,8 +2193,7 @@ impl Host {
                         "actual": value(&base)?,
                     })));
                 }
-                let author: Option<crate::sync::rights::SyncAuthorContext> =
-                    optional(body, "author")?;
+                let author = sync_author_field(body)?;
                 let records = sync_records_field(body)?;
                 let resources = sync_resources_field(body, &payloads)?;
                 let limits: Option<f::transfer::BundleLimits> = optional(body, "limits")?;
@@ -3698,6 +3715,37 @@ fn bundle_response(bundle: crate::features::transfer::Bundle) -> Reply {
     }
     answer.insert("resources".into(), serde_json::Value::Object(resources));
     Reply::new(serde_json::json!({ "bundle": answer }), payloads)
+}
+
+/// A `sync.apply`'s `author`, if it has one. An author whose user id or
+/// scope is not the shape `assertSyncAuthor` takes is `InvalidArg`, as
+/// there, before the rest of it is read; any other misshapen field is the
+/// `WireFormat` every field gets.
+fn sync_author_field(
+    body: &serde_json::Value,
+) -> Result<Option<crate::sync::rights::SyncAuthorContext>, EngineError> {
+    let Some(author) = body.get("author").filter(|author| !author.is_null()) else {
+        return Ok(None);
+    };
+    let named = author["author"]["identity"]["userId"]
+        .as_str()
+        .is_some_and(|id| !id.trim_matches(crate::js_number::is_js_space).is_empty());
+    if !named {
+        return Err(EngineError::with_message(
+            EngineErrorCode::InvalidArg,
+            "a sync author needs a user id: who last changed an annotation is the author of the record",
+        ));
+    }
+    let scoped = author["author"]["scope"]
+        .as_array()
+        .is_some_and(|scope| scope.iter().all(serde_json::Value::is_string));
+    if !scoped {
+        return Err(EngineError::with_message(
+            EngineErrorCode::InvalidArg,
+            "a sync author needs a scope array",
+        ));
+    }
+    optional(body, "author")
 }
 
 /// Whether a JSON value is truthy in JavaScript, for the prepare's gate,

@@ -87,7 +87,7 @@ fn sync_skips_key_scans_and_preserves_editing_and_undo(sync: Option<bool>) {
     let named =
         SyncKey::from_value(&json!({ "kind": "named", "page": page, "name": "local" })).unwrap();
     expect_disabled(doc.ref_of(&named).unwrap_err());
-    expect_disabled(doc.sync.on_change(Box::new(|_| {})).unwrap_err());
+    expect_disabled(doc.on_change(Box::new(|_| {})).unwrap_err());
     // Another handle on the same document (`doc.with({})`) shares the
     // choice: the open made it.
     let mut other = LocalDocumentSync::new(doc.id.clone(), None, false);
@@ -269,7 +269,7 @@ fn the_sync_hears_an_answer_before_the_caller_that_asked_for_it() {
     let mut doc = f.copy("order");
     let order: Rc<RefCell<Vec<&str>>> = Rc::default();
     let heard = order.clone();
-    doc.sync.on_change(Box::new(move |_| heard.borrow_mut().push("sync"))).unwrap();
+    doc.on_change(Box::new(move |_| heard.borrow_mut().push("sync"))).unwrap();
     doc.create(page, circle("heard")).unwrap();
     order.borrow_mut().push("caller");
     assert_eq!(*order.borrow(), vec!["sync", "caller"]);
