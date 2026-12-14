@@ -1,0 +1,83 @@
+//! The codec round trip against upstream (Review Focus 1): each fixture is
+//! what upstream's `codec.ts` writes, made by
+//! `docs/research/upstream-catchup-2026-12-14/scripts/cu-c5/codec-round-trip.sh write`.
+//! The Rust codec reads it and writes it again to the same bytes. With
+//! `SYNC_CODEC_OUT=<dir>` it also leaves what it wrote there, for the
+//! script's `check`, where upstream reads the Rust text back.
+
+use serde_json::Value;
+
+use crate::sync::codec::{assert_sync_input, json_text};
+use crate::sync::{
+    SyncResources, SyncTransferOptions, parse_sync_answer, parse_sync_change,
+    stringify_sync_answer, stringify_sync_change,
+};
+
+const CHANGE: &str = include_str!("fixtures/codec/change.json");
+const ANSWER: &str = include_str!("fixtures/codec/answer.json");
+const ANSWER_BARE: &str = include_str!("fixtures/codec/answer-bare.json");
+const SNAPSHOT: &str = include_str!("fixtures/codec/snapshot.json");
+const CHANGE_BASE_REORDERED: &str = include_str!("fixtures/codec/change-base-reordered.json");
+
+fn change_again(text: &str) -> String {
+    let change = parse_sync_change(text, SyncTransferOptions::default()).unwrap();
+    stringify_sync_change(&change, SyncTransferOptions::default()).unwrap()
+}
+
+fn answer_again(text: &str) -> String {
+    let answer = parse_sync_answer(text, SyncTransferOptions::default()).unwrap();
+    stringify_sync_answer(&answer, SyncTransferOptions::default()).unwrap()
+}
+
+/// A snapshot crosses as the JSON of its base and records; upstream has no
+/// stringify for one.
+fn snapshot_again(text: &str) -> String {
+    let value: Value = serde_json::from_str(text).unwrap();
+    assert_sync_input(&value, Some(&SyncResources::new())).unwrap();
+    json_text(&value)
+}
+
+fn leave(name: &str, text: &str) {
+    if let Some(dir) = std::env::var_os("SYNC_CODEC_OUT") {
+        std::fs::write(std::path::Path::new(&dir).join(name), text).unwrap();
+    }
+}
+
+#[test]
+fn a_change_upstream_wrote_is_written_again_to_the_same_bytes() {
+    let again = change_again(CHANGE);
+    leave("change.json", &again);
+    assert_eq!(again, CHANGE);
+}
+
+#[test]
+fn an_answer_upstream_wrote_is_written_again_to_the_same_bytes() {
+    let again = answer_again(ANSWER);
+    leave("answer.json", &again);
+    assert_eq!(again, ANSWER);
+}
+
+#[test]
+fn an_answer_without_resources_upstream_wrote_is_written_again_to_the_same_bytes() {
+    let again = answer_again(ANSWER_BARE);
+    leave("answer-bare.json", &again);
+    assert_eq!(again, ANSWER_BARE);
+}
+
+#[test]
+fn a_snapshot_upstream_wrote_is_written_again_to_the_same_bytes() {
+    let again = snapshot_again(SNAPSHOT);
+    leave("snapshot.json", &again);
+    assert_eq!(again, SNAPSHOT);
+}
+
+/// A divergence (CU-C5-D5): the typed base writes its fields in its own
+/// order, where upstream keeps the order the text had. Every text the
+/// engine itself writes has them in that order.
+#[test]
+fn a_change_whose_base_names_its_fields_out_of_order_is_written_with_them_in_order() {
+    let again = change_again(CHANGE_BASE_REORDERED);
+    leave("change-base-reordered.json", &again);
+    assert_ne!(again, CHANGE_BASE_REORDERED);
+    assert_eq!(again, CHANGE);
+}

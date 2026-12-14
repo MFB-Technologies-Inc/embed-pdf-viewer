@@ -3,6 +3,7 @@
 
 mod answer;
 mod codec;
+mod codec_round_trip;
 mod devices;
 mod gate;
 mod gate_server;
