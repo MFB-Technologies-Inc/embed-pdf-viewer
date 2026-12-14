@@ -6,7 +6,8 @@ Run in the dev container from the worktree root, with the tree clean:
     python3 docs/research/upstream-catchup-2026-12-14/scripts/cu-c5/mutations.py
 Writes results/CU-C5-mutations.tsv (mutation, tests that failed) and
 results/CU-C5-red-green.tsv (each ported test, the mutations that made it
-fail, and whether it passes on the unbroken tree).
+fail, and whether it passes on the unbroken tree). `--table-only` writes the
+second again from the first, without breaking anything.
 """
 import os, re, subprocess, sys
 
@@ -79,7 +80,47 @@ def run():
     return tests_of(out)
 
 
+def write_table(killed):
+    """results/CU-C5-red-green.tsv: each `// ts:` marker, the test after it."""
+    rows = []
+    for dirpath, _, files in os.walk(os.path.join(ROOT, SYNC, "tests")):
+        for file in sorted(files):
+            if not file.endswith(".rs"):
+                continue
+            module = "sync::tests::" + file[:-3]
+            current = None
+            for line in open(os.path.join(dirpath, file)):
+                found = re.search(r"// ts: (\S+)", line)
+                if found:
+                    current = found.group(1)
+                    continue
+                fn = re.search(r"\bfn (\w+)\(", line)
+                if current and fn:
+                    name = f"{module}::{fn.group(1)}"
+                    reds = killed.get(name, [])
+                    rows.append((current, name, "; ".join(reds) if reds else "-"))
+                    current = None
+    with open(os.path.join(ROOT, RESULTS, "CU-C5-red-green.tsv"), "w") as out:
+        out.write("ts\trust\tgreen\tred_by\n")
+        for ts, name, reds in sorted(rows):
+            out.write(f"{ts}\t{name}\tpass\t{reds}\n")
+
+
+def killed_from_tsv():
+    killed = {}
+    with open(os.path.join(ROOT, RESULTS, "CU-C5-mutations.tsv")) as tsv:
+        next(tsv)
+        for line in tsv:
+            label, _, tests = line.rstrip("\n").split("\t")
+            for test in tests.split():
+                killed.setdefault(test, []).append(label)
+    return killed
+
+
 def main():
+    if sys.argv[1:] == ["--table-only"]:
+        write_table(killed_from_tsv())
+        return
     if subprocess.run(["git", "diff", "--quiet", "--", SYNC], cwd=ROOT).returncode != 0:
         sys.exit("the sync module has changes; commit them first")
     clean = run()
@@ -107,24 +148,7 @@ def main():
         out.write("mutation\tfailed\ttests\n")
         for label, failed in rows:
             out.write(f"{label}\t{len(failed)}\t{' '.join(failed)}\n")
-    markers = subprocess.run(
-        ["grep", "-rn", "-A3", "// ts: packages/engine/core/test/", SYNC], cwd=ROOT,
-        capture_output=True, text=True).stdout
-    with open(os.path.join(ROOT, RESULTS, "CU-C5-red-green.tsv"), "w") as out:
-        out.write("ts\trust\tgreen\tred_by\n")
-        current = None
-        for line in markers.splitlines():
-            found = re.search(r"// ts: (\S+)", line)
-            if found:
-                current = found.group(1)
-                continue
-            fn = re.search(r"fn (\w+)\(", line)
-            if current and fn:
-                path = re.match(r"crates/epdf-engine/src/(sync/tests/\w+)\.rs", line).group(1)
-                name = path.replace("/", "::") + "::" + fn.group(1)
-                reds = killed.get(name, [])
-                out.write(f"{current}\t{name}\tpass\t{'; '.join(reds) if reds else '-'}\n")
-                current = None
+    write_table(killed)
     total = len(killed)
     print(f"tests failed by at least one mutation: {total}")
 
