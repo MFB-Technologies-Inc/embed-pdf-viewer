@@ -102,7 +102,10 @@ impl LocalSyncTable {
             if number < *since {
                 continue;
             }
-            handler(change);
+            // A handler that fails is reported (the panic hook prints it);
+            // the write stands and the other handlers get the change
+            // (`send`'s `queueMicrotask` rethrow).
+            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| handler(change)));
         }
     }
 }

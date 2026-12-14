@@ -441,7 +441,8 @@ impl Doc {
     /// The annotation the document shows under `key`.
     pub fn ref_at(&mut self, page: &Value, key: &str) -> Value {
         for annotation in self.list(page) {
-            if self.key_text(&annotation["ref"]) == key {
+            let Some(shown) = self.key_of(&annotation["ref"]).expect("keyOf") else { continue };
+            if encode_sync_key(&shown) == key && self.ref_of(&shown).expect("refOf").is_some() {
                 return annotation["ref"].clone();
             }
         }
