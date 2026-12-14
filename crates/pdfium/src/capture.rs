@@ -203,6 +203,9 @@ impl Document {
                 object_number,
                 deep.as_ptr(),
                 skip.as_ptr(),
+                // Stub until CU-C4 (2026-12-14 catch-up): no metadata strings
+                // skipped, the five-argument behaviour.
+                std::ptr::null(),
                 &raw mut size,
             )
         };
