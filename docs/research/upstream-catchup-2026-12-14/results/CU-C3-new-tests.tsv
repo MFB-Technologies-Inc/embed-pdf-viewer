@@ -1,0 +1,293 @@
+CU-C4	packages/engine/core/src/conformance/runAnnotationAttributionConformance.ts:403	added	annotation attribution conformance: ${options.label} > a new popup can change the open flag only on an editable note
+CU-C4	packages/engine/core/src/conformance/runChangeConformance.ts:1249	changed	change conformance: ${options.label} > an edited annotation from the file comes back with its edits
+CU-C4	packages/engine/core/src/conformance/runChangeConformance.ts:1287	added	change conformance: ${options.label} > a popup comes back linked to its note when the note is as the delete left it
+CU-C4	packages/engine/core/src/conformance/runChangeConformance.ts:1302	added	change conformance: ${options.label} > a popup links back to its note after an edit to the note is undone
+CU-C4	packages/engine/core/src/conformance/runChangeConformance.ts:1313	added	change conformance: ${options.label} > a hidden field becomes visible after undoing its widget color and then its display
+CU-C4	packages/engine/core/src/conformance/runChangeConformance.ts:1329	added	change conformance: ${options.label} > the undo of a popup delete is skipped when its note changed since: nothing is written
+CU-C4	packages/engine/core/src/conformance/runChangeConformance.ts:1358	added	change conformance: ${options.label} > the redo of a popup's create is skipped when its note changed since; as the undo left it, the popup comes back linked
+CU-C4	packages/engine/core/src/conformance/runChangeConformance.ts:1466	added	change conformance: ${options.label} > redo deletes a restored page after a second edit to its note is undone
+CU-C5	packages/engine/core/test/entry-graph.test.ts:99	added	annotation sync exports > keeps the record format and author checks available to backends
+CU-C5	packages/engine/core/test/entry-graph.test.ts:107	added	annotation sync exports > exposes sync planning and state only to engine implementations
+CU-C5	packages/engine/core/test/sync/answer.test.ts:27	added	planSyncAnswer > keeps peer state free of server queues and rejects a server answer
+CU-C5	packages/engine/core/test/sync/answer.test.ts:43	added	planSyncAnswer > installs a confirmed row even when it shares the local provisional revision
+CU-C5	packages/engine/core/test/sync/answer.test.ts:54	added	planSyncAnswer > keeps its own copy of a confirmed row while the local write awaits an answer
+CU-C5	packages/engine/core/test/sync/answer.test.ts:65	added	planSyncAnswer > keeps the newest confirmed row across pending edits with older answers
+CU-C5	packages/engine/core/test/sync/answer.test.ts:79	added	planSyncAnswer > refuses an answer that leaves a key of the change out, or holds a record that is not valid
+CU-C5	packages/engine/core/test/sync/answer.test.ts:99	added	planSyncAnswer > removes an annotation the change made when the server has no row for it
+CU-C5	packages/engine/core/test/sync/answer.test.ts:108	added	planSyncAnswer > puts an annotation from the file back as the file has it when the server has no row for it
+CU-C5	packages/engine/core/test/sync/answer.test.ts:116	added	planSyncAnswer > shows the server row, whose n is the server’s own
+CU-C5	packages/engine/core/test/sync/answer.test.ts:124	added	planSyncAnswer > changes nothing when an answer arrives a second time
+CU-C5	packages/engine/core/test/sync/answer.test.ts:144	added	answeredRecordOf > is the later of the answer and what was kept aside
+CU-C5	packages/engine/core/test/sync/codec.test.ts:66	added	assertSyncInput > checks both in-memory formats and refuses a partial change envelope
+CU-C5	packages/engine/core/test/sync/codec.test.ts:83	added	stringifySyncChange and parseSyncChange > give back the change, its bytes included
+CU-C5	packages/engine/core/test/sync/codec.test.ts:88	added	stringifySyncChange and parseSyncChange > give back the saved layer of a file version, when it has one
+CU-C5	packages/engine/core/test/sync/codec.test.ts:97	added	stringifySyncChange and parseSyncChange > refuse text that is no change of this format
+CU-C5	packages/engine/core/test/sync/codec.test.ts:131	added	stringifySyncChange and parseSyncChange > refuse a resource whose bytes do not match its id, or are not base64
+CU-C5	packages/engine/core/test/sync/codec.test.ts:144	added	stringifySyncChange and parseSyncChange > refuse a change past each limit, before decoding anything
+CU-C5	packages/engine/core/test/sync/codec.test.ts:169	added	stringifySyncChange and parseSyncChange > write no change that a parse would refuse for its limits or shape
+CU-C5	packages/engine/core/test/sync/codec.test.ts:179	added	stringifySyncAnswer and parseSyncAnswer > give back the answer, with or without resources
+CU-C5	packages/engine/core/test/sync/codec.test.ts:187	added	stringifySyncAnswer and parseSyncAnswer > refuse a "none" that is no key, and count it toward the items limit
+CU-C5	packages/engine/core/test/sync/gate.test.ts:61	added	the sync gate with no server > ends every device the same after random edits delivered in any order, some twice
+CU-C5	packages/engine/core/test/sync/gate.test.ts:71	added	the sync gate with no server > two devices change one annotation: the later revision stands on both
+CU-C5	packages/engine/core/test/sync/gate.test.ts:83	added	the sync gate with no server > an edit against a delete: whichever is later stands, on every device, in either order
+CU-C5	packages/engine/core/test/sync/gate.test.ts:105	added	the sync gate with no server > a reply that arrives before its comment waits for it, then shows
+CU-C5	packages/engine/core/test/sync/gate.test.ts:122	added	the sync gate with no server > a reply against a delete of its comment waits on every device, and an undo of the delete brings both back
+CU-C5	packages/engine/core/test/sync/gate.test.ts:150	added	the sync gate with no server > an undo of a delete brings back what went with it, as it stands now
+CU-C5	packages/engine/core/test/sync/gate.test.ts:167	added	the sync gate with no server > two popups for one annotation: the one whose key sorts first shows, the other waits
+CU-C5	packages/engine/core/test/sync/gate.test.ts:198	added	the sync gate with no server > a popup that came with the file stands before one made since, whatever their keys
+CU-C5	packages/engine/core/test/sync/gate.test.ts:219	added	the sync gate with no server > an undo of a popup's delete comes back with its link to the note, or not at all: left alone when the note changed since
+CU-C5	packages/engine/core/test/sync/gate.test.ts:255	added	the sync gate with no server > a note opened while its popup is moved keeps both: the flag is in the note's record only
+CU-C5	packages/engine/core/test/sync/gate.test.ts:281	added	the sync gate with no server > a removed name keeps its key: the record has no name, and every device finds the annotation by its key
+CU-C5	packages/engine/core/test/sync/gate.test.ts:303	added	the sync gate with no server > a new name is a change under the same key: the annotation keeps its popup and its reply on every device
+CU-C5	packages/engine/core/test/sync/gate.test.ts:316	added	the sync gate with no server > a name changed while a reply to the annotation is made elsewhere: the reply shows on every device, in either order
+CU-C5	packages/engine/core/test/sync/gate.test.ts:333	added	the sync gate with no server > two devices that give two annotations one name by a new name: both keep it, each under its own key
+CU-C5	packages/engine/core/test/sync/gate.test.ts:348	added	the sync gate with no server > two devices that give two annotations one name by a create: both keep it, each under a key the engine minted
+CU-C5	packages/engine/core/test/sync/gate.test.ts:362	added	the sync gate with no server > a note and a square made with one name at the same moment: both are kept, and the note's popup ends the same on every device
+CU-C5	packages/engine/core/test/sync/gate.test.ts:379	added	the sync gate with no server > a create with a name the app picked gets a key the engine minted, and one with a name the engine minted is keyed by it
+CU-C5	packages/engine/core/test/sync/gate.test.ts:392	added	the sync gate with no server > a create with the name of a deleted key gets a key of its own, and the deleted key stays deleted
+CU-C5	packages/engine/core/test/sync/gate.test.ts:411	added	the sync gate with no server > an undo of a new name is a change back under the same key, and keeps what was linked to it since
+CU-C5	packages/engine/core/test/sync/gate.test.ts:471	added	the sync gate with authors > a record under another author's name that arrives before the original waits, then is dropped
+CU-C5	packages/engine/core/test/sync/gate.test.ts:488	added	the sync gate with authors > a create with a name the app picked gets a key under the author's prefix, and is applied as theirs at once
+CU-C5	packages/engine/core/test/sync/gate.test.ts:502	added	the sync gate with authors > a record under another author's name that arrives after the original is dropped
+CU-C5	packages/engine/core/test/sync/gate.test.ts:515	added	the sync gate with authors > an admin's change that arrives before the annotation it changes waits for it, then is applied as the admin's
+CU-C5	packages/engine/core/test/sync/gate.test.ts:531	added	the sync gate with authors > an admin's change later than the author's delete brings the annotation back on every device, in either order
+CU-C5	packages/engine/core/test/sync/gate.test.ts:554	added	the sync gate with authors > a reviewer's record later than the author's delete is dropped on every device, in either order
+CU-C5	packages/engine/core/test/sync/gate.test.ts:572	added	the sync gate with authors > checks a record held for a key again once the key has a delete with an owner
+CU-C5	packages/engine/core/test/sync/gate.test.ts:591	added	the sync gate with authors > keeps the owner of a delete loaded from rows
+CU-C5	packages/engine/core/test/sync/gate.test.ts:661	added	the sync gate with authors > ends every device the same after random edits, each within its author's rights, delivered in any order
+CU-C5	packages/engine/core/test/sync/gate.test.ts:683	added	the sync gate with authors > a change checked as an author with no user id is refused, and nothing changes
+CU-C5	packages/engine/core/test/sync/gate.test.ts:697	added	the sync gate with authors > an admin's new name for Ben's annotation keeps it Ben's on every device, changed by the admin
+CU-C5	packages/engine/core/test/sync/gate.test.ts:716	added	the sync gate with authors > a new name for Ben's comment keeps Rita's reply with it on every device
+CU-C5	packages/engine/core/test/sync/gate.test.ts:750	added	the sync gate with authors > on the device that undid, sync has nothing to write for Rita's reply when what came back is what stands for it
+CU-C5	packages/engine/core/test/sync/gate.test.ts:761	added	the sync gate with authors > Rita's change to her reply while Ben's comment is deleted stands after the admin's undo, on every device, in either order
+CU-C5	packages/engine/core/test/sync/gate.test.ts:796	added	the sync gate with authors > an admin who opens the popup of Ben's note: the note ends the same on every device, the admin's own included
+CU-C5	packages/engine/core/test/sync/gate.test.ts:816	added	the sync gate with authors > a redo after an admin's undo of an update to Ben's annotation ends the same on every device
+CU-C5	packages/engine/core/test/sync/gate.test.ts:868	added	the sync gate with authors > an undo puts back exactly what was there, as the engine does > Ben's undo of his update to Alice's note: Ben's device says Alice, Alice's and Rita's say Ben, until Rita changes it
+CU-C5	packages/engine/core/test/sync/gate.test.ts:901	added	the sync gate with authors > an undo puts back exactly what was there, as the engine does > Ben's undo of his delete of Alice's note with Rita's reply: the reply is as it was everywhere, the note differs on Ben's device in modifiedBy only
+CU-C5	packages/engine/core/test/sync/gate.test.ts:924	added	the sync gate with authors > an undo puts back exactly what was there, as the engine does > a redo after Ben's undo writes his change again, and every device says Ben
+CU-C5	packages/engine/core/test/sync/gate.test.ts:955	added	the sync gate with authors > without a name prefix, a reviewer's record later than the author's delete is dropped on every device, in either order
+CU-C5	packages/engine/core/test/sync/gateServer.test.ts:33	added	the sync gate with a server > ends every device as the server's rows are, after random edits, refusals, and answers in any order
+CU-C5	packages/engine/core/test/sync/gateServer.test.ts:43	added	the sync gate with a server > two devices change one annotation: every device ends on the last one stored
+CU-C5	packages/engine/core/test/sync/gateServer.test.ts:60	added	the sync gate with a server > an edit that is refused and then changed again ends on the change, whichever answer comes first
+CU-C5	packages/engine/core/test/sync/gateServer.test.ts:82	added	the sync gate with a server > a refusal that arrives after a newer record shows the newer record
+CU-C5	packages/engine/core/test/sync/gateServer.test.ts:101	added	the sync gate with a server > a refused create is removed from the device that made it
+CU-C5	packages/engine/core/test/sync/gateServer.test.ts:113	added	the sync gate with a server > a reply the server refused stays gone when an undo brings back its comment, whose own parent is deleted elsewhere since
+CU-C5	packages/engine/core/test/sync/gateServer.test.ts:140	added	the sync gate with a server > a refused delete of a comment with replies brings the comment and its replies back
+CU-C5	packages/engine/core/test/sync/key.test.ts:13	added	encodeSyncKey > gives each kind of key one string form, which decodes back to it
+CU-C5	packages/engine/core/test/sync/key.test.ts:22	added	encodeSyncKey > gives the same string whatever order the JSON of a key has its fields in
+CU-C5	packages/engine/core/test/sync/key.test.ts:29	added	encodeSyncKey > refuses a key on a page no file can hold
+CU-C5	packages/engine/core/test/sync/key.test.ts:37	added	decodeSyncKey > is null for text that is no key
+CU-C5	packages/engine/core/test/sync/key.test.ts:56	added	isSyncKey > accepts keys, and nothing with a field a key has not
+CU-C5	packages/engine/core/test/sync/key.test.ts:74	added	pageOfSyncKey > is the page of either kind of key
+CU-C5	packages/engine/core/test/sync/local.test.ts:64	added	planLocalChange > retains the final revision, link and bytes of each child removed with its parent
+CU-C5	packages/engine/core/test/sync/local.test.ts:78	added	planLocalChange > preserves an explicit child delete and refuses to lose an accepted child at capacity
+CU-C5	packages/engine/core/test/sync/local.test.ts:89	added	planLocalChange > lets what a delete took with it wait for it, as it stands
+CU-C5	packages/engine/core/test/sync/local.test.ts:100	added	planLocalChange > puts back what an undo brought back as it stands now: deleted elsewhere since, it goes again
+CU-C5	packages/engine/core/test/sync/local.test.ts:118	added	planLocalChange > writes what an undo brought back only where what stands for it differs from what came back
+CU-C5	packages/engine/core/test/sync/local.test.ts:134	added	planLocalChange > lets an annotation an undo brought back wait when what it links to has gone since
+CU-C5	packages/engine/core/test/sync/local.test.ts:152	added	planLocalChange > gives the place of a deleted popup to one that waits for it
+CU-C5	packages/engine/core/test/sync/local.test.ts:160	added	planLocalChange > keeps the place of a popup given a new name, which sorts after a waiting one: its key stays
+CU-C5	packages/engine/core/test/sync/local.test.ts:173	added	planLocalChange > counts each local update to the same key once
+CU-C5	packages/engine/core/test/sync/plan.test.ts:68	added	planSyncApply > applies a later record, and leaves an equal or earlier one superseded
+CU-C5	packages/engine/core/test/sync/plan.test.ts:83	added	planSyncApply > drops what is not valid, with its reason, and throws for none of it
+CU-C5	packages/engine/core/test/sync/plan.test.ts:122	added	planSyncApply > refuses a call with more records than the items limit, before it changes anything
+CU-C5	packages/engine/core/test/sync/plan.test.ts:135	added	planSyncApply > drops what would wait once the waiting records reach the limits, as waiting-full
+CU-C5	packages/engine/core/test/sync/plan.test.ts:169	added	planSyncApply > makes an annotation whose record has no name under its key, and finds it by the key after
+CU-C5	packages/engine/core/test/sync/plan.test.ts:178	added	planSyncApply > applies a record whose name is not its key's, for a named key and a base key
+CU-C5	packages/engine/core/test/sync/plan.test.ts:193	added	planSyncApply > removes a deleted annotation with what links to it, which waits for it and comes back with it
+CU-C5	packages/engine/core/test/sync/plan.test.ts:215	added	planSyncApply > shows no annotations that link in a circle: they wait
+CU-C5	packages/engine/core/test/sync/plan.test.ts:233	added	planSyncApply > gives an annotation one popup: the file's first, then the one whose key sorts first
+CU-C5	packages/engine/core/test/sync/plan.test.ts:249	added	planSyncApply > keeps aside what arrives for an annotation with an unanswered write: the latest of it
+CU-C5	packages/engine/core/test/sync/plan.test.ts:272	added	planSyncApply > ends the same when a snapshot is applied in parts, in any order of the parts
+CU-C5	packages/engine/core/test/sync/plan.test.ts:293	added	planSyncApply and owners > keeps the owner a trusted delete names
+CU-C5	packages/engine/core/test/sync/plan.test.ts:308	added	planSyncApply and owners > takes the owner of a delete applied as an author from what is there, not from the record
+CU-C5	packages/engine/core/test/sync/plan.test.ts:342	added	planSyncApply as an author > applies an admin's delete of someone else's annotation
+CU-C5	packages/engine/core/test/sync/plan.test.ts:350	added	planSyncApply as an author > drops a :self author's change to someone else's annotation
+CU-C5	packages/engine/core/test/sync/plan.test.ts:367	added	planSyncApply as an author > stamps what an author writes as their own write would be
+CU-C5	packages/engine/core/test/sync/plan.test.ts:393	added	planSyncApply as an author > refuses every record in a document whose signatures forbid annotating
+CU-C5	packages/engine/core/test/sync/plan.test.ts:406	added	planSyncApply as an author > refuses an author with no user id with InvalidArg once, before any record is looked at
+CU-C5	packages/engine/core/test/sync/records.test.ts:108	added	recordsOf > sends an annotation made as one record under the name the engine minted, linked by keys, without its ref
+CU-C5	packages/engine/core/test/sync/records.test.ts:126	added	recordsOf > gives an annotation made without a name a key name that stays in the records only
+CU-C5	packages/engine/core/test/sync/records.test.ts:134	added	recordsOf > sends a note's popup with its link and no open flag, and a note without its popup
+CU-C5	packages/engine/core/test/sync/records.test.ts:151	added	recordsOf > keeps the open flag of a popup whose annotation is not a note
+CU-C5	packages/engine/core/test/sync/records.test.ts:162	added	recordsOf > sends the note too when a popup's update wrote the open flag they share
+CU-C5	packages/engine/core/test/sync/records.test.ts:178	added	recordsOf > sends one record for an annotation a change wrote twice: its last state
+CU-C5	packages/engine/core/test/sync/records.test.ts:187	added	recordsOf > sends a delete for the annotation it names, and lists what went with it, with its data
+CU-C5	packages/engine/core/test/sync/records.test.ts:216	added	recordsOf > lists the annotation a deleted popup showed, whose place another popup may take
+CU-C5	packages/engine/core/test/sync/records.test.ts:223	added	recordsOf > sends an undo of a delete as a record for the annotation it names, and lists what came back
+CU-C5	packages/engine/core/test/sync/records.test.ts:238	added	recordsOf > sends a new name as one record under the same key, and nothing for its popup or its reply
+CU-C5	packages/engine/core/test/sync/records.test.ts:254	added	recordsOf > keys an annotation made with a name the caller gave by a name of its own, keeping its /NM
+CU-C5	packages/engine/core/test/sync/records.test.ts:277	added	recordsOf > keeps the key of an annotation whose name is removed
+CU-C5	packages/engine/core/test/sync/records.test.ts:286	added	recordsOf > keeps a base key when the annotation gets a name
+CU-C5	packages/engine/core/test/sync/records.test.ts:294	added	recordsOf > sends a stamp's resources beside its data
+CU-C5	packages/engine/core/test/sync/records.test.ts:301	added	recordsOf > sends nothing for widgets, stacking order, or whole-document changes
+CU-C5	packages/engine/core/test/sync/records.test.ts:318	added	recordsOf > numbers each record one past the highest n the device has seen for its key
+CU-C5	packages/engine/core/test/sync/revision.test.ts:13	added	compareSyncRevisions > orders by n, then by session in UTF-16 code units
+CU-C5	packages/engine/core/test/sync/revision.test.ts:21	added	compareSyncRevisions > puts the file before every record
+CU-C5	packages/engine/core/test/sync/revision.test.ts:27	added	isLaterRevision and laterRevision > take anything as later than nothing
+CU-C5	packages/engine/core/test/sync/revision.test.ts:39	added	isValidSyncRevision > accepts a positive whole number JavaScript holds exactly, with a session
+CU-C5	packages/engine/core/test/sync/revision.test.ts:44	added	isValidSyncRevision > refuses any other number, or no session
+CU-C5	packages/engine/core/test/sync/revision.test.ts:64	added	nextSyncRevision > is one more than the highest seen, under the writing session
+CU-C5	packages/engine/core/test/sync/revision.test.ts:69	added	nextSyncRevision > stays at the highest number JavaScript holds exactly
+CU-C5	packages/engine/core/test/sync/rights.test.ts:58	added	checkSyncRecord > stamps a create as the author’s own, whatever the record says
+CU-C5	packages/engine/core/test/sync/rights.test.ts:76	added	checkSyncRecord > holds a create under a name outside the author’s prefix, or under a base key, until the annotation is there
+CU-C5	packages/engine/core/test/sync/rights.test.ts:91	added	checkSyncRecord > keeps whose an annotation is on an update, and says who changed it
+CU-C5	packages/engine/core/test/sync/rights.test.ts:108	added	checkSyncRecord > refuses a :self author's change or delete of someone else's annotation
+CU-C5	packages/engine/core/test/sync/rights.test.ts:124	added	checkSyncRecord > applies a delete of nothing under the author’s prefix, and holds one under another name
+CU-C5	packages/engine/core/test/sync/rights.test.ts:134	added	checkSyncRecord > requires delete rights even for a key whose create has not arrived
+CU-C5	packages/engine/core/test/sync/rights.test.ts:141	added	checkSyncRecord > refuses a create in a group the author may not set
+CU-C5	packages/engine/core/test/sync/rights.test.ts:154	added	checkSyncRecord > refuses everything in a document whose signatures forbid annotating
+CU-C5	packages/engine/core/test/sync/rights.test.ts:174	added	checkSyncRecord > checks a record for a deleted key against the owner it kept: an update, never a create, never held
+CU-C5	packages/engine/core/test/sync/rights.test.ts:200	added	checkSyncRecord > gives an allowed delete the owner of what is there, never the record's own
+CU-C5	packages/engine/core/test/sync/rights.test.ts:218	added	checkSyncRecord > refuses an author with no user id with InvalidArg, whatever the record
+CU-C5	packages/engine/core/test/sync/rights.test.ts:235	added	checkSyncRecord > says the author changed an annotation, whatever the record or the annotation there says
+CU-C4	packages/engine/main/test/annotation-import.test.ts:424	changed	one create (%s runtime) > a reply to an inline note that fails leaves the note inline
+CU-C6	packages/engine/main/test/opening.test.ts:38	added	a locked document keeps its sync choice (%s) through unlock
+CU-C4	packages/engine/main/test/page-residency-host.test.ts:142	changed	parsed pages kept across jobs (wasm engine) > reads and writes that leave content alone keep the page parsed
+CU-C6	packages/engine/main/test/sync-acceptance.test.ts:140	added	a reply removed in the batch that edited it > the editor, a live peer and a reopened snapshot restore the same reply
+CU-C6	packages/engine/main/test/sync-acceptance.test.ts:176	added	a reply removed in the batch that edited it > a new attached reply sent with a parent delete survives transfer, undo and redo
+CU-C6	packages/engine/main/test/sync-acceptance.test.ts:215	added	a reply removed in the batch that edited it > undo and redo of the batch keep the reply at the revision of the last write
+CU-C6	packages/engine/main/test/sync-acceptance.test.ts:244	added	transferring resources that wait for a parent > two %s replies keep their shared bytes through two snapshots
+CU-C6	packages/engine/main/test/sync-acceptance.test.ts:331	added	a listener added after edits > A to B and back to A before the first listener, then an older B arrives: %s
+CU-C6	packages/engine/main/test/sync-acceptance.test.ts:367	added	a listener added after edits > a create and its delete before the first listener: no change ever names the key
+CU-C6	packages/engine/main/test/sync-acceptance.test.ts:391	added	a listener added after edits > a snapshot taken between a create and its delete: the delete reaches whoever got the create
+CU-C6	packages/engine/main/test/sync-acceptance.test.ts:456	added	a file opened with a saved layer > the keys and the snapshot start from the file and its layer as opened
+CU-C6	packages/engine/main/test/sync-acceptance.test.ts:493	added	a file opened with a saved layer > a copy opened without the layer refuses the records of a copy opened with it, and the other way round
+CU-C6	packages/engine/main/test/sync-acceptance.test.ts:528	added	a file opened with a saved layer > a copy opened with another layer refuses them too
+CU-C6	packages/engine/main/test/sync-acceptance.test.ts:552	added	a local write that meets an apply > a new reply from elsewhere, and a local delete of what it answers: %s
+CU-C6	packages/engine/main/test/sync-acceptance.test.ts:592	added	a local write that meets an apply > a change from elsewhere to a reply, and a local delete of what it answers: %s
+CU-C6	packages/engine/main/test/sync-acceptance.test.ts:651	added	a stamp replaced right after its write > the change of the create carries the first drawing when the stamp is %s before the create answers
+CU-C6	packages/engine/main/test/sync-after-signature.test.ts:168	added	doc.sync after a signature completed in the session > the signer and a copy opened on the signed file name every annotation alike, with nothing written since
+CU-C6	packages/engine/main/test/sync-after-signature.test.ts:190	added	doc.sync after a signature completed in the session > a write on either reaches the other, whatever was written before the signature
+CU-C6	packages/engine/main/test/sync-after-signature.test.ts:224	added	doc.sync after a signature completed in the session > the records of the file before the signature are refused, by the signer too
+CU-C6	packages/engine/main/test/sync-after-signature.test.ts:251	added	doc.sync after a signature completed in the session > a file opened with a saved layer, then signed: the signed file holds the layer, and its version names no layer
+CU-C6	packages/engine/main/test/sync-after-signature.test.ts:295	added	doc.sync after a signature completed in the session > the signing reads no page's keys, and the next need reads them from the signed file
+CU-C6	packages/engine/main/test/sync-author.test.ts:82	added	the checked identity reaches the PDF, remote event and snapshot, leaving the input unchanged
+CU-C6	packages/engine/main/test/sync-author.test.ts:99	added	a reviewer cannot edit, delete or resurrect another author’s annotation
+CU-C6	packages/engine/main/test/sync-author.test.ts:128	added	only generated names get the prefix and every new sync key keeps it through a rename
+CU-C6	packages/engine/main/test/sync-author.test.ts:152	added	creating a popup needs update rights on the note only when its open flag changes
+CU-C6	packages/engine/main/test/sync-author.test.ts:176	added	a reviewer receives another user’s note and can reply and edit only their own work
+CU-C6	packages/engine/main/test/sync-author.test.ts:226	added	a watch-only handle can receive changes with all three local actions restricted
+CU-C6	packages/engine/main/test/sync-author.test.ts:251	added	peers agree on the owner of a %s import
+CU-C6	packages/engine/main/test/sync-author.test.ts:277	added	a create without the writer’s agreed prefix waits for an owner
+CU-C6	packages/engine/main/test/sync-author.test.ts:287	added	only an app-authorized receiver can import, even with a privileged author
+CU-C6	packages/engine/main/test/sync-author.test.ts:298	added	bad author options fail the call without falling back to a trusted restore
+CU-C6	packages/engine/main/test/sync-author.test.ts:318	added	a later edit arriving before the create uses the captured identity and scope when released
+CU-C6	packages/engine/main/test/sync-author.test.ts:347	added	reviewers cannot claim a different group or delete an unseen key without delete rights
+CU-C6	packages/engine/main/test/sync-author.test.ts:364	added	a key prefix does not enable tracking or rename an annotation from the original file
+CU-C6	packages/engine/main/test/sync-author.test.ts:373	added	a checked stamp can wait for its parent with the accepted identity and bytes intact
+CU-C6	packages/engine/main/test/sync-author.test.ts:404	added	reordered and repeated edits from owners, reviewers and moderators converge on a rotated page
+CU-C6	packages/engine/main/test/sync-author.test.ts:471	added	a certified document rejects even an administrator before changing any annotation
+CU-C6	packages/engine/main/test/sync-author.test.ts:495	added	a checked import verifies resource ids before a stamp can enter the document
+CU-C6	packages/engine/main/test/sync-author.test.ts:515	added	a live change keeps the writer’s prefixed key and cannot be changed while queued
+CU-C6	packages/engine/main/test/sync-author.test.ts:538	added	one batch can reject a forged edit and commit an authorized create
+CU-C6	packages/engine/main/test/sync-author.test.ts:562	added	a malformed reply cannot block its parent on %s apply
+CU-C6	packages/engine/main/test/sync-author.test.ts:587	added	a waiting popup links to the real parent when it arrives
+CU-C6	packages/engine/main/test/sync-bench.test.ts:60	added	annotation sync on the local engine
+CU-C6	packages/engine/main/test/sync-bench.test.ts:333	added	a refused thread delete leaves the PDF and keys intact
+CU-C6	packages/engine/main/test/sync-keys-as-opened.test.ts:388	added	doc.sync reads each page as the file opened > every write kind of the protocol has its writes here
+CU-C6	packages/engine/main/test/sync-keys-as-opened.test.ts:392	added	doc.sync reads each page as the file opened > the file shows a wrong read: its names give these keys
+CU-C6	packages/engine/main/test/sync-keys-as-opened.test.ts:416	added	doc.sync reads each page as the file opened > ${kind}: never sent locally (${writes.neverSent}); it reads every page
+CU-C6	packages/engine/main/test/sync-keys-as-opened.test.ts:422	added	doc.sync reads each page as the file opened > ${kind} (${index + 1}): the file's keys after it are the keys as opened
+CU-C6	packages/engine/main/test/sync-keys-as-opened.test.ts:434	added	doc.sync reads each page as the file opened > ${kind} (${index + 1}): its undo and its redo read no page and leave the keys as opened
+CU-C6	packages/engine/main/test/sync-keys-as-opened.test.ts:453	added	doc.sync lookups > the first call after open, on a page nothing touched, reads that page only
+CU-C6	packages/engine/main/test/sync-keys-as-opened.test.ts:464	added	doc.sync lookups > after a rename, the key is still the name as opened
+CU-C6	packages/engine/main/test/sync-keys-as-opened.test.ts:480	added	doc.sync lookups > a deleted page's keys show nothing, and show again after the delete is undone
+CU-C6	packages/engine/main/test/sync-keys-as-opened.test.ts:493	added	doc.sync lookups > a flattened annotation's key shows nothing
+CU-C6	packages/engine/main/test/sync-keys-as-opened.test.ts:504	added	doc.sync lookups > filling and undoing a field leave every page unread and all annotation keys intact
+CU-C6	packages/engine/main/test/sync-keys-as-opened.test.ts:524	added	doc.sync lookups > a page read stays read: a write that is refused leaves its reads, and nothing reads them again
+CU-C6	packages/engine/main/test/sync-keys-as-opened.test.ts:538	added	doc.sync lookups > on a document that syncs, a write whose kind leaves out a page it changes fails, naming the page, and reads none
+CU-C6	packages/engine/main/test/sync-keys-as-opened.test.ts:566	added	doc.sync lookups > a lookup needs doc.annotate.read
+CU-C6	packages/engine/main/test/sync-keys-as-opened.test.ts:595	added	a changed working copy requires a new sync base > %s pauses exchange while editing and key lookup continue
+CU-C6	packages/engine/main/test/sync-keys-as-opened.test.ts:646	added	a changed working copy requires a new sync base > creating an annotation after rotation never decodes unrelated link actions
+CU-C6	packages/engine/main/test/sync-keys-as-opened.test.ts:670	added	a changed working copy requires a new sync base > paused exchange keeps the keys of a renamed thread through delete, undo and redo
+CU-C6	packages/engine/main/test/sync-keys-as-opened.test.ts:713	added	a changed working copy requires a new sync base > applying no redactions keeps the current base
+CU-C6	packages/engine/main/test/sync-keys-as-opened.test.ts:724	added	a changed working copy requires a new sync base > undo cannot resume the old exchange
+CU-C6	packages/engine/main/test/sync-keys-as-opened.test.ts:732	added	a changed working copy requires a new sync base > reading keys needs no download permission but exporting records does
+CU-C6	packages/engine/main/test/sync-layer-file.test.ts:138	added	doc.sync on a document opened with a saved layer, as a file or as bytes > a layer file and the same layer as bytes are one file: each names the layer by its hash, once, and takes the other’s records
+CU-C6	packages/engine/main/test/sync-layer-file.test.ts:176	added	doc.sync on a document opened with a saved layer, as a file or as bytes > tracking local writes without exchanging records skips the layer hash
+CU-C6	packages/engine/main/test/sync-layer-file.test.ts:191	added	doc.sync on a document opened with a saved layer, as a file or as bytes > a write asked for while no handler listens names no file; the next one a handler gets does
+CU-C6	packages/engine/main/test/sync-listener-timing.test.ts:85	added	tracking from open > snapshots read committed records without scanning the PDF, before or after a listener
+CU-C6	packages/engine/main/test/sync-listener-timing.test.ts:118	added	tracking from open > the application cannot mutate the store through a result, event or snapshot
+CU-C6	packages/engine/main/test/sync-listener-timing.test.ts:164	added	tracking from open > a delete and undo before the first listener preserve the reply and popup records
+CU-C6	packages/engine/main/test/sync-listener-timing.test.ts:195	added	tracking from open > a delete before the first sync call keeps what went with it: a record that stands over the delete brings the file's reply and popup back
+CU-C6	packages/engine/main/test/sync-listener-timing.test.ts:219	added	doc.sync: what a handler gets > each write asked for after onChange returned; one asked for before, still running, is not sent, and the snapshot has it
+CU-C6	packages/engine/main/test/sync-listener-timing.test.ts:246	added	doc.sync: what a handler gets > a handler added later gets the writes asked for from then on; one added before gets them all
+CU-C6	packages/engine/main/test/sync-listener-timing.test.ts:269	added	doc.sync: tracking without a listener > keeps the same records with and without a listener from open
+CU-C6	packages/engine/main/test/sync-opt-in.test.ts:103	added	choosing whether to track when opening a local document > sync %s skips key scans and preserves editing and undo
+CU-C6	packages/engine/main/test/sync-opt-in.test.ts:134	added	choosing whether to track when opening a local document > the original open choice applies to every handle, including after a queued open
+CU-C6	packages/engine/main/test/sync-opt-in.test.ts:152	added	an opted-in document before its first sync call > a failed key read rejects the first write and the same document can retry
+CU-C6	packages/engine/main/test/sync-opt-in.test.ts:175	added	an opted-in document before its first sync call > a failure collecting records rolls back a first %s and its linked annotations
+CU-C6	packages/engine/main/test/sync-opt-in.test.ts:205	added	an opted-in document before its first sync call > a cancelled write stays cancelled, and the sync stays
+CU-C6	packages/engine/main/test/sync-opt-in.test.ts:217	added	a document whose sync is used > with a handler from before the write: the failure refuses the write, and the sync goes on
+CU-C6	packages/engine/main/test/sync-opt-in.test.ts:238	added	a document whose sync is used > after a snapshot, with no handler: the failure refuses the write too
+CU-C6	packages/engine/main/test/sync-opt-in.test.ts:261	added	an engine call > is answered with the queue's own promise: the sync adds no turn to it
+CU-C6	packages/engine/main/test/sync-opt-in.test.ts:272	added	an engine call > the sync hears an answer before the caller that asked for it
+CU-C6	packages/engine/main/test/sync-opt-in.test.ts:286	added	an engine call > a refused call is refused once: the sync leaves no rejection of its own
+CU-C6	packages/engine/main/test/sync-real-engines.test.ts:102	added	doc.sync: the table from open > each annotation's key: its name where the name is its own on its page, else its place in the file
+CU-C6	packages/engine/main/test/sync-real-engines.test.ts:115	added	doc.sync: the table from open > a new name keeps the key, and the record carries the name
+CU-C6	packages/engine/main/test/sync-real-engines.test.ts:131	added	doc.sync: onChange > each local write's records, once its events are published; stop ends them
+CU-C6	packages/engine/main/test/sync-real-engines.test.ts:161	added	doc.sync: onChange > a handler that throws is reported; the write stands and the other handlers get the change
+CU-C6	packages/engine/main/test/sync-real-engines.test.ts:193	added	doc.sync: onChange > a write sync has nothing to send for sends nothing
+CU-C6	packages/engine/main/test/sync-real-engines.test.ts:207	added	doc.sync: apply > applied records fire the usual events as the writer's session, and keep no undo
+CU-C6	packages/engine/main/test/sync-real-engines.test.ts:248	added	doc.sync: apply > a change that names bytes it does not carry is refused before anything runs
+CU-C6	packages/engine/main/test/sync-real-engines.test.ts:266	added	doc.sync: apply > an apply that fails after a delete leaves the key shown: a later change of it is in the snapshot
+CU-C6	packages/engine/main/test/sync-real-engines.test.ts:299	added	doc.sync: apply > an apply that fails partway leaves the document and its records as they were
+CU-C6	packages/engine/main/test/sync-real-engines.test.ts:337	added	doc.sync with no server, on real engines > a mixed batch on a %i degree page keeps one final value per key through undo and redo
+CU-C6	packages/engine/main/test/sync-real-engines.test.ts:377	added	doc.sync with no server, on real engines > ends every device the same after random edits delivered in any order, some twice
+CU-C6	packages/engine/main/test/sync-real-engines.test.ts:435	added	doc.sync with no server, on real engines > two devices change one annotation: the later revision stands on both
+CU-C6	packages/engine/main/test/sync-real-engines.test.ts:453	added	doc.sync with no server, on real engines > an edit against a delete: whichever is later stands, on every device, in either order
+CU-C6	packages/engine/main/test/sync-real-engines.test.ts:472	added	doc.sync with no server, on real engines > a reply that arrives before its comment waits for it, then shows
+CU-C6	packages/engine/main/test/sync-real-engines.test.ts:508	added	doc.sync with no server, on real engines > a reply against a delete of its comment waits on every device, and an undo of the delete brings both back
+CU-C6	packages/engine/main/test/sync-real-engines.test.ts:547	added	doc.sync with no server, on real engines > popup creation with %s delivery > note open $before, popup open $requested
+CU-C6	packages/engine/main/test/sync-real-engines.test.ts:588	added	doc.sync with no server, on real engines > opening a popup attributes its note to the opener and undo restores the exact attribution
+CU-C6	packages/engine/main/test/sync-real-engines.test.ts:611	added	doc.sync with no server, on real engines > a note opened while its popup is moved keeps both: the flag is in the note's record only
+CU-C6	packages/engine/main/test/sync-real-engines.test.ts:634	added	doc.sync with no server, on real engines > a removed name keeps its key: the record has no name, and every device finds the annotation by its key
+CU-C6	packages/engine/main/test/sync-real-engines.test.ts:654	added	doc.sync with no server, on real engines > a name changed while a reply to the annotation is made elsewhere: the reply shows on every device, in either order
+CU-C6	packages/engine/main/test/sync-real-engines.test.ts:681	added	doc.sync with no server, on real engines > two devices that give two annotations one name, by a new name and by a create: both keep it, each under its own key
+CU-C6	packages/engine/main/test/sync-real-engines.test.ts:708	added	doc.sync with no server, on real engines > every kind a create makes reaches another device as it is, its file and its drawing included
+CU-C6	packages/engine/main/test/sync-real-engines.test.ts:725	added	doc.sync with no server, on real engines > a create with a name the engine minted is keyed by it
+CU-C6	packages/engine/main/test/sync-real-engines.test.ts:744	added	doc.sync with no server, on real engines > an undo of a delete that sync made again since is left alone: one annotation per key
+CU-C6	packages/engine/main/test/sync-real-engines.test.ts:790	added	doc.sync with no server, on real engines > a redo of a create that sync made again since is left alone: one annotation per key
+CU-C6	packages/engine/main/test/sync-real-engines.test.ts:843	added	doc.sync with no server, on real engines > an undo puts back exactly what was there, and every device follows it
+CU-C6	packages/engine/main/test/sync-real-engines.test.ts:885	added	doc.sync: a popup comes back with its link to its note, or not at all > the redo of a popup's create after its note changed is left alone: no record, and no device shows the popup
+CU-C6	packages/engine/main/test/sync-real-engines.test.ts:932	added	doc.sync: a popup comes back with its link to its note, or not at all > the undo of a popup's delete after its note changed is left alone: no record, and no device shows the popup
+CU-C6	packages/engine/main/test/sync-real-engines.test.ts:967	added	doc.sync: a popup comes back with its link to its note, or not at all > the undo of a popup's delete when its note has another popup by then is left alone: the note keeps its one popup
+CU-C6	packages/engine/main/test/sync-real-engines.test.ts:1002	added	doc.sync: a popup comes back with its link to its note, or not at all > with the note as the delete left it, the popup comes back linked on every device, the bytes as before
+CU-C6	packages/engine/main/test/sync-real-engines.test.ts:1046	added	doc.sync: a popup comes back with its link to its note, or not at all > the undo of a delete of the note itself brings it back with its popup and its reply, linked, the bytes as before
+CU-C6	packages/engine/main/test/sync-record-store.test.ts:41	added	the store keeps the checked write while the public result identifies the submitted record
+CU-C6	packages/engine/main/test/sync-record-store.test.ts:59	added	a checked waiting reply keeps its links, owner and resource when its parent arrives
+CU-C6	packages/engine/main/test/sync-record-store.test.ts:96	added	a later checked deletion keeps the resolved owner and replaces earlier writes to the key
+CU-C6	packages/engine/main/test/sync-record-store.test.ts:122	added	a checked record without room to wait is reported only as a drop of the submitted input
+CU-C6	packages/engine/main/test/sync-record-store.test.ts:143	added	editing one key never enumerates the standing records or unrelated waiting links
+CU-C6	packages/engine/main/test/sync-record-store.test.ts:181	added	a failed transaction restores waiting links, record identities and shared resource counts
+CU-C6	packages/engine/main/test/sync-record-store.test.ts:212	added	a deferred author check keeps its own copy of the input and identity
+CU-C6	packages/engine/main/test/sync-save-load.test.ts:79	added	doc.sync: save and load (engine-local, wasm runtime) > a snapshot applied to the file as it was opened gives the same annotations
+CU-C6	packages/engine/main/test/sync-save-load.test.ts:132	added	doc.sync: save and load (engine-local, wasm runtime) > the same rows applied to another file are refused, and nothing is applied
+CU-C6	packages/engine/main/test/sync-undo.test.ts:71	added	undo with %s delivery > undoing a move leaves the creator free to undo the creation
+CU-C6	packages/engine/main/test/sync-undo.test.ts:92	added	undo with %s delivery > undo of create keeps a peer edit %j
+CU-C6	packages/engine/main/test/sync-undo.test.ts:99	added	undo with %s delivery > a change to the modification date alone still prevents removal
+CU-C6	packages/engine/main/test/sync-undo.test.ts:118	added	undo with %s delivery > undo of create keeps a reply even after its author undoes a move
+CU-C6	packages/engine/main/test/sync-undo.test.ts:138	added	undo with %s delivery > a restored annotation can be deleted again after a peer undoes a move
+CU-C6	packages/engine/main/test/sync-undo.test.ts:150	added	undo with %s delivery > an earlier update undoes from the saved appearance after a peer undoes a move
+CU-C6	packages/engine/main/test/sync-undo.test.ts:165	added	undo with %s delivery > the creator can undo their own move and creation in succession
+CU-C6	packages/engine/main/test/sync-undo.test.ts:216	added	popup undo with %s delivery > restoring a popup restores only the link and sends no edit to the note
+CU-C6	packages/engine/main/test/sync-undo.test.ts:236	added	popup undo with %s delivery > undo and redo of a popup move keep both editors (open $from to $to)
+CU-C6	packages/engine/main/test/write-transactions.test.ts:101	added	every write is one transaction (%s runtime) > a failed batch before the first sync call preserves earlier records and can retry
+CU-C6	packages/engine/main/test/write-transactions.test.ts:154	added	every write is one transaction (%s runtime) > a failed structural commit preserves the sync base and waiting resources
+CU-C7	packages/plugin/form/test/repair.integration.test.ts:135	added	repair() > keeps the repair counts when the reload fails and recovers on refresh
+CU-C7	packages/plugin/form/test/repair.integration.test.ts:155	added	repair() > resolves once the form is read again: the fields it linked are the form’s own
+CU-C7	packages/plugin/form/test/repair.integration.test.ts:184	added	repair() > a document that closes meanwhile ends the wait, and nothing is reported
+CU-C7	packages/plugin/form/test/repair.integration.test.ts:199	added	repair() > a caller that cancels meanwhile ends the wait: the repair is done, and it resolves
+CU-C7	packages/plugin/signature/test/finish.integration.test.ts:2020	added	an engine that answers as a worker does, each answer in a task of its own > returns the confirmed signature when onSigned closes the document immediately
+CU-C7	packages/plugin/signature/test/finish.integration.test.ts:2039	added	an engine that answers as a worker does, each answer in a task of its own > a close during the second seal can only return that signing’s confirmation
+CU-C7	packages/plugin/signature/test/finish.integration.test.ts:2070	added	an engine that answers as a worker does, each answer in a task of its own > keeps the seal when the form read fails and recovers on refresh
+CU-C7	packages/plugin/signature/test/finish.integration.test.ts:2092	added	an engine that answers as a worker does, each answer in a task of its own > returns the timestamp field when its onSigned listener aborts the call
+CU-C7	packages/plugin/signature/test/finish.integration.test.ts:2129	added	an engine that answers as a worker does, each answer in a task of its own > finish() resolves once the form shows what the signature locked
+CU-C7	packages/plugin/signature/test/finish.integration.test.ts:2145	added	an engine that answers as a worker does, each answer in a task of its own > sign() resolves once the form shows what the signature locked
+CU-C7	packages/plugin/signature/test/finish.integration.test.ts:2158	added	an engine that answers as a worker does, each answer in a task of its own > completeSignature() resolves once the form shows what the signature locked
+CU-C7	packages/plugin/signature/test/finish.integration.test.ts:2178	added	an engine that answers as a worker does, each answer in a task of its own > a document timestamp is listed, as a signature and as a field, once the call that added it resolves
+CU-C7	packages/plugin/signature/test/finish.integration.test.ts:2241	added	the read of the form that follows a signing > finish() waits for it, however long it takes
+CU-C7	packages/plugin/signature/test/finish.integration.test.ts:2264	added	the read of the form that follows a signing > a document that closes meanwhile ends the wait: finish() resolves signed, and nothing is reported
+CU-C7	packages/plugin/signature/test/finish.integration.test.ts:2279	added	the read of the form that follows a signing > a caller that cancels meanwhile ends the wait: the signing is done, and finish() resolves signed
+CU-C7	packages/plugin/signature/test/read/judging.test.ts:65	changed	validateField() resolves its own check's verdict when another check publishes as it ends

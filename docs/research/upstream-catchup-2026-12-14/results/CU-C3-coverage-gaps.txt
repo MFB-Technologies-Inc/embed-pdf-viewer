@@ -1,0 +1,6 @@
+# 12 uncovered lines that 00d5eaf190..5c27704b47 added, in 3 files
+## plugin/signature (12)
+- packages/plugin/signature/src/sync/signatures.ts: lines 76-79,82-83,88-90 (9; 489ba2c66)
+- packages/plugin/signature/src/write/sign.ts: lines 251 (1; 489ba2c66)
+- packages/plugin/signature/src/write/validation-info.ts: lines 111-112 (2; 489ba2c66)
+## unloaded files upstream touched (0)

@@ -1,0 +1,64 @@
+packages/engine/core/src/dto/OpenInput.ts	+17 -0	#1235 #1239 
+packages/engine/core/src/engine/DocumentSync.ts	+114 -0	#1235 #1239 
+packages/engine/core/src/engine/LocalDocumentHandle.ts	+7 -0	#1235 
+packages/engine/core/src/index.ts	+3 -0	#1216 
+packages/engine/core/src/public.ts	+28 -0	#1235 
+packages/engine/core/src/runtime.ts	+36 -0	#1216 #1235 #1236 #1239 
+packages/engine/core/src/shared.ts	+39 -0	#1216 
+packages/engine/core/src/sync/answer.ts	+109 -0	#1216 #1236 
+packages/engine/core/src/sync/codec.ts	+358 -0	#1216 #1239 
+packages/engine/core/src/sync/key.ts	+106 -0	#1216 
+packages/engine/core/src/sync/local.ts	+69 -0	#1216 #1235 #1236 
+packages/engine/core/src/sync/ordering.ts	+118 -0	#1216 #1236 
+packages/engine/core/src/sync/owner.ts	+30 -0	#1216 
+packages/engine/core/src/sync/plan.ts	+697 -0	#1216 #1236 
+packages/engine/core/src/sync/records.ts	+342 -0	#1216 #1235 #1239 
+packages/engine/core/src/sync/revision.ts	+59 -0	#1216 
+packages/engine/core/src/sync/rights.ts	+189 -0	#1216 #1239 
+packages/engine/core/src/sync/state.ts	+95 -0	#1216 #1236 
+packages/engine/core/src/sync/types.ts	+199 -0	#1216 
+packages/engine/core/src/transfer/planAnnotationImport.ts	+16 -0	#1235 
+packages/engine/core/src/validation.ts	+1 -1	#1235 
+packages/engine/core/src/wire/worker-protocol.ts	+143 -14	#1235 #1239 
+packages/engine/main/src/LocalEngine.ts	+23 -6	#1235 #1239 
+packages/engine/main/src/document/LocalDocumentHandle.ts	+10 -1	#1235 
+packages/engine/main/src/document/LocalDocumentSync.ts	+430 -0	#1235 #1239 
+packages/engine/main/src/document/LocalPageAnnotationsService.ts	+2 -2	#1239 
+packages/engine/main/src/scope/ScopeGuard.ts	+11 -0	#1239 
+packages/engine/services/src/document-session/DocumentSession.ts	+9 -0	#1239 
+packages/engine/services/src/features/annotations/AnnotationBatchApplier.ts	+43 -13	#1235 #1239 
+packages/engine/services/src/features/annotations/AnnotationExporter.ts	+8 -11	#1235 
+packages/engine/services/src/features/annotations/AnnotationMutator.ts	+20 -3	#1235 #1239 
+packages/engine/services/src/features/annotations/internal/identity/annotationWriteWatch.ts	+48 -0	#1235 #1239 
+packages/engine/services/src/features/annotations/internal/write/restoreAttribution.ts	+31 -1	#1235 
+packages/engine/services/src/features/annotations/internal/write/writeAnnotationRelationship.ts	+37 -10	#1235 #1239 
+packages/engine/services/src/features/annotations/internal/write/writeEmbedMetadata.ts	+28 -0	#1235 
+packages/engine/services/src/features/changes/ChangeRecord.ts	+12 -2	#1239 
+packages/engine/services/src/features/changes/internal/annotationChanges.ts	+79 -30	#1235 #1239 
+packages/engine/services/src/features/changes/internal/captures.ts	+4 -1	#1239 
+packages/engine/services/src/features/changes/internal/formChanges.ts	+4 -1	#1239 
+packages/engine/services/src/features/changes/internal/objectCaptures.ts	+33 -18	#1239 
+packages/engine/services/src/features/changes/internal/popupLinks.ts	+81 -0	#1239 
+packages/engine/services/src/features/changes/internal/undoComparison.ts	+10 -0	#1239 
+packages/engine/services/src/features/sync/SyncTracker.ts	+754 -0	#1235 #1236 #1239 
+packages/engine/services/src/features/sync/index.ts	+4 -0	#1235 
+packages/engine/services/src/features/sync/internal/SyncRecordStore.ts	+70 -0	#1235 #1236 
+packages/engine/services/src/features/sync/internal/SyncSessionView.ts	+227 -0	#1235 
+packages/engine/services/src/features/sync/internal/pagesWrittenBy.ts	+98 -0	#1235 
+packages/engine/services/src/features/sync/internal/readPageKeys.ts	+68 -0	#1235 
+packages/engine/services/src/features/sync/internal/writeSyncPlan.ts	+265 -0	#1235 #1236 #1239 
+packages/engine/services/src/runtime/digest.ts	+32 -1	#1235 
+packages/engine/services/src/shared/journaledMap.ts	+90 -0	#1235 
+packages/engine/services/src/worker-host/WorkerHost.ts	+210 -18	#1235 #1239 
+packages/engine/services/src/worker-host/pageSpaceBoundary.ts	+8 -0	#1235 
+packages/plugin/form/src/contract.ts	+6 -2	#1227 
+packages/plugin/form/src/controller.ts	+1 -0	#1227 
+packages/plugin/form/src/host-contract.ts	+6 -0	#1227 
+packages/plugin/form/src/write/fields.ts	+6 -1	#1227 
+packages/plugin/history/src/controller.ts	+1 -1	#1227 
+packages/plugin/signature/src/contract.ts	+13 -4	#1227 
+packages/plugin/signature/src/controller.ts	+1 -1	#1227 
+packages/plugin/signature/src/services/store.ts	+3 -2	#1227 
+packages/plugin/signature/src/sync/signatures.ts	+74 -4	#1227 
+packages/plugin/signature/src/write/sign.ts	+7 -34	#1227 
+packages/plugin/signature/src/write/validation-info.ts	+47 -11	#1227 
