@@ -29,8 +29,9 @@
 //! let _ = epdf_engine::sync::state::empty_sync_state;
 //! ```
 
-// The engine's sync feature is what calls the planners and the state; until
-// it does, only the tests here do.
+// The engine's sync feature (`features::sync`) calls the planners and the
+// state; the answer planner and the ordering are the server's, which no
+// engine path calls yet.
 #![cfg_attr(not(test), allow(dead_code))]
 
 pub(crate) mod answer;
@@ -48,6 +49,17 @@ pub mod types;
 
 #[cfg(test)]
 mod tests;
+
+/// An annotation as a record carries it (`syncAnnotationOf`), for tests
+/// that check records against an independent read.
+#[doc(hidden)]
+pub fn project_sync_annotation(
+    annotation: &types::SyncAnnotation,
+    key_of: &dyn Fn(&crate::identity::AnnotationRef) -> Option<types::SyncKey>,
+    annotation_of: &dyn Fn(&crate::identity::AnnotationRef) -> Option<types::SyncAnnotation>,
+) -> types::SyncAnnotation {
+    records::sync_annotation_of(annotation, key_of, annotation_of)
+}
 
 pub use codec::{
     SyncTransferOptions, parse_sync_answer, parse_sync_change, stringify_sync_answer,

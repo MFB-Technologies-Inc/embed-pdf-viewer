@@ -39,6 +39,20 @@ pub const DEFAULT_BUNDLE_LIMITS: BundleLimits = BundleLimits {
     image_pixels: 40_000_000,
 };
 
+/// What the bytes beside sync's records may reach: no limit (`UNLIMITED`
+/// in `SyncSessionView.ts`). A local write keeps the limits its own job
+/// checks, and a snapshot is not cut off. `Number.MAX_SAFE_INTEGER`, the
+/// largest whole number a read passes on exactly.
+pub const UNLIMITED: BundleLimits = BundleLimits {
+    bundle_bytes: 9_007_199_254_740_991,
+    manifest_bytes: 9_007_199_254_740_991,
+    items: 9_007_199_254_740_991,
+    pages: 9_007_199_254_740_991,
+    resources: 9_007_199_254_740_991,
+    resource_bytes: 9_007_199_254_740_991,
+    image_pixels: 9_007_199_254_740_991,
+};
+
 impl Default for BundleLimits {
     fn default() -> Self {
         DEFAULT_BUNDLE_LIMITS

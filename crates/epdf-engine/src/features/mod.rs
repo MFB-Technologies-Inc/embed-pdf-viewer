@@ -29,6 +29,7 @@ pub mod security;
 pub mod server;
 pub mod signature;
 pub mod structure;
+pub mod sync;
 pub mod text;
 pub mod transfer;
 pub mod xmp;

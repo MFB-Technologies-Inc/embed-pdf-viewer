@@ -98,6 +98,7 @@ pub fn delete_annotation(
     authorize: &dyn Fn(&[Value]) -> Result<(), EngineError>,
     stamp: &WriteStamp,
     cancel: &CancelToken,
+    removing: Option<&dyn Fn(&[Value]) -> Result<(), EngineError>>,
 ) -> Result<AnnotationDeleteResult, EngineError> {
     cancel.check()?;
     let page = reference.page();
@@ -136,6 +137,9 @@ pub fn delete_annotation(
     // position first, so the positions still to go hold. The raw remove
     // also deletes the indirect object.
     cancel.check()?;
+    if let Some(removing) = removing {
+        removing(&members)?;
+    }
     promote_inline_annotations(document, page_index, page)?;
     let mut descending = positions.clone();
     descending.sort_unstable_by(|a, b| b.cmp(a));

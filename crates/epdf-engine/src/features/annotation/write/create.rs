@@ -142,6 +142,25 @@ pub struct CreateServices<'a> {
     pub drawings: &'a std::cell::RefCell<DrawingIndex>,
     pub clock: &'a dyn Clock,
     pub ids: &'a dyn IdSource,
+    /// What a name the engine mints starts with: the session's
+    /// `annotationNamePrefix`, empty when it has none.
+    pub name_prefix: &'a str,
+    /// The watch a document opened with sync tells what its writes do.
+    pub watch: Option<&'a crate::features::sync::watch::AnnotationWriteWatch>,
+}
+
+impl CreateServices<'_> {
+    /// A fresh name for an annotation the engine makes on `page`: the
+    /// session's prefix and a UUIDv7 (`mintAnnotationName`), told to the
+    /// watch.
+    fn mint(&self, page: PageObjectNumber) -> Result<String, EngineError> {
+        let name =
+            format!("{}{}", self.name_prefix, uuid_v7(self.clock.now().epoch_millis, self.ids)?);
+        if let Some(watch) = self.watch {
+            watch.minted(page, &name);
+        }
+        Ok(name)
+    }
 }
 
 fn unknown(message: impl Into<String>) -> EngineError {
@@ -193,8 +212,7 @@ pub fn create_annotation(
     // A stamped create is a new annotation: left without a name it gets a
     // fresh one, never taken. `nm: null` (or empty) asks for none.
     if prepared.fields.nm.is_none() {
-        let fresh = uuid_v7(services.clock.now().epoch_millis, services.ids)?;
-        prepared.fields.nm = Some(Some(fresh));
+        prepared.fields.nm = Some(Some(services.mint(page)?));
     }
     let reply_to = reply
         .map(|(to, reply_type)| {
@@ -259,7 +277,13 @@ pub fn create_annotation(
             popup: parent.linked_annotation("Popup").ok().flatten().map(|p| p.object_number()),
             open: parent.boolean_value("Open").ok().flatten(),
         });
-        link_popup(&created, &parent, note_update)?;
+        let changed = link_popup(&created, &parent, note_update)?;
+        if changed && let Some(watch) = services.watch {
+            watch.popup_changed_note(
+                AnnotationRef::ObjectNumber { page, annot: object_number },
+                reference.clone(),
+            );
+        }
         linked.push(reference);
     }
 
@@ -1022,6 +1046,27 @@ mod tests {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Planned(pub usize);
 
+/// What a create of a batch links to (`BatchLinkTarget`): another create of
+/// the batch, or an annotation the document has, on the same page.
+#[derive(Debug, Clone, PartialEq)]
+pub enum BatchLinkTarget {
+    Planned(usize),
+    Existing(AnnotationRef),
+}
+
+impl From<Planned> for BatchLinkTarget {
+    fn from(Planned(at): Planned) -> Self {
+        Self::Planned(at)
+    }
+}
+
+/// A link target, checked before the first write.
+#[derive(Debug, Clone, Copy)]
+enum Target {
+    Planned(usize),
+    Existing(u32),
+}
+
 /// The attribution a restoring import writes: the fields a read returned,
 /// as they are (`RestoredAttribution`).
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -1072,10 +1117,10 @@ pub struct BatchCreate<'a> {
     /// Its data, in the file's coordinates, without its links, which are
     /// the two fields below.
     pub draft: Map<String, Value>,
-    /// The create it replies to, on the same page.
-    pub reply_to: Option<(Planned, AnnotationReplyType)>,
-    /// For a popup: the create it shows, on the same page.
-    pub parent: Option<Planned>,
+    /// What it replies to, on the same page.
+    pub reply_to: Option<(BatchLinkTarget, AnnotationReplyType)>,
+    /// For a popup: what it shows, on the same page.
+    pub parent: Option<BatchLinkTarget>,
     pub resources: DraftResources<'a>,
     pub attribution: BatchAttribution,
     /// A copied file attachment's file dates (ISO), kept in either
@@ -1086,6 +1131,10 @@ pub struct BatchCreate<'a> {
     /// The object number it gets, claimed by the caller; the next free one
     /// when absent (a copy's `objectNumbers`).
     pub object_number: Option<u32>,
+    /// Its name is written though the page holds it already: a write from
+    /// another device, which may give a name this one gave at the same time
+    /// (`keepsTakenName`).
+    pub keeps_taken_name: bool,
 }
 
 /// What a batch made (`BatchCreateResult`): in the order of the creates,
@@ -1138,7 +1187,7 @@ pub fn create_batch(
         let mut draft = labelled(&create.label, || {
             prepare_create(create.draft.clone(), &create.resources, services.context, document)
         })?;
-        if let Some(nm) = draft.nm().map(str::to_owned) {
+        if let Some(nm) = draft.nm().map(str::to_owned).filter(|_| !create.keeps_taken_name) {
             labelled(&create.label, || {
                 if claimed.iter().any(|(at, name)| *at == page_index && *name == nm) {
                     return Err(EngineError::with_message(
@@ -1155,16 +1204,26 @@ pub fn create_batch(
         {
             // A create of your own left without a name gets a fresh one,
             // never taken: no claim needed. `nm: null` asks for none.
-            draft.fields.nm = Some(Some(uuid_v7(services.clock.now().epoch_millis, services.ids)?));
+            draft.fields.nm = Some(Some(services.mint(create.page)?));
         }
-        for Planned(at) in create.reply_to.map(|(to, _)| to).into_iter().chain(create.parent) {
-            if at >= count {
-                return Err(EngineError::with_message(
+        let target = |target: &BatchLinkTarget, link: Link| -> Result<Target, EngineError> {
+            match target {
+                BatchLinkTarget::Planned(at) if *at >= count => Err(EngineError::with_message(
                     EngineErrorCode::InvalidArg,
                     format!("{}: no create {at} to link to", create.label),
-                ));
+                )),
+                BatchLinkTarget::Planned(at) => Ok(Target::Planned(*at)),
+                BatchLinkTarget::Existing(reference) => labelled(&create.label, || {
+                    link_target(document, page_index, create.page, reference, link)
+                        .map(Target::Existing)
+                }),
             }
-        }
+        };
+        let reply_to = create
+            .reply_to
+            .as_ref()
+            .map(|(to, reply_type)| Ok((target(to, Link::Reply)?, *reply_type)))
+            .transpose()?;
         if draft.subtype == AnnotationSubtype::Popup && create.parent.is_none() {
             return Err(EngineError::with_message(
                 EngineErrorCode::InvalidArg,
@@ -1172,7 +1231,9 @@ pub fn create_batch(
             )
             .with_details(serde_json::json!({ "field": "parent" })));
         }
-        prepared.push((page_index, draft));
+        let parent =
+            create.parent.as_ref().map(|parent| target(parent, Link::Popup)).transpose()?;
+        prepared.push((page_index, draft, reply_to, parent));
     }
     cancel.check()?;
     if creates.is_empty() {
@@ -1186,7 +1247,7 @@ pub fn create_batch(
     }
 
     let mut placed = Vec::with_capacity(count);
-    for (create, (page_index, draft)) in creates.iter().zip(&prepared) {
+    for (create, (page_index, draft, _, _)) in creates.iter().zip(&prepared) {
         cancel.check()?;
         // The page and subtype were checked: a numbered create refused is a
         // number another object has.
@@ -1227,13 +1288,39 @@ pub fn create_batch(
             .ok_or_else(|| unknown("a created annotation is not where it was"))
     };
 
-    // A reply writes only itself; a popup's parent gains its `/Popup`.
-    for (create, at) in creates.iter().zip(&placed) {
-        if let Some((Planned(to), reply_type)) = create.reply_to {
-            link_reply(&open(at)?, &open(&placed[to])?, reply_type)?;
+    // A reply writes only itself. A popup's parent gains its `/Popup`: one
+    // the document has already is named in the change too.
+    let open_target = |target: Target, page_index: u32| -> Result<Annotation<'_>, EngineError> {
+        match target {
+            Target::Planned(to) => open(&placed[to]),
+            Target::Existing(index) => open_existing(document, page_index, index),
         }
-        if let Some(Planned(parent)) = create.parent {
-            link_popup(&open(at)?, &open(&placed[parent])?, None)?;
+    };
+    let mut linked: Vec<AnnotationRef> = Vec::new();
+    for ((_, _, reply_to, parent), at) in prepared.iter().zip(&placed) {
+        if let Some((to, reply_type)) = reply_to {
+            link_reply(&open(at)?, &open_target(*to, at.page_index)?, *reply_type)?;
+        }
+        match parent {
+            Some(Target::Planned(parent)) => {
+                link_popup(&open(at)?, &open(&placed[*parent])?, None)?;
+            }
+            Some(Target::Existing(index)) => {
+                let popup = open(at)?;
+                let note = open_existing(document, at.page_index, *index)?;
+                let changed = link_popup(&popup, &note, None)?;
+                let reference = crate::features::annotation::read::record::annotation_ref_of(
+                    document, &note, at.page, *index,
+                );
+                if changed && let Some(watch) = services.watch {
+                    watch.popup_changed_note(
+                        AnnotationRef::ObjectNumber { page: at.page, annot: at.object_number },
+                        reference.clone(),
+                    );
+                }
+                linked.push(reference);
+            }
+            None => {}
         }
     }
 
@@ -1277,6 +1364,7 @@ pub fn create_batch(
     let changed = placed
         .iter()
         .map(|at| AnnotationRef::ObjectNumber { page: at.page, annot: at.object_number })
+        .chain(linked)
         .collect();
     Ok(BatchCreateResult {
         created,

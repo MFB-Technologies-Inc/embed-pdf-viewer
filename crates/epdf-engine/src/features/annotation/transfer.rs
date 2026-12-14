@@ -17,7 +17,7 @@ use serde_json::{Map, Value, json};
 
 use super::read::list::read_page_annotation_records;
 use super::write::create::{
-    AnnotationMutationMeta, BatchAttribution, BatchCreate, CreateServices, Planned,
+    AnnotationMutationMeta, BatchAttribution, BatchCreate, BatchLinkTarget, CreateServices,
     RestoredAttribution, create_batch, name_taken,
 };
 use super::write::draft::AnnotationActor;
@@ -111,17 +111,40 @@ pub fn export_annotations(
 }
 
 /// The resources an export's annotations name: drawings and attached files
-/// (`ResourceCollector`).
-struct ResourceCollector {
+/// (`AnnotationResourceCollector`), each kept once under its hash, read
+/// from each annotation's raw handle.
+pub(crate) struct ResourceCollector {
     resources: BundleResources,
     /// The id each shared drawing (by object number) was exported under.
     drawings: HashMap<u32, String>,
 }
 
 impl ResourceCollector {
+    /// A collector with no limit (`new AnnotationResourceCollector(…,
+    /// UNLIMITED)`): what sync keeps beside its records.
+    pub(crate) fn unlimited() -> Self {
+        Self {
+            resources: BundleResources::new(
+                BundleKind::Annotation,
+                crate::features::transfer::limits::UNLIMITED,
+            ),
+            drawings: HashMap::new(),
+        }
+    }
+
+    /// The bytes of a resource this collector read (`byId[id]`).
+    pub(crate) fn bytes_of(&self, id: &str) -> Option<&[u8]> {
+        self.resources.by_id.iter().find(|(held, _)| held == id).map(|(_, bytes)| bytes.as_slice())
+    }
+
+    /// Every resource it read, by id.
+    pub(crate) fn into_bytes(self) -> Vec<(String, Vec<u8>)> {
+        self.resources.by_id
+    }
+
     /// The resources `annotation` (a read, in the file's coordinates)
     /// names, by role: a stamp's appearance, a file attachment's file.
-    fn of(
+    pub(crate) fn of(
         &mut self,
         owned: &crate::access::OwnedDocument,
         annotation: &Value,
@@ -342,13 +365,16 @@ pub fn import_annotations(
         creates.push(BatchCreate {
             page: planned.page.object_number(),
             draft,
-            reply_to: planned.reply_to.map(|(at, reply_type)| (Planned(at), reply_type)),
-            parent: planned.parent.map(Planned),
+            reply_to: planned
+                .reply_to
+                .map(|(at, reply_type)| (BatchLinkTarget::Planned(at), reply_type)),
+            parent: planned.parent.map(BatchLinkTarget::Planned),
             resources: DraftResources { appearance: role("appearance"), file: role("file") },
             attribution,
             file_dates,
             label: format!("import: item {}", planned.item),
             object_number: None,
+            keeps_taken_name: false,
         });
     }
     for create in &creates {
@@ -630,8 +656,10 @@ pub fn write_annotation_copy(
         .map(|create| BatchCreate {
             page: create.page.object_number(),
             draft: create.draft.clone(),
-            reply_to: create.reply_to.map(|(at, reply_type)| (Planned(at), reply_type)),
-            parent: create.parent.map(Planned),
+            reply_to: create
+                .reply_to
+                .map(|(at, reply_type)| (BatchLinkTarget::Planned(at), reply_type)),
+            parent: create.parent.map(BatchLinkTarget::Planned),
             resources: DraftResources {
                 appearance: bytes(&create.appearance),
                 file: bytes(&create.file),
@@ -640,6 +668,7 @@ pub fn write_annotation_copy(
             file_dates: create.file_dates.clone(),
             label: create.label.clone(),
             object_number: create.object_number,
+            keeps_taken_name: false,
         })
         .collect();
     let owned = session.document()?;

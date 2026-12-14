@@ -197,6 +197,8 @@ fn an_event_carries_its_result_verbatim() {
                 1_700_000_000_000,
             )),
             ids: &epdf_engine::ids::SeededIdSource::new(1),
+            name_prefix: "",
+            watch: None,
         },
         &CancelToken::never(),
     )

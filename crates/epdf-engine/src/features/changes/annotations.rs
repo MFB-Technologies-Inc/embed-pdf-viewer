@@ -148,6 +148,8 @@ pub fn create_annotation(
         drawings: session.drawing_index()?,
         clock: ctx.clock,
         ids: ctx.ids,
+        name_prefix: session.annotation_name_prefix(),
+        watch: session.sync_watch(),
     };
     // A popup that opens or closes its note edits the note: the creator
     // needs the rights an update of the note takes (#1239).
@@ -225,6 +227,8 @@ pub fn import_annotations(
         drawings: session.drawing_index()?,
         clock: ctx.clock,
         ids: ctx.ids,
+        name_prefix: session.annotation_name_prefix(),
+        watch: session.sync_watch(),
     };
     let ctx_ref = &*ctx;
     let mut authorize = |draft: &Map<String, Value>| -> Result<(), EngineError> {
@@ -322,6 +326,8 @@ pub fn copy_annotations(
             drawings: session.drawing_index()?,
             clock: ctx.clock,
             ids: ctx.ids,
+            name_prefix: session.annotation_name_prefix(),
+            watch: session.sync_watch(),
         };
         write_annotation_copy(session, prepared, &services, ctx.cancel)?
     };
@@ -507,6 +513,12 @@ fn write_delete(
             )
         })?)
     };
+    let removing = |members: &[Value]| -> Result<(), EngineError> {
+        match session.sync_watch() {
+            Some(watch) => watch.removing(owned, members),
+            None => Ok(()),
+        }
+    };
     let result = delete::delete_annotation(
         document,
         page_index,
@@ -514,6 +526,7 @@ fn write_delete(
         &|members| if rights.is_some() { Ok(()) } else { authorize_delete(ctx, members) },
         &session.write_stamp()?,
         ctx.cancel,
+        Some(&removing),
     )?;
     let reverse = ReverseStep::AnnotationRestore(AnnotationRestoreStep {
         page,
@@ -624,6 +637,19 @@ pub fn restore_annotations(
     let key_of = |value: &Value| delete::member_ref(value).ok().map(|r| r.key());
     if listed(ctx.cancel)?.iter().any(|annotation| key_of(annotation) == Some(root.key())) {
         return left_alone(ctx, "annotations.restore");
+    }
+    // Back already as another object: sync made it again, in the later state
+    // another device gave it. Putting this one back as well would show it
+    // twice; removing the copy sync made would take that later work from
+    // every device, and removing this one once it is back would be a write
+    // after a revert. So the whole step is left alone, with what went with
+    // the annotation: each of those comes back from its own record.
+    if let Some(watch) = session.sync_watch() {
+        for member in &step.members {
+            if watch.shown_as_another(session, member)? {
+                return left_alone(ctx, "annotations.restore");
+            }
+        }
     }
     // A popup comes back with its link or the whole step is skipped: when
     // the annotation it links to again changed since the delete, or names

@@ -382,6 +382,38 @@ const WRITE_NULLABLE_MARKERS: &[&str] = &["measure", "target", "actions"];
 /// The create an item becomes, checked against its kind's create schema on
 /// the page it goes to (`draftOf`). The item's own data, not what the check
 /// makes of it, so nothing a read carries is reshaped on its way back in.
+/// The create `data` becomes as an import writes it, on the page it is on
+/// (`writableDraftOf`): values no write can make are left out, as an import
+/// leaves them out. Its links (`reply`, a popup's `parent`) are left out
+/// too, for the caller to link. Refused with `InvalidArg` when one of those
+/// values is a field every create needs. `label` names it in a refusal;
+/// `check` is the create schema's check of the draft on `page`.
+pub(crate) fn writable_draft_of(
+    data: &Value,
+    label: &str,
+    page: PageRef,
+    check: &mut DraftCheck<'_>,
+) -> Result<Map<String, Value>, EngineError> {
+    let Some(unwritable) = unwritable_values_of(data) else {
+        return Err(EngineError::with_message(
+            EngineErrorCode::InvalidArg,
+            format!("{label}: a value no write can make"),
+        ));
+    };
+    let mut markers = field_markers_of(data);
+    markers.extend(unwritable);
+    let refused = |field: Option<&str>, message: &str| {
+        let at = field.map(|f| format!(" field '{f}'")).unwrap_or_default();
+        let mut details = json!({});
+        if let Some(field) = field {
+            details["field"] = json!(field);
+        }
+        EngineError::with_message(EngineErrorCode::InvalidArg, format!("{label}{at}: {message}"))
+            .with_details(details)
+    };
+    draft_of(data, &markers, &PageMap::identity(), page, check, &refused)
+}
+
 fn draft_of(
     data: &Value,
     markers: &[(String, &'static str)],

@@ -139,6 +139,7 @@ impl RequestHeader {
 /// The kinds that carry `WriteJobFields` (`worker-protocol.ts`): an `opId`
 /// and an optional `objectNumberFloor`.
 pub const WRITE_KINDS: &[&str] = &[
+    "sync.apply",
     "annotations.create",
     "annotations.delete",
     "annotations.flatten",
@@ -313,6 +314,10 @@ impl RequestEffect {
             "signatures.revisionBytes" => Read,
             "signatures.validationInfo" => Read,
             "signatures.addValidationInfo" => Write,
+            "sync.apply" => Write,
+            "sync.keyOf" => Read,
+            "sync.refOf" => Read,
+            "sync.snapshot" => Snapshot,
             _ => return None,
         })
     }
@@ -523,6 +528,17 @@ pub struct Host {
     /// The running write's `artifactPath`: where its layer artifact goes
     /// instead of a payload. Set for the length of one call.
     artifact_path: Option<String>,
+    /// The sync a locked session keeps once it is unlocked, by session key
+    /// (`lockedSync`).
+    locked_sync: std::collections::BTreeMap<SessionKey, SyncOpen>,
+}
+
+/// What an open asks of the document's sync (`SyncOpenRequest`), and the
+/// saved layer it opened with, to hash at the first need.
+#[derive(Debug, Clone)]
+struct SyncOpen {
+    session: String,
+    layer: crate::features::sync::LayerHashSource,
 }
 
 impl Default for Host {
@@ -557,6 +573,7 @@ impl Host {
             ids: Box::new(crate::ids::SystemIdSource),
             encoder: None,
             artifact_path: None,
+            locked_sync: std::collections::BTreeMap::new(),
         }
     }
 
@@ -661,6 +678,30 @@ impl Host {
                 .unwrap_or_else(|| serde_json::json!({ "identity": {}, "grants": null }));
             fields.insert("authority".into(), authority);
         }
+    }
+
+    /// The author a checked `sync.apply` carries (`ScopeGuard
+    /// .syncAuthorContext`): `author` with the permission flags and the
+    /// enforced signature protection of the session `doc_id` and `layer`
+    /// name, as the client that opened it holds them. `None` when no such
+    /// session is open.
+    #[doc(hidden)]
+    pub fn sync_author_context(
+        &self,
+        doc_id: &str,
+        layer: Option<&str>,
+        author: &serde_json::Value,
+    ) -> Option<serde_json::Value> {
+        let key = match layer {
+            Some(layer) => SessionKey::layer(doc_id, layer),
+            None => SessionKey::document(doc_id),
+        };
+        let authority = self.sessions.session(&key).ok()?.authority();
+        Some(serde_json::json!({
+            "author": author,
+            "permissionFlags": serde_json::to_value(authority.permission_flags()).ok()?,
+            "protection": serde_json::to_value(authority.protection()).ok()?,
+        }))
     }
 
     /// [`Host::call`] with the envelope filled in ([`Host::fill_envelope`]).
@@ -770,13 +811,14 @@ impl Host {
             crate::page_space::boundary::request_in_file_space(kind, &mut body, &mut box_of)?;
         }
         self.artifact_path = optional(&body, "artifactPath")?;
-        let written = self.begin_write(header, &job);
+        let written = self.begin_write(header, &job, &body);
         let routed = written.and_then(|transacted| {
             let routed = self
-                .before_write(header)
+                .before_write(header, &body, cancel)
                 .and_then(|()| self.route_wire(header, &body, payloads, cancel));
             self.end_write(transacted.as_ref(), routed)
         });
+        self.write_ended(header);
         self.artifact_path = None;
         let reply = routed?;
         let reply = match kind {
@@ -819,6 +861,7 @@ impl Host {
         &mut self,
         header: &RequestHeader,
         job: &JobEnvelope,
+        body: &serde_json::Value,
     ) -> Result<Option<SessionKey>, EngineError> {
         if !TRANSACTED_KINDS.contains(&header.kind.as_str()) {
             return Ok(None);
@@ -839,6 +882,17 @@ impl Host {
             session.abort_transaction();
             return Err(refused);
         }
+        // The sync a write's document keeps follows its transaction: a
+        // dropped one puts the table back as the job found it. A write asked
+        // for with no listener, or by a caller who could not listen (a
+        // change carries what an export does), sends nothing.
+        if let Some(sync) = session.sync_tracker().cloned() {
+            let sends_nothing = body.get("syncSendsNothing")
+                == Some(&serde_json::Value::Bool(true))
+                || session.require(DocCapability::DocAnnotateRead).is_err()
+                || session.require(DocCapability::DocDownload).is_err();
+            sync.borrow_mut().begin_job(sends_nothing);
+        }
         Ok(Some(key))
     }
 
@@ -847,19 +901,31 @@ impl Host {
     /// what the next one compares to (`sessionWrittenBy`: any `write` or
     /// `contentWrite` to an open session). Then a write to an open session
     /// starts from no missing characters (`writingSession`).
-    fn before_write(&mut self, header: &RequestHeader) -> Result<(), EngineError> {
+    fn before_write(
+        &mut self,
+        header: &RequestHeader,
+        body: &serde_json::Value,
+        cancel: &CancelToken,
+    ) -> Result<(), EngineError> {
         let Ok(key) = header.key() else { return Ok(()) };
         let Ok(session) = self.sessions.session_mut(&key) else { return Ok(()) };
         if !session.is_open() {
             return Ok(());
         }
-        if self.report_every_font_change
-            && matches!(
-                RequestEffect::of(&header.kind),
-                Some(RequestEffect::Write | RequestEffect::ContentWrite)
-            )
-        {
+        let written = matches!(
+            RequestEffect::of(&header.kind),
+            Some(RequestEffect::Write | RequestEffect::ContentWrite)
+        );
+        if self.report_every_font_change && written {
             crate::features::fonts::document::track_font_changes(session)?;
+        }
+        // The sync's keys of each page the write can change are read before
+        // it runs, while the page is as the file was opened: unnoted, so they
+        // stay read when it is dropped. No other page is read until the job
+        // ends.
+        if written && let Some(sync) = session.sync_tracker().cloned() {
+            let pages = crate::features::sync::pages_written_by(&header.kind, body);
+            sync.borrow().before_write(session, &pages, cancel)?;
         }
         if TRANSACTED_KINDS.contains(&header.kind.as_str()) {
             crate::features::changes::applier::clear_missing_characters(session);
@@ -885,10 +951,32 @@ impl Host {
             }
             Ok(response)
         });
-        if committed.is_err() {
-            session.abort_transaction();
+        // A write committed before a failure stays written; its table stays
+        // with it.
+        let sync = session.sync_tracker().cloned();
+        let kept = match &committed {
+            Ok(_) => true,
+            Err(_) => {
+                let dropped = session.in_transaction();
+                session.abort_transaction();
+                !dropped
+            }
+        };
+        if let Some(sync) = sync {
+            sync.borrow_mut().end_job(kept);
         }
         committed
+    }
+
+    /// The write job ended, done or failed (`writeEnded`): the sync reads
+    /// pages again.
+    fn write_ended(&self, header: &RequestHeader) {
+        if let Ok(key) = header.key()
+            && let Ok(session) = self.sessions.session(&key)
+            && let Some(sync) = session.sync_tracker()
+        {
+            sync.borrow().write_ended();
+        }
     }
 
     /// The wire's kinds, in the file's coordinates: [`Host::route`] has
@@ -1329,6 +1417,10 @@ impl Host {
                         "mutationSequence": session.mutation_sequence(),
                     })));
                 }
+                // The session is on new bytes: its sync starts over on them.
+                if let Some(sync) = session.sync_tracker() {
+                    sync.borrow_mut().start_over();
+                }
                 let mut event = result.clone();
                 event["signingId"] = serde_json::json!(input.signing_id);
                 self.finish_with(
@@ -1748,6 +1840,9 @@ impl Host {
                 // A wrong one fails and leaves the session parked.
                 if self.sessions.is_locked(&key) {
                     self.sessions.unlock_parked(&key, &password)?;
+                    if let Some(sync) = self.locked_sync.remove(&key) {
+                        self.sessions.session_mut(&key)?.keep_sync(sync.session, sync.layer);
+                    }
                 }
                 let mode: crate::features::security::reader::PasswordMode =
                     optional(body, "mode")?.unwrap_or_default();
@@ -2052,6 +2147,113 @@ impl Host {
                 let reference: crate::identity::AnnotationRef = field(body, "ref")?;
                 let op = f::changes::op::ChangeOp::AnnotationsDelete { reference, expect: None };
                 self.annotation_verb(&key, &header.kind, body, op, cancel)
+            }
+            // `WorkerHost.handleSyncApply`: records written elsewhere,
+            // checked and applied in the job's transaction. Records that
+            // only wait, or were superseded, write nothing: no save.
+            "sync.apply" => {
+                let session = self.sessions.session(&key)?;
+                // Receiving another person's edits is an import even when
+                // the app asks the engine to check the writer's own rights
+                // too (`LocalDocumentSync.apply`).
+                session.require(DocCapability::DocAnnotateModify)?;
+                session.require(DocCapability::DocAnnotateImport)?;
+                let tracker = require_sync_tracker(session, &key)?;
+                // Records of another file name other annotations: none is
+                // applied. A copy opened with another saved layer, or with
+                // none, is another file.
+                let expected: crate::sync::types::SyncBase = field(body, "base")?;
+                let base = tracker.borrow_mut().base(session)?;
+                if base != expected {
+                    return Err(EngineError::with_message(
+                        EngineErrorCode::Conflict,
+                        "sync: the records belong to another version of the file",
+                    )
+                    .with_details(serde_json::json!({
+                        "reason": "other-version",
+                        "expected": value(&expected)?,
+                        "actual": value(&base)?,
+                    })));
+                }
+                let author: Option<crate::sync::rights::SyncAuthorContext> =
+                    optional(body, "author")?;
+                let records = sync_records_field(body)?;
+                let resources = sync_resources_field(body, &payloads)?;
+                let limits: Option<f::transfer::BundleLimits> = optional(body, "limits")?;
+                let services = f::sync::tracker::SyncServices {
+                    fonts: self.fonts.as_ref(),
+                    clock: self.clock.as_ref(),
+                    ids: self.ids.as_ref(),
+                };
+                let applied = tracker.borrow_mut().apply(
+                    session,
+                    &records,
+                    &resources,
+                    limits,
+                    cancel,
+                    author.as_ref(),
+                    &services,
+                )?;
+                let written = written_in_page_space(session, applied.written)?;
+                let mut answer = serde_json::json!({
+                    "result": value(&applied.result)?,
+                    "written": written,
+                });
+                if answer["written"].as_array().is_some_and(Vec::is_empty) {
+                    return Ok(ok(answer));
+                }
+                let finished =
+                    self.finish_write(&key, crate::session::save::MutationFamily::Ordinary)?;
+                answer["mutationSequence"] = serde_json::json!(finished.sequence);
+                Ok(finished.respond(answer))
+            }
+            // `WorkerHost.handleSyncSnapshot`: everything that differs from
+            // the file as opened, as records, their bytes the payloads.
+            "sync.snapshot" => {
+                let session = self.sessions.session(&key)?;
+                session.require(DocCapability::DocAnnotateRead)?;
+                session.require(DocCapability::DocDownload)?;
+                let tracker = require_sync_tracker(session, &key)?;
+                let base = tracker.borrow_mut().base(session)?;
+                let (records, resources) = tracker.borrow().snapshot(session, cancel)?;
+                let (resources, payloads) = resources_as_payloads(resources, 0);
+                Ok(Reply::new(
+                    serde_json::json!({
+                        "base": value(&base)?,
+                        "records": value(&records)?,
+                        "resources": resources,
+                    }),
+                    payloads,
+                ))
+            }
+            // `WorkerHost.handleSyncKeyOf` and `handleSyncRefOf`: a page's
+            // keys are read first if they aren't yet.
+            "sync.keyOf" => {
+                let session = self.sessions.session(&key)?;
+                session.require(DocCapability::DocAnnotateRead)?;
+                let reference: crate::identity::AnnotationRef = field(body, "ref")?;
+                let tracker = require_sync_tracker(session, &key)?;
+                let found = tracker.borrow().key_of(session, &reference, cancel)?;
+                Ok(ok(serde_json::json!({
+                    "key": found.map(|key| key.to_value()),
+                })))
+            }
+            "sync.refOf" => {
+                let session = self.sessions.session(&key)?;
+                session.require(DocCapability::DocAnnotateRead)?;
+                let wanted = body
+                    .get("key")
+                    .and_then(crate::sync::types::SyncKey::from_value)
+                    .ok_or_else(|| {
+                        EngineError::with_message(
+                            EngineErrorCode::InvalidArg,
+                            "'key' is not a SyncKey",
+                        )
+                        .with_details(serde_json::json!({ "field": "key" }))
+                    })?;
+                let tracker = require_sync_tracker(session, &key)?;
+                let found = tracker.borrow().ref_of(session, &wanted, cancel)?;
+                Ok(ok(serde_json::json!({ "ref": value(&found)? })))
             }
             // `WorkerHost.handleAnnotationsReorder`, as the delete.
             "annotations.reorder" => {
@@ -2557,7 +2759,11 @@ impl Host {
         // changed the fonts the list shows, once the write is kept.
         let missing_characters = crate::features::changes::applier::missing_characters(session)?;
         let fonts_changed = crate::features::fonts::document::fonts_changed_since(session)?;
-        let (artifact, payloads) = match (finished.artifact, self.artifact_path.take()) {
+        // What the write sends, on a session that keeps its sync: its
+        // records, in page space, their bytes the first payloads.
+        let (sync, mut payloads) = sync_write_of(session)?;
+        let first = payloads.len();
+        let (artifact, saved) = match (finished.artifact, self.artifact_path.take()) {
             (None, _) => (None, Vec::new()),
             (Some(bytes), Some(path)) => {
                 std::fs::write(&path, &bytes).map_err(|e| {
@@ -2574,19 +2780,21 @@ impl Host {
             }
             (Some(bytes), None) => {
                 let artifact = serde_json::json!({
-                    "payload": 0,
+                    "payload": first,
                     "size": bytes.len(),
                     "lastObjectNumber": finished.last_object_number,
                 });
                 (Some(("artifact", artifact)), vec![bytes])
             }
         };
+        payloads.extend(saved);
         Ok(Written {
             sequence: finished.mutation_sequence,
             artifact,
             payloads,
             missing_characters,
             fonts_changed,
+            sync,
         })
     }
 
@@ -2617,7 +2825,13 @@ impl Host {
                 "mutationSequence": session.mutation_sequence(),
             })));
         }
-        self.sessions.session_mut(key)?.ledger_mut().end_undo();
+        let session = self.sessions.session_mut(key)?;
+        session.ledger_mut().end_undo();
+        // The transaction decides whether the new base is required,
+        // including a failed artifact save.
+        if let Some(sync) = session.sync_tracker() {
+            sync.borrow_mut().require_new_base();
+        }
         let written = self.finish_write(key, save::MutationFamily::Ordinary)?;
         let init = value(&event(result.clone()))?;
         let mut events = self.stamp_change(key, op_id, None, vec![init])?;
@@ -3010,6 +3224,20 @@ impl Host {
         let password: Option<String> = optional(body, "password")?;
         let file_base = header.kind == "open.layerFileBase";
         let source = layer_source(body, &mut payloads, if file_base { 0 } else { 1 })?;
+        let sync = SyncOpenRequest::parse(body)?;
+        let layer = match (&sync, &source) {
+            (None, _) => crate::features::sync::LayerHashSource::None,
+            (Some(_), crate::session::document::LayerOpenSource::Fresh) => {
+                crate::features::sync::LayerHashSource::None
+            }
+            (Some(_), crate::session::document::LayerOpenSource::RawDelta(bytes))
+            | (Some(_), crate::session::document::LayerOpenSource::Artifact(bytes)) => {
+                crate::features::sync::LayerHashSource::Bytes(bytes.clone())
+            }
+            (Some(_), crate::session::document::LayerOpenSource::ArtifactFile(path)) => {
+                crate::features::sync::LayerHashSource::File(path.clone())
+            }
+        };
 
         let opened = if file_base {
             let path = string_field(body, "basePath")?;
@@ -3035,7 +3263,31 @@ impl Host {
             )
         };
         self.parked_or(&key, opened)?;
+        self.keep_sync_on_open(&key, sync, layer);
         self.open_answer(&key, options, password.as_deref())
+    }
+
+    /// `handleOpen`'s sync: a session that opened keeps its sync now, a
+    /// parked one once it is unlocked (`keepSync`, `lockedSync`). No key is
+    /// read yet.
+    fn keep_sync_on_open(
+        &mut self,
+        key: &SessionKey,
+        sync: Option<SyncOpenRequest>,
+        layer: crate::features::sync::LayerHashSource,
+    ) {
+        if let Some(session) = self.sessions.configure(key) {
+            session.set_annotation_name_prefix(
+                sync.as_ref().and_then(|sync| sync.prefix.clone()).unwrap_or_default(),
+            );
+        }
+        let Some(SyncOpenRequest { session: Some(sync_session), .. }) = sync else { return };
+        let sync = SyncOpen { session: sync_session, layer };
+        if self.sessions.is_locked(key) {
+            self.locked_sync.insert(key.clone(), sync);
+        } else if let Some(session) = self.sessions.configure(key) {
+            session.keep_sync(sync.session, sync.layer);
+        }
     }
 
     /// `WorkerHost.handleOpen`: a password failure is a state, not an
@@ -3088,8 +3340,10 @@ impl Host {
                     format!("invalid scope: {e}"),
                 )
             })?;
+        let sync = SyncOpenRequest::parse(body)?;
         let opened = self.sessions.open_memory(key.clone(), bytes, password, authority);
         self.parked_or(&key, opened)?;
+        self.keep_sync_on_open(&key, sync, crate::features::sync::LayerHashSource::None);
         self.open_answer(&key, options, password)
     }
 
@@ -3200,6 +3454,7 @@ impl Host {
             EngineError::with_message(EngineErrorCode::WireFormat, "a close names no document")
         })?;
         self.sessions.close_document(doc_id);
+        self.locked_sync.retain(|key, _| key.doc_id != doc_id);
         Ok(serde_json::Value::Null)
     }
 
@@ -3207,6 +3462,7 @@ impl Host {
     fn close_layer(&mut self, header: &RequestHeader) -> Result<serde_json::Value, EngineError> {
         let key = header.key()?;
         self.sessions.close_layer(&key);
+        self.locked_sync.remove(&key);
         Ok(serde_json::Value::Null)
     }
 }
@@ -3221,6 +3477,9 @@ struct Written {
     missing_characters: Vec<String>,
     /// Whether the fonts a tracked session's list shows changed.
     fonts_changed: bool,
+    /// What the write sends, on a session that keeps its sync
+    /// (`SyncWriteFacts`).
+    sync: Option<serde_json::Value>,
 }
 
 impl Written {
@@ -3242,11 +3501,122 @@ impl Written {
         if self.fonts_changed {
             answer["fontsChanged"] = serde_json::Value::Bool(true);
         }
+        if let Some(sync) = self.sync {
+            answer["sync"] = sync;
+        }
         if let Some((name, artifact)) = self.artifact {
             answer[name] = artifact;
         }
         Reply::new(answer, self.payloads)
     }
+}
+
+/// The sync of the document `key` names (`requireSyncTracker`).
+fn require_sync_tracker(
+    session: &crate::session::document::DocumentSession,
+    key: &SessionKey,
+) -> Result<std::rc::Rc<std::cell::RefCell<crate::features::sync::SyncTracker>>, EngineError> {
+    session.sync_tracker().cloned().ok_or_else(|| {
+        EngineError::with_message(
+            EngineErrorCode::InvalidArg,
+            format!("document {} was not opened to keep its sync", key.doc_id),
+        )
+    })
+}
+
+/// What the write just made sends, on a session that keeps its sync
+/// (`syncWriteOf`): its records, in page space, and their bytes as
+/// payloads from 0.
+fn sync_write_of(
+    session: &crate::session::document::DocumentSession,
+) -> Result<(Option<serde_json::Value>, Payloads), EngineError> {
+    let Some(tracker) = session.sync_tracker() else { return Ok((None, Vec::new())) };
+    let Some(local) = tracker.borrow_mut().take_local_write() else {
+        return Ok((None, Vec::new()));
+    };
+    let (resources, payloads) = resources_as_payloads(local.resources, 0);
+    let mut facts = serde_json::json!({
+        "opId": local.op_id,
+        "records": value(&local.records)?,
+        "resources": resources,
+        "settled": written_in_page_space(session, local.settled)?,
+    });
+    if let Some(base) = &local.base {
+        facts["base"] = value(base)?;
+    }
+    Ok((Some(facts), payloads))
+}
+
+/// Writes sync made, each in page space against the document as it is now
+/// (`writtenInPageSpace`), as `SyncWrittenItem`s.
+fn written_in_page_space(
+    session: &crate::session::document::DocumentSession,
+    written: Vec<crate::features::sync::write_plan::SyncWritten>,
+) -> Result<serde_json::Value, EngineError> {
+    let owned = session.document()?;
+    let mut boxes = crate::features::sync::session_view::BoxCache::default();
+    let mut box_of = |page| boxes.of(owned, page);
+    let items = written
+        .into_iter()
+        .map(|written| {
+            let item =
+                crate::page_space::boundary::change_item_in_page_space(written.item, &mut box_of)?;
+            Ok(serde_json::json!({ "session": written.session, "item": value(&item)? }))
+        })
+        .collect::<Result<Vec<_>, EngineError>>()?;
+    Ok(serde_json::Value::Array(items))
+}
+
+/// Resource bytes by id as the wire answers them: each id names its
+/// payload, counted from `first`.
+fn resources_as_payloads(
+    resources: indexmap::IndexMap<String, Vec<u8>>,
+    first: usize,
+) -> (serde_json::Value, Payloads) {
+    let mut named = serde_json::Map::new();
+    let mut payloads = Vec::with_capacity(resources.len());
+    for (id, bytes) in resources {
+        named.insert(id, serde_json::json!({ "payload": first + payloads.len() }));
+        payloads.push(bytes);
+    }
+    (serde_json::Value::Object(named), payloads)
+}
+
+/// A `sync.apply`'s `records`, each as it came.
+fn sync_records_field(
+    body: &serde_json::Value,
+) -> Result<Vec<crate::sync::types::SyncRecord>, EngineError> {
+    let records = body.get("records").and_then(serde_json::Value::as_array).ok_or_else(|| {
+        EngineError::with_message(EngineErrorCode::WireFormat, "'records' is not a SyncRecord[]")
+    })?;
+    Ok(records.iter().cloned().map(crate::sync::types::SyncRecord::from_value).collect())
+}
+
+/// A `sync.apply`'s `resources`: each id names the payload its bytes are.
+fn sync_resources_field(
+    body: &serde_json::Value,
+    payloads: &Payloads,
+) -> Result<indexmap::IndexMap<String, Vec<u8>>, EngineError> {
+    let mut found = indexmap::IndexMap::new();
+    let Some(resources) = body.get("resources").filter(|r| !r.is_null()) else {
+        return Ok(found);
+    };
+    let resources = resources.as_object().ok_or_else(|| {
+        EngineError::with_message(
+            EngineErrorCode::WireFormat,
+            "'resources' is not a map of payloads",
+        )
+    })?;
+    for (id, named) in resources {
+        let index = named.get("payload").and_then(serde_json::Value::as_u64).ok_or_else(|| {
+            EngineError::with_message(
+                EngineErrorCode::WireFormat,
+                format!("resource {id} names no payload"),
+            )
+        })?;
+        found.insert(id.clone(), payload(payloads, index as usize, "a sync resource")?.to_vec());
+    }
+    Ok(found)
 }
 
 /// A successful response with no payloads, which is most of them.
@@ -3796,6 +4166,7 @@ const TRANSACTED_KINDS: &[&str] = &[
     "pieceInfo.update",
     "pieceInfo.delete",
     "signatures.addValidationInfo",
+    "sync.apply",
 ];
 
 /// What the three open kinds ask of the session beside the document
@@ -3822,6 +4193,41 @@ impl OpenOptions {
             signed_document_policy: optional(body, "signedDocumentPolicy")?.unwrap_or_default(),
             reserve_object_numbers: reserve,
         })
+    }
+}
+
+/// What an open asks of the annotations it writes: `annotationNamePrefix`,
+/// checked as `assertAnnotationNamePrefix` checks it (upstream checks it in
+/// `LocalEngine.open`, above the worker; a native host has no such layer),
+/// and `sync: { session }` (`SyncOpenRequest`). `None` when it asks neither.
+#[derive(Debug, Clone)]
+struct SyncOpenRequest {
+    prefix: Option<String>,
+    session: Option<String>,
+}
+
+impl SyncOpenRequest {
+    fn parse(body: &serde_json::Value) -> Result<Option<Self>, EngineError> {
+        let prefix = match body.get("annotationNamePrefix") {
+            None => None,
+            Some(serde_json::Value::String(prefix)) => Some(prefix.clone()),
+            Some(_) => {
+                return Err(EngineError::with_message(
+                    EngineErrorCode::InvalidArg,
+                    "an annotation name prefix must be nonempty text without a null character",
+                ));
+            }
+        };
+        crate::sync::rights::assert_annotation_name_prefix(prefix.as_deref())?;
+        #[derive(Deserialize)]
+        struct Wire {
+            session: String,
+        }
+        let session = match body.get("sync") {
+            None | Some(serde_json::Value::Null) => None,
+            Some(_) => Some(field::<Wire>(body, "sync")?.session),
+        };
+        Ok((prefix.is_some() || session.is_some()).then_some(Self { prefix, session }))
     }
 }
 

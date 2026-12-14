@@ -5,6 +5,7 @@
 
 pub mod recorded;
 pub mod replay;
+pub mod sync_network;
 
 use epdf_engine::host::Host;
 use serde_json::{Value, json};

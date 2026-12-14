@@ -91,13 +91,33 @@ pub fn run_change(
     if let Some(prior) = session.ledger().outcome(op_id) {
         return Ok(Answered { result: prior.replay(&fingerprint, op_id)?, replayed: true });
     }
+    let sync = session.sync_tracker().cloned();
     let ran = in_transaction(session, op_id, |session| {
+        if let Some(sync) = &sync {
+            sync.borrow_mut().begin_write();
+        }
         let applied = match change {
             Change::Ops(ops) => apply(session, ops, authority, cancel, services, space)?,
             Change::UndoOf(undo_of) => {
                 undo_kept(session, &undo_of, authority, cancel, services, space)?
             }
         };
+        // What the write sends, worked out in its transaction: a refusal
+        // there refuses the write (`recorded`).
+        if let Some(sync) = &sync {
+            sync.borrow_mut().note_change(
+                session,
+                op_id,
+                &applied.items,
+                cancel,
+                space == ChangeSpace::File,
+                &crate::features::sync::tracker::SyncServices {
+                    fonts: services.fonts,
+                    clock: services.clock,
+                    ids: services.ids,
+                },
+            )?;
+        }
         result_of(session, applied)
     });
     match ran {

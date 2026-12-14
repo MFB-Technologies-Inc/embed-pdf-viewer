@@ -203,6 +203,14 @@ pub struct DocumentSession {
     /// to hear of every change to them (`fontsSeen` in
     /// `DocumentFontReader.ts`). `None`: not tracked.
     fonts_seen: Option<crate::features::fonts::document::FontsSeen>,
+    /// What a name the engine mints starts with (`annotationNamePrefix`).
+    annotation_name_prefix: String,
+    /// The sync kept beside the document, for a document opened with sync
+    /// (`SyncTracker.keep`), and the watch its writes report to.
+    sync: Option<(
+        std::rc::Rc<std::cell::RefCell<crate::features::sync::SyncTracker>>,
+        crate::features::sync::AnnotationWriteWatch,
+    )>,
 }
 
 /// Where [`DocumentSession::force_commit_failure`] makes the next commit
@@ -316,6 +324,8 @@ impl DocumentSession {
             residency: None,
             forced_failure: Cell::new(None),
             fonts_seen: None,
+            annotation_name_prefix: String::new(),
+            sync: None,
         }
     }
 
@@ -323,6 +333,52 @@ impl DocumentSession {
     /// ([`crate::features::fonts::document::track_font_changes`]).
     pub fn fonts_seen(&self) -> Option<&crate::features::fonts::document::FontsSeen> {
         self.fonts_seen.as_ref()
+    }
+
+    /// What a name the engine mints starts with: the open's
+    /// `annotationNamePrefix`, empty when it gave none.
+    pub fn annotation_name_prefix(&self) -> &str {
+        &self.annotation_name_prefix
+    }
+
+    pub(crate) fn set_annotation_name_prefix(&mut self, prefix: String) {
+        self.annotation_name_prefix = prefix;
+    }
+
+    /// A fresh annotation name (`mintAnnotationName`): the prefix and a
+    /// UUIDv7.
+    pub fn mint_annotation_name(
+        &self,
+        clock: &dyn crate::clock::Clock,
+        ids: &dyn crate::ids::IdSource,
+    ) -> Result<String, EngineError> {
+        Ok(format!(
+            "{}{}",
+            self.annotation_name_prefix,
+            crate::features::annotation::write::create::uuid_v7(clock.now().epoch_millis, ids)?
+        ))
+    }
+
+    /// The sync kept beside the document, when it was opened with sync.
+    pub(crate) fn sync_tracker(
+        &self,
+    ) -> Option<&std::rc::Rc<std::cell::RefCell<crate::features::sync::SyncTracker>>> {
+        self.sync.as_ref().map(|(tracker, _)| tracker)
+    }
+
+    /// The watch this session's annotation writes report to, when it keeps
+    /// its sync.
+    pub fn sync_watch(&self) -> Option<&crate::features::sync::AnnotationWriteWatch> {
+        self.sync.as_ref().map(|(_, watch)| watch)
+    }
+
+    /// Keep the sync of a session that just opened (`keepSync`).
+    pub(crate) fn keep_sync(
+        &mut self,
+        sync_session: String,
+        layer: crate::features::sync::LayerHashSource,
+    ) {
+        self.sync = Some(crate::features::sync::SyncTracker::keep(sync_session, layer));
     }
 
     pub(crate) fn set_fonts_seen(&mut self, seen: crate::features::fonts::document::FontsSeen) {
@@ -999,6 +1055,7 @@ impl DocumentSession {
         self.transaction = None;
         self.unusable_reason = None;
         self.ledger.clear();
+        self.sync = None;
         // Back to granting nothing, so a closed session cannot be read through
         // even if a caller holds a reference to it.
         self.authority = SessionAuthority::default();

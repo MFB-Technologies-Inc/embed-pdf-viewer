@@ -166,6 +166,10 @@ wire_kinds! {
     SignaturesRevisionBytes => "signatures.revisionBytes",
     SignaturesValidationInfo => "signatures.validationInfo",
     SignaturesAddValidationInfo => "signatures.addValidationInfo",
+    SyncApply => "sync.apply",
+    SyncKeyOf => "sync.keyOf",
+    SyncRefOf => "sync.refOf",
+    SyncSnapshot => "sync.snapshot",
 }
 
 /// A request as the handlers take it, each place a caller sent in page space
@@ -347,7 +351,13 @@ pub fn request_in_file_space(
         | K::SignaturesPrepare
         | K::SignaturesValidationInfo
         | K::SignaturesAddValidationInfo
-        | K::SignaturesRevisionBytes => Ok(()),
+        | K::SignaturesRevisionBytes
+        // Records hold page space already: the tracker converts what it
+        // writes on the page it writes on (`pdfAnnotationDraftOf`).
+        | K::SyncApply
+        | K::SyncKeyOf
+        | K::SyncRefOf
+        | K::SyncSnapshot => Ok(()),
     }
 }
 
@@ -581,7 +591,13 @@ pub(crate) fn result_in_page_space(
         | K::SignaturesPrepare
         | K::SignaturesValidationInfo
         | K::SignaturesAddValidationInfo
-        | K::SignaturesRevisionBytes => Ok(response),
+        | K::SignaturesRevisionBytes
+        // Records are in page space, and the handler answers what sync
+        // wrote in page space itself, as every write's `settled`.
+        | K::SyncApply
+        | K::SyncKeyOf
+        | K::SyncRefOf
+        | K::SyncSnapshot => Ok(response),
     }
 }
 
@@ -1127,7 +1143,7 @@ mod tests {
             assert_eq!(WireKind::of(spelling), Some(*kind));
             assert_eq!(kind.as_str(), *spelling);
         }
-        assert_eq!(WireKind::ALL.len(), 96);
+        assert_eq!(WireKind::ALL.len(), 100);
         assert_eq!(WireKind::of("pages.move"), None, "a removed kind is not on the wire");
     }
 
