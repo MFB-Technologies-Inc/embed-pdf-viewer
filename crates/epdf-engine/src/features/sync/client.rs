@@ -50,6 +50,9 @@ pub struct SyncApplyOptions {
     /// set them on the message. Not part of `SyncApplyOptions`.
     #[doc(hidden)]
     pub limits: Option<Value>,
+    /// Cancels the apply (`AbortablePromise.abort`): an apply cancelled
+    /// before it answers writes nothing.
+    pub cancel: CancelToken,
 }
 
 /// What every handle of one open document shares of its sync
@@ -330,7 +333,8 @@ impl LocalDocumentSync {
         if let Some(limits) = &options.limits {
             request["limits"] = limits.clone();
         }
-        let (result, _) = self.call(host, request, payloads, events)?;
+        let (result, _) =
+            self.call_with_cancel(host, request, payloads, &options.cancel, events)?;
         let written = result.get("written").and_then(Value::as_array).cloned().unwrap_or_default();
         publish_remote(&op_id, &written, options.origin.as_ref(), events)?;
         serde_json::from_value(result.get("result").cloned().unwrap_or_default()).map_err(wire)

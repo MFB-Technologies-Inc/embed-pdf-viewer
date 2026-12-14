@@ -1000,3 +1000,38 @@ fn reading_keys_needs_no_download_permission_but_exporting_records_does() {
     assert!(doc.snapshot().is_err());
     assert!(doc.try_listen().is_err());
 }
+
+/// Review focus 5, sync off: on a document opened without sync, no write
+/// kind asks which pages it writes or reads a page's keys, so the sync
+/// costs it nothing.
+#[test]
+fn on_a_document_without_sync_no_write_kind_reads_a_key() {
+    let ctx = ctx();
+    let options = OpenOptions { sync: false, ..Ctx::options() };
+    let mut failures = Vec::new();
+    for (kind, writes) in writes() {
+        let Writes::Cases(cases) = writes else { continue };
+        if kind == "sync.apply" {
+            continue;
+        }
+        for (index, write) in cases.into_iter().enumerate() {
+            let mut doc =
+                ctx.one.open("sync-off", Source::Bytes(&ctx.file), &options).expect("open");
+            probe::reset();
+            if let Err(error) = write(&ctx, &mut doc) {
+                failures.push(format!("{kind} ({}): the write failed: {error:?}", index + 1));
+                continue;
+            }
+            if !probe::asked().is_empty() || probe::key_reads() != 0 {
+                failures.push(format!(
+                    "{kind} ({}): asked {:?}, read {}",
+                    index + 1,
+                    probe::asked(),
+                    probe::key_reads()
+                ));
+            }
+            doc.close();
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
