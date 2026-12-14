@@ -195,8 +195,9 @@ impl Document {
         let deep = std::ffi::CString::new(deep_keys).ok()?;
         let skip = std::ffi::CString::new(skip_keys).ok()?;
         let mut size: std::os::raw::c_ulong = 0;
-        // SAFETY: the handle is live, both strings outlive the call and
-        // `size` is a valid out-parameter.
+        // SAFETY: the handle is live, both strings outlive the call, the
+        // null `skip_metadata_strings` is allowed ("NULL or empty for none",
+        // epdf_capture.h:92) and `size` is a valid out-parameter.
         let buffer = unsafe {
             pdfium_sys::EPDFDoc_ExportDictCanonicalToOwnedBuffer(
                 self.as_raw(),

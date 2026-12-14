@@ -139,7 +139,14 @@ added or changed is listed by `file:line` at `5c27704b47` in the appendix and in
 `scripts/cu-c3/rust-pass.py` finds none of their titles in `crates/` or in the tooling's sources
 and vectors. Which PR brought each changed source file, and its line counts, is in
 [`../results/CU-C3-file-prs.tsv`](../results/CU-C3-file-prs.tsv) (`scripts/cu-c3/file-prs.sh`).
-Titles built at run time (`test.each`, tests in loops, `${options.label}`) are counted once, as
+`new-tests.py` scans `packages/` only. Upstream's range also adds
+`cloudpdf/engine/test/unused-open-options.test.ts` (the cloud engine warns that `sync` and
+`annotationNamePrefix` are local-only, two `test.each` cases) and six website tool test files under
+`website/src/components/tools/` (`merge/files`, `organize/arrangement`, `redact/patterns`,
+`shared/outline-copy`, `shared/page-ranges`, `split/parts`). Both are left out: the Rust engine
+has no cloud engine to port to (sync is local-only upstream), and the website tools have no Rust
+side (the plan's "What upstream brought"). Titles built at run time (`test.each`, tests in loops,
+`${options.label}`) are counted once, as
 written.
 
 Two things hold for every job in this container. `vectors:check` and `coverage:check` fail on the
@@ -183,8 +190,11 @@ has a test for each side, and the 12-07 vectors still pass.
    (`packages/engine/core/src/wire/worker-protocol.ts:550-551`;
    `AnnotationAuthority` is `packages/engine/core/src/auth/scope/authority.ts:25-37`). Rust still
    reads `actor` (`crates/epdf-engine/src/host.rs:1943-1951`) and `annotations.create` is not in
-   `AUTHORITY_KINDS` (`host.rs:183`). The two TS tests that changed for this are
-   `annotation-import.test.ts:424` and `page-residency-host.test.ts:142`. `ScopeGuard.ts` (+11) and
+   `AUTHORITY_KINDS` (`host.rs:183`). The TS tests that changed for this are
+   `annotation-import.test.ts:424` and `page-residency-host.test.ts:142`, and, through a shared
+   helper `new-tests.py` does not flag (it compares only each test's own body), the cases at
+   `annotation-import.test.ts:373` and `:404`: the `create` helper of `withNote()` in the
+   `one create (%s runtime)` describe (`5c27704b47` `:357-366`) now sends `authority`. `ScopeGuard.ts` (+11) and
    `LocalPageAnnotationsService.ts` (+2 −2) are the client side of it; their Rust homes are
    `crates/epdf-engine/src/session/authority.rs` and `crates/epdf-viewer-host/src/native_engine.rs`.
    The popup rule ("a popup may also edit its note's open flag") is the attribution case at
@@ -281,12 +291,17 @@ each, and the bench numbers are recorded.
    rehearsal passes `sync` and `annotationNamePrefix` to `RustSessionRehearsal.openFatMemory`;
    until then it must refuse an open with `sync` rather than drop it. This is `WorkerHost.ts`
    code that plugins added (the rehearsal), so it is ours to change.
-5. The tests: `packages/engine/main/test/sync-*.test.ts` (127), `opening.test.ts:38` (a locked
+5. The tests: `packages/engine/main/test/sync-*.test.ts` (129), `opening.test.ts:38` (a locked
    document keeps its sync choice through unlock) and `write-transactions.test.ts:101`, `:154`
-   (rollback, Review Focus 4), on `packages/engine/main/test/helpers/syncNetwork.ts` (607 lines).
+   (rollback, Review Focus 4). `new-tests.py` flags a test as changed only when its own body
+   changed, so it misses a shared setup change: `write-transactions.test.ts`'s `open()` now opens
+   every case of its `describe.each` with `sync: true` (`5c27704b47` `:95`), so the file's
+   existing cases also run on a session that keeps its sync. The sync tests run on
+   `packages/engine/main/test/helpers/syncNetwork.ts` (607 lines).
    `sync-real-engines.test.ts` replays seeds with `SYNC_REAL_SEED` and `SYNC_REAL_RUNS`.
-   `sync-bench.test.ts` (2 cases) runs only with `EPDF_SYNC_BENCH=1`
-   (`sync-bench.test.ts:2`); Review Focus 5 records its numbers for both engines. The mixed-peer
+   `sync-bench.test.ts`'s two cases are skipped unless an environment variable is set: the case
+   at `sync-bench.test.ts:60` needs `EPDF_SYNC_BENCH`, the one at `:333` needs
+   `EPDF_SYNC_BENCH_LIMITS` (`test.skipIf`, both); Review Focus 5 records its numbers for both engines. The mixed-peer
    test (Review Focus 1) is new and has no upstream counterpart.
 
 ### CU-C7: plugin integration (#1227)
@@ -345,13 +360,61 @@ interface SyncApplyOrigin { readonly sessionId?: string; readonly at?: string; r
 interface SyncAuthor { readonly identity: Identity; readonly scope: readonly string[]; readonly namePrefix?: string }
 ```
 
+The record types, as `packages/engine/core/src/sync/types.ts` at `5c27704b47` defines them
+(`readonly` left out here; every field is `readonly` there):
+
+```ts
+// types.ts:25-27. Encoded to one string form by encodeSyncKey; rows are indexed by that.
+type SyncKey =
+  | { kind: 'named'; page: PageRef; name: string }
+  | { kind: 'base'; ref: AnnotationRef };
+// types.ts:35-40. n: a positive whole number JavaScript holds exactly (the file's own state is 0).
+interface SyncRevision { n: number; session: string }
+// types.ts:43-46. AnnotationReplyType is 'reply' | 'group'.
+interface SyncReply { to: SyncKey; type: AnnotationReplyType }
+// types.ts:66-71
+interface SyncOwner { author: string | null; userId: string | null; createdBy: string | null; groupId: string | null }
+// types.ts:78-80
+interface SyncExisting { owner: SyncOwner }
+// types.ts:48-59, :89. An annotation as a read returns it, without its ref, links by key.
+type SyncAnnotation = SyncAnnotationOf<Annotation>;
+type SyncAnnotationOf<A> = A extends { subtype: 'popup' }
+  ? Omit<A, 'ref' | 'popup' | 'reply' | 'parent' | 'open'> & {
+      reply: SyncReply | null;
+      parent: SyncKey | null;   // the annotation the popup shows
+      open?: boolean;           // left out for a note's popup: /Open travels in the note's record
+    }
+  : Omit<A, 'ref' | 'popup' | 'reply'> & { reply: SyncReply | null };
+// types.ts:95-108. data null: deleted. AnnotationResourceRole is 'appearance' | 'file'.
+interface SyncRecord {
+  type: 'annotation';
+  key: SyncKey;
+  rev: SyncRevision;
+  data: SyncAnnotation | null;
+  owner?: SyncOwner;           // on a delete only
+  resources: Partial<Record<AnnotationResourceRole, ResourceId>>;
+}
+type ResourceId = `sha256-${string}`;   // transfer/bundle.ts:15
+```
+
 `SyncChange` is `{ format: "embedpdf/sync", version: 1, base: SyncBase, opId: string, records:
-SyncRecord[], resources: Record<ResourceId, Uint8Array> }`, `SyncSnapshot` the same without
-`format`, `version` and `opId`, `SyncBase` `{ sha256, sizeBytes, layerSha256? }`, and
+SyncRecord[], resources: Record<ResourceId, Uint8Array> }` (`types.ts:129-138`), `SyncSnapshot`
+the same without `format`, `version` and `opId` (`:141-146`), `SyncBase` `{ sha256, sizeBytes,
+layerSha256? }` (`:120-126`; `BaseVersionInfo` is `signature/types.ts:215-218`), and
 `SyncApplyResult` `{ applied, waiting, keptAside, superseded: SyncRecord[], dropped: SyncDrop[] }`
-with `SyncDrop` `{ record, reason }` and the eight `SyncDropReason`s
-(`packages/engine/core/src/sync/types.ts:25-199`). An explicitly undefined `author` is refused, and
-an author needs a nonempty `identity.userId` (`rights.ts:63-70`). `apply`'s `other-version` and
+(`:189-199`) with `SyncDrop` `{ record, reason }` (`:178-181`). The eight `SyncDropReason`s
+(`:157-176`) are `invalid-revision`, `invalid-key`, `invalid-link`, `invalid-owner`,
+`unsupported-kind`, `permission-denied`, `protected-document` and `waiting-full`. A wrapper models
+`SyncAnnotation` as the annotation type it already has, minus its ref and with its links by key;
+the popup's `parent` and optional `open` are the one special case.
+
+The checks a wrapper will surface as errors. Rights, per method: `onChange` and `snapshot` need
+`doc.annotate.read` and `doc.download` (`DocumentSync.ts:78`, `:102`); `apply` needs
+`doc.annotate.modify` and `doc.annotate.import` on both its paths (`:89-91`); `keyOf` and `refOf`
+need `doc.annotate.read` (`:106`, `:111`). With sync off, `onChange` throws and the others reject
+`Conflict` with reason `sync-disabled` (`:42-44`). An explicitly undefined `author` is refused,
+and an author's `identity.userId` must be a string that is not blank after trimming
+(`rights.ts:63-70`, the check at `:65`), else `InvalidArg`. `apply`'s `other-version` and
 the structural pause's `needs-new-base` are `Conflict` reasons (`DocumentSync.ts:61-67`, `:94-96`).
 Each wrapper also wants the codec (`parseSyncChange`, `stringifySyncChange`) so an app can move
 records as text without writing its own JSON.
