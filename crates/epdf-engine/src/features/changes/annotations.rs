@@ -20,6 +20,7 @@ use super::record::{
     AnnotationRemoveStep, AnnotationReorderStep, AnnotationRestoreStep, ObjectsRevertStep,
     ReverseStep, RevertFallback, RevertSubject, StepRights,
 };
+use super::undo_comparison::IGNORED_ANNOTATION_KEYS;
 use crate::auth::scope::{CollabAction, CollabEntity, CollabTarget, DocCapability};
 use crate::cancel::CancelToken;
 use crate::error::{EngineError, EngineErrorCode};
@@ -463,8 +464,9 @@ fn write_delete(
         members.iter().map(delete::member_ref).collect::<Result<_, _>>()?;
     let going: Vec<String> = refs.iter().map(AnnotationRef::key).collect();
     // A popup that goes without its annotation unlinks it: the annotation
-    // that stays is captured as it is, and as the delete leaves it.
-    let mut parents = Vec::new();
+    // that stays is captured by its popup link, and as the delete leaves it
+    // (`popupParentCapture`).
+    let mut parents: Vec<(u32, AnnotationRef)> = Vec::new();
     for member in &members {
         if member.get("subtype").and_then(Value::as_str) != Some("popup") {
             continue;
@@ -476,10 +478,12 @@ fn write_delete(
             continue;
         };
         if !going.contains(&parent.key()) {
-            parents.push((annotation_object_number(ctx, &parent)?, &[] as &[&str]));
+            parents.push((annotation_object_number(ctx, &parent)?, parent));
         }
     }
-    let pending = super::objects::capture_before(document, &parents);
+    let wanted: Vec<super::objects::Wanted<'_>> =
+        parents.iter().map(|(number, parent)| (*number, &[] as &[&str], Some(parent))).collect();
+    let pending = super::objects::capture_links_before(document, &wanted)?;
     let capture = if members.is_empty() {
         None
     } else {
@@ -541,7 +545,12 @@ pub fn remove_annotation(
         && members.iter().all(|member| {
             let member_key = key(member);
             step.left.iter().any(|left| {
-                key(left) == member_key && super::applier::values_equal(Some(left), Some(member))
+                key(left) == member_key
+                    && super::applier::values_equal_ignoring(
+                        Some(left),
+                        Some(member),
+                        IGNORED_ANNOTATION_KEYS,
+                    )
             })
         });
     if !unchanged {
@@ -604,6 +613,14 @@ pub fn restore_annotations(
     if listed(ctx.cancel)?.iter().any(|annotation| key_of(annotation) == Some(root.key())) {
         return left_alone(ctx, "annotations.restore");
     }
+    // A popup comes back with its link or the whole step is skipped: when
+    // the annotation it links to again changed since the delete, or names
+    // another popup by then, linking it would write over what it holds now,
+    // and the popup alone would be half the step. The guard is the parent's
+    // whole dictionary, though only its link is put back (#1235, #1239).
+    if !step.unlinked.is_empty() && !super::objects::unchanged_since(document, &step.unlinked) {
+        return left_alone(ctx, "annotations.restore");
+    }
     let Some(capture) = &step.capture else {
         return Err(EngineError::with_message(
             EngineErrorCode::InvalidArg,
@@ -618,8 +635,8 @@ pub fn restore_annotations(
         ));
     }
     // A popup the delete took from an annotation that stayed links to it
-    // again, when that annotation is as the delete left it.
-    if !step.unlinked.is_empty() && super::objects::unchanged_since(document, &step.unlinked) {
+    // again.
+    if !step.unlinked.is_empty() {
         super::objects::revert_objects(document, &step.unlinked)?;
     }
     let after = listed(&CancelToken::never())?;
@@ -1044,11 +1061,12 @@ pub(super) fn write_update(
         patch
     };
     let actor = authorize_update(ctx, &before, patch.get("groupId"))?;
-    let mut wanted = vec![(annotation_object_number(ctx, reference)?, APPEARANCE_KEYS)];
-    for other in linked_to(&before, &patch) {
-        wanted.push((annotation_object_number(ctx, &other)?, &[]));
-    }
-    let pending = super::objects::capture_before(ctx.session.document()?.document(), &wanted);
+    let linked = linked_captures(ctx, &before, &patch)?;
+    let mut wanted: Vec<super::objects::Wanted<'_>> =
+        vec![(annotation_object_number(ctx, reference)?, APPEARANCE_KEYS, None)];
+    wanted.extend(linked.iter().map(|(number, parent)| (*number, &[] as &[&str], parent.as_ref())));
+    let pending =
+        super::objects::capture_links_before(ctx.session.document()?.document(), &wanted)?;
     let appearance = resources.appearance.as_ref().map(|r| r.bytes()).transpose()?;
     let file = resources.file.as_ref().map(|r| r.bytes()).transpose()?;
     let session = &*ctx.session;
@@ -1132,30 +1150,41 @@ fn updated_item(
     })
 }
 
-/// `linkedTo`: the annotations an update writes besides the one it names: a
-/// note and its popup share `/Open`, and relinking a popup writes its old
-/// and new parent.
-fn linked_to(annotation: &Map<String, Value>, patch: &Map<String, Value>) -> Vec<AnnotationRef> {
+/// `linkedCaptures`: what an update writes besides the annotation it names,
+/// each with the parent whose popup link alone it captures. Moving a popup
+/// changes the links on both its parents. An explicit open or close without
+/// a move also writes attribution on the other half, so that half keeps its
+/// whole dictionary.
+fn linked_captures(
+    ctx: &ChangeContext<'_>,
+    annotation: &Map<String, Value>,
+    patch: &Map<String, Value>,
+) -> Result<Vec<(u32, Option<AnnotationRef>)>, EngineError> {
     let reference = |key: &str, from: &Map<String, Value>| -> Option<AnnotationRef> {
         from.get(key)
             .filter(|value| !value.is_null())
             .and_then(|value| serde_json::from_value(value.clone()).ok())
     };
     let subtype = annotation.get("subtype").and_then(Value::as_str);
-    let mut linked = Vec::new();
-    if patch.contains_key("open") {
-        if subtype == Some("text") {
-            linked.extend(reference("popup", annotation));
-        }
-        if subtype == Some("popup") {
-            linked.extend(reference("parent", annotation));
-        }
+    if subtype == Some("popup")
+        && let Some(next) = patch.get("parent")
+        && !super::applier::values_equal(annotation.get("parent"), Some(next))
+    {
+        return [reference("parent", annotation), reference("parent", patch)]
+            .into_iter()
+            .flatten()
+            .map(|parent| Ok((annotation_object_number(ctx, &parent)?, Some(parent))))
+            .collect();
     }
-    if subtype == Some("popup") && patch.contains_key("parent") {
-        linked.extend(reference("parent", annotation));
-        linked.extend(reference("parent", patch));
+    if !patch.contains_key("open") {
+        return Ok(Vec::new());
     }
-    linked
+    let other = match subtype {
+        Some("text") => reference("popup", annotation),
+        Some("popup") => reference("parent", annotation),
+        _ => None,
+    };
+    other.map(|other| Ok((annotation_object_number(ctx, &other)?, None))).into_iter().collect()
 }
 
 /// `valuesChanged`: the fields the patch named whose value changed, their
@@ -1207,6 +1236,36 @@ pub fn revert_annotation(
         authorize_update(ctx, &current, None)?;
         let redo = super::objects::revert_objects(document, &step.objects)?;
         let annotation = read_annotation(ctx, reference)?;
+        // Restoring the shared open flag restores both dictionaries; the
+        // note's record carries that flag, on undo and redo too.
+        let mut changed = vec![reference.clone()];
+        let linked = match annotation.get("subtype").and_then(Value::as_str) {
+            Some("popup") => annotation.get("parent"),
+            Some("text") => annotation.get("popup"),
+            _ => None,
+        }
+        .filter(|value| !value.is_null())
+        .and_then(|value| serde_json::from_value::<AnnotationRef>(value.clone()).ok());
+        if let Some(linked) = linked
+            && step.objects.len() > 1
+        {
+            let number = annotation_object_number(ctx, &linked)?;
+            if step.objects.iter().any(|o| o.object_number == number && o.popup_link.is_none()) {
+                changed.push(linked);
+            }
+        }
+        // Moving a popup back can restore `/Open` on the note it just left.
+        // A link alone travels on the popup and needs no write to the note.
+        let open = |link: Option<&super::record::PopupLink>| {
+            link.and_then(|link| link.open.flatten()).unwrap_or(false)
+        };
+        for object in &step.objects {
+            let Some(link) = &object.popup_link else { continue };
+            let now = redo.iter().find(|redo| redo.object_number == object.object_number);
+            if open(Some(link)) != open(now.and_then(|redo| redo.popup_link.as_ref())) {
+                changed.push(link.parent.clone());
+            }
+        }
         let result = AnnotationUpdateResult {
             annotation: annotation.clone(),
             appearance: AppearanceOutcome {
@@ -1216,7 +1275,7 @@ pub fn revert_annotation(
             meta: AnnotationMutationMeta::of(
                 &ctx.session.write_stamp()?,
                 reference.page(),
-                vec![reference.clone()],
+                changed,
             ),
             resolved: Map::new(),
         };

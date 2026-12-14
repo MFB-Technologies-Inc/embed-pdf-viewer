@@ -701,6 +701,29 @@ pub fn values_equal(a: Option<&serde_json::Value>, b: Option<&serde_json::Value>
     }
 }
 
+/// [`values_equal`] with the keys named in `ignore` left out at the top
+/// level (`valuesEqual(a, b, ignore)`): an undo's comparison leaves out what
+/// is no change to it ([`super::undo_comparison::IGNORED_ANNOTATION_KEYS`]).
+pub fn values_equal_ignoring(
+    a: Option<&serde_json::Value>,
+    b: Option<&serde_json::Value>,
+    ignore: &[&str],
+) -> bool {
+    use serde_json::Value;
+    match (a, b) {
+        (Some(Value::Object(x)), Some(Value::Object(y))) => {
+            let kept = |map: &serde_json::Map<String, Value>| {
+                map.keys().filter(|key| !ignore.contains(&key.as_str())).count()
+            };
+            kept(x) == kept(y)
+                && x.iter()
+                    .filter(|(key, _)| !ignore.contains(&key.as_str()))
+                    .all(|(key, value)| values_equal(Some(value), y.get(key)))
+        }
+        _ => values_equal(a, b),
+    }
+}
+
 /// Refuse the change with `ChangeConflict` when the document doesn't hold
 /// what op `op_index` expects: each field of `expected` must have that value
 /// now (`assertExpected`).

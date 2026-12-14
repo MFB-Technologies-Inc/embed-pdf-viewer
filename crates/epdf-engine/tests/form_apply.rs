@@ -106,8 +106,10 @@ fn state_of(replay: &mut Replay) -> (Value, Vec<Option<Vec<u8>>>) {
     let key = epdf_engine::session::registry::SessionKey::document(replay.doc_id.as_str());
     let session = replay.host.sessions().session(&key).expect("the session");
     let document = session.document().expect("open").document();
-    let canonical =
-        WRITTEN.iter().map(|n| document.export_dict_canonical(*n, "AP MK", "")).collect();
+    let canonical = WRITTEN
+        .iter()
+        .map(|n| document.export_dict_canonical(*n, "AP MK", "", "UpdatedBy"))
+        .collect();
     (form, canonical)
 }
 

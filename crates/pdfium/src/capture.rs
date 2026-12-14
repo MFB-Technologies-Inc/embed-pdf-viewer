@@ -184,29 +184,32 @@ impl Document {
     /// `EPDFDoc_ExportDictCanonicalToOwnedBuffer`: the dictionary
     /// `object_number` as bytes a guard compares, without the keys in
     /// `skip_keys` and with every object the layer holds under `deep_keys`,
-    /// each stream as it reads. Keys are separated by spaces. `None` when
-    /// it is not a dictionary.
+    /// each stream as it reads. Without, too, the `/EMBD_Metadata` strings
+    /// named in `skip_metadata_strings`, on the object and, with `Annots` in
+    /// `deep_keys`, on every dictionary in its `/Annots`; with a nonempty
+    /// list, metadata compares by value even when indirect, and an empty
+    /// dictionary counts as absent. Keys are separated by spaces; an empty
+    /// string names none. `None` when it is not a dictionary.
     pub fn export_dict_canonical(
         &self,
         object_number: u32,
         deep_keys: &str,
         skip_keys: &str,
+        skip_metadata_strings: &str,
     ) -> Option<Vec<u8>> {
         let deep = std::ffi::CString::new(deep_keys).ok()?;
         let skip = std::ffi::CString::new(skip_keys).ok()?;
+        let metadata = std::ffi::CString::new(skip_metadata_strings).ok()?;
         let mut size: std::os::raw::c_ulong = 0;
-        // SAFETY: the handle is live, both strings outlive the call, the
-        // null `skip_metadata_strings` is allowed ("NULL or empty for none",
-        // epdf_capture.h:92) and `size` is a valid out-parameter.
+        // SAFETY: the handle is live, the three strings outlive the call and
+        // `size` is a valid out-parameter.
         let buffer = unsafe {
             pdfium_sys::EPDFDoc_ExportDictCanonicalToOwnedBuffer(
                 self.as_raw(),
                 object_number,
                 deep.as_ptr(),
                 skip.as_ptr(),
-                // Stub until CU-C4 (2026-12-14 catch-up): no metadata strings
-                // skipped, the five-argument behaviour.
-                std::ptr::null(),
+                metadata.as_ptr(),
                 &raw mut size,
             )
         };

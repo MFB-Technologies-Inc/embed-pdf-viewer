@@ -25,6 +25,7 @@ use super::record::{
     CapturedPage, LeftPage, PageLabelsStep, PagePlacement, PageRemoveStep, PageReorderStep,
     PageRestoreStep, PageRotateStep, ReverseStep,
 };
+use super::undo_comparison::IGNORED_METADATA_STRINGS;
 use crate::auth::scope::DocCapability;
 use crate::error::{EngineError, EngineErrorCode};
 use crate::features::page_labels::{
@@ -524,7 +525,7 @@ fn digest_of(ctx: &ChangeContext<'_>, page: u32) -> Result<String, EngineError> 
     let owned = ctx.session.document()?;
     let document = owned.document();
     let mut bytes = document
-        .export_dict_canonical(page, PAGE_DEEP_KEYS, PAGE_SKIPPED_KEYS)
+        .export_dict_canonical(page, PAGE_DEEP_KEYS, PAGE_SKIPPED_KEYS, IGNORED_METADATA_STRINGS)
         .ok_or_else(|| unknown(&format!("the capture of object {page} failed")))?;
     let turn = (0..document.page_count())
         .find(|index| document.page_object_number_by_index(*index) == page)

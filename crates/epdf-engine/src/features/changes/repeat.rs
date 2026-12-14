@@ -30,6 +30,7 @@ use super::record::{
     AddedWidgetsOp, AddedWidgetsStep, CapturedObject, CapturedWidget, PageCapture,
     RepeatedFieldCapture, RepeatedFieldsStep, ReverseStep, SplitWidget, StepDirection,
 };
+use super::undo_comparison::IGNORED_METADATA_STRINGS;
 use crate::auth::scope::DocCapability;
 use crate::error::{EngineError, EngineErrorCode};
 use crate::features::forms::field::{self as f, WidgetPlace, WidgetPlacement};
@@ -416,11 +417,11 @@ fn widget_numbers_of(ctx: &ChangeContext<'_>, field_object_number: u32) -> Optio
         .map(|read| read.field.widgets().map(|widget| widget.annot_object_number).collect())
 }
 
-/// The canonical bytes of the dictionary at `object_number`, which fail when
-/// there is none (`canonicalDict`).
+/// The canonical bytes of the dictionary at `object_number`, without the
+/// last editor, which fail when there is none (`canonicalDict`).
 fn canonical_dict(document: &Document, object_number: u32) -> Result<Vec<u8>, EngineError> {
     document
-        .export_dict_canonical(object_number, "", "")
+        .export_dict_canonical(object_number, "", "", IGNORED_METADATA_STRINGS)
         .ok_or_else(|| failed(format!("object {object_number} has no dictionary")))
 }
 
@@ -608,7 +609,10 @@ pub fn added_widgets_back(
                 // The field is no object the add made: its entry leaves the
                 // page, and it stays.
                 remove_at(split_page, index, "the field")?;
-                if document.export_dict_canonical(merged, "", "").is_none() {
+                if document
+                    .export_dict_canonical(merged, "", "", IGNORED_METADATA_STRINGS)
+                    .is_none()
+                {
                     return Err(failed(format!("object {merged} went with its entry on the page")));
                 }
             }

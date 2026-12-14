@@ -15,7 +15,9 @@
 
 use serde_json::{Map, Value};
 
-use super::applier::{ChangeContext, Done, assert_expected, left_alone, values_equal};
+use super::applier::{
+    ChangeContext, Done, assert_expected, left_alone, values_equal, values_equal_ignoring,
+};
 use super::forms::{
     ReadField, WIDGET_KEYS, field_item, form_item, mutator, objects_of, read_field,
     read_field_by_number, read_field_in, revert_step, rows, try_read_field,
@@ -29,6 +31,7 @@ use super::record::{
     CalculationOrderStep, FieldRemoveStep, FieldRestoreStep, ReverseStep, RevertFallback,
     StepRights, WidgetDeleteStep, WidgetRestoreStep,
 };
+use super::undo_comparison::IGNORED_ANNOTATION_KEYS;
 use crate::auth::scope::DocCapability;
 use crate::error::{EngineError, EngineErrorCode};
 use crate::features::actions::write::{FieldActionsPatch, WidgetActionsPatch, scripts_of};
@@ -141,6 +144,7 @@ pub(super) fn widget_guards(
             object_number: widget.annot_object_number,
             deep: Vec::new(),
             before: None,
+            popup_link: None,
         })
         .collect();
     capture_after(ctx.session.document()?.document(), pending)
@@ -866,7 +870,11 @@ pub fn delete_restored_widget(
     let Some(current) = try_widget_row(ctx, &step.widget) else {
         return left_alone(ctx, "forms.deleteWidget");
     };
-    if !values_equal(Some(&Value::Object(current.clone())), Some(&step.left)) {
+    if !values_equal_ignoring(
+        Some(&Value::Object(current.clone())),
+        Some(&step.left),
+        IGNORED_ANNOTATION_KEYS,
+    ) {
         return left_alone(ctx, "forms.deleteWidget");
     }
     write_widget_delete(ctx, &current)

@@ -509,8 +509,11 @@ pub struct ObjectsRevertStep {
 }
 
 /// A dictionary an op wrote (`CapturedObject`): what the layer held of it
-/// before (`None`: it didn't exist), its keys under `deep` with the objects
-/// they reach, and the canonical bytes of how the op left it, the guard.
+/// before, its keys under `deep` with the objects they reach, and the
+/// canonical bytes of how the op left it, the guard. A popup's parent that
+/// stays on the page has its popup link in place of the raw dictionary, and
+/// its revert puts back only that link (#1239). A dictionary the op made has
+/// neither.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CapturedObject {
@@ -518,8 +521,29 @@ pub struct CapturedObject {
     pub deep: Vec<String>,
     #[serde(with = "crate::features::files::attachments::hex_bytes")]
     pub before: Option<Vec<u8>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub popup_link: Option<PopupLink>,
     #[serde(with = "hex_vec")]
     pub after: Vec<u8>,
+}
+
+/// The keys a popup can change on a parent that stays on the page
+/// (`PopupLink`): the popup it names and, on a note, the note's own
+/// `/Open`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PopupLink {
+    pub parent: crate::identity::AnnotationRef,
+    pub popup: Option<crate::identity::AnnotationRef>,
+    /// A note's own `/Open`: `None` for a parent that is no note,
+    /// `Some(None)` for a note without the key, which differs from an
+    /// explicit `false`.
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "present")]
+    pub open: Option<Option<bool>>,
+}
+
+/// A key that is there, `null` included.
+fn present<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Option<bool>>, D::Error> {
+    Option::<bool>::deserialize(d).map(Some)
 }
 
 /// What a revert's item reads back: the annotation, or the form fields by
@@ -610,8 +634,9 @@ pub struct AnnotationRemoveStep {
 /// take, and every session is one: `None` only for a delete that removed
 /// nothing.
 /// `unlinked` holds each annotation that stayed and stopped naming a popup
-/// that went, captured as it was and as the delete left it, and put back
-/// while it still reads that way.
+/// that went: its popup link as it was, and the whole dictionary as the
+/// delete left it. The restore is left alone unless each still reads that
+/// way, and then puts back only the link.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AnnotationRestoreStep {

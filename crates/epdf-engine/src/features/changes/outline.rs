@@ -438,6 +438,7 @@ fn guard_of(
                 object_number: reference.object_number(),
                 deep: Vec::new(),
                 before: None,
+                popup_link: None,
             })
             .collect(),
     )
