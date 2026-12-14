@@ -47,3 +47,4 @@ pub mod features;
 pub mod page_space;
 pub mod session;
 pub mod spike;
+pub mod sync;

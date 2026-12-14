@@ -645,6 +645,7 @@ dependencies = [
  "epdf-kernel",
  "epdf-signature-core",
  "getrandom",
+ "indexmap 2.14.2",
  "pdfium",
  "pdfium-sys",
  "regex",

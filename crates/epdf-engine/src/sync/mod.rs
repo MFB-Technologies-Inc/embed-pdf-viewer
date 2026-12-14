@@ -1,0 +1,34 @@
+//! Annotation sync: the record format devices exchange, and how each device
+//! applies records so that devices holding the same records show the same
+//! annotations (`packages/engine/core/src/sync/`). One file per upstream
+//! file.
+//!
+//! What upstream exports from the package root is public here: the types,
+//! keys, owners, revisions, the JSON codec and [`check_sync_record`]. The
+//! planners and the state tables are the engine's own (upstream's
+//! `/runtime` entry) and stay `pub(crate)`.
+
+// The engine's sync feature is what calls the planners and the state; until
+// it does, only the tests here do.
+#![cfg_attr(not(test), allow(dead_code))]
+
+pub mod key;
+pub mod owner;
+pub mod revision;
+pub mod types;
+
+#[cfg(test)]
+mod tests;
+
+pub use key::{decode_sync_key, encode_sync_key, is_sync_key, page_of_sync_key};
+pub use owner::{is_sync_owner, sync_owner_of};
+pub use revision::{
+    compare_sync_revisions, file_revision, is_later_revision, is_valid_sync_revision,
+    later_revision, next_sync_revision,
+};
+pub use types::{
+    ResourceId, SYNC_CHANGE_FORMAT, SYNC_CHANGE_VERSION, SyncAnnotation, SyncAnswer,
+    SyncApplyResult, SyncBase, SyncChange, SyncDrop, SyncDropReason, SyncExisting, SyncKey,
+    SyncOwner, SyncRecord, SyncReply, SyncResourceRoles, SyncResources, SyncRevision,
+    SyncSnapshot,
+};
