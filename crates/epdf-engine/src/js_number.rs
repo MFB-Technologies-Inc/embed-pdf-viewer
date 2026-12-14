@@ -146,7 +146,7 @@ fn count_digits(bytes: &[u8]) -> usize {
 
 /// JavaScript's `WhiteSpace` and `LineTerminator`: not Rust's
 /// `char::is_whitespace`, which counts U+0085 and misses U+FEFF.
-fn is_js_space(c: char) -> bool {
+pub(crate) fn is_js_space(c: char) -> bool {
     matches!(
         c,
         '\u{0009}'

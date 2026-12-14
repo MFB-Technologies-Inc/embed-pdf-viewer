@@ -16,6 +16,7 @@ pub mod codec;
 pub mod key;
 pub mod owner;
 pub mod revision;
+pub mod rights;
 pub mod types;
 
 #[cfg(test)]
@@ -31,6 +32,7 @@ pub use revision::{
     compare_sync_revisions, file_revision, is_later_revision, is_valid_sync_revision,
     later_revision, next_sync_revision,
 };
+pub use rights::{SyncAuthor, SyncAuthorContext, SyncRightsVerdict, check_sync_record};
 pub use types::{
     ResourceId, SYNC_CHANGE_FORMAT, SYNC_CHANGE_VERSION, SyncAnnotation, SyncAnswer,
     SyncApplyResult, SyncBase, SyncChange, SyncDrop, SyncDropReason, SyncExisting, SyncKey,

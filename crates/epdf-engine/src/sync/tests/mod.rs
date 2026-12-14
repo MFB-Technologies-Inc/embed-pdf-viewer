@@ -4,3 +4,4 @@
 mod codec;
 mod key;
 mod revision;
+mod rights;
