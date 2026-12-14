@@ -106,6 +106,25 @@ pub fn capture_after(
         .collect()
 }
 
+/// Take each guard again, as the dictionary reads now: for an op that
+/// writes a captured dictionary once more after its captures were
+/// completed (the undo of a popup's create, whose parent `restore_parent`
+/// puts back after the delete).
+pub fn retake_after(
+    document: &Document,
+    objects: &mut [CapturedObject],
+) -> Result<(), EngineError> {
+    for object in objects {
+        object.after = canonical(document, object.object_number).ok_or_else(|| {
+            EngineError::with_message(
+                EngineErrorCode::Unknown,
+                format!("the capture of object {} failed", object.object_number),
+            )
+        })?;
+    }
+    Ok(())
+}
+
 /// Whether every dictionary still reads exactly as the op left it
 /// (`unchangedSince`).
 pub fn unchanged_since(document: &Document, objects: &[CapturedObject]) -> bool {

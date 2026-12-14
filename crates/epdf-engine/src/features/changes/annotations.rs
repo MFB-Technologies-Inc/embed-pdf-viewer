@@ -565,9 +565,11 @@ pub fn remove_annotation(
     if step.rights.is_some() {
         authorize_import_rights(ctx)?;
     }
-    let done = write_delete(ctx, &step.reference, step.rights)?;
+    let mut done = write_delete(ctx, &step.reference, step.rights)?;
     // A popup's parent, when it stays, gets back what the popup's create
-    // changed on it.
+    // changed on it. The redo's guard is the parent as this leaves it, so
+    // it is taken again after: a create that changed `/Open` would
+    // otherwise leave a guard the parent no longer matches.
     if let Some(before) = &step.parent {
         let session = &*ctx.session;
         let owned = session.document()?;
@@ -580,6 +582,11 @@ pub fn remove_annotation(
         ) && let Some(parent) = document.raw_annotation(page_index, at)
         {
             restore_parent(document, page_index, &parent, before)?;
+        }
+        for reverse in &mut done.reverse {
+            if let ReverseStep::AnnotationRestore(restore) = reverse {
+                super::objects::retake_after(document, &mut restore.unlinked)?;
+            }
         }
     }
     Ok(done)
