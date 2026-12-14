@@ -6,7 +6,28 @@
 //! What upstream exports from the package root is public here: the types,
 //! keys, owners, revisions, the JSON codec and [`check_sync_record`]. The
 //! planners and the state tables are the engine's own (upstream's
-//! `/runtime` entry) and stay `pub(crate)`.
+//! `/runtime` entry) and stay `pub(crate)`: none of these compiles outside
+//! the crate.
+//!
+//! ```compile_fail,E0603
+//! let _ = epdf_engine::sync::plan::plan_sync_apply;
+//! ```
+//!
+//! ```compile_fail,E0603
+//! let _ = epdf_engine::sync::answer::plan_sync_answer;
+//! ```
+//!
+//! ```compile_fail,E0603
+//! let _ = epdf_engine::sync::local::plan_local_change;
+//! ```
+//!
+//! ```compile_fail,E0603
+//! let _ = epdf_engine::sync::records::records_of;
+//! ```
+//!
+//! ```compile_fail,E0603
+//! let _ = epdf_engine::sync::state::empty_sync_state;
+//! ```
 
 // The engine's sync feature is what calls the planners and the state; until
 // it does, only the tests here do.
