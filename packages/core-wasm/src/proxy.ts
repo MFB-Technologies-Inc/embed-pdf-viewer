@@ -103,6 +103,12 @@ export interface RustKernel {
   slice_text(key: string): string | undefined;
   subscribe(listener: () => void): number;
   unsubscribe(id: number): void;
+  /** `doc.sync.<member>(...args)` on a document's engine handle; resolves
+   *  to the answer's canonical JSON text. */
+  sync_call(docId: string, member: string, argsJson: string): Promise<unknown>;
+  /** `doc.sync.onChange`: `listener(changeJson)` until `unsubscribe` with
+   *  the id this returns. Throws the canonical error. */
+  sync_on_change(docId: string, listener: (changeJson: string) => void): number;
   /** Whether a live Rust callback made from `{"$fn": "js:<id>"}` holds
    *  that function. */
   holds_js(id: string): boolean;

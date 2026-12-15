@@ -60,6 +60,14 @@ export function setWasmMemoryBytes(fn: () => number): void {
  *  eval build's memory soak test. */
 const tables = new WeakMap<Kernel, { bridge: EngineBridge; wire: Wire }>();
 
+/** The wire of a kernel `createKernel` built: what `documentSync` calls
+ *  the Rust kernel through. Throws for any other kernel. */
+export function kernelWire(kernel: Kernel): Wire {
+  const table = tables.get(kernel);
+  if (!table) throw new Error('[core-wasm] not a kernel createKernel built');
+  return table.wire;
+}
+
 /** Every kernel `createKernel` built and has not yet destroyed, so a debug
  *  hook that has no reference of its own (`examples/rust-kernel-eval`'s
  *  `window.__epdfCounts`, called from a document the framework wrappers

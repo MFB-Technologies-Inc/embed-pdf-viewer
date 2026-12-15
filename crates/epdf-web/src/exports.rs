@@ -757,6 +757,52 @@ impl WasmKernel {
         })
     }
 
+    /// `doc.sync.<member>(...args)` on document `doc_id`'s engine handle
+    /// (`sync.apply`, `sync.snapshot`, `sync.keyOf`, `sync.refOf`), through
+    /// the kernel's engine contract. `args_json` is the canonical JSON of
+    /// the arguments; the promise resolves to the canonical JSON text of the
+    /// answer and rejects with the canonical error. A document that is not
+    /// open is `not-found`.
+    pub fn sync_call(
+        &self,
+        doc_id: String,
+        member: String,
+        args_json: String,
+    ) -> Result<js_sys::Promise, JsValue> {
+        entry(|| {
+            let args = parse_args(&args_json).map_err(|e| thrown(&e))?;
+            let handle = self.sync_handle(&doc_id).map_err(|e| thrown(&e))?;
+            let answer = handle.call(&member, None, args);
+            Ok(runtime::to_js(answer.map(|value| Ok(Value::String(value.to_string())))))
+        })
+    }
+
+    /// `doc.sync.onChange(listener)` on document `doc_id`: `listener` is
+    /// called with each change's canonical JSON text until
+    /// [`unsubscribe`](Self::unsubscribe) with the id this returns. Throws
+    /// what `onChange` throws (`sync-disabled` without sync).
+    pub fn sync_on_change(
+        &self,
+        doc_id: String,
+        listener: js_sys::Function,
+    ) -> Result<u32, JsValue> {
+        entry(|| {
+            let handle = self.sync_handle(&doc_id).map_err(|e| thrown(&e))?;
+            let off = handle
+                .on_sync_change(Rc::new(move |change: &Value| {
+                    let text = JsValue::from_str(&change.to_string());
+                    if let Err(error) = listener.call1(&JsValue::NULL, &text) {
+                        console_error("[core-wasm] a sync change listener threw", &error);
+                    }
+                }))
+                .map_err(|e| thrown(&e))?;
+            let id = self.next_subscription.get();
+            self.next_subscription.set(id + 1);
+            self.subscriptions.borrow_mut().insert(id, off);
+            Ok(id)
+        })
+    }
+
     /// Whether a live callback made from `{"$fn": "js:<id>"}` holds that
     /// function. The shim forgets a function it handed over once a task has
     /// passed with no callback made from it (`Wire.sweep` in
@@ -794,6 +840,22 @@ impl WasmKernel {
 }
 
 impl WasmKernel {
+    /// Document `doc_id`'s engine handle, for `doc.sync`.
+    fn sync_handle(
+        &self,
+        doc_id: &str,
+    ) -> Result<Rc<dyn epdf_kernel::engine::DocumentHandle>, Error> {
+        self.kernel.document_handle(doc_id).ok_or_else(|| {
+            epdf_kernel::error::plugin_error(
+                epdf_kernel::error::code::NOT_FOUND,
+                "documents",
+                format!("[core-wasm] no open document {doc_id}"),
+                None,
+                None,
+            )
+        })
+    }
+
     /// The token named `name`. An unknown name gets a token of its own that
     /// is not kept: the kernel refuses it all the same, and a caller asking
     /// for made-up names must not grow the harness's table.

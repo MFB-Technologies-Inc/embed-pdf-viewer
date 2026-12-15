@@ -42,7 +42,7 @@
  */
 import { toPageRef } from '@embedpdf/engine-core';
 import { isLocalDocument, isLocalEngine } from '@embedpdf/engine-core/runtime';
-import type { DocumentHandle, Engine } from '@embedpdf/engine-core/runtime';
+import type { DocumentHandle, DocumentSync, Engine } from '@embedpdf/engine-core/runtime';
 
 /** A bridge promise: every one resolves with canonical JSON text. */
 export type BridgeCall<T = string> = Promise<T> & { abort?: (reason?: unknown) => void };
@@ -65,6 +65,10 @@ export interface EngineBridge {
   lastServerSequence(docId: string): string | null;
   /** `doc.events.subscribe`, each event as canonical JSON text. */
   subscribe(docId: string, listener: (eventJson: string) => void): () => void;
+  /** `doc.sync.onChange`, each change as canonical JSON text (its
+   *  resources as `$bytes`). Throws what `onChange` throws: `Conflict`
+   *  with reason `sync-disabled` for a document opened without sync. */
+  onSyncChange(docId: string, listener: (changeJson: string) => void): () => void;
   /** `isLocalEngine(engine)`: whether the engine carries the local brand
    *  (a symbol, which `has` cannot read). */
   isLocal(): boolean;
@@ -840,6 +844,18 @@ export function createEngineBridge(engine: Engine): EngineBridge {
       return untilOff(listener, (live) =>
         document(docId).events.subscribe((event) => live(encode(event))),
       );
+    },
+
+    onSyncChange(docId, listener) {
+      // What `onChange` throws crosses as the canonical error, as a call's
+      // rejection does, so its `code` and `details.reason` reach the kernel.
+      try {
+        const sync = (document(docId) as unknown as { sync?: DocumentSync }).sync;
+        if (!sync) throw new TypeError(`[engine-bridge] ${docId} has no doc.sync`);
+        return untilOff(listener, (live) => sync.onChange((change) => live(encode(change))));
+      } catch (error) {
+        throw reason(error);
+      }
     },
 
     destroy() {

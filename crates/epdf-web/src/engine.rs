@@ -85,6 +85,12 @@ extern "C" {
         doc: &str,
         listener: &Closure<dyn FnMut(String)>,
     ) -> Result<js_sys::Function, JsValue>;
+    #[wasm_bindgen(method, catch, js_name = onSyncChange)]
+    fn on_sync_change(
+        this: &EngineBridge,
+        doc: &str,
+        listener: &Closure<dyn FnMut(String)>,
+    ) -> Result<js_sys::Function, JsValue>;
     #[wasm_bindgen(method, catch, js_name = callWith)]
     fn call_with(
         this: &EngineBridge,
@@ -448,6 +454,28 @@ impl DocumentHandle for JsDocumentHandle {
 
     fn last_server_sequence(&self) -> Option<String> {
         self.bridge.last_server_sequence(&self.id).ok().flatten()
+    }
+
+    /// `doc.sync.onChange(handler)`, through the bridge's `onSyncChange`:
+    /// each change as canonical JSON text, its resources as `{"$bytes"}`.
+    /// What `onChange` throws (sync off, a scope without the rights) is the
+    /// refusal.
+    fn on_sync_change(&self, listener: Rc<dyn Fn(&Value)>) -> Result<Unsubscribe, Error> {
+        // A change is a JavaScript entry into the kernel, as an event is.
+        let closure = Closure::<dyn FnMut(String)>::new(move |text: String| {
+            runtime::entry(|| match serde_json::from_str::<Value>(&text) {
+                Ok(change) => listener(&change),
+                Err(error) => console_error(&format!(
+                    "[engine-bridge] malformed sync change {text:?}: {error}"
+                )),
+            })
+        });
+        let off = self
+            .bridge
+            .on_sync_change(&self.id, &closure)
+            .map_err(|thrown| refused(js_to_error(&thrown)))?;
+        let subscription = Subscription { off, _listener: closure };
+        Ok(Unsubscribe::new(move || drop(subscription)))
     }
 
     /// `doc.setWorkingSet(view, pages)`, through the bridge's `call`: a
