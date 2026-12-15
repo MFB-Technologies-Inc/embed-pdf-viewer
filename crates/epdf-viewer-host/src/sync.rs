@@ -19,6 +19,8 @@ use epdf_engine::sync::codec::SyncTransferOptions;
 use epdf_ffi::{AnnotationRef, CancelToken, PageRef, Subscription, ViewerError};
 use epdf_kernel::bytes::Bytes;
 use epdf_kernel::error::{code, plugin_error};
+use epdf_kernel::signal::AbortSignal;
+use epdf_kernel::store::Unsubscribe;
 use epdf_kernel::{Error, Promise};
 use serde_json::{Map, Value, json};
 
@@ -181,6 +183,8 @@ pub struct SyncApplyOrigin {
 pub struct SyncApplyOptions {
     /// Check each record as this person's write. Absent: apply the records as they are, as a
     /// restore does; that needs the document's `doc.annotate.modify` and `doc.annotate.import`.
+    /// A wrapper's public API must not let a `null` author get here: a lookup that found nobody
+    /// would grant trust (upstream refuses `author: undefined` for that reason).
     #[uniffi(default = None)]
     pub author: Option<SyncAuthor>,
     /// Where the change came from, for the events it publishes. Absent for none.
@@ -194,6 +198,8 @@ pub struct SyncApplyOptions {
 pub trait SyncChangeListener: Send + Sync {
     /// A local write changed annotations: send `change` to the other copies.
     fn on_change(&self, change: SyncChange);
+    /// The document closed: no more changes. Called once, and not after a cancel.
+    fn on_end(&self);
 }
 
 /// The text of `change` (`stringifySyncChange`): the format other copies read with
@@ -609,9 +615,9 @@ impl ViewerHost {
     }
 
     /// `doc.sync.onChange(listener)`: `listener` gets each change a write of the document makes
-    /// from now on, until the subscription is cancelled. Refused with code `sync-disabled` when
-    /// the document was opened without sync, and `permission-denied` without
-    /// `doc.annotate.read` and `doc.download`.
+    /// from now on, until the subscription is cancelled or the document closes, which calls its
+    /// `on_end`. Refused with code `sync-disabled` when the document was opened without sync, and
+    /// `permission-denied` without `doc.annotate.read` and `doc.download`.
     pub async fn subscribe_sync(
         &self,
         document_id: String,
@@ -621,6 +627,7 @@ impl ViewerHost {
         let registered = self
             .call(move |s| {
                 let doc = handle(s, &document_id)?;
+                let ending = listener.clone();
                 let off = doc.on_sync_change(std::rc::Rc::new(move |change: &Value| {
                     // A change that doesn't read is a bug in the bindings;
                     // the listener gets the ones that do.
@@ -628,16 +635,117 @@ impl ViewerHost {
                         listener.on_change(change);
                     }
                 }));
-                Ok(match off {
-                    Ok(off) => {
-                        slot.fill(off);
+                let off = match off {
+                    Ok(off) => off,
+                    Err(error) => return Ok(Err(refusal(error))),
+                };
+                // The end comes once the engine handle has closed, as
+                // `LocalSyncTable.close` does: a plugin's lifetime ends
+                // earlier, while a write can still be answered.
+                let closed = AbortSignal::new();
+                let watch = s.kernel.documents().events().map(|events| {
+                    let closed = closed.clone();
+                    events.closed.on(move |event: &Value| {
+                        if event.get("documentId").and_then(Value::as_str) == Some(&*document_id) {
+                            closed.abort(Error::new("the document closed"));
+                        }
                         Ok(())
-                    }
-                    Err(error) => Err(refusal(error)),
-                })
+                    })
+                });
+                slot.fill_until_end(
+                    &closed,
+                    || {
+                        Unsubscribe::new(move || {
+                            off.call();
+                            watch.iter().for_each(Unsubscribe::call);
+                        })
+                    },
+                    move || ending.on_end(),
+                );
+                Ok(Ok(()))
             })
             .await?;
         registered.map_err(ViewerError::from)?;
         Ok(subscription)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::{Arc, Mutex};
+
+    use epdf_ffi::{CancelToken, ViewerError};
+    use futures::executor::block_on;
+    use serde_json::{Value, json};
+
+    use super::{SyncApplyOptions, SyncApplyOrigin, handle};
+    use crate::{OpenDocumentOptions, ViewerConfig, ViewerDelegate, ViewerHost};
+
+    struct Quiet;
+
+    impl ViewerDelegate for Quiet {
+        fn state_changed(&self, _revision: u64) {}
+        fn report(&self, _error: ViewerError) {}
+    }
+
+    /// The engine event itself, since the annotation plugin's surface drops
+    /// the origin (`AnnotationChangedEvent`).
+    #[test]
+    fn an_applied_origin_reaches_the_published_event() {
+        let config = ViewerConfig {
+            interaction: true,
+            annotation: Some(String::new()),
+            ..Default::default()
+        };
+        let host = ViewerHost::new(config, Arc::new(Quiet)).unwrap();
+        block_on(host.start()).unwrap();
+        let open = || {
+            let options = OpenDocumentOptions {
+                name: None,
+                password: None,
+                activate: true,
+                sync: true,
+                annotation_name_prefix: None,
+            };
+            let bytes = test_support::fixture(test_support::REPORT);
+            block_on(host.open_document(bytes, options)).unwrap().id
+        };
+        let (first, second) = (open(), open());
+        let page = block_on(host.pages(first.clone())).unwrap()[0].page;
+        let square = json!({"subtype":"square","box":{"x":30,"y":60,"width":40,"height":20}});
+        block_on(block_on(host.annotation(first.clone())).unwrap().create(
+            page,
+            square.to_string(),
+            None,
+            None,
+            CancelToken::new(),
+        ))
+        .unwrap();
+        let snapshot = block_on(host.sync_snapshot(first, CancelToken::new())).unwrap();
+
+        let events = Arc::new(Mutex::new(Vec::<Value>::new()));
+        let (seen, doc) = (events.clone(), second.clone());
+        block_on(host.call(move |s| {
+            handle(s, &doc)?
+                .subscribe(std::rc::Rc::new(move |event| seen.lock().unwrap().push(event.clone())));
+            Ok(())
+        }))
+        .unwrap();
+        let origin = SyncApplyOrigin {
+            session_id: Some("peer-1".into()),
+            at: Some("2026-12-14T10:00:00.000Z".into()),
+            server_sequence: Some(7.0),
+        };
+        let options = SyncApplyOptions { author: None, origin: Some(origin) };
+        block_on(host.sync_apply_snapshot(second, snapshot, options, CancelToken::new())).unwrap();
+        let events = events.lock().unwrap();
+        let created: Vec<&Value> =
+            events.iter().filter(|e| e["type"] == "annotations.created").collect();
+        assert_eq!(created.len(), 1, "{events:?}");
+        let origin = &created[0]["origin"];
+        assert_eq!(origin["kind"], "remote");
+        assert_eq!(origin["sessionId"], "peer-1");
+        assert_eq!(origin["at"], "2026-12-14T10:00:00.000Z");
+        assert_eq!(origin["serverSequence"].as_f64(), Some(7.0));
     }
 }

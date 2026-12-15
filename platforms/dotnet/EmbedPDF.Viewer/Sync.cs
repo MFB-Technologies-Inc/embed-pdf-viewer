@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using GF = uniffi.epdf_ffi;
 using GH = uniffi.epdf_viewer_host;
 
@@ -118,14 +119,30 @@ public sealed record SyncApplyOrigin
     public double? ServerSequence { get; init; }
 }
 
-/// <summary>How a change is applied.</summary>
+/// <summary>
+/// How a change is applied: checked as one person's with <see cref="Author"/>
+/// set, or trusted with it left out.
+/// </summary>
 public sealed record SyncApplyOptions
 {
     /// <summary>
-    /// Check each record as this person's write. <see langword="null"/> applies the
-    /// records as they are, as a restore does.
+    /// Check each record as this person's write. Left out, the records are
+    /// trusted: they are written as they are, with the attribution they carry,
+    /// as a restore does. Only leaving it out does that. Setting it to
+    /// <see langword="null"/> throws, so a lookup that found nobody can't grant
+    /// that trust.
     /// </summary>
-    public SyncAuthor? Author { get; init; }
+    /// <exception cref="ArgumentNullException">It was set to <see langword="null"/>.</exception>
+    [DisallowNull]
+    public SyncAuthor? Author
+    {
+        get;
+        init
+        {
+            ArgumentNullException.ThrowIfNull(value, nameof(Author));
+            field = value;
+        }
+    }
 
     /// <summary>Where the change came from, for the events it publishes.</summary>
     public SyncApplyOrigin? Origin { get; init; }
@@ -160,8 +177,9 @@ public sealed class DocumentSync
     /// now on, and returns them as a stream. A write asked for before is not
     /// sent: <see cref="SnapshotAsync"/> covers it. Throws
     /// <see cref="PdfErrorCode.SyncDisabled"/> for a document opened without
-    /// sync. The stream ends when <paramref name="cancellationToken"/> fires,
-    /// when the enumerator is disposed, or when the viewer is disposed.
+    /// sync. The stream ends when the document closes, when
+    /// <paramref name="cancellationToken"/> fires, when the enumerator is
+    /// disposed, or when the viewer is disposed.
     /// Enumerate it once.
     /// </summary>
     public Task<IAsyncEnumerable<SyncChange>> ObserveChangesAsync(CancellationToken cancellationToken = default)
@@ -175,9 +193,10 @@ public sealed class DocumentSync
 
     /// <summary>
     /// Applies a change another copy of the file sent, in one write. Without
-    /// <see cref="SyncApplyOptions.Author"/> the records are applied as they
-    /// are; with one, each record is checked against the author's scope and the
-    /// ones it doesn't allow are listed in <see cref="SyncApplyResult.Dropped"/>.
+    /// <see cref="SyncApplyOptions.Author"/> the change is trusted: its records
+    /// are applied as they are and nobody's rights are checked. With one, each
+    /// record is checked against the author's scope and the ones it doesn't
+    /// allow are listed in <see cref="SyncApplyResult.Dropped"/>.
     /// The writes are published as another session's and keep no undo.
     /// </summary>
     public async Task<SyncApplyResult> ApplyAsync(SyncChange change, SyncApplyOptions? options = null, CancellationToken cancellationToken = default)
@@ -250,6 +269,8 @@ public sealed class DocumentSync
     sealed class Relay() : EventRelay<GH.SyncChange, SyncChange>(Ffi.ToPublic), GH.SyncChangeListener
     {
         public void OnChange(GH.SyncChange change) => Deliver(change);
+
+        public void OnEnd() => Finish();
     }
 }
 

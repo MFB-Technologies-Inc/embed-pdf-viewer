@@ -2,6 +2,7 @@ package com.embedpdf
 
 import kotlinx.coroutines.flow.Flow
 import uniffi.epdf_viewer_host.SyncChangeListener
+import java.util.Objects
 
 /** The file a sync change belongs to: its SHA-256 and size, and its saved layer's SHA-256. */
 public typealias SyncBase = uniffi.epdf_viewer_host.SyncBase
@@ -29,8 +30,6 @@ public typealias SyncIdentity = uniffi.epdf_viewer_host.SyncIdentity
 public typealias SyncAuthor = uniffi.epdf_viewer_host.SyncAuthor
 /** Where a change came from, for the events its writes publish. */
 public typealias SyncApplyOrigin = uniffi.epdf_viewer_host.SyncApplyOrigin
-/** How [DocumentSync.apply] applies a change: as an [SyncAuthor], from an [SyncApplyOrigin]. */
-public typealias SyncApplyOptions = uniffi.epdf_viewer_host.SyncApplyOptions
 
 /**
  * A document's annotation sync: the records each local write makes, to send to
@@ -51,7 +50,8 @@ public class DocumentSync internal constructor(
      * starts. A write asked for before then is not sent: [snapshot] covers it.
      * Collection throws [PdfException.Code.SYNC_DISABLED] for a document opened
      * without sync, and `permission-denied` without `doc.annotate.read` and
-     * `doc.download`. The flow completes when the viewer is destroyed.
+     * `doc.download`. The flow completes when the document closes or the viewer
+     * is destroyed.
      */
     public fun observeChanges(): Flow<SyncChange> = viewer.registry.stream { channel ->
         viewer.call {
@@ -61,25 +61,57 @@ public class DocumentSync internal constructor(
                     override fun onChange(change: SyncChange) {
                         channel.trySend(change)
                     }
+
+                    override fun onEnd() {
+                        channel.close()
+                    }
                 },
             )
         }
     }
 
     /**
-     * Applies a change another copy of the file sent, in one write. Without an
-     * [SyncApplyOptions.author] the records are applied as they are, as a
-     * restore does. With one, each record is checked against the author's
-     * scope and the ones it doesn't allow are listed in
-     * [SyncApplyResult.dropped]. The writes are published as another session's
-     * and keep no undo.
+     * Restores a change another copy of the file sent, in one write, trusting
+     * it: the records are applied as they are, with the attribution they
+     * carry, and nobody's rights are checked. Use it for changes the app
+     * already checked, such as its own server's. For a change that is one
+     * person's, pass their [SyncAuthor] to the other overload; that parameter
+     * takes no `null`, so a lookup that found nobody can't end up here.
+     *
+     * The writes are published as another session's, from [origin], and keep no
+     * undo. An empty origin, the default, is each record's own session, now.
      */
-    public suspend fun apply(change: SyncChange, options: SyncApplyOptions = SyncApplyOptions()): SyncApplyResult =
-        viewer.callCancellable { token -> viewer.host.syncApply(documentId, change, options, token) }
+    public suspend fun apply(change: SyncChange, origin: SyncApplyOrigin = SyncApplyOrigin()): SyncApplyResult =
+        applyChange(change, null, origin)
 
-    /** [apply] for a snapshot, or for records an app loaded from its rows. */
-    public suspend fun apply(snapshot: SyncSnapshot, options: SyncApplyOptions = SyncApplyOptions()): SyncApplyResult =
-        viewer.callCancellable { token -> viewer.host.syncApplySnapshot(documentId, snapshot, options, token) }
+    /**
+     * Applies a change as [author]'s. Each record is checked against the
+     * author's scope, and the ones it doesn't allow are left out and listed in
+     * [SyncApplyResult.dropped]. Otherwise as the overload without an author.
+     */
+    public suspend fun apply(change: SyncChange, author: SyncAuthor, origin: SyncApplyOrigin = SyncApplyOrigin()): SyncApplyResult =
+        applyChange(change, present(author), origin)
+
+    /**
+     * Restores a snapshot, or records an app loaded from its rows, trusting
+     * them as [apply] without an author trusts a change.
+     */
+    public suspend fun apply(snapshot: SyncSnapshot, origin: SyncApplyOrigin = SyncApplyOrigin()): SyncApplyResult =
+        applySnapshot(snapshot, null, origin)
+
+    /** Applies a snapshot as [author]'s, each record checked against the author's scope. */
+    public suspend fun apply(snapshot: SyncSnapshot, author: SyncAuthor, origin: SyncApplyOrigin = SyncApplyOrigin()): SyncApplyResult =
+        applySnapshot(snapshot, present(author), origin)
+
+    private suspend fun applyChange(change: SyncChange, author: SyncAuthor?, origin: SyncApplyOrigin) =
+        viewer.callCancellable { token ->
+            viewer.host.syncApply(documentId, change, syncApplyOptions(author, origin), token)
+        }
+
+    private suspend fun applySnapshot(snapshot: SyncSnapshot, author: SyncAuthor?, origin: SyncApplyOrigin) =
+        viewer.callCancellable { token ->
+            viewer.host.syncApplySnapshot(documentId, snapshot, syncApplyOptions(author, origin), token)
+        }
 
     /** Every annotation that differs from the file as opened, as records. */
     public suspend fun snapshot(): SyncSnapshot =
@@ -91,6 +123,19 @@ public class DocumentSync internal constructor(
     /** The annotation this copy shows under [key], or `null` when it shows none. */
     public suspend fun refOf(key: SyncKey): AnnotationRef? = viewer.call { viewer.host.syncRefOf(documentId, key) }
 }
+
+/**
+ * [author], checked again: Kotlin puts no null check in a suspend function, so
+ * a `null` from Java would otherwise go through as the trusted restore.
+ */
+private fun present(author: SyncAuthor): SyncAuthor = Objects.requireNonNull(author, "author")
+
+/**
+ * What `apply` sends. A `null` author is the trusted restore, so only the
+ * public overloads without an author may pass one.
+ */
+internal fun syncApplyOptions(author: SyncAuthor?, origin: SyncApplyOrigin): uniffi.epdf_viewer_host.SyncApplyOptions =
+    uniffi.epdf_viewer_host.SyncApplyOptions(author = author, origin = origin)
 
 /**
  * The sync of [document]. It throws nothing itself; its calls throw

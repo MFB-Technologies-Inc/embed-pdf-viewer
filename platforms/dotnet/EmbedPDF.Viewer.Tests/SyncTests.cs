@@ -2,16 +2,17 @@ using Xunit;
 
 namespace EmbedPDF.Viewer.Tests;
 
-/// <summary><c>doc.sync</c> through <see cref="DocumentSync"/>: the three checks every wrapper makes.</summary>
+/// <summary><c>doc.sync</c> through <see cref="DocumentSync"/>: the checks every wrapper makes.</summary>
 public sealed class SyncTests
 {
     const string Square = """{"subtype": "square", "box": {"x": 72, "y": 72, "width": 100, "height": 50}}""";
 
-    static Task<PdfViewer> Viewer() => PdfViewer.CreateAsync(new PdfViewerOptions { Interaction = true, Annotation = "" });
+    static Task<PdfViewer> Viewer() => PdfViewer.CreateAsync(new PdfViewerOptions { Interaction = true, Annotation = "", PageEdit = true });
 
-    static async Task<(DocumentInfo Document, DocumentSync Sync, AnnotationCapability Annotations)> Copy(PdfViewer viewer, bool sync)
+    static async Task<(DocumentInfo Document, DocumentSync Sync, AnnotationCapability Annotations)> Copy(
+        PdfViewer viewer, bool sync, string file = "report", string? namePrefix = null)
     {
-        var document = await viewer.OpenAsync(Fixture.Data("report"), new OpenDocumentOptions { Sync = sync });
+        var document = await viewer.OpenAsync(Fixture.Data(file), new OpenDocumentOptions { Sync = sync, AnnotationNamePrefix = namePrefix });
         return (document, viewer.GetSync(document), await viewer.GetAnnotationAsync(document));
     }
 
@@ -71,5 +72,105 @@ public sealed class SyncTests
         Assert.Equal([SyncDropReason.PermissionDenied], result.Dropped.Select(d => d.Reason));
         Assert.Empty((await second.Sync.SnapshotAsync()).Records);
         Assert.Empty(await second.Annotations.ListAsync());
+    }
+
+    [Fact]
+    public async Task TheStreamEndsWhenItsDocumentCloses()
+    {
+        await using var viewer = await Viewer();
+        var closing = await Copy(viewer, sync: true);
+        var other = await Copy(viewer, sync: true);
+        var live = viewer.StreamCountForTests;
+        var changes = await closing.Sync.ObserveChangesAsync();
+        var others = await other.Sync.ObserveChangesAsync();
+        await viewer.CloseAsync(closing.Document);
+        Assert.True(await MetadataTests.Ends(changes));
+        Assert.Equal(live + 1, viewer.StreamCountForTests);
+        // The other document's goes on.
+        await other.Annotations.CreateAsync(Square, (await viewer.GetPagesAsync(other.Document))[0].Page);
+        Assert.Single((await Fixture.First(others, c => c as SyncChange)).Records);
+    }
+
+    [Fact]
+    public async Task ASnapshotAppliedToASecondCopyShowsTheAnnotation()
+    {
+        await using var viewer = await Viewer();
+        var first = await Copy(viewer, sync: true);
+        var second = await Copy(viewer, sync: true);
+        var (_, square) = await SquareChange(viewer, first.Document, first.Sync, first.Annotations);
+        var key = await first.Sync.KeyOfAsync(square);
+        Assert.NotNull(key);
+        var result = await second.Sync.ApplySnapshotAsync(await first.Sync.SnapshotAsync());
+        Assert.Equal([key], result.Applied.Select(r => r.Key));
+        Assert.Empty(result.Dropped);
+        var shown = await second.Sync.RefOfAsync(key);
+        Assert.NotNull(shown);
+        Assert.Equal([shown], (await second.Annotations.ListAsync()).Select(a => a.AnnotationRef));
+    }
+
+    [Fact]
+    public async Task TheNamePrefixStartsTheNameOfAnAnnotationTheDocumentMakes()
+    {
+        await using var viewer = await Viewer();
+        var copy = await Copy(viewer, sync: true, namePrefix: "alice:");
+        var square = await copy.Annotations.CreateAsync(Square, (await viewer.GetPagesAsync(copy.Document))[0].Page);
+        var key = Assert.IsType<SyncKey.Named>(await copy.Sync.KeyOfAsync(square));
+        Assert.Matches("^alice:.", key.Name);
+    }
+
+    [Fact]
+    public async Task AChangeOfAnotherFileIsRefusedAsOtherVersion()
+    {
+        await using var viewer = await Viewer();
+        var first = await Copy(viewer, sync: true);
+        var other = await Copy(viewer, sync: true, file: "colors");
+        var (change, _) = await SquareChange(viewer, first.Document, first.Sync, first.Annotations);
+        Assert.Equal(PdfErrorCode.OtherVersion, (await Assert.ThrowsAsync<PdfException>(() => other.Sync.ApplyAsync(change))).Code);
+    }
+
+    [Fact]
+    public async Task APageEditRefusesEveryExchangeAsNeedsNewBase()
+    {
+        await using var viewer = await Viewer();
+        var first = await Copy(viewer, sync: true);
+        var second = await Copy(viewer, sync: true);
+        var (change, _) = await SquareChange(viewer, first.Document, first.Sync, first.Annotations);
+        var edit = await viewer.GetPageEditAsync(second.Document);
+        _ = await edit.RotateAsync([(await viewer.GetPagesAsync(second.Document))[0].Page], PageEditTurn.Clockwise);
+        Assert.Equal(PdfErrorCode.NeedsNewBase, (await Assert.ThrowsAsync<PdfException>(() => second.Sync.ApplyAsync(change))).Code);
+        Assert.Equal(PdfErrorCode.NeedsNewBase, (await Assert.ThrowsAsync<PdfException>(() => second.Sync.SnapshotAsync())).Code);
+    }
+
+    [Fact]
+    public async Task AnApplyWithAnOriginPublishesTheAnnotation()
+    {
+        await using var viewer = await Viewer();
+        var first = await Copy(viewer, sync: true);
+        var second = await Copy(viewer, sync: true);
+        var (change, _) = await SquareChange(viewer, first.Document, first.Sync, first.Annotations);
+        var events = second.Annotations.ObserveEvents();
+        var options = new SyncApplyOptions { Origin = new() { SessionId = "peer-1", At = "2026-12-14T10:00:00.000Z", ServerSequence = 7 } };
+        // No public annotation event carries an origin, so this checks what
+        // crosses; an_applied_origin_reaches_the_published_event in
+        // crates/epdf-viewer-host/src/sync.rs checks the rest of the way.
+        var crossed = Ffi.ToFfi(options).Origin;
+        Assert.Equal(("peer-1", "2026-12-14T10:00:00.000Z", 7d), (crossed?.SessionId, crossed?.At, crossed?.ServerSequence));
+        await second.Sync.ApplyAsync(change, options);
+        var created = await Fixture.First(events, e => e as AnnotationEvent.Created);
+        Assert.Equal([created.Annotation.AnnotationRef], (await second.Annotations.ListAsync()).Select(a => a.AnnotationRef));
+    }
+
+    [Fact]
+    public async Task AMissingAuthorIsRefusedNeverATrustedRestore()
+    {
+        static SyncAuthor? FailedLookup() => null;
+        Assert.Throws<ArgumentNullException>("Author", () => new SyncApplyOptions { Author = FailedLookup()! });
+        Assert.Throws<ArgumentNullException>("Author", () => new SyncApplyOptions() with { Author = FailedLookup()! });
+        await using var viewer = await Viewer();
+        var first = await Copy(viewer, sync: true);
+        var second = await Copy(viewer, sync: true);
+        var (change, _) = await SquareChange(viewer, first.Document, first.Sync, first.Annotations);
+        // Left out altogether it is the trusted restore.
+        Assert.Single((await second.Sync.ApplyAsync(change, new SyncApplyOptions())).Applied);
     }
 }
