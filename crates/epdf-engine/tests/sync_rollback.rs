@@ -1,9 +1,8 @@
 //! Review focus 4, rollback: a write on a document that syncs that is
 //! cancelled at any check before it answers leaves the document, its keys
 //! and its records as they were, and the same write applies afterwards.
-//! The undo of a popup's create runs the fork's `restore_parent`
-//! (`AnnotationRemoveStep.parent`), which gives the note its `/Popup` and
-//! `/Open` back: its rollback is covered too.
+//! The undo of a popup's create writes the note too, whose `/Popup` it
+//! takes off: its rollback is covered as well.
 
 mod common;
 
@@ -116,14 +115,14 @@ fn the_undo_of_a_popups_create_cancelled_at_any_check_keeps_the_note_and_its_pop
     let engine = Engine::default();
     let file = sync_file(&engine);
     let page = file.page.clone();
-    let mut doc = engine.open_copy("restore-parent", &file.bytes, "user");
+    let mut doc = engine.open_copy("undo-popup", &file.bytes, "user");
     let sent = doc.listen();
     let note = doc
         .create(&page, json!({ "subtype": "text", "rect": icon_rect(100.0, 100.0), "contents": "question", "open": false }))
         .unwrap()["annotation"]["ref"]
         .clone();
     let note_key = doc.key_text(&note);
-    let before_popup = doc.shown_at(&page, &note_key);
+    let before_popup = doc.shown_at(&page, &note_key).unwrap();
     let created = doc
         .create(
             &page,
@@ -144,9 +143,11 @@ fn the_undo_of_a_popups_create_cancelled_at_any_check_keeps_the_note_and_its_pop
     });
     assert!(checks > 1, "the undo was never cancelled partway");
     assert_eq!(undo["result"]["items"][0]["type"], "annotations.delete", "{undo}");
-    // The note has its own `/Open` and no popup again, and one change went
-    // out for the undo that ran.
-    assert_eq!(doc.shown_at(&page, &note_key), before_popup);
+    // The note has no popup again and is open as the popup's create left
+    // it, and one change went out for the undo that ran.
+    let mut left = before_popup;
+    left["open"] = json!(true);
+    assert_eq!(doc.shown_at(&page, &note_key), Some(left));
     assert!(doc.shown_at(&page, &popup_key).is_none());
     assert_eq!(sent.borrow().len(), sent_before + 1);
 }

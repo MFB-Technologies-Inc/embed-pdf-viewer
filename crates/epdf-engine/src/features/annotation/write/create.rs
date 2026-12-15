@@ -79,22 +79,6 @@ impl AnnotationMutationMeta {
 pub struct AnnotationCreateResult {
     pub annotation: AnnotationRecord,
     pub meta: AnnotationMutationMeta,
-    /// A popup's parent as it was before the create linked it, for the
-    /// create's reverse to put back. Not on the wire.
-    #[serde(skip)]
-    pub parent_before: Option<ParentBefore>,
-}
-
-/// What a popup's create changed on the annotation it shows: its `/Popup`
-/// and, on a note, its `/Open` (`linkPopup`), as they were before.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ParentBefore {
-    #[serde(rename = "ref")]
-    pub reference: AnnotationRef,
-    /// The object number its `/Popup` named, if any.
-    pub popup: Option<u32>,
-    pub open: Option<bool>,
 }
 
 /// One create (`BatchCreate`, as `AnnotationMutator.create` builds it).
@@ -265,18 +249,12 @@ pub fn create_annotation(
         let parent = open_existing(document, page_index, target)?;
         link_reply(&created, &parent, reply_type)?;
     }
-    let mut parent_before = None;
     if let Some(target) = parent_at {
         let created = open()?;
         let parent = open_existing(document, page_index, target)?;
         let reference = crate::features::annotation::read::record::annotation_ref_of(
             document, &parent, page, target,
         );
-        parent_before = Some(ParentBefore {
-            reference: reference.clone(),
-            popup: parent.linked_annotation("Popup").ok().flatten().map(|p| p.object_number()),
-            open: parent.boolean_value("Open").ok().flatten(),
-        });
         let changed = link_popup(&created, &parent, note_update)?;
         if changed && let Some(watch) = services.watch {
             watch.popup_changed_note(
@@ -299,7 +277,6 @@ pub fn create_annotation(
     Ok(AnnotationCreateResult {
         annotation: record,
         meta: AnnotationMutationMeta::of(stamp, page, changed),
-        parent_before,
     })
 }
 

@@ -372,3 +372,77 @@ fn undo_and_redo_of_a_popup_move_keep_both_editors() {
         }
     }
 }
+
+/// A popup's create that opened or closed its note, undone: the undo deletes
+/// the popup and takes `/Popup` off the note, and leaves the note's `/Open`
+/// as the create set it, so it has no note edit to send. Every device shows
+/// the same note, and each one's records say what its file says. The redo
+/// brings the popup back on every device.
+#[test]
+fn undoing_a_popups_create_that_changed_its_notes_open_leaves_the_devices_the_same() {
+    for mode in MODES {
+        for (note_open, popup_open) in [(None, true), (Some(false), true), (Some(true), false)] {
+            let label = format!("{mode:?}, note {note_open:?}, popup {popup_open}");
+            let mut t = Undo::open(2, mode);
+            let note_key = t.create_note("question", note_open).key;
+            let note_ref = t.ref_of(ALICE, &note_key);
+            let popup = json!({ "subtype": "popup", "rect": { "x": 300, "y": 300, "width": 120, "height": 60 },
+                "parent": note_ref, "open": popup_open });
+            let popup = t.send(ALICE, |doc, page| doc.create(page, popup).expect("popup"));
+            let popup_key = t.key_of(ALICE, &popup["annotation"]["ref"]);
+
+            let undo = t.undo(ALICE, &popup["meta"]["opId"]);
+            assert_eq!(undo["items"][0]["type"], "annotations.delete", "{label}: {undo}");
+            assert_eq!(t.shown_all(&popup_key), vec![None, None], "{label}");
+            for (device, shown) in t.shown_all(&note_key).into_iter().enumerate() {
+                let shown = shown.expect("the note stays");
+                assert_eq!(shown["open"], json!(popup_open), "{label}, device {device}");
+                assert_eq!(shown["popup"], Value::Null, "{label}, device {device}");
+            }
+            t.net.expect_converged(&label);
+            let page = t.net.page.clone();
+            for doc in &mut t.net.devices {
+                let records = doc.snapshot().expect("snapshot").records;
+                let record =
+                    record_at(&records, &encode_sync_key(&note_key)).expect("the note's record");
+                assert_eq!(record.data().expect("data")["open"], json!(popup_open), "{label}");
+                doc.expect_visible_records(&page);
+            }
+
+            let redo = t.undo(ALICE, &undo["meta"]["opId"]);
+            assert_eq!(redo["items"][0]["type"], "annotations.restore", "{label}: {redo}");
+            for shown in t.shown_all(&note_key) {
+                let shown = shown.expect("the note");
+                assert_eq!(shown["open"], json!(popup_open), "{label}");
+                assert_ne!(shown["popup"], Value::Null, "{label}");
+            }
+            t.net.expect_converged(&label);
+        }
+    }
+}
+
+/// A peer closes the note after the undo of the popup's create that opened
+/// it: the note is no longer as the undo left it, so the redo is left alone
+/// and the peer's edit stays on both devices.
+#[test]
+fn the_redo_of_a_popups_create_leaves_a_peers_open_edit_alone() {
+    for mode in MODES {
+        let mut t = Undo::open(2, mode);
+        let note = t.create_note("question", Some(false));
+        let parent = t.note_ref(&note, ALICE);
+        let popup = json!({ "subtype": "popup", "rect": { "x": 300, "y": 300, "width": 120, "height": 60 },
+            "parent": parent, "open": true });
+        let popup = t.send(ALICE, |doc, page| doc.create(page, popup).expect("popup"));
+        let undo = t.undo(ALICE, &popup["meta"]["opId"]);
+        let peer = t.note_ref(&note, BOB);
+        assert_eq!(t.note_shown(&note, BOB).expect("the note")["open"], json!(true), "{mode:?}");
+        t.send(BOB, move |doc, _| doc.update(&peer, json!({ "open": false })).expect("close"));
+        t.expect_skipped(&undo["meta"]["opId"]);
+        for device in [ALICE, BOB] {
+            let shown = t.note_shown(&note, device).expect("the note");
+            assert_eq!(shown["open"], json!(false), "{mode:?}");
+            assert_eq!(shown["popup"], Value::Null, "{mode:?}");
+        }
+        t.net.expect_converged("after the redo");
+    }
+}

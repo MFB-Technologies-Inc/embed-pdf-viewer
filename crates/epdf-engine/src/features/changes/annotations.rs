@@ -189,7 +189,6 @@ pub fn create_annotation(
             },
         },
         left: vec![annotation.clone()],
-        parent: result.parent_before,
         rights: None,
     });
     Ok(Done {
@@ -376,12 +375,7 @@ fn import_reverse(
         .filter(|(reference, _)| !taken_with.contains(&reference.key()))
         .rev()
         .map(|(reference, left)| {
-            ReverseStep::AnnotationRemove(AnnotationRemoveStep {
-                reference,
-                left,
-                parent: None,
-                rights,
-            })
+            ReverseStep::AnnotationRemove(AnnotationRemoveStep { reference, left, rights })
         })
         .collect())
 }
@@ -578,31 +572,7 @@ pub fn remove_annotation(
     if step.rights.is_some() {
         authorize_import_rights(ctx)?;
     }
-    let mut done = write_delete(ctx, &step.reference, step.rights)?;
-    // A popup's parent, when it stays, gets back what the popup's create
-    // changed on it. The redo's guard is the parent as this leaves it, so
-    // it is taken again after: a create that changed `/Open` would
-    // otherwise leave a guard the parent no longer matches.
-    if let Some(before) = &step.parent {
-        let session = &*ctx.session;
-        let owned = session.document()?;
-        let page_index = owned.page_index(page)?;
-        let document = owned.document();
-        if let Ok(at) = crate::features::annotation::write::resolve::resolve_annotation_index_raw(
-            document,
-            page_index,
-            &before.reference,
-        ) && let Some(parent) = document.raw_annotation(page_index, at)
-        {
-            restore_parent(document, page_index, &parent, before)?;
-        }
-        for reverse in &mut done.reverse {
-            if let ReverseStep::AnnotationRestore(restore) = reverse {
-                super::objects::retake_after(document, &mut restore.unlinked)?;
-            }
-        }
-    }
-    Ok(done)
+    write_delete(ctx, &step.reference, step.rights)
 }
 
 /// Brings back what a delete removed, at the same numbers and positions
@@ -708,7 +678,6 @@ pub fn restore_annotations(
         reverse: vec![ReverseStep::AnnotationRemove(AnnotationRemoveStep {
             reference: root.clone(),
             left: restored,
-            parent: None,
             rights: step.rights,
         })],
     })
@@ -898,46 +867,6 @@ fn row_below(order: &[AnnotationRef], reference: &AnnotationRef) -> Option<Optio
     let key = reference.key();
     let at = order.iter().position(|row| row.key() == key)?;
     Some(at.checked_sub(1).map(|below| order[below].key()))
-}
-
-/// Put back a popup's parent's `/Popup` and `/Open` as they were before the
-/// popup's create linked them.
-fn restore_parent(
-    document: &pdfium::Document,
-    page_index: u32,
-    parent: &pdfium::Annotation<'_>,
-    before: &crate::features::annotation::write::create::ParentBefore,
-) -> Result<(), EngineError> {
-    let refused = |what: &str| {
-        EngineError::with_message(EngineErrorCode::Unknown, format!("restoring {what} failed"))
-    };
-    let earlier = before.popup.and_then(|number| {
-        let count = document.raw_annotation_count(page_index).unwrap_or(0);
-        (0..count)
-            .filter_map(|i| document.raw_annotation(page_index, i))
-            .find(|a| a.object_number() == number)
-    });
-    match earlier {
-        Some(popup) => {
-            if !matches!(parent.set_linked_annotation("Popup", &popup), Ok(true)) {
-                return Err(refused("/Popup"));
-            }
-        }
-        None => {
-            parent.remove_key("Popup").map_err(|_| refused("/Popup"))?;
-        }
-    }
-    match before.open {
-        Some(open) => {
-            if !matches!(parent.set_boolean_value("Open", open), Ok(true)) {
-                return Err(refused("/Open"));
-            }
-        }
-        None => {
-            parent.remove_key("Open").map_err(|_| refused("/Open"))?;
-        }
-    }
-    Ok(())
 }
 
 /// `authorizeAnnotationUpdate`: the update checked against the annotation's

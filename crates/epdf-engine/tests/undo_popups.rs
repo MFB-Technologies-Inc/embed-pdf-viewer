@@ -426,10 +426,9 @@ fn the_redo_of_a_popups_create_is_skipped_when_its_note_changed_since() {
     }
 }
 
-/// The `:1358` case with a popup that opens its note: the undo puts the
-/// note's `/Open` back (the fork's `restore_parent`, CU-C4-D5), and the
-/// redo's guard must be the note as the undo left it, so the redo applies
-/// when nothing changed since.
+/// The `:1358` case with a popup that opens its note: the undo leaves the
+/// note open, as the create set it, and the redo's guard is the note as the
+/// undo left it, so the redo applies when nothing changed since.
 #[test]
 fn the_redo_of_a_popups_create_that_opened_its_note_applies_when_nothing_changed_since() {
     let mut doc = Doc::open();
