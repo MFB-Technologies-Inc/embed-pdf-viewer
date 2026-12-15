@@ -91,8 +91,9 @@ kernel's `document_handle` (CU-C8) and the form's `when_synced` (CU-C9-D5).
 
 Five of the six `packages/**` failures are the known ones: two OCSP interop tests and three viewer
 timeouts. The sixth, `lazy-features.test.ts > opens without fetching anything once fetched`, is
-CU-C3-D5's timing failure and passed alone, 3 of 3. The emulator failure is `DeviceKeyStoreTest`'s lock
-screen.
+CU-C3-D5's timing failure and passed alone, 3 of 3. The emulator ran twice with the
+same count; the second run kept its result files, which name the failure as
+`DeviceKeyStoreTest.aKeyThatNeedsTheUserIsPermissionDeniedUserNotAuthenticated`, the lock screen one.
 
 ## Slices and framework
 
