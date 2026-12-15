@@ -88,10 +88,10 @@ tip, container paths, bundles). Start the last line with `DONE:`, `PAUSED:` or `
 
 ## For this run
 
-- Environment for every agent: `EMBEDPDF_VIEWER_REPO=/Users/andrew/repos/embed-pdf-viewer`,
-  `EMBEDPDF_RUNTIME_REPO=/Users/andrew/repos/embed-pdf-runtime`,
-  `EMBEDPDF_SCRATCH=/private/tmp/claude-501/s/233398770620/scratchpad`,
-  `EMBEDPDF_USAGE_FILE=/Users/andrew/.claude-work/statusline-last.json`.
+- Environment for every agent: `EMBEDPDF_VIEWER_REPO=<viewer repo>`,
+  `EMBEDPDF_RUNTIME_REPO=<runtime fork repo>`,
+  `EMBEDPDF_SCRATCH=<scratch directory>`,
+  `EMBEDPDF_USAGE_FILE=<session usage file>`.
 - Agents never dispatch subagents of their own, reviewers included. Review comes from the
   controller after the report.
 - The plan branch tip is the base of `research/catchup-2026-12-14-plugins`; the plan, this brief

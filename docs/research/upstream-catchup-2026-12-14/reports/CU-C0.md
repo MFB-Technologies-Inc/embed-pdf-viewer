@@ -53,7 +53,7 @@ Container `embed-pdf-catchup1214`, image `embedpdf-dev:latest` (`sha256:91d9a626
 `--platform linux/amd64`), volume `embedpdf-catchup1214` at `/workspaces`, plus the shared
 `embedpdf-cargo-registry` and `embedpdf-cache` volumes. `--init`, `sleep infinity`, user `node`,
 `NPM_TOKEN=""`, `EMBEDPDF_GIT_NAME` and `EMBEDPDF_GIT_EMAIL` set, and the global git identity is
-`Andrew Roan <roanutil@users.noreply.github.com>`. Use `docker exec embed-pdf-catchup1214 bash -lc '…'`
+`<name> <<login>@users.noreply.github.com>`. Use `docker exec embed-pdf-catchup1214 bash -lc '…'`
 and `source /workspaces/scripts/env.sh <checkout> <target-dir>`. The layout is 2026-11-30's
 (`../../upstream-catchup-2026-11-30/reports/CU-C2.md`, "CU-C0: image, container, history") with
 `1130` read as `1214`, and with linux-x64 in place of linux-arm64 everywhere.

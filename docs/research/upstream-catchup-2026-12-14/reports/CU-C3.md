@@ -141,10 +141,10 @@ and vectors. Which PR brought each changed source file, and its line counts, is 
 [`../results/CU-C3-file-prs.tsv`](../results/CU-C3-file-prs.tsv) (`scripts/cu-c3/file-prs.sh`).
 `new-tests.py` scans `packages/` only. Upstream's range also adds
 `cloudpdf/engine/test/unused-open-options.test.ts` (the cloud engine warns that `sync` and
-`annotationNamePrefix` are local-only, two `test.each` cases) and six website tool test files under
-`website/src/components/tools/` (`merge/files`, `organize/arrangement`, `redact/patterns`,
-`shared/outline-copy`, `shared/page-ranges`, `split/parts`). Both are left out: the Rust engine
-has no cloud engine to port to (sync is local-only upstream), and the website tools have no Rust
+`annotationNamePrefix` are local-only, two `test.each` cases) and four website tool test files under
+`website/src/components/tools/` (`organize/arrangement`, `redact/patterns`, `shared/page-ranges`,
+`split/parts`); it changes `merge/files` and moves `merge/outline-copy` to `shared/` unchanged.
+All are left out: the Rust engine has no cloud engine to port to (sync is local-only upstream), and the website tools have no Rust
 side (the plan's "What upstream brought"). Titles built at run time (`test.each`, tests in loops,
 `${options.label}`) are counted once, as
 written.
