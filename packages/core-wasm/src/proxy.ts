@@ -61,6 +61,7 @@ import {
   type PluginErrorCode,
   type SettingsChangedEvent,
   type Unsubscribe,
+  toPluginError,
 } from '@embedpdf/core';
 import {
   Canonical,
@@ -1016,8 +1017,10 @@ export class Wire {
       return this.send(id, member, args);
     } catch (error) {
       // Upstream reads the input inside the promise, so what can't be read
-      // (a getter that throws, an invalid `signedAt`) rejects there.
-      return Object.assign(Promise.reject(error), { abort: () => {} });
+      // (a getter that throws, an invalid `signedAt`) rejects there, as the
+      // plugin's own error with the original one as its `cause`.
+      const refused = Promise.reject(toPluginError('signature', error));
+      return Object.assign(refused, { abort: () => {} });
     }
   }
 

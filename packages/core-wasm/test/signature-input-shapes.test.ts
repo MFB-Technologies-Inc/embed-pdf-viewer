@@ -319,7 +319,12 @@ describe.each(['sign', 'prepareSignature'])('%s() rejects what it cannot read', 
   ])('%s', async (_, input) => {
     const session = await boot();
     const call = session.signature[member]!(Object.assign(input(), { field: FIELD }));
-    await expect(call).rejects.toBeInstanceOf(Error);
+    await expect(call).rejects.toMatchObject({
+      name: 'PluginError',
+      code: 'operation-failed',
+      capability: 'signature',
+      cause: expect.any(Error),
+    });
     expect(signed(session)).toBeUndefined();
   });
 });
