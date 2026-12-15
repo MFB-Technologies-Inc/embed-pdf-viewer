@@ -67,8 +67,11 @@ pub(crate) async fn import_module() {
 /// [`import_module`] of a call that goes on to write what can't be taken
 /// back. Upstream's import ends in a later turn than the call was made in,
 /// so a caller that cancels right after the call is heard before anything is
-/// written. With the caller's `signal`, this gives the turn up too; every
-/// step up to the engine call would otherwise run inside the call.
+/// written. With a `signal`, this gives the turn up too; every step up to
+/// the engine call would otherwise run inside the call. Every call from the
+/// browser or a native wrapper has one, made for it when the caller gave
+/// none, since the answer itself can be aborted: those calls always wait,
+/// up to about a second in a hidden tab. Only a Rust caller can have none.
 pub(crate) async fn import_module_in_turn(signal: Option<&AbortSignal>) {
     import_module().await;
     if signal.is_some() {
