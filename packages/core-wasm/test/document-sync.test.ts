@@ -223,6 +223,32 @@ test('a missing author is refused, never a trusted restore', async () => {
   expect((await second.sync.apply(change, {})).applied).toHaveLength(1);
 }, 20_000);
 
+test('a document that is still loading is not ready, and an unknown one not found', async () => {
+  const kernel = await viewer();
+  const opening = kernel.documents.open(
+    { kind: 'bytes', id: 'loading', bytes: bytes.slice() },
+    { scope: ['*'], sync: true },
+  );
+  expect(kernel.documents.get('loading')?.status).toBe('loading');
+  for (const [id, code] of [
+    ['loading', 'not-ready'],
+    ['nowhere', 'not-found'],
+  ]) {
+    const sync = documentSync(kernel, id);
+    const refusal = { code, capability: 'documents' };
+    await expect(sync.snapshot()).rejects.toMatchObject(refusal);
+    let thrown: unknown;
+    try {
+      sync.onChange(() => {});
+    } catch (error) {
+      thrown = error;
+    }
+    expect({ ...(thrown as object) }).toMatchObject(refusal);
+  }
+  await opening;
+  expect((await documentSync(kernel, 'loading').snapshot()).records).toEqual([]);
+}, 20_000);
+
 test('an aborted apply still in the queue writes nothing', async () => {
   const kernel = await viewer();
   const first = await open(kernel, 'first', true);

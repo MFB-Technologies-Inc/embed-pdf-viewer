@@ -764,7 +764,8 @@ impl WasmKernel {
     /// the kernel's engine contract. `args_json` is the canonical JSON of
     /// the arguments. Answers a promise id, for [`promise`](Self::promise) and
     /// [`abort_promise`](Self::abort_promise), as an invoked member's
-    /// `{"promise": id}` is. A document that is not open is `not-found`.
+    /// `{"promise": id}` is. An unknown document is `not-found`, one that is not
+    /// open yet `not-ready`.
     pub fn sync_call(
         &self,
         doc_id: String,
@@ -859,14 +860,17 @@ impl WasmKernel {
 }
 
 impl WasmKernel {
-    /// Document `doc_id`'s engine handle, for `doc.sync`.
+    /// Document `doc_id`'s engine handle, for `doc.sync`. A document that
+    /// exists but is not open (loading, locked, failed, closing) is
+    /// `not-ready`, an unknown one `not-found`, as on the native wrappers.
     fn sync_handle(
         &self,
         doc_id: &str,
     ) -> Result<Rc<dyn epdf_kernel::engine::DocumentHandle>, Error> {
         self.kernel.document_handle(doc_id).ok_or_else(|| {
+            use epdf_kernel::error::code;
             epdf_kernel::error::plugin_error(
-                epdf_kernel::error::code::NOT_FOUND,
+                if self.kernel.documents().has(doc_id) { code::NOT_READY } else { code::NOT_FOUND },
                 "documents",
                 format!("[core-wasm] no open document {doc_id}"),
                 None,
