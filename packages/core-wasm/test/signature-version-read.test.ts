@@ -556,6 +556,41 @@ describe('a second completion of a signing that is being completed', () => {
   });
 });
 
+// Not upstream's: `sync/signatures.ts:76-79`, which no upstream test or vector reaches. A caller
+// that cancelled before the seal gets operation-cancelled, the signing stays parked, and a second
+// completion without the signal seals it.
+describe('a completion whose caller already cancelled', () => {
+  it('is refused before the seal, and the signing stays parked', async () => {
+    const session = await boot(plain, {
+      identity: DANA,
+      config: { signingKey: plainPort(dana) },
+      answersInTasks: true,
+    });
+    try {
+      const { signature } = session;
+      const parked = await signature.prepareSignature({ field: ref('sig') });
+      const cms = await buildDetachedCms({
+        digest: parked.digest,
+        hash: parked.algorithm,
+        profile: profileFor('ETSI.CAdES.detached'),
+        signer: dana,
+      });
+      const cancel = new AbortController();
+      cancel.abort();
+      await expect(
+        signature.completeSignature(parked.signingId, cms, { signal: cancel.signal }),
+      ).rejects.toMatchObject({ name: 'PluginError', code: 'operation-cancelled' });
+      expect(signature.getPending()?.signingId).toBe(parked.signingId);
+      expect((await signature.completeSignature(parked.signingId, cms)).signature.signed).toBe(
+        true,
+      );
+      expect(reports).toEqual([]);
+    } finally {
+      await session.destroy();
+    }
+  });
+});
+
 describe('the read of the form that follows a signing', () => {
   /** A session about to finish, whose form reads are held from the moment the signing is sealed. */
   const sealing = async () => {
