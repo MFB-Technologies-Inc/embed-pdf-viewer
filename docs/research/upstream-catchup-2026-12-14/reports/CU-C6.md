@@ -95,6 +95,7 @@ on until one runs through. Every cancelled run answers `Aborted` and leaves the 
 the annotations listed and the sync snapshot as they were, and a cancelled local write sends no
 records. The undo case runs through `restore_parent`, the
 fork-only half of `AnnotationRemoveStep` that CU-C4-D5 keeps.
+(Since removed: see CU-C4-D5 in [`../decisions.md`](../decisions.md).)
 
 Review Focus 5 is `on_a_document_without_sync_no_write_kind_reads_a_key` in
 `crates/epdf-engine/tests/sync_keys_as_opened.rs`, which sends every write kind to a document

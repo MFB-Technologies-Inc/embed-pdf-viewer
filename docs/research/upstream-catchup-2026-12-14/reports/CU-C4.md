@@ -128,6 +128,7 @@ the guard no longer matched and every redo was skipped. `undo_popups.rs`
 `:1358` case with `"open": true`; it failed at `a34a693e6` (`/workspaces/logs/CU-C4/f1-red.log`,
 the restore came back `"skipped"`) and passes at `a0eb49333`, which takes the guard again after
 `restore_parent` (`objects::retake_after`).
+(Both since removed: see CU-C4-D5 in [`../decisions.md`](../decisions.md).)
 
 Minor 1. `restore_popup_link` (`crates/epdf-engine/src/features/changes/popup_links.rs:79`, `:89`)
 now needs `Ok(true)` from `remove_key`, as `popupLinks.ts` throws on a `false`. No test makes
