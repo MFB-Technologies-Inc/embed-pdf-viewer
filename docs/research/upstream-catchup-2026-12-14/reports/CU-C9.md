@@ -123,8 +123,8 @@ files this job doesn't touch.
 
 ## For CU-C10
 
-The head's engine hashes are Apple `06b82ea988f897b1`, Android `0d54d3957b4a9bd8` and .NET
-`14854de99ed30441`. All three pins are behind them. The slice tarballs with their `SHA256SUMS` are in
+The head's engine hashes are Apple `5608c1dac004215d`, Android `fd9917aabee479f9` and .NET
+`6ce17a463fd0f826`, moved by fix round 1 (below). All three pins are behind them. The slice tarballs with their `SHA256SUMS` are in
 `~/repos/embed-pdf-runtime-builds/c1214-97f36fbb2/apple/`, and this job's Mac logs are beside them in
 `logs-CU-C9/`. Container logs are in `/workspaces/logs/CU-C8/c9-after` and `kotlin-c9-head`.
 
@@ -141,3 +141,62 @@ is given; pass an `author` to check each record against their scope.
 In [`../scripts/cu-c9/`](../scripts/cu-c9/). `framework.sh`, `sync-tests.sh`, `mutate.py` and
 `swift-null-author.sh` are new. The rest are 2026-12-07's CU-C8 scripts, with the log and temporary
 directory names changed in `slices.sh` and `swift-tests.sh`.
+
+## Fix round 1
+
+Docs only, in `1f6a66891c`. No behaviour, signature or test changed.
+
+The sync docs said a page, form or redaction edit makes every exchange throw `needs-new-base`. They
+now say what upstream's `DocumentSync.ts` at `5c27704b47` and
+`crates/epdf-engine/src/features/sync/tracker.rs` do:
+
+- Page insert, delete, restore, reorder and rotation pause the exchange
+  (`crates/epdf-engine/src/features/sync/tracker.rs:649-662`), and so do a flatten or a redaction apply
+  that wrote something (`crates/epdf-engine/src/host.rs:2850`). Form edits don't.
+- Undo doesn't lift the pause. Only a completed signature clears it in place
+  (`crates/epdf-engine/src/features/sync/tracker.rs:372`), on the signed file.
+- `apply` and `snapshot` throw (`crates/epdf-engine/src/features/sync/tracker.rs:401`). Local editing,
+  `keyOf` and `refOf` go on.
+- `observeChanges()` neither throws nor ends. A subscription checks only sync and rights
+  (`crates/epdf-viewer-host/src/native_engine.rs:1294-1302`), and a paused write makes no records
+  (`crates/epdf-engine/src/features/sync/tracker.rs:677`). The docs point to the page and redaction
+  events, then to `snapshot()` as the test. `.pagesChanged` alone proves nothing: it fires when the
+  viewer's page list changes.
+
+This is in Swift's `Sync.swift`, `PDFError.swift` and `OpeningAndSaving.md`, the host's `sync.rs`,
+Kotlin's `Sync.kt` and `PdfException.kt`, and .NET's `Sync.cs` and `PdfErrorCode.cs`. The same files,
+with the three `open` docs and the host's `api.rs`, gained the review's Minors 1 to 3: the author comes
+from the app's authenticated session, each author has a distinct prefix equal to their `namePrefix`,
+and records of the file before a completed signature are `other-version`. CU-C8's other two mismatches
+are fixed too: an oversized change is `invalid-input`, and the name prefix applies without sync.
+
+The browser's `packages/core-wasm/src/sync.ts` and upstream's `sync.mdx` pages don't have the wrong
+wording, so they are unchanged. No native public call flattens an open document today: the stamp
+plugin's two `pages.flatten` calls are in its asset code. The docs name flattening because the engine
+pauses on it.
+
+| check | command | result |
+| --- | --- | --- |
+| format | `cargo fmt -p epdf-viewer-host -- --check` | exit 0 |
+| clippy | `cargo clippy -p epdf-viewer-host --all-targets -- -D warnings` | exit 0 |
+| host sync tests | `cargo test -p epdf-viewer-host --test sync` | 7 passed |
+| .NET build and sync tests, bindings regenerated | `scripts/cu-c8/dotnet-tests.sh c9-fix1` | 10 passed on net10.0 and on net11.0, 0 warnings |
+| Kotlin compile, bindings regenerated | `scripts/cu-c8/kotlin.sh /workspaces/wt/CU-C8 c9-fix1 "aar api"` | `build-aar.sh` exit 0, `apiCheck` exit 0 |
+| Apple framework | `scripts/cu-c9/framework.sh` | exit 0, 862 s |
+| Swift build and sync tests, macOS arm64 | `scripts/cu-c9/sync-tests.sh <checkout> <logs> green-fix1` | 10 passed |
+| strict DocC | `EMBEDPDF_PREBUILT_ENGINE=local bash platforms/apple/docs.sh` | exit 0, only the known "Snippet named" warnings |
+
+The full suites were not rerun, since only comments changed. The UniFFI doc text feeds all three
+generated bindings, so the framework was rebuilt: the zip is 124,304,738 bytes, SwiftPM checksum
+`73713ef63ebc15a6465872c5b577b327c6ac3c74a7802af583d0fdbfa9bb21df`. It replaces the one under "Slices
+and framework".
+
+The comments in `crates/` move all three engine hashes:
+
+| engine | before | after |
+| --- | --- | --- |
+| Apple | `06b82ea988f897b1` | `5608c1dac004215d` |
+| Android | `0d54d3957b4a9bd8` | `fd9917aabee479f9` |
+| .NET | `14854de99ed30441` | `6ce17a463fd0f826` |
+
+Minors 4 and 5 stay deferred.
