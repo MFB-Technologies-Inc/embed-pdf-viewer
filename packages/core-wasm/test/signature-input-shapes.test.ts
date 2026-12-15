@@ -303,6 +303,27 @@ describe("sign(), the signer's facts beside the certificate's name", () => {
   });
 });
 
+describe.each(['sign', 'prepareSignature'])('%s() rejects what it cannot read', (member) => {
+  test.each([
+    ['an invalid date', () => ({ signer: { signedAt: new Date(Number.NaN) } })],
+    [
+      'a getter that throws',
+      () =>
+        Object.defineProperty({}, 'certify', {
+          enumerable: true,
+          get: () => {
+            throw new RangeError('not now');
+          },
+        }),
+    ],
+  ])('%s', async (_, input) => {
+    const session = await boot();
+    const call = session.signature[member]!(Object.assign(input(), { field: FIELD }));
+    await expect(call).rejects.toBeInstanceOf(Error);
+    expect(signed(session)).toBeUndefined();
+  });
+});
+
 describe('getters that answer once', () => {
   test('sign(): locked, and a fill is refused', async () => {
     const session = await boot();

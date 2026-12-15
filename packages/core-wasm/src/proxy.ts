@@ -177,6 +177,9 @@ const REF_IDS = /\{"\$ref":(\d+)\}/g;
 const refIds = (text: string): Set<number> =>
   new Set(Array.from(text.matchAll(REF_IDS), (match) => Number(match[1])));
 
+/** The members that answer a promise whatever is wrong with their input. */
+const SIGNS = new Set(['sign', 'prepareSignature']);
+
 const isThenable = (value: unknown): value is PromiseLike<unknown> =>
   value !== null &&
   (typeof value === 'object' || typeof value === 'function') &&
@@ -1008,6 +1011,17 @@ export class Wire {
   }
 
   private call(id: number, member: string, args: unknown[]): unknown {
+    if (!SIGNS.has(member)) return this.send(id, member, args);
+    try {
+      return this.send(id, member, args);
+    } catch (error) {
+      // Upstream reads the input inside the promise, so what can't be read
+      // (a getter that throws, an invalid `signedAt`) rejects there.
+      return Object.assign(Promise.reject(error), { abort: () => {} });
+    }
+  }
+
+  private send(id: number, member: string, args: unknown[]): unknown {
     if (member === 'sign') {
       const aborted = this.preAbortedSignArgs(args);
       if (aborted) return this.invoke(id, member, aborted);
