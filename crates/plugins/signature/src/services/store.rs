@@ -43,7 +43,9 @@ impl SignatureCapability {
     /// `unsupported` without it.
     pub(crate) fn require_signatures(&self) -> Result<Rc<dyn DocumentHandle>, Error> {
         let doc = self.cx().doc()?;
-        if !doc.has("signatures") {
+        // A closed handle has nothing left to ask, so it answers no. What is
+        // then called on it is refused `instance-closed`, as upstream's is.
+        if !doc.has("signatures") && self.cx().is_open() {
             return Err(plugin_error(
                 code::UNSUPPORTED,
                 "signature",

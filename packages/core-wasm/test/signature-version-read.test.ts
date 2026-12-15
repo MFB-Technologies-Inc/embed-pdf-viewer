@@ -723,6 +723,57 @@ describe('a caller that cancels in the turn it made the call in', () => {
   });
 });
 
+// Not upstream's tests; upstream's behaviour. The document closes while the call has given its
+// turn up: the call is told so, not that the engine has no signatures.
+describe('a document that closes in the turn a signing was asked for', () => {
+  const CLOSED = { name: 'PluginError', code: 'instance-closed' };
+
+  for (const answersInTasks of [true, false]) {
+    it(`completeSignature() is refused instance-closed (answersInTasks: ${answersInTasks})`, async () => {
+      const session = await boot(plain, {
+        identity: DANA,
+        config: { signingKey: plainPort(dana) },
+        answersInTasks,
+      });
+      try {
+        const { signature } = session;
+        const parked = await signature.prepareSignature({ field: ref('sig') });
+        const cms = await buildDetachedCms({
+          digest: parked.digest,
+          hash: parked.algorithm,
+          profile: profileFor('ETSI.CAdES.detached'),
+          signer: dana,
+        });
+        const completing = signature.completeSignature(parked.signingId, cms);
+        const closing = session.close();
+        await expect(completing).rejects.toMatchObject(CLOSED);
+        await closing;
+        expect(reports).toEqual([]);
+      } finally {
+        await session.kernel.destroy();
+      }
+    });
+
+    it(`sign() is refused instance-closed (answersInTasks: ${answersInTasks})`, async () => {
+      const session = await boot(plain, {
+        identity: DANA,
+        config: { mode: 'sign', signingKey: plainPort(dana) },
+        answersInTasks,
+      });
+      try {
+        const { signature } = session;
+        const signing = signature.sign({ field: ref('sig') });
+        const closing = session.close();
+        await expect(signing).rejects.toMatchObject(CLOSED);
+        await closing;
+        expect(reports).toEqual([]);
+      } finally {
+        await session.kernel.destroy();
+      }
+    });
+  }
+});
+
 describe('the read of the form that follows a signing', () => {
   /** A session about to finish, whose form reads are held from the moment the signing is sealed. */
   const sealing = async () => {
