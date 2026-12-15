@@ -22,9 +22,16 @@ public sealed record OpenDocumentOptions
     public bool Sync { get; init; }
 
     /// <summary>
-    /// With <see cref="Sync"/>, the prefix the names of the annotations this
-    /// session makes start with; <see langword="null"/> for none.
+    /// The prefix the names of the annotations this session makes start with,
+    /// with or without <see cref="Sync"/>; <see langword="null"/> for none.
     /// </summary>
+    /// <remarks>
+    /// Where a copy can receive an edit before the annotation it edits, give each
+    /// author a prefix of their own, such as <c>alice:</c>, that doesn't start with
+    /// another author's. The receiving copy has to pass the same value as
+    /// <see cref="SyncAuthor.NamePrefix"/>. With another value the annotation waits
+    /// for an owner that may never arrive.
+    /// </remarks>
     public string? AnnotationNamePrefix { get; init; }
 
     internal GH.OpenDocumentOptions ToFfi() => new(Name, Password, Activate, Sync, AnnotationNamePrefix);

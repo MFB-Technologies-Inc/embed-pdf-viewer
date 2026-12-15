@@ -49,11 +49,28 @@ no offline store.
 > Important: `apply(_:origin:)` trusts what it's given and checks nobody's rights. Use it for changes
 > your own server already checked. For a change that is one person's, pass their ``SyncAuthor`` to
 > `apply(_:author:origin:)`, which leaves out what their scope doesn't allow. The author isn't
-> optional, so a lookup that found nobody doesn't compile until you decide what it means.
+> optional, so a lookup that found nobody doesn't compile until you decide what it means. Take the
+> author's identity and scope from your app's authenticated session for the sender, never from the
+> records.
+
+If an edit can reach a copy before the annotation it edits, open each person's document with an
+`annotationNamePrefix` of their own, such as `alice:`, and pass the same value as their
+``SyncAuthor``'s `namePrefix` where you apply their changes. No prefix may start with another's. When
+the two values differ, a new annotation waits for an owner that may never arrive.
 
 Every copy has to start from the same bytes. A change of another file throws
-``PDFError/Code/otherVersion``, and a page, form or redaction edit stops the exchange with
-``PDFError/Code/needsNewBase`` until you save the document and open it again.
+``PDFError/Code/otherVersion``. A completed signature makes another file too: sync starts over on the
+signed one, and records from before it are refused the same way.
+
+Adding, deleting, restoring, reordering or rotating pages pauses the exchange, and so do flattening
+and applying redactions. Undo doesn't lift the pause. Editing goes on, but `apply` and
+``DocumentSync/snapshot()`` throw ``PDFError/Code/needsNewBase`` until you save the document and open
+it again. Filling in a form doesn't pause anything.
+
+> Important: An open ``DocumentSync/observeChanges()`` stream doesn't end or throw when the exchange
+> pauses. It stays open and gives nothing more. Watch for `.pagesChanged` on
+> ``PDFViewer/documentEvents`` and `.applied` on ``RedactionCapability/events``, then call
+> ``DocumentSync/snapshot()`` to see whether it throws.
 
 ## Passwords
 

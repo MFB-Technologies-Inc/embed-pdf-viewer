@@ -97,12 +97,20 @@ public sealed record SyncIdentity(string UserId)
     public IReadOnlyList<string> Groups { get; init; } = [];
 }
 
-/// <summary>The person whose rights a change is checked against.</summary>
+/// <summary>
+/// The person whose rights a change is checked against. Take them from the
+/// app's authenticated session for the sender, never from the incoming records.
+/// </summary>
 /// <param name="Identity">Who they are.</param>
 /// <param name="Scope">What they may do, in the grammar <see cref="PdfViewerOptions"/> scopes use.</param>
 public sealed record SyncAuthor(SyncIdentity Identity, IReadOnlyList<string> Scope)
 {
-    /// <summary>The prefix the names of the annotations they make start with.</summary>
+    /// <summary>
+    /// The prefix the names of the annotations they make start with: the
+    /// <see cref="OpenDocumentOptions.AnnotationNamePrefix"/> they opened the
+    /// document with. With another value, an annotation they create waits for an
+    /// owner that may never arrive.
+    /// </summary>
     public string? NamePrefix { get; init; }
 }
 
@@ -126,7 +134,8 @@ public sealed record SyncApplyOrigin
 public sealed record SyncApplyOptions
 {
     /// <summary>
-    /// Check each record as this person's write. Left out, the records are
+    /// Check each record as this person's write. Take the person from the app's
+    /// authenticated session, never from the incoming records. Left out, the records are
     /// trusted: they are written as they are, with the attribution they carry,
     /// as a restore does. Only leaving it out does that. Setting it to
     /// <see langword="null"/> throws, so a lookup that found nobody can't grant
@@ -154,12 +163,26 @@ public sealed record SyncApplyOptions
 /// with <see cref="PdfViewer.GetSync"/>.
 /// </summary>
 /// <remarks>
+/// <para>
 /// Open the document with <see cref="OpenDocumentOptions.Sync"/>; otherwise
 /// every call throws <see cref="PdfErrorCode.SyncDisabled"/>. A change of
-/// another file throws <see cref="PdfErrorCode.OtherVersion"/>, and after a
-/// page, form or redaction edit every exchange throws
-/// <see cref="PdfErrorCode.NeedsNewBase"/> until the document is saved and
-/// reopened.
+/// another file throws <see cref="PdfErrorCode.OtherVersion"/>.
+/// </para>
+/// <para>
+/// Adding, deleting, restoring, reordering or rotating pages, flattening, and
+/// applying redactions pause the exchange, and undo doesn't lift the pause.
+/// From then on <see cref="ApplyAsync"/>, <see cref="ApplySnapshotAsync"/> and
+/// <see cref="SnapshotAsync"/> throw <see cref="PdfErrorCode.NeedsNewBase"/>,
+/// and <see cref="ObserveChangesAsync"/> gives nothing more. Local editing,
+/// <see cref="KeyOfAsync"/> and <see cref="RefOfAsync"/> go on working. Save the
+/// document and open it again to share the edited file. Filling in a form
+/// doesn't pause anything.
+/// </para>
+/// <para>
+/// A completed signature moves the document to the signed file, and sync starts
+/// over there: records of the file before it are refused with
+/// <see cref="PdfErrorCode.OtherVersion"/>.
+/// </para>
 /// </remarks>
 public sealed class DocumentSync
 {
@@ -182,6 +205,16 @@ public sealed class DocumentSync
     /// disposed, or when the viewer is disposed.
     /// Enumerate it once.
     /// </summary>
+    /// <remarks>
+    /// A paused exchange (see <see cref="DocumentSync"/>) neither ends the stream
+    /// nor throws here, not even for a new call: later edits never arrive. To
+    /// notice, watch for <see cref="DocumentEvent.PagesChanged"/> on
+    /// <see cref="PdfViewer.ObserveDocumentEvents"/> and
+    /// <see cref="RedactionEvent.Applied"/> on
+    /// <see cref="RedactionCapability.ObserveEvents"/>, then call
+    /// <see cref="SnapshotAsync"/>: it throws
+    /// <see cref="PdfErrorCode.NeedsNewBase"/> while the exchange is paused.
+    /// </remarks>
     public Task<IAsyncEnumerable<SyncChange>> ObserveChangesAsync(CancellationToken cancellationToken = default)
     {
         var relay = new Relay();
@@ -216,7 +249,11 @@ public sealed class DocumentSync
         return Ffi.ToPublic(await viewer.RunCancellable(token => viewer.Host.SyncApplySnapshot(documentId, ffi, ffiOptions, token), cancellationToken).ConfigureAwait(false));
     }
 
-    /// <summary>Every annotation that differs from the file as opened, as records.</summary>
+    /// <summary>
+    /// Every annotation that differs from the file as opened, as records. Throws
+    /// <see cref="PdfErrorCode.NeedsNewBase"/> while the exchange is paused, as
+    /// <see cref="DocumentSync"/> describes.
+    /// </summary>
     public async Task<SyncSnapshot> SnapshotAsync(CancellationToken cancellationToken = default) =>
         Ffi.ToPublic(await viewer.RunCancellable(token => viewer.Host.SyncSnapshot(documentId, token), cancellationToken).ConfigureAwait(false));
 

@@ -26,7 +26,12 @@ public typealias SyncDrop = uniffi.epdf_viewer_host.SyncDrop
 public typealias SyncApplyResult = uniffi.epdf_viewer_host.SyncApplyResult
 /** Who a change is applied as. */
 public typealias SyncIdentity = uniffi.epdf_viewer_host.SyncIdentity
-/** The person whose rights a change is checked against, and their scope. */
+/**
+ * The person whose rights a change is checked against, and their scope. Take
+ * the identity, the scope and `namePrefix` from the app's authenticated session
+ * for the sender, never from the records. `namePrefix` is the
+ * `annotationNamePrefix` the author opened the document with.
+ */
 public typealias SyncAuthor = uniffi.epdf_viewer_host.SyncAuthor
 /** Where a change came from, for the events its writes publish. */
 public typealias SyncApplyOrigin = uniffi.epdf_viewer_host.SyncApplyOrigin
@@ -37,9 +42,18 @@ public typealias SyncApplyOrigin = uniffi.epdf_viewer_host.SyncApplyOrigin
  *
  * Open the document with `sync = true` ([PdfViewer.open]); otherwise every call
  * throws [PdfException.Code.SYNC_DISABLED]. A change for another file throws
- * [PdfException.Code.OTHER_VERSION], and after a page, form or redaction edit
- * every exchange throws [PdfException.Code.NEEDS_NEW_BASE] until the document
- * is saved and reopened. Get one with [PdfViewer.sync].
+ * [PdfException.Code.OTHER_VERSION]. Get one with [PdfViewer.sync].
+ *
+ * Adding, deleting, restoring, reordering or rotating pages, flattening, and
+ * applying redactions pause the exchange, and undo doesn't lift the pause. From
+ * then on [apply] and [snapshot] throw [PdfException.Code.NEEDS_NEW_BASE], and
+ * [observeChanges] gives nothing more. Local editing, [keyOf] and [refOf] go on
+ * working. Save the document and open it again to share the edited file. Filling
+ * in a form doesn't pause anything.
+ *
+ * A completed signature moves the document to the signed file, and sync starts
+ * over there: records of the file before it are refused with
+ * [PdfException.Code.OTHER_VERSION].
  */
 public class DocumentSync internal constructor(
     private val documentId: String,
@@ -52,6 +66,13 @@ public class DocumentSync internal constructor(
      * without sync, and `permission-denied` without `doc.annotate.read` and
      * `doc.download`. The flow completes when the document closes or the viewer
      * is destroyed.
+     *
+     * A paused exchange (see [DocumentSync]) neither completes the flow nor
+     * fails it, not even for a new collector: later edits never arrive. To
+     * notice, watch for [DocumentEventPagesChanged] on
+     * [PdfViewer.observeDocumentEvents] and [RedactionEventApplied] on
+     * [RedactionCapability.observeEvents], then call [snapshot]: it throws
+     * [PdfException.Code.NEEDS_NEW_BASE] while the exchange is paused.
      */
     public fun observeChanges(): Flow<SyncChange> = viewer.registry.stream { channel ->
         viewer.call {
@@ -88,6 +109,8 @@ public class DocumentSync internal constructor(
      * Applies a change as [author]'s. Each record is checked against the
      * author's scope, and the ones it doesn't allow are left out and listed in
      * [SyncApplyResult.dropped]. Otherwise as the overload without an author.
+     * Take [author] from the app's authenticated session for the sender, never
+     * from the incoming records.
      */
     public suspend fun apply(change: SyncChange, author: SyncAuthor, origin: SyncApplyOrigin = SyncApplyOrigin()): SyncApplyResult =
         applyChange(change, present(author), origin)
@@ -99,7 +122,11 @@ public class DocumentSync internal constructor(
     public suspend fun apply(snapshot: SyncSnapshot, origin: SyncApplyOrigin = SyncApplyOrigin()): SyncApplyResult =
         applySnapshot(snapshot, null, origin)
 
-    /** Applies a snapshot as [author]'s, each record checked against the author's scope. */
+    /**
+     * Applies a snapshot as [author]'s, each record checked against the author's
+     * scope. Take [author] from the app's authenticated session, never from the
+     * incoming records.
+     */
     public suspend fun apply(snapshot: SyncSnapshot, author: SyncAuthor, origin: SyncApplyOrigin = SyncApplyOrigin()): SyncApplyResult =
         applySnapshot(snapshot, present(author), origin)
 
@@ -113,7 +140,11 @@ public class DocumentSync internal constructor(
             viewer.host.syncApplySnapshot(documentId, snapshot, syncApplyOptions(author, origin), token)
         }
 
-    /** Every annotation that differs from the file as opened, as records. */
+    /**
+     * Every annotation that differs from the file as opened, as records. Throws
+     * [PdfException.Code.NEEDS_NEW_BASE] while the exchange is paused, as
+     * [DocumentSync] describes.
+     */
     public suspend fun snapshot(): SyncSnapshot =
         viewer.callCancellable { token -> viewer.host.syncSnapshot(documentId, token) }
 

@@ -106,7 +106,14 @@ public final class PDFViewer: Sendable {
   ///
   /// With `sync` the document exchanges annotation records with other copies
   /// of the file through ``sync(for:)``, and the annotations made in it get
-  /// names that start with `annotationNamePrefix` when you give one.
+  /// names that start with `annotationNamePrefix` when you give one. The
+  /// prefix applies without `sync` too.
+  ///
+  /// Where a copy can receive an edit before the annotation it edits, give
+  /// each author a prefix of their own, such as `alice:`, that doesn't start
+  /// with another author's. The receiving copy has to pass the same value as
+  /// the ``SyncAuthor``'s `namePrefix`. With another value the annotation
+  /// waits for an owner that may never arrive.
   public func open(_ data: Data, name: String? = nil, password: String? = nil, activate: Bool = true, sync: Bool = false, annotationNamePrefix: String? = nil) async throws(PDFError) -> DocumentInfo {
     try await measured("open") { () async throws(PDFError) in
       try await bridged {

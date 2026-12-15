@@ -180,7 +180,14 @@ public class PdfViewer(
      *
      * With [sync] the document exchanges annotation records with other copies
      * of the file through [PdfViewer.sync]; the annotations a session makes then
-     * get names that start with [annotationNamePrefix] when it is given.
+     * get names that start with [annotationNamePrefix] when it is given. The
+     * prefix applies without [sync] too.
+     *
+     * Where a copy can receive an edit before the annotation it edits, give
+     * each author a prefix of their own, such as `alice:`, that doesn't start
+     * with another author's. The receiving copy has to pass the same value as
+     * the [SyncAuthor]'s `namePrefix`. With another value the annotation waits
+     * for an owner that may never arrive.
      * @sample com.embedpdf.samples.openBytes
      */
     public suspend fun open(

@@ -53,12 +53,21 @@ public readonly record struct PdfErrorCode(string Value)
     /// <summary><c>sync-disabled</c>: <see cref="DocumentSync"/> on a document opened without <see cref="OpenDocumentOptions.Sync"/>.</summary>
     public static PdfErrorCode SyncDisabled { get; } = new("sync-disabled");
 
-    /// <summary><c>other-version</c>: a sync change or snapshot of another file, or another saved layer.</summary>
+    /// <summary>
+    /// <c>other-version</c>: a sync change or snapshot of another file, another
+    /// saved layer, or the file before a completed signature.
+    /// </summary>
     public static PdfErrorCode OtherVersion { get; } = new("other-version");
 
     /// <summary>
-    /// <c>needs-new-base</c>: the document's pages, forms or redactions changed
-    /// since it was opened, so it exchanges no sync records until it is saved and reopened.
+    /// <c>needs-new-base</c>: pages were added, deleted, restored, reordered or
+    /// rotated, something was flattened, or redactions were applied since the
+    /// document was opened. <see cref="DocumentSync.ApplyAsync"/>,
+    /// <see cref="DocumentSync.ApplySnapshotAsync"/> and
+    /// <see cref="DocumentSync.SnapshotAsync"/> throw it until the document is
+    /// saved and opened again, also after an undo.
+    /// <see cref="DocumentSync.ObserveChangesAsync"/> doesn't throw it: its stream
+    /// goes silent.
     /// </summary>
     public static PdfErrorCode NeedsNewBase { get; } = new("needs-new-base");
 

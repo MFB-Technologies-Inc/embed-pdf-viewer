@@ -32,6 +32,11 @@ public typealias SyncApplyResult = EmbedPDFBindings.SyncApplyResult
 public typealias SyncIdentity = EmbedPDFBindings.SyncIdentity
 /// The person whose rights a change is checked against, and their `scope`,
 /// in the grammar `ViewerConfig.scope` takes.
+///
+/// Take the identity, the scope and `namePrefix` from your app's
+/// authenticated session for the sender, never from the records: a sender
+/// could otherwise name anyone. `namePrefix` is the `annotationNamePrefix`
+/// the author opened the document with.
 public typealias SyncAuthor = EmbedPDFBindings.SyncAuthor
 /// Where a change came from, for the events its writes publish. A `nil`
 /// `sessionId` is each record's own session, and a `nil` `at` is now.
@@ -42,9 +47,19 @@ public typealias SyncApplyOrigin = EmbedPDFBindings.SyncApplyOrigin
 ///
 /// Open the document with `sync: true`; otherwise every call throws
 /// ``PDFError/Code/syncDisabled``. A change of another file throws
-/// ``PDFError/Code/otherVersion``, and after a page, form or redaction edit
-/// every exchange throws ``PDFError/Code/needsNewBase`` until the document is
-/// saved and opened again. Get one with ``PDFViewer/sync(for:)``.
+/// ``PDFError/Code/otherVersion``. Get one with ``PDFViewer/sync(for:)``.
+///
+/// Adding, deleting, restoring, reordering or rotating pages, flattening, and
+/// applying redactions pause the exchange, and undo doesn't lift the pause.
+/// From then on `apply` and ``snapshot()`` throw
+/// ``PDFError/Code/needsNewBase``, and ``observeChanges()`` gives nothing more.
+/// Local editing, ``keyOf(_:)`` and ``refOf(_:)`` go on working. Save the
+/// document and open it again to share the edited file. Filling in a form
+/// doesn't pause anything.
+///
+/// A completed signature moves the document to the signed file, and sync
+/// starts over there: records of the file before it are refused with
+/// ``PDFError/Code/otherVersion``.
 ///
 /// Moving the records between copies is your app's work: there's no server
 /// transport and no offline store here.
@@ -59,6 +74,13 @@ public struct DocumentSync: Sendable {
   /// buffers every change until you read it, ends when you cancel the task
   /// that iterates it, and finishes when the document closes or the viewer
   /// is destroyed.
+  ///
+  /// > Important: A paused exchange (see ``DocumentSync``) doesn't end the
+  /// > stream or throw here, not even for a new call. The stream stays open
+  /// > and later edits never arrive on it. To notice, watch for
+  /// > `.pagesChanged` on ``PDFViewer/documentEvents`` and `.applied` on
+  /// > ``RedactionCapability/events``, then call ``snapshot()``: it throws
+  /// > ``PDFError/Code/needsNewBase`` while the exchange is paused.
   ///
   /// - Throws: ``PDFError/Code/syncDisabled`` for a document opened without
   ///   sync, or ``PDFError/Code/permissionDenied`` without
@@ -99,6 +121,9 @@ public struct DocumentSync: Sendable {
   /// Each record is checked against the author's scope. The ones it doesn't
   /// allow are left out and listed in the result's `dropped`. Otherwise it
   /// works as `apply(_:origin:)`.
+  ///
+  /// Take `author` from your app's authenticated session for the sender,
+  /// never from the incoming records.
   public func apply(_ change: SyncChange, author: SyncAuthor, origin: SyncApplyOrigin = SyncApplyOrigin()) async throws(PDFError) -> SyncApplyResult {
     try await applyChange(change, Self.applyOptions(author: author, origin: origin))
   }
@@ -111,7 +136,8 @@ public struct DocumentSync: Sendable {
   }
 
   /// Applies a snapshot as `author`'s, each record checked against the
-  /// author's scope.
+  /// author's scope. Take `author` from your app's authenticated session,
+  /// never from the incoming records.
   public func apply(_ snapshot: SyncSnapshot, author: SyncAuthor, origin: SyncApplyOrigin = SyncApplyOrigin()) async throws(PDFError) -> SyncApplyResult {
     try await applySnapshot(snapshot, Self.applyOptions(author: author, origin: origin))
   }
@@ -131,7 +157,8 @@ public struct DocumentSync: Sendable {
   /// Every annotation that differs from the file as opened, as records.
   ///
   /// - Throws: ``PDFError`` as ``observeChanges()`` does, or
-  ///   ``PDFError/Code/needsNewBase``.
+  ///   ``PDFError/Code/needsNewBase`` while the exchange is paused, as
+  ///   ``DocumentSync`` describes.
   public func snapshot() async throws(PDFError) -> SyncSnapshot {
     try await bridgedCancellable { token in
       try await viewer.host.syncSnapshot(documentId: documentID, cancel: token)

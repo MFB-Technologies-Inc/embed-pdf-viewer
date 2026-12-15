@@ -152,14 +152,17 @@ pub struct SyncIdentity {
     pub groups: Vec<String>,
 }
 
-/// The person whose rights a change is checked against (`SyncAuthor`).
+/// The person whose rights a change is checked against (`SyncAuthor`). Take it from the app's
+/// authenticated session for the sender, never from the incoming records.
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
 pub struct SyncAuthor {
     /// Who they are.
     pub identity: SyncIdentity,
     /// What they may do, in the scope grammar `ViewerConfig.scope` takes.
     pub scope: Vec<String>,
-    /// The prefix the names of the annotations they make start with. Absent for none.
+    /// The prefix the names of the annotations they make start with: the `annotationNamePrefix`
+    /// they opened the document with. With another value, an annotation they create waits for an
+    /// owner that may never arrive. Absent for none.
     #[uniffi(default = None)]
     pub name_prefix: Option<String>,
 }
@@ -181,7 +184,8 @@ pub struct SyncApplyOrigin {
 /// How `sync_apply` applies a change (`SyncApplyOptions`).
 #[derive(Clone, Debug, Default, PartialEq, uniffi::Record)]
 pub struct SyncApplyOptions {
-    /// Check each record as this person's write. Absent: apply the records as they are, as a
+    /// Check each record as this person's write. Take the person from the app's authenticated
+    /// session, never from the incoming records. Absent: apply the records as they are, as a
     /// restore does; that needs the document's `doc.annotate.modify` and `doc.annotate.import`.
     /// A wrapper's public API must not let a `null` author get here: a lookup that found nobody
     /// would grant trust (upstream refuses `author: undefined` for that reason).
@@ -196,7 +200,8 @@ pub struct SyncApplyOptions {
 /// work elsewhere.
 #[uniffi::export(with_foreign)]
 pub trait SyncChangeListener: Send + Sync {
-    /// A local write changed annotations: send `change` to the other copies.
+    /// A local write changed annotations: send `change` to the other copies. Not called while the
+    /// exchange is paused, as `syncApply` describes.
     fn on_change(&self, change: SyncChange);
     /// The document closed: no more changes. Called once, and not after a cancel.
     fn on_end(&self);
@@ -204,7 +209,7 @@ pub trait SyncChangeListener: Send + Sync {
 
 /// The text of `change` (`stringifySyncChange`): the format other copies read with
 /// [`parse_sync_change`], resources included. `invalid-input` for a change whose records or
-/// resources are not of its shape, `payload-too-large`-sized changes as `operation-failed`.
+/// resources are not of its shape, and for one past the size limits.
 #[uniffi::export]
 pub fn stringify_sync_change(change: SyncChange) -> Result<String, ViewerError> {
     let change = engine_change(&change).map_err(ViewerError::from)?;
@@ -536,9 +541,14 @@ impl ViewerHost {
 impl ViewerHost {
     /// `doc.sync.apply(change, options)`: records from another copy of the file, applied in one
     /// write. Refused with code `sync-disabled` when the document was opened without sync,
-    /// `other-version` when the change is of another file, and `needs-new-base` while the
-    /// document's pages or forms changed since it was opened. A record the engine can't take is
-    /// left out of the write and listed in `dropped`, not refused.
+    /// `other-version` when the change is of another file, which includes the file before a
+    /// completed signature, and `needs-new-base` while the exchange is paused. A record the engine
+    /// can't take is left out of the write and listed in `dropped`, not refused.
+    ///
+    /// Inserting, deleting, restoring, reordering or rotating pages, flattening, and applying
+    /// redactions pause the exchange until the document is saved and opened again. Undo doesn't
+    /// lift it. Meanwhile `syncApply` and `syncSnapshot` refuse and listeners get no changes, but
+    /// local editing, `syncKeyOf` and `syncRefOf` go on.
     pub async fn sync_apply(
         &self,
         document_id: String,
@@ -564,7 +574,8 @@ impl ViewerHost {
     }
 
     /// `doc.sync.snapshot()`: every annotation that differs from the file as opened, as records.
-    /// Needs `doc.annotate.read` and `doc.download`.
+    /// Needs `doc.annotate.read` and `doc.download`. Refused with `needs-new-base` while the
+    /// exchange is paused, as [`Self::sync_apply`] describes.
     pub async fn sync_snapshot(
         &self,
         document_id: String,
@@ -618,6 +629,10 @@ impl ViewerHost {
     /// from now on, until the subscription is cancelled or the document closes, which calls its
     /// `on_end`. Refused with code `sync-disabled` when the document was opened without sync, and
     /// `permission-denied` without `doc.annotate.read` and `doc.download`.
+    ///
+    /// A paused exchange ([`Self::sync_apply`]) neither refuses this call nor ends a subscription:
+    /// the listener gets nothing more. The page and redaction events tell of the edits that pause
+    /// it, and `syncSnapshot` refuses with `needs-new-base` while it is.
     pub async fn subscribe_sync(
         &self,
         document_id: String,

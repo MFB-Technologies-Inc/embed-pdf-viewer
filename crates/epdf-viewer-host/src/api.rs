@@ -156,7 +156,10 @@ pub struct OpenDocumentOptions {
     pub sync: bool,
     /// What the names of the annotations this session makes start with
     /// (`OpenInput.annotationNamePrefix`): nonempty text without a null character, else
-    /// `invalid-input`. Absent for the engine's own names.
+    /// `invalid-input`. It applies without `sync` too. Where a copy can receive an edit before the
+    /// annotation it edits, give each author a prefix that doesn't start with another author's,
+    /// and pass the same value as `SyncAuthor.namePrefix` where their changes are applied. Absent
+    /// for the engine's own names.
     #[uniffi(default = None)]
     pub annotation_name_prefix: Option<String>,
 }

@@ -100,12 +100,18 @@ public class PdfException(
             /** `sync-disabled`: [DocumentSync] on a document opened without `sync = true`. */
             public val SYNC_DISABLED: Code = Code("sync-disabled")
 
-            /** `other-version`: a sync change or snapshot of another file, or another saved layer. */
+            /**
+             * `other-version`: a sync change or snapshot of another file, another saved layer, or
+             * the file before a completed signature.
+             */
             public val OTHER_VERSION: Code = Code("other-version")
 
             /**
-             * `needs-new-base`: the document's pages, forms or redactions changed since it was
-             * opened, so it exchanges no sync records until it's saved and reopened.
+             * `needs-new-base`: pages were added, deleted, restored, reordered or rotated,
+             * something was flattened, or redactions were applied since the document was opened.
+             * [DocumentSync.apply] and [DocumentSync.snapshot] throw it until the document is saved
+             * and opened again, also after an undo. [DocumentSync.observeChanges] doesn't throw it:
+             * its flow goes silent.
              */
             public val NEEDS_NEW_BASE: Code = Code("needs-new-base")
         }

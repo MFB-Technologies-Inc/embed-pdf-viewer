@@ -78,11 +78,13 @@ public struct PDFError: Error, Sendable, Equatable {
     /// `sync: true`.
     public static let syncDisabled = Code("sync-disabled")
     /// `other-version`: a sync change or snapshot of another file, or of
-    /// another saved layer.
+    /// another saved layer, or of the file before a completed signature.
     public static let otherVersion = Code("other-version")
-    /// `needs-new-base`: the document's pages, forms or redactions changed
-    /// since it was opened, so it exchanges no sync records until it's saved
-    /// and opened again.
+    /// `needs-new-base`: pages were added, deleted, restored, reordered or
+    /// rotated, something was flattened, or redactions were applied since the
+    /// document was opened. ``DocumentSync``'s `apply` and `snapshot()` throw
+    /// it until the document is saved and opened again, also after an undo.
+    /// `observeChanges()` doesn't throw it: its stream goes silent.
     public static let needsNewBase = Code("needs-new-base")
 
     /// Matches a thrown error whose code is this one, so a `catch` can name
