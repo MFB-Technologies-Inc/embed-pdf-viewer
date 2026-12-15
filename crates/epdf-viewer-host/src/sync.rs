@@ -707,6 +707,7 @@ mod tests {
     use serde_json::{Value, json};
 
     use super::{SyncApplyOptions, SyncApplyOrigin, SyncChange, SyncChangeListener, handle};
+    use crate::host_table::HostTable;
     use crate::{OpenDocumentOptions, ViewerConfig, ViewerDelegate, ViewerHost};
 
     struct Quiet;
@@ -843,5 +844,297 @@ mod tests {
         send(json!({ "sha256": "ab", "sizeBytes": 1 }));
         assert_eq!(heard.0.lock().unwrap().len(), 1);
         assert_eq!(reports.0.lock().unwrap().len(), 1);
+    }
+
+    /// What a caller that cancels can still see of its write.
+    struct Witness {
+        host: Arc<ViewerHost>,
+        doc: String,
+        /// Every engine event of the document, and `sync` for each change
+        /// its `onChange` handler gets, in the order they came.
+        heard: Arc<Mutex<Vec<Value>>>,
+    }
+
+    impl Witness {
+        fn of(host: &Arc<ViewerHost>, doc: &str) -> Witness {
+            let heard = Arc::new(Mutex::new(Vec::<Value>::new()));
+            let (events, changes, id) = (heard.clone(), heard.clone(), doc.to_owned());
+            block_on(host.call(move |s| {
+                let doc = handle(s, &id)?;
+                doc.subscribe(std::rc::Rc::new(move |event: &Value| {
+                    events.lock().unwrap().push(event.clone());
+                }));
+                doc.on_sync_change(std::rc::Rc::new(move |change: &Value| {
+                    let records = change["records"].as_array().map_or(0, Vec::len);
+                    changes.lock().unwrap().push(json!({ "type": "sync", "records": records }));
+                }))
+                .map(|_| ())
+                .map_err(epdf_ffi::ViewerError::from)
+                .unwrap();
+                Ok(())
+            }))
+            .unwrap();
+            Witness { host: host.clone(), doc: doc.to_owned(), heard }
+        }
+
+        fn types(&self) -> Vec<String> {
+            let heard = self.heard.lock().unwrap();
+            heard.iter().map(|e| e["type"].as_str().unwrap_or_default().to_owned()).collect()
+        }
+
+        /// Everything asked for before this has been answered.
+        fn settled(&self) {
+            block_on(self.host.sync_snapshot(self.doc.clone(), CancelToken::new())).unwrap();
+        }
+
+        /// The refs the annotation plugin shows, and the engine's own.
+        fn shown_and_held(&self) -> (Vec<Value>, Vec<Value>) {
+            let annotation = block_on(self.host.annotation(self.doc.clone())).unwrap();
+            let shown = block_on(annotation.list(None)).unwrap();
+            let shown = shown.iter().map(|r| r.annotation_ref.to_json()).collect();
+            let snapshot =
+                block_on(self.host.sync_snapshot(self.doc.clone(), CancelToken::new())).unwrap();
+            let held = snapshot.records.iter().map(|record| {
+                let key = record.key.clone().unwrap();
+                let held = block_on(self.host.sync_ref_of(self.doc.clone(), key)).unwrap();
+                held.expect("in the document").to_json()
+            });
+            (shown, held.collect())
+        }
+    }
+
+    /// The host's worker stops as it takes the next call of `kind`: what
+    /// says it has, and what lets it go on.
+    fn stop_at(
+        host: &ViewerHost,
+        kind: &'static str,
+    ) -> (std::sync::mpsc::Receiver<()>, std::sync::mpsc::Sender<()>) {
+        let (started_tx, started) = std::sync::mpsc::channel();
+        let (go, go_rx) = std::sync::mpsc::channel::<()>();
+        block_on(host.call(move |s| {
+            s.worker().on_next_start(
+                kind,
+                Box::new(move || {
+                    let _ = started_tx.send(());
+                    let _ = go_rx.recv();
+                }),
+            );
+            Ok(())
+        }))
+        .unwrap();
+        (started, go)
+    }
+
+    fn pending_calls(host: &ViewerHost) -> usize {
+        block_on(host.call(|_| Ok(crate::native_engine::pending_calls()))).unwrap()
+    }
+
+    fn annotated_host() -> Arc<ViewerHost> {
+        let config = ViewerConfig {
+            interaction: true,
+            annotation: Some(String::new()),
+            ..Default::default()
+        };
+        let host = ViewerHost::new(config, Arc::new(Quiet)).unwrap();
+        block_on(host.start()).unwrap();
+        host
+    }
+
+    fn open_synced(host: &ViewerHost) -> String {
+        let options = OpenDocumentOptions {
+            name: None,
+            password: None,
+            activate: true,
+            sync: true,
+            annotation_name_prefix: None,
+        };
+        let bytes = test_support::fixture(test_support::REPORT);
+        block_on(host.open_document(bytes, options)).unwrap().id
+    }
+
+    fn square() -> Value {
+        json!({"subtype":"square","box":{"x":30,"y":60,"width":40,"height":20}})
+    }
+
+    /// A snapshot with one square, from a copy of the file.
+    fn a_square_elsewhere(host: &ViewerHost) -> super::SyncSnapshot {
+        let doc = open_synced(host);
+        let page = block_on(host.pages(doc.clone())).unwrap()[0].page;
+        let annotation = block_on(host.annotation(doc.clone())).unwrap();
+        let fields = square().to_string();
+        block_on(annotation.create(page, fields, None, None, CancelToken::new())).unwrap();
+        block_on(host.sync_snapshot(doc, CancelToken::new())).unwrap()
+    }
+
+    fn assert_cancelled<T: std::fmt::Debug>(answer: Result<T, ViewerError>) {
+        match answer {
+            Err(ViewerError::Kernel { name, code, .. }) => assert!(
+                name == "AbortError" || code.as_deref() == Some("operation-cancelled"),
+                "{name} {code:?}"
+            ),
+            other => panic!("not cancelled: {other:?}"),
+        }
+    }
+
+    /// The caller is let go at once; the records the document took in are
+    /// still told of, or every mirror of it would be stale for good.
+    #[test]
+    fn an_apply_cancelled_while_it_runs_still_tells_what_it_wrote() {
+        let host = annotated_host();
+        let snapshot = a_square_elsewhere(&host);
+        let doc = open_synced(&host);
+        let seen = Witness::of(&host, &doc);
+        seen.settled();
+        let before = pending_calls(&host);
+        let (started, go) = stop_at(&host, "sync.apply");
+        let cancel = CancelToken::new();
+        let mut apply = Box::pin(host.sync_apply_snapshot(
+            doc,
+            snapshot,
+            SyncApplyOptions::default(),
+            cancel.clone(),
+        ));
+        assert!(futures::FutureExt::now_or_never(&mut apply).is_none());
+        started.recv().unwrap();
+        cancel.cancel();
+        // Answered while the write is still held.
+        assert_cancelled(block_on(apply));
+        assert!(seen.types().is_empty(), "{:?}", seen.types());
+        go.send(()).unwrap();
+        seen.settled();
+        // Records from elsewhere are no change of this copy's own, so the
+        // `onChange` handler gets none, as after an apply that resolves.
+        assert_eq!(seen.types(), ["annotations.created"]);
+        let event = seen.heard.lock().unwrap()[0].clone();
+        assert_eq!(event["origin"]["kind"], "remote", "{event}");
+        let (shown, held) = seen.shown_and_held();
+        assert_eq!(held.len(), 1);
+        assert_eq!(shown, held);
+        assert_eq!(pending_calls(&host), before);
+    }
+
+    /// The same for a write of this copy's own, whose change goes to the
+    /// `onChange` handlers after its event.
+    #[test]
+    fn a_create_cancelled_while_it_runs_still_tells_what_it_wrote() {
+        let host = annotated_host();
+        let doc = open_synced(&host);
+        let page = block_on(host.pages(doc.clone())).unwrap()[0].page;
+        let seen = Witness::of(&host, &doc);
+        seen.settled();
+        let before = pending_calls(&host);
+        let (started, go) = stop_at(&host, "annotations.create");
+        let (tx, answered) = std::sync::mpsc::channel();
+        let called = block_on(host.call(move |s| {
+            let call = handle(s, &doc)?.call(
+                "page.annotations.create",
+                Some(page.page_object_number),
+                vec![square(), json!({})],
+            );
+            started.recv().unwrap();
+            call.abort(Some(json!("gone")));
+            let _ = tx.send(call.peek());
+            Ok(())
+        }));
+        called.unwrap();
+        let aborted = answered.recv().unwrap().expect("settled by the abort");
+        assert!(aborted.unwrap_err().is_abort());
+        assert!(seen.types().is_empty(), "{:?}", seen.types());
+        go.send(()).unwrap();
+        seen.settled();
+        assert_eq!(seen.types(), ["annotations.created", "sync"]);
+        assert_eq!(seen.heard.lock().unwrap()[1]["records"], 1);
+        let (shown, held) = seen.shown_and_held();
+        assert_eq!(held.len(), 1);
+        assert_eq!(shown, held);
+        assert_eq!(pending_calls(&host), before);
+    }
+
+    /// A write cancelled before the worker takes it never runs: nothing to
+    /// tell, and nothing kept for an answer that won't come.
+    #[test]
+    fn an_apply_cancelled_in_line_writes_and_tells_nothing() {
+        let host = annotated_host();
+        let snapshot = a_square_elsewhere(&host);
+        let doc = open_synced(&host);
+        let seen = Witness::of(&host, &doc);
+        seen.settled();
+        let before = pending_calls(&host);
+        let (release, gate) = std::sync::mpsc::channel();
+        block_on(host.call(move |s| {
+            s.worker().hold(gate);
+            Ok(())
+        }))
+        .unwrap();
+        let cancel = CancelToken::new();
+        let mut apply = Box::pin(host.sync_apply_snapshot(
+            doc,
+            snapshot,
+            SyncApplyOptions::default(),
+            cancel.clone(),
+        ));
+        assert!(futures::FutureExt::now_or_never(&mut apply).is_none());
+        // Asked for by now: its job ran before this one.
+        assert_eq!(pending_calls(&host), before + 1);
+        cancel.cancel();
+        assert_cancelled(block_on(apply));
+        release.send(()).unwrap();
+        seen.settled();
+        assert!(seen.types().is_empty(), "{:?}", seen.types());
+        assert_eq!(seen.shown_and_held(), (Vec::new(), Vec::new()));
+        assert_eq!(pending_calls(&host), before);
+    }
+
+    /// A signing parked by a prepare nobody waits for any more keeps the
+    /// document read-only: its notice still comes, so an app can see it and
+    /// cancel it.
+    #[test]
+    fn a_prepare_cancelled_while_it_runs_still_tells_of_the_parked_signing() {
+        let host = annotated_host();
+        let bytes =
+            test_support::fixture("packages/engine/main/test/fixtures/unsigned_sigfield.pdf");
+        let options = OpenDocumentOptions {
+            name: None,
+            password: None,
+            activate: true,
+            sync: true,
+            annotation_name_prefix: None,
+        };
+        let doc = block_on(host.open_document(bytes, options)).unwrap().id;
+        let seen = Witness::of(&host, &doc);
+        let (started, go) = stop_at(&host, "signatures.prepare");
+        block_on(host.call(move |s| {
+            let field = json!({ "kind": "fqn", "name": "sig" });
+            let call =
+                handle(s, &doc)?.call("signatures.prepare", None, vec![json!({ "field": field })]);
+            started.recv().unwrap();
+            call.abort(None);
+            go.send(()).unwrap();
+            Ok(())
+        }))
+        .unwrap();
+        seen.settled();
+        assert_eq!(seen.types(), ["signatures.prepared"]);
+    }
+
+    /// A read's late answer is dropped unread, as before: a save's bytes
+    /// would otherwise sit in the `HostTable` with nobody to take them.
+    #[test]
+    fn a_save_cancelled_while_it_runs_leaves_no_bytes_behind() {
+        let host = annotated_host();
+        let doc = open_synced(&host);
+        let seen = Witness::of(&host, &doc);
+        let held = block_on(host.call(|_| Ok(HostTable::len()))).unwrap();
+        let (started, go) = stop_at(&host, "document.saveBuffer");
+        block_on(host.call(move |s| {
+            let call = handle(s, &doc)?.call("download", None, vec![]);
+            started.recv().unwrap();
+            call.abort(None);
+            go.send(()).unwrap();
+            Ok(())
+        }))
+        .unwrap();
+        seen.settled();
+        assert_eq!(block_on(host.call(|_| Ok(HostTable::len()))).unwrap(), held);
     }
 }

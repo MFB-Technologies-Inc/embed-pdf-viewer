@@ -228,6 +228,13 @@ impl Session {
         Ok(Session { kernel, worker, asset_worker, on_change })
     }
 
+    /// The viewer's engine worker: a test's way to hold a call in line or
+    /// as it starts.
+    #[cfg(test)]
+    pub(crate) fn worker(&self) -> &EngineWorker {
+        &self.worker
+    }
+
     /// Dropped once the engine's client thread has closed PDFium.
     pub fn engine_alive(&self) -> Weak<()> {
         self.worker.alive()

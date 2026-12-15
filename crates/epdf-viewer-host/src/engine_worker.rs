@@ -5,8 +5,9 @@
 //! PDFium call cannot be interrupted, so a read cancelled past its last
 //! check completes. A write runs to its end however it is cancelled, as
 //! `WorkerHost` runs one in one go, deaf to an abort until it returns: its
-//! document is never left with part of it. Either way the kernel, which
-//! settled the call at the abort, drops the reply.
+//! document is never left with part of it, and its reply still tells what
+//! it wrote, though the kernel settled the call at the abort. A cancelled
+//! read's reply is dropped.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Sender};

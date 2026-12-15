@@ -6,7 +6,9 @@
 //!
 //! A write's reply carries the document events the host published. They go
 //! to the document's `subscribe` listeners before the call resolves, as the
-//! local engine publishes a write's facts once the worker confirms it.
+//! local engine publishes a write's facts once the worker confirms it. They
+//! go out for a write its caller cancelled while it ran, too: the document
+//! has changed, and only the caller stopped waiting (`settle`).
 //!
 //! Document security is enforced from `ViewerConfig.scope`: `NativeSecurity`
 //! answers from the same scope and permission bits the engine checks with,
@@ -40,12 +42,30 @@ use serde_json::{Value, json};
 
 use crate::engine_worker::EngineWorker;
 use crate::host_table::HostTable;
-use crate::translate::{self, Client, Decode, Reply, WireCall};
+use crate::translate::{self, Client, Decode, Decoded, Reply, WireCall};
 
-/// A call waiting for its reply: its document, how to read the answer, who
-/// gets it, and its number in its document's sync, when it has one.
-type Waiting = (String, Decode, Resolver<Value>, Option<u64>);
-type Pending = (u64, HashMap<u64, Waiting>);
+/// Who gets each call's answer, until the answer comes or the caller aborts.
+type Pending = (u64, HashMap<u64, Resolver<Value>>);
+
+/// A call on the worker: its document, how to read the answer, and its
+/// number in its document's sync, when it has one. Its reply owns it, so one
+/// the worker drops unanswered leaves nothing behind.
+struct Sent {
+    doc: String,
+    decode: Decode,
+    ask: Option<u64>,
+}
+
+impl Sent {
+    /// Whether the answer can tell of something the host now holds: a
+    /// write's events and sync change, or the notice beside a signing it
+    /// parked or let go. The others are reads, and session requests nobody
+    /// is told of. None of these puts bytes in the `HostTable`, so one read
+    /// with nobody to take its value leaves none there.
+    fn tells(&self) -> bool {
+        matches!(self.decode, Decode::Mutation | Decode::SyncApply { .. } | Decode::Inner)
+    }
+}
 type Listener = Rc<dyn Fn(&Value)>;
 type Listeners = (u64, HashMap<String, Vec<(u64, Listener)>>);
 type LostListener = Rc<dyn Fn(&ObjectNumbersLost)>;
@@ -130,13 +150,20 @@ fn next_job() -> u64 {
     })
 }
 
+/// How many calls of this kernel thread wait for an answer.
+#[cfg(test)]
+pub(crate) fn pending_calls() -> usize {
+    PENDING.with(|p| p.borrow().1.len())
+}
+
 impl Inner {
     /// Reserve a job id, build the call for document `doc` with it, and send
     /// it. Aborting rejects with an `AbortError` and cancels the call: one
     /// still in line never runs, a running read stops at the host's next
-    /// check or completes, a running write completes, and either way its
-    /// reply is dropped. The reply is
-    /// read on the engine's client thread; the kernel thread only decodes it.
+    /// check or completes, and its reply is dropped. A running write
+    /// completes, and what it wrote is still told of, though its caller is
+    /// gone (`settle`). The reply is read on the engine's client thread; the
+    /// kernel thread only decodes it.
     fn send(
         &self,
         doc: &str,
@@ -153,12 +180,13 @@ impl Inner {
         // tells the host to send nothing.
         let mut call = call;
         let ask = sync_ask(doc, &mut call.request);
-        PENDING.with(|p| p.borrow_mut().1.insert(id, (doc.to_owned(), call.decode, resolver, ask)));
+        PENDING.with(|p| p.borrow_mut().1.insert(id, resolver));
+        let sent = Sent { doc: doc.to_owned(), decode: call.decode, ask };
         let post = self.post.clone();
         let cancel = CancelToken::default();
         let aborted = cancel.clone();
-        // `WorkerHost` runs a write in one go: an abort after it is sent
-        // discards the answer, never half the write.
+        // `WorkerHost` runs a write in one go: an abort after it has started
+        // never stops half of it.
         let stops_mid_call = !matches!(
             call.request.get("kind").and_then(Value::as_str).and_then(RequestEffect::of),
             Some(RequestEffect::Write | RequestEffect::ContentWrite | RequestEffect::RuntimeWrite)
@@ -169,17 +197,16 @@ impl Inner {
             cancel.clone(),
             stops_mid_call,
             Box::new(move |response| {
-                // The abort that cancelled it settled it, so nothing reads
-                // the reply.
-                if aborted.is_cancelled() {
+                // The abort settled it, and a read has nothing else to tell.
+                if aborted.is_cancelled() && !sent.tells() {
                     return;
                 }
                 let reply = Reply::parse(response);
-                post(Box::new(move || settle(id, reply)));
+                post(Box::new(move || settle(id, &sent, reply)));
             }),
         );
         promise.with_abort(move |reason| {
-            if let Some((_, _, resolver, _)) = PENDING.with(|p| p.borrow_mut().1.remove(&id)) {
+            if let Some(resolver) = PENDING.with(|p| p.borrow_mut().1.remove(&id)) {
                 cancel.cancel();
                 resolver.reject(Error::abort(reason));
             }
@@ -193,44 +220,62 @@ impl Inner {
     }
 }
 
-fn settle(id: u64, reply: Reply) {
-    let Some((doc, decode, resolver, ask)) = PENDING.with(|p| p.borrow_mut().1.remove(&id)) else {
-        return; // aborted; the late reply is dropped
-    };
-    match translate::decode(&decode, reply) {
-        Ok(mut decoded) => {
-            for event in &decoded.events {
-                publish(&doc, event);
-            }
-            // `LocalDocumentSync.call`: the write's events, then its change
-            // to the handlers, then the answer.
-            if let (Some(number), Some(facts)) = (ask, decoded.sync.take())
-                && let Err(error) = sync_send(&doc, &facts, number)
-            {
-                return resolver.reject(engine_refusal(error));
-            }
-            if let Decode::SyncApply { op_id, origin } = &decode {
-                let written = decoded
-                    .value
-                    .get("written")
-                    .and_then(Value::as_array)
-                    .cloned()
-                    .unwrap_or_default();
-                if let Err(error) = epdf_engine::features::sync::client::publish_remote(
-                    op_id,
-                    &written,
-                    origin.as_ref(),
-                    &mut |event| publish(&doc, event),
-                ) {
-                    return resolver.reject(engine_refusal(error));
-                }
-                decoded.value =
-                    decoded.value.get_mut("result").map(Value::take).unwrap_or_default();
-            }
-            resolver.resolve(decoded.value);
-        }
-        Err(error) => resolver.reject(error),
+/// Answer call `id`. One aborted has no resolver left: its caller got the
+/// `AbortError`. If it wrote all the same, the document has changed, so its
+/// events and its sync change still go out, as for any write; otherwise
+/// every mirror of the document, and every copy it exchanges annotations
+/// with, would be stale for good. Upstream's local engine tells nobody
+/// (`WorkerQueue.handleResponse` rejects an aborted job): ER-D1.
+fn settle(id: u64, sent: &Sent, reply: Reply) {
+    let resolver = PENDING.with(|p| p.borrow_mut().1.remove(&id));
+    if resolver.is_none() && !sent.tells() {
+        return;
     }
+    let delivered = match translate::decode(&sent.decode, reply) {
+        Ok(decoded) => deliver(sent, decoded).map_err(engine_refusal),
+        Err(error) => match resolver {
+            Some(resolver) => return resolver.reject(error),
+            // Refused, or it never ran: nothing was written.
+            None => return,
+        },
+    };
+    match (resolver, delivered) {
+        (Some(resolver), Ok(value)) => resolver.resolve(value),
+        (Some(resolver), Err(error)) => resolver.reject(error),
+        (None, Ok(_)) => {}
+        // Written, but what was written doesn't read: a bug in the host,
+        // and no caller is left to hear of it. Printed, as a panicking
+        // `onChange` handler is (`sync_send`).
+        (None, Err(error)) => eprintln!(
+            "[epdf-viewer-host] a cancelled write of document {} was not told of: {error:?}",
+            sent.doc
+        ),
+    }
+}
+
+/// Publish what an answer tells of its document, then hand back its value
+/// for the caller (`LocalDocumentSync.call`: the write's events, then its
+/// change to the handlers, then the answer).
+fn deliver(sent: &Sent, mut decoded: Decoded) -> Result<Value, EngineError> {
+    let doc = &sent.doc;
+    for event in &decoded.events {
+        publish(doc, event);
+    }
+    if let (Some(number), Some(facts)) = (sent.ask, decoded.sync.take()) {
+        sync_send(doc, &facts, number)?;
+    }
+    if let Decode::SyncApply { op_id, origin } = &sent.decode {
+        let written =
+            decoded.value.get("written").and_then(Value::as_array).cloned().unwrap_or_default();
+        epdf_engine::features::sync::client::publish_remote(
+            op_id,
+            &written,
+            origin.as_ref(),
+            &mut |event| publish(doc, event),
+        )?;
+        return Ok(decoded.value.get_mut("result").map(Value::take).unwrap_or_default());
+    }
+    Ok(decoded.value)
 }
 
 /// `doc.sync`'s handlers of one document (`LocalSyncTable`): each with the
@@ -325,7 +370,11 @@ fn page_layout(event: &Value) -> Option<&Value> {
 /// Hand `event` to `doc`'s listeners. A listener added or removed by one of
 /// them takes effect from the next event.
 fn publish(doc: &str, event: &Value) {
-    if let Some(layout) = page_layout(event) {
+    // A write can be answered after its document closed, which dropped the
+    // layout for good.
+    if let Some(layout) = page_layout(event)
+        && STATES.with(|s| s.borrow().contains_key(doc))
+    {
         LAYOUTS.with(|l| l.borrow_mut().insert(doc.to_owned(), layout.clone()));
     }
     let listeners: Vec<Listener> = LISTENERS.with(|l| {
