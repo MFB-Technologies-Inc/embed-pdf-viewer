@@ -1,0 +1,13 @@
+platform	test	file	red_mutant	red_reason	green
+viewer-host (Rust, under Kotlin and .NET)	opt_in_off_answers_sync_disabled	crates/epdf-viewer-host/tests/sync.rs	native-forces-sync	panics at crates/epdf-viewer-host/tests/sync.rs:80: the snapshot answered	pass
+viewer-host (Rust, under Kotlin and .NET)	a_record_from_one_document_applied_to_a_second_copy_shows_the_annotation	crates/epdf-viewer-host/tests/sync.rs	native-drops-sync	panics at crates/epdf-viewer-host/tests/sync.rs:68: the document refuses sync	pass
+viewer-host (Rust, under Kotlin and .NET)	an_author_without_rights_is_refused	crates/epdf-viewer-host/tests/sync.rs	native-drops-author	panics at crates/epdf-viewer-host/tests/sync.rs:135: the record was applied	pass
+browser (core-wasm, epdf-web)	opt-in off answers sync-disabled	packages/core-wasm/test/document-sync.test.ts	web-forces-sync	promise resolved { base, records: [] } instead of rejecting	pass
+browser (core-wasm, epdf-web)	a record from one document applied to a second copy shows the annotation	packages/core-wasm/test/document-sync.test.ts	web-drops-sync	open with sync: true to exchange annotations	pass
+browser (core-wasm, epdf-web)	an author without rights is refused	packages/core-wasm/test/document-sync.test.ts	web-drops-author	expected [ { type: 'annotation' } ] to deeply equal []	pass
+Kotlin	optInOffAnswersSyncDisabled	platforms/android/embedpdf/embedpdf/src/test/kotlin/com/embedpdf/SyncTest.kt	native-forces-sync	AssertionError: expected sync-disabled	pass
+Kotlin	aRecordFromOneDocumentAppliedToASecondCopyShowsTheAnnotation	platforms/android/embedpdf/embedpdf/src/test/kotlin/com/embedpdf/SyncTest.kt	native-drops-sync	PdfException: open with sync: true to exchange annotations	pass
+Kotlin	anAuthorWithoutRightsIsRefused	platforms/android/embedpdf/embedpdf/src/test/kotlin/com/embedpdf/SyncTest.kt	native-drops-author	AssertionError: expected:<[]> but was:<[SyncRecord(...)]>	pass
+.NET (net10.0 and net11.0)	OptInOffAnswersSyncDisabled	platforms/dotnet/EmbedPDF.Viewer.Tests/SyncTests.cs	native-forces-sync	Assert.Throws() Failure: No exception was thrown	pass
+.NET (net10.0 and net11.0)	ARecordFromOneDocumentAppliedToASecondCopyShowsTheAnnotation	platforms/dotnet/EmbedPDF.Viewer.Tests/SyncTests.cs	native-drops-sync	PdfException: open with sync: true to exchange annotations	pass
+.NET (net10.0 and net11.0)	AnAuthorWithoutRightsIsRefused	platforms/dotnet/EmbedPDF.Viewer.Tests/SyncTests.cs	native-drops-author	Assert.Empty() Failure: Collection was not empty	pass

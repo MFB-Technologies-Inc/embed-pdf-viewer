@@ -2,6 +2,8 @@
 
 One line per decision, in job order. Details are in each job's report.
 
+CU-C8-D1, divergence, needs the user: the browser's `documentSync(kernel, id)` (`packages/core-wasm/src/sync.ts`) answers plain promises from `apply`, `snapshot`, `keyOf` and `refOf`, where upstream's `DocumentSync` (`packages/engine/core/src/engine/DocumentSync.ts`) answers `AbortablePromise`. `WasmKernel::sync_call` hands back a JavaScript promise with no id to abort. Cost: a browser app on the Rust kernel can't cancel a sync call it started, so a large `apply` runs to its end. Kotlin and .NET do cancel `apply` and `snapshot`. Lifting it means giving the call a promise id, as `invoke` has; we recommend it before `documentSync` is published.
+
 CU-C0-D1, needs the user: the dev image was rebuilt (amd64, .NET SDK 11.0.100) although the pin check passed; see [`reports/CU-C0.md`](reports/CU-C0.md).
 
 CU-C1-D1: `apply-patches.sh` merged without a conflict but held two `ios-*` and two `android-*` arms, and bash takes the first, upstream's shared-library one. Resolved to one arm per target: iOS applies only upstream's `ios/build.patch` (the same one-line change as the fork's `apple/build.patch`), Android applies nothing, and the fork's `patches/embedpdf-runtime/apple/` is deleted because upstream carries `apple/pdfium.patch` in its tree and the patch no longer applies. Proven by the ios-arm64 build at `84c80b866`.
@@ -103,3 +105,21 @@ CU-C7-D7: the proxy sent the abort of an already-aborted signal after `invoke` r
 CU-C7-D8: `when_synced` is a host-lens member of the form capability, which other plugins call. It is not on the app surface, so no FFI or binding member was added.
 
 CU-C7-D9: under ruling R-2, the two-tab `sync: true` browser check moves to CU-C8. The eval app runs the TypeScript worker engine, whose rehearsal open drops `sync` (CU-C6-D2); the viewer's config has no `sync` option; and no Rust engine runs in the browser (CU-C6-D10). The signature `lockedBy` check ran here (`scripts/cu-c7/ui-checks.mjs`).
+
+CU-C8-D2: on Kotlin and .NET a sync refusal crosses with its reason as the error code (`sync-disabled`, `other-version`, `needs-new-base`), where upstream throws `Conflict` with `details.reason`. The native error has a name, a code and a text, and no details, so the reason would otherwise be lost. The browser keeps upstream's shape. Cost: native code that matches `conflict` for every conflict misses these three.
+
+CU-C8-D3: RED is by mutation, as in 2026-12-07's CU-C7-D4: `scripts/cu-c8/mutate.py` makes the engine drop the `sync` option, force it on, or drop the `author`, and each platform's three tests are run against it. Cost: it shows the tests catch the behaviour, not that they were written first.
+
+CU-C8-D4: a `SyncRecord` crosses to Kotlin and .NET as its key, whether it deletes, and the whole record as JSON text, which `apply` reads back. It keeps the record's own field order, as CU-C5-D4 wants. Cost: an app that wants a field of the annotation parses the text.
+
+CU-C8-D5: `apply` takes a change or a snapshot upstream. UniFFI has no union argument, so the host has two calls, shown as two overloads in Kotlin and as `ApplyAsync` and `ApplySnapshotAsync` in .NET. .NET's `ObserveChangesAsync` is awaited before the stream is read, unlike its other streams, so that a refusal throws where the app subscribes; Kotlin's flow throws when it is collected. Cost: two names for one upstream call.
+
+CU-C8-D6: under ruling R-2 the two-tab check drives the Rust kernel directly (`createKernel` with `createLocalEngine` on the page), not the eval app. The eval app's worker engine opens through the rehearsal that drops `sync` (CU-C6-D2), and the browser has no Rust PDF engine (CU-C6-D10). Cost: the check proves the kernel, its plugins and the bridge over the TypeScript engine, and says nothing about the rehearsal path or about the Rust engine, which `crates/epdf-engine/tests/sync_undo.rs` covers.
+
+CU-C8-D7: the android-x64 PDFium slice was built here at `84c80b866` with `scripts/cu-c8/slice-x64.sh` (sha256 `fe046f5d308e976b0b13fc55294df7f19f662f9490915e5605593e640892c216`), since CU-C1 built only android-arm64 and the AAR needs both. The tree's pin `97f36fbb2` differs from that commit only outside the build. Cost: the AAR and the emulator ran on slices nobody else has until CU-C9 publishes.
+
+CU-C8-D8: linux-arm64 ran in a throwaway arm64 container, `cu-c8-arm64-1214`, from the older image `embedpdf-dev:20261127-d670a1cbfb10` (`a3b58f11b8e0`), with a worktree and target directory of its own. Its .NET SDK is the pinned 11.0.100, and rustup fetched the pinned 1.100.1 over its 1.100.0. linux-x64 ran in `embed-pdf-catchup1214` under emulation, and its validation record says so. Cost: the arm64 image is not the one `237155ff0f` describes. The container, worktree and target directory are removed.
+
+CU-C8-D9: the form plugin's `when_synced` (CU-C7-D8) failed the C# coverage check too, not only Swift's, so `71a4dbd60` excludes it in `platforms/dotnet/csharp-api-coverage.json` as a host lens. The Swift manifest is left to CU-C9.
+
+CU-C8-D10: no engine pin changes. The Android and .NET pins are behind the head, as in every earlier run at this point, and CU-C9 pins what it publishes. Cost: `check-dotnet-engine.sh` stays red until then.

@@ -1,0 +1,135 @@
+{
+  "pass": true,
+  "steps": [
+    {
+      "step": "A creates; B shows it",
+      "key": "{\"kind\":\"named\",\"page\":{\"kind\":\"objectNumber\",\"objectNumber\":3},\"name\":\"01a27798-2e5f-7ea8-9e89-87f7570736b7\"}",
+      "a": [
+        {
+          "key": "{\"kind\":\"named\",\"page\":{\"kind\":\"objectNumber\",\"objectNumber\":3},\"name\":\"01a27798-2e5f-7ea8-9e89-87f7570736b7\"}",
+          "subtype": "square",
+          "rect": {
+            "x": 10,
+            "y": 10,
+            "width": 50,
+            "height": 50
+          }
+        }
+      ],
+      "b": [
+        {
+          "key": "{\"kind\":\"named\",\"page\":{\"kind\":\"objectNumber\",\"objectNumber\":3},\"name\":\"01a27798-2e5f-7ea8-9e89-87f7570736b7\"}",
+          "subtype": "square",
+          "rect": {
+            "x": 10,
+            "y": 10,
+            "width": 50,
+            "height": 50
+          }
+        }
+      ]
+    },
+    {
+      "step": "B moves it; A shows it moved",
+      "rect": {
+        "x": 50,
+        "y": 10,
+        "width": 50,
+        "height": 50
+      },
+      "a": [
+        {
+          "key": "{\"kind\":\"named\",\"page\":{\"kind\":\"objectNumber\",\"objectNumber\":3},\"name\":\"01a27798-2e5f-7ea8-9e89-87f7570736b7\"}",
+          "subtype": "square",
+          "rect": {
+            "x": 50,
+            "y": 10,
+            "width": 50,
+            "height": 50
+          }
+        }
+      ],
+      "b": [
+        {
+          "key": "{\"kind\":\"named\",\"page\":{\"kind\":\"objectNumber\",\"objectNumber\":3},\"name\":\"01a27798-2e5f-7ea8-9e89-87f7570736b7\"}",
+          "subtype": "square",
+          "rect": {
+            "x": 50,
+            "y": 10,
+            "width": 50,
+            "height": 50
+          }
+        }
+      ]
+    },
+    {
+      "step": "A undoes its create after the peer moved it: the move stays",
+      "canUndo": true,
+      "a": [
+        {
+          "key": "{\"kind\":\"named\",\"page\":{\"kind\":\"objectNumber\",\"objectNumber\":3},\"name\":\"01a27798-2e5f-7ea8-9e89-87f7570736b7\"}",
+          "subtype": "square",
+          "rect": {
+            "x": 50,
+            "y": 10,
+            "width": 50,
+            "height": 50
+          }
+        }
+      ],
+      "b": [
+        {
+          "key": "{\"kind\":\"named\",\"page\":{\"kind\":\"objectNumber\",\"objectNumber\":3},\"name\":\"01a27798-2e5f-7ea8-9e89-87f7570736b7\"}",
+          "subtype": "square",
+          "rect": {
+            "x": 50,
+            "y": 10,
+            "width": 50,
+            "height": 50
+          }
+        }
+      ]
+    },
+    {
+      "step": "control: A undoes a create no peer touched; it is gone in both",
+      "second": "{\"kind\":\"named\",\"page\":{\"kind\":\"objectNumber\",\"objectNumber\":3},\"name\":\"01a27798-366e-75fd-986e-4e3c32844fae\"}",
+      "a": [
+        {
+          "key": "{\"kind\":\"named\",\"page\":{\"kind\":\"objectNumber\",\"objectNumber\":3},\"name\":\"01a27798-2e5f-7ea8-9e89-87f7570736b7\"}",
+          "subtype": "square",
+          "rect": {
+            "x": 50,
+            "y": 10,
+            "width": 50,
+            "height": 50
+          }
+        }
+      ],
+      "b": [
+        {
+          "key": "{\"kind\":\"named\",\"page\":{\"kind\":\"objectNumber\",\"objectNumber\":3},\"name\":\"01a27798-2e5f-7ea8-9e89-87f7570736b7\"}",
+          "subtype": "square",
+          "rect": {
+            "x": 50,
+            "y": 10,
+            "width": 50,
+            "height": 50
+          }
+        }
+      ],
+      "counts": {
+        "a": {
+          "sent": 3,
+          "applied": 1,
+          "failures": []
+        },
+        "b": {
+          "sent": 1,
+          "applied": 3,
+          "failures": []
+        }
+      }
+    }
+  ],
+  "errors": []
+}
