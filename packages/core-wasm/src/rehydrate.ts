@@ -248,14 +248,14 @@ const hiddenIdentity = (settings: Obj): boolean =>
  * The viewer's settings, or a change to them, as the wire can carry them.
  * Upstream's merge reads a plain object's own enumerable members, and its
  * `identity` by name where it is its own. It keeps any other object, an array
- * too, as the settings, to be read by name at every open: its `scope` counts
- * where it is inherited (a class's getter) or not enumerable too, so those two
- * are read by name here.
+ * or a function too, as the settings, to be read by name at every open: its
+ * `scope` counts where it is inherited (a class's getter) or not enumerable
+ * too, so those two are read by name here.
  */
 export function carriedSettings(settings: unknown): unknown {
   if (!isObject(settings)) return settings;
   return carriedRights(
-    isPlain(settings) && !Array.isArray(settings)
+    typeof settings !== 'function' && isPlain(settings) && !Array.isArray(settings)
       ? {
           ...settings,
           ...(hiddenIdentity(settings) ? pick(settings, ['identity']) : {}),

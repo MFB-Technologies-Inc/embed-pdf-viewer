@@ -414,6 +414,18 @@ describe('arrays, and what of them counts', () => {
     expect(await draw(kernel, 'a')).toMatchObject({ author: 'Dana', userId: 'dana' });
   });
 
+  test.each(['at creation', 'by update'])(
+    'settings that are a function without a prototype, their scope not enumerable, %s',
+    async (when) => {
+      const settings = Object.setPrototypeOf(() => {}, null) as object;
+      Object.defineProperty(settings, 'scope', { value: READ_ONLY });
+      const kernel = await viewer(when === 'at creation' ? settings : {});
+      if (when === 'by update') kernel.updateSettings(settings);
+      await kernel.documents.open(source('a'));
+      await refusesToWrite(kernel, 'a');
+    },
+  );
+
   test("a plain settings object's identity may be not enumerable", async () => {
     const settings = Object.assign(hidden({ identity: DANA }), { scope: OWN_ONLY });
     const kernel = await viewer(settings);
