@@ -28,10 +28,11 @@ impl SignatureCapability {
             let outcome = work().await;
             // One that ends while another still runs, such as a mark
             // replaced while `finish()` waits for its key, leaves `busy` as
-            // it is.
+            // it is. A document that closed meanwhile has no state left to
+            // write.
             let running = this.0.running.get() - 1;
             this.0.running.set(running);
-            if running == 0 {
+            if running == 0 && this.cx().is_open() {
                 this.update_state(|s| set_busy(s, false));
             }
             outcome

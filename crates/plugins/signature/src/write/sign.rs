@@ -9,14 +9,11 @@
 
 use std::rc::Rc;
 
+use epdf_kernel::Error;
 use epdf_kernel::bytes::Bytes;
-use epdf_kernel::engine::{
-    Answer, CallFacts, DocumentHandle, DocumentSecurity, EngineCall, ObjectNumbersLost,
-};
 use epdf_kernel::error::{code, plugin_error};
 use epdf_kernel::rt::{self, Promise};
 use epdf_kernel::signal::AbortSignal;
-use epdf_kernel::{Error, Unsubscribe};
 use epdf_signature_core::signers::certificate_common_name;
 use epdf_signature_core::{
     AfterPrepare, SignerPort, TimestampOptions, complete_signature, sign_after_prepare,
@@ -52,93 +49,6 @@ pub(crate) fn cancelled(signal: &AbortSignal) -> Error {
     )
 }
 
-/// `sealUnlessCancelled(signal)`'s document: the caller's signal checked
-/// right before the seal. A signal that fired by then leaves nothing signed
-/// (the signing gives the prepared candidate up); after it the seal is
-/// done. Every other call goes through as it is.
-struct SealUnlessCancelled {
-    doc: Rc<dyn DocumentHandle>,
-    signal: AbortSignal,
-}
-
-impl DocumentHandle for SealUnlessCancelled {
-    fn is_local(&self) -> bool {
-        self.doc.is_local()
-    }
-    fn held_object_numbers(&self) -> usize {
-        self.doc.held_object_numbers()
-    }
-    fn take_object_number(&self) -> Result<Option<u32>, Error> {
-        self.doc.take_object_number()
-    }
-    fn reserve_object_numbers(&self, count: u32) -> EngineCall<()> {
-        self.doc.reserve_object_numbers(count)
-    }
-    fn id(&self) -> String {
-        self.doc.id()
-    }
-    fn capabilities(&self) -> Value {
-        self.doc.capabilities()
-    }
-    fn security(&self) -> Rc<dyn DocumentSecurity> {
-        self.doc.security()
-    }
-    fn has(&self, member: &str) -> bool {
-        self.doc.has(member)
-    }
-    fn call(&self, path: &str, pon: Option<u32>, args: Vec<Value>) -> EngineCall<Value> {
-        if path == "signatures.complete" && self.signal.aborted() {
-            return Promise::rejected(cancelled(&self.signal));
-        }
-        self.doc.call(path, pon, args)
-    }
-    fn call_with(
-        &self,
-        facts: &CallFacts,
-        path: &str,
-        pon: Option<u32>,
-        args: Vec<Value>,
-    ) -> EngineCall<Value> {
-        if path == "signatures.complete" && self.signal.aborted() {
-            return Promise::rejected(cancelled(&self.signal));
-        }
-        self.doc.call_with(facts, path, pon, args)
-    }
-    fn call_answer(&self, path: &str, pon: Option<u32>, args: Vec<Value>) -> EngineCall<Answer> {
-        if path == "signatures.complete" && self.signal.aborted() {
-            return Promise::rejected(cancelled(&self.signal));
-        }
-        self.doc.call_answer(path, pon, args)
-    }
-    fn call_answer_with(
-        &self,
-        facts: &CallFacts,
-        path: &str,
-        pon: Option<u32>,
-        args: Vec<Value>,
-    ) -> EngineCall<Answer> {
-        if path == "signatures.complete" && self.signal.aborted() {
-            return Promise::rejected(cancelled(&self.signal));
-        }
-        self.doc.call_answer_with(facts, path, pon, args)
-    }
-    fn page_index(&self, pon: u32) -> Result<u32, Error> {
-        self.doc.page_index(pon)
-    }
-    fn subscribe(&self, listener: Rc<dyn Fn(&Value)>) -> Unsubscribe {
-        self.doc.subscribe(listener)
-    }
-    fn on_lost_object_numbers(&self, listener: Rc<dyn Fn(&ObjectNumbersLost)>) -> Unsubscribe {
-        self.doc.on_lost_object_numbers(listener)
-    }
-    fn last_server_sequence(&self) -> Option<String> {
-        self.doc.last_server_sequence()
-    }
-    fn set_working_set(&self, view: &str, pages: Value) {
-        self.doc.set_working_set(view, pages)
-    }
-}
-
 /// The room a signature needs when it will carry a timestamp token.
 const TIMESTAMPED_CONTENTS_SIZE: f64 = 16384.0;
 
@@ -149,18 +59,6 @@ fn appearance_json(bytes: Option<Vec<u8>>) -> Value {
 }
 
 impl SignatureCapability {
-    /// The document as one-shot signing sees it.
-    fn seal_unless_cancelled(
-        &self,
-        signal: Option<&AbortSignal>,
-    ) -> Result<Rc<dyn DocumentHandle>, Error> {
-        let doc = self.require_signatures()?;
-        Ok(match signal {
-            None => doc,
-            Some(signal) => Rc::new(SealUnlessCancelled { doc, signal: signal.clone() }),
-        })
-    }
-
     /// `assertMaySign(input, operation)`: refused before anything starts:
     /// signing the field (`doc.sign`, or `fields:sign` for its group), and
     /// `doc.sign.certify` for a certification.
@@ -269,7 +167,7 @@ impl SignatureCapability {
         let this = self.clone();
         Promise::spawn(async move {
             let signal = options.signal.clone();
-            let doc = this.seal_unless_cancelled(signal.as_ref())?;
+            let doc = this.for_signing(signal.as_ref())?;
             // The cryptography loads the first time someone signs.
             let import = Promise::spawn(async {
                 import_module().await;
@@ -361,7 +259,9 @@ impl SignatureCapability {
             let result =
                 rt::returned(sign_after_prepare(doc, request, key, timestamp, after_prepare))
                     .await?;
-            this.clear_if_target(&input.field);
+            if this.cx().is_open() {
+                this.clear_if_target(&input.field);
+            }
             Ok(this.after_seal(result, signal).await)
         })
     }
@@ -397,6 +297,13 @@ impl SignatureCapability {
     /// `SignatureCompleteResult` with `validationInfo` and
     /// `validationInfoError`, the validation data the `revocation` setting
     /// adds right after the seal (a failure there can't undo the signature).
+    ///
+    /// Waits for the signature and form reads of the signed version.
+    /// Successful reads show the locks (`lockedBy`) and any document
+    /// timestamp. A failed read leaves that plugin's `getStatus()` at
+    /// `'error'`; call its `refresh()` to retry the read. The seal still
+    /// stands. After confirmation, cancellation or close ends the wait and
+    /// keeps the result.
     pub fn sign(&self, input: SignFieldInput, options: OperationOptions) -> Promise<Value> {
         verb(self.sign_raw(input, options))
     }
@@ -484,7 +391,8 @@ impl SignatureCapability {
     /// document. When it fails nothing is written and the signing stays
     /// prepared. Rejects `not-found` for a signing this session didn't
     /// prepare, `operation-failed` for a CMS or a timestamp that is refused.
-    /// Validation data follows the seal as it does for `sign()`.
+    /// Validation data follows the seal as it does for `sign()`, and the call
+    /// resolves once the signed document is read again, as `sign()` does.
     pub fn complete_signature(
         &self,
         signing_id: String,
@@ -501,7 +409,6 @@ impl SignatureCapability {
             let busy = this.clone();
             adopt(this.with_busy(move || {
                 Promise::spawn(async move {
-                    let doc = busy.require_signatures()?;
                     let parked = busy.0.prepared.borrow().get(&signing_id).cloned();
                     let Some(parked) = parked else {
                         return Err(plugin_error(
@@ -525,6 +432,7 @@ impl SignatureCapability {
                         },
                         None => TimestampOptions::default(),
                     };
+                    let doc = busy.for_signing(options.signal.as_ref())?;
                     let result = complete_signature(doc, prepared, cms, timestamp).await?;
                     busy.0.prepared.borrow_mut().remove(&signing_id);
                     let field = result
@@ -532,7 +440,9 @@ impl SignatureCapability {
                         .and_then(|s| s.get("field"))
                         .cloned()
                         .unwrap_or_else(epdf_kernel::undefined);
-                    busy.clear_if_target(&field);
+                    if busy.cx().is_open() {
+                        busy.clear_if_target(&field);
+                    }
                     Ok(busy.after_seal(result, options.signal.clone()).await)
                 })
             }))

@@ -538,7 +538,9 @@ fn connect(inner: &Rc<Inner>, weak: Weak<Inner>) -> Result<(), Error> {
     let doc = inner.cx.doc()?;
     inner.cx.listen(doc.subscribe(Rc::new(move |event: &Value| {
         let Some(inner) = w.upgrade() else { return };
-        if event.get("type").and_then(Value::as_str).is_some_and(|t| ENDS_UNDO.contains(&t)) {
+        if inner.cx.is_open()
+            && event.get("type").and_then(Value::as_str).is_some_and(|t| ENDS_UNDO.contains(&t))
+        {
             inner.clear();
         }
     })));

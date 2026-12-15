@@ -4,6 +4,11 @@
 //! `addValidationInfo()` rejects when a signature can't be covered. The
 //! follow-up to a seal never does: the signature is already in the
 //! document, so its result carries the failure.
+//!
+//! A seal and a document timestamp each make a new version of the document.
+//! Both doors end by waiting for the reads of it (`when_version_read` of
+//! `sync/signatures.rs`). A failed read leaves the seal in place and the
+//! mirror in its error state.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -13,8 +18,8 @@ use epdf_kernel::error::{code, plugin_error, to_plugin_error};
 use epdf_kernel::rt::Promise;
 use epdf_kernel::signal::AbortSignal;
 use epdf_signature_core::{
-    AddValidationInfoOptions, CmsSigner, RevocationSource, SignerPort, TimestampOptions, TrustPort,
-    add_validation_info, sign_with,
+    AddValidationInfoOptions, AfterPrepare, CmsSigner, RevocationSource, SignerPort,
+    TimestampOptions, TrustPort, add_validation_info, sign_after_prepare,
 };
 use serde_json::{Map, Value, json};
 
@@ -152,13 +157,40 @@ impl SignatureCapability {
             }
             let mut input = Map::new();
             input.insert("kind".into(), json!("timestamp"));
-            let stamping = Promise::spawn(sign_with(
-                doc,
+            // Stop waiting for the authority on cancellation. Once complete
+            // starts, only the engine can say whether the timestamp was
+            // installed.
+            let asking = this.clone();
+            let (authority, asked_with) = (stamp_with.sign.clone(), signal.clone());
+            let key = CmsSigner {
+                sign: Rc::new(move |request| {
+                    asking.cancellable(asked_with.clone(), authority(request))
+                }),
+                hash: stamp_with.hash,
+                max_cms_bytes: stamp_with.max_cms_bytes,
+            };
+            let prepared_with = signal.clone();
+            let after_prepare: AfterPrepare = Rc::new(move |_prepared: Value| match prepared_with
+                .as_ref()
+                .filter(|s| s.aborted())
+            {
+                Some(signal) => Promise::rejected(plugin_error(
+                    code::OPERATION_CANCELLED,
+                    "signature",
+                    "timestamp cancelled",
+                    signal.reason_value(),
+                    None,
+                )),
+                None => Promise::resolved(()),
+            });
+            let stamped = sign_after_prepare(
+                this.for_signing(signal.as_ref())?,
                 input,
-                SignerPort::Cms(stamp_with),
+                SignerPort::Cms(key),
                 TimestampOptions { timestamp_authority: None, timestamp_trust: Some(trust) },
-            ));
-            let stamped = this.cancellable(signal, stamping).await?;
+                Some(after_prepare),
+            )
+            .await?;
             let field = stamped
                 .get("signature")
                 .and_then(|s| s.get("field"))
@@ -173,8 +205,10 @@ impl SignatureCapability {
     /// certificates were good at its timestamp, and store the answers in the
     /// file; without `field`, for every signature. With `documentTimestamp`,
     /// a document timestamp follows when the answers aren't covered by one
-    /// yet. All or nothing for the answers. Resolves `ValidationInfoAdded`
-    /// (`{ added, documentTimestamp }`).
+    /// yet. All or nothing for the answers. A document timestamp is a new
+    /// version of the document: the call waits for the reads as `sign()`
+    /// does, and successful reads list the timestamp. Resolves
+    /// `ValidationInfoAdded` (`{ added, documentTimestamp }`).
     pub fn add_validation_info(
         &self,
         field: Option<Value>,
@@ -200,10 +234,18 @@ impl SignatureCapability {
             let busy = this.clone();
             adopt(this.with_busy(move || {
                 Promise::spawn(async move {
-                    let result = busy.add_validation_data(fields, options.signal, None).await;
+                    let signal = options.signal;
+                    let result = busy.add_validation_data(fields, signal.clone(), None).await;
+                    if result.is_ok() {
+                        // A document timestamp is a signing too: its field is
+                        // listed once the version is read.
+                        busy.when_version_read(signal).await.ok();
+                    }
                     // Whatever was stored changes what the verdicts say: read
                     // them again at once.
-                    busy.validate_now();
+                    if busy.cx().is_open() {
+                        busy.validate_now();
+                    }
                     result
                 })
             }))
@@ -211,12 +253,21 @@ impl SignatureCapability {
         }))
     }
 
-    /// `afterSeal(result, signal)`: what follows a seal. The validation data
-    /// for the signature just made, when the settings ask for it and the
-    /// session may add it. It never rejects: the answer is the seal's
-    /// result with `validationInfo` and `validationInfoError`
+    /// `afterSeal(result, signal)`: what follows a seal. Its validation
+    /// data, then the read of the version the seal made, and of the one a
+    /// document timestamp made after it. It never rejects: the answer is the
+    /// seal's result with `validationInfo` and `validationInfoError`
     /// (`SignFieldResult`).
     pub(crate) async fn after_seal(&self, result: Value, signal: Option<AbortSignal>) -> Value {
+        let sealed = self.with_validation_info(result, signal.clone()).await;
+        self.when_version_read(signal).await.ok();
+        sealed
+    }
+
+    /// `withValidationInfo(result, signal)`: the validation data for the
+    /// signature just made, when the settings ask for it and the session may
+    /// add it. It never rejects.
+    async fn with_validation_info(&self, result: Value, signal: Option<AbortSignal>) -> Value {
         let with = |validation_info: Value, error: Value| {
             let mut out = match &result {
                 Value::Object(o) => o.clone(),
@@ -226,7 +277,10 @@ impl SignatureCapability {
             out.insert("validationInfoError".into(), error);
             Value::Object(out)
         };
-        if self.settings().revocation.is_none() || !self.cx().allows("doc.sign") {
+        if !self.cx().is_open()
+            || self.settings().revocation.is_none()
+            || !self.cx().allows("doc.sign")
+        {
             return with(Value::Null, Value::Null);
         }
         let field = result
@@ -244,7 +298,9 @@ impl SignatureCapability {
                 with(stored, to_plugin_error("signature", &error).to_canonical())
             }
         };
-        self.validate_now();
+        if self.cx().is_open() {
+            self.validate_now();
+        }
         answer
     }
 }

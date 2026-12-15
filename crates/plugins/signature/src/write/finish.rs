@@ -492,7 +492,9 @@ impl SignatureCapability {
     /// missing or invalid at either check: nothing is signed then. Rejects
     /// before anything is checked or written for no field to sign, a field
     /// you may not sign, a signed field, another `finish()` running, a
-    /// pending two-step signing, or no key.
+    /// pending two-step signing, or no key. Waits for the reads of the
+    /// signed version as `sign()` does: a successful form read shows the
+    /// locks.
     pub fn finish(&self, options: SignatureFinishOptions) -> Promise<Value> {
         verb(self.finish_raw(options))
     }

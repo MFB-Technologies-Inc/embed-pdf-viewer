@@ -42,6 +42,12 @@ pub struct Core {
     // engine disowned.
     pub(crate) mirror: OnceCell<Mirror>,
     pub(crate) disowned: RefCell<HashSet<String>>,
+    /// Local seals in flight, by signing id: `None` until the engine's
+    /// `signatures.completed` event confirms one, then its result. A
+    /// listener can close the instance before the engine's answer gets
+    /// through the handle's lifetime guard; only an in-flight local seal can
+    /// use its event as proof.
+    pub(crate) completing: Rc<RefCell<HashMap<String, Option<Value>>>>,
     // sync/validation: the scheduled re-judgement.
     pub(crate) cancel_revalidate: RefCell<Option<Cancel>>,
     // read/signatures: the lists, memoized per snapshot and verdicts.
@@ -90,6 +96,7 @@ pub fn create_signature_controller(
         form,
         mirror: OnceCell::new(),
         disowned: RefCell::default(),
+        completing: Rc::default(),
         cancel_revalidate: RefCell::new(None),
         lists: RefCell::new(None),
         prepared: RefCell::default(),

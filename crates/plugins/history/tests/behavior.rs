@@ -103,3 +103,79 @@ fn an_answered_undo_reaches_the_view_and_the_event() {
         [HistoryUndoneEvent { label: json!({ "key": "a" }), redo: false, skipped: 0 }]
     );
 }
+
+// ── #1227: a document closed by a listener of the event that ends undo ──────
+
+thread_local! {
+    /// The kernel the closer closes a document of, once it is built.
+    static CLOSING: RefCell<Option<Kernel>> = const { RefCell::new(None) };
+}
+
+/// A feature plugin, registered before the history, that closes its
+/// document from a listener of the engine's events, as an `onSigned`
+/// listener can when a signing confirms.
+static CLOSER: LazyLock<Token<()>> = LazyLock::new(|| Token::new("closer"));
+
+fn closer_plugin() -> AnyPlugin {
+    define::<Value, Value>("closer")
+        .document_scoped()
+        .create(&CLOSER, |cx| {
+            let doc = cx.doc()?;
+            cx.listen(doc.subscribe(Rc::new(|event: &Value| {
+                if event["type"] == "document.versioned" {
+                    CLOSING.with(|kernel| {
+                        if let Some(kernel) = kernel.borrow().as_ref() {
+                            let _ = kernel.documents().close("a");
+                        }
+                    });
+                }
+            })));
+            Ok(((), None))
+        })
+        .build()
+}
+
+#[test]
+fn an_event_that_ends_undo_after_a_listener_closed_the_document_writes_nothing() {
+    rt::reset();
+    let applied = json!({ "items": [], "meta": { "affectedPages": [], "cacheDelta": null, "opId": "x", "undoable": true } });
+    let doc = json!({ "pages": [], "responses": [{ "path": "apply", "value": applied }] });
+    let fake = FakeEngine::new(json!({ "documents": { "a": doc } }));
+    let reported = Rc::new(RefCell::new(Vec::<String>::new()));
+    let report = reported.clone();
+    let kernel = Kernel::new(
+        Rc::new(AsEngine(fake.clone())),
+        vec![feature_plugin(), closer_plugin(), history_plugin(HistoryConfig::default())],
+        KernelOptions {
+            report: Some(Rc::new(move |error: &epdf_kernel::Error| {
+                report.borrow_mut().push(error.message.clone())
+            })),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let _ = kernel.start();
+    rt::run_until_stalled();
+    let _ = kernel
+        .documents()
+        .open(OpenSource::Input(json!({ "kind": "bytes", "id": "a" })), OpenOptions::default());
+    rt::run_until_stalled();
+    CLOSING.with(|closing| *closing.borrow_mut() = Some(kernel.clone()));
+    let queue = kernel.capability(&FEATURE, Some("a")).unwrap();
+    let op = json!({ "type": "annotations.update" });
+    let mut change = StagedChange::ops(json!({ "key": "a" }), vec![op.clone()]);
+    change.undo = vec![op];
+    queue.stage(change).unwrap();
+    rt::run_until_stalled();
+    let history = kernel.capability(&HISTORY, Some("a")).unwrap();
+    assert!(history_state(Some(&history)).can_undo);
+
+    let versioned = json!({
+        "type": "document.versioned",
+        "origin": { "kind": "local", "sessionId": "s", "serverSequence": null },
+    });
+    fake.emit("a", &versioned).expect("the event");
+    rt::run_until_stalled();
+    CLOSING.with(|closing| *closing.borrow_mut() = None);
+    assert_eq!(*reported.borrow(), Vec::<String>::new(), "nothing is written after the close");
+}

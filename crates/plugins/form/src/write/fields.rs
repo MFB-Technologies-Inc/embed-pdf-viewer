@@ -822,7 +822,11 @@ impl crate::controller::Core {
 
     /// `repair(options)`: a repair reads the whole form and fixes it where it
     /// stands, not a change of ops. `options` is the repair's own options
-    /// (`None` when the caller gave none).
+    /// (`None` when the caller gave none). Waits for the form read. On
+    /// success `onResynced` fires and `list()` shows the repaired fields. A
+    /// failed read leaves `getStatus()` at `'error'`; retry with `refresh()`.
+    /// A failed read, close or cancellation after the repair keeps the
+    /// counts.
     pub fn repair(&self, options: Option<Value>, signal: Option<AbortSignal>) -> Promise<Value> {
         let me = self.rc();
         Promise::spawn(async move {
@@ -839,8 +843,14 @@ impl crate::controller::Core {
                     Ok(me.cancellable(signal, doc.call("forms.repair", None, args)))
                 }
             };
-            let queued = me.enqueue.run_with(run, signal);
-            crate::promise::adopt(queued).await
+            let queued = me.enqueue.run_with(run, signal.clone());
+            let repaired = crate::promise::adopt(queued).await?;
+            // The engine answers with counts: the fields as they are now come
+            // with the read its `forms.repaired` started. Only a successful
+            // read shows the new fields. The repair is done by now, so the
+            // caller's cancel and the document's close only end the wait.
+            let _ = me.cancellable(signal, me.cx.while_open(me.fields.settled())).await;
+            Ok(repaired)
         })
     }
 }
