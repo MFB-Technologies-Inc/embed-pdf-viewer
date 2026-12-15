@@ -2,13 +2,14 @@
 
 `doc.sync` is on all three platforms. Each has the two open options (`sync`,
 `annotationNamePrefix`), the change listener, `apply` with `author` and `origin`, `snapshot`,
-`keyOf` and `refOf`, and the three tests the plan asks for, all passing. The two-tab browser check
-passes. No regression row is worse than at `5631b99d9`, apart from three timing failures that pass
+`keyOf` and `refOf`, and the three tests the plan asks for, all passing. Fix round 1 (at the end)
+adds the stream's end at close, the missing-author rule, abortable browser calls and the wrapper
+tests the review asked for. The two-tab browser check passes. No regression row is worse than at `5631b99d9`, apart from three timing failures that pass
 alone (below). `win-x64` was not run.
 
-One new divergence needs the user, CU-C8-D1: the browser's `documentSync` calls answer plain
-promises, so they can't be aborted as upstream's `AbortablePromise` can. CU-C6-D2, the fork's
-rehearsal open that drops `sync`, is unchanged and still a gate item.
+Two points need the user: the shape of the missing-author rule (CU-C8-D11) and native annotation
+events that don't show an applied change's `origin` (CU-C8-D13). CU-C6-D2, the fork's rehearsal open
+that drops `sync`, is unchanged and still a gate item.
 
 ## Commits
 
@@ -33,7 +34,7 @@ On `research/catchup-2026-12-14-plugins`, container worktree `/workspaces/wt/CU-
 | open `sync`, `annotationNamePrefix` | engine options of `documents.open` | parameters on every `open` | `OpenDocumentOptions.Sync`, `.AnnotationNamePrefix` |
 | `doc.sync` | `documentSync(kernel, documentId)` | `PdfViewer.sync(document)` | `PdfViewer.GetSync(document)` |
 | `onChange` | `onChange(handler)` | `observeChanges()`, a `Flow` | `ObserveChangesAsync()`, an awaited stream |
-| `apply` | `apply(change, options)` | `apply(change or snapshot, options)` | `ApplyAsync`, `ApplySnapshotAsync` |
+| `apply` | `apply(change, options)` | `apply(change or snapshot, origin)`, `apply(change or snapshot, author, origin)` | `ApplyAsync`, `ApplySnapshotAsync` |
 | `snapshot`, `keyOf`, `refOf` | the same names | the same names | `SnapshotAsync`, `KeyOfAsync`, `RefOfAsync` |
 | text form | upstream's own functions | `stringifySyncChange`, `parseSyncChange` | `DocumentSync.StringifyChange`, `.ParseChange` |
 
@@ -43,7 +44,7 @@ payload (CU-C6-D10).
 
 ## Tests
 
-Each platform has the same three tests: sync off answers `sync-disabled`, a record from one
+Before fix round 1 each platform had the same three tests: sync off answers `sync-disabled`, a record from one
 document applied to a second copy shows the annotation, and an author without rights is refused.
 
 | Platform | File | GREEN |
@@ -137,4 +138,58 @@ The Swift records come from the same `crates/epdf-viewer-host/src/sync.rs`. Swif
 still fails on `crates/plugins/form/src/read/fields.rs::when_synced`; the C# entry in `71a4dbd60`
 has the wording, and the Kotlin manifest needs the same entry once Swift's has it, because the
 Kotlin check reads Swift's list. No engine pin changed (CU-C8-D10). The head's hashes are Android
-`8af4b75574ec7b4e` and .NET `274385a154d65189`.
+`0d54d3957b4a9bd8` and .NET `14854de99ed30441` after fix round 1; at `ce797f3b5` they were
+`8af4b75574ec7b4e` and `274385a154d65189`.
+
+Swift needs the two things fix round 1 added. `SyncChangeListener` now has `on_end`, which has to
+finish the `AsyncStream`. And the author rule (CU-C8-D11) should take Kotlin's shape: `apply` with no
+author for the trusted restore, and an overload whose `author: SyncAuthor` isn't optional. The
+generated `SyncApplyOptions` has an optional `author`, so it shouldn't be public. Give the trusted
+overload a non-optional `origin` too, with an empty one as the default, or a `nil` literal still picks
+it.
+
+## Fix round 1
+
+The review found four Important issues at `ce797f3b5`. All four are fixed; its six Minors are left.
+
+| Commit | Summary |
+|---|---|
+| `1dfc8fec8` | `fix(viewer-host,android,dotnet): sync streams end with their document, a null author never grants trust (CU-C8 fix round 1)` |
+| `05198c243` | `fix(core-wasm): sync calls can be aborted, a missing author is refused, a close drops the listener (CU-C8 fix round 1)` |
+| the commit that adds this section | the records |
+
+1. `SyncChangeListener.on_end` fires once when the document has closed, and ends the Kotlin and .NET
+   streams (CU-C8-D12). In the browser the close drops the subscription and the app's handler.
+   `kernelCounts` now has `subscriptions`, which the test reads.
+2. A missing author is refused on each platform (CU-C8-D11). Kotlin puts no null check in a suspend
+   function, so a `null` from Java went through as trusted until `DocumentSync.apply` checked it
+   itself. `scripts/cu-c8/kotlin-null-author.sh` shows that a nullable lookup doesn't compile.
+   The browser refuses before the engine looks at anything else, so a document without sync
+   answers `InvalidArg` there, where upstream answers `Conflict`.
+3. Each wrapper now tests a snapshot apply, the name prefix, `other-version`, `needs-new-base` and
+   `origin`. On Kotlin and .NET the `origin` test stops at the host's door, because no public event
+   shows it (CU-C8-D13); a test in `crates/epdf-viewer-host/src/sync.rs` covers the rest.
+4. The browser's four calls can be aborted, and CU-C8-D1 is resolved.
+
+The close, author and abort tests failed before the fix, except the browser's close test, whose count
+did not exist yet. Every new test fails under a mutant. The reasons are in
+[`../results/CU-C8-red-green.tsv`](../results/CU-C8-red-green.tsv).
+
+| Row at `05198c243` | Result |
+|---|---|
+| sync tests | viewer-host 8 of 8, browser 11 of 11, Kotlin 10 of 10, .NET 10 of 10 on each framework |
+| `epdf-viewer-host` | 255 passed, 13 binaries |
+| clippy `-D warnings` | clean |
+| `cargo fmt --all --check` | fails on `crates/epdf-node/src/lib.rs` and `crates/pdfium/tests/documents.rs` |
+| core-wasm vitest, `test:gc`, typecheck | 259 of 259, 16 of 16, clean |
+| `epdf-web`, addon | 82 passed in 14 binaries, passes |
+| Kotlin JVM, `apiCheck` | 1,108 tests, 0 failures, 1 skipped; passes |
+| Kotlin coverage | 911 (762 ported, 149 exclusions) |
+| .NET linux-x64 | 36 of 36; Viewer 1,196 passed, 5 skipped; Models 163 passed, 1 skipped, per framework |
+| C# coverage | 912 (762 ported, 150 exclusions) |
+| `pack.sh`, `validate.sh` linux-x64 | PASS |
+
+This round doesn't touch the two files `cargo fmt` refuses, and neither did the rest of the job. We
+left them. The AAR, emulator, linux-arm64, macOS, `packages/**` and workspace-wide `cargo test` rows
+above were not rerun.
+

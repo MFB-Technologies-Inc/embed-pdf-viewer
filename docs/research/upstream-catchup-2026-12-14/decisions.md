@@ -2,8 +2,6 @@
 
 One line per decision, in job order. Details are in each job's report.
 
-CU-C8-D1, divergence, needs the user: the browser's `documentSync(kernel, id)` (`packages/core-wasm/src/sync.ts`) answers plain promises from `apply`, `snapshot`, `keyOf` and `refOf`, where upstream's `DocumentSync` (`packages/engine/core/src/engine/DocumentSync.ts`) answers `AbortablePromise`. `WasmKernel::sync_call` hands back a JavaScript promise with no id to abort. Cost: a browser app on the Rust kernel can't cancel a sync call it started, so a large `apply` runs to its end. Kotlin and .NET do cancel `apply` and `snapshot`. Lifting it means giving the call a promise id, as `invoke` has; we recommend it before `documentSync` is published.
-
 CU-C0-D1, needs the user: the dev image was rebuilt (amd64, .NET SDK 11.0.100) although the pin check passed; see [`reports/CU-C0.md`](reports/CU-C0.md).
 
 CU-C1-D1: `apply-patches.sh` merged without a conflict but held two `ios-*` and two `android-*` arms, and bash takes the first, upstream's shared-library one. Resolved to one arm per target: iOS applies only upstream's `ios/build.patch` (the same one-line change as the fork's `apple/build.patch`), Android applies nothing, and the fork's `patches/embedpdf-runtime/apple/` is deleted because upstream carries `apple/pdfium.patch` in its tree and the patch no longer applies. Proven by the ios-arm64 build at `84c80b866`.
@@ -106,6 +104,8 @@ CU-C7-D8: `when_synced` is a host-lens member of the form capability, which othe
 
 CU-C7-D9: under ruling R-2, the two-tab `sync: true` browser check moves to CU-C8. The eval app runs the TypeScript worker engine, whose rehearsal open drops `sync` (CU-C6-D2); the viewer's config has no `sync` option; and no Rust engine runs in the browser (CU-C6-D10). The signature `lockedBy` check ran here (`scripts/cu-c7/ui-checks.mjs`).
 
+CU-C8-D1, resolved in fix round 1: the browser's `apply`, `snapshot`, `keyOf` and `refOf` can be aborted as upstream's can. `WasmKernel::sync_call` answers a promise id, and `abort_promise` takes it. No divergence is left.
+
 CU-C8-D2: on Kotlin and .NET a sync refusal crosses with its reason as the error code (`sync-disabled`, `other-version`, `needs-new-base`), where upstream throws `Conflict` with `details.reason`. The native error has a name, a code and a text, and no details, so the reason would otherwise be lost. The browser keeps upstream's shape. Cost: native code that matches `conflict` for every conflict misses these three.
 
 CU-C8-D3: RED is by mutation, as in 2026-12-07's CU-C7-D4: `scripts/cu-c8/mutate.py` makes the engine drop the `sync` option, force it on, or drop the `author`, and each platform's three tests are run against it. Cost: it shows the tests catch the behaviour, not that they were written first.
@@ -123,3 +123,9 @@ CU-C8-D8: linux-arm64 ran in a throwaway arm64 container, `cu-c8-arm64-1214`, fr
 CU-C8-D9: the form plugin's `when_synced` (CU-C7-D8) failed the C# coverage check too, not only Swift's, so `71a4dbd60` excludes it in `platforms/dotnet/csharp-api-coverage.json` as a host lens. The Swift manifest is left to CU-C9.
 
 CU-C8-D10: no engine pin changes. The Android and .NET pins are behind the head, as in every earlier run at this point, and CU-C9 pins what it publishes. Cost: `check-dotnet-engine.sh` stays red until then.
+
+CU-C8-D11, provisional, needs the user: on every platform an `apply` with the author left out stays the trusted restore, as upstream, and an explicit missing author is refused. Upstream tells the two apart at run time (`'author' in options`); Kotlin and .NET have no "absent or undefined", so the shape carries it. Kotlin has overloads with and without an `author: SyncAuthor`, and a nullable lookup doesn't compile. .NET's `SyncApplyOptions.Author` throws `ArgumentNullException` when it is set to `null`. The browser refuses with upstream's `InvalidArg`, "missing sync author". `SyncApplyOptions.author` in `crates/epdf-viewer-host/src/sync.rs` stays optional, so each wrapper has to guard it, Swift's included. Cost: the trusted path is the shortest call, so an app that never thought about authors gets it. A separate `restore` call would make that choice visible, at the price of a name upstream doesn't have.
+
+CU-C8-D12: a native sync listener ends when the document has closed, on the kernel's `closed` event, not at the plugin lifetime the other per-document listeners use. That lifetime ends when the close starts, while a write can still be answered; upstream's `LocalSyncTable.close` runs with the handle's close. Cost: the stream outlives the plugin streams by the length of the close.
+
+CU-C8-D13, needs the user: no public Kotlin or .NET event shows the `origin` an `apply` was given. `AnnotationChangedEvent` (`crates/plugins/annotation/src/ffi/mod.rs`) drops it, with the comment that no foreign caller acts on it, and sync writes only annotation events. So a native app can't tell a peer's change from its own in `observeEvents`, which a browser app can. Fix round 1 tests the origin into the engine's published event (`an_applied_origin_reaches_the_published_event` in `crates/epdf-viewer-host/src/sync.rs`) and, in each wrapper, that it crosses to the host. Lifting it means a new field on the annotation events of all three native platforms.
