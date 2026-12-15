@@ -31,6 +31,7 @@ import type {
 } from '@embedpdf/core';
 import { PluginError, toPluginError } from '@embedpdf/core';
 import { createEngineBridge, type EngineBridge } from './engine-bridge';
+import { plainChangedKeys } from './literal-keys';
 import { hostsNextFrame, isRustPlugin, type RustPluginDef } from './plugins';
 import { rusty, toError, Wire, type RustKernelClass } from './proxy';
 import { carriedSettings } from './rehydrate';
@@ -321,7 +322,7 @@ export function createKernel(opts: {
         wire.subscribeSettings(options?.signal, () => {
           const id = rusty(() =>
             wire.rust.on_settings_changed(token, (json) => {
-              const event = JSON.parse(json) as SettingsChangedEvent<unknown>;
+              const event = plainChangedKeys(JSON.parse(json)) as SettingsChangedEvent<unknown>;
               return listener({ ...event, settings: decodeSettings(event.settings) });
             }),
           );

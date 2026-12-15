@@ -195,6 +195,12 @@ export class Canonical {
   constructor(readonly json: unknown) {}
 }
 
+/** A map whose keys are names the kernel reads by key (`LITERAL_ARGS` in
+ *  `literal-keys.ts`): they cross as they are, its values as any other. */
+export class LiteralKeys {
+  constructor(readonly map: object) {}
+}
+
 /** `out[key] = value` for any key: assigning `__proto__` would set the
  *  object's prototype, and a member read off that is not the sender's own. */
 export function put(out: Record<string, unknown>, key: string, value: unknown): void {
@@ -329,6 +335,13 @@ export function canonical(
   }
   if (object instanceof ArrayBuffer) return { $bytes: base64(new Uint8Array(object)) };
   if (object instanceof Date) return { $date: object.getTime() };
+  if (object instanceof LiteralKeys) {
+    const out: Record<string, unknown> = {};
+    for (const [key, member] of Object.entries(object.map)) {
+      if (member !== undefined) put(out, key, recur(member));
+    }
+    return out;
+  }
   seen.add(object);
   try {
     if (Array.isArray(object)) return object.map(recur);

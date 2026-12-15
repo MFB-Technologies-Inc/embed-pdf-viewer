@@ -77,6 +77,13 @@ import {
   type DecodeHook,
   type EngineBridge,
 } from './engine-bridge';
+import {
+  decodeAnswer,
+  decodeState,
+  literalArgs,
+  namedUndefined,
+  plainChangedKeys,
+} from './literal-keys';
 import { hasBlob, prepareArgs, readBinarySources, rehydrate } from './rehydrate';
 
 /** What this package uses of `WasmKernel` (`wasm/epdf_web.d.ts`). */
@@ -660,6 +667,8 @@ export class Wire {
     const args = (
       this.i18nSettingsListeners.has(fn) ? JSON.parse(argsJson) : this.decodeText(argsJson)
     ) as unknown[];
+    // Every event the kernel sends is a listener's only argument.
+    if (args.length === 1) plainChangedKeys(args[0]);
     let out: unknown;
     try {
       out = fn(...args);
@@ -815,7 +824,10 @@ export class Wire {
     let value: unknown;
     if (text !== 'undefined') {
       // The i18n slice is data, including translation keys named like wire markers.
-      value = path === 'plugins.i18n' ? JSON.parse(text) : this.decodeText(text);
+      value =
+        path === 'plugins.i18n'
+          ? JSON.parse(text)
+          : decodeState(path, text, (item) => this.decode(item));
     }
     this.slices.set(path, { revision, text, value });
     return value;
@@ -877,6 +889,21 @@ export class Wire {
             this.i18nSettingsListeners.add(callback);
             return onSettingsChanged(callback) as Unsubscribe;
           });
+      }
+      if (tokenName === 'form') {
+        const { importValues, get } = capability;
+        capability.importValues = (values, options) => {
+          if ((values as Record<string, unknown> | null | undefined)?.$undefined !== true) {
+            return importValues(values, options);
+          }
+          // Nothing to fill in, so this only waits for the fields to be there.
+          return (importValues({}, options) as Promise<unknown>).then(() =>
+            importValues(
+              namedUndefined(values as object, get({ kind: 'fqn', name: '$undefined' })),
+              options,
+            ),
+          );
+        };
       }
       proxy = capability;
       this.proxies.set(text, proxy);
@@ -1109,7 +1136,9 @@ export class Wire {
     if (member === 'sign') args = this.preAbortedSignArgs(args) ?? args;
     else args = this.preAbortedSignalArgs(member, args) ?? args;
     // Most calls pass plain data, which needs no canonical copy.
-    json ??= JSON.stringify(isPlainJson(args) ? args : this.encode(args, signals, member));
+    json ??= JSON.stringify(
+      isPlainJson(args) ? args : this.encode(literalArgs(member, args), signals, member),
+    );
     const key = `${id}:${json}`;
     this.sync();
     if (this.results.has(key)) return this.results.get(key);
@@ -1163,7 +1192,8 @@ export class Wire {
     }
     const returned = () => {
       if (member === 'getI18nSettings') return this.decodeI18nSettings(outcome.returned);
-      return needsDecode(text) ? this.decode(outcome.returned) : outcome.returned;
+      if (!needsDecode(text)) return outcome.returned;
+      return decodeAnswer(member, outcome.returned, (value) => this.decode(value));
     };
     if (MAKES_NEW.test(member)) return rehydrate(member, returned());
     // Compared with its ref ids blanked: some members describe what they
