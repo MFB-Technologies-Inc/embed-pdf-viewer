@@ -163,6 +163,15 @@ impl crate::controller::Core {
         self.cancellable(signal, self.fields.refresh())
     }
 
+    /// `whenSynced()` of the host lens (`fields.settled()`): wait for the
+    /// reads of the fields, including those started by events such as
+    /// signing. Starts no read and never rejects. Check `getStatus()` for a
+    /// failed read and retry with `refresh()` before relying on fresh
+    /// fields.
+    pub fn when_synced(&self) -> Promise<()> {
+        self.fields.settled()
+    }
+
     /// `get(ref)`: one field, or `None`; the field the form holds.
     pub fn get(&self, reference: &Value) -> Option<Rc<Value>> {
         shared_field_by_ref(&self.view(), reference).cloned()

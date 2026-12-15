@@ -157,6 +157,7 @@ const MEMBERS: &[&str] = &[
     "canRepeat",
     "isDesigning",
     "getLayerMode",
+    "whenSynced",
     "listPurposes",
     "canRestoreAttribution",
     "canWriteScripts",
@@ -397,6 +398,7 @@ fn call_form(
                 .map_or(Value::Null, |l| epdf_kernel::js::to_value(&l)),
         ),
         "ensureLoaded" => Outcome::promise_unit(cap.ensure_loaded(&value(args, 0))),
+        "whenSynced" => Outcome::promise_unit(cap.when_synced()),
         "getWidgetAt" => {
             let point = value(args, 1);
             let x = point.get("x").and_then(Value::as_f64).unwrap_or(f64::NAN);
@@ -479,7 +481,10 @@ fn call_form(
         "removeWidget" => Outcome::Promise(cap.remove_widget(value(args, 0), value(args, 1), None)),
         "updateWidget" => Outcome::Promise(cap.update_widget(value(args, 0), value(args, 1), None)),
         "deleteWidget" => Outcome::Promise(cap.delete_widget(value(args, 0), None)),
-        "repair" => Outcome::Promise(cap.repair(arg(args, 0).map(without_signal), None)),
+        "repair" => {
+            let options = arg(args, 0).map(without_signal);
+            with_own_signal(|signal| cap.repair(options, signal))
+        }
         "export" => Outcome::Promise(cap.export(arg(args, 0).cloned(), None)),
         "import" => {
             let options = arg(args, 1).map(without_signal).unwrap_or_else(|| json!({}));
