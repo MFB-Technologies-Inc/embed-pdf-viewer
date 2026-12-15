@@ -3712,6 +3712,14 @@
       "crate": "form",
       "path": "crates/plugins/form/src/read/fields.rs",
       "owner": "Core",
+      "symbol": "when_synced",
+      "exclusion": "Host lens other plugins call to wait for the form read (#1227, CU-C7-D8); not part of the form plugin's public contract.",
+      "classification": "host-integration"
+    },
+    {
+      "crate": "form",
+      "path": "crates/plugins/form/src/read/fields.rs",
+      "owner": "Core",
       "symbol": "get_status",
       "export": {
         "path": "crates/plugins/form/src/ffi.rs",
