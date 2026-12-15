@@ -192,6 +192,13 @@ function carriedIdentity(identity: unknown): unknown {
   return { ...pick(identity, rest), ...pick(identity, IDENTITY) };
 }
 
+/** An array as its items by index, as the engine reads it: an array's own
+ *  iterator may say more. Anything else as it is. */
+const itemsOf = (value: unknown): unknown =>
+  Array.isArray(value)
+    ? Array.from({ length: value.length }, (_, index) => value[index] as unknown)
+    : value;
+
 /**
  * `own`, a plain copy of what an app gave, with the rights in it as the wire
  * can carry them. The copy is what keeps the viewer's own rights: an object
@@ -202,11 +209,7 @@ function carriedIdentity(identity: unknown): unknown {
  */
 function carriedRights(own: Obj): Obj {
   if (own.identity) own.identity = carriedIdentity(own.identity);
-  const { scope } = own;
-  if (Array.isArray(scope)) {
-    // By index, as the engine reads it: an array's own iterator may say more.
-    own.scope = Array.from({ length: scope.length }, (_, index) => scope[index] as unknown);
-  }
+  if (own.scope) own.scope = itemsOf(own.scope);
   return own;
 }
 
@@ -267,16 +270,82 @@ export function carriedSettings(settings: unknown): unknown {
   );
 }
 
+const SIGNER = ['name', 'reason', 'location', 'contactInfo', 'signedAt'];
+
+/** What `sign()` and `prepareSignature()` read off their input, by name. */
+const SIGNING = [
+  'field',
+  'signingKey',
+  'timestampAuthority',
+  'signer',
+  'certify',
+  'lock',
+  'subFilter',
+  'digest',
+  'contentsSizeBytes',
+  'appearance',
+];
+
+/** `signing` with what limits the signature and who it names as plain data:
+ *  the engine reads these by name too. A `Date` crosses as the string the
+ *  engine would make of it. */
+function carriedLimits(signing: Obj): Obj {
+  const { certify, lock, signer } = signing;
+  if (isObject(certify)) signing.certify = pick(certify, ['permission']);
+  if (isObject(lock)) {
+    const plain = pick(lock, ['action', 'fields', 'permission']);
+    signing.lock = { ...plain, fields: itemsOf(plain.fields) };
+  }
+  if (isObject(signer) && signer.signedAt instanceof Date) {
+    signing.signer = { ...signer, signedAt: signer.signedAt.toISOString() };
+  }
+  return signing;
+}
+
+/**
+ * The input of a signing as upstream's plugin reads it: each member by name,
+ * whatever carries it. The wire copies own enumerable members only, and a
+ * `certify` or `lock` it lost would leave a signature without its limits,
+ * which can't be made again. Each is read once, so a `certify` that was
+ * checked is the one the engine gets.
+ */
+function signingInput(input: unknown, signerOf: (signer: Obj) => Obj): unknown {
+  if (!isObject(input)) return input;
+  const signing = pick(input, SIGNING);
+  if (isObject(signing.signer)) signing.signer = signerOf(signing.signer);
+  // An explicit appearance takes precedence over the mark in the signature plugin.
+  if (!signing.appearance) Object.assign(signing, pick(input, ['mark']));
+  return carriedLimits(signing);
+}
+
+/**
+ * `finish()`'s options, as upstream's plugin reads them: the field and the
+ * key by name, the rest as a copy of the own enumerable ones. Upstream leaves
+ * out a `certify` or a `lock` that is inherited or not enumerable too. The
+ * annotation plugin's `finish()` takes a `signal` alone.
+ */
+function finishOptions(options: unknown): unknown {
+  if (!isObject(options)) return options;
+  const { field, signingKey, signal, ...own } = options;
+  if (isObject(own.signer)) own.signer = { ...own.signer };
+  return {
+    ...carriedLimits(own),
+    ...(field !== undefined ? { field } : {}),
+    ...(signingKey !== undefined ? { signingKey } : {}),
+    ...(signal !== undefined ? { signal } : {}),
+  };
+}
+
 const PREPARE: Partial<Record<string, (args: unknown[]) => unknown[]>> = {
   matchStroke: ([stroke, ...rest]) => [keyStroke(stroke), ...rest],
-  sign: ([input, ...rest]) => {
-    if (!isPlainObject(input) || !input.appearance || !Object.hasOwn(input, 'mark')) {
-      return [input, ...rest];
-    }
-    // An explicit appearance takes precedence over the mark in the signature plugin.
-    const { mark: _mark, ...signing } = input;
-    return [signing, ...rest];
-  },
+  // `sign()` copies the signer's own members; `prepareSignature()` hands the
+  // signer to the engine, which reads it by name.
+  sign: ([input, ...rest]) => [signingInput(input, (signer) => ({ ...signer })), ...rest],
+  prepareSignature: ([input, ...rest]) => [
+    signingInput(input, (signer) => pick(signer, SIGNER)),
+    ...rest,
+  ],
+  finish: ([options, ...rest]) => [finishOptions(options), ...rest],
   // The shell's `open(id, options)` has the same name.
   open: (args) =>
     typeof args[0] === 'string'
