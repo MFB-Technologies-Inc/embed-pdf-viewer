@@ -54,6 +54,33 @@ final class StreamRegistry: @unchecked Sendable {
     return stream
   }
 
+  /// `stream(subscribe:)` for a subscription the viewer can refuse. The
+  /// stream is registered before the subscription is asked for, so a viewer
+  /// destroyed in between still finishes it, and so does a listener that
+  /// hears its end first.
+  func stream<Event: Sendable>(
+    awaiting subscribe: (EventRelay<Event>) async throws(PDFError) -> Subscription
+  ) async throws(PDFError) -> AsyncStream<Event> {
+    let (stream, continuation) = AsyncStream<Event>.makeStream()
+    let id = UUID()
+    continuation.onTermination = { [weak self] _ in self?.remove(id) }
+    if register(id, { continuation.finish() }) {
+      continuation.finish()
+    }
+    let subscription: Subscription
+    do {
+      subscription = try await subscribe(EventRelay(continuation))
+    } catch {
+      continuation.finish()
+      throw error
+    }
+    continuation.onTermination = { [weak self] _ in
+      self?.remove(id)
+      subscription.cancel()
+    }
+    return stream
+  }
+
   func finishAll() {
     let pending = lock.withLock {
       isFinished = true

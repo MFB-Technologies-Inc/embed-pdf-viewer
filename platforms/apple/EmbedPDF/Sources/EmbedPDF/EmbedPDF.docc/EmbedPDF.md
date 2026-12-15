@@ -32,6 +32,10 @@ can't, like the network transport and the signer.
 - ``SaveMode``
 - ``DocumentPermission``
 - ``DocumentProtection``
+- ``DocumentSync``
+- ``SyncChange``
+- ``SyncSnapshot``
+- ``SyncAuthor``
 
 ### Concepts
 

@@ -16,13 +16,13 @@ ready or failed, and `status` says which. The viewer keeps failed and locked tab
 
 There are three ways in:
 
-- `open(_:name:password:activate:)` with `Data` opens bytes you already hold. Bytes that aren't a
+- `open(_:name:password:activate:sync:annotationNamePrefix:)` with `Data` opens bytes you already hold. Bytes that aren't a
   PDF throw ``PDFError/Code/operationFailed`` ("failed to open base document") and leave a
   failed tab.
-- `open(_:name:password:activate:)` with a `URL` downloads through the viewer's
+- `open(_:name:password:activate:sync:annotationNamePrefix:)` with a `URL` downloads through the viewer's
   ``DocumentFetcher``. An HTTP failure or a response that isn't a PDF leaves a failed tab that you
   can ``PDFViewer/retry(_:)``. Cancelling the task closes the tab and cancels the download.
-- `open(base:layer:name:password:activate:)` restores an editing layer from
+- `open(base:layer:name:password:activate:sync:annotationNamePrefix:)` restores an editing layer from
   ``PDFViewer/saveLayer(_:)`` over the original PDF it was made from.
 
 > Note: A file URL is read with your app's own access. In a sandboxed macOS app that takes User
@@ -36,6 +36,24 @@ on when you pass `nil`.
 > Important: Use the document ``PDFViewer/retry(_:)`` returns. The engine may give the retried tab
 > a new id, so the ``DocumentInfo`` you passed in can name a tab that's gone. Task cancellation
 > doesn't cancel a retry; close its loading tab instead.
+
+## Exchange annotations with other copies
+
+Open a document with `sync: true`, and ``PDFViewer/sync(for:)`` gives you its ``DocumentSync``. Each
+change a person makes to an annotation arrives on ``DocumentSync/observeChanges()`` as a
+``SyncChange``. Send ``DocumentSync/stringifyChange(_:)``'s text to another copy of the same file,
+read it there with ``DocumentSync/parseChange(_:)``, and apply it. A copy that joins later takes a
+``DocumentSync/snapshot()`` first. Moving the text is your app's job: there's no server transport and
+no offline store.
+
+> Important: `apply(_:origin:)` trusts what it's given and checks nobody's rights. Use it for changes
+> your own server already checked. For a change that is one person's, pass their ``SyncAuthor`` to
+> `apply(_:author:origin:)`, which leaves out what their scope doesn't allow. The author isn't
+> optional, so a lookup that found nobody doesn't compile until you decide what it means.
+
+Every copy has to start from the same bytes. A change of another file throws
+``PDFError/Code/otherVersion``, and a page, form or redaction edit stops the exchange with
+``PDFError/Code/needsNewBase`` until you save the document and open it again.
 
 ## Passwords
 
@@ -78,7 +96,7 @@ it to wherever the document lives, on disk or on your server.
 
 To replace the stored PDF, send what ``PDFViewer/save(_:mode:)`` returns. To store only the edits,
 leave the original PDF where it is, store the ``PDFViewer/saveLayer(_:)`` artifact beside it, and
-reopen the pair with `open(base:layer:name:password:activate:)`.
+reopen the pair with `open(base:layer:name:password:activate:sync:annotationNamePrefix:)`.
 
 ## Close
 

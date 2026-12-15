@@ -103,10 +103,14 @@ public final class PDFViewer: Sendable {
   /// open base document") and leave a `.failed` tab. A wrong `password`
   /// does not fail it: the document opens `.locked`, and its `.locked`
   /// event says a password was given.
-  public func open(_ data: Data, name: String? = nil, password: String? = nil, activate: Bool = true) async throws(PDFError) -> DocumentInfo {
+  ///
+  /// With `sync` the document exchanges annotation records with other copies
+  /// of the file through ``sync(for:)``, and the annotations made in it get
+  /// names that start with `annotationNamePrefix` when you give one.
+  public func open(_ data: Data, name: String? = nil, password: String? = nil, activate: Bool = true, sync: Bool = false, annotationNamePrefix: String? = nil) async throws(PDFError) -> DocumentInfo {
     try await measured("open") { () async throws(PDFError) in
       try await bridged {
-        try await host.openDocument(bytes: data, options: OpenDocumentOptions(name: name, password: password, activate: activate))
+        try await host.openDocument(bytes: data, options: OpenDocumentOptions(name: name, password: password, activate: activate, sync: sync, annotationNamePrefix: annotationNamePrefix))
       }
     }
   }
@@ -114,18 +118,20 @@ public final class PDFViewer: Sendable {
 
   /// Opens a URL through the kernel's loading tab using the native fetcher.
   /// Cancellation closes the tab and cancels its transport. HTTP failures and
-  /// non-PDF responses leave a failed tab that can be retried.
-  public func open(_ url: URL, name: String? = nil, password: String? = nil, activate: Bool = true) async throws(PDFError) -> DocumentInfo {
+  /// non-PDF responses leave a failed tab that can be retried. `sync` and
+  /// `annotationNamePrefix` are as for bytes.
+  public func open(_ url: URL, name: String? = nil, password: String? = nil, activate: Bool = true, sync: Bool = false, annotationNamePrefix: String? = nil) async throws(PDFError) -> DocumentInfo {
     try await bridgedCancellable { token in
-      try await host.openUrl(url: url.absoluteString, options: OpenDocumentOptions(name: name, password: password, activate: activate), cancel: token)
+      try await host.openUrl(url: url.absoluteString, options: OpenDocumentOptions(name: name, password: password, activate: activate, sync: sync, annotationNamePrefix: annotationNamePrefix), cancel: token)
     }
   }
 
   /// Restores a saveLayer artifact over its original PDF base. Cancelling the
   /// task closes its loading tab. The engine validates the artifact and base.
-  public func open(base: Data, layer: Data, name: String? = nil, password: String? = nil, activate: Bool = true) async throws(PDFError) -> DocumentInfo {
+  /// `sync` and `annotationNamePrefix` are as for bytes.
+  public func open(base: Data, layer: Data, name: String? = nil, password: String? = nil, activate: Bool = true, sync: Bool = false, annotationNamePrefix: String? = nil) async throws(PDFError) -> DocumentInfo {
     try await bridgedCancellable { token in
-      try await host.openLayerDocument(base: base, artifact: layer, options: OpenDocumentOptions(name: name, password: password, activate: activate), cancel: token)
+      try await host.openLayerDocument(base: base, artifact: layer, options: OpenDocumentOptions(name: name, password: password, activate: activate, sync: sync, annotationNamePrefix: annotationNamePrefix), cancel: token)
     }
   }
 

@@ -74,6 +74,16 @@ public struct PDFError: Error, Sendable, Equatable {
     /// field, a count past `UInt32`, a raster Core Graphics refused). It is
     /// a bug to report, not something a caller did.
     public static let invalidState = Code("invalid-state")
+    /// `sync-disabled`: ``DocumentSync`` on a document opened without
+    /// `sync: true`.
+    public static let syncDisabled = Code("sync-disabled")
+    /// `other-version`: a sync change or snapshot of another file, or of
+    /// another saved layer.
+    public static let otherVersion = Code("other-version")
+    /// `needs-new-base`: the document's pages, forms or redactions changed
+    /// since it was opened, so it exchanges no sync records until it's saved
+    /// and opened again.
+    public static let needsNewBase = Code("needs-new-base")
 
     /// Matches a thrown error whose code is this one, so a `catch` can name
     /// the code: `catch PDFError.Code.notFound`.
