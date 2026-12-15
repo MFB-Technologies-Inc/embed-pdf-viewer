@@ -214,12 +214,26 @@ async function boot(bytes: Uint8Array, options: BootOptions = {}) {
         };
       },
     });
+  /** Every `doc.signatures` call the plugins made, by name. */
+  const signatureCalls: string[] = [];
+  const recording = <Service extends object>(service: Service): Service =>
+    new Proxy(service, {
+      get(target, prop) {
+        const value = Reflect.get(target, prop, target) as unknown;
+        if (typeof value !== 'function') return value;
+        return (...args: unknown[]) => {
+          signatureCalls.push(String(prop));
+          return (value as (...args: unknown[]) => unknown).apply(target, args);
+        };
+      },
+    });
   /** The document as the plugins get it, its form's reads held when the test says so. */
   const flaky = <Handle extends object>(handle: Handle): Handle =>
     new Proxy(handle, {
       get(target, prop) {
         const value = Reflect.get(target, prop, target) as unknown;
         if (prop === 'forms') return holding(value as object);
+        if (prop === 'signatures') return recording(value as object);
         if (typeof value !== 'function') return value;
         const call = value as (...args: unknown[]) => unknown;
         // A handle with a call's facts is the same document.
@@ -264,6 +278,7 @@ async function boot(bytes: Uint8Array, options: BootOptions = {}) {
     kernel,
     form,
     signature,
+    signatureCalls,
     failNextFormRead: () => {
       failNextRead = true;
     },
@@ -584,6 +599,123 @@ describe('a completion whose caller already cancelled', () => {
       expect((await signature.completeSignature(parked.signingId, cms)).signature.signed).toBe(
         true,
       );
+      expect(reports).toEqual([]);
+    } finally {
+      await session.destroy();
+    }
+  });
+});
+
+// Not upstream's tests; upstream's behaviour. Each of these waits for `import('@embedpdf/core-signature')`
+// before it asks the engine for anything, so a caller that cancels in the turn it made the call in
+// is heard there. The Rust plugin has no such import: it gives the turn up for its caller's signal.
+describe('a caller that cancels in the turn it made the call in', () => {
+  const CANCELLED = { name: 'PluginError', code: 'operation-cancelled' };
+
+  for (const answersInTasks of [true, false]) {
+    it(`completeSignature() seals nothing, and the signing stays parked (answersInTasks: ${answersInTasks})`, async () => {
+      const session = await boot(plain, {
+        identity: DANA,
+        config: { signingKey: plainPort(dana) },
+        answersInTasks,
+      });
+      try {
+        const { signature, signatureCalls } = session;
+        const parked = await signature.prepareSignature({ field: ref('sig') });
+        const cms = await buildDetachedCms({
+          digest: parked.digest,
+          hash: parked.algorithm,
+          profile: profileFor('ETSI.CAdES.detached'),
+          signer: dana,
+        });
+        const signed = vi.fn();
+        signature.onSigned(signed);
+        for (const cancelling of [
+          // In the same synchronous run, and from a microtask of it.
+          (cancel: AbortController) => cancel.abort(),
+          (cancel: AbortController) => void Promise.resolve().then(() => cancel.abort()),
+        ]) {
+          const cancel = new AbortController();
+          const completing = signature.completeSignature(parked.signingId, cms, {
+            signal: cancel.signal,
+          });
+          cancelling(cancel);
+          await expect(completing).rejects.toMatchObject(CANCELLED);
+          await tasks(3);
+          expect(signatureCalls).not.toContain('complete');
+          expect(signature.getPending()?.signingId).toBe(parked.signingId);
+          expect(signature.isBusy()).toBe(false);
+        }
+        expect(signed).not.toHaveBeenCalled();
+        const signal = new AbortController().signal;
+        const sealed = await signature.completeSignature(parked.signingId, cms, { signal });
+        expect(sealed.signature.signed).toBe(true);
+        expect(signature.getPending()).toBeNull();
+        expect(reports).toEqual([]);
+      } finally {
+        await session.destroy();
+      }
+    });
+  }
+
+  it('sign() writes no typed text and prepares nothing', async () => {
+    const session = await boot(plain, {
+      identity: DANA,
+      config: { mode: 'sign', signingKey: plainPort(dana) },
+    });
+    try {
+      const { form, signature, signatureCalls } = session;
+      form.draftText(ref('name'), 'Dana Jones');
+      const cancel = new AbortController();
+      const signing = signature.sign({ field: ref('sig') }, { signal: cancel.signal });
+      cancel.abort();
+      await expect(signing).rejects.toMatchObject(CANCELLED);
+      await tasks(3);
+      expect(signatureCalls).not.toContain('prepare');
+      await form.refresh();
+      const name = (form.list() as { name: string; valueEntry: { kind: string } }[]).find(
+        (field) => field.name === 'name',
+      );
+      expect(name!.valueEntry.kind).toBe('none');
+      expect(reports).toEqual([]);
+      const { signature: sealed } = await signature.sign(
+        { field: ref('sig') },
+        { signal: new AbortController().signal },
+      );
+      expect(sealed.signed).toBe(true);
+    } finally {
+      await session.destroy();
+    }
+  });
+
+  it('addValidationInfo() stores nothing', async () => {
+    const authority = await createTestCertificateAuthority();
+    const timestampAuthority = await createTestTimestampAuthority();
+    const session = await boot(plain, {
+      identity: DANA,
+      config: {
+        signingKey: plainPort(await authority.issueSigner({ commonName: 'Dana' })),
+        timestampAuthority: { kind: 'cms', sign: timestampAuthority.sign },
+        trust: {
+          anchors: async () => [authority.certificate],
+          timestampAnchors: async () => [timestampAuthority.certificate],
+        },
+      },
+    });
+    try {
+      const { signature, signatureCalls } = session;
+      await signature.sign({ field: ref('sig') });
+      signature.updateSettings({ revocation: authority.revocation });
+      const cancel = new AbortController();
+      const adding = signature.addValidationInfo(undefined, { signal: cancel.signal });
+      cancel.abort();
+      await expect(adding).rejects.toMatchObject(CANCELLED);
+      await tasks(20);
+      expect(signatureCalls).not.toContain('addValidationInfo');
+      const { added } = await signature.addValidationInfo(undefined, {
+        signal: new AbortController().signal,
+      });
+      expect(added.certificates).toBeGreaterThan(0);
       expect(reports).toEqual([]);
     } finally {
       await session.destroy();

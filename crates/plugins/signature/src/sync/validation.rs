@@ -64,6 +64,18 @@ pub(crate) async fn import_module() {
     rt::tick().await;
 }
 
+/// [`import_module`] of a call that goes on to write what can't be taken
+/// back. Upstream's import ends in a later turn than the call was made in,
+/// so a caller that cancels right after the call is heard before anything is
+/// written. With the caller's `signal`, this gives the turn up too; every
+/// step up to the engine call would otherwise run inside the call.
+pub(crate) async fn import_module_in_turn(signal: Option<&AbortSignal>) {
+    import_module().await;
+    if signal.is_some() {
+        rt::host_turn().await;
+    }
+}
+
 impl SignatureCapability {
     /// `whileWanted(signal, task)`: wait for `task` until the caller
     /// cancels or the document closes, whatever it waits for: the app's

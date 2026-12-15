@@ -594,7 +594,9 @@ public struct SignatureCapability: Sendable {
     try await bridgedCancellable { token in try await handle.prepareSignature(input: input, cancel: token) }
   }
 
-  /// Phase two: seal the parked signing with a detached CMS.
+  /// Phase two: seal the parked signing with a detached CMS. Cancelled
+  /// before the seal, it leaves the signing parked, to complete or to give
+  /// up with `cancelPending()`. A seal that has started lands.
   public func completeSignature(_ signingId: String, cms: Data) async throws(PDFError) -> SignatureCompletion {
     try await bridgedCancellable { token in
       try await handle.completeSignature(signingId: signingId, cms: cms, cancel: token)

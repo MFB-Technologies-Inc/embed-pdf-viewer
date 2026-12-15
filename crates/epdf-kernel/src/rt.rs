@@ -74,6 +74,10 @@ static NEXT_TASK: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsiz
 thread_local! {
     static RT: Runtime = Runtime::default();
     static MONOTONIC: RefCell<Option<Rc<dyn Fn() -> f64>>> = const { RefCell::new(None) };
+    static TURN_SOURCE: RefCell<Option<Rc<dyn Fn()>>> = const { RefCell::new(None) };
+    /// The [`host_turn`]s waiting, oldest first: one per request made of
+    /// the source.
+    static TURNS: RefCell<VecDeque<Resolver<()>>> = const { RefCell::new(VecDeque::new()) };
 }
 
 // ── wakers: a task id, pushed onto this thread's ready queue ──────────────────
@@ -310,9 +314,12 @@ pub fn reset() {
         )
     });
     set_monotonic_clock(None);
+    set_turn_source(None);
+    let turns = TURNS.with(|turns| std::mem::take(&mut *turns.borrow_mut()));
     // Dropped outside the borrow: a task's destructor may touch the runtime.
     drop(tasks);
     drop(timers);
+    drop(turns);
 }
 
 // ── yielding ──────────────────────────────────────────────────────────────────
@@ -335,6 +342,40 @@ impl Future for Tick {
             Poll::Pending
         }
     }
+}
+
+/// Install what asks this thread's host for a turn of its own event loop, or
+/// remove it with `None`. The host answers each request with one
+/// [`end_turn`], made from its loop and never from inside the call that
+/// asked. Real hosts install one when they start the runtime; [`reset`]
+/// removes it.
+pub fn set_turn_source(source: Option<Rc<dyn Fn()>>) {
+    TURN_SOURCE.with(|slot| *slot.borrow_mut() = source);
+}
+
+/// The host's loop came round: the oldest [`host_turn`] waiting goes on.
+pub fn end_turn() {
+    let next = TURNS.with(|turns| turns.borrow_mut().pop_front());
+    if let Some(next) = next {
+        next.resolve(());
+    }
+}
+
+/// Give the thread back to the host before going on: whoever made the call
+/// this runs in gets to do what it does right after it, such as cancel it.
+/// A [`tick`] doesn't do that, and neither does a timer: the host drains the
+/// queue, and fires what is due, before the call returns. Without a source
+/// ([`set_turn_source`]), as in a test driving the runtime by hand, it waits
+/// for nothing.
+///
+/// It costs a trip through the host's loop, so it is for a step that can't
+/// be taken back, not for every call.
+pub async fn host_turn() {
+    let Some(source) = TURN_SOURCE.with(|slot| slot.borrow().clone()) else { return };
+    let (turn, resolver) = Promise::pending();
+    TURNS.with(|turns| turns.borrow_mut().push_back(resolver));
+    source();
+    let _ = turn.await;
 }
 
 /// `await asyncFn()`: run a ported `async` function's body inline, then take
@@ -939,6 +980,40 @@ mod tests {
         });
         advance(10.0);
         assert_eq!(*log.borrow(), [6.0]);
+    }
+
+    #[test]
+    fn a_host_turn_ends_only_when_the_host_says_so() {
+        reset();
+        // With no host there is no turn to wait for.
+        let alone = Promise::spawn(async {
+            host_turn().await;
+            Ok(())
+        });
+        assert!(alone.is_settled());
+
+        let asked = Rc::new(Cell::new(0));
+        let counts = asked.clone();
+        set_turn_source(Some(Rc::new(move || counts.set(counts.get() + 1))));
+        let waits = || {
+            Promise::spawn(async {
+                host_turn().await;
+                Ok(())
+            })
+        };
+        let (first, second) = (waits(), waits());
+        assert_eq!(asked.get(), 2);
+        // Neither a drain nor a timer that comes due ends one.
+        advance(1000.0);
+        assert!(!first.is_settled() && !second.is_settled());
+        end_turn();
+        run_until_stalled();
+        assert!(first.is_settled() && !second.is_settled());
+        end_turn();
+        end_turn();
+        run_until_stalled();
+        assert!(second.is_settled());
+        reset();
     }
 
     #[test]

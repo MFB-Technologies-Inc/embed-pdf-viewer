@@ -25,11 +25,15 @@ use crate::controller::SignatureCapability;
 use crate::js::truthy;
 use crate::promise::adopt;
 use crate::services::errors::verb;
-use crate::sync::validation::import_module;
+use crate::sync::validation::import_module_in_turn;
 
 /// The steps `seal()` runs around the engine's prepare.
 #[derive(Default)]
 pub(crate) struct SealSteps {
+    /// Give the caller's turn up before anything is written
+    /// ([`import_module_in_turn`]): for `sign()`, whose caller may cancel in
+    /// the turn it made the call in.
+    pub in_turn: bool,
     /// Runs with the key and the mark in hand, right before the prepare.
     pub before_prepare: Option<Box<dyn FnOnce() -> Promise<()>>>,
     /// Runs once the engine has prepared, before the key signs; a rejection
@@ -169,8 +173,9 @@ impl SignatureCapability {
             let signal = options.signal.clone();
             let doc = this.for_signing(signal.as_ref())?;
             // The cryptography loads the first time someone signs.
-            let import = Promise::spawn(async {
-                import_module().await;
+            let turn = signal.clone().filter(|_| steps.in_turn);
+            let import = Promise::spawn(async move {
+                import_module_in_turn(turn.as_ref()).await;
                 Ok(())
             });
             this.cancellable(signal.clone(), import).await?;
@@ -282,6 +287,7 @@ impl SignatureCapability {
             let busy = this.clone();
             let typing = this.clone();
             let steps = SealSteps {
+                in_turn: true,
                 before_prepare: Some(Box::new(move || typing.require_typing_written())),
                 after_prepare: None,
             };
@@ -422,8 +428,9 @@ impl SignatureCapability {
                     // The second half of the package's `sign()`: the CMS is
                     // checked against what was prepared, timestamped,
                     // checked again, then completed. A failure leaves it
-                    // parked.
-                    import_module().await;
+                    // parked. `for_signing`'s document asks the signal again
+                    // right before the seal.
+                    import_module_in_turn(options.signal.as_ref()).await;
                     let (prepared, timestamp_authority) = parked;
                     let timestamp = match timestamp_authority {
                         Some(authority) => TimestampOptions {

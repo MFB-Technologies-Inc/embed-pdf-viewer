@@ -39,6 +39,9 @@ use wasm_bindgen_futures::JsFuture;
 extern "C" {
     #[wasm_bindgen(js_name = setTimeout)]
     fn set_timeout(handler: &Closure<dyn FnMut()>, ms: f64) -> JsValue;
+    /// The same, for a handler that frees itself once it ran.
+    #[wasm_bindgen(js_name = setTimeout)]
+    fn set_timeout_once(handler: &JsValue, ms: f64) -> JsValue;
     #[wasm_bindgen(js_name = clearTimeout)]
     fn clear_timeout(handle: &JsValue);
     /// `String(value)`.
@@ -158,7 +161,8 @@ fn web_crypto_bytes(bytes: &mut [u8; 16]) -> Result<(), Error> {
 /// wall time at every [`after_entry`] from here on. Call once, when the
 /// kernel is created, so what plugins timestamp with `rt::now()` is a date.
 /// It also installs `Date.now()` as `rt::monotonic_now()`, which measures
-/// work inside one entry, where the virtual clock stands still. On wasm32,
+/// work inside one entry, where the virtual clock stands still, and
+/// `setTimeout` as what gives `rt::host_turn()` its turn. On wasm32,
 /// the first call also retains a UUID source using JavaScript wall time and
 /// Web Crypto entropy; subsequent calls leave scoped overrides in place.
 /// Without Web Crypto a UUID fails with TypeScript's error (`web_crypto_bytes`).
@@ -189,6 +193,13 @@ pub fn start_clock() {
     })));
     STARTED.with(|started| started.set(true));
     rt::set_monotonic_clock(Some(Rc::new(js_sys::Date::now)));
+    // A task of its own, so the caller's microtasks run first too.
+    // Performance: a browser holds a hidden tab's timeouts back to about one
+    // a second, so a call that gives its turn up takes that much longer
+    // there; a `MessageChannel` would not be held back.
+    rt::set_turn_source(Some(Rc::new(|| {
+        set_timeout_once(&Closure::once_into_js(|| entry(rt::end_turn)), 0.0);
+    })));
     let entry = Entry::enter();
     if entry.outermost {
         catch_up();

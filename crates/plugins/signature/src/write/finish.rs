@@ -357,7 +357,7 @@ impl SignatureCapability {
                 .seal(
                     input,
                     OperationOptions { signal },
-                    SealSteps { before_prepare: None, after_prepare: Some(after_prepare) },
+                    SealSteps { after_prepare: Some(after_prepare), ..Default::default() },
                 )
                 .await;
             match sealed {

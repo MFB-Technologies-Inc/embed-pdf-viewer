@@ -4,6 +4,7 @@
 //! `cancelPending` and per-field `can_sign`/`can_fill` verbs, and
 //! `SignatureEvent::InvalidationPredicted`.
 
+use std::future::Future;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -776,6 +777,141 @@ fn authority() -> SignatureTimestampAuthority {
         retries: Some(1),
         max_cms_bytes: None,
     }
+}
+
+fn prepare_request(s: &SignatureHandle) -> epdf_plugin_signature::ffi::SignaturePrepareInput {
+    epdf_plugin_signature::ffi::SignaturePrepareInput {
+        field: unsigned_input(s).field,
+        mark: None,
+        signer: None,
+        certify: None,
+        lock: None,
+        sub_filter: None,
+        digest: Some(SignatureDigest::Sha256),
+        timestamp_authority: None,
+        contents_size_bytes: None,
+    }
+}
+
+/// Holds the kernel thread in a job until the sender is dropped, so what
+/// the test posts meanwhile runs in the order it posted it.
+fn hold(thread: &KernelThread<TestKernel>) -> std::sync::mpsc::Sender<()> {
+    let (release, held) = std::sync::mpsc::channel::<()>();
+    let (running, started) = std::sync::mpsc::channel();
+    thread.post()(Box::new(move || {
+        let _ = running.send(());
+        let _ = held.recv();
+    }));
+    started.recv().unwrap();
+    release
+}
+
+/// The error of `call`, whose token is cancelled by the job right behind the
+/// one that starts it.
+fn cancelled_right_behind<F: Future<Output = Result<(), ViewerError>>>(
+    thread: &KernelThread<TestKernel>,
+    call: impl FnOnce(Arc<CancelToken>) -> F + Send + 'static,
+) -> ViewerError {
+    let token = CancelToken::new();
+    let release = hold(thread);
+    let (asked, posted) = std::sync::mpsc::channel();
+    let calling = std::thread::spawn({
+        let token = token.clone();
+        move || {
+            let mut call = Box::pin(call(token));
+            // The first poll posts the call's job.
+            let mut cx = std::task::Context::from_waker(futures::task::noop_waker_ref());
+            assert!(call.as_mut().poll(&mut cx).is_pending());
+            asked.send(()).unwrap();
+            block_on(call)
+        }
+    });
+    posted.recv().unwrap();
+    let cancelling = thread.call(move |_| token.cancel());
+    drop(release);
+    block_on(cancelling).unwrap();
+    calling.join().unwrap().unwrap_err()
+}
+
+/// A cancel right behind the call: the call has run as far as it goes
+/// without waiting, and the seal can't be taken back once it is sent.
+#[test]
+fn a_completion_cancelled_right_behind_its_call_seals_nothing_and_stays_parked() {
+    // The fake engine prepares the same digest each time: what `sign` hands
+    // it is the CMS the completion needs.
+    let sealed = Arc::new(Mutex::new(None));
+    let seen = sealed.clone();
+    let (_first, s) = handle_with(SignatureConfig::default, move || signing_spec(seen));
+    let input = unsigned_input(&s);
+    block_on(s.sign(input, Some(Arc::new(TestSigner::load(false))), CancelToken::new())).unwrap();
+    let cms = sealed.lock().unwrap().take().unwrap();
+    let cms = epdf_kernel::bytes::Bytes::from_json(&cms).unwrap().0;
+
+    let sealed = Arc::new(Mutex::new(None));
+    let seen = sealed.clone();
+    let (thread, s) = handle_with(SignatureConfig::default, move || signing_spec(seen));
+    block_on(s.prepare_signature(prepare_request(&s), CancelToken::new())).unwrap();
+    let error = cancelled_right_behind(&thread, {
+        let (s, cms) = (s.clone(), cms.clone());
+        move |token| async move { s.complete_signature("s1".into(), cms, token).await.map(|_| ()) }
+    });
+    assert_eq!(code(&error), Some("operation-cancelled"), "{error:?}");
+    assert!(sealed.lock().unwrap().is_none(), "the engine was asked to seal");
+    assert_eq!(block_on(s.pending()).unwrap().map(|p| p.signing_id), Some("s1".to_string()));
+    assert!(!block_on(s.is_busy()).unwrap());
+    // It can be completed later.
+    let done = block_on(s.complete_signature("s1".into(), cms, CancelToken::new())).unwrap();
+    assert!(done.signature.signed);
+    assert_eq!(block_on(s.pending()).unwrap(), None);
+}
+
+#[test]
+fn a_signing_cancelled_right_behind_its_call_prepares_nothing() {
+    let sealed = Arc::new(Mutex::new(None));
+    let seen = sealed.clone();
+    let (thread, s) = handle_with(SignatureConfig::default, move || signing_spec(seen));
+    let input = unsigned_input(&s);
+    let error = cancelled_right_behind(&thread, {
+        let s = s.clone();
+        move |token| async move {
+            s.sign(input, Some(Arc::new(TestSigner::load(false))), token).await.map(|_| ())
+        }
+    });
+    assert_eq!(code(&error), Some("operation-cancelled"), "{error:?}");
+    let sent = block_on(thread.call(|_| PREPARE_INPUT.with(|p| p.borrow().clone()))).unwrap();
+    assert_eq!(sent, Value::Null);
+    assert!(sealed.lock().unwrap().is_none(), "the engine was asked to seal");
+    assert_eq!(block_on(s.pending()).unwrap(), None);
+}
+
+#[test]
+fn adding_validation_info_cancelled_right_behind_its_call_asks_for_nothing() {
+    let config = epdf_plugin_signature::ffi::SignatureConfig {
+        revocation: Some(route()),
+        ..Default::default()
+    };
+    let asked = Arc::new(AtomicUsize::new(0));
+    let counts = asked.clone();
+    let (thread, s) = host_handle_trusting(
+        config,
+        Some(Recorded::new(vec![])),
+        Some(Arc::new(NoAnchors)),
+        move || {
+            spec().respond("signatures.addValidationInfo", move |_| {
+                counts.fetch_add(1, Ordering::SeqCst);
+                Ok(Reply::value(
+                    json!({ "added": { "certificates": 0, "ocspResponses": 0, "crls": 0 } }),
+                ))
+            })
+        },
+    );
+    block_on(s.refresh(CancelToken::new())).unwrap();
+    let error = cancelled_right_behind(&thread, {
+        let s = s.clone();
+        move |token| async move { s.add_validation_info(None, token).await.map(|_| ()) }
+    });
+    assert_eq!(code(&error), Some("operation-cancelled"), "{error:?}");
+    assert_eq!(asked.load(Ordering::SeqCst), 0);
 }
 
 #[test]

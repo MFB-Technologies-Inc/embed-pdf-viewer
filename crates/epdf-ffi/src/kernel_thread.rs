@@ -48,6 +48,17 @@ impl<S: 'static> KernelThread<S> {
                 rt::set_monotonic_clock(Some(std::rc::Rc::new(move || {
                     origin.elapsed().as_secs_f64() * 1000.0
                 })));
+                // A turn of this loop is two jobs: the first runs after
+                // what was posted before the call gave its turn up, and the
+                // second after what that posted in turn. A token's cancel
+                // posts the abort as a job of its own.
+                let turns = post.clone();
+                rt::set_turn_source(Some(std::rc::Rc::new(move || {
+                    let again = turns.clone();
+                    turns(Box::new(move || {
+                        again(Box::new(rt::end_turn));
+                    }));
+                })));
                 // The virtual clock is `Date.now()`: epoch milliseconds, as a
                 // browser's is. Plugins read it as a date (signature trust
                 // checks a certificate's validity at `now`), not only as a

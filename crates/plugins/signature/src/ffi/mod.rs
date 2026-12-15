@@ -63,6 +63,11 @@ fn none() -> crate::OperationOptions {
     crate::OperationOptions::default()
 }
 
+/// A call's own signal as its options: what its `CancelToken` aborts.
+fn with_signal(signal: epdf_kernel::signal::AbortSignal) -> crate::OperationOptions {
+    crate::OperationOptions { signal: Some(signal) }
+}
+
 /// One document's signature fields: reading, validating, signing and
 /// filling them.
 #[derive(uniffi::Object)]
@@ -396,7 +401,8 @@ impl SignatureHandle {
 
     /// Seal `input.field` with `signer`, or the `key` setting (the signer
     /// the viewer has). Fails with the signer's own error as the cause of an
-    /// `operation-failed` if it throws, and leaves nothing pending.
+    /// `operation-failed` if it throws, and leaves nothing pending. A cancel
+    /// before the seal leaves nothing signed; after it the call answers.
     pub async fn sign(
         &self,
         input: SignatureSignInput,
@@ -414,7 +420,9 @@ impl SignatureHandle {
                         .transpose()?
                         .map(crate::SigningKey::port);
                     let authority = call_authority(input.timestamp_authority.clone(), transport);
-                    Ok(open(c)?.sign(input.into_core(key, authority), none()))
+                    let c = open(c)?;
+                    let input = input.into_core(key, authority);
+                    epdf_ffi::signalled(|signal| Ok(c.sign(input, with_signal(signal))))
                 },
                 |v: Value| SignatureCompletion::from_json(&v).map_err(ViewerError::from),
             )
@@ -486,7 +494,9 @@ impl SignatureHandle {
             .await?
     }
 
-    /// Phase two: seal the parked signing with a detached CMS.
+    /// Phase two: seal the parked signing with a detached CMS. A cancel
+    /// before the seal leaves it parked, to be completed later; after it the
+    /// call answers.
     pub async fn complete_signature(
         &self,
         signing_id: String,
@@ -496,7 +506,12 @@ impl SignatureHandle {
         self.cap
             .call_promise_cancellable(
                 cancel,
-                move |c| Ok(open(c)?.complete_signature(signing_id, cms, none())),
+                move |c| {
+                    let c = open(c)?;
+                    epdf_ffi::signalled(|signal| {
+                        Ok(c.complete_signature(signing_id, cms, with_signal(signal)))
+                    })
+                },
                 |v: Value| SignatureCompletion::from_json(&v).map_err(ViewerError::from),
             )
             .await?
@@ -588,7 +603,8 @@ impl SignatureHandle {
     /// for every signature. With `document_timestamp`, a document
     /// timestamp follows when the answers aren't covered by one yet. All or
     /// nothing for the answers. Needs `doc.sign`, the `revocation` setting
-    /// and trust anchors.
+    /// and trust anchors. A cancel in the turn of the call stores nothing;
+    /// one that comes later may find the answers stored.
     pub async fn add_validation_info(
         &self,
         field: Option<FormFieldRef>,
@@ -597,7 +613,13 @@ impl SignatureHandle {
         self.cap
             .call_promise_cancellable(
                 cancel,
-                move |c| Ok(open(c)?.add_validation_info(field.as_ref().map(field_json), none())),
+                move |c| {
+                    let c = open(c)?;
+                    epdf_ffi::signalled(|signal| {
+                        let field = field.as_ref().map(field_json);
+                        Ok(c.add_validation_info(field, with_signal(signal)))
+                    })
+                },
                 |v: Value| SignatureValidationInfoAdded::from_json(&v).map_err(ViewerError::from),
             )
             .await?

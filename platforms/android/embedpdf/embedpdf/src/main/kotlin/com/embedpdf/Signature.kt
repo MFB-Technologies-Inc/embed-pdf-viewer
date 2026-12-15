@@ -601,8 +601,10 @@ public fun SignatureSignCompletion.fail(error: Throwable) {
  * a [SignatureMarkAsset] mark and the annotation plugin for a
  * [SignatureMarkSource] mark; without it the call throws `unsupported`.
  *
- * A signing, fill, clear, placement or validation-info fill that started
- * lands even when the caller is cancelled, and the caller then sees its
+ * A [sign], [completeSignature] or [addValidationInfo] cancelled before it
+ * writes to the document writes nothing, and a [completeSignature] then
+ * leaves its signing [pending]. Once the write has started it lands, as a
+ * fill, clear or placement that started does, and the caller sees its
  * cancellation rather than the result (see the
  * [Cancellation guide](https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/guides/concepts.html#cancellation)). Read [pending] and [signatures] again after a cancelled one.
  * @sample com.embedpdf.samples.signAField
@@ -802,7 +804,11 @@ public class SignatureCapability internal constructor(
     public suspend fun prepareSignature(input: SignaturePrepareInput): SignaturePrepared =
         viewer.callCancellable { token -> handle.prepareSignature(input, token) }
 
-    /** Phase two: seals the parked signing with a detached CMS. */
+    /**
+     * Phase two: seals the parked signing with a detached CMS. Cancelled
+     * before the seal, it leaves the signing parked, to complete or to give
+     * up with [cancelPending].
+     */
     public suspend fun completeSignature(signingId: String, cms: ByteArray): SignatureCompletion =
         viewer.callCancellable { token -> handle.completeSignature(signingId, cms, token) }
 

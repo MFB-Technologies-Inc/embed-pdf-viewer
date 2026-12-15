@@ -29,7 +29,7 @@ use crate::js::truthy;
 use crate::model::same_field_ref;
 use crate::promise::adopt;
 use crate::services::errors::verb;
-use crate::sync::validation::import_module;
+use crate::sync::validation::import_module_in_turn;
 
 /// The settings both steps need.
 struct Needed {
@@ -82,21 +82,25 @@ impl SignatureCapability {
     /// them, then timestamp the document when that is set and the answers
     /// aren't covered by a timestamp. `stored` hears of the first step when
     /// it is done, so a caller knows what is in the file when the second one
-    /// fails.
+    /// fails. `in_turn` gives the caller's turn up before the first step
+    /// ([`import_module_in_turn`]); what follows a seal is in a later turn
+    /// already.
     fn add_validation_data(
         &self,
         fields: Option<Vec<Value>>,
         signal: Option<AbortSignal>,
+        in_turn: bool,
         stored: Option<Rc<RefCell<Value>>>,
     ) -> Promise<Value> {
         let this = self.clone();
         Promise::spawn(async move {
             let Needed { revocation, trust, stamp_with } = this.require_validation_settings()?;
             // The cryptography loads the first time it is needed.
+            let turn = signal.clone().filter(|_| in_turn);
             this.cancellable(
                 signal.clone(),
-                Promise::spawn(async {
-                    import_module().await;
+                Promise::spawn(async move {
+                    import_module_in_turn(turn.as_ref()).await;
                     Ok(())
                 }),
             )
@@ -235,7 +239,7 @@ impl SignatureCapability {
             adopt(this.with_busy(move || {
                 Promise::spawn(async move {
                     let signal = options.signal;
-                    let result = busy.add_validation_data(fields, signal.clone(), None).await;
+                    let result = busy.add_validation_data(fields, signal.clone(), true, None).await;
                     if result.is_ok() {
                         // A document timestamp is a signing too: its field is
                         // listed once the version is read.
@@ -290,7 +294,7 @@ impl SignatureCapability {
             .unwrap_or_else(epdf_kernel::undefined);
         let stored = Rc::new(RefCell::new(Value::Null));
         let outcome =
-            self.add_validation_data(Some(vec![field]), signal, Some(stored.clone())).await;
+            self.add_validation_data(Some(vec![field]), signal, false, Some(stored.clone())).await;
         let answer = match outcome {
             Ok(added) => with(added, Value::Null),
             Err(error) => {

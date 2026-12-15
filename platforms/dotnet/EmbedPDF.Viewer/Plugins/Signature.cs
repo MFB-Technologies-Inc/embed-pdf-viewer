@@ -200,7 +200,11 @@ public sealed class SignatureCapability : IDisposable
         return viewer.RunCancellable(async token => Ffi.ToPublic(await handle.PrepareSignature(Ffi.ToFfi(input), token).ConfigureAwait(false)), cancellationToken);
     }
 
-    /// <summary>Phase two: seals the parked signing with a detached CMS.</summary>
+    /// <summary>
+    /// Phase two: seals the parked signing with a detached CMS. Cancelled
+    /// before the seal, it leaves the signing parked, to complete or to give
+    /// up with <see cref="CancelPendingAsync"/>. A seal that has started lands.
+    /// </summary>
     public Task<SignatureCompletion> CompleteSignatureAsync(string signingId, ReadOnlyMemory<byte> cms, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(signingId);

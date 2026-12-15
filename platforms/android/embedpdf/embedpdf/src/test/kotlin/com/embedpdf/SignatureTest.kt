@@ -148,6 +148,35 @@ class SignatureTest {
         }
     }
 
+    /**
+     * A `sign` cancelled while the signer is held seals nothing, even when
+     * the signer answers before the caller runs again, and leaves nothing
+     * pending: the field can be signed afterwards.
+     */
+    @Test
+    fun aSigningCancelledWhileTheSignerIsHeldSealsNothing() = viewerTest {
+        val (viewer, _, signatures) = opened("unsigned_sigfield", signer = false)
+        try {
+            val signer = TestSigner()
+            val held = HeldSigner(signer)
+            viewer.setSigner(held)
+            val field = unsignedField(signatures)
+            val signing = async { signatures.sign(signInput(field)) }
+            val (message, completion) = withTimeout(10_000) { held.held.receive() }
+            signing.cancel()
+            completion.finish(signer.sign(message))
+            signing.join()
+            assertTrue(signing.isCancelled)
+            signatures.refresh()
+            assertTrue(signatures.signatures().none { it.signed })
+            assertNull(signatures.pending())
+            viewer.setSigner(signer)
+            assertTrue(signatures.sign(signInput(field)).signature.signed)
+        } finally {
+            viewer.destroy()
+        }
+    }
+
     @Test
     fun twoApprovalsAreListed() = viewerTest {
         val (viewer, _, signatures) = opened("signed_two_approvals")
