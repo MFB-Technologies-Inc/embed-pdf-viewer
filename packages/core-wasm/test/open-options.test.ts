@@ -1,8 +1,10 @@
 /**
- * What an app may hand `documents.open()` as its options, and `createKernel()` as its settings:
- * any object. The viewer's `scope` and `identity` hold in every document opened without its own,
- * whatever that object is. Run through the real kernel and bridge over the TypeScript local
- * engine; upstream's kernel answers the same.
+ * What an app may hand `documents.open()` as its options, and `createKernel()` as its settings.
+ * The viewer's `scope` and `identity` hold in every document opened without its own, for the
+ * shapes tried here: plain objects, with keys that read as the wire's marks too, class
+ * instances, inherited and non-enumerable members, getters that answer once, functions, arrays
+ * and objects of another realm. Run through the real kernel and bridge over the TypeScript local
+ * engine; upstream's kernel answers the same, but where a test says so.
  */
 import { readFile } from 'node:fs/promises';
 import { runInNewContext } from 'node:vm';
