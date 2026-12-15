@@ -195,7 +195,7 @@ export class Canonical {
   constructor(readonly json: unknown) {}
 }
 
-/** A map whose keys are names the kernel reads by key (`LITERAL_ARGS` in
+/** A map whose keys are names the kernel reads by key (`ARGS` in
  *  `literal-keys.ts`): they cross as they are, its values as any other. */
 export class LiteralKeys {
   constructor(readonly map: object) {}
