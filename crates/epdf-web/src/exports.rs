@@ -796,8 +796,11 @@ impl WasmKernel {
             let off = handle
                 .on_sync_change(Rc::new(move |change: &Value| {
                     let text = JsValue::from_str(&change.to_string());
+                    // `documentSync` reports what the app's handler throws or
+                    // rejects with (`packages/core-wasm/src/sync.ts`), so what
+                    // throws here is a change that didn't decode.
                     if let Err(error) = listener.call1(&JsValue::NULL, &text) {
-                        console_error("[core-wasm] a sync change listener threw", &error);
+                        console_error("[core-wasm] a sync change was not delivered", &error);
                     }
                 }))
                 .map_err(|e| thrown(&e))?;

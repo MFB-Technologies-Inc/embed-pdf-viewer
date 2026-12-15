@@ -36,7 +36,8 @@ export type AbortableCall<T> = Promise<T> & { abort(reason?: unknown): void };
 export interface KernelDocumentSync {
   /** `handler` gets the records of each local write from now on, until the
    *  document closes; returns a stop function. Throws `Conflict` (reason `sync-disabled`) for a
-   *  document opened without sync. */
+   *  document opened without sync. What `handler` throws or rejects with is thrown again where
+   *  nothing catches it: the write stands, and the other handlers get the change. */
   onChange(handler: SyncChangeHandler): () => void;
   /**
    * Records from another copy of the file, applied in one write.
@@ -64,6 +65,19 @@ export interface KernelDocumentSync {
 /** A call refused before it started. */
 const refused = <T>(error: unknown): AbortableCall<T> =>
   Object.assign(Promise.reject<T>(error), { abort: () => {} });
+
+const isThenable = (value: unknown): value is PromiseLike<unknown> =>
+  typeof (value as PromiseLike<unknown> | null | undefined)?.then === 'function';
+
+/**
+ * A handler's failure, thrown where nothing can catch it (`report` in
+ * `LocalDocumentSync.ts`): the write stands and the other handlers still get
+ * the change, and the app's own error reporting hears of it.
+ */
+const report = (error: unknown): void =>
+  queueMicrotask(() => {
+    throw error;
+  });
 
 const AUTHOR = ['identity', 'scope', 'namePrefix'];
 const IDENTITY = [
@@ -156,7 +170,16 @@ export function documentSync(kernel: Kernel, documentId: string): KernelDocument
       let id: number;
       try {
         id = wire.rust.sync_on_change(documentId, (text) => {
-          void handler(decodeText(text) as SyncChange);
+          // A change that doesn't decode is the bridge's failure and goes to
+          // the console (`sync_on_change`); only the handler's own are
+          // reported as the app's.
+          const change = decodeText(text) as SyncChange;
+          try {
+            const answer: unknown = handler(change);
+            if (isThenable(answer)) answer.then(undefined, report);
+          } catch (error) {
+            report(error);
+          }
         });
       } catch (error) {
         throw toError(error, (v) => wire.decode(v));

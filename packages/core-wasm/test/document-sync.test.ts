@@ -92,6 +92,40 @@ async function squareChange(doc: Awaited<ReturnType<typeof open>>) {
   return { change: changes[0], ref: annotation.ref };
 }
 
+test('a handler that throws or rejects is reported; the write stands and the others get the change', async () => {
+  const kernel = await viewer();
+  const doc = await open(kernel, 'failing-handlers', true);
+  const uncaught: string[] = [];
+  const unhandled: string[] = [];
+  const onError = (error: unknown) => uncaught.push((error as Error).message);
+  const onRejection = (error: unknown) => unhandled.push((error as Error).message);
+  process.on('uncaughtException', onError);
+  process.on('unhandledRejection', onRejection);
+  try {
+    doc.sync.onChange(() => {
+      throw new Error('it threw');
+    });
+    doc.sync.onChange(async () => {
+      throw new Error('it rejected');
+    });
+    // A thenable needs no `catch`.
+    const thenable = {
+      then: (_: unknown, reject: (error: unknown) => void) => reject(new Error('a thenable')),
+    };
+    doc.sync.onChange((() => thenable) as unknown as () => Promise<void>);
+    const { change, ref } = await squareChange(doc);
+    expect(change.records).toHaveLength(1);
+    expect(doc.annotation.list().map((each) => each.ref)).toEqual([ref]);
+    await new Promise((done) => setTimeout(done, 10));
+  } finally {
+    process.off('uncaughtException', onError);
+    process.off('unhandledRejection', onRejection);
+  }
+  // The same route for all three, as upstream's `report`.
+  expect(uncaught.sort()).toEqual(['a thenable', 'it rejected', 'it threw']);
+  expect(unhandled).toEqual([]);
+});
+
 test('opt-in off answers sync-disabled', async () => {
   const kernel = await viewer();
   const doc = await open(kernel, 'plain', false);
