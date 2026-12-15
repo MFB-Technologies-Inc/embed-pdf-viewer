@@ -2,9 +2,9 @@
 //! `float_roundtrip` (CU-C5 fix rounds 1 and 2). The sync codec writes a
 //! number again to the bytes it read only when the number reads exactly;
 //! without the feature some 17-digit doubles read one unit off in the last
-//! place. A test that parses numbers can't guard this: in any workspace or
-//! test build a dev-dependency turns the feature on through Cargo's feature
-//! unification. This reads the manifest as Cargo resolves it instead.
+//! place. A test that parses numbers can't guard this: in any build that also
+//! compiles this crate's tests, a dev-dependency turns the feature on through
+//! Cargo's feature unification. This reads the manifest as Cargo resolves it instead.
 
 use std::process::Command;
 

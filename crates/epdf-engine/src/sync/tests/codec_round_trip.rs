@@ -73,8 +73,8 @@ fn a_snapshot_upstream_wrote_is_written_again_to_the_same_bytes() {
 }
 
 /// 2,000 doubles of 17 significant digits: read without `serde_json`'s
-/// `float_roundtrip`, about one in nine comes back one unit off in the last
-/// place, and the text written again differs. `crates/epdf-uniffi/tests/
+/// `float_roundtrip`, about one in four comes back one unit off in the last
+/// place (477 of this fixture), and the text written again differs. `crates/epdf-uniffi/tests/
 /// sync_codec_doubles.rs` reads the same text in a shipping crate's build.
 #[test]
 fn a_change_with_17_digit_doubles_upstream_wrote_is_written_again_to_the_same_bytes() {

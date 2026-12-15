@@ -1,9 +1,11 @@
-//! The sync codec in a shipping crate's build, where `epdf-engine`'s
-//! dev-dependencies, and the `serde_json` features they turn on, are absent:
-//! 2,000 doubles of 17 significant digits that upstream's codec wrote are
-//! written again to the same bytes. Without `float_roundtrip` on
-//! `epdf-engine`'s own `serde_json`, about one in nine is read one unit off
-//! in the last place (CU-C5 fix round 1).
+//! The sync codec in a shipping crate's build: 2,000 doubles of 17
+//! significant digits that upstream's codec wrote are written again to the
+//! same bytes. Run alone (`cargo test -p epdf-uniffi`), `epdf-engine`'s
+//! dev-dependencies, and the `serde_json` features they turn on, are absent,
+//! and without `float_roundtrip` on `epdf-engine`'s own `serde_json` about
+//! one in four is read one unit off in the last place (CU-C5 fix round 1).
+//! Built together with `epdf-engine`'s tests it can't see that;
+//! `crates/epdf-engine/tests/serde_json_features.rs` can.
 
 use epdf_engine::sync::{SyncTransferOptions, parse_sync_change, stringify_sync_change};
 
