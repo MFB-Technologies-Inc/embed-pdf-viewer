@@ -401,9 +401,12 @@ fn bad_author_options_fail_the_call_without_falling_back_to_a_trusted_restore() 
     bad_scope["scope"] = json!(["doc.invalid"]);
     let mut empty_prefix = alice();
     empty_prefix["namePrefix"] = json!("");
+    // What a relay sends that looked the sender's prefix up and found none.
+    let mut null_prefix = alice();
+    null_prefix["namePrefix"] = Value::Null;
     let mut no_scope = alice();
     no_scope.as_object_mut().unwrap().remove("scope");
-    for author in [no_identity, bad_scope, empty_prefix, no_scope, Value::Null] {
+    for author in [no_identity, bad_scope, empty_prefix, null_prefix, no_scope, Value::Null] {
         let error = doc
             .apply_input(&SyncChangeInput::Snapshot(change.clone()), &by(author.clone()))
             .unwrap_err();

@@ -3718,9 +3718,9 @@ fn bundle_response(bundle: crate::features::transfer::Bundle) -> Reply {
 }
 
 /// A `sync.apply`'s `author`, if it has one. An author whose user id or
-/// scope is not the shape `assertSyncAuthor` takes is `InvalidArg`, as
-/// there, before the rest of it is read; any other misshapen field is the
-/// `WireFormat` every field gets.
+/// scope is not the shape `assertSyncAuthor` takes, or whose `namePrefix`
+/// is `null`, is `InvalidArg`, as there, before the rest of it is read; any
+/// other misshapen field is the `WireFormat` every field gets.
 fn sync_author_field(
     body: &serde_json::Value,
 ) -> Result<Option<crate::sync::rights::SyncAuthorContext>, EngineError> {
@@ -3743,6 +3743,14 @@ fn sync_author_field(
         return Err(EngineError::with_message(
             EngineErrorCode::InvalidArg,
             "a sync author needs a scope array",
+        ));
+    }
+    // `optional` would read a `null` as no prefix, and the record could then
+    // create under any name.
+    if author["author"].get("namePrefix").is_some_and(serde_json::Value::is_null) {
+        return Err(EngineError::with_message(
+            EngineErrorCode::InvalidArg,
+            "an annotation name prefix must be nonempty text without a null character",
         ));
     }
     optional(body, "author")
