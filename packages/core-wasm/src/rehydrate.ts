@@ -181,12 +181,13 @@ export function pick(object: object, names: readonly string[]): Record<string, u
 /**
  * `identity` as the wire can carry it. A plain object crosses as a copy of
  * its enumerable members, so one that is not enumerable (a `userId` a `:self`
- * permission needs) is read here by name. Any other object crosses as itself.
+ * permission needs) is read here by name, as are an array's and a function's.
+ * Any other object crosses as itself.
  */
 function carriedIdentity(identity: unknown): unknown {
-  if (!identity || typeof identity !== 'object' || Array.isArray(identity) || !isPlain(identity)) {
-    return identity;
-  }
+  if (!isObject(identity)) return identity;
+  if (Array.isArray(identity) || typeof identity === 'function') return pick(identity, IDENTITY);
+  if (!isPlain(identity)) return identity;
   const rest = Object.keys(identity).filter((name) => !IDENTITY.includes(name));
   return { ...pick(identity, rest), ...pick(identity, IDENTITY) };
 }
@@ -201,7 +202,11 @@ function carriedIdentity(identity: unknown): unknown {
  */
 function carriedRights(own: Obj): Obj {
   if (own.identity) own.identity = carriedIdentity(own.identity);
-  if (Array.isArray(own.scope)) own.scope = Array.from(own.scope);
+  const { scope } = own;
+  if (Array.isArray(scope)) {
+    // By index, as the engine reads it: an array's own iterator may say more.
+    own.scope = Array.from({ length: scope.length }, (_, index) => scope[index] as unknown);
+  }
   return own;
 }
 
@@ -232,18 +237,26 @@ function initialDocument(doc: unknown): unknown {
   };
 }
 
+const hiddenIdentity = (settings: Obj): boolean =>
+  Object.hasOwn(settings, 'identity') &&
+  !Object.prototype.propertyIsEnumerable.call(settings, 'identity');
+
 /**
  * The viewer's settings, or a change to them, as the wire can carry them.
- * Upstream's merge reads a plain object's own enumerable members, and keeps
- * any other object as the settings, to be read by name at every open: its
- * `scope` counts where it is inherited (a class's getter) or not enumerable
- * too, so those two are read by name here.
+ * Upstream's merge reads a plain object's own enumerable members, and its
+ * `identity` by name where it is its own. It keeps any other object, an array
+ * too, as the settings, to be read by name at every open: its `scope` counts
+ * where it is inherited (a class's getter) or not enumerable too, so those two
+ * are read by name here.
  */
 export function carriedSettings(settings: unknown): unknown {
-  if (!isObject(settings) || Array.isArray(settings)) return settings;
+  if (!isObject(settings)) return settings;
   return carriedRights(
-    isPlain(settings)
-      ? { ...settings }
+    isPlain(settings) && !Array.isArray(settings)
+      ? {
+          ...settings,
+          ...(hiddenIdentity(settings) ? pick(settings, ['identity']) : {}),
+        }
       : {
           ...pick(
             settings,

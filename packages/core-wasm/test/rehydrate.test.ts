@@ -108,7 +108,7 @@ describe('answer text with no marker', () => {
       '{"name":"$ref","list":["$host"]}',
       '{"bytes":{"$bytes":"AQI="},"held":{"$host":7},"gone":{"$undefined":true}}',
       '{"big":{"$number":"Infinity"},"deep":[{"$undefined":true}]}',
-      // A key the full decode assigns as the copy's prototype.
+      // A key that assigning would make the copy's prototype.
       '{"__proto__":{"inherited":1},"own":2}',
     ];
     for (const text of texts) {

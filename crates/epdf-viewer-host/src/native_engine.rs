@@ -1048,7 +1048,14 @@ impl NativeDocument {
             }
             request["jobId"] = job.into();
             request["docId"] = doc.into();
+            // The records came from another person: what reads as a marker of
+            // this process in them is data, and the engine judges them whole.
+            let mut records = request.get_mut("records").map(Value::take);
             translate::whole_numbers(&mut request);
+            if let Some(records) = &mut records {
+                translate::whole_numbers_in_data(records);
+                request["records"] = records.take();
+            }
             Ok(WireCall { request, payloads, decode })
         });
         if path != "sync.snapshot" {

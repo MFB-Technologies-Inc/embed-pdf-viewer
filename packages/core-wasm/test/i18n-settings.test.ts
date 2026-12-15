@@ -296,3 +296,41 @@ test.each(['capability', 'settingsOf'])(
     off();
   },
 );
+
+test('translation keys named like wire markers are found, whatever brought them', async () => {
+  const locale = (code: string) => ({
+    code,
+    name: code,
+    translations: { $number: `number ${code}`, $host: `host ${code}` },
+  });
+  const k = build([
+    i18nPlugin({ locales: [locale('en')], loaders: { de: async () => locale('de') } }),
+  ]);
+  await k.start();
+  const i18n = k.capability(I18nToken);
+  expect(i18n.t('$number')).toBe('number en');
+  i18n.registerLocale(locale('nl'));
+  i18n.updateSettings({ locales: [locale('en'), locale('fr')] });
+  for (const code of ['nl', 'fr', 'de']) {
+    await i18n.setLocale(code);
+    expect(i18n.t('$host')).toBe(`host ${code}`);
+  }
+  i18n.addTranslations('de', { $bytes: 'bytes de' });
+  expect(i18n.t('$bytes')).toBe('bytes de');
+  // Read back and handed in again: the loader is the same one.
+  i18n.updateSettings({ ...i18n.getSettings(), fallbackLocale: 'en' });
+  await expect(i18n.getSettings().loaders.de()).resolves.toEqual(locale('de'));
+});
+
+test('settings read back hold the functions the app gave, and take them again', async () => {
+  const run = vi.fn();
+  const k = build([commandsPlugin({ commands: [] })]);
+  await k.start();
+  const settings = k.settingsOf(CommandsToken);
+  settings.updateSettings({ appState: { run, $number: 'one' } } as never);
+  const read = settings.getSettings().appState as unknown as { run: unknown };
+  expect(read).toEqual({ run, $number: 'one' });
+  expect(read.run).toBe(run);
+  settings.updateSettings({ appState: { ...read, other: 1 } } as never);
+  expect(settings.getSettings().appState).toEqual({ run, $number: 'one', other: 1 });
+});

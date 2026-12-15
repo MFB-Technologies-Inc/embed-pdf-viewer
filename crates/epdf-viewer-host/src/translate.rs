@@ -747,8 +747,21 @@ fn to_payloads(value: &mut Value, payloads: &mut Vec<Vec<u8>>) -> Result<(), Err
 }
 
 /// Every whole JavaScript number (`17.0`) as the integer the host's serde
-/// reads; the kernel's `{"$number"}` and `{"$undefined"}` markers out.
+/// reads; the kernel's `{"$undefined"}` members out.
 pub(crate) fn whole_numbers(value: &mut Value) {
+    if let Value::Object(map) = value {
+        map.retain(|_, member| !epdf_kernel::is_undefined(member));
+    }
+    whole_number_or(value, whole_numbers);
+}
+
+/// [`whole_numbers`] for a peer's data, where `{"$undefined"}` is no marker:
+/// every member stays.
+pub(crate) fn whole_numbers_in_data(value: &mut Value) {
+    whole_number_or(value, whole_numbers_in_data);
+}
+
+fn whole_number_or(value: &mut Value, inside: fn(&mut Value)) {
     match value {
         Value::Number(n) if n.is_f64() => {
             if let Some(f) =
@@ -757,11 +770,8 @@ pub(crate) fn whole_numbers(value: &mut Value) {
                 *value = if f < 0.0 { Value::from(f as i64) } else { Value::from(f as u64) };
             }
         }
-        Value::Object(map) => {
-            map.retain(|_, member| !epdf_kernel::is_undefined(member));
-            map.values_mut().for_each(whole_numbers);
-        }
-        Value::Array(items) => items.iter_mut().for_each(whole_numbers),
+        Value::Object(map) => map.values_mut().for_each(inside),
+        Value::Array(items) => items.iter_mut().for_each(inside),
         _ => {}
     }
 }

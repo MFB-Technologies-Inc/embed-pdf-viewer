@@ -212,10 +212,11 @@ export function createKernel(opts: {
 
   const bridge = createEngineBridge(engine as never);
   const wire = new Wire(bridge);
-  const specs = rustPlugins.map((p) => ({
-    factory: p.$rust,
-    config: wire.encode(p.$rust === 'render' ? withReleaseImage(p.config, bridge) : p.config),
-  }));
+  const configOf = (p: RustPluginDef): unknown => {
+    if (p.$rust === 'render') return withReleaseImage(p.config, bridge);
+    return p.$rust === 'i18n' ? wire.i18nSettings(p.config) : p.config;
+  };
+  const specs = rustPlugins.map((p) => ({ factory: p.$rust, config: wire.encode(configOf(p)) }));
   const Rust = RustKernel;
   const rust = (() => {
     try {
@@ -292,7 +293,7 @@ export function createKernel(opts: {
     let text: string | undefined;
     let value: unknown;
     const decodeSettings = (settings: unknown): unknown =>
-      token === 'i18n' ? wire.decodeI18nSettings(settings) : settings;
+      token === 'i18n' ? wire.decodeI18nSettings(settings) : wire.decode(settings);
     return {
       getSettings: () => {
         const now = rusty(() => wire.rust.settings_revision(token));
@@ -306,10 +307,13 @@ export function createKernel(opts: {
         return value;
       },
       updateSettings: (changes) => {
-        const encoded =
+        const encoded = wire.encode(
           token === 'i18n'
-            ? wire.encodeI18nSettings(changes)
-            : wire.encode(token === undefined ? carriedSettings(changes) : changes);
+            ? wire.i18nSettings(changes)
+            : token === undefined
+              ? carriedSettings(changes)
+              : changes,
+        );
         rusty(() => wire.rust.update_settings(token, JSON.stringify(encoded ?? {})));
       },
       resetSettings: () => rusty(() => wire.rust.reset_settings(token)),

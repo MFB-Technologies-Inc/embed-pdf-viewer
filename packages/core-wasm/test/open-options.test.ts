@@ -285,3 +285,137 @@ describe('what else the options and sources carry arrives', () => {
     });
   }
 });
+
+/** A value for each key the wire between JavaScript and Rust uses as a mark (`MARKS` in
+ *  `packages/core-wasm/src/engine-bridge.ts`), of the type its reader looks for. */
+const MARKED: [string, unknown][] = [
+  ['$abortSignal', true],
+  ['$byteLength', 1],
+  ['$bytes', ''],
+  ['$error', { name: 'Error', message: 'no' }],
+  ['$fn', 'js:1'],
+  ['$function', true],
+  ['$host', 1],
+  ['$hostBytes', 1],
+  ['$i18nLoaderRef', 1],
+  ['$imageBytes', 1],
+  ['$kernel', 'kernel'],
+  ['$map', []],
+  ['$number', '1'],
+  ['$promise', 1],
+  ['$ref', 1],
+  ['$set', []],
+  ['$signal', { aborted: true }],
+  ['$textLayout', 1],
+  ['$undefined', true],
+  // What the wire itself writes for such a key, and one it has no meaning for.
+  ['$$host', 1],
+  ['$$undefined', true],
+  ['$tool', 'pen'],
+  ['__proto__', { scope: ['*'] }],
+];
+
+/** `{ [key]: value }`, the key its own even where it is `__proto__`. */
+const marked = (key: string, value: unknown): object =>
+  Object.defineProperty({}, key, { value, enumerable: true, configurable: true, writable: true });
+
+/** Open `options` as document `id` through `openAll()`. */
+async function openOneOfAll(kernel: Kernel, id: string, options: object) {
+  const opened = vi.fn();
+  kernel.documents.onOpened(opened);
+  kernel.documents.openAll([Object.assign(options, { source: source(id) }) as InitialDocument]);
+  await vi.waitFor(() => expect(opened).toHaveBeenCalled());
+}
+
+describe.each(MARKED)('plain data with the key %s keeps its rights', (key, value) => {
+  const withMark = (members: object = {}) => Object.assign(marked(key, value), members);
+
+  test("open() and openAll(), the viewer's scope", async () => {
+    const kernel = await viewer({ scope: READ_ONLY });
+    await kernel.documents.open(source('a'), withMark() as OpenDocumentOptions);
+    await openOneOfAll(kernel, 'b', withMark());
+    await refusesToWrite(kernel, 'a');
+    await refusesToWrite(kernel, 'b');
+  });
+
+  test("open() and openAll(), the document's own scope", async () => {
+    const kernel = await viewer({});
+    const own = { scope: READ_ONLY };
+    await kernel.documents.open(source('a'), withMark(own) as OpenDocumentOptions);
+    await openOneOfAll(kernel, 'b', withMark(own));
+    await refusesToWrite(kernel, 'a');
+    await refusesToWrite(kernel, 'b');
+  });
+
+  test("the viewer's settings, at creation and by update", async () => {
+    const created = await viewer(withMark({ scope: READ_ONLY }));
+    await created.documents.open(source('a'));
+    await refusesToWrite(created, 'a');
+    const updated = await viewer({});
+    updated.updateSettings(withMark({ scope: READ_ONLY }));
+    await updated.documents.open(source('a'));
+    await refusesToWrite(updated, 'a');
+    // Read back and handed in again, as an app changes one member of them.
+    updated.updateSettings({ ...updated.getSettings(), identity: DANA });
+    await updated.documents.open(source('b'));
+    await refusesToWrite(updated, 'b');
+  });
+
+  test('in the identity', async () => {
+    const kernel = await viewer({ scope: OWN_ONLY });
+    const identity = withMark(DANA) as typeof DANA;
+    await kernel.documents.open(source('a'), { identity });
+    kernel.updateSettings({ identity });
+    await kernel.documents.open(source('b'));
+    for (const id of ['a', 'b']) {
+      expect(await draw(kernel, id)).toMatchObject({ author: 'Dana', userId: 'dana' });
+    }
+  });
+
+  test('as the scope itself, it opens nothing that can be written', async () => {
+    const kernel = await viewer({});
+    const scope = marked(key, value) as never;
+    await expect(kernel.documents.open(source('a'), { scope })).rejects.toBeTruthy();
+    kernel.updateSettings({ scope });
+    await expect(kernel.documents.open(source('b'))).rejects.toBeTruthy();
+  });
+});
+
+describe('arrays, and what of them counts', () => {
+  test.each(['at creation', 'by update'])('settings that are an array, %s', async (when) => {
+    const settings = Object.assign([], { scope: READ_ONLY });
+    const kernel = await viewer(when === 'at creation' ? settings : {});
+    if (when === 'by update') kernel.updateSettings(settings as ViewerSettings);
+    await kernel.documents.open(source('a'));
+    await refusesToWrite(kernel, 'a');
+  });
+
+  // Upstream's engine refuses the open; here the scope's own items are what counts.
+  test("a scope whose iterator says more than its items doesn't say it here", async () => {
+    const scope = Object.assign([...READ_ONLY], {
+      [Symbol.iterator]: () => ['*'][Symbol.iterator](),
+    });
+    const kernel = await viewer({});
+    const opened = await kernel.documents.open(source('a'), { scope }).then(
+      () => true,
+      () => false,
+    );
+    if (opened) await refusesToWrite(kernel, 'a');
+  });
+
+  test.each([
+    ['an array', () => Object.assign([], DANA)],
+    ['a function', () => Object.assign(() => {}, DANA)],
+  ])('an identity that is %s', async (_, identity) => {
+    const kernel = await viewer({ scope: OWN_ONLY });
+    await kernel.documents.open(source('a'), { identity: identity() as never });
+    expect(await draw(kernel, 'a')).toMatchObject({ author: 'Dana', userId: 'dana' });
+  });
+
+  test("a plain settings object's identity may be not enumerable", async () => {
+    const settings = Object.assign(hidden({ identity: DANA }), { scope: OWN_ONLY });
+    const kernel = await viewer(settings);
+    await kernel.documents.open(source('a'));
+    expect(await draw(kernel, 'a')).toMatchObject({ author: 'Dana', userId: 'dana' });
+  });
+});

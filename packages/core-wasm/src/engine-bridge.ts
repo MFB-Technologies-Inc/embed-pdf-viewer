@@ -144,6 +144,67 @@ export function isPlain(object: object): boolean {
   return proto === Object.prototype || proto === null;
 }
 
+/**
+ * The keys that mean something to the wire: what `canonical` writes and what
+ * reads it back, here (`decode`), in `proxy.ts` (`Wire.hook`, `toError`) and
+ * in Rust (`is_undefined`, `Bytes::from_json`, `collect_hosts`, the
+ * harnesses' `callback`). `$date`, `$bigint` and `$symbol` are written and
+ * never read. The handles a plugin keeps in its settings (`$tool`,
+ * `$signatureKey`) are left out: `getSettings()` hands those out, and
+ * `updateSettings()` takes them back.
+ */
+const MARKS = [
+  'abortSignal',
+  'byteLength',
+  'bytes',
+  'error',
+  'fn',
+  'function',
+  'host',
+  'hostBytes',
+  'i18nLoaderRef',
+  'imageBytes',
+  'kernel',
+  'map',
+  'number',
+  'promise',
+  'ref',
+  'set',
+  'signal',
+  'textLayout',
+  'undefined',
+].join('|');
+const MARK = new RegExp(`^\\$+(?:${MARKS})$`);
+const ESCAPED = new RegExp(`^\\$\\$+(?:${MARKS})$`);
+
+/**
+ * `key` of a caller's own object as the wire writes it. One that reads as a
+ * mark gets another `$`, so nothing between here and `unescapeKey` takes the
+ * data for a mark: a `$host` would name a value held for someone else, and
+ * an `$undefined` beside a `scope` would drop the scope.
+ */
+export const escapeKey = (key: string): string =>
+  key.charCodeAt(0) === 36 && MARK.test(key) ? `$${key}` : key;
+
+export const unescapeKey = (key: string): string =>
+  key.charCodeAt(0) === 36 && ESCAPED.test(key) ? key.slice(1) : key;
+
+/** Canonical JSON this side wrote itself, marks included: it crosses as it
+ *  is, where a caller's object has its keys escaped. */
+export class Canonical {
+  constructor(readonly json: unknown) {}
+}
+
+/** `out[key] = value` for any key: assigning `__proto__` would set the
+ *  object's prototype, and a member read off that is not the sender's own. */
+export function put(out: Record<string, unknown>, key: string, value: unknown): void {
+  if (key !== '__proto__') out[key] = value;
+  else {
+    const own = { value, enumerable: true, configurable: true, writable: true };
+    Object.defineProperty(out, key, own);
+  }
+}
+
 /** `PageImageSource`'s `{ kind: 'bytes', bytes: Uint8Array }` case: the
  *  shape whose bytes stay on the JS side (see `canonical`'s `live` branch). */
 function isByteImageSource(value: unknown): value is { kind: 'bytes'; bytes: Uint8Array } {
@@ -166,7 +227,7 @@ export function errorSpec(error: unknown, encode: (value: unknown) => unknown): 
     for (const key of Object.keys(e)) {
       if (key === 'stack' || key === 'name' || key === 'message' || e[key] === undefined) continue;
       try {
-        out[key] = encode(e[key]);
+        put(out, escapeKey(key), encode(e[key]));
       } catch {
         // Left out (see above).
       }
@@ -250,6 +311,7 @@ export function canonical(
       return h.fn ? h.fn(value as (...args: unknown[]) => unknown) : { $host: h.hold(value) };
   }
   const object = value as object;
+  if (object instanceof Canonical) return object.json;
   if (h.blob && typeof Blob !== 'undefined' && object instanceof Blob) return h.blob(object);
   const recur = (v: unknown) => canonical(v, h, seen);
   if (seen.has(object)) throw new TypeError('[engine-bridge] cyclic value');
@@ -298,7 +360,7 @@ export function canonical(
         };
         continue;
       }
-      out[key] = recur(member);
+      put(out, escapeKey(key), recur(member));
     }
     if (live) {
       const nested = h.held ? heldWithin(out) : [];
@@ -358,6 +420,8 @@ function plainJson(value: unknown, depth: number): boolean {
   if (!isPlain(value)) return false;
   for (const key in value) {
     if (!Object.hasOwn(value, key)) continue;
+    // `canonical` escapes the key.
+    if (key.charCodeAt(0) === 36 && MARK.test(key)) return false;
     const member = (value as Record<string, unknown>)[key];
     if (member !== undefined && !plainJson(member, depth + 1)) return false;
   }
@@ -419,19 +483,18 @@ export function decode(value: unknown, host: (n: number) => unknown, hook?: Deco
   const out: Record<string, unknown> = {};
   for (const [key, member] of Object.entries(object)) {
     const live = recur(member);
-    if (live !== undefined) out[key] = live;
+    if (live !== undefined) put(out, unescapeKey(key), live);
   }
   return out;
 }
 
-/** Whether JSON `text` needs `decode` after its parse. Every marker is a
- *  `"$`-prefixed key, and neither serde_json nor `JSON.stringify` escapes a
- *  `$`, so text without `"$` holds none; its parse is then what `decode`
- *  answers, minus the copy. A `"__proto__"` key also takes `decode`, whose
- *  copy assigns that member as the object's prototype. A string value that
+/** Whether JSON `text` needs `decode` after its parse. Every marker, and
+ *  every escaped key, is a `"$`-prefixed key, and neither serde_json nor
+ *  `JSON.stringify` escapes a `$`, so text without `"$` holds none; its
+ *  parse is then what `decode` answers, minus the copy. A string value that
  *  begins with `$` is a false positive and takes `decode` too. */
 export function needsDecode(text: string): boolean {
-  return text.includes('"$') || text.includes('"__proto__"');
+  return text.includes('"$');
 }
 
 /** JSON `text` parsed and decoded: the parse itself when `needsDecode`

@@ -685,3 +685,26 @@ describe('canonicalText', () => {
     for (const value of notPlain) expect(isPlainJson(value)).toBe(false);
   });
 });
+
+test('data whose keys read as wire marks crosses as data, both ways', () => {
+  const hooks = { hold: () => 1 };
+  const host = () => 'somebody else';
+  const held = JSON.parse(
+    `{"$host":1,"$$host":2,"$$$host":3,"list":[{"$undefined":true},{"$bytes":"AQI="}],
+      "__proto__":{"scope":["*"]},"$price":5,"$tool":"pen"}`,
+  ) as object;
+  const text = canonicalText({ held, live: new Uint8Array([1]), n: NaN }, hooks);
+  expect(JSON.parse(text).held).toEqual(
+    JSON.parse(
+      `{"$$host":1,"$$$host":2,"$$$$host":3,"list":[{"$$undefined":true},{"$$bytes":"AQI="}],
+        "__proto__":{"scope":["*"]},"$price":5,"$tool":"pen"}`,
+    ),
+  );
+  const back = decode(JSON.parse(text), host) as { held: object };
+  expect(back).toEqual({ held, live: new Uint8Array([1]), n: NaN });
+  expect(Object.getPrototypeOf(back.held)).toBe(Object.prototype);
+  expect(Object.keys(back.held)).toEqual(Object.keys(held));
+  // An error's own members too.
+  const spec = errorSpec(Object.assign(new Error('no'), { $host: 1 }), (v) => canonical(v, hooks));
+  expect(spec).toMatchObject({ $error: { $$host: 1 } });
+});

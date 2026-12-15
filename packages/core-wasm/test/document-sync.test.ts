@@ -450,3 +450,72 @@ test('closing a document drops its sync subscription', async () => {
   });
   expect(changes).toHaveLength(1);
 }, 20_000);
+
+/** What another person's record could hold to be read as one of the wire's own marks. */
+const PEER_MARKS: [string, unknown][] = [
+  ['$host', 1],
+  ['$hostBytes', 1],
+  ['$bytes', 'AAAA'],
+  ['$number', 'NaN'],
+  ['$undefined', true],
+  ['$fn', 'js:1'],
+  ['$ref', 1],
+  ['$promise', 1],
+  ['$kernel', 'kernel'],
+  ['$set', []],
+  ['$map', []],
+  ['$signal', { aborted: true }],
+  ['$error', { name: 'Error', message: 'no' }],
+  ['$$host', 1],
+  ['payload', 0],
+];
+
+test.each(PEER_MARKS)(
+  "a peer's record that holds %s reaches the engine as it was sent",
+  async (key, value) => {
+    const given: unknown[][] = [];
+    const engine = createLocalEngine({ runtime: { prefer: 'wasm' } });
+    const openDocument = engine.open.bind(engine);
+    engine.open = ((...args: Parameters<typeof openDocument>) => {
+      const opening = openDocument(...args);
+      void opening.then((handle) => {
+        const sync = (handle as unknown as { sync: { apply(...args: unknown[]): unknown } }).sync;
+        const apply = sync.apply.bind(sync);
+        sync.apply = (...call: unknown[]) => {
+          given.push(call);
+          return apply(...call);
+        };
+      });
+      return opening;
+    }) as typeof engine.open;
+    const kernel = createKernel({
+      engine,
+      plugins: [stagePlugin(), interactionPlugin(), annotationPlugin(), pageEditPlugin()],
+    });
+    kernels.push(kernel);
+    await kernel.start();
+    const first = await open(kernel, 'first', true);
+    const second = await open(kernel, 'second', true);
+    const { change } = await squareChange(first);
+    const [record] = change.records;
+    const mark = { [key]: value };
+    const held = kernelCounts(kernel);
+    const changes = [{ ...record, ...mark }, { ...record, note: mark }, mark].map(
+      (each) => ({ ...change, records: [each] }) as unknown as SyncChange,
+    );
+    for (const sent of changes) {
+      given.length = 0;
+      // The engine's to take or refuse; a reader's record is refused whatever it holds.
+      const answer = await second.sync.apply(sent, { author: READER }).catch(() => null);
+      expect(answer?.applied ?? []).toEqual([]);
+      if (given.length > 0) {
+        expect(given[0][0]).toStrictEqual(sent);
+        expect(given[0][1]).toStrictEqual({ author: READER });
+      }
+    }
+    expect((await second.sync.snapshot()).records).toEqual([]);
+    expect(kernelCounts(kernel)).toEqual(held);
+    expect(given.length).toBe(1);
+  },
+  20_000,
+);

@@ -976,6 +976,58 @@ mod tests {
         }
     }
 
+    /// A peer's record can hold the keys this process marks its own values
+    /// with. Each is an object like any other there: it names no held bytes,
+    /// and the engine takes or refuses the record as it was sent.
+    #[test]
+    fn a_mark_in_a_peers_record_is_read_as_any_other_object() {
+        let host = annotated_host();
+        let snapshot = a_square_elsewhere(&host);
+        let held = block_on(host.call(|_| Ok(HostTable::put(vec![1, 2, 3])))).unwrap();
+        let record: Value = serde_json::from_str(&snapshot.records[0].json).unwrap();
+        let answer = |path: &str, value: &Value| {
+            let mut record = record.clone();
+            *record.pointer_mut(path).unwrap() = value.clone();
+            let mut sent = snapshot.clone();
+            sent.records[0].json = record.to_string();
+            let doc = open_synced(&host);
+            let options = SyncApplyOptions::default();
+            let answer =
+                block_on(host.sync_apply_snapshot(doc.clone(), sent, options, CancelToken::new()));
+            let shown = block_on(host.sync_snapshot(doc.clone(), CancelToken::new())).unwrap();
+            block_on(host.close_document(doc)).unwrap();
+            // The value itself may come back in a record, and its key in a message.
+            let said = format!("{answer:?} {:?}", shown.records);
+            let quoted = format!("{:?}", value.to_string());
+            let key = value.as_object().unwrap().keys().next().unwrap();
+            said.replace(quoted.trim_matches('"'), "_").replace(&format!("`{key}`"), "_")
+        };
+        for path in [
+            "/type",
+            "/key",
+            "/rev",
+            "/data/subtype",
+            "/data/blendMode",
+            "/data/rect",
+            "/data/contents",
+            "/data/author",
+            "/data/userId",
+        ] {
+            let other = answer(path, &json!({ "other": true }));
+            for mark in [
+                json!({ "$undefined": true }),
+                json!({ "$hostBytes": held }),
+                json!({ "$host": held }),
+                json!({ "$number": "1" }),
+                json!({ "payload": 0 }),
+            ] {
+                assert_eq!(answer(path, &mark), other, "{mark} at {path}");
+            }
+        }
+        let still = block_on(host.call(move |_| Ok(HostTable::get(held).is_some()))).unwrap();
+        assert!(still);
+    }
+
     /// The caller is let go at once; the records the document took in are
     /// still told of, or every mirror of it would be stale for good.
     #[test]

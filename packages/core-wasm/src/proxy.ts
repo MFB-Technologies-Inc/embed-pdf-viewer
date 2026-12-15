@@ -63,6 +63,7 @@ import {
   type Unsubscribe,
 } from '@embedpdf/core';
 import {
+  Canonical,
   canonical,
   decode,
   decodeText,
@@ -71,6 +72,8 @@ import {
   isPlainJson,
   needsDecode,
   primitiveArgsJson,
+  put,
+  unescapeKey,
   type DecodeHook,
   type EngineBridge,
 } from './engine-bridge';
@@ -197,6 +200,10 @@ function unprepared(member: string | undefined): never {
   throw error;
 }
 
+/** A signal that fired before the call, its `reason` already canonical. */
+const abortedSignal = (reason: unknown): Canonical =>
+  new Canonical({ $signal: { aborted: true, reason } });
+
 /** Canonical JSON to live values for a thrown error's members when no
  *  wire is at hand: a `$host` stays its marker. */
 const decodeLoose = (value: unknown) => decode(value, (n) => ({ $host: n }));
@@ -221,7 +228,7 @@ export function toError(
       member !== null && typeof member === 'object' && '$error' in member
         ? toError(member, decodeValue)
         : decodeValue(member);
-    if (value !== undefined) live[key] = value;
+    if (value !== undefined) put(live, unescapeKey(key), value);
   }
   let error: Error;
   if (name === 'PluginError') {
@@ -295,6 +302,14 @@ function mapI18nLoaders(settings: unknown, map: (loader: unknown) => unknown): u
   };
 }
 
+/** Locale data as the i18n plugin reads it: its keys are the app's own
+ *  translation keys, which `t()` looks up as they are, so none is escaped.
+ *  The plugin reads it as text alone, and never as a mark. */
+function literalLocales(value: unknown): unknown {
+  const text = JSON.stringify(value) as string | undefined;
+  return text === undefined ? value : new Canonical(JSON.parse(text));
+}
+
 const UNPAIRED_SURROGATE = /[\uD800-\uDFFF]/u;
 
 /** Leave room for the enclosing call below serde_json's 128-container limit. */
@@ -320,6 +335,8 @@ export class Wire {
   private readonly fnIds = new Map<Fn, number>();
   /** A loader read from this kernel can be written back under its original ref. */
   private readonly i18nLoaderRefs = new WeakMap<Fn, number>();
+  /** What these answer is a locale (`literalLocales`). */
+  private readonly i18nLoaders = new WeakSet<Fn>();
   /** Only i18n's own settings callbacks need literal locale data. */
   private readonly i18nSettingsListeners = new WeakSet<Fn>();
   private readonly settingsAbortListeners = new Set<Unsubscribe>();
@@ -542,12 +559,17 @@ export class Wire {
     });
   }
 
-  encodeI18nSettings(settings: unknown): unknown {
-    return mapI18nLoaders(settings, (loader) => {
-      const reference =
-        typeof loader === 'function' ? this.i18nLoaderRefs.get(loader as Fn) : undefined;
-      return reference === undefined ? this.encode(loader) : { $i18nLoaderRef: reference };
+  /** i18n's settings or config, ready for `encode`. */
+  i18nSettings(settings: unknown): unknown {
+    const mapped = mapI18nLoaders(settings, (loader) => {
+      if (typeof loader !== 'function') return loader;
+      const reference = this.i18nLoaderRefs.get(loader as Fn);
+      if (reference !== undefined) return new Canonical({ $i18nLoaderRef: reference });
+      this.i18nLoaders.add(loader as Fn);
+      return loader;
     });
+    if (!mapped || typeof mapped !== 'object' || !('locales' in mapped)) return mapped;
+    return { ...mapped, locales: literalLocales(mapped.locales) };
   }
 
   subscribeSettings(signal: AbortSignal | undefined, subscribe: () => Unsubscribe): Unsubscribe {
@@ -644,7 +666,9 @@ export class Wire {
     } catch (error) {
       throw errorSpec(error, (v) => this.encode(v));
     }
+    const locale = this.i18nLoaders.has(fn);
     if (!isThenable(out)) {
+      if (locale) return this.encode(literalLocales(out));
       return this.sources.has(n) ? this.encodeInFlight(out, this.holdBytes) : this.encode(out);
     }
     return Promise.resolve(out).then(
@@ -652,7 +676,7 @@ export class Wire {
       // `{ data: file }`, and an attachment needs the file's name.
       async (value) =>
         this.encodeInFlight(
-          await readBinarySources(value),
+          locale ? literalLocales(value) : await readBinarySources(value),
           this.sources.has(n) ? this.holdBytes : undefined,
         ),
       (error) => {
@@ -836,8 +860,11 @@ export class Wire {
       }
       const capability = this.decode(description) as Record<string, Fn>;
       if (tokenName === 'i18n') {
-        const { updateSettings, onSettingsChanged } = capability;
-        capability.updateSettings = (changes) => updateSettings(this.encodeI18nSettings(changes));
+        const { updateSettings, onSettingsChanged, registerLocale, addTranslations } = capability;
+        capability.updateSettings = (changes) => updateSettings(this.i18nSettings(changes));
+        capability.registerLocale = (locale) => registerLocale(literalLocales(locale));
+        capability.addTranslations = (code, translations) =>
+          addTranslations(code, literalLocales(translations));
         capability.onSettingsChanged = (listener, options) =>
           this.subscribeSettings((options as { signal?: AbortSignal } | undefined)?.signal, () => {
             const callback: Fn = (value) => {
@@ -965,7 +992,7 @@ export class Wire {
       if (json !== undefined) return this.invoke(id, member, args, json);
     }
     const prepared = HELD_FIRST.has(member)
-      ? [{ $host: this.bridge.hold(args[0]) }, ...args.slice(1)]
+      ? [new Canonical({ $host: this.bridge.hold(args[0]) }), ...args.slice(1)]
       : prepareArgs(member, args);
     return hasBlob(prepared)
       ? this.callWithBlobs(id, member, prepared)
@@ -1059,7 +1086,7 @@ export class Wire {
     const out = [...args];
     out[index] = {
       ...options,
-      signal: { $signal: { aborted: true, reason: this.prepareAbortReason(signal.reason)?.value } },
+      signal: abortedSignal(this.prepareAbortReason(signal.reason)?.value),
     };
     return out;
   }
@@ -1070,14 +1097,7 @@ export class Wire {
     const preparedReason = this.prepareAbortReason(reason);
     return [
       { field: input?.field, certify: input?.certify },
-      {
-        signal: {
-          $signal: {
-            aborted: true,
-            reason: preparedReason?.value,
-          },
-        },
-      },
+      { signal: abortedSignal(preparedReason?.value) },
     ];
   }
 
@@ -1204,6 +1224,12 @@ export class Wire {
         value: this.ref(object.$ref, '', object.pinned === true, object.reusable === true),
       };
     }
+    // A function the app handed over, in settings read back: itself, so that
+    // a copy of them passed to `updateSettings()` still holds it.
+    if (typeof object.$fn === 'string' && object.$fn.startsWith('js:')) {
+      const fn = this.fns.get(Number(object.$fn.slice(3)));
+      if (fn) return { value: fn };
+    }
     if (typeof object.$promise === 'number') return { value: this.promise(object.$promise) };
     if ('$kernel' in object) {
       return { value: this.marker(object.$kernel, (object.doc as string | null) ?? null) };
@@ -1230,7 +1256,7 @@ export class Wire {
       const live = isRef(member)
         ? this.ref(member.$ref, key, member.pinned === true, member.reusable === true)
         : recur(member);
-      if (live !== undefined) out[key] = live;
+      if (live !== undefined) put(out, unescapeKey(key), live);
     }
     shareHits(out);
     return { value: out };
