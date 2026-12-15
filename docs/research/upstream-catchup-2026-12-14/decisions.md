@@ -129,3 +129,15 @@ CU-C8-D11, provisional, needs the user: on every platform an `apply` with the au
 CU-C8-D12: a native sync listener ends when the document has closed, on the kernel's `closed` event, not at the plugin lifetime the other per-document listeners use. That lifetime ends when the close starts, while a write can still be answered; upstream's `LocalSyncTable.close` runs with the handle's close. Cost: the stream outlives the plugin streams by the length of the close.
 
 CU-C8-D13, needs the user: no public Kotlin or .NET event shows the `origin` an `apply` was given. `AnnotationChangedEvent` (`crates/plugins/annotation/src/ffi/mod.rs`) drops it, with the comment that no foreign caller acts on it, and sync writes only annotation events. So a native app can't tell a peer's change from its own in `observeEvents`, which a browser app can. Fix round 1 tests the origin into the engine's published event (`an_applied_origin_reaches_the_published_event` in `crates/epdf-viewer-host/src/sync.rs`) and, in each wrapper, that it crosses to the host. Lifting it means a new field on the annotation events of all three native platforms.
+
+CU-C9-D1, provisional with CU-C8-D11, needs the user: Swift takes Kotlin's shape. `apply(_:origin:)` is the trusted restore and `apply(_:author:origin:)` takes a `SyncAuthor` that isn't optional, for a change and for a snapshot, so a `nil` literal or an optional lookup doesn't compile (`scripts/cu-c9/swift-null-author.sh`). `origin` isn't optional either, as a `nil` there would pick the trusted overload. `SyncApplyOptions` has no public alias in `EmbedPDF`. Cost: the trusted call is the shortest one, and an app that imports `EmbedPDFBindings` itself can still build the record.
+
+CU-C9-D2: `DocumentSync.observeChanges()` is `async throws` and returns the stream, where the other Swift streams are properties that never fail. The engine can refuse the subscription (`sync-disabled`, `permission-denied`), and this way the refusal throws where the app subscribes, as in .NET (CU-C8-D5). Cost: one stream in the package that reads differently from the rest.
+
+CU-C9-D3: `keyOf(_:)` and `refOf(_:)` keep upstream's names, not Swift's `key(of:)`. Cost: they sit beside `PDFViewer.index(of:)`, which follows the Swift guidelines.
+
+CU-C9-D4: all four Apple slices were built at the pin, `97f36fbb2`, in one tree, instead of reusing CU-C1's ios-arm64 archive from `84c80b866`. The two ios-arm64 libraries export the same names and differ in bytes; we did not look into why. Cost: one 138 s build.
+
+CU-C9-D5: the form plugin's `when_synced` is excluded in `platforms/apple/swift-api-coverage.json` with the C# entry's wording (CU-C8-D9), and in `platforms/android/kotlin-api-coverage.json`, whose check reads Swift's list. The reasoning holds: in Rust only the signature plugin calls it (`crates/plugins/signature/src/sync/signatures.rs:322`), and no FFI exports it.
+
+CU-C9-D6: the three `PDFViewer.open` overloads gain `sync` and `annotationNamePrefix` as trailing parameters with defaults. Every call still compiles. Cost: code that names the method in full, `open(_:name:password:activate:)`, does not.

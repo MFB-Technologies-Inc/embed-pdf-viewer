@@ -1,0 +1,11 @@
+platform	test	file	red_before_wiring	red_mutant	red_mutant_reason	green
+Swift	optInOffAnswersSyncDisabled	platforms/apple/EmbedPDF/Tests/EmbedPDFTests/SyncTests.swift	SyncTests.swift:62, :64: nothing thrown	forces-sync	SyncTests.swift:62, :64: nothing thrown	pass
+Swift	aRecordFromOneDocumentAppliedToASecondCopyShowsTheAnnotation	platforms/apple/EmbedPDF/Tests/EmbedPDFTests/SyncTests.swift	SyncTests.swift:39: the stream gave no change	drops-sync	sync-disabled: open with sync: true to exchange annotations	pass
+Swift	anAuthorWithoutRightsIsRefused	platforms/apple/EmbedPDF/Tests/EmbedPDFTests/SyncTests.swift	SyncTests.swift:39: the stream gave no change	drops-author	SyncTests.swift:101, :102, :105, :107: the records were applied	pass
+Swift	theStreamEndsWhenItsDocumentCloses	platforms/apple/EmbedPDF/Tests/EmbedPDFTests/SyncTests.swift	SyncTests.swift:123: the other stream gave no change	never-ends	SyncTests.swift:118: the stream had not finished after ten seconds	pass
+Swift	aSnapshotAppliedToASecondCopyShowsTheAnnotation	platforms/apple/EmbedPDF/Tests/EmbedPDFTests/SyncTests.swift	SyncTests.swift:133: no key	empty-snapshot	SyncTests.swift:135, :137: nothing applied, no ref	pass
+Swift	theNamePrefixStartsTheNameOfAnAnnotationTheDocumentMakes	platforms/apple/EmbedPDF/Tests/EmbedPDFTests/SyncTests.swift	SyncTests.swift:149: no key	drops-prefix	SyncTests.swift:152: the name has no alice: prefix	pass
+Swift	aChangeOfAnotherFileIsRefusedAsOtherVersion	platforms/apple/EmbedPDF/Tests/EmbedPDFTests/SyncTests.swift	SyncTests.swift:39: the stream gave no change	hides-reasons	SyncTests.swift:162: the code is conflict	pass
+Swift	aPageEditRefusesEveryExchangeAsNeedsNewBase	platforms/apple/EmbedPDF/Tests/EmbedPDFTests/SyncTests.swift	SyncTests.swift:39: the stream gave no change	hides-reasons	SyncTests.swift:173, :175: the code is conflict	pass
+Swift	anApplyWithAnOriginPublishesTheAnnotation	platforms/apple/EmbedPDF/Tests/EmbedPDFTests/SyncTests.swift	SyncTests.swift:39: the stream gave no change	drops-origin	SyncTests.swift:190: the options carry no origin	pass
+Swift	anApplyMadeInACancelledTaskWritesNothing	platforms/apple/EmbedPDF/Tests/EmbedPDFTests/SyncTests.swift	SyncTests.swift:39: the stream gave no change	ignores-cancel	SyncTests.swift:208, :210: the apply finished and wrote	pass
