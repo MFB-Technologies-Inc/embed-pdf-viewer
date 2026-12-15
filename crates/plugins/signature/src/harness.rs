@@ -225,12 +225,22 @@ fn config_key(spec: &Value, h: &Harness) -> Result<SigningKey, Error> {
     })))
 }
 
-struct ScriptedTrust(Callback);
+/// A trust port: its `anchors`, and its `timestampAnchors` when it has
+/// that member.
+struct ScriptedTrust(Callback, Option<Callback>);
+
+fn anchors_of(callback: &Callback) -> Promise<Vec<Vec<u8>>> {
+    answer(callback.call(Vec::new()))
+        .map(|v| Ok(v.as_array().map(|a| a.iter().map(bytes).collect()).unwrap_or_default()))
+}
 
 impl TrustPort for ScriptedTrust {
     fn anchors(&self) -> Promise<Vec<Vec<u8>>> {
-        answer(self.0.call(Vec::new()))
-            .map(|v| Ok(v.as_array().map(|a| a.iter().map(bytes).collect()).unwrap_or_default()))
+        anchors_of(&self.0)
+    }
+
+    fn timestamp_anchors(&self) -> Option<Promise<Vec<Vec<u8>>>> {
+        self.1.as_ref().map(anchors_of)
     }
 }
 
@@ -333,7 +343,9 @@ fn config_of(spec: &Value, h: &Harness) -> Result<SignatureConfig, Error> {
                 out.insert(k.clone(), v.clone());
             }
         }
-        Some(Rc::new(ScriptedTrust(h.callback(&anchors))) as Rc<dyn TrustPort>)
+        // A registered port's own `timestampAnchors`, a `$fn`.
+        let timestamp = present(t.get("timestampAnchors")).map(|a| h.callback(a));
+        Some(Rc::new(ScriptedTrust(h.callback(&anchors), timestamp)) as Rc<dyn TrustPort>)
     });
     let timestamp_authority = present(spec.get("timestampAuthority"))
         .map(|a| timestamp_authority_of(a, h).map(Some))
@@ -383,7 +395,8 @@ fn changes_of(value: Option<&Value>, h: &Harness) -> Result<SignatureConfig, Err
         trust: nullable("trust").map(|t| {
             t.map(|t| {
                 let anchors = h.callback(t.get("anchors").unwrap_or(&Value::Null));
-                Rc::new(ScriptedTrust(anchors)) as Rc<dyn TrustPort>
+                let timestamp = present(t.get("timestampAnchors")).map(|a| h.callback(a));
+                Rc::new(ScriptedTrust(anchors, timestamp)) as Rc<dyn TrustPort>
             })
         }),
         allow_certify: changes.get("allowCertify").and_then(Value::as_bool),
@@ -513,6 +526,19 @@ fn value_promise<T: Clone + 'static>(
     Outcome::Promise(promise.map(move |v| Ok(map(&v))))
 }
 
+/// A signal of the call's own, which the returned promise fires: the proxy
+/// takes the caller's `signal` out of the options and aborts the promise.
+/// One that had fired already crosses as `{ $signal: { aborted: true } }`.
+fn signal_of(options: Option<&Value>) -> AbortSignal {
+    let signal = AbortSignal::new();
+    if let Some(abort) = options.and_then(|options| options.pointer("/signal/$signal"))
+        && abort.get("aborted").and_then(Value::as_bool) == Some(true)
+    {
+        signal.abort(Error::abort(abort.get("reason").cloned()));
+    }
+    signal
+}
+
 fn none() -> OperationOptions {
     OperationOptions::default()
 }
@@ -585,15 +611,26 @@ fn call_signature(
         }
         "completeSignature" => {
             let id = arg(0).map(|v| crate::js::template(Some(v))).unwrap_or_default();
-            Outcome::Promise(cap.complete_signature(
-                id,
-                arg(1).map(bytes).unwrap_or_default(),
-                none(),
-            ))
+            let signal = signal_of(arg(2));
+            Outcome::Promise(
+                cap.complete_signature(
+                    id,
+                    arg(1).map(bytes).unwrap_or_default(),
+                    OperationOptions { signal: Some(signal.clone()) },
+                )
+                .with_abort(move |reason| signal.abort(Error::abort(reason))),
+            )
         }
         "cancelPending" => Outcome::promise_unit(cap.cancel_pending(none())),
         "addValidationInfo" => {
-            Outcome::Promise(cap.add_validation_info(present(arg(0)).cloned(), none()))
+            let signal = signal_of(arg(1));
+            Outcome::Promise(
+                cap.add_validation_info(
+                    present(arg(0)).cloned(),
+                    OperationOptions { signal: Some(signal.clone()) },
+                )
+                .with_abort(move |reason| signal.abort(Error::abort(reason))),
+            )
         }
         "fillField" => {
             let mark = mark_of(arg(1)).ok_or_else(|| Error::new("[signature harness] no mark"))?;
