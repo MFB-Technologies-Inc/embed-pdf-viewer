@@ -8093,6 +8093,13 @@
       "crate": "epdf-kernel",
       "path": "crates/epdf-kernel/src/kernel.rs",
       "owner": "Kernel",
+      "symbol": "document_handle",
+      "exclusion": "Excluded in platforms/apple/swift-api-coverage.json, which gives the reason."
+    },
+    {
+      "crate": "epdf-kernel",
+      "path": "crates/epdf-kernel/src/kernel.rs",
+      "owner": "Kernel",
       "symbol": "new",
       "exclusion": "Excluded in platforms/apple/swift-api-coverage.json, which gives the reason."
     },

@@ -96,6 +96,18 @@ public class PdfException(
              * caller did.
              */
             public val INVALID_STATE: Code = Code("invalid-state")
+
+            /** `sync-disabled`: [DocumentSync] on a document opened without `sync = true`. */
+            public val SYNC_DISABLED: Code = Code("sync-disabled")
+
+            /** `other-version`: a sync change or snapshot of another file, or another saved layer. */
+            public val OTHER_VERSION: Code = Code("other-version")
+
+            /**
+             * `needs-new-base`: the document's pages, forms or redactions changed since it was
+             * opened, so it exchanges no sync records until it's saved and reopened.
+             */
+            public val NEEDS_NEW_BASE: Code = Code("needs-new-base")
         }
     }
 

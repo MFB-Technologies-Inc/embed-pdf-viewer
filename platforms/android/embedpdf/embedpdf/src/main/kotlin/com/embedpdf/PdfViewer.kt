@@ -177,6 +177,10 @@ public class PdfViewer(
      * open base document") and leave a `FAILED` tab. A wrong [password] does
      * not fail it: the document opens `LOCKED`, and its `Locked` event says a
      * password was given.
+     *
+     * With [sync] the document exchanges annotation records with other copies
+     * of the file through [PdfViewer.sync]; the annotations a session makes then
+     * get names that start with [annotationNamePrefix] when it is given.
      * @sample com.embedpdf.samples.openBytes
      */
     public suspend fun open(
@@ -184,8 +188,10 @@ public class PdfViewer(
         name: String? = null,
         password: String? = null,
         activate: Boolean = true,
+        sync: Boolean = false,
+        annotationNamePrefix: String? = null,
     ): DocumentInfo = measured("open") {
-        call { host.openDocument(bytes, OpenDocumentOptions(name, password, activate)) }
+        call { host.openDocument(bytes, OpenDocumentOptions(name, password, activate, sync, annotationNamePrefix)) }
     }.also { reportUnavailableJavaScript() }
 
     /**
@@ -197,6 +203,7 @@ public class PdfViewer(
      * the discard check passed, but before the caller resumed, leaves the
      * document open while the caller sees its cancellation. HTTP failures
      * and non-PDF responses leave a failed tab that [retry] can reopen.
+     * [sync] and [annotationNamePrefix] are as for bytes.
      * @sample com.embedpdf.samples.openFromUrl
      */
     public suspend fun open(
@@ -204,7 +211,9 @@ public class PdfViewer(
         name: String? = null,
         password: String? = null,
         activate: Boolean = true,
-    ): DocumentInfo = openUrl(url.toString(), name, password, activate)
+        sync: Boolean = false,
+        annotationNamePrefix: String? = null,
+    ): DocumentInfo = openUrl(url.toString(), OpenDocumentOptions(name, password, activate, sync, annotationNamePrefix))
 
     /**
      * [open] with a URL, for an Android [Uri]. A `content:` Uri needs a
@@ -217,12 +226,14 @@ public class PdfViewer(
         name: String? = null,
         password: String? = null,
         activate: Boolean = true,
-    ): DocumentInfo = openUrl(uri.toString(), name, password, activate)
+        sync: Boolean = false,
+        annotationNamePrefix: String? = null,
+    ): DocumentInfo = openUrl(uri.toString(), OpenDocumentOptions(name, password, activate, sync, annotationNamePrefix))
 
-    private suspend fun openUrl(url: String, name: String?, password: String?, activate: Boolean): DocumentInfo =
+    private suspend fun openUrl(url: String, options: OpenDocumentOptions): DocumentInfo =
         measured("open") {
             callCancellable(closeDiscarded) { token ->
-                host.openUrl(url, OpenDocumentOptions(name, password, activate), token)
+                host.openUrl(url, options, token)
             }
         }.also { reportUnavailableJavaScript() }
 
@@ -239,9 +250,12 @@ public class PdfViewer(
         name: String? = null,
         password: String? = null,
         activate: Boolean = true,
+        sync: Boolean = false,
+        annotationNamePrefix: String? = null,
     ): DocumentInfo = measured("open") {
         callCancellable(closeDiscarded) { token ->
-            host.openLayerDocument(base, layer, OpenDocumentOptions(name, password, activate), token)
+            val options = OpenDocumentOptions(name, password, activate, sync, annotationNamePrefix)
+            host.openLayerDocument(base, layer, options, token)
         }
     }.also { reportUnavailableJavaScript() }
 

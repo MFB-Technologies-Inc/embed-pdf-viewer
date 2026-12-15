@@ -13975,6 +13975,14 @@
       "crate": "epdf-kernel",
       "path": "crates/epdf-kernel/src/kernel.rs",
       "owner": "Kernel",
+      "symbol": "document_handle",
+      "exclusion": "Kernel construction, scope, dependency resolution, store or serialization resource; ViewerHost owns lifetime and exports typed app capabilities and observeStateRevisions.",
+      "classification": "internal-resource"
+    },
+    {
+      "crate": "epdf-kernel",
+      "path": "crates/epdf-kernel/src/kernel.rs",
+      "owner": "Kernel",
       "symbol": "new",
       "exclusion": "Kernel construction, scope, dependency resolution, store or serialization resource; ViewerHost owns lifetime and exports typed app capabilities and observeStateRevisions.",
       "classification": "internal-resource"

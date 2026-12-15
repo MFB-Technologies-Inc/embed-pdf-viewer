@@ -40,7 +40,7 @@ internal class StreamRegistry {
      * [subscribe] receives the channel the listener sends into and returns the
      * kernel subscription; events arrive unbounded, in order.
      */
-    fun <E> stream(subscribe: (SendChannel<E>) -> Subscription): Flow<E> = flow {
+    fun <E> stream(subscribe: suspend (SendChannel<E>) -> Subscription): Flow<E> = flow {
         val channel = Channel<E>(Channel.UNLIMITED)
         val live = synchronized(lock) {
             if (!finished) channels.add(channel)
