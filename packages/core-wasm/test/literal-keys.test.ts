@@ -203,6 +203,58 @@ describe('form fields', () => {
     expect(skipped.map(({ ref }: Members) => ref)).toEqual(['$host', '$$host']);
   });
 
+  describe('an import with $undefined: true is taken at the call', () => {
+    const started = async (loaded: boolean) => {
+      const kernel = await boot();
+      await kernel.documents.open(
+        { kind: 'bytes', id: 'form', bytes: boxes.slice() },
+        { scope: ['*'] },
+      );
+      const form = kernel.capability(FormToken, 'form') as unknown as Capability;
+      if (loaded) await form.refresh!();
+      return { kernel, form };
+    };
+
+    test.each([
+      ['the fields loaded', true],
+      ['the fields still to load', false],
+    ])('a change right after it is not written, %s', async (_, loaded) => {
+      const { form } = await started(loaded);
+      const values: Members = { $undefined: true, $kernel: false, plain: 'given' };
+      const call = form.importValues!(values);
+      // Upstream reads the map once the fields are there; the bridge reads every map at the call.
+      Object.assign(values, { $undefined: false, $kernel: true, plain: 'changed' });
+      expect(await call).toMatchObject({ skipped: [], failed: [] });
+      expect(form.exportValues!()).toMatchObject({
+        $undefined: true,
+        $kernel: false,
+        plain: 'given',
+      });
+    });
+
+    test('each value is read once', async () => {
+      const { form } = await started(true);
+      let reads = 0;
+      const values = Object.defineProperty({ plain: 'x' }, '$undefined', {
+        enumerable: true,
+        get: () => ++reads === 1,
+      });
+      expect((await form.importValues!(values)).applied).toHaveLength(2);
+      expect(form.exportValues!()).toMatchObject({ $undefined: true, plain: 'x' });
+    });
+
+    test.each([
+      ['with it', { $undefined: true, plain: 'x' }],
+      ['without it', { $kernel: true, plain: 'x' }],
+    ])('closing the document right after it, %s', async (_, values) => {
+      const { kernel, form } = await started(true);
+      const call = form.importValues!(values);
+      const closed = kernel.documents.close('form');
+      expect(await call).toMatchObject({ applied: [{}, {}], skipped: [], failed: [] });
+      await closed;
+    });
+  });
+
   test('$undefined: true is skipped where no checkbox has the name', async () => {
     const { form } = await openForm(texts);
     const { applied, skipped } = await form.importValues({ $undefined: true, plain: 'x' });

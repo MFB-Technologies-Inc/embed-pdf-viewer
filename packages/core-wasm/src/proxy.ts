@@ -895,18 +895,27 @@ export class Wire {
           });
       }
       if (tokenName === 'form') {
-        const { importValues, get } = capability;
-        capability.importValues = (values, options) => {
-          if ((values as Record<string, unknown> | null | undefined)?.$undefined !== true) {
-            return importValues(values, options);
+        const { importValues, get, getSnapshot } = capability;
+        capability.importValues = (given, options) => {
+          if (given === null || typeof given !== 'object' || !Object.hasOwn(given, '$undefined')) {
+            return importValues(given, options);
           }
-          // Nothing to fill in, so this only waits for the fields to be there.
-          return (importValues({}, options) as Promise<unknown>).then(() =>
-            importValues(
-              namedUndefined(values as object, get({ kind: 'fqn', name: '$undefined' })),
-              options,
-            ),
+          // As the encoder would take them: at the call, each read once.
+          const values = Object.fromEntries(
+            Object.entries(given).map(([name, value]) => [
+              name,
+              Array.isArray(value) ? [...(value as unknown[])] : (value as unknown),
+            ]),
           );
+          if (values.$undefined !== true) return importValues(values, options);
+          const start = () =>
+            importValues(namedUndefined(values, get({ kind: 'fqn', name: '$undefined' })), options);
+          // At once where the fields are there, so that closing the document
+          // right after the call doesn't undo it. Otherwise an empty import
+          // waits for them: it has nothing to fill in.
+          return getSnapshot() !== null
+            ? start()
+            : (importValues({}, options) as Promise<unknown>).then(start);
         };
       }
       proxy = capability;
