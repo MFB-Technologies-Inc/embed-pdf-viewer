@@ -57,6 +57,9 @@ impl DocumentHandle for CountingHandle {
     fn security(&self) -> Rc<dyn DocumentSecurity> {
         Rc::new(CountingSecurity { inner: self.inner.security(), unlocks: self.unlocks.clone() })
     }
+    fn on_sync_change(&self, listener: Rc<dyn Fn(&Value)>) -> Result<Unsubscribe, Error> {
+        self.inner.on_sync_change(listener)
+    }
     fn has(&self, member: &str) -> bool {
         self.inner.has(member)
     }

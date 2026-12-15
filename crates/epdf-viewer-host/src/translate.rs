@@ -71,6 +71,10 @@ pub enum Decode {
     Encoded,
     /// `pages.geometry` as `page.text.layout`'s `{"$textLayout": snapshot}`.
     TextLayout,
+    /// `sync.apply`: a write answering `{result, written}`. `op_id` is the
+    /// transaction the written items' events go out in, with `origin`
+    /// (`SyncApplyOrigin`) on each (`publishRemote`).
+    SyncApply { op_id: String, origin: Option<Value> },
 }
 
 /// A decoded answer: the call's value, and the document events the write
@@ -79,6 +83,9 @@ pub enum Decode {
 pub struct Decoded {
     pub value: Value,
     pub events: Vec<Value>,
+    /// A write's `SyncWriteFacts` on a document opened with sync, its
+    /// resources as `{"$bytes"}`: what `doc.sync`'s handlers get.
+    pub sync: Option<Value>,
 }
 
 /// A host response with its JSON read: the envelope, or why it is not
@@ -741,7 +748,7 @@ fn to_payloads(value: &mut Value, payloads: &mut Vec<Vec<u8>>) -> Result<(), Err
 
 /// Every whole JavaScript number (`17.0`) as the integer the host's serde
 /// reads; the kernel's `{"$number"}` and `{"$undefined"}` markers out.
-fn whole_numbers(value: &mut Value) {
+pub(crate) fn whole_numbers(value: &mut Value) {
     match value {
         Value::Number(n) if n.is_f64() => {
             if let Some(f) =
@@ -843,11 +850,11 @@ pub fn decode(decode: &Decode, reply: Reply) -> Result<Decoded, Error> {
     // (`signatures.prepared`, `signatures.cancelled`).
     let notice: Vec<Value> = envelope.get_mut("event").map(Value::take).into_iter().collect();
     if let Decode::Unit = decode {
-        return Ok(Decoded { value: epdf_kernel::undefined(), events: notice });
+        return Ok(Decoded { value: epdf_kernel::undefined(), events: notice, sync: None });
     }
     let result = match envelope.get_mut("result").map(Value::take) {
         Some(Value::Null) if matches!(decode, Decode::OptionalResult) => {
-            return Ok(Decoded { value: Value::Null, events: notice });
+            return Ok(Decoded { value: Value::Null, events: notice, sync: None });
         }
         Some(result) => result,
         None => return Err(malformed("neither a result nor an error".into())),
@@ -864,14 +871,26 @@ pub fn decode(decode: &Decode, reply: Reply) -> Result<Decoded, Error> {
         Decode::Field(name) => take(&mut result, name)?,
         Decode::Only(name) => json!({ *name: take(&mut result, name)? }),
         Decode::Inner => take(&mut result, "result")?,
-        Decode::Mutation => {
-            let mut value = take(&mut result, "result")?;
+        Decode::Mutation | Decode::SyncApply { .. } => {
+            let mut value = match decode {
+                // `{result, written}`: what the apply did, and the items
+                // whose events go out as the remote sessions'.
+                Decode::SyncApply { .. } => json!({
+                    "result": take(&mut result, "result")?,
+                    "written": result.remove("written").unwrap_or_else(|| json!([])),
+                }),
+                _ => take(&mut result, "result")?,
+            };
             let mut events: Vec<Value> = result.remove("event").into_iter().collect();
             if let Some(Value::Array(all)) = result.remove("events") {
                 events.extend(all);
             }
+            let mut sync = result.remove("sync").filter(|facts| !facts.is_null());
+            if let Some(facts) = &mut sync {
+                from_payloads(facts, &payloads);
+            }
             from_payloads(&mut value, &payloads);
-            return Ok(Decoded { value, events });
+            return Ok(Decoded { value, events, sync });
         }
         Decode::Bytes => {
             epdf_kernel::bytes::Bytes(first_payload(&mut payloads, "bytes")?).to_json()
@@ -919,5 +938,5 @@ pub fn decode(decode: &Decode, reply: Reply) -> Result<Decoded, Error> {
         Decode::TextLayout => json!({ "$textLayout": Value::Object(result) }),
     };
     from_payloads(&mut value, &payloads);
-    Ok(Decoded { value, events: notice })
+    Ok(Decoded { value, events: notice, sync: None })
 }

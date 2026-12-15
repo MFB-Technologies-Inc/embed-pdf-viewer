@@ -148,6 +148,38 @@ pub struct OpenDocumentOptions {
     /// Whether the new document becomes the active one. Defaults to `true`.
     #[uniffi(default = true)]
     pub activate: bool,
+    /// Keep annotation sync for the document (`OpenInput.sync`): each local change to its
+    /// annotations goes to `subscribeSync`'s listeners as records, and `syncApply` takes the
+    /// records of other copies of the file. Defaults to `false`, which makes every sync call
+    /// refuse with `sync-disabled`.
+    #[uniffi(default = false)]
+    pub sync: bool,
+    /// What the names of the annotations this session makes start with
+    /// (`OpenInput.annotationNamePrefix`): nonempty text without a null character, else
+    /// `invalid-input`. Absent for the engine's own names.
+    #[uniffi(default = None)]
+    pub annotation_name_prefix: Option<String>,
+}
+
+/// The engine's open options (`OpenInput`) of an `OpenDocumentOptions`: the kernel hands them to
+/// `Engine::open`, where `NativeEngine::open` reads the password, `sync` and
+/// `annotationNamePrefix`.
+pub(crate) fn engine_options(
+    password: Option<String>,
+    sync: bool,
+    annotation_name_prefix: Option<String>,
+) -> serde_json::Map<String, Value> {
+    let mut engine = serde_json::Map::new();
+    if let Some(password) = password {
+        engine.insert("password".into(), password.into());
+    }
+    if sync {
+        engine.insert("sync".into(), true.into());
+    }
+    if let Some(prefix) = annotation_name_prefix {
+        engine.insert("annotationNamePrefix".into(), prefix.into());
+    }
+    engine
 }
 
 /// How `ViewerHost::save` writes the file: TypeScript's `PdfSaveMode`.

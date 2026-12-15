@@ -42,7 +42,10 @@ use crate::engine_worker::EngineWorker;
 use crate::host_table::HostTable;
 use crate::translate::{self, Client, Decode, Reply, WireCall};
 
-type Pending = (u64, HashMap<u64, (String, Decode, Resolver<Value>)>);
+/// A call waiting for its reply: its document, how to read the answer, who
+/// gets it, and its number in its document's sync, when it has one.
+type Waiting = (String, Decode, Resolver<Value>, Option<u64>);
+type Pending = (u64, HashMap<u64, Waiting>);
 type Listener = Rc<dyn Fn(&Value)>;
 type Listeners = (u64, HashMap<String, Vec<(u64, Listener)>>);
 type LostListener = Rc<dyn Fn(&ObjectNumbersLost)>;
@@ -145,7 +148,12 @@ impl Inner {
             Ok(call) => call,
             Err(error) => return Promise::rejected(error),
         };
-        PENDING.with(|p| p.borrow_mut().1.insert(id, (doc.to_owned(), call.decode, resolver)));
+        // `noticingSyncChanges`: on a document opened with sync, each job is
+        // numbered as it is asked for, and a write no handler listens to
+        // tells the host to send nothing.
+        let mut call = call;
+        let ask = sync_ask(doc, &mut call.request);
+        PENDING.with(|p| p.borrow_mut().1.insert(id, (doc.to_owned(), call.decode, resolver, ask)));
         let post = self.post.clone();
         let cancel = CancelToken::default();
         let aborted = cancel.clone();
@@ -171,7 +179,7 @@ impl Inner {
             }),
         );
         promise.with_abort(move |reason| {
-            if let Some((_, _, resolver)) = PENDING.with(|p| p.borrow_mut().1.remove(&id)) {
+            if let Some((_, _, resolver, _)) = PENDING.with(|p| p.borrow_mut().1.remove(&id)) {
                 cancel.cancel();
                 resolver.reject(Error::abort(reason));
             }
@@ -186,18 +194,123 @@ impl Inner {
 }
 
 fn settle(id: u64, reply: Reply) {
-    let Some((doc, decode, resolver)) = PENDING.with(|p| p.borrow_mut().1.remove(&id)) else {
+    let Some((doc, decode, resolver, ask)) = PENDING.with(|p| p.borrow_mut().1.remove(&id)) else {
         return; // aborted; the late reply is dropped
     };
     match translate::decode(&decode, reply) {
-        Ok(decoded) => {
+        Ok(mut decoded) => {
             for event in &decoded.events {
                 publish(&doc, event);
+            }
+            // `LocalDocumentSync.call`: the write's events, then its change
+            // to the handlers, then the answer.
+            if let (Some(number), Some(facts)) = (ask, decoded.sync.take())
+                && let Err(error) = sync_send(&doc, &facts, number)
+            {
+                return resolver.reject(engine_refusal(error));
+            }
+            if let Decode::SyncApply { op_id, origin } = &decode {
+                let written = decoded
+                    .value
+                    .get("written")
+                    .and_then(Value::as_array)
+                    .cloned()
+                    .unwrap_or_default();
+                if let Err(error) = epdf_engine::features::sync::client::publish_remote(
+                    op_id,
+                    &written,
+                    origin.as_ref(),
+                    &mut |event| publish(&doc, event),
+                ) {
+                    return resolver.reject(engine_refusal(error));
+                }
+                decoded.value =
+                    decoded.value.get_mut("result").map(Value::take).unwrap_or_default();
             }
             resolver.resolve(decoded.value);
         }
         Err(error) => resolver.reject(error),
     }
+}
+
+/// `doc.sync`'s handlers of one document (`LocalSyncTable`): each with the
+/// number of the first job asked for after it was added.
+#[derive(Default)]
+struct NativeSync {
+    handlers: Vec<(u64, u64, Listener)>,
+    next_handler: u64,
+    asked: u64,
+}
+
+/// The sync of `doc`, when it was opened with sync and is open.
+fn sync_state(doc: &str) -> Option<Rc<NativeDocumentState>> {
+    STATES
+        .with(|s| s.borrow().get(doc).and_then(std::rc::Weak::upgrade))
+        .filter(|state| state.sync.borrow().is_some())
+}
+
+/// Number a job of `doc` (`ask`), and mark a write no handler listens to
+/// `syncSendsNothing`. `None` for a document without sync.
+fn sync_ask(doc: &str, request: &mut Value) -> Option<u64> {
+    let state = sync_state(doc)?;
+    let mut sync = state.sync.borrow_mut();
+    let sync = sync.as_mut()?;
+    let number = sync.asked;
+    sync.asked += 1;
+    if sync.handlers.is_empty() && request.get("opId").is_some() {
+        request["syncSendsNothing"] = json!(true);
+    }
+    Some(number)
+}
+
+/// What write `number` of `doc` sent (`LocalDocumentSync.send`): what
+/// waited for an annotation it brought back is shown now, as the sessions'
+/// that wrote it, then each handler added before the write was asked for
+/// gets its records as a `SyncChange`.
+fn sync_send(doc: &str, facts: &Value, number: u64) -> Result<(), EngineError> {
+    use epdf_engine::features::sync::client::publish_remote;
+    use epdf_engine::ids::IdSource;
+    let settled = facts.get("settled").and_then(Value::as_array).cloned().unwrap_or_default();
+    if !settled.is_empty() {
+        let id = epdf_engine::ids::SystemIdSource.next_uuid_v4()?;
+        publish_remote(&id, &settled, None, &mut |event| publish(doc, event))?;
+    }
+    // No base: no handler listened as the write was asked for.
+    let Some(base) = facts.get("base").filter(|base| !base.is_null()) else { return Ok(()) };
+    let records = facts.get("records").and_then(Value::as_array).cloned().unwrap_or_default();
+    if records.is_empty() {
+        return Ok(());
+    }
+    let change = json!({
+        "format": epdf_engine::sync::types::SYNC_CHANGE_FORMAT,
+        "version": epdf_engine::sync::types::SYNC_CHANGE_VERSION,
+        "base": base,
+        "opId": facts.get("opId").and_then(Value::as_str).unwrap_or_default(),
+        "records": records,
+        "resources": facts.get("resources").cloned().unwrap_or_else(|| json!({})),
+    });
+    let Some(state) = sync_state(doc) else { return Ok(()) };
+    let handlers: Vec<Listener> = state
+        .sync
+        .borrow()
+        .iter()
+        .flat_map(|sync| sync.handlers.iter())
+        // A write asked for before the handler was added is not its to get.
+        .filter(|(_, since, _)| number >= *since)
+        .map(|(_, _, handler)| handler.clone())
+        .collect();
+    for handler in handlers {
+        // A handler that fails is reported by the panic hook; the write
+        // stands and the other handlers get the change (CU-C6-D7).
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| handler(&change)));
+    }
+    Ok(())
+}
+
+/// `doc.sync` on a document opened without it (`requireTable`).
+fn sync_disabled() -> Error {
+    Error::engine("Conflict", "open with sync: true to exchange annotations")
+        .with("details", json!({ "reason": "sync-disabled" }))
 }
 
 /// The layout a page write's event carries, as `kernel.rs` reads it.
@@ -301,6 +414,26 @@ impl Engine for NativeEngine {
             }
         };
         let password = options.as_ref().and_then(|o| o.get("password")).cloned();
+        let option = |name: &str| {
+            options
+                .as_ref()
+                .and_then(|o| o.get(name))
+                .filter(|v| !epdf_kernel::is_undefined(v))
+                .cloned()
+        };
+        // `LocalEngine.open`: `sync === true` keeps a sync, under a session
+        // id of its own, and the host checks `annotationNamePrefix`.
+        let sync = option("sync") == Some(Value::Bool(true));
+        let prefix = option("annotationNamePrefix");
+        let session = match sync {
+            true => match epdf_engine::features::sync::client::LocalDocumentSync::open_fields(
+                &epdf_engine::ids::SystemIdSource,
+            ) {
+                Ok(fields) => Some(fields),
+                Err(error) => return Promise::rejected(engine_refusal(error)),
+            },
+            false => None,
+        };
         let n = self.inner.documents.get() + 1;
         self.inner.documents.set(n);
         let doc = format!("{}-{n}", self.inner.prefix);
@@ -314,6 +447,12 @@ impl Engine for NativeEngine {
                 "scope": self.inner.scope,
                 "reserveObjectNumbers": OBJECT_NUMBER_POOL_SIZE,
             });
+            if let Some(session) = session {
+                request["sync"] = session;
+            }
+            if let Some(prefix) = prefix {
+                request["annotationNamePrefix"] = prefix;
+            }
             let mut payloads = vec![bytes];
             if let Some(artifact) = artifact {
                 request["baseKey"] = doc.clone().into();
@@ -341,6 +480,9 @@ impl Engine for NativeEngine {
             // it.
             let security = answer.get_mut("security").map(Value::take).unwrap_or(Value::Null);
             let state = Rc::new(NativeDocumentState::new(doc.clone(), inner.clone(), security));
+            if sync {
+                *state.sync.borrow_mut() = Some(NativeSync::default());
+            }
             state.take_protection(answer.get("protection").unwrap_or(&Value::Null));
             // The open asked for numbers: a range it cannot hold is the
             // host's malformed answer, and the open fails rather than
@@ -517,6 +659,8 @@ struct NativeDocumentState {
     /// `incorrect`).
     password_rejected: Cell<bool>,
     pool: ObjectNumberPool,
+    /// `doc.sync`'s handlers, when the document was opened with sync.
+    sync: RefCell<Option<NativeSync>>,
 }
 
 impl NativeDocumentState {
@@ -534,6 +678,7 @@ impl NativeDocumentState {
             locked: Cell::new(false),
             password_rejected: Cell::new(false),
             pool: ObjectNumberPool::default(),
+            sync: RefCell::new(None),
         };
         state.take_probe(security);
         state
@@ -822,6 +967,102 @@ impl NativeDocumentState {
 }
 
 impl NativeDocument {
+    /// `doc.sync`'s calls (`LocalDocumentSync`): `apply(change, options)`,
+    /// `snapshot()`, `keyOf(ref)`, `refOf(key)`. Resources cross as
+    /// `{"$bytes"}` values both ways.
+    fn sync_call(&self, path: &str, args: &[Value]) -> EngineCall<Value> {
+        if self.state.sync.borrow().is_none() {
+            return Promise::rejected(sync_disabled());
+        }
+        let arg = |i: usize| {
+            args.get(i).filter(|v| !v.is_null() && !epdf_kernel::is_undefined(v)).cloned()
+        };
+        let doc = self.id.clone();
+        let call = match path {
+            "sync.snapshot" => Ok((json!({ "kind": "sync.snapshot" }), Vec::new(), Decode::Result)),
+            "sync.keyOf" => {
+                let reference = arg(0).unwrap_or(Value::Null);
+                let request = json!({ "kind": "sync.keyOf", "page": reference.get("page").cloned().unwrap_or(Value::Null), "ref": reference });
+                Ok((request, Vec::new(), Decode::Field("key")))
+            }
+            "sync.refOf" => sync_ref_of_request(arg(0)),
+            _ => self.sync_apply_request(arg(0), args.get(1).cloned()),
+        };
+        let (mut request, payloads, decode) = match call {
+            Ok(call) => call,
+            Err(error) => return Promise::rejected(error),
+        };
+        let answer = self.inner.send(&self.id, move |job| {
+            let kind = request["kind"].as_str().unwrap_or_default().to_owned();
+            if let Some(effect) = RequestEffect::of(&kind) {
+                request["effect"] = effect.as_str().into();
+            }
+            request["jobId"] = job.into();
+            request["docId"] = doc.into();
+            translate::whole_numbers(&mut request);
+            Ok(WireCall { request, payloads, decode })
+        });
+        if path != "sync.snapshot" {
+            return answer;
+        }
+        // `{base, records, resources}`, without the host's tag.
+        answer.map(|mut snapshot| {
+            if let Some(map) = snapshot.as_object_mut() {
+                map.remove("tag");
+            }
+            Ok(snapshot)
+        })
+    }
+
+    /// `apply(change, options)`'s request: checked as `LocalDocumentSync
+    /// .apply` checks it, with the author's context from this handle's
+    /// authority (`ScopeGuard.syncAuthorContext`) and the change's resources
+    /// as payloads.
+    fn sync_apply_request(
+        &self,
+        change: Option<Value>,
+        options: Option<Value>,
+    ) -> Result<(Value, Vec<Vec<u8>>, Decode), Error> {
+        use epdf_engine::features::sync::client::SyncChangeInput;
+        let change = change.unwrap_or(Value::Null);
+        let input = sync_input(&change).map_err(engine_refusal)?;
+        let options = options.unwrap_or(Value::Null);
+        let member =
+            |name: &str| options.get(name).filter(|v| !epdf_kernel::is_undefined(v)).cloned();
+        let author = member("author");
+        input.check(author.as_ref()).map_err(engine_refusal)?;
+        let op_id = match &input {
+            SyncChangeInput::Change(change) => change.op_id.clone(),
+            SyncChangeInput::Snapshot(_) => {
+                use epdf_engine::ids::IdSource;
+                epdf_engine::ids::SystemIdSource.next_uuid_v4().map_err(engine_refusal)?
+            }
+        };
+        let mut named = serde_json::Map::new();
+        let mut payloads = Vec::new();
+        for (id, bytes) in input.resources() {
+            named.insert(id.clone(), json!({ "payload": payloads.len() }));
+            payloads.push(bytes.clone());
+        }
+        let mut request = json!({
+            "kind": "sync.apply",
+            "opId": op_id,
+            "base": serde_json::to_value(input.base()).unwrap_or(Value::Null),
+            "records": input.records().iter().map(|r| r.as_value().clone()).collect::<Vec<_>>(),
+            "resources": named,
+        });
+        if let Some(author) = author {
+            let authority = self.state.authority.borrow();
+            request["author"] = json!({
+                "author": author,
+                "permissionFlags": serde_json::to_value(authority.permission_flags()).unwrap_or(Value::Null),
+                "protection": serde_json::to_value(authority.protection()).unwrap_or(Value::Null),
+            });
+        }
+        let origin = member("origin").filter(|origin| !origin.is_null());
+        Ok((request, payloads, Decode::SyncApply { op_id, origin }))
+    }
+
     /// `pageVerbs`' `one(op, options, answer)`: a page-structure verb as a
     /// one-op `apply`, answering the item's members it names.
     fn page_verb(&self, path: &str, args: &[Value]) -> EngineCall<Value> {
@@ -970,6 +1211,9 @@ impl DocumentHandle for NativeDocument {
             // `render: { getPolicy: () => resolveValue(renderPolicy) }`, the
             // local engine's default `CONTINUOUS_RENDER_POLICY`.
             "render.getPolicy" => return Promise::resolved(json!({ "kind": "continuous" })),
+            "sync.apply" | "sync.snapshot" | "sync.keyOf" | "sync.refOf" => {
+                return self.sync_call(path, &args);
+            }
             "pages.reorder" | "pages.rotate" | "pages.delete" | "pages.insert"
             | "pages.insertBlank" | "pages.copy" => return self.page_verb(path, &args),
             "download" => {
@@ -1042,6 +1286,37 @@ impl DocumentHandle for NativeDocument {
                 }
             });
         })
+    }
+
+    /// `doc.sync.onChange(handler)` (`LocalDocumentSync.onChange`): refused
+    /// without sync, and without `doc.annotate.read` and `doc.download`,
+    /// since a change can carry files and drawings.
+    fn on_sync_change(&self, listener: Rc<dyn Fn(&Value)>) -> Result<Unsubscribe, Error> {
+        if self.state.sync.borrow().is_none() {
+            return Err(sync_disabled());
+        }
+        if !STATES.with(|s| s.borrow().contains_key(&self.id)) {
+            return Err(Error::engine("DocNotOpen", format!("document not open: {}", self.id)));
+        }
+        self.state.assert_capability(DocCapability::DocAnnotateRead)?;
+        self.state.assert_capability(DocCapability::DocDownload)?;
+        let id = {
+            let mut sync = self.state.sync.borrow_mut();
+            let sync = sync.as_mut().ok_or_else(sync_disabled)?;
+            let id = sync.next_handler;
+            sync.next_handler += 1;
+            let since = sync.asked;
+            sync.handlers.push((id, since, listener));
+            id
+        };
+        let state = Rc::downgrade(&self.state);
+        Ok(Unsubscribe::new(move || {
+            if let Some(state) = state.upgrade()
+                && let Some(sync) = state.sync.borrow_mut().as_mut()
+            {
+                sync.handlers.retain(|(each, _, _)| *each != id);
+            }
+        }))
     }
 
     /// `setWorkingSet(view, pages)`: what `view` shows of the document, a
@@ -1258,7 +1533,7 @@ impl DocumentSecurity for NativeSecurity {
 /// An engine refusal made on this side, as the kernel sees one from the
 /// engine: a `PermissionDenied` keeps its shape, anything else is an
 /// `EngineError` with its code and details.
-fn engine_refusal(error: EngineError) -> Error {
+pub(crate) fn engine_refusal(error: EngineError) -> Error {
     let details = error.details.clone().unwrap_or(Value::Null);
     if error.code == epdf_engine::error::EngineErrorCode::Forbidden
         && let Some(required) = details.get("required").and_then(Value::as_str)
@@ -1751,4 +2026,50 @@ mod tests {
             "{metadata}"
         );
     }
+}
+
+/// `refOf(key)`'s request: on the key's page.
+fn sync_ref_of_request(key: Option<Value>) -> Result<(Value, Vec<Vec<u8>>, Decode), Error> {
+    let key = key.unwrap_or(Value::Null);
+    let parsed = epdf_engine::sync::types::SyncKey::from_value(&key)
+        .ok_or_else(|| Error::engine("InvalidArg", format!("not a sync key: {key}")))?;
+    let page = epdf_engine::sync::key::page_of_sync_key(&parsed);
+    let request = json!({ "kind": "sync.refOf", "page": page, "key": key });
+    Ok((request, Vec::new(), Decode::Field("ref")))
+}
+
+/// What `apply` takes, from the kernel's JSON: a `SyncChange` (it has a
+/// `format`) or a `SyncSnapshot`, its resources as `{"$bytes"}` values.
+fn sync_input(
+    value: &Value,
+) -> Result<epdf_engine::features::sync::client::SyncChangeInput, EngineError> {
+    use epdf_engine::error::EngineErrorCode;
+    use epdf_engine::features::sync::client::SyncChangeInput;
+    use epdf_engine::sync::types::{SyncBase, SyncChange, SyncRecord, SyncSnapshot};
+    let invalid = |message: String| EngineError::with_message(EngineErrorCode::InvalidArg, message);
+    let base: SyncBase = serde_json::from_value(value.get("base").cloned().unwrap_or(Value::Null))
+        .map_err(|e| invalid(format!("sync: the change's base is not one: {e}")))?;
+    let records = value
+        .get("records")
+        .and_then(Value::as_array)
+        .ok_or_else(|| invalid("sync: the change has no records".into()))?
+        .iter()
+        .cloned()
+        .map(SyncRecord::from_value)
+        .collect::<Vec<_>>();
+    let mut resources = epdf_engine::sync::types::SyncResources::default();
+    for (id, bytes) in value.get("resources").and_then(Value::as_object).into_iter().flatten() {
+        let bytes = epdf_kernel::bytes::Bytes::from_json(bytes)
+            .ok_or_else(|| invalid(format!("sync: resource {id} is not bytes")))?;
+        resources.insert(id.clone(), bytes.0);
+    }
+    Ok(match value.get("format") {
+        Some(_) => SyncChangeInput::Change(SyncChange::new(
+            base,
+            value.get("opId").and_then(Value::as_str).unwrap_or_default().to_owned(),
+            records,
+            resources,
+        )),
+        None => SyncChangeInput::Snapshot(SyncSnapshot { base, records, resources }),
+    })
 }

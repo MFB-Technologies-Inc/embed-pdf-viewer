@@ -361,24 +361,45 @@ pub enum SyncChangeInput {
 }
 
 impl SyncChangeInput {
-    fn base(&self) -> &SyncBase {
+    /// The file the records belong to.
+    pub fn base(&self) -> &SyncBase {
         match self {
             Self::Change(change) => &change.base,
             Self::Snapshot(snapshot) => &snapshot.base,
         }
     }
 
-    fn records(&self) -> &[SyncRecord] {
+    /// The records to apply.
+    pub fn records(&self) -> &[SyncRecord] {
         match self {
             Self::Change(change) => &change.records,
             Self::Snapshot(snapshot) => &snapshot.records,
         }
     }
 
-    fn resources(&self) -> &SyncResources {
+    /// The bytes the records name, by id.
+    pub fn resources(&self) -> &SyncResources {
         match self {
             Self::Change(change) => &change.resources,
             Self::Snapshot(snapshot) => &snapshot.resources,
+        }
+    }
+
+    /// What `apply` checks of its input before anything runs, for a client
+    /// that builds the `sync.apply` request itself (a native engine): an
+    /// author given as `null` (an unsuccessful lookup) is refused, an
+    /// author's input is checked whole (`assertSyncInput`), and without one
+    /// every resource a record names must be in the input
+    /// (`assertEveryResource`).
+    pub fn check(&self, author: Option<&Value>) -> Result<(), EngineError> {
+        match author {
+            Some(Value::Null) => {
+                Err(EngineError::with_message(EngineErrorCode::InvalidArg, "missing sync author"))
+            }
+            Some(_) => {
+                crate::sync::codec::assert_sync_input(&self.envelope(), Some(self.resources()))
+            }
+            None => assert_every_resource(self.records(), self.resources()),
         }
     }
 

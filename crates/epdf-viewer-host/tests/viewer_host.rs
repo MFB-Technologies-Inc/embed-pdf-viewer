@@ -38,7 +38,13 @@ impl DocumentEventListener for Events {
 }
 
 fn options() -> OpenDocumentOptions {
-    OpenDocumentOptions { name: None, password: None, activate: true }
+    OpenDocumentOptions {
+        name: None,
+        password: None,
+        activate: true,
+        sync: false,
+        annotation_name_prefix: None,
+    }
 }
 
 fn started() -> Arc<ViewerHost> {

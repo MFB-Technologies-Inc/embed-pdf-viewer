@@ -32,7 +32,13 @@ pub fn host_with(fixture: &str) -> (Arc<ViewerHost>, DocumentInfo) {
     };
     let host = ViewerHost::new(config, Arc::new(Delegate)).unwrap();
     block_on(host.start()).unwrap();
-    let options = OpenDocumentOptions { name: None, password: None, activate: true };
+    let options = OpenDocumentOptions {
+        name: None,
+        password: None,
+        activate: true,
+        sync: false,
+        annotation_name_prefix: None,
+    };
     let doc = block_on(host.open_document(test_support::fixture(fixture), options)).unwrap();
     (host, doc)
 }

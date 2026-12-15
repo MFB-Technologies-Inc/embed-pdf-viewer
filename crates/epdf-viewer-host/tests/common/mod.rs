@@ -20,7 +20,13 @@ pub fn fixture(relative: &str) -> Vec<u8> {
 }
 
 pub fn options() -> OpenDocumentOptions {
-    OpenDocumentOptions { name: None, password: None, activate: true }
+    OpenDocumentOptions {
+        name: None,
+        password: None,
+        activate: true,
+        sync: false,
+        annotation_name_prefix: None,
+    }
 }
 
 /// A `SignatureSigner` over the TEST-ONLY key and certificate (16

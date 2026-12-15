@@ -15,6 +15,7 @@ pub mod host_table;
 pub mod native_engine;
 pub mod png_encoder;
 pub mod session;
+pub mod sync;
 pub mod translate;
 
 // Nothing here calls `epdf_uniffi`, and rustc leaves an unreferenced
@@ -54,7 +55,7 @@ use epdf_plugin_signature::ffi::{
 use epdf_plugin_stage::ffi::StageHandle;
 use epdf_plugin_stamp::ffi::StampHandle;
 use epdf_plugin_view_manager::ffi::ViewManagerHandle;
-use serde_json::{Map, Value};
+use serde_json::Value;
 
 pub use api::{
     DocumentEvent, DocumentEventListener, DocumentInfo, DocumentStatus, OpenDocumentOptions,
@@ -259,15 +260,13 @@ impl ViewerHost {
         bytes: Vec<u8>,
         options: OpenDocumentOptions,
     ) -> Result<DocumentInfo, ViewerError> {
-        let OpenDocumentOptions { name, password, activate } = options;
+        let OpenDocumentOptions { name, password, activate, sync, annotation_name_prefix } =
+            options;
         self.call_promise(
             move |s| {
                 // The kernel hands `engine` to `Engine::open` as its options,
                 // which is where `NativeEngine::open` reads the password.
-                let mut engine = Map::new();
-                if let Some(password) = password {
-                    engine.insert("password".into(), password.into());
-                }
+                let engine = crate::api::engine_options(password, sync, annotation_name_prefix);
                 let documents = s.kernel.documents();
                 let opened = documents.open(
                     documents::byte_source(bytes, None),

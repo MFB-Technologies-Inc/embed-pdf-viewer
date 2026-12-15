@@ -253,6 +253,18 @@ pub trait DocumentHandle {
     /// each call replaces the view's last set. A host that does not rank
     /// work ignores it, as the cloud engine does.
     fn set_working_set(&self, _view: &str, _pages: Value) {}
+    /// `doc.sync.onChange(handler)`: `listener` gets each change a write of
+    /// this document sends from now on, as JSON (`SyncChange`, its
+    /// `resources` as `{"$bytes"}` values). Answers the unsubscriber. An
+    /// engine refuses it as `doc.sync` does: `Conflict` with reason
+    /// `sync-disabled` for a document opened without sync. A host with no
+    /// `doc.sync` keeps this default, `unsupported`. The other members
+    /// (`sync.apply`, `sync.snapshot`, `sync.keyOf`, `sync.refOf`) are
+    /// [`call`](Self::call)s.
+    fn on_sync_change(&self, listener: Rc<dyn Fn(&Value)>) -> Result<Unsubscribe, Error> {
+        let _ = listener;
+        Err(Error::new("[engine] this engine has no doc.sync").with("code", "unsupported"))
+    }
 }
 
 impl dyn DocumentHandle {

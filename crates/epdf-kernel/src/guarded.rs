@@ -191,6 +191,11 @@ impl DocumentHandle for GuardedHandle {
     fn set_working_set(&self, view: &str, pages: Value) {
         self.inner.set_working_set(view, pages)
     }
+
+    /// `doc.sync.onChange` throws synchronously; the guard maps the throw.
+    fn on_sync_change(&self, listener: Rc<dyn Fn(&Value)>) -> Result<Unsubscribe, Error> {
+        self.inner.on_sync_change(listener).map_err(|e| to_plugin_error(&self.guard.capability, &e))
+    }
 }
 
 struct GuardedSecurity {

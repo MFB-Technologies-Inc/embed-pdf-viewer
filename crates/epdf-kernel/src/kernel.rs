@@ -2155,6 +2155,12 @@ impl Services for Inner {
 }
 
 impl Kernel {
+    /// The engine handle of document `document_id`, while it is opening or
+    /// open (`ctx.documentHandle(id)`); `None` for any other.
+    pub fn document_handle(&self, document_id: &str) -> Option<Rc<dyn DocumentHandle>> {
+        self.0.document_handle_of(Some(document_id))
+    }
+
     pub fn settings_of(&self, token: &AnyToken) -> Result<crate::settings::Settings, Error> {
         let plugin = self
             .0

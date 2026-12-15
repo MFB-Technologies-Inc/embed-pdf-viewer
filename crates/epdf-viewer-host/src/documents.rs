@@ -25,11 +25,9 @@ impl ViewerHost {
     ) -> Result<DocumentInfo, ViewerError> {
         self.call_promise_cancellable(cancel, move |s| {
             let signal = AbortSignal::new();
-            let OpenDocumentOptions { name, password, activate } = options;
-            let mut engine = Map::new();
-            if let Some(password) = password {
-                engine.insert("password".into(), password.into());
-            }
+            let OpenDocumentOptions { name, password, activate, sync, annotation_name_prefix } =
+                options;
+            let engine = crate::api::engine_options(password, sync, annotation_name_prefix);
             let documents = s.kernel.documents();
             let opened = documents.open_with_signal(
                 byte_source(base, Some(artifact)),
@@ -52,11 +50,9 @@ impl ViewerHost {
     ) -> Result<DocumentInfo, ViewerError> {
         self.call_promise_cancellable(cancel, move |s| {
             let signal = AbortSignal::new();
-            let OpenDocumentOptions { name, password, activate } = options;
-            let mut engine = Map::new();
-            if let Some(password) = password {
-                engine.insert("password".into(), password.into());
-            }
+            let OpenDocumentOptions { name, password, activate, sync, annotation_name_prefix } =
+                options;
+            let engine = crate::api::engine_options(password, sync, annotation_name_prefix);
             let documents = s.kernel.documents();
             let opened = documents.open_with_signal(
                 OpenSource::Input(json!({"kind":"url", "url":url})),
