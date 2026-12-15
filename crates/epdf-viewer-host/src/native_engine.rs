@@ -1544,6 +1544,52 @@ pub(crate) fn engine_refusal(error: EngineError) -> Error {
     if details.is_null() { refused } else { refused.with("details", details) }
 }
 
+/// `refOf(key)`'s request: on the key's page.
+fn sync_ref_of_request(key: Option<Value>) -> Result<(Value, Vec<Vec<u8>>, Decode), Error> {
+    let key = key.unwrap_or(Value::Null);
+    let parsed = epdf_engine::sync::types::SyncKey::from_value(&key)
+        .ok_or_else(|| Error::engine("InvalidArg", format!("not a sync key: {key}")))?;
+    let page = epdf_engine::sync::key::page_of_sync_key(&parsed);
+    let request = json!({ "kind": "sync.refOf", "page": page, "key": key });
+    Ok((request, Vec::new(), Decode::Field("ref")))
+}
+
+/// What `apply` takes, from the kernel's JSON: a `SyncChange` (it has a
+/// `format`) or a `SyncSnapshot`, its resources as `{"$bytes"}` values.
+fn sync_input(
+    value: &Value,
+) -> Result<epdf_engine::features::sync::client::SyncChangeInput, EngineError> {
+    use epdf_engine::error::EngineErrorCode;
+    use epdf_engine::features::sync::client::SyncChangeInput;
+    use epdf_engine::sync::types::{SyncBase, SyncChange, SyncRecord, SyncSnapshot};
+    let invalid = |message: String| EngineError::with_message(EngineErrorCode::InvalidArg, message);
+    let base: SyncBase = serde_json::from_value(value.get("base").cloned().unwrap_or(Value::Null))
+        .map_err(|e| invalid(format!("sync: the change's base is not one: {e}")))?;
+    let records = value
+        .get("records")
+        .and_then(Value::as_array)
+        .ok_or_else(|| invalid("sync: the change has no records".into()))?
+        .iter()
+        .cloned()
+        .map(SyncRecord::from_value)
+        .collect::<Vec<_>>();
+    let mut resources = epdf_engine::sync::types::SyncResources::default();
+    for (id, bytes) in value.get("resources").and_then(Value::as_object).into_iter().flatten() {
+        let bytes = epdf_kernel::bytes::Bytes::from_json(bytes)
+            .ok_or_else(|| invalid(format!("sync: resource {id} is not bytes")))?;
+        resources.insert(id.clone(), bytes.0);
+    }
+    Ok(match value.get("format") {
+        Some(_) => SyncChangeInput::Change(SyncChange::new(
+            base,
+            value.get("opId").and_then(Value::as_str).unwrap_or_default().to_owned(),
+            records,
+            resources,
+        )),
+        None => SyncChangeInput::Snapshot(SyncSnapshot { base, records, resources }),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use std::cell::RefCell;
@@ -2026,50 +2072,4 @@ mod tests {
             "{metadata}"
         );
     }
-}
-
-/// `refOf(key)`'s request: on the key's page.
-fn sync_ref_of_request(key: Option<Value>) -> Result<(Value, Vec<Vec<u8>>, Decode), Error> {
-    let key = key.unwrap_or(Value::Null);
-    let parsed = epdf_engine::sync::types::SyncKey::from_value(&key)
-        .ok_or_else(|| Error::engine("InvalidArg", format!("not a sync key: {key}")))?;
-    let page = epdf_engine::sync::key::page_of_sync_key(&parsed);
-    let request = json!({ "kind": "sync.refOf", "page": page, "key": key });
-    Ok((request, Vec::new(), Decode::Field("ref")))
-}
-
-/// What `apply` takes, from the kernel's JSON: a `SyncChange` (it has a
-/// `format`) or a `SyncSnapshot`, its resources as `{"$bytes"}` values.
-fn sync_input(
-    value: &Value,
-) -> Result<epdf_engine::features::sync::client::SyncChangeInput, EngineError> {
-    use epdf_engine::error::EngineErrorCode;
-    use epdf_engine::features::sync::client::SyncChangeInput;
-    use epdf_engine::sync::types::{SyncBase, SyncChange, SyncRecord, SyncSnapshot};
-    let invalid = |message: String| EngineError::with_message(EngineErrorCode::InvalidArg, message);
-    let base: SyncBase = serde_json::from_value(value.get("base").cloned().unwrap_or(Value::Null))
-        .map_err(|e| invalid(format!("sync: the change's base is not one: {e}")))?;
-    let records = value
-        .get("records")
-        .and_then(Value::as_array)
-        .ok_or_else(|| invalid("sync: the change has no records".into()))?
-        .iter()
-        .cloned()
-        .map(SyncRecord::from_value)
-        .collect::<Vec<_>>();
-    let mut resources = epdf_engine::sync::types::SyncResources::default();
-    for (id, bytes) in value.get("resources").and_then(Value::as_object).into_iter().flatten() {
-        let bytes = epdf_kernel::bytes::Bytes::from_json(bytes)
-            .ok_or_else(|| invalid(format!("sync: resource {id} is not bytes")))?;
-        resources.insert(id.clone(), bytes.0);
-    }
-    Ok(match value.get("format") {
-        Some(_) => SyncChangeInput::Change(SyncChange::new(
-            base,
-            value.get("opId").and_then(Value::as_str).unwrap_or_default().to_owned(),
-            records,
-            resources,
-        )),
-        None => SyncChangeInput::Snapshot(SyncSnapshot { base, records, resources }),
-    })
 }
