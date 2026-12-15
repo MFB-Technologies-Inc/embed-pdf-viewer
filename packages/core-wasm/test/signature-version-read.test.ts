@@ -522,6 +522,40 @@ describe('an engine that answers as a worker does, each answer in a task of its 
   });
 });
 
+// Not upstream's: `sync/signatures.ts:82-83`, which no upstream test or vector reaches
+// (`results/CU-C3-coverage-gaps.txt`). A completion of a signing that is being completed is
+// refused before it reaches the engine; the first one seals.
+describe('a second completion of a signing that is being completed', () => {
+  it('is refused conflict, and the first one seals', async () => {
+    const session = await boot(plain, {
+      identity: DANA,
+      config: { signingKey: plainPort(dana) },
+      answersInTasks: true,
+    });
+    try {
+      const { signature } = session;
+      const parked = await signature.prepareSignature({ field: ref('sig') });
+      const cms = await buildDetachedCms({
+        digest: parked.digest,
+        hash: parked.algorithm,
+        profile: profileFor('ETSI.CAdES.detached'),
+        signer: dana,
+      });
+      const first = signature.completeSignature(parked.signingId, cms);
+      const second = signature.completeSignature(parked.signingId, cms);
+      await expect(second).rejects.toMatchObject({
+        name: 'PluginError',
+        code: 'conflict',
+        message: 'this signing is being completed',
+      });
+      expect((await first).signature.signed).toBe(true);
+      expect(reports).toEqual([]);
+    } finally {
+      await session.destroy();
+    }
+  });
+});
+
 describe('the read of the form that follows a signing', () => {
   /** A session about to finish, whose form reads are held from the moment the signing is sealed. */
   const sealing = async () => {
