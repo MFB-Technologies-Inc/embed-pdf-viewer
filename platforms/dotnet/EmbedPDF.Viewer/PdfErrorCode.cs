@@ -50,6 +50,18 @@ public readonly record struct PdfErrorCode(string Value)
     /// </summary>
     public static PdfErrorCode InvalidState { get; } = new("invalid-state");
 
+    /// <summary><c>sync-disabled</c>: <see cref="DocumentSync"/> on a document opened without <see cref="OpenDocumentOptions.Sync"/>.</summary>
+    public static PdfErrorCode SyncDisabled { get; } = new("sync-disabled");
+
+    /// <summary><c>other-version</c>: a sync change or snapshot of another file, or another saved layer.</summary>
+    public static PdfErrorCode OtherVersion { get; } = new("other-version");
+
+    /// <summary>
+    /// <c>needs-new-base</c>: the document's pages, forms or redactions changed
+    /// since it was opened, so it exchanges no sync records until it is saved and reopened.
+    /// </summary>
+    public static PdfErrorCode NeedsNewBase { get; } = new("needs-new-base");
+
     /// <summary>The code whose wire string is <paramref name="value"/>.</summary>
     public static implicit operator PdfErrorCode(string value) => new(value);
 

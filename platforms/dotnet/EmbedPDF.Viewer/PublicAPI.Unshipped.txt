@@ -14774,3 +14774,230 @@ virtual EmbedPDF.ZoomSpec.PrintMembers(System.Text.StringBuilder! builder) -> bo
 ~override EmbedPDF.ToolId.Equals(object obj) -> bool
 ~override EmbedPDF.ViewAnchor.Equals(object obj) -> bool
 ~override EmbedPDF.ViewAnchor.ToString() -> string
+EmbedPDF.DocumentSync
+EmbedPDF.DocumentSync.ApplyAsync(EmbedPDF.SyncChange! change, EmbedPDF.SyncApplyOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<EmbedPDF.SyncApplyResult!>!
+EmbedPDF.DocumentSync.ApplySnapshotAsync(EmbedPDF.SyncSnapshot! snapshot, EmbedPDF.SyncApplyOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<EmbedPDF.SyncApplyResult!>!
+EmbedPDF.DocumentSync.KeyOfAsync(EmbedPDF.AnnotationRef! annotation, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<EmbedPDF.SyncKey?>!
+EmbedPDF.DocumentSync.ObserveChangesAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IAsyncEnumerable<EmbedPDF.SyncChange!>!>!
+EmbedPDF.DocumentSync.RefOfAsync(EmbedPDF.SyncKey! key, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<EmbedPDF.AnnotationRef?>!
+EmbedPDF.DocumentSync.SnapshotAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<EmbedPDF.SyncSnapshot!>!
+EmbedPDF.OpenDocumentOptions.AnnotationNamePrefix.get -> string?
+EmbedPDF.OpenDocumentOptions.AnnotationNamePrefix.init -> void
+EmbedPDF.OpenDocumentOptions.Sync.get -> bool
+EmbedPDF.OpenDocumentOptions.Sync.init -> void
+EmbedPDF.PdfViewer.GetSync(EmbedPDF.DocumentInfo! document) -> EmbedPDF.DocumentSync!
+EmbedPDF.SyncApplyOptions
+EmbedPDF.SyncApplyOptions.<Clone>$() -> EmbedPDF.SyncApplyOptions!
+EmbedPDF.SyncApplyOptions.Author.get -> EmbedPDF.SyncAuthor?
+EmbedPDF.SyncApplyOptions.Author.init -> void
+EmbedPDF.SyncApplyOptions.Equals(EmbedPDF.SyncApplyOptions? other) -> bool
+EmbedPDF.SyncApplyOptions.Origin.get -> EmbedPDF.SyncApplyOrigin?
+EmbedPDF.SyncApplyOptions.Origin.init -> void
+EmbedPDF.SyncApplyOptions.SyncApplyOptions() -> void
+EmbedPDF.SyncApplyOrigin
+EmbedPDF.SyncApplyOrigin.<Clone>$() -> EmbedPDF.SyncApplyOrigin!
+EmbedPDF.SyncApplyOrigin.At.get -> string?
+EmbedPDF.SyncApplyOrigin.At.init -> void
+EmbedPDF.SyncApplyOrigin.Equals(EmbedPDF.SyncApplyOrigin? other) -> bool
+EmbedPDF.SyncApplyOrigin.ServerSequence.get -> double?
+EmbedPDF.SyncApplyOrigin.ServerSequence.init -> void
+EmbedPDF.SyncApplyOrigin.SessionId.get -> string?
+EmbedPDF.SyncApplyOrigin.SessionId.init -> void
+EmbedPDF.SyncApplyOrigin.SyncApplyOrigin() -> void
+EmbedPDF.SyncApplyResult
+EmbedPDF.SyncApplyResult.<Clone>$() -> EmbedPDF.SyncApplyResult!
+EmbedPDF.SyncApplyResult.Applied.get -> System.Collections.Generic.IReadOnlyList<EmbedPDF.SyncRecord!>!
+EmbedPDF.SyncApplyResult.Applied.init -> void
+EmbedPDF.SyncApplyResult.Deconstruct(out System.Collections.Generic.IReadOnlyList<EmbedPDF.SyncRecord!>! Applied, out System.Collections.Generic.IReadOnlyList<EmbedPDF.SyncRecord!>! Waiting, out System.Collections.Generic.IReadOnlyList<EmbedPDF.SyncRecord!>! KeptAside, out System.Collections.Generic.IReadOnlyList<EmbedPDF.SyncRecord!>! Superseded, out System.Collections.Generic.IReadOnlyList<EmbedPDF.SyncDrop!>! Dropped) -> void
+EmbedPDF.SyncApplyResult.Dropped.get -> System.Collections.Generic.IReadOnlyList<EmbedPDF.SyncDrop!>!
+EmbedPDF.SyncApplyResult.Dropped.init -> void
+EmbedPDF.SyncApplyResult.Equals(EmbedPDF.SyncApplyResult? other) -> bool
+EmbedPDF.SyncApplyResult.KeptAside.get -> System.Collections.Generic.IReadOnlyList<EmbedPDF.SyncRecord!>!
+EmbedPDF.SyncApplyResult.KeptAside.init -> void
+EmbedPDF.SyncApplyResult.Superseded.get -> System.Collections.Generic.IReadOnlyList<EmbedPDF.SyncRecord!>!
+EmbedPDF.SyncApplyResult.Superseded.init -> void
+EmbedPDF.SyncApplyResult.SyncApplyResult(System.Collections.Generic.IReadOnlyList<EmbedPDF.SyncRecord!>! Applied, System.Collections.Generic.IReadOnlyList<EmbedPDF.SyncRecord!>! Waiting, System.Collections.Generic.IReadOnlyList<EmbedPDF.SyncRecord!>! KeptAside, System.Collections.Generic.IReadOnlyList<EmbedPDF.SyncRecord!>! Superseded, System.Collections.Generic.IReadOnlyList<EmbedPDF.SyncDrop!>! Dropped) -> void
+EmbedPDF.SyncApplyResult.Waiting.get -> System.Collections.Generic.IReadOnlyList<EmbedPDF.SyncRecord!>!
+EmbedPDF.SyncApplyResult.Waiting.init -> void
+EmbedPDF.SyncAuthor
+EmbedPDF.SyncAuthor.<Clone>$() -> EmbedPDF.SyncAuthor!
+EmbedPDF.SyncAuthor.Deconstruct(out EmbedPDF.SyncIdentity! Identity, out System.Collections.Generic.IReadOnlyList<string!>! Scope) -> void
+EmbedPDF.SyncAuthor.Equals(EmbedPDF.SyncAuthor? other) -> bool
+EmbedPDF.SyncAuthor.Identity.get -> EmbedPDF.SyncIdentity!
+EmbedPDF.SyncAuthor.Identity.init -> void
+EmbedPDF.SyncAuthor.NamePrefix.get -> string?
+EmbedPDF.SyncAuthor.NamePrefix.init -> void
+EmbedPDF.SyncAuthor.Scope.get -> System.Collections.Generic.IReadOnlyList<string!>!
+EmbedPDF.SyncAuthor.Scope.init -> void
+EmbedPDF.SyncAuthor.SyncAuthor(EmbedPDF.SyncIdentity! Identity, System.Collections.Generic.IReadOnlyList<string!>! Scope) -> void
+EmbedPDF.SyncBase
+EmbedPDF.SyncBase.<Clone>$() -> EmbedPDF.SyncBase!
+EmbedPDF.SyncBase.Deconstruct(out string! Sha256, out long SizeBytes, out string? LayerSha256) -> void
+EmbedPDF.SyncBase.Equals(EmbedPDF.SyncBase? other) -> bool
+EmbedPDF.SyncBase.LayerSha256.get -> string?
+EmbedPDF.SyncBase.LayerSha256.init -> void
+EmbedPDF.SyncBase.Sha256.get -> string!
+EmbedPDF.SyncBase.Sha256.init -> void
+EmbedPDF.SyncBase.SizeBytes.get -> long
+EmbedPDF.SyncBase.SizeBytes.init -> void
+EmbedPDF.SyncBase.SyncBase(string! Sha256, long SizeBytes, string? LayerSha256 = null) -> void
+EmbedPDF.SyncChange
+EmbedPDF.SyncChange.<Clone>$() -> EmbedPDF.SyncChange!
+EmbedPDF.SyncChange.Base.get -> EmbedPDF.SyncBase!
+EmbedPDF.SyncChange.Base.init -> void
+EmbedPDF.SyncChange.Deconstruct(out EmbedPDF.SyncBase! Base, out string! OpId, out System.Collections.Generic.IReadOnlyList<EmbedPDF.SyncRecord!>! Records, out System.Collections.Generic.IReadOnlyDictionary<string!, System.ReadOnlyMemory<byte>>! Resources) -> void
+EmbedPDF.SyncChange.Equals(EmbedPDF.SyncChange? other) -> bool
+EmbedPDF.SyncChange.OpId.get -> string!
+EmbedPDF.SyncChange.OpId.init -> void
+EmbedPDF.SyncChange.Records.get -> System.Collections.Generic.IReadOnlyList<EmbedPDF.SyncRecord!>!
+EmbedPDF.SyncChange.Records.init -> void
+EmbedPDF.SyncChange.Resources.get -> System.Collections.Generic.IReadOnlyDictionary<string!, System.ReadOnlyMemory<byte>>!
+EmbedPDF.SyncChange.Resources.init -> void
+EmbedPDF.SyncChange.SyncChange(EmbedPDF.SyncBase! Base, string! OpId, System.Collections.Generic.IReadOnlyList<EmbedPDF.SyncRecord!>! Records, System.Collections.Generic.IReadOnlyDictionary<string!, System.ReadOnlyMemory<byte>>! Resources) -> void
+EmbedPDF.SyncDrop
+EmbedPDF.SyncDrop.<Clone>$() -> EmbedPDF.SyncDrop!
+EmbedPDF.SyncDrop.Deconstruct(out EmbedPDF.SyncRecord! Record, out EmbedPDF.SyncDropReason Reason) -> void
+EmbedPDF.SyncDrop.Equals(EmbedPDF.SyncDrop? other) -> bool
+EmbedPDF.SyncDrop.Reason.get -> EmbedPDF.SyncDropReason
+EmbedPDF.SyncDrop.Reason.init -> void
+EmbedPDF.SyncDrop.Record.get -> EmbedPDF.SyncRecord!
+EmbedPDF.SyncDrop.Record.init -> void
+EmbedPDF.SyncDrop.SyncDrop(EmbedPDF.SyncRecord! Record, EmbedPDF.SyncDropReason Reason) -> void
+EmbedPDF.SyncDropReason
+EmbedPDF.SyncDropReason.InvalidKey = 1 -> EmbedPDF.SyncDropReason
+EmbedPDF.SyncDropReason.InvalidLink = 2 -> EmbedPDF.SyncDropReason
+EmbedPDF.SyncDropReason.InvalidOwner = 3 -> EmbedPDF.SyncDropReason
+EmbedPDF.SyncDropReason.InvalidRevision = 0 -> EmbedPDF.SyncDropReason
+EmbedPDF.SyncDropReason.PermissionDenied = 5 -> EmbedPDF.SyncDropReason
+EmbedPDF.SyncDropReason.ProtectedDocument = 6 -> EmbedPDF.SyncDropReason
+EmbedPDF.SyncDropReason.UnsupportedKind = 4 -> EmbedPDF.SyncDropReason
+EmbedPDF.SyncDropReason.WaitingFull = 7 -> EmbedPDF.SyncDropReason
+EmbedPDF.SyncIdentity
+EmbedPDF.SyncIdentity.<Clone>$() -> EmbedPDF.SyncIdentity!
+EmbedPDF.SyncIdentity.Deconstruct(out string! UserId) -> void
+EmbedPDF.SyncIdentity.DisplayName.get -> string?
+EmbedPDF.SyncIdentity.DisplayName.init -> void
+EmbedPDF.SyncIdentity.Equals(EmbedPDF.SyncIdentity? other) -> bool
+EmbedPDF.SyncIdentity.GroupId.get -> string?
+EmbedPDF.SyncIdentity.GroupId.init -> void
+EmbedPDF.SyncIdentity.Groups.get -> System.Collections.Generic.IReadOnlyList<string!>!
+EmbedPDF.SyncIdentity.Groups.init -> void
+EmbedPDF.SyncIdentity.SyncIdentity(string! UserId) -> void
+EmbedPDF.SyncIdentity.UserId.get -> string!
+EmbedPDF.SyncIdentity.UserId.init -> void
+EmbedPDF.SyncKey
+EmbedPDF.SyncKey.Base
+EmbedPDF.SyncKey.Base.AnnotationRef.get -> EmbedPDF.AnnotationRef!
+EmbedPDF.SyncKey.Base.AnnotationRef.init -> void
+EmbedPDF.SyncKey.Base.Base(EmbedPDF.AnnotationRef! AnnotationRef) -> void
+EmbedPDF.SyncKey.Base.Deconstruct(out EmbedPDF.AnnotationRef! AnnotationRef) -> void
+EmbedPDF.SyncKey.Base.Equals(EmbedPDF.SyncKey.Base? other) -> bool
+EmbedPDF.SyncKey.Named
+EmbedPDF.SyncKey.Named.Deconstruct(out EmbedPDF.PageRef Page, out string! Name) -> void
+EmbedPDF.SyncKey.Named.Equals(EmbedPDF.SyncKey.Named? other) -> bool
+EmbedPDF.SyncKey.Named.Name.get -> string!
+EmbedPDF.SyncKey.Named.Name.init -> void
+EmbedPDF.SyncKey.Named.Named(EmbedPDF.PageRef Page, string! Name) -> void
+EmbedPDF.SyncKey.Named.Page.get -> EmbedPDF.PageRef
+EmbedPDF.SyncKey.Named.Page.init -> void
+EmbedPDF.SyncKey.SyncKey(EmbedPDF.SyncKey! original) -> void
+EmbedPDF.SyncRecord
+EmbedPDF.SyncRecord.<Clone>$() -> EmbedPDF.SyncRecord!
+EmbedPDF.SyncRecord.Deconstruct(out EmbedPDF.SyncKey? Key, out bool Deleted, out string! Json) -> void
+EmbedPDF.SyncRecord.Deleted.get -> bool
+EmbedPDF.SyncRecord.Deleted.init -> void
+EmbedPDF.SyncRecord.Equals(EmbedPDF.SyncRecord? other) -> bool
+EmbedPDF.SyncRecord.Json.get -> string!
+EmbedPDF.SyncRecord.Json.init -> void
+EmbedPDF.SyncRecord.Key.get -> EmbedPDF.SyncKey?
+EmbedPDF.SyncRecord.Key.init -> void
+EmbedPDF.SyncRecord.SyncRecord(EmbedPDF.SyncKey? Key, bool Deleted, string! Json) -> void
+EmbedPDF.SyncSnapshot
+EmbedPDF.SyncSnapshot.<Clone>$() -> EmbedPDF.SyncSnapshot!
+EmbedPDF.SyncSnapshot.Base.get -> EmbedPDF.SyncBase!
+EmbedPDF.SyncSnapshot.Base.init -> void
+EmbedPDF.SyncSnapshot.Deconstruct(out EmbedPDF.SyncBase! Base, out System.Collections.Generic.IReadOnlyList<EmbedPDF.SyncRecord!>! Records, out System.Collections.Generic.IReadOnlyDictionary<string!, System.ReadOnlyMemory<byte>>! Resources) -> void
+EmbedPDF.SyncSnapshot.Equals(EmbedPDF.SyncSnapshot? other) -> bool
+EmbedPDF.SyncSnapshot.Records.get -> System.Collections.Generic.IReadOnlyList<EmbedPDF.SyncRecord!>!
+EmbedPDF.SyncSnapshot.Records.init -> void
+EmbedPDF.SyncSnapshot.Resources.get -> System.Collections.Generic.IReadOnlyDictionary<string!, System.ReadOnlyMemory<byte>>!
+EmbedPDF.SyncSnapshot.Resources.init -> void
+EmbedPDF.SyncSnapshot.SyncSnapshot(EmbedPDF.SyncBase! Base, System.Collections.Generic.IReadOnlyList<EmbedPDF.SyncRecord!>! Records, System.Collections.Generic.IReadOnlyDictionary<string!, System.ReadOnlyMemory<byte>>! Resources) -> void
+abstract EmbedPDF.SyncKey.<Clone>$() -> EmbedPDF.SyncKey!
+override EmbedPDF.SyncApplyOptions.Equals(object? obj) -> bool
+override EmbedPDF.SyncApplyOptions.GetHashCode() -> int
+override EmbedPDF.SyncApplyOptions.ToString() -> string!
+override EmbedPDF.SyncApplyOrigin.Equals(object? obj) -> bool
+override EmbedPDF.SyncApplyOrigin.GetHashCode() -> int
+override EmbedPDF.SyncApplyOrigin.ToString() -> string!
+override EmbedPDF.SyncApplyResult.Equals(object? obj) -> bool
+override EmbedPDF.SyncApplyResult.GetHashCode() -> int
+override EmbedPDF.SyncApplyResult.ToString() -> string!
+override EmbedPDF.SyncAuthor.Equals(object? obj) -> bool
+override EmbedPDF.SyncAuthor.GetHashCode() -> int
+override EmbedPDF.SyncAuthor.ToString() -> string!
+override EmbedPDF.SyncBase.Equals(object? obj) -> bool
+override EmbedPDF.SyncBase.GetHashCode() -> int
+override EmbedPDF.SyncBase.ToString() -> string!
+override EmbedPDF.SyncChange.Equals(object? obj) -> bool
+override EmbedPDF.SyncChange.GetHashCode() -> int
+override EmbedPDF.SyncChange.ToString() -> string!
+override EmbedPDF.SyncDrop.Equals(object? obj) -> bool
+override EmbedPDF.SyncDrop.GetHashCode() -> int
+override EmbedPDF.SyncDrop.ToString() -> string!
+override EmbedPDF.SyncIdentity.Equals(object? obj) -> bool
+override EmbedPDF.SyncIdentity.GetHashCode() -> int
+override EmbedPDF.SyncIdentity.ToString() -> string!
+override EmbedPDF.SyncKey.Base.<Clone>$() -> EmbedPDF.SyncKey.Base!
+override EmbedPDF.SyncKey.Base.Equals(object? obj) -> bool
+override EmbedPDF.SyncKey.Base.GetHashCode() -> int
+override EmbedPDF.SyncKey.Base.ToString() -> string!
+override EmbedPDF.SyncKey.Equals(object? obj) -> bool
+override EmbedPDF.SyncKey.GetHashCode() -> int
+override EmbedPDF.SyncKey.Named.<Clone>$() -> EmbedPDF.SyncKey.Named!
+override EmbedPDF.SyncKey.Named.Equals(object? obj) -> bool
+override EmbedPDF.SyncKey.Named.GetHashCode() -> int
+override EmbedPDF.SyncKey.Named.ToString() -> string!
+override EmbedPDF.SyncKey.ToString() -> string!
+override EmbedPDF.SyncRecord.Equals(object? obj) -> bool
+override EmbedPDF.SyncRecord.GetHashCode() -> int
+override EmbedPDF.SyncRecord.ToString() -> string!
+override EmbedPDF.SyncSnapshot.Equals(object? obj) -> bool
+override EmbedPDF.SyncSnapshot.GetHashCode() -> int
+override EmbedPDF.SyncSnapshot.ToString() -> string!
+override sealed EmbedPDF.SyncKey.Base.Equals(EmbedPDF.SyncKey? other) -> bool
+override sealed EmbedPDF.SyncKey.Named.Equals(EmbedPDF.SyncKey? other) -> bool
+static EmbedPDF.DocumentSync.ParseChange(string! text) -> EmbedPDF.SyncChange!
+static EmbedPDF.DocumentSync.StringifyChange(EmbedPDF.SyncChange! change) -> string!
+static EmbedPDF.PdfErrorCode.NeedsNewBase.get -> EmbedPDF.PdfErrorCode
+static EmbedPDF.PdfErrorCode.OtherVersion.get -> EmbedPDF.PdfErrorCode
+static EmbedPDF.PdfErrorCode.SyncDisabled.get -> EmbedPDF.PdfErrorCode
+static EmbedPDF.SyncApplyOptions.operator !=(EmbedPDF.SyncApplyOptions? left, EmbedPDF.SyncApplyOptions? right) -> bool
+static EmbedPDF.SyncApplyOptions.operator ==(EmbedPDF.SyncApplyOptions? left, EmbedPDF.SyncApplyOptions? right) -> bool
+static EmbedPDF.SyncApplyOrigin.operator !=(EmbedPDF.SyncApplyOrigin? left, EmbedPDF.SyncApplyOrigin? right) -> bool
+static EmbedPDF.SyncApplyOrigin.operator ==(EmbedPDF.SyncApplyOrigin? left, EmbedPDF.SyncApplyOrigin? right) -> bool
+static EmbedPDF.SyncApplyResult.operator !=(EmbedPDF.SyncApplyResult? left, EmbedPDF.SyncApplyResult? right) -> bool
+static EmbedPDF.SyncApplyResult.operator ==(EmbedPDF.SyncApplyResult? left, EmbedPDF.SyncApplyResult? right) -> bool
+static EmbedPDF.SyncAuthor.operator !=(EmbedPDF.SyncAuthor? left, EmbedPDF.SyncAuthor? right) -> bool
+static EmbedPDF.SyncAuthor.operator ==(EmbedPDF.SyncAuthor? left, EmbedPDF.SyncAuthor? right) -> bool
+static EmbedPDF.SyncBase.operator !=(EmbedPDF.SyncBase? left, EmbedPDF.SyncBase? right) -> bool
+static EmbedPDF.SyncBase.operator ==(EmbedPDF.SyncBase? left, EmbedPDF.SyncBase? right) -> bool
+static EmbedPDF.SyncChange.operator !=(EmbedPDF.SyncChange? left, EmbedPDF.SyncChange? right) -> bool
+static EmbedPDF.SyncChange.operator ==(EmbedPDF.SyncChange? left, EmbedPDF.SyncChange? right) -> bool
+static EmbedPDF.SyncDrop.operator !=(EmbedPDF.SyncDrop? left, EmbedPDF.SyncDrop? right) -> bool
+static EmbedPDF.SyncDrop.operator ==(EmbedPDF.SyncDrop? left, EmbedPDF.SyncDrop? right) -> bool
+static EmbedPDF.SyncIdentity.operator !=(EmbedPDF.SyncIdentity? left, EmbedPDF.SyncIdentity? right) -> bool
+static EmbedPDF.SyncIdentity.operator ==(EmbedPDF.SyncIdentity? left, EmbedPDF.SyncIdentity? right) -> bool
+static EmbedPDF.SyncKey.Base.operator !=(EmbedPDF.SyncKey.Base? left, EmbedPDF.SyncKey.Base? right) -> bool
+static EmbedPDF.SyncKey.Base.operator ==(EmbedPDF.SyncKey.Base? left, EmbedPDF.SyncKey.Base? right) -> bool
+static EmbedPDF.SyncKey.Named.operator !=(EmbedPDF.SyncKey.Named? left, EmbedPDF.SyncKey.Named? right) -> bool
+static EmbedPDF.SyncKey.Named.operator ==(EmbedPDF.SyncKey.Named? left, EmbedPDF.SyncKey.Named? right) -> bool
+static EmbedPDF.SyncKey.operator !=(EmbedPDF.SyncKey? left, EmbedPDF.SyncKey? right) -> bool
+static EmbedPDF.SyncKey.operator ==(EmbedPDF.SyncKey? left, EmbedPDF.SyncKey? right) -> bool
+static EmbedPDF.SyncRecord.operator !=(EmbedPDF.SyncRecord? left, EmbedPDF.SyncRecord? right) -> bool
+static EmbedPDF.SyncRecord.operator ==(EmbedPDF.SyncRecord? left, EmbedPDF.SyncRecord? right) -> bool
+static EmbedPDF.SyncSnapshot.operator !=(EmbedPDF.SyncSnapshot? left, EmbedPDF.SyncSnapshot? right) -> bool
+static EmbedPDF.SyncSnapshot.operator ==(EmbedPDF.SyncSnapshot? left, EmbedPDF.SyncSnapshot? right) -> bool
+virtual EmbedPDF.SyncKey.EqualityContract.get -> System.Type!
+virtual EmbedPDF.SyncKey.Equals(EmbedPDF.SyncKey? other) -> bool
+virtual EmbedPDF.SyncKey.PrintMembers(System.Text.StringBuilder! builder) -> bool

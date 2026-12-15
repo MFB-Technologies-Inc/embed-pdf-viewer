@@ -181,6 +181,44 @@ public sealed partial class PdfViewer
         return subscription;
     }
 
+    /// <summary>
+    /// <see cref="Stream"/> for a subscription the kernel answers
+    /// asynchronously, such as <c>doc.sync</c>'s: the relay is bound before
+    /// <paramref name="subscribe"/> runs, so nothing it sends is lost, and a
+    /// refused subscription throws (as <see cref="PdfException"/>) instead of
+    /// ending the stream.
+    /// </summary>
+    internal async Task<IAsyncEnumerable<TPublic>> StreamAsync<TFfi, TPublic>(
+        EventRelay<TFfi, TPublic> relay, Func<Task<GF.ISubscription>> subscribe, CancellationToken cancellationToken)
+    {
+        var key = new object();
+        var registry = streams;
+        var hub = new BroadcastHub<TPublic>(null);
+        var subscription = hub.Subscribe(cancellationToken, () =>
+        {
+            registry.Remove(key);
+            relay.Stop();
+        });
+        relay.Bind(subscription.Writer, subscription.End, logger);
+        bool live;
+        lock (gate) live = !closed;
+        if (!live || subscription.HasEnded || !registry.TryAdd(key, subscription.End))
+        {
+            subscription.End();
+            return subscription;
+        }
+        try
+        {
+            relay.Attach(await subscribe().ConfigureAwait(false));
+        }
+        catch
+        {
+            subscription.End();
+            throw;
+        }
+        return subscription;
+    }
+
     /// <summary>Ends every plugin stream; disposal calls it.</summary>
     void EndStreams() => streams.Close();
 

@@ -15,7 +15,19 @@ public sealed record OpenDocumentOptions
     /// <summary>Whether the new tab becomes the active document. Defaults to <see langword="true"/>.</summary>
     public bool Activate { get; init; } = true;
 
-    internal GH.OpenDocumentOptions ToFfi() => new(Name, Password, Activate);
+    /// <summary>
+    /// Whether the document exchanges annotation records with other copies of
+    /// the file, through <see cref="PdfViewer.GetSync"/>. Defaults to <see langword="false"/>.
+    /// </summary>
+    public bool Sync { get; init; }
+
+    /// <summary>
+    /// With <see cref="Sync"/>, the prefix the names of the annotations this
+    /// session makes start with; <see langword="null"/> for none.
+    /// </summary>
+    public string? AnnotationNamePrefix { get; init; }
+
+    internal GH.OpenDocumentOptions ToFfi() => new(Name, Password, Activate, Sync, AnnotationNamePrefix);
 }
 
 // The open overloads share an optional options record and token on purpose:
