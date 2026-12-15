@@ -33,6 +33,7 @@ import { PluginError, toPluginError } from '@embedpdf/core';
 import { createEngineBridge, type EngineBridge } from './engine-bridge';
 import { hostsNextFrame, isRustPlugin, type RustPluginDef } from './plugins';
 import { rusty, toError, Wire, type RustKernelClass } from './proxy';
+import { carriedSettings } from './rehydrate';
 
 /** One frame at 60 Hz: the most often store listeners hear of changes. */
 const FRAME_MS = 16;
@@ -218,8 +219,9 @@ export function createKernel(opts: {
   const Rust = RustKernel;
   const rust = (() => {
     try {
-      const settings =
-        opts.settings === undefined ? undefined : JSON.stringify(wire.encode(opts.settings));
+      // Read once: a getter may answer only once, and the rights are in it.
+      const given = carriedSettings(opts.settings);
+      const settings = given === undefined ? undefined : JSON.stringify(wire.encode(given));
       const clock = opts.clock;
       const nextFrame = clock?.nextFrame
         ? (run: (timeMs: number) => void) => clock.nextFrame!(run)
@@ -304,7 +306,10 @@ export function createKernel(opts: {
         return value;
       },
       updateSettings: (changes) => {
-        const encoded = token === 'i18n' ? wire.encodeI18nSettings(changes) : wire.encode(changes);
+        const encoded =
+          token === 'i18n'
+            ? wire.encodeI18nSettings(changes)
+            : wire.encode(token === undefined ? carriedSettings(changes) : changes);
         rusty(() => wire.rust.update_settings(token, JSON.stringify(encoded ?? {})));
       },
       resetSettings: () => rusty(() => wire.rust.reset_settings(token)),

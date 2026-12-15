@@ -26,6 +26,7 @@ import type { Kernel } from '@embedpdf/core';
 
 import { kernelWire } from './kernel';
 import { toError } from './proxy';
+import { IDENTITY, pick } from './rehydrate';
 
 /** A call's answer. `abort` rejects it with an `AbortError`; a call still in
  *  the engine's queue then never runs. Once the call has settled it does
@@ -80,28 +81,7 @@ const report = (error: unknown): void =>
   });
 
 const AUTHOR = ['identity', 'scope', 'namePrefix'];
-const IDENTITY = [
-  'userId',
-  'displayName',
-  'email',
-  'title',
-  'organization',
-  'organizationalUnit',
-  'groupId',
-];
 const ORIGIN = ['sessionId', 'at', 'serverSequence'];
-
-/** The members of `object` named in `names`, each read once by name, so one
- *  that is inherited or not enumerable is there too. An `undefined` one is
- *  left out. */
-function pick(object: object, names: readonly string[]): Record<string, unknown> {
-  const out: Record<string, unknown> = {};
-  for (const name of names) {
-    const value = (object as Record<string, unknown>)[name];
-    if (value !== undefined) out[name] = value;
-  }
-  return out;
-}
 
 /** Throw what `structuredClone` throws for an own member of `object` it
  *  can't copy, as upstream's copy of the author does. The members in

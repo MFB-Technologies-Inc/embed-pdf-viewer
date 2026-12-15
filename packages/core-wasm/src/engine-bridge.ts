@@ -139,7 +139,7 @@ function unbase64(text: string): Uint8Array {
   return bytes;
 }
 
-function isPlain(object: object): boolean {
+export function isPlain(object: object): boolean {
   const proto = Object.getPrototypeOf(object);
   return proto === Object.prototype || proto === null;
 }

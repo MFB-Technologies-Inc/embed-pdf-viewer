@@ -9,7 +9,7 @@
  * (`Wire.call` in `proxy.ts`).
  */
 import { pageTransform, type PageTransform, type Rotation } from '@embedpdf/core-geometry';
-import { readBlobs } from './engine-bridge';
+import { isPlain, readBlobs } from './engine-bridge';
 
 type Obj = Record<string, unknown>;
 
@@ -151,6 +151,109 @@ const keyStroke = (event: unknown): unknown => {
   };
 };
 
+/** Anything with members: a function too, which would cross as a reference alone. */
+const isObject = (value: unknown): value is Obj =>
+  (typeof value === 'object' && value !== null) || typeof value === 'function';
+
+/** An `Identity`'s members. */
+export const IDENTITY = [
+  'userId',
+  'displayName',
+  'email',
+  'title',
+  'organization',
+  'organizationalUnit',
+  'groupId',
+];
+
+/** The members of `object` named in `names`, each read once by name, so one
+ *  that is inherited or not enumerable is there too. An `undefined` one is
+ *  left out. */
+export function pick(object: object, names: readonly string[]): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const name of names) {
+    const value = (object as Record<string, unknown>)[name];
+    if (value !== undefined) out[name] = value;
+  }
+  return out;
+}
+
+/**
+ * `identity` as the wire can carry it. A plain object crosses as a copy of
+ * its enumerable members, so one that is not enumerable (a `userId` a `:self`
+ * permission needs) is read here by name. Any other object crosses as itself.
+ */
+function carriedIdentity(identity: unknown): unknown {
+  if (!identity || typeof identity !== 'object' || Array.isArray(identity) || !isPlain(identity)) {
+    return identity;
+  }
+  const rest = Object.keys(identity).filter((name) => !IDENTITY.includes(name));
+  return { ...pick(identity, rest), ...pick(identity, IDENTITY) };
+}
+
+/**
+ * `own`, a plain copy of what an app gave, with the rights in it as the wire
+ * can carry them. The copy is what keeps the viewer's own rights: an object
+ * that isn't plain crosses beside a `$host` mark, the kernel adds the viewer's
+ * `scope` and `identity` to it, and the engine is then handed the caller's
+ * object, without them. It also reads each member once: `hasBlob` reads every
+ * member before the encoder does, and would use up a getter that answers once.
+ */
+function carriedRights(own: Obj): Obj {
+  if (own.identity) own.identity = carriedIdentity(own.identity);
+  if (Array.isArray(own.scope)) own.scope = Array.from(own.scope);
+  return own;
+}
+
+/** `open()`'s options as upstream's kernel reads them (`engineOptionsOf` in
+ *  `packages/core/main/src/kernel.ts`): its own three by name, the engine's
+ *  as a copy of the own enumerable ones. An engine option that is inherited
+ *  or not enumerable is left out there too, a `scope` included. */
+function openOptions(options: unknown): unknown {
+  if (!isObject(options)) return options;
+  const { activate, name, signal, ...own } = options;
+  return {
+    ...carriedRights(own),
+    ...(activate !== undefined ? { activate } : {}),
+    ...(name !== undefined ? { name } : {}),
+    ...(signal !== undefined ? { signal } : {}),
+  };
+}
+
+/** One of `openAll()`'s documents, read as upstream reads it: `source` and
+ *  `active` by name, the rest copied. */
+function initialDocument(doc: unknown): unknown {
+  if (!isObject(doc)) return doc;
+  const { source, active, ...own } = doc;
+  return {
+    ...carriedRights(own),
+    source: readable(source),
+    ...(active !== undefined ? { active } : {}),
+  };
+}
+
+/**
+ * The viewer's settings, or a change to them, as the wire can carry them.
+ * Upstream's merge reads a plain object's own enumerable members, and keeps
+ * any other object as the settings, to be read by name at every open: its
+ * `scope` counts where it is inherited (a class's getter) or not enumerable
+ * too, so those two are read by name here.
+ */
+export function carriedSettings(settings: unknown): unknown {
+  if (!isObject(settings) || Array.isArray(settings)) return settings;
+  return carriedRights(
+    isPlain(settings)
+      ? { ...settings }
+      : {
+          ...pick(
+            settings,
+            Object.keys(settings).filter((name) => name !== 'scope' && name !== 'identity'),
+          ),
+          ...pick(settings, ['scope', 'identity']),
+        },
+  );
+}
+
 const PREPARE: Partial<Record<string, (args: unknown[]) => unknown[]>> = {
   matchStroke: ([stroke, ...rest]) => [keyStroke(stroke), ...rest],
   sign: ([input, ...rest]) => {
@@ -161,15 +264,14 @@ const PREPARE: Partial<Record<string, (args: unknown[]) => unknown[]>> = {
     const { mark: _mark, ...signing } = input;
     return [signing, ...rest];
   },
-  open: ([source, ...rest]) => [readable(source), ...rest],
-  openAll: ([docs, ...rest]) => [
-    Array.isArray(docs)
-      ? docs.map((doc: Obj) =>
-          doc && typeof doc === 'object' ? { ...doc, source: readable(doc.source) } : doc,
-        )
-      : docs,
-    ...rest,
-  ],
+  // The shell's `open(id, options)` has the same name.
+  open: (args) =>
+    typeof args[0] === 'string'
+      ? args
+      : args.map((arg, index) =>
+          index === 0 ? readable(arg) : index === 1 ? openOptions(arg) : arg,
+        ),
+  openAll: ([docs, ...rest]) => [Array.isArray(docs) ? docs.map(initialDocument) : docs, ...rest],
 };
 
 export function prepareArgs(member: string, args: unknown[]): unknown[] {
