@@ -16,6 +16,7 @@ import type {
   SyncSnapshot,
 } from '@embedpdf/engine-core';
 import {
+  assertAnnotationNamePrefix,
   EngineError,
   EngineErrorCode,
   type SyncApplyOptions,
@@ -43,8 +44,10 @@ export interface KernelDocumentSync {
    * With `options.author` each record is checked against that person's
    * scope. With the member left out the records are trusted: they are
    * written as they are, with the attribution they carry, as a restore does.
-   * An `author` that is there but `undefined` or `null` is refused
-   * (`InvalidArg`), so a lookup that found nobody can't grant that trust.
+   * An `author` that is there but `undefined`, `null` or no object is
+   * refused (`InvalidArg`), so a lookup that found nobody can't grant that
+   * trust. The members of `options` and of the author are read by name, once,
+   * as the call is made: an inherited or non-enumerable one counts.
    */
   apply(
     change: SyncChange | SyncSnapshot,
@@ -61,6 +64,79 @@ export interface KernelDocumentSync {
 /** A call refused before it started. */
 const refused = <T>(error: unknown): AbortableCall<T> =>
   Object.assign(Promise.reject<T>(error), { abort: () => {} });
+
+const AUTHOR = ['identity', 'scope', 'namePrefix'];
+const IDENTITY = [
+  'userId',
+  'displayName',
+  'email',
+  'title',
+  'organization',
+  'organizationalUnit',
+  'groupId',
+];
+const ORIGIN = ['sessionId', 'at', 'serverSequence'];
+
+/** The members of `object` named in `names`, each read once by name, so one
+ *  that is inherited or not enumerable is there too. An `undefined` one is
+ *  left out. */
+function pick(object: object, names: readonly string[]): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const name of names) {
+    const value = (object as Record<string, unknown>)[name];
+    if (value !== undefined) out[name] = value;
+  }
+  return out;
+}
+
+/** Throw what `structuredClone` throws for an own member of `object` it
+ *  can't copy, as upstream's copy of the author does. The members in
+ *  `names` are read by `pick`, and not again here. */
+function assertCloneable(object: object, names: readonly string[]): void {
+  for (const name of Object.keys(object)) {
+    if (!names.includes(name)) structuredClone((object as Record<string, unknown>)[name]);
+  }
+}
+
+/**
+ * `author` as plain data: every member an author has, or a throw. The wire
+ * copies own enumerable members only, so one it lost would reach the engine
+ * as left out: no `namePrefix` is no name check, no `author` a trusted
+ * restore. Upstream's `structuredClone(author)` loses a member that is
+ * inherited or not enumerable too; here it counts.
+ */
+function plainAuthor(author: unknown): Record<string, unknown> {
+  if (!author) throw new EngineError(EngineErrorCode.InvalidArg, 'missing sync author');
+  if (typeof author !== 'object') {
+    throw new EngineError(EngineErrorCode.InvalidArg, 'a sync author must be an object');
+  }
+  assertCloneable(author, AUTHOR);
+  const plain = pick(author, AUTHOR);
+  // Checked here: an object that reads as one of the wire's own marks, as
+  // `{ $undefined: true }` does, would arrive as no prefix.
+  assertAnnotationNamePrefix(plain.namePrefix as string | undefined);
+  const { identity, scope } = plain;
+  if (typeof identity === 'object' && identity !== null) {
+    assertCloneable(identity, IDENTITY);
+    plain.identity = pick(identity, IDENTITY);
+  }
+  if (Array.isArray(scope)) {
+    plain.scope = Array.from({ length: scope.length }, (_, index) => scope[index] as unknown);
+  }
+  return structuredClone(plain);
+}
+
+/** The options of an apply as plain data, each member read once. Only
+ *  options without an `author` member are a trusted restore. */
+function plainOptions(options: SyncApplyOptions): Record<string, unknown> {
+  const plain: Record<string, unknown> = {};
+  if ('author' in options) plain.author = plainAuthor(options.author);
+  const origin: unknown = options.origin;
+  if (origin !== undefined) {
+    plain.origin = typeof origin === 'object' && origin !== null ? pick(origin, ORIGIN) : origin;
+  }
+  return plain;
+}
 
 /** `doc.sync` of document `documentId` in `kernel` (built by `createKernel`). */
 export function documentSync(kernel: Kernel, documentId: string): KernelDocumentSync {
@@ -93,15 +169,13 @@ export function documentSync(kernel: Kernel, documentId: string): KernelDocument
       };
     },
     apply(change, options) {
-      // Checked here because `encode` leaves an `undefined` member out, which
-      // would make it the trusted restore.
-      if (options !== undefined && 'author' in options && !options.author) {
-        return refused(new EngineError(EngineErrorCode.InvalidArg, 'missing sync author'));
+      let args: unknown[];
+      try {
+        args = options === undefined ? [change] : [change, plainOptions(options)];
+      } catch (error) {
+        return refused(error);
       }
-      return call<SyncApplyResult>(
-        'sync.apply',
-        options === undefined ? [change] : [change, options],
-      );
+      return call<SyncApplyResult>('sync.apply', args);
     },
     snapshot: () => call<SyncSnapshot>('sync.snapshot', []),
     keyOf: (ref) => call<SyncKey | null>('sync.keyOf', [ref]),

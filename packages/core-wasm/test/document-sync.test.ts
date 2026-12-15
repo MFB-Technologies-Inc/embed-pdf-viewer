@@ -223,6 +223,125 @@ test('a missing author is refused, never a trusted restore', async () => {
   expect((await second.sync.apply(change, {})).applied).toHaveLength(1);
 }, 20_000);
 
+/** `members` as accessors of a class instance: inherited, and nothing to enumerate. */
+function inherited(members: Record<string, unknown>): Record<string, unknown> {
+  class Session {}
+  for (const [key, value] of Object.entries(members)) {
+    Object.defineProperty(Session.prototype, key, { get: () => value });
+  }
+  return new Session() as Record<string, unknown>;
+}
+
+/** `object` with `members` added, none of them enumerable. */
+function hidden(object: object, members: Record<string, unknown>): object {
+  for (const [key, value] of Object.entries(members)) {
+    Object.defineProperty(object, key, { value, enumerable: false });
+  }
+  return object;
+}
+
+const READER = { identity: { userId: 'reader' }, scope: ['annotations:update:self'] };
+
+/** Options whose author may not create the square, in shapes a copy of the enumerable members
+ *  loses something of. */
+const UNSEEN_AUTHORS: [string, () => object][] = [
+  ['a non-enumerable author', () => hidden({}, { author: READER })],
+  ['an inherited author', () => inherited({ author: READER })],
+  [
+    'an author whose getter answers once',
+    () => {
+      let asked = 0;
+      return {
+        get author() {
+          return asked++ === 0 ? READER : undefined;
+        },
+      };
+    },
+  ],
+  ['an author of inherited members', () => ({ author: inherited(READER) })],
+  [
+    'an identity of inherited members',
+    () => ({ author: { ...READER, identity: inherited(READER.identity) } }),
+  ],
+  [
+    'a non-enumerable scope',
+    () => ({ author: hidden({ identity: READER.identity }, { scope: READER.scope }) }),
+  ],
+];
+
+test.each(UNSEEN_AUTHORS)(
+  '%s is still the author the records are checked as',
+  async (_, options) => {
+    const kernel = await viewer();
+    const first = await open(kernel, 'first', true);
+    const second = await open(kernel, 'second', true);
+    const { change } = await squareChange(first);
+    const result = await second.sync.apply(change, options());
+    expect(result.applied).toEqual([]);
+    expect(result.dropped.map((drop) => drop.reason)).toEqual(['permission-denied']);
+    expect((await second.sync.snapshot()).records).toEqual([]);
+    expect(second.annotation.list()).toEqual([]);
+  },
+  20_000,
+);
+
+test('a name prefix that is not enumerable still holds its author to it', async () => {
+  const kernel = await viewer();
+  const first = await open(kernel, 'first', true);
+  const { change, ref } = await squareChange(first);
+  const key = await first.sync.keyOf(ref);
+  const author = { identity: { userId: 'writer' }, scope: ['*'] };
+  const shapes = [
+    hidden({ ...author }, { namePrefix: 'writer:' }),
+    inherited({ ...author, namePrefix: 'writer:' }),
+  ];
+  for (const [index, held] of shapes.entries()) {
+    const copy = await open(kernel, `copy-${index}`, true);
+    const result = await copy.sync.apply(change, { author: held as typeof author });
+    expect(result.applied).toEqual([]);
+    expect(result.waiting).toHaveLength(1);
+    expect(await copy.sync.refOf(key!)).toBeNull();
+    expect(copy.annotation.list()).toEqual([]);
+  }
+}, 20_000);
+
+test('an author the wire cannot carry is refused', async () => {
+  const kernel = await viewer();
+  const first = await open(kernel, 'first', true);
+  const second = await open(kernel, 'second', true);
+  const { change } = await squareChange(first);
+  const author = { identity: { userId: 'writer' }, scope: ['*'] };
+  for (const [bad, refusal] of [
+    ['writer', { code: 'InvalidArg' }],
+    [7, { code: 'InvalidArg' }],
+    [() => author, { code: 'InvalidArg' }],
+    // The wire's own mark for `undefined` is no prefix left out.
+    [{ ...author, namePrefix: { $undefined: true } }, { code: 'InvalidArg' }],
+    [{ ...author, namePrefix: () => 'writer:' }, { code: 'InvalidArg' }],
+    // As `structuredClone(author)` refuses it upstream.
+    [{ ...author, refresh: () => {} }, { name: 'DataCloneError' }],
+  ] as const) {
+    await expect(
+      second.sync.apply(change, { author: bad as unknown as typeof author }),
+    ).rejects.toMatchObject(refusal);
+  }
+  expect((await second.sync.snapshot()).records).toEqual([]);
+  expect(second.annotation.list()).toEqual([]);
+}, 20_000);
+
+test('an origin of inherited members reaches the event too', async () => {
+  const kernel = await viewer();
+  const first = await open(kernel, 'first', true);
+  const second = await open(kernel, 'second', true);
+  const { change } = await squareChange(first);
+  const origins: unknown[] = [];
+  second.annotation.onCreated((event) => origins.push(event.origin));
+  const origin = { sessionId: 'peer-1', at: '2026-12-14T10:00:00.000Z', serverSequence: 7 };
+  await second.sync.apply(change, inherited({ origin: inherited(origin) }));
+  await expect.poll(() => origins.length).toBe(1);
+  expect(origins[0]).toMatchObject({ kind: 'remote', ...origin });
+}, 20_000);
+
 test('a document that is still loading is not ready, and an unknown one not found', async () => {
   const kernel = await viewer();
   const opening = kernel.documents.open(
