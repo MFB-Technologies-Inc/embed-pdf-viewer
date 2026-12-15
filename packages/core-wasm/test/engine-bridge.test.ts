@@ -140,6 +140,22 @@ describe('the engine bridge over the local engine', () => {
     expect(events.length).toBe(seen);
   });
 
+  test('a listener unsubscribed while an event fans out hears nothing more of it', async () => {
+    // A listener that closes the document drops the others mid-fan-out; the hub still holds them
+    // for this event. Once its unsubscriber ran, a listener's Rust closure is freed.
+    const heard: string[] = [];
+    let offLater: () => void = () => {};
+    const offFirst = bridge.subscribe(docId, () => {
+      heard.push('first');
+      offLater();
+    });
+    offLater = bridge.subscribe(docId, () => heard.push('later'));
+    await bridge.call(docId, 'metadata.update', null, JSON.stringify([{ title: 'Once' }]));
+    offFirst();
+    expect(heard[0]).toBe('first');
+    expect(heard).not.toContain('later');
+  });
+
   test('close forgets the document once it settles', async () => {
     expect(bridge.counts().documents).toBe(1);
     expect(JSON.parse(await bridge.call(docId, 'close', null, '[]'))).toEqual({ $undefined: true });

@@ -672,6 +672,24 @@ export function createEngineBridge(engine: Engine): EngineBridge {
     return out;
   }
 
+  /** A subscription whose listener hears nothing once its unsubscriber ran. A hub fans an event
+   *  out to the listeners it held when the event came, so a listener that closes the document
+   *  drops the others while they are still to be called; the unsubscriber frees a Rust
+   *  listener's closure, which can't be called after that. */
+  function untilOff(
+    listener: (json: string) => void,
+    subscribe: (live: (json: string) => void) => () => void,
+  ): () => void {
+    let subscribed = true;
+    const off = subscribe((json) => {
+      if (subscribed) listener(json);
+    });
+    return () => {
+      subscribed = false;
+      off();
+    };
+  }
+
   /** The object a member chain starts from, and the chain's segments. */
   function resolve(doc: DocumentHandle, path: string, pon: number | null | undefined) {
     const segments = path.split('.');
@@ -762,7 +780,9 @@ export function createEngineBridge(engine: Engine): EngineBridge {
     },
 
     onLostObjectNumbers(docId, listener) {
-      return document(docId).objectNumbers.onLost((lost) => listener(encode(lost)));
+      return untilOff(listener, (live) =>
+        document(docId).objectNumbers.onLost((lost) => live(encode(lost))),
+      );
     },
 
     has(docId, member) {
@@ -817,7 +837,9 @@ export function createEngineBridge(engine: Engine): EngineBridge {
     },
 
     subscribe(docId, listener) {
-      return document(docId).events.subscribe((event) => listener(encode(event)));
+      return untilOff(listener, (live) =>
+        document(docId).events.subscribe((event) => live(encode(event))),
+      );
     },
 
     destroy() {
