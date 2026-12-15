@@ -280,8 +280,10 @@ pub struct WasmKernel {
     kernel: Kernel,
     harness: Harness,
     /// `subscribe` registrations by id. Dropping the last clone of an
-    /// `Unsubscribe` unsubscribes, so each lives here until `unsubscribe`.
-    subscriptions: RefCell<HashMap<u32, Unsubscribe>>,
+    /// `Unsubscribe` unsubscribes, so each lives here until `unsubscribe`,
+    /// or, for a [`sync_on_change`](Self::sync_on_change) one, until its
+    /// document closes: the listener that drops it then holds this weakly.
+    subscriptions: Rc<RefCell<HashMap<u32, Unsubscribe>>>,
     next_subscription: Cell<u32>,
     /// Descriptions by capability address.
     memo: Rc<Memo>,
@@ -438,7 +440,7 @@ impl WasmKernel {
         Ok(WasmKernel {
             kernel,
             harness,
-            subscriptions: RefCell::new(HashMap::new()),
+            subscriptions: Rc::new(RefCell::new(HashMap::new())),
             next_subscription: Cell::new(0),
             memo,
             on_closed,
@@ -760,27 +762,29 @@ impl WasmKernel {
     /// `doc.sync.<member>(...args)` on document `doc_id`'s engine handle
     /// (`sync.apply`, `sync.snapshot`, `sync.keyOf`, `sync.refOf`), through
     /// the kernel's engine contract. `args_json` is the canonical JSON of
-    /// the arguments; the promise resolves to the canonical JSON text of the
-    /// answer and rejects with the canonical error. A document that is not
-    /// open is `not-found`.
+    /// the arguments. Answers a promise id, for [`promise`](Self::promise) and
+    /// [`abort_promise`](Self::abort_promise), as an invoked member's
+    /// `{"promise": id}` is. A document that is not open is `not-found`.
     pub fn sync_call(
         &self,
         doc_id: String,
         member: String,
         args_json: String,
-    ) -> Result<js_sys::Promise, JsValue> {
+    ) -> Result<u32, JsValue> {
         entry(|| {
             let args = parse_args(&args_json).map_err(|e| thrown(&e))?;
             let handle = self.sync_handle(&doc_id).map_err(|e| thrown(&e))?;
-            let answer = handle.call(&member, None, args);
-            Ok(runtime::to_js(answer.map(|value| Ok(Value::String(value.to_string())))))
+            let tracked = self.harness.track(handle.call(&member, None, args));
+            Ok(tracked["$promise"].as_u64().expect("a promise id") as u32)
         })
     }
 
     /// `doc.sync.onChange(listener)` on document `doc_id`: `listener` is
     /// called with each change's canonical JSON text until
-    /// [`unsubscribe`](Self::unsubscribe) with the id this returns. Throws
-    /// what `onChange` throws (`sync-disabled` without sync).
+    /// [`unsubscribe`](Self::unsubscribe) with the id this returns, or until
+    /// the document closes, which drops `listener` (upstream's
+    /// `LocalSyncTable.close`). Throws what `onChange` throws
+    /// (`sync-disabled` without sync).
     pub fn sync_on_change(
         &self,
         doc_id: String,
@@ -798,6 +802,20 @@ impl WasmKernel {
                 .map_err(|e| thrown(&e))?;
             let id = self.next_subscription.get();
             self.next_subscription.set(id + 1);
+            let subscriptions = Rc::downgrade(&self.subscriptions);
+            let watch = self.kernel.documents().events().map(|events| {
+                events.closed.on(move |event: &Value| {
+                    if event.get("documentId").and_then(Value::as_str) == Some(&*doc_id) {
+                        let off = subscriptions.upgrade().and_then(|s| s.borrow_mut().remove(&id));
+                        off.iter().for_each(Unsubscribe::call);
+                    }
+                    Ok(())
+                })
+            });
+            let off = Unsubscribe::new(move || {
+                off.call();
+                watch.iter().for_each(Unsubscribe::call);
+            });
             self.subscriptions.borrow_mut().insert(id, off);
             Ok(id)
         })
@@ -824,15 +842,16 @@ impl WasmKernel {
     /// The harness's live-table counts plus how many capabilities this
     /// kernel has described (`describe`'s memo), how many taken promises
     /// it keeps abortable (`aborts`, which holds a never-settling promise's
-    /// entry for good) and how many tokens the harness knows by name:
-    /// `{"refs": n, "promises": n, "heldFns": n, "described": n,
-    /// "aborts": n, "tokens": n}`. Dev-only, for the eval build's memory
+    /// entry for good), how many listeners are subscribed and how many tokens
+    /// the harness knows by name: `{"refs": n, "promises": n, "heldFns": n,
+    /// "described": n, "aborts": n, "subscriptions": n, "tokens": n}`. Dev-only, for the eval build's memory
     /// soak test.
     pub fn debug_counts(&self) -> String {
         entry(|| {
             let mut counts = self.harness.counts();
             counts["described"] = json!(self.memo.described.borrow().len());
             counts["aborts"] = json!(self.aborts.borrow().len());
+            counts["subscriptions"] = json!(self.subscriptions.borrow().len());
             counts["tokens"] = json!(self.harness.token_count());
             counts.to_string()
         })

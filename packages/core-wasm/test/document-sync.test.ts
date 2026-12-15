@@ -1,5 +1,5 @@
 /**
- * `doc.sync` through the Rust kernel (`documentSync`, CU-C8): the three checks every wrapper
+ * `doc.sync` through the Rust kernel (`documentSync`, CU-C8): the checks every wrapper
  * makes. The documents open through `kernel.documents.open` with the engine options `sync` and
  * `scope`, over the TypeScript local engine; the calls cross the kernel's engine contract
  * (`crates/epdf-web/src/exports.rs`, `sync_call` and `sync_on_change`).
@@ -11,6 +11,7 @@ import { parseSyncChange, stringifySyncChange } from '@embedpdf/engine-core';
 import type { SyncChange } from '@embedpdf/engine-core';
 import type { Kernel } from '@embedpdf/core';
 import { AnnotationToken } from '@embedpdf/plugin-annotation';
+import { PageEditToken } from '@embedpdf/plugin-page-edit';
 import { StageToken } from '@embedpdf/plugin-stage';
 
 import { WasmKernel, set_host_bytes_source, set_host_release } from '../wasm-node/epdf_web.js';
@@ -20,12 +21,15 @@ import {
   createKernel,
   documentSync,
   interactionPlugin,
+  kernelCounts,
+  pageEditPlugin,
   setWasmKernel,
   stagePlugin,
 } from '../src';
 
 const kernels: Kernel[] = [];
 let bytes: Uint8Array;
+let otherBytes: Uint8Array;
 
 beforeAll(async () => {
   setWasmKernel(WasmKernel);
@@ -33,6 +37,9 @@ beforeAll(async () => {
   set_host_release(releaseHost);
   bytes = new Uint8Array(
     await readFile(new URL('../../engine/main/test/fixtures/hello_world.pdf', import.meta.url)),
+  );
+  otherBytes = new Uint8Array(
+    await readFile(new URL('../../engine/main/test/fixtures/rotated_text.pdf', import.meta.url)),
   );
 });
 
@@ -43,16 +50,24 @@ afterEach(async () => {
 async function viewer() {
   const kernel = createKernel({
     engine: createLocalEngine({ runtime: { prefer: 'wasm' } }),
-    plugins: [stagePlugin(), interactionPlugin(), annotationPlugin()],
+    plugins: [stagePlugin(), interactionPlugin(), annotationPlugin(), pageEditPlugin()],
   });
   kernels.push(kernel);
   await kernel.start();
   return kernel;
 }
 
-/** Open a copy of the file as `id`, with or without sync. */
-async function open(kernel: Kernel, id: string, sync: boolean) {
-  await kernel.documents.open({ kind: 'bytes', id, bytes: bytes.slice() }, { scope: ['*'], sync });
+/** Open a copy of the file (or of `file`) as `id`, with or without sync. */
+async function open(
+  kernel: Kernel,
+  id: string,
+  sync: boolean,
+  { file = bytes, ...options }: { file?: Uint8Array; annotationNamePrefix?: string } = {},
+) {
+  await kernel.documents.open(
+    { kind: 'bytes', id, bytes: file.slice() },
+    { scope: ['*'], sync, ...options },
+  );
   const stage = kernel.capability(StageToken, id);
   stage.setViewportSize({ width: 800, height: 600 });
   return {
@@ -127,4 +142,132 @@ test('an author without rights is refused', async () => {
   expect(result.applied).toEqual([]);
   expect(result.dropped.map((drop) => drop.reason)).toEqual(['permission-denied']);
   expect((await second.sync.snapshot()).records).toEqual([]);
+}, 20_000);
+
+test('a snapshot applied to a second copy shows the annotation', async () => {
+  const kernel = await viewer();
+  const first = await open(kernel, 'first', true);
+  const second = await open(kernel, 'second', true);
+  const { ref } = await squareChange(first);
+  const key = await first.sync.keyOf(ref);
+  const result = await second.sync.apply(await first.sync.snapshot());
+  expect(result.applied.map((record) => record.key)).toEqual([key]);
+  expect(result.dropped).toEqual([]);
+  const shown = await second.sync.refOf(key!);
+  expect(shown).not.toBeNull();
+  await expect.poll(() => second.annotation.list().map((item) => item.ref)).toEqual([shown]);
+}, 20_000);
+
+test('annotationNamePrefix starts the name of an annotation the document makes', async () => {
+  const kernel = await viewer();
+  const doc = await open(kernel, 'named', true, { annotationNamePrefix: 'alice:' });
+  const { ref } = await squareChange(doc);
+  expect(await doc.sync.keyOf(ref)).toMatchObject({
+    kind: 'named',
+    name: expect.stringMatching(/^alice:./),
+  });
+}, 20_000);
+
+test('a change of another file is refused as other-version', async () => {
+  const kernel = await viewer();
+  const first = await open(kernel, 'first', true);
+  const other = await open(kernel, 'other', true, { file: otherBytes });
+  const { change } = await squareChange(first);
+  await expect(other.sync.apply(change)).rejects.toMatchObject({
+    code: 'Conflict',
+    details: { reason: 'other-version' },
+  });
+}, 20_000);
+
+test('a page edit refuses every exchange as needs-new-base', async () => {
+  const kernel = await viewer();
+  const first = await open(kernel, 'first', true);
+  const second = await open(kernel, 'second', true);
+  const { change } = await squareChange(first);
+  await kernel.capability(PageEditToken, 'second').rotateBy([second.page], 90);
+  for (const refused of [second.sync.apply(change), second.sync.snapshot()]) {
+    await expect(refused).rejects.toMatchObject({
+      code: 'Conflict',
+      details: { reason: 'needs-new-base' },
+    });
+  }
+}, 20_000);
+
+test('the origin of an applied change reaches the event it publishes', async () => {
+  const kernel = await viewer();
+  const first = await open(kernel, 'first', true);
+  const second = await open(kernel, 'second', true);
+  const { change } = await squareChange(first);
+  const origins: unknown[] = [];
+  second.annotation.onCreated((event) => origins.push(event.origin));
+  const origin = { sessionId: 'peer-1', at: '2026-12-14T10:00:00.000Z', serverSequence: 7 };
+  await second.sync.apply(change, { origin });
+  await expect.poll(() => origins.length).toBe(1);
+  expect(origins[0]).toMatchObject({ kind: 'remote', ...origin });
+}, 20_000);
+
+test('a missing author is refused, never a trusted restore', async () => {
+  const kernel = await viewer();
+  const first = await open(kernel, 'first', true);
+  const second = await open(kernel, 'second', true);
+  const { change } = await squareChange(first);
+  // A failed lookup: the member is there, with no author in it.
+  for (const author of [undefined, null]) {
+    await expect(second.sync.apply(change, { author: author as undefined })).rejects.toMatchObject({
+      code: 'InvalidArg',
+      message: 'missing sync author',
+    });
+  }
+  expect((await second.sync.snapshot()).records).toEqual([]);
+  // Left out altogether it is the trusted restore.
+  expect((await second.sync.apply(change, {})).applied).toHaveLength(1);
+}, 20_000);
+
+test('an aborted apply still in the queue writes nothing', async () => {
+  const kernel = await viewer();
+  const first = await open(kernel, 'first', true);
+  const second = await open(kernel, 'second', true);
+  const { change, ref } = await squareChange(first);
+  const key = await first.sync.keyOf(ref);
+  // Asked for first, so the apply waits behind it.
+  const before = second.sync.snapshot();
+  const queued = second.sync.apply(change);
+  queued.abort(new Error('changed my mind'));
+  await expect(queued).rejects.toMatchObject({ name: 'AbortError' });
+  expect((await before).records).toEqual([]);
+  expect((await second.sync.snapshot()).records).toEqual([]);
+  // Each of the four calls can be aborted.
+  const calls = [second.sync.snapshot(), second.sync.keyOf(ref), second.sync.refOf(key!)];
+  for (const call of calls) call.abort();
+  for (const answer of await Promise.allSettled(calls)) {
+    expect(answer).toMatchObject({ status: 'rejected', reason: { name: 'AbortError' } });
+  }
+  // A call that answered already doesn't mind.
+  const answered = second.sync.snapshot();
+  await answered;
+  answered.abort();
+}, 20_000);
+
+test('closing a document drops its sync subscription', async () => {
+  const kernel = await viewer();
+  const subscriptions = () => kernelCounts(kernel).subscriptions;
+  const other = await open(kernel, 'other', true);
+  const before = subscriptions();
+  const doc = await open(kernel, 'closing', true);
+  const stop = doc.sync.onChange(() => {});
+  const changes: SyncChange[] = [];
+  other.sync.onChange((change) => {
+    changes.push(change);
+  });
+  expect(subscriptions()).toBe(before + 2);
+  await kernel.documents.close('closing');
+  expect(subscriptions()).toBe(before + 1);
+  // Stopping it afterwards is fine, and the other document's goes on.
+  stop();
+  expect(subscriptions()).toBe(before + 1);
+  await other.annotation.create(other.page, {
+    subtype: 'square',
+    rect: { x: 10, y: 10, width: 50, height: 50 },
+  });
+  expect(changes).toHaveLength(1);
 }, 20_000);
