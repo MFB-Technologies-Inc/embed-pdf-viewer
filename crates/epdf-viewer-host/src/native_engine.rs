@@ -267,7 +267,7 @@ fn sync_ask(doc: &str, request: &mut Value) -> Option<u64> {
 /// waited for an annotation it brought back is shown now, as the sessions'
 /// that wrote it, then each handler added before the write was asked for
 /// gets its records as a `SyncChange`.
-fn sync_send(doc: &str, facts: &Value, number: u64) -> Result<(), EngineError> {
+pub(crate) fn sync_send(doc: &str, facts: &Value, number: u64) -> Result<(), EngineError> {
     use epdf_engine::features::sync::client::publish_remote;
     use epdf_engine::ids::IdSource;
     let settled = facts.get("settled").and_then(Value::as_array).cloned().unwrap_or_default();

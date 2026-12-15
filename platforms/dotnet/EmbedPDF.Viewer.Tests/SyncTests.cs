@@ -154,7 +154,7 @@ public sealed class SyncTests
         // crosses; an_applied_origin_reaches_the_published_event in
         // crates/epdf-viewer-host/src/sync.rs checks the rest of the way.
         var crossed = Ffi.ToFfi(options).Origin;
-        Assert.Equal(("peer-1", "2026-12-14T10:00:00.000Z", 7d), (crossed?.SessionId, crossed?.At, crossed?.ServerSequence));
+        Assert.Equal(("peer-1", "2026-12-14T10:00:00.000Z", 7L), (crossed?.SessionId, crossed?.At, crossed?.ServerSequence));
         await second.Sync.ApplyAsync(change, options);
         var created = await Fixture.First(events, e => e as AnnotationEvent.Created);
         Assert.Equal([created.Annotation.AnnotationRef], (await second.Annotations.ListAsync()).Select(a => a.AnnotationRef));

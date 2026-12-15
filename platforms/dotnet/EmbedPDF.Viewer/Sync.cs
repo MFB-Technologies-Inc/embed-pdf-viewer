@@ -124,7 +124,7 @@ public sealed record SyncApplyOrigin
     public string? At { get; init; }
 
     /// <summary>The server's sequence number for it.</summary>
-    public double? ServerSequence { get; init; }
+    public long? ServerSequence { get; init; }
 }
 
 /// <summary>

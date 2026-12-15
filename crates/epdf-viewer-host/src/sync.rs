@@ -178,7 +178,7 @@ pub struct SyncApplyOrigin {
     pub at: Option<String>,
     /// The server's sequence number for it. Absent for none.
     #[uniffi(default = None)]
-    pub server_sequence: Option<f64>,
+    pub server_sequence: Option<i64>,
 }
 
 /// How `sync_apply` applies a change (`SyncApplyOptions`).
@@ -305,6 +305,15 @@ fn invalid_state(what: String) -> ViewerError {
         code: Some(epdf_ffi::error::INVALID_STATE.into()),
         detail: format!("[epdf-viewer-host] {what}"),
     }
+}
+
+/// What the viewer reports when a change of `document_id` didn't reach its
+/// listener.
+fn undelivered(document_id: &str, error: &ViewerError) -> Error {
+    Error::new(format!(
+        "[epdf-viewer-host] a sync change of document {document_id} was not delivered: {error}"
+    ))
+    .with("code", epdf_ffi::error::INVALID_STATE)
 }
 
 fn base_out(value: &Value) -> Result<SyncBase, ViewerError> {
@@ -643,11 +652,15 @@ impl ViewerHost {
             .call(move |s| {
                 let doc = handle(s, &document_id)?;
                 let ending = listener.clone();
+                let report = crate::reporter(&s.kernel);
+                let of = document_id.clone();
                 let off = doc.on_sync_change(std::rc::Rc::new(move |change: &Value| {
-                    // A change that doesn't read is a bug in the bindings;
-                    // the listener gets the ones that do.
-                    if let Ok(change) = change_out(change) {
-                        listener.on_change(change);
+                    // A change that doesn't read is a bug in the bindings:
+                    // reported, since the other copies now miss it. The
+                    // listener gets the ones that do.
+                    match change_out(change) {
+                        Ok(change) => listener.on_change(change),
+                        Err(error) => report(&undelivered(&of, &error)),
                     }
                 }));
                 let off = match off {
@@ -693,7 +706,7 @@ mod tests {
     use futures::executor::block_on;
     use serde_json::{Value, json};
 
-    use super::{SyncApplyOptions, SyncApplyOrigin, handle};
+    use super::{SyncApplyOptions, SyncApplyOrigin, SyncChange, SyncChangeListener, handle};
     use crate::{OpenDocumentOptions, ViewerConfig, ViewerDelegate, ViewerHost};
 
     struct Quiet;
@@ -749,7 +762,7 @@ mod tests {
         let origin = SyncApplyOrigin {
             session_id: Some("peer-1".into()),
             at: Some("2026-12-14T10:00:00.000Z".into()),
-            server_sequence: Some(7.0),
+            server_sequence: Some(7),
         };
         let options = SyncApplyOptions { author: None, origin: Some(origin) };
         block_on(host.sync_apply_snapshot(second, snapshot, options, CancelToken::new())).unwrap();
@@ -761,6 +774,74 @@ mod tests {
         assert_eq!(origin["kind"], "remote");
         assert_eq!(origin["sessionId"], "peer-1");
         assert_eq!(origin["at"], "2026-12-14T10:00:00.000Z");
-        assert_eq!(origin["serverSequence"].as_f64(), Some(7.0));
+        assert_eq!(origin["serverSequence"].as_i64(), Some(7), "a whole number on the wire");
+        // As a plugin's event surface reads it.
+        let read = epdf_ffi::document::DocumentEventOrigin::from_json(origin).unwrap();
+        assert_eq!(read.server_sequence, Some(7));
+    }
+
+    /// The code and detail of each failure reported to the delegate.
+    #[derive(Default)]
+    struct Reports(Mutex<Vec<(Option<String>, String)>>);
+
+    impl ViewerDelegate for Reports {
+        fn state_changed(&self, _revision: u64) {}
+        fn report(&self, error: ViewerError) {
+            let ViewerError::Kernel { code, detail, .. } = error else { panic!("{error}") };
+            self.0.lock().unwrap().push((code, detail));
+        }
+    }
+
+    #[derive(Default)]
+    struct Heard(Mutex<Vec<SyncChange>>);
+
+    impl SyncChangeListener for Heard {
+        fn on_change(&self, change: SyncChange) {
+            self.0.lock().unwrap().push(change);
+        }
+        fn on_end(&self) {}
+    }
+
+    /// Without the report the copies would differ and nothing would say why.
+    #[test]
+    fn a_change_that_does_not_read_is_reported_and_the_next_one_still_arrives() {
+        let reports = Arc::new(Reports::default());
+        let host = ViewerHost::new(ViewerConfig::default(), reports.clone()).unwrap();
+        block_on(host.start()).unwrap();
+        let options = OpenDocumentOptions {
+            name: None,
+            password: None,
+            activate: true,
+            sync: true,
+            annotation_name_prefix: None,
+        };
+        let bytes = test_support::fixture(test_support::REPORT);
+        let doc = block_on(host.open_document(bytes, options)).unwrap().id;
+        let heard = Arc::new(Heard::default());
+        let _live = block_on(host.subscribe_sync(doc.clone(), heard.clone())).unwrap();
+        // What a write sent, as the engine's answer carries it: the first
+        // with a base that isn't one.
+        let send = |base: Value| {
+            let facts = json!({ "base": base, "opId": "op", "records": [{ "data": null }] });
+            let id = doc.clone();
+            block_on(host.call(move |s| {
+                let id = handle(s, &id)?.id();
+                crate::native_engine::sync_send(&id, &facts, u64::MAX).unwrap();
+                Ok(())
+            }))
+            .unwrap();
+        };
+        send(json!({ "sha256": 5 }));
+        assert!(heard.0.lock().unwrap().is_empty());
+        {
+            let reports = reports.0.lock().unwrap();
+            assert_eq!(reports.len(), 1, "{reports:?}");
+            assert_eq!(reports[0].0.as_deref(), Some("invalid-state"));
+            assert!(reports[0].1.contains(&doc), "names the document: {reports:?}");
+            assert!(reports[0].1.contains("a sync base that does not read"), "{reports:?}");
+        }
+        send(json!({ "sha256": "ab", "sizeBytes": 1 }));
+        assert_eq!(heard.0.lock().unwrap().len(), 1);
+        assert_eq!(reports.0.lock().unwrap().len(), 1);
     }
 }

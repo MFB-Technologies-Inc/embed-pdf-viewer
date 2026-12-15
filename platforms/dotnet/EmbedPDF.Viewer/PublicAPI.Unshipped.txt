@@ -14799,7 +14799,7 @@ EmbedPDF.SyncApplyOrigin.<Clone>$() -> EmbedPDF.SyncApplyOrigin!
 EmbedPDF.SyncApplyOrigin.At.get -> string?
 EmbedPDF.SyncApplyOrigin.At.init -> void
 EmbedPDF.SyncApplyOrigin.Equals(EmbedPDF.SyncApplyOrigin? other) -> bool
-EmbedPDF.SyncApplyOrigin.ServerSequence.get -> double?
+EmbedPDF.SyncApplyOrigin.ServerSequence.get -> long?
 EmbedPDF.SyncApplyOrigin.ServerSequence.init -> void
 EmbedPDF.SyncApplyOrigin.SessionId.get -> string?
 EmbedPDF.SyncApplyOrigin.SessionId.init -> void

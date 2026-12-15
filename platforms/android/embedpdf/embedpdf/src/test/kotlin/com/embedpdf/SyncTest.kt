@@ -153,7 +153,7 @@ class SyncTest {
         val second = viewer.copy(sync = true)
         val (change, _) = squareChange(viewer, first)
         val events = subscribed(second.annotations.observeEvents())
-        val origin = SyncApplyOrigin(sessionId = "peer-1", at = "2026-12-14T10:00:00.000Z", serverSequence = 7.0)
+        val origin = SyncApplyOrigin(sessionId = "peer-1", at = "2026-12-14T10:00:00.000Z", serverSequence = 7L)
         // No public annotation event carries an origin, so this checks what
         // crosses; `an_applied_origin_reaches_the_published_event` in
         // `crates/epdf-viewer-host/src/sync.rs` checks the rest of the way.
