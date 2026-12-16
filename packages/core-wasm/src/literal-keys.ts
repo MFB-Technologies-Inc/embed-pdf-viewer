@@ -31,7 +31,6 @@ const ANSWERS: Partial<Record<string, Literal>> = {
 
 /** In a member's first argument. */
 const ARGS: Partial<Record<string, Literal>> = {
-  importValues: true,
   applySnapshot: { surfaces: true },
 };
 
@@ -116,17 +115,16 @@ export function plainChangedKeys(event: unknown): unknown {
 }
 
 /**
- * Values for the form's `importValues()`, where one is `true` for a field named
- * `$undefined`. The kernel reads `{ "$undefined": true }` as no argument at all
- * and would fill in nothing, so the tick crosses as what it writes: the export
- * value of the checkbox's first widget. A field of another kind can't take
- * `true`, nor `false`.
+ * The map given to the form's `importValues()` as its entries, `[name, value]`,
+ * or `[name, null, true]` for a value that is `undefined`: a field's name is
+ * then never a key the wire or the kernel could read as a mark. Each value is
+ * read once, a list with its items. What has no entries to read (`null`)
+ * throws, as it does upstream.
  */
-export function namedUndefined(values: object, field: unknown): object {
-  const { kind, widgets } = (field ?? {}) as {
-    kind?: string;
-    widgets?: { exportValue?: string }[];
-  };
-  const tick = kind === 'checkbox' ? (widgets?.[0]?.exportValue ?? 'On') : false;
-  return { ...values, $undefined: tick };
+export function importEntries(values: unknown): unknown[] {
+  return Object.entries(values as object).map(([name, value]: [string, unknown]) =>
+    value === undefined
+      ? [name, null, true]
+      : [name, Array.isArray(value) ? [...(value as unknown[])] : value],
+  );
 }

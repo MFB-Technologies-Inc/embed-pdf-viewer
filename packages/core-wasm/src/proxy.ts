@@ -81,8 +81,8 @@ import {
 import {
   decodeAnswer,
   decodeState,
+  importEntries,
   literalArgs,
-  namedUndefined,
   plainChangedKeys,
 } from './literal-keys';
 import { hasBlob, prepareArgs, readBinarySources, rehydrate } from './rehydrate';
@@ -891,27 +891,20 @@ export class Wire {
           });
       }
       if (tokenName === 'form') {
-        const { importValues, get, getSnapshot } = capability;
-        capability.importValues = (given, options) => {
-          if (given === null || typeof given !== 'object' || !Object.hasOwn(given, '$undefined')) {
-            return importValues(given, options);
+        const { importValues } = capability;
+        capability.importValues = (values, ...rest) => {
+          let entries: unknown[];
+          try {
+            entries = importEntries(values);
+          } catch (error) {
+            // Upstream reads the map last, once the call isn't cancelled and the
+            // fields are there: an empty import, which writes nothing, ends as
+            // the call does before that.
+            return (importValues([], ...rest) as Promise<unknown>).then(() => {
+              throw error;
+            });
           }
-          // As the encoder would take them: at the call, each read once.
-          const values = Object.fromEntries(
-            Object.entries(given).map(([name, value]) => [
-              name,
-              Array.isArray(value) ? [...(value as unknown[])] : (value as unknown),
-            ]),
-          );
-          if (values.$undefined !== true) return importValues(values, options);
-          const start = () =>
-            importValues(namedUndefined(values, get({ kind: 'fqn', name: '$undefined' })), options);
-          // At once where the fields are there, so that closing the document
-          // right after the call doesn't undo it. Otherwise an empty import
-          // waits for them: it has nothing to fill in.
-          return getSnapshot() !== null
-            ? start()
-            : (importValues({}, options) as Promise<unknown>).then(start);
+          return importValues(entries, ...rest);
         };
       }
       proxy = capability;

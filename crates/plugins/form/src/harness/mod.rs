@@ -198,6 +198,23 @@ fn without_signal(options: &Value) -> Value {
     Value::Object(out)
 }
 
+/// The map `importValues` fills in. The browser's proxy sends its entries,
+/// `[name, value]` or `[name, null, true]` for `undefined` (`importEntries` in
+/// `packages/core-wasm/src/literal-keys.ts`), so that no name reads as a mark
+/// of the wire. A vector holds the map itself, always an object.
+fn import_map(given: Value) -> Value {
+    let Value::Array(entries) = given else { return given };
+    let map = entries.iter().filter_map(|entry| {
+        let name = entry.get(0)?.as_str()?.to_owned();
+        let value = match entry.get(2) {
+            Some(_) => undefined(),
+            None => entry.get(1)?.clone(),
+        };
+        Some((name, value))
+    });
+    Value::Object(map.collect())
+}
+
 fn not_a_function(method: &str) -> Outcome {
     Outcome::Threw(Error::new(format!("[scenario] \"{method}\" is not a function")))
 }
@@ -436,7 +453,7 @@ fn call_form(
             }))
         }
         "importValues" => Outcome::Promise(with_call_signal(arg(args, 1), |signal| {
-            cap.import_values(value(args, 0), Some(signal))
+            cap.import_values(import_map(value(args, 0)), Some(signal))
         })),
         "draftText" => {
             cap.draft_text(&value(args, 0), &crate::value::string_of(arg(args, 1)));
