@@ -61,6 +61,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.lang.ref.WeakReference
 import java.util.concurrent.atomic.AtomicReference
+import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.coroutines.cancellation.CancellationException
 
 /**
@@ -100,8 +101,10 @@ import kotlin.coroutines.cancellation.CancellationException
  * text box's editor holds the keyboard; any other box taking the cursor
  * would close the keyboard with nothing shown where the cursor went. A
  * page's targets go with its [unload], and every target goes when [start]'s
- * observation ends. The view tells the form where the cursor is with
+ * observation ends. The view reports where the cursor is with
  * [controlFocused] and [controlBlurred], so the next move starts from there.
+ * The form hears of those reports one after another, in the order they were
+ * made, from [scope], also when the caller is cancelled or the scope ends.
  *
  * A failed read leaves the model as it was. A failed write or cursor move
  * leaves it as it was too, and lands in [error]; a cancelled call is expected
@@ -129,7 +132,18 @@ public class FormLayerModel(
     public val mode: StateFlow<FormLayerMode> = _mode.asStateFlow()
     /** The form's current field settings, for drawing and editing widgets. */
     public val settings: StateFlow<FormFieldSettings> = _settings.asStateFlow()
-    /** The widget holding the form cursor, or `null` when no widget holds it. */
+    /**
+     * The widget the form last moved the cursor into, or `null` when no
+     * widget has it. [focus] and [focusNext] set it when the form moves the
+     * cursor. [controlBlurred] for the same widget makes it `null` at once,
+     * so it can be `null` for a moment while the cursor goes from one box to
+     * the next. Unloading the widget's page makes it `null` too.
+     *
+     * While [start] runs it also follows the form's focus events, for a box
+     * reported with [controlFocused] and not blurred since, unless the form
+     * has moved the cursor to another box or the view has reported another
+     * one after it.
+     */
     public val focusedWidget: StateFlow<AnnotationRef?> = _focusedWidget.asStateFlow()
 
     /** The latest write the form's validation refused; a write it takes clears it. */
@@ -202,6 +216,17 @@ public class FormLayerModel(
      */
     internal var cursorHop: (suspend (AnnotationRef) -> Unit)? = null
 
+    /**
+     * Runs before each call that tells the form where the cursor is. Tests
+     * record the calls or hold them here. Don't await [focusNext],
+     * [controlFocused], [controlBlurred] or [cursorCallsEnd] in it: each
+     * would wait for this very call, and never return.
+     */
+    internal var cursorCall: (suspend (FormWidgetEvent, AnnotationRef) -> Unit)? = null
+
+    /** Runs before the write of a draft. Tests hold the write here. */
+    internal var draftWrite: (suspend () -> Unit)? = null
+
     /** Numbers every [start]: only the latest one's observation applies what it reads and takes targets back. */
     private var observation = 0L
 
@@ -234,10 +259,23 @@ public class FormLayerModel(
     private var awaitedCursor: AnnotationRef? = null
 
     /**
-     * The box the view last told the form has the cursor, until it tells it
-     * the box lost it. The form sends an event for a lost cursor only then.
+     * The boxes the form was told took the cursor and not yet told lost it,
+     * so it hears of one blur for each. More than one while a view reports
+     * the next box's focus before the last one's blur. The form sends an
+     * event for a lost cursor only for these. Changed before the call to the
+     * form is made, on the main thread.
      */
-    private var toldCursor: AnnotationRef? = null
+    private val toldCursors = HashSet<AnnotationRef>()
+
+    /**
+     * The box the form last moved the cursor into or the view last reported
+     * it in. A focus event for any other box is out of date: the calls to the
+     * form can wait for a write while the cursor moves on.
+     */
+    private var latestCursor: AnnotationRef? = null
+
+    /** Ends when every cursor call so far has. */
+    private var lastCursorCall: Job? = null
 
     /** The widgets whose box takes the cursor now, as the kernel thread reads them: text boxes only. */
     private val cursorBoxes = AtomicReference<Set<AnnotationRef>>(emptySet())
@@ -274,7 +312,10 @@ public class FormLayerModel(
     /**
      * Drops [page]'s widgets and commits any draft typed on it, in any
      * [mode]. Text whose commit has not landed by now never comes back as a
-     * draft, even if the page is loaded again.
+     * draft, even if the page is loaded again. A box on it that has the
+     * cursor gives it back: [focusedWidget] is `null`, and the form hears of
+     * the blur once the page's drafts are written, those whose commit was
+     * under way included. It doesn't wait for a [commitText] still under way.
      */
     public fun unload(page: PageRef) {
         val items = itemsByPage[page].orEmpty()
@@ -285,11 +326,21 @@ public class FormLayerModel(
         val keys = items.map(::FormWidgetKey).toSet()
         _drafts.value = _drafts.value - keys
         dropCommitted(keys)
-        if (items.any { it.annotationRef != null && it.annotationRef == awaitedCursor }) releaseAwaitedCursor()
         releaseUnwantedTargets()
         for ((item, text) in typed) startCommit(text, item)
         // After the commits above start, so they put no text back either.
         newestCommits.keys.removeAll(keys)
+        releaseCursor(items)
+    }
+
+    /** Takes the cursor out of [items], the boxes of a page that just unloaded. */
+    private fun releaseCursor(items: List<FormFillItem>) {
+        val writes = writesTo(items.mapTo(HashSet(), ::FormWidgetKey))
+        for (item in items) {
+            val widget = item.annotationRef ?: continue
+            if (widget == _focusedWidget.value) _focusedWidget.value = null
+            if (toldCursors.remove(widget)) tellForm(FormWidgetEvent.BLUR, item, widget, after = writes)
+        }
     }
 
     /**
@@ -397,11 +448,12 @@ public class FormLayerModel(
     /**
      * Writes [item]'s draft, if it has one, in any [mode]: the mode keeps new
      * input out, not text already typed. An editor that closes calls this,
-     * even when it closes because a tool was picked mid-edit.
+     * even when it closes because a tool was picked mid-edit. Called on the
+     * main thread, it starts the write before it waits for anything, so a
+     * [controlBlurred] called after it tells the blur after the write.
      */
-    public suspend fun commitDraft(item: FormFillItem): Unit = onMain {
-        val text = _drafts.value[FormWidgetKey(item)] ?: return@onMain
-        startCommit(text, item).job.join()
+    public suspend fun commitDraft(item: FormFillItem) {
+        atOnce { _drafts.value[FormWidgetKey(item)]?.let { startCommit(it, item) } }?.job?.join()
     }
 
     /**
@@ -510,12 +562,20 @@ public class FormLayerModel(
     private fun startCommit(text: String, item: FormFillItem): PendingCommit {
         val number = beginCommit(text, item)
         commits.removeAll { it.job.isCompleted }
-        val pending = PendingCommit()
+        val pending = PendingCommit(FormWidgetKey(item))
+        val before = draftWrite
         pending.job = scope.launch(start = CoroutineStart.ATOMIC) {
             withContext(NonCancellable + Dispatchers.Main.immediate) {
-                commit(text, item, number) { failure ->
-                    pending.failure = failure
-                    pending.written = true
+                try {
+                    before?.invoke()
+                    commit(text, item, number) { failure ->
+                        pending.failure = failure
+                        pending.written = true
+                        pending.writeEnded.complete()
+                    }
+                } finally {
+                    // A write that was cancelled wrote nothing, and has ended.
+                    pending.writeEnded.complete()
                 }
             }
         }
@@ -523,9 +583,15 @@ public class FormLayerModel(
         return pending
     }
 
-    /** A commit [startCommit] started, whether its write has finished, and what that could not write. */
-    private class PendingCommit {
+    /** When the writes of the started commits to [boxes] have ended. */
+    private fun writesTo(boxes: Set<FormWidgetKey>): List<Job> = commits.filter { it.key in boxes }.map { it.writeEnded }
+
+    /** A commit to [key] that [startCommit] started, whether its write has finished, and what that could not write. */
+    private class PendingCommit(val key: FormWidgetKey) {
         lateinit var job: Job
+
+        /** Completes when the write has ended, before the pages are read again. */
+        val writeEnded = Job()
         var written = false
         var failure: CommitFailure? = null
     }
@@ -589,41 +655,116 @@ public class FormLayerModel(
      * isn't `FILL`. A failed move gives `false` too, and lands in [error].
      * With a stage, `true` can also mean the form waits for the box's page to
      * come in, and that wait can run out with no cursor moved and no error.
+     *
+     * It first waits until the form knows where the cursor is, and so until
+     * the text typed in the boxes the cursor left is written. Nothing bounds
+     * that wait. A call cancelled meanwhile moves nothing.
      */
     public suspend fun focusNext(backward: Boolean): Boolean = onMain {
+        // The form starts from the box it was last told of.
+        cursorCallsEnd()
+        currentCoroutineContext().ensureActive()
         if (_mode.value != FormLayerMode.FILL) return@onMain false
         var took = false
         attempt { took = form.focusNext(FormFocusNextOptions(backward = backward)) }
         took
     }
 
-    /** The view's control took the cursor: the form's next move starts from [item]. */
-    public suspend fun controlFocused(item: FormFillItem): Unit = onMain {
-        item.annotationRef?.let { toldCursor = it }
-        notify(FormWidgetEvent.FOCUS, item)
+    /**
+     * The view's control took the cursor: the form's next move starts from
+     * [item]. Called on the main thread, the model has taken the report
+     * before this waits for the form. Does nothing for a box on a page that
+     * isn't loaded: one that has unloaded, or never was loaded.
+     */
+    public suspend fun controlFocused(item: FormFillItem) {
+        atOnce { focused(item) }?.join()
     }
 
     /**
-     * The view's control lost the cursor. A box that never reported
-     * [controlFocused] after the form moved the cursor into it is released
-     * without telling the form.
+     * The view's control lost the cursor. Called on the main thread,
+     * [focusedWidget] is `null` before this waits for anything, unless it is
+     * another box by now. The form is told once the box's drafts are written,
+     * and once for each [controlFocused]: not for a box that never reported
+     * one, which is only released, nor for one whose page unloaded since,
+     * which told the form already. Cancelling the caller ends its wait, not
+     * the call to the form.
      */
-    public suspend fun controlBlurred(item: FormFillItem): Unit = onMain {
-        val widget = item.annotationRef ?: return@onMain
-        // Telling the form would run the box's on-blur action. An app's view
-        // may report the next box's focus before this one's blur, so a box
-        // that is only no longer `toldCursor` still tells it.
-        val neverTook = widget == awaitedCursor && widget != toldCursor
-        if (widget == awaitedCursor) releaseAwaitedCursor()
-        if (widget == toldCursor) toldCursor = null
-        if (neverTook) return@onMain
-        notify(FormWidgetEvent.BLUR, item)
+    public suspend fun controlBlurred(item: FormFillItem) {
+        atOnce { blurred(item) }?.join()
     }
 
-    /** Runs on the main thread. */
-    private suspend fun notify(event: FormWidgetEvent, item: FormFillItem) {
-        val widget = item.annotationRef ?: return
-        quietly { form.notifyWidgetEvent(item.fieldRef, widget, event) }
+    /**
+     * Runs [change] on the main thread, also for a cancelled caller, since a
+     * view reports its last blur while it goes away. A caller already there
+     * has it run before this suspends, which [onMain] doesn't promise: inside
+     * another immediate coroutine it waits its turn.
+     */
+    private suspend fun <T> atOnce(change: () -> T): T =
+        if (Dispatchers.Main.immediate.isDispatchNeeded(EmptyCoroutineContext)) {
+            withContext(NonCancellable + Dispatchers.Main.immediate) { change() }
+        } else {
+            change()
+        }
+
+    /** The call that tells the form, or `null` for none. Runs on the main thread. */
+    private fun focused(item: FormFillItem): Job? {
+        val widget = item.annotationRef ?: return null
+        // A page that isn't loaded has no control, and nothing would tell of its blur.
+        if (loadedItem(FormWidgetKey(item)) == null) return null
+        toldCursors += widget
+        latestCursor = widget
+        return tellForm(FormWidgetEvent.FOCUS, item, widget)
+    }
+
+    /** The call that tells the form, or `null` for none. Runs on the main thread. */
+    private fun blurred(item: FormFillItem): Job? {
+        val widget = item.annotationRef ?: return null
+        if (widget == awaitedCursor) releaseAwaitedCursor()
+        // Telling the form would run the box's on-blur action.
+        if (!toldCursors.remove(widget)) return null
+        // Not left to the form's event, which comes only after the writes:
+        // until then a request for this box would publish nothing and open no
+        // editor.
+        if (widget == _focusedWidget.value) _focusedWidget.value = null
+        return tellForm(FormWidgetEvent.BLUR, item, widget, after = writesTo(setOf(FormWidgetKey(item))))
+    }
+
+    /**
+     * Tells the form [widget] took or lost the cursor, after the calls before
+     * this one and the writes of [after]. Runs in [scope], started even when
+     * that is ending and not cancelled with it, as [startCommit]'s writes
+     * are. It doesn't hold the model, so a call still goes out when the view
+     * drops it.
+     *
+     * Nothing bounds this wait: a form write that never returns holds this
+     * call, and every one behind it. See #71; no timeout until a hung write
+     * has been seen.
+     */
+    private fun tellForm(event: FormWidgetEvent, item: FormFillItem, widget: AnnotationRef, after: List<Job> = emptyList()): Job {
+        // Read here: the coroutine must not capture the model.
+        val form = form
+        val before = cursorCall
+        val previous = lastCursorCall
+        val field = item.fieldRef
+        val call = scope.launch(start = CoroutineStart.ATOMIC) {
+            withContext(NonCancellable + Dispatchers.Main.immediate) {
+                previous?.join()
+                after.joinAll()
+                before?.invoke(event, widget)
+                try {
+                    form.notifyWidgetEvent(field, widget, event)
+                } catch (e: Exception) {
+                    // Nobody waits on a report of where the cursor is.
+                }
+            }
+        }
+        lastCursorCall = call
+        return call
+    }
+
+    /** Returns when every cursor call made so far has ended. */
+    internal suspend fun cursorCallsEnd() {
+        lastCursorCall?.join()
     }
 
     /** The widgets on loaded pages whose box gets a target. */
@@ -671,10 +812,12 @@ public class FormLayerModel(
 
     /**
      * Takes back the targets of widgets no longer loaded or no longer taking
-     * the cursor, and publishes which boxes take it now.
+     * the cursor, and publishes which boxes take it now. An awaited box among
+     * them opens no editor, so it gives the cursor back.
      */
     private fun releaseUnwantedTargets() {
         val wanted = wantedTargets()
+        if (awaitedCursor != null && awaitedCursor !in wanted) releaseAwaitedCursor()
         val unwanted = targets.keys - wanted
         for (widget in unwanted) targets.remove(widget)?.let(::release)
         publishCursorBoxes(wanted)
@@ -705,14 +848,18 @@ public class FormLayerModel(
 
     /**
      * The form moved the cursor into [widget]'s box. The page may have
-     * unloaded, or the fields stopped taking input, on the way here: no
-     * control takes the cursor then. Runs on the main thread.
+     * unloaded, or the box or every field stopped taking input, on the way
+     * here: no control takes the cursor then. Runs on the main thread.
      */
     private fun cursorRequested(widget: AnnotationRef) {
         if (_mode.value != FormLayerMode.FILL) return
         val item = itemsByPage.values.flatten().firstOrNull { it.annotationRef == widget } ?: return
+        if (item.disabled) return
         // A box that has the cursor already opens no editor to wait for.
         if (_focusedWidget.value == widget) return
+        // Not before: a request that publishes nothing moves no cursor, so the
+        // event of the box the view reported last still counts.
+        latestCursor = widget
         awaitedCursor = if (item.control is FormFillControlText) widget else null
         _focusedWidget.value = widget
     }
@@ -724,7 +871,7 @@ public class FormLayerModel(
      */
     private fun releaseAwaitedCursor() {
         val widget = awaitedCursor ?: return
-        if (widget != toldCursor && widget == _focusedWidget.value) _focusedWidget.value = null
+        if (widget !in toldCursors && widget == _focusedWidget.value) _focusedWidget.value = null
         awaitedCursor = null
     }
 
@@ -814,12 +961,22 @@ public class FormLayerModel(
     private suspend fun receive(event: FormEvent) {
         when (event) {
             is FormEventFocusChanged -> {
-                // The editor the cursor left lets go of it before the next
-                // one opens and takes it; the form drops its cursor in
-                // between.
-                if (event.widget != null || awaitedCursor == null) {
+                val widget = event.widget
+                val current = if (widget != null) {
+                    // The form has a cursor only where it was told of one, so
+                    // an event for a box that has reported its blur since, or
+                    // that the cursor has moved on from, is out of date.
+                    widget in toldCursors && widget == latestCursor
+                } else {
+                    // An earlier box's blur otherwise: the editor the cursor
+                    // left lets go of it before the next one takes it, and
+                    // the form drops its cursor in between. The box that has
+                    // it now has not reported a blur.
+                    awaitedCursor == null && _focusedWidget.value !in toldCursors
+                }
+                if (current) {
                     awaitedCursor = null
-                    _focusedWidget.value = event.widget
+                    _focusedWidget.value = widget
                 }
             }
             is FormEventValueChanged, is FormEventFieldCreated, is FormEventFieldUpdated, is FormEventFieldDeleted,

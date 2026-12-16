@@ -1,6 +1,7 @@
 package com.embedpdf.models
 
 import com.embedpdf.ActionsConfig
+import com.embedpdf.AnnotationRef
 import com.embedpdf.DocumentInfo
 import com.embedpdf.Fixture
 import com.embedpdf.FormCapability
@@ -24,9 +25,11 @@ import com.embedpdf.FormSetValueResult
 import com.embedpdf.FormSetValueStatus
 import com.embedpdf.FormSettingsPatch
 import com.embedpdf.FormValidation
+import com.embedpdf.FormValueInput
 import com.embedpdf.FormValueInputChecked
 import com.embedpdf.FormValueInputSelectedValues
 import com.embedpdf.FormValueInputValue
+import com.embedpdf.FormWidgetEvent
 import com.embedpdf.OpenSequence
 import com.embedpdf.PageRef
 import com.embedpdf.PdfException
@@ -56,8 +59,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
@@ -1489,7 +1494,7 @@ class FormLayerModelTest {
         // out of the cursor's reach.
         assertFalse(opened.model.focusNext(backward = false))
         assertFalse(opened.form.focus(name.fieldRef))
-        assertEquals(name.annotationRef, opened.model.focusedWidget.value)
+        assertNull(opened.model.focusedWidget.value)
         opened.viewer.destroy()
     }
 
@@ -1841,19 +1846,19 @@ class FormLayerModelTest {
     }
 
     /**
-     * The form drops that cursor itself, with an event. Publishing `null`
-     * ahead of it would let the box's own focus event, still on its way, put
-     * the cursor back. The model isn't started here, so no event arrives.
+     * The form's own event for it comes only once the text typed there is
+     * written. The model isn't started here, so no event arrives.
      */
     @Test
-    fun aBlurOfABoxThatTookTheCursorIsLeftToTheForm() = mainTest {
+    fun aReportedBlurClearsTheFocusedWidgetAtOnce() = mainTest {
         val opened = opened()
         opened.model.load(opened.page0)
-        val name = item("billing.name", opened)
-        focusAndLand(name, opened)
-        opened.model.controlFocused(name)
-        opened.model.controlBlurred(name)
+        val name = focusName(opened)
         assertEquals(name.annotationRef, opened.model.focusedWidget.value)
+        cursorMoved(opened.model, from = name)
+        assertNull(opened.model.focusedWidget.value)
+        opened.model.cursorCallsEnd()
+        expectFormCursor(null, opened)
         opened.viewer.destroy()
     }
 
@@ -1963,7 +1968,7 @@ class FormLayerModelTest {
         opened.viewer.destroy()
     }
 
-    /** A box that had taken the cursor keeps it: `unloadDropsTheTargets`. */
+    /** A box that had taken the cursor gives it back too: `anUnloadMidEditGivesTheCursorBack`. */
     @Test
     fun anUnloadReleasesTheAwaitedBox() = mainTest {
         val opened = opened()
@@ -2057,6 +2062,615 @@ class FormLayerModelTest {
         // A declined move is no failure.
         assertNull(opened.model.error.value)
         opened.viewer.destroy()
+    }
+
+    // Where the cursor is when a box or its page goes away, and what the form hears of it.
+
+    /**
+     * Reports that the view's cursor left [from]'s box and went into [to]'s,
+     * as the view's focus callbacks do: the model has taken both by the time
+     * this returns, and nothing waits for the form.
+     */
+    private fun CoroutineScope.cursorMoved(model: FormLayerModel, from: FormFillItem? = null, to: FormFillItem? = null) {
+        if (from != null) launch(start = CoroutineStart.UNDISPATCHED) { model.controlBlurred(from) }
+        if (to != null) launch(start = CoroutineStart.UNDISPATCHED) { model.controlFocused(to) }
+    }
+
+    /** Starts the write of [item]'s draft, as a closing editor does. */
+    private fun CoroutineScope.draftEnded(model: FormLayerModel, item: FormFillItem) {
+        launch(start = CoroutineStart.UNDISPATCHED) { model.commitDraft(item) }
+    }
+
+    /**
+     * What the model told the form about the cursor, in order. [hold] keeps
+     * a call from being made until [release].
+     */
+    private class CursorCalls(model: FormLayerModel) {
+        val made = mutableListOf<Pair<FormWidgetEvent, AnnotationRef?>>()
+        private var held: Pair<FormWidgetEvent, AnnotationRef?>? = null
+        private val gate = Channel<Unit>(Channel.UNLIMITED)
+        private val reached = Channel<Unit>(Channel.UNLIMITED)
+
+        init {
+            model.cursorCall = { event, widget -> take(event to widget) }
+        }
+
+        fun hold(event: FormWidgetEvent, item: FormFillItem) {
+            held = event to item.annotationRef
+        }
+
+        suspend fun waitUntilHeld() = reached.receive()
+
+        fun release() {
+            gate.trySend(Unit)
+        }
+
+        private suspend fun take(call: Pair<FormWidgetEvent, AnnotationRef?>) {
+            if (call == held) {
+                held = null
+                reached.send(Unit)
+                gate.receive()
+            }
+            made += call
+        }
+    }
+
+    /** Holds every draft's write from now on until the returned gate completes. */
+    private fun holdWrites(model: FormLayerModel): CompletableDeferred<Unit> {
+        val gate = CompletableDeferred<Unit>()
+        model.draftWrite = { gate.await() }
+        return gate
+    }
+
+    /** Every value `focusedWidget` takes from now on, the one it has first. */
+    private fun CoroutineScope.focusedWidgets(model: FormLayerModel): List<AnnotationRef?> {
+        val all = mutableListOf<AnnotationRef?>()
+        // Unconfined, so it runs inside each change and misses none.
+        launch(Dispatchers.Unconfined) { model.focusedWidget.collect { all += it } }
+        return all
+    }
+
+    /**
+     * Waits until the form's own cursor is in [item]'s field, or nowhere for
+     * `null`: it drops a lost cursor a turn after the blur.
+     */
+    private suspend fun expectFormCursor(item: FormFillItem?, opened: Opened) =
+        expectObserved({ opened.form.focusedField()?.fieldRef }, item?.fieldRef)
+
+    /**
+     * The page goes with its editor open: the form drops its cursor, and the
+     * box takes it again once the page is back.
+     */
+    @Test
+    fun anUnloadMidEditGivesTheCursorBack() = mainTest {
+        val opened = opened()
+        observing(opened)
+        opened.model.load(opened.page0)
+        val name = focusName(opened)
+        eventsReachTheModel(opened)
+        opened.model.unload(opened.page0)
+        assertNull(opened.model.focusedWidget.value)
+        expectFormCursor(null, opened)
+        opened.model.load(opened.page0)
+        eventsReachTheModel(opened)
+        assertNull(opened.model.focusedWidget.value)
+        focusAndLand(name, opened)
+        assertEquals(name.annotationRef, opened.model.focusedWidget.value)
+        opened.viewer.destroy()
+    }
+
+    private enum class ViewBlur { NEVER, BEFORE_UNLOAD, AFTER_UNLOAD, AFTER_RELOAD }
+
+    /**
+     * Whether and whenever the view reports the blur itself. `beta`'s on-blur
+     * action shows `alpha`; hidden again after it ran, `alpha` stays hidden
+     * unless the action runs a second time.
+     */
+    private suspend fun CoroutineScope.unloadMidEdit(viewBlur: ViewBlur) {
+        val opened = openedWithActions()
+        val beta = item("beta", opened)
+        val hide = item("btn-hide", opened)
+        focusAndLand(beta, opened)
+        opened.model.controlFocused(beta)
+        assertFalse("$viewBlur", alphaShows(opened))
+        val calls = CursorCalls(opened.model)
+        if (viewBlur == ViewBlur.BEFORE_UNLOAD) {
+            opened.model.controlBlurred(beta)
+            assertTrue("$viewBlur", alphaShows(opened))
+            opened.model.press(hide)
+        }
+        opened.model.unload(opened.page0)
+        if (viewBlur == ViewBlur.AFTER_UNLOAD) opened.model.controlBlurred(beta)
+        opened.model.cursorCallsEnd()
+        opened.model.load(opened.page0)
+        if (viewBlur != ViewBlur.BEFORE_UNLOAD) {
+            assertTrue("$viewBlur: no on-blur action ran", alphaShows(opened))
+            opened.model.press(hide)
+        }
+        if (viewBlur == ViewBlur.AFTER_RELOAD) opened.model.controlBlurred(beta)
+        assertFalse("$viewBlur: the on-blur action ran again", alphaShows(opened))
+        assertEquals("$viewBlur", listOf(FormWidgetEvent.BLUR to beta.annotationRef), calls.made)
+        opened.viewer.destroy()
+    }
+
+    @Test
+    fun anUnloadMidEditRunsTheBlurActionOnce() = mainTest {
+        for (viewBlur in ViewBlur.entries) unloadMidEdit(viewBlur)
+    }
+
+    /**
+     * The on-blur action can read or reset the field, so the text is written
+     * first, however long that takes.
+     */
+    @Test
+    fun anUnloadsBlurFollowsTheTypedText() = mainTest {
+        val opened = opened()
+        opened.model.load(opened.page0)
+        val name = focusName(opened)
+        opened.model.setDraft("Typed", name)
+        val gate = holdWrites(opened.model)
+        val atBlur = mutableListOf<FormValueInput?>()
+        opened.model.cursorCall = { _, _ -> atBlur += opened.form.value(name.fieldRef) }
+        opened.model.unload(opened.page0)
+        // The blur would be told by the time a whole read is through.
+        opened.model.load(opened.page0)
+        assertEquals(emptyList<Any?>(), atBlur)
+        gate.complete(Unit)
+        opened.model.cursorCallsEnd()
+        assertEquals(listOf(FormValueInputValue("Typed")), atBlur)
+        opened.viewer.destroy()
+    }
+
+    /** The box's focus is still on its way to the form when the page goes. */
+    @Test
+    fun anUnloadsBlurFollowsAFocusStillInFlight() = mainTest {
+        val opened = opened()
+        opened.model.load(opened.page0)
+        val name = item("billing.name", opened)
+        focusAndLand(name, opened)
+        val calls = CursorCalls(opened.model)
+        calls.hold(FormWidgetEvent.FOCUS, name)
+        val focusing = launch { opened.model.controlFocused(name) }
+        calls.waitUntilHeld()
+        opened.model.unload(opened.page0)
+        calls.release()
+        focusing.join()
+        opened.model.cursorCallsEnd()
+        assertEquals(listOf(FormWidgetEvent.FOCUS to name.annotationRef, FormWidgetEvent.BLUR to name.annotationRef), calls.made)
+        assertNull(opened.model.focusedWidget.value)
+        expectFormCursor(null, opened)
+        opened.viewer.destroy()
+    }
+
+    /**
+     * The form's event for a focus told before the unload arrives after it,
+     * and the box is asked for again before the form hears of the blur.
+     */
+    @Test
+    fun aFocusEventAfterAnUnloadPublishesNothing() = mainTest {
+        val opened = opened()
+        observing(opened)
+        opened.model.load(opened.page0)
+        val name = item("billing.name", opened)
+        focusAndLand(name, opened)
+        val calls = CursorCalls(opened.model)
+        calls.hold(FormWidgetEvent.FOCUS, name)
+        val focusing = launch { opened.model.controlFocused(name) }
+        calls.waitUntilHeld()
+        opened.model.unload(opened.page0)
+        calls.hold(FormWidgetEvent.BLUR, name)
+        calls.release()
+        focusing.join()
+        // The old model never makes this call.
+        withTimeout(10_000) { calls.waitUntilHeld() }
+        opened.model.load(opened.page0)
+        eventsReachTheModel(opened)
+        assertNull(opened.model.focusedWidget.value)
+        focusAndLand(name, opened)
+        assertEquals(name.annotationRef, opened.model.focusedWidget.value)
+        calls.release()
+        opened.model.cursorCallsEnd()
+        expectFormCursor(null, opened)
+        eventsReachTheModel(opened)
+        assertEquals(name.annotationRef, opened.model.focusedWidget.value)
+        opened.viewer.destroy()
+    }
+
+    /** A view can report the focus after the page went. */
+    @Test
+    fun aFocusReportedAfterAnUnloadIsNotTold() = mainTest {
+        val opened = opened()
+        opened.model.load(opened.page0)
+        val name = item("billing.name", opened)
+        focusAndLand(name, opened)
+        val calls = CursorCalls(opened.model)
+        opened.model.unload(opened.page0)
+        opened.model.controlFocused(name)
+        assertEquals(emptyList<Any>(), calls.made)
+        assertNull(opened.form.focusedField())
+        opened.viewer.destroy()
+    }
+
+    /** `report.pdf` with a text box on each of its first two pages, both loaded. */
+    private suspend fun CoroutineScope.openedWithTwoPages(): Triple<Opened, PageRef, List<FormFillItem>> {
+        val viewer = started(ViewerConfig(interaction = true, form = FormConfig(validation = FormValidation.NONE)))
+        val document = viewer.open(Fixture.bytes("report"))
+        val form = viewer.form(document)
+        form.refresh()
+        val pages = viewer.pages(document).take(2).map { it.page }
+        val model = FormLayerModel(form, null, this)
+        val boxes = pages.mapIndexed { index, page ->
+            form.create(FormCreateFieldInput(FormFieldFamily.TEXT, "field$index", page, Rect(40.0, 40.0, 90.0, 30.0)))
+            model.load(page)
+            model.items(page).value.first()
+        }
+        return Triple(Opened(viewer, document, form, model, pages[0]), pages[1], boxes)
+    }
+
+    /**
+     * The cursor went on to a box on the next page, whose editor took it
+     * already or is still to open, and the first box's blur was not reported.
+     */
+    @Test
+    fun anUnloadLeavesACursorOnAnotherPage() = mainTest {
+        for (taken in listOf(false, true)) {
+            val (opened, page1, boxes) = openedWithTwoPages()
+            observing(opened)
+            focusAndLand(boxes[0], opened)
+            opened.model.controlFocused(boxes[0])
+            expectFormCursor(boxes[0], opened)
+            focusAndLand(boxes[1], opened)
+            if (taken) opened.model.controlFocused(boxes[1])
+            opened.model.unload(opened.page0)
+            opened.model.cursorCallsEnd()
+            expectFormCursor(if (taken) boxes[1] else null, opened)
+            // A later event: the second box's value shows in its item.
+            expectObserved({ opened.model.items(page1).value.firstOrNull()?.empty }, false) {
+                opened.form.setValue(FormValueInputValue("Elsewhere"), boxes[1].fieldRef)
+            }
+            assertEquals("taken: $taken", boxes[1].annotationRef, opened.model.focusedWidget.value)
+            opened.viewer.destroy()
+        }
+    }
+
+    /** The second box's blur waits for its focus, which is still on its way. */
+    @Test
+    fun cursorMovesReachTheFormInOrder() = mainTest {
+        val opened = opened()
+        opened.model.load(opened.page0)
+        val name = item("billing.name", opened)
+        val notes = item("notes", opened)
+        val calls = CursorCalls(opened.model)
+        calls.hold(FormWidgetEvent.FOCUS, notes)
+        cursorMoved(opened.model, to = name)
+        cursorMoved(opened.model, from = name, to = notes)
+        calls.waitUntilHeld()
+        cursorMoved(opened.model, from = notes)
+        // Would be told by the time a whole read is through, if it could pass.
+        opened.model.load(opened.page0)
+        calls.release()
+        opened.model.cursorCallsEnd()
+        assertEquals(
+            listOf(
+                FormWidgetEvent.FOCUS to name.annotationRef, FormWidgetEvent.BLUR to name.annotationRef,
+                FormWidgetEvent.FOCUS to notes.annotationRef, FormWidgetEvent.BLUR to notes.annotationRef,
+            ),
+            calls.made,
+        )
+        expectFormCursor(null, opened)
+        opened.viewer.destroy()
+    }
+
+    /**
+     * Text typed in the first box is still being written when the cursor has
+     * been in the second and gone on to the third. The form hears of the
+     * second only then.
+     */
+    @Test
+    fun aLateFocusEventDoesNotPullTheCursorBack() = mainTest {
+        val opened = opened()
+        observing(opened)
+        opened.model.load(opened.page0)
+        val name = focusName(opened)
+        eventsReachTheModel(opened)
+        val notes = item("notes", opened)
+        val third = item(requireNotNull(textFieldAfter("notes", opened.form.fields())).name, opened)
+        val gate = holdWrites(opened.model)
+        opened.model.setDraft("Typed", name)
+        focusAndLand(notes, opened)
+        draftEnded(opened.model, name)
+        cursorMoved(opened.model, from = name, to = notes)
+        focusAndLand(third, opened)
+        cursorMoved(opened.model, from = notes, to = third)
+        val focused = focusedWidgets(opened.model)
+        gate.complete(Unit)
+        opened.model.cursorCallsEnd()
+        expectFormCursor(third, opened)
+        eventsReachTheModel(opened)
+        assertEquals(listOf(third.annotationRef), focused)
+        opened.viewer.destroy()
+    }
+
+    /**
+     * The form moved the cursor on, and the view has not followed yet when
+     * the event for the box it is leaving arrives.
+     */
+    @Test
+    fun aLateFocusEventDoesNotUndoAMoveTheViewHasNotFollowed() = mainTest {
+        val opened = opened()
+        observing(opened)
+        opened.model.load(opened.page0)
+        val name = item("billing.name", opened)
+        val notes = item("notes", opened)
+        focusAndLand(name, opened)
+        val calls = CursorCalls(opened.model)
+        calls.hold(FormWidgetEvent.FOCUS, name)
+        cursorMoved(opened.model, to = name)
+        calls.waitUntilHeld()
+        focusAndLand(notes, opened)
+        val focused = focusedWidgets(opened.model)
+        calls.release()
+        opened.model.cursorCallsEnd()
+        expectFormCursor(name, opened)
+        eventsReachTheModel(opened)
+        cursorMoved(opened.model, from = name, to = notes)
+        opened.model.cursorCallsEnd()
+        expectFormCursor(notes, opened)
+        eventsReachTheModel(opened)
+        assertEquals(listOf(notes.annotationRef), focused)
+        opened.viewer.destroy()
+    }
+
+    /**
+     * An app's own view reports the next box's focus before the first one's
+     * blur, then asks for the first box, which has the cursor for all the
+     * model knows. That publishes nothing, so the second box keeps the cursor.
+     */
+    @Test
+    fun aRequestThatPublishesNothingLeavesTheCursorWhereItIs() = mainTest {
+        val opened = opened()
+        observing(opened)
+        opened.model.load(opened.page0)
+        val name = focusName(opened)
+        eventsReachTheModel(opened)
+        val notes = item("notes", opened)
+        val calls = CursorCalls(opened.model)
+        calls.hold(FormWidgetEvent.FOCUS, notes)
+        cursorMoved(opened.model, to = notes)
+        calls.waitUntilHeld()
+        val focused = focusedWidgets(opened.model)
+        focusAndLand(name, opened)
+        cursorMoved(opened.model, from = name)
+        calls.release()
+        opened.model.cursorCallsEnd()
+        expectFormCursor(notes, opened)
+        eventsReachTheModel(opened)
+        assertEquals(listOf(name.annotationRef, null, notes.annotationRef), focused)
+        opened.viewer.destroy()
+    }
+
+    /** The editor closed, and the box is asked for again while its text is still being written. */
+    @Test
+    fun aBoxAskedForAgainDuringItsWriteTakesTheCursorAgain() = mainTest {
+        val opened = opened()
+        observing(opened)
+        opened.model.load(opened.page0)
+        val name = focusName(opened)
+        eventsReachTheModel(opened)
+        val gate = holdWrites(opened.model)
+        opened.model.setDraft("Typed", name)
+        val focused = focusedWidgets(opened.model)
+        draftEnded(opened.model, name)
+        cursorMoved(opened.model, from = name)
+        focusAndLand(name, opened)
+        gate.complete(Unit)
+        opened.model.cursorCallsEnd()
+        expectFormCursor(null, opened)
+        eventsReachTheModel(opened)
+        assertEquals(listOf(name.annotationRef, null, name.annotationRef), focused)
+        opened.viewer.destroy()
+    }
+
+    /**
+     * The same, with the cursor in the next box by then: it goes back, and
+     * the next box's late events leave it there.
+     */
+    @Test
+    fun aBoxAskedForAgainDuringItsWriteTakesTheCursorFromTheNext() = mainTest {
+        val opened = opened()
+        observing(opened)
+        opened.model.load(opened.page0)
+        val name = focusName(opened)
+        eventsReachTheModel(opened)
+        val notes = item("notes", opened)
+        val gate = holdWrites(opened.model)
+        opened.model.setDraft("Typed", name)
+        val focused = focusedWidgets(opened.model)
+        draftEnded(opened.model, name)
+        cursorMoved(opened.model, from = name, to = notes)
+        focusAndLand(name, opened)
+        cursorMoved(opened.model, from = notes, to = name)
+        gate.complete(Unit)
+        opened.model.cursorCallsEnd()
+        expectFormCursor(name, opened)
+        eventsReachTheModel(opened)
+        assertEquals(listOf(name.annotationRef, null, name.annotationRef), focused)
+        opened.viewer.destroy()
+    }
+
+    /**
+     * The cursor went from the first box to the second and back before the
+     * form heard of it. The form has no cursor for a moment, after the first
+     * box's old blur.
+     */
+    @Test
+    fun aLateBlurDoesNotCloseTheBoxTheCursorIsIn() = mainTest {
+        val opened = opened()
+        observing(opened)
+        opened.model.load(opened.page0)
+        val name = item("billing.name", opened)
+        val notes = item("notes", opened)
+        focusAndLand(name, opened)
+        val calls = CursorCalls(opened.model)
+        calls.hold(FormWidgetEvent.FOCUS, name)
+        cursorMoved(opened.model, to = name)
+        calls.waitUntilHeld()
+        focusAndLand(notes, opened)
+        cursorMoved(opened.model, from = name, to = notes)
+        focusAndLand(name, opened)
+        cursorMoved(opened.model, from = notes, to = name)
+        val focused = focusedWidgets(opened.model)
+        calls.hold(FormWidgetEvent.FOCUS, notes)
+        calls.release()
+        withTimeout(10_000) { calls.waitUntilHeld() }
+        expectFormCursor(null, opened)
+        eventsReachTheModel(opened)
+        calls.release()
+        opened.model.cursorCallsEnd()
+        expectFormCursor(name, opened)
+        eventsReachTheModel(opened)
+        assertEquals(listOf(name.annotationRef), focused)
+        // Its own blur still does.
+        expectObserved(opened.model.focusedWidget, null) { opened.model.controlBlurred(name) }
+        opened.viewer.destroy()
+    }
+
+    /** A model that nothing here holds, with the focus of "Your full name" on its way to the form. */
+    private suspend fun CoroutineScope.droppedMidCall(opened: Opened): Pair<WeakReference<FormLayerModel>, CursorCalls> {
+        val model = FormLayerModel(opened.form, null, this)
+        model.load(opened.page0)
+        val name = model.items(opened.page0).value.first { it.label == "Your full name" }
+        val calls = CursorCalls(model)
+        calls.hold(FormWidgetEvent.FOCUS, name)
+        // Its caller goes away at once, as a view's scope does.
+        launch(start = CoroutineStart.UNDISPATCHED) { model.controlFocused(name) }.cancelAndJoin()
+        calls.waitUntilHeld()
+        return WeakReference(model) to calls
+    }
+
+    /** A view that goes away drops the model while a call is out. */
+    @Test
+    fun aCursorCallInFlightDoesNotKeepTheModel() = mainTest {
+        val opened = opened()
+        val (model, calls) = droppedMidCall(opened)
+        for (attempt in 1..10) {
+            System.gc()
+            if (model.get() == null) break
+            delay(50)
+        }
+        assertNull(model.get())
+        calls.release()
+        expectObserved({ opened.form.focusedField()?.name }, "billing.name")
+        opened.viewer.destroy()
+    }
+
+    /**
+     * A view reports the blur from a scope that is ending, after the one the
+     * model works in has ended: the form still hears of it, after the text.
+     */
+    @Test
+    fun aBlurGoesOutThoughItsScopesHaveEnded() = mainTest {
+        val opened = opened()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+        val view = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+        val model = FormLayerModel(opened.form, null, scope)
+        model.load(opened.page0)
+        val name = item("billing.name", Opened(opened.viewer, opened.document, opened.form, model, opened.page0))
+        model.controlFocused(name)
+        expectFormCursor(name, opened)
+        model.setDraft("Typed", name)
+        val gate = holdWrites(model)
+        val atBlur = mutableListOf<FormValueInput?>()
+        model.cursorCall = { _, _ -> atBlur += opened.form.value(name.fieldRef) }
+        scope.cancel()
+        view.cancel()
+        view.draftEnded(model, name)
+        view.cursorMoved(model, from = name)
+        opened.model.load(opened.page0)
+        assertEquals(emptyList<Any?>(), atBlur)
+        gate.complete(Unit)
+        model.cursorCallsEnd()
+        assertEquals(listOf(FormValueInputValue("Typed")), atBlur)
+        expectFormCursor(null, opened)
+        opened.viewer.destroy()
+    }
+
+    /** Next is pressed while the form is still being told of the box the cursor is in. */
+    @Test
+    fun nextStartsFromABoxStillBeingTold() = mainTest {
+        val opened = opened()
+        opened.model.load(opened.page0)
+        val name = item("billing.name", opened)
+        val next = requireNotNull(fillableAfter("billing.name", opened.form.fields()))
+        val calls = CursorCalls(opened.model)
+        calls.hold(FormWidgetEvent.FOCUS, name)
+        cursorMoved(opened.model, to = name)
+        calls.waitUntilHeld()
+        var took: Boolean? = null
+        val moving = launch { took = opened.model.focusNext(backward = false) }
+        opened.model.load(opened.page0)
+        expectObserved({ focusedItem(opened)?.fieldRef }, next.fieldRef) {
+            calls.release()
+            moving.join()
+        }
+        assertEquals(true, took)
+        opened.viewer.destroy()
+    }
+
+    /** Its caller goes away while it waits for the calls before it. */
+    @Test
+    fun aCancelledFocusNextMovesNoCursor() = mainTest {
+        val opened = opened()
+        opened.model.load(opened.page0)
+        val name = item("billing.name", opened)
+        focusAndLand(name, opened)
+        var hops = 0
+        opened.model.cursorHop = { hops++ }
+        val calls = CursorCalls(opened.model)
+        calls.hold(FormWidgetEvent.FOCUS, name)
+        cursorMoved(opened.model, to = name)
+        calls.waitUntilHeld()
+        val moving = launch { opened.model.focusNext(backward = false) }
+        opened.model.load(opened.page0)
+        moving.cancelAndJoin()
+        calls.release()
+        opened.model.cursorCallsEnd()
+        // A hop started by the move would be through by the end of a whole read.
+        opened.model.load(opened.page0)
+        assertEquals(0, hops)
+        assertEquals(name.annotationRef, opened.model.focusedWidget.value)
+        opened.viewer.destroy()
+    }
+
+    /**
+     * The box turns disabled while the form's move is on its way to the main
+     * thread, or after the move and before an editor opened. No editor takes
+     * the cursor then, and the form never heard that one did.
+     */
+    @Test
+    fun aBoxDisabledBeforeItsEditorOpensGivesTheCursorBack() = mainTest {
+        for (landed in listOf(false, true)) {
+            val opened = opened()
+            opened.model.load(opened.page0)
+            val name = item("billing.name", opened)
+            val calls = CursorCalls(opened.model)
+            suspend fun setReadOnly(readOnly: Boolean) {
+                opened.form.update(name.fieldRef, FormFieldPatch(readOnly = readOnly))
+                opened.model.load(opened.page0)
+            }
+            focusAndLand(name, opened) { if (!landed) setReadOnly(true) }
+            if (landed) {
+                assertEquals(name.annotationRef, opened.model.focusedWidget.value)
+                setReadOnly(true)
+            }
+            assertTrue(item("billing.name", opened).disabled)
+            assertNull("landed: $landed", opened.model.focusedWidget.value)
+            assertEquals(emptyList<Any>(), calls.made)
+            setReadOnly(false)
+            focusAndLand(name, opened)
+            assertEquals(name.annotationRef, opened.model.focusedWidget.value)
+            opened.viewer.destroy()
+        }
     }
 
     /** A key tells one widget from another by its field and its object number. */
