@@ -462,7 +462,7 @@ export async function createTestCertificateAuthority(
       status: !certificate
         ? 'unknown'
         : entry
-          ? { revokedAt: entry.at, reason: entry.reason }
+          ? { revokedAt: x509Time(entry.at).value, reason: entry.reason }
           : 'good',
       producedAt: at,
       thisUpdate: at,
