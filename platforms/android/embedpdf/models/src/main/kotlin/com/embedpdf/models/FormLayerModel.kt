@@ -72,10 +72,11 @@ import kotlin.coroutines.cancellation.CancellationException
  * confirmed change made elsewhere reads them again too, and [mode],
  * [settings] and [focusedWidget] follow the form and the active tool.
  *
- * While [mode] is `SHOW` or `DESIGN`, [press], [commitText] and [select] do
- * nothing: the fields take no input then. [mode] is `FILL` until [start]
- * first reads it. A `disabled` box takes no new value and becomes no
- * signature target; [press] on one only runs the action it would run anyway.
+ * While [mode] is `SHOW` or `DESIGN`, [press], [commitText], [select],
+ * [focus] and [focusNext] do nothing: the fields take no input then. [mode]
+ * is `FILL` until [start] first reads it. A `disabled` box takes no new value
+ * and becomes no signature target; [press] on one only runs the action it
+ * would run anyway.
  *
  * A text control types into a draft ([setDraft]) and commits it with
  * [commitText]. The committed text stays in [committedText] until the page
@@ -100,8 +101,8 @@ import kotlin.coroutines.cancellation.CancellationException
  * observation ends. The view tells the form where the cursor is with
  * [controlFocused] and [controlBlurred], so the next move starts from there.
  *
- * A failed read leaves the model as it was. A failed write leaves it as it
- * was too, and lands in [error]; a cancelled read or write is expected
+ * A failed read leaves the model as it was. A failed write or cursor move
+ * leaves it as it was too, and lands in [error]; a cancelled call is expected
  * whenever a view goes away, and lands nowhere.
  *
  * The state lives on the main thread: every suspending call switches to
@@ -133,13 +134,16 @@ public class FormLayerModel(
     public val lastRejection: StateFlow<FormSetValueResult?> = _lastRejection.asStateFlow()
 
     /**
-     * The latest write that failed, cancellation aside: a value, a signature
-     * target, or a press whose call to run the widget's action failed. A value
+     * The latest write or cursor move that failed, cancellation aside: a
+     * value, a signature target, a press whose call to run the widget's action
+     * failed, or a [focus] or [focusNext] that failed. A value
      * the form takes or a target that is set clears it; a value the form
      * refuses leaves it. A press that hands the widget's action to the actions
      * plugin clears it too, even when the action is then blocked or fails: the
      * result doesn't say. A press on a box with no action leaves it, and a
-     * toggle's press keeps the error its own value write just set.
+     * toggle's press keeps the error its own value write just set. A cursor
+     * move that works, or that no control takes, leaves it: moving on to the
+     * next box doesn't hide the last one's failed commit.
      */
     public val error: StateFlow<PdfException?> = _error.asStateFlow()
 
@@ -516,22 +520,28 @@ public class FormLayerModel(
 
     /**
      * Asks the widget's control for the cursor. Whether a control took it;
-     * [focusedWidget] follows on the main thread.
+     * [focusedWidget] follows on the main thread. `false`, without asking,
+     * while [mode] isn't `FILL`. A failed move gives `false` too, and lands in
+     * [error].
      */
     public suspend fun focus(item: FormFillItem): Boolean = onMain {
+        if (_mode.value != FormLayerMode.FILL) return@onMain false
         var took = false
-        quietly { took = form.focus(item.fieldRef, FormFocusOptions(widget = item.annotationRef)) }
+        attempt { took = form.focus(item.fieldRef, FormFocusOptions(widget = item.annotationRef)) }
         took
     }
 
     /**
      * Moves the cursor to the next field in Tab's order, or the previous one.
      * Whether a control took it; `false` when the cursor leaves the form.
-     * [focusedWidget] follows on the main thread.
+     * [focusedWidget] follows on the main thread. `false`, without moving,
+     * while [mode] isn't `FILL`. A failed move gives `false` too, and lands in
+     * [error].
      */
     public suspend fun focusNext(backward: Boolean): Boolean = onMain {
+        if (_mode.value != FormLayerMode.FILL) return@onMain false
         var took = false
-        quietly { took = form.focusNext(FormFocusNextOptions(backward = backward)) }
+        attempt { took = form.focusNext(FormFocusNextOptions(backward = backward)) }
         took
     }
 
@@ -812,7 +822,7 @@ public class FormLayerModel(
         false
     }
 
-    /** Runs [action] and drops a failure: a read or a focus nobody waits on. */
+    /** Runs [action] and drops a failure: a read, or a report of where the cursor is, nobody waits on. */
     private suspend fun quietly(action: suspend () -> Unit) {
         try {
             action()
@@ -823,7 +833,7 @@ public class FormLayerModel(
         }
     }
 
-    /** Publishes a failed write, unless it was cancelled. */
+    /** Publishes a failed write or cursor move, unless it was cancelled. */
     private suspend fun fail(error: Throwable) {
         val failure = controlError(error)
         if (failure.code == PdfException.Code.OPERATION_CANCELLED || !currentCoroutineContext().isActive) return

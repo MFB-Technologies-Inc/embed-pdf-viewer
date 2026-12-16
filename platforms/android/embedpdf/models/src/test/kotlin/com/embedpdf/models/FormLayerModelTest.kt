@@ -85,8 +85,11 @@ class FormLayerModelTest {
     )
 
     /** `form_fields.pdf` with the form plugin, read, and a model over it. */
-    private suspend fun CoroutineScope.opened(validation: FormValidation = FormValidation.NONE): Opened {
-        val viewer = started(ViewerConfig(interaction = true, form = FormConfig(validation = validation)))
+    private suspend fun CoroutineScope.opened(
+        stage: StageConfig? = null,
+        validation: FormValidation = FormValidation.NONE,
+    ): Opened {
+        val viewer = started(ViewerConfig(interaction = true, stage = stage, form = FormConfig(validation = validation)))
         val document = viewer.open(Fixture.bytes("form_fields"))
         val form = viewer.form(document)
         form.refresh()
@@ -1098,6 +1101,88 @@ class FormLayerModelTest {
     }
 
     @Test
+    fun focusPublishesTheFocusedWidget() = mainTest {
+        val opened = opened()
+        opened.model.load(opened.page0)
+        val name = item("billing.name", opened)
+        assertNull(opened.model.focusedWidget.value)
+        expectObserved(opened.model.focusedWidget, name.annotationRef) {
+            assertTrue(opened.model.focus(name))
+        }
+        opened.viewer.destroy()
+    }
+
+    @Test
+    fun focusOutsideFillTakesNothing() = mainTest {
+        val opened = opened()
+        opened.viewer.interaction(opened.document).activateTool(ToolId.ZOOM)
+        val observing = observing(opened)
+        assertEquals(FormLayerMode.SHOW, opened.model.mode.value)
+        opened.model.load(opened.page0)
+        val name = item("billing.name", opened)
+        assertFalse(opened.model.focus(name))
+        assertFalse(opened.model.focusNext(backward = false))
+        // The lent target declines too, when the app moves the cursor itself.
+        assertTrue(name.annotationRef in opened.model.focusTargets)
+        assertFalse(opened.form.focus(name.fieldRef))
+        assertNull(opened.model.focusedWidget.value)
+        observing.cancel()
+        opened.viewer.destroy()
+    }
+
+    /**
+     * With a stage, the form takes a move to a box with no target lent and
+     * waits for the box to come in. Outside fill the model asks for no move,
+     * so none waits.
+     */
+    @Test
+    fun focusOutsideFillLeavesNoMoveWaiting() = mainTest {
+        val opened = opened(stage = StageConfig())
+        opened.viewer.interaction(opened.document).activateTool(ToolId.ZOOM)
+        val observing = observing(opened)
+        assertEquals(FormLayerMode.SHOW, opened.model.mode.value)
+        opened.model.load(opened.page0)
+        val name = item("billing.name", opened)
+        opened.model.unload(opened.page0)
+        assertFalse(opened.model.focus(name))
+        assertFalse(opened.model.focusNext(backward = false))
+        observing.cancel()
+        opened.viewer.destroy()
+    }
+
+    @Test
+    fun aFailedFocusPublishesTheError() = mainTest {
+        val opened = opened()
+        opened.model.load(opened.page0)
+        val name = item("billing.name", opened)
+        opened.viewer.destroy()
+        assertFalse(opened.model.focus(name))
+        assertEquals(PdfException.Code.INSTANCE_CLOSED, opened.model.error.value?.code)
+    }
+
+    @Test
+    fun aFailedFocusNextPublishesTheError() = mainTest {
+        val opened = opened()
+        opened.model.load(opened.page0)
+        opened.viewer.destroy()
+        assertFalse(opened.model.focusNext(backward = false))
+        assertEquals(PdfException.Code.INSTANCE_CLOSED, opened.model.error.value?.code)
+    }
+
+    /** Moving on to the next box must not hide the last one's failed commit. */
+    @Test
+    fun aFocusMoveThatWorksLeavesTheError() = mainTest {
+        val opened = opened()
+        opened.model.load(opened.page0)
+        failAWrite(item("notes", opened), opened.model, opened.form)
+        focusName(opened)
+        assertEquals(PdfException.Code.NOT_FOUND, opened.model.error.value?.code)
+        assertTrue(opened.model.focusNext(backward = false))
+        assertEquals(PdfException.Code.NOT_FOUND, opened.model.error.value?.code)
+        opened.viewer.destroy()
+    }
+
+    @Test
     fun focusNextMovesToTheNextFillableField() = mainTest {
         val opened = opened()
         opened.model.load(opened.page0)
@@ -1324,6 +1409,8 @@ class FormLayerModelTest {
             assertFalse("$name took the cursor", opened.form.focus(box.fieldRef))
         }
         assertNull(opened.model.focusedWidget.value)
+        // A declined move is no failure.
+        assertNull(opened.model.error.value)
         opened.viewer.destroy()
     }
 }
