@@ -47,6 +47,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -513,24 +514,29 @@ public class FormLayerModel(
         releaseUnwantedTargets()
         for (widget in wantedTargets()) {
             if (widget in targets || widget in lending) continue
-            lending += widget
-            val registration = try {
-                form.attachFocusTarget(widget, BoxTarget(widget))
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                null
-            } finally {
-                lending -= widget
-            }
-            if (registration == null) continue
-            targetAttached?.invoke(widget)
-            // The page may have gone while the target was lent.
-            if (widget !in targets && widget in wantedTargets()) {
-                targets[widget] = registration
-            } else {
-                release(registration)
-            }
+            // The form takes the target even if this coroutine is cancelled
+            // before it answers, so the answer is always awaited, and kept or
+            // released before the cancellation shows.
+            withContext(NonCancellable) { lend(widget) }
+            currentCoroutineContext().ensureActive()
+        }
+    }
+
+    /** Lends [widget]'s target, then keeps it, or takes it back if the page went in the meantime. */
+    private suspend fun lend(widget: AnnotationRef) {
+        lending += widget
+        val registration = try {
+            form.attachFocusTarget(widget, BoxTarget(widget))
+        } catch (e: Exception) {
+            return
+        } finally {
+            lending -= widget
+        }
+        targetAttached?.invoke(widget)
+        if (widget !in targets && widget in wantedTargets()) {
+            targets[widget] = registration
+        } else {
+            release(registration)
         }
     }
 
@@ -555,7 +561,7 @@ public class FormLayerModel(
         try {
             registration.unregister()
         } catch (e: Exception) {
-            // Gone with the document.
+            // Defensive: unregister does nothing once the document is closed.
         }
     }
 

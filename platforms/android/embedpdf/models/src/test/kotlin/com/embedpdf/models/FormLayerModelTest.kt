@@ -40,6 +40,7 @@ import com.embedpdf.SignatureMarkSource
 import com.embedpdf.SignatureSignCompletion
 import com.embedpdf.SignatureSignInput
 import com.embedpdf.SignatureSigner
+import com.embedpdf.StageConfig
 import com.embedpdf.ToolId
 import com.embedpdf.ViewerConfig
 import com.embedpdf.forCurrentTimeZone
@@ -48,8 +49,10 @@ import com.embedpdf.interaction
 import com.embedpdf.signatures
 import com.embedpdf.started
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -830,6 +833,94 @@ class FormLayerModelTest {
         opened.model.load(opened.page0)
         assertTrue(closed)
         assertTrue(opened.model.focusTargets.isEmpty())
+    }
+
+    /**
+     * `report.pdf` with one text field on its first page, and a stage. The
+     * stage lets [targetGone] tell a box with no target from one whose
+     * target was left behind.
+     */
+    private suspend fun CoroutineScope.oneTextField(): Opened {
+        val viewer = started(
+            ViewerConfig(interaction = true, stage = StageConfig(), form = FormConfig(validation = FormValidation.NONE)),
+        )
+        val document = viewer.open(Fixture.bytes("report"))
+        val form = viewer.form(document)
+        form.refresh()
+        val page = viewer.pages(document).first().page
+        form.create(
+            FormCreateFieldInput(
+                family = FormFieldFamily.TEXT,
+                name = "field",
+                page = page,
+                bounds = Rect(x = 40.0, y = 40.0, width = 90.0, height = 30.0),
+            ),
+        )
+        return Opened(viewer, document, form, FormLayerModel(form, null, this), page)
+    }
+
+    /**
+     * Whether the form holds no target for [oneTextField]'s box, once its
+     * page is unloaded. With none, the form takes the move and waits for the
+     * box to come in; a target left behind declines the cursor.
+     */
+    private suspend fun targetGone(opened: Opened): Boolean = opened.form.focus(opened.form.fields().single().fieldRef)
+
+    @Test
+    fun aPageUnloadedWhileATargetIsLentTakesItBack() = mainTest {
+        val opened = oneTextField()
+        var unloaded = false
+        opened.model.targetAttached = {
+            unloaded = true
+            opened.model.unload(opened.page0)
+        }
+        opened.model.load(opened.page0)
+        assertTrue(unloaded)
+        assertTrue(opened.model.focusTargets.isEmpty())
+        assertTrue("the form still holds the target", targetGone(opened))
+        opened.viewer.destroy()
+    }
+
+    /** A page that leaves the screen cancels its load and unloads, with the form's answer still out. */
+    @Test
+    fun aLoadCancelledWhileATargetIsLentTakesItBack() = mainTest {
+        val opened = oneTextField()
+        var returned = false
+        var lentAfterCancel = false
+        val load = launch(start = CoroutineStart.LAZY) {
+            opened.model.load(opened.page0)
+            returned = true
+        }
+        // Queued behind the load, so it runs once the load waits for the
+        // form to take the target.
+        opened.model.widgetsRead = {
+            this@mainTest.launch {
+                load.cancel()
+                opened.model.unload(opened.page0)
+            }
+        }
+        opened.model.targetAttached = { lentAfterCancel = load.isCancelled }
+        load.join()
+        assertTrue(opened.model.focusTargets.isEmpty())
+        assertTrue("the form still holds the target", targetGone(opened))
+        assertTrue(lentAfterCancel)
+        assertFalse(returned)
+        opened.viewer.destroy()
+    }
+
+    @Test
+    fun aCancelledLoadLendsNoMoreTargets() = mainTest {
+        val opened = opened()
+        var returned = false
+        val load = launch(start = CoroutineStart.LAZY) {
+            opened.model.load(opened.page0)
+            returned = true
+        }
+        opened.model.targetAttached = { load.cancel() }
+        load.join()
+        assertFalse(returned)
+        assertEquals(1, opened.model.focusTargets.size)
+        opened.viewer.destroy()
     }
 
     /**
