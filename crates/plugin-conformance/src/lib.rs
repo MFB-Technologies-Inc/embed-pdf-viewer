@@ -27,6 +27,7 @@ use serde_json::Value;
 
 pub use harness::{
     Answer, Callback, Harness, HarnessPlugin, LiveFn, LiveTextFn, Outcome, ReleaseFn, TextMemo,
+    with_call_signal,
 };
 pub use scenario::Registry;
 

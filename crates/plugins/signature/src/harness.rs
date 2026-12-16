@@ -24,7 +24,6 @@ use std::sync::LazyLock;
 use epdf_kernel::bytes::Bytes;
 use epdf_kernel::js::to_value;
 use epdf_kernel::rt::Promise;
-use epdf_kernel::signal::AbortSignal;
 use epdf_kernel::{
     AnyPlugin, AnyToken, Error, Token, Unsubscribe, define, is_undefined, undefined,
 };
@@ -36,7 +35,7 @@ use epdf_signature_core::{
     RevocationSource, SignerPort, TrustPort, ValidationTime,
 };
 use plugin_conformance::{
-    Answer, Callback, FunctionTable, Harness, HarnessPlugin, Outcome, TextMemo,
+    Answer, Callback, FunctionTable, Harness, HarnessPlugin, Outcome, TextMemo, with_call_signal,
 };
 
 use crate::transport::{
@@ -432,16 +431,11 @@ fn sign_input(value: &Value, h: &Harness) -> Result<SignFieldInput, Error> {
     })
 }
 
-/// `finish(options)`'s options. The proxy takes a caller's `signal` out of
-/// the arguments and aborts the returned promise instead, so the options
-/// carry a signal of the harness's own, which that abort fires.
-fn finish_options(
-    value: Option<&Value>,
-    signal: AbortSignal,
-    h: &Harness,
-) -> Result<SignatureFinishOptions, Error> {
+/// `finish(options)`'s options, without a signal: the call adds its own
+/// ([`with_call_signal`]).
+fn finish_options(value: Option<&Value>, h: &Harness) -> Result<SignatureFinishOptions, Error> {
     let Some(value) = value else {
-        return Ok(SignatureFinishOptions { signal: Some(signal), ..Default::default() });
+        return Ok(SignatureFinishOptions::default());
     };
     let lock = match value.get("lock") {
         None => None,
@@ -457,7 +451,7 @@ fn finish_options(
         certify: defined(value.get("certify")),
         lock,
         contents_size_bytes: defined(value.get("contentsSizeBytes")),
-        signal: Some(signal),
+        signal: None,
     })
 }
 
@@ -526,19 +520,6 @@ fn value_promise<T: Clone + 'static>(
     Outcome::Promise(promise.map(move |v| Ok(map(&v))))
 }
 
-/// A signal of the call's own, which the returned promise fires: the proxy
-/// takes the caller's `signal` out of the options and aborts the promise.
-/// One that had fired already crosses as `{ $signal: { aborted: true } }`.
-fn signal_of(options: Option<&Value>) -> AbortSignal {
-    let signal = AbortSignal::new();
-    if let Some(abort) = options.and_then(|options| options.pointer("/signal/$signal"))
-        && abort.get("aborted").and_then(Value::as_bool) == Some(true)
-    {
-        signal.abort(Error::abort(abort.get("reason").cloned()));
-    }
-    signal
-}
-
 fn none() -> OperationOptions {
     OperationOptions::default()
 }
@@ -595,43 +576,27 @@ fn call_signature(
         }
         "sign" => {
             let input = sign_input(&field(), h)?;
-            let signal = AbortSignal::new();
-            if let Some(abort) = arg(1).and_then(|options| options.pointer("/signal/$signal"))
-                && abort.get("aborted").and_then(Value::as_bool) == Some(true)
-            {
-                signal.abort(Error::abort(abort.get("reason").cloned()));
-            }
-            Outcome::Promise(
-                cap.sign(input, OperationOptions { signal: Some(signal.clone()) })
-                    .with_abort(move |reason| signal.abort(Error::abort(reason))),
-            )
+            Outcome::Promise(with_call_signal(arg(1), |signal| {
+                cap.sign(input, OperationOptions { signal: Some(signal) })
+            }))
         }
         "prepareSignature" => {
             Outcome::Promise(cap.prepare_signature(prepare_input(&field(), h)?, none()))
         }
         "completeSignature" => {
             let id = arg(0).map(|v| crate::js::template(Some(v))).unwrap_or_default();
-            let signal = signal_of(arg(2));
-            Outcome::Promise(
-                cap.complete_signature(
-                    id,
-                    arg(1).map(bytes).unwrap_or_default(),
-                    OperationOptions { signal: Some(signal.clone()) },
-                )
-                .with_abort(move |reason| signal.abort(Error::abort(reason))),
-            )
+            let cms = arg(1).map(bytes).unwrap_or_default();
+            Outcome::Promise(with_call_signal(arg(2), |signal| {
+                cap.complete_signature(id, cms, OperationOptions { signal: Some(signal) })
+            }))
         }
         "cancelPending" => Outcome::promise_unit(cap.cancel_pending(none())),
-        "addValidationInfo" => {
-            let signal = signal_of(arg(1));
-            Outcome::Promise(
-                cap.add_validation_info(
-                    present(arg(0)).cloned(),
-                    OperationOptions { signal: Some(signal.clone()) },
-                )
-                .with_abort(move |reason| signal.abort(Error::abort(reason))),
+        "addValidationInfo" => Outcome::Promise(with_call_signal(arg(1), |signal| {
+            cap.add_validation_info(
+                present(arg(0)).cloned(),
+                OperationOptions { signal: Some(signal) },
             )
-        }
+        })),
         "fillField" => {
             let mark = mark_of(arg(1)).ok_or_else(|| Error::new("[signature harness] no mark"))?;
             Outcome::promise_unit(cap.fill_field(field(), mark, none()))
@@ -647,11 +612,10 @@ fn call_signature(
             value_promise(cap.place_mark(mark, target, none()), PlaceMarkResult::to_json)
         }
         "finish" => {
-            let signal = AbortSignal::new();
-            let options = finish_options(arg(0), signal.clone(), h)?;
-            Outcome::Promise(
-                cap.finish(options).with_abort(move |reason| signal.abort(Error::abort(reason))),
-            )
+            let options = finish_options(arg(0), h)?;
+            Outcome::Promise(with_call_signal(arg(0), |signal| {
+                cap.finish(SignatureFinishOptions { signal: Some(signal), ..options })
+            }))
         }
         "canFinish" => Outcome::Returned(json!(cap.can_finish())),
         "canSign" => Outcome::Returned(json!(cap.can_sign(&field()))),

@@ -8,6 +8,7 @@ use std::rc::Rc;
 
 use epdf_kernel::rt::Promise;
 use epdf_kernel::settings::Settings;
+use epdf_kernel::signal::AbortSignal;
 use epdf_kernel::{AnyPlugin, AnyToken, Error, undefined};
 use serde_json::{Value, json};
 
@@ -53,6 +54,23 @@ impl Outcome {
         promise.on_settle(move |result| resolver.settle(result.clone().map(|_| undefined())));
         Outcome::Promise(unit)
     }
+}
+
+/// Run a call with a signal of its own, which the returned promise fires: the
+/// proxy takes the caller's `signal` out of `options` and aborts the promise.
+/// One that had fired already crosses as
+/// `{ $signal: { aborted: true, reason } }`, and has fired when `run` gets it.
+pub fn with_call_signal<T: Clone + 'static>(
+    options: Option<&Value>,
+    run: impl FnOnce(AbortSignal) -> Promise<T>,
+) -> Promise<T> {
+    let signal = AbortSignal::new();
+    if let Some(abort) = options.and_then(|options| options.pointer("/signal/$signal"))
+        && abort.get("aborted").and_then(Value::as_bool) == Some(true)
+    {
+        signal.abort(Error::abort(abort.get("reason").cloned()));
+    }
+    run(signal.clone()).with_abort(move |reason| signal.abort(Error::abort(reason)))
 }
 
 /// The JSON text of the last answer an adapter printed, kept until the
@@ -877,6 +895,51 @@ impl Callback {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    mod with_call_signal {
+        use super::super::*;
+
+        #[test]
+        fn a_marked_signal_has_fired_before_the_call_runs() {
+            let options = json!({ "signal": { "$signal": { "aborted": true, "reason": "why" } } });
+            let promise = with_call_signal(Some(&options), |signal| {
+                assert!(signal.aborted());
+                Promise::<()>::rejected(signal.reason().unwrap())
+            });
+            let error = promise.peek().unwrap().unwrap_err();
+            assert!(error.is_abort());
+            assert_eq!(error.member("reason"), Some(&json!("why")));
+        }
+
+        #[test]
+        fn an_unmarked_signal_fires_with_the_promise() {
+            for options in [
+                json!({ "signal": { "$signal": { "aborted": false } } }),
+                json!({ "select": true }),
+            ] {
+                fires_with_the_promise(Some(&options));
+            }
+        }
+
+        #[test]
+        fn no_options_is_a_live_signal() {
+            fires_with_the_promise(None);
+        }
+
+        fn fires_with_the_promise(options: Option<&Value>) {
+            let (pending, _resolver) = Promise::<()>::pending();
+            let mut given = None;
+            let promise = with_call_signal(options, |signal| {
+                assert!(!signal.aborted());
+                given = Some(signal);
+                pending
+            });
+            let signal = given.unwrap();
+            assert!(!signal.aborted());
+            promise.abort(None);
+            assert!(signal.aborted());
+        }
+    }
 
     #[test]
     fn outcome_text_is_the_raw_outcome_printed() {
