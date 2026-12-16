@@ -12,10 +12,12 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -43,6 +45,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performMouseInput
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
@@ -170,9 +173,9 @@ class FormLayerTest {
      * stage under it that counts the taps it gets, and waits for the page's
      * widgets. With [under] a sibling between the two counts the presses it
      * gets, as `PdfReader`'s text selection does. With [keyboard] the test
-     * shows and hides the on-screen keyboard, with [setIme].
+     * shows and hides the on-screen keyboard, with [setIme]. With [field] a
+     * text field of the app's own sits over the page, at its foot.
      */
-    @OptIn(ExperimentalLayoutApi::class)
     private fun Form.show(
         scale: Double = 1.0,
         passesTouches: Boolean = false,
@@ -180,15 +183,12 @@ class FormLayerTest {
         stageAround: Boolean = false,
         under: Boolean = false,
         keyboard: Boolean = false,
+        field: Boolean = false,
     ) {
         this.passesTouches = passesTouches
         if (keyboard) takeInsets()
         val page = visiblePage(info, scale = scale)
         compose.setContent {
-            // Compose reads the window's insets again when their first reader
-            // appears, and Robolectric's window has no keyboard. Read here, no
-            // editor is the first.
-            if (keyboard) WindowInsets.isImeVisible
             // A stage around the layer, as `StageReader`'s gestures are, counts every press.
             val around = if (stageAround) {
                 Modifier.pointerInput(Unit) {
@@ -213,6 +213,7 @@ class FormLayerTest {
                     )
                 }
                 if (shown) FormLayer(model, page, info, drawnRevision, this@show.passesTouches, Modifier.fillMaxSize())
+                if (field) BasicTextField("", {}, Modifier.align(Alignment.BottomStart).size(100.dp, 30.dp).testTag("field"))
             }
         }
         compose.pumpUntil { model.items(info.page).value.isNotEmpty() }
@@ -945,7 +946,9 @@ class FormLayerTest {
             val notes = f.typeIntoNotes("Hidden")
             setIme(true)
             setIme(false)
-            waitOut(FORM_KEYBOARD_SETTLE_MS + 50)
+            waitOut(100)
+            f.expectEditing(notes, "notes", "Hidden")
+            waitOut(FORM_KEYBOARD_SETTLE_MS - 50)
             f.expectValue(FormValueInputValue("Hidden"), notes)
             compose.onAllNodes(isFocused()).assertCountEquals(0)
         } finally {
@@ -1065,6 +1068,81 @@ class FormLayerTest {
             }
         } finally {
             observing?.cancel()
+            f.destroy()
+        }
+    }
+
+    /**
+     * The keyboard hides after the editor that had it is gone. The next
+     * editor doesn't take the keyboard it last had for one that just hid.
+     */
+    @Test
+    fun aKeyboardThatHidWithNoEditorDoesNotEndTheNextEdit() {
+        val f = form()
+        try {
+            f.show(keyboard = true)
+            f.typeIntoNotes("First")
+            setIme(true)
+            compose.onNodeWithTag("page").performTouchInput { click(margin) }
+            compose.pumpUntilGone(isFocused())
+            setIme(false)
+            compose.onNodeWithContentDescription("Your full name").performClick()
+            compose.pumpUntil { focused("Your full name") }
+            waitOut(FORM_KEYBOARD_SETTLE_MS + 50)
+            assertTrue("the next edit ended", focused("Your full name"))
+        } finally {
+            f.destroy()
+        }
+    }
+
+    /** The same with the layer gone while the keyboard hides, as when its page scrolls away and comes back. */
+    @Test
+    fun aKeyboardThatHidWithNoLayerDoesNotEndTheNextEdit() {
+        val f = form()
+        val name = hasContentDescription("Your full name") and hasClickAction()
+        try {
+            f.show(keyboard = true)
+            f.typeIntoNotes("First")
+            setIme(true)
+            f.shown = false
+            compose.pumpUntilGone(name)
+            setIme(false)
+            f.shown = true
+            compose.pumpUntil(message = { "the page isn't back" }) { compose.onAllNodes(name).fetchSemanticsNodes().isNotEmpty() }
+            compose.onNode(name).performClick()
+            compose.pumpUntil { focused("Your full name") }
+            waitOut(FORM_KEYBOARD_SETTLE_MS + 50)
+            assertTrue("the next edit ended", focused("Your full name"))
+        } finally {
+            f.destroy()
+        }
+    }
+
+    /**
+     * The focus moves to a field of the app's own just before the wait is
+     * over, and the wait ends before the next frame takes the editor away:
+     * the field keeps the focus.
+     */
+    @Test
+    fun aHiddenKeyboardLeavesAnotherFieldsFocus() {
+        val f = form()
+        try {
+            f.show(keyboard = true, field = true)
+            f.typeIntoNotes("Moved on")
+            setIme(true)
+            compose.mainClock.autoAdvance = false
+            setIme(false)
+            // The frame that starts the wait. It ends between two frames, which are 16 ms apart.
+            compose.mainClock.advanceTimeByFrame()
+            compose.mainClock.advanceTimeBy(FORM_KEYBOARD_SETTLE_MS - 4, ignoreFrameDuration = true)
+            assertTrue("the edit ended before the wait was over", focused("notes"))
+            compose.onNodeWithTag("field").performSemanticsAction(SemanticsActions.RequestFocus)
+            compose.onNodeWithTag("field").assertIsFocused()
+            compose.mainClock.advanceTimeBy(8, ignoreFrameDuration = true)
+            compose.mainClock.autoAdvance = true
+            compose.waitForIdle()
+            compose.onNodeWithTag("field").assertIsFocused()
+        } finally {
             f.destroy()
         }
     }

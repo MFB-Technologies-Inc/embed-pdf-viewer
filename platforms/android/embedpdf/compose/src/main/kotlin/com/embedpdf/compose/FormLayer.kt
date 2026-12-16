@@ -200,6 +200,7 @@ public fun FormLayer(
     var editing by remember(model, page) { mutableStateOf<FormWidgetKey?>(null) }
     var listing by remember(model, page) { mutableStateOf<FormWidgetKey?>(null) }
 
+    KeyboardReader()
     LaunchedEffect(model, page) { model.load(page) }
     // The model holds every draft, so unloading the page commits the text of
     // an editor that is still open.
@@ -463,6 +464,19 @@ private fun FormBox(
  * hide and show again for a moment when the cursor moves between editors.
  */
 internal const val FORM_KEYBOARD_SETTLE_MS: Long = 250
+
+/**
+ * Reads whether the keyboard shows for as long as the layer is composed.
+ * Compose stops following the window's insets when their last reader leaves,
+ * but keeps the last ones it had. An editor that was the only reader could
+ * then start from a keyboard that is long gone, and take the correction for
+ * a hide. Its own composable, so the keyboard doesn't recompose the layer.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun KeyboardReader() {
+    WindowInsets.isImeVisible
+}
 
 /** A text box's editor, framed to the box, opaque white, typing into the model's draft. */
 @OptIn(ExperimentalLayoutApi::class)
