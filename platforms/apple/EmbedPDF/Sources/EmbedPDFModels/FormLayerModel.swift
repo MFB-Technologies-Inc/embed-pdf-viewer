@@ -13,7 +13,9 @@ import Observation
 ///
 /// While ``mode`` is `.show` or `.design`, ``press(_:)``, ``commitText(_:for:)``
 /// and ``select(_:for:)`` do nothing: the fields take no input then. ``mode``
-/// is `.fill` until ``start()`` first reads it.
+/// is `.fill` until ``start()`` first reads it. A `disabled` box takes no new
+/// value and becomes no signature target; ``press(_:)`` on one only runs the
+/// action it would run anyway.
 ///
 /// A text control types into a draft (``setDraft(_:for:)``) and commits it
 /// with ``commitText(_:for:)``. The committed text stays in
@@ -177,7 +179,7 @@ public final class FormLayerModel {
   /// action. A button, a text field's box and a choice field's box run
   /// their action and write no value, disabled or not, as a click on the
   /// web's box does. A signature or image box becomes the target of the
-  /// next picked mark or picture.
+  /// next picked mark or picture; a disabled one does nothing.
   public func press(_ item: FormFillItem) async {
     guard mode == .fill else { return }
     switch item.control {
@@ -190,7 +192,9 @@ public final class FormLayerModel {
     case .button, .text, .choice:
       await activate(item)
     case .signature, .image:
-      do { try await signature?.setTarget(item.fieldRef) } catch { fail(error) }
+      if !item.disabled {
+        do { try await signature?.setTarget(item.fieldRef) } catch { fail(error) }
+      }
     }
   }
 
@@ -199,7 +203,7 @@ public final class FormLayerModel {
   /// page is drawn again, unless the form refused it or it changed nothing.
   /// A write that fails puts the text back as the draft.
   public func commitText(_ text: String, for item: FormFillItem) async {
-    guard mode == .fill else { return }
+    guard mode == .fill, !item.disabled else { return }
     await commit(text, for: item)
   }
 
@@ -339,7 +343,7 @@ public final class FormLayerModel {
 
   /// Writes a choice: a dropdown takes the first value, a list box all of them.
   public func select(_ values: [String], for item: FormFillItem) async {
-    guard mode == .fill, case let .choice(list, _, _, _, _) = item.control else { return }
+    guard mode == .fill, !item.disabled, case let .choice(list, _, _, _, _) = item.control else { return }
     _ = await write(list ? .selectedValues(values: values) : .value(value: values.first), for: item)
   }
 

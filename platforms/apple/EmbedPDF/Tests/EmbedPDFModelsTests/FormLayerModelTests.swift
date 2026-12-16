@@ -123,6 +123,32 @@ struct FormLayerModelTests {
     try await opened.viewer.destroy()
   }
 
+  /// The field itself takes writes; only the item is disabled, so the
+  /// model's check is what refuses.
+  @Test
+  func aDisabledTextBoxTakesNoText() async throws {
+    let opened = try await opened()
+    await opened.model.load(opened.page0)
+    var name = try await item("billing.name", in: opened)
+    name.disabled = true
+    await opened.model.commitText("ACME", for: name)
+    #expect(try await opened.form.value(of: name.fieldRef) == .value(value: "Ada Lovelace"))
+    expectNoDifference(opened.model.committedText(for: name), nil)
+    try await opened.viewer.destroy()
+  }
+
+  @Test
+  func aDisabledChoiceTakesNoSelection() async throws {
+    let opened = try await opened()
+    await opened.model.load(opened.page0)
+    var country = try await item("country", in: opened)
+    country.disabled = true
+    let before = try await opened.form.value(of: country.fieldRef)
+    await opened.model.select(["DE"], for: country)
+    #expect(try await opened.form.value(of: country.fieldRef) == before)
+    try await opened.viewer.destroy()
+  }
+
   /// No form setting turns the layer to `.show`; the active tool does: one
   /// that doesn't enable `form-fill`, as the built-in zoom tool.
   @Test
@@ -327,6 +353,7 @@ struct FormLayerModelTests {
     let form: FormCapability
     let signatures: SignatureCapability
     let model: FormLayerModel
+    let page0: PageRef
     /// The `email` text field's box, which the tests type into.
     let box: FormFillItem
     /// The signature field, its mark drawn.
@@ -357,7 +384,19 @@ struct FormLayerModelTests {
     let model = FormLayerModel(form: form, signature: signatures)
     await model.load(page0)
     let box = try #require(model.items(on: page0).first { $0.fieldRef == email.fieldRef })
-    return Signing(viewer: viewer, form: form, signatures: signatures, model: model, box: box, field: field)
+    return Signing(
+      viewer: viewer, form: form, signatures: signatures, model: model, page0: page0, box: box, field: field)
+  }
+
+  @Test
+  func aDisabledSignatureBoxIsNoTarget() async throws {
+    let signing = try await signing()
+    var box = try #require(signing.model.items(on: signing.page0).first { $0.fieldRef == signing.field })
+    box.disabled = true
+    await signing.model.press(box)
+    #expect(try await signing.signatures.target() == nil)
+    expectNoDifference(signing.model.error, nil)
+    try await signing.viewer.destroy()
   }
 
   /// Text the form refuses is not sealed and the old value is not either:
@@ -512,6 +551,22 @@ struct FormLayerModelTests {
   @Test(arguments: [false, true])
   func pressingATextBoxRunsItsActionAndWritesNothing(disabled: Bool) async throws {
     let (viewer, form, model, box, beta) = try await resetBoxAsText(disabled: disabled)
+    await model.press(box)
+    #expect(try await form.value(of: beta) == .value(value: "default-b"))
+    // A value written to the push button would fail and land here.
+    expectNoDifference(model.error, nil)
+    expectNoDifference(model.lastRejection, nil)
+    try await viewer.destroy()
+  }
+
+  /// A press on a disabled toggle or button runs the widget's action and
+  /// writes no value.
+  @Test(arguments: [
+    FormFillControl.toggle(radio: false, checked: false, exportValue: "Yes", inGroup: nil), .button,
+  ])
+  func pressingADisabledToggleOrButtonRunsItsActionAndWritesNothing(control: FormFillControl) async throws {
+    var (viewer, form, model, box, beta) = try await resetBoxAsText(disabled: true)
+    box.control = control
     await model.press(box)
     #expect(try await form.value(of: beta) == .value(value: "default-b"))
     // A value written to the push button would fail and land here.
