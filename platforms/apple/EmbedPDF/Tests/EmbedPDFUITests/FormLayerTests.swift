@@ -33,9 +33,15 @@ struct FormLayerTests {
         data: nil, width: image.width, height: image.height, bitsPerComponent: 8,
         bytesPerRow: image.width * 4, space: sRGB,
         bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
-    context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
-    let bytes = try #require(context.data).assumingMemoryBound(to: UInt8.self)
-    return Array(UnsafeBufferPointer(start: bytes, count: image.height * context.bytesPerRow))
+    let rect = CGRect(x: 0, y: 0, width: image.width, height: image.height)
+    // A clear image draws nothing over what the memory held before.
+    context.clear(rect)
+    context.draw(image, in: rect)
+    // The context owns the bytes, so it has to outlive the copy.
+    return try withExtendedLifetime(context) {
+      let bytes = try #require(context.data).assumingMemoryBound(to: UInt8.self)
+      return Array(UnsafeBufferPointer(start: bytes, count: image.height * context.bytesPerRow))
+    }
   }
 
   /// The item of the field named `name` on page 0, as the model holds it now.
