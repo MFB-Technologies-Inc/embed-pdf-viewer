@@ -2364,6 +2364,121 @@ struct FormLayerModelTests {
     try await opened.viewer.destroy()
   }
 
+  /// How the person goes into another box while Next waits. A tap asks the
+  /// form for the box and its editor reports the focus, in either order.
+  enum OtherBox: CaseIterable {
+    case asked, reported, reportedAndLeftAgain
+  }
+
+  /// The first box's text is still being written when Next is pressed in the
+  /// second, and the person goes into a third before the write ends.
+  @Test(arguments: OtherBox.allCases)
+  func aNextThatWaitsMovesNothingOnceAnotherBoxWasTapped(_ other: OtherBox) async throws {
+    let opened = try await opened()
+    await opened.model.load(opened.page0)
+    let quantity = try await item("quantity", in: opened)
+    let notes = try await item("notes", in: opened)
+    let name = try await item("billing.name", in: opened)
+    let (gate, open) = AsyncStream<Void>.makeStream()
+    opened.model.draftWrite = { for await _ in gate { break } }
+    await focusAndLand(quantity, in: opened)
+    opened.model.cursorMoved(from: nil, to: quantity)
+    opened.model.setDraft("5", for: quantity)
+    await focusAndLand(notes, in: opened)
+    opened.model.draftEnded(for: quantity)
+    opened.model.cursorMoved(from: quantity, to: notes)
+    let moving = Task { await opened.model.focusNext(backward: false) }
+    // Next waits by the time a whole read is through.
+    await opened.model.load(opened.page0)
+    switch other {
+    case .asked:
+      await focusAndLand(name, in: opened)
+    case .reported:
+      opened.model.cursorMoved(from: notes, to: name)
+    case .reportedAndLeftAgain:
+      opened.model.cursorMoved(from: notes, to: name)
+      opened.model.cursorMoved(from: name, to: notes)
+    }
+    let shown = opened.model.focusedWidget
+    var hops = 0
+    opened.model.cursorHop = { _ in hops += 1 }
+    open.yield()
+    #expect(!(await moving.value))
+    await opened.model.cursorCallsEnd()
+    // A hop started by the move would be through by the end of a whole read.
+    await opened.model.load(opened.page0)
+    expectNoDifference(hops, 0)
+    expectNoDifference(opened.model.focusedWidget, shown)
+    expectNoDifference(opened.model.error, nil)
+    try await opened.viewer.destroy()
+  }
+
+  /// Two presses that wait for the same write both start from the box the
+  /// form is told of then, so the cursor moves one box, not two.
+  @Test
+  func twoNextsInOneWaitMoveOneBox() async throws {
+    let opened = try await opened()
+    await opened.model.load(opened.page0)
+    let quantity = try await item("quantity", in: opened)
+    let name = try await item("billing.name", in: opened)
+    let notes = try await item("notes", in: opened)
+    let (gate, open) = AsyncStream<Void>.makeStream()
+    opened.model.draftWrite = { for await _ in gate { break } }
+    await focusAndLand(quantity, in: opened)
+    opened.model.cursorMoved(from: nil, to: quantity)
+    opened.model.setDraft("5", for: quantity)
+    await focusAndLand(name, in: opened)
+    opened.model.draftEnded(for: quantity)
+    opened.model.cursorMoved(from: quantity, to: name)
+    let (hops, hop) = AsyncStream<AnnotationRef>.makeStream()
+    opened.model.cursorHop = { hop.yield($0) }
+    let first = Task { await opened.model.focusNext(backward: false) }
+    let second = Task { await opened.model.focusNext(backward: false) }
+    // Both wait by the time a whole read is through.
+    await opened.model.load(opened.page0)
+    expectNoDifference(opened.model.focusedWidget, name.annotationRef)
+    open.yield()
+    #expect(await first.value)
+    #expect(await second.value)
+    var moves: [AnnotationRef?] = []
+    for await widget in hops {
+      moves.append(widget)
+      if moves.count == 2 { break }
+    }
+    expectNoDifference(moves, [notes.annotationRef, notes.annotationRef])
+    try await opened.viewer.destroy()
+  }
+
+  /// The second Next waits for the text of the box the first one left, and
+  /// goes on from where the first one went.
+  @Test
+  func aSecondNextDuringTheWriteMovesOn() async throws {
+    let opened = try await opened()
+    await opened.model.load(opened.page0)
+    let name = try await item("billing.name", in: opened)
+    let notes = try await item("notes", in: opened)
+    let quantity = try await item("quantity", in: opened)
+    let (gate, open) = AsyncStream<Void>.makeStream()
+    opened.model.draftWrite = { for await _ in gate { break } }
+    await focusAndLand(name, in: opened)
+    opened.model.cursorMoved(from: nil, to: name)
+    opened.model.setDraft("Typed", for: name)
+    try await expectObserved({ opened.model.focusedWidget }, equals: notes.annotationRef) {
+      #expect(await opened.model.focusNext(backward: false))
+    }
+    opened.model.draftEnded(for: name)
+    opened.model.cursorMoved(from: name, to: notes)
+    let second = Task { await opened.model.focusNext(backward: false) }
+    // It waits by the time a whole read is through.
+    await opened.model.load(opened.page0)
+    expectNoDifference(opened.model.focusedWidget, notes.annotationRef)
+    try await expectObserved({ opened.model.focusedWidget }, equals: quantity.annotationRef) {
+      open.yield()
+      #expect(await second.value)
+    }
+    try await opened.viewer.destroy()
+  }
+
   /// Its caller goes away while it waits for the calls before it.
   @Test
   func aCancelledFocusNextMovesNoCursor() async throws {

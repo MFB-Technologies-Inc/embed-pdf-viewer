@@ -163,6 +163,10 @@ public final class FormLayerModel {
   /// form can wait for a write while the cursor moves on.
   @ObservationIgnored
   private var latestCursor: AnnotationRef?
+  /// Counts the times the person or the app, not Next, sent the cursor to
+  /// another box, so a Next that waited can tell.
+  @ObservationIgnored
+  private var boxChanges: UInt64 = 0
   /// Ends when every cursor call so far has.
   @ObservationIgnored
   private var lastCursorCall: Task<Void, Never>?
@@ -582,6 +586,8 @@ public final class FormLayerModel {
   @discardableResult
   public func focus(_ item: FormFillItem) async -> Bool {
     guard mode == .fill else { return false }
+    // Before the form answers: a Next that waits may go on first.
+    if item.annotationRef != latestCursor { boxChanges &+= 1 }
     do {
       return try await form.focus(item.fieldRef, options: FormFocusOptions(widget: item.annotationRef))
     } catch {
@@ -602,12 +608,14 @@ public final class FormLayerModel {
   /// It first waits until the form knows where the cursor is, and so until
   /// the text typed in the boxes the cursor left is written. Nothing bounds
   /// that wait. A call cancelled meanwhile gives `false` after it, and moves
-  /// nothing.
+  /// nothing. So does one during whose wait the cursor was sent to another
+  /// box, by a tap or ``focus(_:)``.
   @discardableResult
   public func focusNext(backward: Bool) async -> Bool {
+    let changes = boxChanges
     // The form starts from the box it was last told of.
     await cursorCallsEnd()
-    guard mode == .fill, !Task.isCancelled else { return false }
+    guard mode == .fill, !Task.isCancelled, changes == boxChanges else { return false }
     do {
       return try await form.focusNext(FormFocusNextOptions(backward: backward))
     } catch {
@@ -646,6 +654,8 @@ public final class FormLayerModel {
     // A page that isn't loaded has no control, and nothing would tell of its blur.
     guard let widget = item.annotationRef, loadedItem(WidgetKey(item)) != nil else { return nil }
     toldCursors.insert(widget)
+    // Not a change where Next sent it: `cursorRequested` set `latestCursor`.
+    if widget != latestCursor { boxChanges &+= 1 }
     latestCursor = widget
     return tellForm(.focus, item, widget)
   }
