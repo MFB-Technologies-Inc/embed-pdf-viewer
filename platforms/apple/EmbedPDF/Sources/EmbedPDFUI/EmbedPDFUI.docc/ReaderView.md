@@ -145,7 +145,9 @@ After a commit the box keeps showing the typed text until the page image shows i
 `FormLayerModel` you build yourself needs the page's revisions for that: pass
 `presentedRevision: { reader.presentedRevision(for: $0) }` and
 `renderRevision: { reader.renderRevision(for: $0) }`. Without them, a text committed while an
-earlier commit's image is being drawn shows its old value until the next image.
+earlier commit's image is being drawn shows its old value until the next image. The same happens
+if you draw the page images yourself and call only `pageRendered(_:)`: call the reader's
+`pagePresented(_:revision:)` first, as `StageReaderView` does.
 
 The layer shows no errors. `session.form?.error` holds the latest failure of a write, a focus
 move, a signature or image target, or a press whose action couldn't be started, and

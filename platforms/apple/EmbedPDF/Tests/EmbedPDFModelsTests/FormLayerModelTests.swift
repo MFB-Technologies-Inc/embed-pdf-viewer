@@ -469,7 +469,8 @@ struct FormLayerModelTests {
     try await opened.viewer.destroy()
   }
 
-  /// Two commits before either image was asked for share the next one.
+  /// The second text is committed once the first one's image was asked for,
+  /// but only the second one's image shows. It has both texts.
   @Test
   func twoCommitsDrawnInOneImageGoTogether() async throws {
     let opened = try await opened()
@@ -511,6 +512,94 @@ struct FormLayerModelTests {
     await model.commitDrafts()
     expectNoDifference(model.committedText(for: name), nil)
     #expect(try await opened.form.value(of: name.fieldRef) == .value(value: "ACME"))
+    try await opened.viewer.destroy()
+  }
+
+  /// The app draws its own page images and calls only `pageRendered`, so the
+  /// reader's presented revision stays 0.
+  @Test
+  func aTextGoesWhenTheReaderRecordsNoImages() async throws {
+    let opened = try await opened()
+    let revisions = Revisions()
+    let model = revisedModel(revisions, in: opened)
+    await model.load(opened.page0)
+    let name = try await item("billing.name", of: model, in: opened)
+    revisions.requested = 1
+    await model.commitText("ACME", for: name)
+    expectNoDifference(model.committedText(for: name), "ACME")
+    revisions.requested = 2
+    model.pageRendered(opened.page0)
+    expectNoDifference(model.committedText(for: name), nil)
+    try await opened.viewer.destroy()
+  }
+
+  /// The second write changes nothing and asks for no image, so the text
+  /// waits for the first one's, which was asked for before the second commit.
+  @Test
+  func theSameTextCommittedAgainStaysUntilItsImageShows() async throws {
+    let opened = try await opened()
+    let revisions = Revisions()
+    let model = revisedModel(revisions, in: opened)
+    await model.load(opened.page0)
+    let name = try await item("billing.name", of: model, in: opened)
+    await model.commitText("ACME", for: name)
+    revisions.requested = 1
+    await model.commitText("ACME", for: name)
+    expectNoDifference(model.committedText(for: name), "ACME")
+    revisions.presented = 1
+    model.pageRendered(opened.page0)
+    expectNoDifference(model.committedText(for: name), nil)
+    try await opened.viewer.destroy()
+  }
+
+  /// The first text's image shows while the second write runs. No other image
+  /// comes, so the text goes once the write has changed nothing.
+  @Test
+  func theSameTextCommittedAgainGoesAfterAnImageDuringItsWrite() async throws {
+    let opened = try await opened()
+    let revisions = Revisions()
+    let model = revisedModel(revisions, in: opened)
+    await model.load(opened.page0)
+    let name = try await item("billing.name", of: model, in: opened)
+    await model.commitText("ACME", for: name)
+    revisions.requested = 1
+    let (gate, open) = AsyncStream<Void>.makeStream()
+    model.draftWrite = { for await _ in gate { break } }
+    model.setDraft("ACME", for: name)
+    model.draftEnded(for: name)
+    revisions.presented = 1
+    model.pageRendered(opened.page0)
+    // Nobody knows yet that the write changes nothing.
+    expectNoDifference(model.committedText(for: name), "ACME")
+    open.yield()
+    await model.commitDrafts()
+    expectNoDifference(model.committedText(for: name), nil)
+    try await opened.viewer.destroy()
+  }
+
+  /// Three commits of one text, the second's write ending last. Neither the
+  /// second nor the third changes anything, so the first one's image is the
+  /// only one to wait for.
+  @Test
+  func aTextCommittedThreeTimesGoesAtTheFirstOnesImage() async throws {
+    let opened = try await opened()
+    let revisions = Revisions()
+    let model = revisedModel(revisions, in: opened)
+    await model.load(opened.page0)
+    let name = try await item("billing.name", of: model, in: opened)
+    await model.commitText("ACME", for: name)
+    revisions.requested = 1
+    let (gate, open) = AsyncStream<Void>.makeStream()
+    model.draftWrite = { for await _ in gate { break } }
+    model.setDraft("ACME", for: name)
+    model.draftEnded(for: name)
+    await model.commitText("ACME", for: name)
+    open.yield()
+    await model.commitDrafts()
+    expectNoDifference(model.committedText(for: name), "ACME")
+    revisions.presented = 1
+    model.pageRendered(opened.page0)
+    expectNoDifference(model.committedText(for: name), nil)
     try await opened.viewer.destroy()
   }
 

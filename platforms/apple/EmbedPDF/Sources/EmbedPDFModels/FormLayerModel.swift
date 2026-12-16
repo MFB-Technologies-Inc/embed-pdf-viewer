@@ -208,7 +208,11 @@ public final class FormLayerModel {
   ///   - form: As for ``init(form:signature:)``.
   ///   - signature: As for ``init(form:signature:)``.
   ///   - presentedRevision: The render revision the page's image shows:
-  ///     `StageReaderModel.presentedRevision(for:)`.
+  ///     `StageReaderModel.presentedRevision(for:)`. `StageReaderView` records
+  ///     it. If you draw the page images yourself, call
+  ///     `StageReaderModel.pagePresented(_:revision:)` before
+  ///     ``pageRendered(_:)``. While it is 0, every committed text of the page
+  ///     goes at the next ``pageRendered(_:)``, as without the revisions.
   ///   - renderRevision: The page's render revision, which rises when the page
   ///     is invalidated: `StageReaderModel.renderRevision(for:)`. Both must
   ///     come from the same reader, since the model compares them.
@@ -305,8 +309,9 @@ public final class FormLayerModel {
 
   /// Writes a text field's value; an empty text clears it. Clears the
   /// widget's draft, and holds the text in ``committedText(for:)`` until the
-  /// page's image shows it (``pageRendered(_:)``), unless the form refused it or it changed nothing.
-  /// A write that is refused or fails puts the text back as the draft, unless
+  /// page's image shows it (``pageRendered(_:)``), unless the form refused it.
+  /// A text that changes nothing is held only while an earlier commit of it
+  /// still waits for its image. A write that is refused or fails puts the text back as the draft, unless
   /// newer text was typed or committed, or the page unloaded, since it
   /// started, or the box was disabled by then.
   public func commitText(_ text: String, for item: FormFillItem) async {
@@ -331,10 +336,42 @@ public final class FormLayerModel {
     // invalidation has not reached the main thread yet. Its image then counts
     // as later than this text too, and the box can show its old value until
     // the next one.
+    //
+    // The commits of a text still held stay in the list: when this write
+    // changes nothing, no image comes for it, and the text waits for theirs.
+    let earlier = committedTexts[key]?.commits ?? []
     committedTexts[key] = page(of: key).map {
-      CommittedText(page: $0, revision: renderRevision?($0), text: text)
+      CommittedText(
+        commits: earlier + [HeldCommit(number: commitCount, revision: renderRevision?($0))], page: $0, text: text)
     }
     return commitCount
+  }
+
+  /// Fits `key`'s held text to the landed commit `number`. `status` is `nil`
+  /// for a write that failed.
+  private func settleHold(of key: WidgetKey, after number: UInt64, status: FormSetValueStatus?, isNewest: Bool) {
+    guard var held = committedTexts[key] else { return }
+    if status == .applied {
+      // Its image has the last word over the images before it.
+      held.commits.removeAll { $0.number < number }
+    } else if status != .unchanged, isNewest {
+      held.commits = []
+    } else {
+      // No image comes for this one.
+      held.commits.removeAll { $0.number == number }
+    }
+    guard held != committedTexts[key] else { return }
+    // The image of the commit the text waits for now can be up already.
+    committedTexts[key] = held.commits.isEmpty || isShown(held) ? nil : held
+  }
+
+  /// Whether the page's image is one asked for after `held`'s commit. `false`
+  /// when the model can't tell: made without the revisions, or with a reader
+  /// that records no images.
+  private func isShown(_ held: CommittedText) -> Bool {
+    guard let presented = presentedRevision?(held.page), let revision = held.commits.last?.revision
+    else { return false }
+    return revision < presented
   }
 
   /// ``commitText(_:for:)`` in any mode, for drafts typed before it changed.
@@ -347,10 +384,10 @@ public final class FormLayerModel {
     let key = WidgetKey(item)
     let written = await landed(await send())
     let status = try? written.get().status
-    if newestCommits[key] == number {
+    let isNewest = newestCommits[key] == number
+    settleHold(of: key, after: number, status: status, isNewest: isNewest)
+    if isNewest {
       newestCommits[key] = nil
-      // An unchanged value is not drawn again, so nothing would drop the hold.
-      if status != .applied { committedTexts[key] = nil }
       let landed = status == .applied || status == .unchanged
       // A disabled box takes no correction, so a draft there would stop every
       // signing. The loaded item decides, as `item` is the caller's copy.
@@ -517,17 +554,18 @@ public final class FormLayerModel {
 
   /// The page image of `page` was drawn again: drops the committed texts it
   /// shows. Those are the ones committed before the image's revision was asked
-  /// for, or every one on the page in a model made without the page's
-  /// revisions.
+  /// for.
+  ///
+  /// Every text on the page goes when the model can't tell which image shows:
+  /// it was made without the page's revisions, or its presented revision is 0
+  /// because the reader records no images. If you draw the page images
+  /// yourself, call `StageReaderModel.pagePresented(_:revision:)` before this,
+  /// so a text waits for its own image. `StageReaderView` calls it for you.
   public func pageRendered(_ page: PageRef) {
-    let presented = presentedRevision?(page)
+    let presented = presentedRevision?(page) ?? 0
     // A text goes even while its write still runs: no later image has to come,
     // and the text would stay for good.
-    let shown = committedTexts.filter { _, held in
-      guard held.page == page else { return false }
-      guard let presented, let revision = held.revision else { return true }
-      return revision < presented
-    }.keys
+    let shown = committedTexts.filter { _, held in held.page == page && (presented == 0 || isShown(held)) }.keys
     for key in shown { committedTexts[key] = nil }
   }
 
@@ -932,12 +970,19 @@ public final class FormLayerModel {
     }
   }
 
-  private struct CommittedText {
+  private struct CommittedText: Equatable {
+    /// The commits whose image the text may wait for, oldest first. It waits
+    /// for the last one's.
+    var commits: [HeldCommit]
     let page: PageRef
+    let text: String
+  }
+
+  private struct HeldCommit: Equatable {
+    let number: UInt64
     /// The page's render revision when the commit started, `nil` in a model
     /// made without the revisions.
     let revision: UInt64?
-    let text: String
   }
 }
 
