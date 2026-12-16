@@ -22,7 +22,7 @@ Divergences from upstream first. The text of each entry is below, under its numb
 | CU-C6-D2 | the fork's rehearsal open doesn't pass `sync` and `annotationNamePrefix`; a rehearsal document refuses every read and write by design, so no change until it carries writes |
 | CU-C8-D11, CU-C9-D1 | `apply` with the author left out is the trusted restore, in all wrappers |
 | CU-C8-D13 | no public native event shows the `origin` of an applied change |
-| CU-C3-D2 | two plugin vectors differ between arm64 and amd64 |
+| CU-C3-D2 | two plugin vectors differ in the last digit between arm64 and amd64; `vectors:check` accepts that since `ef58893c08` |
 | CU-C7-D1 | 12 lines of #1227 have no plugin-vector case |
 | CU-C5-D8 | the sync module was drafted before its tests ran |
 | CU-C0-D1 | the dev image was rebuilt although the pin check passed |
@@ -58,7 +58,7 @@ CU-C2-D3: the plugin vectors were regenerated once to read why `vectors:check` f
 
 CU-C3-D1: under ruling R-3, `crates/pdfium/src/capture.rs` passes `NULL` as the canonical export's new `skip_metadata_strings`, which keeps the five-argument behaviour, so the workspace builds for measurement (`5e5197cc7`). CU-C4 replaces it with `"UpdatedBy"` at every caller, as upstream's `canonicalDict` passes; see [`reports/CU-C3.md`](reports/CU-C3.md).
 
-CU-C3-D2, needs the user: the two plugin vectors `core/annotation-geometry-basics.json.zst` and `core/geometry-affine.json.zst` stay at their committed (arm64) values although this amd64 container rewrites them. The generator at `237155ff0f` writes the same bytes here as at the merge, so the platform changes them, not upstream. Cost: in this container `vectors:check` fails on them and `coverage:check` will not run, for every job through CU-C8; a job that needs coverage swaps the amd64 copies in and back. The alternatives are committing the amd64 values (then arm64 machines see them stale) or making the generator's output independent of the platform (a tooling change outside this run's scope).
+CU-C3-D2, settled by `ef58893c08`: the generator writes another last digit for some numbers in the two plugin vectors `core/annotation-geometry-basics.json.zst` and `core/geometry-affine.json.zst` on amd64 than on arm64, and the committed files keep the arm64 values. The generator at `237155ff0f` writes the same bytes here as at the merge, so the platform changes them, not upstream. `vectors:check` now compares numbers with the replay's tolerance (`tooling/plugin-conformance/src/same-vector.ts`), so it passes on amd64, and `vectors` leaves both files alone. Cost: a real change below one part in 10^12 no longer shows as stale. `coverage:check` gets past the vectors and still fails, because `vectors/coverage.json` itself is out of date; that is a separate matter (#114).
 
 CU-C3-D3: the plan's "`epdf-capi` (.NET)" is read as the `epdf-viewer-host` UniFFI surface, which Swift and Kotlin use and .NET reaches through `uniffi-bindgen-cs`, as 2026-12-07 read it (its CU-C3-D5); `epdf-capi` has no document-session calls to extend.
 
@@ -138,7 +138,7 @@ CU-C7-D7, closed by `adfd273901` after the external review: a signal aborted in 
 
 CU-C7-D8: `when_synced` is a host-lens member of the form capability, which other plugins call. It is not on the app surface, so no FFI or binding member was added.
 
-CU-C7-D9: under ruling R-2, the two-tab `sync: true` browser check moves to CU-C8. The eval app runs the TypeScript worker engine, where a document on the Rust session rehearsal refuses every read and write, sync included (CU-C6-D2); the viewer's config has no `sync` option; and no Rust engine runs in the browser (CU-C6-D10). The signature `lockedBy` check ran here (`scripts/cu-c7/ui-checks.mjs`).
+CU-C7-D9: under ruling R-2, the two-tab `sync: true` browser check moves to CU-C8. The eval app runs the TypeScript worker engine through the viewer, whose config has no `sync` option, and no Rust engine runs in the browser (CU-C6-D10). The signature `lockedBy` check ran here (`scripts/cu-c7/ui-checks.mjs`).
 
 CU-C8-D1, resolved in fix round 1: the browser's `apply`, `snapshot`, `keyOf` and `refOf` can be aborted as upstream's can. `WasmKernel::sync_call` answers a promise id, and `abort_promise` takes it. No divergence is left.
 
@@ -150,7 +150,7 @@ CU-C8-D4: a `SyncRecord` crosses to Kotlin and .NET as its key, whether it delet
 
 CU-C8-D5: `apply` takes a change or a snapshot upstream. UniFFI has no union argument, so the host has two calls, shown as two overloads in Kotlin and as `ApplyAsync` and `ApplySnapshotAsync` in .NET. .NET's `ObserveChangesAsync` is awaited before the stream is read, unlike its other streams, so that a refusal throws where the app subscribes; Kotlin's flow throws when it is collected. Cost: two names for one upstream call.
 
-CU-C8-D6: under ruling R-2 the two-tab check drives the Rust kernel directly (`createKernel` with `createLocalEngine` on the page), not the eval app. The eval app's worker engine opens through the rehearsal that drops `sync` (CU-C6-D2), and the browser has no Rust PDF engine (CU-C6-D10). Cost: the check proves the kernel, its plugins and the bridge over the TypeScript engine, and says nothing about the rehearsal path or about the Rust engine, which `crates/epdf-engine/tests/sync_undo.rs` covers.
+CU-C8-D6: under ruling R-2 the two-tab check drives the Rust kernel directly (`createKernel` with `createLocalEngine` on the page), not the eval app. The eval app can't turn sync on, because the viewer's config has no `sync` option; its engine isn't on the rehearsal either (it passes only `rustRouting: { rustReads: true }`, `examples/rust-kernel-eval/src/main.ts:44`). The browser has no Rust PDF engine (CU-C6-D10). Cost: the check proves the kernel, its plugins and the bridge over the TypeScript engine, and says nothing about the rehearsal path or about the Rust engine, which `crates/epdf-engine/tests/sync_undo.rs` covers.
 
 CU-C8-D7: the android-x64 PDFium slice was built here at `84c80b866` with `scripts/cu-c8/slice-x64.sh` (sha256 `fe046f5d308e976b0b13fc55294df7f19f662f9490915e5605593e640892c216`), since CU-C1 built only android-arm64 and the AAR needs both. The tree's pin `97f36fbb2` differs from that commit only outside the build. Cost: the AAR and the emulator ran on slices nobody else has until CU-C9 publishes.
 

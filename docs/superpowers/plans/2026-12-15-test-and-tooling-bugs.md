@@ -6,6 +6,8 @@
 
 **Goal:** The signature tests, the vector check and `cargo fmt` pass on every machine, the rehearsal open keeps `sync`, and we know why the layout tests fail under load.
 
+The rehearsal part is dropped: see CU-C6-D2 in [`decisions.md`](../../research/upstream-catchup-2026-12-14/decisions.md).
+
 **Architecture:** Five independent tasks, each its own commit. Task 5 gathers evidence before it changes anything.
 
 **Tech Stack:** TypeScript, vitest, Rust, GitHub Actions.
@@ -70,6 +72,8 @@
 - [ ] **Step 4: Commit** `style(epdf-node,pdfium): cargo fmt`.
 
 ### Task 4: The rehearsal open keeps `sync` and `annotationNamePrefix` (#105, decision D3)
+
+Dropped: see CU-C6-D2 in [`decisions.md`](../../research/upstream-catchup-2026-12-14/decisions.md).
 
 **Files:**
 - Modify: `packages/engine/services/src/worker-host/RustSessionRehearsal.ts:75`, `packages/engine/services/src/worker-host/WorkerHost.ts:978-990`
