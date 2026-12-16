@@ -150,7 +150,7 @@ impl From<ActionsJavaScriptConfig> for crate::JavaScriptConfig {
 }
 
 /// The prelude is about 48 KB; loading it is not a script run, so it gets
-/// its own limit.
+/// its own limit. So does a boot with no document scripts.
 const PRELUDE_LIMIT_MS: u32 = 1_000;
 
 /// Each realm loads the prelude, then proves `__acrojsRun` is installed.
@@ -277,8 +277,13 @@ impl ScriptSandbox for ForeignSandbox {
         if self.booted.replace(true) {
             return Err(Error::new("The document JavaScript name tree has already booted"));
         }
+        let mut budget = budget.unwrap_or(&DEFAULT_SCRIPT_BUDGET).clone();
+        if sources.is_empty() {
+            // Only the engine's own start is left to time, not a script.
+            budget.max_execution_ms = f64::from(PRELUDE_LIMIT_MS);
+        }
         let sources = serde_json::to_string(sources).expect("strings serialize");
-        self.invoke("__acrojsBoot", sources, input, budget)
+        self.invoke("__acrojsBoot", sources, input, Some(&budget))
     }
 
     fn run(
@@ -414,8 +419,12 @@ pub fn check_script_engine(
         annots_cover_document: None,
         event,
     };
-    sandbox.boot(&[], &input, None)?;
-    let output = sandbox.run(&source, &input, None)?;
+    let mut output = sandbox.boot(&[], &input, None)?;
+    // A failed boot is the answer: it poisoned the realm, so `run` would
+    // only say that the sandbox is disposed.
+    if output.error.is_none() {
+        output = sandbox.run(&source, &input, None)?;
+    }
     let alerts = output
         .ui_effects
         .iter()
