@@ -16,6 +16,9 @@ pub async fn adopt<T: Clone + 'static>(promise: Promise<T>) -> Result<T, Error> 
 /// that cancels right after the call is heard at that await; here every step
 /// up to the write would run inside the call. So with the caller's `signal`
 /// this gives the turn up too. Ask the signal again before writing.
+///
+/// It costs a call with a signal one more turn than a call without: what the
+/// host queued before that turn runs before the write.
 pub fn in_later_turn<T: Clone + 'static>(
     signal: Option<&AbortSignal>,
     task: Promise<T>,
