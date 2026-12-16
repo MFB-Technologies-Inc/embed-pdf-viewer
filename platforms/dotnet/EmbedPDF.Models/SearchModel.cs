@@ -228,14 +228,20 @@ public sealed class SearchModel : ObservableModel
             }
         }, failure =>
         {
-            SetStatus(SearchStatus.Idle);
-            SetActiveHitIndex(null);
-            SetHitCount(0);
-            Progress = NoProgress;
-            query = null;
-            SetHits([]);
+            EmptySession();
             Error = ModelErrors.Control(failure);
         }, cancellationToken);
+    }
+
+    /// <summary>Sets the fields that hold the session to a model's with no search.</summary>
+    void EmptySession()
+    {
+        SetStatus(SearchStatus.Idle);
+        SetActiveHitIndex(null);
+        SetHitCount(0);
+        Progress = NoProgress;
+        query = null;
+        SetHits([]);
     }
 
     /// <summary>
@@ -284,7 +290,11 @@ public sealed class SearchModel : ObservableModel
         catch (Exception failure) { Error = ModelErrors.Control(failure); }
     }
 
-    /// <summary>Ends the session and empties the model. Success clears <see cref="Error"/>.</summary>
+    /// <summary>
+    /// Ends the session, empties the model, then refreshes. Success clears
+    /// <see cref="Error"/>; a failure lands there and leaves the hits as they
+    /// are.
+    /// </summary>
     public async Task ClearAsync()
     {
         await Home.SwitchTo();
@@ -299,6 +309,11 @@ public sealed class SearchModel : ObservableModel
             Error = ModelErrors.Control(failure);
             return;
         }
+        // Empty the model here, since the refresh below is dropped when the
+        // observation ends meanwhile. Invalidate first, so a read begun before
+        // the clear can't put the old hits back.
+        Snapshots.Invalidate();
+        EmptySession();
         await RefreshAsync();
     }
 

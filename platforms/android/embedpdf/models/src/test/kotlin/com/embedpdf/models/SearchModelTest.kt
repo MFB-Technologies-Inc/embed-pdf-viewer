@@ -25,7 +25,10 @@ import com.embedpdf.pageEdit
 import com.embedpdf.search
 import com.embedpdf.stage
 import com.embedpdf.started
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineName
 import kotlinx.coroutines.async
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
@@ -328,6 +331,87 @@ class SearchModelTest {
         model.clearButtonTapped()
         assertNull(model.activeHit.value)
         assertNull(model.summary.value)
+        viewer.destroy()
+    }
+
+    @Test
+    fun aClearLandsWhenTheObservationEndsMeanwhile() = mainTest {
+        val (viewer, _, _, model) = opened()
+        model.text = "the"
+        model.searchSubmitted()
+        val page = model.hits.value.first().page
+        val clearing = CoroutineName("clear")
+        val reached = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        // The clear's read waits for the release. The observation's reads wait
+        // until it is cancelled, so none of them empties the model.
+        model.snapshots.readFinished = {
+            if (currentCoroutineContext()[CoroutineName] == clearing) reached.complete(Unit)
+            release.await()
+        }
+        val observing = launch { model.run() }
+        val clear = launch(clearing) { model.clearButtonTapped() }
+        reached.await()
+        observing.cancel()
+        assertTrue(ends(observing))
+        release.complete(Unit)
+        clear.join()
+        assertEquals(emptyList<SearchHit>(), model.hits.value)
+        assertEquals(0, model.hitCount.value)
+        assertEquals(0, model.hitCount(page))
+        assertNull(model.activeHitIndex.value)
+        assertNull(model.activeHit.value)
+        assertEquals(SearchModel.EMPTY_PROGRESS, model.progress.value)
+        assertEquals(SearchStatus.IDLE, model.status.value)
+        viewer.destroy()
+    }
+
+    @Test
+    fun aSearchRightAfterAClearKeepsItsHits() = mainTest {
+        val (viewer, _, search, model) = opened()
+        model.text = "the"
+        model.searchSubmitted()
+        model.clearButtonTapped()
+        model.searchSubmitted()
+        val kernel = search.hits()
+        assertTrue(kernel.size > 1)
+        assertEquals(kernel, model.hits.value)
+        assertEquals(SearchStatus.COMPLETE, model.status.value)
+        viewer.destroy()
+    }
+
+    @Test
+    fun aSearchStartedWhileAClearRefreshesKeepsItsHits() = mainTest {
+        val (viewer, _, search, model) = opened()
+        model.text = "the"
+        model.searchSubmitted()
+        val (reached, release) = holdingFirstRead(model.snapshots)
+        val clear = launch { model.clearButtonTapped() }
+        reached.await()
+        model.searchSubmitted()
+        release.complete(Unit)
+        clear.join()
+        val kernel = search.hits()
+        assertTrue(kernel.size > 1)
+        assertEquals(kernel, model.hits.value)
+        assertEquals(SearchStatus.COMPLETE, model.status.value)
+        viewer.destroy()
+    }
+
+    @Test
+    fun aRefusedClearKeepsTheHits() = mainTest {
+        val (viewer, document, _, model) = opened()
+        model.text = "the"
+        model.searchSubmitted()
+        val before = model.hits.value
+        assertTrue(before.size > 1)
+        // The plugin refuses a closed document's clear.
+        viewer.close(document)
+        model.clearButtonTapped()
+        assertEquals(PdfException.Code.INSTANCE_CLOSED, model.error.value?.code)
+        assertEquals(before, model.hits.value)
+        assertEquals(before.size, model.hitCount.value)
+        assertEquals(SearchStatus.COMPLETE, model.status.value)
         viewer.destroy()
     }
 

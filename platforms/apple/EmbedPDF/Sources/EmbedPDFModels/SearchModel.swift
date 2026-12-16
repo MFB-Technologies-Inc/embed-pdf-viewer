@@ -208,16 +208,21 @@ public final class SearchModel {
         }
       }
     }, failure: {
-      self.status = .idle
-      self.activeHitIndex = nil
-      self.hitCount = 0
-      self.progress = SearchProgress(pagesSearched: 0, pageCount: 0)
-      self.query = nil
+      self.emptySession()
       self.highlight = Self.defaultHighlight
-      self.hits = []
-      self.pageHitCounts = [:]
       self.error = controlError($0)
     })
+  }
+
+  /// Sets the fields that hold the session to a model's with no search.
+  private func emptySession() {
+    status = .idle
+    activeHitIndex = nil
+    hitCount = 0
+    progress = SearchProgress(pagesSearched: 0, pageCount: 0)
+    query = nil
+    hits = []
+    pageHitCounts = [:]
   }
 
   /// Starts a search for ``text``, superseding a running one. An empty
@@ -283,8 +288,9 @@ public final class SearchModel {
     }
   }
 
-  /// Stops the scan and drops the session, then refreshes. It leaves
-  /// ``text`` as it is. A failure lands in ``error``.
+  /// Stops the scan and drops the session, empties the model, then
+  /// refreshes. It leaves ``text`` as it is. A failure lands in ``error``
+  /// and leaves the hits as they are.
   public func clearButtonTapped() async {
     do {
       try await search.clear()
@@ -294,6 +300,11 @@ public final class SearchModel {
       self.error = error
       return
     }
+    // Empty the model here, since the refresh below is dropped when the
+    // observation ends meanwhile. Invalidate first, so a read begun before
+    // the clear can't put the old hits back.
+    snapshots.invalidate()
+    emptySession()
     await refresh()
   }
 }

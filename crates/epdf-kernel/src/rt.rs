@@ -368,8 +368,8 @@ pub fn end_turn() {
 /// ([`set_turn_source`]), as in a test driving the runtime by hand, it waits
 /// for nothing.
 ///
-/// It costs a trip through the host's loop, so it is for a step that can't
-/// be taken back, not for every call.
+/// It costs a trip through the host's loop, so it is for a call that writes
+/// and whose cancel must come before that, not for every call.
 pub async fn host_turn() {
     let Some(source) = TURN_SOURCE.with(|slot| slot.borrow().clone()) else { return };
     let (turn, resolver) = Promise::pending();

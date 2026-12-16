@@ -42,11 +42,27 @@ public sealed class JintScriptEngineTests
         Assert.Equal(new ScriptEvaluation.Value("1"), engine.Evaluate("JSON.stringify(1)", 50));
     }
 
+    /// <summary>Gives every evaluation ten seconds, so a slow machine can't end one by the clock.</summary>
+    sealed class UnhurriedFactory(IScriptEngineFactory inner) : IScriptEngineFactory
+    {
+        public IScriptEngine Create() => new Engine(inner.Create());
+
+        sealed class Engine(IScriptEngine inner) : IScriptEngine
+        {
+            public ScriptEvaluation Evaluate(string program, int timeLimitMs) => inner.Evaluate(program, 10_000);
+
+            public void Dispose() => inner.Dispose();
+        }
+    }
+
     [Fact]
     public async Task ADeepRecursionIsABudgetFailure()
     {
-        var check = await ScriptEngineCheck.RunAsync(new JintScriptEngineFactory(), "function f() { return f() + 1 } f()");
+        var factory = new UnhurriedFactory(new JintScriptEngineFactory());
+        var check = await ScriptEngineCheck.RunAsync(factory, "function f() { return f() + 1 } f()");
         Assert.Equal(ScriptErrorKind.Budget, check.Error?.Kind);
+        // The recursion guard stopped it, not the clock.
+        Assert.NotEqual("Script execution exceeded its time budget", check.Error?.Message);
     }
 
     /// <summary>

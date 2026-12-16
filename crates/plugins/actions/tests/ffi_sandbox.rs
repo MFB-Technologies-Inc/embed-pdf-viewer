@@ -11,9 +11,12 @@ use epdf_plugin_actions::ffi::ports::{
     ActionAlertOptions, ActionUiHandler, ActionUiSupport, ActionUriOptions,
 };
 use epdf_plugin_actions::ffi::sandbox::{
-    ScriptEngine, ScriptEngineFactory, ScriptEvaluation, sandbox_factory,
+    ScriptCheck, ScriptEngine, ScriptEngineFactory, ScriptEvaluation, check_script_engine,
+    sandbox_factory,
 };
-use epdf_plugin_actions::ffi::{ActionContext, ActionSource, ActionsHandle, PdfActionTree};
+use epdf_plugin_actions::ffi::{
+    ActionContext, ActionSource, ActionsHandle, PdfActionTree, ScriptErrorKind,
+};
 use epdf_plugin_actions::{
     ACTIONS, ActionNodeStatus, ActionOrigin, ActionTriggerEvent, ActionUiContext, ActionsConfig,
     JavaScriptConfig, OpenSequence, actions_plugin,
@@ -93,12 +96,14 @@ fn output(ui: Value) -> String {
 struct Engine {
     run: Box<dyn Fn(&str) -> ScriptEvaluation + Send + Sync>,
     programs: Mutex<Vec<String>>,
+    limits: Mutex<Vec<u32>>,
     disposed: Mutex<bool>,
 }
 
 impl ScriptEngine for Engine {
-    fn evaluate(&self, program: String, _time_limit_ms: u32) -> ScriptEvaluation {
+    fn evaluate(&self, program: String, time_limit_ms: u32) -> ScriptEvaluation {
         self.programs.lock().unwrap().push(program.clone());
+        self.limits.lock().unwrap().push(time_limit_ms);
         if program.contains("typeof globalThis.__acrojsRun") {
             return ScriptEvaluation::Value { json: PROBE.into() };
         }
@@ -118,7 +123,12 @@ impl ScriptEngineFactory for Factory {
 }
 
 fn engine(run: impl Fn(&str) -> ScriptEvaluation + Send + Sync + 'static) -> Arc<Engine> {
-    Arc::new(Engine { run: Box::new(run), programs: Mutex::default(), disposed: Mutex::new(false) })
+    Arc::new(Engine {
+        run: Box::new(run),
+        programs: Mutex::default(),
+        limits: Mutex::default(),
+        disposed: Mutex::new(false),
+    })
 }
 
 fn input() -> ScriptInput {
@@ -166,6 +176,39 @@ fn a_second_boot_throws() {
     let sandbox = sandbox(engine(|_| ScriptEvaluation::Value { json: output(json!([])) }));
     sandbox.boot(&[], &input(), None).unwrap();
     assert!(sandbox.boot(&[], &input(), None).is_err());
+}
+
+#[test]
+fn a_boot_without_document_scripts_gets_the_prelude_limit() {
+    let engine = engine(|_| ScriptEvaluation::Value { json: output(json!([])) });
+    let sandbox = sandbox(engine.clone());
+    sandbox.boot(&[], &input(), None).unwrap();
+    sandbox.run("1", &input(), None).unwrap();
+    // The prelude, the boot, the script.
+    assert_eq!(*engine.limits.lock().unwrap(), [1000, 1000, 50]);
+}
+
+#[test]
+fn a_boot_with_document_scripts_keeps_the_script_budget() {
+    let engine = engine(|_| ScriptEvaluation::TimedOut);
+    let sandbox = sandbox(engine.clone());
+    let out = sandbox.boot(&["while (true) {}".into()], &input(), None).unwrap();
+    assert_eq!(*engine.limits.lock().unwrap(), [1000, 50]);
+    assert_eq!(out.error.unwrap().kind, ScriptExecutionErrorKind::Budget);
+    assert!(sandbox.destroyed());
+}
+
+#[test]
+fn a_failed_boot_is_what_the_check_reports() {
+    let engine = engine(|_| ScriptEvaluation::TimedOut);
+    let check = check_script_engine(Arc::new(Factory(engine.clone())), "1".into()).unwrap();
+    let ScriptCheck { alerts, error, disposed } = check;
+    assert_eq!(alerts, Vec::<String>::new());
+    assert_eq!(error.unwrap().kind, ScriptErrorKind::Budget);
+    assert!(disposed);
+    let programs = engine.programs.lock().unwrap();
+    assert_eq!(programs.len(), 2, "the prelude and the boot only");
+    assert!(programs[1].contains("__acrojsBoot"), "{}", programs[1]);
 }
 
 #[test]

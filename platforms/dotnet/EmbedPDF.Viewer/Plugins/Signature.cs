@@ -193,7 +193,12 @@ public sealed class SignatureCapability : IDisposable
     /// <summary>Whether <see cref="FinishAsync"/> has a field to sign: a signature field you may sign that isn't signed yet.</summary>
     public Task<bool> CanFinishAsync(CancellationToken cancellationToken = default) => viewer.Run(() => handle.CanFinish(), cancellationToken);
 
-    /// <summary>Phase one of an external signing: the digest to sign elsewhere. The document is read-only until phase two.</summary>
+    /// <summary>
+    /// Phase one of an external signing: the digest to sign elsewhere. The
+    /// document is read-only until phase two. Cancelled before the signing is
+    /// prepared, it parks nothing; cancelled later, it may leave one parked,
+    /// to give up with <see cref="CancelPendingAsync"/>.
+    /// </summary>
     public Task<SignaturePrepared> PrepareSignatureAsync(SignaturePrepareInput input, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(input);
@@ -211,10 +216,17 @@ public sealed class SignatureCapability : IDisposable
         return viewer.RunCancellable(async token => Ffi.ToPublic(await handle.CompleteSignature(signingId, Bytes.Array(cms), token).ConfigureAwait(false)), cancellationToken);
     }
 
-    /// <summary>Gives up the parked signing, if any.</summary>
+    /// <summary>
+    /// Gives up the parked signing, if any. Cancelled before that happens, it
+    /// leaves the signing parked, to complete or to give up later.
+    /// </summary>
     public Task CancelPendingAsync(CancellationToken cancellationToken = default) => viewer.RunCancellable(token => handle.CancelPending(token), cancellationToken);
 
-    /// <summary>Draws <paramref name="mark"/> into an unsigned field without sealing it.</summary>
+    /// <summary>
+    /// Draws <paramref name="mark"/> into an unsigned field without sealing
+    /// it. Cancelled before the mark is written, it draws nothing. A write
+    /// that has started lands.
+    /// </summary>
     public Task FillAsync(FormFieldRef field, SignatureMark mark, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(field);
@@ -222,14 +234,18 @@ public sealed class SignatureCapability : IDisposable
         return viewer.RunCancellable(token => handle.FillField(Ffi.ToFfi(field), Ffi.ToFfi(mark), token), cancellationToken);
     }
 
-    /// <summary>Undoes a visual fill.</summary>
+    /// <summary>Undoes a visual fill. A clear that has started lands, cancelled or not.</summary>
     public Task ClearFieldAsync(FormFieldRef field, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(field);
         return viewer.RunCancellable(token => handle.ClearField(Ffi.ToFfi(field), token), cancellationToken);
     }
 
-    /// <summary>Puts <paramref name="mark"/> into a field by the mode, or freely on a page as a stamp.</summary>
+    /// <summary>
+    /// Puts <paramref name="mark"/> into a field by the mode, or freely on a
+    /// page as a stamp. Cancelled before the mark is written, it places
+    /// nothing. A write that has started lands.
+    /// </summary>
     public Task<SignaturePlaceResult> PlaceAsync(SignatureMark mark, SignaturePlaceTarget target, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(mark);

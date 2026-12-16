@@ -380,6 +380,52 @@ extension BaseSuite {
       #expect(try await signatures.canFinish())
     }
 
+    /// A `fill` that has started and is cancelled before it writes draws
+    /// nothing, and the field can be filled afterwards. A signing queued
+    /// behind the fill holds the kernel thread while the fill is cancelled.
+    @Test func aFillCancelledWhileTheKernelIsHeldDrawsNothing() async throws {
+      let (_, _, signatures) = try await opened("unsigned_sigfield")
+      let (first, second) = (KernelHoldingSigner(), KernelHoldingSigner())
+      defer {
+        first.release()
+        second.release()
+      }
+      let field = try await unsignedField(signatures)
+      let mark = SignatureMark.source(bytes: try Fixture.data("signature_artwork"))
+      // No field has this name, so neither signing writes anything.
+      let nowhere = SignatureSignInput(field: .fqn(name: "no such field"))
+      let ahead = Task { try await signatures.sign(nowhere, with: first) }
+      await first.held()
+      // The calls reach the kernel's queue from other threads: the waits keep
+      // them in this order.
+      let filling = Task { try await signatures.fill(field, with: mark) }
+      try await Task.sleep(for: .milliseconds(200))
+      let behind = Task { try await signatures.sign(nowhere, with: second) }
+      try await Task.sleep(for: .milliseconds(200))
+      first.release()
+      await second.held()
+      filling.cancel()
+      second.release()
+      await #expect {
+        try await filling.value
+      } throws: {
+        ($0 as? PDFError)?.code == .operationCancelled
+      }
+      await #expect(throws: PDFError.self) { try await ahead.value }
+      await #expect(throws: PDFError.self) { try await behind.value }
+      // `finish` lists a field with no mark as missing.
+      guard case let .incomplete(missing, _) = try await signatures.finish() else {
+        Issue.record("expected incomplete")
+        return
+      }
+      expectNoDifference(missing.map(\.fieldRef), [field])
+      try await signatures.fill(field, with: mark)
+      guard case .signed = try await signatures.finish() else {
+        Issue.record("expected signed")
+        return
+      }
+    }
+
     @Test func prepareSignatureCancelsWhenTheTaskIsCancelled() async throws {
       let (_, _, signatures) = try await opened("unsigned_sigfield")
       let field = try await unsignedField(signatures)
@@ -617,5 +663,30 @@ final class HeldSigner: SignatureSigner, Sendable {
   func digest() -> SignatureDigest { signer.digest() }
   func sign(message: Data, completion: SignatureSignCompletion) {
     held.yield((message, completion))
+  }
+}
+
+/// A signer that holds the kernel thread, where a call that names it asks for
+/// its chain, until `release()`.
+final class KernelHoldingSigner: SignatureSigner, Sendable {
+  private let holding = AsyncStream<Void>.makeStream()
+  private let released = DispatchSemaphore(value: 0)
+
+  /// Returns once the kernel thread is held.
+  func held() async {
+    for await _ in holding.stream { return }
+  }
+
+  func release() { released.signal() }
+
+  func certificateChain() throws -> [Data] {
+    holding.continuation.yield()
+    released.wait()
+    return try BaseSuite.KeychainSignerTests.testSigner().certificateChain()
+  }
+  func algorithm() -> SignatureKeyAlgorithm { .rsaPkcs1 }
+  func digest() -> SignatureDigest { .sha256 }
+  func sign(message: Data, completion: SignatureSignCompletion) {
+    completion.fail(PDFError(name: "Unexpected", code: .operationFailed, detail: "asked to sign"))
   }
 }

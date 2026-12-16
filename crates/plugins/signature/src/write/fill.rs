@@ -16,7 +16,7 @@ use serde_json::{Value, json};
 use crate::contract::{Mark, OperationOptions, SignatureClearedEvent, SignatureFilledEvent};
 use crate::controller::SignatureCapability;
 use crate::js::truthy;
-use crate::promise::adopt;
+use crate::promise::{adopt, in_later_turn};
 use crate::services::errors::verb;
 
 impl SignatureCapability {
@@ -89,7 +89,8 @@ impl SignatureCapability {
             let busy = this.clone();
             adopt(this.with_busy(move || {
                 Promise::spawn(async move {
-                    let bytes = busy.mark_bytes(&mark).await?;
+                    let bytes =
+                        in_later_turn(options.signal.as_ref(), busy.mark_bytes(&mark)).await?;
                     busy.set_appearance(field.clone(), Some(bytes), options).await?;
                     busy.clear_if_target(&field);
                     busy.0.events.filled.emit(&SignatureFilledEvent { field });
@@ -112,7 +113,7 @@ impl SignatureCapability {
         let this = self.clone();
         let busy = self.with_busy(move || {
             Promise::spawn(async move {
-                let bytes = this.mark_bytes(&mark).await?;
+                let bytes = in_later_turn(options.signal.as_ref(), this.mark_bytes(&mark)).await?;
                 let image = serde_json::json!({ "source": Bytes(bytes).to_json() });
                 this.form().set_button_image(field.clone(), Some(image), options.signal).await?;
                 this.clear_if_target(&field);

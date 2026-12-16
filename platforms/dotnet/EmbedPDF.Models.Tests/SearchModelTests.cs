@@ -357,6 +357,100 @@ public class SearchModelTests
     });
 
     [Fact]
+    public Task AClearLandsWhenTheObservationEndsMeanwhile() => SingleThreadContext.Run(async context =>
+    {
+        var (viewer, _, _, model) = await OpenedAsync(context, pageEdit: false);
+        model.Text = "the";
+        await model.SubmitSearchAsync();
+        var page = model.Hits[0].Page;
+        var clearing = new AsyncLocal<bool>();
+        var reached = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var stopped = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        // The clear's read waits for the release. The observation's reads wait
+        // until it is cancelled, so none of them empties the model.
+        model.Snapshots.ReadFinished = () =>
+        {
+            if (!clearing.Value) return stopped.Task;
+            reached.TrySetResult();
+            return release.Task;
+        };
+        async Task ClearAsync()
+        {
+            clearing.Value = true;
+            await model.ClearAsync();
+        }
+        using var stop = new CancellationTokenSource();
+        var observing = model.RunAsync(stop.Token);
+        var clear = ClearAsync();
+        await reached.Task;
+        stop.Cancel();
+        stopped.SetResult();
+        await observing.WaitAsync(TimeSpan.FromSeconds(10));
+        release.SetResult();
+        await clear;
+        Assert.Empty(model.Hits);
+        Assert.Equal(0, model.HitCount);
+        Assert.Equal(0, model.GetHitCount(page));
+        Assert.Null(model.ActiveHitIndex);
+        Assert.Equal(new SearchProgress(0, 0), model.Progress);
+        Assert.Equal(SearchStatus.Idle, model.Status);
+        await viewer.DisposeAsync();
+    });
+
+    [Fact]
+    public Task ASearchRightAfterAClearKeepsItsHits() => SingleThreadContext.Run(async context =>
+    {
+        var (viewer, _, search, model) = await OpenedAsync(context, pageEdit: false);
+        model.Text = "the";
+        await model.SubmitSearchAsync();
+        await model.ClearAsync();
+        await model.SubmitSearchAsync();
+        var kernel = await search.GetHitsAsync();
+        Assert.True(kernel.Count > 1);
+        SameHits(kernel, model.Hits);
+        Assert.Equal(SearchStatus.Complete, model.Status);
+        await viewer.DisposeAsync();
+    });
+
+    [Fact]
+    public Task ASearchStartedWhileAClearRefreshesKeepsItsHits() => SingleThreadContext.Run(async context =>
+    {
+        var (viewer, _, search, model) = await OpenedAsync(context, pageEdit: false);
+        model.Text = "the";
+        await model.SubmitSearchAsync();
+        var (reached, release) = Observed.HoldFirstRead(model.Snapshots);
+        var clear = model.ClearAsync();
+        await reached;
+        await model.SubmitSearchAsync();
+        release();
+        await clear;
+        var kernel = await search.GetHitsAsync();
+        Assert.True(kernel.Count > 1);
+        SameHits(kernel, model.Hits);
+        Assert.Equal(SearchStatus.Complete, model.Status);
+        await viewer.DisposeAsync();
+    });
+
+    [Fact]
+    public Task ARefusedClearKeepsTheHits() => SingleThreadContext.RunWatched(async context =>
+    {
+        var (viewer, document, _, model) = await OpenedAsync(context);
+        model.Text = "the";
+        await model.SubmitSearchAsync();
+        var before = model.Hits;
+        Assert.True(before.Count > 1);
+        // The plugin refuses a closed document's clear.
+        await viewer.CloseAsync(document);
+        await model.ClearAsync();
+        Assert.Equal(PdfErrorCode.InstanceClosed, model.Error?.Code);
+        SameHits(before, model.Hits);
+        Assert.Equal(before.Count, model.HitCount);
+        Assert.Equal(SearchStatus.Complete, model.Status);
+        await viewer.DisposeAsync();
+    });
+
+    [Fact]
     public Task ActiveHitChangesFromTheCapabilityReachTheModel() => SingleThreadContext.Run(async context =>
     {
         var (viewer, _, search, model) = await OpenedAsync(context, pageEdit: false);

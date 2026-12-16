@@ -27,6 +27,9 @@ internal class SnapshotRefresh {
      * Reads with [load] and hands the value to [apply], or the failure to
      * [failure], unless a later read or [invalidate] has superseded it or the
      * caller was cancelled. A cancelled caller sees its cancellation.
+     *
+     * A refresh an action starts can be dropped too, when an observation ends
+     * meanwhile. An action whose result must land writes it itself.
      */
     suspend fun <T> run(load: suspend () -> T, apply: (T) -> Unit, failure: (Throwable) -> Unit) {
         val request = ++version

@@ -601,10 +601,11 @@ public fun SignatureSignCompletion.fail(error: Throwable) {
  * a [SignatureMarkAsset] mark and the annotation plugin for a
  * [SignatureMarkSource] mark; without it the call throws `unsupported`.
  *
- * A [sign], [completeSignature] or [addValidationInfo] cancelled before it
- * writes to the document writes nothing, and a [completeSignature] then
- * leaves its signing [pending]. Once the write has started it lands, as a
- * fill, clear or placement that started does, and the caller sees its
+ * A [sign], [prepareSignature], [completeSignature], [cancelPending],
+ * [fill], [place] or [addValidationInfo] cancelled before it writes to the
+ * document writes nothing, and a [completeSignature] or [cancelPending] then
+ * leaves the signing [pending]. Once the write has started it lands, which
+ * for a [clearField] is as soon as it starts, and the caller sees its
  * cancellation rather than the result (see the
  * [Cancellation guide](https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/guides/concepts.html#cancellation)). Read [pending] and [signatures] again after a cancelled one.
  * @sample com.embedpdf.samples.signAField
@@ -800,7 +801,11 @@ public class SignatureCapability internal constructor(
     /** Whether [finish] has a field to sign: a signature field you may sign that isn't signed yet. */
     public suspend fun canFinish(): Boolean = viewer.call { handle.canFinish() }
 
-    /** Phase one of an external signing: the digest to sign elsewhere. */
+    /**
+     * Phase one of an external signing: the digest to sign elsewhere.
+     * Cancelled before the signing is prepared, it parks nothing; cancelled
+     * later, it may leave one [pending], to give up with [cancelPending].
+     */
     public suspend fun prepareSignature(input: SignaturePrepareInput): SignaturePrepared =
         viewer.callCancellable { token -> handle.prepareSignature(input, token) }
 
@@ -812,22 +817,33 @@ public class SignatureCapability internal constructor(
     public suspend fun completeSignature(signingId: String, cms: ByteArray): SignatureCompletion =
         viewer.callCancellable { token -> handle.completeSignature(signingId, cms, token) }
 
-    /** Gives up the parked signing, if any. */
+    /**
+     * Gives up the parked signing, if any. Cancelled before that happens, it
+     * leaves the signing parked, to complete or to give up later.
+     */
     public suspend fun cancelPending() {
         viewer.callCancellable { token -> handle.cancelPending(token) }
     }
 
-    /** Draws [mark] into an unsigned field without sealing it. */
+    /**
+     * Draws [mark] into an unsigned field without sealing it. Cancelled
+     * before the mark is written, it draws nothing. A write that has started
+     * lands.
+     */
     public suspend fun fill(field: FormFieldRef, mark: SignatureMark) {
         viewer.callCancellable { token -> handle.fillField(field, mark, token) }
     }
 
-    /** Undoes a visual fill. */
+    /** Undoes a visual fill. A clear that has started lands, cancelled or not. */
     public suspend fun clearField(field: FormFieldRef) {
         viewer.callCancellable { token -> handle.clearField(field, token) }
     }
 
-    /** Into a field by [mode], or freely on a page as a stamp. */
+    /**
+     * Into a field by [mode], or freely on a page as a stamp. Cancelled
+     * before the mark is written, it places nothing. A write that has started
+     * lands.
+     */
     public suspend fun place(mark: SignatureMark, target: SignaturePlaceTarget): SignaturePlaceResult =
         viewer.callCancellable { token -> handle.placeMark(mark, target, token) }
 

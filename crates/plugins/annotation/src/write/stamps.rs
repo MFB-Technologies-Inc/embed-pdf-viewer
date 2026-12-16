@@ -14,7 +14,7 @@ use epdf_geometry::Size;
 use epdf_kernel::Error;
 use epdf_kernel::bytes::Bytes;
 use epdf_kernel::error::{code, plugin_error};
-use epdf_kernel::rt::Promise;
+use epdf_kernel::rt::{self, Promise};
 use epdf_kernel::signal::AbortSignal;
 use epdf_plugin_interaction::INTERACTION;
 use serde_json::{Map, Value, json};
@@ -527,7 +527,19 @@ impl Core {
             Ok(p) => p,
             Err(e) => return Promise::rejected(e),
         };
-        let resolved = self.cancellable(signal.clone(), resolve_binary_source(&input.source));
+        // Upstream awaits the bytes here, and hears a caller that cancels
+        // right after the call. Every step up to the write would run inside
+        // the call, so with a `signal` this gives the turn up too.
+        let mut read = resolve_binary_source(&input.source);
+        if signal.is_some() {
+            let bytes = read;
+            read = Promise::spawn(async move {
+                let bytes = bytes.await?;
+                rt::host_turn().await;
+                Ok(bytes)
+            });
+        }
+        let resolved = self.cancellable(signal.clone(), read);
         let me = self.weak();
         let placement = placement.clone();
         Promise::spawn(async move {

@@ -590,6 +590,8 @@ public struct SignatureCapability: Sendable {
   }
 
   /// Phase one of an external signing: the digest to sign elsewhere.
+  /// Cancelled before the signing is prepared, it parks nothing; cancelled
+  /// later, it may leave one parked, to give up with `cancelPending()`.
   public func prepareSignature(_ input: SignaturePrepareInput) async throws(PDFError) -> SignaturePrepared {
     try await bridgedCancellable { token in try await handle.prepareSignature(input: input, cancel: token) }
   }
@@ -603,22 +605,25 @@ public struct SignatureCapability: Sendable {
     }
   }
 
-  /// Give up the parked signing, if any.
+  /// Give up the parked signing, if any. Cancelled before that happens, it
+  /// leaves the signing parked, to complete or to give up later.
   public func cancelPending() async throws(PDFError) {
     try await bridgedCancellable { token in try await handle.cancelPending(cancel: token) }
   }
 
-  /// Draw `mark` into an unsigned field without sealing it.
+  /// Draw `mark` into an unsigned field without sealing it. Cancelled before
+  /// the mark is written, it draws nothing. A write that has started lands.
   public func fill(_ field: FormFieldRef, with mark: SignatureMark) async throws(PDFError) {
     try await bridgedCancellable { token in try await handle.fillField(field: field, mark: mark, cancel: token) }
   }
 
-  /// Undo a visual fill.
+  /// Undo a visual fill. A clear that has started lands, cancelled or not.
   public func clearField(_ field: FormFieldRef) async throws(PDFError) {
     try await bridgedCancellable { token in try await handle.clearField(field: field, cancel: token) }
   }
 
-  /// Into a field by `mode`, or freely on a page as a stamp.
+  /// Into a field by `mode`, or freely on a page as a stamp. Cancelled before
+  /// the mark is written, it places nothing. A write that has started lands.
   public func place(_ mark: SignatureMark, at target: SignaturePlaceTarget) async throws(PDFError)
     -> SignaturePlaceResult
   {

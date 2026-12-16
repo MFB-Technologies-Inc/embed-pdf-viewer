@@ -476,6 +476,8 @@ impl SignatureHandle {
 
     /// Phase one of an external signing: the digest to sign elsewhere. The
     /// document is read-only until `complete_signature` or `cancel_pending`.
+    /// A cancel before the engine prepares parks nothing; one that comes
+    /// later may find the signing parked.
     pub async fn prepare_signature(
         &self,
         input: SignaturePrepareInput,
@@ -487,7 +489,11 @@ impl SignatureHandle {
                 cancel,
                 move |c| {
                     let authority = call_authority(input.timestamp_authority.clone(), transport);
-                    Ok(open(c)?.prepare_signature(input.into_core(authority), none()))
+                    let c = open(c)?;
+                    let input = input.into_core(authority);
+                    epdf_ffi::signalled(
+                        |signal| Ok(c.prepare_signature(input, with_signal(signal))),
+                    )
                 },
                 |v: Value| SignaturePrepared::from_json(&v).map_err(ViewerError::from),
             )
@@ -517,14 +523,24 @@ impl SignatureHandle {
             .await?
     }
 
-    /// Give up the parked signing, if any (`cancelPending`).
+    /// Give up the parked signing, if any (`cancelPending`). A cancel before
+    /// the engine takes the call leaves it parked, to be completed later.
     pub async fn cancel_pending(&self, cancel: Arc<CancelToken>) -> Result<(), ViewerError> {
         self.cap
-            .call_promise_cancellable(cancel, |c| Ok(open(c)?.cancel_pending(none())), |()| ())
+            .call_promise_cancellable(
+                cancel,
+                |c| {
+                    let c = open(c)?;
+                    epdf_ffi::signalled(|signal| Ok(c.cancel_pending(with_signal(signal))))
+                },
+                |()| (),
+            )
             .await
     }
 
-    /// Draw `mark` into an unsigned field without sealing it.
+    /// Draw `mark` into an unsigned field without sealing it. A cancel in
+    /// the turn of the call draws nothing; one that comes later may find the
+    /// mark drawn.
     pub async fn fill_field(
         &self,
         field: FormFieldRef,
@@ -534,13 +550,19 @@ impl SignatureHandle {
         self.cap
             .call_promise_cancellable(
                 cancel,
-                move |c| Ok(open(c)?.fill_field(field_json(&field), mark.into(), none())),
+                move |c| {
+                    let c = open(c)?;
+                    epdf_ffi::signalled(|signal| {
+                        Ok(c.fill_field(field_json(&field), mark.into(), with_signal(signal)))
+                    })
+                },
                 |()| (),
             )
             .await
     }
 
-    /// Undo a visual fill.
+    /// Undo a visual fill. A cancel once the call has started ends the wait
+    /// and keeps the change.
     pub async fn clear_field(
         &self,
         field: FormFieldRef,
@@ -549,14 +571,20 @@ impl SignatureHandle {
         self.cap
             .call_promise_cancellable(
                 cancel,
-                move |c| Ok(open(c)?.clear_field(field_json(&field), none())),
+                move |c| {
+                    let c = open(c)?;
+                    epdf_ffi::signalled(|signal| {
+                        Ok(c.clear_field(field_json(&field), with_signal(signal)))
+                    })
+                },
                 |()| (),
             )
             .await
     }
 
     /// What placing `mark` does follows `mode`: sign, fill, or ask. A free
-    /// placement is a stamp.
+    /// placement is a stamp. A cancel goes to the sign, fill or stamp
+    /// the mark becomes.
     pub async fn place_mark(
         &self,
         mark: SignatureMark,
@@ -566,7 +594,13 @@ impl SignatureHandle {
         self.cap
             .call_promise_cancellable(
                 cancel,
-                move |c| Ok(open(c)?.place_mark(mark.into(), target.try_into()?, none())),
+                move |c| {
+                    let c = open(c)?;
+                    let target = target.try_into()?;
+                    epdf_ffi::signalled(|signal| {
+                        Ok(c.place_mark(mark.into(), target, with_signal(signal)))
+                    })
+                },
                 |r: crate::PlaceMarkResult| {
                     SignaturePlaceResult::try_from(r).map_err(ViewerError::from)
                 },
