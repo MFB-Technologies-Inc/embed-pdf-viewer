@@ -256,6 +256,10 @@ public final class PDFReaderModel {
   /// open. The views unload their pages only after the session has gone,
   /// and a draft left to them would reach a closed document. Not cancelled
   /// with the call: a later open still waits for it in the queue.
+  ///
+  /// Nothing bounds this wait: a form write that never returns holds this
+  /// open or close, and every call behind it. See #71; no timeout until a
+  /// hung write has been seen.
   private static func commitDrafts(of form: FormLayerModel?) async {
     guard let form else { return }
     await Task { await form.commitDrafts() }.value
