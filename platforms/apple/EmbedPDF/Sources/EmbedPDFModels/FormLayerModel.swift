@@ -24,9 +24,9 @@ import Observation
 /// meantime. ``commitDraft(for:)``, ``commitDrafts()`` and unloading a page
 /// commit pending drafts whatever ``mode`` is by then, and even if the box
 /// was disabled since: both keep new input out, not text already typed. A
-/// commit the form refuses, or that fails, puts its text back as the
-/// widget's draft if the widget's page is loaded by then, unless newer text
-/// was typed since; otherwise only ``lastRejection`` or ``error`` tells.
+/// commit that is refused or fails puts its text back as the widget's draft,
+/// unless newer text was typed or committed, or the page unloaded, since it
+/// started.
 ///
 /// The model lends the form a cursor target for each loaded widget that
 /// isn't `disabled`, so ``focus(_:)`` and ``focusNext(backward:)`` move the
@@ -96,9 +96,14 @@ public final class FormLayerModel {
   /// The commits ``startCommit(_:for:)`` started that have not landed.
   @ObservationIgnored
   private var commits: [UInt64: Task<CommitFailure?, Never>] = [:]
-  /// Numbers every commit in `commits`.
+  /// Numbers every commit.
   @ObservationIgnored
   private var commitCount: UInt64 = 0
+  /// The number of each widget's newest commit, removed when it lands or its
+  /// page unloads: only the commit still here puts its text back or drops the
+  /// held text.
+  @ObservationIgnored
+  private var newestCommits: [WidgetKey: UInt64] = [:]
   /// Widgets whose target is being lent, so a second sync lends none.
   @ObservationIgnored
   private var lending: Set<AnnotationRef> = []
@@ -156,8 +161,8 @@ public final class FormLayerModel {
   }
 
   /// Drops `page`'s widgets and commits any draft typed on it, in any
-  /// ``mode``. A draft that does not land is gone, unless the page is loaded
-  /// again by then.
+  /// ``mode``. Text whose commit has not landed by now never comes back as a
+  /// draft, even if the page is loaded again.
   public func unload(_ page: PageRef) {
     let items = itemsByPage[page] ?? []
     let typed = items.compactMap { item in drafts[WidgetKey(item)].map { (item, $0) } }
@@ -171,8 +176,9 @@ public final class FormLayerModel {
       awaitedCursor = nil
     }
     releaseUnwantedTargets()
-    // Last, so a commit that does not land finds the page gone.
     for (item, text) in typed { startCommit(text, for: item) }
+    // After the commits above start, so they put no text back either.
+    for item in items { newestCommits[WidgetKey(item)] = nil }
   }
 
   /// A tap on a widget. A checkbox or radio takes its new value, then its
@@ -203,30 +209,41 @@ public final class FormLayerModel {
   /// Writes a text field's value; an empty text clears it. Clears the
   /// widget's draft, and holds the text in ``committedText(for:)`` until the
   /// page is drawn again, unless the form refused it or it changed nothing.
-  /// A write that is refused or fails puts the text back as the draft while
-  /// the widget's page is loaded, unless newer text was typed since.
+  /// A write that is refused or fails puts the text back as the draft, unless
+  /// newer text was typed or committed, or the page unloaded, since it started.
   public func commitText(_ text: String, for item: FormFillItem) async {
     guard mode == .fill, !item.disabled else { return }
-    await commit(text, for: item)
+    await commit(text, for: item, number: beginCommit(text, for: item))
+  }
+
+  /// Makes a commit of `text` the widget's newest, clears its draft and holds
+  /// the text. The commit's number, for ``commit(_:for:number:)``.
+  private func beginCommit(_ text: String, for item: FormFillItem) -> UInt64 {
+    let key = WidgetKey(item)
+    commitCount &+= 1
+    newestCommits[key] = commitCount
+    drafts[key] = nil
+    // Held before the write, since the page can be drawn again before the
+    // write returns; dropped again when the write fails or is refused.
+    committedTexts[key] = page(of: key).map { CommittedText(page: $0, text: text) }
+    return commitCount
   }
 
   /// ``commitText(_:for:)`` in any mode, for drafts typed before it changed.
   /// What it could not write, `nil` when the form took the text or it
   /// changed nothing.
   @discardableResult
-  private func commit(_ text: String, for item: FormFillItem) async -> CommitFailure? {
+  private func commit(_ text: String, for item: FormFillItem, number: UInt64) async -> CommitFailure? {
     let key = WidgetKey(item)
-    drafts[key] = nil
-    // Held before the write, since the page can be drawn again before the
-    // write returns; dropped again when the write fails or is refused.
-    let held = page(of: key).map { CommittedText(page: $0, text: text) }
-    committedTexts[key] = held
     let written = await write(.value(value: text.isEmpty ? nil : text), for: item)
     let status = try? written.get().status
-    // An unchanged value is not drawn again, so nothing would drop the hold.
-    if status != .applied, committedTexts[key] == held { committedTexts[key] = nil }
-    let landed = status == .applied || status == .unchanged
-    if !landed, drafts[key] == nil, page(of: key) != nil { drafts[key] = text }
+    if newestCommits[key] == number {
+      newestCommits[key] = nil
+      // An unchanged value is not drawn again, so nothing would drop the hold.
+      if status != .applied { committedTexts[key] = nil }
+      let landed = status == .applied || status == .unchanged
+      if !landed, drafts[key] == nil, page(of: key) != nil { drafts[key] = text }
+    }
     switch written {
     case let .failure(error): return .failed(error)
     case let .success(result): return result.status == .rejected ? .refused(field: result.field.name) : nil
@@ -292,10 +309,10 @@ public final class FormLayerModel {
   /// plugin writes the text typed into its own drafts before it seals, but
   /// this model's drafts are not the plugin's: signing through the
   /// capability alone seals the value the field held before the editor
-  /// opened. Nothing is signed when a draft does not land, and it stays a
-  /// draft while its page is loaded: one whose write fails lands in
-  /// ``error`` and `sign` throws that error; one the form refuses lands in
-  /// ``lastRejection`` and `sign` throws `invalid-input`. Throws
+  /// opened. Nothing is signed when a draft does not land, and its
+  /// text comes back as ``commitText(_:for:)`` says: one whose write fails
+  /// lands in ``error`` and `sign` throws that error; one the form refuses
+  /// lands in ``lastRejection`` and `sign` throws `invalid-input`. Throws
   /// `unsupported` when the model has no signature plugin.
   public func sign(_ input: SignatureSignInput, with signer: (any SignatureSigner)? = nil) async throws(PDFError)
     -> SignatureCompletion
@@ -307,12 +324,11 @@ public final class FormLayerModel {
 
   /// ``commitDrafts()``, then `SignatureCapability.finish(_:with:)`, so
   /// what is sealed is the text on screen. Nothing is signed when a draft
-  /// does not land, and it stays a draft while its page is loaded, as for
-  /// ``sign(_:with:)``: one whose write fails lands in ``error`` and
-  /// `finish` throws that error; one the form refuses lands in
-  /// ``lastRejection`` and `finish` throws `invalid-input`. `nil`
-  /// options are the defaults. Throws `unsupported` when the model has no
-  /// signature plugin.
+  /// does not land, and its text comes back, as for ``sign(_:with:)``: one
+  /// whose write fails lands in ``error`` and `finish` throws that error; one
+  /// the form refuses lands in ``lastRejection`` and `finish` throws
+  /// `invalid-input`. `nil` options are the defaults. Throws `unsupported`
+  /// when the model has no signature plugin.
   public func finish(
     _ options: SignatureFinishOptions? = nil, with signer: (any SignatureSigner)? = nil
   ) async throws(PDFError) -> SignatureFinishResult {
@@ -332,13 +348,11 @@ public final class FormLayerModel {
   /// for. Clears the draft now, so no second commit starts for it.
   @discardableResult
   private func startCommit(_ text: String, for item: FormFillItem) -> Task<CommitFailure?, Never> {
-    drafts[WidgetKey(item)] = nil
-    commitCount &+= 1
-    let id = commitCount
+    let id = beginCommit(text, for: item)
     // Runs on the main actor once this returns, so it is in `commits`
     // before it can remove itself.
     let task = Task {
-      let failure = await self.commit(text, for: item)
+      let failure = await self.commit(text, for: item, number: id)
       self.commits[id] = nil
       return failure
     }
@@ -619,7 +633,7 @@ public final class FormLayerModel {
     }
   }
 
-  private struct CommittedText: Equatable {
+  private struct CommittedText {
     let page: PageRef
     let text: String
   }

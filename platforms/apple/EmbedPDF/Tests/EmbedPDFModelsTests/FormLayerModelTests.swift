@@ -250,6 +250,96 @@ struct FormLayerModelTests {
     try await opened.viewer.destroy()
   }
 
+  /// The refused write lands while the newer one is still in flight: it
+  /// neither brings its text back nor drops the text the newer one holds.
+  @Test
+  func anOlderRefusedCommitDoesNotReplaceANewerOne() async throws {
+    let opened = try await opened(validation: .scripts)
+    let model = opened.model
+    let name = try await dateOnlyName(in: opened)
+    let (newerWritten, written) = AsyncStream<Void>.makeStream()
+    let (olderLanded, landed) = AsyncStream<Void>.makeStream()
+    var newer: Task<Void, Never>?
+    var reads = 0
+    model.widgetsRead = { _ in
+      reads += 1
+      if reads == 1 {
+        newer = Task { await model.commitText("2026-12-01", for: name) }
+        for await _ in newerWritten { break }
+      } else if reads == 2 {
+        written.yield()
+        for await _ in olderLanded { break }
+      }
+    }
+    await model.commitText("not a date", for: name)
+    expectNoDifference(model.draft(for: name), nil)
+    expectNoDifference(model.committedText(for: name), "2026-12-01")
+    landed.yield()
+    await newer?.value
+    expectNoDifference(model.draft(for: name), nil)
+    expectNoDifference(model.committedText(for: name), "2026-12-01")
+    #expect(try await opened.form.value(of: name.fieldRef) == .value(value: "2026-12-01"))
+    try await opened.viewer.destroy()
+  }
+
+  /// The same text, refused as a time and then taken as a date: the newer
+  /// commit has landed when the older one does, and its text stays held.
+  @Test
+  func anOlderRefusedCommitKeepsTheSameTextHeld() async throws {
+    let opened = try await opened(validation: .scripts)
+    let model = opened.model
+    let name = try await dateOnlyName(in: opened)
+    _ = try await opened.form.update(name.fieldRef, FormFieldPatch(format: .time(pattern: "HH:MM")))
+    var refused: FormSetValueResult?
+    model.widgetsRead = { _ in
+      model.widgetsRead = nil
+      refused = model.lastRejection
+      _ = try? await opened.form.update(name.fieldRef, FormFieldPatch(format: .date(pattern: "yyyy-mm-dd")))
+      await model.commitText("2026-12-01", for: name)
+    }
+    await model.commitText("2026-12-01", for: name)
+    expectNoDifference(refused?.status, .rejected)
+    expectNoDifference(model.lastRejection, nil)
+    expectNoDifference(model.draft(for: name), nil)
+    expectNoDifference(model.committedText(for: name), "2026-12-01")
+    try await opened.viewer.destroy()
+  }
+
+  /// The page goes and comes back before the refusal lands, whether the
+  /// commit was in flight when the page went or the unload started it. A
+  /// second loaded page gives the unload's commit a page to read.
+  @Test(arguments: [false, true])
+  func aPageReloadedBeforeARefusedCommitLandsDoesNotGetTheTextBack(unloadStartsIt: Bool) async throws {
+    let viewer = try PDFViewer(ViewerConfig(interaction: true, form: FormConfig(validation: .scripts)))
+    try await viewer.start()
+    let document = try await viewer.open(pluginFixture("report"))
+    let form = try await viewer.form(for: document)
+    try await form.refresh()
+    let pages = try await viewer.pages(of: document).prefix(2).map(\.page)
+    let field = try await form.create(
+      FormCreateFieldInput(family: .text, name: "date", page: pages[0], bounds: Rect(x: 40, y: 40, width: 90, height: 30)))
+    _ = try await form.update(field.fieldRef, FormFieldPatch(format: .date(pattern: "yyyy-mm-dd")))
+    let model = FormLayerModel(form: form, signature: nil)
+    for page in pages { await model.load(page) }
+    let box = try #require(model.items(on: pages[0]).first)
+    model.widgetsRead = { _ in
+      model.widgetsRead = nil
+      if !unloadStartsIt { model.unload(pages[0]) }
+      await model.load(pages[0])
+    }
+    if unloadStartsIt {
+      model.setDraft("not a date", for: box)
+      model.unload(pages[0])
+      await model.commitDrafts()
+    } else {
+      await model.commitText("not a date", for: box)
+    }
+    #expect(!model.items(on: pages[0]).isEmpty)
+    expectNoDifference(model.draft(for: box), nil)
+    expectNoDifference(model.lastRejection?.status, .rejected)
+    try await viewer.destroy()
+  }
+
   @Test
   func itemsRefreshAfterAnExternalSetValue() async throws {
     let opened = try await opened()
