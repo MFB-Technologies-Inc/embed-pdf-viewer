@@ -13,11 +13,14 @@ import SwiftUI
 /// when it loses the cursor. The editor tells the form when it gains and
 /// loses the cursor, so the keyboard toolbar's Previous and Next move it
 /// from there; the model lends the form the boxes it moves it into. The
-/// committed text stays drawn in the box, opaque, until `drawnRevision` moves,
-/// which says the stage shows a page image drawn with the new value. A
-/// checkbox, a radio, a button and a signature or image box press on a tap;
-/// a dropdown opens a menu of its options and a list box a popover. A
-/// disabled box takes a tap as a press and opens no editor, menu or popover.
+/// committed text stays drawn in the box, opaque, until `drawnRevision` moves
+/// to an image asked for after the commit started, or, when the model was made
+/// without the page's revisions, to any other image. If the page's new image
+/// fails to render, the text stays in the box until a later image shows or the
+/// page unloads, also after an undo. A checkbox, a radio, a button and a
+/// signature or image box press on a tap; a dropdown opens a menu of its
+/// options and a list box a popover. A disabled box takes a tap as a press and
+/// opens no editor, menu or popover.
 /// Each box takes a tap over at least `minimumHitSize` points each way,
 /// short of its neighbours and of the page's edge
 /// (`hitOutsets(of:within:minimum:)`).
@@ -61,8 +64,9 @@ public struct FormLayer: View {
   ///   - info: The same page's `PageInfo`, for its unrotated size.
   ///   - drawnRevision: The revision of the page image the stage presented,
   ///     not of the one it asked for, from
-  ///     `StageReaderModel.presentedRevision(for:)`; a change says the image
-  ///     now shows every value committed on the page.
+  ///     `StageReaderModel.presentedRevision(for:)`. A change says the page
+  ///     shows a new image; a text committed while that image was being drawn
+  ///     may not be in it.
   ///   - passesTouches: Whether every touch passes through to what is under
   ///     the layer.
   public init(
@@ -277,7 +281,9 @@ public struct FormLayer: View {
   /// Whether the layer of `visiblePage` takes a tap at `point`, from the
   /// layer's top left: whether it takes touches and the point lies in a
   /// box's tap area. A disabled box takes its tap too. The stage under the
-  /// layer leaves such a tap alone.
+  /// layer leaves such a tap alone. While a box's editor is open, the band
+  /// around it still belongs to the layer: a tap there reaches neither the
+  /// editor nor the stage.
   package static func takesTap(
     at point: CGPoint, on visiblePage: StageVisiblePage, info: PageInfo, model: FormLayerModel,
     passesTouches: Bool

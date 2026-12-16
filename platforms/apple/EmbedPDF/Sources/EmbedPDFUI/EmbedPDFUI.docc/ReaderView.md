@@ -141,6 +141,12 @@ to its neighbour. Without that, a 13-point checkbox at a phone's fitted zoom nev
 The cost is that a touch up to 15.5 points outside a small box lands on the box instead of the
 page under it. While a tool other than the default is active, the layer passes every touch on.
 
+After a commit the box keeps showing the typed text until the page image shows it. A
+`FormLayerModel` you build yourself needs the page's revisions for that: pass
+`presentedRevision: { reader.presentedRevision(for: $0) }` and
+`renderRevision: { reader.renderRevision(for: $0) }`. Without them, a text committed while an
+earlier commit's image is being drawn shows its old value until the next image.
+
 The layer shows no errors. `session.form?.error` holds the latest failure of a write, a focus
 move, a signature or image target, or a press whose action couldn't be started, and
 `session.form?.lastRejection` the latest value the form's validation refused.
