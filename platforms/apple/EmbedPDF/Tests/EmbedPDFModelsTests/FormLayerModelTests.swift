@@ -195,21 +195,58 @@ struct FormLayerModelTests {
     try await opened.viewer.destroy()
   }
 
+  /// Gives `billing.name` a date format and loads page 0; the field's item.
   /// `form_fields.pdf` has no scripts, and `MaxLen` is no check the form
-  /// runs: a date format given to `billing.name` is, under `.scripts`.
-  @Test
-  func rejectedWritePublishesLastRejection() async throws {
-    let opened = try await opened(validation: .scripts)
+  /// runs: the date format is, under `.scripts`.
+  func dateOnlyName(in opened: Opened) async throws -> FormFillItem {
     let field = try #require(try await opened.form.fields().first { $0.name == "billing.name" })
     _ = try await opened.form.update(field.fieldRef, FormFieldPatch(format: .date(pattern: "yyyy-mm-dd")))
     await opened.model.load(opened.page0)
-    let name = try await item("billing.name", in: opened)
+    return try await item("billing.name", in: opened)
+  }
+
+  @Test
+  func rejectedWritePublishesLastRejection() async throws {
+    let opened = try await opened(validation: .scripts)
+    let name = try await dateOnlyName(in: opened)
     await opened.model.commitText("not a date", for: name)
     expectNoDifference(opened.model.lastRejection?.status, .rejected)
+    expectNoDifference(opened.model.draft(for: name), "not a date")
     expectNoDifference(opened.model.committedText(for: name), nil)
-    #expect(try await opened.form.value(of: field.fieldRef) == .value(value: "Ada Lovelace"))
+    #expect(try await opened.form.value(of: name.fieldRef) == .value(value: "Ada Lovelace"))
     await opened.model.commitText("2026-12-01", for: try await item("billing.name", in: opened))
     expectNoDifference(opened.model.lastRejection, nil)
+    try await opened.viewer.destroy()
+  }
+
+  /// The refused text is the draft again, and committing it once more only
+  /// gets the same refusal.
+  @Test
+  func aRefusedCommitKeepsTheText() async throws {
+    let opened = try await opened(validation: .scripts)
+    let name = try await dateOnlyName(in: opened)
+    await opened.model.commitText("not a date", for: name)
+    expectNoDifference(opened.model.draft(for: name), "not a date")
+    expectNoDifference(opened.model.committedText(for: name), nil)
+    expectNoDifference(opened.model.lastRejection?.status, .rejected)
+    await opened.model.commitDrafts()
+    expectNoDifference(opened.model.lastRejection?.status, .rejected)
+    expectNoDifference(opened.model.draft(for: name), "not a date")
+    expectNoDifference(opened.model.error, nil)
+    try await opened.viewer.destroy()
+  }
+
+  /// The text typed while the write was in flight is newer than the refused
+  /// one, so it stays the draft.
+  @Test
+  func aDraftTypedDuringARefusedCommitStays() async throws {
+    let opened = try await opened(validation: .scripts)
+    let name = try await dateOnlyName(in: opened)
+    opened.model.widgetsRead = { _ in opened.model.setDraft("2026-12-01", for: name) }
+    await opened.model.commitText("not a date", for: name)
+    opened.model.widgetsRead = nil
+    expectNoDifference(opened.model.lastRejection?.status, .rejected)
+    expectNoDifference(opened.model.draft(for: name), "2026-12-01")
     try await opened.viewer.destroy()
   }
 
@@ -516,6 +553,23 @@ struct FormLayerModelTests {
     expectNoDifference(opened.model.error?.code, .instanceClosed)
     expectNoDifference(opened.model.draft(for: name), "ACME")
     expectNoDifference(opened.model.committedText(for: name), nil)
+  }
+
+  /// The field is deleted behind the model's back, so the unload's write
+  /// finds no field. Its page is gone by then: the text has no box to go
+  /// back to, and only `error` tells.
+  @Test
+  func aFailedCommitAfterUnloadDoesNotComeBack() async throws {
+    let opened = try await opened()
+    await opened.model.load(opened.page0)
+    let name = try await item("billing.name", in: opened)
+    try await opened.form.delete(name.fieldRef)
+    opened.model.setDraft("ACME", for: name)
+    opened.model.unload(opened.page0)
+    await opened.model.commitDrafts()
+    expectNoDifference(opened.model.draft(for: name), nil)
+    expectNoDifference(opened.model.error?.code, .notFound)
+    try await opened.viewer.destroy()
   }
 
   /// `btn-reset` in `action_buttons_form.pdf` resets every field but `alpha`
