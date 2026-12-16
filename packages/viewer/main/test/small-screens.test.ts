@@ -319,20 +319,26 @@ describe.skipIf(!existsSync(join(dist, 'embedpdf.js')))('small screens', () => {
 
   it('slides in with its layer still and the whole viewer dimmed behind it', async () => {
     const tab = await open('/share.html');
-    // Every frame of the slide: how far the sheet's layer is scrolled, and whether the dimming
-    // covers the whole layer.
+    // Every frame of the slide, from the one the sheet appears in to the one it comes to rest in:
+    // how far the sheet's layer is scrolled, and whether the dimming covers the whole layer. The
+    // slide runs at a quarter of its speed, so a busy machine still draws enough of it.
     const sliding = tab.evaluate(
       () =>
         new Promise<{ scrolled: number; uncovered: number; frames: number }>((resolve) => {
           const root = document.querySelector('embedpdf-viewer')!.shadowRoot!;
           const result = { scrolled: 0, uncovered: 0, frames: 0 };
           const start = performance.now();
+          let slide: Animation[] | null = null;
           const sample = () => {
             const layer = [...root.querySelectorAll<HTMLElement>('[data-epdf-layer]')].find(
               (each) => each.matches(':popover-open') && each.querySelector('[data-epdf-sheet]'),
             );
             const scrim = layer?.querySelector(':scope > [aria-hidden="true"]');
             if (layer && scrim) {
+              if (!slide) {
+                slide = layer.querySelector('[data-epdf-sheet]')!.getAnimations();
+                for (const each of slide) each.playbackRate = 0.25;
+              }
               const outer = layer.getBoundingClientRect();
               const inner = scrim.getBoundingClientRect();
               result.frames += 1;
@@ -343,7 +349,10 @@ describe.skipIf(!existsSync(join(dist, 'embedpdf.js')))('small screens', () => {
                 outer.bottom - inner.bottom,
               );
             }
-            if (performance.now() - start < 600) requestAnimationFrame(sample);
+            const waiting = slide
+              ? slide.some((each) => each.playState === 'running')
+              : performance.now() - start < 10_000;
+            if (waiting) requestAnimationFrame(sample);
             else resolve(result);
           };
           requestAnimationFrame(sample);
