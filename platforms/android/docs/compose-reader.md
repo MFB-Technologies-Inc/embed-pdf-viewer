@@ -202,9 +202,21 @@ first, as `StageReader` does.
 > can have no Done key. Hiding the keyboard commits the draft in both cases.
 
 > Note: A widget gets a target of at least 48 dp per axis where space allows. The layer never
-> extends it more than halfway to its neighbour, and disables Compose's touch-target
-> expansion within the layer. A 12 dp checkbox can pick up a tap about 18 dp outside the
+> extends it more than halfway to its neighbour or past the page's edge, and disables
+> Compose's touch-target expansion within the layer. A 12 dp checkbox can pick up a tap about 18 dp outside the
 > rendered box.
+
+A tap in a widget's target goes to the widget alone, so a double tap on a checkbox presses it
+twice and doesn't zoom. A long press there belongs to the widget too and starts no text
+selection: to select text right beside a small widget, press a little further away. A widget near
+the page's edge gets a smaller target, since the distance to the edge limits it on all four
+sides. One that touches the edge takes a tap only on itself.
+
+While a text editor is open, a tap on the page outside every widget ends the edit. What's under
+the layer gets that tap too, so it can also follow a link. A scroll, a pinch or a long press there
+keeps the edit, and the keyboard stays up through it. The exception is a pinch with its fingers on
+two pages, which can end the edit. Hiding the keyboard ends the edit once the keyboard has stayed
+away for 250 ms, so text you dismiss with Back commits that much later.
 
 Read `session.form?.error` for the last failed write, focus move, signature or image target,
 or press whose action couldn't be started, and `session.form?.lastRejection` for the last

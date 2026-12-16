@@ -115,8 +115,10 @@ import kotlinx.coroutines.launch
  * default is active, a drag goes to that tool instead of the pan and text
  * selection is off. With forms on, a tap on a field's box goes to the field,
  * unless a tool other than the default is active: the form layer then
- * passes every touch on. With selection the reader sets the stage reader's
- * `panBeginsOnMovement`, so a pan begins once the finger has moved 10 dp.
+ * passes every touch on. A long press in a field's tap area belongs to the
+ * field too and starts no text selection. With selection the reader sets the
+ * stage reader's `panBeginsOnMovement`, so a pan begins once the finger has
+ * moved 10 dp.
  *
  * [pageOverlay] is laid over each visible page, above the search
  * highlights, the text selection, the form fields and the annotations being

@@ -294,7 +294,8 @@ public class FormLayerModel(
     /**
      * The number of each widget's newest commit, removed when it lands or its
      * page unloads: only the commit still here puts its text back, or drops
-     * the held text when it wrote nothing.
+     * the held text because it was refused, failed or was cancelled. An older
+     * commit's landing can drop the held text too ([settleHold]).
      */
     private val newestCommits = HashMap<FormWidgetKey, Long>()
 
@@ -448,10 +449,11 @@ public class FormLayerModel(
         // the write returns; dropped again when the write fails or is refused.
         //
         // The revision is read before this write can move it, so an image of
-        // a later one shows the text. Not covered: an earlier commit whose
-        // invalidation has not reached the main thread yet. Its image then
-        // counts as later than this text too, and the box can show its old
-        // value until the next one.
+        // a later one shows the text. Not covered: another invalidation of the
+        // page that is counted after this read and drawn before the write, such
+        // as an earlier commit's or an annotation edit's. Its image then counts
+        // as later than this text too, and the box can show its old value until
+        // the next one.
         //
         // The commits of a text still held stay in the list: when this write
         // changes nothing, no image comes for it, and the text waits for theirs.
