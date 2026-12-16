@@ -41,7 +41,9 @@ import Observation
 /// targets go with its ``unload(_:)``, and every target goes when
 /// ``start()`` returns.
 /// The view tells the form where the cursor is with ``controlFocused(_:)``
-/// and ``controlBlurred(_:)``, so the next move starts from there.
+/// and ``controlBlurred(_:)``, so the next move starts from there. A page
+/// that unloads with the cursor in one of its boxes tells the form itself,
+/// once the text typed there is written; the view's own blur is dropped then.
 ///
 /// A failed read leaves the model as it was. A failed write or cursor move
 /// leaves it as it was too, and lands in ``error``; a cancelled call is
@@ -62,7 +64,7 @@ public final class FormLayerModel {
   /// The widget the form last moved the cursor into, or `nil` when no widget
   /// has it. It follows the form's focus events while ``start()`` runs, and
   /// ``focus(_:)`` and ``focusNext(backward:)`` set it when the form moves the
-  /// cursor.
+  /// cursor. Unloading the widget's page makes it `nil`.
   public private(set) var focusedWidget: AnnotationRef?
   /// The latest write the form's validation refused; a write it takes
   /// clears it.
@@ -101,6 +103,17 @@ public final class FormLayerModel {
   /// before the model publishes it. Tests unload pages or pick tools here.
   @ObservationIgnored
   package var cursorHop: (@MainActor (AnnotationRef) async -> Void)?
+  /// Runs before each call that tells the form where the cursor is. Tests
+  /// record the calls or hold them here.
+  @ObservationIgnored
+  package var cursorCall: (@MainActor (FormWidgetEvent, AnnotationRef) async -> Void)?
+  /// Runs before the write of a draft. Tests hold the write here.
+  @ObservationIgnored
+  package var draftWrite: (@MainActor () async -> Void)?
+  /// How long a cursor call waits for the writes before it, and then holds up
+  /// the next call. As long as the form waits for a box's page to come in.
+  @ObservationIgnored
+  package var cursorPatience: Duration = .seconds(2)
   @ObservationIgnored
   private var observation: UInt64 = 0
   /// The cursor target lent for each loaded widget that isn't disabled.
@@ -108,7 +121,7 @@ public final class FormLayerModel {
   private var targets: [AnnotationRef: Registration] = [:]
   /// The commits ``startCommit(_:for:)`` started that have not landed.
   @ObservationIgnored
-  private var commits: [UInt64: Task<CommitFailure?, Never>] = [:]
+  private var commits: [UInt64: StartedCommit] = [:]
   /// Numbers every commit.
   @ObservationIgnored
   private var commitCount: UInt64 = 0
@@ -124,10 +137,20 @@ public final class FormLayerModel {
   /// cursor is in a box: its editor takes the cursor only once it opens.
   @ObservationIgnored
   private var awaitedCursor: AnnotationRef?
-  /// The box the view last told the form has the cursor, until it tells it
-  /// the box lost it. The form sends an event for a lost cursor only then.
+  /// The boxes the form was told took the cursor and not yet told lost it,
+  /// so it hears of one blur for each. More than one while a view reports
+  /// the next box's focus before the last one's blur. The form sends an
+  /// event for a lost cursor only for these.
   @ObservationIgnored
-  private var toldCursor: AnnotationRef?
+  private var toldCursors: Set<AnnotationRef> = []
+  /// The boxes whose page unloaded with the cursor in them: a focus event
+  /// still on its way for one is out of date. Until the form has no cursor,
+  /// or the box takes it again.
+  @ObservationIgnored
+  private var unloadedCursors: Set<AnnotationRef> = []
+  /// Ends when every cursor call so far has ended or was given up on.
+  @ObservationIgnored
+  private var lastCursorCall: Task<Void, Never>?
   /// What the targets read on the kernel thread.
   @ObservationIgnored
   private let cursorBoxes = CursorBoxes()
@@ -179,7 +202,9 @@ public final class FormLayerModel {
 
   /// Drops `page`'s widgets and commits any draft typed on it, in any
   /// ``mode``. Text whose commit has not landed by now never comes back as a
-  /// draft, even if the page is loaded again.
+  /// draft, even if the page is loaded again. A box on it that has the cursor
+  /// gives it back: ``focusedWidget`` is `nil`, and the form hears of the blur
+  /// once the page's text is written.
   public func unload(_ page: PageRef) {
     let items = itemsByPage[page] ?? []
     let typed = items.compactMap { item in drafts[WidgetKey(item)].map { (item, $0) } }
@@ -189,13 +214,23 @@ public final class FormLayerModel {
       drafts[WidgetKey(item)] = nil
       committedTexts[WidgetKey(item)] = nil
     }
-    if items.contains(where: { $0.annotationRef != nil && $0.annotationRef == awaitedCursor }) {
-      releaseAwaitedCursor()
-    }
     releaseUnwantedTargets()
     for (item, text) in typed { startCommit(text, for: item) }
     // After the commits above start, so they put no text back either.
     for item in items { newestCommits[WidgetKey(item)] = nil }
+    releaseCursor(of: items)
+  }
+
+  /// Takes the cursor out of `items`, the boxes of a page that just unloaded.
+  private func releaseCursor(of items: [FormFillItem]) {
+    let writes = writes(to: Set(items.map(WidgetKey.init)))
+    for item in items {
+      guard let widget = item.annotationRef else { continue }
+      let told = toldCursors.remove(widget) != nil
+      if told || widget == focusedWidget { unloadedCursors.insert(widget) }
+      if widget == focusedWidget { focusedWidget = nil }
+      if told { tellForm(.blur, item, widget, after: writes) }
+    }
   }
 
   /// A tap on a widget. A checkbox or radio takes its new value, then its
@@ -235,7 +270,9 @@ public final class FormLayerModel {
   /// started, or the box was disabled by then.
   public func commitText(_ text: String, for item: FormFillItem) async {
     guard mode == .fill, !item.disabled else { return }
-    await commit(text, for: item, number: beginCommit(text, for: item))
+    await commit(text, for: item, number: beginCommit(text, for: item)) {
+      await Self.send(Self.input(text), for: item, to: form)
+    }
   }
 
   /// Makes a commit of `text` the widget's newest, clears its draft and holds
@@ -253,11 +290,13 @@ public final class FormLayerModel {
 
   /// ``commitText(_:for:)`` in any mode, for drafts typed before it changed.
   /// What it could not write, `nil` when the form took the text or it
-  /// changed nothing.
+  /// changed nothing. `send` makes the write.
   @discardableResult
-  private func commit(_ text: String, for item: FormFillItem, number: UInt64) async -> CommitFailure? {
+  private func commit(
+    _ text: String, for item: FormFillItem, number: UInt64, send: () async -> Result<FormSetValueResult, PDFError>
+  ) async -> CommitFailure? {
     let key = WidgetKey(item)
-    let written = await write(.value(value: text.isEmpty ? nil : text), for: item)
+    let written = await landed(await send())
     let status = try? written.get().status
     if newestCommits[key] == number {
       newestCommits[key] = nil
@@ -278,8 +317,16 @@ public final class FormLayerModel {
   /// new input out, not text already typed. An editor that closes calls
   /// this, even when it closes because a tool was picked mid-edit.
   public func commitDraft(for item: FormFillItem) async {
-    guard let text = drafts[WidgetKey(item)] else { return }
-    _ = await startCommit(text, for: item).value
+    _ = await startDraftCommit(for: item)?.value
+  }
+
+  /// ``commitDraft(for:)``, started before it returns, so a
+  /// ``cursorMoved(from:to:)`` right after tells the blur after the write.
+  package func draftEnded(for item: FormFillItem) { startDraftCommit(for: item) }
+
+  @discardableResult
+  private func startDraftCommit(for item: FormFillItem) -> Task<CommitFailure?, Never>? {
+    drafts[WidgetKey(item)].map { startCommit($0, for: item) }
   }
 
   /// Writes every draft typed on a loaded page, in any ``mode``, and
@@ -306,7 +353,7 @@ public final class FormLayerModel {
     // started here are awaited by hand as well.
     for (id, task) in started { outcomes[id] = await task.value }
     while let (id, commit) = commits.first {
-      outcomes[id] = await commit.value
+      outcomes[id] = await commit.task.value
       commits[id] = nil
     }
     return outcomes.sorted { $0.key < $1.key }.compactMap(\.value)
@@ -378,13 +425,23 @@ public final class FormLayerModel {
     let id = beginCommit(text, for: item)
     // Runs on the main actor once this returns, so it is in `commits`
     // before it can remove itself.
+    let (before, form) = (draftWrite, form)
+    let write = Task {
+      await before?()
+      return await Self.send(Self.input(text), for: item, to: form)
+    }
     let task = Task {
-      let failure = await self.commit(text, for: item, number: id)
+      let failure = await self.commit(text, for: item, number: id) { await write.value }
       self.commits[id] = nil
       return failure
     }
-    commits[id] = task
+    commits[id] = StartedCommit(key: WidgetKey(item), task: task, written: Task { _ = await write.value })
     return task
+  }
+
+  /// The writes of the started commits to `boxes`.
+  private func writes(to boxes: Set<WidgetKey>) -> [Task<Void, Never>] {
+    commits.values.filter { boxes.contains($0.key) }.map(\.written)
   }
 
   /// Writes a choice: a dropdown takes the first value, a list box all of them.
@@ -444,6 +501,8 @@ public final class FormLayerModel {
   /// and no error.
   @discardableResult
   public func focusNext(backward: Bool) async -> Bool {
+    // The form starts from the box it was last told of.
+    await cursorCallsEnd()
     guard mode == .fill else { return false }
     do {
       return try await form.focusNext(FormFocusNextOptions(backward: backward))
@@ -454,30 +513,87 @@ public final class FormLayerModel {
   }
 
   /// The view's control took the cursor: the form's next move starts from
-  /// `item`.
+  /// `item`. Does nothing once the box's page has unloaded.
   public func controlFocused(_ item: FormFillItem) async {
-    if let widget = item.annotationRef { toldCursor = widget }
-    await notify(.focus, item)
+    await focused(item)?.value
   }
 
-  /// The view's control lost the cursor. A box that never reported
-  /// ``controlFocused(_:)`` after the form moved the cursor into it is
-  /// released without telling the form.
+  /// The view's control lost the cursor. The form is told once for each
+  /// ``controlFocused(_:)``: not for a box that never reported one, which is
+  /// only released, nor for one whose page unloaded since, which told the
+  /// form already.
   public func controlBlurred(_ item: FormFillItem) async {
-    guard let widget = item.annotationRef else { return }
-    // Telling the form would run the box's on-blur action. An app's view may
-    // report the next box's focus before this one's blur, so a box that is
-    // only no longer `toldCursor` still tells it.
-    let neverTook = widget == awaitedCursor && widget != toldCursor
-    if widget == awaitedCursor { releaseAwaitedCursor() }
-    if widget == toldCursor { toldCursor = nil }
-    if neverTook { return }
-    await notify(.blur, item)
+    await blurred(item)?.value
   }
 
-  private func notify(_ event: FormWidgetEvent, _ item: FormFillItem) async {
-    guard let widget = item.annotationRef else { return }
-    do { try await form.notifyWidgetEvent(item.fieldRef, widget: widget, event: event) } catch {}
+  /// The view's cursor left the box of `left` and went into `entered`'s.
+  /// Keeps that order with every move reported before and after, which tasks
+  /// that call ``controlBlurred(_:)`` and ``controlFocused(_:)`` would not.
+  package func cursorMoved(from left: FormFillItem?, to entered: FormFillItem?) {
+    if let left { blurred(left) }
+    if let entered { focused(entered) }
+  }
+
+  @discardableResult
+  private func focused(_ item: FormFillItem) -> Task<Void, Never>? {
+    // A page that unloaded has no control, and nothing would tell of its blur.
+    guard let widget = item.annotationRef, loadedItem(WidgetKey(item)) != nil else { return nil }
+    toldCursors.insert(widget)
+    unloadedCursors.remove(widget)
+    return tellForm(.focus, item, widget)
+  }
+
+  @discardableResult
+  private func blurred(_ item: FormFillItem) -> Task<Void, Never>? {
+    guard let widget = item.annotationRef else { return nil }
+    if widget == awaitedCursor { releaseAwaitedCursor() }
+    // Telling the form would run the box's on-blur action.
+    guard toldCursors.remove(widget) != nil else { return nil }
+    return tellForm(.blur, item, widget, after: writes(to: [WidgetKey(item)]))
+  }
+
+  /// Tells the form `widget` took or lost the cursor, after the calls before
+  /// this one and `writes`. A call or write that hangs holds it up for
+  /// ``cursorPatience`` at most. The tasks don't hold the model, so a call
+  /// still goes out when the view drops it.
+  @discardableResult
+  private func tellForm(
+    _ event: FormWidgetEvent, _ item: FormFillItem, _ widget: AnnotationRef,
+    after writes: [Task<Void, Never>] = []
+  ) -> Task<Void, Never> {
+    let (before, form, patience, previous) = (cursorCall, form, cursorPatience, lastCursorCall)
+    let field = item.fieldRef
+    let call = Task {
+      await previous?.value
+      if !writes.isEmpty {
+        await Self.wait(for: Task { for write in writes { await write.value } }, upTo: patience)
+      }
+      let telling = Task {
+        await before?(event, widget)
+        try? await form.notifyWidgetEvent(field, widget: widget, event: event)
+      }
+      await Self.wait(for: telling, upTo: patience)
+    }
+    lastCursorCall = call
+    return call
+  }
+
+  /// Returns when every cursor call made so far has ended or was given up on.
+  package func cursorCallsEnd() async { await lastCursorCall?.value }
+
+  /// Returns when `work` ends or `limit` has passed. `work` goes on then.
+  private static func wait(for work: Task<Void, Never>, upTo limit: Duration) async {
+    let (ended, end) = AsyncStream<Never>.makeStream()
+    let timer = Task {
+      try? await Task.sleep(for: limit)
+      end.finish()
+    }
+    Task {
+      await work.value
+      end.finish()
+    }
+    for await _ in ended {}
+    timer.cancel()
   }
 
   /// Whether `item`'s box gets a target: any box that isn't disabled. The
@@ -525,9 +641,11 @@ public final class FormLayerModel {
   }
 
   /// Takes back the targets of widgets no longer loaded or no longer taking
-  /// the cursor, and publishes which boxes take it now.
+  /// the cursor, and publishes which boxes take it now. An awaited box among
+  /// them opens no editor, so it gives the cursor back.
   private func releaseUnwantedTargets() {
     let wanted = wantedTargets
+    if let awaitedCursor, !wanted.contains(awaitedCursor) { releaseAwaitedCursor() }
     for (widget, registration) in targets where !wanted.contains(widget) {
       registration.unregister()
       targets[widget] = nil
@@ -569,7 +687,7 @@ public final class FormLayerModel {
   /// the box if the form was never told it is there: the form has none to
   /// drop then, and sends no event.
   private func releaseAwaitedCursor() {
-    if let widget = awaitedCursor, widget != toldCursor, widget == focusedWidget { focusedWidget = nil }
+    if let widget = awaitedCursor, !toldCursors.contains(widget), widget == focusedWidget { focusedWidget = nil }
     awaitedCursor = nil
   }
 
@@ -604,7 +722,12 @@ public final class FormLayerModel {
     case let .focusChanged(_, widget):
       // The editor the cursor left lets go of it before the next one opens
       // and takes it; the form drops its cursor in between.
-      if widget == nil, awaitedCursor != nil { break }
+      if let widget {
+        if unloadedCursors.contains(widget) { break }
+      } else {
+        unloadedCursors = []
+        if awaitedCursor != nil { break }
+      }
       awaitedCursor = nil
       if focusedWidget != widget { focusedWidget = widget }
     case .valueChanged, .fieldCreated, .fieldUpdated, .fieldDeleted, .resynced, .groupsChanged:
@@ -633,13 +756,30 @@ public final class FormLayerModel {
   /// Writes `value` and reads the loaded pages again. The write's result,
   /// or the error it failed with.
   private func write(_ value: FormValueInput, for item: FormFillItem) async -> Result<FormSetValueResult, PDFError> {
+    await landed(await Self.send(value, for: item, to: form))
+  }
+
+  /// The write alone, without the model.
+  private static func send(
+    _ value: FormValueInput, for item: FormFillItem, to form: FormCapability
+  ) async -> Result<FormSetValueResult, PDFError> {
+    do { return .success(try await form.setValue(value, for: item.fieldRef)) } catch {
+      return .failure(controlError(error))
+    }
+  }
+
+  /// A text box's text as the form takes it: an empty one clears the field.
+  private static func input(_ text: String) -> FormValueInput { .value(value: text.isEmpty ? nil : text) }
+
+  /// Publishes what became of a write, and reads the loaded pages again when
+  /// it went through. `sent`, for the caller.
+  private func landed(_ sent: Result<FormSetValueResult, PDFError>) async -> Result<FormSetValueResult, PDFError> {
     let result: FormSetValueResult
-    do {
-      result = try await form.setValue(value, for: item.fieldRef)
-    } catch {
-      let failure = controlError(error)
+    switch sent {
+    case let .failure(failure):
       fail(failure)
-      return .failure(failure)
+      return sent
+    case let .success(written): result = written
     }
     lastRejection = result.status == .rejected ? result : nil
     if result.status != .rejected { error = nil }
@@ -648,7 +788,7 @@ public final class FormLayerModel {
     // field elsewhere can change with it, so reading only the item's page
     // would need the form to tell which pages a write touched.
     await reloadLoadedPages()
-    return .success(result)
+    return sent
   }
 
   /// Asks the form to run `item`'s action, and clears ``error`` as its doc
@@ -713,6 +853,14 @@ public final class FormLayerModel {
   private enum CommitFailure {
     case refused(field: String)
     case failed(PDFError)
+  }
+
+  /// A commit under way. `written` ends with its write, before the pages are
+  /// read again: a blur waits for that.
+  private struct StartedCommit {
+    let key: WidgetKey
+    let task: Task<CommitFailure?, Never>
+    let written: Task<Void, Never>
   }
 
   /// A widget across reads: its item's other fields change with its value.

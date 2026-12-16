@@ -1265,7 +1265,7 @@ struct FormLayerModelTests {
     // of the cursor's reach.
     #expect(!(await opened.model.focusNext(backward: false)))
     #expect(!(try await opened.form.focus(name.fieldRef)))
-    expectNoDifference(opened.model.focusedWidget, name.annotationRef)
+    expectNoDifference(opened.model.focusedWidget, nil)
     try await opened.viewer.destroy()
   }
 
@@ -1506,7 +1506,6 @@ struct FormLayerModelTests {
     try await opened.viewer.destroy()
   }
 
-  /// A box that had taken the cursor keeps it: `unloadDropsTheTargets`.
   @Test
   func anUnloadReleasesTheAwaitedBox() async throws {
     let opened = try await opened()
@@ -1598,6 +1597,352 @@ struct FormLayerModelTests {
     expectNoDifference(opened.model.focusedWidget, nil)
     // A declined move is no failure.
     expectNoDifference(opened.model.error, nil)
+    try await opened.viewer.destroy()
+  }
+
+  /// What the model told the form about the cursor, in order. ``hold(_:)``
+  /// keeps a call from being made until ``release()``.
+  @MainActor
+  final class CursorCalls {
+    struct Call: Equatable {
+      let event: FormWidgetEvent
+      let widget: AnnotationRef?
+    }
+
+    private(set) var made: [Call] = []
+    private var held: Call?
+    private let (gate, open) = AsyncStream<Void>.makeStream()
+    private let (reached, reach) = AsyncStream<Void>.makeStream()
+
+    init(of model: FormLayerModel) {
+      model.cursorCall = { [weak self] event, widget in await self?.take(Call(event: event, widget: widget)) }
+    }
+
+    func hold(_ event: FormWidgetEvent, _ item: FormFillItem) {
+      held = Call(event: event, widget: item.annotationRef)
+    }
+
+    func waitUntilHeld() async { for await _ in reached { break } }
+
+    func release() { open.yield() }
+
+    private func take(_ call: Call) async {
+      if call == held {
+        held = nil
+        reach.yield()
+        for await _ in gate { break }
+      }
+      made.append(call)
+    }
+  }
+
+  /// `report.pdf` with a text box on each of its first two pages, both
+  /// loaded.
+  func openedWithTwoPages() async throws -> (opened: Opened, page1: PageRef, boxes: [FormFillItem]) {
+    let viewer = try PDFViewer(ViewerConfig(interaction: true, form: FormConfig(validation: .none)))
+    try await viewer.start()
+    let document = try await viewer.open(pluginFixture("report"))
+    let form = try await viewer.form(for: document)
+    try await form.refresh()
+    let pages = try await viewer.pages(of: document).prefix(2).map(\.page)
+    let model = FormLayerModel(form: form, signature: nil)
+    var boxes: [FormFillItem] = []
+    for (index, page) in pages.enumerated() {
+      _ = try await form.create(
+        FormCreateFieldInput(
+          family: .text, name: "field\(index)", page: page, bounds: Rect(x: 40, y: 40, width: 90, height: 30)))
+      await model.load(page)
+      boxes.append(try #require(model.items(on: page).first))
+    }
+    let opened = Opened(viewer: viewer, document: document, form: form, model: model, page0: pages[0])
+    return (opened, pages[1], boxes)
+  }
+
+  /// Waits until the form's own cursor is in `field`, or nowhere for `nil`:
+  /// it drops a lost cursor a turn after the blur.
+  func formCursor(isIn field: FormFieldRef?, in opened: Opened) async throws -> Bool {
+    let deadline = ContinuousClock.now + .seconds(5)
+    while ContinuousClock.now < deadline {
+      if try await opened.form.focusedField()?.fieldRef == field { return true }
+      try await Task.sleep(for: .milliseconds(10))
+    }
+    return false
+  }
+
+  /// The page goes with its editor open: the form drops its cursor, and the
+  /// box takes it again once the page is back.
+  @Test
+  func anUnloadMidEditGivesTheCursorBack() async throws {
+    let opened = try await opened()
+    let observing = try await started(opened)
+    defer { observing.cancel() }
+    await opened.model.load(opened.page0)
+    let name = try await focusName(in: opened)
+    try await eventsReachTheModel(in: opened)
+    opened.model.unload(opened.page0)
+    expectNoDifference(opened.model.focusedWidget, nil)
+    #expect(try await formCursor(isIn: nil, in: opened))
+    await opened.model.load(opened.page0)
+    try await eventsReachTheModel(in: opened)
+    expectNoDifference(opened.model.focusedWidget, nil)
+    await focusAndLand(name, in: opened)
+    expectNoDifference(opened.model.focusedWidget, name.annotationRef)
+    try await opened.viewer.destroy()
+  }
+
+  enum ViewBlur: CaseIterable { case never, beforeUnload, afterUnload, afterReload }
+
+  /// Whether and whenever the view reports the blur itself. `beta`'s on-blur
+  /// action shows `alpha`; hidden again after it ran, `alpha` stays hidden
+  /// unless the action runs a second time.
+  @Test(arguments: ViewBlur.allCases)
+  func anUnloadMidEditRunsTheBlurActionOnce(viewBlur: ViewBlur) async throws {
+    let opened = try await openedWithActions()
+    let beta = try await item("beta", in: opened)
+    let hide = try await item("btn-hide", in: opened)
+    await focusAndLand(beta, in: opened)
+    await opened.model.controlFocused(beta)
+    #expect(!(try await alphaShows(in: opened)))
+    let calls = CursorCalls(of: opened.model)
+    if viewBlur == .beforeUnload {
+      await opened.model.controlBlurred(beta)
+      #expect(try await alphaShows(in: opened))
+      await opened.model.press(hide)
+    }
+    opened.model.unload(opened.page0)
+    if viewBlur == .afterUnload { await opened.model.controlBlurred(beta) }
+    await opened.model.cursorCallsEnd()
+    await opened.model.load(opened.page0)
+    if viewBlur != .beforeUnload {
+      #expect(try await alphaShows(in: opened))
+      await opened.model.press(hide)
+    }
+    if viewBlur == .afterReload { await opened.model.controlBlurred(beta) }
+    #expect(!(try await alphaShows(in: opened)))
+    expectNoDifference(calls.made, [.init(event: .blur, widget: beta.annotationRef)])
+    try await opened.viewer.destroy()
+  }
+
+  /// The on-blur action can read or reset the field, so the text is written
+  /// first, however long that takes.
+  @Test
+  func anUnloadsBlurFollowsTheTypedText() async throws {
+    let opened = try await opened()
+    await opened.model.load(opened.page0)
+    let name = try await focusName(in: opened)
+    opened.model.setDraft("Typed", for: name)
+    let (gate, open) = AsyncStream<Void>.makeStream()
+    opened.model.draftWrite = { for await _ in gate { break } }
+    var atBlur: [FormValueInput?] = []
+    opened.model.cursorCall = { _, _ in atBlur.append(try? await opened.form.value(of: name.fieldRef)) }
+    opened.model.unload(opened.page0)
+    // The blur would be told by the time a whole read is through.
+    await opened.model.load(opened.page0)
+    expectNoDifference(atBlur, [])
+    open.yield()
+    await opened.model.cursorCallsEnd()
+    expectNoDifference(atBlur, [.value(value: "Typed")])
+    try await opened.viewer.destroy()
+  }
+
+  /// A write that never ends keeps the form from its cursor only so long.
+  @Test
+  func aWriteThatHangsDoesNotHoldUpTheBlur() async throws {
+    let opened = try await opened()
+    await opened.model.load(opened.page0)
+    let name = try await focusName(in: opened)
+    opened.model.cursorPatience = .milliseconds(20)
+    opened.model.setDraft("Typed", for: name)
+    let (gate, open) = AsyncStream<Void>.makeStream()
+    opened.model.draftWrite = { for await _ in gate { break } }
+    let calls = CursorCalls(of: opened.model)
+    opened.model.unload(opened.page0)
+    await opened.model.cursorCallsEnd()
+    expectNoDifference(calls.made, [.init(event: .blur, widget: name.annotationRef)])
+    #expect(try await formCursor(isIn: nil, in: opened))
+    open.yield()
+    await opened.model.commitDrafts()
+    #expect(try await opened.form.value(of: name.fieldRef) == .value(value: "Typed"))
+    try await opened.viewer.destroy()
+  }
+
+  /// The box's focus is still on its way to the form when the page goes.
+  @Test
+  func anUnloadsBlurFollowsAFocusStillInFlight() async throws {
+    let opened = try await opened()
+    await opened.model.load(opened.page0)
+    let name = try await item("billing.name", in: opened)
+    await focusAndLand(name, in: opened)
+    let calls = CursorCalls(of: opened.model)
+    calls.hold(.focus, name)
+    let focusing = Task { await opened.model.controlFocused(name) }
+    await calls.waitUntilHeld()
+    opened.model.unload(opened.page0)
+    calls.release()
+    await focusing.value
+    await opened.model.cursorCallsEnd()
+    expectNoDifference(
+      calls.made, [.init(event: .focus, widget: name.annotationRef), .init(event: .blur, widget: name.annotationRef)])
+    expectNoDifference(opened.model.focusedWidget, nil)
+    #expect(try await formCursor(isIn: nil, in: opened))
+    try await opened.viewer.destroy()
+  }
+
+  /// The form's event for a focus told before the unload arrives after it,
+  /// and the box is asked for again before the form hears of the blur.
+  @Test
+  func aFocusEventAfterAnUnloadPublishesNothing() async throws {
+    let opened = try await opened()
+    let observing = try await started(opened)
+    defer { observing.cancel() }
+    await opened.model.load(opened.page0)
+    let name = try await item("billing.name", in: opened)
+    await focusAndLand(name, in: opened)
+    let calls = CursorCalls(of: opened.model)
+    calls.hold(.focus, name)
+    let focusing = Task { await opened.model.controlFocused(name) }
+    await calls.waitUntilHeld()
+    opened.model.unload(opened.page0)
+    calls.hold(.blur, name)
+    calls.release()
+    await focusing.value
+    await calls.waitUntilHeld()
+    await opened.model.load(opened.page0)
+    try await eventsReachTheModel(in: opened)
+    expectNoDifference(opened.model.focusedWidget, nil)
+    await focusAndLand(name, in: opened)
+    expectNoDifference(opened.model.focusedWidget, name.annotationRef)
+    calls.release()
+    await opened.model.cursorCallsEnd()
+    #expect(try await formCursor(isIn: nil, in: opened))
+    try await eventsReachTheModel(in: opened)
+    expectNoDifference(opened.model.focusedWidget, name.annotationRef)
+    try await opened.viewer.destroy()
+  }
+
+  /// A view's task can report the focus after the page went.
+  @Test
+  func aFocusReportedAfterAnUnloadIsNotTold() async throws {
+    let opened = try await opened()
+    await opened.model.load(opened.page0)
+    let name = try await item("billing.name", in: opened)
+    await focusAndLand(name, in: opened)
+    let calls = CursorCalls(of: opened.model)
+    opened.model.unload(opened.page0)
+    await opened.model.controlFocused(name)
+    expectNoDifference(calls.made, [])
+    #expect(try await opened.form.focusedField() == nil)
+    try await opened.viewer.destroy()
+  }
+
+  /// The cursor went on to a box on the next page, whose editor took it
+  /// already or is still to open, and the first box's blur was not reported.
+  @Test(arguments: [false, true])
+  func anUnloadLeavesACursorOnAnotherPage(taken: Bool) async throws {
+    let (opened, page1, boxes) = try await openedWithTwoPages()
+    let observing = try await started(opened)
+    defer { observing.cancel() }
+    await focusAndLand(boxes[0], in: opened)
+    await opened.model.controlFocused(boxes[0])
+    #expect(try await formCursor(isIn: boxes[0].fieldRef, in: opened))
+    await focusAndLand(boxes[1], in: opened)
+    if taken { await opened.model.controlFocused(boxes[1]) }
+    opened.model.unload(opened.page0)
+    await opened.model.cursorCallsEnd()
+    #expect(try await formCursor(isIn: taken ? boxes[1].fieldRef : nil, in: opened))
+    // A later event: the second box's value shows in its item.
+    try await expectObserved({ opened.model.items(on: page1).first?.empty }, equals: false) {
+      _ = try await opened.form.setValue(.value(value: "Elsewhere"), for: boxes[1].fieldRef)
+    }
+    expectNoDifference(opened.model.focusedWidget, boxes[1].annotationRef)
+    try await opened.viewer.destroy()
+  }
+
+  /// The second box's blur waits for its focus, which is still on its way.
+  @Test
+  func cursorMovesReachTheFormInOrder() async throws {
+    let opened = try await opened()
+    await opened.model.load(opened.page0)
+    let name = try await item("billing.name", in: opened)
+    let notes = try await item("notes", in: opened)
+    let calls = CursorCalls(of: opened.model)
+    calls.hold(.focus, notes)
+    opened.model.cursorMoved(from: nil, to: name)
+    opened.model.cursorMoved(from: name, to: notes)
+    await calls.waitUntilHeld()
+    opened.model.cursorMoved(from: notes, to: nil)
+    // Would be told by the time a whole read is through, if it could pass.
+    await opened.model.load(opened.page0)
+    calls.release()
+    await opened.model.cursorCallsEnd()
+    expectNoDifference(
+      calls.made,
+      [
+        .init(event: .focus, widget: name.annotationRef), .init(event: .blur, widget: name.annotationRef),
+        .init(event: .focus, widget: notes.annotationRef), .init(event: .blur, widget: notes.annotationRef),
+      ])
+    #expect(try await formCursor(isIn: nil, in: opened))
+    try await opened.viewer.destroy()
+  }
+
+  /// The first call never ends. The next ones are made all the same, in order.
+  @Test
+  func aCursorCallThatHangsDoesNotHoldUpTheNext() async throws {
+    let opened = try await opened()
+    await opened.model.load(opened.page0)
+    let name = try await item("billing.name", in: opened)
+    let notes = try await item("notes", in: opened)
+    opened.model.cursorPatience = .milliseconds(20)
+    let calls = CursorCalls(of: opened.model)
+    calls.hold(.focus, name)
+    opened.model.cursorMoved(from: nil, to: name)
+    opened.model.cursorMoved(from: name, to: notes)
+    await opened.model.cursorCallsEnd()
+    expectNoDifference(
+      calls.made,
+      [.init(event: .blur, widget: name.annotationRef), .init(event: .focus, widget: notes.annotationRef)])
+    #expect(try await formCursor(isIn: notes.fieldRef, in: opened))
+    calls.release()
+    try await opened.viewer.destroy()
+  }
+
+  /// A view that goes away drops the model while a call is out.
+  @Test
+  func aCursorCallInFlightDoesNotKeepTheModel() async throws {
+    let opened = try await opened()
+    var model: FormLayerModel? = FormLayerModel(form: opened.form, signature: nil)
+    await model?.load(opened.page0)
+    let name = try #require(model?.items(on: opened.page0).first { $0.label == "Your full name" })
+    let calls = CursorCalls(of: try #require(model))
+    calls.hold(.focus, name)
+    model?.cursorMoved(from: nil, to: name)
+    await calls.waitUntilHeld()
+    weak let left = model
+    model = nil
+    #expect(left == nil)
+    calls.release()
+    #expect(try await formCursor(isIn: name.fieldRef, in: opened))
+    try await opened.viewer.destroy()
+  }
+
+  /// Next is pressed while the form is still being told of the box the
+  /// cursor is in.
+  @Test
+  func nextStartsFromABoxStillBeingTold() async throws {
+    let opened = try await opened()
+    await opened.model.load(opened.page0)
+    let name = try await item("billing.name", in: opened)
+    let next = try #require(Self.fillable(after: "billing.name", in: try await opened.form.fields()))
+    let calls = CursorCalls(of: opened.model)
+    calls.hold(.focus, name)
+    opened.model.cursorMoved(from: nil, to: name)
+    await calls.waitUntilHeld()
+    let moving = Task { await opened.model.focusNext(backward: false) }
+    await opened.model.load(opened.page0)
+    try await expectObserved({ focusedItem(in: opened)?.fieldRef }, equals: next.fieldRef) {
+      calls.release()
+      #expect(await moving.value)
+    }
     try await opened.viewer.destroy()
   }
 }
