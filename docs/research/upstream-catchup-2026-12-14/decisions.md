@@ -19,7 +19,7 @@ Divergences from upstream first. The text of each entry is below, under its numb
 | ER-D6 | divergence: a list with a hole, or an `undefined` item, in `importValues()` fails alone in the browser, where upstream fails every value of the import |
 | ER-D9 | divergence, not fixed: a signal that aborts after the call is ignored in the browser on 103 of the 150 calls we measured |
 | CU-C8-D14 | divergence: the browser refuses a missing author before it checks sync and rights |
-| CU-C6-D2 | the fork's rehearsal open drops `sync` and `annotationNamePrefix` (a TypeScript change, so skipped) |
+| CU-C6-D2 | the fork's rehearsal open doesn't pass `sync` and `annotationNamePrefix`; a rehearsal document refuses every read and write by design, so no change until it carries writes |
 | CU-C8-D11, CU-C9-D1 | `apply` with the author left out is the trusted restore, in all wrappers |
 | CU-C8-D13 | no public native event shows the `origin` of an applied change |
 | CU-C3-D2 | two plugin vectors differ between arm64 and amd64 |
@@ -95,7 +95,7 @@ CU-C5-D8, needs the user: the sync module was drafted before its tests ran, so n
 
 CU-C6-D1, divergence, needs the user: a `sync.apply` author whose `identity.userId` or `scope` is misshapen is `InvalidArg`, as `assertSyncAuthor` (`packages/engine/core/src/sync/rights.ts:63-76`) says, and so is a `namePrefix` that is `null`, empty or holds a null character. Any other misshapen author field (a `displayName` that is a number, a `namePrefix` that is a number) is the `WireFormat` every typed field gets in Rust, where upstream reads past it, or for a `namePrefix` refuses it as `InvalidArg`. Until `dccde36fbf` a `null` prefix was read as none, which let the author create under any name. See `sync_author_field` in `crates/epdf-engine/src/host.rs`. Cost: a relay that forwards such an author gets a different error code from a Rust device; a correct author is treated the same.
 
-CU-C6-D2, needs the user (TS change skipped): the fork's G3w rehearsal open (`packages/engine/services/src/worker-host/WorkerHost.ts:978-990`, `RustSessionRehearsal.openFatMemory` at `packages/engine/services/src/worker-host/RustSessionRehearsal.ts:75`) still drops `sync` and `annotationNamePrefix`. The carry from CU-C2 called it upstream's; it is the fork's (`a413cb91e`). The Rust side now takes both on `open.fatMem`, so routing them is two fields in `openFatMemory`'s request and its call. That is a `packages/**` change, so it is not made here. We recommend routing over refusing: a refusal would turn every rehearsal open with sync into an error. Cost of leaving it: a rehearsal-owned document opened with `sync: true` answers `sync.*` with `Conflict` `sync-disabled` and its writes send nothing.
+CU-C6-D2, no change needed now: the fork's G3w rehearsal open (`packages/engine/services/src/worker-host/WorkerHost.ts:979-992`, `RustSessionRehearsal.openFatMemory` at `packages/engine/services/src/worker-host/RustSessionRehearsal.ts:75`) doesn't pass `sync` and `annotationNamePrefix`. The carry from CU-C2 called it upstream's; it is the fork's (`a413cb91e`). Passing them would change nothing: `WorkerHost.requireSession` (`packages/engine/services/src/worker-host/WorkerHost.ts:2647-2658`) refuses every read and write on a rehearsal document with `NotImplemented`, by design, and the `sync.*` calls go through it. Once the rehearsal carries writes, both fields have to be passed; the Rust side already takes them on `open.fatMem`. Cost of leaving it: a rehearsal document opened with `sync: true` accepts an `onChange` listener that never fires.
 
 CU-C6-D3: the engine side is `crates/epdf-engine/src/features/sync/` (ruling R-1): `tracker`, `record_store`, `session_view`, `journal` (journaledMap), `pages_written_by`, `read_page_keys`, `write_plan`, `watch`, and `client` for `LocalDocumentSync` and `LocalSyncTable`. The client is public, as a native app's `doc.sync`; the rest is `pub(crate)`.
 
@@ -138,7 +138,7 @@ CU-C7-D7, closed by `adfd273901` after the external review: a signal aborted in 
 
 CU-C7-D8: `when_synced` is a host-lens member of the form capability, which other plugins call. It is not on the app surface, so no FFI or binding member was added.
 
-CU-C7-D9: under ruling R-2, the two-tab `sync: true` browser check moves to CU-C8. The eval app runs the TypeScript worker engine, whose rehearsal open drops `sync` (CU-C6-D2); the viewer's config has no `sync` option; and no Rust engine runs in the browser (CU-C6-D10). The signature `lockedBy` check ran here (`scripts/cu-c7/ui-checks.mjs`).
+CU-C7-D9: under ruling R-2, the two-tab `sync: true` browser check moves to CU-C8. The eval app runs the TypeScript worker engine, where a document on the Rust session rehearsal refuses every read and write, sync included (CU-C6-D2); the viewer's config has no `sync` option; and no Rust engine runs in the browser (CU-C6-D10). The signature `lockedBy` check ran here (`scripts/cu-c7/ui-checks.mjs`).
 
 CU-C8-D1, resolved in fix round 1: the browser's `apply`, `snapshot`, `keyOf` and `refOf` can be aborted as upstream's can. `WasmKernel::sync_call` answers a promise id, and `abort_promise` takes it. No divergence is left.
 
