@@ -96,6 +96,10 @@ public final class FormLayerModel {
   /// dropped. Tests unload pages here.
   @ObservationIgnored
   package var widgetsRead: (@MainActor (PageRef) async -> Void)?
+  /// Runs on the main actor after the form moves the cursor into a widget and
+  /// before the model publishes it. Tests unload pages or pick tools here.
+  @ObservationIgnored
+  package var cursorHop: (@MainActor (AnnotationRef) async -> Void)?
   @ObservationIgnored
   private var observation: UInt64 = 0
   /// The cursor target lent for each loaded widget that isn't disabled.
@@ -119,6 +123,10 @@ public final class FormLayerModel {
   /// cursor is in a box: its editor takes the cursor only once it opens.
   @ObservationIgnored
   private var awaitedCursor: AnnotationRef?
+  /// The box the view last told the form has the cursor, until it tells it
+  /// the box lost it. The form sends an event for a lost cursor only then.
+  @ObservationIgnored
+  private var toldCursor: AnnotationRef?
   /// What the targets read on the kernel thread.
   @ObservationIgnored
   private let cursorBoxes = CursorBoxes()
@@ -404,7 +412,9 @@ public final class FormLayerModel {
   /// Asks the widget's control for the cursor. Whether a control took it;
   /// ``focusedWidget`` follows on the main actor. `false`, without asking,
   /// while ``mode`` isn't `.fill`. A failed move gives `false` too, and lands
-  /// in ``error``.
+  /// in ``error``. With a stage, `true` can also mean the form waits for the
+  /// box's page to come in, and that wait can run out with no cursor moved
+  /// and no error.
   @discardableResult
   public func focus(_ item: FormFillItem) async -> Bool {
     guard mode == .fill else { return false }
@@ -420,7 +430,9 @@ public final class FormLayerModel {
   /// one. Whether a control took it; `false` when the cursor leaves the
   /// form. ``focusedWidget`` follows on the main actor. `false`, without
   /// moving, while ``mode`` isn't `.fill`. A failed move gives `false` too,
-  /// and lands in ``error``.
+  /// and lands in ``error``. With a stage, `true` can also mean the form waits
+  /// for the box's page to come in, and that wait can run out with no cursor
+  /// moved and no error.
   @discardableResult
   public func focusNext(backward: Bool) async -> Bool {
     guard mode == .fill else { return false }
@@ -435,11 +447,21 @@ public final class FormLayerModel {
   /// The view's control took the cursor: the form's next move starts from
   /// `item`.
   public func controlFocused(_ item: FormFillItem) async {
+    if let widget = item.annotationRef { toldCursor = widget }
     await notify(.focus, item)
   }
 
   /// The view's control lost the cursor.
   public func controlBlurred(_ item: FormFillItem) async {
+    if let widget = item.annotationRef {
+      if widget == awaitedCursor {
+        awaitedCursor = nil
+        // Its editor never took the cursor, so the form has none to drop and
+        // sends no event.
+        if widget != toldCursor { focusedWidget = nil }
+      }
+      if widget == toldCursor { toldCursor = nil }
+    }
     await notify(.blur, item)
   }
 
@@ -475,7 +497,10 @@ public final class FormLayerModel {
     for widget in wantedTargets where targets[widget] == nil && !lending.contains(widget) {
       lending.insert(widget)
       let target = BoxTarget(widget: widget, boxes: cursorBoxes) { [weak self] widget in
-        Task { @MainActor in self?.cursorRequested(widget) }
+        Task { @MainActor in
+          await self?.cursorHop?(widget)
+          self?.cursorRequested(widget)
+        }
       }
       let registration = try? await form.attachFocusTarget(widget, target: target)
       lending.remove(widget)
@@ -517,11 +542,17 @@ public final class FormLayerModel {
     cursorBoxes.set(Set(textBoxes))
   }
 
-  /// The form moved the cursor into `widget`'s box.
+  /// The form moved the cursor into `widget`'s box. The page may have
+  /// unloaded, or the fields stopped taking input, on the way here: no
+  /// control takes the cursor then.
   private func cursorRequested(_ widget: AnnotationRef) {
-    let item = itemsByPage.values.joined().first { $0.annotationRef == widget }
-    if case .text = item?.control { awaitedCursor = widget } else { awaitedCursor = nil }
-    if focusedWidget != widget { focusedWidget = widget }
+    guard mode == .fill, let item = itemsByPage.values.joined().first(where: { $0.annotationRef == widget }) else {
+      return
+    }
+    // A box that has the cursor already opens no editor to wait for.
+    guard focusedWidget != widget else { return }
+    if case .text = item.control { awaitedCursor = widget } else { awaitedCursor = nil }
+    focusedWidget = widget
   }
 
   /// Follows the form until the calling task is cancelled or the document

@@ -1110,7 +1110,14 @@ struct FormLayerModelTests {
       try await Task.sleep(for: .milliseconds(10))
     }
     #expect(try await opened.form.focusedField() == nil)
-    // A later event reaches the model after the dropped cursor's.
+    try await eventsReachTheModel(in: opened)
+    expectNoDifference(focusedItem(in: opened)?.fieldRef, next.fieldRef)
+    try await opened.viewer.destroy()
+  }
+
+  /// Returns once the model has taken the events the form sent so far: a
+  /// later one, for `subscribe` unchecked, shows in its item. Once a test.
+  func eventsReachTheModel(in opened: Opened) async throws {
     let subscribe = try await item("subscribe", in: opened)
     let checked = { @MainActor @Sendable () -> Bool? in
       let box = opened.model.items(on: opened.page0).first { $0.fieldRef == subscribe.fieldRef }
@@ -1120,10 +1127,102 @@ struct FormLayerModelTests {
     try await expectObserved(checked, equals: false) {
       _ = try await opened.form.setValue(.checked(checked: false), for: subscribe.fieldRef)
     }
-    expectNoDifference(focusedItem(in: opened)?.fieldRef, next.fieldRef)
+  }
+
+  /// Asks for the cursor in `item`'s box and returns once the model has
+  /// handled the move, with `atHop` run just before it does.
+  func focusAndLand(
+    _ item: FormFillItem, in opened: Opened, atHop: @escaping @MainActor () async -> Void = {}
+  ) async {
+    let (hops, hop) = AsyncStream<Void>.makeStream()
+    opened.model.cursorHop = { _ in
+      await atHop()
+      hop.yield()
+    }
+    #expect(await opened.model.focus(item))
+    for await _ in hops { break }
+    opened.model.cursorHop = nil
+  }
+
+  /// The box has the cursor already, so no editor opens to take it.
+  @Test
+  func refocusingTheFocusedBoxStillLetsItBlur() async throws {
+    let opened = try await opened()
+    let observing = try await started(opened)
+    defer { observing.cancel() }
+    await opened.model.load(opened.page0)
+    let name = try await focusName(in: opened)
+    try await eventsReachTheModel(in: opened)
+    await focusAndLand(name, in: opened)
+    try await expectObserved({ opened.model.focusedWidget }, equals: nil) {
+      await opened.model.controlBlurred(name)
+    }
     try await opened.viewer.destroy()
   }
 
+  /// An editor that never takes the cursor: the form is never told it did.
+  @Test
+  func aBlurOfTheAwaitedBoxReleasesTheCursor() async throws {
+    let opened = try await opened()
+    let observing = try await started(opened)
+    defer { observing.cancel() }
+    await opened.model.load(opened.page0)
+    let name = try await item("billing.name", in: opened)
+    await focusAndLand(name, in: opened)
+    expectNoDifference(opened.model.focusedWidget, name.annotationRef)
+    try await expectObserved({ opened.model.focusedWidget }, equals: nil) {
+      await opened.model.controlBlurred(name)
+    }
+    try await opened.viewer.destroy()
+  }
+
+  /// The form drops that cursor itself, with an event. Publishing `nil` ahead
+  /// of it would let the box's own focus event, still on its way, put the
+  /// cursor back. The model isn't started here, so no event arrives.
+  @Test
+  func aBlurOfABoxThatTookTheCursorIsLeftToTheForm() async throws {
+    let opened = try await opened()
+    await opened.model.load(opened.page0)
+    let name = try await item("billing.name", in: opened)
+    await focusAndLand(name, in: opened)
+    await opened.model.controlFocused(name)
+    await opened.model.controlBlurred(name)
+    expectNoDifference(opened.model.focusedWidget, name.annotationRef)
+    try await opened.viewer.destroy()
+  }
+
+  @Test
+  func aCursorMoveIntoAnUnloadedPageIsNotPublished() async throws {
+    let opened = try await opened()
+    let observing = try await started(opened)
+    defer { observing.cancel() }
+    await opened.model.load(opened.page0)
+    let name = try await item("billing.name", in: opened)
+    await focusAndLand(name, in: opened) { opened.model.unload(opened.page0) }
+    expectNoDifference(opened.model.focusedWidget, nil)
+    #expect(try await opened.form.focusedField() == nil)
+    try await opened.viewer.destroy()
+  }
+
+  /// A tool picked while the move is on its way to the main actor.
+  @Test
+  func aCursorMoveThatLandsOutsideFillIsNotPublished() async throws {
+    let opened = try await opened()
+    let interaction = try await opened.viewer.interaction(for: opened.document)
+    let observing = try await started(opened)
+    defer { observing.cancel() }
+    await opened.model.load(opened.page0)
+    let name = try await item("billing.name", in: opened)
+    await focusAndLand(name, in: opened) {
+      try? await expectObserved({ opened.model.mode }, equals: .show) {
+        try await interaction.activateTool("zoom")
+      }
+    }
+    expectNoDifference(opened.model.mode, .show)
+    expectNoDifference(opened.model.focusedWidget, nil)
+    #expect(try await opened.form.focusedField() == nil)
+    try await opened.viewer.destroy()
+  }
 
   /// The field after `name` in `fields` whose box holds an editor: a text
   /// field the user may fill in.
