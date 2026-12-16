@@ -7,6 +7,10 @@ import Testing
 @MainActor
 @Suite(.serialized, .timeLimit(.minutes(1)))
 struct SearchModelTests {
+  /// Set in the task that clears, so a test's `readFinished` can tell the
+  /// clear's refresh from the observation's.
+  @TaskLocal static var clearing = false
+
   func model() async throws -> (SearchModel, SearchCapability) {
     let url = try #require(
       Bundle.module.url(forResource: "report", withExtension: "pdf", subdirectory: "Fixtures"))
@@ -342,6 +346,80 @@ struct SearchModelTests {
     expectNoDifference(model.hits, [])
     expectNoDifference(model.activeHitIndex, nil)
     expectNoDifference(model.status, .idle)
+  }
+
+  @Test func aClearLandsWhenTheObservationEndsMeanwhile() async throws {
+    let (model, _) = try await model()
+    model.text = "the"
+    await model.searchSubmitted()
+    let page = try #require(model.hits.first).page
+    let (reached, reach) = AsyncStream<Void>.makeStream()
+    var released = false
+    // The clear's read waits for the release. The observation's reads wait
+    // until it is cancelled, so none of them empties the model.
+    model.snapshots.readFinished = {
+      if Self.clearing { reach.yield(()) }
+      while !released, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(5)) }
+    }
+    let observing = Task { await model.task() }
+    let clear = Task { await Self.$clearing.withValue(true) { await model.clearButtonTapped() } }
+    var held = reached.makeAsyncIterator()
+    _ = await held.next()
+    observing.cancel()
+    await observing.value
+    released = true
+    await clear.value
+    expectNoDifference(model.hits, [])
+    expectNoDifference(model.hitCount, 0)
+    expectNoDifference(model.hitCount(on: page), 0)
+    expectNoDifference(model.activeHitIndex, nil)
+    expectNoDifference(model.progress, SearchProgress(pagesSearched: 0, pageCount: 0))
+    expectNoDifference(model.status, .idle)
+  }
+
+  @Test func aSearchRightAfterAClearKeepsItsHits() async throws {
+    let (model, search) = try await model()
+    model.text = "the"
+    await model.searchSubmitted()
+    await model.clearButtonTapped()
+    await model.searchSubmitted()
+    let kernel = try await search.hits()
+    #expect(kernel.count > 1)
+    expectNoDifference(model.hits, kernel)
+    expectNoDifference(model.status, .complete)
+  }
+
+  @Test func aSearchStartedWhileAClearRefreshesKeepsItsHits() async throws {
+    let (model, search) = try await model()
+    model.text = "the"
+    await model.searchSubmitted()
+    let (reached, release) = holdingFirstRead(of: model.snapshots)
+    let clear = Task { await model.clearButtonTapped() }
+    var held = reached.makeAsyncIterator()
+    _ = await held.next()
+    await model.searchSubmitted()
+    release()
+    await clear.value
+    let kernel = try await search.hits()
+    #expect(kernel.count > 1)
+    expectNoDifference(model.hits, kernel)
+    expectNoDifference(model.status, .complete)
+  }
+
+  @Test func aRefusedClearKeepsTheHits() async throws {
+    let (viewer, document, _, model) = try await opened()
+    model.text = "the"
+    await model.searchSubmitted()
+    let before = model.hits
+    #expect(before.count > 1)
+    // The plugin refuses a closed document's clear.
+    try await viewer.close(document)
+    await model.clearButtonTapped()
+    expectNoDifference(model.error?.code, .instanceClosed)
+    expectNoDifference(model.hits, before)
+    expectNoDifference(model.hitCount, before.count)
+    expectNoDifference(model.status, .complete)
+    try await viewer.destroy()
   }
 
   @Test func activeHitChangesFromTheCapabilityReachTheModel() async throws {

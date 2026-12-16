@@ -207,17 +207,22 @@ public class SearchModel(
                 derive()
             },
             failure = {
-                _status.value = SearchStatus.IDLE
-                _activeHitIndex.value = null
-                _hitCount.value = 0
-                _progress.value = EMPTY_PROGRESS
-                query = null
-                _hits.value = emptyList()
-                pageHitCounts = emptyMap()
+                emptySession()
                 _error.value = controlError(it)
-                derive()
             },
         )
+    }
+
+    /** Sets the fields that hold the session to a model's with no search. */
+    private fun emptySession() {
+        _status.value = SearchStatus.IDLE
+        _activeHitIndex.value = null
+        _hitCount.value = 0
+        _progress.value = EMPTY_PROGRESS
+        query = null
+        _hits.value = emptyList()
+        pageHitCounts = emptyMap()
+        derive()
     }
 
     /** Searches for [text]. A refused search sets [error] and [status] `ERROR`. */
@@ -261,12 +266,21 @@ public class SearchModel(
         attempt { search.revealActiveHit() }
     }
 
-    /** Stops the scan and clears the search session and its error. The text field keeps its text. */
+    /**
+     * Stops the scan and clears the search session and its error, empties the
+     * model, then refreshes. The text field keeps its text. A failure lands in
+     * [error] and leaves the hits as they are.
+     */
     public suspend fun clearButtonTapped(): Unit = onMain {
         val cleared = attempt { search.clear() }
         if (!cleared) return@onMain
         _error.value = null
         submissionRefused = false
+        // Empty the model here, since the refresh below is dropped when the
+        // observation ends meanwhile. Invalidate first, so a read begun before
+        // the clear can't put the old hits back.
+        snapshots.invalidate()
+        emptySession()
         refresh()
     }
 

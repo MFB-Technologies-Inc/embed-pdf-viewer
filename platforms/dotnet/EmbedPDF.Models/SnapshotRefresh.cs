@@ -16,6 +16,15 @@ internal sealed class SnapshotRefresh
 
     public void Invalidate() => version++;
 
+    /// <summary>
+    /// Applies what <paramref name="load"/> reads, unless a later read or
+    /// <see cref="Invalidate"/> superseded it or
+    /// <paramref name="cancellationToken"/> was cancelled.
+    /// </summary>
+    /// <remarks>
+    /// A refresh an action starts can be dropped too, when an observation ends
+    /// meanwhile. An action whose result must land writes it itself.
+    /// </remarks>
     public async Task RunAsync<T>(
         Func<Task<T>> load, Action<T> apply, Action<Exception> failure, CancellationToken cancellationToken = default)
     {

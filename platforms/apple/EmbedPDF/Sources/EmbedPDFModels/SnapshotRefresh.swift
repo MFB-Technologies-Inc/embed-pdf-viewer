@@ -7,6 +7,11 @@ final class SnapshotRefresh {
 
   func invalidate() { version &+= 1 }
 
+  /// Applies what `load` reads, unless a later read or ``invalidate()``
+  /// superseded it or the calling task was cancelled.
+  ///
+  /// A refresh an action starts can be dropped too, when an observation ends
+  /// meanwhile. An action whose result must land writes it itself.
   func run<Value>(
     load: @MainActor () async throws -> Value,
     apply: @MainActor (Value) -> Void,
