@@ -28,7 +28,8 @@ import SwiftUI
 /// active (`.tools`), a drag goes to that tool instead of the pan and text
 /// selection is off. With `.forms` a tap or a double tap in a field's tap
 /// area goes to the field alone: it follows no link, clears no selection and
-/// doesn't zoom. While a text box is being edited, a tap in its tap area
+/// doesn't zoom. A long press there belongs to the field too and starts no
+/// text selection. While a text box is being edited, a tap in its tap area
 /// but outside the editor does nothing. While a tool other than the default
 /// is active, the form layer passes every touch on.
 ///

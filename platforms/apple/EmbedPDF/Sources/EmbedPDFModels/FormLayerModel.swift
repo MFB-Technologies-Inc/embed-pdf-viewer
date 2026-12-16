@@ -140,8 +140,9 @@ public final class FormLayerModel {
   @ObservationIgnored
   private var commitCount: UInt64 = 0
   /// The number of each widget's newest commit, removed when it lands or its
-  /// page unloads: only the commit still here puts its text back or drops the
-  /// held text.
+  /// page unloads: only the commit still here puts its text back, or drops
+  /// the held text because it was refused, failed or was cancelled. An older
+  /// commit's landing can drop the held text too (``settleHold``).
   @ObservationIgnored
   private var newestCommits: [WidgetKey: UInt64] = [:]
   /// Widgets whose target is being lent, so a second sync lends none.
@@ -311,9 +312,9 @@ public final class FormLayerModel {
   /// widget's draft, and holds the text in ``committedText(for:)`` until the
   /// page's image shows it (``pageRendered(_:)``), unless the form refused it.
   /// A text that changes nothing is held only while an earlier commit of it
-  /// still waits for its image. A write that is refused or fails puts the text back as the draft, unless
-  /// newer text was typed or committed, or the page unloaded, since it
-  /// started, or the box was disabled by then.
+  /// still waits for its image. A write that is refused or fails puts the
+  /// text back as the draft, unless newer text was typed or committed, or the
+  /// page unloaded, since it started, or the box was disabled by then.
   public func commitText(_ text: String, for item: FormFillItem) async {
     guard mode == .fill, !item.disabled else { return }
     await commit(text, for: item, number: beginCommit(text, for: item)) {
@@ -332,10 +333,11 @@ public final class FormLayerModel {
     // write returns; dropped again when the write fails or is refused.
     //
     // The revision is read before this write can move it, so an image of a
-    // later one shows the text. Not covered: an earlier commit whose
-    // invalidation has not reached the main thread yet. Its image then counts
-    // as later than this text too, and the box can show its old value until
-    // the next one.
+    // later one shows the text. Not covered: another invalidation of the page
+    // that is counted after this read and drawn before the write, such as an
+    // earlier commit's or an annotation edit's. Its image then counts as
+    // later than this text too, and the box can show its old value until the
+    // next one.
     //
     // The commits of a text still held stay in the list: when this write
     // changes nothing, no image comes for it, and the text waits for theirs.

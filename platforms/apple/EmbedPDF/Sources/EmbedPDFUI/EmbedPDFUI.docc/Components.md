@@ -26,7 +26,8 @@ SwiftUI gives an overlay's own gestures priority over the reader's drag, so an o
 needs nothing more. A tap does: the reader still sees it, so it follows a link under your overlay,
 and a double tap zooms. To keep a tap, return `true` from `overlayTakesTap`, which gets the page
 and the point in the page's frame. Report only the places your overlay handles, because the reader
-does nothing with a tap you report. A tool that's taking the drags still gets it.
+does nothing with a tap you report. A drag the active tool takes goes to the tool whatever you
+report.
 
 An overlay that needs every touch, such as a drawing tool or a UIKit recognizer, sets the model's
 `isPanEnabled` to `false` while it works. That stops only the pan: pinch stays active, and so do

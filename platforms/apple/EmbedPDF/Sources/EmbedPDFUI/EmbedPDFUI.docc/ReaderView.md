@@ -136,10 +136,18 @@ The page image paints the fields. The layer draws only the viewer's highlighting
   arrives as `SignatureEvent.targetChanged` on the session's signature events.
 - For VoiceOver each box carries the field's label, and a text or choice box its value.
 
-A box takes a tap over at least 44 points each way, centred on it, but never more than halfway
-to its neighbour. Without that, a 13-point checkbox at a phone's fitted zoom never takes a tap.
-The cost is that a touch up to 15.5 points outside a small box lands on the box instead of the
-page under it. While a tool other than the default is active, the layer passes every touch on.
+A box takes a tap over at least 44 points each way where there's room, centred on it, but never
+more than halfway to its neighbour and never past the page's edge. Without that, a 13-point
+checkbox at a phone's fitted zoom never takes a tap. The cost is that a touch up to 15.5 points
+outside a small box lands on the box instead of the page under it. While a tool other than the
+default is active, the layer passes every touch on.
+
+A tap or a double tap in a box's tap area goes to the box alone. It follows no link, clears no
+text selection and doesn't zoom, so a double tap on a checkbox presses it twice. A long press
+there belongs to the box too and starts no text selection: to select text right beside a small
+box, press a few points further away. A box near the page's edge gets a smaller tap area, since
+the distance to the edge limits it on all four sides. One that touches the edge takes a tap only
+on itself.
 
 After a commit the box keeps showing the typed text until the page image shows it. A
 `FormLayerModel` you build yourself needs the page's revisions for that: pass
