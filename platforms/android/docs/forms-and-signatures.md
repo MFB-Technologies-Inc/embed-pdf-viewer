@@ -137,5 +137,5 @@ then sign. The signature capability itself flushes form plugin drafts. Compose e
 drafts reach the plugin after you commit them.
 
 > Important: A refused draft throws `invalid-input` and appears in `lastRejection`. A failed
-> write throws its own error, appears in `error`, and keeps the draft. Either failure stops
-> signing before it seals anything.
+> write throws its own error and appears in `error`. Both keep the draft, except in a disabled
+> box or on an unloaded page. Either failure stops signing before it seals anything.

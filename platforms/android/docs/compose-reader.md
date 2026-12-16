@@ -198,8 +198,9 @@ all touches instead of the form layer.
 > expansion within the layer. A 12 dp checkbox can pick up a tap about 18 dp outside the
 > rendered box.
 
-Read `session.form?.error` for the last failed write and `session.form?.lastRejection` for
-the last rejected value. The layer leaves error display to your app. Listen for
+Read `session.form?.error` for the last failed write, focus move, signature or image target,
+or press whose action couldn't be started, and `session.form?.lastRejection` for the last
+rejected value. The layer leaves error display to your app. Listen for
 `SignatureEventTargetChanged` from `session.viewer.signatures(session.document)` to see
 the active signature or image target.
 

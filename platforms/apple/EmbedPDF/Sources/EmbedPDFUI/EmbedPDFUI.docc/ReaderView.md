@@ -141,7 +141,8 @@ to its neighbour. Without that, a 13-point checkbox at a phone's fitted zoom nev
 The cost is that a touch up to 15.5 points outside a small box lands on the box instead of the
 page under it. While a tool other than the default is active, the layer passes every touch on.
 
-The layer shows no errors. `session.form?.error` holds the latest write that failed, and
+The layer shows no errors. `session.form?.error` holds the latest failure of a write, a focus
+move, a signature or image target, or a press whose action couldn't be started, and
 `session.form?.lastRejection` the latest value the form's validation refused.
 
 > Important: Text in an editor that's still open is a draft the document doesn't hold yet. Call
@@ -150,8 +151,8 @@ The layer shows no errors. `session.form?.error` holds the latest write that fai
 > Sign through `session.form?.sign(_:with:)` or `finish(_:with:)`, which commit the drafts first,
 > rather than through the signature capability directly. A draft that doesn't land stops the
 > signing before anything is sealed: text the form refuses throws `invalid-input` and shows in
-> `lastRejection`, and a write that fails throws its own error, shows in `error`, and keeps the
-> text as the draft.
+> `lastRejection`, and a write that fails throws its own error and shows in `error`. Either way
+> the text stays as the draft, except in a disabled box or on an unloaded page.
 
 The layer costs engine reads. Each write reads every loaded page's widgets again, each draft
 written costs a value write and a read of every loaded page, and each stage revision, a scroll
