@@ -331,6 +331,60 @@ struct FormLayerTests {
     try await opened.viewer.destroy()
   }
 
+  /// A tap goes to the layer anywhere in a box's tap area and nowhere past
+  /// it, and only while the layer takes touches.
+  @Test
+  func aTapInsideATapAreaIsTheLayers() async throws {
+    let opened = try await opened()
+    await opened.model.load(opened.info.page)
+    let subscribe = try await item("subscribe", in: opened)
+    let page = visiblePage(opened.info, scale: 360 / opened.info.width)
+    let items = opened.model.items(on: opened.info.page)
+    let placements = items.map { FormLayer.placement(of: $0, on: page, info: opened.info) }
+    let index = try #require(items.firstIndex { $0.fieldRef == subscribe.fieldRef })
+    let placement = placements[index]
+    let outset = FormLayer.hitOutsets(of: placements, within: frame(of: page))[index]
+    #expect(outset.width > 1)
+    let reach = placement.size.width / 2 + outset.width
+    let inside = CGPoint(x: placement.center.x + reach - 1, y: placement.center.y)
+    let outside = CGPoint(x: placement.center.x + reach + 1, y: placement.center.y)
+    func taken(_ point: CGPoint, passesTouches: Bool = false) -> Bool {
+      FormLayer.takesTap(
+        at: point, on: page, info: opened.info, model: opened.model, passesTouches: passesTouches)
+    }
+    #expect(taken(inside))
+    #expect(!taken(outside))
+    #expect(!taken(inside, passesTouches: true))
+
+    let observing = Task { await opened.model.start() }
+    defer { observing.cancel() }
+    let interaction = try await opened.viewer.interaction(for: opened.document)
+    try await expectObserved({ opened.model.mode }, equals: .show) { try await interaction.activateTool("zoom") }
+    #expect(!taken(inside))
+    try await opened.viewer.destroy()
+  }
+
+  /// On a page turned a quarter the long side of `billing.name` runs down
+  /// the layer, and so does its tap area.
+  @Test
+  func aTurnedBoxTakesTapsAlongItsOwnSides() async throws {
+    let opened = try await opened()
+    await opened.model.load(opened.info.page)
+    let name = try await item("billing.name", in: opened)
+    let page = visiblePage(opened.info, rotation: 90, scale: 360 / opened.info.width)
+    let placement = FormLayer.placement(of: name, on: page, info: opened.info)
+    // Near the end of the box's long side, further than its short side and
+    // any outset reach.
+    let along = placement.size.width / 2 - 2
+    #expect(along > max(placement.size.height, FormLayer.minimumHitSize) / 2)
+    func taken(_ point: CGPoint) -> Bool {
+      FormLayer.takesTap(at: point, on: page, info: opened.info, model: opened.model, passesTouches: false)
+    }
+    #expect(taken(CGPoint(x: placement.center.x, y: placement.center.y + along)))
+    #expect(!taken(CGPoint(x: placement.center.x + along, y: placement.center.y)))
+    try await opened.viewer.destroy()
+  }
+
   @Test
   func drawsNothingInDesignMode() async throws {
     let kept = Kept()

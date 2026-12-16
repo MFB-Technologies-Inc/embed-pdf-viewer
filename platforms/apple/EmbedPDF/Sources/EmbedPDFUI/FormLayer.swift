@@ -82,13 +82,9 @@ public struct FormLayer: View {
     let items = mode == .design ? [] : model.items(on: page)
     let settings = model.settings
     let textColor = SearchHighlightOverlay.cssColor(settings.color)?.color ?? .black
-    let placements = items.map { Self.placement(of: $0, on: visiblePage, info: info) }
-    // The page's size as the stage shows it, not the layer's measured size:
-    // the boxes are placed by the same transform, and no layout pass has to
-    // measure it first.
-    let frame = CGSize(width: visiblePage.transform.viewWidth, height: visiblePage.transform.viewHeight)
-    let outsets = Self.hitOutsets(of: placements, within: frame)
-    let boxes = items.indices.map { (item: items[$0], outset: outsets[$0], placement: placements[$0]) }
+    let boxes = zip(items, Self.tapAreas(of: items, on: visiblePage, info: info)).map { item, area in
+      (item: item, outset: area.outset, placement: area.placement)
+    }
     ZStack(alignment: .topLeading) {
       ForEach(boxes, id: \.item.widgetID) { box in
         let chrome: FormFieldChrome = Self.chrome(of: box.item, settings: settings, placement: box.placement)
@@ -98,10 +94,12 @@ public struct FormLayer: View {
       }
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-    .allowsHitTesting(mode == .fill && !passesTouches)
+    .allowsHitTesting(Self.takesTouches(mode: mode, passesTouches: passesTouches))
     .task(id: page) { await model.load(page) }
     .onChange(of: page) { old, _ in
       editing = nil
+      focus = nil
+      listing = nil
       model.unload(old)
     }
     // The model holds every draft, so unloading the page commits the text
@@ -247,6 +245,46 @@ public struct FormLayer: View {
       return CGSize(
         width: min(room, max(0, (minimum - placement.size.width) / 2)),
         height: min(room, max(0, (minimum - placement.size.height) / 2)))
+    }
+  }
+
+  /// Whether the layer takes touches at all.
+  private static func takesTouches(mode: FormLayerMode, passesTouches: Bool) -> Bool {
+    mode == .fill && !passesTouches
+  }
+
+  /// Where each of `items` sits on `visiblePage` and how far its tap area
+  /// reaches past it.
+  private static func tapAreas(of items: [FormFillItem], on visiblePage: StageVisiblePage, info: PageInfo)
+    -> [(placement: Placement, outset: CGSize)]
+  {
+    let placements = items.map { placement(of: $0, on: visiblePage, info: info) }
+    // The page's size as the stage shows it, not the layer's measured size:
+    // the boxes are placed by the same transform, and no layout pass has to
+    // measure it first.
+    let frame = CGSize(width: visiblePage.transform.viewWidth, height: visiblePage.transform.viewHeight)
+    return Array(zip(placements, hitOutsets(of: placements, within: frame)))
+  }
+
+  /// Whether the layer of `visiblePage` takes a tap at `point`, from the
+  /// layer's top left: whether it takes touches and the point lies in a
+  /// box's tap area. A disabled box takes its tap too. The stage under the
+  /// layer leaves such a tap alone.
+  package static func takesTap(
+    at point: CGPoint, on visiblePage: StageVisiblePage, info: PageInfo, model: FormLayerModel,
+    passesTouches: Bool
+  ) -> Bool {
+    guard takesTouches(mode: model.mode, passesTouches: passesTouches) else { return false }
+    return tapAreas(of: model.items(on: visiblePage.page), on: visiblePage, info: info).contains { area in
+      let (placement, outset) = area
+      // The point turned back about the box's middle, where the box is upright.
+      let radians = placement.angle * .pi / 180
+      let dx = point.x - placement.center.x
+      let dy = point.y - placement.center.y
+      let across = dx * cos(radians) + dy * sin(radians)
+      let along = dy * cos(radians) - dx * sin(radians)
+      return abs(across) <= placement.size.width / 2 + outset.width
+        && abs(along) <= placement.size.height / 2 + outset.height
     }
   }
 

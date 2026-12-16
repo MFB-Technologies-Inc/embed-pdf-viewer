@@ -14,12 +14,15 @@ import SwiftUI
 /// system cancels is cancelled at the hub too, so the tool does not commit
 /// it, and so is one a pinch joins: its first finger draws nothing.
 ///
-/// The tap is not masked and does not yield to a page overlay. A tap an
-/// overlay's own gesture handles reaches ``StageReaderModel/tapped(at:)``
-/// as well, with ``StageReaderModel/isPanEnabled`` true or false, so a link
-/// under the overlay activates and the default tool sees the tap. An
-/// overlay that must keep its taps from the hub cannot do so through this
-/// view.
+/// The tap is not masked and does not yield to a page overlay by itself. A
+/// tap an overlay's own gesture handles reaches
+/// ``StageReaderModel/tapped(at:)`` as well, with
+/// ``StageReaderModel/isPanEnabled`` true or false, so a link under the
+/// overlay activates and the default tool sees the tap. An overlay keeps its
+/// taps by reporting them through `overlayTakesTap`: a tap it reports
+/// reaches neither ``StageReaderModel/tapped(at:)`` nor
+/// ``StageReaderModel/doubleTapped(at:)``. A drag the active tool takes goes
+/// to the tool whatever the overlay reports.
 ///
 /// On macOS, a mouse wheel or trackpad scroll over the reader moves the
 /// pages in any tool mode. A wheel the stage hands off through
@@ -34,6 +37,7 @@ import SwiftUI
 public struct StageReaderView<PageOverlay: View>: View {
   let model: StageReaderModel
   let pageOverlay: (StageVisiblePage) -> PageOverlay
+  let overlayTakesTap: @MainActor (StageVisiblePage, CGPoint) -> Bool
   let onLinkActivation: @MainActor (LinkActivation) -> Void
   @Environment(\.displayScale) private var displayScale
   /// Where the open drag goes, chosen at its first change.
@@ -57,17 +61,25 @@ public struct StageReaderView<PageOverlay: View>: View {
   /// ``StageReaderModel/isPanEnabled`` to false when the overlay needs
   /// every touch that would pan. They do not take priority over the
   /// reader's tap: a tap the overlay handles still goes to the hub, where a
-  /// link under it activates.
+  /// link under it activates, unless `overlayTakesTap` reports it.
+  ///
+  /// `overlayTakesTap` says whether the overlay of a page takes a tap at a
+  /// point in the page's frame, with its origin at the page's top left. The
+  /// reader asks it when a tap or a double tap ends on a visible page, and
+  /// one it returns true for neither goes to the hub nor zooms. By default
+  /// the overlay takes none.
   ///
   /// `onLinkActivation` receives each of the model's
   /// ``StageReaderModel/linkActivations`` while the view is shown. Opening a
   /// `.uri` is the app's job.
   public init(
     model: StageReaderModel, @ViewBuilder pageOverlay: @escaping (StageVisiblePage) -> PageOverlay,
+    overlayTakesTap: @escaping @MainActor (StageVisiblePage, CGPoint) -> Bool = { _, _ in false },
     onLinkActivation: @escaping @MainActor (LinkActivation) -> Void = { _ in }
   ) {
     self.model = model
     self.pageOverlay = pageOverlay
+    self.overlayTakesTap = overlayTakesTap
     self.onLinkActivation = onLinkActivation
   }
 
@@ -125,13 +137,19 @@ public struct StageReaderView<PageOverlay: View>: View {
         // and would otherwise win every tap.
         .simultaneousGesture(
           SpatialTapGesture(count: 2, coordinateSpace: .local)
-            .onEnded { value in Task { await model.doubleTapped(at: value.location) } }
+            .onEnded { value in
+              guard !overlayTook(value.location, model: model) else { return }
+              Task { await model.doubleTapped(at: value.location) }
+            }
         )
         // A forwarded drag has already sent this touch's down and up; a
         // second pair would be a second tap.
         .simultaneousGesture(
           SpatialTapGesture(count: 1, coordinateSpace: .local)
-            .onEnded { value in if !touchForwarded { model.tapped(at: value.location) } }
+            .onEnded { value in
+              guard !touchForwarded, !overlayTook(value.location, model: model) else { return }
+              model.tapped(at: value.location)
+            }
         )
         #if os(macOS)
         .background(ScrollWheelRouting { sample in
@@ -145,6 +163,26 @@ public struct StageReaderView<PageOverlay: View>: View {
         .task(id: geometry.size) { await model.sizeChanged(geometry.size, displayScale: displayScale) }
       }
     }
+  }
+
+  /// The topmost of `pages` drawn at `point` in the viewport, and the point
+  /// in that page's frame, or `nil` when no page is there.
+  package static func page(at point: CGPoint, in pages: [StageVisiblePage])
+    -> (page: StageVisiblePage, local: CGPoint)?
+  {
+    // A later page draws over an earlier one.
+    let page = pages.last { page in
+      CGRect(
+        x: page.screenX, y: page.screenY, width: page.transform.viewWidth, height: page.transform.viewHeight
+      ).contains(point)
+    }
+    return page.map { ($0, CGPoint(x: point.x - $0.screenX, y: point.y - $0.screenY)) }
+  }
+
+  /// Whether the page overlay under `point` takes a tap there.
+  private func overlayTook(_ point: CGPoint, model: StageReaderModel) -> Bool {
+    guard let hit = Self.page(at: point, in: model.visiblePages) else { return false }
+    return overlayTakesTap(hit.page, hit.local)
   }
 
   /// Routes a drag's change. The first one picks the route, and a

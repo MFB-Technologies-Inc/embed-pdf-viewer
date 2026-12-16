@@ -26,9 +26,10 @@ import SwiftUI
 /// selects text. A tap follows a link with `.links`, and clears the text
 /// selection with `.selection`. While a tool other than the default is
 /// active (`.tools`), a drag goes to that tool instead of the pan and text
-/// selection is off. With `.forms` a tap on a field's box goes to the field,
-/// unless a tool other than the default is active: the form layer then
-/// passes every touch on.
+/// selection is off. With `.forms` a tap or a double tap in a field's tap
+/// area goes to the field alone: it follows no link, clears no selection and
+/// doesn't zoom. While a tool other than the default is active, the form
+/// layer passes every touch on.
 ///
 /// With `.selection` the view sets the reader's `panBeginsOnMovement`, so a
 /// pan begins once the finger has moved more than 10 points. The first 10
@@ -101,6 +102,11 @@ public struct PDFReaderView<Overlay: View>: View {
         model: session.reader,
         pageOverlay: { page in
           ReaderPageOverlay(session: session, page: page, overlay: pageOverlay(page, session))
+        },
+        overlayTakesTap: { page, point in
+          guard let form = session.form, let info = session.pageInfo(for: page) else { return false }
+          return FormLayer.takesTap(
+            at: point, on: page, info: info, model: form, passesTouches: session.reader.forwardsDrags)
         },
         onLinkActivation: onLinkActivation)
         // The long press above delays the reader's drag to the first move
