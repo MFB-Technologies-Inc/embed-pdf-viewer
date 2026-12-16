@@ -112,6 +112,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import kotlin.math.abs
+import kotlin.math.sqrt
 import androidx.compose.ui.geometry.Rect as LocalRect
 import androidx.compose.ui.geometry.Size as LocalSize
 
@@ -428,6 +429,33 @@ class FormLayerTest {
         val frame = LocalSize(300f, 300f)
         assertEquals(listOf(LocalSize(0f, 0f)), formHitOutsets(listOf(box(2f, 100f, 10f, 10f)), frame))
         assertEquals(listOf(LocalSize(0f, 0f)), formHitOutsets(listOf(box(150f, 200f, 400f, 10f)), frame))
+    }
+
+    /**
+     * A quarter-turned box is measured as it stands: 30 by 10 dp stand 10
+     * wide, so the left side is 3 dp from the edge. Unturned, it would reach
+     * past the edge.
+     */
+    @Test
+    fun aQuarterTurnedBoxAtThePageEdgeStopsAtTheEdge() {
+        val outset = formHitOutsets(listOf(box(8f, 100f, 30f, 10f, angle = 90.0)), LocalSize(300f, 300f)).single()
+        assertEquals(3f, outset.width, 0.0001f)
+        assertEquals(3f, outset.height, 0.0001f)
+    }
+
+    /**
+     * A box turned 45 degrees reaches until its corner is at the edge, less
+     * far than the gap: each dp it grows moves the corner by √2.
+     */
+    @Test
+    fun aTiltedBoxAtThePageEdgeStopsAtTheEdge() {
+        val outset = formHitOutsets(listOf(box(20f, 100f, 30f, 10f, angle = 45.0)), LocalSize(300f, 300f)).single()
+        assertTrue("it reaches $outset", outset.width > 4)
+        assertEquals(outset.width, outset.height, 0f)
+        // Half the upright width of the box and its outsets: the corner's
+        // distance from the middle, which is 20 dp from the edge.
+        val corner = (15 + outset.width + 5 + outset.height) / sqrt(2f)
+        assertEquals(20f, corner, 0.0001f)
     }
 
     /** A 10-point box, 4 points below the top of a 612 by 792 page. */
@@ -1575,7 +1603,8 @@ class FormLayerTest {
      */
     private fun Form.hook(name: String, hook: Any?) {
         val setter = "set" + name.replaceFirstChar { it.uppercase() }
-        FormLayerModel::class.java.methods.first { it.name.substringBefore('$') == setter }.invoke(model, hook)
+        val method = FormLayerModel::class.java.methods.firstOrNull { it.name.substringBefore('$') == setter }
+        checkNotNull(method) { "FormLayerModel has no hook named $name" }.invoke(model, hook)
     }
 
     /**
