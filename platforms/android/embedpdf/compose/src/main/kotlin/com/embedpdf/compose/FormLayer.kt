@@ -280,11 +280,12 @@ public fun FormLayer(
         if (textBox != null && !takesInput) giveBack(textBox)
     }
 
-    /** Whether the box [key] can have an editor or a dialog open: input is on and the box isn't disabled. */
-    fun staysOpen(key: FormWidgetKey): Boolean = takesInput && loaded.none { it.disabled && FormWidgetKey(it) == key }
+    /** Whether the box [key] can have an editor or a dialog open: input is on, and the box is on the page and isn't disabled. */
+    fun staysOpen(key: FormWidgetKey): Boolean = takesInput && loaded.any { !it.disabled && FormWidgetKey(it) == key }
 
     // Input turning off (`passesTouches`, or the mode leaving FILL) or the
-    // box turning disabled ends the edit and closes a list box's dialog. An
+    // box turning disabled or leaving the page ends the edit and closes a
+    // list box's dialog, or it would open by itself once the box is back. An
     // editor with the focus has left the composition by now and reported its
     // blur; one that never took it gives the cursor back here.
     val editingEnds = editing?.let { !staysOpen(it) } == true

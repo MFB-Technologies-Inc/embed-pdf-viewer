@@ -1946,6 +1946,74 @@ class FormLayerTest {
         }
     }
 
+    /** What takes a box's control away. */
+    private enum class Loss { DISABLED, MODE, UNLOAD }
+
+    /**
+     * A tap opens a box's editor, and the box loses its control before a
+     * frame shows the editor and before the form answers the tap. The box
+     * gets its control back with no editor open.
+     */
+    @Test
+    fun anEditorWhoseBoxGoesBeforeItHasFocusDoesNotOpenLater() {
+        val f = form(annotation = true)
+        var observing: Job? = null
+        try {
+            observing = f.model.start()
+            f.show()
+            val page = f.info.page
+            val notes = f.item("notes")
+            val interaction = engine { f.o.viewer.interaction(f.o.document) }
+            val box = hasContentDescription("notes") and hasClickAction()
+            for (loss in Loss.entries) {
+                // The form's move waits, so only the tap has opened the editor.
+                val gate = CompletableDeferred<Unit>()
+                var asked = false
+                var answered = false
+                val hold: suspend (AnnotationRef) -> Unit = {
+                    asked = true
+                    gate.await()
+                    answered = true
+                }
+                f.hook("cursorHop", hold)
+                compose.mainClock.autoAdvance = false
+                compose.onNode(box).performClick()
+                withoutAFrame { asked }
+                when (loss) {
+                    Loss.DISABLED -> engine { f.form.update(notes.fieldRef, FormFieldPatch(readOnly = true)) }
+                    Loss.MODE -> engine { interaction.activateTool(ToolId.ZOOM) }
+                    Loss.UNLOAD -> compose.runOnUiThread { f.model.unload(page) }
+                }
+                withoutAFrame {
+                    when (loss) {
+                        Loss.DISABLED -> f.item("notes").disabled
+                        Loss.MODE -> f.model.mode.value == FormLayerMode.SHOW
+                        Loss.UNLOAD -> f.model.items(page).value.isEmpty()
+                    }
+                }
+                assertFalse("$loss: the editor took the focus first", focused("notes"))
+                compose.mainClock.autoAdvance = true
+                compose.waitForIdle()
+                gate.complete(Unit)
+                compose.pumpUntil(message = { "$loss: the move didn't end" }) { answered }
+                when (loss) {
+                    Loss.DISABLED -> f.setReadOnly("notes", false)
+                    Loss.MODE -> engine { interaction.activateDefaultTool() }
+                    Loss.UNLOAD -> compose.onMain { f.model.load(page) }
+                }
+                compose.pumpUntil(message = { "$loss: the box didn't get its control back" }) {
+                    compose.onAllNodes(box).fetchSemanticsNodes().isNotEmpty() || focused("notes")
+                }
+                compose.waitForIdle()
+                assertFalse("$loss: an editor opened", focused("notes"))
+            }
+        } finally {
+            compose.mainClock.autoAdvance = true
+            observing?.cancel()
+            f.destroy()
+        }
+    }
+
     /** Makes the field named [name] read-only, or writable again, and waits until the layer has its box so. */
     private fun Form.setReadOnly(name: String, readOnly: Boolean) {
         val box = item(name)
