@@ -61,6 +61,7 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -540,8 +541,8 @@ class FormLayerModelTest {
     }
 
     /**
-     * A view's scope can end before its page unloads, or while the unload's
-     * write is under way. The text was typed before either.
+     * A view's scope can end just before its page unloads, or just after,
+     * before the unload's write has started. The text was typed before either.
      */
     @Test
     fun unloadCommitsAfterTheScopeIsCancelled() = mainTest {
@@ -561,6 +562,26 @@ class FormLayerModelTest {
             assertNull("cancelled before the unload: $cancelFirst", model.error.value)
             opened.viewer.destroy()
         }
+    }
+
+    /** The draft's write lands although the model's scope has ended, so nothing stops the signing. */
+    @Test
+    fun signCommitsAfterTheScopeIsCancelled() = mainTest {
+        val signing = signing()
+        val scope = CoroutineScope(Job() + Dispatchers.Main.immediate)
+        val model = FormLayerModel(signing.form, signing.signatures, scope)
+        model.load(signing.page0)
+        model.setDraft("dana@example.com", signing.box)
+        scope.cancel()
+        val done = model.sign(
+            SignatureSignInput(field = signing.field, mark = SignatureMarkSource(Fixture.bytes("signature_artwork"))),
+            PemSigner(),
+        )
+        assertTrue(done.signature.signed)
+        assertEquals(FormValueInputValue("dana@example.com"), signing.form.value(signing.box.fieldRef))
+        assertNull(model.draft(signing.box))
+        assertNull(model.error.value)
+        signing.viewer.destroy()
     }
 
     @Test
@@ -832,6 +853,50 @@ class FormLayerModelTest {
         }
     }
 
+    /**
+     * The disabled box takes no correction, so its refused text doesn't come
+     * back to stop the next `sign` as well.
+     */
+    @Test
+    fun aRefusedDraftInADisabledBoxStopsOneSigning() = mainTest {
+        val signing = signing(dateOnly = true)
+        val model = signing.model
+        model.commitText("not a date", signing.box)
+        assertEquals("not a date", model.draft(signing.box))
+        signing.form.update(signing.box.fieldRef, FormFieldPatch(readOnly = true))
+        model.load(signing.page0)
+        val error = thrown { signing.signThroughTheModel(finishing = false) }
+        assertEquals(PdfException.Code.INVALID_INPUT, error.code)
+        assertTrue(error.message.orEmpty(), error.message.orEmpty().contains("'email'"))
+        val draft = model.draft(signing.box)
+        val rejection = model.lastRejection.value
+        signing.signThroughTheModel(finishing = false)
+        assertNull(draft)
+        assertEquals(FormSetValueStatus.REJECTED, rejection?.status)
+        assertTrue(signing.signatures.signatures().any { it.signed })
+        signing.viewer.destroy()
+    }
+
+    /**
+     * The field is deleted behind the model's back after its disabled box was
+     * read, so the write finds no field and only `error` tells.
+     */
+    @Test
+    fun aFailedDraftInADisabledBoxDoesNotComeBack() = mainTest {
+        val opened = opened()
+        opened.model.load(opened.page0)
+        val name = item("billing.name", opened)
+        opened.model.setDraft("ACME", name)
+        opened.form.update(name.fieldRef, FormFieldPatch(readOnly = true))
+        opened.model.load(opened.page0)
+        assertTrue(item("billing.name", opened).disabled)
+        opened.form.delete(name.fieldRef)
+        opened.model.commitDrafts()
+        assertEquals(PdfException.Code.NOT_FOUND, opened.model.error.value?.code)
+        assertNull(opened.model.draft(name))
+        opened.viewer.destroy()
+    }
+
     /** Signs with the test-only key the facade's signature tests use, on a thread of its own. */
     private class PemSigner : SignatureSigner {
         private val key = KeyFactory.getInstance("RSA").generatePrivate(PKCS8EncodedKeySpec(pem("TEST-ONLY-private-key")))
@@ -944,6 +1009,32 @@ class FormLayerModelTest {
         assertEquals("ACME", opened.model.draft(name))
         assertNull(opened.model.committedText(name))
         assertEquals(FormValueInputValue("Ada Lovelace"), opened.form.value(name.fieldRef))
+        opened.viewer.destroy()
+    }
+
+    /**
+     * The form took the text before the caller went away, so it is no draft
+     * again, and stays held until the page is drawn.
+     */
+    @Test
+    fun aCommitTextCancelledDuringTheReReadKeepsTheTextHeld() = mainTest {
+        val opened = opened()
+        val model = opened.model
+        model.load(opened.page0)
+        val name = item("billing.name", opened)
+        var commit: Job? = null
+        model.widgetsRead = {
+            model.widgetsRead = null
+            commit!!.cancel()
+            yield()
+        }
+        commit = launch { model.commitText("ACME", name) }
+        commit.join()
+        assertTrue(commit.isCancelled)
+        assertEquals(FormValueInputValue("ACME"), opened.form.value(name.fieldRef))
+        assertNull(model.draft(name))
+        assertEquals("ACME", model.committedText(name))
+        assertNull(model.error.value)
         opened.viewer.destroy()
     }
 

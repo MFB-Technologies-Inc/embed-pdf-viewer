@@ -88,7 +88,8 @@ import kotlin.coroutines.cancellation.CancellationException
  * already typed. Those commits run in [scope] and finish even when it is
  * cancelled. A commit that is refused or fails puts its text back as the
  * widget's draft, unless newer text was typed or committed, or the page
- * unloaded, since it started.
+ * unloaded, since it started, or the box was disabled by then: nobody could
+ * correct it there, and it would stop every [sign] and [finish].
  *
  * The model lends the form a cursor target for each loaded widget that isn't
  * `disabled`, so [focus] and [focusNext] move the cursor: the form asks the
@@ -324,7 +325,8 @@ public class FormLayerModel(
      * widget's draft, and holds the text in [committedText] until the page is
      * drawn again, unless the form refused it or it changed nothing. A write
      * that is refused or fails puts the text back as the draft, unless newer
-     * text was typed or committed, or the page unloaded, since it started.
+     * text was typed or committed, or the page unloaded, since it started, or
+     * the box was disabled by then.
      */
     public suspend fun commitText(text: String, item: FormFillItem): Unit = onMain {
         if (_mode.value != FormLayerMode.FILL || item.disabled) return@onMain
@@ -354,22 +356,28 @@ public class FormLayerModel(
     }
 
     /**
-     * [commitText] in any mode, for drafts typed before it changed. What it
-     * could not write, `null` when the form took the text or it changed
-     * nothing. Runs on the main thread.
+     * [commitText] in any mode, for drafts typed before it changed. Calls
+     * [written] once the write has finished, before the pages are read again,
+     * with what it could not write: `null` when the form took the text or it
+     * changed nothing. Runs on the main thread.
      */
-    private suspend fun commit(text: String, item: FormFillItem, number: Long): CommitFailure? {
+    private suspend fun commit(text: String, item: FormFillItem, number: Long, written: (CommitFailure?) -> Unit = {}) {
         val key = FormWidgetKey(item)
         var status: FormSetValueStatus? = null
         try {
-            val written = write(FormValueInputValue(text.ifEmpty { null }), item)
-            val result = written.getOrNull()
+            val outcome = setValue(FormValueInputValue(text.ifEmpty { null }), item)
+            val result = outcome.getOrNull()
+            // Recorded before the pages are read again: a caller cancelled
+            // during that read doesn't undo the write.
             status = result?.status
-            return when {
-                result == null -> CommitFailure.Failed(written.exceptionOrNull() as PdfException)
-                result.status == FormSetValueStatus.REJECTED -> CommitFailure.Refused(result.field.name)
-                else -> null
-            }
+            written(
+                when {
+                    result == null -> CommitFailure.Failed(outcome.exceptionOrNull() as PdfException)
+                    result.status == FormSetValueStatus.REJECTED -> CommitFailure.Refused(result.field.name)
+                    else -> null
+                },
+            )
+            if (result != null) reloadLoadedPages()
         } finally {
             // A cancelled write lands here too, as a failed one does.
             if (newestCommits[key] == number) {
@@ -377,7 +385,11 @@ public class FormLayerModel(
                 // An unchanged value is not drawn again, so nothing would drop the hold.
                 if (status != FormSetValueStatus.APPLIED) dropCommitted(setOf(key))
                 val landed = status == FormSetValueStatus.APPLIED || status == FormSetValueStatus.UNCHANGED
-                if (!landed && key !in _drafts.value && pageOf(key) != null) _drafts.value = _drafts.value + (key to text)
+                // A disabled box takes no correction, so a draft there would
+                // stop every signing. The loaded item decides, as [item] is
+                // the caller's copy.
+                val takesText = loadedItem(key)?.disabled == false
+                if (!landed && key !in _drafts.value && takesText) _drafts.value = _drafts.value + (key to text)
             }
         }
     }
@@ -420,11 +432,13 @@ public class FormLayerModel(
         }
         awaited.map { it.job }.joinAll()
         awaited.mapNotNull { pending ->
-            // A commit cancelled mid-write did not land, as a failed one did not.
-            pending.failure ?: if (pending.job.isCancelled) {
-                CommitFailure.Failed(PdfException(PdfException.Code.OPERATION_CANCELLED, "the draft's write was cancelled"))
+            // A write that never finished did not land, as a failed one did
+            // not. The job can't tell: it ends as cancelled with [scope] even
+            // when its write landed.
+            if (pending.written) {
+                pending.failure
             } else {
-                null
+                CommitFailure.Failed(PdfException(PdfException.Code.OPERATION_CANCELLED, "the draft's write was cancelled"))
             }
         }
     }
@@ -452,10 +466,12 @@ public class FormLayerModel(
      * text typed into its own drafts before it seals, but this model's drafts
      * are not the plugin's: signing through the capability alone seals the
      * value the field held before the editor opened. Nothing is signed when a
-     * draft does not land, and its text comes back as [commitText] says: one
-     * whose write fails lands in [error] and `sign` throws that error; one the
-     * form refuses lands in [lastRejection] and `sign` throws `invalid-input`.
-     * Throws `unsupported` when the model has no signature plugin.
+     * draft does not land, and its text comes back as [commitText] says, unless
+     * its page unloaded or the box was disabled: one whose write fails lands in
+     * [error] and `sign` throws that error; one the form refuses lands in
+     * [lastRejection] and `sign` throws `invalid-input`. Text that does not
+     * come back stops only this call. Throws `unsupported` when the model has
+     * no signature plugin.
      */
     public suspend fun sign(input: SignatureSignInput, signer: SignatureSigner? = null): SignatureCompletion {
         val signature = signaturePlugin()
@@ -466,9 +482,10 @@ public class FormLayerModel(
     /**
      * [commitDrafts], then [SignatureCapability.finish], so what is sealed is
      * the text on screen. Nothing is signed when a draft does not land, and
-     * its text comes back, as for [sign]: one whose write fails lands in
-     * [error] and `finish` throws that error; one the form refuses lands in
-     * [lastRejection] and `finish` throws `invalid-input`. Cancelling the caller throws its
+     * its text comes back, unless its page unloaded or the box was disabled,
+     * as for [sign]: one whose write fails lands in [error] and `finish`
+     * throws that error; one the form refuses lands in [lastRejection] and
+     * `finish` throws `invalid-input`. Cancelling the caller throws its
      * `CancellationException`, as the capability's `finish` does. Throws
      * `unsupported` when the model has no signature plugin.
      */
@@ -495,15 +512,21 @@ public class FormLayerModel(
         commits.removeAll { it.job.isCompleted }
         val pending = PendingCommit()
         pending.job = scope.launch(start = CoroutineStart.ATOMIC) {
-            withContext(NonCancellable + Dispatchers.Main.immediate) { pending.failure = commit(text, item, number) }
+            withContext(NonCancellable + Dispatchers.Main.immediate) {
+                commit(text, item, number) { failure ->
+                    pending.failure = failure
+                    pending.written = true
+                }
+            }
         }
         commits += pending
         return pending
     }
 
-    /** A commit [startCommit] started, and what it could not write once it lands. */
+    /** A commit [startCommit] started, whether its write has finished, and what that could not write. */
     private class PendingCommit {
         lateinit var job: Job
+        var written = false
         var failure: CommitFailure? = null
     }
 
@@ -829,6 +852,13 @@ public class FormLayerModel(
      * the [PdfException] it failed with.
      */
     private suspend fun write(value: FormValueInput, item: FormFillItem): Result<FormSetValueResult> {
+        val outcome = setValue(value, item)
+        if (outcome.isSuccess) reloadLoadedPages()
+        return outcome
+    }
+
+    /** [write] without the read: publishes the write's result or error. */
+    private suspend fun setValue(value: FormValueInput, item: FormFillItem): Result<FormSetValueResult> {
         val result = try {
             form.setValue(value, item.fieldRef)
         } catch (e: CancellationException) {
@@ -840,11 +870,6 @@ public class FormLayerModel(
         }
         _lastRejection.value = if (result.status == FormSetValueStatus.REJECTED) result else null
         if (result.status != FormSetValueStatus.REJECTED) _error.value = null
-        // Performance: each write reads every loaded page again, a bridge
-        // read per page, though a value most often changes one page. A
-        // calculated field elsewhere can change with it, so reading only the
-        // item's page would need the form to tell which pages a write touched.
-        reloadLoadedPages()
         return Result.success(result)
     }
 
@@ -870,6 +895,14 @@ public class FormLayerModel(
         is FormActivationResultForm -> result.result.status == FormCommitStatus.APPLIED
     }
 
+    /**
+     * Reads every loaded page's widgets again.
+     *
+     * Performance: each write does this, a bridge read per page, though a
+     * value most often changes one page. A calculated field elsewhere can
+     * change with it, so reading only the item's page would need the form to
+     * tell which pages a write touched.
+     */
     private suspend fun reloadLoadedPages() {
         for (page in itemsByPage.keys.toList()) {
             // An unload while an earlier page was read leaves this one out.
@@ -940,6 +973,9 @@ public class FormLayerModel(
 
     private fun pageOf(key: FormWidgetKey): PageRef? =
         itemsByPage.entries.firstOrNull { (_, items) -> items.any { FormWidgetKey(it) == key } }?.key
+
+    private fun loadedItem(key: FormWidgetKey): FormFillItem? =
+        itemsByPage.values.firstNotNullOfOrNull { items -> items.firstOrNull { FormWidgetKey(it) == key } }
 
     internal companion object {
         /**
