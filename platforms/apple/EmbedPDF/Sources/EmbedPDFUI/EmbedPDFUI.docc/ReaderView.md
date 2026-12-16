@@ -143,6 +143,10 @@ checkbox at a phone's fitted zoom never takes a tap. The cost is that a touch up
 outside a small box lands on the box instead of the page under it. While a tool other than the
 default is active, the layer passes every touch on.
 
+`PDFReaderView` keeps a tap in one of those areas off the page. If you lay a ``FormLayer`` over your
+own ``StageReaderView``, pass ``FormLayer/takesTap(at:on:info:model:passesTouches:)`` as its
+`overlayTakesTap`. Without it, a double tap on a box also zooms, and a link under the box opens.
+
 A tap or a double tap in a box's tap area goes to the box alone. It follows no link, clears no
 text selection and doesn't zoom, so a double tap on a checkbox presses it twice. A long press
 there belongs to the box too and starts no text selection: to select text right beside a small

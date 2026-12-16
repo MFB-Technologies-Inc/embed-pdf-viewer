@@ -40,13 +40,21 @@ struct FormReader: View {
   let form: FormLayerModel
 
   var body: some View {
-    StageReaderView(model: session.reader) { page in
-      if let info = session.pageInfo(for: page) {
-        FormLayer(
-          drawnRevision: session.reader.presentedRevision(for: page.page), info: info, model: form,
-          passesTouches: session.reader.forwardsDrags, visiblePage: page)
+    StageReaderView(
+      model: session.reader,
+      pageOverlay: { page in
+        if let info = session.pageInfo(for: page) {
+          FormLayer(
+            drawnRevision: session.reader.presentedRevision(for: page.page), info: info, model: form,
+            passesTouches: session.reader.forwardsDrags, visiblePage: page)
+        }
+      },
+      overlayTakesTap: { page, point in
+        guard let info = session.pageInfo(for: page) else { return false }
+        return FormLayer.takesTap(
+          at: point, on: page, info: info, model: form, passesTouches: session.reader.forwardsDrags)
       }
-    }
+    )
     .task { await form.start() }
   }
 }

@@ -278,13 +278,28 @@ public struct FormLayer: View {
     return Array(zip(placements, hitOutsets(of: placements, within: frame)))
   }
 
-  /// Whether the layer of `visiblePage` takes a tap at `point`, from the
-  /// layer's top left: whether it takes touches and the point lies in a
-  /// box's tap area. A disabled box takes its tap too. The stage under the
-  /// layer leaves such a tap alone. While a box's editor is open, the band
-  /// around it still belongs to the layer: a tap there reaches neither the
-  /// editor nor the stage.
-  package static func takesTap(
+  /// Whether the layer over `visiblePage` takes a tap at `point`. An app that
+  /// lays the layer over its own ``StageReaderView`` answers the view's
+  /// `overlayTakesTap` with it, so the page under a box doesn't take the tap
+  /// too.
+  ///
+  /// The answer follows `model` at the time of the call: true in a box's tap
+  /// area while the model's mode is `.fill`, and false everywhere on a page
+  /// the model hasn't loaded. A disabled box takes its tap too. While a box's
+  /// editor is open, the band around it still belongs to the layer: a tap
+  /// there reaches neither the editor nor the stage.
+  ///
+  /// Performance: measures every pair of boxes on the page, once per tap.
+  ///
+  /// - Parameters:
+  ///   - point: The tap in the page's frame, from its top left, as
+  ///     `overlayTakesTap` gets it.
+  ///   - visiblePage: The page the layer covers.
+  ///   - info: That page's info, as given to the layer.
+  ///   - model: The layer's model.
+  ///   - passesTouches: The value the layer was given. When true the layer
+  ///     takes no tap.
+  public static func takesTap(
     at point: CGPoint, on visiblePage: StageVisiblePage, info: PageInfo, model: FormLayerModel,
     passesTouches: Bool
   ) -> Bool {
