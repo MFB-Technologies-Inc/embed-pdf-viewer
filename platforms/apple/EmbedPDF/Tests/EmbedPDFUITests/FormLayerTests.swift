@@ -509,6 +509,74 @@ struct FormLayerTests {
   }
 
   #if canImport(UIKit)
+  /// The text input in `view` that has the keyboard.
+  func firstResponder(in view: UIView) -> UIView? {
+    view.isFirstResponder ? view : view.subviews.lazy.compactMap { firstResponder(in: $0) }.first
+  }
+
+  /// The cursor goes from the name to the notes and back while the form is
+  /// still being told that it left the name. The form hears of every move in
+  /// the order the view made them, and ends where the cursor is.
+  @Test
+  func aCursorSentBackWhileTheFormIsBusyEndsWhereTheViewHasIt() async throws {
+    let model = PDFReaderModel(features: [.forms])
+    await model.open(try pluginFixture("form_fields"))
+    guard case let .ready(session) = model.phase else {
+      Issue.record("the document did not open: \(model.phase)")
+      return
+    }
+    let form = try #require(session.form)
+    let capability = try await session.viewer.form(for: session.document)
+    let page = try #require(session.pages.first).page
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+    window.rootViewController = UIHostingController(rootView: PDFReaderView(model: model))
+    window.makeKeyAndVisible()
+    defer {
+      window.isHidden = true
+      window.rootViewController = nil
+    }
+    try #require(try await waitUntil { !form.items(on: page).isEmpty }, "the page's boxes did not load")
+    // Only now: the form has no fields before it is read.
+    let fields = try await capability.fields()
+    func box(_ name: String) throws -> FormFillItem {
+      let field = try #require(fields.first { $0.name == name })
+      return try #require(form.items(on: page).first { $0.fieldRef == field.fieldRef })
+    }
+    let name = try box("billing.name")
+    let notes = try box("notes")
+    let (gate, open) = AsyncStream<Void>.makeStream()
+    var holds = true
+    var held = false
+    var told: [String] = []
+    form.cursorCall = { event, widget in
+      if event == .blur, widget == name.annotationRef, holds {
+        holds = false
+        held = true
+        for await _ in gate { break }
+      }
+      told.append("\(event) \(widget == name.annotationRef ? "name" : widget == notes.annotationRef ? "notes" : "other")")
+    }
+    #expect(await form.focus(name))
+    try #require(try await waitUntil { told == ["focus name"] }, "told: \(told)")
+    let nameEditor = try #require(firstResponder(in: window))
+    #expect(await form.focus(notes))
+    try #require(
+      try await waitUntil { held && firstResponder(in: window).map { $0 !== nameEditor } == true },
+      "the cursor did not reach the notes")
+    let notesEditor = try #require(firstResponder(in: window))
+    #expect(await form.focus(name))
+    try #require(
+      try await waitUntil { firstResponder(in: window).map { $0 !== notesEditor } == true },
+      "the cursor did not come back to the name")
+    open.yield()
+    let expected = ["focus name", "blur name", "focus notes", "blur notes", "focus name"]
+    _ = try await waitUntil(within: .seconds(10)) { told == expected }
+    expectNoDifference(told, expected)
+    #expect(try await capability.focusedField()?.fieldRef == name.fieldRef)
+    expectNoDifference(form.focusedWidget, name.annotationRef)
+    await model.close()
+  }
+
   /// The editor opens in one box, moves to the next, and its page goes away:
   /// the layer tells the form of each step once, in order. Back on screen,
   /// the box the cursor was in opens its editor again.
