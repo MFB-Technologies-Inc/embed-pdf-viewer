@@ -1,6 +1,7 @@
 package com.embedpdf.compose
 
 import android.graphics.Bitmap
+import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -93,6 +94,7 @@ import com.embedpdf.geometry
 import com.embedpdf.interaction
 import com.embedpdf.models.FormLayerModel
 import com.embedpdf.models.geometry
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -106,6 +108,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import kotlin.math.abs
@@ -153,9 +156,9 @@ class FormLayerTest {
         }
     }
 
-    /** `form_fields.pdf` with the form plugin, read, and a model over it. */
-    private fun form(annotation: Boolean = false, patch: FormFieldSettingsPatch? = null): Form {
-        val o = opened(ViewerConfig(interaction = true, annotation = if (annotation) "" else null, form = FormConfig()), "form_fields")
+    /** [fixture] with the form plugin, read, and a model over it. */
+    private fun form(annotation: Boolean = false, patch: FormFieldSettingsPatch? = null, fixture: String = "form_fields"): Form {
+        val o = opened(ViewerConfig(interaction = true, annotation = if (annotation) "" else null, form = FormConfig()), fixture)
         val form = engine {
             val form = o.viewer.form(o.document)
             form.refresh()
@@ -959,7 +962,7 @@ class FormLayerTest {
             for ((name, label) in listOf("notes" to "notes", "billing.name" to "Your full name")) {
                 val item = f.item(name)
                 compose.onNodeWithTag("page").performTouchInput { down(margin) }
-                engine { f.form.notifyWidgetEvent(item.fieldRef, checkNotNull(item.annotationRef), FormWidgetEvent.FOCUS) }
+                assertTrue(compose.onMain { f.model.focus(item) })
                 val editor = hasContentDescription(label) and isFocused()
                 compose.pumpUntil(message = { "no editor for $name" }) { compose.onAllNodes(editor).fetchSemanticsNodes().isNotEmpty() }
                 val taps = f.stageFreeTaps
@@ -1443,9 +1446,8 @@ class FormLayerTest {
     /**
      * When the form's cursor moves to another text box on the page, the
      * layer commits the open editor's text and opens the new box's editor
-     * with the focus. The cursor moves on a widget event a mounted control
-     * reports, sent here as one would. A widget has its `annotationRef`,
-     * which the cursor names, with the annotation plugin.
+     * with the focus. A widget has its `annotationRef`, which the cursor
+     * names, with the annotation plugin.
      */
     @Test
     fun theLayerFollowsTheFormsCursor() {
@@ -1459,7 +1461,7 @@ class FormLayerTest {
             val editor = openEditor("Your full name")
             editor.performTextClearance()
             editor.performTextInput("Ada")
-            engine { f.form.notifyWidgetEvent(notes.fieldRef, checkNotNull(notes.annotationRef), FormWidgetEvent.FOCUS) }
+            assertTrue(compose.onMain { f.model.focus(notes) })
             compose.pumpUntil(message = { "cursor is ${f.model.focusedWidget.value}" }) { f.model.focusedWidget.value == notes.annotationRef }
             f.expectValue(FormValueInputValue("Ada"), name)
             compose.pumpUntil(message = { "no editor for notes" }) { focused("notes") }
@@ -1558,6 +1560,444 @@ class FormLayerTest {
             compose.pumpUntil(message = { "cursor is ${f.model.focusedWidget.value}" }) { f.model.focusedWidget.value == quantity.annotationRef }
             compose.pumpUntil(message = { "the form's cursor went $moves" }) { moves.lastOrNull() == quantity.annotationRef }
             compose.pumpUntil(message = { "no editor for quantity" }) { focused("quantity") }
+        } finally {
+            observing?.cancel()
+            f.destroy()
+        }
+    }
+
+    // Where the cursor is when a box or the input goes away, and what the form hears of it.
+
+    /**
+     * Sets one of the model's hooks, `cursorCall`, `cursorHop` or
+     * `draftWrite`. They are internal to the models module, so this goes
+     * through the setter's JVM name.
+     */
+    private fun Form.hook(name: String, hook: Any?) {
+        val setter = "set" + name.replaceFirstChar { it.uppercase() }
+        FormLayerModel::class.java.methods.first { it.name.substringBefore('$') == setter }.invoke(model, hook)
+    }
+
+    /**
+     * Records what the model tells the form about the cursor, as `focus` or
+     * `blur` and the field's name. A call [holds] names waits for [gate],
+     * once; its name shows in [waiting] then.
+     */
+    private class Told {
+        val calls = mutableListOf<String>()
+        var holds: String? = null
+        var waiting: String? = null
+        var gate = CompletableDeferred<Unit>()
+    }
+
+    private fun Form.told(): Told {
+        val told = Told()
+        val names = model.items(info.page).value.associate { item ->
+            item.annotationRef to engine { form.fields() }.first { it.fieldRef == item.fieldRef }.name
+        }
+        val hook: suspend (FormWidgetEvent, AnnotationRef) -> Unit = { event, widget ->
+            val call = "${event.name.lowercase()} ${names[widget]}"
+            if (call == told.holds) {
+                told.holds = null
+                told.waiting = call
+                told.gate.await()
+            }
+            told.calls += call
+        }
+        hook("cursorCall", hook)
+        return told
+    }
+
+    /** Asks the form to move the cursor into [item]'s box, and waits until its editor, labelled [label], has the focus. */
+    private fun Form.moveInto(item: FormFillItem, label: String) {
+        assertTrue(compose.onMain { model.focus(item) })
+        compose.pumpUntil(message = { "no editor for $label" }) { focused(label) }
+    }
+
+    private fun Told.expect(vararg expected: String) {
+        compose.pumpUntil(message = { "told $calls" }) { calls.size >= expected.size }
+        compose.waitForIdle()
+        assertEquals(expected.toList(), calls)
+    }
+
+    /** Runs what waits on the main thread and the engine, and no frame of Compose's, until [condition] holds. */
+    private fun withoutAFrame(condition: () -> Boolean) {
+        val deadline = System.nanoTime() + 20_000_000_000
+        while (!condition()) {
+            check(System.nanoTime() < deadline) { "condition not met within a frame" }
+            Thread.sleep(5)
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+    }
+
+    /**
+     * The editor opens in one box, moves to the next, and its page goes
+     * away: the form hears of each step once, in order. Back on screen, the
+     * box the cursor was in opens its editor again.
+     */
+    @Test
+    fun theLayerTellsTheFormOfEachCursorMoveOnce() {
+        val f = form(annotation = true)
+        var observing: Job? = null
+        try {
+            observing = f.model.start()
+            f.show()
+            val told = f.told()
+            val notes = f.item("notes")
+            f.moveInto(f.item("billing.name"), "Your full name")
+            f.moveInto(notes, "notes")
+            told.expect("focus billing.name", "blur billing.name", "focus notes")
+            f.shown = false
+            told.expect("focus billing.name", "blur billing.name", "focus notes", "blur notes")
+            assertNull(f.model.focusedWidget.value)
+            f.shown = true
+            compose.pumpUntil(message = { "the page isn't back" }) { f.model.items(f.info.page).value.isNotEmpty() }
+            // Returns once the targets are lent.
+            compose.onMain { f.model.load(f.info.page) }
+            f.moveInto(notes, "notes")
+            told.expect("focus billing.name", "blur billing.name", "focus notes", "blur notes", "focus notes")
+        } finally {
+            observing?.cancel()
+            f.destroy()
+        }
+    }
+
+    /**
+     * The cursor goes from the name to the notes and back while the form is
+     * still being told that it left the name. The form hears of every move
+     * in the order the view made them, and ends where the cursor is.
+     */
+    @Test
+    fun aCursorSentBackWhileTheFormIsBusyEndsWhereTheViewHasIt() {
+        val f = form(annotation = true)
+        var observing: Job? = null
+        try {
+            observing = f.model.start()
+            f.show()
+            val told = f.told()
+            val name = f.item("billing.name")
+            f.moveInto(name, "Your full name")
+            told.expect("focus billing.name")
+            told.holds = "blur billing.name"
+            f.moveInto(f.item("notes"), "notes")
+            compose.pumpUntil(message = { "told ${told.calls}" }) { told.waiting != null }
+            f.moveInto(name, "Your full name")
+            told.gate.complete(Unit)
+            told.expect("focus billing.name", "blur billing.name", "focus notes", "blur notes", "focus billing.name")
+            compose.pumpUntil(message = { "the form's cursor is elsewhere" }) { engine { f.form.focusedField() }?.fieldRef == name.fieldRef }
+            assertTrue(focused("Your full name"))
+            assertEquals(name.annotationRef, f.model.focusedWidget.value)
+        } finally {
+            observing?.cancel()
+            f.destroy()
+        }
+    }
+
+    /**
+     * Types in "Your full name" and ends the edit with a tap outside, with
+     * the write of the text held until the gate this returns completes.
+     */
+    private fun Form.typeAndLeave(): CompletableDeferred<Unit> {
+        val gate = CompletableDeferred<Unit>()
+        val hold: suspend () -> Unit = { gate.await() }
+        hook("draftWrite", hold)
+        val name = item("billing.name")
+        moveInto(name, "Your full name")
+        compose.onNodeWithContentDescription("Your full name").performTextInput("Typed")
+        compose.onNodeWithTag("page").performTouchInput { click(margin) }
+        compose.pumpUntilGone(isFocused())
+        assertNull(model.draft(name))
+        return gate
+    }
+
+    /** The box is asked for while the text typed in it is still being written. */
+    @Test
+    fun aBoxAskedForAgainDuringItsWriteOpensItsEditor() {
+        val f = form(annotation = true)
+        var observing: Job? = null
+        try {
+            observing = f.model.start()
+            f.show()
+            val told = f.told()
+            val name = f.item("billing.name")
+            val gate = f.typeAndLeave()
+            f.moveInto(name, "Your full name")
+            assertEquals(listOf("focus billing.name"), told.calls)
+            gate.complete(Unit)
+            told.expect("focus billing.name", "blur billing.name", "focus billing.name")
+            assertTrue(focused("Your full name"))
+            assertEquals(name.annotationRef, f.model.focusedWidget.value)
+        } finally {
+            observing?.cancel()
+            f.destroy()
+        }
+    }
+
+    /**
+     * The editor loses the focus and its box is asked for again before
+     * Compose draws another frame: `focusedWidget` goes to `null` and back
+     * between two compositions, which see no change.
+     */
+    @Test
+    fun aBoxAskedForAgainWithinAFrameOpensItsEditor() {
+        val f = form(annotation = true)
+        var observing: Job? = null
+        try {
+            observing = f.model.start()
+            f.show()
+            val told = f.told()
+            val name = f.item("billing.name")
+            f.moveInto(name, "Your full name")
+            told.expect("focus billing.name")
+            val done = compose.onNodeWithContentDescription("Your full name")
+                .fetchSemanticsNode().config[SemanticsActions.CustomActions].first { it.label == "Done" }
+            val cursor = mutableListOf<AnnotationRef?>()
+            f.scope.launch(Dispatchers.Unconfined) { f.model.focusedWidget.collect { cursor += it } }
+            compose.mainClock.autoAdvance = false
+            compose.runOnUiThread { done.action() }
+            f.scope.launch { f.model.focus(name) }
+            withoutAFrame { cursor.size >= 3 }
+            assertEquals(listOf(name.annotationRef, null, name.annotationRef), cursor)
+            compose.mainClock.autoAdvance = true
+            compose.pumpUntil(message = { "no editor opened" }) { focused("Your full name") }
+            told.expect("focus billing.name", "blur billing.name", "focus billing.name")
+            assertTrue(focused("Your full name"))
+        } finally {
+            compose.mainClock.autoAdvance = true
+            observing?.cancel()
+            f.destroy()
+        }
+    }
+
+    /** Next is asked for before the text typed in the box just left is written. */
+    @Test
+    fun nextDuringTheWriteOpensAnEditor() {
+        val f = form(annotation = true)
+        var observing: Job? = null
+        try {
+            observing = f.model.start()
+            f.show()
+            val gate = f.typeAndLeave()
+            var took: Boolean? = null
+            f.scope.launch { took = f.model.focusNext(backward = false) }
+            gate.complete(Unit)
+            compose.pumpUntil(message = { "no editor for notes" }) { focused("notes") }
+            assertEquals(true, took)
+        } finally {
+            observing?.cancel()
+            f.destroy()
+        }
+    }
+
+    /**
+     * A tap opens the box's editor before the form answers it. The editor
+     * the cursor left reports its blur meanwhile, which publishes no cursor;
+     * that must not close the one the tap opened.
+     */
+    @Test
+    fun aBlurDoesNotCloseTheEditorATapOpened() {
+        val f = form(annotation = true)
+        var observing: Job? = null
+        try {
+            observing = f.model.start()
+            f.show()
+            val told = f.told()
+            val notes = f.item("notes")
+            f.moveInto(f.item("billing.name"), "Your full name")
+            told.expect("focus billing.name")
+            val gate = CompletableDeferred<Unit>()
+            val hold: suspend (AnnotationRef) -> Unit = { gate.await() }
+            f.hook("cursorHop", hold)
+            compose.onNodeWithContentDescription("notes").performClick()
+            told.expect("focus billing.name", "blur billing.name", "focus notes")
+            compose.pumpUntil(message = { "cursor is ${f.model.focusedWidget.value}" }) { f.model.focusedWidget.value == notes.annotationRef }
+            assertTrue("the notes' editor closed", focused("notes"))
+            gate.complete(Unit)
+            compose.waitForIdle()
+            told.expect("focus billing.name", "blur billing.name", "focus notes")
+            assertTrue("the notes' editor closed", focused("notes"))
+        } finally {
+            observing?.cancel()
+            f.destroy()
+        }
+    }
+
+    /**
+     * The same with the cursor in a box on another page, whose own layer
+     * reports the blur: this page's layer hears only that no box has the
+     * cursor.
+     */
+    @Test
+    fun aBlurOnAnotherPageDoesNotCloseTheEditorATapOpened() {
+        // `form_fields.pdf` has one page.
+        val f = form(annotation = true, fixture = "report")
+        var observing: Job? = null
+        try {
+            observing = f.model.start()
+            val page = f.o.pages[1].page
+            engine {
+                for ((name, on) in listOf("notes" to f.info.page, "elsewhere" to page)) {
+                    f.form.create(FormCreateFieldInput(FormFieldFamily.TEXT, name, on, Rect(40.0, 40.0, 90.0, 30.0)))
+                }
+            }
+            f.show()
+            compose.onMain { f.model.load(page) }
+            val elsewhere = f.model.items(page).value.first { it.label == "elsewhere" }
+            assertTrue(compose.onMain { f.model.focus(elsewhere) })
+            compose.pumpUntil(message = { "cursor is ${f.model.focusedWidget.value}" }) { f.model.focusedWidget.value == elsewhere.annotationRef }
+            compose.onMain { f.model.controlFocused(elsewhere) }
+            compose.waitForIdle()
+            val gate = CompletableDeferred<Unit>()
+            val hold: suspend (AnnotationRef) -> Unit = { gate.await() }
+            f.hook("cursorHop", hold)
+            val told = f.told()
+            told.holds = "focus notes"
+            openEditor("notes")
+            compose.onMain { f.scope.launch { f.model.controlBlurred(elsewhere) } }
+            compose.pumpUntil(message = { "cursor is ${f.model.focusedWidget.value}" }) { f.model.focusedWidget.value == null }
+            repeat(3) { compose.pumpFrame() }
+            assertTrue("the notes' editor closed", focused("notes"))
+            gate.complete(Unit)
+            told.gate.complete(Unit)
+            compose.pumpUntil(message = { "cursor is ${f.model.focusedWidget.value}" }) {
+                f.model.focusedWidget.value == f.item("notes").annotationRef
+            }
+            assertTrue("the notes' editor closed", focused("notes"))
+        } finally {
+            observing?.cancel()
+            f.destroy()
+        }
+    }
+
+    /**
+     * Input turns off after an editor took the focus and before the form's
+     * event for it arrives. The editor reports its blur, and the layer that
+     * hears of the cursor with no input on reports no second one.
+     */
+    @Test
+    fun inputTurningOffBeforeTheFocusEventBlursOnce() {
+        val f = form(annotation = true)
+        var observing: Job? = null
+        try {
+            observing = f.model.start()
+            f.show()
+            val told = f.told()
+            val moves = f.cursorMoves()
+            val gate = CompletableDeferred<Unit>()
+            // The tap's own move waits, so only the form's event names the box.
+            val hold: suspend (AnnotationRef) -> Unit = { gate.await() }
+            f.hook("cursorHop", hold)
+            told.holds = "focus notes"
+            openEditor("notes")
+            compose.pumpUntil(message = { "told ${told.calls}" }) { told.waiting != null }
+            f.passesTouches = true
+            compose.pumpUntilGone(isFocused())
+            told.gate.complete(Unit)
+            compose.pumpUntil(message = { "the form's cursor went $moves" }) { moves.isNotEmpty() }
+            gate.complete(Unit)
+            // A press through the form and back: whatever the event set off has been told by then.
+            compose.onMain { f.model.press(f.item("subscribe")) }
+            compose.pumpUntil(message = { "cursor is ${f.model.focusedWidget.value}" }) { f.model.focusedWidget.value == null }
+            told.expect("focus notes", "blur notes")
+        } finally {
+            observing?.cancel()
+            f.destroy()
+        }
+    }
+
+    /**
+     * `passesTouches` turns on after the form moved the cursor into a box
+     * and before the layer has followed it, or before the editor it opened
+     * is there. The box gives the cursor back, the form hears of nothing,
+     * and the same move opens the editor once input is on again.
+     */
+    @Test
+    fun inputTurningOffBeforeTheEditorOpensGivesTheCursorBack() {
+        val f = form(annotation = true)
+        var observing: Job? = null
+        try {
+            observing = f.model.start()
+            f.show()
+            val told = f.told()
+            val notes = f.item("notes")
+            val box = hasContentDescription("notes") and hasClickAction()
+            for (frames in 0..1) {
+                compose.mainClock.autoAdvance = false
+                f.scope.launch { f.model.focus(notes) }
+                withoutAFrame { f.model.focusedWidget.value == notes.annotationRef }
+                repeat(frames) { compose.mainClock.advanceTimeByFrame() }
+                assertEquals("after $frames frames", emptyList<String>(), told.calls)
+                f.passesTouches = true
+                compose.mainClock.autoAdvance = true
+                compose.pumpUntil(message = { "after $frames frames the box still has the cursor" }) { f.model.focusedWidget.value == null }
+                compose.pumpUntilGone(box)
+                f.passesTouches = false
+                compose.pumpUntil(message = { "the box takes no tap again" }) { compose.onAllNodes(box).fetchSemanticsNodes().isNotEmpty() }
+                compose.waitForIdle()
+                assertFalse("after $frames frames", focused("notes"))
+                assertEquals("after $frames frames", emptyList<String>(), told.calls)
+            }
+            f.moveInto(notes, "notes")
+            told.expect("focus notes")
+        } finally {
+            compose.mainClock.autoAdvance = true
+            observing?.cancel()
+            f.destroy()
+        }
+    }
+
+    /** Makes the field named [name] read-only, or writable again, and waits until the layer has its box so. */
+    private fun Form.setReadOnly(name: String, readOnly: Boolean) {
+        val box = item(name)
+        engine { form.update(box.fieldRef, FormFieldPatch(readOnly = readOnly)) }
+        compose.pumpUntil(message = { "$name isn't ${if (readOnly) "disabled" else "enabled"}" }) { item(name).disabled == readOnly }
+        compose.waitForIdle()
+    }
+
+    /** A box that turns read-only mid-edit closes its editor; the text typed before is written once, then the blur told once. */
+    @Test
+    fun aBoxDisabledMidEditClosesItsEditor() {
+        val f = form(annotation = true)
+        var observing: Job? = null
+        try {
+            observing = f.model.start()
+            f.show()
+            val told = f.told()
+            var writes = 0
+            val count: suspend () -> Unit = { writes++ }
+            f.hook("draftWrite", count)
+            val notes = f.typeIntoNotes("Before")
+            told.expect("focus notes")
+            f.setReadOnly("notes", true)
+            compose.pumpUntilGone(isFocused())
+            f.expectValue(FormValueInputValue("Before"), notes)
+            told.expect("focus notes", "blur notes")
+            assertEquals(1, writes)
+            assertNull(f.model.focusedWidget.value)
+            f.setReadOnly("notes", false)
+            assertFalse("the editor opened by itself", focused("notes"))
+            f.moveInto(f.item("notes"), "notes")
+        } finally {
+            observing?.cancel()
+            f.destroy()
+        }
+    }
+
+    /** A dropdown's menu and a list box's dialog close when their box turns read-only, and stay closed when it no longer is. */
+    @Test
+    fun aMenuOrListClosesWhenItsBoxIsDisabled() {
+        val f = form(annotation = true)
+        var observing: Job? = null
+        try {
+            observing = f.model.start()
+            f.show()
+            for ((name, option) in listOf("country" to "Germany", "languages" to "Japanese")) {
+                openChoices(name, option)
+                f.setReadOnly(name, true)
+                compose.onAllNodes(hasText(option)).assertCountEquals(0)
+                f.setReadOnly(name, false)
+                compose.onAllNodes(hasText(option)).assertCountEquals(0)
+            }
         } finally {
             observing?.cancel()
             f.destroy()

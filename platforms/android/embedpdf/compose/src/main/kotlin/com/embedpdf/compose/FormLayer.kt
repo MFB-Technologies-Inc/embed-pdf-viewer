@@ -43,6 +43,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -102,6 +103,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import com.embedpdf.AnnotationRef
 import com.embedpdf.FormChoiceOption
 import com.embedpdf.FormFieldSettings
 import com.embedpdf.FormFillControlChoice
@@ -116,11 +118,8 @@ import com.embedpdf.models.FormLayerModel
 import com.embedpdf.models.FormWidgetKey
 import com.embedpdf.models.geometry
 import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.DelicateCoroutinesApi
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.max
@@ -149,7 +148,9 @@ import com.embedpdf.Rect as PageRect
  * a dropdown opens a menu of its options and a list box a dialog. A tap on
  * the page outside every box ends an edit; a scroll, a pinch or a long press
  * there does not, and what is under the layer gets every such touch. A
- * disabled box takes a tap as a press and opens no editor, menu or dialog.
+ * disabled box takes a tap as a press and opens no editor, menu or dialog,
+ * and one that turns disabled closes the one it has open; the text typed
+ * before is still written.
  * Each box takes a tap over at least 48 dp each way, short of its
  * neighbours and of the page's edge, and only there: Compose's own touch
  * target expansion is off inside the layer, so two boxes never compete for a
@@ -220,48 +221,79 @@ public fun FormLayer(
      * tool picked mid-edit turns the mode to `SHOW` and closes the editor,
      * and the text typed before still lands.
      */
-    @OptIn(DelicateCoroutinesApi::class)
     fun commit(key: FormWidgetKey) {
-        // Not cancelled with the layer: the text was typed before it went
-        // away. The commit clears the draft before it writes, so a second
-        // commit of the same box, from Next and the lost focus, finds none.
-        scope.launch(start = CoroutineStart.ATOMIC) {
-            withContext(NonCancellable) {
-                val item = model.items(page).value.firstOrNull { FormWidgetKey(it) == key } ?: return@withContext
-                model.commitDraft(item)
-            }
-        }
+        val item = model.items(page).value.firstOrNull { FormWidgetKey(it) == key } ?: return
+        // Undispatched, so the model has started the write when this returns:
+        // the blur reported next goes to the form after it. The model writes in
+        // its own scope, so this one ending stops nothing. The commit clears
+        // the draft first, so a second commit of the same box, from Next and
+        // the lost focus, finds none.
+        scope.launch(start = CoroutineStart.UNDISPATCHED) { model.commitDraft(item) }
+    }
+
+    // The cursor the layer acted on last: at first the one it finds when it
+    // appears, which opens no editor. `null` again once the layer reports
+    // that box's blur.
+    val followed = remember(model, page) { arrayOf(FollowedCursor(focusedWidget, box = null)) }
+    // Counts the blurs the layer reports. One and the form's next move into
+    // the same box can both fall between two compositions: `focusedWidget`
+    // then reads as it did before, and only this says that the editor closed.
+    var blurs by remember(model, page) { mutableIntStateOf(0) }
+
+    /**
+     * The cursor left [item]'s box, or its editor can't open. Writes its text
+     * and gives the cursor back. The model has taken both when this returns,
+     * also while the layer leaves the composition.
+     */
+    fun giveBack(item: FormFillItem) {
+        val key = FormWidgetKey(item)
+        commit(key)
+        if (editing == key) editing = null
+        if (followed[0].widget == item.annotationRef) followed[0] = FollowedCursor(null, box = null)
+        blurs++
+        scope.launch(start = CoroutineStart.UNDISPATCHED) { model.controlBlurred(item) }
     }
 
     // Opens the editor of the text box the form put the cursor in, when it
-    // is on this page, and closes this page's editor otherwise. Only a change
-    // of the cursor counts, not the cursor the layer finds when it appears.
-    val followed = remember(model, page) { arrayOf(focusedWidget) }
-    LaunchedEffect(focusedWidget) {
-        val widget = focusedWidget
-        if (widget == followed[0]) return@LaunchedEffect
-        followed[0] = widget
+    // is on this page, and closes this page's editor otherwise. When no box
+    // has the cursor, only the editor of the box that had it closes: a tap
+    // opens the next box's editor before the form moves the cursor there.
+    LaunchedEffect(focusedWidget, blurs) {
+        // Not the composed value, which can be older than the blur counted.
+        val widget = model.focusedWidget.value
+        val before = followed[0]
+        if (widget == before.widget) return@LaunchedEffect
         val item = widget?.let { w -> model.items(page).value.firstOrNull { it.annotationRef == w } }
+        followed[0] = FollowedCursor(widget, item?.let(::FormWidgetKey))
         val textBox = item?.takeIf { it.control is FormFillControlText && !it.disabled }
-        // No editor opens while input is off, so none takes the cursor or
-        // loses it: the box gives it back here.
-        if (textBox != null && !takesInput) scope.launch { model.controlBlurred(textBox) }
         val next = textBox?.takeIf { takesInput }?.let(::FormWidgetKey)
         val old = editing
-        if (old != null && old != next) commit(old)
-        editing = next
+        if (widget != null || old == before.box) {
+            if (old != null && old != next) commit(old)
+            editing = next
+        }
+        // No editor opens while input is off, so none takes the cursor or
+        // loses it: the box gives it back here. The model doesn't know of
+        // `passesTouches`.
+        if (textBox != null && !takesInput) giveBack(textBox)
     }
 
-    // Input turning off (`passesTouches`, or the mode leaving FILL) ends the
-    // edit and closes a list box's dialog. The editor leaves the composition
-    // with the focus, so its text commits as on any lost focus.
-    LaunchedEffect(takesInput) {
-        if (!takesInput) {
-            editing?.let(::commit)
-            editing = null
-            listing = null
-        }
+    /** Whether the box [key] can have an editor or a dialog open: input is on and the box isn't disabled. */
+    fun staysOpen(key: FormWidgetKey): Boolean = takesInput && loaded.none { it.disabled && FormWidgetKey(it) == key }
+
+    // Input turning off (`passesTouches`, or the mode leaving FILL) or the
+    // box turning disabled ends the edit and closes a list box's dialog. An
+    // editor with the focus has left the composition by now and reported its
+    // blur; one that never took it gives the cursor back here.
+    val editingEnds = editing?.let { !staysOpen(it) } == true
+    LaunchedEffect(editingEnds) {
+        val key = editing
+        if (!editingEnds || key == null) return@LaunchedEffect
+        editing = null
+        model.items(page).value.firstOrNull { FormWidgetKey(it) == key }?.let(::giveBack)
     }
+    val listingEnds = listing?.let { !staysOpen(it) } == true
+    LaunchedEffect(listingEnds) { if (listingEnds) listing = null }
 
     val items = if (mode == FormLayerMode.DESIGN) emptyList() else loaded
     val textColor = cssColor(settings.color) ?: Color.Black
@@ -300,8 +332,8 @@ public fun FormLayer(
                         shown = if (item.control is FormFillControlText) drafts[widget] ?: committed[widget] else null,
                         textColor = textColor,
                         takesInput = takesInput,
-                        editing = takesInput && editing == widget,
-                        listing = takesInput && listing == widget,
+                        editing = editing == widget && staysOpen(widget),
+                        listing = listing == widget && staysOpen(widget),
                         actions = BoxActions(
                             press = {
                                 report(FormLayerCall.PRESS, item)
@@ -329,12 +361,9 @@ public fun FormLayer(
                             draft = { text -> model.setDraft(text, item) },
                             draftNow = { model.draft(item) },
                             // The form's next move starts from where the cursor is.
-                            focused = { scope.launch { model.controlFocused(item) } },
-                            blurred = {
-                                commit(widget)
-                                if (editing == widget) editing = null
-                                scope.launch { model.controlBlurred(item) }
-                            },
+                            // Undispatched: an unload right after knows of it.
+                            focused = { scope.launch(start = CoroutineStart.UNDISPATCHED) { model.controlFocused(item) } },
+                            blurred = { giveBack(item) },
                             next = { backward ->
                                 commit(widget)
                                 scope.launch { model.focusNext(backward) }
@@ -347,6 +376,9 @@ public fun FormLayer(
         }
     }
 }
+
+/** A value of the form's cursor the layer acted on: its [widget], and that widget's [box] when it is on the layer's page. */
+private class FollowedCursor(val widget: AnnotationRef?, val box: FormWidgetKey?)
 
 /** What a tap on a box asks of the model. */
 internal enum class FormLayerCall { PRESS, FOCUS }
@@ -397,9 +429,10 @@ private fun FormBox(
     val fontSize = with(LocalDensity.current) { chrome.placeholderSize.dp.toSp() }
     val style = TextStyle(color = textColor, fontSize = fontSize)
     var menu by remember { mutableStateOf(false) }
-    // Input turning off closes the menu for good, so it doesn't open by itself
-    // when input is back.
-    LaunchedEffect(takesInput) { if (!takesInput) menu = false }
+    // Input turning off, or the box turning disabled, closes the menu for good,
+    // so it doesn't open by itself when input is back.
+    val menuStays = takesInput && !item.disabled
+    LaunchedEffect(menuStays) { if (!menuStays) menu = false }
 
     val described = Modifier.semantics {
         contentDescription = item.label
@@ -446,7 +479,7 @@ private fun FormBox(
                 shown != null -> TextBox(shown, password = text?.password == true, multiline = multiline, style = style, padding = padding)
             }
             if (control is FormFillControlChoice && !control.list) {
-                DropdownMenu(expanded = menu && takesInput, onDismissRequest = { menu = false }) {
+                DropdownMenu(expanded = menu && menuStays, onDismissRequest = { menu = false }) {
                     for (option in control.options) {
                         val chosen = option.value in control.selected
                         DropdownMenuItem(
