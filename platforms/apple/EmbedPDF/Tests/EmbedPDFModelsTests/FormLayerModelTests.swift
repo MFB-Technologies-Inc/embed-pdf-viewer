@@ -1392,18 +1392,18 @@ struct FormLayerModelTests {
     try await opened.viewer.destroy()
   }
 
-  /// The form drops that cursor itself, with an event. Publishing `nil` ahead
-  /// of it would let the box's own focus event, still on its way, put the
-  /// cursor back. The model isn't started here, so no event arrives.
+  /// The form's own event for it comes only once the text typed there is
+  /// written. The model isn't started here, so no event arrives.
   @Test
-  func aBlurOfABoxThatTookTheCursorIsLeftToTheForm() async throws {
+  func aReportedBlurClearsTheFocusedWidgetAtOnce() async throws {
     let opened = try await opened()
     await opened.model.load(opened.page0)
-    let name = try await item("billing.name", in: opened)
-    await focusAndLand(name, in: opened)
-    await opened.model.controlFocused(name)
-    await opened.model.controlBlurred(name)
+    let name = try await focusName(in: opened)
     expectNoDifference(opened.model.focusedWidget, name.annotationRef)
+    opened.model.cursorMoved(from: name, to: nil)
+    expectNoDifference(opened.model.focusedWidget, nil)
+    await opened.model.cursorCallsEnd()
+    #expect(try await formCursor(isIn: nil, in: opened))
     try await opened.viewer.destroy()
   }
 
@@ -1949,11 +1949,62 @@ struct FormLayerModelTests {
     try await opened.viewer.destroy()
   }
 
-  /// An app's own view moves the cursor on while the first box's text is
-  /// being written, then asks for the first box, which is still published.
-  /// That publishes nothing, so the second box keeps the cursor.
+  /// An app's own view reports the next box's focus before the first one's
+  /// blur, then asks for the first box, which has the cursor for all the
+  /// model knows. That publishes nothing, so the second box keeps the cursor.
   @Test
   func aRequestThatPublishesNothingLeavesTheCursorWhereItIs() async throws {
+    let opened = try await opened()
+    let observing = try await started(opened)
+    defer { observing.cancel() }
+    await opened.model.load(opened.page0)
+    let name = try await focusName(in: opened)
+    try await eventsReachTheModel(in: opened)
+    let notes = try await item("notes", in: opened)
+    let calls = CursorCalls(of: opened.model)
+    calls.hold(.focus, notes)
+    opened.model.cursorMoved(from: nil, to: notes)
+    await calls.waitUntilHeld()
+    let focused = FocusedWidgets(of: opened.model)
+    await focusAndLand(name, in: opened)
+    opened.model.cursorMoved(from: name, to: nil)
+    calls.release()
+    await opened.model.cursorCallsEnd()
+    #expect(try await formCursor(isIn: notes.fieldRef, in: opened))
+    try await eventsReachTheModel(in: opened)
+    expectNoDifference(focused.all, [name.annotationRef, nil, notes.annotationRef])
+    try await opened.viewer.destroy()
+  }
+
+  /// The editor closed, and the box is asked for again while its text is
+  /// still being written.
+  @Test
+  func aBoxAskedForAgainDuringItsWriteTakesTheCursorAgain() async throws {
+    let opened = try await opened()
+    let observing = try await started(opened)
+    defer { observing.cancel() }
+    await opened.model.load(opened.page0)
+    let name = try await focusName(in: opened)
+    try await eventsReachTheModel(in: opened)
+    let (gate, open) = AsyncStream<Void>.makeStream()
+    opened.model.draftWrite = { for await _ in gate { break } }
+    opened.model.setDraft("Typed", for: name)
+    let focused = FocusedWidgets(of: opened.model)
+    opened.model.draftEnded(for: name)
+    opened.model.cursorMoved(from: name, to: nil)
+    await focusAndLand(name, in: opened)
+    open.yield()
+    await opened.model.cursorCallsEnd()
+    #expect(try await formCursor(isIn: nil, in: opened))
+    try await eventsReachTheModel(in: opened)
+    expectNoDifference(focused.all, [name.annotationRef, nil, name.annotationRef])
+    try await opened.viewer.destroy()
+  }
+
+  /// The same, with the cursor in the next box by then: it goes back, and
+  /// the next box's late events leave it there.
+  @Test
+  func aBoxAskedForAgainDuringItsWriteTakesTheCursorFromTheNext() async throws {
     let opened = try await opened()
     let observing = try await started(opened)
     defer { observing.cancel() }
@@ -1964,15 +2015,16 @@ struct FormLayerModelTests {
     let (gate, open) = AsyncStream<Void>.makeStream()
     opened.model.draftWrite = { for await _ in gate { break } }
     opened.model.setDraft("Typed", for: name)
+    let focused = FocusedWidgets(of: opened.model)
     opened.model.draftEnded(for: name)
     opened.model.cursorMoved(from: name, to: notes)
-    expectNoDifference(opened.model.focusedWidget, name.annotationRef)
     await focusAndLand(name, in: opened)
+    opened.model.cursorMoved(from: notes, to: name)
     open.yield()
     await opened.model.cursorCallsEnd()
-    #expect(try await formCursor(isIn: notes.fieldRef, in: opened))
+    #expect(try await formCursor(isIn: name.fieldRef, in: opened))
     try await eventsReachTheModel(in: opened)
-    expectNoDifference(opened.model.focusedWidget, notes.annotationRef)
+    expectNoDifference(focused.all, [name.annotationRef, nil, name.annotationRef])
     try await opened.viewer.destroy()
   }
 

@@ -111,7 +111,7 @@ public struct FormLayer: View {
       if new == nil, editing == old { editing = nil }
       tellCursorMoved(from: old, to: new)
     }
-    .onChange(of: model.focusedWidget) { _, widget in follow(widget) }
+    .onChange(of: model.focusedWidget) { old, widget in follow(widget, from: old) }
     #if os(iOS)
     .toolbar {
       if focus != nil {
@@ -148,15 +148,17 @@ public struct FormLayer: View {
   }
 
   /// Opens the editor of the text box the form put the cursor in, when it
-  /// is on this page, and closes this page's editor otherwise.
-  private func follow(_ widget: AnnotationRef?) {
-    let item = widget.flatMap { widget in
-      model.items(on: visiblePage.page).first { $0.annotationRef == widget }
+  /// is on this page, and closes this page's editor otherwise. When no box
+  /// has the cursor, only the editor of `old`, the box that had it, closes: a
+  /// tap opens the next box's editor before the form moves the cursor there.
+  private func follow(_ widget: AnnotationRef?, from old: AnnotationRef?) {
+    func item(_ widget: AnnotationRef?) -> FormFillItem? {
+      widget.flatMap { widget in model.items(on: visiblePage.page).first { $0.annotationRef == widget } }
     }
-    if let item, case .text = item.control, !item.disabled, model.mode == .fill {
+    if let item = item(widget), case .text = item.control, !item.disabled, model.mode == .fill {
       editing = item.widgetID
       focus = item.widgetID
-    } else if editing != nil {
+    } else if editing != nil, widget != nil || editing == item(old)?.widgetID {
       focus = nil
       editing = nil
     }

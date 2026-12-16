@@ -577,6 +577,136 @@ struct FormLayerTests {
     await model.close()
   }
 
+  /// The reader of `form_fields.pdf` in a window, its first page's boxes
+  /// loaded.
+  struct Shown {
+    let fields: [FormField]
+    let form: FormLayerModel
+    let model: PDFReaderModel
+    let page: PageRef
+    let window: UIWindow
+
+    @MainActor
+    func box(_ name: String) throws -> FormFillItem {
+      let field = try #require(fields.first { $0.name == name })
+      return try #require(form.items(on: page).first { $0.fieldRef == field.fieldRef })
+    }
+
+    @MainActor
+    func close() async {
+      window.isHidden = true
+      window.rootViewController = nil
+      await model.close()
+    }
+  }
+
+  func shownReader() async throws -> Shown {
+    let model = PDFReaderModel(features: [.forms])
+    await model.open(try pluginFixture("form_fields"))
+    guard case let .ready(session) = model.phase else {
+      throw PDFError(.invalidInput, detail: "the document did not open: \(model.phase)")
+    }
+    let form = try #require(session.form)
+    let page = try #require(session.pages.first).page
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+    window.rootViewController = UIHostingController(rootView: PDFReaderView(model: model))
+    window.makeKeyAndVisible()
+    try #require(try await waitUntil { !form.items(on: page).isEmpty }, "the page's boxes did not load")
+    let fields = try await session.viewer.form(for: session.document).fields()
+    return Shown(fields: fields, form: form, model: model, page: page, window: window)
+  }
+
+  /// Types in `item`'s editor and ends the editing, with the write of the
+  /// text held until the returned closure runs.
+  func typeAndLeave(_ item: FormFillItem, in shown: Shown) async throws -> @MainActor () -> Void {
+    let (gate, open) = AsyncStream<Void>.makeStream()
+    let form = shown.form
+    form.draftWrite = {
+      form.draftWrite = nil
+      for await _ in gate { break }
+    }
+    #expect(await form.focus(item))
+    try #require(try await waitUntil { firstResponder(in: shown.window) != nil }, "no editor opened")
+    form.setDraft("Typed", for: item)
+    shown.window.endEditing(true)
+    try #require(
+      try await waitUntil { firstResponder(in: shown.window) == nil && form.draft(for: item) == nil },
+      "the editor did not close")
+    return { open.yield() }
+  }
+
+  /// The box is asked for while the text typed in it is still being written.
+  @Test
+  func aBoxAskedForAgainDuringItsWriteOpensItsEditor() async throws {
+    let shown = try await shownReader()
+    let name = try shown.box("billing.name")
+    let release = try await typeAndLeave(name, in: shown)
+    #expect(await shown.form.focus(name))
+    #expect(try await waitUntil(within: .seconds(5)) { firstResponder(in: shown.window) != nil }, "no editor opened")
+    let editor = firstResponder(in: shown.window)
+    release()
+    await shown.form.cursorCallsEnd()
+    #expect(firstResponder(in: shown.window) === editor)
+    expectNoDifference(shown.form.focusedWidget, name.annotationRef)
+    await shown.close()
+  }
+
+  /// Next is pressed before the text typed in the box just left is written.
+  @Test
+  func nextDuringTheWriteOpensAnEditor() async throws {
+    let shown = try await shownReader()
+    let release = try await typeAndLeave(try shown.box("billing.name"), in: shown)
+    let moving = Task { await shown.form.focusNext(backward: false) }
+    release()
+    #expect(await moving.value)
+    #expect(try await waitUntil(within: .seconds(5)) { firstResponder(in: shown.window) != nil }, "no editor opened")
+    await shown.close()
+  }
+
+  /// The accessibility element labelled `label` under `object`.
+  func element(_ label: String, in object: NSObject) -> NSObject? {
+    if object.isAccessibilityElement, object.accessibilityLabel == label { return object }
+    var children = (object.accessibilityElements ?? []).compactMap { $0 as? NSObject }
+    let count = object.accessibilityElementCount()
+    if object.accessibilityElements == nil, count != NSNotFound, count > 0 {
+      children += (0..<count).compactMap { object.accessibilityElement(at: $0) as? NSObject }
+    }
+    if children.isEmpty { children = (object as? UIView)?.subviews ?? [] }
+    return children.lazy.compactMap { element(label, in: $0) }.first
+  }
+
+  /// A tap opens the box's editor before the form answers it. The editor the
+  /// cursor left reports its blur meanwhile, which publishes no cursor; that
+  /// must not close the one the tap opened.
+  @Test
+  func aBlurDoesNotCloseTheEditorATapOpened() async throws {
+    let shown = try await shownReader()
+    let form = shown.form
+    let name = try shown.box("billing.name")
+    let notes = try shown.box("notes")
+    var told: [String] = []
+    form.cursorCall = { event, widget in
+      told.append("\(event) \(widget == name.annotationRef ? "name" : widget == notes.annotationRef ? "notes" : "other")")
+    }
+    #expect(await form.focus(name))
+    try #require(try await waitUntil { told == ["focus name"] }, "told: \(told)")
+    let (gate, open) = AsyncStream<Void>.makeStream()
+    form.cursorHop = { _ in for await _ in gate { break } }
+    let box = try #require(element(notes.label, in: shown.window), "no element for the notes")
+    #expect(box.accessibilityActivate())
+    let expected = ["focus name", "blur name", "focus notes"]
+    _ = try await waitUntil(within: .seconds(5)) { told == expected }
+    expectNoDifference(told, expected)
+    #expect(try await waitUntil(within: .seconds(5)) { firstResponder(in: shown.window) != nil }, "no editor is open")
+    form.cursorHop = nil
+    open.yield()
+    #expect(try await waitUntil(within: .seconds(5)) { form.focusedWidget == notes.annotationRef })
+    await form.cursorCallsEnd()
+    expectNoDifference(told, expected)
+    #expect(firstResponder(in: shown.window) != nil)
+    await shown.close()
+  }
+
   /// The editor opens in one box, moves to the next, and its page goes away:
   /// the layer tells the form of each step once, in order. Back on screen,
   /// the box the cursor was in opens its editor again.

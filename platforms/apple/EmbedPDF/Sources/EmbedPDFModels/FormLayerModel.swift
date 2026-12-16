@@ -64,10 +64,14 @@ public final class FormLayerModel {
   public private(set) var settings = FormLayerModel.defaultSettings
   /// The widget the form last moved the cursor into, or `nil` when no widget
   /// has it. ``focus(_:)`` and ``focusNext(backward:)`` set it when the form
-  /// moves the cursor. While ``start()`` runs it also follows the form's focus
-  /// events, for a box reported with ``controlFocused(_:)`` and not blurred
-  /// since, unless the form has moved the cursor to another box or the view
-  /// has reported another one after it. Unloading the widget's page makes it `nil`.
+  /// moves the cursor. ``controlBlurred(_:)`` for the same widget makes it
+  /// `nil` at once, so it can be `nil` for a moment while the cursor goes from
+  /// one box to the next. Unloading the widget's page makes it `nil` too.
+  ///
+  /// While ``start()`` runs it also follows the form's focus events, for a box
+  /// reported with ``controlFocused(_:)`` and not blurred since, unless the
+  /// form has moved the cursor to another box or the view has reported
+  /// another one after it.
   public private(set) var focusedWidget: AnnotationRef?
   /// The latest write the form's validation refused; a write it takes
   /// clears it.
@@ -524,7 +528,9 @@ public final class FormLayerModel {
     await focused(item)?.value
   }
 
-  /// The view's control lost the cursor. The form is told once for each
+  /// The view's control lost the cursor. ``focusedWidget`` is `nil` before
+  /// this waits for anything, unless it is another box by now; the form is
+  /// told once the box's drafts are written, and once for each
   /// ``controlFocused(_:)``: not for a box that never reported one, which is
   /// only released, nor for one whose page unloaded since, which told the
   /// form already.
@@ -555,6 +561,9 @@ public final class FormLayerModel {
     if widget == awaitedCursor { releaseAwaitedCursor() }
     // Telling the form would run the box's on-blur action.
     guard toldCursors.remove(widget) != nil else { return nil }
+    // Not left to the form's event, which comes only after the writes: until
+    // then a request for this box would publish nothing and open no editor.
+    if widget == focusedWidget { focusedWidget = nil }
     return tellForm(.blur, item, widget, after: writes(to: [WidgetKey(item)]))
   }
 
