@@ -16,9 +16,12 @@ struct FormLayerModelTests {
   }
 
   /// `form_fields.pdf` with the form plugin, read, and a model over it.
-  func opened(stage: StageConfig? = nil, validation: FormValidation = .none) async throws -> Opened {
+  func opened(
+    stage: StageConfig? = nil, annotation: String? = nil, validation: FormValidation = .none
+  ) async throws -> Opened {
     let viewer = try PDFViewer(
-      ViewerConfig(interaction: true, stage: stage, form: FormConfig(validation: validation)))
+      ViewerConfig(
+        interaction: true, stage: stage, annotation: annotation, form: FormConfig(validation: validation)))
     try await viewer.start()
     let document = try await viewer.open(pluginFixture("form_fields"))
     let form = try await viewer.form(for: document)
@@ -196,6 +199,54 @@ struct FormLayerModelTests {
     try await opened.viewer.destroy()
   }
 
+  @Test
+  func showModeIgnoresCommitTextAndSelect() async throws {
+    let opened = try await opened()
+    try await opened.viewer.interaction(for: opened.document).activateTool("zoom")
+    let observing = try await started(opened)
+    defer { observing.cancel() }
+    expectNoDifference(opened.model.mode, .show)
+    await opened.model.load(opened.page0)
+    let name = try await item("billing.name", in: opened)
+    let country = try await item("country", in: opened)
+    let before = try await opened.form.value(of: country.fieldRef)
+    #expect(before != .value(value: "DE"))
+    await opened.model.commitText("ACME", for: name)
+    #expect(try await opened.form.value(of: name.fieldRef) == .value(value: "Ada Lovelace"))
+    expectNoDifference(opened.model.committedText(for: name), nil)
+    await opened.model.select(["DE"], for: country)
+    #expect(try await opened.form.value(of: country.fieldRef) == before)
+    try await opened.viewer.destroy()
+  }
+
+  /// Design mode needs the annotation plugin, which moves the fields then.
+  @Test
+  func designModeTakesNoInput() async throws {
+    let opened = try await opened(annotation: "")
+    try await opened.viewer.interaction(for: opened.document).activateTool("form-edit")
+    #expect(try await opened.form.layerMode() == .design)
+    let observing = try await started(opened)
+    defer { observing.cancel() }
+    expectNoDifference(opened.model.mode, .design)
+    await opened.model.load(opened.page0)
+    let box = try await item("subscribe", in: opened)
+    let name = try await item("billing.name", in: opened)
+    let country = try await item("country", in: opened)
+    let before = try await opened.form.value(of: country.fieldRef)
+    #expect(before != .value(value: "DE"))
+    await opened.model.press(box)
+    #expect(try await opened.form.value(of: box.fieldRef) == .checked(checked: true))
+    await opened.model.commitText("ACME", for: name)
+    #expect(try await opened.form.value(of: name.fieldRef) == .value(value: "Ada Lovelace"))
+    expectNoDifference(opened.model.committedText(for: name), nil)
+    await opened.model.select(["DE"], for: country)
+    #expect(try await opened.form.value(of: country.fieldRef) == before)
+    // The lent target declines when the app moves the cursor itself.
+    #expect(name.annotationRef.map(opened.model.focusTargets.contains) == true)
+    #expect(!(try await opened.form.focus(name.fieldRef)))
+    try await opened.viewer.destroy()
+  }
+
   /// Gives `billing.name` a date format and loads page 0; the field's item.
   /// `form_fields.pdf` has no scripts, and `MaxLen` is no check the form
   /// runs: the date format is, under `.scripts`.
@@ -367,10 +418,7 @@ struct FormLayerModelTests {
     opened.model.unload(opened.page0)
     #expect(opened.model.items(on: opened.page0).isEmpty)
     expectNoDifference(opened.model.draft(for: name), nil)
-    let deadline = ContinuousClock.now + .seconds(5)
-    while try await opened.form.value(of: name.fieldRef) != .value(value: "Drafted"), ContinuousClock.now < deadline {
-      try await Task.sleep(for: .milliseconds(20))
-    }
+    await opened.model.commitDrafts()
     #expect(try await opened.form.value(of: name.fieldRef) == .value(value: "Drafted"))
     try await opened.viewer.destroy()
   }
@@ -389,16 +437,6 @@ struct FormLayerModelTests {
     try await opened.viewer.destroy()
   }
 
-  /// Waits for `field`'s value to become `expected`: an unload commits in a
-  /// task of its own.
-  func expectValue(_ expected: FormValueInput, of field: FormFieldRef, in opened: Opened) async throws {
-    let deadline = ContinuousClock.now + .seconds(5)
-    while try await opened.form.value(of: field) != expected, ContinuousClock.now < deadline {
-      try await Task.sleep(for: .milliseconds(20))
-    }
-    #expect(try await opened.form.value(of: field) == expected)
-  }
-
   /// The mode keeps new input out, not a draft typed before it changed.
   @Test
   func unloadCommitsPendingDraftOutsideFill() async throws {
@@ -411,7 +449,8 @@ struct FormLayerModelTests {
     defer { observing.cancel() }
     expectNoDifference(opened.model.mode, .show)
     opened.model.unload(opened.page0)
-    try await expectValue(.value(value: "Drafted"), of: name.fieldRef, in: opened)
+    await opened.model.commitDrafts()
+    #expect(try await opened.form.value(of: name.fieldRef) == .value(value: "Drafted"))
     try await opened.viewer.destroy()
   }
 
@@ -545,6 +584,20 @@ struct FormLayerModelTests {
   }
 
   @Test
+  func pressingASignatureBoxMakesItTheTarget() async throws {
+    let signing = try await signing()
+    let box = try #require(signing.model.items(on: signing.page0).first { $0.fieldRef == signing.field })
+    #expect(!box.disabled)
+    #expect(try await signing.signatures.target() == nil)
+    await signing.model.press(box)
+    #expect(try await signing.signatures.target() == signing.field)
+    expectNoDifference(signing.model.error, nil)
+    try await signing.viewer.destroy()
+  }
+
+  /// `pressingASignatureBoxMakesItTheTarget` is the same press on the same
+  /// box, enabled.
+  @Test
   func aDisabledSignatureBoxIsNoTarget() async throws {
     let signing = try await signing()
     var box = try #require(signing.model.items(on: signing.page0).first { $0.fieldRef == signing.field })
@@ -644,6 +697,58 @@ struct FormLayerModelTests {
     expectNoDifference(opened.model.error?.code, .instanceClosed)
     expectNoDifference(opened.model.draft(for: name), "ACME")
     expectNoDifference(opened.model.committedText(for: name), nil)
+  }
+
+  /// Keeps the form's kernel thread inside a call until ``release()``, so a
+  /// call made in the meantime waits behind it.
+  final class KernelHold: FormFocusTarget {
+    private let (reached, reach) = AsyncStream<Void>.makeStream()
+    private let gate = DispatchSemaphore(value: 0)
+
+    func focus(select: Bool) -> Bool {
+      reach.yield()
+      gate.wait()
+      return false
+    }
+
+    func waitUntilHeld() async { for await _ in reached { break } }
+    func release() { gate.signal() }
+  }
+
+  /// Holds the kernel thread: `quantity`'s box gets a target that doesn't
+  /// answer until the hold is released. `moving` ends after that.
+  func holdKernel(in opened: Opened) async throws -> (hold: KernelHold, moving: Task<Void, Never>) {
+    let quantity = try await item("quantity", in: opened)
+    let hold = KernelHold()
+    _ = try await opened.form.attachFocusTarget(try #require(quantity.annotationRef), target: hold)
+    let moving = Task { _ = try? await opened.form.focus(quantity.fieldRef) }
+    await hold.waitUntilHeld()
+    return (hold, moving)
+  }
+
+  /// The write still waits for the kernel when its caller goes away, so it
+  /// never lands: the text is the draft again, as after a failed write.
+  @Test
+  func aCancelledCommitTextLeavesNoError() async throws {
+    let opened = try await opened()
+    await opened.model.load(opened.page0)
+    let name = try await item("billing.name", in: opened)
+    let (hold, moving) = try await holdKernel(in: opened)
+    let commit = Task { await opened.model.commitText("ACME", for: name) }
+    // Queued behind the commit, so it runs once the commit waits for its write.
+    let held = await Task {
+      commit.cancel()
+      return opened.model.committedText(for: name)
+    }.value
+    hold.release()
+    await commit.value
+    await moving.value
+    expectNoDifference(held, "ACME")
+    expectNoDifference(opened.model.error, nil)
+    expectNoDifference(opened.model.draft(for: name), "ACME")
+    expectNoDifference(opened.model.committedText(for: name), nil)
+    #expect(try await opened.form.value(of: name.fieldRef) == .value(value: "Ada Lovelace"))
+    try await opened.viewer.destroy()
   }
 
   /// The field is deleted behind the model's back, so the unload's write
@@ -1018,6 +1123,39 @@ struct FormLayerModelTests {
     expectNoDifference(opened.model.error?.code, .instanceClosed)
   }
 
+  /// The form had the move already, so the cursor still goes into the box.
+  @Test
+  func aCancelledFocusLeavesNoError() async throws {
+    let opened = try await opened()
+    await opened.model.load(opened.page0)
+    let name = try await item("billing.name", in: opened)
+    let (hold, moving) = try await holdKernel(in: opened)
+    let focus = Task { await opened.model.focus(name) }
+    // Queued behind the move, so it runs once the move waits for the form.
+    await Task { focus.cancel() }.value
+    try await expectObserved({ opened.model.focusedWidget }, equals: name.annotationRef) { hold.release() }
+    _ = await focus.value
+    await moving.value
+    expectNoDifference(opened.model.error, nil)
+    try await opened.viewer.destroy()
+  }
+
+  /// `aFailedFocusPublishesTheError`, with the caller gone before the failure
+  /// arrives.
+  @Test
+  func aCancelledFocusThatFailsLeavesNoError() async throws {
+    let opened = try await opened()
+    await opened.model.load(opened.page0)
+    let name = try await item("billing.name", in: opened)
+    try await opened.viewer.destroy()
+    let focus = Task { await opened.model.focus(name) }
+    // Queued behind the move, so it runs before the failure reaches the model.
+    await Task { focus.cancel() }.value
+    #expect(!(await focus.value))
+    expectNoDifference(opened.model.error, nil)
+    expectNoDifference(opened.model.focusedWidget, nil)
+  }
+
   @Test
   func aFailedFocusNextPublishesTheError() async throws {
     let opened = try await opened()
@@ -1089,6 +1227,40 @@ struct FormLayerModelTests {
     try await opened.viewer.destroy()
   }
 
+  @Test
+  func stoppingReleasesEveryTarget() async throws {
+    let opened = try await opened()
+    let observing = try await started(opened)
+    await opened.model.load(opened.page0)
+    #expect(!opened.model.focusTargets.isEmpty)
+    observing.cancel()
+    await observing.value
+    expectNoDifference(opened.model.focusTargets, [])
+    try await opened.viewer.destroy()
+  }
+
+  /// The form's event for the change makes the started model read the page
+  /// again, which finds the box disabled.
+  @Test
+  func aReadOnlyReloadDropsTheTarget() async throws {
+    let opened = try await opened()
+    let observing = try await started(opened)
+    defer { observing.cancel() }
+    await opened.model.load(opened.page0)
+    let notes = try await item("notes", in: opened)
+    let widget = try #require(notes.annotationRef)
+    let lent = opened.model.focusTargets
+    #expect(lent.contains(widget))
+    // `focusTargets` isn't observable, the items are: the target goes in the
+    // same main actor turn as the item changes.
+    try await expectObserved(
+      { opened.model.items(on: opened.page0).first { $0.annotationRef == widget }?.disabled }, equals: true
+    ) {
+      _ = try await opened.form.update(notes.fieldRef, FormFieldPatch(readOnly: true))
+    }
+    expectNoDifference(opened.model.focusTargets, lent.subtracting([widget]))
+    try await opened.viewer.destroy()
+  }
 
   /// SwiftUI moves the cursor in two steps: the left editor loses it, then
   /// the next one opens and takes it. The form drops its cursor on the
