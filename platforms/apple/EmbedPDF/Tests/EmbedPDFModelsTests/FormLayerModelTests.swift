@@ -16,8 +16,9 @@ struct FormLayerModelTests {
   }
 
   /// `form_fields.pdf` with the form plugin, read, and a model over it.
-  func opened(validation: FormValidation = .none) async throws -> Opened {
-    let viewer = try PDFViewer(ViewerConfig(interaction: true, form: FormConfig(validation: validation)))
+  func opened(stage: StageConfig? = nil, validation: FormValidation = .none) async throws -> Opened {
+    let viewer = try PDFViewer(
+      ViewerConfig(interaction: true, stage: stage, form: FormConfig(validation: validation)))
     try await viewer.start()
     let document = try await viewer.open(pluginFixture("form_fields"))
     let form = try await viewer.form(for: document)
@@ -960,6 +961,86 @@ struct FormLayerModelTests {
   }
 
   @Test
+  func focusPublishesTheFocusedWidget() async throws {
+    let opened = try await opened()
+    await opened.model.load(opened.page0)
+    let name = try await item("billing.name", in: opened)
+    expectNoDifference(opened.model.focusedWidget, nil)
+    try await expectObserved({ opened.model.focusedWidget }, equals: name.annotationRef) {
+      #expect(await opened.model.focus(name))
+    }
+    try await opened.viewer.destroy()
+  }
+
+  @Test
+  func focusOutsideFillTakesNothing() async throws {
+    let opened = try await opened()
+    try await opened.viewer.interaction(for: opened.document).activateTool("zoom")
+    let observing = try await started(opened)
+    defer { observing.cancel() }
+    expectNoDifference(opened.model.mode, .show)
+    await opened.model.load(opened.page0)
+    let name = try await item("billing.name", in: opened)
+    #expect(!(await opened.model.focus(name)))
+    #expect(!(await opened.model.focusNext(backward: false)))
+    // The lent target declines too, when the app moves the cursor itself.
+    #expect(name.annotationRef.map(opened.model.focusTargets.contains) == true)
+    #expect(!(try await opened.form.focus(name.fieldRef)))
+    expectNoDifference(opened.model.focusedWidget, nil)
+    try await opened.viewer.destroy()
+  }
+
+  /// With a stage, the form takes a move to a box with no target lent and
+  /// waits for the box to come in. Outside fill the model asks for no move,
+  /// so none waits.
+  @Test
+  func focusOutsideFillLeavesNoMoveWaiting() async throws {
+    let opened = try await opened(stage: StageConfig())
+    try await opened.viewer.interaction(for: opened.document).activateTool("zoom")
+    let observing = try await started(opened)
+    defer { observing.cancel() }
+    expectNoDifference(opened.model.mode, .show)
+    await opened.model.load(opened.page0)
+    let name = try await item("billing.name", in: opened)
+    opened.model.unload(opened.page0)
+    #expect(!(await opened.model.focus(name)))
+    #expect(!(await opened.model.focusNext(backward: false)))
+    try await opened.viewer.destroy()
+  }
+
+  @Test
+  func aFailedFocusPublishesTheError() async throws {
+    let opened = try await opened()
+    await opened.model.load(opened.page0)
+    let name = try await item("billing.name", in: opened)
+    try await opened.viewer.destroy()
+    #expect(!(await opened.model.focus(name)))
+    expectNoDifference(opened.model.error?.code, .instanceClosed)
+  }
+
+  @Test
+  func aFailedFocusNextPublishesTheError() async throws {
+    let opened = try await opened()
+    await opened.model.load(opened.page0)
+    try await opened.viewer.destroy()
+    #expect(!(await opened.model.focusNext(backward: false)))
+    expectNoDifference(opened.model.error?.code, .instanceClosed)
+  }
+
+  /// Moving on to the next box must not hide the last one's failed commit.
+  @Test
+  func aFocusMoveThatWorksLeavesTheError() async throws {
+    let opened = try await opened()
+    await opened.model.load(opened.page0)
+    try await failAWrite(to: try await item("notes", in: opened), of: opened.model, in: opened.form)
+    _ = try await focusName(in: opened)
+    expectNoDifference(opened.model.error?.code, .notFound)
+    #expect(await opened.model.focusNext(backward: false))
+    expectNoDifference(opened.model.error?.code, .notFound)
+    try await opened.viewer.destroy()
+  }
+
+  @Test
   func focusNextMovesToTheNextFillableField() async throws {
     let opened = try await opened()
     await opened.model.load(opened.page0)
@@ -1085,6 +1166,8 @@ struct FormLayerModelTests {
       #expect(!(try await opened.form.focus(box.fieldRef)), "\(name) took the cursor")
     }
     expectNoDifference(opened.model.focusedWidget, nil)
+    // A declined move is no failure.
+    expectNoDifference(opened.model.error, nil)
     try await opened.viewer.destroy()
   }
 }

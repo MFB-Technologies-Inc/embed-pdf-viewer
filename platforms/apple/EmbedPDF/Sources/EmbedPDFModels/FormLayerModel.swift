@@ -11,11 +11,11 @@ import Observation
 /// ``start()`` runs, a confirmed change made elsewhere reads them again too,
 /// and ``mode``, ``settings`` and ``focusedWidget`` follow the form.
 ///
-/// While ``mode`` is `.show` or `.design`, ``press(_:)``, ``commitText(_:for:)``
-/// and ``select(_:for:)`` do nothing: the fields take no input then. ``mode``
-/// is `.fill` until ``start()`` first reads it. A `disabled` box takes no new
-/// value and becomes no signature target; ``press(_:)`` on one only runs the
-/// action it would run anyway.
+/// While ``mode`` is `.show` or `.design`, ``press(_:)``, ``commitText(_:for:)``,
+/// ``select(_:for:)``, ``focus(_:)`` and ``focusNext(backward:)`` do nothing:
+/// the fields take no input then. ``mode`` is `.fill` until ``start()`` first
+/// reads it. A `disabled` box takes no new value and becomes no signature
+/// target; ``press(_:)`` on one only runs the action it would run anyway.
 ///
 /// A text control types into a draft (``setDraft(_:for:)``) and commits it
 /// with ``commitText(_:for:)``. The committed text stays in
@@ -42,9 +42,9 @@ import Observation
 /// The view tells the form where the cursor is with ``controlFocused(_:)``
 /// and ``controlBlurred(_:)``, so the next move starts from there.
 ///
-/// A failed read leaves the model as it was. A failed write leaves it as it
-/// was too, and lands in ``error``; a cancelled read or write is expected
-/// whenever a view goes away, and lands nowhere.
+/// A failed read leaves the model as it was. A failed write or cursor move
+/// leaves it as it was too, and lands in ``error``; a cancelled call is
+/// expected whenever a view goes away, and lands nowhere.
 @MainActor
 @Observable
 public final class FormLayerModel {
@@ -66,13 +66,16 @@ public final class FormLayerModel {
   /// The latest write the form's validation refused; a write it takes
   /// clears it.
   public private(set) var lastRejection: FormSetValueResult?
-  /// The latest write that failed, cancellation aside: a value, a signature
-  /// target, or a press whose call to run the widget's action failed. A value
+  /// The latest write or cursor move that failed, cancellation aside: a
+  /// value, a signature target, a press whose call to run the widget's action
+  /// failed, or a ``focus(_:)`` or ``focusNext(backward:)`` that failed. A value
   /// the form takes or a target that is set clears it; a value the form
   /// refuses leaves it. A press that hands the widget's action to the actions
   /// plugin clears it too, even when the action is then blocked or fails: the
   /// result doesn't say. A press on a box with no action leaves it, and a
-  /// toggle's press keeps the error its own value write just set.
+  /// toggle's press keeps the error its own value write just set. A cursor
+  /// move that works, or that no control takes, leaves it: moving on to the
+  /// next box doesn't hide the last one's failed commit.
   public private(set) var error: PDFError?
   private var itemsByPage: [PageRef: [FormFillItem]] = [:]
   private var drafts: [WidgetKey: String] = [:]
@@ -399,22 +402,34 @@ public final class FormLayerModel {
   }
 
   /// Asks the widget's control for the cursor. Whether a control took it;
-  /// ``focusedWidget`` follows on the main actor.
+  /// ``focusedWidget`` follows on the main actor. `false`, without asking,
+  /// while ``mode`` isn't `.fill`. A failed move gives `false` too, and lands
+  /// in ``error``.
   @discardableResult
   public func focus(_ item: FormFillItem) async -> Bool {
+    guard mode == .fill else { return false }
     do {
       return try await form.focus(item.fieldRef, options: FormFocusOptions(widget: item.annotationRef))
     } catch {
+      fail(error)
       return false
     }
   }
 
   /// Moves the cursor to the next field in Tab's order, or the previous
   /// one. Whether a control took it; `false` when the cursor leaves the
-  /// form. ``focusedWidget`` follows on the main actor.
+  /// form. ``focusedWidget`` follows on the main actor. `false`, without
+  /// moving, while ``mode`` isn't `.fill`. A failed move gives `false` too,
+  /// and lands in ``error``.
   @discardableResult
   public func focusNext(backward: Bool) async -> Bool {
-    do { return try await form.focusNext(FormFocusNextOptions(backward: backward)) } catch { return false }
+    guard mode == .fill else { return false }
+    do {
+      return try await form.focusNext(FormFocusNextOptions(backward: backward))
+    } catch {
+      fail(error)
+      return false
+    }
   }
 
   /// The view's control took the cursor: the form's next move starts from
@@ -627,7 +642,7 @@ public final class FormLayerModel {
     return reads
   }
 
-  /// Publishes a failed write, unless it was cancelled.
+  /// Publishes a failed write or cursor move, unless it was cancelled.
   private func fail(_ error: any Error) {
     let error = controlError(error)
     guard error.code != .operationCancelled, !Task.isCancelled else { return }
