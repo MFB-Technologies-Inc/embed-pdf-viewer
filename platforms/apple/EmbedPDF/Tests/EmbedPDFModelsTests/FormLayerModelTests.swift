@@ -603,6 +603,31 @@ struct FormLayerModelTests {
     try await opened.viewer.destroy()
   }
 
+  /// The second text is refused while the first still waits for its image. The
+  /// refused text is the draft again, which the box shows, and no text is held
+  /// under it, before that image or after.
+  @Test
+  func aRefusedSecondTextInABoxDropsTheHeldFirst() async throws {
+    let opened = try await opened(validation: .scripts)
+    let revisions = Revisions()
+    let model = revisedModel(revisions, in: opened)
+    _ = try await dateOnlyName(in: opened)
+    await model.load(opened.page0)
+    let name = try await item("billing.name", of: model, in: opened)
+    await model.commitText("2026-12-01", for: name)
+    expectNoDifference(model.committedText(for: name), "2026-12-01")
+    revisions.requested = 1
+    await model.commitText("not a date", for: name)
+    expectNoDifference(model.lastRejection?.status, .rejected)
+    expectNoDifference(model.draft(for: name), "not a date")
+    expectNoDifference(model.committedText(for: name), nil)
+    revisions.presented = 1
+    model.pageRendered(opened.page0)
+    expectNoDifference(model.committedText(for: name), nil)
+    #expect(try await opened.form.value(of: name.fieldRef) == .value(value: "2026-12-01"))
+    try await opened.viewer.destroy()
+  }
+
   /// Without the revisions the model can't tell whose image shows.
   @Test
   func aTextHeldWithoutRevisionsGoesAtTheNextImage() async throws {
