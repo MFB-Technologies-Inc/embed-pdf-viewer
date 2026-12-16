@@ -453,12 +453,18 @@ public final class FormLayerModel {
     await notify(.focus, item)
   }
 
-  /// The view's control lost the cursor.
+  /// The view's control lost the cursor. A box that never reported
+  /// ``controlFocused(_:)`` after the form moved the cursor into it is
+  /// released without telling the form.
   public func controlBlurred(_ item: FormFillItem) async {
-    if let widget = item.annotationRef {
-      if widget == awaitedCursor { releaseAwaitedCursor() }
-      if widget == toldCursor { toldCursor = nil }
-    }
+    guard let widget = item.annotationRef else { return }
+    // Telling the form would run the box's on-blur action. An app's view may
+    // report the next box's focus before this one's blur, so a box that is
+    // only no longer `toldCursor` still tells it.
+    let neverTook = widget == awaitedCursor && widget != toldCursor
+    if widget == awaitedCursor { releaseAwaitedCursor() }
+    if widget == toldCursor { toldCursor = nil }
+    if neverTook { return }
     await notify(.blur, item)
   }
 

@@ -1192,6 +1192,60 @@ struct FormLayerModelTests {
     try await opened.viewer.destroy()
   }
 
+  /// `action_buttons_form.pdf` with the actions plugin, and a model over it.
+  /// Its `beta` text box hides `alpha` when it takes the cursor and shows it
+  /// again when it loses it; its `btn-hide` hides `alpha` too.
+  func openedWithActions() async throws -> Opened {
+    let viewer = try PDFViewer(
+      ViewerConfig(
+        interaction: true, annotation: "", form: FormConfig(validation: .none),
+        actions: .forCurrentTimeZone(openSequence: .off)))
+    try await viewer.start()
+    let document = try await viewer.open(pluginFixture("action_buttons_form"))
+    let form = try await viewer.form(for: document)
+    try await form.refresh()
+    let page0 = try #require(try await viewer.pages(of: document).first).page
+    let model = FormLayerModel(form: form, signature: nil)
+    await model.load(page0)
+    return Opened(viewer: viewer, document: document, form: form, model: model, page0: page0)
+  }
+
+  /// Whether `alpha` shows, once every action sent so far has run: they run
+  /// in order, and the reset pressed here is the last.
+  func alphaShows(in opened: Opened) async throws -> Bool {
+    await opened.model.press(try await item("btn-reset", in: opened))
+    let alpha = try #require(try await opened.form.fields().first { $0.name == "alpha" }).fieldRef
+    return try await opened.form.widgets(on: opened.page0).contains { $0.fieldRef == alpha }
+  }
+
+  /// Nobody was ever in the box, so its on-blur action has nothing to
+  /// answer to.
+  @Test
+  func releasingABoxThatNeverTookTheCursorRunsNoBlurAction() async throws {
+    let opened = try await openedWithActions()
+    #expect(try await alphaShows(in: opened))
+    await opened.model.press(try await item("btn-hide", in: opened))
+    let beta = try await item("beta", in: opened)
+    await focusAndLand(beta, in: opened)
+    expectNoDifference(opened.model.focusedWidget, beta.annotationRef)
+    await opened.model.controlBlurred(beta)
+    expectNoDifference(opened.model.focusedWidget, nil)
+    #expect(!(try await alphaShows(in: opened)))
+    try await opened.viewer.destroy()
+  }
+
+  @Test
+  func aBoxThatTookTheCursorRunsItsBlurAction() async throws {
+    let opened = try await openedWithActions()
+    let beta = try await item("beta", in: opened)
+    await focusAndLand(beta, in: opened)
+    await opened.model.controlFocused(beta)
+    #expect(!(try await alphaShows(in: opened)))
+    await opened.model.controlBlurred(beta)
+    #expect(try await alphaShows(in: opened))
+    try await opened.viewer.destroy()
+  }
+
   /// The name's box to `notes` and back, each told to the form as the view
   /// does, then out of the form.
   @Test
