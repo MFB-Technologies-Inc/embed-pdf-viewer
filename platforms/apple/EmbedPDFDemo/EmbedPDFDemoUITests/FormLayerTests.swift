@@ -46,10 +46,43 @@ final class FormLayerTests: XCTestCase {
     let subscribe = app.switches["subscribe"]
     XCTAssertTrue(subscribe.waitForExistence(timeout: 30), "the form layer never showed")
     let fitted = subscribe.frame.width
-    let before = try XCTUnwrap(subscribe.value as? String)
-    subscribe.doubleTap()
+    // 44 points below the checkbox is outside every box's tap area, and near
+    // enough that the zoom doesn't move the checkbox under the search bar.
+    subscribe.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+      .withOffset(CGVector(dx: 0, dy: 44)).doubleTap()
     waitUntil("the double tap zooms in") { subscribe.frame.width > fitted * 1.5 }
+    let before = try XCTUnwrap(subscribe.value as? String)
     subscribe.tap()
+    expectValue(of: subscribe, toBe: Self.toggled(before))
+  }
+
+  /// A double tap on a checkbox is two presses of it, and the page under it
+  /// doesn't zoom.
+  @MainActor
+  func testADoubleTapOnACheckboxDoesNotZoom() throws {
+    let app = launched()
+    let subscribe = app.switches["subscribe"]
+    XCTAssertTrue(subscribe.waitForExistence(timeout: 30), "the form layer never showed")
+    let before = try XCTUnwrap(subscribe.value as? String)
+    let fitted = subscribe.frame.width
+    subscribe.doubleTap()
+    // Long enough for a zoom to have run.
+    RunLoop.current.run(until: Date().addingTimeInterval(1))
+    XCTAssertEqual(subscribe.value as? String, before, "the checkbox didn't take both presses")
+    XCTAssertEqual(subscribe.frame.width, fitted, accuracy: 1, "the page zoomed")
+  }
+
+  /// A tap past the checkbox's side, in its tap area, checks it.
+  @MainActor
+  func testATapInsideTheTapAreaChecksTheBox() throws {
+    let app = launched()
+    let subscribe = app.switches["subscribe"]
+    XCTAssertTrue(subscribe.waitForExistence(timeout: 30), "the form layer never showed")
+    let before = try XCTUnwrap(subscribe.value as? String)
+    // The element's frame is the tap area, 26 points wide around the 13-point
+    // box, so 2 points short of its side is outside the box and inside the area.
+    subscribe.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+      .withOffset(CGVector(dx: subscribe.frame.width / 2 - 2, dy: 0)).tap()
     expectValue(of: subscribe, toBe: Self.toggled(before))
   }
 
