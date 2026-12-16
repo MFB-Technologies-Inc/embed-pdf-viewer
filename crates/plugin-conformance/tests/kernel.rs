@@ -640,3 +640,40 @@ fn an_aborted_print_stages_nothing() {
         assert_eq!(printer.0.get(), 1);
     }
 }
+
+/// An open the kernel refuses before it makes a session, for an aborted
+/// signal or a destroyed kernel, gives back the `$host` its source names.
+#[test]
+fn an_open_refused_at_once_gives_its_host_value_back() {
+    use epdf_kernel::bytes::set_host_releaser;
+    use epdf_kernel::rt;
+    use epdf_kernel::{Kernel, KernelOptions, OpenOptions, OpenSource};
+
+    rt::reset();
+    let released: Rc<RefCell<Vec<Value>>> = Rc::default();
+    let log = released.clone();
+    set_host_releaser(Some(Rc::new(move |value: &Value| log.borrow_mut().push(value.clone()))));
+    let fake = plugin_conformance::fake_engine::FakeEngine::new(json!({ "documents": {} }));
+    let engine = Rc::new(plugin_conformance::fake_engine::AsEngine(fake));
+    let kernel = Kernel::new(engine, Vec::new(), KernelOptions::default()).unwrap();
+    let _ = kernel.start();
+    let source = |host: &Value| {
+        OpenSource::Input(json!({ "kind": "bytes", "id": "a", "bytes": host.clone() }))
+    };
+
+    let aborted = json!({ "$host": 7 });
+    let signal = AbortSignal::new();
+    signal.abort(Error::abort(None));
+    let opened =
+        kernel.documents().open_with_signal(source(&aborted), OpenOptions::default(), signal);
+    assert_eq!(opened.peek().unwrap().unwrap_err().code(), Some("operation-cancelled"));
+    assert_eq!(std::mem::take(&mut *released.borrow_mut()), [aborted]);
+
+    let _ = kernel.destroy();
+    rt::run_until_stalled();
+    let destroyed = json!({ "$host": 8 });
+    let opened = kernel.documents().open(source(&destroyed), OpenOptions::default());
+    assert!(opened.peek().unwrap().is_err());
+    assert_eq!(*released.borrow(), [destroyed]);
+    set_host_releaser(None);
+}

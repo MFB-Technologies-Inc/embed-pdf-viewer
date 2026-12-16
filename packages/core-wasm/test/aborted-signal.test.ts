@@ -31,6 +31,7 @@ import { SelectionToken } from '@embedpdf/plugin-selection';
 import { SignatureToken } from '@embedpdf/plugin-signature';
 import { StampToken } from '@embedpdf/plugin-stamp';
 
+import { kernelCounts } from '../src';
 import { bootKernel, ended, type Ended, type PluginName, type Which } from './support/both-kernels';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -640,6 +641,7 @@ const openChanged = (kind: 'bytes' | 'layerBytes') => async (kernel: Kernel) => 
   const input = kind === 'bytes' ? source() : { kind, id: DOCUMENT, baseBytes: bytes.slice() };
   await kernel.documents.open(input, { scope: ['*'] } as never);
   await use(kernel)('metadata').update({ title: 'new' });
+  expect(kernel.documents.get(DOCUMENT)).toMatchObject({ hasUnsavedChanges: true });
 };
 
 const DOCUMENTS_CALLS: Record<string, DocumentsCall> = {
@@ -759,6 +761,27 @@ describe.each(['ts', 'rust'] as const)('documents on the %s kernel', (which) => 
       expect(documents.list()).toMatchObject([{ id: DOCUMENT, status: 'ready' }]);
     }));
 });
+
+test('an aborted open gives its bytes back', () =>
+  withKernel('rust', async (kernel) => {
+    const { documents } = kernel;
+    const hosts = async () => {
+      // The table lets go of what was released on the next macrotask.
+      await new Promise((r) => setTimeout(r, 0));
+      return kernelCounts(kernel).hosts;
+    };
+    const before = await hosts();
+    const signal = AbortSignal.abort();
+    expect(await ended(() => documents.open(source(), { signal }))).toMatchObject({ ok: false });
+    expect(await hosts()).toBe(before);
+
+    const controller = new AbortController();
+    const during = ended(() => documents.open(source(), { signal: controller.signal }));
+    expect(kernelCounts(kernel).hosts).toBe(before + 1);
+    controller.abort();
+    expect(await during).toMatchObject({ ok: false });
+    expect(await hosts()).toBe(before);
+  }));
 
 describe('the inventory', () => {
   const listed = CALLS.map(({ plugin, member }) => `${plugin}.${member}`);

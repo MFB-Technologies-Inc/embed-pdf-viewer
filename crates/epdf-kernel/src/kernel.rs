@@ -1832,6 +1832,9 @@ impl Inner {
         slot_id: Option<String>,
         signal: Option<AbortSignal>,
     ) -> Promise<Value> {
+        // Before anything can refuse the open: the host gets back what the
+        // source names when its hold drops.
+        let hold = hold.or_else(|| HostHold::of(&input));
         if signal.as_ref().is_some_and(AbortSignal::aborted) {
             return Promise::rejected(crate::error::plugin_error(
                 "operation-cancelled",
