@@ -208,7 +208,7 @@ pub trait SyncChangeListener: Send + Sync {
 }
 
 /// The text of `change` (`stringifySyncChange`): the format other copies read with
-/// [`parse_sync_change`], resources included. `invalid-input` for a change whose records or
+/// `parse_sync_change`, resources included. `invalid-input` for a change whose records or
 /// resources are not of its shape, and for one past the size limits.
 #[uniffi::export]
 pub fn stringify_sync_change(change: SyncChange) -> Result<String, ViewerError> {
@@ -570,7 +570,7 @@ impl ViewerHost {
     }
 
     /// `doc.sync.apply(snapshot, options)`: a snapshot, or records an app loaded from its rows,
-    /// applied in one write, as [`Self::sync_apply`] applies a change.
+    /// applied in one write, as `sync_apply` applies a change.
     pub async fn sync_apply_snapshot(
         &self,
         document_id: String,
@@ -584,7 +584,7 @@ impl ViewerHost {
 
     /// `doc.sync.snapshot()`: every annotation that differs from the file as opened, as records.
     /// Needs `doc.annotate.read` and `doc.download`. Refused with `needs-new-base` while the
-    /// exchange is paused, as [`Self::sync_apply`] describes.
+    /// exchange is paused, as `sync_apply` describes.
     pub async fn sync_snapshot(
         &self,
         document_id: String,
@@ -639,7 +639,7 @@ impl ViewerHost {
     /// `on_end`. Refused with code `sync-disabled` when the document was opened without sync, and
     /// `permission-denied` without `doc.annotate.read` and `doc.download`.
     ///
-    /// A paused exchange ([`Self::sync_apply`]) neither refuses this call nor ends a subscription:
+    /// A paused exchange (`sync_apply`) neither refuses this call nor ends a subscription:
     /// the listener gets nothing more. The page and redaction events tell of the edits that pause
     /// it, and `syncSnapshot` refuses with `needs-new-base` while it is.
     pub async fn subscribe_sync(

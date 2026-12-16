@@ -108,7 +108,7 @@ public class DocumentSync internal constructor(
     /**
      * Applies a change as [author]'s. Each record is checked against the
      * author's scope, and the ones it doesn't allow are left out and listed in
-     * [SyncApplyResult.dropped]. Otherwise as the overload without an author.
+     * the result's `dropped`. Otherwise as the overload without an author.
      * Take [author] from the app's authenticated session for the sender, never
      * from the incoming records.
      */

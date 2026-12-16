@@ -1281,10 +1281,13 @@ public class FormWidgetKey(
 ) {
     public constructor(item: FormFillItem) : this(item.fieldRef, item.annotObjectNumber.toLong())
 
+    /** `true` when [other] is a [FormWidgetKey] of the same field and widget. */
     override fun equals(other: Any?): Boolean =
         other is FormWidgetKey && other.fieldRef == fieldRef && other.annotObjectNumber == annotObjectNumber
 
+    /** The two parts' hash, matching [equals]. */
     override fun hashCode(): Int = 31 * fieldRef.hashCode() + annotObjectNumber.hashCode()
 
+    /** `FormWidgetKey(` and both parts, for logs. */
     override fun toString(): String = "FormWidgetKey(fieldRef=$fieldRef, annotObjectNumber=$annotObjectNumber)"
 }
