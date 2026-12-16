@@ -63,10 +63,11 @@ public final class FormLayerModel {
   /// runs.
   public private(set) var settings = FormLayerModel.defaultSettings
   /// The widget the form last moved the cursor into, or `nil` when no widget
-  /// has it. While ``start()`` runs it follows the form's focus events for the
-  /// box last reported with ``controlFocused(_:)``, and
-  /// ``focus(_:)`` and ``focusNext(backward:)`` set it when the form moves the
-  /// cursor. Unloading the widget's page makes it `nil`.
+  /// has it. ``focus(_:)`` and ``focusNext(backward:)`` set it when the form
+  /// moves the cursor. While ``start()`` runs it also follows the form's focus
+  /// events, for a box reported with ``controlFocused(_:)`` and not blurred
+  /// since, unless the form has moved the cursor to another box or the view
+  /// has reported another one after it. Unloading the widget's page makes it `nil`.
   public private(set) var focusedWidget: AnnotationRef?
   /// The latest write the form's validation refused; a write it takes
   /// clears it.
@@ -665,9 +666,11 @@ public final class FormLayerModel {
     guard mode == .fill, let item = itemsByPage.values.joined().first(where: { $0.annotationRef == widget }),
       !item.disabled
     else { return }
-    latestCursor = widget
     // A box that has the cursor already opens no editor to wait for.
     guard focusedWidget != widget else { return }
+    // Not before: a request that publishes nothing moves no cursor, so the
+    // event of the box the view reported last still counts.
+    latestCursor = widget
     if case .text = item.control { awaitedCursor = widget } else { awaitedCursor = nil }
     focusedWidget = widget
   }

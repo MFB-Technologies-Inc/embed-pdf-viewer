@@ -1949,6 +1949,33 @@ struct FormLayerModelTests {
     try await opened.viewer.destroy()
   }
 
+  /// An app's own view moves the cursor on while the first box's text is
+  /// being written, then asks for the first box, which is still published.
+  /// That publishes nothing, so the second box keeps the cursor.
+  @Test
+  func aRequestThatPublishesNothingLeavesTheCursorWhereItIs() async throws {
+    let opened = try await opened()
+    let observing = try await started(opened)
+    defer { observing.cancel() }
+    await opened.model.load(opened.page0)
+    let name = try await focusName(in: opened)
+    try await eventsReachTheModel(in: opened)
+    let notes = try await item("notes", in: opened)
+    let (gate, open) = AsyncStream<Void>.makeStream()
+    opened.model.draftWrite = { for await _ in gate { break } }
+    opened.model.setDraft("Typed", for: name)
+    opened.model.draftEnded(for: name)
+    opened.model.cursorMoved(from: name, to: notes)
+    expectNoDifference(opened.model.focusedWidget, name.annotationRef)
+    await focusAndLand(name, in: opened)
+    open.yield()
+    await opened.model.cursorCallsEnd()
+    #expect(try await formCursor(isIn: notes.fieldRef, in: opened))
+    try await eventsReachTheModel(in: opened)
+    expectNoDifference(opened.model.focusedWidget, notes.annotationRef)
+    try await opened.viewer.destroy()
+  }
+
   /// The cursor went from the first box to the second and back before the
   /// form heard of it. The form has no cursor for a moment, after the first
   /// box's old blur.
