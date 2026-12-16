@@ -186,6 +186,13 @@ public class FormLayerModel(
      * or releases it. Tests close the document here.
      */
     internal var targetAttached: (suspend (AnnotationRef) -> Unit)? = null
+
+    /**
+     * Runs on the main thread after the form moves the cursor into a widget
+     * and before the model publishes it. Tests unload pages or pick tools
+     * here.
+     */
+    internal var cursorHop: (suspend (AnnotationRef) -> Unit)? = null
     private var observation = 0L
 
     /** The cursor target lent for each loaded widget that isn't disabled. */
@@ -212,6 +219,12 @@ public class FormLayerModel(
      * cursor is in a box: its editor takes the cursor only once it opens.
      */
     private var awaitedCursor: AnnotationRef? = null
+
+    /**
+     * The box the view last told the form has the cursor, until it tells it
+     * the box lost it. The form sends an event for a lost cursor only then.
+     */
+    private var toldCursor: AnnotationRef? = null
 
     /** The widgets whose box takes the cursor now, as the kernel thread reads them: text boxes only. */
     private val cursorBoxes = AtomicReference<Set<AnnotationRef>>(emptySet())
@@ -522,7 +535,9 @@ public class FormLayerModel(
      * Asks the widget's control for the cursor. Whether a control took it;
      * [focusedWidget] follows on the main thread. `false`, without asking,
      * while [mode] isn't `FILL`. A failed move gives `false` too, and lands in
-     * [error].
+     * [error]. With a stage, `true` can also mean the form waits for the box's
+     * page to come in, and that wait can run out with no cursor moved and no
+     * error.
      */
     public suspend fun focus(item: FormFillItem): Boolean = onMain {
         if (_mode.value != FormLayerMode.FILL) return@onMain false
@@ -536,7 +551,9 @@ public class FormLayerModel(
      * Whether a control took it; `false` when the cursor leaves the form.
      * [focusedWidget] follows on the main thread. `false`, without moving,
      * while [mode] isn't `FILL`. A failed move gives `false` too, and lands in
-     * [error].
+     * [error]. With a stage, `true` can also mean the form waits for the box's
+     * page to come in, and that wait can run out with no cursor moved and no
+     * error.
      */
     public suspend fun focusNext(backward: Boolean): Boolean = onMain {
         if (_mode.value != FormLayerMode.FILL) return@onMain false
@@ -546,14 +563,29 @@ public class FormLayerModel(
     }
 
     /** The view's control took the cursor: the form's next move starts from [item]. */
-    public suspend fun controlFocused(item: FormFillItem): Unit = notify(FormWidgetEvent.FOCUS, item)
+    public suspend fun controlFocused(item: FormFillItem): Unit = onMain {
+        item.annotationRef?.let { toldCursor = it }
+        notify(FormWidgetEvent.FOCUS, item)
+    }
 
     /** The view's control lost the cursor. */
-    public suspend fun controlBlurred(item: FormFillItem): Unit = notify(FormWidgetEvent.BLUR, item)
+    public suspend fun controlBlurred(item: FormFillItem): Unit = onMain {
+        item.annotationRef?.let { widget ->
+            if (widget == awaitedCursor) {
+                awaitedCursor = null
+                // Its editor never took the cursor, so the form has none to
+                // drop and sends no event.
+                if (widget != toldCursor) _focusedWidget.value = null
+            }
+            if (widget == toldCursor) toldCursor = null
+        }
+        notify(FormWidgetEvent.BLUR, item)
+    }
 
+    /** Runs on the main thread. */
     private suspend fun notify(event: FormWidgetEvent, item: FormFillItem) {
         val widget = item.annotationRef ?: return
-        onMain { quietly { form.notifyWidgetEvent(item.fieldRef, widget, event) } }
+        quietly { form.notifyWidgetEvent(item.fieldRef, widget, event) }
     }
 
     /** The widgets on loaded pages whose box gets a target. */
@@ -633,10 +665,17 @@ public class FormLayerModel(
         cursorBoxes.set(textBoxes)
     }
 
-    /** The form moved the cursor into [widget]'s box. Runs on the main thread. */
+    /**
+     * The form moved the cursor into [widget]'s box. The page may have
+     * unloaded, or the fields stopped taking input, on the way here: no
+     * control takes the cursor then. Runs on the main thread.
+     */
     private fun cursorRequested(widget: AnnotationRef) {
-        val item = itemsByPage.values.flatten().firstOrNull { it.annotationRef == widget }
-        awaitedCursor = if (item?.control is FormFillControlText) widget else null
+        if (_mode.value != FormLayerMode.FILL) return
+        val item = itemsByPage.values.flatten().firstOrNull { it.annotationRef == widget } ?: return
+        // A box that has the cursor already opens no editor to wait for.
+        if (_focusedWidget.value == widget) return
+        awaitedCursor = if (item.control is FormFillControlText) widget else null
         _focusedWidget.value = widget
     }
 
@@ -657,7 +696,10 @@ public class FormLayerModel(
          */
         override fun focus(select: Boolean): Boolean {
             if (widget !in cursorBoxes.get()) return false
-            scope.launch(Dispatchers.Main) { cursorRequested(widget) }
+            scope.launch(Dispatchers.Main) {
+                cursorHop?.invoke(widget)
+                cursorRequested(widget)
+            }
             return true
         }
     }

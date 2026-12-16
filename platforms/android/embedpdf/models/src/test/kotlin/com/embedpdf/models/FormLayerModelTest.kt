@@ -1353,7 +1353,16 @@ class FormLayerModelTest {
         }
         opened.model.controlBlurred(name)
         expectObserved({ opened.form.focusedField() }, null)
-        // A later event reaches the model after the dropped cursor's.
+        eventsReachTheModel(opened)
+        assertEquals(next.fieldRef, focusedItem(opened)?.fieldRef)
+        opened.viewer.destroy()
+    }
+
+    /**
+     * Returns once the model has taken the events the form sent so far: a
+     * later one, for `subscribe` unchecked, shows in its item. Once a test.
+     */
+    private suspend fun eventsReachTheModel(opened: Opened) {
         val subscribe = item("subscribe", opened)
         val checked = {
             (opened.model.items(opened.page0).value.first { it.fieldRef == subscribe.fieldRef }.control as? FormFillControlToggle)?.checked
@@ -1361,10 +1370,99 @@ class FormLayerModelTest {
         expectObserved({ checked() }, false) {
             opened.form.setValue(FormValueInputChecked(false), subscribe.fieldRef)
         }
-        assertEquals(next.fieldRef, focusedItem(opened)?.fieldRef)
+    }
+
+    /**
+     * Asks for the cursor in [item]'s box and returns once the model has
+     * handled the move, with [atHop] run just before it does.
+     */
+    private suspend fun focusAndLand(item: FormFillItem, opened: Opened, atHop: suspend () -> Unit = {}) {
+        val hopped = CompletableDeferred<Unit>()
+        opened.model.cursorHop = {
+            atHop()
+            hopped.complete(Unit)
+        }
+        assertTrue(opened.model.focus(item))
+        hopped.await()
+        opened.model.cursorHop = null
+    }
+
+    /** The box has the cursor already, so no editor opens to take it. */
+    @Test
+    fun refocusingTheFocusedBoxStillLetsItBlur() = mainTest {
+        val opened = opened()
+        val observing = observing(opened)
+        opened.model.load(opened.page0)
+        val name = focusName(opened)
+        eventsReachTheModel(opened)
+        focusAndLand(name, opened)
+        expectObserved(opened.model.focusedWidget, null) { opened.model.controlBlurred(name) }
+        observing.cancel()
         opened.viewer.destroy()
     }
 
+    /** An editor that never takes the cursor: the form is never told it did. */
+    @Test
+    fun aBlurOfTheAwaitedBoxReleasesTheCursor() = mainTest {
+        val opened = opened()
+        val observing = observing(opened)
+        opened.model.load(opened.page0)
+        val name = item("billing.name", opened)
+        focusAndLand(name, opened)
+        assertEquals(name.annotationRef, opened.model.focusedWidget.value)
+        expectObserved(opened.model.focusedWidget, null) { opened.model.controlBlurred(name) }
+        observing.cancel()
+        opened.viewer.destroy()
+    }
+
+    /**
+     * The form drops that cursor itself, with an event. Publishing `null`
+     * ahead of it would let the box's own focus event, still on its way, put
+     * the cursor back. The model isn't started here, so no event arrives.
+     */
+    @Test
+    fun aBlurOfABoxThatTookTheCursorIsLeftToTheForm() = mainTest {
+        val opened = opened()
+        opened.model.load(opened.page0)
+        val name = item("billing.name", opened)
+        focusAndLand(name, opened)
+        opened.model.controlFocused(name)
+        opened.model.controlBlurred(name)
+        assertEquals(name.annotationRef, opened.model.focusedWidget.value)
+        opened.viewer.destroy()
+    }
+
+    @Test
+    fun aCursorMoveIntoAnUnloadedPageIsNotPublished() = mainTest {
+        val opened = opened()
+        val observing = observing(opened)
+        opened.model.load(opened.page0)
+        val name = item("billing.name", opened)
+        focusAndLand(name, opened) { opened.model.unload(opened.page0) }
+        assertNull(opened.model.focusedWidget.value)
+        assertNull(opened.form.focusedField())
+        observing.cancel()
+        opened.viewer.destroy()
+    }
+
+    /** A tool picked while the move is on its way to the main thread. */
+    @Test
+    fun aCursorMoveThatLandsOutsideFillIsNotPublished() = mainTest {
+        val opened = opened()
+        val observing = observing(opened)
+        opened.model.load(opened.page0)
+        val name = item("billing.name", opened)
+        focusAndLand(name, opened) {
+            expectObserved(opened.model.mode, FormLayerMode.SHOW) {
+                opened.viewer.interaction(opened.document).activateTool(ToolId.ZOOM)
+            }
+        }
+        assertEquals(FormLayerMode.SHOW, opened.model.mode.value)
+        assertNull(opened.model.focusedWidget.value)
+        assertNull(opened.form.focusedField())
+        observing.cancel()
+        opened.viewer.destroy()
+    }
 
     /** The field after [name] in [fields] whose box holds an editor: a text field the user may fill in. */
     private fun textFieldAfter(name: String, fields: List<FormField>): FormField? {
