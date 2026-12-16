@@ -333,6 +333,39 @@ describe.each(['sign', 'prepareSignature'])('%s() rejects what it cannot read', 
   });
 });
 
+// Upstream checks the rights, then the signal, and only then uses the rest of the input.
+describe('prepareSignature() with an invalid date and a signal that has already aborted', () => {
+  const asked = async (which: 'ts' | 'rust', scope: readonly string[], input: Members) => {
+    const kernel = await bootKernel(which, engine);
+    kernels.push(kernel);
+    const id = `aborted-${opened++}`;
+    await kernel.documents.open({ kind: 'bytes', id, bytes: form.slice() }, { scope } as never);
+    await (kernel.capability(FormToken, id) as unknown as Capability).refresh!();
+    const signature = kernel.capability(SignatureToken, id) as unknown as Capability;
+    await signature.refresh!();
+    const signer = { signedAt: new Date(Number.NaN) };
+    const signal = AbortSignal.abort('why');
+    const answer = await ended(() =>
+      signature.prepareSignature!({ field: FIELD, signer, ...input }, { signal }),
+    );
+    return { answer, pending: signature.getPending!() };
+  };
+
+  test.each([
+    ['cancelled', ['*'], {}, 'operation-cancelled'],
+    [
+      'a user who may not certify is refused first',
+      MAY_SIGN,
+      { certify: { permission: 1 } },
+      'permission-denied',
+    ],
+  ])('%s, as upstream', async (_, scope, input, code) => {
+    const upstream = await asked('ts', scope, input);
+    expect(upstream).toMatchObject({ answer: { ok: false, code }, pending: null });
+    expect(await asked('rust', scope, input)).toEqual(upstream);
+  });
+});
+
 describe('getters that answer once', () => {
   test('sign(): locked, and a fill is refused', async () => {
     const session = await boot();

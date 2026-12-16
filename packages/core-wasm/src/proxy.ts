@@ -182,6 +182,10 @@ const refIds = (text: string): Set<number> =>
  *  their input. `finishSigning` is its `finish()` (`Wire.proxy`). */
 const SIGNS = new Set(['sign', 'prepareSignature', 'finishSigning']);
 
+/** Its members that look at the signal before they use the rest of their input:
+ *  with one that has already aborted, the bridge doesn't read that rest. */
+const CANCELLED_FIRST = new Set(['sign', 'prepareSignature']);
+
 const isThenable = (value: unknown): value is PromiseLike<unknown> =>
   value !== null &&
   (typeof value === 'object' || typeof value === 'function') &&
@@ -1030,7 +1034,7 @@ export class Wire {
   }
 
   private send(id: number, member: string, args: unknown[]): unknown {
-    if (member === 'sign') {
+    if (CANCELLED_FIRST.has(member)) {
       const aborted = this.preAbortedSignArgs(args);
       if (aborted) return this.invoke(id, member, aborted);
     }
@@ -1142,7 +1146,7 @@ export class Wire {
     return out;
   }
 
-  /** A cancelled sign still checks permission for the field and certification. */
+  /** A cancelled signing still checks permission for the field and certification. */
   private abortedSignArgs(args: unknown[], reason: unknown): unknown[] {
     const input = args[0] as { field?: unknown; certify?: unknown } | undefined;
     const preparedReason = this.prepareAbortReason(reason);
@@ -1157,7 +1161,7 @@ export class Wire {
   private invoke(id: number, member: string, args: unknown[], json?: string): unknown {
     const signals: AbortSignal[] = [];
     // Also check a signal that aborted while the Blob was being read.
-    if (member === 'sign') args = this.preAbortedSignArgs(args) ?? args;
+    if (CANCELLED_FIRST.has(member)) args = this.preAbortedSignArgs(args) ?? args;
     else args = this.preAbortedSignalArgs(args) ?? args;
     // Most calls pass plain data, which needs no canonical copy.
     json ??= JSON.stringify(
