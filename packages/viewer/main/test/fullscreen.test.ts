@@ -144,11 +144,48 @@ const framesIn = (scope: Page | Frame) =>
     () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
   );
 
-/** Open the viewer's menu and press Full Screen in it, as a user does. */
-async function pressFullScreen(scope: Page | Frame): Promise<void> {
+interface Filling {
+  /** The page's full-screen element, as `FullscreenFacts.pageFullscreen` names it. */
+  readonly page: string | null;
+  /** The viewer fills the screen, as its command says: it follows the browser's change. */
+  readonly viewer: boolean;
+}
+
+/**
+ * Wait until full screen is as `expected`, in the browser and in the viewer, then let the viewer
+ * render. The browser goes into and out of full screen some time after it's asked.
+ */
+async function untilFilling(scope: Page | Frame, expected: Filling): Promise<void> {
+  await scope
+    .waitForFunction(
+      ({ page, viewer }) => {
+        const full = document.fullscreenElement;
+        const { commands } = (
+          window as unknown as {
+            element: {
+              viewer: { commands: { resolveCommand(id: string): { active: boolean } | null } };
+            };
+          }
+        ).element.viewer;
+        return (
+          (full ? full.id || full.localName : null) === page &&
+          commands.resolveCommand('view:fullscreen')?.active === viewer
+        );
+      },
+      expected,
+      { timeout: 10_000 },
+    )
+    .catch(() => {
+      throw new Error(`timed out waiting for full screen to be ${JSON.stringify(expected)}`);
+    });
+  await framesIn(scope);
+}
+
+/** Open the viewer's menu and press Full Screen in it, as a user does, and wait for `expected`. */
+async function pressFullScreen(scope: Page | Frame, expected: Filling): Promise<void> {
   await scope.locator('embedpdf-viewer').getByRole('button', { name: 'Menu', exact: true }).click();
   await scope.locator('embedpdf-viewer [role^="menuitem"]', { hasText: 'Full Screen' }).click();
-  await framesIn(scope);
+  await untilFilling(scope, expected);
 }
 
 /** Run a command from the page's code, which no press started. */
@@ -226,7 +263,7 @@ describe.skipIf(!existsSync(join(dist, 'embedpdf.js')))('full screen', () => {
     expect(before.command).toEqual({ visible: true, active: false, icon: 'fullscreen' });
     expect(before.box).toEqual({ left: 40, top: 70, width: 600, height: 500 });
 
-    await pressFullScreen(tab);
+    await pressFullScreen(tab, { page: 'embedpdf-viewer', viewer: true });
     const full = await factsOf(tab);
     expect(full.pageFullscreen).toBe('embedpdf-viewer');
     expect(full.rootFullscreen).toBe(true);
@@ -234,7 +271,7 @@ describe.skipIf(!existsSync(join(dist, 'embedpdf.js')))('full screen', () => {
     expect(full.command).toEqual({ visible: true, active: true, icon: 'fullscreenExit' });
     expect(full.parent).toBe('viewer');
 
-    await pressFullScreen(tab);
+    await pressFullScreen(tab, { page: null, viewer: false });
     const after = await factsOf(tab);
     expect(after.pageFullscreen).toBeNull();
     expect(after.box).toEqual(before.box);
@@ -244,11 +281,11 @@ describe.skipIf(!existsSync(join(dist, 'embedpdf.js')))('full screen', () => {
 
   it("follows the browser's Escape", async () => {
     const tab = await openViewer('/boxed.html');
-    await pressFullScreen(tab);
+    await pressFullScreen(tab, { page: 'embedpdf-viewer', viewer: true });
     expect((await factsOf(tab)).command.active).toBe(true);
     // What Escape does in full screen: the browser ends it, not the page.
     await tab.evaluate(() => document.exitFullscreen());
-    await framesIn(tab);
+    await untilFilling(tab, { page: null, viewer: false });
     const after = await factsOf(tab);
     expect(after.pageFullscreen).toBeNull();
     expect(after.command).toEqual({ visible: true, active: false, icon: 'fullscreen' });
@@ -258,15 +295,15 @@ describe.skipIf(!existsSync(join(dist, 'embedpdf.js')))('full screen', () => {
   it("keeps the page's own full screen around the viewer when the viewer's ends", async () => {
     const tab = await openViewer('/boxed.html');
     await tab.click('#page-fullscreen');
-    await framesIn(tab);
+    await untilFilling(tab, { page: 'around', viewer: false });
     const page = await factsOf(tab);
     expect(page.pageFullscreen).toBe('around');
     // The page's element fills the screen, not the viewer's.
     expect(page.command.active).toBe(false);
 
-    await pressFullScreen(tab);
+    await pressFullScreen(tab, { page: 'embedpdf-viewer', viewer: true });
     expect((await factsOf(tab)).rootFullscreen).toBe(true);
-    await pressFullScreen(tab);
+    await pressFullScreen(tab, { page: 'around', viewer: false });
     const after = await factsOf(tab);
     expect(after.rootFullscreen).toBe(false);
     expect(after.pageFullscreen).toBe('around');
@@ -278,7 +315,7 @@ describe.skipIf(!existsSync(join(dist, 'embedpdf.js')))('full screen', () => {
     await openPrintDialog(tab);
     expect(await dialogOnTop(tab)).toBe(true);
     await tab.click('#page-fullscreen');
-    await framesIn(tab);
+    await untilFilling(tab, { page: 'around', viewer: false });
     expect((await factsOf(tab)).pageFullscreen).toBe('around');
     expect(await dialogOnTop(tab)).toBe(true);
     await tab.close();
@@ -301,7 +338,7 @@ describe.skipIf(!existsSync(join(dist, 'embedpdf.js')))('full screen', () => {
   it('goes full screen from inside a frame that may', async () => {
     const tab = await open('/framed-allowed.html');
     const frame = await viewerFrameOf(tab);
-    await pressFullScreen(frame);
+    await pressFullScreen(frame, { page: 'embedpdf-viewer', viewer: true });
     const inside = await factsOf(frame);
     expect(inside.rootFullscreen).toBe(true);
     expect(inside.box).toEqual({ left: 0, top: 0, ...inside.window });
@@ -314,7 +351,7 @@ describe.skipIf(!existsSync(join(dist, 'embedpdf.js')))('full screen', () => {
     const before = await factsOf(tab);
     expect(before.command).toEqual({ visible: true, active: false, icon: 'fullscreen' });
 
-    await pressFullScreen(tab);
+    await pressFullScreen(tab, { page: null, viewer: true });
     const full = await factsOf(tab);
     expect(full.fillsWindow).toBe(true);
     expect(full.pageFullscreen).toBeNull();
@@ -325,7 +362,7 @@ describe.skipIf(!existsSync(join(dist, 'embedpdf.js')))('full screen', () => {
     expect(full.parent).toBe('viewer');
 
     await tab.keyboard.press('Escape');
-    await framesIn(tab);
+    await untilFilling(tab, { page: null, viewer: false });
     const after = await factsOf(tab);
     expect(after.fillsWindow).toBe(false);
     expect(after.box).toEqual(before.box);
@@ -345,7 +382,7 @@ describe.skipIf(!existsSync(join(dist, 'embedpdf.js')))('full screen', () => {
     await openPrintDialog(tab);
     // Playwright's evaluate counts as a press, so the browser lets the page go full screen.
     await execute(tab, 'view:fullscreen');
-    await framesIn(tab);
+    await untilFilling(tab, { page: 'embedpdf-viewer', viewer: true });
     expect((await factsOf(tab)).rootFullscreen).toBe(true);
     expect(await dialogOnTop(tab)).toBe(true);
     await tab.close();
@@ -357,7 +394,7 @@ describe.skipIf(!existsSync(join(dist, 'embedpdf.js')))('full screen', () => {
     await framesIn(tab);
     await openPrintDialog(tab);
     await execute(tab, 'view:fullscreen');
-    await framesIn(tab);
+    await untilFilling(tab, { page: null, viewer: true });
     const full = await factsOf(tab);
     expect(full.pageFullscreen).toBeNull();
     expect(full.fillsWindow).toBe(true);
