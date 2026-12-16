@@ -189,17 +189,25 @@ struct FormLayerTests {
     FormLayer.Placement(angle: angle, center: CGPoint(x: x, y: y), scale: 1, size: CGSize(width: width, height: height))
   }
 
+  /// A frame whose edges are too far away to hold any tap area back.
+  let boundless = CGSize(width: 10_000, height: 10_000)
+
+  /// The frame the layer passes for `page`.
+  func frame(of page: StageVisiblePage) -> CGSize {
+    CGSize(width: page.transform.viewWidth, height: page.transform.viewHeight)
+  }
+
   /// A 13-point checkbox takes a tap over 44 points, centred on it.
   @Test
   func aSmallBoxAloneReachesTheMinimumTapSize() {
-    let outsets = FormLayer.hitOutsets(of: [box(x: 50, y: 50, width: 13, height: 13)])
+    let outsets = FormLayer.hitOutsets(of: [box(x: 50, y: 50, width: 13, height: 13)], within: boundless)
     expectNoDifference(outsets, [CGSize(width: 15.5, height: 15.5)])
   }
 
   /// A box already 44 points along a side reaches no further along it.
   @Test
   func aWideBoxGrowsOnlyAcross() {
-    let outsets = FormLayer.hitOutsets(of: [box(x: 100, y: 100, width: 146, height: 20)])
+    let outsets = FormLayer.hitOutsets(of: [box(x: 100, y: 100, width: 146, height: 20)], within: boundless)
     expectNoDifference(outsets, [CGSize(width: 0, height: 12)])
   }
 
@@ -209,7 +217,7 @@ struct FormLayerTests {
   func neighboursShareTheGapBetweenThem() {
     let red = box(x: 56.5, y: 50, width: 13, height: 13)
     let blue = box(x: 75.5, y: 50, width: 13, height: 13)
-    let outsets = FormLayer.hitOutsets(of: [red, blue])
+    let outsets = FormLayer.hitOutsets(of: [red, blue], within: boundless)
     expectNoDifference(outsets, [CGSize(width: 3, height: 3), CGSize(width: 3, height: 3)])
     #expect(!hitRect(red, outsets[0]).intersection(hitRect(blue, outsets[1])).width.isNormal)
   }
@@ -218,7 +226,7 @@ struct FormLayerTests {
   /// width runs down the layer.
   @Test
   func aTurnedBoxGrowsAlongItsOwnSides() {
-    let outsets = FormLayer.hitOutsets(of: [box(x: 50, y: 50, width: 30, height: 10, angle: 90)])
+    let outsets = FormLayer.hitOutsets(of: [box(x: 50, y: 50, width: 30, height: 10, angle: 90)], within: boundless)
     expectNoDifference(outsets, [CGSize(width: 7, height: 17)])
   }
 
@@ -233,7 +241,7 @@ struct FormLayerTests {
       FormLayer.placement(of: $0, on: page, info: opened.info)
     }
     #expect(placements.count > 5)
-    let outsets = FormLayer.hitOutsets(of: placements)
+    let outsets = FormLayer.hitOutsets(of: placements, within: frame(of: page))
     let rects = zip(placements, outsets).map { hitRect($0, $1) }
     for i in rects.indices {
       #expect(outsets[i].width >= 0 && outsets[i].height >= 0)
@@ -241,6 +249,84 @@ struct FormLayerTests {
         let overlap = rects[i].intersection(rects[j])
         #expect(overlap.isNull || overlap.width * overlap.height < 0.0001, "boxes \(i) and \(j) overlap")
       }
+    }
+    try await opened.viewer.destroy()
+  }
+
+  /// A box 2 points from the page's left edge reaches 2 points on every side.
+  @Test
+  func aBoxAtThePageEdgeStopsAtTheEdge() {
+    let outsets = FormLayer.hitOutsets(
+      of: [box(x: 7, y: 100, width: 10, height: 10)], within: CGSize(width: 300, height: 300))
+    expectNoDifference(outsets, [CGSize(width: 2, height: 2)])
+  }
+
+  /// The right and bottom edges hold a box back as the left and top do.
+  @Test
+  func everyPageEdgeHoldsABoxBack() {
+    let frame = CGSize(width: 300, height: 200)
+    for center in [CGPoint(x: 7, y: 100), CGPoint(x: 293, y: 100), CGPoint(x: 150, y: 7), CGPoint(x: 150, y: 193)] {
+      let outsets = FormLayer.hitOutsets(of: [box(x: center.x, y: center.y, width: 10, height: 10)], within: frame)
+      expectNoDifference(outsets, [CGSize(width: 2, height: 2)], "box at \(center)")
+    }
+  }
+
+  @Test
+  func aBoxFarFromTheEdgeKeepsTheMinimum() {
+    let outsets = FormLayer.hitOutsets(
+      of: [box(x: 150, y: 150, width: 10, height: 10)], within: CGSize(width: 300, height: 300))
+    expectNoDifference(outsets, [CGSize(width: 17, height: 17)])
+  }
+
+  /// A box partly outside the page, one wider than it and one on a page the
+  /// stage has not sized reach no further, and never shrink.
+  @Test
+  func aBoxPastThePageEdgeGetsNoOutset() {
+    let frame = CGSize(width: 300, height: 300)
+    let partlyOutside = box(x: 2, y: 100, width: 10, height: 10)
+    let wider = box(x: 150, y: 200, width: 400, height: 10)
+    expectNoDifference(FormLayer.hitOutsets(of: [partlyOutside], within: frame), [.zero])
+    expectNoDifference(FormLayer.hitOutsets(of: [wider], within: frame), [.zero])
+    expectNoDifference(FormLayer.hitOutsets(of: [box(x: 0, y: 0, width: 0, height: 0)], within: .zero), [.zero])
+  }
+
+  /// On a page turned a quarter the edges are the turned page's: a widget 4
+  /// points below the unturned top is 4 points from the right edge, 792
+  /// points across.
+  @Test
+  func aTurnedPagesEdgesAreItsTurnedSides() {
+    let info = PageInfo(page: PageRef(pageObjectNumber: 1), index: 0, width: 612, height: 792, rotation: 0)
+    let bounds = Rect(x: 300, y: 4, width: 10, height: 10)
+    let widget = FormFillItem(
+      fieldRef: .objectNumber(fieldObjectNumber: 7), annotObjectNumber: 8, annotationRef: nil,
+      bounds: bounds, frame: bounds, rotation: 0, groupId: nil, assignment: .anyone, canFill: true,
+      yours: true, required: false, empty: true, purpose: nil, format: nil, placeholder: "",
+      placeholderAlign: .center, hint: nil, accent: nil, lookJson: #"{"border":null,"fontSize":null}"#,
+      disabled: false, label: "Agree",
+      control: .text(value: "", multiline: false, password: false, maxLength: nil, comb: false))
+    let page = visiblePage(info, rotation: 90)
+    let placement = FormLayer.placement(of: widget, on: page, info: info)
+    expectNoDifference(placement.center, CGPoint(x: 783, y: 305))
+    expectNoDifference(
+      FormLayer.hitOutsets(of: [placement], within: frame(of: page)), [CGSize(width: 4, height: 4)])
+  }
+
+  /// Every tap area of `form_fields.pdf`'s first page stays on the page, at
+  /// the size a phone fits it to, upright and turned a quarter.
+  @Test(arguments: [0.0, 90.0])
+  func theFixturesTapAreasStayOnThePage(pageTurn: Double) async throws {
+    let opened = try await opened()
+    await opened.model.load(opened.info.page)
+    let page = visiblePage(opened.info, rotation: pageTurn, scale: 0.64)
+    let placements = opened.model.items(on: opened.info.page).map {
+      FormLayer.placement(of: $0, on: page, info: opened.info)
+    }
+    #expect(placements.count > 5)
+    let outsets = FormLayer.hitOutsets(of: placements, within: frame(of: page))
+    // A hair wider, for the rounding.
+    let edges = CGRect(origin: .zero, size: frame(of: page)).insetBy(dx: -0.0001, dy: -0.0001)
+    for (index, rect) in zip(placements, outsets).map({ hitRect($0, $1) }).enumerated() {
+      #expect(edges.contains(rect), "box \(index) reaches past the page")
     }
     try await opened.viewer.destroy()
   }

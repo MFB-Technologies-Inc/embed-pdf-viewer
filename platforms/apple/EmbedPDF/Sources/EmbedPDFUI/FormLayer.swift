@@ -19,7 +19,8 @@ import SwiftUI
 /// a dropdown opens a menu of its options and a list box a popover. A
 /// disabled box takes a tap as a press and opens no editor, menu or popover.
 /// Each box takes a tap over at least `minimumHitSize` points each way,
-/// short of its neighbours (`hitOutsets(of:minimum:)`).
+/// short of its neighbours and of the page's edge
+/// (`hitOutsets(of:within:minimum:)`).
 ///
 /// While the model's mode is `.show` the layer draws its chrome and takes
 /// no touches; in `.design` it draws nothing, since the annotation layer
@@ -82,7 +83,11 @@ public struct FormLayer: View {
     let settings = model.settings
     let textColor = SearchHighlightOverlay.cssColor(settings.color)?.color ?? .black
     let placements = items.map { Self.placement(of: $0, on: visiblePage, info: info) }
-    let outsets = Self.hitOutsets(of: placements)
+    // The page's size as the stage shows it, not the layer's measured size:
+    // the boxes are placed by the same transform, and no layout pass has to
+    // measure it first.
+    let frame = CGSize(width: visiblePage.transform.viewWidth, height: visiblePage.transform.viewHeight)
+    let outsets = Self.hitOutsets(of: placements, within: frame)
     let boxes = items.indices.map { (item: items[$0], outset: outsets[$0], placement: placements[$0]) }
     ZStack(alignment: .topLeading) {
       ForEach(boxes, id: \.item.widgetID) { box in
@@ -211,13 +216,27 @@ public struct FormLayer: View {
   /// to its nearest neighbour, so two tap areas never overlap: two radios
   /// 6 points apart reach 3 points each.
   ///
+  /// Boxes that touch or overlap get no outset: a tap at the middle of a
+  /// 12.8-point box still lands (`testTapAbuttingCheckboxesAtTheFittedZoom`).
+  /// The area also stops at the page's edge, so it never reaches over the
+  /// next page. `frame` is the page's size in view points, with its origin
+  /// at the layer's top left; the layer passes its visible page's
+  /// `transform.viewWidth` by `transform.viewHeight`, the turned page's sides
+  /// on a rotated page. A box that touches the edge or reaches past it gets
+  /// no outset.
+  ///
   /// Performance: every pair of boxes is measured, each time the layer is
   /// laid out; a page with hundreds of widgets would want a grid instead.
-  package static func hitOutsets(of placements: [Placement], minimum: CGFloat = minimumHitSize) -> [CGSize] {
+  package static func hitOutsets(
+    of placements: [Placement], within frame: CGSize, minimum: CGFloat = minimumHitSize
+  ) -> [CGSize] {
     let bounds = placements.map(\.uprightBounds)
     return placements.indices.map { index in
       let placement = placements[index]
-      var room = CGFloat.infinity
+      // To the nearest page edge; zero when the box touches it or reaches past.
+      let edge = min(
+        bounds[index].minX, bounds[index].minY, frame.width - bounds[index].maxX, frame.height - bounds[index].maxY)
+      var room = max(0, edge) / placement.growth
       for other in bounds.indices where other != index {
         // The gap along the axis that separates the two; zero when they touch
         // or overlap.
