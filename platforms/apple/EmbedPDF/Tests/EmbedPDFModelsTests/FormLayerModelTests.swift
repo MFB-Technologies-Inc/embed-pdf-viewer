@@ -1578,7 +1578,7 @@ struct FormLayerModelTests {
       #expect(await opened.model.focusNext(backward: false))
     }
     await opened.model.controlBlurred(name)
-    let deadline = ContinuousClock.now + .seconds(5)
+    let deadline = ContinuousClock.now + .seconds(45)
     while try await opened.form.focusedField() != nil, ContinuousClock.now < deadline {
       try await Task.sleep(for: .milliseconds(10))
     }

@@ -131,7 +131,8 @@ The page image paints the fields. The layer draws only the viewer's highlighting
   menu on a dropdown and a popover on a list box.
 - Typed text commits on Return, on Done, or when the editor loses the cursor. In a single-line
   box, Return ends the edit. Picking a tool mid-edit closes the editor and still commits its
-  text, except the Pan tool, which leaves the editor open.
+  text, except the Pan tool and the form plugin's own `form-fill` tool, which leave the editor
+  open.
 - A tap on a signature or image box makes it the target of the next mark or picture. The target
   arrives as `SignatureEvent.targetChanged` on the session's signature events.
 - For VoiceOver each box carries the field's label, and a text or choice box its value.

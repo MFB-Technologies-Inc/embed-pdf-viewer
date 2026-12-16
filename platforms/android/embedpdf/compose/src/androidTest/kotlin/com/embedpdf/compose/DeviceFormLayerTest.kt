@@ -82,7 +82,7 @@ class DeviceFormLayerTest {
             }
             val revision = session.reader.renderRevision(page)
 
-            val item = onDevice { checkNotNull(session.form).items(page).value.first { it.fieldRef == field.fieldRef } }
+            val item = compose.runOnIdle { checkNotNull(session.form).items(page).value.first { it.fieldRef == field.fieldRef } }
             val shown = session.reader.visiblePages.value.first { it.page == page }
             tap(box, item.frame.width * shown.transform.viewWidth / session.pages.first().width)
             compose.waitUntil(10_000) { onDevice { capability.value(field.fieldRef) } == FormValueInputChecked(false) }
