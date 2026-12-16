@@ -80,7 +80,9 @@ import kotlin.coroutines.cancellation.CancellationException
  * unloading a page commit pending drafts whatever [mode] is by then, and
  * even if the box was disabled since: both keep new input out, not text
  * already typed. Those commits run in [scope] and finish even when it is
- * cancelled. A commit that fails puts its text back as the widget's draft.
+ * cancelled. A commit the form refuses, or that fails, puts its text back as
+ * the widget's draft if the widget's page is loaded by then, unless newer
+ * text was typed since; otherwise only [lastRejection] or [error] tells.
  *
  * The model lends the form a cursor target for each loaded widget that isn't
  * `disabled`, so [focus] and [focusNext] move the cursor: the form asks the
@@ -220,22 +222,24 @@ public class FormLayerModel(
         syncTargets()
     }
 
-    /** Drops [page]'s widgets, committing any draft typed on it first, in any [mode]. */
+    /**
+     * Drops [page]'s widgets and commits any draft typed on it, in any
+     * [mode]. A draft that does not land is gone, unless the page is loaded
+     * again by then.
+     */
     public fun unload(page: PageRef) {
         val items = itemsByPage[page].orEmpty()
-        val drafts = _drafts.value
-        for (item in items) {
-            val text = drafts[FormWidgetKey(item)] ?: continue
-            startCommit(text, item)
-        }
-        val keys = items.map(::FormWidgetKey).toSet()
-        _drafts.value = drafts - keys
-        dropCommitted(keys)
-        if (items.any { it.annotationRef != null && it.annotationRef == awaitedCursor }) awaitedCursor = null
+        val typed = items.mapNotNull { item -> _drafts.value[FormWidgetKey(item)]?.let { item to it } }
         pageReads.remove(page)
         itemsByPage.remove(page)
         itemFlows[page]?.value = emptyList()
+        val keys = items.map(::FormWidgetKey).toSet()
+        _drafts.value = _drafts.value - keys
+        dropCommitted(keys)
+        if (items.any { it.annotationRef != null && it.annotationRef == awaitedCursor }) awaitedCursor = null
         releaseUnwantedTargets()
+        // Last, so a commit that does not land finds the page gone.
+        for ((item, text) in typed) startCommit(text, item)
     }
 
     /**
@@ -267,7 +271,8 @@ public class FormLayerModel(
      * Writes a text field's value; an empty text clears it. Clears the
      * widget's draft, and holds the text in [committedText] until the page is
      * drawn again, unless the form refused it or it changed nothing. A write
-     * that fails puts the text back as the draft.
+     * that is refused or fails puts the text back as the draft while the
+     * widget's page is loaded, unless newer text was typed since.
      */
     public suspend fun commitText(text: String, item: FormFillItem): Unit = onMain {
         if (_mode.value != FormLayerMode.FILL || item.disabled) return@onMain
@@ -302,11 +307,12 @@ public class FormLayerModel(
                 else -> null
             }
         } finally {
-            // A cancelled write lands here too, and keeps its text as a draft.
+            // A cancelled write lands here too, as a failed one does.
             val held = page != null && _committedTexts.value[key] == text && committedPages[key] == page
             // An unchanged value is not drawn again, so nothing would drop the hold.
             if (status != FormSetValueStatus.APPLIED && held) dropCommitted(setOf(key))
-            if (status == null && key !in _drafts.value) _drafts.value = _drafts.value + (key to text)
+            val landed = status == FormSetValueStatus.APPLIED || status == FormSetValueStatus.UNCHANGED
+            if (!landed && key !in _drafts.value && pageOf(key) != null) _drafts.value = _drafts.value + (key to text)
         }
     }
 
@@ -348,7 +354,7 @@ public class FormLayerModel(
         }
         awaited.map { it.job }.joinAll()
         awaited.mapNotNull { pending ->
-            // A commit cancelled mid-write keeps its text as a draft, as a failed one does.
+            // A commit cancelled mid-write did not land, as a failed one did not.
             pending.failure ?: if (pending.job.isCancelled) {
                 CommitFailure.Failed(PdfException(PdfException.Code.OPERATION_CANCELLED, "the draft's write was cancelled"))
             } else {
@@ -380,10 +386,10 @@ public class FormLayerModel(
      * text typed into its own drafts before it seals, but this model's drafts
      * are not the plugin's: signing through the capability alone seals the
      * value the field held before the editor opened. Nothing is signed when a
-     * draft does not land: a draft whose write fails stays a draft, lands in
-     * [error] and `sign` throws that error; a draft the form refuses lands in
-     * [lastRejection] and `sign` throws `invalid-input`. Throws `unsupported`
-     * when the model has no signature plugin.
+     * draft does not land, and it stays a draft while its page is loaded: one
+     * whose write fails lands in [error] and `sign` throws that error; one the
+     * form refuses lands in [lastRejection] and `sign` throws `invalid-input`.
+     * Throws `unsupported` when the model has no signature plugin.
      */
     public suspend fun sign(input: SignatureSignInput, signer: SignatureSigner? = null): SignatureCompletion {
         val signature = signaturePlugin()
@@ -393,12 +399,13 @@ public class FormLayerModel(
 
     /**
      * [commitDrafts], then [SignatureCapability.finish], so what is sealed is
-     * the text on screen. Nothing is signed when a draft does not land, as
-     * for [sign]: a draft whose write fails stays a draft, lands in [error]
-     * and `finish` throws that error; a draft the form refuses lands in
-     * [lastRejection] and `finish` throws `invalid-input`. Cancelling the
-     * caller throws its `CancellationException`, as the capability's `finish`
-     * does. Throws `unsupported` when the model has no signature plugin.
+     * the text on screen. Nothing is signed when a draft does not land, and
+     * it stays a draft while its page is loaded, as for [sign]: one whose
+     * write fails lands in [error] and `finish` throws that error; one the
+     * form refuses lands in [lastRejection] and `finish` throws
+     * `invalid-input`. Cancelling the caller throws its
+     * `CancellationException`, as the capability's `finish` does. Throws
+     * `unsupported` when the model has no signature plugin.
      */
     public suspend fun finish(
         options: SignatureFinishOptions = SignatureFinishOptions(),

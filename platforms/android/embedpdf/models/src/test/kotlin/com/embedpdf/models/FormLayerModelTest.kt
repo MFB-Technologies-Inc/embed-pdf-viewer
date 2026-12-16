@@ -292,22 +292,63 @@ class FormLayerModelTest {
     }
 
     /**
+     * Gives `billing.name` a date format and loads page 0; the field's item.
      * `form_fields.pdf` has no scripts, and `MaxLen` is no check the form
-     * runs: a date format given to `billing.name` is, under `SCRIPTS`.
+     * runs: the date format is, under `SCRIPTS`.
      */
-    @Test
-    fun rejectedWritePublishesLastRejection() = mainTest {
-        val opened = opened(validation = FormValidation.SCRIPTS)
+    private suspend fun dateOnlyName(opened: Opened): FormFillItem {
         val field = opened.form.fields().first { it.name == "billing.name" }
         opened.form.update(field.fieldRef, FormFieldPatch(format = FormFieldFormatDate("yyyy-mm-dd")))
         opened.model.load(opened.page0)
-        val name = item("billing.name", opened)
+        return item("billing.name", opened)
+    }
+
+    @Test
+    fun rejectedWritePublishesLastRejection() = mainTest {
+        val opened = opened(validation = FormValidation.SCRIPTS)
+        val name = dateOnlyName(opened)
         opened.model.commitText("not a date", name)
         assertEquals(FormSetValueStatus.REJECTED, opened.model.lastRejection.value?.status)
+        assertEquals("not a date", opened.model.draft(name))
         assertNull(opened.model.committedText(name))
-        assertEquals(FormValueInputValue("Ada Lovelace"), opened.form.value(field.fieldRef))
+        assertEquals(FormValueInputValue("Ada Lovelace"), opened.form.value(name.fieldRef))
         opened.model.commitText("2026-12-01", item("billing.name", opened))
         assertNull(opened.model.lastRejection.value)
+        opened.viewer.destroy()
+    }
+
+    /**
+     * The refused text is the draft again, and committing it once more only
+     * gets the same refusal.
+     */
+    @Test
+    fun aRefusedCommitKeepsTheText() = mainTest {
+        val opened = opened(validation = FormValidation.SCRIPTS)
+        val name = dateOnlyName(opened)
+        opened.model.commitText("not a date", name)
+        assertEquals("not a date", opened.model.draft(name))
+        assertNull(opened.model.committedText(name))
+        assertEquals(FormSetValueStatus.REJECTED, opened.model.lastRejection.value?.status)
+        opened.model.commitDrafts()
+        assertEquals(FormSetValueStatus.REJECTED, opened.model.lastRejection.value?.status)
+        assertEquals("not a date", opened.model.draft(name))
+        assertNull(opened.model.error.value)
+        opened.viewer.destroy()
+    }
+
+    /**
+     * The text typed while the write was in flight is newer than the refused
+     * one, so it stays the draft.
+     */
+    @Test
+    fun aDraftTypedDuringARefusedCommitStays() = mainTest {
+        val opened = opened(validation = FormValidation.SCRIPTS)
+        val name = dateOnlyName(opened)
+        opened.model.widgetsRead = { opened.model.setDraft("2026-12-01", name) }
+        opened.model.commitText("not a date", name)
+        opened.model.widgetsRead = null
+        assertEquals(FormSetValueStatus.REJECTED, opened.model.lastRejection.value?.status)
+        assertEquals("2026-12-01", opened.model.draft(name))
         opened.viewer.destroy()
     }
 
@@ -646,6 +687,25 @@ class FormLayerModelTest {
         assertEquals(PdfException.Code.INSTANCE_CLOSED, opened.model.error.value?.code)
         assertEquals("ACME", opened.model.draft(name))
         assertNull(opened.model.committedText(name))
+    }
+
+    /**
+     * The field is deleted behind the model's back, so the unload's write
+     * finds no field. Its page is gone by then: the text has no box to go
+     * back to, and only `error` tells.
+     */
+    @Test
+    fun aFailedCommitAfterUnloadDoesNotComeBack() = mainTest {
+        val opened = opened()
+        opened.model.load(opened.page0)
+        val name = item("billing.name", opened)
+        opened.form.delete(name.fieldRef)
+        opened.model.setDraft("ACME", name)
+        opened.model.unload(opened.page0)
+        opened.model.commitDrafts()
+        assertNull(opened.model.draft(name))
+        assertEquals(PdfException.Code.NOT_FOUND, opened.model.error.value?.code)
+        opened.viewer.destroy()
     }
 
     private class ResetBox(
