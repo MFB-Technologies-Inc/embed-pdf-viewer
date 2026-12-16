@@ -133,11 +133,13 @@ public class FormLayerModel(
     public val lastRejection: StateFlow<FormSetValueResult?> = _lastRejection.asStateFlow()
 
     /**
-     * The latest write that failed, cancellation aside: a value, a widget's
-     * action or a signature target. A value the form takes, an action that
-     * ran or a target that is set clears it; a value the form refuses, or a
-     * press on a box with no action, leaves it. The action a toggle's press
-     * runs doesn't clear the error that press's own value write just set.
+     * The latest write that failed, cancellation aside: a value, a signature
+     * target, or a press whose call to run the widget's action failed. A value
+     * the form takes or a target that is set clears it; a value the form
+     * refuses leaves it. A press that hands the widget's action to the actions
+     * plugin clears it too, even when the action is then blocked or fails: the
+     * result doesn't say. A press on a box with no action leaves it, and a
+     * toggle's press keeps the error its own value write just set.
      */
     public val error: StateFlow<PdfException?> = _error.asStateFlow()
 
@@ -745,22 +747,23 @@ public class FormLayerModel(
     }
 
     /**
-     * Runs [item]'s action. One that ran clears [error], unless
-     * [keepingError]: the same press's write just set it.
+     * Asks the form to run [item]'s action, and clears [error] as its doc
+     * says, unless [keepingError]: the same press's write just set it.
      */
     private suspend fun activate(item: FormFillItem, keepingError: Boolean = false) {
         val widget = item.annotationRef ?: return
-        var ran = false
-        if (!attempt { ran = ranAction(form.activate(widget)) }) return
-        if (ran && !keepingError) _error.value = null
+        var clears = false
+        if (!attempt { clears = dispatchedOrApplied(form.activate(widget)) }) return
+        if (clears && !keepingError) _error.value = null
         reloadLoadedPages()
     }
 
     /**
-     * Whether an activation ran something. A widget with no action gives the
-     * form's `UNCHANGED`; a dispatched one doesn't say how the action went.
+     * Whether the actions plugin took the widget's action, even one it then
+     * blocked or that failed, or the form's own scripts wrote something. A
+     * widget with no action gives the form's `UNCHANGED`.
      */
-    private fun ranAction(result: FormActivationResult): Boolean = when (result) {
+    private fun dispatchedOrApplied(result: FormActivationResult): Boolean = when (result) {
         is FormActivationResultDispatched -> true
         is FormActivationResultForm -> result.result.status == FormCommitStatus.APPLIED
     }
