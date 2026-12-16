@@ -835,14 +835,27 @@ class FormLayerModelTest {
         opened.viewer.destroy()
     }
 
+    /** The actions plugin runs the reset button's action. */
     @Test
     fun anActionThatRunsClearsTheError() = mainTest {
+        val reset = resetBox()
+        val other = reset.box.copy(fieldRef = reset.form.fields().first { it.name == "tip" }.fieldRef)
+        failAWrite(other, reset.model, reset.form)
+        reset.model.press(reset.box)
+        assertEquals(FormValueInputValue("default-b"), reset.form.value(reset.beta))
+        assertNull(reset.model.error.value)
+        reset.viewer.destroy()
+    }
+
+    /** A tap on the next text box must not hide the last one's failed commit. */
+    @Test
+    fun pressingABoxWithNoActionLeavesTheError() = mainTest {
         val opened = opened()
         opened.model.load(opened.page0)
-        val submit = item("submit", opened)
+        val name = item("billing.name", opened)
         failAWrite(item("notes", opened), opened.model, opened.form)
-        opened.model.press(submit)
-        assertNull(opened.model.error.value)
+        opened.model.press(name)
+        assertEquals(PdfException.Code.NOT_FOUND, opened.model.error.value?.code)
         opened.viewer.destroy()
     }
 
