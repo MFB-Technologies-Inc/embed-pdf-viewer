@@ -249,6 +249,9 @@ class FormLayerTest {
             val items = model.items(info.page).value
             items.isNotEmpty() && compose.onAllNodes(boxes).fetchSemanticsNodes().size == items.size
         }
+        // The layer's own load shows the boxes before it lends the form their
+        // cursor targets. This one returns once those are lent.
+        compose.onMain { model.load(info.page) }
     }
 
     /** The item of the field named [name] on page 0, as the model holds it now. */
@@ -518,6 +521,8 @@ class FormLayerTest {
             compose.onNodeWithContentDescription("subscribe").performClick()
             compose.waitForIdle()
             assertEquals(listOf(FormLayerCall.PRESS to "subscribe"), f.calls)
+            // A whole press of the same box, so the tap's is through too.
+            compose.onMain { f.model.press(box) }
             assertEquals(FormValueInputChecked(true), f.value(box))
         } finally {
             f.destroy()
@@ -1612,6 +1617,13 @@ class FormLayerTest {
             for (y in 0 until image.height step 3) {
                 for (x in 0 until image.width step 3) assertColor(Color.White, image.getPixel(x, y))
             }
+            // Nor does a layer that first appears in design mode.
+            f.shown = false
+            compose.pumpUntil(message = { "the page didn't unload" }) { f.model.items(f.info.page).value.isEmpty() }
+            f.shown = true
+            compose.pumpUntil(message = { "the page didn't load again" }) { f.model.items(f.info.page).value.isNotEmpty() }
+            compose.waitForIdle()
+            compose.onAllNodes(hasContentDescription("subscribe")).assertCountEquals(0)
         } finally {
             observing?.cancel()
             f.destroy()
