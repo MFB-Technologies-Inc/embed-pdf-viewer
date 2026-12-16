@@ -110,7 +110,7 @@ class FormLayerTest {
         val info: PageInfo,
         val scope: CoroutineScope,
     ) {
-        var revision by mutableLongStateOf(1L)
+        var drawnRevision by mutableLongStateOf(1L)
         var shown by mutableStateOf(true)
         var passesTouches by mutableStateOf(false)
         var stageTaps = 0
@@ -174,7 +174,7 @@ class FormLayerTest {
             }
             Box(Modifier.size(page.transform.viewWidth.dp, page.transform.viewHeight.dp).background(Color.White).testTag("page").then(around)) {
                 if (stage && !stageAround) Box(Modifier.matchParentSize().clickable { stageTaps++ })
-                if (shown) FormLayer(model, page, info, revision, this@show.passesTouches, Modifier.fillMaxSize())
+                if (shown) FormLayer(model, page, info, drawnRevision, this@show.passesTouches, Modifier.fillMaxSize())
             }
         }
         compose.pumpUntil { model.items(info.page).value.isNotEmpty() }
@@ -790,10 +790,10 @@ class FormLayerTest {
 
     /**
      * Review Focus 2: a committed text stays drawn in its box until the page
-     * image is drawn again, which a new `revision` says.
+     * image is drawn again, which a new `drawnRevision` says.
      */
     @Test
-    fun editorStaysUntilRevisionMoves() {
+    fun committedTextStaysUntilTheDrawnRevisionMoves() {
         val f = form()
         try {
             f.show()
@@ -803,10 +803,10 @@ class FormLayerTest {
             compose.pumpFor(50)
             assertTrue(f.inkIn(name, compose.drawnImage("page")))
             // The same revision again draws it still.
-            f.revision = 1
+            f.drawnRevision = 1
             compose.pumpFor(50)
             assertEquals("WWWWWWWW", f.model.committedText(name))
-            f.revision = 2
+            f.drawnRevision = 2
             compose.pumpFor(50)
             assertNull(f.model.committedText(name))
             // The page stays loaded: the text went because the page was drawn

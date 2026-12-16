@@ -135,8 +135,8 @@ import com.embedpdf.Rect as PageRect
  * loses focus. The editor tells the form when it gains and loses the focus,
  * so the keyboard's Next and Previous move the cursor on from there, into
  * the next editor; the model lends the form the boxes it moves it into. The
- * committed text stays drawn in the box, opaque, until [revision] moves,
- * which says the page image was drawn again with the new value. A
+ * committed text stays drawn in the box, opaque, until [drawnRevision] moves,
+ * which says the stage shows a page image drawn with the new value. A
  * checkbox, a radio, a button and a signature or image box press on a tap;
  * a dropdown opens a menu of its options and a list box a dialog. A
  * disabled box takes a tap as a press and opens no editor, menu or dialog.
@@ -160,8 +160,10 @@ import com.embedpdf.Rect as PageRect
  * @param model the document's form layer ([FormLayerModel]).
  * @param visiblePage the page as the stage reports it.
  * @param info the same page's [PageInfo], for its unrotated size.
- * @param revision the page image's revision; a change says the image now
- *   shows every value committed on the page.
+ * @param drawnRevision the revision of the page image the stage presented,
+ *   not of the one it asked for, from `StageReaderModel.presentedRevisions`
+ *   (`0` for a page that is absent); a change says the image now shows every
+ *   value committed on the page.
  * @param passesTouches whether every touch passes through to what is under
  *   the layer.
  */
@@ -170,7 +172,7 @@ public fun FormLayer(
     model: FormLayerModel,
     visiblePage: StageVisiblePage,
     info: PageInfo,
-    revision: Long,
+    drawnRevision: Long,
     passesTouches: Boolean,
     modifier: Modifier = Modifier,
 ) {
@@ -192,10 +194,10 @@ public fun FormLayer(
     // The model holds every draft, so unloading the page commits the text of
     // an editor that is still open.
     DisposableEffect(model, page) { onDispose { model.unload(page) } }
-    val drawnRevision = remember(model, page) { longArrayOf(revision) }
+    val lastDrawn = remember(model, page) { longArrayOf(drawnRevision) }
     SideEffect {
-        if (drawnRevision[0] != revision) {
-            drawnRevision[0] = revision
+        if (lastDrawn[0] != drawnRevision) {
+            lastDrawn[0] = drawnRevision
             model.pageRendered(page)
         }
     }

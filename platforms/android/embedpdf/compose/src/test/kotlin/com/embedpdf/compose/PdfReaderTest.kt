@@ -1,11 +1,13 @@
 package com.embedpdf.compose
 
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.test.assertAll
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasProgressBarRangeInfo
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -17,11 +19,15 @@ import com.embedpdf.EmbedPdfTestRunner
 import com.embedpdf.Fixture
 import com.embedpdf.ToolId
 import com.embedpdf.annotations
+import com.embedpdf.form
 import com.embedpdf.interaction
+import com.embedpdf.models.FormWidgetKey
 import com.embedpdf.models.PdfReaderModel
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import com.embedpdf.PdfException
 import org.junit.After
@@ -169,6 +175,48 @@ class PdfReaderTest {
             reader.presentedRevision(page) > before && reader.presentedRevision(page) == reader.renderRevision(page)
         }
         compose.pumpUntil(message = { "the committed stroke stayed on the overlay" }) { overlay.items(page).value.isEmpty() }
+    }
+
+    /**
+     * A committed text stays in its box until the page image shows the
+     * re-render, not only until the stage asks for it, so the old value
+     * never shows in between.
+     */
+    @Test
+    fun aCommittedTextHoldsUntilTheStageDrawsTheNewImage() {
+        val model = reader(PdfReaderModel(features = setOf(PdfReaderModel.Feature.FORMS)))
+        launchMain { model.open(Fixture.bytes("form_fields")) }
+        ready(model)
+        val session = (model.phase.value as PdfReaderModel.Phase.Ready).session
+        val reader = session.reader
+        val form = checkNotNull(session.form)
+        val page = session.pages.first().page
+        val field = engine { session.viewer.form(session.document).fields().first { it.name == "billing.name" } }
+        compose.pumpUntil(message = { "the field's box did not load" }) { form.items(page).value.any { it.fieldRef == field.fieldRef } }
+        val name = form.items(page).value.first { it.fieldRef == field.fieldRef }
+        compose.pumpUntil(message = { "the pages were not drawn" }) {
+            compose.onAllNodes(hasProgressBarRangeInfo(ProgressBarRangeInfo.Indeterminate)).fetchSemanticsNodes().isEmpty()
+        }
+        // The first revision the commit asks for; its image shows the new value.
+        val target = reader.renderRevision(page) + 1
+        // Undispatched, so the text is held by the next line.
+        CoroutineScope(Dispatchers.Main).launch(start = CoroutineStart.UNDISPATCHED) { form.commitText("WWWWWWWW", name) }
+        assertEquals("WWWWWWWW", form.committedText(name))
+        // Read as the text goes, not once a frame: one pumped frame can hold
+        // the request, an early drop and the new image. Unconfined runs the
+        // read inside the drop itself.
+        var presentedAtDrop: Long? = null
+        val watching = CoroutineScope(Dispatchers.Unconfined).launch {
+            form.committedTexts.first { FormWidgetKey(name) !in it }
+            presentedAtDrop = reader.presentedRevision(page)
+        }
+        try {
+            compose.pumpUntil(message = { "the text stayed held" }) { presentedAtDrop != null }
+            val presented = checkNotNull(presentedAtDrop)
+            assertTrue("the text went at presented revision $presented, before $target", presented >= target)
+        } finally {
+            watching.cancel()
+        }
     }
 
     @Test

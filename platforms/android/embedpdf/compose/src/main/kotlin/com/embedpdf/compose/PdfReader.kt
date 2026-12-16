@@ -395,7 +395,9 @@ private fun ReaderStage(
     val search = session.search
     val form = session.form
     val forwardsDrags by session.reader.forwardsDrags.collectAsState()
-    val revisions by session.reader.revisions.revisions.collectAsState()
+    // What each page's image shows, not what it was asked for, so the form
+    // layer holds a committed text until the new image is up.
+    val presented by session.reader.presentedRevisions.collectAsState()
     // A long press delays the stage's drag to the first move or the lift, so
     // a tap that moves a few dp must not start a pan: it would cancel the
     // double tap's zoom or the link's scroll that the same tap started.
@@ -444,7 +446,7 @@ private fun ReaderStage(
                     form,
                     page,
                     info,
-                    revision = revisions[page.page] ?: 0L,
+                    drawnRevision = presented[page.page] ?: 0L,
                     passesTouches = forwardsDrags,
                     modifier = Modifier.fillMaxSize(),
                 )
