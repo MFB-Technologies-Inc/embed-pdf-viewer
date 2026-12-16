@@ -130,7 +130,10 @@ public class FormLayerModel(
 
     /**
      * The latest write that failed, cancellation aside: a value, a widget's
-     * action or a signature target. A value the form takes clears it.
+     * action or a signature target. A value the form takes, an action that
+     * runs or a target that is set clears it; a value the form refuses leaves
+     * it. The action a toggle's press runs doesn't clear the error that
+     * press's own value write just set.
      */
     public val error: StateFlow<PdfException?> = _error.asStateFlow()
 
@@ -266,15 +269,18 @@ public class FormLayerModel(
         if (_mode.value != FormLayerMode.FILL) return@onMain
         when (val control = item.control) {
             is FormFillControlToggle -> {
+                var writeFailed = false
                 if (!item.disabled) {
                     val value = if (control.radio) FormValueInputValue(control.exportValue) else FormValueInputChecked(!control.checked)
-                    write(value, item)
+                    writeFailed = write(value, item).isFailure
                 }
-                activate(item)
+                activate(item, keepingError = writeFailed)
             }
             is FormFillControlButton, is FormFillControlText, is FormFillControlChoice -> activate(item)
             is FormFillControlSignature, is FormFillControlImage ->
-                if (!item.disabled) attempt { signature?.setTarget(item.fieldRef) }
+                if (!item.disabled && signature != null && attempt { signature.setTarget(item.fieldRef) }) {
+                    _error.value = null
+                }
         }
     }
 
@@ -725,7 +731,7 @@ public class FormLayerModel(
             return Result.failure(failure)
         }
         _lastRejection.value = if (result.status == FormSetValueStatus.REJECTED) result else null
-        _error.value = null
+        if (result.status != FormSetValueStatus.REJECTED) _error.value = null
         // Performance: each write reads every loaded page again, a bridge
         // read per page, though a value most often changes one page. A
         // calculated field elsewhere can change with it, so reading only the
@@ -734,9 +740,15 @@ public class FormLayerModel(
         return Result.success(result)
     }
 
-    private suspend fun activate(item: FormFillItem) {
+    /**
+     * Runs [item]'s action, which clears [error] unless [keepingError]: the
+     * same press's write just set it.
+     */
+    private suspend fun activate(item: FormFillItem, keepingError: Boolean = false) {
         val widget = item.annotationRef ?: return
-        if (attempt { form.activate(widget) }) reloadLoadedPages()
+        if (!attempt { form.activate(widget) }) return
+        if (!keepingError) _error.value = null
+        reloadLoadedPages()
     }
 
     private suspend fun reloadLoadedPages() {

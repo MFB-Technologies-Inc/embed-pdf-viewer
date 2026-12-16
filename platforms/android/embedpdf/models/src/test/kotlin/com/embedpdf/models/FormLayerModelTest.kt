@@ -814,6 +814,61 @@ class FormLayerModelTest {
         opened.viewer.destroy()
     }
 
+    /**
+     * Deletes [box]'s field behind the model's back and commits text to it,
+     * so the write finds no field and `error` is `NOT_FOUND`.
+     */
+    private suspend fun failAWrite(box: FormFillItem, model: FormLayerModel, form: FormCapability) {
+        form.delete(box.fieldRef)
+        model.commitText("ACME", box)
+        assertEquals(PdfException.Code.NOT_FOUND, model.error.value?.code)
+    }
+
+    @Test
+    fun aRefusedWriteLeavesTheError() = mainTest {
+        val opened = opened(validation = FormValidation.SCRIPTS)
+        val name = dateOnlyName(opened)
+        failAWrite(item("notes", opened), opened.model, opened.form)
+        opened.model.commitText("not a date", name)
+        assertEquals(FormSetValueStatus.REJECTED, opened.model.lastRejection.value?.status)
+        assertEquals(PdfException.Code.NOT_FOUND, opened.model.error.value?.code)
+        opened.viewer.destroy()
+    }
+
+    @Test
+    fun anActionThatRunsClearsTheError() = mainTest {
+        val opened = opened()
+        opened.model.load(opened.page0)
+        val submit = item("submit", opened)
+        failAWrite(item("notes", opened), opened.model, opened.form)
+        opened.model.press(submit)
+        assertNull(opened.model.error.value)
+        opened.viewer.destroy()
+    }
+
+    @Test
+    fun aTargetThatIsSetClearsTheError() = mainTest {
+        val signing = signing()
+        val box = signing.model.items(signing.page0).value.first { it.fieldRef == signing.field }
+        failAWrite(signing.box, signing.model, signing.form)
+        signing.model.press(box)
+        assertEquals(signing.field, signing.signatures.target())
+        assertNull(signing.model.error.value)
+        signing.viewer.destroy()
+    }
+
+    /** With no signature plugin no target is set, so nothing clears the error. */
+    @Test
+    fun aSignatureBoxWithNoPluginLeavesTheError() = mainTest {
+        val opened = opened()
+        opened.model.load(opened.page0)
+        val box = item("signature", opened)
+        failAWrite(item("notes", opened), opened.model, opened.form)
+        opened.model.press(box)
+        assertEquals(PdfException.Code.NOT_FOUND, opened.model.error.value?.code)
+        opened.viewer.destroy()
+    }
+
     private class ResetBox(
         val viewer: PdfViewer,
         val form: FormCapability,
@@ -861,6 +916,22 @@ class FormLayerModelTest {
         reset.model.press(box)
         assertEquals(PdfException.Code.INVALID_INPUT, reset.model.error.value?.code)
         assertEquals(FormValueInputValue("default-b"), reset.form.value(reset.beta))
+        reset.viewer.destroy()
+    }
+
+    /**
+     * The failed write's error replaces an older one, and the action that
+     * runs after it in the same press doesn't clear it.
+     */
+    @Test
+    fun aToggleWhoseWriteFailsKeepsTheErrorWhenItsActionRuns() = mainTest {
+        val reset = resetBox()
+        val box = reset.box.copy(control = FormFillControlToggle(radio = false, checked = false, exportValue = "Yes", inGroup = null))
+        val other = box.copy(fieldRef = reset.form.fields().first { it.name == "tip" }.fieldRef)
+        failAWrite(other, reset.model, reset.form)
+        reset.model.press(box)
+        assertEquals(FormValueInputValue("default-b"), reset.form.value(reset.beta))
+        assertEquals(PdfException.Code.INVALID_INPUT, reset.model.error.value?.code)
         reset.viewer.destroy()
     }
 
