@@ -43,7 +43,8 @@ import Observation
 /// The view tells the form where the cursor is with ``controlFocused(_:)``
 /// and ``controlBlurred(_:)``, so the next move starts from there. A page
 /// that unloads with the cursor in one of its boxes tells the form itself,
-/// once the text typed there is written; the view's own blur is dropped then.
+/// once the drafts typed there are written; the view's own blur is dropped
+/// then.
 ///
 /// A failed read leaves the model as it was. A failed write or cursor move
 /// leaves it as it was too, and lands in ``error``; a cancelled call is
@@ -62,7 +63,8 @@ public final class FormLayerModel {
   /// runs.
   public private(set) var settings = FormLayerModel.defaultSettings
   /// The widget the form last moved the cursor into, or `nil` when no widget
-  /// has it. It follows the form's focus events while ``start()`` runs, and
+  /// has it. While ``start()`` runs it follows the form's focus events for the
+  /// box last reported with ``controlFocused(_:)``, and
   /// ``focus(_:)`` and ``focusNext(backward:)`` set it when the form moves the
   /// cursor. Unloading the widget's page makes it `nil`.
   public private(set) var focusedWidget: AnnotationRef?
@@ -104,16 +106,14 @@ public final class FormLayerModel {
   @ObservationIgnored
   package var cursorHop: (@MainActor (AnnotationRef) async -> Void)?
   /// Runs before each call that tells the form where the cursor is. Tests
-  /// record the calls or hold them here.
+  /// record the calls or hold them here. Don't await ``focusNext(backward:)``,
+  /// ``controlFocused(_:)``, ``controlBlurred(_:)`` or ``cursorCallsEnd()``
+  /// in it: each would wait for this very call, and never return.
   @ObservationIgnored
   package var cursorCall: (@MainActor (FormWidgetEvent, AnnotationRef) async -> Void)?
   /// Runs before the write of a draft. Tests hold the write here.
   @ObservationIgnored
   package var draftWrite: (@MainActor () async -> Void)?
-  /// How long a cursor call waits for the writes before it, and then holds up
-  /// the next call. As long as the form waits for a box's page to come in.
-  @ObservationIgnored
-  package var cursorPatience: Duration = .seconds(2)
   @ObservationIgnored
   private var observation: UInt64 = 0
   /// The cursor target lent for each loaded widget that isn't disabled.
@@ -143,12 +143,12 @@ public final class FormLayerModel {
   /// event for a lost cursor only for these.
   @ObservationIgnored
   private var toldCursors: Set<AnnotationRef> = []
-  /// The boxes whose page unloaded with the cursor in them: a focus event
-  /// still on its way for one is out of date. Until the form has no cursor,
-  /// or the box takes it again.
+  /// The box the form last moved the cursor into or the view last reported
+  /// it in. A focus event for any other box is out of date: the calls to the
+  /// form can wait for a write while the cursor moves on.
   @ObservationIgnored
-  private var unloadedCursors: Set<AnnotationRef> = []
-  /// Ends when every cursor call so far has ended or was given up on.
+  private var latestCursor: AnnotationRef?
+  /// Ends when every cursor call so far has.
   @ObservationIgnored
   private var lastCursorCall: Task<Void, Never>?
   /// What the targets read on the kernel thread.
@@ -204,7 +204,8 @@ public final class FormLayerModel {
   /// ``mode``. Text whose commit has not landed by now never comes back as a
   /// draft, even if the page is loaded again. A box on it that has the cursor
   /// gives it back: ``focusedWidget`` is `nil`, and the form hears of the blur
-  /// once the page's text is written.
+  /// once the page's drafts are written, those whose commit was under way
+  /// included. It doesn't wait for a ``commitText(_:for:)`` still under way.
   public func unload(_ page: PageRef) {
     let items = itemsByPage[page] ?? []
     let typed = items.compactMap { item in drafts[WidgetKey(item)].map { (item, $0) } }
@@ -226,10 +227,8 @@ public final class FormLayerModel {
     let writes = writes(to: Set(items.map(WidgetKey.init)))
     for item in items {
       guard let widget = item.annotationRef else { continue }
-      let told = toldCursors.remove(widget) != nil
-      if told || widget == focusedWidget { unloadedCursors.insert(widget) }
       if widget == focusedWidget { focusedWidget = nil }
-      if told { tellForm(.blur, item, widget, after: writes) }
+      if toldCursors.remove(widget) != nil { tellForm(.blur, item, widget, after: writes) }
     }
   }
 
@@ -499,11 +498,16 @@ public final class FormLayerModel {
   /// in ``error``. With a stage, `true` can also mean the form waits for the
   /// box's page to come in, and that wait can run out with no cursor moved
   /// and no error.
+  ///
+  /// It first waits until the form knows where the cursor is, and so until
+  /// the text typed in the boxes the cursor left is written. Nothing bounds
+  /// that wait. A call cancelled meanwhile gives `false` after it, and moves
+  /// nothing.
   @discardableResult
   public func focusNext(backward: Bool) async -> Bool {
     // The form starts from the box it was last told of.
     await cursorCallsEnd()
-    guard mode == .fill else { return false }
+    guard mode == .fill, !Task.isCancelled else { return false }
     do {
       return try await form.focusNext(FormFocusNextOptions(backward: backward))
     } catch {
@@ -513,7 +517,8 @@ public final class FormLayerModel {
   }
 
   /// The view's control took the cursor: the form's next move starts from
-  /// `item`. Does nothing once the box's page has unloaded.
+  /// `item`. Does nothing for a box on a page that isn't loaded: one that
+  /// has unloaded, or never was loaded.
   public func controlFocused(_ item: FormFillItem) async {
     await focused(item)?.value
   }
@@ -536,10 +541,10 @@ public final class FormLayerModel {
 
   @discardableResult
   private func focused(_ item: FormFillItem) -> Task<Void, Never>? {
-    // A page that unloaded has no control, and nothing would tell of its blur.
+    // A page that isn't loaded has no control, and nothing would tell of its blur.
     guard let widget = item.annotationRef, loadedItem(WidgetKey(item)) != nil else { return nil }
     toldCursors.insert(widget)
-    unloadedCursors.remove(widget)
+    latestCursor = widget
     return tellForm(.focus, item, widget)
   }
 
@@ -553,48 +558,31 @@ public final class FormLayerModel {
   }
 
   /// Tells the form `widget` took or lost the cursor, after the calls before
-  /// this one and `writes`. A call or write that hangs holds it up for
-  /// ``cursorPatience`` at most. The tasks don't hold the model, so a call
-  /// still goes out when the view drops it.
+  /// this one and `writes`. The task doesn't hold the model, so a call still
+  /// goes out when the view drops it.
+  ///
+  /// Nothing bounds this wait: a form write that never returns holds this
+  /// call, and every one behind it. See #71; no timeout until a hung write
+  /// has been seen.
   @discardableResult
   private func tellForm(
     _ event: FormWidgetEvent, _ item: FormFillItem, _ widget: AnnotationRef,
     after writes: [Task<Void, Never>] = []
   ) -> Task<Void, Never> {
-    let (before, form, patience, previous) = (cursorCall, form, cursorPatience, lastCursorCall)
+    let (before, form, previous) = (cursorCall, form, lastCursorCall)
     let field = item.fieldRef
     let call = Task {
       await previous?.value
-      if !writes.isEmpty {
-        await Self.wait(for: Task { for write in writes { await write.value } }, upTo: patience)
-      }
-      let telling = Task {
-        await before?(event, widget)
-        try? await form.notifyWidgetEvent(field, widget: widget, event: event)
-      }
-      await Self.wait(for: telling, upTo: patience)
+      for write in writes { await write.value }
+      await before?(event, widget)
+      try? await form.notifyWidgetEvent(field, widget: widget, event: event)
     }
     lastCursorCall = call
     return call
   }
 
-  /// Returns when every cursor call made so far has ended or was given up on.
+  /// Returns when every cursor call made so far has ended.
   package func cursorCallsEnd() async { await lastCursorCall?.value }
-
-  /// Returns when `work` ends or `limit` has passed. `work` goes on then.
-  private static func wait(for work: Task<Void, Never>, upTo limit: Duration) async {
-    let (ended, end) = AsyncStream<Never>.makeStream()
-    let timer = Task {
-      try? await Task.sleep(for: limit)
-      end.finish()
-    }
-    Task {
-      await work.value
-      end.finish()
-    }
-    for await _ in ended {}
-    timer.cancel()
-  }
 
   /// Whether `item`'s box gets a target: any box that isn't disabled. The
   /// form stops at every field the user may fill in, buttons and signature
@@ -677,6 +665,7 @@ public final class FormLayerModel {
     guard mode == .fill, let item = itemsByPage.values.joined().first(where: { $0.annotationRef == widget }),
       !item.disabled
     else { return }
+    latestCursor = widget
     // A box that has the cursor already opens no editor to wait for.
     guard focusedWidget != widget else { return }
     if case .text = item.control { awaitedCursor = widget } else { awaitedCursor = nil }
@@ -720,13 +709,16 @@ public final class FormLayerModel {
   private func receive(_ event: FormEvent) async {
     switch event {
     case let .focusChanged(_, widget):
-      // The editor the cursor left lets go of it before the next one opens
-      // and takes it; the form drops its cursor in between.
       if let widget {
-        if unloadedCursors.contains(widget) { break }
-      } else {
-        unloadedCursors = []
-        if awaitedCursor != nil { break }
+        // The form has a cursor only where it was told of one, so an event
+        // for a box that has reported its blur since, or that the cursor has
+        // moved on from, is out of date.
+        guard toldCursors.contains(widget), widget == latestCursor else { break }
+      } else if awaitedCursor != nil || focusedWidget.map(toldCursors.contains) == true {
+        // An earlier box's blur: the editor the cursor left lets go of it
+        // before the next one takes it, and the form drops its cursor in
+        // between. The box that has it now has not reported a blur.
+        break
       }
       awaitedCursor = nil
       if focusedWidget != widget { focusedWidget = widget }
