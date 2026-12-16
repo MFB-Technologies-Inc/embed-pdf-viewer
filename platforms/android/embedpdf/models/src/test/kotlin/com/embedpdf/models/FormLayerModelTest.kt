@@ -9,6 +9,7 @@ import com.embedpdf.FormCreateFieldInput
 import com.embedpdf.FormField
 import com.embedpdf.FormFieldFamily
 import com.embedpdf.FormFieldFormatDate
+import com.embedpdf.FormFieldFormatTime
 import com.embedpdf.FormFieldPatch
 import com.embedpdf.FormFieldRef
 import com.embedpdf.FormFieldSettingsPatch
@@ -18,6 +19,7 @@ import com.embedpdf.FormFillControlText
 import com.embedpdf.FormFillControlToggle
 import com.embedpdf.FormFillItem
 import com.embedpdf.FormLayerMode
+import com.embedpdf.FormSetValueResult
 import com.embedpdf.FormSetValueStatus
 import com.embedpdf.FormSettingsPatch
 import com.embedpdf.FormValidation
@@ -49,6 +51,7 @@ import com.embedpdf.form
 import com.embedpdf.interaction
 import com.embedpdf.signatures
 import com.embedpdf.started
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
@@ -350,6 +353,109 @@ class FormLayerModelTest {
         assertEquals(FormSetValueStatus.REJECTED, opened.model.lastRejection.value?.status)
         assertEquals("2026-12-01", opened.model.draft(name))
         opened.viewer.destroy()
+    }
+
+    /**
+     * The refused write lands while the newer one is still in flight: it
+     * neither brings its text back nor drops the text the newer one holds.
+     */
+    @Test
+    fun anOlderRefusedCommitDoesNotReplaceANewerOne() = mainTest {
+        val opened = opened(validation = FormValidation.SCRIPTS)
+        val model = opened.model
+        val name = dateOnlyName(opened)
+        val newerWritten = CompletableDeferred<Unit>()
+        val olderLanded = CompletableDeferred<Unit>()
+        var newer: Job? = null
+        var reads = 0
+        model.widgetsRead = {
+            reads++
+            if (reads == 1) {
+                newer = launch { model.commitText("2026-12-01", name) }
+                newerWritten.await()
+            } else if (reads == 2) {
+                newerWritten.complete(Unit)
+                olderLanded.await()
+            }
+        }
+        model.commitText("not a date", name)
+        assertNull(model.draft(name))
+        assertEquals("2026-12-01", model.committedText(name))
+        olderLanded.complete(Unit)
+        newer!!.join()
+        assertNull(model.draft(name))
+        assertEquals("2026-12-01", model.committedText(name))
+        assertEquals(FormValueInputValue("2026-12-01"), opened.form.value(name.fieldRef))
+        opened.viewer.destroy()
+    }
+
+    /**
+     * The same text, refused as a time and then taken as a date: the newer
+     * commit has landed when the older one does, and its text stays held.
+     */
+    @Test
+    fun anOlderRefusedCommitKeepsTheSameTextHeld() = mainTest {
+        val opened = opened(validation = FormValidation.SCRIPTS)
+        val model = opened.model
+        val name = dateOnlyName(opened)
+        opened.form.update(name.fieldRef, FormFieldPatch(format = FormFieldFormatTime("HH:MM")))
+        var refused: FormSetValueResult? = null
+        model.widgetsRead = {
+            model.widgetsRead = null
+            refused = model.lastRejection.value
+            opened.form.update(name.fieldRef, FormFieldPatch(format = FormFieldFormatDate("yyyy-mm-dd")))
+            model.commitText("2026-12-01", name)
+        }
+        model.commitText("2026-12-01", name)
+        assertEquals(FormSetValueStatus.REJECTED, refused?.status)
+        assertNull(model.lastRejection.value)
+        assertNull(model.draft(name))
+        assertEquals("2026-12-01", model.committedText(name))
+        opened.viewer.destroy()
+    }
+
+    /**
+     * The page goes and comes back before the refusal lands, whether the
+     * commit was in flight when the page went or the unload started it. A
+     * second loaded page gives the unload's commit a page to read.
+     */
+    @Test
+    fun aPageReloadedBeforeARefusedCommitLandsDoesNotGetTheTextBack() = mainTest {
+        for (unloadStartsIt in listOf(false, true)) {
+            val viewer = started(ViewerConfig(interaction = true, form = FormConfig(validation = FormValidation.SCRIPTS)))
+            val document = viewer.open(Fixture.bytes("report"))
+            val form = viewer.form(document)
+            form.refresh()
+            val pages = viewer.pages(document).take(2).map { it.page }
+            val field = form.create(
+                FormCreateFieldInput(
+                    family = FormFieldFamily.TEXT,
+                    name = "date",
+                    page = pages[0],
+                    bounds = Rect(x = 40.0, y = 40.0, width = 90.0, height = 30.0),
+                ),
+            )
+            form.update(field.fieldRef, FormFieldPatch(format = FormFieldFormatDate("yyyy-mm-dd")))
+            val model = FormLayerModel(form, null, this)
+            for (page in pages) model.load(page)
+            val box = model.items(pages[0]).value.first()
+            model.widgetsRead = {
+                model.widgetsRead = null
+                if (!unloadStartsIt) model.unload(pages[0])
+                model.load(pages[0])
+            }
+            if (unloadStartsIt) {
+                model.setDraft("not a date", box)
+                model.unload(pages[0])
+                model.commitDrafts()
+            } else {
+                model.commitText("not a date", box)
+            }
+            assertTrue(model.items(pages[0]).value.isNotEmpty())
+            assertNull("unload starts the commit: $unloadStartsIt", model.draft(box))
+            assertEquals(FormSetValueStatus.REJECTED, model.lastRejection.value?.status)
+            viewer.destroy()
+        }
     }
 
     @Test

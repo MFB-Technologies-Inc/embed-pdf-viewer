@@ -80,9 +80,9 @@ import kotlin.coroutines.cancellation.CancellationException
  * unloading a page commit pending drafts whatever [mode] is by then, and
  * even if the box was disabled since: both keep new input out, not text
  * already typed. Those commits run in [scope] and finish even when it is
- * cancelled. A commit the form refuses, or that fails, puts its text back as
- * the widget's draft if the widget's page is loaded by then, unless newer
- * text was typed since; otherwise only [lastRejection] or [error] tells.
+ * cancelled. A commit that is refused or fails puts its text back as the
+ * widget's draft, unless newer text was typed or committed, or the page
+ * unloaded, since it started.
  *
  * The model lends the form a cursor target for each loaded widget that isn't
  * `disabled`, so [focus] and [focusNext] move the cursor: the form asks the
@@ -181,6 +181,16 @@ public class FormLayerModel(
     /** The commits [startCommit] started that may not have landed. */
     private val commits = ArrayList<PendingCommit>()
 
+    /** Numbers every commit. */
+    private var commitCount = 0L
+
+    /**
+     * The number of each widget's newest commit, removed when it lands or its
+     * page unloads: only the commit still here puts its text back or drops
+     * the held text.
+     */
+    private val newestCommits = HashMap<FormWidgetKey, Long>()
+
     /** Widgets whose target is being lent, so a second sync lends none. */
     private val lending = HashSet<AnnotationRef>()
 
@@ -224,8 +234,8 @@ public class FormLayerModel(
 
     /**
      * Drops [page]'s widgets and commits any draft typed on it, in any
-     * [mode]. A draft that does not land is gone, unless the page is loaded
-     * again by then.
+     * [mode]. Text whose commit has not landed by now never comes back as a
+     * draft, even if the page is loaded again.
      */
     public fun unload(page: PageRef) {
         val items = itemsByPage[page].orEmpty()
@@ -238,8 +248,9 @@ public class FormLayerModel(
         dropCommitted(keys)
         if (items.any { it.annotationRef != null && it.annotationRef == awaitedCursor }) awaitedCursor = null
         releaseUnwantedTargets()
-        // Last, so a commit that does not land finds the page gone.
         for ((item, text) in typed) startCommit(text, item)
+        // After the commits above start, so they put no text back either.
+        newestCommits.keys.removeAll(keys)
     }
 
     /**
@@ -271,21 +282,23 @@ public class FormLayerModel(
      * Writes a text field's value; an empty text clears it. Clears the
      * widget's draft, and holds the text in [committedText] until the page is
      * drawn again, unless the form refused it or it changed nothing. A write
-     * that is refused or fails puts the text back as the draft while the
-     * widget's page is loaded, unless newer text was typed since.
+     * that is refused or fails puts the text back as the draft, unless newer
+     * text was typed or committed, or the page unloaded, since it started.
      */
     public suspend fun commitText(text: String, item: FormFillItem): Unit = onMain {
         if (_mode.value != FormLayerMode.FILL || item.disabled) return@onMain
-        commit(text, item)
+        commit(text, item, beginCommit(text, item))
     }
 
     /**
-     * [commitText] in any mode, for drafts typed before it changed. What it
-     * could not write, `null` when the form took the text or it changed
-     * nothing. Runs on the main thread.
+     * Makes a commit of [text] the widget's newest, clears its draft and
+     * holds the text. The commit's number, for [commit]. Runs on the main
+     * thread.
      */
-    private suspend fun commit(text: String, item: FormFillItem): CommitFailure? {
+    private fun beginCommit(text: String, item: FormFillItem): Long {
         val key = FormWidgetKey(item)
+        commitCount++
+        newestCommits[key] = commitCount
         _drafts.value = _drafts.value - key
         // Held before the write, since the page can be drawn again before
         // the write returns; dropped again when the write fails or is refused.
@@ -296,6 +309,16 @@ public class FormLayerModel(
         } else {
             dropCommitted(setOf(key))
         }
+        return commitCount
+    }
+
+    /**
+     * [commitText] in any mode, for drafts typed before it changed. What it
+     * could not write, `null` when the form took the text or it changed
+     * nothing. Runs on the main thread.
+     */
+    private suspend fun commit(text: String, item: FormFillItem, number: Long): CommitFailure? {
+        val key = FormWidgetKey(item)
         var status: FormSetValueStatus? = null
         try {
             val written = write(FormValueInputValue(text.ifEmpty { null }), item)
@@ -308,11 +331,13 @@ public class FormLayerModel(
             }
         } finally {
             // A cancelled write lands here too, as a failed one does.
-            val held = page != null && _committedTexts.value[key] == text && committedPages[key] == page
-            // An unchanged value is not drawn again, so nothing would drop the hold.
-            if (status != FormSetValueStatus.APPLIED && held) dropCommitted(setOf(key))
-            val landed = status == FormSetValueStatus.APPLIED || status == FormSetValueStatus.UNCHANGED
-            if (!landed && key !in _drafts.value && pageOf(key) != null) _drafts.value = _drafts.value + (key to text)
+            if (newestCommits[key] == number) {
+                newestCommits.remove(key)
+                // An unchanged value is not drawn again, so nothing would drop the hold.
+                if (status != FormSetValueStatus.APPLIED) dropCommitted(setOf(key))
+                val landed = status == FormSetValueStatus.APPLIED || status == FormSetValueStatus.UNCHANGED
+                if (!landed && key !in _drafts.value && pageOf(key) != null) _drafts.value = _drafts.value + (key to text)
+            }
         }
     }
 
@@ -386,7 +411,7 @@ public class FormLayerModel(
      * text typed into its own drafts before it seals, but this model's drafts
      * are not the plugin's: signing through the capability alone seals the
      * value the field held before the editor opened. Nothing is signed when a
-     * draft does not land, and it stays a draft while its page is loaded: one
+     * draft does not land, and its text comes back as [commitText] says: one
      * whose write fails lands in [error] and `sign` throws that error; one the
      * form refuses lands in [lastRejection] and `sign` throws `invalid-input`.
      * Throws `unsupported` when the model has no signature plugin.
@@ -400,10 +425,9 @@ public class FormLayerModel(
     /**
      * [commitDrafts], then [SignatureCapability.finish], so what is sealed is
      * the text on screen. Nothing is signed when a draft does not land, and
-     * it stays a draft while its page is loaded, as for [sign]: one whose
-     * write fails lands in [error] and `finish` throws that error; one the
-     * form refuses lands in [lastRejection] and `finish` throws
-     * `invalid-input`. Cancelling the caller throws its
+     * its text comes back, as for [sign]: one whose write fails lands in
+     * [error] and `finish` throws that error; one the form refuses lands in
+     * [lastRejection] and `finish` throws `invalid-input`. Cancelling the caller throws its
      * `CancellationException`, as the capability's `finish` does. Throws
      * `unsupported` when the model has no signature plugin.
      */
@@ -426,11 +450,11 @@ public class FormLayerModel(
      * starts for it. Runs on the main thread.
      */
     private fun startCommit(text: String, item: FormFillItem): PendingCommit {
-        _drafts.value = _drafts.value - FormWidgetKey(item)
+        val number = beginCommit(text, item)
         commits.removeAll { it.job.isCompleted }
         val pending = PendingCommit()
         pending.job = scope.launch(start = CoroutineStart.ATOMIC) {
-            withContext(NonCancellable + Dispatchers.Main.immediate) { pending.failure = commit(text, item) }
+            withContext(NonCancellable + Dispatchers.Main.immediate) { pending.failure = commit(text, item, number) }
         }
         commits += pending
         return pending
