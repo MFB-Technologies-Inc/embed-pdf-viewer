@@ -529,12 +529,13 @@ struct FormLayerTests {
       window.isHidden = true
       window.rootViewController = nil
     }
+    try #require(try await waitUntil { !form.items(on: page).isEmpty }, "the page's boxes did not load")
+    // Only now: the form has no fields before it is read.
     let fields = try await session.viewer.form(for: session.document).fields()
     func box(_ name: String) throws -> FormFillItem {
       let field = try #require(fields.first { $0.name == name })
       return try #require(form.items(on: page).first { $0.fieldRef == field.fieldRef })
     }
-    try #require(try await waitUntil { !form.items(on: page).isEmpty }, "the page's boxes did not load")
     let name = try box("billing.name")
     let notes = try box("notes")
     var told: [String] = []
