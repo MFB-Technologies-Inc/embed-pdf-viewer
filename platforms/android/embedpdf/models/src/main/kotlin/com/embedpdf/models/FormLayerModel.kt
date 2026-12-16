@@ -568,12 +568,20 @@ public class FormLayerModel(
         notify(FormWidgetEvent.FOCUS, item)
     }
 
-    /** The view's control lost the cursor. */
+    /**
+     * The view's control lost the cursor. A box that never reported
+     * [controlFocused] after the form moved the cursor into it is released
+     * without telling the form.
+     */
     public suspend fun controlBlurred(item: FormFillItem): Unit = onMain {
-        item.annotationRef?.let { widget ->
-            if (widget == awaitedCursor) releaseAwaitedCursor()
-            if (widget == toldCursor) toldCursor = null
-        }
+        val widget = item.annotationRef ?: return@onMain
+        // Telling the form would run the box's on-blur action. An app's view
+        // may report the next box's focus before this one's blur, so a box
+        // that is only no longer `toldCursor` still tells it.
+        val neverTook = widget == awaitedCursor && widget != toldCursor
+        if (widget == awaitedCursor) releaseAwaitedCursor()
+        if (widget == toldCursor) toldCursor = null
+        if (neverTook) return@onMain
         notify(FormWidgetEvent.BLUR, item)
     }
 

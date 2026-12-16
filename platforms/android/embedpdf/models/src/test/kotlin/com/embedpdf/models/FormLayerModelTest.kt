@@ -1434,6 +1434,66 @@ class FormLayerModelTest {
     }
 
     /**
+     * `action_buttons_form.pdf` with the actions plugin, and a model over it.
+     * Its `beta` text box hides `alpha` when it takes the cursor and shows it
+     * again when it loses it; its `btn-hide` hides `alpha` too.
+     */
+    private suspend fun CoroutineScope.openedWithActions(): Opened {
+        val viewer = started(
+            ViewerConfig(
+                interaction = true,
+                annotation = "",
+                form = FormConfig(validation = FormValidation.NONE),
+                actions = ActionsConfig.forCurrentTimeZone(openSequence = OpenSequence.OFF),
+            ),
+        )
+        val document = viewer.open(Fixture.bytes("action_buttons_form"))
+        val form = viewer.form(document)
+        form.refresh()
+        val page0 = viewer.pages(document).first().page
+        val model = FormLayerModel(form, null, this)
+        model.load(page0)
+        return Opened(viewer, document, form, model, page0)
+    }
+
+    /**
+     * Whether `alpha` shows, once every action sent so far has run: they run
+     * in order, and the reset pressed here is the last.
+     */
+    private suspend fun alphaShows(opened: Opened): Boolean {
+        opened.model.press(item("btn-reset", opened))
+        val alpha = opened.form.fields().first { it.name == "alpha" }.fieldRef
+        return opened.form.widgets(opened.page0).any { it.fieldRef == alpha }
+    }
+
+    /** Nobody was ever in the box, so its on-blur action has nothing to answer to. */
+    @Test
+    fun releasingABoxThatNeverTookTheCursorRunsNoBlurAction() = mainTest {
+        val opened = openedWithActions()
+        assertTrue(alphaShows(opened))
+        opened.model.press(item("btn-hide", opened))
+        val beta = item("beta", opened)
+        focusAndLand(beta, opened)
+        assertEquals(beta.annotationRef, opened.model.focusedWidget.value)
+        opened.model.controlBlurred(beta)
+        assertNull(opened.model.focusedWidget.value)
+        assertFalse(alphaShows(opened))
+        opened.viewer.destroy()
+    }
+
+    @Test
+    fun aBoxThatTookTheCursorRunsItsBlurAction() = mainTest {
+        val opened = openedWithActions()
+        val beta = item("beta", opened)
+        focusAndLand(beta, opened)
+        opened.model.controlFocused(beta)
+        assertFalse(alphaShows(opened))
+        opened.model.controlBlurred(beta)
+        assertTrue(alphaShows(opened))
+        opened.viewer.destroy()
+    }
+
+    /**
      * The name's box to `notes` and back, each told to the form as the view
      * does, then out of the form.
      */
