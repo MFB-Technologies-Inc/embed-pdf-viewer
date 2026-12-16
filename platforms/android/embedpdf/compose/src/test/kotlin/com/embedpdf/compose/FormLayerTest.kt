@@ -7,7 +7,10 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -45,6 +48,10 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.unit.dp
+import androidx.core.graphics.Insets
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import com.embedpdf.FormCapability
 import com.embedpdf.FormConfig
 import com.embedpdf.FormFieldAssignmentAnyone
@@ -162,18 +169,26 @@ class FormLayerTest {
      * Shows the layer over white at [scale] dp per point, with a clickable
      * stage under it that counts the taps it gets, and waits for the page's
      * widgets. With [under] a sibling between the two counts the presses it
-     * gets, as `PdfReader`'s text selection does.
+     * gets, as `PdfReader`'s text selection does. With [keyboard] the test
+     * shows and hides the on-screen keyboard, with [setIme].
      */
+    @OptIn(ExperimentalLayoutApi::class)
     private fun Form.show(
         scale: Double = 1.0,
         passesTouches: Boolean = false,
         stage: Boolean = true,
         stageAround: Boolean = false,
         under: Boolean = false,
+        keyboard: Boolean = false,
     ) {
         this.passesTouches = passesTouches
+        if (keyboard) takeInsets()
         val page = visiblePage(info, scale = scale)
         compose.setContent {
+            // Compose reads the window's insets again when their first reader
+            // appears, and Robolectric's window has no keyboard. Read here, no
+            // editor is the first.
+            if (keyboard) WindowInsets.isImeVisible
             // A stage around the layer, as `StageReader`'s gestures are, counts every press.
             val around = if (stageAround) {
                 Modifier.pointerInput(Unit) {
@@ -876,6 +891,187 @@ class FormLayerTest {
             f.destroy()
         }
     }
+
+    // The on-screen keyboard.
+
+    /** Lets the window's insets reach Compose, for [setIme]. Call it before the content is set. */
+    private fun takeInsets() = compose.runOnUiThread { WindowCompat.setDecorFitsSystemWindows(compose.activity.window, false) }
+
+    /** Tells the window the on-screen keyboard shows or hides, and lets the layer see it. */
+    private fun setIme(visible: Boolean) {
+        compose.runOnIdle {
+            val ime = WindowInsetsCompat.Type.ime()
+            ViewCompat.dispatchApplyWindowInsets(
+                compose.activity.window.decorView,
+                WindowInsetsCompat.Builder()
+                    .setInsets(ime, if (visible) Insets.of(0, 0, 0, 600) else Insets.NONE)
+                    .setVisible(ime, visible)
+                    .build(),
+            )
+        }
+        compose.waitForIdle()
+    }
+
+    /** [setIme] reaches Compose, which the tests of the keyboard below stand on. */
+    @OptIn(ExperimentalLayoutApi::class)
+    @Test
+    fun theTestCanShowAndHideTheKeyboard() {
+        takeInsets()
+        var shows: Boolean? = null
+        compose.setContent { shows = WindowInsets.isImeVisible }
+        compose.waitForIdle()
+        assertEquals(false, shows)
+        setIme(true)
+        assertEquals(true, shows)
+        setIme(false)
+        assertEquals(false, shows)
+    }
+
+    /**
+     * Lets [millis] of the layer's own waits pass. A composition's effects
+     * wait on Compose's test clock, which `pumpFor` does not move.
+     */
+    private fun waitOut(millis: Long) {
+        compose.mainClock.advanceTimeBy(millis)
+        compose.waitForIdle()
+    }
+
+    /** The keyboard going away and staying away ends the edit: the text is written and the editor closes. */
+    @Test
+    fun theKeyboardHidingEndsTheEdit() {
+        val f = form()
+        try {
+            f.show(keyboard = true)
+            val notes = f.typeIntoNotes("Hidden")
+            setIme(true)
+            setIme(false)
+            waitOut(FORM_KEYBOARD_SETTLE_MS + 50)
+            f.expectValue(FormValueInputValue("Hidden"), notes)
+            compose.onAllNodes(isFocused()).assertCountEquals(0)
+        } finally {
+            f.destroy()
+        }
+    }
+
+    /** A keyboard that hides and is back within the wait does not end the edit. */
+    @Test
+    fun aKeyboardFlickerKeepsTheEdit() {
+        val f = form()
+        try {
+            f.show(keyboard = true)
+            val notes = f.typeIntoNotes("Flicker")
+            setIme(true)
+            setIme(false)
+            waitOut(100)
+            f.expectEditing(notes, "notes", "Flicker")
+            setIme(true)
+            waitOut(FORM_KEYBOARD_SETTLE_MS + 50)
+            f.expectEditing(notes, "notes", "Flicker")
+        } finally {
+            f.destroy()
+        }
+    }
+
+    /** A hide after a flicker still ends the edit, after a wait of its own. */
+    @Test
+    fun theKeyboardHidingAfterAFlickerEndsTheEdit() {
+        val f = form()
+        try {
+            f.show(keyboard = true)
+            val notes = f.typeIntoNotes("Twice")
+            setIme(true)
+            setIme(false)
+            waitOut(150)
+            setIme(true)
+            setIme(false)
+            waitOut(150)
+            f.expectEditing(notes, "notes", "Twice")
+            waitOut(150)
+            f.expectValue(FormValueInputValue("Twice"), notes)
+            compose.onAllNodes(isFocused()).assertCountEquals(0)
+        } finally {
+            f.destroy()
+        }
+    }
+
+    /**
+     * An editor opened with the keyboard up, from another editor, stays open
+     * when the keyboard flickers, and ends when the keyboard hides for good.
+     */
+    @Test
+    fun aKeyboardFlickerBetweenEditorsKeepsTheNewEdit() {
+        val f = form()
+        try {
+            f.show(keyboard = true)
+            val notes = f.typeIntoNotes("First")
+            setIme(true)
+            compose.onNodeWithContentDescription("Your full name").performClick()
+            compose.pumpUntil { focused("Your full name") }
+            setIme(false)
+            waitOut(100)
+            setIme(true)
+            waitOut(FORM_KEYBOARD_SETTLE_MS + 50)
+            compose.onNodeWithContentDescription("Your full name").assertIsFocused()
+            f.expectValue(FormValueInputValue("First"), notes)
+            setIme(false)
+            waitOut(FORM_KEYBOARD_SETTLE_MS + 50)
+            compose.onAllNodes(isFocused()).assertCountEquals(0)
+        } finally {
+            f.destroy()
+        }
+    }
+
+    /**
+     * An edit that ends another way while the layer waits for the keyboard,
+     * by a tap outside, a tap on the next box, Next, the input turning off
+     * or the page leaving, takes its wait with it: the edit opened after it
+     * stays.
+     */
+    @Test
+    fun aHiddenKeyboardDoesNotEndALaterEdit() {
+        val f = form(annotation = true)
+        var observing: Job? = null
+        val name = hasContentDescription("Your full name") and hasClickAction()
+        val ways = listOf<Pair<String, () -> Unit>>(
+            "tap outside" to { compose.onNodeWithTag("page").performTouchInput { click(margin) } },
+            "tap on the next box" to { },
+            "Next" to {
+                val actions = compose.onNodeWithContentDescription("notes").fetchSemanticsNode().config[SemanticsActions.CustomActions]
+                compose.runOnIdle { actions.first { it.label == "Next field" }.action() }
+                compose.pumpUntil(message = { "Next didn't open quantity" }) { focused("quantity") }
+            },
+            "input off" to { f.turnInputOffAndOn() },
+            "page leaving" to {
+                f.shown = false
+                compose.pumpUntilGone(name)
+                f.shown = true
+                compose.pumpUntil(message = { "the page isn't back" }) { compose.onAllNodes(name).fetchSemanticsNodes().isNotEmpty() }
+            },
+        )
+        try {
+            observing = f.model.start()
+            f.show(keyboard = true)
+            for ((way, end) in ways) {
+                compose.onNodeWithContentDescription("notes").performClick()
+                compose.pumpUntil(message = { "$way: notes didn't open" }) { focused("notes") }
+                setIme(true)
+                setIme(false)
+                waitOut(100)
+                assertTrue("$way: the edit ended before the wait was over", focused("notes"))
+                end()
+                compose.onNodeWithContentDescription("Your full name").performClick()
+                waitOut(FORM_KEYBOARD_SETTLE_MS + 50)
+                assertTrue("$way: the later edit ended", focused("Your full name"))
+            }
+        } finally {
+            observing?.cancel()
+            f.destroy()
+        }
+    }
+
+    /** Whether the editor labelled [label] has the focus. */
+    private fun focused(label: String): Boolean =
+        compose.onAllNodes(hasContentDescription(label) and isFocused()).fetchSemanticsNodes().isNotEmpty()
 
     /**
      * A tool picked mid-edit (here the zoom tool) turns the mode to `SHOW`,

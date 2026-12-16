@@ -117,6 +117,7 @@ import com.embedpdf.models.geometry
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
@@ -457,6 +458,12 @@ private fun FormBox(
     }
 }
 
+/**
+ * How long the keyboard stays away before its hiding ends an edit. It can
+ * hide and show again for a moment when the cursor moves between editors.
+ */
+internal const val FORM_KEYBOARD_SETTLE_MS: Long = 250
+
 /** A text box's editor, framed to the box, opaque white, typing into the model's draft. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -481,15 +488,22 @@ private fun TextEditor(
     val next = stringResource(R.string.embedpdf_form_next)
     val done = stringResource(R.string.embedpdf_form_done)
     // The keyboard going away ends the edit: Back hides it but leaves the
-    // focus, and a multiline box's keyboard has no Done.
+    // focus, and a multiline box's keyboard has no Done. Only once it stays
+    // away: a show restarts the effect, and the editor leaving the composition
+    // cancels it, so a flicker ends nothing and the wait of an edit that ended
+    // another way can't end the next one.
     val keyboardShows = WindowInsets.isImeVisible
     val keyboardShown = remember { BooleanArray(1) }
     LaunchedEffect(keyboardShows) {
         if (keyboardShows) {
             keyboardShown[0] = true
         } else if (keyboardShown[0] && focused) {
-            keyboardShown[0] = false
-            actions.done()
+            delay(FORM_KEYBOARD_SETTLE_MS)
+            // The focus as it is now: it may have gone during the wait.
+            if (focused) {
+                keyboardShown[0] = false
+                actions.done()
+            }
         }
     }
     BasicTextField(
