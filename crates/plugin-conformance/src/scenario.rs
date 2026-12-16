@@ -7,6 +7,7 @@ use std::rc::Rc;
 use epdf_kernel::bytes::Bytes;
 use epdf_kernel::fetch::{FetchResponse, FetchedBytes, HostFetch};
 use epdf_kernel::kernel::{InitialDocument, OpenSource};
+use epdf_kernel::print::PrintOptions;
 use epdf_kernel::rt::{self, Promise};
 use epdf_kernel::signal::AbortSignal;
 use epdf_kernel::types::*;
@@ -17,7 +18,9 @@ use epdf_kernel::{
 use serde_json::{Value, json};
 
 use crate::fake_engine::FakeEngine;
-use crate::harness::{Answer, Callback, Harness, HarnessPlugin, Outcome, TextMemo};
+use crate::harness::{
+    Answer, Callback, Harness, HarnessPlugin, Outcome, TextMemo, aborted_signal, with_call_signal,
+};
 use crate::scrub;
 
 /// The adapters a run may use. Plugin crates add theirs.
@@ -158,7 +161,9 @@ impl HarnessPlugin for DocumentsAdapter {
             "open" => {
                 let source = open_source(arg(&args, 0).unwrap_or(&Value::Null), h);
                 let options = arg(&args, 1).map(OpenOptions::from_json).unwrap_or_default();
-                Outcome::Promise(docs.open(source, options))
+                Outcome::Promise(with_call_signal(arg(&args, 1), |signal| {
+                    docs.open_with_signal(source, options, signal)
+                }))
             }
             "openAll" => {
                 let list = arg(&args, 0).and_then(Value::as_array).cloned().unwrap_or_default();
@@ -185,7 +190,9 @@ impl HarnessPlugin for DocumentsAdapter {
                     Err(error) => Outcome::Threw(error),
                 }
             }
-            "retry" => Outcome::Promise(docs.retry(str_arg(&args, 0).unwrap_or_default())),
+            "retry" => Outcome::Promise(with_call_signal(arg(&args, 1), |signal| {
+                docs.retry_with_signal(str_arg(&args, 0).unwrap_or_default(), Some(signal))
+            })),
             "rename" => {
                 docs.rename(
                     str_arg(&args, 0).unwrap_or_default(),
@@ -198,7 +205,13 @@ impl HarnessPlugin for DocumentsAdapter {
                     .and_then(|o| o.get("password"))
                     .and_then(Value::as_str)
                     .unwrap_or_default();
-                Outcome::promise_unit(docs.unlock(str_arg(&args, 0).unwrap_or_default(), password))
+                let id = str_arg(&args, 0).unwrap_or_default();
+                // Not `with_call_signal`: the vectors see the turn a signal
+                // adds, and what it makes of an engine's `AbortError`.
+                Outcome::promise_unit(match aborted_signal(arg(&args, 1)) {
+                    Some(signal) => docs.unlock_with_signal(id, password, signal),
+                    None => docs.unlock(id, password),
+                })
             }
             "close" => Outcome::promise_unit(docs.close(str_arg(&args, 0).unwrap_or_default())),
             "closeAll" => Outcome::promise_unit(docs.close_all()),
@@ -246,9 +259,13 @@ impl HarnessPlugin for DocumentsAdapter {
             }
             "download" => {
                 let mode = arg(&args, 1).and_then(|o| o.get("mode")).filter(|m| !is_undefined(m));
-                Outcome::Promise(docs.save(str_arg(&args, 0), mode.cloned()))
+                Outcome::Promise(with_call_signal(arg(&args, 1), |signal| {
+                    docs.save_with_signal(str_arg(&args, 0), mode.cloned(), Some(signal))
+                }))
             }
-            "downloadLayer" => Outcome::Promise(docs.save_layer(str_arg(&args, 0))),
+            "downloadLayer" => Outcome::Promise(with_call_signal(arg(&args, 1), |signal| {
+                docs.save_layer_with_signal(str_arg(&args, 0), Some(signal))
+            })),
             "listPages" => {
                 Outcome::Text(self.list_pages.get_or_print(&docs.list_pages(str_arg(&args, 0))))
             }
@@ -267,21 +284,24 @@ impl HarnessPlugin for DocumentsAdapter {
                     .map_or(Value::Null, |quality| quality.to_json()),
             ),
             "preparePrint" | "print" => {
-                let options = print_options(arg(&args, 1));
+                let id = str_arg(&args, 0);
+                let options =
+                    |signal| PrintOptions { signal: Some(signal), ..print_options(arg(&args, 1)) };
                 if method == "print" {
-                    Outcome::Promise(
-                        docs.print(str_arg(&args, 0), options).convert(|_| Ok(undefined())),
-                    )
+                    let printed =
+                        with_call_signal(arg(&args, 1), |signal| docs.print(id, options(signal)));
+                    Outcome::Promise(printed.convert(|_| Ok(undefined())))
                 } else {
-                    Outcome::Promise(docs.prepare_print(str_arg(&args, 0), options).convert(
-                        |prepared| {
-                            Ok(json!({
-                                "quality": prepared.quality().to_json(),
-                                "pageCount": prepared.page_count(),
-                                "needsTap": prepared.needs_tap(),
-                            }))
-                        },
-                    ))
+                    let prepared = with_call_signal(arg(&args, 1), |signal| {
+                        docs.prepare_print(id, options(signal))
+                    });
+                    Outcome::Promise(prepared.convert(|prepared| {
+                        Ok(json!({
+                            "quality": prepared.quality().to_json(),
+                            "pageCount": prepared.page_count(),
+                            "needsTap": prepared.needs_tap(),
+                        }))
+                    }))
                 }
             }
             "canDownload" => Outcome::Returned(json!(docs.can_download(str_arg(&args, 0)))),
@@ -343,14 +363,14 @@ impl HarnessPlugin for DocumentsAdapter {
 /// has, so the kernel refuses it `not-found` in its place in the list, as
 /// TypeScript does; dropping it would print the other pages instead. Only
 /// the message's number differs: `0` where TypeScript prints the value.
-fn print_options(value: Option<&Value>) -> epdf_kernel::print::PrintOptions {
+fn print_options(value: Option<&Value>) -> PrintOptions {
     use epdf_kernel::geometry::PageRef;
     let pages = value.and_then(|o| o.get("pages")).and_then(Value::as_array).map(|refs| {
         refs.iter().map(|r| PageRef::from_json(r).unwrap_or(PageRef::new(0))).collect()
     });
     let include_annotations =
         value.and_then(|o| o.get("includeAnnotations")).and_then(Value::as_bool);
-    epdf_kernel::print::PrintOptions { pages, include_annotations, ..Default::default() }
+    PrintOptions { pages, include_annotations, ..Default::default() }
 }
 
 /// One replayed case: the trace, and any engine call nothing answered.

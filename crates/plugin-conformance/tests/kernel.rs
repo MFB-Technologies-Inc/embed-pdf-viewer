@@ -562,3 +562,81 @@ fn list_pages_text_byte_identical_and_shared() {
         h.outcome_text_raw(Outcome::Returned(json!(rows))),
     );
 }
+
+/// The adapter gives `documents.print` and `documents.preparePrint` the
+/// call's signal: one that fired before the call, or fires while it runs,
+/// stops the print before the printer gets its pages. The browser gives the
+/// kernel no printer, so only this reaches the signal.
+#[test]
+fn an_aborted_print_stages_nothing() {
+    use epdf_kernel::print::{HostPrinter, PrintSheet, StageOptions, StagedPrint};
+    use epdf_kernel::rt::{self, Promise};
+    use epdf_kernel::{Kernel, KernelOptions, OpenOptions, OpenSource};
+    use plugin_conformance::{Harness, Outcome};
+    use std::any::Any;
+    use std::cell::Cell;
+
+    struct Staged;
+    impl StagedPrint for Staged {
+        fn print(&self) -> Promise<()> {
+            Promise::resolved(())
+        }
+        fn dispose(&self) {}
+    }
+    /// Counts what it stages.
+    #[derive(Default)]
+    struct Printer(Cell<u32>);
+    impl HostPrinter for Printer {
+        fn stage(&self, _: Vec<PrintSheet>, _: StageOptions) -> Promise<Rc<dyn StagedPrint>> {
+            self.0.set(self.0.get() + 1);
+            Promise::resolved(Rc::new(Staged) as Rc<dyn StagedPrint>)
+        }
+    }
+
+    rt::reset();
+    let fake = plugin_conformance::fake_engine::FakeEngine::new(json!({
+        "documents": { "a": {
+            "security": { "allows": "*" },
+            "pages": [
+                { "ref": { "kind": "objectNumber", "objectNumber": 4 }, "index": 0,
+                    "size": { "width": 100, "height": 100 }, "rotation": 0 },
+            ],
+            "responses": [{ "path": "page.render.image", "value": "image" }],
+        } },
+    }));
+    let engine = Rc::new(plugin_conformance::fake_engine::AsEngine(fake));
+    let printer = Rc::new(Printer::default());
+    let options = KernelOptions { printer: Some(printer.clone()), ..KernelOptions::default() };
+    let kernel = Kernel::new(engine, Vec::new(), options).unwrap();
+    let _ = kernel.start();
+    let input = json!({ "kind": "bytes", "id": "a", "bytes": { "$bytes": "" } });
+    let _ = kernel.documents().open(OpenSource::Input(input), OpenOptions::default());
+    rt::run_until_stalled();
+
+    let registry = Registry::new();
+    let h = Harness::new(registry.adapters.clone(), HashMap::new());
+    let capability: Rc<dyn Any> = Rc::new(kernel.documents());
+    let call =
+        |member: &str, options: Value| match h.call(&capability, member, vec![json!("a"), options])
+        {
+            Outcome::Promise(promise) => promise,
+            _ => panic!("{member} answers a promise"),
+        };
+    let code = |promise: &Promise<Value>| {
+        rt::run_until_stalled();
+        promise.peek().unwrap().err().map(|error| error.code().unwrap().to_string())
+    };
+    for member in ["print", "preparePrint"] {
+        printer.0.set(0);
+        let fired = json!({ "signal": { "$signal": { "aborted": true, "reason": "why" } } });
+        assert_eq!(code(&call(member, fired)).as_deref(), Some("operation-cancelled"));
+
+        let running = call(member, json!({}));
+        running.abort(Some(json!("why")));
+        assert_eq!(code(&running).as_deref(), Some("operation-cancelled"));
+        assert_eq!(printer.0.get(), 0);
+
+        assert_eq!(code(&call(member, json!({}))), None);
+        assert_eq!(printer.0.get(), 1);
+    }
+}

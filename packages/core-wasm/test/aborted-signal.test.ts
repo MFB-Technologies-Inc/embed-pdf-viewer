@@ -1,6 +1,8 @@
 /**
  * A call given a signal that has already aborted ends as upstream's, and changes what upstream's
  * changes: every member whose contract takes `OperationOptions`, on both kernels over one engine.
+ * The kernel's own `documents` too, whose calls, all but `unlock`, also end as upstream's when the
+ * signal aborts while they run.
  * The expected answer is always the one upstream's kernel gave.
  */
 import { readFileSync, readdirSync } from 'node:fs';
@@ -33,7 +35,9 @@ import { bootKernel, ended, type Ended, type PluginName, type Which } from './su
 
 const here = dirname(fileURLToPath(import.meta.url));
 const TEXT_PDF = resolve(here, '../../engine/main/test/fixtures/hello_world.pdf');
+const LOCKED_PDF = resolve(here, '../../engine/main/test/fixtures/encrypted.pdf');
 const PLUGINS = resolve(here, '../../plugin');
+const CORE_TYPES = resolve(here, '../../core/main/src/types.ts');
 
 const TOKENS = {
   actions: ActionsToken,
@@ -601,6 +605,161 @@ test.each(CALLS.map((row) => [row.plugin, row.member, row] as const))(
   },
 );
 
+type Documents = Kernel['documents'];
+interface DocumentsCall {
+  call: (documents: Documents, signal: AbortSignal) => unknown;
+  /** The tabs the call finds. Without it there are none. */
+  before?: (kernel: Kernel) => unknown;
+  /** Why the Rust kernel doesn't hear a signal that aborts while the call runs. */
+  deaf?: string;
+}
+const source = () => ({ kind: 'bytes', id: DOCUMENT, bytes: bytes.slice() }) as const;
+const PASSWORD = '1234';
+const openLocked = (kernel: Kernel) =>
+  kernel.documents.open(
+    { kind: 'bytes', id: DOCUMENT, bytes: new Uint8Array(readFileSync(LOCKED_PDF)) },
+    { scope: ['*'] } as never,
+  );
+/** A tab whose open failed, and whose source works the next time. */
+const openFailed = async (kernel: Kernel) => {
+  let works = false;
+  const answer = await ended(() =>
+    kernel.documents.open(
+      () => {
+        if (!works) throw new Error('not yet');
+        return source();
+      },
+      { scope: ['*'] } as never,
+    ),
+  );
+  expect(answer.ok).toBe(false);
+  works = true;
+};
+/** A document with a change no download has saved. */
+const openChanged = (kind: 'bytes' | 'layerBytes') => async (kernel: Kernel) => {
+  const input = kind === 'bytes' ? source() : { kind, id: DOCUMENT, baseBytes: bytes.slice() };
+  await kernel.documents.open(input, { scope: ['*'] } as never);
+  await use(kernel)('metadata').update({ title: 'new' });
+};
+
+const DOCUMENTS_CALLS: Record<string, DocumentsCall> = {
+  open: {
+    call: (documents, signal) => documents.open(source(), { scope: ['*'], signal } as never),
+  },
+  retry: {
+    call: (documents, signal) => documents.retry(documents.getOrder()[0]!, { signal }),
+    before: openFailed,
+  },
+  unlock: {
+    call: (documents, signal) => documents.unlock(DOCUMENT, { password: PASSWORD, signal }),
+    before: openLocked,
+    deaf:
+      'its harness passes on only a signal that had already aborted: with one on every call, ' +
+      "the replayed vectors' turns and errors differ",
+  },
+  download: {
+    call: (documents, signal) => documents.download(DOCUMENT, { signal }),
+    before: openChanged('bytes'),
+  },
+  downloadLayer: {
+    call: (documents, signal) => documents.downloadLayer(DOCUMENT, { signal }),
+    before: openChanged('layerBytes'),
+  },
+};
+/** A member of `documents` no row calls, with why. */
+const DOCUMENTS_SKIPPED: Record<string, string> = {
+  preparePrint:
+    'the browser gives the Rust kernel no printer, so it refuses `unsupported` before it looks ' +
+    'at the signal: crates/plugin-conformance/tests/kernel.rs has one',
+  print: 'as preparePrint',
+};
+
+/** Run on a kernel of its own: an aborted `retry` leaves a tab that no close removes. */
+async function withKernel<T>(which: Which, run: (kernel: Kernel) => Promise<T>): Promise<T> {
+  const kernel = await bootKernel(which, engine);
+  try {
+    return await run(kernel);
+  } finally {
+    await kernel.destroy();
+  }
+}
+
+describe.each(Object.entries(DOCUMENTS_CALLS))(
+  'documents.%s',
+  (_member, { call, before, deaf }) => {
+    /** How the call ended, and the tabs it left. */
+    const run = (which: Which, signal: AbortSignal, started?: () => void) =>
+      withKernel(which, async (kernel) => {
+        await before?.(kernel);
+        const answer = ended(() => call(kernel.documents, signal));
+        started?.();
+        return { answer: outcome(await answer), tabs: comparable(kernel.documents.list()) };
+      });
+
+    test('without an abort succeeds', async () => {
+      for (const which of ['ts', 'rust'] as const) {
+        const { answer } = await run(which, new AbortController().signal);
+        expect(answer).toMatchObject({ ok: true });
+      }
+    });
+
+    test('with a signal that has already aborted ends as upstream', async () => {
+      const upstream = await run('ts', AbortSignal.abort('why'));
+      expect(upstream.answer).toMatchObject({ ok: false, code: 'operation-cancelled' });
+      expect(await run('rust', AbortSignal.abort('why'))).toEqual(upstream);
+    });
+
+    test.skipIf(deaf)('with a signal that aborts while it runs ends as upstream', async () => {
+      const abortStarted = (which: Which) => {
+        const controller = new AbortController();
+        return run(which, controller.signal, () => controller.abort('why'));
+      };
+      const upstream = await abortStarted('ts');
+      expect(upstream.answer).toMatchObject({ ok: false, code: 'operation-cancelled' });
+      expect(await abortStarted('rust')).toEqual(upstream);
+    });
+  },
+);
+
+describe.each(['ts', 'rust'] as const)('documents on the %s kernel', (which) => {
+  test('an aborted open leaves no document', () =>
+    withKernel(which, async ({ documents }) => {
+      const options = (signal: AbortSignal) => ({ scope: ['*'], signal }) as never;
+      const before = await ended(() => documents.open(source(), options(AbortSignal.abort())));
+      expect(before.code).toBe('operation-cancelled');
+      expect(documents.list()).toEqual([]);
+
+      const controller = new AbortController();
+      const during = ended(() => documents.open(source(), options(controller.signal)));
+      expect(documents.list()).toMatchObject([{ id: DOCUMENT, status: 'loading' }]);
+      controller.abort();
+      expect((await during).code).toBe('operation-cancelled');
+      expect(documents.list()).toEqual([]);
+    }));
+
+  test('a document whose unlock was aborted unlocks the next time', () =>
+    withKernel(which, async (kernel) => {
+      const { documents } = kernel;
+      await openLocked(kernel);
+      const signal = AbortSignal.abort();
+      const answer = await ended(() => documents.unlock(DOCUMENT, { password: PASSWORD, signal }));
+      expect(answer.code).toBe('operation-cancelled');
+      expect(documents.get(DOCUMENT)).toMatchObject({ status: 'locked' });
+      await documents.unlock(DOCUMENT, { password: PASSWORD });
+      expect(documents.get(DOCUMENT)).toMatchObject({ status: 'ready' });
+    }));
+
+  // Its contract leaves `signal` out of an entry's options.
+  test('openAll opens an entry whatever its signal says', () =>
+    withKernel(which, async ({ documents }) => {
+      const opened = new Promise<void>((done) => void documents.onOpened(() => done()));
+      const entry = { source: source(), scope: ['*'], signal: AbortSignal.abort('why') };
+      expect(documents.openAll([entry as never])).toEqual([DOCUMENT]);
+      await opened;
+      expect(documents.list()).toMatchObject([{ id: DOCUMENT, status: 'ready' }]);
+    }));
+});
+
 describe('the inventory', () => {
   const listed = CALLS.map(({ plugin, member }) => `${plugin}.${member}`);
 
@@ -609,25 +768,44 @@ describe('the inventory', () => {
     expect(members).toHaveLength(new Set(members).size);
     expect([...listed, ...Object.keys(SKIPPED)].sort()).toEqual([...members].sort());
   });
+
+  test('so has every member of documents that takes a signal', () => {
+    const interfaces = interfacesOf(CORE_TYPES);
+    const takesSignal = signalTaker(interfaces, ['OperationOptions', 'OpenDocumentOptions']);
+    const { members } = interfaces.find(({ name }) => name.text === 'DocumentsCapability')!;
+    expect([...Object.keys(DOCUMENTS_CALLS), ...Object.keys(DOCUMENTS_SKIPPED)].sort()).toEqual(
+      members
+        .filter(takesSignal)
+        .map((member) => member.name!.getText())
+        .sort(),
+    );
+  });
 });
 
-/** `plugin.member` for each method of a plugin's contracts that takes `OperationOptions`, alone,
- *  in an intersection, or as an interface that extends it. A facet's member by its path. */
+/** Whether a member is a method that takes one of `options`, alone, in an intersection, or as an
+ *  interface that extends it. */
+function signalTaker(interfaces: ts.InterfaceDeclaration[], options: string[]) {
+  const takes = new Set(options);
+  const named = (node: ts.Node): boolean =>
+    (ts.isIdentifier(node) && takes.has(node.text)) ||
+    (ts.forEachChild(node, (child) => named(child) || undefined) ?? false);
+  for (let size = 0; size !== takes.size; ) {
+    size = takes.size;
+    for (const { name, heritageClauses } of interfaces) {
+      if (heritageClauses?.some(named)) takes.add(name.text);
+    }
+  }
+  return (member: ts.TypeElement) => ts.isMethodSignature(member) && member.parameters.some(named);
+}
+
+/** `plugin.member` for each method of a plugin's contracts that takes `OperationOptions`. A
+ *  facet's member by its path. */
 function signalledMembers(): string[] {
   return readdirSync(PLUGINS).flatMap((plugin) => {
     const interfaces = ['contract.ts', 'host-contract.ts'].flatMap((file) =>
       interfacesOf(resolve(PLUGINS, plugin, 'src', file)),
     );
-    const takes = new Set(['OperationOptions']);
-    const named = (node: ts.Node): boolean =>
-      (ts.isIdentifier(node) && takes.has(node.text)) ||
-      (ts.forEachChild(node, (child) => named(child) || undefined) ?? false);
-    for (let size = 0; size !== takes.size; ) {
-      size = takes.size;
-      for (const { name, heritageClauses } of interfaces) {
-        if (heritageClauses?.some(named)) takes.add(name.text);
-      }
-    }
+    const takesSignal = signalTaker(interfaces, ['OperationOptions']);
     /** The member that holds each facet, by the facet's interface. */
     const facets = new Map<string, string>();
     for (const member of interfaces.flatMap(({ members }) => [...members])) {
@@ -637,7 +815,7 @@ function signalledMembers(): string[] {
     }
     return interfaces.flatMap(({ name, members }) =>
       members
-        .filter((member) => ts.isMethodSignature(member) && member.parameters.some(named))
+        .filter(takesSignal)
         .map((member) =>
           [plugin, facets.get(name.text), member.name!.getText()].filter(Boolean).join('.'),
         ),
