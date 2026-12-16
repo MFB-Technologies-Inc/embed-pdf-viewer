@@ -46,8 +46,13 @@ struct FormLayerModelTests {
 
   /// The item of the field named `name` on page 0, as the model holds it now.
   func item(_ name: String, in opened: Opened) async throws -> FormFillItem {
+    try await item(name, of: opened.model, in: opened)
+  }
+
+  /// The same, as `model` holds it.
+  func item(_ name: String, of model: FormLayerModel, in opened: Opened) async throws -> FormFillItem {
     let field = try #require(try await opened.form.fields().first { $0.name == name })
-    return try #require(opened.model.items(on: opened.page0).first { $0.fieldRef == field.fieldRef })
+    return try #require(model.items(on: opened.page0).first { $0.fieldRef == field.fieldRef })
   }
 
   @Test
@@ -422,6 +427,145 @@ struct FormLayerModelTests {
     await opened.model.commitDrafts()
     #expect(try await opened.form.value(of: name.fieldRef) == .value(value: "Drafted"))
     try await opened.viewer.destroy()
+  }
+
+  /// The two revisions of a page, as a test sets them.
+  @MainActor
+  final class Revisions {
+    var presented: UInt64 = 0
+    var requested: UInt64 = 0
+  }
+
+  func revisedModel(_ revisions: Revisions, in opened: Opened) -> FormLayerModel {
+    FormLayerModel(
+      form: opened.form, signature: nil, presentedRevision: { _ in revisions.presented },
+      renderRevision: { _ in revisions.requested })
+  }
+
+  /// The second text is committed while the first one's image is drawn, so
+  /// that image doesn't show it.
+  @Test
+  func aSecondCommitKeepsItsTextUntilItsOwnImageShows() async throws {
+    let opened = try await opened()
+    let revisions = Revisions()
+    let model = revisedModel(revisions, in: opened)
+    await model.load(opened.page0)
+    let name = try await item("billing.name", of: model, in: opened)
+    let notes = try await item("notes", of: model, in: opened)
+    await model.commitText("ACME", for: name)
+    revisions.requested = 1
+    await model.commitText("Later", for: notes)
+    revisions.presented = 1
+    model.pageRendered(opened.page0)
+    expectNoDifference(model.committedText(for: name), nil)
+    expectNoDifference(model.committedText(for: notes), "Later")
+    revisions.requested = 2
+    // Told again of an image it knows.
+    model.pageRendered(opened.page0)
+    expectNoDifference(model.committedText(for: notes), "Later")
+    revisions.presented = 2
+    model.pageRendered(opened.page0)
+    expectNoDifference(model.committedText(for: notes), nil)
+    try await opened.viewer.destroy()
+  }
+
+  /// Two commits before either image was asked for share the next one.
+  @Test
+  func twoCommitsDrawnInOneImageGoTogether() async throws {
+    let opened = try await opened()
+    let revisions = Revisions()
+    let model = revisedModel(revisions, in: opened)
+    await model.load(opened.page0)
+    let name = try await item("billing.name", of: model, in: opened)
+    let notes = try await item("notes", of: model, in: opened)
+    await model.commitText("ACME", for: name)
+    revisions.requested = 1
+    await model.commitText("Later", for: notes)
+    revisions.requested = 2
+    revisions.presented = 2
+    model.pageRendered(opened.page0)
+    expectNoDifference(model.committedText(for: name), nil)
+    expectNoDifference(model.committedText(for: notes), nil)
+    try await opened.viewer.destroy()
+  }
+
+  /// The image can show before the write call returns. No later image comes,
+  /// so a text kept for its write would stay for good.
+  @Test
+  func aTextGoesAtItsImageWhileItsWriteRuns() async throws {
+    let opened = try await opened()
+    let revisions = Revisions()
+    let model = revisedModel(revisions, in: opened)
+    await model.load(opened.page0)
+    let name = try await item("billing.name", of: model, in: opened)
+    let (gate, open) = AsyncStream<Void>.makeStream()
+    model.draftWrite = { for await _ in gate { break } }
+    model.setDraft("ACME", for: name)
+    model.draftEnded(for: name)
+    expectNoDifference(model.committedText(for: name), "ACME")
+    revisions.requested = 1
+    revisions.presented = 1
+    model.pageRendered(opened.page0)
+    expectNoDifference(model.committedText(for: name), nil)
+    open.yield()
+    await model.commitDrafts()
+    expectNoDifference(model.committedText(for: name), nil)
+    #expect(try await opened.form.value(of: name.fieldRef) == .value(value: "ACME"))
+    try await opened.viewer.destroy()
+  }
+
+  /// Without the revisions the model can't tell whose image shows.
+  @Test
+  func aTextHeldWithoutRevisionsGoesAtTheNextImage() async throws {
+    let opened = try await opened()
+    await opened.model.load(opened.page0)
+    let name = try await item("billing.name", in: opened)
+    let notes = try await item("notes", in: opened)
+    await opened.model.commitText("ACME", for: name)
+    await opened.model.commitText("Later", for: notes)
+    expectNoDifference(opened.model.committedText(for: name), "ACME")
+    expectNoDifference(opened.model.committedText(for: notes), "Later")
+    opened.model.pageRendered(opened.page0)
+    expectNoDifference(opened.model.committedText(for: name), nil)
+    expectNoDifference(opened.model.committedText(for: notes), nil)
+    try await opened.viewer.destroy()
+  }
+
+  /// The form layer a reader makes follows that reader's revisions.
+  @Test
+  func theReadersFormKeepsATextUntilItsOwnImageShows() async throws {
+    let reading = PDFReaderModel(features: [.forms])
+    await reading.open(try pluginFixture("form_fields"))
+    guard case let .ready(session) = reading.phase else {
+      Issue.record("the document did not open: \(reading.phase)")
+      return
+    }
+    let model = try #require(session.form)
+    let reader = session.reader
+    let page = try #require(session.pages.first).page
+    await model.load(page)
+    let fields = try await session.viewer.form(for: session.document).fields()
+    func box(_ name: String) throws -> FormFillItem {
+      let field = try #require(fields.first { $0.name == name })
+      return try #require(model.items(on: page).first { $0.fieldRef == field.fieldRef })
+    }
+    let (name, notes) = (try box("billing.name"), try box("notes"))
+    try await expectObserved({ reader.renderRevision(for: page) > 0 }, equals: true) {
+      await model.commitText("ACME", for: name)
+    }
+    // No view draws here: the test presents the images.
+    let first = reader.renderRevision(for: page)
+    try await expectObserved({ reader.renderRevision(for: page) > first }, equals: true) {
+      await model.commitText("Later", for: notes)
+    }
+    reader.pagePresented(page, revision: first)
+    model.pageRendered(page)
+    expectNoDifference(model.committedText(for: name), nil)
+    expectNoDifference(model.committedText(for: notes), "Later")
+    reader.pagePresented(page, revision: reader.renderRevision(for: page))
+    model.pageRendered(page)
+    expectNoDifference(model.committedText(for: notes), nil)
+    await reading.close()
   }
 
   @Test

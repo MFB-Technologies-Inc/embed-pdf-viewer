@@ -21,7 +21,10 @@ import Observation
 /// with ``commitText(_:for:)``. The committed text stays in
 /// ``committedText(for:)`` until the page image shows it, which the view
 /// tells with ``pageRendered(_:)``, so the control can keep drawing it in the
-/// meantime. ``commitDraft(for:)``, ``commitDrafts()`` and unloading a page
+/// meantime. A text committed while an earlier image is being drawn waits for
+/// its own only in a model made with the page's revisions
+/// (``init(form:signature:presentedRevision:renderRevision:)``).
+/// ``commitDraft(for:)``, ``commitDrafts()`` and unloading a page
 /// commit pending drafts whatever ``mode`` is by then, and even if the box
 /// was disabled since: both keep new input out, not text already typed. A
 /// commit that is refused or fails puts its text back as the widget's draft,
@@ -94,6 +97,12 @@ public final class FormLayerModel {
   private let form: FormCapability
   @ObservationIgnored
   private let signature: SignatureCapability?
+  /// The revision a page's image shows, and the one last asked for. Both
+  /// `nil` in a model made without them.
+  @ObservationIgnored
+  private let presentedRevision: (@MainActor (PageRef) -> UInt64)?
+  @ObservationIgnored
+  private let renderRevision: (@MainActor (PageRef) -> UInt64)?
   /// The number of each page's latest read, removed by its unload, so an
   /// older read never overwrites a newer one or brings back an unloaded page.
   @ObservationIgnored
@@ -184,6 +193,34 @@ public final class FormLayerModel {
   public init(form: FormCapability, signature: SignatureCapability?) {
     self.form = form
     self.signature = signature
+    presentedRevision = nil
+    renderRevision = nil
+  }
+
+  /// Creates a model that keeps each committed text until the page shows an
+  /// image asked for after its commit.
+  ///
+  /// ``init(form:signature:)`` makes one that drops every committed text of a
+  /// page at the page's next image, also a text committed while that image was
+  /// being drawn. Its box then shows the old value until the image after it.
+  ///
+  /// - Parameters:
+  ///   - form: As for ``init(form:signature:)``.
+  ///   - signature: As for ``init(form:signature:)``.
+  ///   - presentedRevision: The render revision the page's image shows:
+  ///     `StageReaderModel.presentedRevision(for:)`.
+  ///   - renderRevision: The page's render revision, which rises when the page
+  ///     is invalidated: `StageReaderModel.renderRevision(for:)`. Both must
+  ///     come from the same reader, since the model compares them.
+  public init(
+    form: FormCapability, signature: SignatureCapability?,
+    presentedRevision: @escaping @MainActor (PageRef) -> UInt64,
+    renderRevision: @escaping @MainActor (PageRef) -> UInt64
+  ) {
+    self.form = form
+    self.signature = signature
+    self.presentedRevision = presentedRevision
+    self.renderRevision = renderRevision
   }
 
   /// One item per widget on `page`, empty until ``load(_:)`` has read it.
@@ -268,7 +305,7 @@ public final class FormLayerModel {
 
   /// Writes a text field's value; an empty text clears it. Clears the
   /// widget's draft, and holds the text in ``committedText(for:)`` until the
-  /// page is drawn again, unless the form refused it or it changed nothing.
+  /// page's image shows it (``pageRendered(_:)``), unless the form refused it or it changed nothing.
   /// A write that is refused or fails puts the text back as the draft, unless
   /// newer text was typed or committed, or the page unloaded, since it
   /// started, or the box was disabled by then.
@@ -288,7 +325,15 @@ public final class FormLayerModel {
     drafts[key] = nil
     // Held before the write, since the page can be drawn again before the
     // write returns; dropped again when the write fails or is refused.
-    committedTexts[key] = page(of: key).map { CommittedText(page: $0, text: text) }
+    //
+    // The revision is read before this write can move it, so an image of a
+    // later one shows the text. Not covered: an earlier commit whose
+    // invalidation has not reached the main thread yet. Its image then counts
+    // as later than this text too, and the box can show its old value until
+    // the next one.
+    committedTexts[key] = page(of: key).map {
+      CommittedText(page: $0, revision: renderRevision?($0), text: text)
+    }
     return commitCount
   }
 
@@ -470,10 +515,19 @@ public final class FormLayerModel {
   /// Text ``commitText(_:for:)`` wrote that the page image may not show yet.
   public func committedText(for item: FormFillItem) -> String? { committedTexts[WidgetKey(item)]?.text }
 
-  /// The page image of `page` was drawn again, so it shows every value
-  /// committed on it.
+  /// The page image of `page` was drawn again: drops the committed texts it
+  /// shows. Those are the ones committed before the image's revision was asked
+  /// for, or every one on the page in a model made without the page's
+  /// revisions.
   public func pageRendered(_ page: PageRef) {
-    let shown = committedTexts.filter { $0.value.page == page }.keys
+    let presented = presentedRevision?(page)
+    // A text goes even while its write still runs: no later image has to come,
+    // and the text would stay for good.
+    let shown = committedTexts.filter { _, held in
+      guard held.page == page else { return false }
+      guard let presented, let revision = held.revision else { return true }
+      return revision < presented
+    }.keys
     for key in shown { committedTexts[key] = nil }
   }
 
@@ -880,6 +934,9 @@ public final class FormLayerModel {
 
   private struct CommittedText {
     let page: PageRef
+    /// The page's render revision when the commit started, `nil` in a model
+    /// made without the revisions.
+    let revision: UInt64?
     let text: String
   }
 }
