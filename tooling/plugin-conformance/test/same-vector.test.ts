@@ -24,6 +24,8 @@ test('a last float digit is no difference', () => {
   // A result that rounds to an integer on one machine, and one near zero.
   same('[1]', '[1.0000000000000002]');
   same('[0]', '[3.552713678800501e-15]');
+  // Just inside the tolerance, 1e-12.
+  same('1', '1.0000000000005');
 });
 
 test('any other number is a difference', () => {
@@ -33,6 +35,8 @@ test('any other number is a difference', () => {
   differs('0.1', '0.1000001');
   differs('0.1', '-0.1');
   differs('1', '1.000000001');
+  // Just outside the tolerance, 1e-12.
+  differs('1', '1.000000000002');
 });
 
 test('members, their order and array lengths are compared', () => {
