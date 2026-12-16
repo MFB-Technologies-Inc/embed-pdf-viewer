@@ -69,15 +69,15 @@ public final class StageReaderModel {
   /// instead of ``dragChanged(translation:)``. It replaces only the pan.
   /// ``isPanEnabled`` does not gate it, and a page overlay's own gestures
   /// still take a touch before the reader's drag sees it. A tap is
-  /// different: the view sends it to ``tapped(at:)`` whether or not an
-  /// overlay also handled it.
+  /// different: the view sends it to ``tapped(at:)`` even when an overlay
+  /// also handled it, unless the view's `overlayTakesTap` reports it.
   public private(set) var forwardsDrags = false
   /// Whether a drag pans the stage. Turn it off while a page overlay needs
   /// every touch. Turning it off mid-drag ends the open stage gesture without
   /// a fling, since SwiftUI cancels a disabled gesture without calling its
   /// end. It gates the pan only: while ``forwardsDrags`` is true a drag
   /// still goes to the active tool, and a tap still reaches ``tapped(at:)``
-  /// with the pan off.
+  /// with the pan off, unless the view's `overlayTakesTap` reports it.
   public var isPanEnabled = true {
     didSet {
       // Joins the drag chain before returning, so a drag call made after
