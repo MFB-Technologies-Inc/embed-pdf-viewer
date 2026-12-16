@@ -223,6 +223,32 @@ class FormLayerModelTest {
     }
 
     @Test
+    fun aDisabledTextBoxTakesNoDraft() = mainTest {
+        val opened = opened()
+        opened.model.load(opened.page0)
+        val name = item("billing.name", opened).copy(disabled = true)
+        opened.model.setDraft("ACME", name)
+        assertNull(opened.model.draft(name))
+        opened.model.commitDrafts()
+        assertEquals(FormValueInputValue("Ada Lovelace"), opened.form.value(name.fieldRef))
+        opened.viewer.destroy()
+    }
+
+    /** Disabling a box keeps new text out, not a draft typed before. */
+    @Test
+    fun aDraftTypedBeforeTheBoxWasDisabledIsStillWritten() = mainTest {
+        val opened = opened()
+        opened.model.load(opened.page0)
+        val name = item("billing.name", opened)
+        opened.model.setDraft("ACME", name)
+        val disabled = name.copy(disabled = true)
+        opened.model.commitDraft(disabled)
+        assertEquals(FormValueInputValue("ACME"), opened.form.value(name.fieldRef))
+        assertNull(opened.model.draft(name))
+        opened.viewer.destroy()
+    }
+
+    @Test
     fun aDisabledChoiceTakesNoSelection() = mainTest {
         val opened = opened()
         opened.model.load(opened.page0)

@@ -77,10 +77,10 @@ import kotlin.coroutines.cancellation.CancellationException
  * [commitText]. The committed text stays in [committedText] until the page
  * image shows it, which the view tells with [pageRendered], so the control
  * can keep drawing it in the meantime. [commitDraft], [commitDrafts] and
- * unloading a page commit pending drafts whatever [mode] is by then: the
- * mode keeps new input out, not text already typed. Those commits run in
- * [scope] and finish even when it is cancelled. A commit that fails puts its
- * text back as the widget's draft.
+ * unloading a page commit pending drafts whatever [mode] is by then, and
+ * even if the box was disabled since: both keep new input out, not text
+ * already typed. Those commits run in [scope] and finish even when it is
+ * cancelled. A commit that fails puts its text back as the widget's draft.
  *
  * The model lends the form a cursor target for each loaded widget that isn't
  * `disabled`, so [focus] and [focusNext] move the cursor: the form asks the
@@ -451,8 +451,12 @@ public class FormLayerModel(
         write(if (control.list) FormValueInputSelectedValues(values) else FormValueInputValue(values.firstOrNull()), item)
     }
 
-    /** Sets the text typed into a widget and not yet committed. */
+    /**
+     * Sets the text typed into a widget and not yet committed. A disabled box
+     * takes none, and keeps a draft it already had.
+     */
     public fun setDraft(text: String, item: FormFillItem) {
+        if (item.disabled) return
         _drafts.value = _drafts.value + (FormWidgetKey(item) to text)
     }
 
