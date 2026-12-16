@@ -86,14 +86,10 @@ public final class com/embedpdf/models/FormLayerModel {
 }
 
 public final class com/embedpdf/models/FormWidgetKey {
-	public synthetic fun <init> (Luniffi/epdf_ffi/FormFieldRef;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Luniffi/epdf_ffi/FormFieldRef;J)V
 	public fun <init> (Luniffi/epdf_plugin_form/FormFillItem;)V
-	public final fun component1 ()Luniffi/epdf_ffi/FormFieldRef;
-	public final fun component2-pVg5ArA ()I
-	public final fun copy-Qn1smSk (Luniffi/epdf_ffi/FormFieldRef;I)Lcom/embedpdf/models/FormWidgetKey;
-	public static synthetic fun copy-Qn1smSk$default (Lcom/embedpdf/models/FormWidgetKey;Luniffi/epdf_ffi/FormFieldRef;IILjava/lang/Object;)Lcom/embedpdf/models/FormWidgetKey;
 	public fun equals (Ljava/lang/Object;)Z
-	public final fun getAnnotObjectNumber-pVg5ArA ()I
+	public final fun getAnnotObjectNumber ()J
 	public final fun getFieldRef ()Luniffi/epdf_ffi/FormFieldRef;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;

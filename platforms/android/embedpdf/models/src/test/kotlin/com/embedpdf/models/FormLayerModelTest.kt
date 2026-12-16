@@ -1967,4 +1967,29 @@ class FormLayerModelTest {
         assertNull(opened.model.error.value)
         opened.viewer.destroy()
     }
+
+    /** A key tells one widget from another by its field and its object number. */
+    @Test
+    fun aWidgetKeyIsEqualByFieldAndObjectNumber() = mainTest {
+        val opened = opened()
+        opened.model.load(opened.page0)
+        val name = item("billing.name", opened)
+        val key = FormWidgetKey(name)
+        assertEquals(key, FormWidgetKey(name))
+        assertEquals(key.hashCode(), FormWidgetKey(name).hashCode())
+        assertEquals(key, FormWidgetKey(name.fieldRef, name.annotObjectNumber.toLong()))
+        assertNotEquals(key, FormWidgetKey(name.fieldRef, name.annotObjectNumber.toLong() + 1))
+        assertNotEquals(key, FormWidgetKey(item("notes", opened).fieldRef, name.annotObjectNumber.toLong()))
+        opened.viewer.destroy()
+    }
+
+    /** An object number above `Int.MAX_VALUE` stays positive in the key. */
+    @Test
+    fun aWidgetKeyCarriesTheFullObjectNumber() = mainTest {
+        val opened = opened()
+        opened.model.load(opened.page0)
+        val name = item("billing.name", opened).copy(annotObjectNumber = UInt.MAX_VALUE)
+        assertEquals(4_294_967_295L, FormWidgetKey(name).annotObjectNumber)
+        opened.viewer.destroy()
+    }
 }

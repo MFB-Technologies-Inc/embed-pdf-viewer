@@ -971,11 +971,18 @@ public class FormLayerModel(
  * with its value, so [FormLayerModel.drafts] and
  * [FormLayerModel.committedTexts] key by this.
  */
-public data class FormWidgetKey(
+public class FormWidgetKey(
     /** The field that owns the widget. */
     public val fieldRef: FormFieldRef,
-    /** The widget annotation's PDF object number. */
-    public val annotObjectNumber: UInt,
+    /** The widget annotation's PDF object number: the item's `annotObjectNumber` as a `Long`. */
+    public val annotObjectNumber: Long,
 ) {
-    public constructor(item: FormFillItem) : this(item.fieldRef, item.annotObjectNumber)
+    public constructor(item: FormFillItem) : this(item.fieldRef, item.annotObjectNumber.toLong())
+
+    override fun equals(other: Any?): Boolean =
+        other is FormWidgetKey && other.fieldRef == fieldRef && other.annotObjectNumber == annotObjectNumber
+
+    override fun hashCode(): Int = 31 * fieldRef.hashCode() + annotObjectNumber.hashCode()
+
+    override fun toString(): String = "FormWidgetKey(fieldRef=$fieldRef, annotObjectNumber=$annotObjectNumber)"
 }
