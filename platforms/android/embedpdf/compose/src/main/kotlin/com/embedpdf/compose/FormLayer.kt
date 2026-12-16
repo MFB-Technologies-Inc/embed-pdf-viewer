@@ -142,9 +142,11 @@ import com.embedpdf.Rect as PageRect
  * loses focus. The editor tells the form when it gains and loses the focus,
  * so the keyboard's Next and Previous move the cursor on from there, into
  * the next editor; the model lends the form the boxes it moves it into. The
- * committed text stays drawn in the box, opaque, until [drawnRevision] moves,
- * which says the stage shows a page image drawn with the new value. A
- * checkbox, a radio, a button and a signature or image box press on a tap;
+ * committed text stays drawn in the box, opaque, until [drawnRevision] moves
+ * to an image asked for after the commit started, or, when the model was made
+ * without the page's revisions, to any other image. If the page's new image
+ * fails to render, the text stays in the box until a later image shows or the
+ * page unloads, also after an undo. A checkbox, a radio, a button and a signature or image box press on a tap;
  * a dropdown opens a menu of its options and a list box a dialog. A tap on
  * the page outside every box ends an edit; a scroll, a pinch or a long press
  * there does not, and what is under the layer gets every such touch. A
@@ -174,8 +176,8 @@ import com.embedpdf.Rect as PageRect
  * @param info the same page's [PageInfo], for its unrotated size.
  * @param drawnRevision the revision of the page image the stage presented,
  *   not of the one it asked for, from `StageReaderModel.presentedRevisions`
- *   (`0` for a page that is absent); a change says the image now shows every
- *   value committed on the page.
+ *   (`0` for a page that is absent). A change says the page shows a new
+ *   image; a text committed while that image was being drawn may not be in it.
  * @param passesTouches whether every touch passes through to what is under
  *   the layer.
  */

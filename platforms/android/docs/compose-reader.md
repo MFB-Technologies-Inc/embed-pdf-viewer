@@ -190,6 +190,14 @@ lost focus also commits. Text commits when you tap outside the widgets, hide the
 turn off input, or pick a tool. While a tool other than the default is active, it receives
 all touches instead of the form layer.
 
+After a commit the box keeps showing the typed text until the page image shows it. A
+`FormLayerModel` you build yourself needs the page's revisions for that: pass
+`reader::presentedRevision` and `reader::renderRevision` as its last two arguments, and keep the
+reader's `run()` running, which counts them. Without them, a text committed while an earlier
+commit's image is being drawn shows its old value until the next image. The same happens if you
+draw the page images yourself and call only `pageRendered`: call the reader's `pagePresented`
+first, as `StageReader` does.
+
 > Note: Back can hide the keyboard while the field still has focus, and multiline editors
 > can have no Done key. Hiding the keyboard commits the draft in both cases.
 

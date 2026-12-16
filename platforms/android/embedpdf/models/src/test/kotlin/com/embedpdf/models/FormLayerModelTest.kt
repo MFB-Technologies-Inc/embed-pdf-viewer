@@ -589,6 +589,260 @@ class FormLayerModelTest {
         signing.viewer.destroy()
     }
 
+    /** The two revisions of a page, as a test sets them. */
+    private class Revisions {
+        var presented = 0L
+        var requested = 0L
+    }
+
+    /** A model over [opened]'s form that reads [revisions], with the page loaded. */
+    private suspend fun CoroutineScope.revised(opened: Opened, revisions: Revisions): Opened {
+        val model = FormLayerModel(opened.form, null, this, { revisions.presented }, { revisions.requested })
+        model.load(opened.page0)
+        return Opened(opened.viewer, opened.document, opened.form, model, opened.page0)
+    }
+
+    /**
+     * The second text is committed while the first one's image is drawn, so
+     * that image doesn't show it.
+     */
+    @Test
+    fun aSecondCommitKeepsItsTextUntilItsOwnImageShows() = mainTest {
+        val revisions = Revisions()
+        val opened = revised(opened(), revisions)
+        val model = opened.model
+        val name = item("billing.name", opened)
+        val notes = item("notes", opened)
+        model.commitText("ACME", name)
+        revisions.requested = 1
+        model.commitText("Later", notes)
+        revisions.presented = 1
+        model.pageRendered(opened.page0)
+        assertNull(model.committedText(name))
+        assertEquals("Later", model.committedText(notes))
+        revisions.requested = 2
+        // Told again of an image it knows.
+        model.pageRendered(opened.page0)
+        assertEquals("Later", model.committedText(notes))
+        revisions.presented = 2
+        model.pageRendered(opened.page0)
+        assertNull(model.committedText(notes))
+        opened.viewer.destroy()
+    }
+
+    /**
+     * The second text is committed once the first one's image was asked for,
+     * but only the second one's image shows. It has both texts.
+     */
+    @Test
+    fun twoCommitsDrawnInOneImageGoTogether() = mainTest {
+        val revisions = Revisions()
+        val opened = revised(opened(), revisions)
+        val model = opened.model
+        val name = item("billing.name", opened)
+        val notes = item("notes", opened)
+        model.commitText("ACME", name)
+        revisions.requested = 1
+        model.commitText("Later", notes)
+        revisions.requested = 2
+        revisions.presented = 2
+        model.pageRendered(opened.page0)
+        assertNull(model.committedText(name))
+        assertNull(model.committedText(notes))
+        opened.viewer.destroy()
+    }
+
+    /**
+     * The image can show before the write call returns. No later image
+     * comes, so a text kept for its write would stay for good.
+     */
+    @Test
+    fun aTextGoesAtItsImageWhileItsWriteRuns() = mainTest {
+        val revisions = Revisions()
+        val opened = revised(opened(), revisions)
+        val model = opened.model
+        val name = item("billing.name", opened)
+        holdingWrites(model) {
+            startDraftCommit("ACME", name, model)
+            assertEquals("ACME", model.committedText(name))
+            revisions.requested = 1
+            revisions.presented = 1
+            model.pageRendered(opened.page0)
+            assertNull(model.committedText(name))
+        }
+        model.commitDrafts()
+        assertNull(model.committedText(name))
+        assertEquals(FormValueInputValue("ACME"), opened.form.value(name.fieldRef))
+        opened.viewer.destroy()
+    }
+
+    /**
+     * The app draws its own page images and calls only `pageRendered`, so the
+     * reader's presented revision stays 0.
+     */
+    @Test
+    fun aTextGoesWhenTheReaderRecordsNoImages() = mainTest {
+        val revisions = Revisions()
+        val opened = revised(opened(), revisions)
+        val model = opened.model
+        val name = item("billing.name", opened)
+        revisions.requested = 1
+        model.commitText("ACME", name)
+        assertEquals("ACME", model.committedText(name))
+        revisions.requested = 2
+        model.pageRendered(opened.page0)
+        assertNull(model.committedText(name))
+        opened.viewer.destroy()
+    }
+
+    /**
+     * The second write changes nothing and asks for no image, so the text
+     * waits for the first one's, which was asked for before the second commit.
+     */
+    @Test
+    fun theSameTextCommittedAgainStaysUntilItsImageShows() = mainTest {
+        val revisions = Revisions()
+        val opened = revised(opened(), revisions)
+        val model = opened.model
+        val name = item("billing.name", opened)
+        model.commitText("ACME", name)
+        revisions.requested = 1
+        model.commitText("ACME", name)
+        assertEquals("ACME", model.committedText(name))
+        revisions.presented = 1
+        model.pageRendered(opened.page0)
+        assertNull(model.committedText(name))
+        opened.viewer.destroy()
+    }
+
+    /**
+     * The first text's image shows while the second write runs. No other
+     * image comes, so the text goes once the write has changed nothing.
+     */
+    @Test
+    fun theSameTextCommittedAgainGoesAfterAnImageDuringItsWrite() = mainTest {
+        val revisions = Revisions()
+        val opened = revised(opened(), revisions)
+        val model = opened.model
+        val name = item("billing.name", opened)
+        model.commitText("ACME", name)
+        revisions.requested = 1
+        holdingWrites(model) {
+            startDraftCommit("ACME", name, model)
+            revisions.presented = 1
+            model.pageRendered(opened.page0)
+            // Nobody knows yet that the write changes nothing.
+            assertEquals("ACME", model.committedText(name))
+        }
+        model.commitDrafts()
+        assertNull(model.committedText(name))
+        opened.viewer.destroy()
+    }
+
+    /**
+     * Three commits of one text, the second's write ending last. Neither the
+     * second nor the third changes anything, so the first one's image is the
+     * only one to wait for.
+     */
+    @Test
+    fun aTextCommittedThreeTimesGoesAtTheFirstOnesImage() = mainTest {
+        val revisions = Revisions()
+        val opened = revised(opened(), revisions)
+        val model = opened.model
+        val name = item("billing.name", opened)
+        model.commitText("ACME", name)
+        revisions.requested = 1
+        holdingWrites(model) {
+            startDraftCommit("ACME", name, model)
+            model.commitText("ACME", name)
+        }
+        model.commitDrafts()
+        assertEquals("ACME", model.committedText(name))
+        revisions.presented = 1
+        model.pageRendered(opened.page0)
+        assertNull(model.committedText(name))
+        opened.viewer.destroy()
+    }
+
+    /**
+     * A second text in the same box is refused while the first still waits
+     * for its image. The refused text is the draft again, which the box
+     * shows, and no text is held under it, before that image or after.
+     */
+    @Test
+    fun aRefusedSecondTextInABoxDropsTheHeldFirst() = mainTest {
+        val revisions = Revisions()
+        val opened = revised(opened(validation = FormValidation.SCRIPTS), revisions)
+        val model = opened.model
+        val name = dateOnlyName(opened)
+        model.commitText("2026-12-01", name)
+        assertEquals("2026-12-01", model.committedText(name))
+        revisions.requested = 1
+        model.commitText("not a date", name)
+        assertEquals(FormSetValueStatus.REJECTED, model.lastRejection.value?.status)
+        assertEquals("not a date", model.draft(name))
+        assertNull(model.committedText(name))
+        revisions.presented = 1
+        model.pageRendered(opened.page0)
+        assertNull(model.committedText(name))
+        assertEquals(FormValueInputValue("2026-12-01"), opened.form.value(name.fieldRef))
+        opened.viewer.destroy()
+    }
+
+    /** Without the revisions the model can't tell whose image shows. */
+    @Test
+    fun aTextHeldWithoutRevisionsGoesAtTheNextImage() = mainTest {
+        val opened = opened()
+        val model = opened.model
+        model.load(opened.page0)
+        val name = item("billing.name", opened)
+        val notes = item("notes", opened)
+        model.commitText("ACME", name)
+        model.commitText("Later", notes)
+        assertEquals("ACME", model.committedText(name))
+        assertEquals("Later", model.committedText(notes))
+        model.pageRendered(opened.page0)
+        assertNull(model.committedText(name))
+        assertNull(model.committedText(notes))
+        opened.viewer.destroy()
+    }
+
+    /** The form layer a reader makes follows that reader's revisions. */
+    @Test
+    fun theReadersFormKeepsATextUntilItsOwnImageShows() = mainTest {
+        val reading = PdfReaderModel(features = setOf(PdfReaderModel.Feature.FORMS))
+        reading.open(Fixture.bytes("form_fields"))
+        val session = (reading.phase.value as PdfReaderModel.Phase.Ready).session
+        val model = checkNotNull(session.form)
+        val reader = session.reader
+        val running = launch { reader.run() }
+        // The reader takes the size once it listens, and then counts renders too.
+        reader.sizeChanged(390f, 844f, 2f)
+        expectObserved({ reader.visiblePages.value.isNotEmpty() }, true)
+        val page = session.pages.first().page
+        model.load(page)
+        val fields = session.viewer.form(session.document).fields()
+        fun box(name: String): FormFillItem {
+            val field = fields.first { it.name == name }
+            return model.items(page).value.first { it.fieldRef == field.fieldRef }
+        }
+        val name = box("billing.name")
+        val notes = box("notes")
+        expectObserved({ reader.renderRevision(page) > 0 }, true) { model.commitText("ACME", name) }
+        // No view draws here: the test presents the images.
+        val first = reader.renderRevision(page)
+        expectObserved({ reader.renderRevision(page) > first }, true) { model.commitText("Later", notes) }
+        reader.pagePresented(page, first)
+        model.pageRendered(page)
+        assertNull(model.committedText(name))
+        assertEquals("Later", model.committedText(notes))
+        reader.pagePresented(page, reader.renderRevision(page))
+        model.pageRendered(page)
+        assertNull(model.committedText(notes))
+        running.cancel()
+        reading.close()
+    }
+
     @Test
     fun pageRenderedClearsCommittedText() = mainTest {
         val opened = opened()
@@ -2120,6 +2374,25 @@ class FormLayerModelTest {
         val gate = CompletableDeferred<Unit>()
         model.draftWrite = { gate.await() }
         return gate
+    }
+
+    /**
+     * Runs [body] with every draft's write held, and lets them go on when it
+     * ends, also by failing: a write still held keeps the test from ending.
+     */
+    private suspend fun holdingWrites(model: FormLayerModel, body: suspend () -> Unit) {
+        val gate = holdWrites(model)
+        try {
+            body()
+        } finally {
+            gate.complete(Unit)
+        }
+    }
+
+    /** Types [text] into [item]'s box and starts its commit, as an editor that closes does. Returns once the text is held. */
+    private fun CoroutineScope.startDraftCommit(text: String, item: FormFillItem, model: FormLayerModel) {
+        model.setDraft(text, item)
+        launch(start = CoroutineStart.UNDISPATCHED) { model.commitDraft(item) }
     }
 
     /** Every value `focusedWidget` takes from now on, the one it has first. */

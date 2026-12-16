@@ -83,7 +83,9 @@ import kotlin.coroutines.cancellation.CancellationException
  * A text control types into a draft ([setDraft]) and commits it with
  * [commitText]. The committed text stays in [committedText] until the page
  * image shows it, which the view tells with [pageRendered], so the control
- * can keep drawing it in the meantime. [commitDraft], [commitDrafts] and
+ * can keep drawing it in the meantime. A text committed while an earlier
+ * image is being drawn waits for its own only in a model made with the page's
+ * revisions. [commitDraft], [commitDrafts] and
  * unloading a page commit pending drafts whatever [mode] is by then, and
  * even if the box was disabled since: both keep new input out, not text
  * already typed. Those commits run in [scope] and finish even when it is
@@ -120,6 +122,44 @@ public class FormLayerModel(
     /** Where [start] observes and where pending drafts commit. */
     private val scope: CoroutineScope,
 ) {
+    /**
+     * Makes a model that keeps each committed text until the page shows an
+     * image asked for after its commit.
+     *
+     * The constructor without the revisions makes one that drops every
+     * committed text of a page at the page's next image, also a text
+     * committed while that image was being drawn. Its box then shows the old
+     * value until the image after it.
+     *
+     * Both revisions are read on the main thread. They must come from the same
+     * reader, since the model compares them, and that reader's
+     * [StageReaderModel.run] must be running: it counts the invalidations.
+     *
+     * @param scope where [start] observes and where pending drafts commit.
+     * @param presentedRevision the render revision the page's image shows:
+     *   [StageReaderModel.presentedRevision]. `StageReader` records it. If you
+     *   draw the page images yourself, call [StageReaderModel.pagePresented]
+     *   before [pageRendered]. While it is 0, every committed text of the
+     *   page goes at the next [pageRendered], as without the revisions.
+     * @param renderRevision the page's render revision, which rises when the
+     *   page is invalidated: [StageReaderModel.renderRevision].
+     */
+    public constructor(
+        form: FormCapability,
+        signature: SignatureCapability?,
+        scope: CoroutineScope,
+        presentedRevision: (PageRef) -> Long,
+        renderRevision: (PageRef) -> Long,
+    ) : this(form, signature, scope) {
+        revisions = PageRevisions(presentedRevision, renderRevision)
+    }
+
+    /** The revision a page's image shows, and the one last asked for. */
+    private class PageRevisions(val presented: (PageRef) -> Long, val requested: (PageRef) -> Long)
+
+    /** Set only while the model is made; `null` in one made without them. */
+    private var revisions: PageRevisions? = null
+
     private val _mode = MutableStateFlow(FormLayerMode.FILL)
     private val _settings = MutableStateFlow(DEFAULT_SETTINGS)
     private val _focusedWidget = MutableStateFlow<AnnotationRef?>(null)
@@ -182,8 +222,17 @@ public class FormLayerModel(
     /** [items]' read-only view of each page's flow, made once so a view collects the same flow each time. */
     private val readOnlyItemFlows = HashMap<PageRef, StateFlow<List<FormFillItem>>>()
 
-    /** The page of each text in [committedTexts]. */
-    private val committedPages = HashMap<FormWidgetKey, PageRef>()
+    /** The page of each text in [committedTexts], and the commits it waits for. */
+    private val committedPages = HashMap<FormWidgetKey, Hold>()
+
+    /**
+     * What keeps a committed text in its box on [page]: its [commits], oldest
+     * first and never none. The text waits for the image of the last one.
+     */
+    private data class Hold(val page: PageRef, val commits: List<HeldCommit>)
+
+    /** A commit's number, and the page's render revision when it started: 0 in a model made without the revisions. */
+    private data class HeldCommit(val number: Long, val revision: Long)
 
     /**
      * The number of each page's latest read, removed by its unload, so an
@@ -244,8 +293,8 @@ public class FormLayerModel(
 
     /**
      * The number of each widget's newest commit, removed when it lands or its
-     * page unloads: only the commit still here puts its text back or drops
-     * the held text.
+     * page unloads: only the commit still here puts its text back, or drops
+     * the held text when it wrote nothing.
      */
     private val newestCommits = HashMap<FormWidgetKey, Long>()
 
@@ -373,11 +422,12 @@ public class FormLayerModel(
 
     /**
      * Writes a text field's value; an empty text clears it. Clears the
-     * widget's draft, and holds the text in [committedText] until the page is
-     * drawn again, unless the form refused it or it changed nothing. A write
-     * that is refused or fails puts the text back as the draft, unless newer
-     * text was typed or committed, or the page unloaded, since it started, or
-     * the box was disabled by then.
+     * widget's draft, and holds the text in [committedText] until the page's
+     * image shows it ([pageRendered]), unless the form refused it. A text that
+     * changes nothing is held only while an earlier commit of it still waits
+     * for its image. A write that is refused or fails puts the text back as
+     * the draft, unless newer text was typed or committed, or the page
+     * unloaded, since it started, or the box was disabled by then.
      */
     public suspend fun commitText(text: String, item: FormFillItem): Unit = onMain {
         if (_mode.value != FormLayerMode.FILL || item.disabled) return@onMain
@@ -396,15 +446,50 @@ public class FormLayerModel(
         _drafts.value = _drafts.value - key
         // Held before the write, since the page can be drawn again before
         // the write returns; dropped again when the write fails or is refused.
+        //
+        // The revision is read before this write can move it, so an image of
+        // a later one shows the text. Not covered: an earlier commit whose
+        // invalidation has not reached the main thread yet. Its image then
+        // counts as later than this text too, and the box can show its old
+        // value until the next one.
+        //
+        // The commits of a text still held stay in the list: when this write
+        // changes nothing, no image comes for it, and the text waits for theirs.
         val page = pageOf(key)
         if (page != null) {
-            committedPages[key] = page
+            val commit = HeldCommit(commitCount, revisions?.requested?.invoke(page) ?: 0)
+            committedPages[key] = Hold(page, committedPages[key]?.commits.orEmpty() + commit)
             _committedTexts.value = _committedTexts.value + (key to text)
         } else {
             dropCommitted(setOf(key))
         }
         return commitCount
     }
+
+    /**
+     * Fits [key]'s held text to the landed commit [number]. [status] is `null`
+     * for a write that failed or was cancelled. Runs on the main thread.
+     */
+    private fun settleHold(key: FormWidgetKey, number: Long, status: FormSetValueStatus?, isNewest: Boolean) {
+        val hold = committedPages[key] ?: return
+        val left = when {
+            // Its image has the last word over the images before it.
+            status == FormSetValueStatus.APPLIED -> hold.commits.filter { it.number >= number }
+            status != FormSetValueStatus.UNCHANGED && isNewest -> emptyList()
+            // No image comes for this one.
+            else -> hold.commits.filter { it.number != number }
+        }
+        if (left == hold.commits) return
+        // The image of the commit the text waits for now can be up already.
+        if (left.isEmpty() || left.last().revision < presentedRevision(hold.page)) {
+            dropCommitted(setOf(key))
+        } else {
+            committedPages[key] = hold.copy(commits = left)
+        }
+    }
+
+    /** The revision [page]'s image shows; 0 when the model can't tell. */
+    private fun presentedRevision(page: PageRef): Long = revisions?.presented?.invoke(page) ?: 0
 
     /**
      * [commitText] in any mode, for drafts typed before it changed. Calls
@@ -431,10 +516,10 @@ public class FormLayerModel(
             if (result != null) reloadLoadedPages()
         } finally {
             // A cancelled write lands here too, as a failed one does.
-            if (newestCommits[key] == number) {
+            val isNewest = newestCommits[key] == number
+            settleHold(key, number, status, isNewest)
+            if (isNewest) {
                 newestCommits.remove(key)
-                // An unchanged value is not drawn again, so nothing would drop the hold.
-                if (status != FormSetValueStatus.APPLIED) dropCommitted(setOf(key))
                 val landed = status == FormSetValueStatus.APPLIED || status == FormSetValueStatus.UNCHANGED
                 // A disabled box takes no correction, so a draft there would
                 // stop every signing. The loaded item decides, as [item] is
@@ -627,9 +712,17 @@ public class FormLayerModel(
     /** Text [commitText] wrote to [item] that the page image may not show yet. */
     public fun committedText(item: FormFillItem): String? = _committedTexts.value[FormWidgetKey(item)]
 
-    /** The page image of [page] was drawn again, so it shows every value committed on it. */
+    /**
+     * The page image of [page] was drawn again. Drops the committed texts it
+     * shows: each one whose commit started before that image was asked for, or
+     * every one on the page when the model was made without the revisions or
+     * the presented one is 0.
+     */
     public fun pageRendered(page: PageRef) {
-        dropCommitted(committedPages.filterValues { it == page }.keys)
+        val presented = presentedRevision(page)
+        // Whether a commit's write still runs is not asked: its image can be
+        // up before the write returns, and no other one comes.
+        dropCommitted(committedPages.filterValues { it.page == page && (presented == 0L || it.commits.last().revision < presented) }.keys)
     }
 
     /**

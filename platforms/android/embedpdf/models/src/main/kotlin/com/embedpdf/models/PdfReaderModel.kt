@@ -498,7 +498,7 @@ public class PdfReaderModel(
             search = search,
             selection = selection,
             tools = if (Feature.TOOLS in features) interaction?.let { ToolModel(it) } else null,
-            form = form?.let { FormLayerModel(it, signature, scope) },
+            form = form?.let { FormLayerModel(it, signature, scope, reader::presentedRevision, reader::renderRevision) },
             overlay = overlay,
             scope = scope,
         )
