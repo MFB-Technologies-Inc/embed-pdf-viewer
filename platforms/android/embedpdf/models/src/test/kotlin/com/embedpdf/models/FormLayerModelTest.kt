@@ -18,12 +18,12 @@ import com.embedpdf.FormFillControlChoice
 import com.embedpdf.FormFillControlText
 import com.embedpdf.FormFillControlToggle
 import com.embedpdf.FormFillItem
+import com.embedpdf.FormFocusTarget
 import com.embedpdf.FormLayerMode
 import com.embedpdf.FormSetValueResult
 import com.embedpdf.FormSetValueStatus
 import com.embedpdf.FormSettingsPatch
 import com.embedpdf.FormValidation
-import com.embedpdf.FormValueInput
 import com.embedpdf.FormValueInputChecked
 import com.embedpdf.FormValueInputSelectedValues
 import com.embedpdf.FormValueInputValue
@@ -54,12 +54,13 @@ import com.embedpdf.started
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
-import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -74,6 +75,7 @@ import java.security.KeyFactory
 import java.security.Signature
 import java.security.spec.PKCS8EncodedKeySpec
 import java.util.Base64
+import java.util.concurrent.CountDownLatch
 
 class FormLayerModelTest {
     @get:Rule
@@ -90,9 +92,12 @@ class FormLayerModelTest {
     /** `form_fields.pdf` with the form plugin, read, and a model over it. */
     private suspend fun CoroutineScope.opened(
         stage: StageConfig? = null,
+        annotation: String? = null,
         validation: FormValidation = FormValidation.NONE,
     ): Opened {
-        val viewer = started(ViewerConfig(interaction = true, stage = stage, form = FormConfig(validation = validation)))
+        val viewer = started(
+            ViewerConfig(interaction = true, stage = stage, annotation = annotation, form = FormConfig(validation = validation)),
+        )
         val document = viewer.open(Fixture.bytes("form_fields"))
         val form = viewer.form(document)
         form.refresh()
@@ -115,14 +120,6 @@ class FormLayerModelTest {
     private suspend fun item(name: String, opened: Opened): FormFillItem {
         val field = opened.form.fields().first { it.name == name }
         return opened.model.items(opened.page0).value.first { it.fieldRef == field.fieldRef }
-    }
-
-    /** Waits up to five seconds for [field]'s value to become [expected]. */
-    private suspend fun expectValue(expected: FormValueInput, field: FormFieldRef, form: FormCapability) {
-        withTimeoutOrNull(5_000) {
-            while (form.value(field) != expected) delay(20)
-        }
-        assertEquals(expected, form.value(field))
     }
 
     @Test
@@ -283,6 +280,54 @@ class FormLayerModelTest {
         val box = item("subscribe", opened)
         opened.model.press(box)
         assertEquals(FormValueInputChecked(true), opened.form.value(box.fieldRef))
+        observing.cancel()
+        opened.viewer.destroy()
+    }
+
+    @Test
+    fun showModeIgnoresCommitTextAndSelect() = mainTest {
+        val opened = opened()
+        opened.viewer.interaction(opened.document).activateTool(ToolId.ZOOM)
+        val observing = observing(opened)
+        assertEquals(FormLayerMode.SHOW, opened.model.mode.value)
+        opened.model.load(opened.page0)
+        val name = item("billing.name", opened)
+        val country = item("country", opened)
+        val before = opened.form.value(country.fieldRef)
+        assertNotEquals(FormValueInputValue("DE"), before)
+        opened.model.commitText("ACME", name)
+        assertEquals(FormValueInputValue("Ada Lovelace"), opened.form.value(name.fieldRef))
+        assertNull(opened.model.committedText(name))
+        opened.model.select(listOf("DE"), country)
+        assertEquals(before, opened.form.value(country.fieldRef))
+        observing.cancel()
+        opened.viewer.destroy()
+    }
+
+    /** Design mode needs the annotation plugin, which moves the fields then. */
+    @Test
+    fun designModeTakesNoInput() = mainTest {
+        val opened = opened(annotation = "")
+        opened.viewer.interaction(opened.document).activateTool(ToolId.FORM_EDIT)
+        assertEquals(FormLayerMode.DESIGN, opened.form.layerMode())
+        val observing = observing(opened)
+        assertEquals(FormLayerMode.DESIGN, opened.model.mode.value)
+        opened.model.load(opened.page0)
+        val box = item("subscribe", opened)
+        val name = item("billing.name", opened)
+        val country = item("country", opened)
+        val before = opened.form.value(country.fieldRef)
+        assertNotEquals(FormValueInputValue("DE"), before)
+        opened.model.press(box)
+        assertEquals(FormValueInputChecked(true), opened.form.value(box.fieldRef))
+        opened.model.commitText("ACME", name)
+        assertEquals(FormValueInputValue("Ada Lovelace"), opened.form.value(name.fieldRef))
+        assertNull(opened.model.committedText(name))
+        opened.model.select(listOf("DE"), country)
+        assertEquals(before, opened.form.value(country.fieldRef))
+        // The lent target declines when the app moves the cursor itself.
+        assertTrue(name.annotationRef in opened.model.focusTargets)
+        assertFalse(opened.form.focus(name.fieldRef))
         observing.cancel()
         opened.viewer.destroy()
     }
@@ -489,8 +534,33 @@ class FormLayerModelTest {
         opened.model.unload(opened.page0)
         assertTrue(opened.model.items(opened.page0).value.isEmpty())
         assertNull(opened.model.draft(name))
-        expectValue(FormValueInputValue("Drafted"), name.fieldRef, opened.form)
+        opened.model.commitDrafts()
+        assertEquals(FormValueInputValue("Drafted"), opened.form.value(name.fieldRef))
         opened.viewer.destroy()
+    }
+
+    /**
+     * A view's scope can end before its page unloads, or while the unload's
+     * write is under way. The text was typed before either.
+     */
+    @Test
+    fun unloadCommitsAfterTheScopeIsCancelled() = mainTest {
+        for (cancelFirst in listOf(true, false)) {
+            val opened = opened()
+            val scope = CoroutineScope(Job() + Dispatchers.Main.immediate)
+            val model = FormLayerModel(opened.form, null, scope)
+            model.load(opened.page0)
+            val field = opened.form.fields().first { it.name == "billing.name" }.fieldRef
+            val name = model.items(opened.page0).value.first { it.fieldRef == field }
+            model.setDraft("Drafted", name)
+            if (cancelFirst) scope.cancel()
+            model.unload(opened.page0)
+            if (!cancelFirst) scope.cancel()
+            model.commitDrafts()
+            assertEquals("cancelled before the unload: $cancelFirst", FormValueInputValue("Drafted"), opened.form.value(field))
+            assertNull("cancelled before the unload: $cancelFirst", model.error.value)
+            opened.viewer.destroy()
+        }
     }
 
     @Test
@@ -519,7 +589,8 @@ class FormLayerModelTest {
         val observing = observing(opened)
         assertEquals(FormLayerMode.SHOW, opened.model.mode.value)
         opened.model.unload(opened.page0)
-        expectValue(FormValueInputValue("Drafted"), name.fieldRef, opened.form)
+        opened.model.commitDrafts()
+        assertEquals(FormValueInputValue("Drafted"), opened.form.value(name.fieldRef))
         observing.cancel()
         opened.viewer.destroy()
     }
@@ -680,6 +751,19 @@ class FormLayerModelTest {
     }
 
     @Test
+    fun pressingASignatureBoxMakesItTheTarget() = mainTest {
+        val signing = signing()
+        val box = signing.model.items(signing.page0).value.first { it.fieldRef == signing.field }
+        assertFalse(box.disabled)
+        assertNull(signing.signatures.target())
+        signing.model.press(box)
+        assertEquals(signing.field, signing.signatures.target())
+        assertNull(signing.model.error.value)
+        signing.viewer.destroy()
+    }
+
+    /** `pressingASignatureBoxMakesItTheTarget` is the same press on the same box, enabled. */
+    @Test
     fun aDisabledSignatureBoxIsNoTarget() = mainTest {
         val signing = signing()
         val box = signing.model.items(signing.page0).value.first { it.fieldRef == signing.field }.copy(disabled = true)
@@ -799,6 +883,68 @@ class FormLayerModelTest {
         assertEquals(PdfException.Code.INSTANCE_CLOSED, opened.model.error.value?.code)
         assertEquals("ACME", opened.model.draft(name))
         assertNull(opened.model.committedText(name))
+    }
+
+    /**
+     * Keeps the form's kernel thread inside a call until [release], so a call
+     * made in the meantime waits behind it.
+     */
+    private class KernelHold : FormFocusTarget {
+        val reached = CompletableDeferred<Unit>()
+        private val gate = CountDownLatch(1)
+
+        override fun takesCursor(): Boolean = true
+
+        override fun focus(select: Boolean): Boolean {
+            reached.complete(Unit)
+            gate.await()
+            return false
+        }
+
+        fun release() = gate.countDown()
+    }
+
+    /**
+     * Runs [body] with the kernel thread held: `quantity`'s box gets a target
+     * that doesn't answer until the hold is released, at the latest when
+     * [body] ends.
+     */
+    private suspend fun CoroutineScope.holdingKernel(opened: Opened, body: suspend (KernelHold) -> Unit) {
+        val quantity = item("quantity", opened)
+        val hold = KernelHold()
+        opened.form.attachFocusTarget(quantity.annotationRef!!, hold)
+        val moving = launch { opened.form.focus(quantity.fieldRef) }
+        hold.reached.await()
+        try {
+            body(hold)
+        } finally {
+            hold.release()
+        }
+        moving.join()
+    }
+
+    /**
+     * The write still waits for the kernel when its caller goes away, so it
+     * never lands: the text is the draft again, as after a failed write.
+     */
+    @Test
+    fun aCancelledCommitTextLeavesNoError() = mainTest {
+        val opened = opened()
+        opened.model.load(opened.page0)
+        val name = item("billing.name", opened)
+        holdingKernel(opened) { hold ->
+            // Undispatched, so it waits for its write once `launch` returns.
+            val commit = launch(start = CoroutineStart.UNDISPATCHED) { opened.model.commitText("ACME", name) }
+            assertEquals("ACME", opened.model.committedText(name))
+            commit.cancel()
+            hold.release()
+            commit.join()
+        }
+        assertNull(opened.model.error.value)
+        assertEquals("ACME", opened.model.draft(name))
+        assertNull(opened.model.committedText(name))
+        assertEquals(FormValueInputValue("Ada Lovelace"), opened.form.value(name.fieldRef))
+        opened.viewer.destroy()
     }
 
     /**
@@ -1163,6 +1309,28 @@ class FormLayerModelTest {
         assertEquals(PdfException.Code.INSTANCE_CLOSED, opened.model.error.value?.code)
     }
 
+    /** The form had the move already, so the cursor still goes into the box. */
+    @Test
+    fun aCancelledFocusLeavesNoError() = mainTest {
+        val opened = opened()
+        opened.model.load(opened.page0)
+        val name = item("billing.name", opened)
+        var returned = false
+        holdingKernel(opened) { hold ->
+            // Undispatched, so it waits for the form once `launch` returns.
+            val focus = launch(start = CoroutineStart.UNDISPATCHED) {
+                opened.model.focus(name)
+                returned = true
+            }
+            focus.cancel()
+            expectObserved(opened.model.focusedWidget, name.annotationRef) { hold.release() }
+            focus.join()
+        }
+        assertFalse(returned)
+        assertNull(opened.model.error.value)
+        opened.viewer.destroy()
+    }
+
     @Test
     fun aFailedFocusNextPublishesTheError() = mainTest {
         val opened = opened()
@@ -1231,6 +1399,78 @@ class FormLayerModelTest {
         assertFalse(opened.model.focusNext(backward = false))
         assertFalse(opened.form.focus(name.fieldRef))
         assertEquals(name.annotationRef, opened.model.focusedWidget.value)
+        opened.viewer.destroy()
+    }
+
+    @Test
+    fun stoppingReleasesEveryTarget() = mainTest {
+        val opened = opened()
+        val observing = observing(opened)
+        opened.model.load(opened.page0)
+        assertTrue(opened.model.focusTargets.isNotEmpty())
+        observing.cancelAndJoin()
+        assertEquals(emptySet<Any>(), opened.model.focusTargets)
+        opened.viewer.destroy()
+    }
+
+    /**
+     * The form's event for the change makes the started model read the page
+     * again, which finds the box disabled.
+     */
+    @Test
+    fun aReadOnlyReloadDropsTheTarget() = mainTest {
+        val opened = opened()
+        val observing = observing(opened)
+        opened.model.load(opened.page0)
+        val notes = item("notes", opened)
+        val widget = notes.annotationRef!!
+        val lent = opened.model.focusTargets
+        assertTrue(widget in lent)
+        expectObserved({ widget in opened.model.focusTargets }, false) {
+            opened.form.update(notes.fieldRef, FormFieldPatch(readOnly = true))
+        }
+        assertEquals(lent - widget, opened.model.focusTargets)
+        assertTrue(item("notes", opened).disabled)
+        observing.cancel()
+        opened.viewer.destroy()
+    }
+
+    /** The scope is gone before the job runs, and it still takes the targets back. */
+    @Test
+    fun aStartInACancelledScopeReleasesEveryTarget() = mainTest {
+        val opened = opened()
+        val scope = CoroutineScope(Job() + Dispatchers.Main.immediate)
+        val model = FormLayerModel(opened.form, null, scope)
+        model.load(opened.page0)
+        assertTrue(model.focusTargets.isNotEmpty())
+        scope.cancel()
+        val observing = model.start()
+        withTimeout(5_000) { observing.join() }
+        assertEquals(emptySet<Any>(), model.focusTargets)
+        opened.viewer.destroy()
+    }
+
+    @Test
+    fun aThirdStartTakesOverFromBoth() = mainTest {
+        val opened = opened()
+        val first = observing(opened)
+        opened.model.load(opened.page0)
+        val lent = opened.model.focusTargets
+        assertTrue(lent.isNotEmpty())
+        val second = opened.model.start()
+        val third = opened.model.start()
+        withTimeout(5_000) {
+            first.join()
+            second.join()
+        }
+        assertTrue(first.isCancelled && second.isCancelled)
+        assertEquals(lent, opened.model.focusTargets)
+        // The third one is the one that follows the form now.
+        expectObserved({ opened.model.settings.value.tint }, 0.25) {
+            opened.form.updateSettings(FormSettingsPatch(fields = FormFieldSettingsPatch(tint = 0.25)))
+        }
+        third.cancelAndJoin()
+        assertEquals(emptySet<Any>(), opened.model.focusTargets)
         opened.viewer.destroy()
     }
 
