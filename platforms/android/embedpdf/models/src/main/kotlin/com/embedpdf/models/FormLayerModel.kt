@@ -70,7 +70,8 @@ import kotlin.coroutines.cancellation.CancellationException
  *
  * While [mode] is `SHOW` or `DESIGN`, [press], [commitText] and [select] do
  * nothing: the fields take no input then. [mode] is `FILL` until [start]
- * first reads it.
+ * first reads it. A `disabled` box takes no new value and becomes no
+ * signature target; [press] on one only runs the action it would run anyway.
  *
  * A text control types into a draft ([setDraft]) and commits it with
  * [commitText]. The committed text stays in [committedText] until the page
@@ -244,7 +245,7 @@ public class FormLayerModel(
      * action. A button, a text field's box and a choice field's box run
      * their action and write no value, disabled or not, as a click on the
      * web's box does. A signature or image box becomes the target of the
-     * next picked mark or picture.
+     * next picked mark or picture; a disabled one does nothing.
      */
     public suspend fun press(item: FormFillItem): Unit = onMain {
         if (_mode.value != FormLayerMode.FILL) return@onMain
@@ -257,7 +258,8 @@ public class FormLayerModel(
                 activate(item)
             }
             is FormFillControlButton, is FormFillControlText, is FormFillControlChoice -> activate(item)
-            is FormFillControlSignature, is FormFillControlImage -> attempt { signature?.setTarget(item.fieldRef) }
+            is FormFillControlSignature, is FormFillControlImage ->
+                if (!item.disabled) attempt { signature?.setTarget(item.fieldRef) }
         }
     }
 
@@ -268,7 +270,7 @@ public class FormLayerModel(
      * that fails puts the text back as the draft.
      */
     public suspend fun commitText(text: String, item: FormFillItem): Unit = onMain {
-        if (_mode.value != FormLayerMode.FILL) return@onMain
+        if (_mode.value != FormLayerMode.FILL || item.disabled) return@onMain
         commit(text, item)
     }
 
@@ -445,7 +447,7 @@ public class FormLayerModel(
     /** Writes a choice: a dropdown takes the first value, a list box all of them. */
     public suspend fun select(values: List<String>, item: FormFillItem): Unit = onMain {
         val control = item.control
-        if (_mode.value != FormLayerMode.FILL || control !is FormFillControlChoice) return@onMain
+        if (_mode.value != FormLayerMode.FILL || item.disabled || control !is FormFillControlChoice) return@onMain
         write(if (control.list) FormValueInputSelectedValues(values) else FormValueInputValue(values.firstOrNull()), item)
     }
 

@@ -12,6 +12,7 @@ import com.embedpdf.FormFieldFormatDate
 import com.embedpdf.FormFieldPatch
 import com.embedpdf.FormFieldRef
 import com.embedpdf.FormFieldSettingsPatch
+import com.embedpdf.FormFillControlButton
 import com.embedpdf.FormFillControlChoice
 import com.embedpdf.FormFillControlText
 import com.embedpdf.FormFillControlToggle
@@ -206,6 +207,29 @@ class FormLayerModelTest {
         val languages = item("languages", opened)
         opened.model.select(listOf("fr", "ja"), languages)
         assertEquals(FormValueInputSelectedValues(listOf("fr", "ja")), opened.form.value(languages.fieldRef))
+        opened.viewer.destroy()
+    }
+
+    /** The field itself takes writes; only the item is disabled, so the model's check is what refuses. */
+    @Test
+    fun aDisabledTextBoxTakesNoText() = mainTest {
+        val opened = opened()
+        opened.model.load(opened.page0)
+        val name = item("billing.name", opened).copy(disabled = true)
+        opened.model.commitText("ACME", name)
+        assertEquals(FormValueInputValue("Ada Lovelace"), opened.form.value(name.fieldRef))
+        assertNull(opened.model.committedText(name))
+        opened.viewer.destroy()
+    }
+
+    @Test
+    fun aDisabledChoiceTakesNoSelection() = mainTest {
+        val opened = opened()
+        opened.model.load(opened.page0)
+        val country = item("country", opened).copy(disabled = true)
+        val before = opened.form.value(country.fieldRef)
+        opened.model.select(listOf("DE"), country)
+        assertEquals(before, opened.form.value(country.fieldRef))
         opened.viewer.destroy()
     }
 
@@ -435,6 +459,7 @@ class FormLayerModelTest {
         val form: FormCapability,
         val signatures: SignatureCapability,
         val model: FormLayerModel,
+        val page0: PageRef,
         /** The `email` text field's box, which the tests type into. */
         val box: FormFillItem,
         /** The signature field, its mark drawn. */
@@ -472,7 +497,17 @@ class FormLayerModelTest {
         val model = FormLayerModel(form, signatures, this)
         model.load(page0)
         val box = model.items(page0).value.first { it.fieldRef == email.fieldRef }
-        return Signing(viewer, form, signatures, model, box, field)
+        return Signing(viewer, form, signatures, model, page0, box, field)
+    }
+
+    @Test
+    fun aDisabledSignatureBoxIsNoTarget() = mainTest {
+        val signing = signing()
+        val box = signing.model.items(signing.page0).value.first { it.fieldRef == signing.field }.copy(disabled = true)
+        signing.model.press(box)
+        assertNull(signing.signatures.target())
+        assertNull(signing.model.error.value)
+        signing.viewer.destroy()
     }
 
     /** Signs through the model: [FormLayerModel.finish] when [finishing], else [FormLayerModel.sign]. */
@@ -654,6 +689,23 @@ class FormLayerModelTest {
             // A value written to the push button would fail and land here.
             assertNull("disabled=$disabled", reset.model.error.value)
             assertNull("disabled=$disabled", reset.model.lastRejection.value)
+            reset.viewer.destroy()
+        }
+    }
+
+    /** A press on a disabled toggle or button runs the widget's action and writes no value. */
+    @Test
+    fun pressingADisabledToggleOrButtonRunsItsActionAndWritesNothing() = mainTest {
+        val toggle = FormFillControlToggle(radio = false, checked = false, exportValue = "Yes", inGroup = null)
+        for (asToggle in listOf(true, false)) {
+            val reset = resetBox()
+            val control = if (asToggle) toggle else reset.box.control
+            assertEquals("asToggle=$asToggle", !asToggle, control is FormFillControlButton)
+            reset.model.press(reset.box.copy(control = control, disabled = true))
+            assertEquals("asToggle=$asToggle", FormValueInputValue("default-b"), reset.form.value(reset.beta))
+            // A value written to the push button would fail and land here.
+            assertNull("asToggle=$asToggle", reset.model.error.value)
+            assertNull("asToggle=$asToggle", reset.model.lastRejection.value)
             reset.viewer.destroy()
         }
     }
