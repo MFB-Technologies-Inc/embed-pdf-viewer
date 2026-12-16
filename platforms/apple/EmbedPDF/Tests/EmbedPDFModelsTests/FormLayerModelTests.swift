@@ -662,6 +662,59 @@ struct FormLayerModelTests {
     try await opened.viewer.destroy()
   }
 
+  /// Deletes `box`'s field behind the model's back and commits text to it, so
+  /// the write finds no field and `error` is `.notFound`.
+  func failAWrite(to box: FormFillItem, of model: FormLayerModel, in form: FormCapability) async throws {
+    try await form.delete(box.fieldRef)
+    await model.commitText("ACME", for: box)
+    expectNoDifference(model.error?.code, .notFound)
+  }
+
+  @Test
+  func aRefusedWriteLeavesTheError() async throws {
+    let opened = try await opened(validation: .scripts)
+    let name = try await dateOnlyName(in: opened)
+    try await failAWrite(to: try await item("notes", in: opened), of: opened.model, in: opened.form)
+    await opened.model.commitText("not a date", for: name)
+    expectNoDifference(opened.model.lastRejection?.status, .rejected)
+    expectNoDifference(opened.model.error?.code, .notFound)
+    try await opened.viewer.destroy()
+  }
+
+  /// A button's action, or a signature box that becomes the target.
+  @Test(arguments: [false, true])
+  func anActionThatRunsClearsTheError(target: Bool) async throws {
+    if target {
+      let signing = try await signing()
+      let box = try #require(signing.model.items(on: signing.page0).first { $0.fieldRef == signing.field })
+      try await failAWrite(to: signing.box, of: signing.model, in: signing.form)
+      await signing.model.press(box)
+      #expect(try await signing.signatures.target() == signing.field)
+      expectNoDifference(signing.model.error, nil)
+      try await signing.viewer.destroy()
+    } else {
+      let opened = try await opened()
+      await opened.model.load(opened.page0)
+      let submit = try await item("submit", in: opened)
+      try await failAWrite(to: try await item("notes", in: opened), of: opened.model, in: opened.form)
+      await opened.model.press(submit)
+      expectNoDifference(opened.model.error, nil)
+      try await opened.viewer.destroy()
+    }
+  }
+
+  /// With no signature plugin no target is set, so nothing clears the error.
+  @Test
+  func aSignatureBoxWithNoPluginLeavesTheError() async throws {
+    let opened = try await opened()
+    await opened.model.load(opened.page0)
+    let box = try await item("signature", in: opened)
+    try await failAWrite(to: try await item("notes", in: opened), of: opened.model, in: opened.form)
+    await opened.model.press(box)
+    expectNoDifference(opened.model.error?.code, .notFound)
+    try await opened.viewer.destroy()
+  }
+
   /// `btn-reset` in `action_buttons_form.pdf` resets every field but `alpha`
   /// and `log` (its `/Flags 1` excludes the fields it names). Given
   /// a checkbox's control, its press writes a checkbox value the button
@@ -716,6 +769,21 @@ struct FormLayerModelTests {
     box.disabled = disabled
     #expect(try await form.value(of: beta) == .value(value: "filled-b"))
     return (viewer, form, model, box, beta)
+  }
+
+  /// The failed write's error replaces an older one, and the action that
+  /// runs after it in the same press doesn't clear it.
+  @Test
+  func aToggleWhoseWriteFailsKeepsTheErrorWhenItsActionRuns() async throws {
+    var (viewer, form, model, box, beta) = try await resetBoxAsText(disabled: false)
+    box.control = .toggle(radio: false, checked: false, exportValue: "Yes", inGroup: nil)
+    var other = box
+    other.fieldRef = try #require(try await form.fields().first { $0.name == "tip" }).fieldRef
+    try await failAWrite(to: other, of: model, in: form)
+    await model.press(box)
+    #expect(try await form.value(of: beta) == .value(value: "default-b"))
+    expectNoDifference(model.error?.code, .invalidInput)
+    try await viewer.destroy()
   }
 
   /// A press on a text field's box runs the widget's action, as a click on

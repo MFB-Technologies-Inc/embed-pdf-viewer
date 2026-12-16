@@ -67,7 +67,10 @@ public final class FormLayerModel {
   /// clears it.
   public private(set) var lastRejection: FormSetValueResult?
   /// The latest write that failed, cancellation aside: a value, a widget's
-  /// action or a signature target. A value the form takes clears it.
+  /// action or a signature target. A value the form takes, an action that
+  /// runs or a target that is set clears it; a value the form refuses leaves
+  /// it. The action a toggle's press runs doesn't clear the error that
+  /// press's own value write just set.
   public private(set) var error: PDFError?
   private var itemsByPage: [PageRef: [FormFillItem]] = [:]
   private var drafts: [WidgetKey: String] = [:]
@@ -192,16 +195,20 @@ public final class FormLayerModel {
     guard mode == .fill else { return }
     switch item.control {
     case let .toggle(radio, checked, exportValue, _):
+      var writeFailed = false
       if !item.disabled {
         let value: FormValueInput = radio ? .value(value: exportValue) : .checked(checked: !checked)
-        _ = await write(value, for: item)
+        if case .failure = await write(value, for: item) { writeFailed = true }
       }
-      await activate(item)
+      await activate(item, keepingError: writeFailed)
     case .button, .text, .choice:
       await activate(item)
     case .signature, .image:
-      if !item.disabled {
-        do { try await signature?.setTarget(item.fieldRef) } catch { fail(error) }
+      if !item.disabled, let signature {
+        do {
+          try await signature.setTarget(item.fieldRef)
+          error = nil
+        } catch { fail(error) }
       }
     }
   }
@@ -567,7 +574,7 @@ public final class FormLayerModel {
       return .failure(failure)
     }
     lastRejection = result.status == .rejected ? result : nil
-    error = nil
+    if result.status != .rejected { error = nil }
     // Performance: each write reads every loaded page again, a bridge read
     // per page, though a value most often changes one page. A calculated
     // field elsewhere can change with it, so reading only the item's page
@@ -576,12 +583,15 @@ public final class FormLayerModel {
     return .success(result)
   }
 
-  private func activate(_ item: FormFillItem) async {
+  /// Runs `item`'s action, which clears ``error`` unless `keepingError`: the
+  /// same press's write just set it.
+  private func activate(_ item: FormFillItem, keepingError: Bool = false) async {
     guard let widget = item.annotationRef else { return }
     do { _ = try await form.activate(widget) } catch {
       fail(error)
       return
     }
+    if !keepingError { error = nil }
     await reloadLoadedPages()
   }
 
