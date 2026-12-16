@@ -483,32 +483,52 @@ private struct FormBox: View {
   }
 
   private func dropdown(options: [FormChoiceOption], selected: [String]) -> some View {
-    Menu {
-      ForEach(options, id: \.value) { option in
-        Button {
-          Task { await model.select([option.value], for: item) }
-        } label: {
-          if selected.contains(option.value) {
-            Label(option.label, systemImage: "checkmark")
-          } else {
-            Text(option.label)
+    #if os(iOS)
+      ChoiceMenuButton(
+        label: item.label, hint: item.hint, options: options, selected: selected,
+        value: Self.chosenLabels(options, selected), onOpen: dropdownOpened,
+        onSelect: { value in Task { await model.select([value], for: item) } }
+      )
+      // UIKit takes touches only inside the view, so the view is the tap area,
+      // and the box keeps its own size in the layout.
+      .frame(
+        width: placement.size.width + 2 * hitOutset.width,
+        height: placement.size.height + 2 * hitOutset.height
+      )
+      .padding(.horizontal, -hitOutset.width)
+      .padding(.vertical, -hitOutset.height)
+    #else
+      Menu {
+        ForEach(options, id: \.value) { option in
+          Button {
+            Task { await model.select([option.value], for: item) }
+          } label: {
+            if selected.contains(option.value) {
+              Label(option.label, systemImage: "checkmark")
+            } else {
+              Text(option.label)
+            }
           }
         }
+      } label: {
+        Color.clear.contentShape(hitArea)
       }
-    } label: {
-      Color.clear.contentShape(hitArea)
-    }
-    .menuStyle(.button)
-    .buttonStyle(.plain)
-    .menuIndicator(.hidden)
-    .accessibilityValue(Self.chosenLabels(options, selected))
-    // Opening the menu is the box's click: it runs the widget's action.
-    .simultaneousGesture(
-      TapGesture().onEnded {
-        focus.wrappedValue = nil
-        Task { await model.press(item) }
-      })
-    .labelled(item)
+      .menuStyle(.button)
+      .buttonStyle(.plain)
+      .menuIndicator(.hidden)
+      .accessibilityValue(Self.chosenLabels(options, selected))
+      // Opening the menu is the box's click: it runs the widget's action.
+      .simultaneousGesture(
+        TapGesture().onEnded { dropdownOpened() })
+      .labelled(item)
+    #endif
+  }
+
+  /// Opening the menu is the box's click: it ends another box's edit and runs
+  /// the widget's action.
+  private func dropdownOpened() {
+    focus.wrappedValue = nil
+    Task { await model.press(item) }
   }
 
   private func editor(value: String, multiline: Bool, password: Bool, maxLength: UInt32?) -> some View {

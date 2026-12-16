@@ -27,10 +27,10 @@ final class ComboBoxActionTests: XCTestCase {
     let country = app.buttons["country"]
     country.tap()
     let germany = openedMenu(in: app)
-    XCTExpectFailure("#74") { expectCount(1, in: app) }
+    expectCount(1, in: app)
     germany.tap()
     expectValue(of: country, toBe: "Germany")
-    XCTExpectFailure("#74") { expectCount(1, in: app) }
+    expectCount(1, in: app)
   }
 
   /// A long touch opens the menu before the finger lifts.
@@ -39,7 +39,7 @@ final class ComboBoxActionTests: XCTestCase {
     let app = launched()
     app.buttons["country"].press(forDuration: 1)
     _ = openedMenu(in: app)
-    XCTExpectFailure("#74") { expectCount(1, in: app) }
+    expectCount(1, in: app)
   }
 
   /// Hold, slide to an option and lift: one touch opens the menu and picks.
@@ -51,7 +51,7 @@ final class ComboBoxActionTests: XCTestCase {
     country.tap()
     let frame = openedMenu(in: app).frame
     dismissMenu(in: app)
-    XCTExpectFailure("#74") { expectCount(1, in: app) }
+    expectCount(1, in: app)
 
     let option = app.coordinate(withNormalizedOffset: .zero)
       .withOffset(CGVector(dx: frame.midX, dy: frame.midY))
@@ -60,7 +60,7 @@ final class ComboBoxActionTests: XCTestCase {
     country.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
       .press(forDuration: 1, thenDragTo: option, withVelocity: .slow, thenHoldForDuration: 0.5)
     expectValue(of: country, toBe: "Germany")
-    XCTExpectFailure("#74") { expectCount(2, in: app) }
+    expectCount(2, in: app)
   }
 
   @MainActor
@@ -69,18 +69,57 @@ final class ComboBoxActionTests: XCTestCase {
     let country = app.buttons["country"]
     country.tap()
     _ = openedMenu(in: app)
-    XCTExpectFailure("#74") { expectCount(1, in: app) }
+    expectCount(1, in: app)
     dismissMenu(in: app)
     country.tap()
     _ = openedMenu(in: app)
-    XCTExpectFailure("#74") { expectCount(2, in: app) }
+    expectCount(2, in: app)
+  }
+
+  /// A box the form has disabled still runs its action, and opens no menu.
+  @MainActor
+  func testADisabledBoxRunsTheActionOnceAndOpensNoMenu() throws {
+    let app = launched(["--combo-disabled"])
+    let country = app.buttons["country"]
+    // A disabled box reads no value, so this is when the layer disabled it.
+    let disabled = expectation(for: NSPredicate(format: "value != 'France'"), evaluatedWith: country)
+    wait(for: [disabled], timeout: 10)
+    country.tap()
+    expectCount(1, in: app)
+    XCTAssertFalse(app.buttons["Germany"].exists, "a disabled box opened its menu")
+  }
+
+  /// A drag that starts on the box moves the zoomed page, opens no menu and
+  /// runs nothing.
+  @MainActor
+  func testDraggingFromTheBoxMovesThePage() throws {
+    let app = launched()
+    let country = app.buttons["country"]
+    let fitted = country.frame.width
+    // In the page's right margin, outside every box's tap area, so the double
+    // tap zooms, and near enough that the box stays on screen.
+    country.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.5))
+      .withOffset(CGVector(dx: 30, dy: 0)).doubleTap()
+    let zoomed = expectation(
+      for: NSPredicate { _, _ in MainActor.assumeIsolated { country.frame.width > fitted * 1.5 } }, evaluatedWith: nil)
+    wait(for: [zoomed], timeout: 10)
+    RunLoop.current.run(until: Date().addingTimeInterval(1))
+    let before = country.frame
+    let visible = before.intersection(app.windows.firstMatch.frame)
+    let start = app.coordinate(withNormalizedOffset: .zero)
+      .withOffset(CGVector(dx: visible.midX, dy: visible.midY))
+    start.press(forDuration: 0, thenDragTo: start.withOffset(CGVector(dx: 120, dy: 0)))
+    RunLoop.current.run(until: Date().addingTimeInterval(1))
+    XCTAssertGreaterThan(country.frame.minX, before.minX + 50, "the page didn't move")
+    XCTAssertFalse(app.buttons["Germany"].exists, "the drag opened the menu")
+    expectCount(0, in: app)
   }
 
   /// The demo with the form's boxes up and the counter at zero.
   @MainActor
-  private func launched() -> XCUIApplication {
+  private func launched(_ arguments: [String] = []) -> XCUIApplication {
     let app = XCUIApplication()
-    app.launchArguments = ["--combo-action"]
+    app.launchArguments = ["--combo-action"] + arguments
     app.launch()
     XCTAssertTrue(app.buttons["country"].waitForExistence(timeout: 30), "the form layer never showed")
     XCTAssertTrue(app.staticTexts["actionCount"].waitForExistence(timeout: 10), "the demo never counted")

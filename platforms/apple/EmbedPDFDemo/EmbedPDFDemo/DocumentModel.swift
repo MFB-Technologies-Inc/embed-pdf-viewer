@@ -66,6 +66,19 @@ final class DocumentModel {
     }
     await open(bundled: Self.countsActions ? "combo_action" : Self.showsFormFields ? "form_fields" : "report")
     if ProcessInfo.processInfo.arguments.contains("--abutting-fields") { await addAbuttingCheckboxes() }
+    if ProcessInfo.processInfo.arguments.contains("--combo-disabled") { await disableComboBox() }
+  }
+
+  /// `--combo-disabled`, with `--combo-action`: makes the combo box read-only.
+  private func disableComboBox() async {
+    guard let session else { return }
+    do {
+      let form = try await session.viewer.form(for: session.document)
+      guard let country = try await form.fields().first(where: { $0.name == "country" }) else { return }
+      _ = try await form.update(country.fieldRef, FormFieldPatch(readOnly: true))
+    } catch {
+      self.error = error
+    }
   }
 
   /// `--abutting-fields`, with `--form-fields`: a grid of three by three
