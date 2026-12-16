@@ -498,6 +498,24 @@ function call(kernel: Kernel, { plugin, member, args }: Call, signal: AbortSigna
   return on[name](...args(signal));
 }
 
+const UUID = /[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/gi;
+const TIME = /^\d{4}-\d\d-\d\dT\d\d:\d\d/;
+/** A read with what differs from run to run made alike: each generated id is numbered by where it
+ *  first appears, so what refers to it still does, and a time says only that there is one. */
+function comparable(read: unknown): unknown {
+  const ids = new Map<string, string>();
+  const idOf = (id: string) => {
+    if (!ids.has(id)) ids.set(id, `id ${ids.size + 1}`);
+    return ids.get(id)!;
+  };
+  return JSON.parse(
+    JSON.stringify(read, (_key, value: unknown) => {
+      if (typeof value !== 'string') return value;
+      return TIME.test(value) ? 'a time' : value.replace(UUID, idOf);
+    }),
+  );
+}
+
 /** What the document a kernel has open holds, read from the file it downloads. */
 async function downloadOf(kernel: Kernel) {
   const file = await kernel.documents.download(DOCUMENT);
@@ -506,16 +524,14 @@ async function downloadOf(kernel: Kernel) {
     { scope: ['*'] },
   )) as any;
   try {
-    const { pages } = await doc.pages.list();
-    const { fields } = await doc.forms.list();
     return {
-      pages: pages.map(({ ref, rotation }: any) => ({ ref, rotation })),
-      values: fields.map(({ name, value }: any) => ({ name, value })),
-      annotations: (await doc.annotations.list()).annotations.length,
-      metadata: await doc.metadata.get(),
-      custom: await doc.metadata.custom.get(),
-      outline: await doc.outline.get(),
-      attachments: (await doc.attachments.list()).attachments.length,
+      pages: comparable(await doc.pages.list()),
+      form: comparable(await doc.forms.list()),
+      annotations: comparable(await doc.annotations.list()),
+      metadata: comparable(await doc.metadata.get()),
+      custom: comparable(await doc.metadata.custom.get()),
+      outline: comparable(await doc.outline.get()),
+      attachments: comparable(await doc.attachments.list()),
     };
   } finally {
     await doc.close();
@@ -641,21 +657,24 @@ function interfacesOf(path: string): ts.InterfaceDeclaration[] {
 }
 
 describe('around an aborted call', () => {
+  // Members that check the right before they look at the document or the signal.
   test.each([
-    { plugin: 'form', member: 'setValue', args: rowOf('form', 'setValue').args },
-    { plugin: 'annotation', member: 'delete', args: rowOf('annotation', 'delete').args },
-  ])('a user without the right gets the same refusal: $plugin $member', async (row) => {
-    const answers: Ended[] = [];
-    for (const which of ['ts', 'rust'] as const) {
+    ['form', 'create'],
+    ['annotation', 'create'],
+    ['redaction', 'markArea'],
+  ])('a user without the right gets the same refusal: %s.%s', async (plugin, member) => {
+    const refusalOf = async (which: Which) => {
       const kernel = kernels[which];
       await open(kernel, ['doc.open', 'doc.render']);
       try {
-        answers.push(await ended(() => call(kernel, row, AbortSignal.abort('why'))));
+        return await ended(() => call(kernel, rowOf(plugin, member), AbortSignal.abort('why')));
       } finally {
         await kernel.documents.close(DOCUMENT);
       }
-    }
-    expect(outcome(answers[1]!)).toEqual(outcome(answers[0]!));
+    };
+    const upstream = await refusalOf('ts');
+    expect(upstream.code).toBe('permission-denied');
+    expect(outcome(await refusalOf('rust'))).toEqual(outcome(upstream));
   });
 
   test('a signal that aborts after the call started ends as before', async () => {
