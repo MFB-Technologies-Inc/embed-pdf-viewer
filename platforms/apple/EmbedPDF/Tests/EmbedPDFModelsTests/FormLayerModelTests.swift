@@ -661,6 +661,48 @@ struct FormLayerModelTests {
     try await signing.viewer.destroy()
   }
 
+  /// The disabled box takes no correction, so its refused text doesn't come
+  /// back to stop the next `sign` as well.
+  @Test
+  func aRefusedDraftInADisabledBoxStopsOneSigning() async throws {
+    let signing = try await signing(dateOnly: true)
+    let model = signing.model
+    let input = SignatureSignInput(field: signing.field, mark: .source(bytes: try pluginFixture("signature_artwork")))
+    await model.commitText("not a date", for: signing.box)
+    expectNoDifference(model.draft(for: signing.box), "not a date")
+    _ = try await signing.form.update(signing.box.fieldRef, FormFieldPatch(readOnly: true))
+    await model.load(signing.page0)
+    await #expect {
+      _ = try await model.sign(input, with: try Self.testSigner())
+    } throws: { error in
+      let error = error as? PDFError
+      return error?.code == .invalidInput && error?.detail.contains("'email'") == true
+    }
+    expectNoDifference(model.draft(for: signing.box), nil)
+    expectNoDifference(model.lastRejection?.status, .rejected)
+    _ = try await model.sign(input, with: try Self.testSigner())
+    #expect(try await signing.signatures.signatures().contains { $0.signed })
+    try await signing.viewer.destroy()
+  }
+
+  /// The field is deleted behind the model's back after its disabled box was
+  /// read, so the write finds no field and only `error` tells.
+  @Test
+  func aFailedDraftInADisabledBoxDoesNotComeBack() async throws {
+    let opened = try await opened()
+    await opened.model.load(opened.page0)
+    let name = try await item("billing.name", in: opened)
+    opened.model.setDraft("ACME", for: name)
+    _ = try await opened.form.update(name.fieldRef, FormFieldPatch(readOnly: true))
+    await opened.model.load(opened.page0)
+    #expect(try await item("billing.name", in: opened).disabled)
+    try await opened.form.delete(name.fieldRef)
+    await opened.model.commitDrafts()
+    expectNoDifference(opened.model.error?.code, .notFound)
+    expectNoDifference(opened.model.draft(for: name), nil)
+    try await opened.viewer.destroy()
+  }
+
   /// The test-only key and certificate the facade's signature tests sign with.
   static func testSigner() throws -> KeychainSigner {
     func pem(_ name: String) throws -> String {

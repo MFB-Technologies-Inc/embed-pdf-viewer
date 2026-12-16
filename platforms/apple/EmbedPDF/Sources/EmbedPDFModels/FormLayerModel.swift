@@ -26,7 +26,8 @@ import Observation
 /// was disabled since: both keep new input out, not text already typed. A
 /// commit that is refused or fails puts its text back as the widget's draft,
 /// unless newer text was typed or committed, or the page unloaded, since it
-/// started.
+/// started, or the box was disabled by then: nobody could correct it there,
+/// and it would stop every ``sign(_:with:)`` and ``finish(_:with:)``.
 ///
 /// The model lends the form a cursor target for each loaded widget that
 /// isn't `disabled`, so ``focus(_:)`` and ``focusNext(backward:)`` move the
@@ -230,7 +231,8 @@ public final class FormLayerModel {
   /// widget's draft, and holds the text in ``committedText(for:)`` until the
   /// page is drawn again, unless the form refused it or it changed nothing.
   /// A write that is refused or fails puts the text back as the draft, unless
-  /// newer text was typed or committed, or the page unloaded, since it started.
+  /// newer text was typed or committed, or the page unloaded, since it
+  /// started, or the box was disabled by then.
   public func commitText(_ text: String, for item: FormFillItem) async {
     guard mode == .fill, !item.disabled else { return }
     await commit(text, for: item, number: beginCommit(text, for: item))
@@ -262,7 +264,9 @@ public final class FormLayerModel {
       // An unchanged value is not drawn again, so nothing would drop the hold.
       if status != .applied { committedTexts[key] = nil }
       let landed = status == .applied || status == .unchanged
-      if !landed, drafts[key] == nil, page(of: key) != nil { drafts[key] = text }
+      // A disabled box takes no correction, so a draft there would stop every
+      // signing. The loaded item decides, as `item` is the caller's copy.
+      if !landed, drafts[key] == nil, let loaded = loadedItem(key), !loaded.disabled { drafts[key] = text }
     }
     switch written {
     case let .failure(error): return .failed(error)
@@ -330,10 +334,12 @@ public final class FormLayerModel {
   /// this model's drafts are not the plugin's: signing through the
   /// capability alone seals the value the field held before the editor
   /// opened. Nothing is signed when a draft does not land, and its
-  /// text comes back as ``commitText(_:for:)`` says: one whose write fails
-  /// lands in ``error`` and `sign` throws that error; one the form refuses
-  /// lands in ``lastRejection`` and `sign` throws `invalid-input`. Throws
-  /// `unsupported` when the model has no signature plugin.
+  /// text comes back as ``commitText(_:for:)`` says, unless its page unloaded
+  /// or the box was disabled: one whose write fails lands in ``error`` and
+  /// `sign` throws that error; one the form refuses lands in
+  /// ``lastRejection`` and `sign` throws `invalid-input`. Text that does not
+  /// come back stops only this call. Throws `unsupported` when the model has
+  /// no signature plugin.
   public func sign(_ input: SignatureSignInput, with signer: (any SignatureSigner)? = nil) async throws(PDFError)
     -> SignatureCompletion
   {
@@ -344,11 +350,12 @@ public final class FormLayerModel {
 
   /// ``commitDrafts()``, then `SignatureCapability.finish(_:with:)`, so
   /// what is sealed is the text on screen. Nothing is signed when a draft
-  /// does not land, and its text comes back, as for ``sign(_:with:)``: one
-  /// whose write fails lands in ``error`` and `finish` throws that error; one
-  /// the form refuses lands in ``lastRejection`` and `finish` throws
-  /// `invalid-input`. `nil` options are the defaults. Throws `unsupported`
-  /// when the model has no signature plugin.
+  /// does not land, and its text comes back, unless its page unloaded or the
+  /// box was disabled, as for ``sign(_:with:)``: one whose write fails lands
+  /// in ``error`` and `finish` throws that error; one the form refuses lands
+  /// in ``lastRejection`` and `finish` throws `invalid-input`. `nil` options
+  /// are the defaults. Throws `unsupported` when the model has no signature
+  /// plugin.
   public func finish(
     _ options: SignatureFinishOptions? = nil, with signer: (any SignatureSigner)? = nil
   ) async throws(PDFError) -> SignatureFinishResult {
@@ -697,7 +704,10 @@ public final class FormLayerModel {
     itemsByPage.first { $0.value.contains { WidgetKey($0) == key } }?.key
   }
 
-  /// A widget across reads: its item's other fields change with its value.
+  private func loadedItem(_ key: WidgetKey) -> FormFillItem? {
+    itemsByPage.values.joined().first { WidgetKey($0) == key }
+  }
+
   /// What a commit could not write: text the form refused, in the field
   /// named `field`, or a write that failed.
   private enum CommitFailure {
@@ -705,6 +715,7 @@ public final class FormLayerModel {
     case failed(PDFError)
   }
 
+  /// A widget across reads: its item's other fields change with its value.
   private struct WidgetKey: Hashable {
     let field: FormFieldRef
     let annotObjectNumber: UInt32
