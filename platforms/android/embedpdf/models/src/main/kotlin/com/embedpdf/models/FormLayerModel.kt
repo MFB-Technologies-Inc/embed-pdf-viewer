@@ -163,6 +163,12 @@ public class FormLayerModel(
      * dropped. Tests unload pages here.
      */
     internal var widgetsRead: (suspend (PageRef) -> Unit)? = null
+
+    /**
+     * Runs after the form takes a widget's target and before the model keeps
+     * or releases it. Tests close the document here.
+     */
+    internal var targetAttached: (suspend (AnnotationRef) -> Unit)? = null
     private var observation = 0L
 
     /** The cursor target lent for each loaded widget that isn't disabled. */
@@ -518,11 +524,12 @@ public class FormLayerModel(
                 lending -= widget
             }
             if (registration == null) continue
+            targetAttached?.invoke(widget)
             // The page may have gone while the target was lent.
             if (widget !in targets && widget in wantedTargets()) {
                 targets[widget] = registration
             } else {
-                registration.unregister()
+                release(registration)
             }
         }
     }

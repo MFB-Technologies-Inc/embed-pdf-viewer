@@ -815,6 +815,23 @@ class FormLayerModelTest {
         opened.viewer.destroy()
     }
 
+    /** Lending a target suspends, so the document can close before the model keeps or returns it. */
+    @Test
+    fun aDocumentClosedWhileATargetIsLentDoesNotThrow() = mainTest {
+        val opened = opened()
+        var closed = false
+        opened.model.targetAttached = {
+            if (!closed) {
+                closed = true
+                opened.model.unload(opened.page0)
+                opened.viewer.destroy()
+            }
+        }
+        opened.model.load(opened.page0)
+        assertTrue(closed)
+        assertTrue(opened.model.focusTargets.isEmpty())
+    }
+
     /**
      * The view moves the cursor in two steps: the left editor loses it, then
      * the next one opens and takes it. The form drops its cursor on the
