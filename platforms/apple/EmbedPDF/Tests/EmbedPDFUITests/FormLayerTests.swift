@@ -663,6 +663,69 @@ struct FormLayerTests {
     await shown.close()
   }
 
+  /// The text input in `view`, with the keyboard or not.
+  func editor(in view: UIView) -> UIView? {
+    view is UITextField || view is UITextView ? view : view.subviews.lazy.compactMap { editor(in: $0) }.first
+  }
+
+  /// What takes a box's control away.
+  enum Loss: CaseIterable {
+    case disabled
+    case mode
+    case unload
+  }
+
+  /// The form moves the cursor into a box, and the box loses its control
+  /// before its editor has the keyboard, which a disabled layer never gives
+  /// it. The box gets its control back with no editor open.
+  @Test(arguments: Loss.allCases)
+  func anEditorWhoseBoxGoesBeforeItHasFocusDoesNotOpenLater(loss: Loss) async throws {
+    let opened = try await opened()
+    let form = opened.model
+    await form.load(opened.info.page)
+    let name = try await item("billing.name", in: opened)
+    let interaction = try await opened.viewer.interaction(for: opened.document)
+    let fillTool = try await interaction.defaultToolID()
+    let observing = Task { await form.start() }
+    defer { observing.cancel() }
+    @MainActor func setReadOnly(_ readOnly: Bool) async throws {
+      _ = try await opened.form.update(name.fieldRef, FormFieldPatch(readOnly: readOnly))
+      await form.load(opened.info.page)
+    }
+    let page = visiblePage(opened.info)
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 612, height: 792))
+    window.rootViewController = UIHostingController(
+      rootView: FormLayer(
+        drawnRevision: 1, info: opened.info, model: form, passesTouches: false, visiblePage: page
+      ).disabled(true))
+    window.makeKeyAndVisible()
+    defer {
+      window.isHidden = true
+      window.rootViewController = nil
+    }
+    #expect(await form.focus(name))
+    try #require(try await waitUntil(within: .seconds(10)) { editor(in: window) != nil }, "no editor opened")
+    #expect(firstResponder(in: window) == nil)
+    switch loss {
+    case .disabled: try await setReadOnly(true)
+    case .mode: try await interaction.activateTool("zoom")
+    case .unload: form.unload(opened.info.page)
+    }
+    try #require(try await waitUntil(within: .seconds(10)) { editor(in: window) == nil }, "the editor stayed")
+    switch loss {
+    case .disabled: try await setReadOnly(false)
+    case .mode: try await interaction.activateTool(fillTool)
+    case .unload: await form.load(opened.info.page)
+    }
+    // Only a text box's control has a value, and an editor takes its place.
+    try #require(
+      try await waitUntil(within: .seconds(10)) {
+        editor(in: window) != nil || element(name.label, in: window)?.accessibilityValue == "Ada Lovelace"
+      }, "the box did not get its control back")
+    #expect(editor(in: window) == nil, "an editor opened")
+    try await opened.viewer.destroy()
+  }
+
   /// The accessibility element labelled `label` under `object`.
   func element(_ label: String, in object: NSObject) -> NSObject? {
     if object.isAccessibilityElement, object.accessibilityLabel == label { return object }

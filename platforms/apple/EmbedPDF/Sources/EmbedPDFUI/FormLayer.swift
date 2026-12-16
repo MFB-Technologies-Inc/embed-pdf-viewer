@@ -151,16 +151,25 @@ public struct FormLayer: View {
   /// is on this page, and closes this page's editor otherwise. When no box
   /// has the cursor, only the editor of `old`, the box that had it, closes: a
   /// tap opens the next box's editor before the form moves the cursor there.
+  /// An editor whose box is gone or takes no input closes too, or it would
+  /// open by itself once the box is back.
   private func follow(_ widget: AnnotationRef?, from old: AnnotationRef?) {
+    let items = model.items(on: visiblePage.page)
     func item(_ widget: AnnotationRef?) -> FormFillItem? {
-      widget.flatMap { widget in model.items(on: visiblePage.page).first { $0.annotationRef == widget } }
+      widget.flatMap { widget in items.first { $0.annotationRef == widget } }
     }
-    if let item = item(widget), case .text = item.control, !item.disabled, model.mode == .fill {
+    func takesText(_ item: FormFillItem) -> Bool {
+      guard case .text = item.control else { return false }
+      return !item.disabled && model.mode == .fill
+    }
+    if let item = item(widget), takesText(item) {
       editing = item.widgetID
       focus = item.widgetID
-    } else if editing != nil, widget != nil || editing == item(old)?.widgetID {
+    } else if let editing, widget != nil || editing == item(old)?.widgetID
+      || !items.contains(where: { $0.widgetID == editing && takesText($0) })
+    {
       focus = nil
-      editing = nil
+      self.editing = nil
     }
   }
 
