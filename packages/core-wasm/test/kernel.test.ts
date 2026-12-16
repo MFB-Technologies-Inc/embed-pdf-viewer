@@ -56,6 +56,7 @@ beforeAll(async () => {
   bytes = new Uint8Array(await readFile(resolve(fixtures, FIXTURE)));
 });
 afterEach(async () => {
+  vi.useRealTimers();
   await kernel?.destroy();
   kernel = undefined;
   setHosts({});
@@ -317,22 +318,40 @@ describe('the Kernel shim over the Rust kernel', () => {
   test('a change after a quiet frame notifies in a microtask; the rest of the frame waits', async () => {
     const k = await openFixture([stagePlugin(), interactionPlugin(), renderPlugin()]);
     const stage = k.capability(StageToken);
-    stage.setViewportSize({ width: 800, height: 120 });
-    await notified();
+    const microtask = () => new Promise<void>((resolve) => queueMicrotask(resolve));
+    // From here the frame runs on a fake clock, so a slow machine can't end it
+    // early. The switch is inside a notification, when no real frame timer is
+    // pending: one left over would never fire.
+    await new Promise<void>((resolve) => {
+      const off = k.subscribe(() => {
+        off();
+        const real = performance.now();
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+        // The fake clock starts at 0; a quiet frame is past that notification.
+        vi.advanceTimersByTime(Math.ceil(real) + 100);
+        resolve();
+      });
+      stage.setViewportSize({ width: 800, height: 120 });
+    });
+    await microtask();
+    vi.advanceTimersByTime(40);
 
     let calls = 0;
     const off = k.subscribe(() => calls++);
     stage.panBy(0, -10);
-    await new Promise<void>((resolve) => queueMicrotask(resolve));
+    await microtask();
     expect(calls).toBe(1);
-    // Five more changes, each in a task of its own, inside the same frame:
-    // one notification, at the frame's end.
+    // Five more changes, a millisecond apart, inside the same frame: one
+    // notification, at the frame's end.
     for (let i = 0; i < 5; i++) {
-      await new Promise((resolve) => setTimeout(resolve, 0));
+      vi.advanceTimersByTime(1);
       stage.panBy(0, -10);
+      await microtask();
     }
+    vi.advanceTimersByTime(1);
     expect(calls).toBe(1);
-    await notified();
+    vi.advanceTimersByTime(40);
+    await microtask();
     expect(calls).toBe(2);
     off();
   });
