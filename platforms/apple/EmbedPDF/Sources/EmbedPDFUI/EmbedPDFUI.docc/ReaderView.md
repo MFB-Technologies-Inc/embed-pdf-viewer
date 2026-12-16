@@ -131,7 +131,7 @@ The page image paints the fields. The layer draws only the viewer's highlighting
   menu on a dropdown and a popover on a list box.
 - Typed text commits on Return, on Done, or when the editor loses the cursor. In a single-line
   box, Return ends the edit. Picking a tool mid-edit closes the editor and still commits its
-  text.
+  text, except the Pan tool, which leaves the editor open.
 - A tap on a signature or image box makes it the target of the next mark or picture. The target
   arrives as `SignatureEvent.targetChanged` on the session's signature events.
 - For VoiceOver each box carries the field's label, and a text or choice box its value.
@@ -145,7 +145,8 @@ default is active, the layer passes every touch on.
 A tap or a double tap in a box's tap area goes to the box alone. It follows no link, clears no
 text selection and doesn't zoom, so a double tap on a checkbox presses it twice. A long press
 there belongs to the box too and starts no text selection: to select text right beside a small
-box, press a few points further away. A box near the page's edge gets a smaller tap area, since
+box, press a few points further away. Beside the editor of a text box that is being edited, a
+long press selects text as usual. A box near the page's edge gets a smaller tap area, since
 the distance to the edge limits it on all four sides. One that touches the edge takes a tap only
 on itself.
 

@@ -91,8 +91,8 @@ import kotlin.coroutines.cancellation.CancellationException
  * already typed. Those commits run in [scope] and finish even when it is
  * cancelled. A commit that is refused or fails puts its text back as the
  * widget's draft, unless newer text was typed or committed, or the page
- * unloaded, since it started, or the box was disabled by then: nobody could
- * correct it there, and it would stop every [sign] and [finish].
+ * unloaded, since it started, or the model has read the box as disabled:
+ * nobody could correct it there, and it would stop every [sign] and [finish].
  *
  * The model lends the form a cursor target for each loaded widget that isn't
  * `disabled`, so [focus] and [focusNext] move the cursor: the form asks the
@@ -428,7 +428,7 @@ public class FormLayerModel(
      * changes nothing is held only while an earlier commit of it still waits
      * for its image. A write that is refused or fails puts the text back as
      * the draft, unless newer text was typed or committed, or the page
-     * unloaded, since it started, or the box was disabled by then.
+     * unloaded, since it started, or the model has read the box as disabled.
      */
     public suspend fun commitText(text: String, item: FormFillItem): Unit = onMain {
         if (_mode.value != FormLayerMode.FILL || item.disabled) return@onMain
@@ -1199,7 +1199,7 @@ public class FormLayerModel(
         false
     }
 
-    /** Runs [action] and drops a failure: a read, or a report of where the cursor is, nobody waits on. */
+    /** Runs [action] and drops a failure: a read nobody waits on. */
     private suspend fun quietly(action: suspend () -> Unit) {
         try {
             action()

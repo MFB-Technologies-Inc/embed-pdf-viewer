@@ -314,7 +314,8 @@ public final class FormLayerModel {
   /// A text that changes nothing is held only while an earlier commit of it
   /// still waits for its image. A write that is refused or fails puts the
   /// text back as the draft, unless newer text was typed or committed, or the
-  /// page unloaded, since it started, or the box was disabled by then.
+  /// page unloaded, since it started, or the model has read the box as
+  /// disabled.
   public func commitText(_ text: String, for item: FormFillItem) async {
     guard mode == .fill, !item.disabled else { return }
     await commit(text, for: item, number: beginCommit(text, for: item)) {
