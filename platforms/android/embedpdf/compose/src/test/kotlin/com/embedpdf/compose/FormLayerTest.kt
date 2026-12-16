@@ -22,6 +22,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
@@ -32,14 +33,17 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
 import androidx.compose.ui.unit.dp
 import com.embedpdf.FormCapability
 import com.embedpdf.FormConfig
@@ -116,6 +120,7 @@ class FormLayerTest {
         var passesTouches by mutableStateOf(false)
         var stageTaps = 0
         var stagePresses = 0
+        var underPresses = 0
 
         fun destroy() {
             scope.cancel()
@@ -156,9 +161,16 @@ class FormLayerTest {
     /**
      * Shows the layer over white at [scale] dp per point, with a clickable
      * stage under it that counts the taps it gets, and waits for the page's
-     * widgets.
+     * widgets. With [under] a sibling between the two counts the presses it
+     * gets, as `PdfReader`'s text selection does.
      */
-    private fun Form.show(scale: Double = 1.0, passesTouches: Boolean = false, stage: Boolean = true, stageAround: Boolean = false) {
+    private fun Form.show(
+        scale: Double = 1.0,
+        passesTouches: Boolean = false,
+        stage: Boolean = true,
+        stageAround: Boolean = false,
+        under: Boolean = false,
+    ) {
         this.passesTouches = passesTouches
         val page = visiblePage(info, scale = scale)
         compose.setContent {
@@ -175,6 +187,16 @@ class FormLayerTest {
             }
             Box(Modifier.size(page.transform.viewWidth.dp, page.transform.viewHeight.dp).background(Color.White).testTag("page").then(around)) {
                 if (stage && !stageAround) Box(Modifier.matchParentSize().clickable { stageTaps++ })
+                if (under) {
+                    Box(
+                        Modifier.matchParentSize().pointerInput(Unit) {
+                            awaitEachGesture {
+                                awaitFirstDown(requireUnconsumed = false)
+                                underPresses++
+                            }
+                        },
+                    )
+                }
                 if (shown) FormLayer(model, page, info, drawnRevision, this@show.passesTouches, Modifier.fillMaxSize())
             }
         }
@@ -617,6 +639,223 @@ class FormLayerTest {
             f.expectValue(FormValueInputValue("Line one"), notes)
             assertEquals(presses + 1, f.stagePresses)
             compose.onAllNodes(isFocused()).assertCountEquals(0)
+        } finally {
+            f.destroy()
+        }
+    }
+
+    /** Clear of every box and its tap area: the page's left margin, with 200 dp of page below it. */
+    private val margin get() = Offset(20f, 560f) * compose.density.density
+
+    /** The middle of [item]'s box on the page at 1 dp per point, in pixels. */
+    private fun Form.onPage(item: FormFillItem): Offset =
+        localRect(item.bounds, LocalSize(info.width.toFloat(), info.height.toFloat()), info.geometry).center * compose.density.density
+
+    /** Once the layer has settled, the editor labelled [label] still has the focus and its [text]. */
+    private fun Form.expectEditing(item: FormFillItem, label: String, text: String) {
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription(label).assertIsFocused()
+        assertEquals(text, model.draft(item))
+    }
+
+    /** The tap that ends the edit reaches the layer under the form layer, as a text selection there needs. */
+    @Test
+    fun aPressOutsideTheBoxesReachesTheLayerUnderIt() {
+        val f = form()
+        try {
+            f.show(under = true)
+            val notes = f.typeIntoNotes("x")
+            val before = f.underPresses
+            compose.onNodeWithTag("page").performTouchInput { click(margin) }
+            compose.waitForIdle()
+            assertEquals(before + 1, f.underPresses)
+            f.expectValue(FormValueInputValue("x"), notes)
+        } finally {
+            f.destroy()
+        }
+    }
+
+    /**
+     * While an editor is open a press on it or on another box is the box's
+     * alone, also right after a press outside them reached the layer under.
+     */
+    @Test
+    fun aPressOnABoxDoesNotReachTheLayerUnderIt() {
+        val f = form()
+        try {
+            f.show(under = true)
+            val notes = f.typeIntoNotes("x")
+            compose.onNodeWithTag("page").performTouchInput { longClick(margin) }
+            compose.waitForIdle()
+            assertEquals(1, f.underPresses)
+            compose.onNodeWithTag("page").performTouchInput { click(f.onPage(notes)) }
+            f.expectEditing(notes, "notes", "x")
+            compose.onNodeWithTag("page").performTouchInput { click(f.onPage(f.item("subscribe"))) }
+            f.expectValue(FormValueInputChecked(false), f.item("subscribe"))
+            assertEquals(1, f.underPresses)
+        } finally {
+            f.destroy()
+        }
+    }
+
+    /** The start of a scroll outside the boxes does not end the edit. */
+    @Test
+    fun aDragOutsideTheBoxesKeepsTheEdit() {
+        val f = form()
+        try {
+            f.show(stageAround = true)
+            val notes = f.typeIntoNotes("Still")
+            compose.onNodeWithTag("page").performTouchInput { swipe(margin, margin + Offset(0f, 200f)) }
+            f.expectEditing(notes, "notes", "Still")
+            // Back where it began, it is a drag all the same.
+            compose.onNodeWithTag("page").performTouchInput {
+                down(margin)
+                moveBy(Offset(0f, 100f))
+                moveBy(Offset(0f, -100f))
+                up()
+            }
+            f.expectEditing(notes, "notes", "Still")
+        } finally {
+            f.destroy()
+        }
+    }
+
+    @Test
+    fun aLongPressOutsideTheBoxesKeepsTheEdit() {
+        val f = form()
+        try {
+            f.show(stageAround = true)
+            val notes = f.typeIntoNotes("Still")
+            compose.onNodeWithTag("page").performTouchInput { longClick(margin) }
+            f.expectEditing(notes, "notes", "Still")
+        } finally {
+            f.destroy()
+        }
+    }
+
+    /** Two fingers are no tap, wherever the first one is and whichever lifts first. */
+    @Test
+    fun aSecondFingerOutsideTheBoxesKeepsTheEdit() {
+        val f = form()
+        try {
+            f.show(stageAround = true)
+            val notes = f.typeIntoNotes("Still")
+            val second = margin + Offset(0f, 100f)
+            for (lifts in listOf(listOf(0, 1), listOf(1, 0))) {
+                compose.onNodeWithTag("page").performTouchInput {
+                    down(0, margin)
+                    down(1, second)
+                    lifts.forEach { up(it) }
+                }
+                f.expectEditing(notes, "notes", "Still")
+            }
+            // The first finger rests on a box, which the area outside never hears of.
+            val box = f.onPage(f.item("subscribe"))
+            compose.onNodeWithTag("page").performTouchInput {
+                down(0, box)
+                down(1, second)
+                up(1)
+            }
+            f.expectEditing(notes, "notes", "Still")
+            compose.onNodeWithTag("page").performTouchInput { cancel() }
+        } finally {
+            f.destroy()
+        }
+    }
+
+    /** A press the system cancels is no tap, and the next tap still is. */
+    @Test
+    fun aCancelledPressOutsideTheBoxesKeepsTheEdit() {
+        val f = form()
+        try {
+            f.show(stageAround = true)
+            val notes = f.typeIntoNotes("Still")
+            compose.onNodeWithTag("page").performTouchInput {
+                down(margin)
+                cancel()
+            }
+            f.expectEditing(notes, "notes", "Still")
+            compose.onNodeWithTag("page").performTouchInput { click(margin) }
+            f.expectValue(FormValueInputValue("Still"), notes)
+        } finally {
+            f.destroy()
+        }
+    }
+
+    /**
+     * A press outside the boxes that began before the form's cursor opened
+     * an editor, or while another box's was open, does not end the new edit
+     * when it lifts.
+     */
+    @Test
+    fun aPressOlderThanTheEditDoesNotEndIt() {
+        val f = form(annotation = true)
+        var observing: Job? = null
+        try {
+            observing = f.model.start()
+            f.show()
+            for ((name, label) in listOf("notes" to "notes", "billing.name" to "Your full name")) {
+                val item = f.item(name)
+                compose.onNodeWithTag("page").performTouchInput { down(margin) }
+                engine { f.form.notifyWidgetEvent(item.fieldRef, checkNotNull(item.annotationRef), FormWidgetEvent.FOCUS) }
+                val editor = hasContentDescription(label) and isFocused()
+                compose.pumpUntil(message = { "no editor for $name" }) { compose.onAllNodes(editor).fetchSemanticsNodes().isNotEmpty() }
+                // No time passes for the press, so it is not too long for a tap.
+                compose.onNodeWithTag("page").performTouchInput { up() }
+                compose.waitForIdle()
+                compose.onNodeWithContentDescription(label).assertIsFocused()
+            }
+        } finally {
+            observing?.cancel()
+            f.destroy()
+        }
+    }
+
+    /** A mouse click outside the boxes ends the edit; its wheel does not. */
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun aMouseClickOutsideTheBoxesEndsTheEditAndAWheelDoesNot() {
+        val f = form()
+        try {
+            f.show(stageAround = true)
+            val notes = f.typeIntoNotes("Still")
+            compose.onNodeWithTag("page").performMouseInput {
+                moveTo(margin)
+                scroll(3f)
+            }
+            f.expectEditing(notes, "notes", "Still")
+            compose.onNodeWithTag("page").performMouseInput { click(margin) }
+            f.expectValue(FormValueInputValue("Still"), notes)
+            compose.onAllNodes(isFocused()).assertCountEquals(0)
+        } finally {
+            f.destroy()
+        }
+    }
+
+    /**
+     * At the scale a phone fits the page to, a tap above a small box's
+     * editor, inside the box's tap area, is the box's: the edit goes on and
+     * the stage gets nothing.
+     */
+    @Test
+    fun aTapBesideASmallEditorKeepsTheEdit() {
+        val f = form()
+        try {
+            val scale = 360.0 / f.info.width
+            f.show(scale = scale, under = true)
+            val (placement, outset) = f.hitArea("billing.name", scale)
+            assertTrue("outset is $outset", outset.height > 2f)
+            compose.onNodeWithContentDescription("Your full name").performClick()
+            compose.waitForIdle()
+            val editor = compose.onNodeWithContentDescription("Your full name")
+            editor.assertIsFocused()
+            // 1 dp inside the tap area's top, above the box.
+            val beside = Offset(placement.center.x, placement.center.y - placement.size.height / 2 - outset.height + 1f)
+            compose.onNodeWithTag("page").performTouchInput { click(beside * density) }
+            compose.waitForIdle()
+            editor.assertIsFocused()
+            assertEquals(0, f.stageTaps)
+            assertEquals(0, f.underPresses)
         } finally {
             f.destroy()
         }

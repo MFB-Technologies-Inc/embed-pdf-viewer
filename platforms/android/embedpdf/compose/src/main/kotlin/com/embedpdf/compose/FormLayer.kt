@@ -2,6 +2,7 @@ package com.embedpdf.compose
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -61,10 +62,15 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.node.PointerInputModifierNode
 import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
+import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
 import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.PointerInputModifierNode
+import androidx.compose.ui.node.currentValueOf
+import androidx.compose.ui.node.requireLayoutCoordinates
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -138,7 +144,9 @@ import com.embedpdf.Rect as PageRect
  * committed text stays drawn in the box, opaque, until [drawnRevision] moves,
  * which says the stage shows a page image drawn with the new value. A
  * checkbox, a radio, a button and a signature or image box press on a tap;
- * a dropdown opens a menu of its options and a list box a dialog. A
+ * a dropdown opens a menu of its options and a list box a dialog. A tap on
+ * the page outside every box ends an edit; a scroll, a pinch or a long press
+ * there does not, and what is under the layer gets every such touch. A
  * disabled box takes a tap as a press and opens no editor, menu or dialog.
  * Each box takes a tap over at least 48 dp each way, short of its
  * neighbours and of the page's edge, and only there: Compose's own touch
@@ -255,7 +263,11 @@ public fun FormLayer(
     val textColor = cssColor(settings.color) ?: Color.Black
     val viewConfiguration = LocalViewConfiguration.current
     val noTouchExpansion = remember(viewConfiguration) { NoTouchTargetExpansion(viewConfiguration) }
-    BoxWithConstraints(modifier) {
+    val touches = remember { LayerTouches() }
+    // Only while an editor is open, so a layer with none has no pointer input
+    // of its own and a press outside its boxes passes it by.
+    val sharing = if (takesInput && editing != null) Modifier.sharesOutsideTouches(touches) else Modifier
+    BoxWithConstraints(modifier.then(sharing)) {
         val density = LocalDensity.current.density
         val frame = LocalSize(
             if (constraints.hasBoundedWidth) constraints.maxWidth / density else 0f,
@@ -263,10 +275,15 @@ public fun FormLayer(
         )
         val placements = remember(items, visiblePage, info, frame) { items.map { formBoxPlacement(it, visiblePage, info, frame) } }
         val outsets = remember(placements, frame) { formHitOutsets(placements, frame) }
-        // While an editor is open, a press on the page outside every box ends
-        // the edit. Under the boxes, so only a press none of them takes
-        // reaches it.
-        if (takesInput && editing != null) Spacer(Modifier.fillMaxSize().pressOutsideBoxes { focusManager.clearFocus() })
+        // While an editor is open, a tap on the page outside every box ends
+        // the edit; a scroll, a pinch or a long press does not. Under the
+        // boxes, so only a touch none of them takes reaches it, and one for
+        // each editor, so a touch older than the edit can't end it.
+        if (takesInput) {
+            editing?.let { open ->
+                key(open) { Spacer(Modifier.fillMaxSize().tapOutsideBoxes(touches) { focusManager.clearFocus() }) }
+            }
+        }
         CompositionLocalProvider(LocalViewConfiguration provides noTouchExpansion) {
             items.forEachIndexed { index, item ->
                 val widget = FormWidgetKey(item)
@@ -383,7 +400,10 @@ private fun FormBox(
         }
     }
     val tapped = when {
-        !takesInput || editing -> Modifier
+        !takesInput -> Modifier
+        // A tap beside the editor, still in the box's tap area, does nothing:
+        // it is the box's, and ends no edit. The editor takes its own taps.
+        editing -> Modifier.pointerInput(Unit) { detectTapGestures { } }
         item.disabled -> Modifier.clickable(interactionSource = null, indication = null, onClick = actions.press)
         control is FormFillControlText -> Modifier.clickable(interactionSource = null, indication = null, onClick = actions.edit)
         control is FormFillControlChoice && control.list -> Modifier.clickable(interactionSource = null, indication = null, onClick = actions.openList)
@@ -629,28 +649,107 @@ private fun Modifier.chrome(chrome: FormFieldChrome, showsPlaceholder: Boolean, 
     }
 }
 
-/**
- * Calls [pressed] when a pointer goes down on this node. It consumes
- * nothing, so a stage whose gestures sit around the layer, as
- * [StageReader]'s do, still gets the press.
- */
-private fun Modifier.pressOutsideBoxes(pressed: () -> Unit): Modifier = this then PressOutsideElement(pressed)
+/** What the layer knows of its touches while an editor is open, shared by its root and its area outside the boxes. */
+private class LayerTouches {
+    /** Whether the hit test under way found the area outside the boxes. */
+    var landedOutside = false
 
-private class PressOutsideElement(val pressed: () -> Unit) : ModifierNodeElement<PressOutsideNode>() {
-    override fun create() = PressOutsideNode(pressed)
-    override fun update(node: PressOutsideNode) {
-        node.pressed = pressed
-    }
-    override fun equals(other: Any?) = other is PressOutsideElement && other.pressed === pressed
-    override fun hashCode() = pressed.hashCode()
+    /** The most fingers the touch has had on the layer at once, the boxes included. */
+    var fingers = 0
 }
 
-private class PressOutsideNode(var pressed: () -> Unit) : Modifier.Node(), PointerInputModifierNode {
+/**
+ * Lets what is under the layer have the touches that land outside the boxes,
+ * and counts the layer's fingers in [touches]. Goes on the layer's root:
+ * Compose asks only a node's own modifiers whether it shares a touch with
+ * its siblings, never its children's.
+ */
+private fun Modifier.sharesOutsideTouches(touches: LayerTouches): Modifier = this then SharesOutsideElement(touches)
+
+private data class SharesOutsideElement(val touches: LayerTouches) : ModifierNodeElement<SharesOutsideNode>() {
+    override fun create() = SharesOutsideNode(touches)
+    override fun update(node: SharesOutsideNode) {
+        node.touches = touches
+    }
+}
+
+private class SharesOutsideNode(var touches: LayerTouches) : Modifier.Node(), PointerInputModifierNode {
+    // A hit test asks the children it hits before their parent, so the answer
+    // of the area outside the boxes is in. A touch on a box leaves it false.
+    override fun sharePointerInputWithSiblings(): Boolean = touches.landedOutside.also { touches.landedOutside = false }
+
+    // The initial pass comes here before it goes to the children.
     override fun onPointerEvent(pointerEvent: PointerEvent, pass: PointerEventPass, bounds: IntSize) {
-        if (pass == PointerEventPass.Initial && pointerEvent.changes.any { it.changedToDownIgnoreConsumed() }) pressed()
+        if (pass != PointerEventPass.Initial) return
+        val changes = pointerEvent.changes
+        if (changes.none { it.previousPressed }) touches.fingers = 0
+        touches.fingers = max(touches.fingers, changes.count { it.pressed || it.previousPressed })
     }
 
-    override fun onCancelPointerInput() {}
+    override fun onCancelPointerInput() {
+        touches.fingers = 0
+    }
+}
+
+/**
+ * Calls [tapped] when a tap ends on this node, the area outside the boxes: a
+ * touch of one finger that stays within the touch slop and is shorter than a
+ * long press. It consumes nothing and shares the touch, so a layer under
+ * this one and a stage whose gestures sit around it, as [StageReader]'s do,
+ * still get it. Needs [sharesOutsideTouches] with the same [touches] on the
+ * layer's root.
+ */
+private fun Modifier.tapOutsideBoxes(touches: LayerTouches, tapped: () -> Unit): Modifier = this then TapOutsideElement(touches, tapped)
+
+private data class TapOutsideElement(val touches: LayerTouches, val tapped: () -> Unit) : ModifierNodeElement<TapOutsideNode>() {
+    override fun create() = TapOutsideNode(touches, tapped)
+    override fun update(node: TapOutsideNode) {
+        node.touches = touches
+        node.tapped = tapped
+    }
+}
+
+private class TapOutsideNode(var touches: LayerTouches, var tapped: () -> Unit) :
+    Modifier.Node(),
+    PointerInputModifierNode,
+    CompositionLocalConsumerModifierNode {
+    private class Press(val at: Offset, val uptimeMillis: Long)
+
+    /** The touch under way, while it can still be a tap. */
+    private var press: Press? = null
+
+    override fun sharePointerInputWithSiblings(): Boolean {
+        touches.landedOutside = true
+        return true
+    }
+
+    override fun onPointerEvent(pointerEvent: PointerEvent, pass: PointerEventPass, bounds: IntSize) {
+        if (pass != PointerEventPass.Initial) return
+        if (touches.fingers > 1) {
+            press = null
+            return
+        }
+        val change = pointerEvent.changes.firstOrNull() ?: return
+        // From the root, since the page can move under the finger.
+        val at = requireLayoutCoordinates().localToRoot(change.position)
+        if (change.changedToDownIgnoreConsumed()) {
+            press = Press(at, change.uptimeMillis)
+            return
+        }
+        val start = press ?: return
+        val configuration = currentValueOf(LocalViewConfiguration)
+        val stayed = (at - start.at).getDistance() <= configuration.touchSlop
+        val short = change.uptimeMillis - start.uptimeMillis < configuration.longPressTimeoutMillis
+        if (!stayed || !short) press = null
+        if (change.changedToUpIgnoreConsumed()) {
+            press = null
+            if (stayed && short) tapped()
+        }
+    }
+
+    override fun onCancelPointerInput() {
+        press = null
+    }
 }
 
 /**
