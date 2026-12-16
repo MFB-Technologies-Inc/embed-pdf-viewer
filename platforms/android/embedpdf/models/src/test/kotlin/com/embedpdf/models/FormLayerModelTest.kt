@@ -2890,6 +2890,127 @@ class FormLayerModelTest {
         opened.viewer.destroy()
     }
 
+    /**
+     * How the person goes into another box while Next waits. A tap asks the
+     * form for the box and its editor reports the focus, in either order.
+     */
+    private enum class OtherBox { ASKED, REPORTED, REPORTED_AND_LEFT_AGAIN }
+
+    /**
+     * The first box's text is still being written when Next is pressed in the
+     * second, and the person goes into a third before the write ends.
+     */
+    @Test
+    fun aNextThatWaitsMovesNothingOnceAnotherBoxWasTapped() = mainTest {
+        for (other in OtherBox.entries) {
+            val opened = opened()
+            opened.model.load(opened.page0)
+            val quantity = item("quantity", opened)
+            val notes = item("notes", opened)
+            val name = item("billing.name", opened)
+            focusAndLand(quantity, opened)
+            cursorMoved(opened.model, to = quantity)
+            var took: Boolean? = null
+            var hops = 0
+            var shown: AnnotationRef? = null
+            lateinit var moving: Job
+            holdingWrites(opened.model) {
+                opened.model.setDraft("5", quantity)
+                focusAndLand(notes, opened)
+                draftEnded(opened.model, quantity)
+                cursorMoved(opened.model, from = quantity, to = notes)
+                moving = launch { took = opened.model.focusNext(backward = false) }
+                // Next waits by the time a whole read is through.
+                opened.model.load(opened.page0)
+                when (other) {
+                    OtherBox.ASKED -> focusAndLand(name, opened)
+                    OtherBox.REPORTED -> cursorMoved(opened.model, from = notes, to = name)
+                    OtherBox.REPORTED_AND_LEFT_AGAIN -> {
+                        cursorMoved(opened.model, from = notes, to = name)
+                        cursorMoved(opened.model, from = name, to = notes)
+                    }
+                }
+                shown = opened.model.focusedWidget.value
+                opened.model.cursorHop = { hops++ }
+            }
+            moving.join()
+            opened.model.cursorCallsEnd()
+            // A hop started by the move would be through by the end of a whole read.
+            opened.model.load(opened.page0)
+            assertEquals("$other", false, took)
+            assertEquals("$other", 0, hops)
+            assertEquals("$other", shown, opened.model.focusedWidget.value)
+            assertNull("$other", opened.model.error.value)
+            opened.viewer.destroy()
+        }
+    }
+
+    /**
+     * Two presses that wait for the same write both start from the box the
+     * form is told of then, so the cursor moves one box, not two.
+     */
+    @Test
+    fun twoNextsInOneWaitMoveOneBox() = mainTest {
+        val opened = opened()
+        opened.model.load(opened.page0)
+        val quantity = item("quantity", opened)
+        val name = item("billing.name", opened)
+        val notes = item("notes", opened)
+        focusAndLand(quantity, opened)
+        cursorMoved(opened.model, to = quantity)
+        val took = mutableListOf<Boolean>()
+        val moves = mutableListOf<AnnotationRef?>()
+        lateinit var pressed: List<Job>
+        holdingWrites(opened.model) {
+            opened.model.setDraft("5", quantity)
+            focusAndLand(name, opened)
+            draftEnded(opened.model, quantity)
+            cursorMoved(opened.model, from = quantity, to = name)
+            opened.model.cursorHop = { moves += it }
+            pressed = List(2) { launch { took += opened.model.focusNext(backward = false) } }
+            // Both wait by the time a whole read is through.
+            opened.model.load(opened.page0)
+            assertEquals(name.annotationRef, opened.model.focusedWidget.value)
+        }
+        pressed.forEach { it.join() }
+        assertEquals(listOf(true, true), took)
+        expectObserved({ moves.toList() }, listOf(notes.annotationRef, notes.annotationRef))
+        opened.viewer.destroy()
+    }
+
+    /**
+     * The second Next waits for the text of the box the first one left, and
+     * goes on from where the first one went.
+     */
+    @Test
+    fun aSecondNextDuringTheWriteMovesOn() = mainTest {
+        val opened = opened()
+        opened.model.load(opened.page0)
+        val name = item("billing.name", opened)
+        val notes = item("notes", opened)
+        val quantity = item("quantity", opened)
+        focusAndLand(name, opened)
+        cursorMoved(opened.model, to = name)
+        var took: Boolean? = null
+        lateinit var second: Job
+        holdingWrites(opened.model) {
+            opened.model.setDraft("Typed", name)
+            expectObserved(opened.model.focusedWidget, notes.annotationRef) {
+                assertTrue(opened.model.focusNext(backward = false))
+            }
+            draftEnded(opened.model, name)
+            cursorMoved(opened.model, from = name, to = notes)
+            second = launch { took = opened.model.focusNext(backward = false) }
+            // It waits by the time a whole read is through.
+            opened.model.load(opened.page0)
+            assertEquals(notes.annotationRef, opened.model.focusedWidget.value)
+        }
+        second.join()
+        assertEquals(true, took)
+        expectObserved(opened.model.focusedWidget, quantity.annotationRef)
+        opened.viewer.destroy()
+    }
+
     /** Its caller goes away while it waits for the calls before it. */
     @Test
     fun aCancelledFocusNextMovesNoCursor() = mainTest {

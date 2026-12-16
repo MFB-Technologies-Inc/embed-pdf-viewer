@@ -324,6 +324,12 @@ public class FormLayerModel(
      */
     private var latestCursor: AnnotationRef? = null
 
+    /**
+     * Counts the times the person or the app, not Next, sent the cursor to
+     * another box, so a Next that waited can tell.
+     */
+    private var boxChanges = 0L
+
     /** Ends when every cursor call so far has. */
     private var lastCursorCall: Job? = null
 
@@ -737,6 +743,8 @@ public class FormLayerModel(
      */
     public suspend fun focus(item: FormFillItem): Boolean = onMain {
         if (_mode.value != FormLayerMode.FILL) return@onMain false
+        // Before the form answers: a Next that waits may go on first.
+        if (item.annotationRef != latestCursor) boxChanges++
         var took = false
         attempt { took = form.focus(item.fieldRef, FormFocusOptions(widget = item.annotationRef)) }
         took
@@ -753,13 +761,16 @@ public class FormLayerModel(
      *
      * It first waits until the form knows where the cursor is, and so until
      * the text typed in the boxes the cursor left is written. Nothing bounds
-     * that wait. A call cancelled meanwhile moves nothing.
+     * that wait. A call cancelled meanwhile moves nothing. Nor does one during
+     * whose wait the cursor was sent to another box, by a tap or [focus]; it
+     * gives `false`.
      */
     public suspend fun focusNext(backward: Boolean): Boolean = onMain {
+        val changes = boxChanges
         // The form starts from the box it was last told of.
         cursorCallsEnd()
         currentCoroutineContext().ensureActive()
-        if (_mode.value != FormLayerMode.FILL) return@onMain false
+        if (_mode.value != FormLayerMode.FILL || changes != boxChanges) return@onMain false
         var took = false
         attempt { took = form.focusNext(FormFocusNextOptions(backward = backward)) }
         took
@@ -807,6 +818,8 @@ public class FormLayerModel(
         // A page that isn't loaded has no control, and nothing would tell of its blur.
         if (loadedItem(FormWidgetKey(item)) == null) return null
         toldCursors += widget
+        // Not a change where Next sent it: `cursorRequested` set `latestCursor`.
+        if (widget != latestCursor) boxChanges++
         latestCursor = widget
         return tellForm(FormWidgetEvent.FOCUS, item, widget)
     }
