@@ -59,6 +59,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.lang.ref.WeakReference
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.coroutines.cancellation.CancellationException
 
@@ -107,7 +108,7 @@ import kotlin.coroutines.cancellation.CancellationException
  *
  * The state lives on the main thread: every suspending call switches to
  * `Dispatchers.Main.immediate` itself. Call [items], [unload], [setDraft],
- * [draft], [committedText] and [pageRendered] on the main thread.
+ * [draft], [committedText], [pageRendered] and [start] on the main thread.
  */
 public class FormLayerModel(
     private val form: FormCapability,
@@ -155,6 +156,12 @@ public class FormLayerModel(
 
     /** The widgets of each loaded page, by page. A page's key is there once a read of it lands. */
     private val itemsByPage = LinkedHashMap<PageRef, List<FormFillItem>>()
+
+    /**
+     * The flow behind each page's [items]. It grows by one flow per page ever
+     * read and is not pruned, since a view may hold a page's flow across an
+     * unload.
+     */
     private val itemFlows = HashMap<PageRef, MutableStateFlow<List<FormFillItem>>>()
 
     /** [items]' read-only view of each page's flow, made once so a view collects the same flow each time. */
@@ -193,7 +200,12 @@ public class FormLayerModel(
      * here.
      */
     internal var cursorHop: (suspend (AnnotationRef) -> Unit)? = null
+
+    /** Numbers every [start]: only the latest one's observation applies what it reads and takes targets back. */
     private var observation = 0L
+
+    /** The job the latest [start] returned. */
+    private var observing: Job? = null
 
     /** The cursor target lent for each loaded widget that isn't disabled. */
     private val targets = HashMap<AnnotationRef, Registration>()
@@ -620,7 +632,7 @@ public class FormLayerModel(
     private suspend fun lend(widget: AnnotationRef) {
         lending += widget
         val registration = try {
-            form.attachFocusTarget(widget, BoxTarget(widget))
+            form.attachFocusTarget(widget, BoxTarget(widget, cursorBoxes, WeakReference(this), scope))
         } catch (e: Exception) {
             return
         } finally {
@@ -696,9 +708,15 @@ public class FormLayerModel(
     /**
      * A widget's cursor target. The form calls it on the kernel thread, so it
      * reads [cursorBoxes] and hands the move to the main thread without
-     * waiting for it.
+     * waiting for it. The form keeps it until it is taken back, so it holds
+     * the model weakly.
      */
-    private inner class BoxTarget(private val widget: AnnotationRef) : FormFocusTarget {
+    private class BoxTarget(
+        private val widget: AnnotationRef,
+        private val cursorBoxes: AtomicReference<Set<AnnotationRef>>,
+        private val model: WeakReference<FormLayerModel>,
+        private val scope: CoroutineScope,
+    ) : FormFocusTarget {
         override fun takesCursor(): Boolean = widget in cursorBoxes.get()
 
         /**
@@ -706,13 +724,15 @@ public class FormLayerModel(
          * toggle, a choice, a button or a signature or image box declines it.
          * `true` before the view has moved it: the view does that once the
          * main thread runs the request. `select` is not followed; a text
-         * box's editor opens with its cursor at the end.
+         * box's editor opens with its cursor at the end. `false` once the
+         * model is gone.
          */
         override fun focus(select: Boolean): Boolean {
             if (widget !in cursorBoxes.get()) return false
+            val model = model.get() ?: return false
             scope.launch(Dispatchers.Main) {
-                cursorHop?.invoke(widget)
-                cursorRequested(widget)
+                model.cursorHop?.invoke(widget)
+                model.cursorRequested(widget)
             }
             return true
         }
@@ -721,19 +741,31 @@ public class FormLayerModel(
     /**
      * Follows the form in [scope] until the returned job or the scope is
      * cancelled, or the document closes. A second call takes over from the
-     * first.
+     * first: it cancels the first's job and keeps the targets lent so far.
      */
-    public fun start(): Job = scope.launch {
-        onMain {
-            val session = ++observation
+    public fun start(): Job {
+        // Counted before the cancel, which on the main thread can run the
+        // previous job's cleanup at once: the targets are this session's now.
+        val session = ++observation
+        val previous = observing
+        previous?.cancel()
+        // Started even when cancelled first, since only this job takes the
+        // targets back.
+        val job = scope.launch(start = CoroutineStart.ATOMIC) {
             try {
-                observe(session)
+                onMain { observe(session) }
             } finally {
-                // The session is over: the form gets no cursor from this
-                // model until a page loads or a session starts again.
-                if (observation == session) releaseAllTargets()
+                withContext(NonCancellable + Dispatchers.Main.immediate) {
+                    // The previous job may still keep a target it was lending.
+                    previous?.join()
+                    // The session is over: the form gets no cursor from this
+                    // model until a page loads or a session starts again.
+                    if (observation == session) releaseAllTargets()
+                }
             }
         }
+        observing = job
+        return job
     }
 
     private suspend fun observe(session: Long) {

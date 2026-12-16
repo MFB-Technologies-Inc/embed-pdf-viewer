@@ -55,8 +55,10 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -67,6 +69,7 @@ import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import java.lang.ref.WeakReference
 import java.security.KeyFactory
 import java.security.Signature
 import java.security.spec.PKCS8EncodedKeySpec
@@ -1228,6 +1231,96 @@ class FormLayerModelTest {
         assertFalse(opened.model.focusNext(backward = false))
         assertFalse(opened.form.focus(name.fieldRef))
         assertEquals(name.annotationRef, opened.model.focusedWidget.value)
+        opened.viewer.destroy()
+    }
+
+    @Test
+    fun aSecondStartStopsTheFirst() = mainTest {
+        val opened = opened()
+        val first = observing(opened)
+        opened.model.load(opened.page0)
+        val lent = opened.model.focusTargets
+        assertTrue(lent.isNotEmpty())
+        val second = opened.model.start()
+        withTimeout(5_000) { first.join() }
+        assertTrue(first.isCancelled)
+        // The first one's end takes back nothing the second one keeps.
+        assertEquals(lent, opened.model.focusTargets)
+        second.cancelAndJoin()
+        assertEquals(emptySet<Any>(), opened.model.focusTargets)
+        opened.viewer.destroy()
+    }
+
+    /** The second job is cancelled before it observes anything, and still takes the targets back. */
+    @Test
+    fun aSecondStartCancelledAtOnceTakesTheTargetsBack() = mainTest {
+        val opened = opened()
+        val first = observing(opened)
+        opened.model.load(opened.page0)
+        assertTrue(opened.model.focusTargets.isNotEmpty())
+        val second = opened.model.start()
+        second.cancel()
+        withTimeout(5_000) {
+            first.join()
+            second.join()
+        }
+        assertEquals(emptySet<Any>(), opened.model.focusTargets)
+        opened.viewer.destroy()
+    }
+
+    /** The first job ends only once the form has answered the target it was lending. */
+    @Test
+    fun aTargetTheFirstStartWasLendingDoesNotOutliveTheSecond() = mainTest {
+        val opened = opened()
+        opened.model.load(opened.page0)
+        val lent = opened.model.focusTargets.size
+        observing(opened).cancelAndJoin()
+        assertEquals(emptySet<Any>(), opened.model.focusTargets)
+        val reached = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        opened.model.targetAttached = {
+            // Only the first target lent is held.
+            if (reached.complete(Unit)) release.await()
+        }
+        val first = opened.model.start()
+        withTimeout(5_000) { reached.await() }
+        val second = opened.model.start()
+        try {
+            expectObserved({ opened.model.focusTargets.size }, lent)
+            second.cancel()
+            // Time for the second to end, were it not to wait for the first.
+            delay(50)
+        } finally {
+            release.complete(Unit)
+        }
+        withTimeout(5_000) {
+            first.join()
+            second.join()
+        }
+        assertEquals(emptySet<Any>(), opened.model.focusTargets)
+        opened.viewer.destroy()
+    }
+
+    /** A second model over [opened]'s form that lent its target and that nothing here holds. */
+    private suspend fun CoroutineScope.droppedModel(opened: Opened): WeakReference<FormLayerModel> {
+        val model = FormLayerModel(opened.form, null, this)
+        model.load(opened.page0)
+        assertEquals(1, model.focusTargets.size)
+        return WeakReference(model)
+    }
+
+    @Test
+    fun aLentTargetDoesNotHoldTheModel() = mainTest {
+        val opened = oneTextField()
+        val model = droppedModel(opened)
+        for (attempt in 1..10) {
+            System.gc()
+            if (model.get() == null) break
+            delay(50)
+        }
+        assertNull(model.get())
+        // The form still holds the target, which declines the cursor now.
+        assertFalse(targetGone(opened))
         opened.viewer.destroy()
     }
 
