@@ -202,17 +202,19 @@ fn without_signal(options: &Value) -> Value {
 /// `[name, value]` or `[name, null, true]` for `undefined` (`importEntries` in
 /// `packages/core-wasm/src/literal-keys.ts`), so that no name reads as a mark
 /// of the wire. A vector holds the map itself, always an object.
-fn import_map(given: Value) -> Value {
-    let Value::Array(entries) = given else { return given };
-    let map = entries.iter().filter_map(|entry| {
-        let name = entry.get(0)?.as_str()?.to_owned();
-        let value = match entry.get(2) {
-            Some(_) => undefined(),
-            None => entry.get(1)?.clone(),
-        };
-        Some((name, value))
-    });
-    Value::Object(map.collect())
+fn import_map(given: Value) -> Result<Value, Error> {
+    let Value::Array(entries) = given else { return Ok(given) };
+    let map: Option<_> = entries
+        .iter()
+        .map(|entry| match entry.as_array()?.as_slice() {
+            [Value::String(name), value] => Some((name.clone(), value.clone())),
+            [Value::String(name), Value::Null, Value::Bool(true)] => {
+                Some((name.clone(), undefined()))
+            }
+            _ => None,
+        })
+        .collect();
+    map.map(Value::Object).ok_or_else(|| Error::new("[harness] an importValues entry"))
 }
 
 fn not_a_function(method: &str) -> Outcome {
@@ -452,9 +454,12 @@ fn call_form(
                 cap.set_values(entries, Some(signal))
             }))
         }
-        "importValues" => Outcome::Promise(with_call_signal(arg(args, 1), |signal| {
-            cap.import_values(import_map(value(args, 0)), Some(signal))
-        })),
+        "importValues" => {
+            let values = import_map(value(args, 0))?;
+            Outcome::Promise(with_call_signal(arg(args, 1), |signal| {
+                cap.import_values(values, Some(signal))
+            }))
+        }
         "draftText" => {
             cap.draft_text(&value(args, 0), &crate::value::string_of(arg(args, 1)));
             Outcome::undefined()
@@ -833,5 +838,21 @@ impl HarnessPlugin for Form {
         }
         capability.downcast_ref::<FormCapability>()?;
         Some(MEMBERS.to_vec())
+    }
+}
+
+#[cfg(test)]
+mod import_map_tests {
+    use super::*;
+
+    #[test]
+    fn entries_become_the_map_and_one_that_cannot_be_read_is_an_error() {
+        let given = json!([["$undefined", true], ["a", null], ["b", null, true]]);
+        let map = json!({ "$undefined": true, "a": null, "b": undefined() });
+        assert_eq!(import_map(given).unwrap(), map);
+        for entry in [json!("a"), json!([]), json!(["a"]), json!([1, "x"]), json!(["a", "x", true])]
+        {
+            assert!(import_map(json!([["b", "x"], entry])).is_err(), "{entry}");
+        }
     }
 }
