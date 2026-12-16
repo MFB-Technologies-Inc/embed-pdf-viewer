@@ -257,16 +257,19 @@ class FormLayerTest {
     private fun box(x: Float, y: Float, width: Float, height: Float, angle: Double = 0.0) =
         FormBoxPlacement(angle = angle, center = Offset(x, y), scale = 1f, size = LocalSize(width, height))
 
+    /** A frame whose edges are too far away to hold any tap area back. */
+    private val boundless = LocalSize(10_000f, 10_000f)
+
     /** A 13 dp checkbox takes a tap over 48 dp, centred on it. */
     @Test
     fun aSmallBoxAloneReachesTheMinimumTapSize() {
-        assertEquals(listOf(LocalSize(17.5f, 17.5f)), formHitOutsets(listOf(box(50f, 50f, 13f, 13f))))
+        assertEquals(listOf(LocalSize(17.5f, 17.5f)), formHitOutsets(listOf(box(50f, 50f, 13f, 13f)), boundless))
     }
 
     /** A box already 48 dp along a side reaches no further along it. */
     @Test
     fun aWideBoxGrowsOnlyAcross() {
-        assertEquals(listOf(LocalSize(0f, 14f)), formHitOutsets(listOf(box(100f, 100f, 146f, 20f))))
+        assertEquals(listOf(LocalSize(0f, 14f)), formHitOutsets(listOf(box(100f, 100f, 146f, 20f)), boundless))
     }
 
     /** Two radios 6 dp apart each reach half the gap, so their tap areas meet and never overlap. */
@@ -274,7 +277,7 @@ class FormLayerTest {
     fun neighboursShareTheGapBetweenThem() {
         val red = box(56.5f, 50f, 13f, 13f)
         val blue = box(75.5f, 50f, 13f, 13f)
-        val outsets = formHitOutsets(listOf(red, blue))
+        val outsets = formHitOutsets(listOf(red, blue), boundless)
         assertEquals(listOf(LocalSize(3f, 3f), LocalSize(3f, 3f)), outsets)
         assertFalse(hitRect(red, outsets[0]).overlaps(hitRect(blue, outsets[1])))
     }
@@ -282,7 +285,7 @@ class FormLayerTest {
     /** A quarter-turned box grows along its own unturned sides: its unturned width runs down the layer. */
     @Test
     fun aTurnedBoxGrowsAlongItsOwnSides() {
-        assertEquals(listOf(LocalSize(9f, 19f)), formHitOutsets(listOf(box(50f, 50f, 30f, 10f, angle = 90.0))))
+        assertEquals(listOf(LocalSize(9f, 19f)), formHitOutsets(listOf(box(50f, 50f, 30f, 10f, angle = 90.0)), boundless))
     }
 
     /** Every box of the fixture's first page at the size a phone fits it to: no two tap areas overlap. */
@@ -295,13 +298,103 @@ class FormLayerTest {
             val frame = LocalSize(page.transform.viewWidth.toFloat(), page.transform.viewHeight.toFloat())
             val placements = f.model.items(f.info.page).value.map { formBoxPlacement(it, page, f.info, frame) }
             assertTrue(placements.size > 5)
-            val outsets = formHitOutsets(placements)
+            val outsets = formHitOutsets(placements, frame)
             val rects = placements.zip(outsets) { p, o -> hitRect(p, o) }
             for (i in rects.indices) {
                 assertTrue(outsets[i].width >= 0 && outsets[i].height >= 0)
                 for (j in i + 1 until rects.size) {
                     val overlap = rects[i].intersect(rects[j])
                     assertTrue("boxes $i and $j overlap", overlap.width <= 0.0001f || overlap.height <= 0.0001f)
+                }
+            }
+        } finally {
+            f.destroy()
+        }
+    }
+
+    /** A box 2 dp from the page's left edge reaches 2 dp on every side. */
+    @Test
+    fun aBoxAtThePageEdgeStopsAtTheEdge() {
+        assertEquals(listOf(LocalSize(2f, 2f)), formHitOutsets(listOf(box(7f, 100f, 10f, 10f)), LocalSize(300f, 300f)))
+    }
+
+    /** The right and bottom edges hold a box back as the left and top do. */
+    @Test
+    fun everyPageEdgeHoldsABoxBack() {
+        val frame = LocalSize(300f, 200f)
+        for (center in listOf(Offset(7f, 100f), Offset(293f, 100f), Offset(150f, 7f), Offset(150f, 193f))) {
+            val outsets = formHitOutsets(listOf(box(center.x, center.y, 10f, 10f)), frame)
+            assertEquals("box at $center", listOf(LocalSize(2f, 2f)), outsets)
+        }
+    }
+
+    @Test
+    fun aBoxFarFromTheEdgeKeepsTheMinimum() {
+        assertEquals(listOf(LocalSize(19f, 19f)), formHitOutsets(listOf(box(150f, 150f, 10f, 10f)), LocalSize(300f, 300f)))
+    }
+
+    /** A box partly outside the page and one wider than it reach no further, and never shrink. */
+    @Test
+    fun aBoxPastThePageEdgeGetsNoOutset() {
+        val frame = LocalSize(300f, 300f)
+        assertEquals(listOf(LocalSize(0f, 0f)), formHitOutsets(listOf(box(2f, 100f, 10f, 10f)), frame))
+        assertEquals(listOf(LocalSize(0f, 0f)), formHitOutsets(listOf(box(150f, 200f, 400f, 10f)), frame))
+    }
+
+    /** A 10-point box, 4 points below the top of a 612 by 792 page. */
+    private val topBox = turnedWidget().copy(
+        bounds = Rect(300.0, 4.0, 10.0, 10.0), frame = Rect(300.0, 4.0, 10.0, 10.0), rotation = 0.0,
+    )
+    private val letter = PageInfo(page = PageRef(pageObjectNumber = 1u), index = 0u, width = 612.0, height = 792.0, rotation = 0u)
+
+    /**
+     * On a page turned a quarter the edges are the turned page's: a widget 4
+     * points below the unturned top is 4 dp from the right edge, 792 dp
+     * across.
+     */
+    @Test
+    fun aTurnedPagesEdgesAreItsTurnedSides() {
+        val frame = LocalSize(792f, 612f)
+        val placement = formBoxPlacement(topBox, visiblePage(letter, rotation = 90.0), letter, frame)
+        assertEquals(Offset(783f, 305f), placement.center)
+        assertEquals(listOf(LocalSize(4f, 4f)), formHitOutsets(listOf(placement), frame))
+    }
+
+    /**
+     * A layer with no bound on its height has a frame 0 high. Its boxes keep
+     * their size and sit across the top, half above it, so that side can't
+     * hold their tap areas back. The bounded width still does.
+     */
+    @Test
+    fun aSideWithoutABoundHoldsNoBoxBack() {
+        val frame = LocalSize(612f, 0f)
+        val page = visiblePage(letter)
+        val placement = formBoxPlacement(topBox, page, letter, frame)
+        assertEquals(LocalSize(10f, 10f), placement.size)
+        assertEquals(Offset(305f, 0f), placement.center)
+        assertEquals(listOf(LocalSize(19f, 19f)), formHitOutsets(listOf(placement), frame))
+        val atTheLeft = formBoxPlacement(topBox.copy(bounds = Rect(2.0, 4.0, 10.0, 10.0)), page, letter, frame)
+        assertEquals(listOf(LocalSize(2f, 2f)), formHitOutsets(listOf(atTheLeft), frame))
+        // Nor does a width without a bound.
+        assertEquals(listOf(LocalSize(19f, 19f)), formHitOutsets(listOf(box(0f, 150f, 10f, 10f)), LocalSize(0f, 300f)))
+    }
+
+    /** Every tap area of the fixture's first page stays on the page, at the size a phone fits it to, upright and turned a quarter. */
+    @Test
+    fun theFixturesTapAreasStayOnThePage() {
+        val f = form()
+        try {
+            compose.onMain { f.model.load(f.info.page) }
+            for (pageTurn in listOf(0.0, 90.0)) {
+                val page = visiblePage(f.info, rotation = pageTurn, scale = 0.64)
+                val frame = LocalSize(page.transform.viewWidth.toFloat(), page.transform.viewHeight.toFloat())
+                val placements = f.model.items(f.info.page).value.map { formBoxPlacement(it, page, f.info, frame) }
+                assertTrue(placements.size > 5)
+                placements.zip(formHitOutsets(placements, frame)) { p, o -> hitRect(p, o) }.forEachIndexed { index, rect ->
+                    // A hair wider, for the rounding.
+                    val inside = rect.left >= -0.0001f && rect.top >= -0.0001f &&
+                        rect.right <= frame.width + 0.0001f && rect.bottom <= frame.height + 0.0001f
+                    assertTrue("box $index reaches past the page turned $pageTurn: $rect", inside)
                 }
             }
         } finally {
@@ -336,7 +429,7 @@ class FormLayerTest {
         val items = model.items(info.page).value
         val placements = items.map { formBoxPlacement(it, page, info, frame) }
         val index = items.indexOfFirst { it.fieldRef == box.fieldRef }
-        return placements[index] to formHitOutsets(placements)[index]
+        return placements[index] to formHitOutsets(placements, frame)[index]
     }
 
     /**

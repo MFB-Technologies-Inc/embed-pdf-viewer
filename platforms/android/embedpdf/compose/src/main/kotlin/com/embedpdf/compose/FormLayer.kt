@@ -141,8 +141,9 @@ import com.embedpdf.Rect as PageRect
  * a dropdown opens a menu of its options and a list box a dialog. A
  * disabled box takes a tap as a press and opens no editor, menu or dialog.
  * Each box takes a tap over at least 48 dp each way, short of its
- * neighbours, and only there: Compose's own touch target expansion is off
- * inside the layer, so two boxes never compete for a tap.
+ * neighbours and of the page's edge, and only there: Compose's own touch
+ * target expansion is off inside the layer, so two boxes never compete for a
+ * tap.
  *
  * While the model's mode is `SHOW` the layer draws its chrome and takes no
  * touches; in `DESIGN` it draws nothing, since the annotation layer draws
@@ -261,7 +262,7 @@ public fun FormLayer(
             if (constraints.hasBoundedHeight) constraints.maxHeight / density else 0f,
         )
         val placements = remember(items, visiblePage, info, frame) { items.map { formBoxPlacement(it, visiblePage, info, frame) } }
-        val outsets = remember(placements) { formHitOutsets(placements) }
+        val outsets = remember(placements, frame) { formHitOutsets(placements, frame) }
         // While an editor is open, a press on the page outside every box ends
         // the edit. Under the boxes, so only a press none of them takes
         // reaches it.
@@ -729,14 +730,31 @@ internal const val FORM_MINIMUM_HIT_SIZE: Float = 48f
  * nearest neighbour, so two tap areas never overlap: two radios 6 dp apart
  * reach 3 dp each.
  *
+ * Boxes that touch or overlap get no outset: a tap at the middle of a
+ * 12.8-point box still lands (`testTapAbuttingCheckboxesAtTheFittedZoom`).
+ * The area also stops at the page's edge, so it never reaches over the next
+ * page. [frame] is the layer's size in dp, which covers the page as shown. A
+ * box that touches the edge or reaches past it gets no outset. A side of
+ * [frame] that is 0 is one the layer has no bound for, and holds no box back.
+ *
  * Performance: every pair of boxes is measured, each time the page's widgets
  * or the layer's size change; a page with hundreds of widgets would want a
  * grid instead.
  */
-internal fun formHitOutsets(placements: List<FormBoxPlacement>, minimum: Float = FORM_MINIMUM_HIT_SIZE): List<LocalSize> {
+internal fun formHitOutsets(
+    placements: List<FormBoxPlacement>,
+    frame: LocalSize,
+    minimum: Float = FORM_MINIMUM_HIT_SIZE,
+): List<LocalSize> {
     val bounds = placements.map { it.uprightBounds }
     return placements.mapIndexed { index, placement ->
-        var room = Float.POSITIVE_INFINITY
+        val box = bounds[index]
+        // To the nearest page edge; zero or less when the box touches it or
+        // reaches past. A side without a bound has no edge.
+        var edge = Float.POSITIVE_INFINITY
+        if (frame.width > 0) edge = min(edge, min(box.left, frame.width - box.right))
+        if (frame.height > 0) edge = min(edge, min(box.top, frame.height - box.bottom))
+        var room = max(0f, edge) / placement.growth
         for (other in bounds.indices) {
             if (other == index) continue
             // The gap along the axis that separates the two; zero when they
