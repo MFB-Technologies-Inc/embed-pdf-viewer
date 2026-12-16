@@ -6,6 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.WindowInsets
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -29,6 +31,7 @@ import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsFocused
@@ -50,6 +53,7 @@ import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
@@ -57,7 +61,9 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import com.embedpdf.FormCapability
 import com.embedpdf.FormConfig
+import com.embedpdf.FormEventFocusChanged
 import com.embedpdf.FormFieldAssignmentAnyone
+import com.embedpdf.FormFieldPatch
 import com.embedpdf.FormFieldRefObjectNumber
 import com.embedpdf.FormFieldSettings
 import com.embedpdf.FormFieldSettingsPatch
@@ -130,7 +136,16 @@ class FormLayerTest {
         var passesTouches by mutableStateOf(false)
         var stageTaps = 0
         var stagePresses = 0
+
+        /** The touches a stage around the layer saw lift with nothing having taken them. */
+        var stageFreeTaps = 0
+
+        /** How long the last of [stageFreeTaps] lasted. */
+        var stageTouchMillis = 0L
         var underPresses = 0
+
+        /** What the layer's boxes asked of the model, with the field's name. */
+        val calls = mutableListOf<Pair<FormLayerCall, String>>()
 
         fun destroy() {
             scope.cancel()
@@ -169,12 +184,14 @@ class FormLayerTest {
     }
 
     /**
-     * Shows the layer over white at [scale] dp per point, with a clickable
-     * stage under it that counts the taps it gets, and waits for the page's
-     * widgets. With [under] a sibling between the two counts the presses it
-     * gets, as `PdfReader`'s text selection does. With [keyboard] the test
-     * shows and hides the on-screen keyboard, with [setIme]. With [field] a
-     * text field of the app's own sits over the page, at its foot.
+     * Shows the layer over white at [scale] dp per point, the page turned
+     * [rotation] degrees, with a clickable stage under it that counts the
+     * taps it gets, and waits for the page's boxes. With [stageAround] the
+     * stage is around the layer instead and takes nothing. With [under] a
+     * sibling between the two counts the presses it gets, as `PdfReader`'s
+     * text selection does. With [keyboard] the test shows and hides the
+     * on-screen keyboard, with [setIme]. With [field] a text field of the
+     * app's own sits over the page, at its foot.
      */
     private fun Form.show(
         scale: Double = 1.0,
@@ -184,17 +201,25 @@ class FormLayerTest {
         under: Boolean = false,
         keyboard: Boolean = false,
         field: Boolean = false,
+        rotation: Double = 0.0,
     ) {
         this.passesTouches = passesTouches
         if (keyboard) takeInsets()
-        val page = visiblePage(info, scale = scale)
+        val page = visiblePage(info, rotation = rotation, scale = scale)
+        val names = engine { form.fields().associate { it.fieldRef to it.name } }
+        val record = { call: FormLayerCall, item: FormFillItem -> calls += call to names.getValue(item.fieldRef) }
         compose.setContent {
-            // A stage around the layer, as `StageReader`'s gestures are, counts every press.
+            // A stage around the layer, as `StageReader`'s gestures are, counts
+            // every press, and the touches left to it.
             val around = if (stageAround) {
                 Modifier.pointerInput(Unit) {
                     awaitEachGesture {
-                        awaitFirstDown(requireUnconsumed = false)
+                        val down = awaitFirstDown(requireUnconsumed = false)
                         stagePresses++
+                        waitForUpOrCancellation()?.let { up ->
+                            stageFreeTaps++
+                            stageTouchMillis = up.uptimeMillis - down.uptimeMillis
+                        }
                     }
                 }
             } else {
@@ -212,12 +237,18 @@ class FormLayerTest {
                         },
                     )
                 }
-                if (shown) FormLayer(model, page, info, drawnRevision, this@show.passesTouches, Modifier.fillMaxSize())
+                CompositionLocalProvider(LocalFormLayerCalls provides record) {
+                    if (shown) FormLayer(model, page, info, drawnRevision, this@show.passesTouches, Modifier.fillMaxSize())
+                }
                 if (field) BasicTextField("", {}, Modifier.align(Alignment.BottomStart).size(100.dp, 30.dp).testTag("field"))
             }
         }
-        compose.pumpUntil { model.items(info.page).value.isNotEmpty() }
-        compose.pumpFor(50)
+        // Each box describes itself, and nothing else here does.
+        val boxes = SemanticsMatcher.keyIsDefined(SemanticsProperties.ContentDescription)
+        compose.pumpUntil(message = { "the page's boxes don't show" }) {
+            val items = model.items(info.page).value
+            items.isNotEmpty() && compose.onAllNodes(boxes).fetchSemanticsNodes().size == items.size
+        }
     }
 
     /** The item of the field named [name] on page 0, as the model holds it now. */
@@ -227,6 +258,20 @@ class FormLayerTest {
     }
 
     private fun Form.value(item: FormFillItem): FormValueInput? = engine { form.value(item.fieldRef) }
+
+    /** Clicks the text box labelled [label] and waits until its editor has the focus. */
+    private fun openEditor(label: String): SemanticsNodeInteraction {
+        compose.onNodeWithContentDescription(label).performClick()
+        compose.pumpUntil(message = { "no editor for $label" }) { focused(label) }
+        return compose.onNodeWithContentDescription(label)
+    }
+
+    /** The widgets the form says its cursor goes to from now on, `null` for none. */
+    private fun Form.cursorMoves(): List<AnnotationRef?> {
+        val moves = mutableListOf<AnnotationRef?>()
+        scope.launch { form.observeEvents().collect { if (it is FormEventFocusChanged) moves += it.widget } }
+        return moves
+    }
 
     private fun Form.expectValue(expected: FormValueInput, item: FormFillItem) {
         compose.pumpUntil(message = { "value is ${value(item)}" }) { value(item) == expected }
@@ -459,10 +504,111 @@ class FormLayerTest {
         }
     }
 
-    /** [name]'s placement and tap outset on the page drawn at [scale] dp per point. */
-    private fun Form.hitArea(name: String, scale: Double): Pair<FormBoxPlacement, LocalSize> {
+    // What a tap asks of the model.
+
+    /** A read-only checkbox takes a tap as a press, which runs its action and writes nothing. */
+    @Test
+    fun aDisabledBoxTakesATapAsAPress() {
+        val f = form()
+        try {
+            engine { f.form.update(f.form.fields().first { it.name == "subscribe" }.fieldRef, FormFieldPatch(readOnly = true)) }
+            f.show()
+            val box = f.item("subscribe")
+            assertTrue(box.disabled)
+            compose.onNodeWithContentDescription("subscribe").performClick()
+            compose.waitForIdle()
+            assertEquals(listOf(FormLayerCall.PRESS to "subscribe"), f.calls)
+            assertEquals(FormValueInputChecked(true), f.value(box))
+        } finally {
+            f.destroy()
+        }
+    }
+
+    @Test
+    fun aTextTapFocusesAndPressesOnce() {
+        val f = form()
+        try {
+            f.show()
+            openEditor("Your full name")
+            assertEquals(listOf(FormLayerCall.FOCUS to "billing.name", FormLayerCall.PRESS to "billing.name"), f.calls)
+        } finally {
+            f.destroy()
+        }
+    }
+
+    @Test
+    fun aComboOpensWithOnePress() {
+        val f = form()
+        try {
+            f.show()
+            openChoices("country", "Germany")
+            assertEquals(listOf(FormLayerCall.PRESS to "country"), f.calls)
+        } finally {
+            f.destroy()
+        }
+    }
+
+    @Test
+    fun aListOpensWithOnePress() {
+        val f = form()
+        try {
+            f.show()
+            openChoices("languages", "Japanese")
+            assertEquals(listOf(FormLayerCall.PRESS to "languages"), f.calls)
+        } finally {
+            f.destroy()
+        }
+    }
+
+    /** In `SHOW` mode, here under the zoom tool, the boxes still show but a tap on one is the stage's. */
+    @Test
+    fun showModeTakesNoClicks() {
+        val f = form()
+        var observing: Job? = null
+        try {
+            observing = f.model.start()
+            f.show()
+            engine { f.o.viewer.interaction(f.o.document).activateTool(ToolId.ZOOM) }
+            compose.pumpUntil { f.model.mode.value == FormLayerMode.SHOW }
+            // Only the stage can be clicked.
+            compose.onAllNodes(hasClickAction()).assertCountEquals(1)
+            compose.onNodeWithContentDescription("subscribe").performClick()
+            compose.waitForIdle()
+            assertEquals(1, f.stageTaps)
+            assertEquals(emptyList<Any>(), f.calls)
+        } finally {
+            observing?.cancel()
+            f.destroy()
+        }
+    }
+
+    /** On a page turned a quarter a box's tap area is as wide as the unturned one is high, about the turned widget's middle. */
+    @Test
+    fun aTurnedPageTurnsEachBox() {
+        val f = form()
+        try {
+            // Small enough for the turned page's 792 points to fit the window.
+            val scale = 0.8
+            f.show(scale = scale, rotation = 90.0)
+            val (placement, outset) = f.hitArea("billing.name", scale, rotation = 90.0)
+            val page = visiblePage(f.info, rotation = 90.0, scale = scale)
+            val frame = LocalSize(page.transform.viewWidth.toFloat(), page.transform.viewHeight.toFloat())
+            val center = localRect(f.item("billing.name").bounds, frame, page.geometry(f.info)).center
+            val shown = compose.onNodeWithContentDescription("Your full name").fetchSemanticsNode().boundsInRoot
+            val density = compose.density.density
+            assertEquals(placement.size.height + 2 * outset.height, shown.width / density, 1f)
+            assertEquals(placement.size.width + 2 * outset.width, shown.height / density, 1f)
+            assertEquals(center.x, shown.center.x / density, 1f)
+            assertEquals(center.y, shown.center.y / density, 1f)
+        } finally {
+            f.destroy()
+        }
+    }
+
+    /** [name]'s placement and tap outset on the page drawn at [scale] dp per point, turned [rotation] degrees. */
+    private fun Form.hitArea(name: String, scale: Double, rotation: Double = 0.0): Pair<FormBoxPlacement, LocalSize> {
         val box = item(name)
-        val page = visiblePage(info, scale = scale)
+        val page = visiblePage(info, rotation = rotation, scale = scale)
         val frame = LocalSize(page.transform.viewWidth.toFloat(), page.transform.viewHeight.toFloat())
         val items = model.items(info.page).value
         val placements = items.map { formBoxPlacement(it, page, info, frame) }
@@ -480,13 +626,15 @@ class FormLayerTest {
         val f = form()
         try {
             val scale = 360.0 / f.info.width
-            f.show(scale = scale, stage = false)
+            f.show(scale = scale, stage = false, stageAround = true)
             val box = f.item("subscribe")
             val (placement, outset) = f.hitArea("subscribe", scale)
             val density = compose.density.density
             val past = Offset((placement.center.x + placement.size.width / 2 + outset.width + 4f) * density, placement.center.y * density)
             compose.onNodeWithTag("page").performTouchInput { click(past) }
-            compose.pumpFor(300)
+            compose.waitForIdle()
+            assertEquals(1, f.stageFreeTaps)
+            assertEquals(emptyList<Any>(), f.calls)
             assertEquals(FormValueInputChecked(true), f.value(box))
         } finally {
             f.destroy()
@@ -517,8 +665,10 @@ class FormLayerTest {
             // Past the tap area, still well inside Compose's 48 dp touch target.
             val past = Offset((placement.center.x + placement.size.width / 2 + outset.width + 4f) * density, placement.center.y * density)
             compose.onNodeWithTag("page").performTouchInput { click(past) }
-            compose.pumpFor(200)
+            compose.waitForIdle()
             assertEquals(1, f.stageTaps)
+            // The first tap's press, and no other.
+            assertEquals(listOf(FormLayerCall.PRESS to "subscribe"), f.calls)
             assertEquals(FormValueInputChecked(false), f.value(box))
         } finally {
             f.destroy()
@@ -568,10 +718,7 @@ class FormLayerTest {
         try {
             f.show()
             val name = f.item("billing.name")
-            compose.onNodeWithContentDescription("Your full name").performClick()
-            compose.pumpFor(50)
-            val editor = compose.onNodeWithContentDescription("Your full name")
-            editor.assertIsFocused()
+            val editor = openEditor("Your full name")
             editor.performTextClearance()
             editor.performTextInput("ACME")
             assertEquals("ACME", f.model.draft(name))
@@ -592,8 +739,9 @@ class FormLayerTest {
             // Only the stage can be clicked.
             compose.onAllNodes(hasClickAction()).assertCountEquals(1)
             compose.onNodeWithContentDescription("subscribe").performClick()
-            compose.pumpFor(200)
+            compose.waitForIdle()
             assertEquals(1, f.stageTaps)
+            assertEquals(emptyList<Any>(), f.calls)
             assertEquals(FormValueInputChecked(true), f.value(box))
         } finally {
             f.destroy()
@@ -607,9 +755,7 @@ class FormLayerTest {
         try {
             f.show()
             val name = f.item("billing.name")
-            compose.onNodeWithContentDescription("Your full name").performClick()
-            compose.pumpFor(50)
-            val editor = compose.onNodeWithContentDescription("Your full name")
+            val editor = openEditor("Your full name")
             editor.performTextClearance()
             editor.performTextInput("Grace")
             assertEquals("Grace", f.model.draft(name))
@@ -624,11 +770,7 @@ class FormLayerTest {
     /** Opens the `notes` editor, a multiline box with no IME action, and types [text] into it. */
     private fun Form.typeIntoNotes(text: String): FormFillItem {
         val notes = item("notes")
-        compose.onNodeWithContentDescription("notes").performClick()
-        compose.pumpFor(50)
-        val editor = compose.onNodeWithContentDescription("notes")
-        editor.assertIsFocused()
-        editor.performTextInput(text)
+        openEditor("notes").performTextInput(text)
         assertEquals(text, model.draft(notes))
         return notes
     }
@@ -647,8 +789,7 @@ class FormLayerTest {
             val density = compose.density.density
             val box = localRect(notes.bounds, LocalSize(f.info.width.toFloat(), f.info.height.toFloat()), f.info.geometry)
             compose.onNodeWithTag("page").performTouchInput { click(Offset(box.center.x * density, box.center.y * density)) }
-            compose.pumpFor(200)
-            assertEquals("Line one", f.model.draft(notes))
+            f.expectEditing(notes, "notes", "Line one")
             val presses = f.stagePresses
             // Far below every box on the page.
             compose.onNodeWithTag("page").performTouchInput { click(Offset(20f * density, 780f * density)) }
@@ -809,16 +950,23 @@ class FormLayerTest {
         var observing: Job? = null
         try {
             observing = f.model.start()
-            f.show()
+            f.show(stageAround = true)
             for ((name, label) in listOf("notes" to "notes", "billing.name" to "Your full name")) {
                 val item = f.item(name)
                 compose.onNodeWithTag("page").performTouchInput { down(margin) }
                 engine { f.form.notifyWidgetEvent(item.fieldRef, checkNotNull(item.annotationRef), FormWidgetEvent.FOCUS) }
                 val editor = hasContentDescription(label) and isFocused()
                 compose.pumpUntil(message = { "no editor for $name" }) { compose.onAllNodes(editor).fetchSemanticsNodes().isNotEmpty() }
-                // No time passes for the press, so it is not too long for a tap.
-                compose.onNodeWithTag("page").performTouchInput { up() }
+                val taps = f.stageFreeTaps
+                var longPress = 0L
+                compose.onNodeWithTag("page").performTouchInput {
+                    longPress = viewConfiguration.longPressTimeoutMillis
+                    up()
+                }
                 compose.waitForIdle()
+                // Short enough for a tap, so its length is not what keeps the edit.
+                assertEquals(taps + 1, f.stageFreeTaps)
+                assertTrue("the touch took ${f.stageTouchMillis} ms", f.stageTouchMillis < longPress)
                 compose.onNodeWithContentDescription(label).assertIsFocused()
             }
         } finally {
@@ -858,7 +1006,7 @@ class FormLayerTest {
         val f = form()
         try {
             val scale = 360.0 / f.info.width
-            f.show(scale = scale, under = true)
+            f.show(scale = scale, stageAround = true, under = true)
             val (placement, outset) = f.hitArea("billing.name", scale)
             assertTrue("outset is $outset", outset.height > 2f)
             compose.onNodeWithContentDescription("Your full name").performClick()
@@ -870,7 +1018,7 @@ class FormLayerTest {
             compose.onNodeWithTag("page").performTouchInput { click(beside * density) }
             compose.waitForIdle()
             editor.assertIsFocused()
-            assertEquals(0, f.stageTaps)
+            assertEquals(0, f.stageFreeTaps)
             assertEquals(0, f.underPresses)
         } finally {
             f.destroy()
@@ -1180,8 +1328,7 @@ class FormLayerTest {
         try {
             f.show()
             val country = f.item("country")
-            compose.onNodeWithContentDescription("country").performClick()
-            compose.pumpFor(50)
+            openChoices("country", "Germany")
             compose.onNodeWithText("Germany").performClick()
             f.expectValue(FormValueInputValue("DE"), country)
         } finally {
@@ -1195,8 +1342,7 @@ class FormLayerTest {
         try {
             f.show()
             val languages = f.item("languages")
-            compose.onNodeWithContentDescription("languages").performClick()
-            compose.pumpFor(50)
+            openChoices("languages", "Japanese")
             compose.onNodeWithText("Japanese").performClick()
             compose.onNodeWithText("Done").performClick()
             f.expectValue(FormValueInputSelectedValues(listOf("en", "fr", "ja")), languages)
@@ -1279,8 +1425,11 @@ class FormLayerTest {
             compose.onNodeWithText("Cancel").performClick()
             compose.pumpUntilGone(hasText("Japanese"))
             openChoices("country", "Germany")
-            val germany = compose.onNode(hasText("Germany") and hasClickAction()).fetchSemanticsNode().touchBoundsInRoot
-            assertTrue("Germany takes a touch over $germany", germany.height >= minimum)
+            // A menu's item is 48 dp high by itself, so its size says nothing.
+            val germany = compose.onNode(hasText("Germany") and hasClickAction()).fetchSemanticsNode()
+            assertEquals(DpSize(48.dp, 48.dp), germany.layoutInfo.viewConfiguration.minimumTouchTargetSize)
+            val country = compose.onNodeWithContentDescription("country").fetchSemanticsNode()
+            assertEquals(DpSize.Zero, country.layoutInfo.viewConfiguration.minimumTouchTargetSize)
         } finally {
             f.destroy()
         }
@@ -1302,16 +1451,13 @@ class FormLayerTest {
             f.show()
             val name = f.item("billing.name")
             val notes = f.item("notes")
-            compose.onNodeWithContentDescription("Your full name").performClick()
-            compose.pumpFor(50)
-            val editor = compose.onNodeWithContentDescription("Your full name")
+            val editor = openEditor("Your full name")
             editor.performTextClearance()
             editor.performTextInput("Ada")
             engine { f.form.notifyWidgetEvent(notes.fieldRef, checkNotNull(notes.annotationRef), FormWidgetEvent.FOCUS) }
             compose.pumpUntil(message = { "cursor is ${f.model.focusedWidget.value}" }) { f.model.focusedWidget.value == notes.annotationRef }
             f.expectValue(FormValueInputValue("Ada"), name)
-            compose.pumpFor(50)
-            compose.onNodeWithContentDescription("notes").assertIsFocused()
+            compose.pumpUntil(message = { "no editor for notes" }) { focused("notes") }
         } finally {
             observing?.cancel()
             f.destroy()
@@ -1342,11 +1488,11 @@ class FormLayerTest {
 
             engine { interaction.activateDefaultTool() }
             f.passesTouches = false
-            compose.pumpFor(50)
+            val box = hasContentDescription("notes") and hasClickAction()
+            compose.pumpUntil(message = { "the box takes no tap" }) { compose.onAllNodes(box).fetchSemanticsNodes().isNotEmpty() }
             assertTrue(compose.onMain { f.model.focus(notes) })
             compose.pumpUntil(message = { "cursor went $cursor" }) { f.model.focusedWidget.value == notes.annotationRef }
-            compose.pumpFor(50)
-            compose.onNodeWithContentDescription("notes").assertIsFocused()
+            compose.pumpUntil(message = { "no editor for notes" }) { focused("notes") }
         } finally {
             observing?.cancel()
             f.destroy()
@@ -1367,18 +1513,16 @@ class FormLayerTest {
             f.show()
             val name = f.item("billing.name")
             val notes = f.item("notes")
-            compose.onNodeWithContentDescription("Your full name").performClick()
-            compose.pumpFor(50)
-            val editor = compose.onNodeWithContentDescription("Your full name")
-            editor.assertIsFocused()
+            val moves = f.cursorMoves()
+            val editor = openEditor("Your full name")
             editor.performTextClearance()
             editor.performTextInput("Ada")
             editor.performImeAction()
             compose.pumpUntil(message = { "cursor is ${f.model.focusedWidget.value}" }) { f.model.focusedWidget.value == notes.annotationRef }
             f.expectValue(FormValueInputValue("Ada"), name)
-            // Long enough for the form to drop the name's cursor and take the notes'.
-            compose.pumpFor(200)
-            compose.onNodeWithContentDescription("notes").assertIsFocused()
+            // The form has dropped the name's cursor and taken the notes' by then.
+            compose.pumpUntil(message = { "the form's cursor went $moves" }) { moves.lastOrNull() == notes.annotationRef }
+            compose.pumpUntil(message = { "no editor for notes" }) { focused("notes") }
             assertEquals(notes.annotationRef, f.model.focusedWidget.value)
         } finally {
             observing?.cancel()
@@ -1401,16 +1545,14 @@ class FormLayerTest {
             f.show()
             val notes = f.item("notes")
             val quantity = f.item("quantity")
-            compose.onNodeWithContentDescription("notes").performClick()
+            val moves = f.cursorMoves()
+            val editor = openEditor("notes")
             compose.pumpUntil(message = { "cursor is ${f.model.focusedWidget.value}" }) { f.model.focusedWidget.value == notes.annotationRef }
-            compose.pumpFor(50)
-            val editor = compose.onNodeWithContentDescription("notes")
-            editor.assertIsFocused()
             val next = editor.fetchSemanticsNode().config[SemanticsActions.CustomActions].first { it.label == "Next field" }
             compose.runOnIdle { next.action() }
             compose.pumpUntil(message = { "cursor is ${f.model.focusedWidget.value}" }) { f.model.focusedWidget.value == quantity.annotationRef }
-            compose.pumpFor(200)
-            compose.onNodeWithContentDescription("quantity").assertIsFocused()
+            compose.pumpUntil(message = { "the form's cursor went $moves" }) { moves.lastOrNull() == quantity.annotationRef }
+            compose.pumpUntil(message = { "no editor for quantity" }) { focused("quantity") }
         } finally {
             observing?.cancel()
             f.destroy()
@@ -1461,15 +1603,15 @@ class FormLayerTest {
         val f = form(annotation = true, patch = FormFieldSettingsPatch(tint = 1.0, tintColor = "#00ff00", clearAnyoneTintColor = true))
         var observing: Job? = null
         try {
-            engine { f.o.viewer.interaction(f.o.document).activateTool(ToolId.FORM_EDIT) }
             observing = f.model.start()
-            compose.pumpUntil { f.model.mode.value == FormLayerMode.DESIGN }
             f.show()
+            engine { f.o.viewer.interaction(f.o.document).activateTool(ToolId.FORM_EDIT) }
+            compose.pumpUntil { f.model.mode.value == FormLayerMode.DESIGN }
+            compose.pumpUntilGone(hasContentDescription("subscribe"))
             val image = compose.drawnImage("page")
             for (y in 0 until image.height step 3) {
                 for (x in 0 until image.width step 3) assertColor(Color.White, image.getPixel(x, y))
             }
-            compose.onAllNodes(hasContentDescription("subscribe")).assertCountEquals(0)
         } finally {
             observing?.cancel()
             f.destroy()
@@ -1488,14 +1630,14 @@ class FormLayerTest {
             val name = f.item("billing.name")
             compose.onMain { f.model.commitText("WWWWWWWW", name) }
             assertEquals("WWWWWWWW", f.model.committedText(name))
-            compose.pumpFor(50)
+            val text = hasText("WWWWWWWW")
+            compose.pumpUntil(message = { "the box doesn't show its text" }) { compose.onAllNodes(text).fetchSemanticsNodes().isNotEmpty() }
             assertTrue(f.inkIn(name, compose.drawnImage("page")))
-            // The same revision again draws it still.
-            f.drawnRevision = 1
-            compose.pumpFor(50)
+            // Composed again with the same revision, the layer draws it still.
+            f.turnInputOffAndOn()
             assertEquals("WWWWWWWW", f.model.committedText(name))
             f.drawnRevision = 2
-            compose.pumpFor(50)
+            compose.pumpUntilGone(text)
             assertNull(f.model.committedText(name))
             // The page stays loaded: the text went because the page was drawn
             // again, not because the layer went away.

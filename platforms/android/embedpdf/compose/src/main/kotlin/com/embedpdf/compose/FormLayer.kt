@@ -47,6 +47,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -195,6 +196,7 @@ public fun FormLayer(
     val focusedWidget by model.focusedWidget.collectAsState()
     val scope = rememberCoroutineScope()
     val focusManager = LocalFocusManager.current
+    val report = LocalFormLayerCalls.current
     val takesInput = mode == FormLayerMode.FILL && !passesTouches
     // The text box whose editor shows, and the list box whose dialog shows.
     var editing by remember(model, page) { mutableStateOf<FormWidgetKey?>(null) }
@@ -302,10 +304,13 @@ public fun FormLayer(
                         listing = takesInput && listing == widget,
                         actions = BoxActions(
                             press = {
+                                report(FormLayerCall.PRESS, item)
                                 focusManager.clearFocus()
                                 scope.launch { model.press(item) }
                             },
                             edit = {
+                                report(FormLayerCall.FOCUS, item)
+                                report(FormLayerCall.PRESS, item)
                                 editing = widget
                                 // The tap runs the widget's action too, as on the web.
                                 scope.launch {
@@ -314,6 +319,7 @@ public fun FormLayer(
                                 }
                             },
                             openList = {
+                                report(FormLayerCall.PRESS, item)
                                 focusManager.clearFocus()
                                 listing = widget
                                 scope.launch { model.press(item) }
@@ -341,6 +347,12 @@ public fun FormLayer(
         }
     }
 }
+
+/** What a tap on a box asks of the model. */
+internal enum class FormLayerCall { PRESS, FOCUS }
+
+/** Hears each [FormLayerCall] a box makes, as it makes it. Only tests provide one. */
+internal val LocalFormLayerCalls = staticCompositionLocalOf<(FormLayerCall, FormFillItem) -> Unit> { { _, _ -> } }
 
 /** What a box's controls do, bound to its item by the layer. */
 private class BoxActions(
