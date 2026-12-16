@@ -671,12 +671,12 @@ public final class FormLayerModel {
   }
 
   /// The form moved the cursor into `widget`'s box. The page may have
-  /// unloaded, or the fields stopped taking input, on the way here: no
-  /// control takes the cursor then.
+  /// unloaded, or the box or every field stopped taking input, on the way
+  /// here: no control takes the cursor then.
   private func cursorRequested(_ widget: AnnotationRef) {
-    guard mode == .fill, let item = itemsByPage.values.joined().first(where: { $0.annotationRef == widget }) else {
-      return
-    }
+    guard mode == .fill, let item = itemsByPage.values.joined().first(where: { $0.annotationRef == widget }),
+      !item.disabled
+    else { return }
     // A box that has the cursor already opens no editor to wait for.
     guard focusedWidget != widget else { return }
     if case .text = item.control { awaitedCursor = widget } else { awaitedCursor = nil }

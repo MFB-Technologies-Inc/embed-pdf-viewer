@@ -5,6 +5,9 @@ import EmbedPDFModels
 import EmbedPDFUI
 import SwiftUI
 import Testing
+#if canImport(UIKit)
+import UIKit
+#endif
 
 /// The form layer of `form_fields.pdf`'s first page, drawn by itself.
 @MainActor
@@ -504,4 +507,55 @@ struct FormLayerTests {
     }
     return false
   }
+
+  #if canImport(UIKit)
+  /// The editor opens in one box, moves to the next, and its page goes away:
+  /// the layer tells the form of each step once, in order. Back on screen,
+  /// the box the cursor was in opens its editor again.
+  @Test
+  func theLayerTellsTheFormOfEachCursorMoveOnce() async throws {
+    let model = PDFReaderModel(features: [.forms])
+    await model.open(try pluginFixture("form_fields"))
+    guard case let .ready(session) = model.phase else {
+      Issue.record("the document did not open: \(model.phase)")
+      return
+    }
+    let form = try #require(session.form)
+    let page = try #require(session.pages.first).page
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+    window.rootViewController = UIHostingController(rootView: PDFReaderView(model: model))
+    window.makeKeyAndVisible()
+    defer {
+      window.isHidden = true
+      window.rootViewController = nil
+    }
+    let fields = try await session.viewer.form(for: session.document).fields()
+    func box(_ name: String) throws -> FormFillItem {
+      let field = try #require(fields.first { $0.name == name })
+      return try #require(form.items(on: page).first { $0.fieldRef == field.fieldRef })
+    }
+    try #require(try await waitUntil { !form.items(on: page).isEmpty }, "the page's boxes did not load")
+    let name = try box("billing.name")
+    let notes = try box("notes")
+    var told: [String] = []
+    form.cursorCall = { event, widget in
+      told.append("\(event) \(widget == name.annotationRef ? "name" : widget == notes.annotationRef ? "notes" : "other")")
+    }
+    #expect(await form.focus(name))
+    try #require(try await waitUntil { told == ["focus name"] }, "told: \(told)")
+    #expect(await form.focus(notes))
+    try #require(try await waitUntil { told.count >= 3 }, "told: \(told)")
+    window.rootViewController = nil
+    try #require(try await waitUntil { form.items(on: page).isEmpty }, "the page did not unload")
+    await form.cursorCallsEnd()
+    expectNoDifference(told, ["focus name", "blur name", "focus notes", "blur notes"])
+    expectNoDifference(form.focusedWidget, nil)
+    window.rootViewController = UIHostingController(rootView: PDFReaderView(model: model))
+    try #require(try await waitUntil { !form.items(on: page).isEmpty }, "the page's boxes did not load again")
+    #expect(await form.focus(notes))
+    #expect(try await waitUntil { told.count >= 5 }, "no editor took the cursor")
+    expectNoDifference(told.last, "focus notes")
+    await model.close()
+  }
+  #endif
 }

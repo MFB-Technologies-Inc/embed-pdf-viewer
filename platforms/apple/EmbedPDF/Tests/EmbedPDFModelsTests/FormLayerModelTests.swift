@@ -1945,4 +1945,31 @@ struct FormLayerModelTests {
     }
     try await opened.viewer.destroy()
   }
+
+  /// The box turns disabled while the form's move is on its way to the main
+  /// actor, or after the move and before an editor opened. No editor takes
+  /// the cursor then, and the form never heard that one did.
+  @Test(arguments: [false, true])
+  func aBoxDisabledBeforeItsEditorOpensGivesTheCursorBack(landed: Bool) async throws {
+    let opened = try await opened()
+    await opened.model.load(opened.page0)
+    let name = try await item("billing.name", in: opened)
+    let calls = CursorCalls(of: opened.model)
+    @MainActor func setReadOnly(_ readOnly: Bool) async {
+      _ = try? await opened.form.update(name.fieldRef, FormFieldPatch(readOnly: readOnly))
+      await opened.model.load(opened.page0)
+    }
+    await focusAndLand(name, in: opened) { if !landed { await setReadOnly(true) } }
+    if landed {
+      expectNoDifference(opened.model.focusedWidget, name.annotationRef)
+      await setReadOnly(true)
+    }
+    #expect(try await item("billing.name", in: opened).disabled)
+    expectNoDifference(opened.model.focusedWidget, nil)
+    expectNoDifference(calls.made, [])
+    await setReadOnly(false)
+    await focusAndLand(name, in: opened)
+    expectNoDifference(opened.model.focusedWidget, name.annotationRef)
+    try await opened.viewer.destroy()
+  }
 }

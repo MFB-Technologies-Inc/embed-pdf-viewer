@@ -133,21 +133,18 @@ public struct FormLayer: View {
     guard let item = model.items(on: visiblePage.page).first(where: { $0.widgetID == id }) else { return }
     // The commit clears the draft before it writes, so a second commit of
     // the same box, from Return and the lost cursor, finds none.
-    Task { await model.commitDraft(for: item) }
+    model.draftEnded(for: item)
   }
 
   /// Tells the form the cursor left the editor `old` and went into `new`,
-  /// so its next move starts from where the cursor is. In order: the form
-  /// takes a lost cursor back only if no box took it since.
+  /// so its next move starts from where the cursor is. No task here: the
+  /// model keeps the moves in order, and an unload right after knows of them.
   private func tellCursorMoved(from old: WidgetID?, to new: WidgetID?) {
     guard old != new else { return }
     let items = model.items(on: visiblePage.page)
     let left = old.flatMap { id in items.first { $0.widgetID == id } }
     let entered = new.flatMap { id in items.first { $0.widgetID == id } }
-    Task {
-      if let left { await model.controlBlurred(left) }
-      if let entered { await model.controlFocused(entered) }
-    }
+    model.cursorMoved(from: left, to: entered)
   }
 
   /// Opens the editor of the text box the form put the cursor in, when it
