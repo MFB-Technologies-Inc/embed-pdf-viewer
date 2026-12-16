@@ -68,9 +68,9 @@ public final class FormLayerModel {
   public private(set) var lastRejection: FormSetValueResult?
   /// The latest write that failed, cancellation aside: a value, a widget's
   /// action or a signature target. A value the form takes, an action that
-  /// runs or a target that is set clears it; a value the form refuses leaves
-  /// it. The action a toggle's press runs doesn't clear the error that
-  /// press's own value write just set.
+  /// ran or a target that is set clears it; a value the form refuses, or a
+  /// press on a box with no action, leaves it. The action a toggle's press
+  /// runs doesn't clear the error that press's own value write just set.
   public private(set) var error: PDFError?
   private var itemsByPage: [PageRef: [FormFillItem]] = [:]
   private var drafts: [WidgetKey: String] = [:]
@@ -583,16 +583,26 @@ public final class FormLayerModel {
     return .success(result)
   }
 
-  /// Runs `item`'s action, which clears ``error`` unless `keepingError`: the
-  /// same press's write just set it.
+  /// Runs `item`'s action. One that ran clears ``error``, unless
+  /// `keepingError`: the same press's write just set it.
   private func activate(_ item: FormFillItem, keepingError: Bool = false) async {
     guard let widget = item.annotationRef else { return }
-    do { _ = try await form.activate(widget) } catch {
+    let result: FormActivationResult
+    do { result = try await form.activate(widget) } catch {
       fail(error)
       return
     }
-    if !keepingError { error = nil }
+    if !keepingError, Self.ranAction(result) { error = nil }
     await reloadLoadedPages()
+  }
+
+  /// Whether an activation ran something. A widget with no action gives the
+  /// form's `unchanged`; `dispatched` doesn't say how the action went.
+  private static func ranAction(_ result: FormActivationResult) -> Bool {
+    switch result {
+    case .dispatched: true
+    case let .form(result): result.status == .applied
+    }
   }
 
   private func reloadLoadedPages() async {

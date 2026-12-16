@@ -681,26 +681,41 @@ struct FormLayerModelTests {
     try await opened.viewer.destroy()
   }
 
-  /// A button's action, or a signature box that becomes the target.
-  @Test(arguments: [false, true])
-  func anActionThatRunsClearsTheError(target: Bool) async throws {
-    if target {
-      let signing = try await signing()
-      let box = try #require(signing.model.items(on: signing.page0).first { $0.fieldRef == signing.field })
-      try await failAWrite(to: signing.box, of: signing.model, in: signing.form)
-      await signing.model.press(box)
-      #expect(try await signing.signatures.target() == signing.field)
-      expectNoDifference(signing.model.error, nil)
-      try await signing.viewer.destroy()
-    } else {
-      let opened = try await opened()
-      await opened.model.load(opened.page0)
-      let submit = try await item("submit", in: opened)
-      try await failAWrite(to: try await item("notes", in: opened), of: opened.model, in: opened.form)
-      await opened.model.press(submit)
-      expectNoDifference(opened.model.error, nil)
-      try await opened.viewer.destroy()
-    }
+  /// The actions plugin runs the reset button's action.
+  @Test
+  func anActionThatRunsClearsTheError() async throws {
+    var (viewer, form, model, box, beta) = try await resetBoxAsText(disabled: false)
+    box.control = .button
+    var other = box
+    other.fieldRef = try #require(try await form.fields().first { $0.name == "tip" }).fieldRef
+    try await failAWrite(to: other, of: model, in: form)
+    await model.press(box)
+    #expect(try await form.value(of: beta) == .value(value: "default-b"))
+    expectNoDifference(model.error, nil)
+    try await viewer.destroy()
+  }
+
+  /// A tap on the next text box must not hide the last one's failed commit.
+  @Test
+  func pressingABoxWithNoActionLeavesTheError() async throws {
+    let opened = try await opened()
+    await opened.model.load(opened.page0)
+    let name = try await item("billing.name", in: opened)
+    try await failAWrite(to: try await item("notes", in: opened), of: opened.model, in: opened.form)
+    await opened.model.press(name)
+    expectNoDifference(opened.model.error?.code, .notFound)
+    try await opened.viewer.destroy()
+  }
+
+  @Test
+  func aTargetThatIsSetClearsTheError() async throws {
+    let signing = try await signing()
+    let box = try #require(signing.model.items(on: signing.page0).first { $0.fieldRef == signing.field })
+    try await failAWrite(to: signing.box, of: signing.model, in: signing.form)
+    await signing.model.press(box)
+    #expect(try await signing.signatures.target() == signing.field)
+    expectNoDifference(signing.model.error, nil)
+    try await signing.viewer.destroy()
   }
 
   /// With no signature plugin no target is set, so nothing clears the error.
