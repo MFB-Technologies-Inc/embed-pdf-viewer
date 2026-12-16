@@ -46,8 +46,12 @@ names a suite still uses the `.json` name: `assert_suite("plugins/actions.json")
 `plugins/actions.json.zst`. Compressed, the corpus is about 4 MB instead of 231 MB, and git can't
 show a readable diff of it, so review a regeneration from the lines above. `vectors:check`
 compares decompressed text, never compressed bytes, so a file another zstd build wrote is still
-current. It also fails when a suite is on disk both plain and compressed; a `vectors` run removes
-the plain file. Node 22.15 or later is needed for `zlib.zstdCompressSync`.
+current. Numbers in that text compare as replay compares them (see "Canonical JSON"), because
+another platform's `Math.sin` can round the last digit differently; anything else must match
+exactly. `vectors` leaves a file alone when only such a rounding differs. The cost is that a real
+change within the tolerance doesn't show as stale. `vectors:check` also fails when a suite is on
+disk both plain and compressed; a `vectors` run removes the plain file. Node 22.15 or later is
+needed for `zlib.zstdCompressSync`.
 `vectors/environment.json`, `vectors/coverage.json` and `vectors/rust-coverage.json` stay plain JSON.
 
 `vectors:check` also fails on a file under `vectors/` that no suite writes, which is what a deleted

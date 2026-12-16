@@ -15,6 +15,7 @@ import zlib from 'node:zlib';
 
 import { canonical, canonicalError, isThenable, snapshotHooks } from './canonical';
 import { caseDiff, describeCaseDiff, type RenderedSuite } from './case-diff';
+import { sameVector } from './same-vector';
 import { runScenario, type ScenarioCase } from './scenario';
 
 /** Bump when the envelope or the trace changes shape. */
@@ -108,7 +109,8 @@ export async function readVector(path: string): Promise<string | null> {
 /** Write `text` as the suite at `path` (its `.json` name), compressed when
  *  `compress` is set or a `.json.zst` already exists, and leave one form
  *  on disk: a plain file beside a current `.json.zst` is removed. False when
- *  the file already held `text` in that form and nothing else was there. */
+ *  the file already held `text` in that form, by `sameVector`, and nothing
+ *  else was there. */
 export async function writeVector(
   path: string,
   text: string,
@@ -117,7 +119,7 @@ export async function writeVector(
   const compressed = await readFile(`${path}${ZSTD}`).catch(missing);
   if (compressed || compress) {
     const { compress: deflate, decompress } = zstd();
-    if (compressed && decompress(compressed).toString('utf8') === text) {
+    if (compressed && sameVector(decompress(compressed).toString('utf8'), text)) {
       // The plain file a reader would never see; removing it heals a suite
       // `vectors:check` reports as both plain and compressed.
       return (await rm(path).then(() => true).catch(missing)) ?? false;
@@ -128,16 +130,20 @@ export async function writeVector(
     await rm(path, { force: true });
     return true;
   }
-  if ((await readFile(path, 'utf8').catch(missing)) === text) return false;
+  const plain = await readFile(path, 'utf8').catch(missing);
+  if (plain !== null && sameVector(plain, text)) return false;
   await mkdir(dirname(path), { recursive: true });
   await writeFile(path, text);
   return true;
 }
 
 /** Compare (`check`) or write (`write`) one suite's rendered text against
- *  its file, by decompressed text only. */
+ *  its file, by decompressed text only (`sameVector`). */
 export async function syncVector(path: string, text: string, mode: 'write' | 'check'): Promise<'current' | 'stale' | 'wrote'> {
-  if (mode === 'check') return (await readVector(path)) === text ? 'current' : 'stale';
+  if (mode === 'check') {
+    const held = await readVector(path);
+    return held !== null && sameVector(held, text) ? 'current' : 'stale';
+  }
   return (await writeVector(path, text)) ? 'wrote' : 'current';
 }
 
