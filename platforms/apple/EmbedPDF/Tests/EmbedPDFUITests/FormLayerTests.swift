@@ -59,6 +59,17 @@ struct FormLayerTests {
       viewer: viewer)
   }
 
+  /// How many pixels of `bytes` aren't clear, and where the first one is and
+  /// its colour, so a failure says what was drawn.
+  func notClear(in bytes: [UInt8], width: Int) -> String {
+    let count = bytes.count / 4
+    let drawn = (0..<count).filter { i in bytes[(i * 4)..<(i * 4 + 4)].contains { $0 != 0 } }
+    guard let first = drawn.first else { return "every pixel is clear" }
+    let (y, x) = first.quotientAndRemainder(dividingBy: width)
+    return "\(drawn.count) of \(count) pixels aren't clear, the first at (\(x), \(y)): "
+      + "\(pixel(in: bytes, width: width, x: x, y: y))"
+  }
+
   /// The pixel at `(x, y)`, counted from the top left, in 8-bit sRGBA.
   func pixel(in bytes: [UInt8], width: Int, x: Int, y: Int) -> RGBA {
     let offset = y * width * 4 + x * 4
@@ -254,7 +265,7 @@ struct FormLayerTests {
     let layer = FormLayer(drawnRevision: 1, info: opened.info, model: opened.model, passesTouches: false, visiblePage: page)
     let image = try await settledImage(keeping: kept) { renderer(layer, on: page, background: .clear) }
     let bytes = try bitmap(of: image)
-    #expect(bytes.allSatisfy { $0 == 0 })
+    #expect(bytes.allSatisfy { $0 == 0 }, "\(notClear(in: bytes, width: image.width))")
     withExtendedLifetime(kept) {}
     try await opened.viewer.destroy()
   }
