@@ -336,6 +336,22 @@ function finishOptions(options: unknown): unknown {
   };
 }
 
+/**
+ * An import's options, as upstream's annotation and form plugins read them:
+ * `signal` and `history` by name, the rest as a copy of the own enumerable
+ * ones. The copy is plain, so the engine is given what the plugin makes of
+ * it, its `opId` included, and not the caller's object.
+ */
+function importOptions(options: unknown): unknown {
+  if (!isObject(options)) return options;
+  const { signal, history, ...own } = options;
+  return {
+    ...own,
+    ...(history !== undefined ? { history } : {}),
+    ...(signal !== undefined ? { signal } : {}),
+  };
+}
+
 const PREPARE: Partial<Record<string, (args: unknown[]) => unknown[]>> = {
   matchStroke: ([stroke, ...rest]) => [keyStroke(stroke), ...rest],
   // `sign()` copies the signer's own members; `prepareSignature()` hands the
@@ -346,6 +362,8 @@ const PREPARE: Partial<Record<string, (args: unknown[]) => unknown[]>> = {
     ...rest,
   ],
   finish: ([options, ...rest]) => [finishOptions(options), ...rest],
+  // The annotation and the form plugin's, the only two with the name.
+  import: ([bundle, options, ...rest]) => [bundle, importOptions(options), ...rest],
   // The shell's `open(id, options)` has the same name.
   open: (args) =>
     typeof args[0] === 'string'
