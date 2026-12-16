@@ -156,8 +156,8 @@ public struct ReaderPageOverlay<Overlay: View>: View {
       // Passes every touch on while the reader forwards drags to a tool.
       if let form = session.form, let info {
         FormLayer(
-          info: info, model: form, passesTouches: session.reader.forwardsDrags,
-          revision: session.reader.renderRevision(for: page.page), visiblePage: page)
+          drawnRevision: session.reader.presentedRevision(for: page.page), info: info, model: form,
+          passesTouches: session.reader.forwardsDrags, visiblePage: page)
       }
       if let annotations = session.overlay, let info {
         AnnotationOverlay(info: info, model: annotations, visiblePage: page)

@@ -43,8 +43,8 @@ struct FormReader: View {
     StageReaderView(model: session.reader) { page in
       if let info = session.pageInfo(for: page) {
         FormLayer(
-          info: info, model: form, passesTouches: session.reader.forwardsDrags,
-          revision: session.reader.renderRevision(for: page.page), visiblePage: page)
+          drawnRevision: session.reader.presentedRevision(for: page.page), info: info, model: form,
+          passesTouches: session.reader.forwardsDrags, visiblePage: page)
       }
     }
     .task { await form.start() }

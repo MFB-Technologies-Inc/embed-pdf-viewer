@@ -74,3 +74,16 @@ func firstValue<Value: Sendable>(of stream: AsyncStream<Value>, within limit: Du
     return first
   }
 }
+
+/// Whether `condition` came true within `limit`, read every 10 ms. For a
+/// step that ends in a SwiftUI update, which no one observation reports.
+@MainActor
+func waitUntil(within limit: Duration = .seconds(45), _ condition: () throws -> Bool) async throws -> Bool {
+  let clock = ContinuousClock()
+  let deadline = clock.now + limit
+  while clock.now < deadline {
+    if try condition() { return true }
+    try await Task.sleep(for: .milliseconds(10))
+  }
+  return try condition()
+}

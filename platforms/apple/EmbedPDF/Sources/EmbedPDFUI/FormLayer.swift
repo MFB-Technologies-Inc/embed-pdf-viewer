@@ -13,8 +13,8 @@ import SwiftUI
 /// when it loses the cursor. The editor tells the form when it gains and
 /// loses the cursor, so the keyboard toolbar's Previous and Next move it
 /// from there; the model lends the form the boxes it moves it into. The
-/// committed text stays drawn in the box, opaque, until `revision` moves,
-/// which says the page image was drawn again with the new value. A
+/// committed text stays drawn in the box, opaque, until `drawnRevision` moves,
+/// which says the stage shows a page image drawn with the new value. A
 /// checkbox, a radio, a button and a signature or image box press on a tap;
 /// a dropdown opens a menu of its options and a list box a popover. A
 /// disabled box takes a tap as a press and opens no editor, menu or popover.
@@ -38,10 +38,10 @@ import SwiftUI
 ///
 /// @Snippet(path: "EmbedPDF/Snippets/Reference/ReaderComponents", slice: "forms")
 public struct FormLayer: View {
+  let drawnRevision: UInt64
   let info: PageInfo
   let model: FormLayerModel
   let passesTouches: Bool
-  let revision: UInt64
   let visiblePage: StageVisiblePage
   /// The text box whose editor shows.
   @State
@@ -58,18 +58,20 @@ public struct FormLayer: View {
   ///   - model: The document's form layer.
   ///   - visiblePage: The page as the stage reports it.
   ///   - info: The same page's `PageInfo`, for its unrotated size.
-  ///   - revision: The page image's revision; a change says the image now
-  ///     shows every value committed on the page.
+  ///   - drawnRevision: The revision of the page image the stage presented,
+  ///     not of the one it asked for, from
+  ///     `StageReaderModel.presentedRevision(for:)`; a change says the image
+  ///     now shows every value committed on the page.
   ///   - passesTouches: Whether every touch passes through to what is under
   ///     the layer.
   public init(
-    info: PageInfo, model: FormLayerModel, passesTouches: Bool, revision: UInt64,
+    drawnRevision: UInt64, info: PageInfo, model: FormLayerModel, passesTouches: Bool,
     visiblePage: StageVisiblePage
   ) {
     self.model = model
     self.visiblePage = visiblePage
     self.info = info
-    self.revision = revision
+    self.drawnRevision = drawnRevision
     self.passesTouches = passesTouches
   }
 
@@ -100,7 +102,7 @@ public struct FormLayer: View {
     // The model holds every draft, so unloading the page commits the text
     // of an editor that is still open.
     .onDisappear { model.unload(page) }
-    .onChange(of: revision) { model.pageRendered(page) }
+    .onChange(of: drawnRevision) { model.pageRendered(page) }
     .onChange(of: focus) { old, new in
       if let old, old != new { commit(old) }
       if new == nil, editing == old { editing = nil }

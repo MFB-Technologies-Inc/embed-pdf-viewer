@@ -251,7 +251,7 @@ struct FormLayerTests {
     await opened.model.load(opened.info.page)
     #expect(!opened.model.items(on: opened.info.page).isEmpty)
     let page = visiblePage(opened.info)
-    let layer = FormLayer(info: opened.info, model: opened.model, passesTouches: false, revision: 1, visiblePage: page)
+    let layer = FormLayer(drawnRevision: 1, info: opened.info, model: opened.model, passesTouches: false, visiblePage: page)
     let image = try await settledImage(keeping: kept) { renderer(layer, on: page, background: .clear) }
     let bytes = try bitmap(of: image)
     #expect(bytes.allSatisfy { $0 == 0 })
@@ -270,7 +270,7 @@ struct FormLayerTests {
     let name = try await item("billing.name", in: opened)
     #expect(name.yours)
     let page = visiblePage(opened.info)
-    let layer = FormLayer(info: opened.info, model: opened.model, passesTouches: false, revision: 1, visiblePage: page)
+    let layer = FormLayer(drawnRevision: 1, info: opened.info, model: opened.model, passesTouches: false, visiblePage: page)
     let image = try await settledImage(keeping: kept) { renderer(layer, on: page) }
     let box = page.localRect(name.bounds, info: opened.info)
     let bytes = try bitmap(of: image)
@@ -281,9 +281,9 @@ struct FormLayerTests {
   }
 
   /// Review Focus 2: a committed text stays drawn in its box until the page
-  /// image is drawn again, which a new `revision` says.
+  /// image is drawn again, which a new `drawnRevision` says.
   @Test
-  func editorStaysUntilRevisionMoves() async throws {
+  func committedTextStaysUntilTheDrawnRevisionMoves() async throws {
     let kept = Kept()
     let opened = try await opened()
     await opened.model.load(opened.info.page)
@@ -294,7 +294,7 @@ struct FormLayerTests {
     let box = page.localRect(name.bounds, info: opened.info)
     let before = try await settledImage(keeping: kept) {
       renderer(
-        FormLayer(info: opened.info, model: opened.model, passesTouches: false, revision: 1, visiblePage: page),
+        FormLayer(drawnRevision: 1, info: opened.info, model: opened.model, passesTouches: false, visiblePage: page),
         on: page)
     }
     #expect(try hasInk(in: before, rect: box))
@@ -304,19 +304,19 @@ struct FormLayerTests {
     // when the revision moves.
     let renderer = ImageRenderer(
       content: scene(
-        FormLayer(info: opened.info, model: opened.model, passesTouches: false, revision: 1, visiblePage: page),
+        FormLayer(drawnRevision: 1, info: opened.info, model: opened.model, passesTouches: false, visiblePage: page),
         on: page))
     renderer.scale = 1
     kept.renderers.append(renderer)
     _ = renderer.cgImage
     renderer.content = scene(
-      FormLayer(info: opened.info, model: opened.model, passesTouches: false, revision: 1, visiblePage: page),
+      FormLayer(drawnRevision: 1, info: opened.info, model: opened.model, passesTouches: false, visiblePage: page),
       on: page)
     _ = renderer.cgImage
     await Task.yield()
     #expect(opened.model.committedText(for: name) == "WWWWWWWW")
     renderer.content = scene(
-      FormLayer(info: opened.info, model: opened.model, passesTouches: false, revision: 2, visiblePage: page),
+      FormLayer(drawnRevision: 2, info: opened.info, model: opened.model, passesTouches: false, visiblePage: page),
       on: page)
     _ = renderer.cgImage
     await Task.yield()
@@ -326,7 +326,7 @@ struct FormLayerTests {
     #expect(!opened.model.items(on: opened.info.page).isEmpty)
     let after = try await settledImage(keeping: kept) {
       self.renderer(
-        FormLayer(info: opened.info, model: opened.model, passesTouches: false, revision: 2, visiblePage: page),
+        FormLayer(drawnRevision: 2, info: opened.info, model: opened.model, passesTouches: false, visiblePage: page),
         on: page)
     }
     #expect(try !hasInk(in: after, rect: box))
