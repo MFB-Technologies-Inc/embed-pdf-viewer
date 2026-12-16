@@ -299,6 +299,32 @@ struct FormLayerTests {
     expectNoDifference(FormLayer.hitOutsets(of: [box(x: 0, y: 0, width: 0, height: 0)], within: .zero), [.zero])
   }
 
+  /// A quarter-turned box is measured as it stands: 30 by 10 points stand 10
+  /// wide, so the left side is 3 points from the edge. Unturned, it would
+  /// reach past the edge.
+  @Test
+  func aQuarterTurnedBoxAtThePageEdgeStopsAtTheEdge() throws {
+    let outsets = FormLayer.hitOutsets(
+      of: [box(x: 8, y: 100, width: 30, height: 10, angle: 90)], within: CGSize(width: 300, height: 300))
+    let outset = try #require(outsets.first)
+    #expect(abs(outset.width - 3) < 0.0001 && abs(outset.height - 3) < 0.0001, "it reaches \(outset)")
+  }
+
+  /// A box turned 45 degrees reaches until its corner is at the edge, less
+  /// far than the gap: each point it grows moves the corner by √2.
+  @Test
+  func aTiltedBoxAtThePageEdgeStopsAtTheEdge() throws {
+    let outsets = FormLayer.hitOutsets(
+      of: [box(x: 20, y: 100, width: 30, height: 10, angle: 45)], within: CGSize(width: 300, height: 300))
+    let outset = try #require(outsets.first)
+    #expect(outset.width > 4)
+    expectNoDifference(outset.width, outset.height)
+    // Half the upright width of the box and its outsets: the corner's distance
+    // from the middle, which is 20 points from the edge.
+    let corner = (15 + outset.width + 5 + outset.height) / CGFloat(2).squareRoot()
+    #expect(abs(corner - 20) < 0.0001, "the corner is \(corner) points from the middle")
+  }
+
   /// On a page turned a quarter the edges are the turned page's: a widget 4
   /// points below the unturned top is 4 points from the right edge, 792
   /// points across.
