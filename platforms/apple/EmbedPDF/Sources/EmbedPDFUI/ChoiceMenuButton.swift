@@ -6,9 +6,9 @@
   /// A clear button that opens a menu of a dropdown's options and says each
   /// time it does.
   ///
-  /// SwiftUI's `Menu` doesn't: a `TapGesture` beside it never fires, so the
-  /// widget's action never ran. UIKit sends `.menuActionTriggered` when the
-  /// menu opens, whether a tap, a hold or VoiceOver opened it.
+  /// SwiftUI's `Menu` doesn't: on iOS 26.5, 26.7.3 and 27.3 a `TapGesture`
+  /// beside it never fired, so the widget's action never ran. UIKit sends
+  /// `.menuActionTriggered` when the menu opens, after a tap or a hold.
   ///
   /// The view carries its own accessibility, because the button is the element
   /// VoiceOver finds.

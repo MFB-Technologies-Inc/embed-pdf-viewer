@@ -89,6 +89,23 @@ final class ComboBoxActionTests: XCTestCase {
     XCTAssertFalse(app.buttons["Germany"].exists, "a disabled box opened its menu")
   }
 
+  /// Opening the menu ends an edit in another box and keeps its text.
+  @MainActor
+  func testOpeningTheMenuEndsAnotherBoxsEdit() throws {
+    let app = launched()
+    let name = app.buttons["Your full name"]
+    name.tap()
+    let editor = app.textFields["Your full name"]
+    XCTAssertTrue(editor.waitForExistence(timeout: 10), "the editor never opened")
+    editor.typeText(" King")
+    app.buttons["country"].tap()
+    _ = openedMenu(in: app)
+    expectCount(1, in: app)
+    XCTAssertFalse(editor.exists, "the editor stayed open")
+    dismissMenu(in: app)
+    expectValue(of: name, toBe: "Ada Lovelace King")
+  }
+
   /// A drag that starts on the box moves the zoomed page, opens no menu and
   /// runs nothing.
   @MainActor

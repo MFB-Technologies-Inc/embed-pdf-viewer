@@ -4,8 +4,9 @@
 
 Appends an incremental update that writes object 10, the `country` combo box,
 again with a named action. A named action needs no JavaScript, and the form has
-one page, so going to the first one moves nothing. The output is committed; run
-this again after form_fields.pdf changes.
+one page, so going to the first one moves nothing at the fitted zoom. Zoomed in,
+the page jumps. The output is committed; run this again after form_fields.pdf
+changes.
 """
 
 import re
