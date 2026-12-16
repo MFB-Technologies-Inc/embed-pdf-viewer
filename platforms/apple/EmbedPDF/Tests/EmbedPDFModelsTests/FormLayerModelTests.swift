@@ -138,6 +138,34 @@ struct FormLayerModelTests {
   }
 
   @Test
+  func aDisabledTextBoxTakesNoDraft() async throws {
+    let opened = try await opened()
+    await opened.model.load(opened.page0)
+    var name = try await item("billing.name", in: opened)
+    name.disabled = true
+    opened.model.setDraft("ACME", for: name)
+    expectNoDifference(opened.model.draft(for: name), nil)
+    await opened.model.commitDrafts()
+    #expect(try await opened.form.value(of: name.fieldRef) == .value(value: "Ada Lovelace"))
+    try await opened.viewer.destroy()
+  }
+
+  /// Disabling a box keeps new text out, not a draft typed before.
+  @Test
+  func aDraftTypedBeforeTheBoxWasDisabledIsStillWritten() async throws {
+    let opened = try await opened()
+    await opened.model.load(opened.page0)
+    let name = try await item("billing.name", in: opened)
+    opened.model.setDraft("ACME", for: name)
+    var disabled = name
+    disabled.disabled = true
+    await opened.model.commitDraft(for: disabled)
+    #expect(try await opened.form.value(of: name.fieldRef) == .value(value: "ACME"))
+    expectNoDifference(opened.model.draft(for: name), nil)
+    try await opened.viewer.destroy()
+  }
+
+  @Test
   func aDisabledChoiceTakesNoSelection() async throws {
     let opened = try await opened()
     await opened.model.load(opened.page0)

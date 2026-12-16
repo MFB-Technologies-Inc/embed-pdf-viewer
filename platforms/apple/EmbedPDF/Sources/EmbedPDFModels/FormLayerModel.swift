@@ -22,9 +22,9 @@ import Observation
 /// ``committedText(for:)`` until the page image shows it, which the view
 /// tells with ``pageRendered(_:)``, so the control can keep drawing it in the
 /// meantime. ``commitDraft(for:)``, ``commitDrafts()`` and unloading a page
-/// commit pending drafts whatever ``mode`` is by then: the mode keeps new
-/// input out, not text already typed. A commit that fails puts its text back
-/// as the widget's draft.
+/// commit pending drafts whatever ``mode`` is by then, and even if the box
+/// was disabled since: both keep new input out, not text already typed. A
+/// commit that fails puts its text back as the widget's draft.
 ///
 /// The model lends the form a cursor target for each loaded widget that
 /// isn't `disabled`, so ``focus(_:)`` and ``focusNext(backward:)`` move the
@@ -347,8 +347,10 @@ public final class FormLayerModel {
     _ = await write(list ? .selectedValues(values: values) : .value(value: values.first), for: item)
   }
 
-  /// The text typed into a widget and not yet committed.
+  /// Sets the text typed into a widget and not yet committed. A disabled box
+  /// takes none, and keeps a draft it already had.
   public func setDraft(_ text: String, for item: FormFillItem) {
+    guard !item.disabled else { return }
     drafts[WidgetKey(item)] = text
   }
 
