@@ -15,7 +15,9 @@ use epdf_acrojs::{
 use epdf_kernel::engine::decode;
 use epdf_kernel::rt::Promise;
 use epdf_kernel::{AnyPlugin, AnyToken, Controller, Error, Token, define, is_undefined, undefined};
-use plugin_conformance::{Answer, Callback, FunctionTable, Harness, HarnessPlugin, Outcome};
+use plugin_conformance::{
+    Answer, Callback, FunctionTable, Harness, HarnessPlugin, Outcome, with_call_signal,
+};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -466,28 +468,43 @@ fn call_actions(
         },
         "executeNamed" => {
             let name = arg(args, 0).and_then(Value::as_str).unwrap_or_default().to_string();
-            Outcome::Promise(untyped(cap.execute_named(&name, partial_context(args, 1)?, None)))
+            let context = partial_context(args, 1)?;
+            Outcome::Promise(untyped(with_call_signal(arg(args, 2), |signal| {
+                cap.execute_named(&name, context, Some(signal))
+            })))
         }
         "canExecuteNamed" => {
             let name = arg(args, 0).and_then(Value::as_str).unwrap_or_default();
             Outcome::Returned(json!(cap.can_execute_named(name, partial_context(args, 1)?)))
         }
-        "readActionTree" => Outcome::Promise(cap.read_action_tree(decoded(args, 0)?, None)),
+        "readActionTree" => {
+            let source = decoded(args, 0)?;
+            Outcome::Promise(with_call_signal(arg(args, 1), |signal| {
+                cap.read_action_tree(source, Some(signal))
+            }))
+        }
         "surfaceScriptCommit" => {
             match cap.surface_script_commit(&decoded(args, 0)?, &decoded(args, 1)?) {
                 Ok(()) => Outcome::undefined(),
                 Err(error) => Outcome::Threw(error),
             }
         }
-        "execute" => Outcome::Promise(untyped(cap.execute(
-            arg(args, 0).cloned().unwrap_or(Value::Null),
-            decoded(args, 1)?,
-            None,
-        ))),
+        "execute" => {
+            let tree = arg(args, 0).cloned().unwrap_or(Value::Null);
+            let context = decoded(args, 1)?;
+            Outcome::Promise(untyped(with_call_signal(arg(args, 2), |signal| {
+                cap.execute(tree, context, Some(signal))
+            })))
+        }
         "canExecute" => Outcome::Returned(json!(
             cap.can_execute(arg(args, 0).unwrap_or(&Value::Null), &decoded(args, 1)?)
         )),
-        "dispatch" => Outcome::Promise(untyped(cap.dispatch(decoded(args, 0)?, None))),
+        "dispatch" => {
+            let trigger = decoded(args, 0)?;
+            Outcome::Promise(untyped(with_call_signal(arg(args, 1), |signal| {
+                cap.dispatch(trigger, Some(signal))
+            })))
+        }
         "canDispatch" => Outcome::Returned(json!(cap.can_dispatch(&decoded(args, 0)?))),
         "setUiAdapter" => {
             disposer_ref(h, cap.set_ui_adapter(ui_adapter(arg(args, 0).unwrap_or(&Value::Null), h)))
@@ -495,13 +512,14 @@ fn call_actions(
         "runDocumentVerb" => {
             let verb: DocumentVerb = decoded(args, 0)?;
             let operation = callback(1);
-            Outcome::Promise(cap.run_document_verb(
-                verb,
-                move || answer_promise(operation.call(Vec::new())),
-                None,
-            ))
+            let operation = move || answer_promise(operation.call(Vec::new()));
+            Outcome::Promise(with_call_signal(arg(args, 2), |signal| {
+                cap.run_document_verb(verb, operation, Some(signal))
+            }))
         }
-        "prepareClose" => Outcome::Promise(untyped(cap.prepare_close(None))),
+        "prepareClose" => Outcome::Promise(untyped(with_call_signal(arg(args, 0), |signal| {
+            cap.prepare_close(Some(signal))
+        }))),
         "setSubmitHandler" => {
             let handler =
                 arg(args, 0).filter(|v| !v.is_null()).map(|_| submit_handler(callback(0)));

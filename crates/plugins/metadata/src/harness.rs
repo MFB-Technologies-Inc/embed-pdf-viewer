@@ -5,8 +5,8 @@
 use std::any::Any;
 use std::rc::Rc;
 
-use epdf_kernel::{AnyPlugin, AnyToken, Error, Unsubscribe};
-use plugin_conformance::{Answer, Callback, Harness, HarnessPlugin, Outcome};
+use epdf_kernel::{AnyPlugin, AnyToken, Error, Promise, Unsubscribe};
+use plugin_conformance::{Answer, Callback, Harness, HarnessPlugin, Outcome, with_call_signal};
 use serde::Serialize;
 use serde_json::{Value, json};
 
@@ -31,9 +31,12 @@ const MEMBERS: &[&str] = &[
 const CUSTOM_MEMBERS: &[&str] =
     &["getSnapshot", "getStatus", "update", "refresh", "onUpdated", "onResynced"];
 
-/// `OperationOptions` carry only a signal, which no vector passes.
-fn options() -> OperationOptions {
-    OperationOptions::default()
+/// A call with the signal of the options it was given.
+fn signalled<T: Clone + 'static>(
+    options: Option<&Value>,
+    run: impl FnOnce(OperationOptions) -> Promise<T>,
+) -> Promise<T> {
+    with_call_signal(options, |signal| run(OperationOptions { signal: Some(signal) }))
 }
 
 fn snapshot(value: Option<Rc<Value>>) -> Outcome {
@@ -56,8 +59,8 @@ fn unsubscribe(off: Unsubscribe, h: &Harness) -> Outcome {
     })))
 }
 
-fn first(args: Vec<Value>) -> Value {
-    args.into_iter().next().unwrap_or_else(epdf_kernel::undefined)
+fn first(args: &[Value]) -> Value {
+    args.first().cloned().unwrap_or_else(epdf_kernel::undefined)
 }
 
 fn not_a_function(name: &str) -> Outcome {
@@ -88,8 +91,10 @@ impl HarnessPlugin for Metadata {
             return Some(match method {
                 "getSnapshot" => snapshot(custom.get_snapshot()),
                 "getStatus" => Outcome::Returned(json!(custom.get_status().as_str())),
-                "update" => Outcome::Promise(custom.update(first(args), options())),
-                "refresh" => Outcome::promise_unit(custom.refresh(options())),
+                "update" => {
+                    Outcome::Promise(signalled(args.get(1), |o| custom.update(first(&args), o)))
+                }
+                "refresh" => Outcome::promise_unit(signalled(args.first(), |o| custom.refresh(o))),
                 "onUpdated" => {
                     let callback = h.callback(args.first().unwrap_or(&Value::Null));
                     unsubscribe(custom.on_updated(listener(callback)), h)
@@ -105,10 +110,12 @@ impl HarnessPlugin for Metadata {
         Some(match method {
             "getSnapshot" => snapshot(cap.get_snapshot()),
             "getStatus" => Outcome::Returned(json!(cap.get_status().as_str())),
-            "ensureLoaded" => Outcome::promise_unit(cap.ensure_loaded(options())),
+            "ensureLoaded" => {
+                Outcome::promise_unit(signalled(args.first(), |o| cap.ensure_loaded(o)))
+            }
             "canUpdate" => Outcome::Returned(Value::Bool(cap.can_update())),
-            "update" => Outcome::Promise(cap.update(first(args), options())),
-            "refresh" => Outcome::promise_unit(cap.refresh(options())),
+            "update" => Outcome::Promise(signalled(args.get(1), |o| cap.update(first(&args), o))),
+            "refresh" => Outcome::promise_unit(signalled(args.first(), |o| cap.refresh(o))),
             "onUpdated" => {
                 let callback = h.callback(args.first().unwrap_or(&Value::Null));
                 unsubscribe(cap.on_updated(listener(callback)), h)

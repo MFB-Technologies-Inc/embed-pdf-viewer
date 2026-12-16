@@ -23,7 +23,9 @@ use std::rc::{Rc, Weak};
 use epdf_kernel::rt::Promise;
 use epdf_kernel::settings::Settings;
 use epdf_kernel::{AnyPlugin, AnyToken, Error, is_undefined, undefined};
-use plugin_conformance::{Answer, FunctionTable, Harness, HarnessPlugin, Outcome, scrub};
+use plugin_conformance::{
+    Answer, FunctionTable, Harness, HarnessPlugin, Outcome, aborted_signal, scrub,
+};
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
@@ -379,9 +381,11 @@ impl HarnessPlugin for I18n {
                 Outcome::Returned(serde_json::to_value(&*cap.list_locales()).unwrap_or(Value::Null))
             }
             "getLoadingLocale" => Outcome::Returned(json!(cap.get_loading_locale())),
-            // No vector passes a signal.
             "setLocale" => {
-                Outcome::promise_unit(cap.set_locale(&text(0), OperationOptions::default()))
+                Outcome::promise_unit(cap.set_locale(
+                    &text(0),
+                    OperationOptions { signal: aborted_signal(arg(&args, 1)) },
+                ))
             }
             "registerLocale" => {
                 match decode::<Locale>("locale", arg(&args, 0).unwrap_or(&Value::Null)) {

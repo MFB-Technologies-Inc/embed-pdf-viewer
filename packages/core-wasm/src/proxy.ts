@@ -286,10 +286,6 @@ const READS = /^(get|list|is|has|can|resolve)[A-Z]/;
  * `getPicturePainter()` must answer it by identity. The kernel releases the
  * host id with its last hold on the value.
  */
-/** The members whose harness reads a pre-aborted signal from their options
- *  (`signal_of` in the signature harness), by the options' index. */
-const SIGNAL_ARG: Readonly<Record<string, number>> = { completeSignature: 2, addValidationInfo: 1 };
-
 const HELD_FIRST = new Set(['handOverPictures']);
 
 /** Settings carry literal locale data alongside live loader references. */
@@ -1126,21 +1122,23 @@ export class Wire {
     return signal?.aborted ? this.abortedSignArgs(args, signal.reason) : undefined;
   }
 
-  /** A signal that has already aborted, in the options at `index` of a member
-   *  that reads one (`SIGNAL_ARG`), passed as `{ $signal: { aborted, reason } }`:
-   *  the kernel runs a call's work up to its first engine call before
-   *  `invoke` returns, so an abort sent after the call would come too late. */
-  private preAbortedSignalArgs(member: string, args: unknown[]): unknown[] | undefined {
-    const index = SIGNAL_ARG[member];
-    if (index === undefined) return undefined;
-    const options = args[index] as { signal?: unknown } | undefined;
-    const signal = options?.signal;
-    if (!isAbortSignal(signal) || !signal.aborted) return undefined;
-    const out = [...args];
-    out[index] = {
-      ...options,
-      signal: abortedSignal(this.prepareAbortReason(signal.reason)?.value),
-    };
+  /** `args` with each signal that has already aborted passed as
+   *  `{ $signal: { aborted, reason } }`, which the plugin's harness reads
+   *  (`aborted_signal`): the kernel runs a call's work up to its first engine
+   *  call before `invoke` returns, so an abort sent after the call would come
+   *  too late. The plugin refuses the call in its own order. */
+  private preAbortedSignalArgs(args: unknown[]): unknown[] | undefined {
+    let out: unknown[] | undefined;
+    args.forEach((arg, index) => {
+      if (!arg || typeof arg !== 'object') return;
+      const { signal } = arg as { signal?: unknown };
+      if (!isAbortSignal(signal) || !signal.aborted) return;
+      out ??= [...args];
+      out[index] = {
+        ...arg,
+        signal: abortedSignal(this.prepareAbortReason(signal.reason)?.value),
+      };
+    });
     return out;
   }
 
@@ -1160,7 +1158,7 @@ export class Wire {
     const signals: AbortSignal[] = [];
     // Also check a signal that aborted while the Blob was being read.
     if (member === 'sign') args = this.preAbortedSignArgs(args) ?? args;
-    else args = this.preAbortedSignalArgs(member, args) ?? args;
+    else args = this.preAbortedSignalArgs(args) ?? args;
     // Most calls pass plain data, which needs no canonical copy.
     json ??= JSON.stringify(
       isPlainJson(args) ? args : this.encode(literalArgs(member, args), signals, member),

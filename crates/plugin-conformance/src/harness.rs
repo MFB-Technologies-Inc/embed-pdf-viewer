@@ -56,20 +56,30 @@ impl Outcome {
     }
 }
 
+/// The caller's signal, when it had fired before the call: the proxy puts it in
+/// `options` as `{ $signal: { aborted: true, reason } }`. Any other call gets
+/// none, as the TypeScript's does without one: given a signal, a capability
+/// takes other turns and wraps what its engine rejects with.
+///
+/// For a plugin whose vectors see that difference. The call does not hear a
+/// signal that fires later; [`with_call_signal`] is for one that should.
+pub fn aborted_signal(options: Option<&Value>) -> Option<AbortSignal> {
+    let abort = options?.pointer("/signal/$signal")?;
+    (abort.get("aborted").and_then(Value::as_bool) == Some(true)).then(|| {
+        let signal = AbortSignal::new();
+        signal.abort(Error::abort(abort.get("reason").cloned()));
+        signal
+    })
+}
+
 /// Run a call with a signal of its own, which the returned promise fires: the
 /// proxy takes the caller's `signal` out of `options` and aborts the promise.
-/// One that had fired already crosses as
-/// `{ $signal: { aborted: true, reason } }`, and has fired when `run` gets it.
+/// One that had fired already ([`aborted_signal`]) has fired when `run` gets it.
 pub fn with_call_signal<T: Clone + 'static>(
     options: Option<&Value>,
     run: impl FnOnce(AbortSignal) -> Promise<T>,
 ) -> Promise<T> {
-    let signal = AbortSignal::new();
-    if let Some(abort) = options.and_then(|options| options.pointer("/signal/$signal"))
-        && abort.get("aborted").and_then(Value::as_bool) == Some(true)
-    {
-        signal.abort(Error::abort(abort.get("reason").cloned()));
-    }
+    let signal = aborted_signal(options).unwrap_or_default();
     run(signal.clone()).with_abort(move |reason| signal.abort(Error::abort(reason)))
 }
 
@@ -896,6 +906,15 @@ impl Callback {
 mod tests {
     use super::*;
 
+    #[test]
+    fn aborted_signal_is_only_a_marked_one() {
+        let options = |aborted| json!({ "signal": { "$signal": { "aborted": aborted } } });
+        assert!(aborted_signal(Some(&options(true))).unwrap().aborted());
+        assert!(aborted_signal(Some(&options(false))).is_none());
+        assert!(aborted_signal(Some(&json!({ "select": true }))).is_none());
+        assert!(aborted_signal(None).is_none());
+    }
+
     mod with_call_signal {
         use super::super::*;
 
@@ -936,8 +955,8 @@ mod tests {
             });
             let signal = given.unwrap();
             assert!(!signal.aborted());
-            promise.abort(None);
-            assert!(signal.aborted());
+            promise.abort(Some(json!("why")));
+            assert_eq!(signal.reason().unwrap().member("reason"), Some(&json!("why")));
         }
     }
 

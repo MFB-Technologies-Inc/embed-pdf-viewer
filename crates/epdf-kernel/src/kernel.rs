@@ -105,6 +105,8 @@ impl OpenOptions {
         engine.retain(|_, member| !crate::is_undefined(member));
         let activate = engine.remove("activate").and_then(|v| v.as_bool());
         let name = engine.remove("name").and_then(|v| v.as_str().map(str::to_string));
+        // The engine's open takes no signal.
+        engine.remove("signal");
         OpenOptions { activate, name, engine }
     }
 }

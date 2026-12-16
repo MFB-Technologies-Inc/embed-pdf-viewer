@@ -7,7 +7,7 @@ use std::rc::Rc;
 
 use epdf_kernel::bytes::Bytes;
 use epdf_kernel::{AnyPlugin, AnyToken, Error, Promise, is_undefined, undefined};
-use plugin_conformance::{Harness, HarnessPlugin, Outcome, scrub};
+use plugin_conformance::{Harness, HarnessPlugin, Outcome, scrub, with_call_signal};
 use serde_json::{Value, json};
 
 use crate::contract::{
@@ -88,6 +88,14 @@ fn unit(promise: Promise<()>) -> Outcome {
     as_json(promise, |()| undefined())
 }
 
+/// A call with the signal of the options it was given.
+fn signalled<T: Clone + 'static>(
+    options: Option<&Value>,
+    run: impl FnOnce(OperationOptions) -> Promise<T>,
+) -> Promise<T> {
+    with_call_signal(options, |signal| run(OperationOptions { signal: Some(signal) }))
+}
+
 impl HarnessPlugin for PageEdit {
     fn factories(&self) -> Vec<&'static str> {
         vec!["page-edit"]
@@ -110,7 +118,6 @@ impl HarnessPlugin for PageEdit {
     ) -> Option<Outcome> {
         let cap = capability.downcast_ref::<PageEditCapability>()?;
         let args: Vec<Value> = args.iter().map(scrub).collect();
-        let plain = OperationOptions::default;
         Some(match method {
             "canEdit" => Outcome::Returned(json!(cap.can_edit())),
             "canExtract" => Outcome::Returned(json!(cap.can_extract())),
@@ -119,27 +126,28 @@ impl HarnessPlugin for PageEdit {
                 cap.select(&pages(arg(&args, 0)));
                 Outcome::undefined()
             }
-            "rotateBy" => unit(cap.rotate_by(pages(arg(&args, 0)), number(arg(&args, 1)), plain())),
-            "setRotation" => {
-                unit(cap.set_rotation(pages(arg(&args, 0)), number(arg(&args, 1)), plain()))
-            }
-            "reorder" => unit(cap.reorder(
-                pages(arg(&args, 0)),
-                position(arg(&args, 1)).unwrap_or(PagePosition::End),
-                plain(),
-            )),
-            "delete" => unit(cap.delete(pages(arg(&args, 0)), plain())),
+            "rotateBy" => unit(signalled(args.get(2), |o| {
+                cap.rotate_by(pages(arg(&args, 0)), number(arg(&args, 1)), o)
+            })),
+            "setRotation" => unit(signalled(args.get(2), |o| {
+                cap.set_rotation(pages(arg(&args, 0)), number(arg(&args, 1)), o)
+            })),
+            "reorder" => unit(signalled(args.get(2), |o| {
+                let to = position(arg(&args, 1)).unwrap_or(PagePosition::End);
+                cap.reorder(pages(arg(&args, 0)), to, o)
+            })),
+            "delete" => unit(signalled(args.get(1), |o| cap.delete(pages(arg(&args, 0)), o))),
             "insertBlank" => {
                 let options = arg(&args, 0);
-                inserted(
+                inserted(with_call_signal(options, |signal| {
                     cap.insert_blank(InsertBlankOptions {
                         position: position(option(options, "position")),
                         size: option(options, "size")
                             .and_then(|s| serde_json::from_value::<PdfSize>(s.clone()).ok()),
                         count: option(options, "count").map(|c| number(Some(c))),
-                        signal: None,
-                    }),
-                )
+                        signal: Some(signal),
+                    })
+                }))
             }
             "insertFromBytes" => {
                 let bytes = arg(&args, 0).and_then(Bytes::from_json).unwrap_or_default();
@@ -147,32 +155,40 @@ impl HarnessPlugin for PageEdit {
                 let page_indexes = option(options, "pageIndexes")
                     .and_then(Value::as_array)
                     .map(|list| list.iter().map(|i| number(Some(i))).collect());
-                inserted(cap.insert_from_bytes(
-                    bytes,
-                    InsertFromBytesOptions {
-                        page_indexes,
-                        position: position(option(options, "position")),
-                        signal: None,
-                    },
-                ))
+                inserted(with_call_signal(options, |signal| {
+                    cap.insert_from_bytes(
+                        bytes,
+                        InsertFromBytesOptions {
+                            page_indexes,
+                            position: position(option(options, "position")),
+                            signal: Some(signal),
+                        },
+                    )
+                }))
             }
-            "insertFromDocument" => inserted(cap.insert_from_document(
-                arg(&args, 0).and_then(Value::as_str).unwrap_or_default().to_string(),
-                pages(arg(&args, 1)),
-                PagePositionOptions {
-                    position: position(option(arg(&args, 2), "position")),
-                    signal: None,
-                },
-            )),
-            "duplicate" => inserted(cap.duplicate(
-                pages(arg(&args, 0)),
-                PagePositionOptions {
-                    position: position(option(arg(&args, 1), "position")),
-                    signal: None,
-                },
-            )),
+            "insertFromDocument" => inserted(with_call_signal(arg(&args, 2), |signal| {
+                cap.insert_from_document(
+                    arg(&args, 0).and_then(Value::as_str).unwrap_or_default().to_string(),
+                    pages(arg(&args, 1)),
+                    PagePositionOptions {
+                        position: position(option(arg(&args, 2), "position")),
+                        signal: Some(signal),
+                    },
+                )
+            })),
+            "duplicate" => inserted(with_call_signal(arg(&args, 1), |signal| {
+                cap.duplicate(
+                    pages(arg(&args, 0)),
+                    PagePositionOptions {
+                        position: position(option(arg(&args, 1), "position")),
+                        signal: Some(signal),
+                    },
+                )
+            })),
             "extract" => {
-                as_json(cap.extract(pages(arg(&args, 0)), plain()), |bytes| bytes.to_json())
+                as_json(signalled(args.get(1), |o| cap.extract(pages(arg(&args, 0)), o)), |bytes| {
+                    bytes.to_json()
+                })
             }
             other => {
                 Outcome::Threw(Error::new(format!("[scenario] \"{other}\" is not a function")))

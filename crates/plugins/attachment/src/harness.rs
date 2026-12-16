@@ -15,7 +15,7 @@ use std::sync::LazyLock;
 use epdf_kernel::signal::AbortSignal;
 use epdf_kernel::{AnyPlugin, AnyToken, Error, Token, Unsubscribe, define, undefined};
 use plugin_conformance::js::to_value;
-use plugin_conformance::{Answer, Harness, HarnessPlugin, Outcome};
+use plugin_conformance::{Answer, Harness, HarnessPlugin, Outcome, aborted_signal};
 use serde::Serialize;
 use serde_json::{Value, json};
 
@@ -68,11 +68,13 @@ fn arg(args: &[Value], index: usize) -> Value {
 
 /// The signal an options argument names, `{"$abortSignal": name}`.
 fn options(args: &[Value], index: usize) -> OperationOptions {
-    let signal = arg(args, index)
-        .get("signal")
+    let signal = args
+        .get(index)
+        .and_then(|o| o.get("signal"))
         .and_then(|s| s.get("$abortSignal"))
         .and_then(Value::as_str)
-        .map(controller_named);
+        .map(controller_named)
+        .or_else(|| aborted_signal(args.get(index)));
     OperationOptions { signal }
 }
 

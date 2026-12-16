@@ -30,7 +30,7 @@ use epdf_kernel::types::PluginScope;
 use epdf_kernel::{
     AnyPlugin, AnyToken, Error, Token, Unsubscribe, define, is_undefined, undefined,
 };
-use plugin_conformance::{Answer, FunctionTable, Harness, HarnessPlugin, Outcome};
+use plugin_conformance::{Answer, FunctionTable, Harness, HarnessPlugin, Outcome, aborted_signal};
 use serde::Serialize;
 use serde_json::{Value, json};
 
@@ -453,10 +453,6 @@ fn member<'a>(object: Option<&'a Value>, key: &str) -> Option<&'a Value> {
     present(object).and_then(|o| o.get(key)).filter(|v| !is_undefined(v))
 }
 
-fn signal_of(_options: Option<&Value>) -> Option<epdf_kernel::signal::AbortSignal> {
-    None
-}
-
 fn page_target(value: &Value) -> PageTarget {
     match value.as_f64() {
         Some(index) => PageTarget::Index(index),
@@ -540,7 +536,7 @@ fn import_options(value: Option<&Value>, h: &Harness) -> Result<ImportLibraryOpt
         asset_kind: decoded(member(value, "assetKind"))?,
         library_kind: string(member(value, "libraryKind")),
         asset_name,
-        signal: signal_of(value),
+        signal: aborted_signal(value),
     })
 }
 
@@ -581,12 +577,12 @@ fn document_options(value: Option<&Value>) -> StampDocumentOptions {
     StampDocumentOptions {
         document_id: member(value, "documentId")
             .map(|v| v.as_str().map_or_else(|| v.to_string(), str::to_string)),
-        signal: signal_of(value),
+        signal: aborted_signal(value),
     }
 }
 
 fn operation(value: Option<&Value>) -> OperationOptions {
-    OperationOptions { signal: signal_of(value) }
+    OperationOptions { signal: aborted_signal(value) }
 }
 
 fn call_stamp(
@@ -692,7 +688,7 @@ fn call_stamp(
                 id: member(o, "id").and_then(Value::as_str).map(str::to_string),
                 kind: string(member(o, "kind")),
                 categories: decoded(member(o, "categories"))?,
-                signal: signal_of(o),
+                signal: aborted_signal(o),
             };
             wrapped(cap.create_library(&key(args, 0), options), "library")
         }
@@ -758,7 +754,7 @@ fn call_stamp(
             let options = StampArmOptions {
                 document_id: document_options(o).document_id,
                 target_width: member(o, "targetWidth").and_then(Value::as_f64),
-                signal: signal_of(o),
+                signal: aborted_signal(o),
             };
             Outcome::promise_unit(cap.arm_asset(&key(args, 0), options))
         }

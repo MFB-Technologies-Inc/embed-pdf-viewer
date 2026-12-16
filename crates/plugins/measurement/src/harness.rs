@@ -8,9 +8,11 @@ use std::any::Any;
 use std::rc::Rc;
 
 use epdf_kernel::geometry::Point;
-use epdf_kernel::{AnyPlugin, AnyToken, Error, Unsubscribe, is_undefined, undefined};
+use epdf_kernel::{AnyPlugin, AnyToken, Error, Promise, Unsubscribe, is_undefined, undefined};
 use plugin_conformance::js::{from_value, to_value};
-use plugin_conformance::{Answer, FunctionTable, Harness, HarnessPlugin, Outcome};
+use plugin_conformance::{
+    Answer, FunctionTable, Harness, HarnessPlugin, Outcome, with_call_signal,
+};
 use serde_json::{Value, json};
 
 use crate::model::{
@@ -76,12 +78,17 @@ fn point_arg(args: &[Value], index: usize) -> Result<Point, Error> {
     from_value(&arg(args, index))
 }
 
-/// `ScaleChangeOptions`: only `recalculate` can travel in a vector.
-fn change_options(options: Option<&Value>) -> ScaleChangeOptions {
-    ScaleChangeOptions {
-        signal: None,
-        recalculate: options.and_then(|o| o.get("recalculate")).and_then(Value::as_bool),
-    }
+/// A scale change with the `ScaleChangeOptions` it was given, its reports
+/// printed.
+fn reports(
+    options: Option<&Value>,
+    run: impl FnOnce(ScaleChangeOptions) -> Promise<Rc<Vec<ScaleChangeReport>>>,
+) -> Outcome {
+    let recalculate = options.and_then(|o| o.get("recalculate")).and_then(Value::as_bool);
+    let promise = with_call_signal(options, |signal| {
+        run(ScaleChangeOptions { signal: Some(signal), recalculate })
+    });
+    Outcome::Promise(promise.map(|reports| Ok(reports_json(&reports))))
 }
 
 fn str_arg(args: &[Value], index: usize) -> String {
@@ -89,10 +96,6 @@ fn str_arg(args: &[Value], index: usize) -> String {
         Value::String(s) => s,
         other => epdf_annotation_core::json::stringify(&other),
     }
-}
-
-fn reports(promise: epdf_kernel::Promise<Rc<Vec<ScaleChangeReport>>>) -> Outcome {
-    Outcome::Promise(promise.map(|reports| Ok(reports_json(&reports))))
 }
 
 /// Subscribe a scripted listener; the outcome is the unsubscribe, as a ref.
@@ -185,45 +188,37 @@ fn call_capability(
             Outcome::Returned(cap.measure_area(page_arg(args, 0), &vertices)?)
         }
         "getCalibrationRequest" => Outcome::Returned(to_value(&cap.get_calibration_request())),
-        "setScale" => reports(cap.set_scale(
-            PageTarget::from_json(&arg(args, 0)),
-            arg(args, 1),
-            change_options(present(args, 2)),
-        )),
+        "setScale" => reports(present(args, 2), |change| {
+            cap.set_scale(PageTarget::from_json(&arg(args, 0)), arg(args, 1), change)
+        }),
         "calibrate" => {
             let options = present(args, 1);
             let apply_to = options
                 .and_then(|o| o.get("applyTo"))
                 .filter(|v| !is_undefined(v))
                 .map(PageTarget::from_json);
-            reports(cap.calibrate(
-                calibrate_input(&arg(args, 0))?,
-                CalibrateOptions { change: change_options(options), apply_to },
-            ))
+            let input = calibrate_input(&arg(args, 0))?;
+            reports(options, |change| cap.calibrate(input, CalibrateOptions { change, apply_to }))
         }
-        "setUnit" => reports(cap.set_unit(
-            PageTarget::from_json(&arg(args, 0)),
-            &str_arg(args, 1),
-            change_options(present(args, 2)),
-        )),
-        "setAreaUnit" => reports(cap.set_area_unit(
-            PageTarget::from_json(&arg(args, 0)),
-            &str_arg(args, 1),
-            change_options(present(args, 2)),
-        )),
-        "setPrecision" => reports(cap.set_precision(
-            PageTarget::from_json(&arg(args, 0)),
-            arg(args, 1).as_f64().unwrap_or(f64::NAN),
-            change_options(present(args, 2)),
-        )),
-        "setPreset" => reports(cap.set_preset(
-            PageTarget::from_json(&arg(args, 0)),
-            &str_arg(args, 1),
-            change_options(present(args, 2)),
-        )),
-        "clearScale" => reports(
-            cap.clear_scale(PageTarget::from_json(&arg(args, 0)), change_options(present(args, 1))),
-        ),
+        "setUnit" => reports(present(args, 2), |change| {
+            cap.set_unit(PageTarget::from_json(&arg(args, 0)), &str_arg(args, 1), change)
+        }),
+        "setAreaUnit" => reports(present(args, 2), |change| {
+            cap.set_area_unit(PageTarget::from_json(&arg(args, 0)), &str_arg(args, 1), change)
+        }),
+        "setPrecision" => reports(present(args, 2), |change| {
+            cap.set_precision(
+                PageTarget::from_json(&arg(args, 0)),
+                arg(args, 1).as_f64().unwrap_or(f64::NAN),
+                change,
+            )
+        }),
+        "setPreset" => reports(present(args, 2), |change| {
+            cap.set_preset(PageTarget::from_json(&arg(args, 0)), &str_arg(args, 1), change)
+        }),
+        "clearScale" => reports(present(args, 1), |change| {
+            cap.clear_scale(PageTarget::from_json(&arg(args, 0)), change)
+        }),
         "startCalibration" => {
             cap.start_calibration()?;
             Outcome::undefined()
@@ -232,13 +227,16 @@ fn call_capability(
             cap.dismiss_calibration();
             Outcome::undefined()
         }
-        "createMeasurement" => Outcome::Promise(
-            cap.create_measurement(create_input(&arg(args, 0))?, OperationOptions::default()),
-        ),
-        "canCalibrate" => Outcome::Returned(json!(cap.can_calibrate())),
-        "ensureLoaded" => {
-            Outcome::promise_unit(cap.ensure_loaded(page_arg(args, 0), OperationOptions::default()))
+        "createMeasurement" => {
+            let input = create_input(&arg(args, 0))?;
+            Outcome::Promise(with_call_signal(present(args, 1), |signal| {
+                cap.create_measurement(input, OperationOptions { signal: Some(signal) })
+            }))
         }
+        "canCalibrate" => Outcome::Returned(json!(cap.can_calibrate())),
+        "ensureLoaded" => Outcome::promise_unit(with_call_signal(present(args, 1), |signal| {
+            cap.ensure_loaded(page_arg(args, 0), OperationOptions { signal: Some(signal) })
+        })),
         "onScaleChanged" => hook(h, args.first(), MeasurementScaleChangedEvent::to_json, |l| {
             cap.on_scale_changed(l)
         }),

@@ -23,7 +23,9 @@ use epdf_kernel::{
 };
 use epdf_plugin_stage::{RevealAlignment, ScrollBehaviorKind};
 use plugin_conformance::js::{from_value, to_value};
-use plugin_conformance::{Answer, FunctionTable, Harness, HarnessPlugin, Outcome};
+use plugin_conformance::{
+    Answer, FunctionTable, Harness, HarnessPlugin, Outcome, with_call_signal,
+};
 use serde::Serialize;
 use serde_json::{Value, json};
 
@@ -133,6 +135,18 @@ fn signal_member(options: Option<&Value>) -> Option<AbortSignal> {
         .map(controller_named)
 }
 
+/// A call with the signal its options name, else with one of its own
+/// ([`with_call_signal`]).
+fn signalled<T: Clone + 'static>(
+    options: Option<&Value>,
+    run: impl FnOnce(AbortSignal) -> Promise<T>,
+) -> Promise<T> {
+    match signal_member(options) {
+        Some(signal) => run(signal),
+        None => with_call_signal(options, run),
+    }
+}
+
 fn reveal_arg(args: &[Value], i: usize) -> Result<Option<SearchRevealOptions>, Error> {
     present(args, i).filter(|v| !v.is_null()).map(reveal_from_json).transpose()
 }
@@ -208,15 +222,15 @@ impl Search {
             }
             "search" => {
                 let options = present(args, 1);
-                let options = SearchOptions {
-                    from: member(options, "from").and_then(page_target),
-                    signal: signal_member(options),
-                };
-                as_json(cap.search(query_arg(args)?, options))
+                let from = member(options, "from").and_then(page_target);
+                let query = query_arg(args)?;
+                as_json(signalled(options, |signal| {
+                    cap.search(query, SearchOptions { from, signal: Some(signal) })
+                }))
             }
-            "refresh" => Outcome::promise_unit(
-                cap.refresh(OperationOptions { signal: signal_member(present(args, 0)) }),
-            ),
+            "refresh" => Outcome::promise_unit(signalled(present(args, 0), |signal| {
+                cap.refresh(OperationOptions { signal: Some(signal) })
+            })),
             "cancel" => {
                 cap.cancel();
                 Outcome::undefined()
@@ -256,11 +270,11 @@ impl Search {
             "getError" => Outcome::Returned(cap.get_error().map_or(Value::Null, |e| to_value(&e))),
             "findAll" => {
                 let options = present(args, 1);
-                let options = SearchFindAllOptions {
-                    snippets: member(options, "snippets").and_then(Value::as_bool),
-                    signal: signal_member(options),
-                };
-                as_json(cap.find_all(query_arg(args)?, options))
+                let snippets = member(options, "snippets").and_then(Value::as_bool);
+                let query = query_arg(args)?;
+                as_json(signalled(options, |signal| {
+                    cap.find_all(query, SearchFindAllOptions { snippets, signal: Some(signal) })
+                }))
             }
             "onStarted" => {
                 let cap = cap.clone();

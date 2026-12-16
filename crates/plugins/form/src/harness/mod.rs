@@ -291,7 +291,9 @@ fn call_form(
         "getSnapshot" => Outcome::Returned(or_null(cap.get_snapshot().map(|s| (*s).clone()))),
         "getStatus" => Outcome::Returned(json!(cap.get_status().as_str())),
         "getFormKind" => Outcome::Returned(cap.get_form_kind()),
-        "refresh" => Outcome::promise_unit(cap.refresh(None)),
+        "refresh" => Outcome::promise_unit(with_call_signal(arg(args, 0), |signal| {
+            cap.refresh(Some(signal))
+        })),
         "get" => Outcome::Returned(or_null(cap.get(&value(args, 0)).map(owned))),
         "getFieldForWidget" => {
             Outcome::Returned(or_null(cap.get_field_for_widget(&value(args, 0)).map(owned)))
@@ -327,19 +329,31 @@ fn call_form(
         "assign" => {
             let refs = arg(args, 0).and_then(Value::as_array).cloned().unwrap_or_default();
             let assignment = arg(args, 1).cloned().unwrap_or_else(undefined);
-            Outcome::Promise(cap.assign(refs, assignment, None))
+            Outcome::Promise(with_call_signal(arg(args, 2), |signal| {
+                cap.assign(refs, assignment, Some(signal))
+            }))
         }
         "isDesigning" => Outcome::Returned(json!(cap.is_designing())),
         "getLayerMode" => Outcome::Returned(json!(cap.get_layer_mode())),
         "listPurposes" => Outcome::Returned(Value::Array((*cap.list_purposes()).clone())),
-        "validateValues" => Outcome::Promise(cap.validate_values(None)),
-        "prefill" => Outcome::Promise(cap.prefill(None)),
-        "setSigningDate" => Outcome::Promise(cap.set_signing_date(None)),
-        "validateConfirmed" => Outcome::Promise(cap.validate_confirmed(None)),
+        "validateValues" => Outcome::Promise(with_call_signal(arg(args, 0), |signal| {
+            cap.validate_values(Some(signal))
+        })),
+        "prefill" => {
+            Outcome::Promise(with_call_signal(arg(args, 0), |signal| cap.prefill(Some(signal))))
+        }
+        "setSigningDate" => Outcome::Promise(with_call_signal(arg(args, 0), |signal| {
+            cap.set_signing_date(Some(signal))
+        })),
+        "validateConfirmed" => Outcome::Promise(with_call_signal(arg(args, 0), |signal| {
+            cap.validate_confirmed(Some(signal))
+        })),
         "commitDraftTexts" => Outcome::Promise(cap.commit_draft_texts()),
         "setButtonImage" => {
             let image = arg(args, 1).filter(|i| !i.is_null()).cloned();
-            Outcome::Promise(cap.set_button_image(value(args, 0), image, None))
+            Outcome::Promise(with_call_signal(arg(args, 2), |signal| {
+                cap.set_button_image(value(args, 0), image, Some(signal))
+            }))
         }
         "setDesignGroup" => match cap.set_design_group(arg(args, 0).and_then(Value::as_str)) {
             Ok(()) => Outcome::undefined(),
@@ -351,7 +365,9 @@ fn call_form(
         "moveToGroup" => {
             let refs = arg(args, 0).and_then(Value::as_array).cloned().unwrap_or_default();
             let group = arg(args, 1).and_then(Value::as_str).map(str::to_string);
-            Outcome::Promise(cap.move_to_group(refs, group, None))
+            Outcome::Promise(with_call_signal(arg(args, 2), |signal| {
+                cap.move_to_group(refs, group, Some(signal))
+            }))
         }
         "onDesignGroupChanged" => {
             let cap = cap.clone();
@@ -400,7 +416,9 @@ fn call_form(
         }
         "getPageBox" => Outcome::Returned(cap.get_page_box_json(&value(args, 0))),
         "getFieldSettings" => Outcome::Returned(or_null(cap.get_field_settings(&value(args, 0)))),
-        "setValue" => Outcome::Promise(cap.set_value(value(args, 0), value(args, 1), None)),
+        "setValue" => Outcome::Promise(with_call_signal(arg(args, 2), |signal| {
+            cap.set_value(value(args, 0), value(args, 1), Some(signal))
+        })),
         "setValues" => {
             let entries = arg(args, 0)
                 .and_then(Value::as_array)
@@ -413,9 +431,13 @@ fn call_form(
                     )
                 })
                 .collect();
-            Outcome::Promise(cap.set_values(entries, None))
+            Outcome::Promise(with_call_signal(arg(args, 1), |signal| {
+                cap.set_values(entries, Some(signal))
+            }))
         }
-        "importValues" => Outcome::Promise(cap.import_values(value(args, 0), None)),
+        "importValues" => Outcome::Promise(with_call_signal(arg(args, 1), |signal| {
+            cap.import_values(value(args, 0), Some(signal))
+        })),
         "draftText" => {
             cap.draft_text(&value(args, 0), &crate::value::string_of(arg(args, 1)));
             Outcome::undefined()
@@ -427,7 +449,7 @@ fn call_form(
         }
         "reset" => {
             let refs = arg(args, 0).and_then(Value::as_array).cloned();
-            Outcome::Promise(cap.reset(refs, None))
+            Outcome::Promise(with_call_signal(arg(args, 1), |signal| cap.reset(refs, Some(signal))))
         }
         "resetFormAction" => {
             let targets = arg(args, 0).and_then(Value::as_array).cloned();
@@ -438,10 +460,14 @@ fn call_form(
             };
             json_promise(cap.reset_form_action(targets, exclude, origin))
         }
-        "create" => Outcome::Promise(cap.create(value(args, 0), None)),
+        "create" => Outcome::Promise(with_call_signal(arg(args, 1), |signal| {
+            cap.create(value(args, 0), Some(signal))
+        })),
         "addWidget" => {
             let placement = arg(args, 1).cloned().unwrap_or_else(|| json!({}));
-            Outcome::Promise(cap.add_widget(value(args, 0), placement, None))
+            Outcome::Promise(with_call_signal(arg(args, 2), |signal| {
+                cap.add_widget(value(args, 0), placement, Some(signal))
+            }))
         }
         "duplicate" => {
             let refs = arg(args, 0).and_then(Value::as_array).cloned().unwrap_or_default();
@@ -470,28 +496,45 @@ fn call_form(
             }))
         }
         "canRepeat" => Outcome::Returned(json!(cap.can_repeat(&value(args, 0)))),
-        "update" => Outcome::Promise(cap.update(value(args, 0), value(args, 1), None)),
-        "reorderCalculations" => {
-            Outcome::Promise(cap.reorder_calculations(value(args, 0), value(args, 1), None))
-        }
-        "delete" => Outcome::Promise(cap.delete(value(args, 0), None)),
-        "removeWidget" => Outcome::Promise(cap.remove_widget(value(args, 0), value(args, 1), None)),
-        "updateWidget" => Outcome::Promise(cap.update_widget(value(args, 0), value(args, 1), None)),
-        "deleteWidget" => Outcome::Promise(cap.delete_widget(value(args, 0), None)),
+        "update" => Outcome::Promise(with_call_signal(arg(args, 2), |signal| {
+            cap.update(value(args, 0), value(args, 1), Some(signal))
+        })),
+        "reorderCalculations" => Outcome::Promise(with_call_signal(arg(args, 2), |signal| {
+            cap.reorder_calculations(value(args, 0), value(args, 1), Some(signal))
+        })),
+        "delete" => Outcome::Promise(with_call_signal(arg(args, 1), |signal| {
+            cap.delete(value(args, 0), Some(signal))
+        })),
+        "removeWidget" => Outcome::Promise(with_call_signal(arg(args, 2), |signal| {
+            cap.remove_widget(value(args, 0), value(args, 1), Some(signal))
+        })),
+        "updateWidget" => Outcome::Promise(with_call_signal(arg(args, 2), |signal| {
+            cap.update_widget(value(args, 0), value(args, 1), Some(signal))
+        })),
+        "deleteWidget" => Outcome::Promise(with_call_signal(arg(args, 1), |signal| {
+            cap.delete_widget(value(args, 0), Some(signal))
+        })),
         "repair" => {
             let options = arg(args, 0).map(without_signal);
             Outcome::Promise(with_call_signal(arg(args, 0), |signal| {
                 cap.repair(options, Some(signal))
             }))
         }
-        "export" => Outcome::Promise(cap.export(arg(args, 0).cloned(), None)),
+        "export" => Outcome::Promise(with_call_signal(arg(args, 1), |signal| {
+            cap.export(arg(args, 0).cloned(), Some(signal))
+        })),
         "import" => {
             let options = arg(args, 1).map(without_signal).unwrap_or_else(|| json!({}));
-            Outcome::Promise(cap.import(value(args, 0), options, None))
+            Outcome::Promise(with_call_signal(arg(args, 1), |signal| {
+                cap.import(value(args, 0), options, Some(signal))
+            }))
         }
-        "activateWidget" => {
-            Outcome::Promise(cap.activate_widget(value(args, 0), None).convert(|r| Ok(r.to_json())))
-        }
+        "activateWidget" => Outcome::Promise(
+            with_call_signal(arg(args, 1), |signal| {
+                cap.activate_widget(value(args, 0), Some(signal))
+            })
+            .convert(|r| Ok(r.to_json())),
+        ),
         "notifyWidgetEvent" => {
             let event: PdfAnnotationEventKind = epdf_kernel::js::from_value(&value(args, 2))?;
             match cap.notify_widget_event(&value(args, 0), &value(args, 1), event) {

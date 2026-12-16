@@ -17,9 +17,11 @@ use std::sync::LazyLock;
 use epdf_geometry::{PdfRect, Point, Quad, page_quad_of};
 use epdf_kernel::geometry::PageRef;
 use epdf_kernel::signal::AbortSignal;
-use epdf_kernel::{AnyPlugin, AnyToken, Error, Token, Unsubscribe, define, is_undefined};
+use epdf_kernel::{AnyPlugin, AnyToken, Error, Promise, Token, Unsubscribe, define, is_undefined};
 use plugin_conformance::js::{from_value, to_value};
-use plugin_conformance::{Answer, FunctionTable, Harness, HarnessPlugin, Outcome};
+use plugin_conformance::{
+    Answer, FunctionTable, Harness, HarnessPlugin, Outcome, with_call_signal,
+};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -87,13 +89,24 @@ fn controller_named(name: &str) -> AbortSignal {
     CONTROLLERS.with(|c| c.borrow_mut().entry(name.to_string()).or_default().clone())
 }
 
-fn options_of(options: Option<&Value>) -> OperationOptions {
-    let signal = options
+fn signal_of(options: Option<&Value>) -> Option<AbortSignal> {
+    options
         .and_then(|o| o.get("signal"))
         .and_then(|s| s.get("$abortSignal"))
         .and_then(Value::as_str)
-        .map(controller_named);
-    OperationOptions { signal }
+        .map(controller_named)
+}
+
+/// A call with the signal its options name, else with one of its own
+/// ([`with_call_signal`]).
+fn signalled<T: Clone + 'static>(
+    options: Option<&Value>,
+    run: impl FnOnce(AbortSignal) -> Promise<T>,
+) -> Promise<T> {
+    match signal_of(options) {
+        Some(signal) => run(signal),
+        None => with_call_signal(options, run),
+    }
 }
 
 /// The `selection-signals` test plugin's capability.
@@ -217,10 +230,14 @@ fn call_selection(
         "listSegments" => Outcome::Returned(to_value(&cap.list_segments(target()?))),
         "listRects" => Outcome::Returned(to_value(&cap.list_rects(target()?))),
         "getAnchor" => Outcome::Returned(to_value(&cap.get_anchor())),
-        "readText" => Outcome::promise(cap.read_text(options_of(present(args, 0)))),
+        "readText" => Outcome::promise(signalled(present(args, 0), |signal| {
+            cap.read_text(OperationOptions { signal: Some(signal) })
+        })),
         "readTextInRange" => {
             let range: TextRange = arg(args, 0)?;
-            Outcome::promise(cap.read_text_in_range(range, options_of(present(args, 1))))
+            Outcome::promise(signalled(present(args, 1), |signal| {
+                cap.read_text_in_range(range, OperationOptions { signal: Some(signal) })
+            }))
         }
         "onChanged" => {
             let cap = cap.clone();

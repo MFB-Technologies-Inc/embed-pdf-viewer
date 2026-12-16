@@ -14,10 +14,12 @@ use std::rc::Rc;
 
 use epdf_kernel::geometry::Point;
 use epdf_kernel::{
-    AnyPlugin, AnyToken, ControllerContext, Error, Unsubscribe, is_undefined, undefined,
+    AnyPlugin, AnyToken, ControllerContext, Error, Promise, Unsubscribe, is_undefined, undefined,
 };
 use plugin_conformance::js::{from_value, to_value};
-use plugin_conformance::{Answer, FunctionTable, Harness, HarnessPlugin, Outcome};
+use plugin_conformance::{
+    Answer, FunctionTable, Harness, HarnessPlugin, Outcome, with_call_signal,
+};
 use serde_json::{Value, json};
 
 use crate::*;
@@ -66,9 +68,12 @@ fn context_arg(args: &[Value], index: usize) -> Option<LinkActivateContext> {
     args.get(index).filter(|v| !is_undefined(v) && !v.is_null()).map(LinkActivateContext::from_json)
 }
 
-/// `OperationOptions` carry only a signal, which no vector passes.
-fn options() -> OperationOptions {
-    OperationOptions::default()
+/// A call with the signal of the options it was given.
+fn signalled<T: Clone + 'static>(
+    options: Option<&Value>,
+    run: impl FnOnce(OperationOptions) -> Promise<T>,
+) -> Promise<T> {
+    with_call_signal(options, |signal| run(OperationOptions { signal: Some(signal) }))
 }
 
 /// The event as the generator's shim logs it.
@@ -121,8 +126,10 @@ fn call_capability(
         "getLinkAt" => {
             Outcome::Returned(or_null(cap.get_link_at(page_arg(args, 0), point_arg(args, 1)?)))
         }
-        "readAllLinks" => Outcome::Promise(cap.read_all_links(options())),
-        "ensureLoaded" => Outcome::promise_unit(cap.ensure_loaded(page_arg(args, 0), options())),
+        "readAllLinks" => Outcome::Promise(signalled(args.first(), |o| cap.read_all_links(o))),
+        "ensureLoaded" => Outcome::promise_unit(signalled(args.get(1), |o| {
+            cap.ensure_loaded(page_arg(args, 0), o)
+        })),
         "isLoaded" => Outcome::Returned(json!(cap.is_loaded(page_arg(args, 0)))),
         "getStatus" => Outcome::Returned(json!(cap.get_status(page_arg(args, 0)).as_str())),
         "resolve" => Outcome::Returned(cap.resolve(&arg(args, 0)).to_json()),

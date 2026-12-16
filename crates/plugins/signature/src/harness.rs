@@ -24,6 +24,7 @@ use std::sync::LazyLock;
 use epdf_kernel::bytes::Bytes;
 use epdf_kernel::js::to_value;
 use epdf_kernel::rt::Promise;
+use epdf_kernel::signal::AbortSignal;
 use epdf_kernel::{
     AnyPlugin, AnyToken, Error, Token, Unsubscribe, define, is_undefined, undefined,
 };
@@ -470,8 +471,11 @@ fn prepare_input(value: &Value, h: &Harness) -> Result<PrepareSignatureInput, Er
     })
 }
 
-fn validate_options(value: Option<&Value>) -> SignatureValidateOptions {
-    let Some(opts) = present(value) else { return SignatureValidateOptions::default() };
+fn validate_options(value: Option<&Value>, signal: AbortSignal) -> SignatureValidateOptions {
+    let signal = Some(signal);
+    let Some(opts) = present(value) else {
+        return SignatureValidateOptions { signal, ..Default::default() };
+    };
     let at = present(opts.get("validationTime")).map(|at| {
         match at.get("kind").and_then(Value::as_str) {
             Some("earliest-timestamp") => Requested::Earliest,
@@ -484,7 +488,7 @@ fn validate_options(value: Option<&Value>) -> SignatureValidateOptions {
     SignatureValidateOptions {
         validation_time: at,
         until: present(opts.get("until")).and_then(Value::as_str).map(str::to_string),
-        signal: None,
+        signal,
     }
 }
 
@@ -520,8 +524,12 @@ fn value_promise<T: Clone + 'static>(
     Outcome::Promise(promise.map(move |v| Ok(map(&v))))
 }
 
-fn none() -> OperationOptions {
-    OperationOptions::default()
+/// A call with the signal of the options it was given.
+fn signalled<T: Clone + 'static>(
+    options: Option<&Value>,
+    run: impl FnOnce(OperationOptions) -> Promise<T>,
+) -> Promise<T> {
+    with_call_signal(options, |signal| run(OperationOptions { signal: Some(signal) }))
 }
 
 fn call_signature(
@@ -561,11 +569,20 @@ fn call_signature(
         "isBusy" => Outcome::Returned(json!(cap.is_busy())),
         "getMode" => Outcome::Returned(json!(cap.get_mode().as_str())),
         "getTarget" => Outcome::Returned(optional(cap.get_target())),
-        "refresh" => value_promise(cap.refresh(none()), |()| epdf_kernel::undefined()),
-        "validate" => value_promise(cap.validate(validate_options(arg(0))), |v| (**v).clone()),
-        "validateField" => Outcome::Promise(cap.validate_field(field(), validate_options(arg(1)))),
-        "analyzeChanges" => Outcome::Promise(cap.analyze_changes(field(), none())),
-        "readRevision" => Outcome::Promise(cap.read_revision(field(), none())),
+        "refresh" => {
+            value_promise(signalled(arg(0), |o| cap.refresh(o)), |()| epdf_kernel::undefined())
+        }
+        "validate" => value_promise(
+            with_call_signal(arg(0), |signal| cap.validate(validate_options(arg(0), signal))),
+            |v| (**v).clone(),
+        ),
+        "validateField" => Outcome::Promise(with_call_signal(arg(1), |signal| {
+            cap.validate_field(field(), validate_options(arg(1), signal))
+        })),
+        "analyzeChanges" => {
+            Outcome::Promise(signalled(arg(1), |o| cap.analyze_changes(field(), o)))
+        }
+        "readRevision" => Outcome::Promise(signalled(arg(1), |o| cap.read_revision(field(), o))),
         "setTarget" => {
             cap.set_target(present(arg(0)).cloned());
             Outcome::undefined()
@@ -576,32 +593,26 @@ fn call_signature(
         }
         "sign" => {
             let input = sign_input(&field(), h)?;
-            Outcome::Promise(with_call_signal(arg(1), |signal| {
-                cap.sign(input, OperationOptions { signal: Some(signal) })
-            }))
+            Outcome::Promise(signalled(arg(1), |o| cap.sign(input, o)))
         }
         "prepareSignature" => {
-            Outcome::Promise(cap.prepare_signature(prepare_input(&field(), h)?, none()))
+            let input = prepare_input(&field(), h)?;
+            Outcome::Promise(signalled(arg(1), |o| cap.prepare_signature(input, o)))
         }
         "completeSignature" => {
             let id = arg(0).map(|v| crate::js::template(Some(v))).unwrap_or_default();
             let cms = arg(1).map(bytes).unwrap_or_default();
-            Outcome::Promise(with_call_signal(arg(2), |signal| {
-                cap.complete_signature(id, cms, OperationOptions { signal: Some(signal) })
-            }))
+            Outcome::Promise(signalled(arg(2), |o| cap.complete_signature(id, cms, o)))
         }
-        "cancelPending" => Outcome::promise_unit(cap.cancel_pending(none())),
-        "addValidationInfo" => Outcome::Promise(with_call_signal(arg(1), |signal| {
-            cap.add_validation_info(
-                present(arg(0)).cloned(),
-                OperationOptions { signal: Some(signal) },
-            )
+        "cancelPending" => Outcome::promise_unit(signalled(arg(0), |o| cap.cancel_pending(o))),
+        "addValidationInfo" => Outcome::Promise(signalled(arg(1), |o| {
+            cap.add_validation_info(present(arg(0)).cloned(), o)
         })),
         "fillField" => {
             let mark = mark_of(arg(1)).ok_or_else(|| Error::new("[signature harness] no mark"))?;
-            Outcome::promise_unit(cap.fill_field(field(), mark, none()))
+            Outcome::promise_unit(signalled(arg(2), |o| cap.fill_field(field(), mark, o)))
         }
-        "clearField" => Outcome::promise_unit(cap.clear_field(field(), none())),
+        "clearField" => Outcome::promise_unit(signalled(arg(1), |o| cap.clear_field(field(), o))),
         "placeMark" => {
             let mark = mark_of(arg(0)).ok_or_else(|| Error::new("[signature harness] no mark"))?;
             let target = arg(1).cloned().unwrap_or(Value::Null);
@@ -609,7 +620,10 @@ fn call_signature(
                 Some(field) => PlaceTarget::Field(field.clone()),
                 None => PlaceTarget::Free(target),
             };
-            value_promise(cap.place_mark(mark, target, none()), PlaceMarkResult::to_json)
+            value_promise(
+                signalled(arg(2), |o| cap.place_mark(mark, target, o)),
+                PlaceMarkResult::to_json,
+            )
         }
         "finish" => {
             let options = finish_options(arg(0), h)?;

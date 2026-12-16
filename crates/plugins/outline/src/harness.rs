@@ -17,7 +17,7 @@ use epdf_kernel::{
     AnyPlugin, AnyToken, Error, Token, Unsubscribe, define, is_undefined, undefined,
 };
 use plugin_conformance::js::to_value;
-use plugin_conformance::{Answer, Harness, HarnessPlugin, Outcome, TextMemo};
+use plugin_conformance::{Answer, Harness, HarnessPlugin, Outcome, TextMemo, aborted_signal};
 use serde::Serialize;
 use serde_json::{Value, json};
 
@@ -92,6 +92,7 @@ fn signal_of(options: &Value) -> Option<AbortSignal> {
         .and_then(|s| s.get("$abortSignal"))
         .and_then(Value::as_str)
         .map(controller_named)
+        .or_else(|| aborted_signal(Some(options)))
 }
 
 fn options(args: &[Value], index: usize) -> OperationOptions {
