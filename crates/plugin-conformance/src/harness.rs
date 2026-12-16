@@ -62,7 +62,7 @@ impl Outcome {
 /// takes other turns and wraps what its engine rejects with.
 ///
 /// For a plugin whose vectors see that difference. The call does not hear a
-/// signal that fires later; [`with_call_signal`] is for one that should.
+/// signal that fires later; with [`with_call_signal`] it can.
 pub fn aborted_signal(options: Option<&Value>) -> Option<AbortSignal> {
     let abort = options?.pointer("/signal/$signal")?;
     (abort.get("aborted").and_then(Value::as_bool) == Some(true)).then(|| {
@@ -75,6 +75,13 @@ pub fn aborted_signal(options: Option<&Value>) -> Option<AbortSignal> {
 /// Run a call with a signal of its own, which the returned promise fires: the
 /// proxy takes the caller's `signal` out of `options` and aborts the promise.
 /// One that had fired already ([`aborted_signal`]) has fired when `run` gets it.
+///
+/// A signal that fires later is heard only where the returned promise reaches
+/// the caller as it is or through [`Promise::convert`], which keeps its abort.
+/// A wrapper that makes a new promise drops it: [`Outcome::promise`],
+/// [`Outcome::promise_unit`], and the plugins' own, such as page-edit's and
+/// search's `as_json`, signature's `value_promise`, measurement's `reports` and
+/// acrojs's `untyped`. There the call runs on as if nothing had fired.
 pub fn with_call_signal<T: Clone + 'static>(
     options: Option<&Value>,
     run: impl FnOnce(AbortSignal) -> Promise<T>,

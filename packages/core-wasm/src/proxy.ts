@@ -20,7 +20,8 @@
  *     until a task later (`sweep`). The same function passed after that
  *     crosses under a new id; the kernel calling a released id throws. An
  *     `AbortSignal` argument is taken out and aborts the call's promise
- *     instead. A `Blob` argument (a picked `File`) is read to bytes first
+ *     instead; one in the options that has already aborted crosses as
+ *     `{"$signal": {aborted, reason}}`. A `Blob` argument (a picked `File`) is read to bytes first
  *     (`readBinarySources`), so its call waits for the read and answers a
  *     promise; a `Blob` that reaches the encoder anyway throws.
  *   - `{"$promise": n}` becomes a promise with an `abort(reason)`,
