@@ -30,10 +30,7 @@ fn distinguishes_a_wrong_password_from_unopenable_bytes() {
     let lib = Library::acquire();
     let bytes = test_support::fixture(test_support::ENCRYPTED);
 
-    assert_eq!(
-        Document::from_bytes(lib.clone(), &bytes, None).err(),
-        Some(PdfiumError::Password)
-    );
+    assert_eq!(Document::from_bytes(lib.clone(), &bytes, None).err(), Some(PdfiumError::Password));
     assert_eq!(
         Document::from_bytes(lib.clone(), &bytes, Some("wrong")).err(),
         Some(PdfiumError::Password)
@@ -74,7 +71,8 @@ fn extracts_page_text_and_finds_it_again() {
 
     // Search for a word the page actually contains, taken from its own text,
     // so the assertion does not depend on the fixture's wording.
-    let needle: String = text.split_whitespace().find(|w| w.len() >= 4).expect("a word").to_string();
+    let needle: String =
+        text.split_whitespace().find(|w| w.len() >= 4).expect("a word").to_string();
     let hits = text_page.find(&needle, true).expect("search");
     assert!(!hits.is_empty(), "{needle:?} is on the page but search found nothing");
 
@@ -129,12 +127,9 @@ fn renders_a_colored_page_with_bgra_channels_in_order() {
 fn closing_a_document_leaves_the_library_usable() {
     let lib = Library::acquire();
     for _ in 0..3 {
-        let doc = Document::from_bytes(
-            lib.clone(),
-            &test_support::fixture(test_support::REPORT),
-            None,
-        )
-        .expect("open");
+        let doc =
+            Document::from_bytes(lib.clone(), &test_support::fixture(test_support::REPORT), None)
+                .expect("open");
         assert!(doc.page_count() > 0);
     }
 }

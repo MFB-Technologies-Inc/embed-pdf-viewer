@@ -171,22 +171,29 @@ describe('memory soak: 300 iterations of panning and rendering', () => {
       stage.panBy(0, -40);
       const visible = stage.listVisiblePages();
       mostVisible = Math.max(mostVisible, visible.length);
+      const settled: Promise<void>[] = [];
       for (const page of visible) {
         view.getPlan(page.ref);
         renders++;
-        void render.renderPage(page.ref, { width: BASE_WIDTH + i, format: 'bmp' }).then(
-          (image: PageImage) => {
-            const source = image.source as { kind: string; bytes?: Uint8Array };
-            if (source.bytes) smallest = Math.min(smallest, source.bytes.byteLength);
-          },
-          (error: unknown) => {
-            if (!isAbort(error)) renderFailures.push(error);
-          },
+        settled.push(
+          render.renderPage(page.ref, { width: BASE_WIDTH + i, format: 'bmp' }).then(
+            (image: PageImage) => {
+              const source = image.source as { kind: string; bytes?: Uint8Array };
+              if (source.bytes) smallest = Math.min(smallest, source.bytes.byteLength);
+            },
+            (error: unknown) => {
+              if (!isAbort(error)) renderFailures.push(error);
+            },
+          ),
         );
       }
-      // Drain the microtask queue so this iteration's renders (and the
-      // subscribe listener their store changes fire) settle before the
-      // next `panBy`, as the brief specifies.
+      // This iteration's renders settle before the next `panBy`, however long
+      // the engine takes: one still open would hold an `aborts` entry in the
+      // sample. A render that never settles times the test out.
+      await Promise.all(settled);
+      // Then one task, for the releases queued while they settled: an evicted
+      // image's host entries and the functions nothing holds go on a
+      // `setTimeout(0)` (`src/engine-bridge.ts`, `src/proxy.ts`).
       await new Promise((r) => setTimeout(r, 0));
 
       if (SAMPLE_AT.includes(i)) {

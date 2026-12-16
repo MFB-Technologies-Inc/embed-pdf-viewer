@@ -449,6 +449,9 @@ export async function createTestCertificateAuthority(
       new Uint8Array(asked.reqCert.serialNumber.valueBlock.valueHexView),
     );
     const entry = certificate ? revoked.get(certificate) : undefined;
+    // Whole seconds: RFC 5280 §4.1.2.5.2 allows a GeneralizedTime no fraction, and OpenSSL
+    // refuses a `thisUpdate` or `nextUpdate` with one.
+    const at = x509Time(now()).value;
     return buildOcspResponse({
       // A serial number the authority never issued still gets an answer, about the identifier
       // asked with: one that says the authority has no such certificate.
@@ -459,11 +462,11 @@ export async function createTestCertificateAuthority(
       status: !certificate
         ? 'unknown'
         : entry
-          ? { revokedAt: entry.at, reason: entry.reason }
+          ? { revokedAt: x509Time(entry.at).value, reason: entry.reason }
           : 'good',
-      producedAt: now(),
-      thisUpdate: now(),
-      nextUpdate: new Date(now().getTime() + HOUR),
+      producedAt: at,
+      thisUpdate: at,
+      nextUpdate: new Date(at.getTime() + HOUR),
     });
   };
 

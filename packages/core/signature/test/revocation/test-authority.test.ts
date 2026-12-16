@@ -1,6 +1,8 @@
 /** The throwaway certificate authority: what it issues, and what it answers before and after a withdrawal. */
+import * as pkijs from 'pkijs';
 import { describe, expect, test } from 'vitest';
 
+import { toArrayBuffer } from '../../src/cms/engine';
 import { certificateFromDer } from '../../src/cms/parse';
 import { revocationAddresses } from '../../src/revocation/addresses';
 import { checkRevocationAnswer } from '../../src/revocation/answer';
@@ -76,6 +78,42 @@ describe('createTestCertificateAuthority', () => {
       nextUpdate: new Date(now.getTime() + 7 * DAY),
       responder: null,
     });
+  });
+
+  test('its OCSP times have no fraction of a second', async () => {
+    const authority = await createTestCertificateAuthority({
+      now: () => new Date('2026-01-02T03:04:05.678Z'),
+    });
+    const signer = await authority.issueSigner();
+    expect(await ask(authority, signer.certificate, 'ocsp')).toMatchObject({
+      says: 'good',
+      thisUpdate: new Date('2026-01-02T03:04:05.000Z'),
+      nextUpdate: new Date('2026-01-02T04:04:05.000Z'),
+    });
+  });
+
+  test('nor has the time of a withdrawal, which is not after the answer that reports it', async () => {
+    const authority = await createTestCertificateAuthority({
+      now: () => new Date('2026-01-02T03:04:05.678Z'),
+    });
+    const signer = await authority.issueSigner();
+    authority.revoke(signer);
+    const second = new Date('2026-01-02T03:04:05.000Z');
+    const answer = await ask(authority, signer.certificate, 'ocsp');
+    expect(answer).toMatchObject({ says: 'revoked', revokedAt: second, thisUpdate: second });
+
+    // The checker does not return when the answer was made: read it from the response.
+    const certificate = certificateFromDer(signer.certificate);
+    const der = await authority.revocation.fetch({
+      kind: 'ocsp',
+      url: revocationAddresses(certificate).ocsp[0]!,
+      body: await buildOcspRequest(certificate, certificateFromDer(authority.certificate)),
+    });
+    const response = pkijs.OCSPResponse.fromBER(toArrayBuffer(der));
+    const basic = pkijs.BasicOCSPResponse.fromBER(
+      toArrayBuffer(response.responseBytes!.response.valueBlock.valueHexView),
+    );
+    expect(basic.tbsResponseData.producedAt).toEqual(second);
   });
 
   test('its certificates are dated by its clock, whatever day the test runs', async () => {

@@ -19,10 +19,10 @@ Divergences from upstream first. The text of each entry is below, under its numb
 | ER-D6 | divergence: a list with a hole, or an `undefined` item, in `importValues()` fails alone in the browser, where upstream fails every value of the import |
 | ER-D9 | divergence, not fixed: a signal that aborts after the call is ignored in the browser on 103 of the 150 calls we measured |
 | CU-C8-D14 | divergence: the browser refuses a missing author before it checks sync and rights |
-| CU-C6-D2 | the fork's rehearsal open drops `sync` and `annotationNamePrefix` (a TypeScript change, so skipped) |
+| CU-C6-D2 | the fork's rehearsal open doesn't pass `sync` and `annotationNamePrefix`; a rehearsal document refuses every read and write by design, so no change until it carries writes |
 | CU-C8-D11, CU-C9-D1 | `apply` with the author left out is the trusted restore, in all wrappers |
 | CU-C8-D13 | no public native event shows the `origin` of an applied change |
-| CU-C3-D2 | two plugin vectors differ between arm64 and amd64 |
+| CU-C3-D2 | two plugin vectors differ in the last digit between arm64 and amd64; `vectors:check` accepts that since `ef58893c08` |
 | CU-C7-D1 | 12 lines of #1227 have no plugin-vector case |
 | CU-C5-D8 | the sync module was drafted before its tests ran |
 | CU-C0-D1 | the dev image was rebuilt although the pin check passed |
@@ -58,7 +58,7 @@ CU-C2-D3: the plugin vectors were regenerated once to read why `vectors:check` f
 
 CU-C3-D1: under ruling R-3, `crates/pdfium/src/capture.rs` passes `NULL` as the canonical export's new `skip_metadata_strings`, which keeps the five-argument behaviour, so the workspace builds for measurement (`5e5197cc7`). CU-C4 replaces it with `"UpdatedBy"` at every caller, as upstream's `canonicalDict` passes; see [`reports/CU-C3.md`](reports/CU-C3.md).
 
-CU-C3-D2, needs the user: the two plugin vectors `core/annotation-geometry-basics.json.zst` and `core/geometry-affine.json.zst` stay at their committed (arm64) values although this amd64 container rewrites them. The generator at `237155ff0f` writes the same bytes here as at the merge, so the platform changes them, not upstream. Cost: in this container `vectors:check` fails on them and `coverage:check` will not run, for every job through CU-C8; a job that needs coverage swaps the amd64 copies in and back. The alternatives are committing the amd64 values (then arm64 machines see them stale) or making the generator's output independent of the platform (a tooling change outside this run's scope).
+CU-C3-D2, settled by `ef58893c08`: the generator writes another last digit for some numbers in the two plugin vectors `core/annotation-geometry-basics.json.zst` and `core/geometry-affine.json.zst` on amd64 than on arm64, and the committed files keep the arm64 values. The generator at `237155ff0f` writes the same bytes here as at the merge, so the platform changes them, not upstream. `vectors:check` now compares numbers with the replay's tolerance (`tooling/plugin-conformance/src/same-vector.ts`), so it passes on amd64, and `vectors` leaves both files alone. Cost: a real change below one part in 10^12 no longer shows as stale. `coverage:check` gets past the vectors and still fails, because `vectors/coverage.json` itself is out of date; that is a separate matter (#114).
 
 CU-C3-D3: the plan's "`epdf-capi` (.NET)" is read as the `epdf-viewer-host` UniFFI surface, which Swift and Kotlin use and .NET reaches through `uniffi-bindgen-cs`, as 2026-12-07 read it (its CU-C3-D5); `epdf-capi` has no document-session calls to extend.
 
@@ -95,7 +95,7 @@ CU-C5-D8, needs the user: the sync module was drafted before its tests ran, so n
 
 CU-C6-D1, divergence, needs the user: a `sync.apply` author whose `identity.userId` or `scope` is misshapen is `InvalidArg`, as `assertSyncAuthor` (`packages/engine/core/src/sync/rights.ts:63-76`) says, and so is a `namePrefix` that is `null`, empty or holds a null character. Any other misshapen author field (a `displayName` that is a number, a `namePrefix` that is a number) is the `WireFormat` every typed field gets in Rust, where upstream reads past it, or for a `namePrefix` refuses it as `InvalidArg`. Until `dccde36fbf` a `null` prefix was read as none, which let the author create under any name. See `sync_author_field` in `crates/epdf-engine/src/host.rs`. Cost: a relay that forwards such an author gets a different error code from a Rust device; a correct author is treated the same.
 
-CU-C6-D2, needs the user (TS change skipped): the fork's G3w rehearsal open (`packages/engine/services/src/worker-host/WorkerHost.ts:978-990`, `RustSessionRehearsal.openFatMemory` at `packages/engine/services/src/worker-host/RustSessionRehearsal.ts:75`) still drops `sync` and `annotationNamePrefix`. The carry from CU-C2 called it upstream's; it is the fork's (`a413cb91e`). The Rust side now takes both on `open.fatMem`, so routing them is two fields in `openFatMemory`'s request and its call. That is a `packages/**` change, so it is not made here. We recommend routing over refusing: a refusal would turn every rehearsal open with sync into an error. Cost of leaving it: a rehearsal-owned document opened with `sync: true` answers `sync.*` with `Conflict` `sync-disabled` and its writes send nothing.
+CU-C6-D2, no change needed now: the fork's G3w rehearsal open (`packages/engine/services/src/worker-host/WorkerHost.ts:979-992`, `RustSessionRehearsal.openFatMemory` at `packages/engine/services/src/worker-host/RustSessionRehearsal.ts:75`) doesn't pass `sync` and `annotationNamePrefix`. The carry from CU-C2 called it upstream's; it is the fork's (`a413cb91e`). Passing them would change nothing: `WorkerHost.requireSession` (`packages/engine/services/src/worker-host/WorkerHost.ts:2647-2658`) refuses every read and write on a rehearsal document with `NotImplemented`, by design, and the `sync.*` calls go through it. Once the rehearsal carries writes, both fields have to be passed; the Rust side already takes them on `open.fatMem`. Cost of leaving it: a rehearsal document opened with `sync: true` accepts an `onChange` listener that never fires.
 
 CU-C6-D3: the engine side is `crates/epdf-engine/src/features/sync/` (ruling R-1): `tracker`, `record_store`, `session_view`, `journal` (journaledMap), `pages_written_by`, `read_page_keys`, `write_plan`, `watch`, and `client` for `LocalDocumentSync` and `LocalSyncTable`. The client is public, as a native app's `doc.sync`; the rest is `pub(crate)`.
 
@@ -138,7 +138,7 @@ CU-C7-D7, closed by `adfd273901` after the external review: a signal aborted in 
 
 CU-C7-D8: `when_synced` is a host-lens member of the form capability, which other plugins call. It is not on the app surface, so no FFI or binding member was added.
 
-CU-C7-D9: under ruling R-2, the two-tab `sync: true` browser check moves to CU-C8. The eval app runs the TypeScript worker engine, whose rehearsal open drops `sync` (CU-C6-D2); the viewer's config has no `sync` option; and no Rust engine runs in the browser (CU-C6-D10). The signature `lockedBy` check ran here (`scripts/cu-c7/ui-checks.mjs`).
+CU-C7-D9: under ruling R-2, the two-tab `sync: true` browser check moves to CU-C8. The eval app runs the TypeScript worker engine through the viewer, whose config has no `sync` option, and no Rust engine runs in the browser (CU-C6-D10). The signature `lockedBy` check ran here (`scripts/cu-c7/ui-checks.mjs`).
 
 CU-C8-D1, resolved in fix round 1: the browser's `apply`, `snapshot`, `keyOf` and `refOf` can be aborted as upstream's can. `WasmKernel::sync_call` answers a promise id, and `abort_promise` takes it. No divergence is left.
 
@@ -150,7 +150,7 @@ CU-C8-D4: a `SyncRecord` crosses to Kotlin and .NET as its key, whether it delet
 
 CU-C8-D5: `apply` takes a change or a snapshot upstream. UniFFI has no union argument, so the host has two calls, shown as two overloads in Kotlin and as `ApplyAsync` and `ApplySnapshotAsync` in .NET. .NET's `ObserveChangesAsync` is awaited before the stream is read, unlike its other streams, so that a refusal throws where the app subscribes; Kotlin's flow throws when it is collected. Cost: two names for one upstream call.
 
-CU-C8-D6: under ruling R-2 the two-tab check drives the Rust kernel directly (`createKernel` with `createLocalEngine` on the page), not the eval app. The eval app's worker engine opens through the rehearsal that drops `sync` (CU-C6-D2), and the browser has no Rust PDF engine (CU-C6-D10). Cost: the check proves the kernel, its plugins and the bridge over the TypeScript engine, and says nothing about the rehearsal path or about the Rust engine, which `crates/epdf-engine/tests/sync_undo.rs` covers.
+CU-C8-D6: under ruling R-2 the two-tab check drives the Rust kernel directly (`createKernel` with `createLocalEngine` on the page), not the eval app. The eval app can't turn sync on, because the viewer's config has no `sync` option; its engine isn't on the rehearsal either (it passes only `rustRouting: { rustReads: true }`, `examples/rust-kernel-eval/src/main.ts:44`). The browser has no Rust PDF engine (CU-C6-D10). Cost: the check proves the kernel, its plugins and the bridge over the TypeScript engine, and says nothing about the rehearsal path or about the Rust engine, which `crates/epdf-engine/tests/sync_undo.rs` covers.
 
 CU-C8-D7: the android-x64 PDFium slice was built here at `84c80b866` with `scripts/cu-c8/slice-x64.sh` (sha256 `fe046f5d308e976b0b13fc55294df7f19f662f9490915e5605593e640892c216`), since CU-C1 built only android-arm64 and the AAR needs both. The tree's pin `97f36fbb2` differs from that commit only outside the build. Cost: the AAR and the emulator ran on slices nobody else has until CU-C9 publishes.
 

@@ -60,9 +60,7 @@ impl Engine {
         // library is the one thing here that can fail that way.
         std::panic::catch_unwind(epdf_engine::host::Host::new)
             .map(|host| Self { host })
-            .map_err(|_| {
-                Error::new(Status::GenericFailure, "the Rust engine could not be created")
-            })
+            .map_err(|_| Error::new(Status::GenericFailure, "the Rust engine could not be created"))
     }
 
     /// Run one request.
@@ -75,20 +73,19 @@ impl Engine {
     pub fn call(&mut self, request: String, payloads: Vec<Buffer>) -> Result<EngineResponse> {
         let payloads: Vec<Vec<u8>> = payloads.into_iter().map(|b| b.to_vec()).collect();
         let host = &mut self.host;
-        let response =
-            std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
-                host.call(&request, payloads)
-            }))
-            .map_err(|_| {
-                // Reported as a thrown error rather than as an envelope,
-                // because a panic means the session state is unknown and the
-                // supervisor's job is to recycle the worker rather than to
-                // retry the operation.
-                Error::new(
-                    Status::GenericFailure,
-                    "the Rust engine panicked; this worker should be recycled",
-                )
-            })?;
+        let response = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
+            host.call(&request, payloads)
+        }))
+        .map_err(|_| {
+            // Reported as a thrown error rather than as an envelope,
+            // because a panic means the session state is unknown and the
+            // supervisor's job is to recycle the worker rather than to
+            // retry the operation.
+            Error::new(
+                Status::GenericFailure,
+                "the Rust engine panicked; this worker should be recycled",
+            )
+        })?;
 
         Ok(EngineResponse {
             json: response.json,
