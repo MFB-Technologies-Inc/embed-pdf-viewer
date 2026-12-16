@@ -123,7 +123,11 @@ describe('answers another program made (certomancer)', () => {
       issuer: await file('intermediate.cer'),
       above: [await file('root.cer')],
     });
-    expect(ocsp, ocsp.output).toMatchObject({ verified: true, status: 'good' });
+    // `status` is not compared: newer versions of OpenSSL warn about this answer's times before
+    // they print what it says. They refuse the format, fractions of a second, not the age. With
+    // the warning `good` has a line of its own; without it, it follows the certificate's name.
+    expect(ocsp, ocsp.output).toMatchObject({ verified: true });
+    expect(ocsp.output).toMatch(/(^|: )good$/m);
     const crl = opensslReadsCrl({ crl: await file('root.crl'), issuer: await file('root.cer') });
     expect(crl, crl.output).toMatchObject({ verified: true, revoked: [] });
   });

@@ -78,6 +78,18 @@ describe('createTestCertificateAuthority', () => {
     });
   });
 
+  test('its OCSP times have no fraction of a second', async () => {
+    const authority = await createTestCertificateAuthority({
+      now: () => new Date('2026-01-02T03:04:05.678Z'),
+    });
+    const signer = await authority.issueSigner();
+    expect(await ask(authority, signer.certificate, 'ocsp')).toMatchObject({
+      says: 'good',
+      thisUpdate: new Date('2026-01-02T03:04:05.000Z'),
+      nextUpdate: new Date('2026-01-02T04:04:05.000Z'),
+    });
+  });
+
   test('its certificates are dated by its clock, whatever day the test runs', async () => {
     // Years before and after today: an answer from the authority's time is checked against
     // the responder's certificate, which has to be from that time too.
