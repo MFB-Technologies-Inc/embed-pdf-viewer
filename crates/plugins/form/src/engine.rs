@@ -341,9 +341,14 @@ fn option_values(field: &Value) -> Vec<String> {
     items(field, "options").iter().map(|o| string_of(get(o, "value"))).collect()
 }
 
-fn choice_of(field: &Value, values: Vec<String>) -> Result<FieldValueWrite, Error> {
-    let distinct: HashSet<&String> = values.iter().collect();
-    if distinct.len() != values.len() {
+/// `choiceOf(field, values)`. Only a string is an option's value. An item that
+/// is a list is refused under the text it prints as, and never repeats another;
+/// one that holds an error alone couldn't be printed, and fails with that error
+/// (`importList` in `packages/core-wasm/src/literal-keys.ts` sends both).
+fn choice_of(field: &Value, values: &[Value]) -> Result<FieldValueWrite, Error> {
+    let single: Vec<String> =
+        values.iter().filter(|v| !v.is_array()).map(|v| string_of(Some(v))).collect();
+    if single.iter().collect::<HashSet<_>>().len() != single.len() {
         return Err(invalid_value("the values must not repeat".into()));
     }
     let family = str_of(field, "kind");
@@ -355,14 +360,18 @@ fn choice_of(field: &Value, values: Vec<String>) -> Result<FieldValueWrite, Erro
     }
     let options: HashSet<String> = option_values(field).into_iter().collect();
     let free_text = family == Some("combobox") && truthy(get(field, "edit")) && values.len() == 1;
-    let unknown = values.iter().find(|v| !options.contains(*v));
+    let unknown = values.iter().find(|v| !v.as_str().is_some_and(|v| options.contains(v)));
     if !free_text && let Some(unknown) = unknown {
+        if let Some(thrown) = unknown.pointer("/0/$error") {
+            return Err(Error::from_spec(thrown));
+        }
         return Err(invalid_value(format!(
-            "'{unknown}' is not an option value of '{}'",
+            "'{}' is not an option value of '{}'",
+            string_of(Some(unknown)),
             string_of(get(field, "name"))
         )));
     }
-    Ok(FieldValueWrite::Choice(values))
+    Ok(FieldValueWrite::Choice(values.iter().map(|v| string_of(Some(v))).collect()))
 }
 
 /// `fieldValueWriteOf(field, value)`: the write `value` makes, checked
@@ -408,17 +417,16 @@ pub fn field_value_write_of(field: &Value, value: &Value) -> Result<FieldValueWr
         }
         Some("combobox") => {
             if has(value, "value") {
-                let v = get(value, "value");
-                let values = match v {
-                    None | Some(Value::Null) => Vec::new(),
-                    Some(v) => vec![string_of(Some(v))],
+                let values = match get(value, "value") {
+                    None | Some(Value::Null) => &[],
+                    Some(v) => std::slice::from_ref(v),
                 };
                 return choice_of(field, values);
             }
         }
         Some("listbox") => {
             if has(value, "selectedValues") {
-                return choice_of(field, strings(get(value, "selectedValues")));
+                return choice_of(field, items(value, "selectedValues"));
             }
         }
         _ => {

@@ -20,7 +20,8 @@
  *     until a task later (`sweep`). The same function passed after that
  *     crosses under a new id; the kernel calling a released id throws. An
  *     `AbortSignal` argument is taken out and aborts the call's promise
- *     instead. A `Blob` argument (a picked `File`) is read to bytes first
+ *     instead; one in the options that has already aborted crosses as
+ *     `{"$signal": {aborted, reason}}`. A `Blob` argument (a picked `File`) is read to bytes first
  *     (`readBinarySources`), so its call waits for the read and answers a
  *     promise; a `Blob` that reaches the encoder anyway throws.
  *   - `{"$promise": n}` becomes a promise with an `abort(reason)`,
@@ -81,8 +82,8 @@ import {
 import {
   decodeAnswer,
   decodeState,
+  importEntries,
   literalArgs,
-  namedUndefined,
   plainChangedKeys,
 } from './literal-keys';
 import { hasBlob, prepareArgs, readBinarySources, rehydrate } from './rehydrate';
@@ -178,8 +179,13 @@ const REF_IDS = /\{"\$ref":(\d+)\}/g;
 const refIds = (text: string): Set<number> =>
   new Set(Array.from(text.matchAll(REF_IDS), (match) => Number(match[1])));
 
-/** The members that answer a promise whatever is wrong with their input. */
-const SIGNS = new Set(['sign', 'prepareSignature']);
+/** The signature plugin's members that answer a promise whatever is wrong with
+ *  their input. `finishSigning` is its `finish()` (`Wire.proxy`). */
+const SIGNS = new Set(['sign', 'prepareSignature', 'finishSigning']);
+
+/** Its members that look at the signal before they use the rest of their input:
+ *  with one that has already aborted, the bridge doesn't read that rest. */
+const CANCELLED_FIRST = new Set(['sign', 'prepareSignature']);
 
 const isThenable = (value: unknown): value is PromiseLike<unknown> =>
   value !== null &&
@@ -286,10 +292,6 @@ const READS = /^(get|list|is|has|can|resolve)[A-Z]/;
  * `getPicturePainter()` must answer it by identity. The kernel releases the
  * host id with its last hold on the value.
  */
-/** The members whose harness reads a pre-aborted signal from their options
- *  (`signal_of` in the signature harness), by the options' index. */
-const SIGNAL_ARG: Readonly<Record<string, number>> = { completeSignature: 2, addValidationInfo: 1 };
-
 const HELD_FIRST = new Set(['handOverPictures']);
 
 /** Settings carry literal locale data alongside live loader references. */
@@ -874,6 +876,12 @@ export class Wire {
       if (tokenName === 'i18n' && isRef(getter)) {
         this.ref(getter.$ref, 'getI18nSettings', getter.pinned === true);
       }
+      // The annotation plugin's `finish()` ends a drawing: this one gets a name
+      // of its own, so what is done for a signing is done for it alone.
+      const { finish } = description;
+      if (tokenName === 'signature' && isRef(finish)) {
+        this.ref(finish.$ref, 'finishSigning', finish.pinned === true);
+      }
       const capability = this.decode(description) as Record<string, Fn>;
       if (tokenName === 'i18n') {
         const { updateSettings, onSettingsChanged, registerLocale, addTranslations } = capability;
@@ -895,27 +903,20 @@ export class Wire {
           });
       }
       if (tokenName === 'form') {
-        const { importValues, get, getSnapshot } = capability;
-        capability.importValues = (given, options) => {
-          if (given === null || typeof given !== 'object' || !Object.hasOwn(given, '$undefined')) {
-            return importValues(given, options);
+        const { importValues } = capability;
+        capability.importValues = (values, ...rest) => {
+          let entries: unknown[];
+          try {
+            entries = importEntries(values);
+          } catch (error) {
+            // Upstream reads the map last, once the call isn't cancelled and the
+            // fields are there: an empty import, which writes nothing, ends as
+            // the call does before that.
+            return (importValues([], ...rest) as Promise<unknown>).then(() => {
+              throw error;
+            });
           }
-          // As the encoder would take them: at the call, each read once.
-          const values = Object.fromEntries(
-            Object.entries(given).map(([name, value]) => [
-              name,
-              Array.isArray(value) ? [...(value as unknown[])] : (value as unknown),
-            ]),
-          );
-          if (values.$undefined !== true) return importValues(values, options);
-          const start = () =>
-            importValues(namedUndefined(values, get({ kind: 'fqn', name: '$undefined' })), options);
-          // At once where the fields are there, so that closing the document
-          // right after the call doesn't undo it. Otherwise an empty import
-          // waits for them: it has nothing to fill in.
-          return getSnapshot() !== null
-            ? start()
-            : (importValues({}, options) as Promise<unknown>).then(start);
+          return importValues(entries, ...rest);
         };
       }
       proxy = capability;
@@ -1034,7 +1035,7 @@ export class Wire {
   }
 
   private send(id: number, member: string, args: unknown[]): unknown {
-    if (member === 'sign') {
+    if (CANCELLED_FIRST.has(member)) {
       const aborted = this.preAbortedSignArgs(args);
       if (aborted) return this.invoke(id, member, aborted);
     }
@@ -1126,25 +1127,27 @@ export class Wire {
     return signal?.aborted ? this.abortedSignArgs(args, signal.reason) : undefined;
   }
 
-  /** A signal that has already aborted, in the options at `index` of a member
-   *  that reads one (`SIGNAL_ARG`), passed as `{ $signal: { aborted, reason } }`:
-   *  the kernel runs a call's work up to its first engine call before
-   *  `invoke` returns, so an abort sent after the call would come too late. */
-  private preAbortedSignalArgs(member: string, args: unknown[]): unknown[] | undefined {
-    const index = SIGNAL_ARG[member];
-    if (index === undefined) return undefined;
-    const options = args[index] as { signal?: unknown } | undefined;
-    const signal = options?.signal;
-    if (!isAbortSignal(signal) || !signal.aborted) return undefined;
-    const out = [...args];
-    out[index] = {
-      ...options,
-      signal: abortedSignal(this.prepareAbortReason(signal.reason)?.value),
-    };
+  /** `args` with each signal that has already aborted passed as
+   *  `{ $signal: { aborted, reason } }`, which the plugin's harness reads
+   *  (`aborted_signal`): the kernel runs a call's work up to its first engine
+   *  call before `invoke` returns, so an abort sent after the call would come
+   *  too late. The plugin refuses the call in its own order. */
+  private preAbortedSignalArgs(args: unknown[]): unknown[] | undefined {
+    let out: unknown[] | undefined;
+    args.forEach((arg, index) => {
+      if (!arg || typeof arg !== 'object') return;
+      const { signal } = arg as { signal?: unknown };
+      if (!isAbortSignal(signal) || !signal.aborted) return;
+      out ??= [...args];
+      out[index] = {
+        ...arg,
+        signal: abortedSignal(this.prepareAbortReason(signal.reason)?.value),
+      };
+    });
     return out;
   }
 
-  /** A cancelled sign still checks permission for the field and certification. */
+  /** A cancelled signing still checks permission for the field and certification. */
   private abortedSignArgs(args: unknown[], reason: unknown): unknown[] {
     const input = args[0] as { field?: unknown; certify?: unknown } | undefined;
     const preparedReason = this.prepareAbortReason(reason);
@@ -1159,8 +1162,8 @@ export class Wire {
   private invoke(id: number, member: string, args: unknown[], json?: string): unknown {
     const signals: AbortSignal[] = [];
     // Also check a signal that aborted while the Blob was being read.
-    if (member === 'sign') args = this.preAbortedSignArgs(args) ?? args;
-    else args = this.preAbortedSignalArgs(member, args) ?? args;
+    if (CANCELLED_FIRST.has(member)) args = this.preAbortedSignArgs(args) ?? args;
+    else args = this.preAbortedSignalArgs(args) ?? args;
     // Most calls pass plain data, which needs no canonical copy.
     json ??= JSON.stringify(
       isPlainJson(args) ? args : this.encode(literalArgs(member, args), signals, member),

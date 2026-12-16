@@ -2,7 +2,7 @@
  * What a signing limits and who it names, in `sign()`, `prepareSignature()` and `finish()`,
  * however the input carries it: a signature can't be made again with a limit it lost. Run
  * through the real kernel and bridge over the TypeScript local engine; upstream's kernel
- * answers the same, but for the one case that says so.
+ * answers the same, but for the cases that say so.
  */
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest';
 import {
@@ -13,6 +13,7 @@ import {
 import { createLocalEngine } from '@embedpdf/engine';
 import { BANDS_PNG, BARE_PAGE_FIXTURE_PDF } from '@embedpdf/engine-core/conformance';
 import type { PageRef } from '@embedpdf/engine-core/runtime';
+import { AnnotationToken } from '@embedpdf/plugin-annotation/contract/host';
 import { FormToken } from '@embedpdf/plugin-form/contract/host';
 import { SignatureToken } from '@embedpdf/plugin-signature';
 
@@ -26,6 +27,7 @@ import {
   setWasmKernel,
   signaturePlugin,
 } from '../src';
+import { bootKernel, ended } from './support/both-kernels';
 
 // The capabilities as the proxy hands them over: upstream's contracts, loosely typed here.
 type Capability = Record<string, (...args: any[]) => any>;
@@ -45,6 +47,7 @@ const MAY_SIGN = [
 let engine: Awaited<ReturnType<typeof createLocalEngine>>;
 let dana: TestSigner;
 let form: Uint8Array;
+let page: PageRef;
 const kernels: { destroy(): Promise<void> }[] = [];
 
 beforeAll(async () => {
@@ -57,7 +60,7 @@ beforeAll(async () => {
     { kind: 'bytes', id: 'author', bytes: BARE_PAGE_FIXTURE_PDF.slice() },
     { scope: ['*'] },
   );
-  const page = (await author.pages.list()).pages[0]!.ref;
+  page = (await author.pages.list()).pages[0]!.ref;
   const at = (box: PageRef, y: number) => ({
     widgets: [{ page: box, rect: { x: 20, y, width: 150, height: 30 } }],
   });
@@ -190,6 +193,7 @@ const SHAPES: [string, (members: Members) => Members][] = [
   ['members nothing enumerates', hidden],
 ];
 
+const OWN_FIELD = { field: { value: FIELD, enumerable: true } };
 const LIMITS = { certify: { permission: 1 }, lock: ALL };
 
 describe.each(SHAPES)('%s', (_, shape) => {
@@ -329,6 +333,39 @@ describe.each(['sign', 'prepareSignature'])('%s() rejects what it cannot read', 
   });
 });
 
+// Upstream checks the rights, then the signal, and only then uses the rest of the input.
+describe('prepareSignature() with an invalid date and a signal that has already aborted', () => {
+  const asked = async (which: 'ts' | 'rust', scope: readonly string[], input: Members) => {
+    const kernel = await bootKernel(which, engine);
+    kernels.push(kernel);
+    const id = `aborted-${opened++}`;
+    await kernel.documents.open({ kind: 'bytes', id, bytes: form.slice() }, { scope } as never);
+    await (kernel.capability(FormToken, id) as unknown as Capability).refresh!();
+    const signature = kernel.capability(SignatureToken, id) as unknown as Capability;
+    await signature.refresh!();
+    const signer = { signedAt: new Date(Number.NaN) };
+    const signal = AbortSignal.abort('why');
+    const answer = await ended(() =>
+      signature.prepareSignature!({ field: FIELD, signer, ...input }, { signal }),
+    );
+    return { answer, pending: signature.getPending!() };
+  };
+
+  test.each([
+    ['cancelled', ['*'], {}, 'operation-cancelled'],
+    [
+      'a user who may not certify is refused first',
+      MAY_SIGN,
+      { certify: { permission: 1 } },
+      'permission-denied',
+    ],
+  ])('%s, as upstream', async (_, scope, input, code) => {
+    const upstream = await asked('ts', scope, input);
+    expect(upstream).toMatchObject({ answer: { ok: false, code }, pending: null });
+    expect(await asked('rust', scope, input)).toEqual(upstream);
+  });
+});
+
 describe('getters that answer once', () => {
   test('sign(): locked, and a fill is refused', async () => {
     const session = await boot();
@@ -371,16 +408,82 @@ describe('finish()', () => {
     await refusesFill(session);
   });
 
-  // Upstream copies the own enumerable options, but for the field and the key: a risk an app
-  // should know of (docs/research/upstream-catchup-2026-12-14/decisions.md, ER-D5).
-  test.each(SHAPES.slice(2))(
-    '%s: the field and the key count, the limits do not, as upstream',
-    async (_, shape) => {
-      const options = shape({ field: FIELD, signingKey: key(), ...LIMITS });
-      const session = await finished(options, {});
-      expect(signed(session)).toMatchObject({ signed: true, docMdp: null });
-    },
+  test.each(SHAPES.slice(2))('%s: the field and the key count', async (_, shape) => {
+    const session = await finished(shape({ field: FIELD, signingKey: key() }), {});
+    expect(signed(session)).toMatchObject({ signed: true, docMdp: null });
+  });
+
+  /** A limit by its name, inherited or not enumerable, and a `lock` that asks for none. */
+  const DROPPED = SHAPES.slice(2).flatMap(([title, shape]) =>
+    [{ certify: { permission: 1 } }, { lock: ALL }, { lock: null }].map(
+      (limit) => [JSON.stringify(limit), title, limit as Members, shape] as const,
+    ),
   );
+  const unreadable = (limit: Members) => ({
+    name: 'PluginError',
+    code: 'invalid-input',
+    capability: 'signature',
+    message: `finish() can't read \`${Object.keys(limit)[0]}\`: pass it as an own enumerable member`,
+  });
+
+  // Differs from upstream on purpose: it copies the own enumerable options, and signs without a
+  // limit that isn't one. A signature can't be made again with the limit it lost.
+  test.each(DROPPED)('%s among %s is refused', async (_, _title, limit, shape) => {
+    const session = await boot();
+    const { signature, form: fields } = session;
+    await signature.fillField(FIELD, { source: BANDS_PNG });
+    const name = { kind: 'fqn', name: 'name' };
+    fields.draftText(name, 'typed');
+    const before = fields.list();
+    const call = signature.finish(Object.defineProperties(shape(limit), OWN_FIELD));
+    expect(call.abort).toBeTypeOf('function');
+    await expect(call).rejects.toMatchObject(unreadable(limit));
+    expect(session.prepares).toEqual([]);
+    expect(signed(session)).toBeUndefined();
+    expect(fields.list()).toEqual(before);
+    // The typed text is still there to write, and the signing to do.
+    expect(await fields.commitDraftText(name)).not.toBeNull();
+    expect(await signature.finish({ field: FIELD })).toMatchObject({ status: 'signed' });
+  });
+
+  test('a limit that is inherited is read once', async () => {
+    const session = await boot();
+    await session.signature.fillField(FIELD, { source: BANDS_PNG });
+    const options = Object.create(once({ certify: { permission: 1 } })) as Members;
+    await expect(session.signature.finish(options)).rejects.toMatchObject(
+      unreadable({ certify: null }),
+    );
+    expect(signed(session)).toBeUndefined();
+  });
+
+  test.each(SHAPES.slice(2))('limits that are undefined among %s are none', async (_, shape) => {
+    const session = await finished(shape({ field: FIELD, certify: undefined, lock: undefined }));
+    expect(signed(session)).toMatchObject({ signed: true, docMdp: null });
+  });
+
+  test('what it cannot read rejects as in sign()', async () => {
+    const session = await boot();
+    const options = { field: FIELD, signer: { name: 'x', signedAt: new Date(Number.NaN) } };
+    const asked = await ended(() => session.signature.sign(options));
+    expect(asked).toEqual({ ok: false, code: 'operation-failed', message: 'Invalid time value' });
+    expect(await ended(() => session.signature.finish(options))).toEqual(asked);
+    expect(signed(session)).toBeUndefined();
+  });
+
+  // `sign()` is cancelled before its input is read, and upstream's `finish()` before it is used.
+  test.each([
+    ['a dropped limit', () => inherited({ certify: { permission: 1 } })],
+    ['an invalid date', () => ({ signer: { signedAt: new Date(Number.NaN) } })],
+  ])('%s and a signal that has already aborted: cancelled', async (_, input) => {
+    const session = await boot();
+    const signal = AbortSignal.abort('why');
+    const invalid = { field: FIELD, signer: { signedAt: new Date(Number.NaN) } };
+    const asked = await ended(() => session.signature.sign(invalid, { signal }));
+    expect(asked).toMatchObject({ ok: false, code: 'operation-cancelled' });
+    const options = Object.assign(input(), { field: FIELD, signal });
+    expect(await ended(() => session.signature.finish(options))).toEqual(asked);
+    expect(signed(session)).toBeUndefined();
+  });
 
   test.each(SHAPES.slice(0, 2))('%s: a user who may not certify is refused', async (_, shape) => {
     const session = await boot(MAY_SIGN);
@@ -390,3 +493,61 @@ describe('finish()', () => {
     expect(session.signature.listSignatures()).toEqual([]);
   });
 });
+
+describe.each(['ts', 'rust'] as const)(
+  "the annotation plugin's draft.finish(), %s kernel",
+  (which) => {
+    const drawn = async () => {
+      const kernel = await bootKernel(which, engine);
+      kernels.push(kernel);
+      const id = `drawn-${opened++}`;
+      await kernel.documents.open({ kind: 'bytes', id, bytes: form.slice() }, {
+        scope: ['*'],
+      } as never);
+      const annotation = kernel.capability(AnnotationToken, id) as unknown as Capability;
+      await annotation.refresh();
+      for (const point of [
+        { x: 10, y: 10 },
+        { x: 60, y: 10 },
+        { x: 60, y: 60 },
+      ]) {
+        annotation.createPointer('polyline', 'down', page, point);
+      }
+      return annotation as unknown as { draft: Capability };
+    };
+    const ENDED = { ok: true, value: { annotation: { subtype: 'polyline' } } };
+
+    test.each(SHAPES)('a certify and a lock among %s are nothing to it', async (_, shape) => {
+      const { draft } = await drawn();
+      expect(await ended(() => draft.finish!(shape(LIMITS)))).toMatchObject(ENDED);
+    });
+
+    test("a signal's getter that throws: its own error, in the bridge at the call", async () => {
+      const { draft } = await drawn();
+      const error = new RangeError('not now');
+      const options = {
+        get signal() {
+          throw error;
+        },
+      };
+      let thrown: unknown;
+      const answer = await ended(() => {
+        try {
+          return draft.finish!(options);
+        } catch (caught) {
+          thrown = caught;
+          throw caught;
+        }
+      });
+      if (which === 'rust') {
+        expect(thrown).toBe(error);
+        expect(answer.sync).toBe(true);
+        // Nothing ended: the drawing is still there to finish.
+        expect(await ended(() => draft.finish!())).toMatchObject(ENDED);
+      } else {
+        expect(answer).toMatchObject({ ok: false, message: 'not now' });
+        expect(answer.sync).toBeUndefined();
+      }
+    });
+  },
+);

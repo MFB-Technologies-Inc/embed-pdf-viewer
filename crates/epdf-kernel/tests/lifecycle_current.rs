@@ -376,6 +376,43 @@ fn cancel_after_rekey_closes_original_instance_not_new_occupant_of_old_id() {
     run(kernel.destroy()).unwrap();
 }
 
+/// `retry` with a signal: one that fires while it opens closes the tab, and
+/// a retry that settled has stopped listening.
+#[test]
+fn retry_with_signal_cancels_and_removes_its_listener() {
+    use epdf_kernel::signal::AbortSignal;
+    for cancelled in [false, true] {
+        rt::reset();
+        let works = Rc::new(Cell::new(false));
+        let flag = works.clone();
+        let source = OpenSource::Thunk(Rc::new(move |_| {
+            if flag.get() {
+                Ok(Promise::resolved(json!({"id":"doc"})))
+            } else {
+                Err(Error::new("not yet"))
+            }
+        }));
+        let kernel = Kernel::new(Rc::new(TestEngine(doc(false))), vec![], options()).unwrap();
+        run(kernel.start()).unwrap();
+        assert!(run(kernel.documents().open(source, OpenOptions::default())).is_err());
+        works.set(true);
+        let id = kernel.documents().get_order()[0].clone();
+
+        let signal = AbortSignal::new();
+        let retried = kernel.documents().retry_with_signal(&id, Some(signal.clone()));
+        assert_eq!(signal.listener_count(), 1);
+        if cancelled {
+            signal.abort(Error::abort(None));
+            assert_eq!(run(retried).unwrap_err().code(), Some("operation-cancelled"));
+            assert_eq!(kernel.documents().get_count(), 0);
+        } else {
+            assert_eq!(run(retried).unwrap()["document"]["status"], "ready");
+        }
+        assert_eq!(signal.listener_count(), 0);
+        run(kernel.destroy()).unwrap();
+    }
+}
+
 #[test]
 fn state_events_are_synchronous_per_write_while_global_notifications_are_held() {
     use epdf_kernel::plugin::Controller;

@@ -22,7 +22,9 @@ use epdf_kernel::signal::AbortSignal;
 use epdf_kernel::store::Unsubscribe;
 use epdf_kernel::{AnyPlugin, AnyToken, Error, Promise, Token, define, is_undefined, undefined};
 use plugin_conformance::js::{arg, from_value, to_value};
-use plugin_conformance::{Answer, Callback, FunctionTable, Harness, HarnessPlugin, Outcome};
+use plugin_conformance::{
+    Answer, Callback, FunctionTable, Harness, HarnessPlugin, Outcome, aborted_signal,
+};
 use serde::Serialize;
 use serde_json::{Value, json};
 
@@ -317,6 +319,7 @@ fn signal_of(options: Option<&Value>) -> Option<AbortSignal> {
         .and_then(|s| s.get("$abortSignal"))
         .and_then(Value::as_str)
         .map(controller_named)
+        .or_else(|| aborted_signal(options))
 }
 
 /// JavaScript truthiness of an option value.
@@ -469,7 +472,7 @@ impl Render {
                     .collect::<Result<Vec<_>, _>>()?;
                 let options = present(args, 1);
                 let options = RenderPagesOptions {
-                    page: page_options(options, None)?,
+                    page: page_options(options, signal_of(options))?,
                     concurrency: number(options, "concurrency"),
                 };
                 Outcome::promise(cap.render_pages(pages, options))

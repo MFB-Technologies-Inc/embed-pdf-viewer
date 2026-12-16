@@ -562,3 +562,118 @@ fn list_pages_text_byte_identical_and_shared() {
         h.outcome_text_raw(Outcome::Returned(json!(rows))),
     );
 }
+
+/// The adapter gives `documents.print` and `documents.preparePrint` the
+/// call's signal: one that fired before the call, or fires while it runs,
+/// stops the print before the printer gets its pages. The browser gives the
+/// kernel no printer, so only this reaches the signal.
+#[test]
+fn an_aborted_print_stages_nothing() {
+    use epdf_kernel::print::{HostPrinter, PrintSheet, StageOptions, StagedPrint};
+    use epdf_kernel::rt::{self, Promise};
+    use epdf_kernel::{Kernel, KernelOptions, OpenOptions, OpenSource};
+    use plugin_conformance::{Harness, Outcome};
+    use std::any::Any;
+    use std::cell::Cell;
+
+    struct Staged;
+    impl StagedPrint for Staged {
+        fn print(&self) -> Promise<()> {
+            Promise::resolved(())
+        }
+        fn dispose(&self) {}
+    }
+    /// Counts what it stages.
+    #[derive(Default)]
+    struct Printer(Cell<u32>);
+    impl HostPrinter for Printer {
+        fn stage(&self, _: Vec<PrintSheet>, _: StageOptions) -> Promise<Rc<dyn StagedPrint>> {
+            self.0.set(self.0.get() + 1);
+            Promise::resolved(Rc::new(Staged) as Rc<dyn StagedPrint>)
+        }
+    }
+
+    rt::reset();
+    let fake = plugin_conformance::fake_engine::FakeEngine::new(json!({
+        "documents": { "a": {
+            "security": { "allows": "*" },
+            "pages": [
+                { "ref": { "kind": "objectNumber", "objectNumber": 4 }, "index": 0,
+                    "size": { "width": 100, "height": 100 }, "rotation": 0 },
+            ],
+            "responses": [{ "path": "page.render.image", "value": "image" }],
+        } },
+    }));
+    let engine = Rc::new(plugin_conformance::fake_engine::AsEngine(fake));
+    let printer = Rc::new(Printer::default());
+    let options = KernelOptions { printer: Some(printer.clone()), ..KernelOptions::default() };
+    let kernel = Kernel::new(engine, Vec::new(), options).unwrap();
+    let _ = kernel.start();
+    let input = json!({ "kind": "bytes", "id": "a", "bytes": { "$bytes": "" } });
+    let _ = kernel.documents().open(OpenSource::Input(input), OpenOptions::default());
+    rt::run_until_stalled();
+
+    let registry = Registry::new();
+    let h = Harness::new(registry.adapters.clone(), HashMap::new());
+    let capability: Rc<dyn Any> = Rc::new(kernel.documents());
+    let call =
+        |member: &str, options: Value| match h.call(&capability, member, vec![json!("a"), options])
+        {
+            Outcome::Promise(promise) => promise,
+            _ => panic!("{member} answers a promise"),
+        };
+    let code = |promise: &Promise<Value>| {
+        rt::run_until_stalled();
+        promise.peek().unwrap().err().map(|error| error.code().unwrap().to_string())
+    };
+    for member in ["print", "preparePrint"] {
+        printer.0.set(0);
+        let fired = json!({ "signal": { "$signal": { "aborted": true, "reason": "why" } } });
+        assert_eq!(code(&call(member, fired)).as_deref(), Some("operation-cancelled"));
+
+        let running = call(member, json!({}));
+        running.abort(Some(json!("why")));
+        assert_eq!(code(&running).as_deref(), Some("operation-cancelled"));
+        assert_eq!(printer.0.get(), 0);
+
+        assert_eq!(code(&call(member, json!({}))), None);
+        assert_eq!(printer.0.get(), 1);
+    }
+}
+
+/// An open the kernel refuses before it makes a session, for an aborted
+/// signal or a destroyed kernel, gives back the `$host` its source names.
+#[test]
+fn an_open_refused_at_once_gives_its_host_value_back() {
+    use epdf_kernel::bytes::set_host_releaser;
+    use epdf_kernel::rt;
+    use epdf_kernel::{Kernel, KernelOptions, OpenOptions, OpenSource};
+
+    rt::reset();
+    let released: Rc<RefCell<Vec<Value>>> = Rc::default();
+    let log = released.clone();
+    set_host_releaser(Some(Rc::new(move |value: &Value| log.borrow_mut().push(value.clone()))));
+    let fake = plugin_conformance::fake_engine::FakeEngine::new(json!({ "documents": {} }));
+    let engine = Rc::new(plugin_conformance::fake_engine::AsEngine(fake));
+    let kernel = Kernel::new(engine, Vec::new(), KernelOptions::default()).unwrap();
+    let _ = kernel.start();
+    let source = |host: &Value| {
+        OpenSource::Input(json!({ "kind": "bytes", "id": "a", "bytes": host.clone() }))
+    };
+
+    let aborted = json!({ "$host": 7 });
+    let signal = AbortSignal::new();
+    signal.abort(Error::abort(None));
+    let opened =
+        kernel.documents().open_with_signal(source(&aborted), OpenOptions::default(), signal);
+    assert_eq!(opened.peek().unwrap().unwrap_err().code(), Some("operation-cancelled"));
+    assert_eq!(std::mem::take(&mut *released.borrow_mut()), [aborted]);
+
+    let _ = kernel.destroy();
+    rt::run_until_stalled();
+    let destroyed = json!({ "$host": 8 });
+    let opened = kernel.documents().open(source(&destroyed), OpenOptions::default());
+    assert!(opened.peek().unwrap().is_err());
+    assert_eq!(*released.borrow(), [destroyed]);
+    set_host_releaser(None);
+}

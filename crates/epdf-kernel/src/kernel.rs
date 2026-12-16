@@ -105,6 +105,8 @@ impl OpenOptions {
         engine.retain(|_, member| !crate::is_undefined(member));
         let activate = engine.remove("activate").and_then(|v| v.as_bool());
         let name = engine.remove("name").and_then(|v| v.as_str().map(str::to_string));
+        // The engine's open takes no signal.
+        engine.remove("signal");
         OpenOptions { activate, name, engine }
     }
 }
@@ -1820,18 +1822,47 @@ impl Inner {
         Self::checkpoint(&session)
     }
 
+    /// `openDocument`: `slot_id` is a failed document's tab, which `retry`
+    /// opens again in place.
     fn open_document(
         &self,
         input: OpenSource,
         options: OpenOptions,
         hold: Option<Rc<HostHold>>,
+        slot_id: Option<String>,
+        signal: Option<AbortSignal>,
     ) -> Promise<Value> {
+        // Before anything can refuse the open: the host gets back what the
+        // source names when its hold drops.
+        let hold = hold.or_else(|| HostHold::of(&input));
+        if signal.as_ref().is_some_and(AbortSignal::aborted) {
+            return Promise::rejected(crate::error::plugin_error(
+                "operation-cancelled",
+                "documents",
+                "the open was cancelled",
+                None,
+                None,
+            ));
+        }
         // An async function: its synchronous throws are rejections, and the
         // operation it returns is adopted.
-        match self.reserve_and_open(input, options, hold) {
-            Ok((_, operation)) => adopt(operation),
-            Err(error) => Promise::rejected(error),
+        let (session, done) = match self.reserve_and_open_as(input, options, hold, slot_id) {
+            Ok(reserved) => reserved,
+            Err(error) => {
+                return Promise::rejected(crate::error::to_plugin_error("documents", &error));
+            }
+        };
+        let opened = document_errors(adopt(done));
+        // Cancelling closes the document while it opens; once it's open, the
+        // signal is spent.
+        if let Some(signal) = signal {
+            let inner = self.this.upgrade().expect("kernel");
+            let registration = signal.on_abort(Rc::new(move |_| {
+                inner.close_session(&session);
+            }));
+            opened.on_settle(move |_| signal.remove(registration));
         }
+        opened
     }
 
     /// Reserve the tab slot synchronously and start the open; the slot id at
@@ -2776,35 +2807,10 @@ impl Documents {
         options: OpenOptions,
         signal: AbortSignal,
     ) -> Promise<Value> {
-        if signal.aborted() {
-            return Promise::rejected(crate::error::plugin_error(
-                "operation-cancelled",
-                "documents",
-                "the open was cancelled",
-                None,
-                None,
-            ));
+        match self.inner() {
+            Ok(inner) => inner.open_document(input, options, None, None, Some(signal)),
+            Err(error) => Promise::rejected(error),
         }
-        let inner = match self.inner() {
-            Ok(i) => i,
-            Err(e) => return Promise::rejected(e),
-        };
-        let (session, done) = match inner.reserve_and_open(input, options, None) {
-            Ok(v) => v,
-            Err(e) => return Promise::rejected(crate::error::to_plugin_error("documents", &e)),
-        };
-        let cancel = inner.clone();
-        let registration = signal.on_abort(Rc::new(move |_| {
-            cancel.close_session(&session);
-        }));
-        let task = adopt(done);
-        let (out, resolver) = Promise::pending();
-        task.on_settle(move |result| {
-            signal.remove(registration);
-            resolver
-                .settle(result.clone().map_err(|e| crate::error::to_plugin_error("documents", &e)));
-        });
-        out
     }
 
     /// [`unlock`](Self::unlock) with the caller's signal: TS has one
@@ -2822,13 +2828,20 @@ impl Documents {
 
     pub fn open(&self, input: OpenSource, options: OpenOptions) -> Promise<Value> {
         match self.inner() {
-            Ok(inner) => document_errors(inner.open_document(input, options, None)),
+            Ok(inner) => inner.open_document(input, options, None, None, None),
             Err(error) => Promise::rejected(error),
         }
     }
 
     /// Re-run a failed open with the same source and options.
     pub fn retry(&self, id: &str) -> Promise<Value> {
+        self.retry_with_signal(id, None)
+    }
+
+    /// [`retry`](Self::retry) with the caller's signal. One that had fired
+    /// before the call leaves the failed tab without a session, as TS does:
+    /// no close removes it.
+    pub fn retry_with_signal(&self, id: &str, signal: Option<AbortSignal>) -> Promise<Value> {
         let inner = match self.inner() {
             Ok(inner) => inner,
             Err(error) => return Promise::rejected(error),
@@ -2854,10 +2867,7 @@ impl Documents {
             let _old = session;
             let mut options = options;
             options.activate = Some(false);
-            let reopened = match inner.reserve_and_open_as(source, options, hold, Some(id)) {
-                Ok((_, operation)) => adopt(operation),
-                Err(error) => Promise::rejected(error),
-            };
+            let reopened = inner.open_document(source, options, hold, Some(id), signal);
             // `return openDocument(...)` from an async function adopts it.
             rt::tick().await;
             reopened.reaction().await

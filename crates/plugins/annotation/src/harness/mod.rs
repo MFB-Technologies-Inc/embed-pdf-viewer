@@ -25,7 +25,9 @@ use epdf_annotation_core::types::{
 use epdf_kernel::rt::Promise;
 use epdf_kernel::signal::AbortSignal;
 use epdf_kernel::{AnyPlugin, AnyToken, Error, Unsubscribe};
-use plugin_conformance::{Answer, Callback, Harness, HarnessPlugin, Outcome, TextMemo};
+use plugin_conformance::{
+    Answer, Callback, Harness, HarnessPlugin, Outcome, TextMemo, aborted_signal,
+};
 use serde_json::{Value, json};
 
 pub use functions::{pure_functions, repository_functions};
@@ -751,6 +753,13 @@ impl HarnessPlugin for Annotation {
     }
 }
 
+/// Options with their `signal` taken out: what the engine call takes.
+fn without_signal(options: &Value) -> Value {
+    let mut out = options.as_object().cloned().unwrap_or_default();
+    out.shift_remove("signal");
+    Value::Object(out)
+}
+
 fn call_noun(
     a: &AnnotationCapability,
     noun: &str,
@@ -795,29 +804,33 @@ fn call_noun(
                 }
                 _ => SelectionPatch::Fields(object(args, 0)),
             };
-            promise(a.selection_update(patch, None))
+            promise(a.selection_update(patch, aborted_signal(arg(args, 1))))
         }
-        ("selection", "updateLink") => promise(a.selection_update_link(value(args, 0), None)),
+        ("selection", "updateLink") => {
+            promise(a.selection_update_link(value(args, 0), aborted_signal(arg(args, 1))))
+        }
         ("selection", "getProperties") => Outcome::Returned(a.selection_properties()),
-        ("selection", "delete") => promise(a.selection_delete(None)),
-        ("selection", "rotateBy") => {
-            promise_unit(a.selection_rotate_by(num(args, 0).unwrap_or(f64::NAN), None))
+        ("selection", "delete") => promise(a.selection_delete(aborted_signal(arg(args, 0)))),
+        ("selection", "rotateBy") => promise_unit(
+            a.selection_rotate_by(num(args, 0).unwrap_or(f64::NAN), aborted_signal(arg(args, 1))),
+        ),
+        ("selection", "resetRotation") => {
+            promise_unit(a.selection_reset_rotation(aborted_signal(arg(args, 0))))
         }
-        ("selection", "resetRotation") => promise_unit(a.selection_reset_rotation(None)),
-        ("selection", "group") => promise_unit(a.selection_group(None)),
-        ("selection", "ungroup") => promise_unit(a.selection_ungroup(None)),
+        ("selection", "group") => promise_unit(a.selection_group(aborted_signal(arg(args, 0)))),
+        ("selection", "ungroup") => promise_unit(a.selection_ungroup(aborted_signal(arg(args, 0)))),
         ("selection", "canGroup") => Outcome::Returned(json!(a.selection_can_group())),
         ("selection", "canUngroup") => Outcome::Returned(json!(a.selection_can_ungroup())),
         ("selection", "duplicate") => {
             let offset =
                 arg(args, 0).and_then(|o| o.get("offset")).filter(|o| o.is_object()).cloned();
-            promise(a.selection_duplicate(offset, None))
+            promise(a.selection_duplicate(offset, aborted_signal(arg(args, 0))))
         }
         ("selection", "canDuplicate") => Outcome::Returned(json!(a.selection_can_duplicate())),
         ("selection", "getAnchor") => Outcome::Returned(a.selection_get_anchor()),
         ("selection", "getRotationAnchor") => Outcome::Returned(a.rotation_anchor()),
         ("draft", "get") => Outcome::Returned(a.draft_get()),
-        ("draft", "finish") => promise(a.draft_finish(None)),
+        ("draft", "finish") => promise(a.draft_finish(aborted_signal(arg(args, 0)))),
         ("draft", "cancel") => {
             a.cancel();
             undefined_outcome()
@@ -826,9 +839,11 @@ fn call_noun(
             a.text_begin(&value(args, 0));
             undefined_outcome()
         }
-        ("text", "end") => promise_unit(a.text_end(None)),
+        ("text", "end") => promise_unit(a.text_end(aborted_signal(arg(args, 0)))),
         ("text", "getEditing") => Outcome::Returned(opt_value(a.get_editing())),
-        ("text", "toggleFormat") => promise_unit(a.toggle_format(&text(args, 0), None)),
+        ("text", "toggleFormat") => {
+            promise_unit(a.toggle_format(&text(args, 0), aborted_signal(arg(args, 1))))
+        }
         ("tools", "list") => Outcome::Returned(json!(a.tools_list())),
         ("tools", "get") => Outcome::Returned(a.tools_get(&text(args, 0))),
         ("tools", "register") => match a.tools_register(value(args, 0)) {
@@ -843,7 +858,9 @@ fn call_noun(
         ("tools", "onDefaultsChanged") => {
             subscribe(h, &a.events.tool_defaults_changed, &value(args, 0))
         }
-        ("stamps", "arm") => promise_unit(a.stamps_arm(stamp_input(h, &value(args, 0)), None)),
+        ("stamps", "arm") => promise_unit(
+            a.stamps_arm(stamp_input(h, &value(args, 0)), aborted_signal(arg(args, 1))),
+        ),
         ("stamps", "disarm") => {
             if let Err(e) = a.stamps_disarm() {
                 return Outcome::Threw(e);
@@ -851,30 +868,50 @@ fn call_noun(
             undefined_outcome()
         }
         ("stamps", "isArmed") => Outcome::Returned(json!(a.stamps_is_armed())),
-        ("stamps", "place") => {
-            promise(a.stamps_place(stamp_input(h, &value(args, 0)), &value(args, 1), None))
-        }
+        ("stamps", "place") => promise(a.stamps_place(
+            stamp_input(h, &value(args, 0)),
+            &value(args, 1),
+            aborted_signal(arg(args, 2)),
+        )),
         ("links", "get") => Outcome::Returned(a.links_get(&value(args, 0))),
-        ("links", "set") => promise_unit(a.links_set(&value(args, 0), value(args, 1), None)),
-        ("links", "clear") => promise_unit(a.links_clear(&value(args, 0), None)),
+        ("links", "set") => {
+            promise_unit(a.links_set(&value(args, 0), value(args, 1), aborted_signal(arg(args, 2))))
+        }
+        ("links", "clear") => {
+            promise_unit(a.links_clear(&value(args, 0), aborted_signal(arg(args, 1))))
+        }
         ("comments", "listThreads") => {
             Outcome::Text(a.printed.threads.get_or_print(&a.threads_index().threads))
         }
         ("comments", "getThread") => Outcome::Returned(a.comments_get_thread(&value(args, 0))),
         ("comments", "onThreadChanged") => subscribe(h, &a.events.thread_changed, &value(args, 0)),
-        ("comments", "reply") => promise(a.comments_reply(&value(args, 0), &text(args, 1), None)),
-        ("comments", "setText") => {
-            promise_unit(a.comments_set_text(&value(args, 0), &text(args, 1), None))
+        ("comments", "reply") => {
+            promise(a.comments_reply(&value(args, 0), &text(args, 1), aborted_signal(arg(args, 2))))
         }
-        ("comments", "setStatus") => {
-            promise_unit(a.comments_set_status(&value(args, 0), &text(args, 1), None))
-        }
+        ("comments", "setText") => promise_unit(a.comments_set_text(
+            &value(args, 0),
+            &text(args, 1),
+            aborted_signal(arg(args, 2)),
+        )),
+        ("comments", "setStatus") => promise_unit(a.comments_set_status(
+            &value(args, 0),
+            &text(args, 1),
+            aborted_signal(arg(args, 2)),
+        )),
         ("comments", "setMarked") => {
             let marked = arg(args, 1).is_some_and(|v| epdf_annotation_core::json::truthy(Some(v)));
-            promise_unit(a.comments_set_marked(&value(args, 0), marked, None))
+            promise_unit(a.comments_set_marked(
+                &value(args, 0),
+                marked,
+                aborted_signal(arg(args, 2)),
+            ))
         }
-        ("comments", "delete") => promise_unit(a.comments_delete(&value(args, 0), None)),
-        ("comments", "deleteThread") => promise(a.comments_delete_thread(&value(args, 0), None)),
+        ("comments", "delete") => {
+            promise_unit(a.comments_delete(&value(args, 0), aborted_signal(arg(args, 1))))
+        }
+        ("comments", "deleteThread") => {
+            promise(a.comments_delete_thread(&value(args, 0), aborted_signal(arg(args, 1))))
+        }
         ("comments", "canReply") | ("comments", "canSetStatus") | ("comments", "canSetMarked") => {
             Outcome::Returned(json!(a.can_create()))
         }
@@ -926,7 +963,7 @@ fn call_capability(a: &AnnotationCapability, method: &str, args: &[Value], h: &H
         "isMovable" => Outcome::Returned(json!(a.is_movable(&value(args, 0)))),
         "getAt" => Outcome::Returned(opt_value(a.annotation_at(&value(args, 0), point(args, 1)))),
         "getStatus" => Outcome::Returned(json!(a.records.get_status().as_str())),
-        "refresh" => promise_unit(a.cancellable(None, a.records.refresh())),
+        "refresh" => promise_unit(a.cancellable(aborted_signal(arg(args, 0)), a.records.refresh())),
         "whenSynced" => promise_unit(a.records.settled()),
         "canRead" => Outcome::Returned(json!(a.can_read())),
         "canCreate" => Outcome::Returned(json!(a.can_create())),
@@ -1096,7 +1133,7 @@ fn call_capability(a: &AnnotationCapability, method: &str, args: &[Value], h: &H
         "create" => {
             let options = value(args, 3);
             let create = CreateOptions {
-                signal: None,
+                signal: aborted_signal(arg(args, 3)),
                 tool: options.get("tool").and_then(Value::as_str).map(str::to_string),
                 select: options
                     .get("select")
@@ -1107,13 +1144,21 @@ fn call_capability(a: &AnnotationCapability, method: &str, args: &[Value], h: &H
         }
         "update" => {
             let resources = arg(args, 2).filter(|r| !r.is_null()).cloned();
-            promise(a.update(&value(args, 0), &object(args, 1), resources, None))
+            promise(a.update(
+                &value(args, 0),
+                &object(args, 1),
+                resources,
+                aborted_signal(arg(args, 3)),
+            ))
         }
-        "delete" => promise_unit(a.delete(&value(args, 0), None)),
-        "reorder" => promise_unit(a.reorder(&refs(args, 0), &value(args, 1), None)),
-        "export" => promise(a.export(&value(args, 0), None)),
+        "delete" => promise_unit(a.delete(&value(args, 0), aborted_signal(arg(args, 1)))),
+        "reorder" => {
+            promise_unit(a.reorder(&refs(args, 0), &value(args, 1), aborted_signal(arg(args, 2))))
+        }
+        "export" => promise(a.export(&value(args, 0), aborted_signal(arg(args, 1)))),
         "import" => {
-            promise(a.import(value(args, 0), arg(args, 1).cloned().unwrap_or(json!({})), None))
+            let options = arg(args, 1).map(without_signal).unwrap_or_else(|| json!({}));
+            promise(a.import(value(args, 0), options, aborted_signal(arg(args, 1))))
         }
         "duplicate" => {
             let options = arg(args, 1).cloned().unwrap_or(json!({}));
@@ -1124,11 +1169,15 @@ fn call_capability(a: &AnnotationCapability, method: &str, args: &[Value], h: &H
                 page: member("page"),
                 offset: member("offset"),
                 select: epdf_annotation_core::json::truthy(options.get("select")),
-                signal: None,
+                signal: aborted_signal(arg(args, 1)),
             };
             promise(a.duplicate(refs(args, 0), duplicate, Vec::new()))
         }
-        "downloadResource" => promise(a.download_resource(&value(args, 0), &text(args, 1), None)),
+        "downloadResource" => promise(a.download_resource(
+            &value(args, 0),
+            &text(args, 1),
+            aborted_signal(arg(args, 2)),
+        )),
         // ── stamps and placement ──
         "placeArmedStamp" => Outcome::Returned(json!(a.place_armed_stamp(
             crate::js::page_object_number(&value(args, 0)),
@@ -1298,7 +1347,7 @@ fn call_capability(a: &AnnotationCapability, method: &str, args: &[Value], h: &H
         "createFromSelection" => {
             let clear =
                 arg(args, 1).and_then(|o| o.get("clear")).and_then(Value::as_bool) != Some(false);
-            promise(a.create_from_selection(&text(args, 0), clear, None))
+            promise(a.create_from_selection(&text(args, 0), clear, aborted_signal(arg(args, 1))))
         }
         "commitScriptEffects" => {
             let entries: Vec<epdf_plugin_actions::AnnotCommitEntry> =

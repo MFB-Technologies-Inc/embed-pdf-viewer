@@ -8,8 +8,9 @@
  * that still hold a `Blob` after `PREPARE` are read by `readBinarySources`
  * (`Wire.call` in `proxy.ts`).
  */
+import { PluginError } from '@embedpdf/core';
 import { pageTransform, type PageTransform, type Rotation } from '@embedpdf/core-geometry';
-import { isPlain, readBlobs } from './engine-bridge';
+import { isAbortSignal, isPlain, readBlobs } from './engine-bridge';
 
 type Obj = Record<string, unknown>;
 
@@ -319,19 +320,58 @@ function signingInput(input: unknown, signerOf: (signer: Obj) => Obj): unknown {
 }
 
 /**
- * `finish()`'s options, as upstream's plugin reads them: the field and the
- * key by name, the rest as a copy of the own enumerable ones. Upstream leaves
- * out a `certify` or a `lock` that is inherited or not enumerable too. The
- * annotation plugin's `finish()` takes a `signal` alone.
+ * Refuse a `certify` or a `lock` that a copy of the own enumerable options
+ * leaves out. Upstream signs without it; a signature can't be made again with
+ * the limit it lost. One that the copy has is not read here, so each is read
+ * once.
  */
-function finishOptions(options: unknown): unknown {
+function refuseDroppedLimits(options: Obj): void {
+  for (const name of ['certify', 'lock']) {
+    if (Object.prototype.propertyIsEnumerable.call(options, name)) continue;
+    if (options[name] === undefined) continue;
+    throw new PluginError(
+      'invalid-input',
+      'signature',
+      `finish() can't read \`${name}\`: pass it as an own enumerable member`,
+    );
+  }
+}
+
+/**
+ * `finish()`'s options, as upstream's plugin reads them: the field and the
+ * key by name, the rest as a copy of the own enumerable ones. With `signing`
+ * they are the signature plugin's, which refuses a limit the copy would drop,
+ * unless the call is already cancelled: nothing is signed then. The annotation
+ * plugin's `finish()` takes a `signal` alone.
+ */
+function finishOptions(options: unknown, signing = false): unknown {
   if (!isObject(options)) return options;
   const { field, signingKey, signal, ...own } = options;
+  if (signing) {
+    if (isAbortSignal(signal) && signal.aborted) return { signal };
+    refuseDroppedLimits(options);
+  }
   if (isObject(own.signer)) own.signer = { ...own.signer };
   return {
     ...carriedLimits(own),
     ...(field !== undefined ? { field } : {}),
     ...(signingKey !== undefined ? { signingKey } : {}),
+    ...(signal !== undefined ? { signal } : {}),
+  };
+}
+
+/**
+ * An import's options, as upstream's annotation and form plugins read them:
+ * `signal` and `history` by name, the rest as a copy of the own enumerable
+ * ones. The copy is plain, so the engine is given what the plugin makes of
+ * it, its `opId` included, and not the caller's object.
+ */
+function importOptions(options: unknown): unknown {
+  if (!isObject(options)) return options;
+  const { signal, history, ...own } = options;
+  return {
+    ...own,
+    ...(history !== undefined ? { history } : {}),
     ...(signal !== undefined ? { signal } : {}),
   };
 }
@@ -346,6 +386,10 @@ const PREPARE: Partial<Record<string, (args: unknown[]) => unknown[]>> = {
     ...rest,
   ],
   finish: ([options, ...rest]) => [finishOptions(options), ...rest],
+  // The signature plugin's `finish()`, under the name `Wire.proxy` gives it.
+  finishSigning: ([options, ...rest]) => [finishOptions(options, true), ...rest],
+  // The annotation and the form plugin's, the only two with the name.
+  import: ([bundle, options, ...rest]) => [bundle, importOptions(options), ...rest],
   // The shell's `open(id, options)` has the same name.
   open: (args) =>
     typeof args[0] === 'string'

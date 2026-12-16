@@ -23,7 +23,9 @@ use epdf_kernel::types::PluginScope;
 use epdf_kernel::{AnyPlugin, AnyToken, Error, Kernel, KernelOptions, is_undefined, undefined};
 use epdf_ui_core::shortcuts::KeyStroke;
 use plugin_conformance::fake_engine::{AsEngine, FakeEngine};
-use plugin_conformance::{Answer, FunctionTable, Harness, HarnessPlugin, Outcome, scrub};
+use plugin_conformance::{
+    Answer, FunctionTable, Harness, HarnessPlugin, Outcome, scrub, with_call_signal,
+};
 use serde_json::{Map, Value, json};
 
 use crate::contract::{
@@ -600,15 +602,18 @@ impl HarnessPlugin for Commands {
                 let options = arg(&args, 1);
                 let member =
                     |key: &str| options.and_then(|o| o.get(key)).filter(|v| !is_undefined(v));
-                Outcome::promise(cap.execute(
-                    id,
-                    ExecuteOptions {
-                        document_id:
-                            member("documentId").and_then(Value::as_str).map(str::to_string),
-                        args: member("args").cloned(),
-                        signal: None,
-                    },
-                ))
+                Outcome::promise(with_call_signal(options, |signal| {
+                    cap.execute(
+                        id,
+                        ExecuteOptions {
+                            document_id: member("documentId")
+                                .and_then(Value::as_str)
+                                .map(str::to_string),
+                            args: member("args").cloned(),
+                            signal: Some(signal),
+                        },
+                    )
+                }))
             }
             "canExecute" => returned(cap.can_execute(id, doc)),
             "getRefusal" => returned(cap.get_refusal(id, doc)),

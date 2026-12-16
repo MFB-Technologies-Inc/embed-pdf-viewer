@@ -13,7 +13,7 @@
  * `Canonical` instead, and `t()`'s `params` need nothing: a slot's name is made
  * of letters, digits and `_`.
  */
-import { LiteralKeys, needsDecode, put, unescapeKey } from './engine-bridge';
+import { Canonical, LiteralKeys, needsDecode, put, unescapeKey } from './engine-bridge';
 
 /** Where in a value such a map is: itself, or under these members. An array
  *  on the way stands for each of its items. */
@@ -31,7 +31,6 @@ const ANSWERS: Partial<Record<string, Literal>> = {
 
 /** In a member's first argument. */
 const ARGS: Partial<Record<string, Literal>> = {
-  importValues: true,
   applySnapshot: { surfaces: true },
 };
 
@@ -116,17 +115,49 @@ export function plainChangedKeys(event: unknown): unknown {
 }
 
 /**
- * Values for the form's `importValues()`, where one is `true` for a field named
- * `$undefined`. The kernel reads `{ "$undefined": true }` as no argument at all
- * and would fill in nothing, so the tick crosses as what it writes: the export
- * value of the checkbox's first widget. A field of another kind can't take
- * `true`, nor `false`.
+ * The map given to the form's `importValues()` as its entries, `[name, value]`,
+ * or `[name, null, true]` for a value that is `undefined`: a field's name is
+ * then never a key the wire or the kernel could read as a mark. Each value is
+ * read once. What has no entries to read (`null`) throws, as it does upstream.
+ *
+ * No field takes anything but a string, a number, a boolean, `null` or a list,
+ * so any other value crosses as `{}`, which every field refuses: encoding it
+ * would read its members, which upstream never does.
  */
-export function namedUndefined(values: object, field: unknown): object {
-  const { kind, widgets } = (field ?? {}) as {
-    kind?: string;
-    widgets?: { exportValue?: string }[];
-  };
-  const tick = kind === 'checkbox' ? (widgets?.[0]?.exportValue ?? 'On') : false;
-  return { ...values, $undefined: tick };
+export function importEntries(values: unknown): unknown[] {
+  return Object.entries(values as object).map(([name, value]: [string, unknown]) => {
+    if (value === undefined) return [name, null, true];
+    if (Array.isArray(value)) return [name, importList(value)];
+    return [name, value === null || PLAIN.has(typeof value) ? value : {}];
+  });
+}
+
+const PLAIN = new Set(['string', 'number', 'boolean']);
+
+/**
+ * A list as the form's check reads it (`choice_of` in
+ * `crates/plugins/form/src/engine.rs`). An item that isn't a string is no
+ * option's value, whatever it prints as, so it crosses as a list, which the
+ * check refuses under the text of its one item. Upstream makes that text for
+ * the first such item alone; what making it threw takes its place.
+ */
+function importList(list: unknown[]): unknown[] {
+  const items = [...list];
+  // Told here, where one object given twice is still the same one.
+  if (new Set(items).size !== items.length) return ['', ''];
+  const first = items.findIndex((item) => typeof item !== 'string');
+  return items.map((item, index) => {
+    if (typeof item === 'string' || item === undefined) return item;
+    return index === first ? [textOf(item)] : [];
+  });
+}
+
+function textOf(item: unknown): unknown {
+  try {
+    // Not `String(item)`, which takes a symbol.
+    return `${item as string}`;
+  } catch (error) {
+    const { name, message } = error instanceof Error ? error : new Error(String(error));
+    return new Canonical({ $error: { name, message } });
+  }
 }

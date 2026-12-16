@@ -11,10 +11,12 @@ use std::any::Any;
 use std::rc::Rc;
 
 use epdf_kernel::geometry::PageRef;
-use epdf_kernel::{AnyPlugin, AnyToken, Error, Unsubscribe, is_undefined, undefined};
+use epdf_kernel::{AnyPlugin, AnyToken, Error, Promise, Unsubscribe, is_undefined, undefined};
 use epdf_plugin_search::{SearchConfig, SearchQuery, search_plugin};
 use plugin_conformance::js::{from_value, to_value};
-use plugin_conformance::{Answer, FunctionTable, Harness, HarnessPlugin, Outcome};
+use plugin_conformance::{
+    Answer, FunctionTable, Harness, HarnessPlugin, Outcome, with_call_signal,
+};
 use serde_json::{Value, json};
 
 use crate::model::RedactionState;
@@ -92,6 +94,14 @@ fn label_patch(value: &Value) -> RedactionLabelPatch {
     }
 }
 
+/// A call with the signal of the options it was given.
+fn signalled<T: Clone + 'static>(
+    options: Option<&Value>,
+    run: impl FnOnce(OperationOptions) -> Promise<T>,
+) -> Promise<T> {
+    with_call_signal(options, |signal| run(OperationOptions { signal: Some(signal) }))
+}
+
 /// Subscribe a scripted listener; the outcome is the unsubscribe, as a ref.
 fn hook<E: serde::Serialize + 'static>(
     h: &Harness,
@@ -115,7 +125,6 @@ fn call_capability(
     args: &[Value],
     h: &Harness,
 ) -> Result<Outcome, Error> {
-    let none = OperationOptions::default;
     Ok(match method {
         "getSettings" => Outcome::Returned((*cap.settings_json()).clone()),
         "updateSettings" => {
@@ -158,26 +167,30 @@ fn call_capability(
         }
         "canUnmark" => Outcome::Returned(json!(cap.can_unmark(&arg(args, 0)))),
         "canUpdateLabel" => Outcome::Returned(json!(cap.can_update_label(&arg(args, 0)))),
-        "markSelection" => Outcome::promise(cap.mark_selection(none())),
-        "markArea" => {
-            Outcome::promise(cap.mark_area_json(page_target(&arg(args, 0)), arg(args, 1), none()))
-        }
-        "markPage" => Outcome::promise(cap.mark_page(page_target(&arg(args, 0)), none())),
+        "markSelection" => Outcome::promise(signalled(args.first(), |o| cap.mark_selection(o))),
+        "markArea" => Outcome::promise(signalled(args.get(2), |o| {
+            cap.mark_area_json(page_target(&arg(args, 0)), arg(args, 1), o)
+        })),
+        "markPage" => Outcome::promise(signalled(args.get(1), |o| {
+            cap.mark_page(page_target(&arg(args, 0)), o)
+        })),
         "markMatches" => {
             let query: SearchQuery = from_value(&arg(args, 0))?;
             let pages = present(args, 1)
                 .and_then(|o| o.get("pages"))
                 .filter(|v| !is_undefined(v))
                 .map(page_targets);
-            Outcome::promise(cap.mark_matches(query, pages, none()))
+            Outcome::promise(signalled(args.get(1), |o| cap.mark_matches(query, pages, o)))
         }
-        "unmark" => Outcome::promise(cap.unmark(refs(&arg(args, 0)), none())),
-        "clearPending" => Outcome::promise(cap.clear_pending(none())),
-        "updateLabel" => {
-            Outcome::promise(cap.update_label(arg(args, 0), label_patch(&arg(args, 1)), none()))
+        "unmark" => {
+            Outcome::promise(signalled(args.get(1), |o| cap.unmark(refs(&arg(args, 0)), o)))
         }
+        "clearPending" => Outcome::promise(signalled(args.first(), |o| cap.clear_pending(o))),
+        "updateLabel" => Outcome::promise(signalled(args.get(2), |o| {
+            cap.update_label(arg(args, 0), label_patch(&arg(args, 1)), o)
+        })),
         "apply" => match arg(args, 0) {
-            Value::Array(list) => Outcome::promise(cap.apply(&list, none())),
+            Value::Array(list) => Outcome::promise(signalled(args.get(1), |o| cap.apply(&list, o))),
             // `refs.map(annotationKey)` in the queued operation
             // (`write/apply.ts:60`): the promise rejects with the
             // TypeError. The Rust signature takes a slice, so the harness
@@ -188,11 +201,13 @@ fn call_capability(
                     "TypeError",
                     format!("Cannot read properties of {what} (reading 'map')"),
                 );
-                Outcome::promise(epdf_kernel::rt::Promise::<RedactionApplyResult>::rejected(error))
+                Outcome::promise(Promise::<RedactionApplyResult>::rejected(error))
             }
         },
-        "applyPages" => Outcome::promise(cap.apply_pages(&page_targets(&arg(args, 0)), none())),
-        "applyAll" => Outcome::promise(cap.apply_all(none())),
+        "applyPages" => Outcome::promise(signalled(args.get(1), |o| {
+            cap.apply_pages(&page_targets(&arg(args, 0)), o)
+        })),
+        "applyAll" => Outcome::promise(signalled(args.first(), |o| cap.apply_all(o))),
         "canMark" => Outcome::Returned(json!(cap.can_mark())),
         "canApply" => Outcome::Returned(json!(cap.can_apply())),
         "isApplying" => Outcome::Returned(json!(cap.is_applying())),
