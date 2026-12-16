@@ -34,6 +34,9 @@ let project = Project(
         "../../../pdfium-multiplatform-prototype/fixtures/encrypted-hello.pdf",
         // Opened on launch with `--form-fields`, for the form layer's UI test.
         "../../../tooling/engine-conformance/fixtures/form_fields.pdf",
+        // Opened on launch with `--combo-action`: the same form with an action
+        // on its combo box (scripts/make-combo-action-fixture.py).
+        "Fixtures/combo_action.pdf",
       ],
       dependencies: [
         .package(product: "EmbedPDF"),

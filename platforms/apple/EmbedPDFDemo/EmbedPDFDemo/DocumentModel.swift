@@ -25,9 +25,13 @@ final class DocumentModel {
   /// The four plugins the reader's features leave out are for the panels.
   /// `--form-fields` adds the form layer and opens `form_fields.pdf`; the
   /// other runs leave it out, so the profiled scenario pays nothing for it.
+  /// `--combo-action` adds the actions plugin too and opens `combo_action.pdf`.
   let reader = PDFReaderModel(
     features: DocumentModel.showsFormFields ? [.all, .forms] : .all,
-    configure: { $0.metadata().history().outline().attachment() })
+    configure: {
+      let configured = $0.metadata().history().outline().attachment()
+      return DocumentModel.countsActions ? configured.actions(.forCurrentTimeZone(openSequence: .off)) : configured
+    })
   private(set) var panels: Panels?
   var error: PDFError?
   private(set) var canAddNote = false
@@ -35,9 +39,14 @@ final class DocumentModel {
   var metadataSheet: MetadataSheet?
   /// The last link activation the reader reported.
   private(set) var linkActivation: LinkActivation?
+  /// With `--combo-action`, how many of the document's actions have run.
+  /// `nil` until the model listens for them.
+  private(set) var actionCount: Int?
   @ObservationIgnored private var started = false
 
-  private static let showsFormFields = ProcessInfo.processInfo.arguments.contains("--form-fields")
+  private static let countsActions = ProcessInfo.processInfo.arguments.contains("--combo-action")
+  private static let showsFormFields =
+    countsActions || ProcessInfo.processInfo.arguments.contains("--form-fields")
 
   /// The open document's session, or `nil` in every phase but ready.
   var session: PDFReaderModel.Session? {
@@ -55,7 +64,7 @@ final class DocumentModel {
         self.error = PDFError(.operationFailed, detail: error.localizedDescription, name: "FileError")
       }
     }
-    await open(bundled: Self.showsFormFields ? "form_fields" : "report")
+    await open(bundled: Self.countsActions ? "combo_action" : Self.showsFormFields ? "form_fields" : "report")
     if ProcessInfo.processInfo.arguments.contains("--abutting-fields") { await addAbuttingCheckboxes() }
   }
 
@@ -120,6 +129,23 @@ final class DocumentModel {
       self.error = error
     }
     await refreshCanAddNote()
+  }
+
+  /// `--combo-action`: counts the actions the open document runs, whatever
+  /// started them, until the view's task is cancelled for the next document.
+  func countActions() async {
+    actionCount = nil
+    guard Self.countsActions, let session else { return }
+    do {
+      let events = try await session.viewer.actions(for: session.document).events
+      guard !Task.isCancelled else { return }
+      actionCount = 0
+      for await event in events {
+        if case .executed = event { actionCount = (actionCount ?? 0) + 1 }
+      }
+    } catch {
+      self.error = error
+    }
   }
 
   func metadataButtonTapped() async {
