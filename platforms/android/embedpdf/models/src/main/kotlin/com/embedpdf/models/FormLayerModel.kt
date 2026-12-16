@@ -763,7 +763,8 @@ public class FormLayerModel(
      * the text typed in the boxes the cursor left is written. Nothing bounds
      * that wait. A call cancelled meanwhile moves nothing. Nor does one during
      * whose wait the cursor was sent to another box, by a tap or [focus]; it
-     * gives `false`.
+     * gives `false`. Two calls that wait at the same time move one box, not
+     * two.
      */
     public suspend fun focusNext(backward: Boolean): Boolean = onMain {
         val changes = boxChanges

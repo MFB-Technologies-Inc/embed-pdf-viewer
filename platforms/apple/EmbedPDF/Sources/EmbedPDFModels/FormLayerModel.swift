@@ -609,7 +609,8 @@ public final class FormLayerModel {
   /// the text typed in the boxes the cursor left is written. Nothing bounds
   /// that wait. A call cancelled meanwhile gives `false` after it, and moves
   /// nothing. So does one during whose wait the cursor was sent to another
-  /// box, by a tap or ``focus(_:)``.
+  /// box, by a tap or ``focus(_:)``. Two calls that wait at the same time
+  /// move one box, not two.
   @discardableResult
   public func focusNext(backward: Bool) async -> Bool {
     let changes = boxChanges
