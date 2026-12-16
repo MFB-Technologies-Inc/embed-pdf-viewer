@@ -146,10 +146,12 @@ import com.embedpdf.Rect as PageRect
  * to an image asked for after the commit started, or, when the model was made
  * without the page's revisions, to any other image. If the page's new image
  * fails to render, the text stays in the box until a later image shows or the
- * page unloads, also after an undo. A checkbox, a radio, a button and a signature or image box press on a tap;
- * a dropdown opens a menu of its options and a list box a dialog. A tap on
+ * page unloads, also after an undo. A checkbox, a radio, a button and a
+ * signature or image box press on a tap; a dropdown opens a menu of its
+ * options and a list box a dialog. A tap on
  * the page outside every box ends an edit; a scroll, a pinch or a long press
- * there does not, and what is under the layer gets every such touch. A
+ * there does not, and what is under the layer gets every such touch. A finger
+ * on another page isn't seen, so a pinch over two pages can end the edit. A
  * disabled box takes a tap as a press and opens no editor, menu or dialog,
  * and one that turns disabled closes the one it has open; the text typed
  * before is still written.
@@ -317,7 +319,9 @@ public fun FormLayer(
         // While an editor is open, a tap on the page outside every box ends
         // the edit; a scroll, a pinch or a long press does not. Under the
         // boxes, so only a touch none of them takes reaches it, and one for
-        // each editor, so a touch older than the edit can't end it.
+        // each editor, so a touch older than the edit can't end it. An edit
+        // that ends for another reason during a long press selection ends
+        // that selection's drag.
         if (takesInput) {
             editing?.let { open ->
                 key(open) { Spacer(Modifier.fillMaxSize().tapOutsideBoxes(touches) { focusManager.clearFocus() }) }
@@ -752,6 +756,9 @@ private data class SharesOutsideElement(val touches: LayerTouches) : ModifierNod
 private class SharesOutsideNode(var touches: LayerTouches) : Modifier.Node(), PointerInputModifierNode {
     // A hit test asks the children it hits before their parent, so the answer
     // of the area outside the boxes is in. A touch on a box leaves it false.
+    // Compose doesn't document that order. FormLayerTest pins it:
+    // aPressOutsideTheBoxesReachesTheLayerUnderIt and
+    // aPressOnABoxDoesNotReachTheLayerUnderIt.
     override fun sharePointerInputWithSiblings(): Boolean = touches.landedOutside.also { touches.landedOutside = false }
 
     // The initial pass comes here before it goes to the children.
@@ -906,7 +913,8 @@ internal const val FORM_MINIMUM_HIT_SIZE: Float = 48f
  * reach 3 dp each.
  *
  * Boxes that touch or overlap get no outset: a tap at the middle of a
- * 12.8-point box still lands (`testTapAbuttingCheckboxesAtTheFittedZoom`).
+ * 12.8-point box still lands
+ * (`abuttingBoxesAtAFittedScaleTakeATapAtTheirMiddle`).
  * The area also stops at the page's edge, so it never reaches over the next
  * page. [frame] is the layer's size in dp, which covers the page as shown. A
  * box that touches the edge or reaches past it gets no outset. A side of
