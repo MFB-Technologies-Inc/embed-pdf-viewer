@@ -178,8 +178,9 @@ const REF_IDS = /\{"\$ref":(\d+)\}/g;
 const refIds = (text: string): Set<number> =>
   new Set(Array.from(text.matchAll(REF_IDS), (match) => Number(match[1])));
 
-/** The members that answer a promise whatever is wrong with their input. */
-const SIGNS = new Set(['sign', 'prepareSignature']);
+/** The signature plugin's members that answer a promise whatever is wrong with
+ *  their input. `finishSigning` is its `finish()` (`Wire.proxy`). */
+const SIGNS = new Set(['sign', 'prepareSignature', 'finishSigning']);
 
 const isThenable = (value: unknown): value is PromiseLike<unknown> =>
   value !== null &&
@@ -869,6 +870,12 @@ export class Wire {
       const getter = description.getSettings;
       if (tokenName === 'i18n' && isRef(getter)) {
         this.ref(getter.$ref, 'getI18nSettings', getter.pinned === true);
+      }
+      // The annotation plugin's `finish()` ends a drawing: this one gets a name
+      // of its own, so what is done for a signing is done for it alone.
+      const { finish } = description;
+      if (tokenName === 'signature' && isRef(finish)) {
+        this.ref(finish.$ref, 'finishSigning', finish.pinned === true);
       }
       const capability = this.decode(description) as Record<string, Fn>;
       if (tokenName === 'i18n') {
