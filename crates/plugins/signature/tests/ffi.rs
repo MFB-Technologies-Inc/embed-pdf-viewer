@@ -5,10 +5,14 @@
 //! `SignatureEvent::InvalidationPredicted`.
 
 use std::future::Future;
+use std::rc::Rc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
-use epdf_ffi::{CancelToken, FormFieldRef, KernelThread, ResourceStatus, ViewerError};
+use epdf_ffi::{
+    CancelToken, FormFieldRef, KernelThread, PageRef, Point, ResourceStatus, ViewerError,
+};
+use epdf_plugin_annotation::annotation_plugin;
 use epdf_plugin_form::form_plugin;
 use epdf_plugin_interaction::{InteractionConfig, interaction_plugin};
 use epdf_plugin_signature::ffi::{
@@ -17,8 +21,10 @@ use epdf_plugin_signature::ffi::{
     SignatureValidateRequest,
 };
 use epdf_plugin_signature::{SIGNATURE, SignatureConfig, signature_plugin};
+use epdf_plugin_stamp::{LocalEngine, STAMP, StampAssetEngine, StampConfig, stamp_plugin};
 use futures::executor::block_on;
-use plugin_conformance::test_kernel::{Reply, TestKernel, TestSpec};
+use plugin_conformance::fake_engine::{AsEngine, FakeEngine};
+use plugin_conformance::test_kernel::{Reply, TestKernel, TestSpec, settle};
 use serde_json::{Value, json};
 
 #[derive(Default)]
@@ -303,8 +309,8 @@ fn closing_the_document_ends_its_subscriptions() {
 // ── signing (Task 8) ─────────────────────────────────────────────────────────
 
 use epdf_plugin_signature::ffi::{
-    SignatureDigest, SignatureKeyAlgorithm, SignatureMark, SignatureSignCompletion,
-    SignatureSignInput, SignatureSigner, SignatureSignerInput,
+    SignatureDigest, SignatureKeyAlgorithm, SignatureMark, SignaturePlaceTarget,
+    SignatureSignCompletion, SignatureSignInput, SignatureSigner, SignatureSignerInput,
 };
 use rsa::pkcs8::DecodePrivateKey;
 use rsa::{Pkcs1v15Sign, PrivateKey};
@@ -575,7 +581,7 @@ fn placing_a_mark_in_visual_mode_fills_the_field() {
     let artwork = repo_file("packages/engine/main/test/fixtures/signature_artwork.pdf");
     let result = block_on(s.place_mark(
         SignatureMark::Source { bytes: artwork },
-        epdf_plugin_signature::ffi::SignaturePlaceTarget::Field { field: input.field.clone() },
+        SignaturePlaceTarget::Field { field: input.field.clone() },
         CancelToken::new(),
     ))
     .unwrap();
@@ -948,12 +954,172 @@ fn a_place_cancelled_right_behind_its_call_stages_nothing() {
     let field = unsigned_input(&s).field;
     let error = cancelled_right_behind(&thread, {
         let s = s.clone();
-        let target = epdf_plugin_signature::ffi::SignaturePlaceTarget::Field { field };
+        let target = SignaturePlaceTarget::Field { field };
         move |token| async move { s.place_mark(artwork(), target, token).await.map(|_| ()) }
     });
     assert_eq!(code(&error), Some("operation-cancelled"), "{error:?}");
     assert_eq!(sent.load(Ordering::SeqCst), 0);
     assert!(!block_on(s.is_busy()).unwrap());
+}
+
+/// The stamp `doc.apply` places, answered as the engine answers it.
+fn stamp_placed(args: &[Value]) -> Reply {
+    let op = &args[0]["ops"][0];
+    assert_eq!(op["type"], "annotations.create", "a free placement is a stamp");
+    assert_eq!(op["data"]["subtype"], "stamp");
+    let made =
+        json!({ "kind": "objectNumber", "page": page(), "objectNumber": op["objectNumber"] });
+    let meta = json!({ "affectedPages": [page()], "cacheDelta": null, "opId": args[1]["opId"],
+                       "undoable": true, "changed": [made] });
+    let bx = json!({ "x": 100, "y": 100, "width": 100, "height": 100 });
+    let stamp = json!({
+        "subtype": "stamp", "ref": made, "page": page(), "hasAppearance": true,
+        "appearanceState": null, "nm": null, "rect": bx, "contents": null, "subject": null,
+        "blendMode": "normal", "invisible": false, "hidden": false, "print": true,
+        "noZoom": false, "noRotate": false, "noView": false, "readOnly": false, "locked": false,
+        "toggleNoView": false, "lockedContents": false, "reply": null, "popup": null,
+        "groupId": null, "author": null, "createdAt": null, "modifiedAt": null, "userId": null,
+        "createdBy": null, "modifiedBy": null, "importedBy": null, "actions": null,
+        "name": null, "box": bx, "rotation": null
+    });
+    Reply::value(json!({ "items": [{ "type": "annotations.create", "page": page(),
+                                     "annotation": stamp, "meta": meta }], "meta": meta }))
+}
+
+/// The engine the stamp plugin reads its libraries with: any PDF is a
+/// library of one page.
+fn asset_engine() -> StampAssetEngine {
+    let bx = json!({ "x": 0, "y": 0, "width": 200, "height": 100 });
+    let pages = json!([{ "index": 0, "ref": { "kind": "objectNumber", "objectNumber": 100 },
+        "label": null, "size": { "width": 200, "height": 100 }, "rotation": 0, "userUnit": 1,
+        "tabOrder": null, "pdfCropBox": { "left": 0, "bottom": 0, "right": 200, "top": 100 },
+        "boxes": { "media": bx, "crop": bx, "bleed": bx, "trim": bx, "art": bx } }]);
+    let meta = json!({ "affectedPages": [], "cacheDelta": null, "opId": "w", "undoable": true });
+    let listing = json!({ "pageCount": 1, "pages": pages, "namedPages": [] });
+    let info = json!({ "pieceInfo": { "entries": {}, "modifiedAt": null }, "meta": meta });
+    let bytes = |text: &str| epdf_kernel::bytes::Bytes(text.as_bytes().to_vec()).to_json();
+    let responses = json!([
+        { "path": "pages.list", "value": listing },
+        { "path": "metadata.get", "value": { "title": null } },
+        { "path": "metadata.update", "value": { "metadata": { "title": "x" }, "meta": meta } },
+        { "path": "pieceInfo.get", "value": null },
+        { "path": "pieceInfo.update", "value": info },
+        { "path": "page.pieceInfo.get", "value": null },
+        { "path": "page.pieceInfo.update", "value": info },
+        { "path": "pages.setName", "value": { "layout": listing, "meta": meta } },
+        { "path": "pages.extract", "value": bytes("%PDF-page") },
+        { "path": "page.render.image", "value": { "contentType": "image/png",
+            "source": { "kind": "bytes", "bytes": bytes("png") } } },
+        { "path": "download", "value": bytes("%PDF-library") },
+    ]);
+    let engine = FakeEngine::new(json!({
+        "documents": { "library": { "local": true, "pages": pages, "responses": responses } },
+        "defaultDocument": "library", "responses": []
+    }));
+    StampAssetEngine::Engine(LocalEngine::new(Rc::new(AsEngine(engine))))
+}
+
+/// A kernel that places marks anywhere on a page, its session granted
+/// `allows`, and how many changes its engine was sent.
+fn placing(allows: Value) -> (KernelThread<TestKernel>, Arc<SignatureHandle>, Arc<AtomicUsize>) {
+    let sent = Arc::new(AtomicUsize::new(0));
+    let counts = sent.clone();
+    let thread = KernelThread::spawn(move |_| {
+        let mut spec = spec_with(snapshot(), allows);
+        spec.engine["documents"]["a"]["objectNumbers"] = json!([20, 21, 22, 23]);
+        TestKernel::open(
+            vec![
+                interaction_plugin(InteractionConfig::default()),
+                annotation_plugin(None),
+                form_plugin(None),
+                stamp_plugin(StampConfig {
+                    asset_engine: Some(Some(asset_engine())),
+                    ..Default::default()
+                }),
+                signature_plugin(SignatureConfig::default()),
+            ],
+            spec.respond("annotations.list", |_| Ok(Reply::value(json!({ "annotations": [] }))))
+                .respond("apply", move |args| {
+                    counts.fetch_add(1, Ordering::SeqCst);
+                    Ok(stamp_placed(args))
+                }),
+        )
+    })
+    .unwrap();
+    let post = thread.post();
+    let handle = block_on(
+        thread.call(move |k| SignatureHandle::new(k.capability(&SIGNATURE).unwrap(), post)),
+    )
+    .unwrap();
+    (thread, handle, sent)
+}
+
+/// The middle of page `n`.
+fn free_on(n: u32) -> SignaturePlaceTarget {
+    SignaturePlaceTarget::Free {
+        page: PageRef { page_object_number: n },
+        at: Point { x: 300.0, y: 400.0 },
+        target_width: None,
+        rotation: None,
+    }
+}
+
+/// The stamp plugin's one asset, imported.
+fn imported_asset(thread: &KernelThread<TestKernel>) -> SignatureMark {
+    let asset_id = block_on(thread.call(|k| {
+        let stamp = k.kernel.capability(&STAMP, None).unwrap();
+        let pdf = epdf_kernel::bytes::Bytes(b"%PDF-1.7\n".to_vec()).to_json();
+        settle(&stamp.import_library(pdf, Default::default())).unwrap();
+        stamp.list_assets(None)[0].id.clone()
+    }))
+    .unwrap();
+    SignatureMark::Asset { asset_id }
+}
+
+/// `mark` placed anywhere but in a field is a stamp.
+fn a_free_place_heard_right_behind(
+    thread: &KernelThread<TestKernel>,
+    s: &Arc<SignatureHandle>,
+    sent: &AtomicUsize,
+    mark: SignatureMark,
+) {
+    let error = cancelled_right_behind(thread, {
+        let (s, mark) = (s.clone(), mark.clone());
+        move |token| async move { s.place_mark(mark, free_on(1), token).await.map(|_| ()) }
+    });
+    assert_eq!(code(&error), Some("operation-cancelled"), "{error:?}");
+    assert_eq!(sent.load(Ordering::SeqCst), 0);
+    block_on(s.place_mark(mark, free_on(1), CancelToken::new())).unwrap();
+    assert_eq!(sent.load(Ordering::SeqCst), 1);
+}
+
+#[test]
+fn a_free_place_cancelled_right_behind_its_call_places_no_stamp() {
+    let (thread, s, sent) = placing(json!("*"));
+    a_free_place_heard_right_behind(&thread, &s, &sent, artwork());
+}
+
+#[test]
+fn a_free_place_of_an_asset_cancelled_right_behind_its_call_places_no_stamp() {
+    let (thread, s, sent) = placing(json!("*"));
+    let asset = imported_asset(&thread);
+    a_free_place_heard_right_behind(&thread, &s, &sent, asset);
+}
+
+/// The right to annotate and the page are checked before the call awaits
+/// anything, so the caller is told of those, cancelled or not.
+#[test]
+fn a_refused_free_place_stays_refused_when_cancelled_right_behind_its_call() {
+    for (allows, page, refusal) in
+        [(json!(["doc.forms.read"]), 1, "permission-denied"), (json!("*"), 99, "not-found")]
+    {
+        let (thread, s, sent) = placing(allows);
+        let error = cancelled_right_behind(&thread, move |token| async move {
+            s.place_mark(artwork(), free_on(page), token).await.map(|_| ())
+        });
+        assert_eq!(code(&error), Some(refusal), "{error:?}");
+        assert_eq!(sent.load(Ordering::SeqCst), 0);
+    }
 }
 
 /// `spec`, whose engine holds each call to `path` until the test answers it.
