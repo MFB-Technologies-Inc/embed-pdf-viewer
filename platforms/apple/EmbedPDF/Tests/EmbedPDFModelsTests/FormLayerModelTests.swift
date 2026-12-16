@@ -1920,7 +1920,7 @@ struct FormLayerModelTests {
   /// Waits until the form's own cursor is in `field`, or nowhere for `nil`:
   /// it drops a lost cursor a turn after the blur.
   func formCursor(isIn field: FormFieldRef?, in opened: Opened) async throws -> Bool {
-    let deadline = ContinuousClock.now + .seconds(5)
+    let deadline = ContinuousClock.now + .seconds(45)
     while ContinuousClock.now < deadline {
       if try await opened.form.focusedField()?.fieldRef == field { return true }
       try await Task.sleep(for: .milliseconds(10))

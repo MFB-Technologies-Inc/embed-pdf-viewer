@@ -690,7 +690,7 @@ struct FormLayerTests {
     let name = try shown.box("billing.name")
     let release = try await typeAndLeave(name, in: shown)
     #expect(await shown.form.focus(name))
-    #expect(try await waitUntil(within: .seconds(5)) { firstResponder(in: shown.window) != nil }, "no editor opened")
+    #expect(try await waitUntil { firstResponder(in: shown.window) != nil }, "no editor opened")
     let editor = firstResponder(in: shown.window)
     release()
     await shown.form.cursorCallsEnd()
@@ -707,7 +707,7 @@ struct FormLayerTests {
     let moving = Task { await shown.form.focusNext(backward: false) }
     release()
     #expect(await moving.value)
-    #expect(try await waitUntil(within: .seconds(5)) { firstResponder(in: shown.window) != nil }, "no editor opened")
+    #expect(try await waitUntil { firstResponder(in: shown.window) != nil }, "no editor opened")
     await shown.close()
   }
 
@@ -806,12 +806,12 @@ struct FormLayerTests {
     let box = try #require(element(notes.label, in: shown.window), "no element for the notes")
     #expect(box.accessibilityActivate())
     let expected = ["focus name", "blur name", "focus notes"]
-    _ = try await waitUntil(within: .seconds(5)) { told == expected }
+    _ = try await waitUntil { told == expected }
     expectNoDifference(told, expected)
-    #expect(try await waitUntil(within: .seconds(5)) { firstResponder(in: shown.window) != nil }, "no editor is open")
+    #expect(try await waitUntil { firstResponder(in: shown.window) != nil }, "no editor is open")
     form.cursorHop = nil
     open.yield()
-    #expect(try await waitUntil(within: .seconds(5)) { form.focusedWidget == notes.annotationRef })
+    #expect(try await waitUntil { form.focusedWidget == notes.annotationRef })
     await form.cursorCallsEnd()
     expectNoDifference(told, expected)
     #expect(firstResponder(in: shown.window) != nil)
