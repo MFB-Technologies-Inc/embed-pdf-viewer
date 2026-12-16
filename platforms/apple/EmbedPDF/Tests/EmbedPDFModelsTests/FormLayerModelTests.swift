@@ -1116,7 +1116,7 @@ struct FormLayerModelTests {
   }
 
   /// Returns once the model has taken the events the form sent so far: a
-  /// later one, for `subscribe` unchecked, shows in its item. Once a test.
+  /// later one, for `subscribe` toggled, shows in its item.
   func eventsReachTheModel(in opened: Opened) async throws {
     let subscribe = try await item("subscribe", in: opened)
     let checked = { @MainActor @Sendable () -> Bool? in
@@ -1124,8 +1124,9 @@ struct FormLayerModelTests {
       guard case let .toggle(_, checked, _, _) = box?.control else { return nil }
       return checked
     }
-    try await expectObserved(checked, equals: false) {
-      _ = try await opened.form.setValue(.checked(checked: false), for: subscribe.fieldRef)
+    let toggled = try #require(checked().map { !$0 })
+    try await expectObserved(checked, equals: toggled) {
+      _ = try await opened.form.setValue(.checked(checked: toggled), for: subscribe.fieldRef)
     }
   }
 
@@ -1187,6 +1188,68 @@ struct FormLayerModelTests {
     await focusAndLand(name, in: opened)
     await opened.model.controlFocused(name)
     await opened.model.controlBlurred(name)
+    expectNoDifference(opened.model.focusedWidget, name.annotationRef)
+    try await opened.viewer.destroy()
+  }
+
+  /// The name's box to `notes` and back, each told to the form as the view
+  /// does, then out of the form.
+  @Test
+  func aCursorSentBackToTheFirstBoxStillBlurs() async throws {
+    let opened = try await opened()
+    let observing = try await started(opened)
+    defer { observing.cancel() }
+    await opened.model.load(opened.page0)
+    let name = try await focusName(in: opened)
+    let notes = try await item("notes", in: opened)
+    try await eventsReachTheModel(in: opened)
+    await focusAndLand(notes, in: opened)
+    await opened.model.controlBlurred(name)
+    await opened.model.controlFocused(notes)
+    try await eventsReachTheModel(in: opened)
+    expectNoDifference(opened.model.focusedWidget, notes.annotationRef)
+    await focusAndLand(name, in: opened)
+    await opened.model.controlBlurred(notes)
+    await opened.model.controlFocused(name)
+    try await eventsReachTheModel(in: opened)
+    expectNoDifference(opened.model.focusedWidget, name.annotationRef)
+    try await expectObserved({ opened.model.focusedWidget }, equals: nil) {
+      await opened.model.controlBlurred(name)
+    }
+    try await opened.viewer.destroy()
+  }
+
+  /// No editor opens outside fill, so no blur comes to release the box.
+  @Test
+  func leavingFillReleasesTheAwaitedBox() async throws {
+    let opened = try await opened()
+    let interaction = try await opened.viewer.interaction(for: opened.document)
+    let observing = try await started(opened)
+    defer { observing.cancel() }
+    await opened.model.load(opened.page0)
+    let name = try await item("billing.name", in: opened)
+    await focusAndLand(name, in: opened)
+    expectNoDifference(opened.model.focusedWidget, name.annotationRef)
+    try await expectObserved({ opened.model.mode }, equals: .show) { try await interaction.activateTool("zoom") }
+    expectNoDifference(opened.model.focusedWidget, nil)
+    try await expectObserved({ opened.model.mode }, equals: .fill) { try await interaction.activateDefaultTool() }
+    await focusAndLand(name, in: opened)
+    expectNoDifference(opened.model.focusedWidget, name.annotationRef)
+    try await opened.viewer.destroy()
+  }
+
+  /// A box that had taken the cursor keeps it: `unloadDropsTheTargets`.
+  @Test
+  func anUnloadReleasesTheAwaitedBox() async throws {
+    let opened = try await opened()
+    await opened.model.load(opened.page0)
+    let name = try await item("billing.name", in: opened)
+    await focusAndLand(name, in: opened)
+    expectNoDifference(opened.model.focusedWidget, name.annotationRef)
+    opened.model.unload(opened.page0)
+    expectNoDifference(opened.model.focusedWidget, nil)
+    await opened.model.load(opened.page0)
+    await focusAndLand(name, in: opened)
     expectNoDifference(opened.model.focusedWidget, name.annotationRef)
     try await opened.viewer.destroy()
   }

@@ -189,7 +189,7 @@ public final class FormLayerModel {
       committedTexts[WidgetKey(item)] = nil
     }
     if items.contains(where: { $0.annotationRef != nil && $0.annotationRef == awaitedCursor }) {
-      awaitedCursor = nil
+      releaseAwaitedCursor()
     }
     releaseUnwantedTargets()
     for (item, text) in typed { startCommit(text, for: item) }
@@ -410,9 +410,10 @@ public final class FormLayerModel {
   }
 
   /// Asks the widget's control for the cursor. Whether a control took it;
-  /// ``focusedWidget`` follows on the main actor. `false`, without asking,
-  /// while ``mode`` isn't `.fill`. A failed move gives `false` too, and lands
-  /// in ``error``. With a stage, `true` can also mean the form waits for the
+  /// ``focusedWidget`` follows on the main actor, unless the page unloads or
+  /// ``mode`` leaves `.fill` on the way. `false`, without asking, while
+  /// ``mode`` isn't `.fill`. A failed move gives `false` too, and lands in
+  /// ``error``. With a stage, `true` can also mean the form waits for the
   /// box's page to come in, and that wait can run out with no cursor moved
   /// and no error.
   @discardableResult
@@ -428,11 +429,12 @@ public final class FormLayerModel {
 
   /// Moves the cursor to the next field in Tab's order, or the previous
   /// one. Whether a control took it; `false` when the cursor leaves the
-  /// form. ``focusedWidget`` follows on the main actor. `false`, without
-  /// moving, while ``mode`` isn't `.fill`. A failed move gives `false` too,
-  /// and lands in ``error``. With a stage, `true` can also mean the form waits
-  /// for the box's page to come in, and that wait can run out with no cursor
-  /// moved and no error.
+  /// form. ``focusedWidget`` follows on the main actor, unless the page
+  /// unloads or ``mode`` leaves `.fill` on the way. `false`, without moving,
+  /// while ``mode`` isn't `.fill`. A failed move gives `false` too, and lands
+  /// in ``error``. With a stage, `true` can also mean the form waits for the
+  /// box's page to come in, and that wait can run out with no cursor moved
+  /// and no error.
   @discardableResult
   public func focusNext(backward: Bool) async -> Bool {
     guard mode == .fill else { return false }
@@ -454,12 +456,7 @@ public final class FormLayerModel {
   /// The view's control lost the cursor.
   public func controlBlurred(_ item: FormFillItem) async {
     if let widget = item.annotationRef {
-      if widget == awaitedCursor {
-        awaitedCursor = nil
-        // Its editor never took the cursor, so the form has none to drop and
-        // sends no event.
-        if widget != toldCursor { focusedWidget = nil }
-      }
+      if widget == awaitedCursor { releaseAwaitedCursor() }
       if widget == toldCursor { toldCursor = nil }
     }
     await notify(.blur, item)
@@ -555,6 +552,14 @@ public final class FormLayerModel {
     focusedWidget = widget
   }
 
+  /// Stops waiting for the awaited box's editor, and takes the cursor out of
+  /// the box if the form was never told it is there: the form has none to
+  /// drop then, and sends no event.
+  private func releaseAwaitedCursor() {
+    if let widget = awaitedCursor, widget != toldCursor, widget == focusedWidget { focusedWidget = nil }
+    awaitedCursor = nil
+  }
+
   /// Follows the form until the calling task is cancelled or the document
   /// closes.
   public func start() async {
@@ -605,6 +610,8 @@ public final class FormLayerModel {
       if self.mode != mode {
         self.mode = mode
         publishCursorBoxes()
+        // No editor opens outside fill.
+        if mode != .fill { releaseAwaitedCursor() }
       }
       if self.settings != settings { self.settings = settings }
     } catch {}
