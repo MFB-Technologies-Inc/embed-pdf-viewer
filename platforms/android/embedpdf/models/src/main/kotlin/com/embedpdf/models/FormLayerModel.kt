@@ -272,7 +272,7 @@ public class FormLayerModel(
         val keys = items.map(::FormWidgetKey).toSet()
         _drafts.value = _drafts.value - keys
         dropCommitted(keys)
-        if (items.any { it.annotationRef != null && it.annotationRef == awaitedCursor }) awaitedCursor = null
+        if (items.any { it.annotationRef != null && it.annotationRef == awaitedCursor }) releaseAwaitedCursor()
         releaseUnwantedTargets()
         for ((item, text) in typed) startCommit(text, item)
         // After the commits above start, so they put no text back either.
@@ -533,11 +533,11 @@ public class FormLayerModel(
 
     /**
      * Asks the widget's control for the cursor. Whether a control took it;
-     * [focusedWidget] follows on the main thread. `false`, without asking,
-     * while [mode] isn't `FILL`. A failed move gives `false` too, and lands in
-     * [error]. With a stage, `true` can also mean the form waits for the box's
-     * page to come in, and that wait can run out with no cursor moved and no
-     * error.
+     * [focusedWidget] follows on the main thread, unless the page unloads or
+     * [mode] leaves `FILL` on the way. `false`, without asking, while [mode]
+     * isn't `FILL`. A failed move gives `false` too, and lands in [error].
+     * With a stage, `true` can also mean the form waits for the box's page to
+     * come in, and that wait can run out with no cursor moved and no error.
      */
     public suspend fun focus(item: FormFillItem): Boolean = onMain {
         if (_mode.value != FormLayerMode.FILL) return@onMain false
@@ -549,11 +549,11 @@ public class FormLayerModel(
     /**
      * Moves the cursor to the next field in Tab's order, or the previous one.
      * Whether a control took it; `false` when the cursor leaves the form.
-     * [focusedWidget] follows on the main thread. `false`, without moving,
-     * while [mode] isn't `FILL`. A failed move gives `false` too, and lands in
-     * [error]. With a stage, `true` can also mean the form waits for the box's
-     * page to come in, and that wait can run out with no cursor moved and no
-     * error.
+     * [focusedWidget] follows on the main thread, unless the page unloads or
+     * [mode] leaves `FILL` on the way. `false`, without moving, while [mode]
+     * isn't `FILL`. A failed move gives `false` too, and lands in [error].
+     * With a stage, `true` can also mean the form waits for the box's page to
+     * come in, and that wait can run out with no cursor moved and no error.
      */
     public suspend fun focusNext(backward: Boolean): Boolean = onMain {
         if (_mode.value != FormLayerMode.FILL) return@onMain false
@@ -571,12 +571,7 @@ public class FormLayerModel(
     /** The view's control lost the cursor. */
     public suspend fun controlBlurred(item: FormFillItem): Unit = onMain {
         item.annotationRef?.let { widget ->
-            if (widget == awaitedCursor) {
-                awaitedCursor = null
-                // Its editor never took the cursor, so the form has none to
-                // drop and sends no event.
-                if (widget != toldCursor) _focusedWidget.value = null
-            }
+            if (widget == awaitedCursor) releaseAwaitedCursor()
             if (widget == toldCursor) toldCursor = null
         }
         notify(FormWidgetEvent.BLUR, item)
@@ -680,6 +675,17 @@ public class FormLayerModel(
     }
 
     /**
+     * Stops waiting for the awaited box's editor, and takes the cursor out of
+     * the box if the form was never told it is there: the form has none to
+     * drop then, and sends no event. Runs on the main thread.
+     */
+    private fun releaseAwaitedCursor() {
+        val widget = awaitedCursor ?: return
+        if (widget != toldCursor && widget == _focusedWidget.value) _focusedWidget.value = null
+        awaitedCursor = null
+    }
+
+    /**
      * A widget's cursor target. The form calls it on the kernel thread, so it
      * reads [cursorBoxes] and hands the move to the main thread without
      * waiting for it.
@@ -770,7 +776,11 @@ public class FormLayerModel(
             val changed = _mode.value != mode
             _mode.value = mode
             _settings.value = settings
-            if (changed) publishCursorBoxes()
+            if (changed) {
+                publishCursorBoxes()
+                // No editor opens outside fill.
+                if (mode != FormLayerMode.FILL) releaseAwaitedCursor()
+            }
         }
     }
 

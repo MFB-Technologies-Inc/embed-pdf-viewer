@@ -227,7 +227,11 @@ public fun FormLayer(
         if (widget == followed[0]) return@LaunchedEffect
         followed[0] = widget
         val item = widget?.let { w -> model.items(page).value.firstOrNull { it.annotationRef == w } }
-        val next = item?.takeIf { it.control is FormFillControlText && !it.disabled && takesInput }?.let(::FormWidgetKey)
+        val textBox = item?.takeIf { it.control is FormFillControlText && !it.disabled }
+        // No editor opens while input is off, so none takes the cursor or
+        // loses it: the box gives it back here.
+        if (textBox != null && !takesInput) scope.launch { model.controlBlurred(textBox) }
+        val next = textBox?.takeIf { takesInput }?.let(::FormWidgetKey)
         val old = editing
         if (old != null && old != next) commit(old)
         editing = next

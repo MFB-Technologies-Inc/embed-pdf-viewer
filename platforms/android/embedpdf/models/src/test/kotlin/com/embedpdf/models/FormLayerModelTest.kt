@@ -1360,15 +1360,16 @@ class FormLayerModelTest {
 
     /**
      * Returns once the model has taken the events the form sent so far: a
-     * later one, for `subscribe` unchecked, shows in its item. Once a test.
+     * later one, for `subscribe` toggled, shows in its item.
      */
     private suspend fun eventsReachTheModel(opened: Opened) {
         val subscribe = item("subscribe", opened)
         val checked = {
             (opened.model.items(opened.page0).value.first { it.fieldRef == subscribe.fieldRef }.control as? FormFillControlToggle)?.checked
         }
-        expectObserved({ checked() }, false) {
-            opened.form.setValue(FormValueInputChecked(false), subscribe.fieldRef)
+        val toggled = !requireNotNull(checked())
+        expectObserved({ checked() }, toggled) {
+            opened.form.setValue(FormValueInputChecked(toggled), subscribe.fieldRef)
         }
     }
 
@@ -1428,6 +1429,68 @@ class FormLayerModelTest {
         focusAndLand(name, opened)
         opened.model.controlFocused(name)
         opened.model.controlBlurred(name)
+        assertEquals(name.annotationRef, opened.model.focusedWidget.value)
+        opened.viewer.destroy()
+    }
+
+    /**
+     * The name's box to `notes` and back, each told to the form as the view
+     * does, then out of the form.
+     */
+    @Test
+    fun aCursorSentBackToTheFirstBoxStillBlurs() = mainTest {
+        val opened = opened()
+        val observing = observing(opened)
+        opened.model.load(opened.page0)
+        val name = focusName(opened)
+        val notes = item("notes", opened)
+        eventsReachTheModel(opened)
+        focusAndLand(notes, opened)
+        opened.model.controlBlurred(name)
+        opened.model.controlFocused(notes)
+        eventsReachTheModel(opened)
+        assertEquals(notes.annotationRef, opened.model.focusedWidget.value)
+        focusAndLand(name, opened)
+        opened.model.controlBlurred(notes)
+        opened.model.controlFocused(name)
+        eventsReachTheModel(opened)
+        assertEquals(name.annotationRef, opened.model.focusedWidget.value)
+        expectObserved(opened.model.focusedWidget, null) { opened.model.controlBlurred(name) }
+        observing.cancel()
+        opened.viewer.destroy()
+    }
+
+    /** No editor opens outside fill, so no blur comes to release the box. */
+    @Test
+    fun leavingFillReleasesTheAwaitedBox() = mainTest {
+        val opened = opened()
+        val interaction = opened.viewer.interaction(opened.document)
+        val observing = observing(opened)
+        opened.model.load(opened.page0)
+        val name = item("billing.name", opened)
+        focusAndLand(name, opened)
+        assertEquals(name.annotationRef, opened.model.focusedWidget.value)
+        expectObserved(opened.model.mode, FormLayerMode.SHOW) { interaction.activateTool(ToolId.ZOOM) }
+        assertNull(opened.model.focusedWidget.value)
+        expectObserved(opened.model.mode, FormLayerMode.FILL) { interaction.activateDefaultTool() }
+        focusAndLand(name, opened)
+        assertEquals(name.annotationRef, opened.model.focusedWidget.value)
+        observing.cancel()
+        opened.viewer.destroy()
+    }
+
+    /** A box that had taken the cursor keeps it: `unloadDropsTheTargets`. */
+    @Test
+    fun anUnloadReleasesTheAwaitedBox() = mainTest {
+        val opened = opened()
+        opened.model.load(opened.page0)
+        val name = item("billing.name", opened)
+        focusAndLand(name, opened)
+        assertEquals(name.annotationRef, opened.model.focusedWidget.value)
+        opened.model.unload(opened.page0)
+        assertNull(opened.model.focusedWidget.value)
+        opened.model.load(opened.page0)
+        focusAndLand(name, opened)
         assertEquals(name.annotationRef, opened.model.focusedWidget.value)
         opened.viewer.destroy()
     }

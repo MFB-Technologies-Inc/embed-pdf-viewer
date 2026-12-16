@@ -58,6 +58,7 @@ import com.embedpdf.FormValueInputChecked
 import com.embedpdf.FormValueInputSelectedValues
 import com.embedpdf.FormValueInputValue
 import com.embedpdf.FormWidgetEvent
+import com.embedpdf.AnnotationRef
 import com.embedpdf.EmbedPdfTestRunner
 import com.embedpdf.PageInfo
 import com.embedpdf.PageRef
@@ -76,6 +77,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -620,6 +622,41 @@ class FormLayerTest {
             engine { f.form.notifyWidgetEvent(notes.fieldRef, checkNotNull(notes.annotationRef), FormWidgetEvent.FOCUS) }
             compose.pumpUntil(message = { "cursor is ${f.model.focusedWidget.value}" }) { f.model.focusedWidget.value == notes.annotationRef }
             f.expectValue(FormValueInputValue("Ada"), name)
+            compose.pumpFor(50)
+            compose.onNodeWithContentDescription("notes").assertIsFocused()
+        } finally {
+            observing?.cancel()
+            f.destroy()
+        }
+    }
+
+    /**
+     * Under the pan tool the mode stays `FILL` but the layer takes no touch
+     * (`passesTouches`), so no editor opens for a box the app moves the
+     * cursor into. The layer gives the box back, and back on the default
+     * tool the same move opens its editor.
+     */
+    @Test
+    fun aCursorMoveUnderThePanToolReleasesTheBox() {
+        val f = form(annotation = true)
+        var observing: Job? = null
+        try {
+            observing = f.model.start()
+            val interaction = engine { f.o.viewer.interaction(f.o.document).apply { activateTool(ToolId.PAN) } }
+            f.show(passesTouches = true)
+            val notes = f.item("notes")
+            val cursor = mutableListOf<AnnotationRef?>()
+            f.scope.launch { f.model.focusedWidget.collect { cursor += it } }
+            assertTrue(compose.onMain { f.model.focus(notes) })
+            compose.pumpUntil(message = { "cursor went $cursor" }) { cursor == listOf(null, notes.annotationRef, null) }
+            assertEquals(FormLayerMode.FILL, f.model.mode.value)
+            compose.onAllNodes(isFocused()).assertCountEquals(0)
+
+            engine { interaction.activateDefaultTool() }
+            f.passesTouches = false
+            compose.pumpFor(50)
+            assertTrue(compose.onMain { f.model.focus(notes) })
+            compose.pumpUntil(message = { "cursor went $cursor" }) { f.model.focusedWidget.value == notes.annotationRef }
             compose.pumpFor(50)
             compose.onNodeWithContentDescription("notes").assertIsFocused()
         } finally {
