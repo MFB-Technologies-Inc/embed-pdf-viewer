@@ -177,6 +177,49 @@ class SignatureTest {
         }
     }
 
+    /**
+     * A `fill` that has started and is cancelled before it writes draws
+     * nothing, and the field can be filled afterwards. A signing queued
+     * behind the fill holds the kernel thread while the fill is cancelled.
+     */
+    @Test
+    fun aFillCancelledWhileTheKernelIsHeldDrawsNothing() = viewerTest {
+        val (viewer, _, signatures) = opened("unsigned_sigfield")
+        val first = KernelHoldingSigner()
+        val second = KernelHoldingSigner()
+        try {
+            val field = unsignedField(signatures)
+            val mark = SignatureMarkSource(Fixture.bytes("signature_artwork"))
+            // No field has this name, so neither signing writes anything.
+            val nowhere = SignatureSignInput(field = FormFieldRefFqn("no such field"))
+            val ahead = async { runCatching { signatures.sign(nowhere, first) } }
+            withTimeout(10_000) { first.holding.await() }
+            // The calls reach the kernel's queue from other threads: the
+            // waits keep them in this order.
+            val filling = async { signatures.fill(field, mark) }
+            delay(200)
+            val behind = async { runCatching { signatures.sign(nowhere, second) } }
+            delay(200)
+            first.release()
+            withTimeout(10_000) { second.holding.await() }
+            filling.cancel()
+            second.release()
+            filling.join()
+            assertTrue(filling.isCancelled)
+            assertTrue(ahead.await().isFailure)
+            assertTrue(behind.await().isFailure)
+            // `finish` lists a field with no mark as missing.
+            val incomplete = signatures.finish() as SignatureFinishResultIncomplete
+            assertEquals(listOf(field), incomplete.missing.map { it.fieldRef })
+            signatures.fill(field, mark)
+            assertTrue(signatures.finish() is SignatureFinishResultSigned)
+        } finally {
+            first.release()
+            second.release()
+            viewer.destroy()
+        }
+    }
+
     @Test
     fun twoApprovalsAreListed() = viewerTest {
         val (viewer, _, signatures) = opened("signed_two_approvals")

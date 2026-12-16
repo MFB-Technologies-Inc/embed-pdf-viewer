@@ -66,6 +66,27 @@ public sealed class SignatureTests
         public Task<ReadOnlyMemory<byte>> SignAsync(ReadOnlyMemory<byte> message) => TestKeys.Signer().SignAsync(message);
     }
 
+    /// <summary>
+    /// Holds the kernel thread, where a call that names a signer asks for
+    /// its chain, from <see cref="Holding"/> until <see cref="Release"/>.
+    /// </summary>
+    sealed class KernelHold : IDisposable
+    {
+        public readonly TaskCompletionSource Holding = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        readonly TaskCompletionSource released = new();
+
+        public IReadOnlyList<ReadOnlyMemory<byte>> Chain()
+        {
+            Holding.TrySetResult();
+            released.Task.Wait();
+            return TestKeys.Signer().GetCertificateChain();
+        }
+
+        public void Release() => released.TrySetResult();
+
+        public void Dispose() => Release();
+    }
+
     sealed class NullTaskSigner : ISignatureSigner
     {
         public IReadOnlyList<ReadOnlyMemory<byte>> GetCertificateChain() => TestKeys.Signer().GetCertificateChain();
@@ -195,6 +216,43 @@ public sealed class SignatureTests
         Assert.All(await signatures.GetSignaturesAsync(), s => Assert.False(s.Signed));
         Assert.Null(await signatures.GetPendingAsync());
         Assert.True(await signatures.CanFinishAsync());
+    }
+
+    /// <summary>
+    /// A fill that has started and is cancelled before it writes draws
+    /// nothing, and the field can be filled afterwards. A signing queued
+    /// behind the fill holds the kernel thread while the fill is cancelled.
+    /// </summary>
+    [Fact]
+    public async Task AFillCancelledWhileTheKernelIsHeldDrawsNothing()
+    {
+        var (viewer, _, signatures) = await Opened("unsigned_sigfield");
+        await using var _v = viewer;
+        using var first = new KernelHold();
+        using var second = new KernelHold();
+        var field = await UnsignedField(signatures);
+        // No field has this name, so neither signing writes anything.
+        var nowhere = new SignatureSignInput(new FormFieldRef.Fqn("no such field"));
+        using var cancel = new CancellationTokenSource();
+        var ahead = signatures.SignAsync(nowhere, new ChainSigner(first.Chain));
+        await first.Holding.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        // The waits keep the calls in this order in the kernel's queue.
+        var filling = signatures.FillAsync(field, Artwork(), cancel.Token);
+        await Task.Delay(200);
+        var behind = signatures.SignAsync(nowhere, new ChainSigner(second.Chain));
+        await Task.Delay(200);
+        first.Release();
+        await second.Holding.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await cancel.CancelAsync();
+        second.Release();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => filling);
+        await Assert.ThrowsAsync<PdfException>(() => ahead);
+        await Assert.ThrowsAsync<PdfException>(() => behind);
+        // A finish lists a field with no mark as missing.
+        var incomplete = Assert.IsType<SignatureFinishResult.Incomplete>(await signatures.FinishAsync());
+        Assert.Equal(new[] { field }, incomplete.Missing.Select(f => f.FieldRef));
+        await signatures.FillAsync(field, Artwork());
+        Assert.IsType<SignatureFinishResult.Signed>(await signatures.FinishAsync());
     }
 
     [Fact]

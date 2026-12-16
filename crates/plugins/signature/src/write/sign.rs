@@ -23,7 +23,7 @@ use serde_json::{Map, Value, json};
 use crate::contract::{Mark, OperationOptions, PrepareSignatureInput, SignFieldInput};
 use crate::controller::SignatureCapability;
 use crate::js::truthy;
-use crate::promise::adopt;
+use crate::promise::{adopt, in_later_turn};
 use crate::services::errors::verb;
 use crate::sync::validation::import_module_in_turn;
 
@@ -339,11 +339,10 @@ impl SignatureCapability {
                     let doc = busy.require_signatures()?;
                     // The mark's bytes may take their time: cancelled
                     // meanwhile, nothing is written.
+                    let appearance =
+                        busy.appearance_of(input.mark.as_ref(), input.appearance.as_ref());
                     let appearance = busy
-                        .cancellable(
-                            signal.clone(),
-                            busy.appearance_of(input.mark.as_ref(), input.appearance.as_ref()),
-                        )
+                        .cancellable(signal.clone(), in_later_turn(signal.as_ref(), appearance))
                         .await?;
                     let timestamp_authority =
                         busy.resolve_timestamp_authority(input.timestamp_authority.clone());

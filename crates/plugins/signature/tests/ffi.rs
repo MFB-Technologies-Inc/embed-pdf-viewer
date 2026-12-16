@@ -382,8 +382,23 @@ thread_local! {
     static PREPARE_INPUT: std::cell::RefCell<Value> = const { std::cell::RefCell::new(Value::Null) };
 }
 
-/// `spec()` plus prepare and complete responders that record the CMS.
+/// [`sealing_spec`], and a parked signing can be cancelled.
 fn signing_spec(cms: Arc<Mutex<Option<Value>>>) -> TestSpec {
+    sealing_spec(cms)
+        // A cancel that discards the parked candidate publishes its notice,
+        // as the engine's host does; the mirror clears `pending` on it
+        // (`model.ts:145-146`).
+        .respond("signatures.cancel", |args| {
+            let signing_id = args.first().cloned().unwrap_or(Value::Null);
+            let event = json!({
+                "type": "signatures.cancelled", "signingId": signing_id, "origin": origin()
+            });
+            Ok(Reply { value: json!({ "status": "cancelled" }), events: vec![event] })
+        })
+}
+
+/// `spec()` plus prepare and complete responders that record the CMS.
+fn sealing_spec(cms: Arc<Mutex<Option<Value>>>) -> TestSpec {
     spec()
         .respond("signatures.prepare", |args| {
             PREPARE_INPUT.with(|p| *p.borrow_mut() = args.first().cloned().unwrap_or(Value::Null));
@@ -417,16 +432,6 @@ fn signing_spec(cms: Arc<Mutex<Option<Value>>>) -> TestSpec {
             event["signingId"] = json!("s1");
             event["origin"] = origin();
             Ok(Reply { value: completed, events: vec![event] })
-        })
-        // A cancel that discards the parked candidate publishes its notice,
-        // as the engine's host does; the mirror clears `pending` on it
-        // (`model.ts:145-146`).
-        .respond("signatures.cancel", |args| {
-            let signing_id = args.first().cloned().unwrap_or(Value::Null);
-            let event = json!({
-                "type": "signatures.cancelled", "signingId": signing_id, "origin": origin()
-            });
-            Ok(Reply { value: json!({ "status": "cancelled" }), events: vec![event] })
         })
 }
 
@@ -833,20 +838,23 @@ fn cancelled_right_behind<F: Future<Output = Result<(), ViewerError>>>(
     calling.join().unwrap().unwrap_err()
 }
 
+/// A CMS that completes what the fake engine prepared. It prepares the same
+/// digest each time, so what `sign` hands it fits every signing.
+fn cms_of_the_prepared_digest() -> Vec<u8> {
+    let sealed = Arc::new(Mutex::new(None));
+    let seen = sealed.clone();
+    let (_thread, s) = handle_with(SignatureConfig::default, move || signing_spec(seen));
+    let input = unsigned_input(&s);
+    block_on(s.sign(input, Some(Arc::new(TestSigner::load(false))), CancelToken::new())).unwrap();
+    let cms = sealed.lock().unwrap().take().unwrap();
+    epdf_kernel::bytes::Bytes::from_json(&cms).unwrap().0
+}
+
 /// A cancel right behind the call: the call has run as far as it goes
 /// without waiting, and the seal can't be taken back once it is sent.
 #[test]
 fn a_completion_cancelled_right_behind_its_call_seals_nothing_and_stays_parked() {
-    // The fake engine prepares the same digest each time: what `sign` hands
-    // it is the CMS the completion needs.
-    let sealed = Arc::new(Mutex::new(None));
-    let seen = sealed.clone();
-    let (_first, s) = handle_with(SignatureConfig::default, move || signing_spec(seen));
-    let input = unsigned_input(&s);
-    block_on(s.sign(input, Some(Arc::new(TestSigner::load(false))), CancelToken::new())).unwrap();
-    let cms = sealed.lock().unwrap().take().unwrap();
-    let cms = epdf_kernel::bytes::Bytes::from_json(&cms).unwrap().0;
-
+    let cms = cms_of_the_prepared_digest();
     let sealed = Arc::new(Mutex::new(None));
     let seen = sealed.clone();
     let (thread, s) = handle_with(SignatureConfig::default, move || signing_spec(seen));
@@ -881,6 +889,179 @@ fn a_signing_cancelled_right_behind_its_call_prepares_nothing() {
     let sent = block_on(thread.call(|_| PREPARE_INPUT.with(|p| p.borrow().clone()))).unwrap();
     assert_eq!(sent, Value::Null);
     assert!(sealed.lock().unwrap().is_none(), "the engine was asked to seal");
+    assert_eq!(block_on(s.pending()).unwrap(), None);
+}
+
+#[test]
+fn a_prepare_cancelled_right_behind_its_call_parks_nothing() {
+    let (thread, s) = handle_with(SignatureConfig::default, || signing_spec(Arc::default()));
+    let input = prepare_request(&s);
+    let error = cancelled_right_behind(&thread, {
+        let s = s.clone();
+        move |token| async move { s.prepare_signature(input, token).await.map(|_| ()) }
+    });
+    assert_eq!(code(&error), Some("operation-cancelled"), "{error:?}");
+    assert_eq!(prepare_input(&thread), Value::Null, "the engine was asked to prepare");
+    assert_eq!(block_on(s.pending()).unwrap(), None);
+    assert!(!block_on(s.is_busy()).unwrap());
+}
+
+fn artwork() -> SignatureMark {
+    SignatureMark::Source {
+        bytes: repo_file("packages/engine/main/test/fixtures/signature_artwork.pdf"),
+    }
+}
+
+/// `spec()` that takes marks, and how many changes it was sent.
+fn counting_marks() -> (Arc<AtomicUsize>, impl FnOnce() -> TestSpec + Send + 'static) {
+    let sent = Arc::new(AtomicUsize::new(0));
+    let counts = sent.clone();
+    let spec = move || {
+        spec().respond("apply", move |args| {
+            counts.fetch_add(1, Ordering::SeqCst);
+            Ok(mark_applied(args))
+        })
+    };
+    (sent, spec)
+}
+
+#[test]
+fn a_fill_cancelled_right_behind_its_call_stages_nothing() {
+    let (sent, spec) = counting_marks();
+    let (thread, s) = handle_with(SignatureConfig::default, spec);
+    let field = unsigned_input(&s).field;
+    let error = cancelled_right_behind(&thread, {
+        let (s, field) = (s.clone(), field.clone());
+        move |token| async move { s.fill_field(field, artwork(), token).await }
+    });
+    assert_eq!(code(&error), Some("operation-cancelled"), "{error:?}");
+    assert_eq!(sent.load(Ordering::SeqCst), 0);
+    assert!(!block_on(s.is_busy()).unwrap());
+    block_on(s.fill_field(field, artwork(), CancelToken::new())).unwrap();
+    assert_eq!(sent.load(Ordering::SeqCst), 1);
+}
+
+#[test]
+fn a_place_cancelled_right_behind_its_call_stages_nothing() {
+    let (sent, spec) = counting_marks();
+    let (thread, s) = handle_with(SignatureConfig::default, spec);
+    let field = unsigned_input(&s).field;
+    let error = cancelled_right_behind(&thread, {
+        let s = s.clone();
+        let target = epdf_plugin_signature::ffi::SignaturePlaceTarget::Field { field };
+        move |token| async move { s.place_mark(artwork(), target, token).await.map(|_| ()) }
+    });
+    assert_eq!(code(&error), Some("operation-cancelled"), "{error:?}");
+    assert_eq!(sent.load(Ordering::SeqCst), 0);
+    assert!(!block_on(s.is_busy()).unwrap());
+}
+
+/// `spec`, whose engine holds each call to `path` until the test answers it.
+fn holding(path: &str, mut spec: TestSpec) -> TestSpec {
+    spec.engine["documents"]["a"]["responses"] = json!([{ "path": path, "defer": "held" }]);
+    spec
+}
+
+/// The error of `call`, whose token is cancelled while the engine holds its
+/// call to `path`. The engine then gives `answer`, and the log of the
+/// engine's calls from the held one on comes back too: an `abort` entry is a
+/// held call told to stop.
+fn cancelled_while_held<F: Future<Output = Result<(), ViewerError>>>(
+    thread: &KernelThread<TestKernel>,
+    path: &'static str,
+    answer: impl FnOnce(&[Value]) -> Value + Send + 'static,
+    call: impl FnOnce(Arc<CancelToken>) -> F,
+) -> (ViewerError, Vec<Value>) {
+    let from = block_on(thread.call(|k| k.engine.log_len())).unwrap();
+    let token = CancelToken::new();
+    let mut call = Box::pin(call(token.clone()));
+    let mut cx = std::task::Context::from_waker(futures::task::noop_waker_ref());
+    assert!(call.as_mut().poll(&mut cx).is_pending());
+    // A call that gives its turn up is a few jobs long.
+    let held = (0..100).any(|_| {
+        block_on(thread.call(move |k| k.engine.log_since(from).iter().any(|e| e["path"] == path)))
+            .unwrap()
+    });
+    assert!(held, "{path} was never called");
+    token.cancel();
+    let log = block_on(thread.call(move |k| {
+        let log = k.engine.log_since(from);
+        let sent = log.iter().find(|e| e["path"] == path).unwrap();
+        let answer = answer(sent["args"].as_array().unwrap());
+        assert!(k.engine.settle("held", Ok(answer)));
+        log
+    }))
+    .unwrap();
+    (block_on(call).unwrap_err(), log)
+}
+
+/// The appearance the one change in `log` writes. The change wasn't told to
+/// stop: the engine writes it.
+fn appearance_written(log: &[Value]) -> Value {
+    assert_eq!(log.len(), 1, "{log:?}");
+    let op = &log[0]["args"][0]["ops"][0];
+    assert_eq!(op["type"], "forms.setSignatureAppearance");
+    op["appearance"].clone()
+}
+
+/// As upstream: what is staged lands, and the caller sees its cancel.
+#[test]
+fn a_fill_cancelled_after_its_change_is_staged_keeps_the_change() {
+    let (thread, s) = handle_with(SignatureConfig::default, || holding("apply", spec()));
+    let field = unsigned_input(&s).field;
+    let (error, log) = cancelled_while_held(
+        &thread,
+        "apply",
+        |args| mark_applied(args).value,
+        |token| s.fill_field(field, artwork(), token),
+    );
+    assert_eq!(code(&error), Some("operation-cancelled"), "{error:?}");
+    assert_eq!(appearance_written(&log), artwork_json());
+    assert!(!block_on(s.is_busy()).unwrap());
+}
+
+fn artwork_json() -> Value {
+    let SignatureMark::Source { bytes } = artwork() else { unreachable!() };
+    epdf_kernel::bytes::Bytes(bytes).to_json()
+}
+
+/// A clear has nothing to read first, so it stages its change in the call,
+/// as upstream's does: a cancel that finds it running keeps the change.
+#[test]
+fn a_clear_cancelled_after_its_change_is_staged_keeps_the_change() {
+    let (thread, s) = handle_with(SignatureConfig::default, || holding("apply", spec()));
+    let field = unsigned_input(&s).field;
+    let (error, log) = cancelled_while_held(
+        &thread,
+        "apply",
+        |args| mark_applied(args).value,
+        |token| s.clear_field(field, token),
+    );
+    assert_eq!(code(&error), Some("operation-cancelled"), "{error:?}");
+    assert_eq!(appearance_written(&log), Value::Null);
+    assert!(!block_on(s.is_busy()).unwrap());
+}
+
+/// `cancelPending` asks the engine in the call, as upstream's does. A cancel
+/// stops what the engine hasn't begun, and the signing can be completed.
+#[test]
+fn a_cancel_pending_cancelled_while_the_engine_holds_it_leaves_it_parked() {
+    let cms = cms_of_the_prepared_digest();
+    let (thread, s) = handle_with(SignatureConfig::default, || {
+        holding("signatures.cancel", sealing_spec(Arc::default()))
+    });
+    block_on(s.prepare_signature(prepare_request(&s), CancelToken::new())).unwrap();
+    let (error, log) = cancelled_while_held(
+        &thread,
+        "signatures.cancel",
+        |_| json!({ "status": "cancelled" }),
+        |token| s.cancel_pending(token),
+    );
+    assert_eq!(code(&error), Some("operation-cancelled"), "{error:?}");
+    assert!(log.iter().any(|e| e.get("abort").is_some()), "never told to stop: {log:?}");
+    assert_eq!(block_on(s.pending()).unwrap().map(|p| p.signing_id), Some("s1".to_string()));
+    let done = block_on(s.complete_signature("s1".into(), cms, CancelToken::new())).unwrap();
+    assert!(done.signature.signed);
     assert_eq!(block_on(s.pending()).unwrap(), None);
 }
 

@@ -1,11 +1,13 @@
 package com.embedpdf
 
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.channels.Channel
 import java.security.KeyFactory
 import java.security.PrivateKey
 import java.security.Signature
 import java.security.spec.PKCS8EncodedKeySpec
 import java.util.Base64
+import java.util.concurrent.CountDownLatch
 
 /** The base64 body of a PEM. */
 fun pemBody(pem: String): ByteArray =
@@ -78,5 +80,32 @@ class HeldSigner(private val signer: TestSigner) : SignatureSigner {
 
     override fun sign(message: ByteArray, completion: SignatureSignCompletion) {
         held.trySend(message to completion)
+    }
+}
+
+/**
+ * A signer that holds the kernel thread, where a call that names it asks for
+ * its chain, from [holding] until [release].
+ */
+class KernelHoldingSigner : SignatureSigner {
+    val holding: CompletableDeferred<Unit> = CompletableDeferred()
+    private val released = CountDownLatch(1)
+
+    fun release() {
+        released.countDown()
+    }
+
+    override fun certificateChain(): List<ByteArray> {
+        holding.complete(Unit)
+        released.await()
+        return listOf(TestKeys.certificate)
+    }
+
+    override fun algorithm(): SignatureKeyAlgorithm = SignatureKeyAlgorithm.RSA_PKCS1
+
+    override fun digest(): SignatureDigest = SignatureDigest.SHA256
+
+    override fun sign(message: ByteArray, completion: SignatureSignCompletion) {
+        completion.finish(TestSigner().sign(message))
     }
 }
