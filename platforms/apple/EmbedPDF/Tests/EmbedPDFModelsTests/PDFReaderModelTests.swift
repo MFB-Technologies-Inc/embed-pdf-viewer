@@ -175,6 +175,39 @@ struct PDFReaderModelTests {
     await model.close()
   }
 
+  /// A call the next one supersedes still writes the drafts before the
+  /// document closes.
+  @Test(arguments: [false, true])
+  func theFormsDraftsCommitWhenTheirCallIsSuperseded(firstCloses: Bool) async throws {
+    let model = PDFReaderModel(features: [.forms])
+    await model.open(try pluginFixture("form_fields"))
+    let session = try Self.session(model)
+    let form = try #require(session.form)
+    let page = try #require(session.pages.first?.page)
+    await form.load(page)
+    let box = try #require(form.items(on: page).first { if case .text = $0.control { true } else { false } })
+    form.setDraft("Drafted", for: box)
+    let report = try pluginFixture()
+    let features = try pluginFixture("features")
+    async let first: Void = firstCloses ? model.close() : model.open(report)
+    try await Self.untilSessionGoes(model)
+    await model.open(features, name: "newest")
+    await first
+    // A write reads the page again while its document is still open.
+    let written = try #require(form.items(on: page).first { $0.fieldRef == box.fieldRef })
+    form.unload(page)
+    await form.commitDrafts()
+    expectNoDifference(form.error, nil)
+    expectNoDifference(form.draft(for: box), nil)
+    guard case let .text(value, _, _, _, _) = written.control else {
+      Issue.record("not a text control")
+      return
+    }
+    expectNoDifference(value, "Drafted")
+    expectNoDifference(try Self.session(model).document.name, "newest")
+    await model.close()
+  }
+
   @Test func noFormsFeatureMeansNoFormModel() async throws {
     let model = PDFReaderModel()
     await model.open(try pluginFixture("form_fields"))
@@ -311,6 +344,17 @@ struct PDFReaderModelTests {
       await Task.yield()
     }
     Issue.record("expected .loading, got \(model.phase)")
+    throw CancellationError()
+  }
+
+  /// Returns once an open or close started in another task has dropped the
+  /// session, which it does before its first suspension.
+  static func untilSessionGoes(_ model: PDFReaderModel) async throws {
+    for _ in 0..<1000 {
+      guard case .ready = model.phase else { return }
+      await Task.yield()
+    }
+    Issue.record("expected the session to go, got \(model.phase)")
     throw CancellationError()
   }
 

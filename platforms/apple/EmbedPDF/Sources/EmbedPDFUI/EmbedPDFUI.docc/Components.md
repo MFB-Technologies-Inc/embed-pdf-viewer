@@ -16,16 +16,22 @@ touches to the active tool; made with a `LinkCapability` too, a tap activates th
 and the outcome reaches `onLinkActivation`. A link to a place in the document moves the stage
 there and reports `.revealed`. A web link reports `.uri`, and opening it is up to you.
 
-``StageReaderView/init(model:pageOverlay:onLinkActivation:)`` lays your view over each visible
-page, above the page image. The overlay gets the page's frame, origin at the page's top left,
-and the `StageVisiblePage` it covers. `viewportPoint(_:)` on that page turns a point in the
-overlay into the viewport point `StageCapability.viewportToPage(_:_:)` takes, which answers the
-page point, or `nil` when the location is off the page.
+``StageReaderView/init(model:pageOverlay:overlayTakesTap:onLinkActivation:)`` lays your view over
+each visible page, above the page image. The overlay gets the page's frame, origin at the page's
+top left, and the `StageVisiblePage` it covers. `viewportPoint(_:)` on that page turns a point in
+the overlay into the viewport point `StageCapability.viewportToPage(_:_:)` takes, which answers
+the page point, or `nil` when the location is off the page.
 
-SwiftUI gives an overlay's own gestures priority over the reader's drag, so an overlay's tap or
-drag needs nothing more. An overlay that needs every touch, such as a drawing tool or a UIKit
-recognizer, sets the model's `isPanEnabled` to `false` while it works. Pinch and double tap stay
-active alongside overlay gestures either way. ``StageReaderView/init(model:onLinkActivation:)``
+SwiftUI gives an overlay's own gestures priority over the reader's drag, so an overlay's drag
+needs nothing more. A tap does: the reader still sees it, so it follows a link under your overlay,
+and a double tap zooms. To keep a tap, return `true` from `overlayTakesTap`, which gets the page
+and the point in the page's frame. Report only the places your overlay handles, because the reader
+does nothing with a tap you report. A drag the active tool takes goes to the tool whatever you
+report.
+
+An overlay that needs every touch, such as a drawing tool or a UIKit recognizer, sets the model's
+`isPanEnabled` to `false` while it works. That stops only the pan: pinch stays active, and so do
+taps and double taps you don't report. ``StageReaderView/init(model:onLinkActivation:)``
 builds a reader with no overlay.
 
 ## Page images

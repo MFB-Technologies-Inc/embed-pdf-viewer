@@ -222,6 +222,12 @@ public class PdfReaderModel(
     /** The newest open's or close's call, cancelled when the next supersedes it. */
     private var newest: SerialCalls.Call<Unit>? = null
 
+    /**
+     * The form whose drafts the newest queued call writes once it starts. A
+     * call superseded before that leaves it here for the next.
+     */
+    private var uncommittedForm: FormLayerModel? = null
+
     /** The scope of the session [phase] holds, cancelled when the next open or [close] replaces it. */
     private var sessionScope: CoroutineScope? = null
 
@@ -282,22 +288,20 @@ public class PdfReaderModel(
      * made before the close ran superseded it.
      */
     public suspend fun close(): Unit = onMain {
-        val form = shownForm()
         val mine = supersede()
         _phase.value = Phase.Idle
         enqueueNewest {
-            commitDrafts(form)
+            commitDrafts(takeUncommittedForm())
             applyClose(mine)
         }
     }
 
     private suspend fun load(source: Source): Unit = onMain {
-        val form = shownForm()
         val mine = supersede()
         // Drops the session before its document closes, so no view draws from a closed document.
         _phase.value = Phase.Loading
         enqueueNewest {
-            commitDrafts(form)
+            commitDrafts(takeUncommittedForm())
             applyOpen(source, mine)
         }
     }
@@ -305,19 +309,31 @@ public class PdfReaderModel(
     /** The form layer of the session [phase] holds. */
     private fun shownForm(): FormLayerModel? = (_phase.value as? Phase.Ready)?.session?.form
 
+    /** Reads and clears [uncommittedForm], so one call writes its drafts and the model lets go of it. */
+    private fun takeUncommittedForm(): FormLayerModel? = uncommittedForm.also { uncommittedForm = null }
+
     /**
      * Writes the text typed into [form]'s fields while its document is still
      * open. The views unload their pages only after the session has gone,
      * and a draft left to them would reach a closed document. Not cancelled
      * with the call: a later open still waits for it in the queue.
+     *
+     * Nothing bounds this wait: a form write that never returns holds this
+     * open or close, and every call behind it. See #71; no timeout until a
+     * hung write has been seen.
      */
     private suspend fun commitDrafts(form: FormLayerModel?) {
         if (form != null) withContext(NonCancellable) { form.commitDrafts() }
     }
 
-    /** Makes the calls before this one stale and returns this one's generation. */
+    /**
+     * Makes the calls before this one stale and returns this one's
+     * generation. Called before [phase] lets go of the session, whose form it
+     * keeps in [uncommittedForm].
+     */
     private fun supersede(): Int {
         generation += 1
+        uncommittedForm = shownForm() ?: uncommittedForm
         newest?.cancel()
         // The session's models stop following a document about to close.
         sessionScope?.cancel()
@@ -482,7 +498,7 @@ public class PdfReaderModel(
             search = search,
             selection = selection,
             tools = if (Feature.TOOLS in features) interaction?.let { ToolModel(it) } else null,
-            form = form?.let { FormLayerModel(it, signature, scope) },
+            form = form?.let { FormLayerModel(it, signature, scope, reader::presentedRevision, reader::renderRevision) },
             overlay = overlay,
             scope = scope,
         )

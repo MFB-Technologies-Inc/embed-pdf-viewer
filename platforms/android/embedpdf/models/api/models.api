@@ -55,6 +55,7 @@ public final class com/embedpdf/models/BitmapPoolKt {
 
 public final class com/embedpdf/models/FormLayerModel {
 	public fun <init> (Lcom/embedpdf/FormCapability;Lcom/embedpdf/SignatureCapability;Lkotlinx/coroutines/CoroutineScope;)V
+	public fun <init> (Lcom/embedpdf/FormCapability;Lcom/embedpdf/SignatureCapability;Lkotlinx/coroutines/CoroutineScope;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;)V
 	public final fun commitDraft (Luniffi/epdf_plugin_form/FormFillItem;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun commitDrafts (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun commitText (Ljava/lang/String;Luniffi/epdf_plugin_form/FormFillItem;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
@@ -86,14 +87,10 @@ public final class com/embedpdf/models/FormLayerModel {
 }
 
 public final class com/embedpdf/models/FormWidgetKey {
-	public synthetic fun <init> (Luniffi/epdf_ffi/FormFieldRef;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Luniffi/epdf_ffi/FormFieldRef;J)V
 	public fun <init> (Luniffi/epdf_plugin_form/FormFillItem;)V
-	public final fun component1 ()Luniffi/epdf_ffi/FormFieldRef;
-	public final fun component2-pVg5ArA ()I
-	public final fun copy-Qn1smSk (Luniffi/epdf_ffi/FormFieldRef;I)Lcom/embedpdf/models/FormWidgetKey;
-	public static synthetic fun copy-Qn1smSk$default (Lcom/embedpdf/models/FormWidgetKey;Luniffi/epdf_ffi/FormFieldRef;IILjava/lang/Object;)Lcom/embedpdf/models/FormWidgetKey;
 	public fun equals (Ljava/lang/Object;)Z
-	public final fun getAnnotObjectNumber-pVg5ArA ()I
+	public final fun getAnnotObjectNumber ()J
 	public final fun getFieldRef ()Luniffi/epdf_ffi/FormFieldRef;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;

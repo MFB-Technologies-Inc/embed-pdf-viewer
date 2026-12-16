@@ -256,6 +256,10 @@ public final class PDFReaderModel {
   /// open. The views unload their pages only after the session has gone,
   /// and a draft left to them would reach a closed document. Not cancelled
   /// with the call: a later open still waits for it in the queue.
+  ///
+  /// Nothing bounds this wait: a form write that never returns holds this
+  /// open or close, and every call behind it. See #71; no timeout until a
+  /// hung write has been seen.
   private static func commitDrafts(of form: FormLayerModel?) async {
     guard let form else { return }
     await Task { await form.commitDrafts() }.value
@@ -378,12 +382,15 @@ public final class PDFReaderModel {
     let search = features.contains(.search) ? SearchModel(search: try await viewer.search(for: document)) : nil
     let selection = features.contains(.selection)
       ? TextSelectionModel(selection: try await viewer.selection(for: document)) : nil
+    let reader = StageReaderModel(stage: stage, render: render, interaction: interaction, link: link)
     let form = features.contains(.forms)
       ? FormLayerModel(
         form: try await viewer.form(for: document),
         signature: try await optionalCapability { () async throws(PDFError) in
           try await viewer.signatures(for: document)
-        })
+        },
+        presentedRevision: { reader.presentedRevision(for: $0) },
+        renderRevision: { reader.renderRevision(for: $0) })
       : nil
     // Performance: every page's `PageInfo` crosses the bridge here, at each
     // open and after each unlock: a payload that grows with the page count
@@ -392,7 +399,6 @@ public final class PDFReaderModel {
     // `viewer.page(_:in:)` for visible pages and caching by `PageRef`
     // removes the up-front cost.
     let pages = try await viewer.pages(of: document)
-    let reader = StageReaderModel(stage: stage, render: render, interaction: interaction, link: link)
     let overlay = features.contains(.tools)
       ? AnnotationOverlayModel(
         drafts: try await viewer.annotations(for: document).drafts,

@@ -13,13 +13,17 @@ import SwiftUI
 /// when it loses the cursor. The editor tells the form when it gains and
 /// loses the cursor, so the keyboard toolbar's Previous and Next move it
 /// from there; the model lends the form the boxes it moves it into. The
-/// committed text stays drawn in the box, opaque, until `revision` moves,
-/// which says the page image was drawn again with the new value. A
-/// checkbox, a radio, a button and a signature or image box press on a tap;
-/// a dropdown opens a menu of its options and a list box a popover. A
-/// disabled box takes a tap as a press and opens no editor, menu or popover.
+/// committed text stays drawn in the box, opaque, until `drawnRevision` moves
+/// to an image asked for after the commit started, or, when the model was made
+/// without the page's revisions, to any other image. If the page's new image
+/// fails to render, the text stays in the box until a later image shows or the
+/// page unloads, also after an undo. A checkbox, a radio, a button and a
+/// signature or image box press on a tap; a dropdown opens a menu of its
+/// options and a list box a popover. A disabled box takes a tap as a press and
+/// opens no editor, menu or popover.
 /// Each box takes a tap over at least `minimumHitSize` points each way,
-/// short of its neighbours (`hitOutsets(of:minimum:)`).
+/// short of its neighbours and of the page's edge
+/// (`hitOutsets(of:within:minimum:)`).
 ///
 /// While the model's mode is `.show` the layer draws its chrome and takes
 /// no touches; in `.design` it draws nothing, since the annotation layer
@@ -38,10 +42,10 @@ import SwiftUI
 ///
 /// @Snippet(path: "EmbedPDF/Snippets/Reference/ReaderComponents", slice: "forms")
 public struct FormLayer: View {
+  let drawnRevision: UInt64
   let info: PageInfo
   let model: FormLayerModel
   let passesTouches: Bool
-  let revision: UInt64
   let visiblePage: StageVisiblePage
   /// The text box whose editor shows.
   @State
@@ -58,18 +62,21 @@ public struct FormLayer: View {
   ///   - model: The document's form layer.
   ///   - visiblePage: The page as the stage reports it.
   ///   - info: The same page's `PageInfo`, for its unrotated size.
-  ///   - revision: The page image's revision; a change says the image now
-  ///     shows every value committed on the page.
+  ///   - drawnRevision: The revision of the page image the stage presented,
+  ///     not of the one it asked for, from
+  ///     `StageReaderModel.presentedRevision(for:)`. A change says the page
+  ///     shows a new image; a text committed while that image was being drawn
+  ///     may not be in it.
   ///   - passesTouches: Whether every touch passes through to what is under
   ///     the layer.
   public init(
-    info: PageInfo, model: FormLayerModel, passesTouches: Bool, revision: UInt64,
+    drawnRevision: UInt64, info: PageInfo, model: FormLayerModel, passesTouches: Bool,
     visiblePage: StageVisiblePage
   ) {
     self.model = model
     self.visiblePage = visiblePage
     self.info = info
-    self.revision = revision
+    self.drawnRevision = drawnRevision
     self.passesTouches = passesTouches
   }
 
@@ -79,9 +86,9 @@ public struct FormLayer: View {
     let items = mode == .design ? [] : model.items(on: page)
     let settings = model.settings
     let textColor = SearchHighlightOverlay.cssColor(settings.color)?.color ?? .black
-    let placements = items.map { Self.placement(of: $0, on: visiblePage, info: info) }
-    let outsets = Self.hitOutsets(of: placements)
-    let boxes = items.indices.map { (item: items[$0], outset: outsets[$0], placement: placements[$0]) }
+    let boxes = zip(items, Self.tapAreas(of: items, on: visiblePage, info: info)).map { item, area in
+      (item: item, outset: area.outset, placement: area.placement)
+    }
     ZStack(alignment: .topLeading) {
       ForEach(boxes, id: \.item.widgetID) { box in
         let chrome: FormFieldChrome = Self.chrome(of: box.item, settings: settings, placement: box.placement)
@@ -91,22 +98,24 @@ public struct FormLayer: View {
       }
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-    .allowsHitTesting(mode == .fill && !passesTouches)
+    .allowsHitTesting(Self.takesTouches(mode: mode, passesTouches: passesTouches))
     .task(id: page) { await model.load(page) }
     .onChange(of: page) { old, _ in
       editing = nil
+      focus = nil
+      listing = nil
       model.unload(old)
     }
     // The model holds every draft, so unloading the page commits the text
     // of an editor that is still open.
     .onDisappear { model.unload(page) }
-    .onChange(of: revision) { model.pageRendered(page) }
+    .onChange(of: drawnRevision) { model.pageRendered(page) }
     .onChange(of: focus) { old, new in
       if let old, old != new { commit(old) }
       if new == nil, editing == old { editing = nil }
       tellCursorMoved(from: old, to: new)
     }
-    .onChange(of: model.focusedWidget) { _, widget in follow(widget) }
+    .onChange(of: model.focusedWidget) { old, widget in follow(widget, from: old) }
     #if os(iOS)
     .toolbar {
       if focus != nil {
@@ -128,35 +137,43 @@ public struct FormLayer: View {
     guard let item = model.items(on: visiblePage.page).first(where: { $0.widgetID == id }) else { return }
     // The commit clears the draft before it writes, so a second commit of
     // the same box, from Return and the lost cursor, finds none.
-    Task { await model.commitDraft(for: item) }
+    model.draftEnded(for: item)
   }
 
   /// Tells the form the cursor left the editor `old` and went into `new`,
-  /// so its next move starts from where the cursor is. In order: the form
-  /// takes a lost cursor back only if no box took it since.
+  /// so its next move starts from where the cursor is. No task here: the
+  /// model keeps the moves in order, and an unload right after knows of them.
   private func tellCursorMoved(from old: WidgetID?, to new: WidgetID?) {
     guard old != new else { return }
     let items = model.items(on: visiblePage.page)
     let left = old.flatMap { id in items.first { $0.widgetID == id } }
     let entered = new.flatMap { id in items.first { $0.widgetID == id } }
-    Task {
-      if let left { await model.controlBlurred(left) }
-      if let entered { await model.controlFocused(entered) }
-    }
+    model.cursorMoved(from: left, to: entered)
   }
 
   /// Opens the editor of the text box the form put the cursor in, when it
-  /// is on this page, and closes this page's editor otherwise.
-  private func follow(_ widget: AnnotationRef?) {
-    let item = widget.flatMap { widget in
-      model.items(on: visiblePage.page).first { $0.annotationRef == widget }
+  /// is on this page, and closes this page's editor otherwise. When no box
+  /// has the cursor, only the editor of `old`, the box that had it, closes: a
+  /// tap opens the next box's editor before the form moves the cursor there.
+  /// An editor whose box is gone or takes no input closes too, or it would
+  /// open by itself once the box is back.
+  private func follow(_ widget: AnnotationRef?, from old: AnnotationRef?) {
+    let items = model.items(on: visiblePage.page)
+    func item(_ widget: AnnotationRef?) -> FormFillItem? {
+      widget.flatMap { widget in items.first { $0.annotationRef == widget } }
     }
-    if let item, case .text = item.control, !item.disabled, model.mode == .fill {
+    func takesText(_ item: FormFillItem) -> Bool {
+      guard case .text = item.control else { return false }
+      return !item.disabled && model.mode == .fill
+    }
+    if let item = item(widget), takesText(item) {
       editing = item.widgetID
       focus = item.widgetID
-    } else if editing != nil {
+    } else if let editing, widget != nil || editing == item(old)?.widgetID
+      || !items.contains(where: { $0.widgetID == editing && takesText($0) })
+    {
       focus = nil
-      editing = nil
+      self.editing = nil
     }
   }
 
@@ -209,13 +226,27 @@ public struct FormLayer: View {
   /// to its nearest neighbour, so two tap areas never overlap: two radios
   /// 6 points apart reach 3 points each.
   ///
+  /// Boxes that touch or overlap get no outset: a tap at the middle of a
+  /// 12.8-point box still lands (`testTapAbuttingCheckboxesAtTheFittedZoom`).
+  /// The area also stops at the page's edge, so it never reaches over the
+  /// next page. `frame` is the page's size in view points, with its origin
+  /// at the layer's top left; the layer passes its visible page's
+  /// `transform.viewWidth` by `transform.viewHeight`, the turned page's sides
+  /// on a rotated page. A box that touches the edge or reaches past it gets
+  /// no outset.
+  ///
   /// Performance: every pair of boxes is measured, each time the layer is
   /// laid out; a page with hundreds of widgets would want a grid instead.
-  package static func hitOutsets(of placements: [Placement], minimum: CGFloat = minimumHitSize) -> [CGSize] {
+  package static func hitOutsets(
+    of placements: [Placement], within frame: CGSize, minimum: CGFloat = minimumHitSize
+  ) -> [CGSize] {
     let bounds = placements.map(\.uprightBounds)
     return placements.indices.map { index in
       let placement = placements[index]
-      var room = CGFloat.infinity
+      // To the nearest page edge; zero when the box touches it or reaches past.
+      let edge = min(
+        bounds[index].minX, bounds[index].minY, frame.width - bounds[index].maxX, frame.height - bounds[index].maxY)
+      var room = max(0, edge) / placement.growth
       for other in bounds.indices where other != index {
         // The gap along the axis that separates the two; zero when they touch
         // or overlap.
@@ -226,6 +257,48 @@ public struct FormLayer: View {
       return CGSize(
         width: min(room, max(0, (minimum - placement.size.width) / 2)),
         height: min(room, max(0, (minimum - placement.size.height) / 2)))
+    }
+  }
+
+  /// Whether the layer takes touches at all.
+  private static func takesTouches(mode: FormLayerMode, passesTouches: Bool) -> Bool {
+    mode == .fill && !passesTouches
+  }
+
+  /// Where each of `items` sits on `visiblePage` and how far its tap area
+  /// reaches past it.
+  private static func tapAreas(of items: [FormFillItem], on visiblePage: StageVisiblePage, info: PageInfo)
+    -> [(placement: Placement, outset: CGSize)]
+  {
+    let placements = items.map { placement(of: $0, on: visiblePage, info: info) }
+    // The page's size as the stage shows it, not the layer's measured size:
+    // the boxes are placed by the same transform, and no layout pass has to
+    // measure it first.
+    let frame = CGSize(width: visiblePage.transform.viewWidth, height: visiblePage.transform.viewHeight)
+    return Array(zip(placements, hitOutsets(of: placements, within: frame)))
+  }
+
+  /// Whether the layer of `visiblePage` takes a tap at `point`, from the
+  /// layer's top left: whether it takes touches and the point lies in a
+  /// box's tap area. A disabled box takes its tap too. The stage under the
+  /// layer leaves such a tap alone. While a box's editor is open, the band
+  /// around it still belongs to the layer: a tap there reaches neither the
+  /// editor nor the stage.
+  package static func takesTap(
+    at point: CGPoint, on visiblePage: StageVisiblePage, info: PageInfo, model: FormLayerModel,
+    passesTouches: Bool
+  ) -> Bool {
+    guard takesTouches(mode: model.mode, passesTouches: passesTouches) else { return false }
+    return tapAreas(of: model.items(on: visiblePage.page), on: visiblePage, info: info).contains { area in
+      let (placement, outset) = area
+      // The point turned back about the box's middle, where the box is upright.
+      let radians = placement.angle * .pi / 180
+      let dx = point.x - placement.center.x
+      let dy = point.y - placement.center.y
+      let across = dx * cos(radians) + dy * sin(radians)
+      let along = dy * cos(radians) - dx * sin(radians)
+      return abs(across) <= placement.size.width / 2 + outset.width
+        && abs(along) <= placement.size.height / 2 + outset.height
     }
   }
 

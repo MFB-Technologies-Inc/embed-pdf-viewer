@@ -16,6 +16,8 @@ import com.embedpdf.interaction
 import com.embedpdf.link
 import com.embedpdf.metadata
 import com.embedpdf.signatures
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
@@ -233,6 +235,48 @@ class PdfReaderModelTest {
         form.commitDrafts()
         assertNull(form.error.value)
         assertNull(form.draft(box))
+        model.close()
+    }
+
+    /** A call the next one supersedes before it starts never writes the drafts itself; the newest call does. */
+    @Test
+    fun theFormsDraftsCommitWhenTheirOpenIsSupersededBeforeItStarts() =
+        theFormsDraftsCommitWhenTheirCallIsSupersededBeforeItStarts(firstCloses = false)
+
+    @Test
+    fun theFormsDraftsCommitWhenTheirCloseIsSupersededBeforeItStarts() =
+        theFormsDraftsCommitWhenTheirCallIsSupersededBeforeItStarts(firstCloses = true)
+
+    private fun theFormsDraftsCommitWhenTheirCallIsSupersededBeforeItStarts(firstCloses: Boolean) =
+        draftsCommitInTheNewestCall({ if (firstCloses) it.close() else it.open(Fixture.bytes("report")) })
+
+    @Test
+    fun theFormsDraftsCommitWhenTwoCallsAreSupersededBeforeTheyStart() =
+        draftsCommitInTheNewestCall({ it.open(Fixture.bytes("report")) }, { it.close() })
+
+    /** Makes each of [superseded]'s calls, then an open that supersedes them all before any has started. */
+    private fun draftsCommitInTheNewestCall(vararg superseded: suspend (PdfReaderModel) -> Unit) = mainTest {
+        val model = PdfReaderModel(features = setOf(PdfReaderModel.Feature.FORMS))
+        model.open(Fixture.bytes("form_fields"))
+        val session = session(model)
+        val form = session.form ?: run { fail("expected a form model"); return@mainTest }
+        val page = session.pages.first().page
+        form.load(page)
+        val box = form.items(page).value.first { it.control is FormFillControlText }
+        form.setDraft("Drafted", box)
+        // Undispatched, so each call is queued before the next is made; the
+        // test dispatcher runs its work only once this coroutine suspends.
+        val earlier = superseded.map { call -> launch(start = CoroutineStart.UNDISPATCHED) { call(model) } }
+        model.open(Fixture.bytes("features"), name = "newest")
+        earlier.joinAll()
+        // A write reads the page again while its document is still open.
+        val written = form.items(page).value.first { it.fieldRef == box.fieldRef }.control as FormFillControlText
+        form.unload(page)
+        form.commitDrafts()
+        assertNull(form.error.value)
+        assertNull(form.draft(box))
+        assertEquals("Drafted", written.value)
+        assertEquals("newest", session(model).document.name)
         model.close()
     }
 

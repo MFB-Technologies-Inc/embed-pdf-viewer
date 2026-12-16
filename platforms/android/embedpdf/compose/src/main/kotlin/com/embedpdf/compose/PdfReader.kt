@@ -115,8 +115,10 @@ import kotlinx.coroutines.launch
  * default is active, a drag goes to that tool instead of the pan and text
  * selection is off. With forms on, a tap on a field's box goes to the field,
  * unless a tool other than the default is active: the form layer then
- * passes every touch on. With selection the reader sets the stage reader's
- * `panBeginsOnMovement`, so a pan begins once the finger has moved 10 dp.
+ * passes every touch on. A long press in a field's tap area belongs to the
+ * field too and starts no text selection. With selection the reader sets the
+ * stage reader's `panBeginsOnMovement`, so a pan begins once the finger has
+ * moved 10 dp.
  *
  * [pageOverlay] is laid over each visible page, above the search
  * highlights, the text selection, the form fields and the annotations being
@@ -395,7 +397,9 @@ private fun ReaderStage(
     val search = session.search
     val form = session.form
     val forwardsDrags by session.reader.forwardsDrags.collectAsState()
-    val revisions by session.reader.revisions.revisions.collectAsState()
+    // What each page's image shows, not what it was asked for, so the form
+    // layer holds a committed text until the new image is up.
+    val presented by session.reader.presentedRevisions.collectAsState()
     // A long press delays the stage's drag to the first move or the lift, so
     // a tap that moves a few dp must not start a pan: it would cancel the
     // double tap's zoom or the link's scroll that the same tap started.
@@ -444,7 +448,7 @@ private fun ReaderStage(
                     form,
                     page,
                     info,
-                    revision = revisions[page.page] ?: 0L,
+                    drawnRevision = presented[page.page] ?: 0L,
                     passesTouches = forwardsDrags,
                     modifier = Modifier.fillMaxSize(),
                 )

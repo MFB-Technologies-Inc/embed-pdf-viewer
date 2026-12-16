@@ -190,16 +190,37 @@ lost focus also commits. Text commits when you tap outside the widgets, hide the
 turn off input, or pick a tool. While a tool other than the default is active, it receives
 all touches instead of the form layer.
 
+After a commit the box keeps showing the typed text until the page image shows it. A
+`FormLayerModel` you build yourself needs the page's revisions for that: pass
+`reader::presentedRevision` and `reader::renderRevision` as its last two arguments, and keep the
+reader's `run()` running, which counts them. Without them, a text committed while an earlier
+commit's image is being drawn shows its old value until the next image. The same happens if you
+draw the page images yourself and call only `pageRendered`: call the reader's `pagePresented`
+first, as `StageReader` does.
+
 > Note: Back can hide the keyboard while the field still has focus, and multiline editors
 > can have no Done key. Hiding the keyboard commits the draft in both cases.
 
 > Note: A widget gets a target of at least 48 dp per axis where space allows. The layer never
-> extends it more than halfway to its neighbour, and disables Compose's touch-target
-> expansion within the layer. A 12 dp checkbox can pick up a tap about 18 dp outside the
+> extends it more than halfway to its neighbour or past the page's edge, and disables
+> Compose's touch-target expansion within the layer. A 12 dp checkbox can pick up a tap about 18 dp outside the
 > rendered box.
 
-Read `session.form?.error` for the last failed write and `session.form?.lastRejection` for
-the last rejected value. The layer leaves error display to your app. Listen for
+A tap in a widget's target goes to the widget alone, so a double tap on a checkbox presses it
+twice and doesn't zoom. A long press there belongs to the widget too and starts no text
+selection: to select text right beside a small widget, press a little further away. A widget near
+the page's edge gets a smaller target, since the distance to the edge limits it on all four
+sides. One that touches the edge takes a tap only on itself.
+
+While a text editor is open, a tap on the page outside every widget ends the edit. What's under
+the layer gets that tap too, so it can also follow a link. A scroll, a pinch or a long press there
+keeps the edit, and the keyboard stays up through it. The exception is a pinch with its fingers on
+two pages, which can end the edit. Hiding the keyboard ends the edit once the keyboard has stayed
+away for 250 ms, so text you dismiss with Back commits that much later.
+
+Read `session.form?.error` for the last failed write, focus move, signature or image target,
+or press whose action couldn't be started, and `session.form?.lastRejection` for the last
+rejected value. The layer leaves error display to your app. Listen for
 `SignatureEventTargetChanged` from `session.viewer.signatures(session.document)` to see
 the active signature or image target.
 

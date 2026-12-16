@@ -131,17 +131,36 @@ The page image paints the fields. The layer draws only the viewer's highlighting
   menu on a dropdown and a popover on a list box.
 - Typed text commits on Return, on Done, or when the editor loses the cursor. In a single-line
   box, Return ends the edit. Picking a tool mid-edit closes the editor and still commits its
-  text.
+  text, except the Pan tool and the form plugin's own `form-fill` tool, which leave the editor
+  open.
 - A tap on a signature or image box makes it the target of the next mark or picture. The target
   arrives as `SignatureEvent.targetChanged` on the session's signature events.
 - For VoiceOver each box carries the field's label, and a text or choice box its value.
 
-A box takes a tap over at least 44 points each way, centred on it, but never more than halfway
-to its neighbour. Without that, a 13-point checkbox at a phone's fitted zoom never takes a tap.
-The cost is that a touch up to 15.5 points outside a small box lands on the box instead of the
-page under it. While a tool other than the default is active, the layer passes every touch on.
+A box takes a tap over at least 44 points each way where there's room, centred on it, but never
+more than halfway to its neighbour and never past the page's edge. Without that, a 13-point
+checkbox at a phone's fitted zoom never takes a tap. The cost is that a touch up to 15.5 points
+outside a small box lands on the box instead of the page under it. While a tool other than the
+default is active, the layer passes every touch on.
 
-The layer shows no errors. `session.form?.error` holds the latest write that failed, and
+A tap or a double tap in a box's tap area goes to the box alone. It follows no link, clears no
+text selection and doesn't zoom, so a double tap on a checkbox presses it twice. A long press
+there belongs to the box too and starts no text selection: to select text right beside a small
+box, press a few points further away. Beside the editor of a text box that is being edited, a
+long press selects text as usual. A box near the page's edge gets a smaller tap area, since
+the distance to the edge limits it on all four sides. One that touches the edge takes a tap only
+on itself.
+
+After a commit the box keeps showing the typed text until the page image shows it. A
+`FormLayerModel` you build yourself needs the page's revisions for that: pass
+`presentedRevision: { reader.presentedRevision(for: $0) }` and
+`renderRevision: { reader.renderRevision(for: $0) }`. Without them, a text committed while an
+earlier commit's image is being drawn shows its old value until the next image. The same happens
+if you draw the page images yourself and call only `pageRendered(_:)`: call the reader's
+`pagePresented(_:revision:)` first, as `StageReaderView` does.
+
+The layer shows no errors. `session.form?.error` holds the latest failure of a write, a focus
+move, a signature or image target, or a press whose action couldn't be started, and
 `session.form?.lastRejection` the latest value the form's validation refused.
 
 > Important: Text in an editor that's still open is a draft the document doesn't hold yet. Call
@@ -150,8 +169,8 @@ The layer shows no errors. `session.form?.error` holds the latest write that fai
 > Sign through `session.form?.sign(_:with:)` or `finish(_:with:)`, which commit the drafts first,
 > rather than through the signature capability directly. A draft that doesn't land stops the
 > signing before anything is sealed: text the form refuses throws `invalid-input` and shows in
-> `lastRejection`, and a write that fails throws its own error, shows in `error`, and keeps the
-> text as the draft.
+> `lastRejection`, and a write that fails throws its own error and shows in `error`. Either way
+> the text stays as the draft, except in a disabled box or on an unloaded page.
 
 The layer costs engine reads. Each write reads every loaded page's widgets again, each draft
 written costs a value write and a read of every loaded page, and each stage revision, a scroll
