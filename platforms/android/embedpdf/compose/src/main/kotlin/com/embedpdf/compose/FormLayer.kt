@@ -365,6 +365,9 @@ private fun FormBox(
     val fontSize = with(LocalDensity.current) { chrome.placeholderSize.dp.toSp() }
     val style = TextStyle(color = textColor, fontSize = fontSize)
     var menu by remember { mutableStateOf(false) }
+    // Input turning off closes the menu for good, so it doesn't open by itself
+    // when input is back.
+    LaunchedEffect(takesInput) { if (!takesInput) menu = false }
 
     val described = Modifier.semantics {
         contentDescription = item.label

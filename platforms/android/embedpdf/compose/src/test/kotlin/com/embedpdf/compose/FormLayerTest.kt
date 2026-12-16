@@ -29,6 +29,7 @@ import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -593,6 +594,87 @@ class FormLayerTest {
             compose.onNodeWithText("Japanese").performClick()
             compose.onNodeWithText("Done").performClick()
             f.expectValue(FormValueInputSelectedValues(listOf("en", "fr", "ja")), languages)
+        } finally {
+            f.destroy()
+        }
+    }
+
+    /** Taps the choice box [name] and waits until its menu or dialog shows [option]. */
+    private fun openChoices(name: String, option: String) {
+        compose.onNodeWithContentDescription(name).performClick()
+        compose.pumpUntil(message = { "$name shows no $option" }) {
+            compose.onAllNodes(hasText(option)).fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    /** Turns the layer's input off, waits until no box takes a tap, and turns it on again. */
+    private fun Form.turnInputOffAndOn() {
+        val box = hasContentDescription("subscribe") and hasClickAction()
+        passesTouches = true
+        compose.pumpUntilGone(box)
+        passesTouches = false
+        compose.pumpUntil(message = { "the boxes take no tap again" }) { compose.onAllNodes(box).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitForIdle()
+    }
+
+    /** A dropdown's menu that input turning off closed does not open by itself when input is back. */
+    @Test
+    fun aMenuClosedByInputTurningOffStaysClosed() {
+        val f = form()
+        try {
+            f.show()
+            openChoices("country", "Germany")
+            f.turnInputOffAndOn()
+            compose.onAllNodes(hasText("Germany")).assertCountEquals(0)
+        } finally {
+            f.destroy()
+        }
+    }
+
+    /** A list box's dialog that input turning off closed does not open by itself when input is back. */
+    @Test
+    fun aListClosedByInputTurningOffStaysClosed() {
+        val f = form()
+        try {
+            f.show()
+            openChoices("languages", "Japanese")
+            f.turnInputOffAndOn()
+            compose.onAllNodes(hasText("Japanese")).assertCountEquals(0)
+        } finally {
+            f.destroy()
+        }
+    }
+
+    /** An editor that input turning off closed, its text written, takes no focus when input is back. */
+    @Test
+    fun anEditorClosedByInputTurningOffStaysClosed() {
+        val f = form()
+        try {
+            f.show()
+            val notes = f.typeIntoNotes("Kept")
+            f.turnInputOffAndOn()
+            f.expectValue(FormValueInputValue("Kept"), notes)
+            compose.onAllNodes(isFocused()).assertCountEquals(0)
+        } finally {
+            f.destroy()
+        }
+    }
+
+    /** The layer turns touch target expansion off for its boxes, not for the dialog and the menu they open. */
+    @Test
+    fun popupsKeepTheMinimumTouchTarget() {
+        val f = form()
+        try {
+            f.show()
+            val minimum = 48 * compose.density.density
+            openChoices("languages", "Japanese")
+            val done = compose.onNode(hasText("Done") and hasClickAction()).fetchSemanticsNode().touchBoundsInRoot
+            assertTrue("Done takes a touch over $done", done.height >= minimum)
+            compose.onNodeWithText("Cancel").performClick()
+            compose.pumpUntilGone(hasText("Japanese"))
+            openChoices("country", "Germany")
+            val germany = compose.onNode(hasText("Germany") and hasClickAction()).fetchSemanticsNode().touchBoundsInRoot
+            assertTrue("Germany takes a touch over $germany", germany.height >= minimum)
         } finally {
             f.destroy()
         }
