@@ -149,7 +149,7 @@ public struct StageReaderView<PageOverlay: View>: View {
               guard !overlayTook(value.location, model: model) else { return }
               Task { await model.doubleTapped(at: value.location) }
             },
-          including: model.doubleTapZoom == .off ? .subviews : .all
+          including: Self.doubleTapMask(for: model.doubleTapZoom)
         )
         // A forwarded drag has already sent this touch's down and up; a
         // second pair would be a second tap.
@@ -223,6 +223,13 @@ public struct StageReaderView<PageOverlay: View>: View {
       .rotationEffect(.degrees(transform.rotation))
       .frame(width: transform.viewWidth, height: transform.viewHeight)
       .allowsHitTesting(false)
+  }
+
+  /// Where the reader's double-tap gesture is live under `policy`: only in
+  /// subviews, such as overlays, under ``StageReaderModel/DoubleTapZoom/off``,
+  /// so the reader's own double tap starts nothing, and everywhere otherwise.
+  package static func doubleTapMask(for policy: StageReaderModel.DoubleTapZoom) -> GestureMask {
+    policy == .off ? .subviews : .all
   }
 
   /// The topmost of `pages` drawn at `point` in the viewport, and the point

@@ -20,6 +20,16 @@ struct StageReaderViewTests {
       visibleRect: Rect(x: 0, y: 0, width: 300, height: 400))
   }
 
+  /// Under the `.off` policy the reader masks its own double-tap gesture,
+  /// so a double tap starts nothing; overlay gestures stay live. Every other
+  /// policy keeps the gesture.
+  @Test
+  func theOffPolicyMasksTheDoubleTapGesture() {
+    expectNoDifference(StageReaderView<EmptyView>.doubleTapMask(for: .off), .subviews)
+    expectNoDifference(StageReaderView<EmptyView>.doubleTapMask(for: .stage), .all)
+    expectNoDifference(StageReaderView<EmptyView>.doubleTapMask(for: .toggle(1, 2)), .all)
+  }
+
   /// Two pages 16 points apart: a point on the second maps into its own
   /// frame, and one between them is on no page.
   @Test
