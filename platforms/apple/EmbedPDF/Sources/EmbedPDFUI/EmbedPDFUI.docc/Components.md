@@ -46,7 +46,8 @@ detail tiles, over a `TiledPageModel`.
 
 ``ThumbnailStrip`` shows a scrolling strip of page thumbnails over a `ThumbnailModel`. Make one
 model per page list and give the strip the same `pages`. A cell loads its thumbnail when it
-appears and again when the engine invalidates its page.
+appears and again when the engine invalidates its page. ``ThumbnailCell`` is the strip's cell, public
+for layouts of your own, such as an adaptive grid.
 
 The strip doesn't scroll to `current` and doesn't show the model's `error`; both are yours to do
 where you need them. The page list is a snapshot, so after a page edit make a new model from the

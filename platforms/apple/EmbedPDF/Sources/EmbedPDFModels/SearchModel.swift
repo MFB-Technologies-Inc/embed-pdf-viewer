@@ -275,6 +275,26 @@ public final class SearchModel {
     await refresh()
   }
 
+  /// Makes the hit at `index` active and reveals it when the document has a
+  /// stage, then refreshes, so ``activeHitIndex`` and the highlight follow.
+  ///
+  /// An index past the last hit wraps modulo the hit count, as the
+  /// capability's `goToHit(_:reveal:)` does, so `hits.count` is the first
+  /// hit. A negative index is refused and lands in ``error``, leaving the
+  /// active hit as it was. With no hits, no hit becomes active. Any other
+  /// failure lands in ``error``.
+  ///
+  /// - Parameter index: A position in ``hits``.
+  public func goToHit(_ index: Int) async {
+    do {
+      _ = try await search.goToHit(index)
+    } catch {
+      self.error = error
+      return
+    }
+    await refresh()
+  }
+
   /// Scrolls the document's stage to the active hit, placed as the search
   /// settings say: the reveal a next or previous step already makes. The
   /// first hit of a new search becomes active without one, so a view calls

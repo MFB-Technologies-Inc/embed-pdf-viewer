@@ -68,38 +68,100 @@ public struct ThumbnailStrip: View {
   }
 }
 
+/// One page's thumbnail, rendered through a `ThumbnailModel`, for layouts the
+/// strip doesn't cover.
+///
+/// `ThumbnailStrip` is made of these cells. Use one directly to lay thumbnails
+/// out another way, such as an adaptive grid. The cell loads its thumbnail
+/// when it appears and again when the engine invalidates its page, and
+/// cancels the load when it leaves. It is a button that calls `select`.
+/// VoiceOver reads it as "Page" and its one-based number, and `isCurrent` as
+/// selected.
+///
+/// The cell is `size` points across `axis` and as long as the page's shape
+/// as shown makes it, so it keeps its size when its image lands. Put a
+/// vertical cell in a grid column and a horizontal one in a row:
+///
+///     LazyVGrid(columns: [GridItem(.adaptive(minimum: 96))], spacing: 12) {
+///       ForEach(pages, id: \.page) { page in
+///         VStack {
+///           ThumbnailCell(
+///             model: thumbnails, page: page, isCurrent: page.page == currentPage,
+///             axis: .vertical
+///           ) { currentPage = page.page }
+///           Text("\(page.index + 1)")
+///         }
+///       }
+///     }
+///
+/// Give the cell a page from the list the model was made from.
 @MainActor
-private struct ThumbnailCell: View {
+public struct ThumbnailCell: View {
   static let spacing: CGFloat = 8
-  /// The cell's length across the strip, in points.
+  /// The length across the strip that `ThumbnailStrip` uses, in points: the
+  /// default `size` of the public initializer.
   static let breadth: CGFloat = 96
 
   let model: ThumbnailModel
   let page: PageInfo
   let isCurrent: Bool
   let axis: Axis
+  let size: CGFloat
+  let background: AnyShapeStyle
+  let outline: Color
   let select: () -> Void
+
+  /// Creates a cell for one page.
+  ///
+  /// - Parameters:
+  ///   - model: The model that renders and caches the thumbnails.
+  ///   - page: The page to show, from the list the model was made from.
+  ///   - isCurrent: Whether to draw the outline and mark the cell selected
+  ///     for VoiceOver.
+  ///   - axis: The direction the cell's row or column runs. A vertical cell
+  ///     is `size` wide, a horizontal one `size` high; the other side
+  ///     follows the page's shape. Horizontal by default.
+  ///   - size: The cell's length across `axis`, in points; 96 by default.
+  ///   - background: What fills the cell until the image lands; the
+  ///     quaternary style by default.
+  ///   - outline: The color of the border drawn when `isCurrent`; the accent
+  ///     color by default.
+  ///   - select: Called on the main actor when the user taps the cell.
+  public init(
+    model: ThumbnailModel, page: PageInfo, isCurrent: Bool, axis: Axis = .horizontal,
+    size: CGFloat = 96, background: AnyShapeStyle = AnyShapeStyle(.quaternary),
+    outline: Color = .accentColor, select: @escaping () -> Void
+  ) {
+    self.model = model
+    self.page = page
+    self.isCurrent = isCurrent
+    self.axis = axis
+    self.size = size
+    self.background = background
+    self.outline = outline
+    self.select = select
+  }
 
   private struct LoadID: Hashable {
     let page: PageRef
     let revision: UInt64
   }
 
-  var body: some View {
+  public var body: some View {
     Button(action: select) {
       Group {
         if let image = model.image(for: page.page) {
           Image(decorative: image, scale: 1).resizable()
         } else {
-          Rectangle().fill(.quaternary)
+          Rectangle().fill(background)
         }
       }
       .aspectRatio(aspectRatio, contentMode: .fit)
       .frame(
-        width: axis == .vertical ? Self.breadth : nil,
-        height: axis == .horizontal ? Self.breadth : nil
+        width: axis == .vertical ? size : nil,
+        height: axis == .horizontal ? size : nil
       )
-      .overlay { Rectangle().strokeBorder(isCurrent ? Color.accentColor : Color.clear, lineWidth: 2) }
+      .overlay { Rectangle().strokeBorder(isCurrent ? outline : Color.clear, lineWidth: 2) }
       .contentShape(Rectangle())
     }
     .buttonStyle(.plain)
