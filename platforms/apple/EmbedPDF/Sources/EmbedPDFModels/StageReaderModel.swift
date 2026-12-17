@@ -173,6 +173,10 @@ public final class StageReaderModel {
   /// Runs in a double tap after the start is marked and before the stage
   /// call. Tests hold it so a refresh can land first.
   @ObservationIgnored var zoomStartReached: (@MainActor () async -> Void)?
+  /// Runs in a ``DoubleTapZoom/toggle(_:_:)`` double tap after its zoom
+  /// read returns and before its zoom write. Tests hold it so another tap
+  /// can arrive in between.
+  @_spi(Testing) @ObservationIgnored public var toggleZoomRead: (@MainActor () async -> Void)?
   /// Runs in a refresh after its `isMoving()` read returns and before the
   /// read is applied. Tests hold it so a double tap can run first.
   @ObservationIgnored var zoomReadReturned: (@MainActor () async -> Void)?
@@ -181,6 +185,11 @@ public final class StageReaderModel {
   /// main actor while it reaches the stage, so without this an end could
   /// reach the stage before the begin it closes.
   @ObservationIgnored private let dragCalls = SerialCalls()
+  /// The ``DoubleTapZoom/toggle(_:_:)`` taps' zoom read and write, each
+  /// pair run after every earlier one. Each call leaves the main actor, so
+  /// without this two quick taps could both read the zoom before either
+  /// writes, and both go to the same level.
+  @ObservationIgnored private let toggleCalls = SerialCalls()
   @ObservationIgnored private let interaction: InteractionCapability?
   @ObservationIgnored private let link: LinkCapability?
   /// Sends the pointer calls to the hub. `nil` without an
@@ -661,10 +670,24 @@ public final class StageReaderModel {
       let point = Point(x: location.x, y: location.y)
       if policy == .stage {
         try await stage.doubleTapZoom(point)
-      } else if let target = policy.target(from: try await stage.camera().zoom) {
-        // A jump, not an animation; the refresh below finds the stage still
-        // and ends the zoom.
-        try await stage.zoomTo(.level(level: target), around: point)
+      } else {
+        // The read and the write run as one, after every earlier toggle's,
+        // so a quick second tap reads the zoom the first one wrote.
+        let toggled = await toggleCalls.enqueue { () -> Result<Void, PDFError> in
+          do throws(PDFError) {
+            let zoom = try await self.stage.camera().zoom
+            await self.toggleZoomRead?()
+            if let target = policy.target(from: zoom) {
+              // A jump, not an animation; the refresh below finds the stage
+              // still and ends the zoom.
+              try await self.stage.zoomTo(.level(level: target), around: point)
+            }
+            return .success(())
+          } catch {
+            return .failure(error)
+          }
+        }.value
+        try toggled.get()
       }
       succeeded(.doubleTap)
     } catch {

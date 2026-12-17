@@ -1,4 +1,5 @@
 import CoreGraphics
+import Foundation
 import EmbedPDF
 
 extension StageReaderModel {
@@ -8,11 +9,17 @@ extension StageReaderModel {
     /// width, then 2.5 times automatic, and around again, animated by the
     /// stage. The default.
     case stage
-    /// Toggles between two zoom levels around the tapped point: to the
-    /// second when the zoom is within 10% of the first, either way, and to
-    /// the first otherwise, so a tap from any other zoom goes back to the
-    /// first. The band is the one the stage's ladder uses to tell whether
-    /// the zoom sits on a rung.
+    /// Toggles between two zoom levels around the tapped point. A zoom
+    /// within 10% of a level, either way, sits on it, and the tap goes to the
+    /// other level; from any other zoom the tap goes back to the first. The
+    /// band is the one the stage's ladder uses to tell whether the zoom sits
+    /// on a rung. Levels within about 21% of each other have overlapping
+    /// bands, so a zoom can sit on both; it counts as on the nearer level by
+    /// ratio, and as on the first at an exact tie, so `.toggle(1, 1.05)`
+    /// still goes back and forth.
+    ///
+    /// Taps that overlap take turns: each reads the zoom the one before it
+    /// wrote, so two quick taps from the first level go there and back.
     ///
     /// The levels are the stage's zoom levels, as `Camera.zoom` reports them
     /// and `StageZoomTarget.level` takes them: screen points per world unit,
@@ -34,8 +41,13 @@ extension StageReaderModel {
     public func target(from zoom: Double) -> Double? {
       guard case let .toggle(first, second) = self else { return nil }
       // The stage's ladder band, `crates/plugins/stage/src/navigation/zoom.rs`.
-      let nearFirst = zoom > first / 1.1 && zoom < first * 1.1
-      return nearFirst ? second : first
+      func near(_ level: Double) -> Bool { zoom > level / 1.1 && zoom < level * 1.1 }
+      // How far the zoom sits from a level, as a ratio, either way.
+      func distance(_ level: Double) -> Double { abs(log(zoom / level)) }
+      guard near(first) || near(second) else { return first }
+      // In a band: leave the nearer level. Levels closer than the bands
+      // overlap, so a zoom can sit in both; a tie counts as on the first.
+      return distance(second) < distance(first) ? first : second
     }
   }
 
@@ -58,6 +70,9 @@ extension StageReaderModel {
     /// ``StageReaderModel/sizeChanged(_:displayScale:)``; before both are
     /// known, the stage's page stands.
     ///
+    /// Only pages that overlap the viewport count: the stage lists every
+    /// page of a spread it shows, even one panned wholly off screen.
+    ///
     /// Where the line crosses more than one page, as across a spread or a
     /// horizontal strip, the page that shows the longest stretch of the line
     /// on screen wins, and a tie goes to the lower display index: a spread
@@ -70,13 +85,20 @@ extension StageReaderModel {
 
     /// The display index this rule picks from `pages` in a viewport of
     /// `viewportSize`, or `nil` when the stage's page stands: under
-    /// ``stage``, with no page on screen, or with a viewport that has no
-    /// area.
+    /// ``stage``, with no page that overlaps the viewport, or with a viewport
+    /// that has no area.
     @_spi(Testing)
     public func pageIndex(in pages: [StageVisiblePage], viewportSize: CGSize) -> Int? {
-      guard case let .viewportFraction(fraction) = self, !pages.isEmpty, viewportSize.width > 0,
-        viewportSize.height > 0
+      guard case let .viewportFraction(fraction) = self, viewportSize.width > 0, viewportSize.height > 0
       else { return nil }
+      // The stage lists every page of a spread it shows, so a spread panned
+      // sideways can list a page wholly off screen. Only pages that overlap
+      // the viewport take part; one that only touches an edge does not.
+      let pages = pages.filter { page in
+        page.screenX < viewportSize.width && page.screenX + page.transform.viewWidth > 0
+          && page.screenY < viewportSize.height && page.screenY + page.transform.viewHeight > 0
+      }
+      guard !pages.isEmpty else { return nil }
       let clamped = fraction.isNaN ? 0 : min(max(fraction, 0), 1)
       let line = clamped * viewportSize.height
       func top(_ page: StageVisiblePage) -> Double { page.screenY }
