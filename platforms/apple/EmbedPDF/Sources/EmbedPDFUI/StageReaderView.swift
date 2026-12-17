@@ -277,6 +277,11 @@ extension StageReaderView {
   /// band, when its pixels are invalidated, and when it comes back into
   /// view, so one page reports many renders. `action` runs on the main
   /// actor while the view's body is not being evaluated.
+  ///
+  /// The page comes as the model shows it when the phase is reported, so
+  /// its layout is current even when the page moved while it rendered. A
+  /// page that has left the view by then comes as it was laid out when its
+  /// render began.
   public func onPagePhase(
     _ action: @escaping @MainActor (StageVisiblePage, PageImageView.Phase) -> Void
   ) -> StageReaderView {
@@ -343,8 +348,10 @@ package struct StagePageLayers: View {
     }
     var onPhase: (@MainActor (PageImageView.Phase) -> Void)?
     if let report = self.onPhase {
+      // A render's task keeps the closure it started with, so the page is
+      // looked up as each phase lands, not taken from when it began.
       let page = page
-      onPhase = { phase in report(page, phase) }
+      onPhase = { phase in report(model.visiblePages.first { $0.page == pageRef } ?? page, phase) }
     }
     guard !showsSpinner else {
       return PageImageView(
