@@ -89,6 +89,8 @@ struct AnnotationOverlayModelTests {
     let revisions = Revisions(model)
     let overlay = AnnotationOverlayModel(drafts: annotations.drafts) { revisions.revision(for: $0) }
     let following = Task { await overlay.start() }
+    // The stage lays out its pages after the resize, not during it.
+    try await expectObserved({ model.visiblePages.isEmpty }, equals: false) {}
     let page = try #require(model.visiblePages.first?.page)
     await overlay.load(page, view: view)
     return Reader(
