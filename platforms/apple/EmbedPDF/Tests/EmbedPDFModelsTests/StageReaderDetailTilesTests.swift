@@ -50,6 +50,89 @@ struct StageReaderDetailTilesTests {
     try await viewer.destroy()
   }
 
+  /// A reader model over `report.pdf` on a 390 by 844 point screen, zoomed
+  /// to 8 and still, with no `task()` running.
+  func deepZoomedModel(_ viewer: PDFViewer) async throws -> StageReaderModel {
+    let document = try await viewer.open(pluginFixture())
+    let model = StageReaderModel(
+      stage: try await viewer.stage(for: document), render: try await viewer.render(for: document))
+    await model.sizeChanged(CGSize(width: 390, height: 844), displayScale: 3)
+    try await model.stage.zoomTo(.level(level: 8))
+    return model
+  }
+
+  /// Whether the tile model of a tiled page fills with tiles when it
+  /// updates, which it does only while the reader's tile surface is open.
+  func tilesFill(_ model: StageReaderModel) async throws -> Bool {
+    let (page, tiles) = try #require(model.detailTiles.first)
+    let visible = try #require(model.visiblePages.first { $0.page == page })
+    let tileModel = try #require(model.tiledPageModel(for: page))
+    await tileModel.update(
+      deviceScale: tiles.deviceScale,
+      unrotatedWidth: visible.transform.contentWidth / visible.transform.viewScale,
+      visibleRect: tiles.visibleRect)
+    return !tileModel.tiles.isEmpty
+  }
+
+  /// A view that disappears and comes back starts a new `task()` before
+  /// the old one has finished. The old run's surface, opening late, neither
+  /// replaces the new run's nor takes it down as it closes, so the reader
+  /// keeps its tiles.
+  @Test func aTaskRestartedOverAnOldOneKeepsItsTileSurface() async throws {
+    let viewer = try PDFViewer(ViewerConfig(render: RenderConfig(), stage: StageConfig()))
+    try await viewer.start()
+    let model = try await deepZoomedModel(viewer)
+    let (reached, reach) = AsyncStream<Void>.makeStream()
+    let (gate, open) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
+    var held = false
+    model.tileSurfaceOpened = {
+      guard !held else { return }
+      held = true
+      reach.yield(())
+      for await _ in gate { break }
+    }
+    let old = Task { await model.task() }
+    for await _ in reached { break }
+    old.cancel()
+    let new = Task { await model.task() }
+    try await expectObserved({ model.detailTiles.isEmpty }, equals: false) {}
+    open.yield(())
+    await old.value
+
+    #expect(!model.detailTiles.isEmpty)
+    #expect(try await tilesFill(model))
+    new.cancel()
+    await new.value
+    #expect(model.detailTiles.isEmpty)
+    try await viewer.destroy()
+  }
+
+  /// Two runs of `task()` at once, as two views over one model make: the
+  /// one that ends first takes down only its own surface, and the pages
+  /// move to the other's.
+  @Test func aRunThatEndsFirstLeavesTheOtherRunsSurface() async throws {
+    let viewer = try PDFViewer(ViewerConfig(render: RenderConfig(), stage: StageConfig()))
+    try await viewer.start()
+    let model = try await deepZoomedModel(viewer)
+    let first = Task { await model.task() }
+    try await expectObserved({ model.detailTiles.isEmpty }, equals: false) {}
+    let page = try #require(model.detailTiles.keys.first)
+    let firstModel = try #require(model.tiledPageModel(for: page))
+    let second = Task { await model.task() }
+    try await expectObserved({ model.tiledPageModel(for: page) !== firstModel }, equals: true) {}
+    let secondModel = try #require(model.tiledPageModel(for: page))
+    second.cancel()
+    await second.value
+
+    let current = try #require(model.tiledPageModel(for: page))
+    #expect(current !== secondModel)
+    #expect(try await tilesFill(model))
+    first.cancel()
+    await first.value
+    #expect(model.detailTiles.isEmpty)
+    try await viewer.destroy()
+  }
+
   /// A pinch at deep zoom keeps each page's tile demand as it was when the
   /// pinch began, while the pages move and scale under it, and the tiles
   /// follow the pages again once the zoom settles.

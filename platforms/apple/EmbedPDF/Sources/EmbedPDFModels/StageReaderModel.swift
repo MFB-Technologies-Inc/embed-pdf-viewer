@@ -257,11 +257,27 @@ public final class StageReaderModel {
   /// ``detailTiles(for:zooming:held:)``. Empty while ``drawsDetailTiles``
   /// is off and while no tile surface is open, which ``task()`` opens.
   package private(set) var detailTiles: [PageRef: StageDetailTiles] = [:]
-  /// The tile model of each page in ``detailTiles``.
-  @ObservationIgnored private var tiledPages: [PageRef: TiledPageModel] = [:]
-  /// The tile surface ``task()`` opens for this reader, `nil` when it isn't
-  /// running or the render plugin has tiles off.
-  @ObservationIgnored private var tileDemand: RenderViewDemand?
+  /// The tile model of each page in ``detailTiles``. Observed, so a view
+  /// that read a page's model reads it again when the surface under it
+  /// changes, though the page's tiles stay the same.
+  private var tiledPages: [PageRef: TiledPageModel] = [:]
+  /// The tile surfaces the running ``task()`` calls have opened, oldest
+  /// first, each with the run that owns it. A view that disappears and
+  /// comes back starts a new run before the old one has finished, so two
+  /// can be open for a moment. Each run disposes only its own.
+  @ObservationIgnored private var tileSurfaces: [(run: Int, demand: RenderViewDemand)] = []
+  /// The number of ``task()`` runs started, which names each run's surface.
+  @ObservationIgnored private var tileRuns = 0
+  /// The run whose surface ``tiledPages`` tile on, `nil` while they are
+  /// empty.
+  @ObservationIgnored private var tiledRun: Int?
+  /// The surface the pages tile on: the newest open run's, `nil` when no
+  /// run has one, such as when ``task()`` isn't running or the render
+  /// plugin has tiles off.
+  private var tileDemand: RenderViewDemand? { tileSurfaces.last?.demand }
+  /// Runs in ``task()`` once its tile surface has opened, before the run
+  /// takes it. Tests hold it so another run can open its surface first.
+  @ObservationIgnored package var tileSurfaceOpened: (@MainActor () async -> Void)?
 
   /// The tile model that renders `page`'s ``detailTiles``, `nil` for a page
   /// without them.
@@ -273,6 +289,12 @@ public final class StageReaderModel {
     var next: [PageRef: StageDetailTiles] = [:]
     if drawsDetailTiles, tileDemand != nil {
       next = Self.detailTiles(for: visiblePages, zooming: isZooming, held: detailTiles)
+    }
+    // The page models of another surface go, so the pages tile on the
+    // newest one.
+    if tiledRun != tileSurfaces.last?.run {
+      tiledRun = tileSurfaces.last?.run
+      if !tiledPages.isEmpty { tiledPages = [:] }
     }
     // The models first, so a view that reads the new tiles finds them. A
     // model dropped here is released by the view that showed it, as it
@@ -286,22 +308,30 @@ public final class StageReaderModel {
     if next != detailTiles { detailTiles = next }
   }
 
-  /// Opens this reader's tile surface, unless the render plugin has tiles
-  /// off. A failure leaves the reader without tiles: the whole-page images
-  /// still draw, soft past the cap.
-  private func openTileDemand() async {
-    guard (try? await render.paintSettings())?.tiles == true,
+  /// Opens the tile surface of the ``task()`` run `run`, unless the render
+  /// plugin has tiles off. A failure leaves the reader without tiles: the
+  /// whole-page images still draw, soft past the cap. A run cancelled while
+  /// its surface opened disposes it at once rather than take it.
+  private func openTileDemand(run: Int) async {
+    guard !Task.isCancelled, (try? await render.paintSettings())?.tiles == true,
       let demand = try? await render.viewDemand("stage-reader-\(UUID().uuidString)")
     else { return }
-    tileDemand = demand
+    await tileSurfaceOpened?()
+    guard !Task.isCancelled else {
+      try? await demand.dispose()
+      return
+    }
+    tileSurfaces.append((run, demand))
     updateDetailTiles()
   }
 
-  /// Drops the tiles and disposes of the tile surface, which releases every
-  /// page it still tiles.
-  private func closeTileDemand() async {
-    guard let demand = tileDemand else { return }
-    tileDemand = nil
+  /// Disposes of the tile surface of the ``task()`` run `run`, which
+  /// releases every page it still tiles. When it was the surface the pages
+  /// tile on, they move to the next newest run's, or drop their tiles when
+  /// there is none.
+  private func closeTileDemand(run: Int) async {
+    guard let index = tileSurfaces.firstIndex(where: { $0.run == run }) else { return }
+    let demand = tileSurfaces.remove(at: index).demand
     updateDetailTiles()
     try? await demand.dispose()
   }
@@ -345,6 +375,8 @@ public final class StageReaderModel {
     let linkEvents = link?.events
     let linkTaps = await registerLinkTaps()
     defer { linkTaps?.unregister() }
+    tileRuns += 1
+    let run = tileRuns
     await withTaskGroup(of: Void.self) { group in
       group.addTask {
         for await event in stageEvents {
@@ -371,11 +403,11 @@ public final class StageReaderModel {
       }
       await refresh()
       // After the first read, so the pages show without waiting for it.
-      await openTileDemand()
+      await openTileDemand(run: run)
       _ = await group.next()
       group.cancelAll()
     }
-    await closeTileDemand()
+    await closeTileDemand(run: run)
   }
 
   /// `nil` without a `LinkCapability`, or when registering fails; the
