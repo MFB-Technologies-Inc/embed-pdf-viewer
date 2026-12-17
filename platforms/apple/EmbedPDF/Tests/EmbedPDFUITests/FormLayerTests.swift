@@ -6,6 +6,7 @@ import EmbedPDFUI
 import SwiftUI
 import Testing
 #if canImport(UIKit)
+import Darwin
 import UIKit
 #endif
 
@@ -744,6 +745,7 @@ struct FormLayerTests {
   /// it. The box gets its control back with no editor open.
   @Test(arguments: Loss.allCases)
   func anEditorWhoseBoxGoesBeforeItHasFocusDoesNotOpenLater(loss: Loss) async throws {
+    try enableAccessibility()
     let opened = try await opened()
     let form = opened.model
     await form.load(opened.info.page)
@@ -790,6 +792,15 @@ struct FormLayerTests {
     try await opened.viewer.destroy()
   }
 
+  /// Turns on the accessibility automation that UI tests run with. From iOS
+  /// 27 SwiftUI builds its accessibility tree only for an assistive
+  /// technology, so without this `element(_:in:)` finds no SwiftUI box.
+  func enableAccessibility() throws {
+    let library = try #require(dlopen("/usr/lib/libAccessibility.dylib", RTLD_NOW), "no libAccessibility")
+    let symbol = try #require(dlsym(library, "_AXSSetAutomationEnabled"), "no _AXSSetAutomationEnabled")
+    unsafeBitCast(symbol, to: (@convention(c) (Int32) -> Void).self)(1)
+  }
+
   /// The accessibility element labelled `label` under `object`.
   func element(_ label: String, in object: NSObject) -> NSObject? {
     if object.isAccessibilityElement, object.accessibilityLabel == label { return object }
@@ -807,6 +818,7 @@ struct FormLayerTests {
   /// must not close the one the tap opened.
   @Test
   func aBlurDoesNotCloseTheEditorATapOpened() async throws {
+    try enableAccessibility()
     let shown = try await shownReader()
     let form = shown.form
     let name = try shown.box("billing.name")
