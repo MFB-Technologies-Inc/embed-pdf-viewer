@@ -53,6 +53,9 @@ public final class TiledPageModel {
   @ObservationIgnored private var lastStamp: String?
   @ObservationIgnored private let renderWork = PageRenderTask()
   @ObservationIgnored private var demandGeneration = 0
+  /// The release of this page by the model it replaces on the same demand,
+  /// which the first demand waits for. `nil` once it has finished.
+  @ObservationIgnored private var predecessor: Task<Void, Never>?
 
   /// Between polls while tiles are in flight. The controller re-plans an
   /// arrival on its own about 16 ms later.
@@ -80,6 +83,17 @@ public final class TiledPageModel {
     self.demand = demand
     self.page = page
     self.includeAnnotations = includeAnnotations
+  }
+
+  /// A model whose first demand waits for `predecessor`, the release of the
+  /// same page by the model it replaces on `demand`. The demand is keyed by
+  /// page, so a release that landed after this model's demand would leave
+  /// the page untiled.
+  package convenience init(
+    render: RenderCapability, demand: RenderViewDemand, page: PageRef, after predecessor: Task<Void, Never>?
+  ) {
+    self.init(render: render, demand: demand, page: page)
+    self.predecessor = predecessor
   }
 
   /// Declares raster demand, refreshes the base, and polls for detail tiles.
@@ -159,6 +173,10 @@ public final class TiledPageModel {
     visibleRect: Rect?,
     onPainted: (@MainActor () -> Void)?
   ) async {
+    if let predecessor {
+      await predecessor.value
+      self.predecessor = nil
+    }
     do {
       let annotations: ContentInclusion = includeAnnotations ? .always : .never
       try await demand.setDemand(

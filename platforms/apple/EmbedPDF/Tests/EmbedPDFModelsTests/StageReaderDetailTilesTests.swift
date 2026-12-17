@@ -133,6 +133,53 @@ struct StageReaderDetailTilesTests {
     try await viewer.destroy()
   }
 
+  /// A page that loses its tiles and gets them back at once has a new tile
+  /// model on the same surface. The model releases the old one's page
+  /// itself, and the new one declares its demand only after that release,
+  /// so a late release can't leave the page without tiles.
+  @Test func aPagesReleaseRunsBeforeItsNextModelsDemand() async throws {
+    let viewer = try PDFViewer(ViewerConfig(render: RenderConfig(), stage: StageConfig()))
+    try await viewer.start()
+    let model = try await deepZoomedModel(viewer)
+    let task = Task { await model.task() }
+    try await expectObserved({ model.detailTiles.isEmpty }, equals: false) {}
+    let (page, tiles) = try #require(model.detailTiles.first)
+    let visible = try #require(model.visiblePages.first { $0.page == page })
+    let (reached, reach) = AsyncStream<Void>.makeStream()
+    let (gate, open) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
+    var order: [String] = []
+    model.tileReleaseReached = { released in
+      guard released == page else { return }
+      reach.yield(())
+      for await _ in gate { break }
+      order.append("released")
+    }
+    model.drawsDetailTiles = false
+    model.drawsDetailTiles = true
+    #expect(await firstValue(of: reached, within: .seconds(10)) != nil)
+    let successor = try #require(model.tiledPageModel(for: page))
+    let (painted, paint) = AsyncStream<Void>.makeStream()
+    let update = Task {
+      await successor.update(
+        deviceScale: tiles.deviceScale,
+        unrotatedWidth: visible.transform.contentWidth / visible.transform.viewScale,
+        visibleRect: tiles.visibleRect,
+        onPainted: {
+          order.append("painted")
+          paint.yield(())
+        })
+    }
+    // Held, the release keeps the successor from painting.
+    #expect(await firstValue(of: painted, within: .milliseconds(500)) == nil)
+    open.yield(())
+    await update.value
+    #expect(order == ["released", "painted"])
+    #expect(!successor.tiles.isEmpty)
+    task.cancel()
+    await task.value
+    try await viewer.destroy()
+  }
+
   /// A pinch at deep zoom keeps each page's tile demand as it was when the
   /// pinch began, while the pages move and scale under it, and the tiles
   /// follow the pages again once the zoom settles.

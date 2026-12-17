@@ -23,6 +23,10 @@ public struct TiledPageImage: View {
   /// Whether to draw the model's base under the tiles. `StageReaderView`
   /// draws its own whole-page image there instead.
   var showsBase = true
+  /// Whether the view releases the page's demand as it disappears.
+  /// `StageReaderView` releases it in its model instead, ordered before
+  /// the page's next tile model.
+  var releasesOnDisappear = true
 
   /// Main-actor notifications for a view-driven raster update.
   ///
@@ -79,12 +83,13 @@ public struct TiledPageImage: View {
   // removes the render and the memory.
   package init(
     model: TiledPageModel, unrotatedSize: CGSize, deviceScale: Double, visibleRect: Rect?, revision: Int = 0,
-    showsBase: Bool, onPhase: (@MainActor (Phase) -> Void)? = nil
+    showsBase: Bool, releasesOnDisappear: Bool = true, onPhase: (@MainActor (Phase) -> Void)? = nil
   ) {
     self.init(
       model: model, unrotatedSize: unrotatedSize, deviceScale: deviceScale, visibleRect: visibleRect,
       revision: revision, onPhase: onPhase)
     self.showsBase = showsBase
+    self.releasesOnDisappear = releasesOnDisappear
   }
 
   /// The base-and-tile composition, with demand updates and page cleanup.
@@ -106,6 +111,7 @@ public struct TiledPageImage: View {
       await update()
     }
     .onDisappear {
+      guard releasesOnDisappear else { return }
       Task { await model.release() }
     }
     // Replacing a page model retires the old demand as well as starting new work.

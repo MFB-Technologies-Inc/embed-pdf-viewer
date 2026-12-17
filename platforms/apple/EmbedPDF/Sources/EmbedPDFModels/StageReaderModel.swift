@@ -268,6 +268,12 @@ public final class StageReaderModel {
   @ObservationIgnored private var tileSurfaces: [(run: Int, demand: RenderViewDemand)] = []
   /// The number of ``task()`` runs started, which names each run's surface.
   @ObservationIgnored private var tileRuns = 0
+  /// The release of each page whose tile model the model dropped, with a
+  /// number that names it, until it finishes. The page's next model waits
+  /// for it before its first demand.
+  @ObservationIgnored private var tileReleases: [PageRef: (id: Int, task: Task<Void, Never>)] = [:]
+  /// The number of page releases started.
+  @ObservationIgnored private var tileReleaseCount = 0
   /// The run whose surface ``tiledPages`` tile on, `nil` while they are
   /// empty.
   @ObservationIgnored private var tiledRun: Int?
@@ -278,6 +284,9 @@ public final class StageReaderModel {
   /// Runs in ``task()`` once its tile surface has opened, before the run
   /// takes it. Tests hold it so another run can open its surface first.
   @ObservationIgnored package var tileSurfaceOpened: (@MainActor () async -> Void)?
+  /// Runs as the model releases a page whose tile model it dropped, before
+  /// the release reaches the surface. Tests hold it.
+  @ObservationIgnored package var tileReleaseReached: (@MainActor (PageRef) async -> Void)?
 
   /// The tile model that renders `page`'s ``detailTiles``, `nil` for a page
   /// without them.
@@ -292,20 +301,38 @@ public final class StageReaderModel {
     }
     // The page models of another surface go, so the pages tile on the
     // newest one.
-    if tiledRun != tileSurfaces.last?.run {
-      tiledRun = tileSurfaces.last?.run
-      if !tiledPages.isEmpty { tiledPages = [:] }
+    let surfaceChanged = tiledRun != tileSurfaces.last?.run
+    tiledRun = tileSurfaces.last?.run
+    // The models first, so a view that reads the new tiles finds them. The
+    // model releases each page it drops, not the view that showed it, so
+    // the release comes before the page's next model declares its demand.
+    for (page, dropped) in tiledPages where surfaceChanged || next[page] == nil {
+      tiledPages[page] = nil
+      releaseTiles(of: page, from: dropped)
     }
-    // The models first, so a view that reads the new tiles finds them. A
-    // model dropped here is released by the view that showed it, as it
-    // disappears.
-    for page in tiledPages.keys where next[page] == nil { tiledPages[page] = nil }
     if let tileDemand {
       for page in next.keys where tiledPages[page] == nil {
-        tiledPages[page] = TiledPageModel(render: render, demand: tileDemand, page: page)
+        tiledPages[page] = TiledPageModel(
+          render: render, demand: tileDemand, page: page, after: tileReleases[page]?.task)
       }
     }
     if next != detailTiles { detailTiles = next }
+  }
+
+  /// Releases `page` from the surface `dropped` tiles it on, after any
+  /// earlier release of the page, so releases and demands for one page
+  /// reach the surface in the order the model made them.
+  private func releaseTiles(of page: PageRef, from dropped: TiledPageModel) {
+    let earlier = tileReleases[page]?.task
+    tileReleaseCount += 1
+    let id = tileReleaseCount
+    let task = Task {
+      await earlier?.value
+      await self.tileReleaseReached?(page)
+      await dropped.release()
+      if self.tileReleases[page]?.id == id { self.tileReleases[page] = nil }
+    }
+    tileReleases[page] = (id, task)
   }
 
   /// Opens the tile surface of the ``task()`` run `run`, unless the render

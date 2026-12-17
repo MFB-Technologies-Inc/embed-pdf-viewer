@@ -218,7 +218,7 @@ public struct StageReaderView<PageOverlay: View>: View {
       model: model,
       unrotatedSize: CGSize(width: transform.contentWidth / scale, height: transform.contentHeight / scale),
       deviceScale: tiles.deviceScale, visibleRect: tiles.visibleRect,
-      revision: Int(truncatingIfNeeded: revision), showsBase: false)
+      revision: Int(truncatingIfNeeded: revision), showsBase: false, releasesOnDisappear: false)
       .frame(width: transform.contentWidth, height: transform.contentHeight)
       .rotationEffect(.degrees(transform.rotation))
       .frame(width: transform.viewWidth, height: transform.viewHeight)
