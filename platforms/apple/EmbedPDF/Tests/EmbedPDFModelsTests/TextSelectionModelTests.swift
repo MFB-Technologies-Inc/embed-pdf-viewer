@@ -160,6 +160,45 @@ struct TextSelectionModelTests {
     try await viewer.destroy()
   }
 
+  @Test func anEndThatFailsHandsBackNoRectsAndStillReportsTheBegin() async throws {
+    let (viewer, document) = try await Self.openedDocument()
+    let page = try #require(try await viewer.pages(of: document).first)
+    let selection = try await viewer.selection(for: document)
+    let start = try await Self.pointOverText(page, selection)
+    let model = TextSelectionModel(selection: selection)
+    // The word under the start is selected once its rects land.
+    try await expectObserved({ model.rects.isEmpty }, equals: false) {
+      model.dragBegan(at: start, on: page.page, start: .word)
+    }
+    #expect(model.isSelecting)
+    let before = model.rects
+    #expect(!before.isEmpty)
+    // With the document closed, the end and its rects read both throw.
+    try await viewer.close(document)
+    let ended = await model.dragEndedWithSelection()
+    expectNoDifference(ended, nil)
+    #expect(model.error != nil)
+    #expect(!model.isSelecting)
+    // The read failed, so the rects are the begin's, not a final selection.
+    expectNoDifference(model.rects, before)
+    try await viewer.destroy()
+  }
+
+  @Test func dragEndedStillReportsABeginOnTextWhenTheEndFails() async throws {
+    let (viewer, document) = try await Self.openedDocument()
+    let page = try #require(try await viewer.pages(of: document).first)
+    let selection = try await viewer.selection(for: document)
+    let start = try await Self.pointOverText(page, selection)
+    let model = TextSelectionModel(selection: selection)
+    try await expectObserved({ model.isSelecting }, equals: true) {
+      model.dragBegan(at: start, on: page.page)
+    }
+    try await viewer.close(document)
+    #expect(await model.dragEnded())
+    #expect(model.error != nil)
+    try await viewer.destroy()
+  }
+
   @Test func aNewDragClearsTheLastError() async throws {
     let (viewer, page, selection, model) = try await Self.opened()
     let start = try await Self.pointOverText(page, selection)

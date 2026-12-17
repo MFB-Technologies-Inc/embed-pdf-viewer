@@ -59,7 +59,9 @@ public struct TextSelectionOverlay: View {
   ///   - activation: What starts a selection drag; defaults to `.drag`.
   ///   - onSelectionEnded: Called after a drag that found text ends, with the
   ///     model's ``TextSelectionModel/rects`` as the end left them. A drag
-  ///     that found no text, or that was not open, does not call it. The
+  ///     that found no text, or that was not open, does not call it, and
+  ///     neither does an end that fails: the failure is in
+  ///     ``TextSelectionModel/error``. The
   ///     selection can span pages, so the dictionary can hold several; an app
   ///     that wants one page filters it itself. Defaults to doing nothing.
   public init(
@@ -89,7 +91,9 @@ public struct TextSelectionOverlay: View {
   ///   - activation: What starts a selection drag; defaults to `.drag`.
   ///   - onSelectionEnded: Called after a drag that found text ends, with the
   ///     model's ``TextSelectionModel/rects`` as the end left them. A drag
-  ///     that found no text, or that was not open, does not call it. The
+  ///     that found no text, or that was not open, does not call it, and
+  ///     neither does an end that fails: the failure is in
+  ///     ``TextSelectionModel/error``. The
   ///     selection can span pages, so the dictionary can hold several; an app
   ///     that wants one page filters it itself. Defaults to doing nothing.
   public init(
@@ -181,8 +185,9 @@ public struct TextSelectionOverlay: View {
     }
   }
 
-  /// Ends `model`'s drag and, when it began on text, hands `onSelectionEnded`
-  /// the rects the end left, which are the final selection's. They come
+  /// Ends `model`'s drag and, when it began on text and the end succeeded,
+  /// hands `onSelectionEnded` the rects the end left, which are the final
+  /// selection's. They come
   /// from the end itself, not from ``TextSelectionModel/rects`` read after
   /// it, which a call queued behind the end can already have changed.
   static func finishDrag(

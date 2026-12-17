@@ -61,8 +61,9 @@ public final class TextSelectionModel {
   /// whatever `pending` holds for its drag when it runs.
   @ObservationIgnored private var extensionsQueued: Set<Int> = []
 
-  /// What an end found: whether its drag began on text, and the rects it
-  /// left.
+  /// What an end found: whether its drag began on text, and the final
+  /// rects, `nil` when the drag did not begin on text or the end or the
+  /// read after it failed.
   private struct EndOutcome: Sendable {
     let began: Bool
     let rects: [PageRef: [Rect]]?
@@ -145,7 +146,10 @@ public final class TextSelectionModel {
   }
 
   /// Ends the drag as ``dragEnded()`` does and returns the rects the end
-  /// left, or `nil` when ``dragEnded()`` would return false. The rects are
+  /// left, or `nil` when ``dragEnded()`` would return false or when the end
+  /// or its read of the rects failed. After a failure ``error`` holds it,
+  /// and ``rects`` keep what an earlier read left, which is not the final
+  /// selection. The rects are
   /// read inside the end, so a call queued after it, such as the next
   /// drag's begin or a clear, can't change them before the caller sees
   /// them, as it can change ``rects``.
@@ -220,17 +224,19 @@ public final class TextSelectionModel {
   private func applyEnd(of gesture: Int) async -> EndOutcome {
     pending[gesture] = nil
     guard isSelecting else { return EndOutcome(began: false, rects: nil) }
+    var ended = true
     do {
       try await selection.endGesture()
     } catch {
       self.error = error
+      ended = false
     }
     isSelecting = false
     // The selection the end settles on may not have reached the model as an
     // event yet, and that event's refresh queues behind this call. Reading
     // here keeps ``dragEnded()``'s promise that ``rects`` are final.
-    await refreshRects()
-    return EndOutcome(began: true, rects: rects)
+    let read = await refreshRects()
+    return EndOutcome(began: true, rects: ended && read ? rects : nil)
   }
 
   private func applyClear() async {
@@ -243,7 +249,11 @@ public final class TextSelectionModel {
     rects = [:]
   }
 
-  private func refreshRects() async {
+  /// Reads every selected page's rects into ``rects``. False when a read
+  /// failed, which leaves ``rects`` as they were and the failure in
+  /// ``error``.
+  @discardableResult
+  private func refreshRects() async -> Bool {
     var next: [PageRef: [Rect]] = [:]
     do {
       // Performance: one round trip for the page list and one more per
@@ -256,9 +266,10 @@ public final class TextSelectionModel {
       }
     } catch {
       self.error = error
-      return
+      return false
     }
     await rectsReadReturned?()
     rects = next
+    return true
   }
 }

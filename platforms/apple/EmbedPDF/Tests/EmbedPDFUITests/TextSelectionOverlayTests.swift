@@ -129,6 +129,33 @@ import Testing
   }
 
   @MainActor
+  @Test func aDragWhoseEndFailsReportsNothing() async throws {
+    let viewer = try PDFViewer(ViewerConfig(interaction: true, selection: true))
+    try await viewer.start()
+    let document = try await viewer.open(pluginFixture())
+    let page = try #require(try await viewer.pages(of: document).first)
+    let selection = try await viewer.selection(for: document)
+    try await selection.ensureLoaded(page.page)
+    try await selection.selectPage(page.page)
+    let first = try #require(try await selection.rects(on: page.page).first)
+    try await selection.clear()
+    let model = TextSelectionModel(selection: selection)
+    try await expectObserved({ model.rects.isEmpty }, equals: false) {
+      model.dragBegan(
+        at: Point(x: first.x + first.width / 2, y: first.y + first.height / 2), on: page.page,
+        start: .word)
+    }
+    #expect(model.isSelecting)
+    // With the document closed, the end and its rects read both throw.
+    try await viewer.close(document)
+    var calls = 0
+    await TextSelectionOverlay.finishDrag(of: model) { _ in calls += 1 }
+    expectNoDifference(calls, 0)
+    #expect(model.error != nil)
+    try await viewer.destroy()
+  }
+
+  @MainActor
   @Test func aDragEndWithNoOpenDragReportsNothing() async throws {
     let (viewer, _, _, model, _) = try await openedModel()
     var calls = 0
