@@ -261,18 +261,26 @@ public final class StageReaderModel {
   /// on them through a pinch, which scales the tiles already shown and
   /// starts no new render.
   ///
-  /// The memory budget: the tiles held on the Swift side are those the
-  /// engine's tile plan paints for the visible rects, and the visible rects
-  /// of all pages together are at most the viewport. That is about the
-  /// viewport's device pixels at 4 bytes each, plus the 512-pixel tiles cut
-  /// by each tiled page's edges (1 MB each), and up to twice that while a
-  /// level change waits for its new tiles to be acknowledged: about 12 MB
-  /// plus edges for a 1179 by 2556 pixel screen, 24 MB plus edges at worst.
-  /// The tile models render no whole-page base of their own. The engine
-  /// caches tiles, those prefetched around the visible rect included, in
-  /// the render plugin's raster store, a 128 MB least-recently-used budget
-  /// shared with the document's other rasters (`DEFAULT_MAX_COST` in
-  /// `crates/plugins/render/src/raster_store.rs`).
+  /// The memory: the Swift side holds its own copy of each tile the
+  /// engine's tile plan paints over a page's visible rect, and the visible
+  /// rects of all pages together are at most the viewport. At rest, once
+  /// the current level's tiles are on screen, that is about the viewport's
+  /// device pixels at 4 bytes each, plus the tiles each tiled page's
+  /// visible edges cut (512 by 512 pixels, 1 MB each): about 12 MB plus
+  /// edges for a 1179 by 2556 pixel screen.
+  ///
+  /// After a zoom changes the tile level, the plan also paints the tiles of
+  /// earlier levels that still overlap the visible rect, until the new
+  /// level's tiles cover them on screen. A zoom out brings an earlier
+  /// level's prefetched tiles into view as well, and levels that change
+  /// again before their tiles land stack up, so the Swift side has no fixed
+  /// bound of its own while that lasts. What bounds it is the engine's
+  /// raster store: a plan paints only tiles whose pixels the store still
+  /// holds, within a 128 MB least-recently-used budget shared with the
+  /// document's other rasters (`DEFAULT_MAX_COST` in
+  /// `crates/plugins/render/src/raster_store.rs`). The Swift copies come on
+  /// top of the store's, so the worst case is about 128 MB in each. The
+  /// tile models render no whole-page base of their own.
   ///
   /// The tiles include annotations when the session may read them, as the
   /// whole-page image does, so a session that may not gets tiles without
