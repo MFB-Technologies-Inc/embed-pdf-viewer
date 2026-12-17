@@ -338,6 +338,25 @@ struct SearchModelTests {
     try await viewer.destroy()
   }
 
+  @Test func aFailedRevealAfterAnUnobservedEditRereadsHitsThatMoved() async throws {
+    let (viewer, document, search, model) = try await opened()
+    model.text = "the"
+    await model.searchSubmitted()
+    let before = model.hits
+    let page = try #require(before.first).page
+    try await moveToEndAndAwaitRerun(page, viewer: viewer, document: document, search: search, hits: before)
+    let kernel = try await search.hits()
+    expectNoDifference(kernel.count, before.count)
+    let moved = try #require(kernel.indices.first { kernel[$0] != before[$0] })
+    let failure = failingNextStep(of: model)
+    await model.goToHit(moved)
+    expectNoDifference(model.error, failure)
+    expectNoDifference(model.hits, kernel)
+    expectNoDifference(model.activeHitIndex, moved)
+    expectNoDifference(model.activeHit, kernel[moved])
+    try await viewer.destroy()
+  }
+
   @Test func goingToAnIndexPastTheLastHitWrapsAsTheCapabilityDoes() async throws {
     let (model, _) = try await model()
     model.text = "the"

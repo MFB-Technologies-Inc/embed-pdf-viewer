@@ -177,6 +177,10 @@ public final class StageReaderModel {
   /// read returns and before its zoom write. Tests hold it so another tap
   /// can arrive in between.
   @_spi(Testing) @ObservationIgnored public var toggleZoomRead: (@MainActor () async -> Void)?
+  /// Runs in a ``DoubleTapZoom/toggle(_:_:)`` double tap once its zoom
+  /// read and write have joined the queue behind every earlier tap's.
+  /// Tests wait on it instead of sleeping.
+  @_spi(Testing) @ObservationIgnored public var toggleQueued: (@MainActor () -> Void)?
   /// Runs in a refresh after its `isMoving()` read returns and before the
   /// read is applied. Tests hold it so a double tap can run first.
   @ObservationIgnored var zoomReadReturned: (@MainActor () async -> Void)?
@@ -732,7 +736,7 @@ public final class StageReaderModel {
       } else {
         // The read and the write run as one, after every earlier toggle's,
         // so a quick second tap reads the zoom the first one wrote.
-        let toggled = await toggleCalls.enqueue { () -> Result<Void, PDFError> in
+        let call = toggleCalls.enqueue { () -> Result<Void, PDFError> in
           do throws(PDFError) {
             let zoom = try await self.stage.camera().zoom
             await self.toggleZoomRead?()
@@ -745,8 +749,9 @@ public final class StageReaderModel {
           } catch {
             return .failure(error)
           }
-        }.value
-        try toggled.get()
+        }
+        toggleQueued?()
+        try await call.value.get()
       }
       succeeded(.doubleTap)
     } catch {

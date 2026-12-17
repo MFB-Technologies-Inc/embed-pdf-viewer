@@ -34,9 +34,9 @@ public final class TextSelectionModel {
   /// Runs after a refresh's reads return and before they are applied. Tests
   /// hold a refresh here.
   @ObservationIgnored var rectsReadReturned: (@MainActor () async -> Void)?
-  /// Runs when an event arrives, before the model queues its refresh. Tests
-  /// hold an event here to make the end overtake it.
-  @ObservationIgnored var eventReceived: (@MainActor () async -> Void)?
+  /// Runs with each event as it arrives, before the model queues its
+  /// refresh. Tests hold an event here to make the end overtake it.
+  @ObservationIgnored var eventReceived: (@MainActor (SelectionEvent) async -> Void)?
   @ObservationIgnored private let selection: SelectionCapability
   /// Orders the drag calls and every rects refresh. SwiftUI hands a
   /// gesture's change and end to separate callbacks, and each call leaves
@@ -80,7 +80,7 @@ public final class TextSelectionModel {
       Task { [weak self] in
         for await event in events {
           guard let self else { return }
-          await self.eventReceived?()
+          await self.eventReceived?(event)
           self.follow(event)
         }
       })
@@ -100,7 +100,10 @@ public final class TextSelectionModel {
       // drag points, collapses back-to-back event refreshes into one.
       enqueue { await $0.refreshRects() }
     case .cleared:
-      enqueue { $0.rects = [:] }
+      // Rereads rather than emptying: a clear's event can arrive after a
+      // later drag has ended, and the read finds that drag's selection
+      // where an empty write would erase it.
+      enqueue { await $0.refreshRects() }
     }
   }
 

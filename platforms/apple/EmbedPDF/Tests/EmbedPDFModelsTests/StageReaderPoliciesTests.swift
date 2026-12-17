@@ -224,9 +224,13 @@ struct StageReaderPoliciesTests {
     }
     let first = Task { await model.doubleTapped(at: self.center) }
     for await _ in reached { break }
+    let (queued, queue) = AsyncStream<Void>.makeStream()
+    model.toggleQueued = { queue.yield(()) }
     let second = Task { await model.doubleTapped(at: self.center) }
-    // Room for the second tap to read the zoom, were it free to.
-    try await Task.sleep(for: .milliseconds(300))
+    // The second tap's read and write are queued behind the first's. Were
+    // they free to run, the read would reach the stage before the first
+    // tap's write, which waits for the gate.
+    for await _ in queued { break }
     expectNoDifference(reads, 1)
     open.yield(())
     open.finish()
