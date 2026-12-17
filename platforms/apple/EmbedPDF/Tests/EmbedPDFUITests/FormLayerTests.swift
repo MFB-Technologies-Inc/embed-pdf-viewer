@@ -410,6 +410,22 @@ struct FormLayerTests {
     try await opened.viewer.destroy()
   }
 
+  /// A page the model hasn't loaded has no boxes, so its taps stay the page's.
+  @Test
+  func aPageThatIsNotLoadedTakesNoTap() async throws {
+    let opened = try await opened()
+    let page = visiblePage(opened.info, scale: 360 / opened.info.width)
+    await opened.model.load(opened.info.page)
+    let box = FormLayer.placement(of: try await item("subscribe", in: opened), on: page, info: opened.info)
+    func taken() -> Bool {
+      FormLayer.takesTap(at: box.center, on: page, info: opened.info, model: opened.model, passesTouches: false)
+    }
+    #expect(taken())
+    opened.model.unload(opened.info.page)
+    #expect(!taken())
+    try await opened.viewer.destroy()
+  }
+
   /// On a page turned a quarter the long side of `billing.name` runs down
   /// the layer, and so does its tap area.
   @Test

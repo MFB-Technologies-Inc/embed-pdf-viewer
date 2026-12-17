@@ -67,7 +67,8 @@ public struct StageReaderView<PageOverlay: View>: View {
   /// point in the page's frame, with its origin at the page's top left. The
   /// reader asks it when a tap or a double tap ends on a visible page, and
   /// one it returns true for neither goes to the hub nor zooms. By default
-  /// the overlay takes none.
+  /// the overlay takes none. For an overlay that holds a ``FormLayer``,
+  /// answer with ``FormLayer/takesTap(at:on:info:model:passesTouches:)``.
   ///
   /// `onLinkActivation` receives each of the model's
   /// ``StageReaderModel/linkActivations`` while the view is shown. Opening a

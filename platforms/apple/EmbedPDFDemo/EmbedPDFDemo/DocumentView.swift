@@ -40,6 +40,18 @@ struct DocumentView: View {
               .accessibilityIdentifier("linkActivation")
           }
         }
+        // Over the foot of the page, where `combo_action.pdf` has no field.
+        .overlay(alignment: .bottomTrailing) {
+          if let count = model.actionCount {
+            Text(verbatim: "\(count)")
+              .font(.caption.monospacedDigit())
+              .padding(.horizontal, 12).padding(.vertical, 6)
+              .background(.regularMaterial, in: Capsule())
+              .padding(8)
+              .allowsHitTesting(false)
+              .accessibilityIdentifier("actionCount")
+          }
+        }
         .safeAreaInset(edge: .bottom) { controls }
         .navigationTitle(model.session?.document.name ?? "EmbedPDF")
         .navigationBarTitleDisplayMode(.inline)
@@ -47,6 +59,7 @@ struct DocumentView: View {
     }
     .task { await model.task() }
     .task(id: model.session?.document.id) { await model.sessionChanged() }
+    .task(id: model.session?.document.id) { await model.countActions() }
     .fileImporter(isPresented: $model.isImporting, allowedContentTypes: [.pdf]) { result in
       Task { await model.fileImported(result) }
     }

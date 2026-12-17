@@ -278,13 +278,28 @@ public struct FormLayer: View {
     return Array(zip(placements, hitOutsets(of: placements, within: frame)))
   }
 
-  /// Whether the layer of `visiblePage` takes a tap at `point`, from the
-  /// layer's top left: whether it takes touches and the point lies in a
-  /// box's tap area. A disabled box takes its tap too. The stage under the
-  /// layer leaves such a tap alone. While a box's editor is open, the band
-  /// around it still belongs to the layer: a tap there reaches neither the
-  /// editor nor the stage.
-  package static func takesTap(
+  /// Whether the layer over `visiblePage` takes a tap at `point`. An app that
+  /// lays the layer over its own ``StageReaderView`` answers the view's
+  /// `overlayTakesTap` with it, so the page under a box doesn't take the tap
+  /// too.
+  ///
+  /// The answer follows `model` at the time of the call: true in a box's tap
+  /// area while the model's mode is `.fill`, and false everywhere on a page
+  /// the model hasn't loaded. A disabled box takes its tap too. While a box's
+  /// editor is open, the band around it still belongs to the layer: a tap
+  /// there reaches neither the editor nor the stage.
+  ///
+  /// Performance: measures every pair of boxes on the page, once per tap.
+  ///
+  /// - Parameters:
+  ///   - point: The tap in the page's frame, from its top left, as
+  ///     `overlayTakesTap` gets it.
+  ///   - visiblePage: The page the layer covers.
+  ///   - info: That page's info, as given to the layer.
+  ///   - model: The layer's model.
+  ///   - passesTouches: The value the layer was given. When true the layer
+  ///     takes no tap.
+  public static func takesTap(
     at point: CGPoint, on visiblePage: StageVisiblePage, info: PageInfo, model: FormLayerModel,
     passesTouches: Bool
   ) -> Bool {
@@ -468,32 +483,52 @@ private struct FormBox: View {
   }
 
   private func dropdown(options: [FormChoiceOption], selected: [String]) -> some View {
-    Menu {
-      ForEach(options, id: \.value) { option in
-        Button {
-          Task { await model.select([option.value], for: item) }
-        } label: {
-          if selected.contains(option.value) {
-            Label(option.label, systemImage: "checkmark")
-          } else {
-            Text(option.label)
+    #if os(iOS)
+      ChoiceMenuButton(
+        label: item.label, hint: item.hint, options: options, selected: selected,
+        value: Self.chosenLabels(options, selected), onOpen: dropdownOpened,
+        onSelect: { value in Task { await model.select([value], for: item) } }
+      )
+      // UIKit takes touches only inside the view, so the view is the tap area,
+      // and the box keeps its own size in the layout.
+      .frame(
+        width: placement.size.width + 2 * hitOutset.width,
+        height: placement.size.height + 2 * hitOutset.height
+      )
+      .padding(.horizontal, -hitOutset.width)
+      .padding(.vertical, -hitOutset.height)
+    #else
+      Menu {
+        ForEach(options, id: \.value) { option in
+          Button {
+            Task { await model.select([option.value], for: item) }
+          } label: {
+            if selected.contains(option.value) {
+              Label(option.label, systemImage: "checkmark")
+            } else {
+              Text(option.label)
+            }
           }
         }
+      } label: {
+        Color.clear.contentShape(hitArea)
       }
-    } label: {
-      Color.clear.contentShape(hitArea)
-    }
-    .menuStyle(.button)
-    .buttonStyle(.plain)
-    .menuIndicator(.hidden)
-    .accessibilityValue(Self.chosenLabels(options, selected))
-    // Opening the menu is the box's click: it runs the widget's action.
-    .simultaneousGesture(
-      TapGesture().onEnded {
-        focus.wrappedValue = nil
-        Task { await model.press(item) }
-      })
-    .labelled(item)
+      .menuStyle(.button)
+      .buttonStyle(.plain)
+      .menuIndicator(.hidden)
+      .accessibilityValue(Self.chosenLabels(options, selected))
+      // Opening the menu is the box's click: it runs the widget's action.
+      .simultaneousGesture(
+        TapGesture().onEnded { dropdownOpened() })
+      .labelled(item)
+    #endif
+  }
+
+  /// Opening the menu is the box's click: it ends another box's edit and runs
+  /// the widget's action.
+  private func dropdownOpened() {
+    focus.wrappedValue = nil
+    Task { await model.press(item) }
   }
 
   private func editor(value: String, multiline: Bool, password: Bool, maxLength: UInt32?) -> some View {
