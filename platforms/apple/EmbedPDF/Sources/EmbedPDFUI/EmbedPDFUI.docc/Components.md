@@ -31,8 +31,9 @@ report.
 
 An overlay that needs every touch, such as a drawing tool or a UIKit recognizer, sets the model's
 `isPanEnabled` to `false` while it works. That stops only the pan: pinch stays active, and so do
-taps and double taps you don't report. ``StageReaderView/init(model:onLinkActivation:)``
-builds a reader with no overlay.
+taps and double taps you don't report. Set the model's `doubleTapZoom` to `.off` to stop the
+double tap's zoom as well, or to `.toggle(1, 2)` to switch between two zoom levels instead of the
+stage's ladder. ``StageReaderView/init(model:onLinkActivation:)`` builds a reader with no overlay.
 
 ``StageReaderView/pageBackground(_:)`` draws your view under each page image, in the same frame
 as the overlay. While a page renders the background shows in place of the spinner, so a white

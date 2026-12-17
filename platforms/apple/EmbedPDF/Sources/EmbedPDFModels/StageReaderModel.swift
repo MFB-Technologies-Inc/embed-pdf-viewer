@@ -26,8 +26,34 @@ public final class StageReaderModel {
   /// and the zoom. Taken from each camera event while ``task()`` runs and
   /// read again with ``visiblePages``. `nil` until the first one lands.
   public private(set) var camera: Camera?
-  /// The stage's current page as a zero-based display position.
+  /// The current page as a zero-based display position, picked by
+  /// ``currentPageRule``: by default the stage's current page, the page
+  /// that fills most of the view.
   public private(set) var pageIndex = 0
+  /// How ``pageIndex`` picks the current page. ``CurrentPageRule/stage`` by
+  /// default, which keeps the stage's own current page. Changing it picks
+  /// ``pageIndex`` again at once, from the pages on screen, without waiting
+  /// for a scroll.
+  ///
+  /// The rule is the model's only: `StageCapability.currentPageIndex()` and
+  /// the stage's navigation, such as `nextPage()`, keep the stage's rule, so
+  /// under another rule ``pageIndex`` can differ from the stage's page.
+  public var currentPageRule = CurrentPageRule.stage {
+    didSet { if oldValue != currentPageRule { applyPageRule() } }
+  }
+  /// What ``doubleTapped(at:)`` does: step the stage's ladder
+  /// (``DoubleTapZoom/stage``, the default), toggle between two zoom levels
+  /// (``DoubleTapZoom/toggle(_:_:)``), or nothing (``DoubleTapZoom/off``).
+  /// `StageReaderView` starts no zoom on a double tap while it is
+  /// ``DoubleTapZoom/off``; turn it off while a drawing tool is active. A
+  /// change takes effect from the next double tap and leaves a zoom already
+  /// under way alone.
+  public var doubleTapZoom = DoubleTapZoom.stage
+  /// The stage's current page as it last reported it.
+  @ObservationIgnored private var stagePageIndex = 0
+  /// The size last passed to ``sizeChanged(_:displayScale:)``, `nil` before
+  /// the first.
+  @ObservationIgnored private var viewportSize: CGSize?
   /// The latest failure of one of the model's calls, `nil` when the latest
   /// call of that kind succeeded. The kinds are: a read of the stage's
   /// pages and camera, ``sizeChanged(_:displayScale:)``, a drag call,
@@ -464,7 +490,8 @@ public final class StageReaderModel {
       await refresh()
     case let .pageChanged(event):
       do {
-        pageIndex = try event.pageIndex.toInt("page index")
+        stagePageIndex = try event.pageIndex.toInt("page index")
+        applyPageRule()
       } catch {
         failed(.read, error)
       }
@@ -485,7 +512,9 @@ public final class StageReaderModel {
     do {
       try await stage.setDevicePixelRatio(Double(displayScale))
       try await stage.setViewportSize(Size(width: size.width, height: size.height))
-      pageIndex = try await stage.currentPageIndex()
+      viewportSize = size
+      stagePageIndex = try await stage.currentPageIndex()
+      applyPageRule()
       succeeded(.resize)
     } catch {
       failed(.resize, error)
@@ -577,7 +606,8 @@ public final class StageReaderModel {
       if velocity != .zero, isPanEnabled, panned {
         try await stage.fling(velocityX: velocity.width, velocityY: velocity.height)
       }
-      pageIndex = try await stage.currentPageIndex()
+      stagePageIndex = try await stage.currentPageIndex()
+      applyPageRule()
       succeeded(.drag)
     } catch {
       failed(.drag, error)
@@ -609,20 +639,33 @@ public final class StageReaderModel {
     await refresh()
   }
 
-  /// Steps the stage's double-tap zoom ladder around a point: automatic, fit
-  /// width, then 2.5 times automatic, and around again.
+  /// Zooms around a point as ``doubleTapZoom`` says: by default it steps
+  /// the stage's double-tap zoom ladder, automatic, fit width, then 2.5
+  /// times automatic, and around again. Under ``DoubleTapZoom/off`` it does
+  /// nothing.
   ///
-  /// ``isZooming`` is `true` until the zoom animation settles. A failure
-  /// lands in ``error``.
+  /// ``isZooming`` is `true` until the zoom settles. A failure lands in
+  /// ``error``.
   ///
   /// - Parameter location: The tap's point, in viewport points.
   public func doubleTapped(at location: CGPoint) async {
+    // Read once, so a change while the calls are out does not mix two
+    // policies in one tap.
+    let policy = doubleTapZoom
+    guard policy != .off else { return }
     if zoomPhase != .pinching { zoomPhase = .settling }
     zoomEpoch &+= 1
     zoomStartsInFlight += 1
     await zoomStartReached?()
     do {
-      try await stage.doubleTapZoom(Point(x: location.x, y: location.y))
+      let point = Point(x: location.x, y: location.y)
+      if policy == .stage {
+        try await stage.doubleTapZoom(point)
+      } else if let target = policy.target(from: try await stage.camera().zoom) {
+        // A jump, not an animation; the refresh below finds the stage still
+        // and ends the zoom.
+        try await stage.zoomTo(.level(level: target), around: point)
+      }
       succeeded(.doubleTap)
     } catch {
       failed(.doubleTap, error)
@@ -666,7 +709,10 @@ public final class StageReaderModel {
   /// Takes the stage's visible pages and, with a `LinkCapability`, starts
   /// loading the links of those that were not in view before.
   private func show(_ pages: [StageVisiblePage]) {
-    defer { updateDetailTiles() }
+    defer {
+      applyPageRule()
+      updateDetailTiles()
+    }
     guard let link else {
       visiblePages = pages
       return
@@ -718,6 +764,16 @@ public final class StageReaderModel {
     guard failedCall == call else { return }
     failedCall = nil
     error = nil
+  }
+
+  /// Sets ``pageIndex`` from ``currentPageRule``: the stage's page, or the
+  /// rule's pick from the pages on screen.
+  private func applyPageRule() {
+    var next = stagePageIndex
+    if let viewportSize, let picked = currentPageRule.pageIndex(in: visiblePages, viewportSize: viewportSize) {
+      next = picked
+    }
+    if pageIndex != next { pageIndex = next }
   }
 
   private func setZooming(_ zooming: Bool) {

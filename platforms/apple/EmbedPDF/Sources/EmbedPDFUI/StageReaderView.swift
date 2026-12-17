@@ -141,13 +141,15 @@ public struct StageReaderView<PageOverlay: View>: View {
             .onEnded { _ in Task { await model.magnifyEnded() } }
         )
         // Simultaneous: the zero-distance drag above recognizes on touch-down
-        // and would otherwise win every tap.
+        // and would otherwise win every tap. Masked while the model's
+        // double-tap zoom is off, so a double tap starts nothing.
         .simultaneousGesture(
           SpatialTapGesture(count: 2, coordinateSpace: .local)
             .onEnded { value in
               guard !overlayTook(value.location, model: model) else { return }
               Task { await model.doubleTapped(at: value.location) }
-            }
+            },
+          including: model.doubleTapZoom == .off ? .subviews : .all
         )
         // A forwarded drag has already sent this touch's down and up; a
         // second pair would be a second tap.
