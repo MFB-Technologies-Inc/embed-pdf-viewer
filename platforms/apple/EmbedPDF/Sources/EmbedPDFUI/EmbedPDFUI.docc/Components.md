@@ -48,6 +48,11 @@ with no model. If you host one yourself, pass a new `revision` when its page is 
 `RenderRevisions` gives you the number. ``TiledPageImage`` composes a page from a base image and
 detail tiles, over a `TiledPageModel`.
 
+``StageReaderView`` caps each whole-page image at `StageReaderModel.maxPagePixels`, 4096 by 4096.
+Past that zoom it lays detail tiles over the visible part of the page once the zoom settles, so
+small print stays sharp. Set the model's `drawsDetailTiles` to `false` to keep only the capped
+image, which goes soft at deep zoom but holds no tiles.
+
 ## Thumbnails
 
 ``ThumbnailStrip`` shows a scrolling strip of page thumbnails over a `ThumbnailModel`. Make one

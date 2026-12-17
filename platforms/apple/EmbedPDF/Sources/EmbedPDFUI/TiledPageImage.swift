@@ -20,6 +20,9 @@ public struct TiledPageImage: View {
   let visibleRect: Rect?
   let revision: Int
   let onPhase: (@MainActor (Phase) -> Void)?
+  /// Whether to draw the model's base under the tiles. `StageReaderView`
+  /// draws its own whole-page image there instead.
+  var showsBase = true
 
   /// Main-actor notifications for a view-driven raster update.
   ///
@@ -67,12 +70,29 @@ public struct TiledPageImage: View {
     self.onPhase = onPhase
   }
 
+  /// A tiled image that draws only the tiles, over a base the host draws
+  /// itself. The other parameters are those of
+  /// ``init(model:unrotatedSize:deviceScale:visibleRect:revision:onPhase:)``.
+  // Performance: the model still renders its own base, 640 pixels wide by
+  // default and about 2 MB for a letter page, which this view never draws.
+  // It bites once per page that tiles. A model option that skips the base
+  // removes the render and the memory.
+  package init(
+    model: TiledPageModel, unrotatedSize: CGSize, deviceScale: Double, visibleRect: Rect?, revision: Int = 0,
+    showsBase: Bool, onPhase: (@MainActor (Phase) -> Void)? = nil
+  ) {
+    self.init(
+      model: model, unrotatedSize: unrotatedSize, deviceScale: deviceScale, visibleRect: visibleRect,
+      revision: revision, onPhase: onPhase)
+    self.showsBase = showsBase
+  }
+
   /// The base-and-tile composition, with demand updates and page cleanup.
   public var body: some View {
     GeometryReader { geometry in
       let scale = geometry.size.width / max(unrotatedSize.width, 1)
       ZStack(alignment: .topLeading) {
-        if let base = model.base {
+        if showsBase, let base = model.base {
           Image(decorative: base, scale: 1)
             .resizable()
             .frame(width: geometry.size.width, height: geometry.size.height)

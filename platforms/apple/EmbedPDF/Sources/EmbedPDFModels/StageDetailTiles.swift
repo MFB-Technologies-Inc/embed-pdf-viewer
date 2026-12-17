@@ -1,0 +1,76 @@
+import CoreGraphics
+import EmbedPDF
+
+/// The detail tiles `StageReaderView` lays over one page: the scale they
+/// render at and the part of the page they cover.
+///
+/// A page gets them once the stage wants it sharper than the whole-page
+/// image may render (``StageReaderModel/maxPagePixels``). The whole-page
+/// image stays underneath at its capped scale, and the tiles cover only the
+/// page's visible rect, in the page's own frame, so they move and scale with
+/// the page and its overlays through a pinch.
+package struct StageDetailTiles: Hashable, Sendable {
+  /// Device pixels per PDF point: the stage's own `renderScale`, uncapped.
+  package let deviceScale: Double
+  /// The part of the page on screen, in unrotated page points, y-down, cut
+  /// to the page.
+  package let visibleRect: Rect
+
+  package init(deviceScale: Double, visibleRect: Rect) {
+    self.deviceScale = deviceScale
+    self.visibleRect = visibleRect
+  }
+}
+
+extension StageReaderModel {
+  /// The scale to render `page`'s whole-page image at:
+  /// ``renderScale(_:contentWidth:contentHeight:zooming:)`` over the page's
+  /// size in its own points. The stage's `contentWidth` and
+  /// `contentHeight` are in view points, so this divides them by the view
+  /// scale first; a page the stage has not scaled yet is taken as is.
+  package nonisolated static func renderScale(for page: StageVisiblePage, zooming: Bool = false) -> Double {
+    let size = pointSize(of: page)
+    return renderScale(
+      page.transform.renderScale, contentWidth: size.width, contentHeight: size.height, zooming: zooming)
+  }
+
+  /// The detail tiles `page` wants at rest: the stage's scale over its
+  /// visible rect, or `nil` when the whole-page image renders at that scale
+  /// itself or none of the page is on screen.
+  package nonisolated static func detailTiles(for page: StageVisiblePage) -> StageDetailTiles? {
+    let wanted = page.transform.renderScale
+    guard wanted > 0, renderScale(for: page) < wanted else { return nil }
+    let size = pointSize(of: page)
+    let rect = page.visibleRect
+    let left = max(rect.x, 0)
+    let top = max(rect.y, 0)
+    let right = min(rect.x + rect.width, size.width)
+    let bottom = min(rect.y + rect.height, size.height)
+    guard right > left, bottom > top else { return nil }
+    return StageDetailTiles(
+      deviceScale: wanted, visibleRect: Rect(x: left, y: top, width: right - left, height: bottom - top))
+  }
+
+  /// The detail tiles of each of `pages`. At rest each page gets
+  /// ``detailTiles(for:)``. While zooming a page keeps what `held` has for
+  /// it, so a pinch changes no tile demand and restarts no tile render; a
+  /// page that comes into view during the zoom gets its tiles once the zoom
+  /// settles. Pages not in `pages` are dropped either way.
+  package nonisolated static func detailTiles(
+    for pages: [StageVisiblePage], zooming: Bool, held: [PageRef: StageDetailTiles]
+  ) -> [PageRef: StageDetailTiles] {
+    var tiles: [PageRef: StageDetailTiles] = [:]
+    for page in pages {
+      tiles[page.page] = zooming ? held[page.page] : detailTiles(for: page)
+    }
+    return tiles
+  }
+
+  /// `page`'s unrotated size in PDF points, or its content size in view
+  /// points when the stage has given it no view scale.
+  private nonisolated static func pointSize(of page: StageVisiblePage) -> CGSize {
+    let transform = page.transform
+    let scale = transform.viewScale > 0 ? transform.viewScale : 1
+    return CGSize(width: transform.contentWidth / scale, height: transform.contentHeight / scale)
+  }
+}
