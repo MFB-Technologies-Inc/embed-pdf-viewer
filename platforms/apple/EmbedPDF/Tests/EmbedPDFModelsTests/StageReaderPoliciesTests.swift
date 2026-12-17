@@ -24,6 +24,25 @@ struct StageReaderPolicyRuleTests {
   }
 
   @Test
+  func betweenCloseLevelsAToggleLeavesTheNearerOne() {
+    // The two bands overlap, so a zoom can sit in both; it goes to the level
+    // it is not nearer to.
+    let close = StageReaderModel.DoubleTapZoom.toggle(1, 1.05)
+    expectNoDifference(close.target(from: 1), 1.05)
+    expectNoDifference(close.target(from: 1.05), 1)
+    expectNoDifference(close.target(from: 1.04), 1)
+    expectNoDifference(close.target(from: 1.01), 1.05)
+    // Outside both bands, back to the first level.
+    expectNoDifference(close.target(from: 1.2), 1)
+    // The order of the levels does not change which is nearer.
+    let reversed = StageReaderModel.DoubleTapZoom.toggle(1.05, 1)
+    expectNoDifference(reversed.target(from: 1), 1.05)
+    expectNoDifference(reversed.target(from: 1.05), 1)
+    // Equal levels always go to that level.
+    expectNoDifference(StageReaderModel.DoubleTapZoom.toggle(2, 2).target(from: 2), 2)
+  }
+
+  @Test
   func onlyAToggleHasATarget() {
     #expect(StageReaderModel.DoubleTapZoom.stage.target(from: 1) == nil)
     #expect(StageReaderModel.DoubleTapZoom.off.target(from: 1) == nil)
@@ -179,6 +198,44 @@ struct StageReaderPoliciesTests {
       let under = try await model.stage.viewportToWorld(Point(x: point.x, y: point.y))
       #expect(abs(under.x - world.x) < 0.01 && abs(under.y - world.y) < 0.01, "\(under) vs \(world)")
     }
+    #expect(model.error == nil)
+    try await close(viewer, task)
+  }
+
+  /// A second tap that arrives while the first is between its zoom read and
+  /// its zoom write must read the zoom the first one wrote, so two quick
+  /// taps from the first level go there and back.
+  @Test
+  func overlappingTogglesEachReadTheZoomTheOneBeforeWrote() async throws {
+    let (viewer, model, task) = try await reader()
+    model.doubleTapZoom = .toggle(1, 2)
+    await model.doubleTapped(at: center)
+    try await settle(model)
+    #expect(try await abs(model.stage.camera().zoom - 1) < 0.0001)
+
+    let (reached, reach) = AsyncStream<Void>.makeStream()
+    let (gate, open) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
+    var reads = 0
+    model.toggleZoomRead = {
+      reads += 1
+      guard reads == 1 else { return }
+      reach.yield(())
+      for await _ in gate { break }
+    }
+    let first = Task { await model.doubleTapped(at: self.center) }
+    for await _ in reached { break }
+    let second = Task { await model.doubleTapped(at: self.center) }
+    // Room for the second tap to read the zoom, were it free to.
+    try await Task.sleep(for: .milliseconds(300))
+    expectNoDifference(reads, 1)
+    open.yield(())
+    open.finish()
+    await first.value
+    await second.value
+    try await settle(model)
+    expectNoDifference(reads, 2)
+    let zoom = try await model.stage.camera().zoom
+    #expect(abs(zoom - 1) < 0.0001, "zoom \(zoom)")
     #expect(model.error == nil)
     try await close(viewer, task)
   }
