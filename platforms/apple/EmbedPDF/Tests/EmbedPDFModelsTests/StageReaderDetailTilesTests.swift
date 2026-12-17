@@ -244,15 +244,19 @@ struct StageReaderDetailTilesTests {
     try await expectObserved({ model.detailTiles.isEmpty }, equals: false) {
       try await model.stage.zoomTo(.level(level: 8))
     }
-    while try await model.stage.isMoving() { try await Task.sleep(for: .milliseconds(20)) }
-    try await Task.sleep(for: .milliseconds(100))
+    // A level without a point to hold sets the zoom at once; the model has
+    // caught up once it shows the stage's pages.
+    let still = try await model.stage.visiblePages()
+    try await expectObserved({ model.visiblePages }, equals: still) {}
     let resting = model.detailTiles
     let pagesBefore = model.visiblePages
 
     let center = CGPoint(x: 195, y: 422)
     for step in 1...5 {
-      model.magnifyChanged(1 + 0.1 * Double(step), at: center)
-      try await Task.sleep(for: .milliseconds(30))
+      let shown = model.visiblePages
+      try await expectObserved({ model.visiblePages != shown }, equals: true) {
+        model.magnifyChanged(1 + 0.1 * Double(step), at: center)
+      }
       #expect(model.isZooming)
       #expect(model.detailTiles == resting)
     }

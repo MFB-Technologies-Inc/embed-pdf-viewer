@@ -7,7 +7,9 @@ import Testing
 import UIKit
 
 /// `StageReaderView` over `report.pdf` in a window: a deep zoom fills the
-/// visible page's tile model through the view, and zooming out drops it.
+/// visible page's tile model through the view with tiles over the part of
+/// the page on screen, zooming out drops them, and a turned page's image
+/// turns with it.
 @MainActor
 @Suite(.serialized, .timeLimit(.minutes(3)))
 struct StageReaderViewTilesTests {
@@ -33,6 +35,14 @@ struct StageReaderViewTilesTests {
     #expect(tiled)
     let page = try #require(model.detailTiles.keys.first { model.tiledPageModel(for: $0)?.tiles.isEmpty == false })
     let tileModel = try #require(model.tiledPageModel(for: page))
+    // The tiles the view asked for cover the part of the page on screen,
+    // and not much more: the tiles a 512-pixel grid cuts around it.
+    let detail = try #require(model.detailTiles[page])
+    let shown = CGRect(detail.visibleRect)
+    let tile = 512 / detail.deviceScale
+    let covered = tileModel.tiles.map { CGRect($0.rect) }.reduce(CGRect.null) { $0.union($1) }
+    #expect(covered.contains(shown.insetBy(dx: 0.5, dy: 0.5)))
+    #expect(shown.insetBy(dx: -tile - 1, dy: -tile - 1).contains(covered))
 
     try await model.stage.zoomTo(.level(level: 1))
     let dropped = try await waitUntil { model.detailTiles.isEmpty && tileModel.tiles.isEmpty }

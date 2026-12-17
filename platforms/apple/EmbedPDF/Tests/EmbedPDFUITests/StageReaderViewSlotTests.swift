@@ -27,7 +27,7 @@ struct StageReaderViewSlotTests {
     let record = Record()
     let reader = StageReaderView(model: model)
       .pageBackground { page in
-        Color.white.onAppear { record.backgrounds.insert(page.pageIndex) }
+        Color.red.onAppear { record.backgrounds.insert(page.pageIndex) }
       }
       .onPagePhase { page, phase in record.phases[page.pageIndex, default: []].append(phase) }
     let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 320, height: 480))
@@ -37,9 +37,20 @@ struct StageReaderViewSlotTests {
       window.isHidden = true
       window.rootViewController = nil
     }
+    // Before the first image lands the background shows, with no spinner
+    // over it.
+    try #require(try await waitUntil { record.backgrounds.contains(0) })
+    #expect(!Self.showsSpinner(window))
     let painted = try await waitUntil { record.phases[0]?.contains(.settled) == true }
     #expect(painted)
-    #expect(record.backgrounds.contains(0))
+    // Once it lands the image covers the background, which is under it.
+    let covered = try await waitUntil {
+      guard let page = model.visiblePages.first(where: { $0.pageIndex == 0 }) else { return false }
+      let corner = CGPoint(x: page.screenX + 4, y: page.screenY + 4)
+      return StageReaderViewTilesTests.pixel(at: corner, in: window).isPaper
+    }
+    #expect(covered)
+    #expect(!Self.showsSpinner(window))
     let first = try #require(record.phases[0])
     #expect(Array(first.prefix(3)) == [.began, .painted, .settled])
     try await viewer.destroy()
@@ -78,6 +89,36 @@ struct StageReaderViewSlotTests {
     try #require(try await waitUntil { record.phases[0]?.contains(.settled) == true })
     #expect(stale == 0)
     try await viewer.destroy()
+  }
+
+  /// Without a background the reader shows a spinner while a page renders,
+  /// which ``showsSpinner(_:)`` finds.
+  @Test
+  func withoutABackgroundAPageShowsItsSpinner() async throws {
+    let viewer = try PDFViewer(ViewerConfig(render: RenderConfig(), stage: StageConfig()))
+    try await viewer.start()
+    let document = try await viewer.open(pluginFixture())
+    let model = StageReaderModel(
+      stage: try await viewer.stage(for: document), render: try await viewer.render(for: document))
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 320, height: 480))
+    window.rootViewController = UIHostingController(rootView: StageReaderView(model: model))
+    window.makeKeyAndVisible()
+    defer {
+      window.isHidden = true
+      window.rootViewController = nil
+    }
+    let spun = try await waitUntil(within: .seconds(10)) { Self.showsSpinner(window) }
+    #expect(spun)
+    try await viewer.destroy()
+  }
+
+  /// Whether a spinner is anywhere in `window`.
+  static func showsSpinner(_ window: UIWindow) -> Bool {
+    window.layoutIfNeeded()
+    func search(_ view: UIView) -> Bool {
+      view is UIActivityIndicatorView || view.subviews.contains(where: search)
+    }
+    return search(window)
   }
 }
 #endif
