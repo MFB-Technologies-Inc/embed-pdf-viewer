@@ -32,6 +32,33 @@ struct TiledPageModelTests {
     try await viewer.destroy()
   }
 
+  /// With the tile plane's `settleMs` at 500, a level change waits half a
+  /// second before the engine fetches the new tiles, with nothing in flight
+  /// and the plan unchanged meanwhile. The update keeps polling past that
+  /// wait, so it returns with the new level's tiles, not the old one's.
+  @Test func aLevelChangeWaitsOutALongSettle() async throws {
+    let viewer = try PDFViewer(ViewerConfig(render: RenderConfig()))
+    try await viewer.start()
+    let document = try await viewer.open(pluginFixture())
+    let page = try await viewer.pages(of: document)[0]
+    let render = try await viewer.render(for: document)
+    try await render.updateSettings(RenderSettingsPatch(tiles: .on(options: RenderTilesOptions(settleMs: 500))))
+    let demand = try await render.viewDemand("long-settle")
+    let model = TiledPageModel(render: render, demand: demand, page: page.page)
+    let visible = Rect(x: 0, y: 0, width: page.width / 4, height: page.height / 8)
+    await model.update(deviceScale: 8, unrotatedWidth: page.width, visibleRect: visible)
+    let first = Set(model.tiles.map(\.id))
+    #expect(!first.isEmpty)
+    await model.update(deviceScale: 12, unrotatedWidth: page.width, visibleRect: visible)
+    let plan = try await demand.plan(page.page)
+    #expect(plan.fetching.isEmpty)
+    #expect(plan.paint.contains { !first.contains($0.key) })
+    #expect(Set(model.tiles.map(\.id)) == Set(plan.paint.map(\.key)))
+    await model.release()
+    try await demand.dispose()
+    try await viewer.destroy()
+  }
+
   @Test func smallDemandOnlyNeedsTheBase() async throws {
     try await withModel { model, page in
       await model.update(deviceScale: 256 / page.width, unrotatedWidth: page.width, visibleRect: nil)
