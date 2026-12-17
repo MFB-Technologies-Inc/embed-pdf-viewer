@@ -64,6 +64,10 @@ public final class SearchModel {
   @ObservationIgnored let search: SearchCapability
   @ObservationIgnored let snapshots = SnapshotRefresh()
   @ObservationIgnored private var observation: UInt64 = 0
+  /// Runs after a hit step's capability call returns and before the model
+  /// handles it. Tests throw here to stand in for a reveal that fails after
+  /// the engine made the hit active.
+  @_spi(Testing) @ObservationIgnored public var hitStepReturned: (@MainActor () throws(PDFError) -> Void)?
 
   /// The plugin's `SEARCH_DEFAULTS.highlight`, until the first refresh reads the setting.
   package static let defaultHighlight = SearchHighlightSettings(
@@ -251,28 +255,19 @@ public final class SearchModel {
 
   /// Makes the next hit active, wrapping around after the last, and reveals
   /// it when the document has a stage. With no hits, no hit becomes active.
-  /// A failure lands in ``error``.
+  /// A failure lands in ``error``. The engine makes the hit active before it
+  /// reveals it, so after a failed reveal ``activeHitIndex`` still follows.
   public func nextButtonTapped() async {
-    do {
-      _ = try await search.nextHit()
-    } catch {
-      self.error = error
-      return
-    }
-    await refresh()
+    await step { () async throws(PDFError) in try await self.search.nextHit() }
   }
 
   /// Makes the previous hit active, wrapping around before the first, and
   /// reveals it when the document has a stage. With no hits, no hit becomes
-  /// active. A failure lands in ``error``.
+  /// active. A failure lands in ``error``. The engine makes the hit active
+  /// before it reveals it, so after a failed reveal ``activeHitIndex`` still
+  /// follows.
   public func previousButtonTapped() async {
-    do {
-      _ = try await search.previousHit()
-    } catch {
-      self.error = error
-      return
-    }
-    await refresh()
+    await step { () async throws(PDFError) in try await self.search.previousHit() }
   }
 
   /// Makes the hit at `index` active and reveals it when the document has a
@@ -282,17 +277,40 @@ public final class SearchModel {
   /// capability's `goToHit(_:reveal:)` does, so `hits.count` is the first
   /// hit. A negative index is refused and lands in ``error``, leaving the
   /// active hit as it was. With no hits, no hit becomes active. Any other
-  /// failure lands in ``error``.
+  /// failure lands in ``error``. The engine makes the hit active before it
+  /// reveals it, so after a failed reveal ``activeHitIndex`` still follows.
+  ///
+  /// Without ``task()`` running, an edit can move the hits while their
+  /// count stays the same, and ``hits`` keeps the old order. When the hit
+  /// the engine made active is not the one at ``activeHitIndex`` in
+  /// ``hits``, the model rereads the list.
   ///
   /// - Parameter index: A position in ``hits``.
   public func goToHit(_ index: Int) async {
+    await step { () async throws(PDFError) in try await self.search.goToHit(index) }
+  }
+
+  /// Runs a step that makes a hit active, then refreshes. The refresh runs
+  /// after a failure too, which keeps its error in ``error``: the engine
+  /// makes the hit active before it reveals it, so a failed reveal has
+  /// still moved the active hit. When the hit the step returned is not the
+  /// active one in ``hits``, the list is out of date, as after an edit no
+  /// task saw, and a second refresh rereads it.
+  private func step(_ call: () async throws(PDFError) -> SearchHit?) async {
+    let hit: SearchHit?
     do {
-      _ = try await search.goToHit(index)
+      hit = try await call()
+      try hitStepReturned?()
     } catch {
+      await refresh()
       self.error = error
       return
     }
     await refresh()
+    if let hit, activeHit != hit {
+      hitsOutdated = true
+      await refresh()
+    }
   }
 
   /// Scrolls the document's stage to the active hit, placed as the search

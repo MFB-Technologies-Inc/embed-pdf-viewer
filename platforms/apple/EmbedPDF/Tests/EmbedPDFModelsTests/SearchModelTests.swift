@@ -1,6 +1,6 @@
 import CustomDump
 import EmbedPDF
-@testable import EmbedPDFModels
+@_spi(Testing) @testable import EmbedPDFModels
 import Foundation
 import Testing
 
@@ -282,6 +282,60 @@ struct SearchModelTests {
     expectNoDifference(kernel, 2)
     await model.goToHit(0)
     expectNoDifference(model.activeHitIndex, 0)
+  }
+
+  /// The engine makes a hit active before it reveals it, and a reveal
+  /// throws only when the stage can't be made, which a test can't arrange.
+  /// The hook throws after a step that succeeded, which leaves the engine as
+  /// such a failure does.
+  func failingNextStep(of model: SearchModel) -> PDFError {
+    let failure = PDFError(.operationFailed, detail: "a reveal the test failed")
+    model.hitStepReturned = { () throws(PDFError) in
+      model.hitStepReturned = nil
+      throw failure
+    }
+    return failure
+  }
+
+  @Test func aStepWhoseRevealFailsStillMovesTheActiveHit() async throws {
+    let (model, search) = try await model()
+    model.text = "the"
+    await model.searchSubmitted()
+    #expect(model.hits.count > 2)
+    let failure = failingNextStep(of: model)
+    await model.goToHit(2)
+    expectNoDifference(model.error, failure)
+    let kernel: Int? = try await search.activeHitIndex()
+    expectNoDifference(kernel, 2)
+    expectNoDifference(model.activeHitIndex, 2)
+    expectNoDifference(model.activeHit, model.hits[2])
+    let next = failingNextStep(of: model)
+    await model.nextButtonTapped()
+    expectNoDifference(model.error, next)
+    expectNoDifference(model.activeHitIndex, 3)
+    let previous = failingNextStep(of: model)
+    await model.previousButtonTapped()
+    expectNoDifference(model.error, previous)
+    expectNoDifference(model.activeHitIndex, 2)
+  }
+
+  @Test func goingToAHitAfterAnUnobservedEditRereadsHitsThatMoved() async throws {
+    let (viewer, document, search, model) = try await opened()
+    model.text = "the"
+    await model.searchSubmitted()
+    let before = model.hits
+    let page = try #require(before.first).page
+    // No task runs, so the model doesn't see the plugin's rerun, which finds
+    // as many hits in other places.
+    try await moveToEndAndAwaitRerun(page, viewer: viewer, document: document, search: search, hits: before)
+    let kernel = try await search.hits()
+    expectNoDifference(kernel.count, before.count)
+    let moved = try #require(kernel.indices.first { kernel[$0] != before[$0] })
+    await model.goToHit(moved)
+    expectNoDifference(model.hits, kernel)
+    expectNoDifference(model.activeHitIndex, moved)
+    expectNoDifference(model.activeHit, kernel[moved])
+    try await viewer.destroy()
   }
 
   @Test func goingToAnIndexPastTheLastHitWrapsAsTheCapabilityDoes() async throws {

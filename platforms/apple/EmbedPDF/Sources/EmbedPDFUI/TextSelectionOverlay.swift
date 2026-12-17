@@ -59,14 +59,16 @@ public struct TextSelectionOverlay: View {
   ///   - activation: What starts a selection drag; defaults to `.drag`.
   ///   - onSelectionEnded: Called after a drag that found text ends, with the
   ///     model's ``TextSelectionModel/rects`` as the end left them. A drag
-  ///     that found no text, or that was not open, does not call it. The
+  ///     that found no text, or that was not open, does not call it, and
+  ///     neither does an end that fails: the failure is in
+  ///     ``TextSelectionModel/error``. The
   ///     selection can span pages, so the dictionary can hold several; an app
-  ///     that wants one page filters it itself. Defaults to doing nothing.
+  ///     that wants one page filters it itself.
   public init(
     model: TextSelectionModel, page: PageRef, geometry: PageGeometry,
     start: TextSelectionModel.Start = .caret, tint: Color = .accentColor.opacity(0.3),
     activation: Activation = .drag,
-    onSelectionEnded: @escaping @MainActor ([PageRef: [Rect]]) async -> Void = { _ in }
+    onSelectionEnded: @escaping @MainActor ([PageRef: [Rect]]) async -> Void
   ) {
     self.model = model
     self.page = page
@@ -89,18 +91,61 @@ public struct TextSelectionOverlay: View {
   ///   - activation: What starts a selection drag; defaults to `.drag`.
   ///   - onSelectionEnded: Called after a drag that found text ends, with the
   ///     model's ``TextSelectionModel/rects`` as the end left them. A drag
-  ///     that found no text, or that was not open, does not call it. The
+  ///     that found no text, or that was not open, does not call it, and
+  ///     neither does an end that fails: the failure is in
+  ///     ``TextSelectionModel/error``. The
   ///     selection can span pages, so the dictionary can hold several; an app
-  ///     that wants one page filters it itself. Defaults to doing nothing.
+  ///     that wants one page filters it itself.
   public init(
     model: TextSelectionModel, visiblePage: StageVisiblePage, info: PageInfo,
     start: TextSelectionModel.Start = .caret, tint: Color = .accentColor.opacity(0.3),
     activation: Activation = .drag,
-    onSelectionEnded: @escaping @MainActor ([PageRef: [Rect]]) async -> Void = { _ in }
+    onSelectionEnded: @escaping @MainActor ([PageRef: [Rect]]) async -> Void
   ) {
     self.init(
       model: model, page: visiblePage.page, geometry: visiblePage.geometry(for: info),
       start: start, tint: tint, activation: activation, onSelectionEnded: onSelectionEnded)
+  }
+
+  /// Creates an overlay for `page` as `geometry` shows it, with nothing to
+  /// call when a drag ends.
+  ///
+  /// - Parameters:
+  ///   - model: The model the drag drives and whose rects are drawn.
+  ///   - page: The page under the overlay.
+  ///   - geometry: The page's turn and unrotated size. The frame covers the
+  ///     page turned this way.
+  ///   - start: What the drag's first point selects; defaults to `.caret`.
+  ///   - tint: The fill of the selected rects.
+  ///   - activation: What starts a selection drag; defaults to `.drag`.
+  public init(
+    model: TextSelectionModel, page: PageRef, geometry: PageGeometry,
+    start: TextSelectionModel.Start = .caret, tint: Color = .accentColor.opacity(0.3),
+    activation: Activation = .drag
+  ) {
+    self.init(
+      model: model, page: page, geometry: geometry, start: start, tint: tint,
+      activation: activation, onSelectionEnded: { _ in })
+  }
+
+  /// Creates an overlay for a page a stage shows, turned as the stage turns
+  /// it, view rotation included, with nothing to call when a drag ends.
+  ///
+  /// - Parameters:
+  ///   - model: The model the drag drives and whose rects are drawn.
+  ///   - visiblePage: The page as the stage reports it.
+  ///   - info: The same page's `PageInfo`, for its unrotated size.
+  ///   - start: What the drag's first point selects; defaults to `.caret`.
+  ///   - tint: The fill of the selected rects.
+  ///   - activation: What starts a selection drag; defaults to `.drag`.
+  public init(
+    model: TextSelectionModel, visiblePage: StageVisiblePage, info: PageInfo,
+    start: TextSelectionModel.Start = .caret, tint: Color = .accentColor.opacity(0.3),
+    activation: Activation = .drag
+  ) {
+    self.init(
+      model: model, visiblePage: visiblePage, info: info, start: start, tint: tint,
+      activation: activation, onSelectionEnded: { _ in })
   }
 
   public var body: some View {
@@ -181,14 +226,17 @@ public struct TextSelectionOverlay: View {
     }
   }
 
-  /// Ends `model`'s drag and, when it began on text, hands `onSelectionEnded`
-  /// the rects the end left, which are the final selection's.
+  /// Ends `model`'s drag and, when it began on text and the end succeeded,
+  /// hands `onSelectionEnded` the rects the end left, which are the final
+  /// selection's. They come
+  /// from the end itself, not from ``TextSelectionModel/rects`` read after
+  /// it, which a call queued behind the end can already have changed.
   static func finishDrag(
     of model: TextSelectionModel,
     onSelectionEnded: @MainActor ([PageRef: [Rect]]) async -> Void
   ) async {
-    guard await model.dragEnded() else { return }
-    await onSelectionEnded(model.rects)
+    guard let rects = await model.dragEndedWithSelection() else { return }
+    await onSelectionEnded(rects)
   }
 
   /// The point in unrotated page space at `local`, a point in a frame of
