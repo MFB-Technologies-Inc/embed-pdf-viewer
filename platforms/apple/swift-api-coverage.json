@@ -11641,6 +11641,20 @@
       "crate": "epdf-kernel",
       "path": "crates/epdf-kernel/src/kernel.rs",
       "owner": "Documents",
+      "symbol": "retry_with_signal",
+      "export": {
+        "path": "crates/epdf-viewer-host/src/documents.rs",
+        "symbol": "retry_document"
+      },
+      "swift": {
+        "path": "platforms/apple/EmbedPDF/Sources/EmbedPDF/PDFViewer.swift",
+        "symbol": "retry"
+      }
+    },
+    {
+      "crate": "epdf-kernel",
+      "path": "crates/epdf-kernel/src/kernel.rs",
+      "owner": "Documents",
       "symbol": "rename",
       "export": {
         "path": "crates/epdf-viewer-host/src/documents.rs",
