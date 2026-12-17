@@ -77,10 +77,8 @@ public struct TiledPageImage: View {
   /// A tiled image that draws only the tiles, over a base the host draws
   /// itself. The other parameters are those of
   /// ``init(model:unrotatedSize:deviceScale:visibleRect:revision:onPhase:)``.
-  // Performance: the model still renders its own base, 640 pixels wide by
-  // default and about 2 MB for a letter page, which this view never draws.
-  // It bites once per page that tiles. A model option that skips the base
-  // removes the render and the memory.
+  /// Give it a model made to render only tiles, so no base renders that
+  /// this view would not draw.
   package init(
     model: TiledPageModel, unrotatedSize: CGSize, deviceScale: Double, visibleRect: Rect?, revision: Int = 0,
     showsBase: Bool, releasesOnDisappear: Bool = true, onPhase: (@MainActor (Phase) -> Void)? = nil

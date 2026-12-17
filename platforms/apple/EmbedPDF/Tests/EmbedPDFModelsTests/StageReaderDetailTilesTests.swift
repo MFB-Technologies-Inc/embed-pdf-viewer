@@ -180,6 +180,37 @@ struct StageReaderDetailTilesTests {
     try await viewer.destroy()
   }
 
+  /// The reader draws its own whole-page image under the tiles, so its
+  /// tile models render no base of their own.
+  @Test func theReadersTileModelsRenderNoBase() async throws {
+    let viewer = try PDFViewer(ViewerConfig(render: RenderConfig(), stage: StageConfig()))
+    try await viewer.start()
+    let model = try await deepZoomedModel(viewer)
+    let task = Task { await model.task() }
+    try await expectObserved({ model.detailTiles.isEmpty }, equals: false) {}
+    #expect(try await tilesFill(model))
+    let page = try #require(model.detailTiles.keys.first)
+    #expect(model.tiledPageModel(for: page)?.base == nil)
+    task.cancel()
+    await task.value
+    try await viewer.destroy()
+  }
+
+  /// A session that may not read annotations still gets tiles, drawn
+  /// without the annotations, as its whole-page image is.
+  @Test func aSessionThatMayNotReadAnnotationsGetsTiles() async throws {
+    let viewer = try PDFViewer(
+      ViewerConfig(scope: ["doc.open", "doc.render"], render: RenderConfig(), stage: StageConfig()))
+    try await viewer.start()
+    let model = try await deepZoomedModel(viewer)
+    let task = Task { await model.task() }
+    try await expectObserved({ model.detailTiles.isEmpty }, equals: false) {}
+    #expect(try await tilesFill(model))
+    task.cancel()
+    await task.value
+    try await viewer.destroy()
+  }
+
   /// A pinch at deep zoom keeps each page's tile demand as it was when the
   /// pinch began, while the pages move and scale under it, and the tiles
   /// follow the pages again once the zoom settles.

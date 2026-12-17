@@ -239,16 +239,16 @@ public final class StageReaderModel {
   /// viewport's device pixels at 4 bytes each, plus the 512-pixel tiles cut
   /// by each tiled page's edges (1 MB each), and up to twice that while a
   /// level change waits for its new tiles to be acknowledged: about 12 MB
-  /// plus edges for a 1179 by 2556 pixel screen, 24 MB plus edges at worst. Each tiled page also holds the
-  /// tile plane's own whole-page base, 640 pixels wide, which the reader
-  /// does not draw. The engine caches tiles, those prefetched around the
-  /// visible rect included, in the render plugin's raster store, a
-  /// 128 MB least-recently-used budget shared with the document's other
-  /// rasters (`DEFAULT_MAX_COST` in `crates/plugins/render/src/raster_store.rs`).
+  /// plus edges for a 1179 by 2556 pixel screen, 24 MB plus edges at worst.
+  /// The tile models render no whole-page base of their own. The engine
+  /// caches tiles, those prefetched around the visible rect included, in
+  /// the render plugin's raster store, a 128 MB least-recently-used budget
+  /// shared with the document's other rasters (`DEFAULT_MAX_COST` in
+  /// `crates/plugins/render/src/raster_store.rs`).
   ///
-  /// A session that may not read annotations gets no tiles, only the
-  /// whole-page image: the tiles include annotations, which that session
-  /// is refused.
+  /// The tiles include annotations when the session may read them, as the
+  /// whole-page image does, so a session that may not gets tiles without
+  /// them.
   public var drawsDetailTiles = true {
     didSet { if oldValue != drawsDetailTiles { updateDetailTiles() } }
   }
@@ -313,7 +313,7 @@ public final class StageReaderModel {
     if let tileDemand {
       for page in next.keys where tiledPages[page] == nil {
         tiledPages[page] = TiledPageModel(
-          render: render, demand: tileDemand, page: page, after: tileReleases[page]?.task)
+          tilesOnly: render, demand: tileDemand, page: page, after: tileReleases[page]?.task)
       }
     }
     if next != detailTiles { detailTiles = next }
