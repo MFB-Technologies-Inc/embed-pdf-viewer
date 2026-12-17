@@ -60,6 +60,11 @@ public struct StageReaderView<PageOverlay: View>: View {
   /// True while a drag is down. SwiftUI resets it when it cancels the
   /// gesture without calling `onEnded`.
   @GestureState private var touching = false
+  /// Whether a pinch has changed and not ended.
+  @State private var pinchOpen = false
+  /// True while a pinch is down. SwiftUI resets it when it cancels the
+  /// gesture without calling `onEnded`.
+  @GestureState private var pinching = false
 
   /// A reader that lays `pageOverlay` over each visible page, in the page's
   /// frame with its origin at the page's top left.
@@ -133,9 +138,20 @@ public struct StageReaderView<PageOverlay: View>: View {
         }
         .simultaneousGesture(
           MagnifyGesture()
-            .onChanged { value in model.magnifyChanged(value.magnification, at: value.startLocation) }
-            .onEnded { _ in Task { await model.magnifyEnded() } }
+            .updating($pinching) { _, pinching, _ in pinching = true }
+            .onChanged { value in
+              pinchOpen = true
+              model.magnifyChanged(value.magnification, at: value.startLocation)
+            }
+            .onEnded { _ in
+              pinchOpen = false
+              Task { await model.magnifyEnded() }
+            }
         )
+        .onChange(of: pinching) { _, pinching in
+          // After the turn `onEnded` runs in, as for the drag.
+          if !pinching { Task { pinchDropped(model: model) } }
+        }
         // Simultaneous: the zero-distance drag above recognizes on touch-down
         // and would otherwise win every tap. Masked while the model's
         // double-tap zoom is off, so a double tap starts nothing.
@@ -228,6 +244,14 @@ public struct StageReaderView<PageOverlay: View>: View {
     case .tool:
       model.pointerUp(at: value.location)
     }
+  }
+
+  /// Ends a pinch SwiftUI cancelled without calling `onEnded`, so the zoom
+  /// settles and the next pinch starts from a magnification of 1.
+  private func pinchDropped(model: StageReaderModel) {
+    guard pinchOpen else { return }
+    pinchOpen = false
+    Task { await model.magnifyCancelled() }
   }
 
   /// Closes a drag SwiftUI cancelled without calling `onEnded`, whatever

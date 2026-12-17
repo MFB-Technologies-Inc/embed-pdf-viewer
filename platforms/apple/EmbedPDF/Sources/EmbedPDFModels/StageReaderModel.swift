@@ -290,6 +290,8 @@ public final class StageReaderModel {
   @ObservationIgnored private var tileSurfaces: [(run: Int, demand: RenderViewDemand)] = []
   /// The number of ``task()`` runs started, which names each run's surface.
   @ObservationIgnored private var tileRuns = 0
+  /// The ``task()`` runs that have started and not returned.
+  @ObservationIgnored private var activeRuns = 0
   /// The release of each page whose tile model the model dropped, with a
   /// number that names it, until it finishes. The page's next model waits
   /// for it before its first demand.
@@ -426,6 +428,11 @@ public final class StageReaderModel {
     defer { linkTaps?.unregister() }
     tileRuns += 1
     let run = tileRuns
+    activeRuns += 1
+    defer {
+      activeRuns -= 1
+      if activeRuns == 0 { dropPinch() }
+    }
     await withTaskGroup(of: Void.self) { group in
       group.addTask {
         for await event in stageEvents {
@@ -718,6 +725,28 @@ public final class StageReaderModel {
     zoomEpoch &+= 1
     lastMagnification = 1
     await refresh()
+  }
+
+  /// Ends a pinch the gesture system took away without ending it, as a
+  /// SwiftUI gesture does when the system cancels it: the next pinch zooms
+  /// by its own magnification, not by its ratio to where this one stopped,
+  /// and the zoom settles as after ``magnifyEnded()``. Does nothing to the
+  /// zoom when no pinch is open, such as after the pinch's end.
+  public func magnifyCancelled() async {
+    lastMagnification = 1
+    guard zoomPhase == .pinching else { return }
+    await magnifyEnded()
+  }
+
+  /// Lets go of a pinch still open as the last ``task()`` run returns, as
+  /// when the view goes away mid pinch and SwiftUI never ends its gesture.
+  /// The next pinch starts fresh, and the next run's first refresh settles
+  /// the zoom.
+  private func dropPinch() {
+    lastMagnification = 1
+    guard zoomPhase == .pinching else { return }
+    zoomPhase = .settling
+    zoomEpoch &+= 1
   }
 
   /// Zooms around a point as ``doubleTapZoom`` says: by default it steps
