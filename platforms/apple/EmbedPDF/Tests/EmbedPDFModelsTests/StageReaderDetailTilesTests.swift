@@ -211,6 +211,25 @@ struct StageReaderDetailTilesTests {
     try await viewer.destroy()
   }
 
+  /// Past the cap the whole-page image renders at one scale whatever the
+  /// zoom, so a pinch at deep zoom doesn't restart its render at each step.
+  /// The stage rounds each page's height in device pixels on its own, so
+  /// a size worked back from the view size drifts from step to step.
+  @Test func pastTheCapTheWholePageScaleHoldsStillAcrossZooms() async throws {
+    let viewer = try PDFViewer(ViewerConfig(render: RenderConfig(), stage: StageConfig()))
+    try await viewer.start()
+    let model = try await deepZoomedModel(viewer)
+    var scales: Set<Double> = []
+    for step in 0..<12 {
+      try await model.stage.zoomTo(.level(level: 6 + 0.37 * Double(step)))
+      let page = try #require(try await model.stage.visiblePages().first { $0.pageIndex == 0 })
+      scales.insert(StageReaderModel.renderScale(for: page))
+      scales.insert(StageReaderModel.renderScale(for: page, zooming: true))
+    }
+    #expect(scales.count == 1)
+    try await viewer.destroy()
+  }
+
   /// A pinch at deep zoom keeps each page's tile demand as it was when the
   /// pinch began, while the pages move and scale under it, and the tiles
   /// follow the pages again once the zoom settles.

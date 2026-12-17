@@ -49,6 +49,19 @@ struct StageDetailTilesTests {
       PageRenderResolution.bandedScale(3, pageWidth: 612))
   }
 
+  /// A page's size in its own points comes from its layout box, which a
+  /// quarter turn turns, so the turn is undone.
+  @Test
+  func aTurnedPagesPointSizeIsUnturned() {
+    var turned = visiblePage(viewScale: 2)
+    turned.width = 792 * 2
+    turned.height = 612 * 2
+    turned.transform.rotation = 90
+    expectNoDifference(StageReaderModel.pointSize(of: turned), CGSize(width: 612, height: 792))
+    turned.transform.rotation = 180
+    expectNoDifference(StageReaderModel.pointSize(of: turned), CGSize(width: 792, height: 612))
+  }
+
   /// A page the whole image can draw sharp gets no tiles.
   @Test
   func underTheCapThereAreNoTiles() {

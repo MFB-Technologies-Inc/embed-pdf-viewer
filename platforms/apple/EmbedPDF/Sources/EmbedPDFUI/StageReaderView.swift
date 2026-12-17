@@ -368,10 +368,9 @@ package struct StagePageLayers: View {
   // tile grid restarts it only as the pan crosses a tile.
   private func detailTiles(_ tiles: StageDetailTiles, model: TiledPageModel, revision: UInt64) -> some View {
     let transform = page.transform
-    let scale = transform.viewScale > 0 ? transform.viewScale : 1
     return TiledPageImage(
       model: model,
-      unrotatedSize: CGSize(width: transform.contentWidth / scale, height: transform.contentHeight / scale),
+      unrotatedSize: StageReaderModel.pointSize(of: page),
       deviceScale: tiles.deviceScale, visibleRect: tiles.visibleRect,
       revision: Int(truncatingIfNeeded: revision), showsBase: false, releasesOnDisappear: false)
       .frame(width: transform.contentWidth, height: transform.contentHeight)

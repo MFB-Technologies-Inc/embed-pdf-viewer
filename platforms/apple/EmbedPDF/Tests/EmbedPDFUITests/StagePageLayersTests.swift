@@ -31,9 +31,7 @@ struct StagePageLayersTests {
     #expect(page.transform.rotation == turn)
     let tiles = try #require(model.detailTiles[page.page])
     let tileModel = try #require(model.tiledPageModel(for: page.page))
-    let size = CGSize(
-      width: page.transform.contentWidth / page.transform.viewScale,
-      height: page.transform.contentHeight / page.transform.viewScale)
+    let size = StageReaderModel.pointSize(of: page)
     await tileModel.update(deviceScale: tiles.deviceScale, unrotatedWidth: size.width, visibleRect: tiles.visibleRect)
     #expect(!tileModel.tiles.isEmpty)
 

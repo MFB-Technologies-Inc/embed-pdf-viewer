@@ -66,11 +66,27 @@ extension StageReaderModel {
     return tiles
   }
 
-  /// `page`'s unrotated size in PDF points, or its content size in view
-  /// points when the stage has given it no view scale.
-  private nonisolated static func pointSize(of page: StageVisiblePage) -> CGSize {
-    let transform = page.transform
-    let scale = transform.viewScale > 0 ? transform.viewScale : 1
-    return CGSize(width: transform.contentWidth / scale, height: transform.contentHeight / scale)
+  /// `page`'s unrotated size in PDF points, from its world layout box,
+  /// which the zoom doesn't change. The stage rounds a page's height in
+  /// device pixels apart from its width, so `contentHeight` over
+  /// `viewScale` drifts a little with each zoom, and a cap worked out from
+  /// it would restart the whole-page render at each step of a pinch. A page
+  /// without a content scale falls back to that size, or to its content
+  /// size in view points when it has no view scale either.
+  package nonisolated static func pointSize(of page: StageVisiblePage) -> CGSize {
+    guard page.contentScale > 0, page.width > 0, page.height > 0 else {
+      let transform = page.transform
+      let scale = transform.viewScale > 0 ? transform.viewScale : 1
+      return CGSize(width: transform.contentWidth / scale, height: transform.contentHeight / scale)
+    }
+    // The layout box is the page as shown, turned.
+    let quarter: Bool =
+      switch RenderRotation(degrees: page.transform.rotation) {
+      case .clockwise90, .clockwise270: true
+      case .none, .clockwise180: false
+      }
+    let width = (quarter ? page.height : page.width) / page.contentScale
+    let height = (quarter ? page.width : page.height) / page.contentScale
+    return CGSize(width: width, height: height)
   }
 }
