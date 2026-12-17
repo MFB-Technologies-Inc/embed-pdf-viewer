@@ -230,6 +230,20 @@ struct StageReaderDetailTilesTests {
     try await viewer.destroy()
   }
 
+  /// The whole-page image a deep zoom renders, as the engine sizes it,
+  /// stays within the cap: the engine rounds each side to whole pixels.
+  @Test func theCappedWholePageRasterStaysWithinTheCap() async throws {
+    let viewer = try PDFViewer(ViewerConfig(render: RenderConfig(), stage: StageConfig()))
+    try await viewer.start()
+    let model = try await deepZoomedModel(viewer)
+    let page = try #require(try await model.stage.visiblePages().first { $0.pageIndex == 0 })
+    let scale = StageReaderModel.renderScale(for: page)
+    #expect(scale < page.transform.renderScale)
+    let image = try await model.render.renderPage(page.page, options: RenderPageOptions(scale: scale))
+    #expect(Double(image.width) * Double(image.height) <= StageReaderModel.maxPagePixels)
+    try await viewer.destroy()
+  }
+
   /// A pinch at deep zoom keeps each page's tile demand as it was when the
   /// pinch began, while the pages move and scale under it, and the tiles
   /// follow the pages again once the zoom settles.
