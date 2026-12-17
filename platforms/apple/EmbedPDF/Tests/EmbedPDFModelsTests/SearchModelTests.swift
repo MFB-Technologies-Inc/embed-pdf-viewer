@@ -269,6 +269,48 @@ struct SearchModelTests {
     expectNoDifference(model.activeHitIndex, 0)
   }
 
+  @Test func goingToAHitMakesItActiveAndUpdatesTheModel() async throws {
+    let (model, search) = try await model()
+    model.text = "the"
+    await model.searchSubmitted()
+    #expect(model.hits.count > 2)
+    await model.goToHit(2)
+    expectNoDifference(model.activeHitIndex, 2)
+    expectNoDifference(model.activeHit, model.hits[2])
+    expectNoDifference(model.error, nil)
+    let kernel: Int? = try await search.activeHitIndex()
+    expectNoDifference(kernel, 2)
+    await model.goToHit(0)
+    expectNoDifference(model.activeHitIndex, 0)
+  }
+
+  @Test func goingToAnIndexPastTheLastHitWrapsAsTheCapabilityDoes() async throws {
+    let (model, _) = try await model()
+    model.text = "the"
+    await model.searchSubmitted()
+    let count = model.hits.count
+    await model.goToHit(count + 1)
+    expectNoDifference(model.activeHitIndex, 1)
+    expectNoDifference(model.error, nil)
+  }
+
+  @Test func goingToANegativeIndexSetsTheErrorAndKeepsTheActiveHit() async throws {
+    let (model, _) = try await model()
+    model.text = "the"
+    await model.searchSubmitted()
+    await model.nextButtonTapped()
+    await model.goToHit(-1)
+    #expect(model.error != nil)
+    expectNoDifference(model.activeHitIndex, 1)
+  }
+
+  @Test func goingToAHitWithNoHitsLeavesNoneActive() async throws {
+    let (model, _) = try await model()
+    await model.goToHit(0)
+    expectNoDifference(model.activeHitIndex, nil)
+    expectNoDifference(model.error, nil)
+  }
+
   /// The summary's text with both numbers in the host locale's digits and
   /// grouping, as `String(localized:)` formats them.
   func summary(_ position: Int, of count: Int) -> String {
