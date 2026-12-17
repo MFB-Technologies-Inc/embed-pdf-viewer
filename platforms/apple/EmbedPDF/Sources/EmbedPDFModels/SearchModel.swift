@@ -283,7 +283,7 @@ public final class SearchModel {
   /// Without ``task()`` running, an edit can move the hits while their
   /// count stays the same, and ``hits`` keeps the old order. When the hit
   /// the engine made active is not the one at ``activeHitIndex`` in
-  /// ``hits``, the model rereads the list.
+  /// ``hits``, or when the call fails, the model rereads the list.
   ///
   /// - Parameter index: A position in ``hits``.
   public func goToHit(_ index: Int) async {
@@ -295,13 +295,15 @@ public final class SearchModel {
   /// makes the hit active before it reveals it, so a failed reveal has
   /// still moved the active hit. When the hit the step returned is not the
   /// active one in ``hits``, the list is out of date, as after an edit no
-  /// task saw, and a second refresh rereads it.
+  /// task saw, and a second refresh rereads it. After a failure there is
+  /// no hit to check, so that one refresh rereads the list.
   private func step(_ call: () async throws(PDFError) -> SearchHit?) async {
     let hit: SearchHit?
     do {
       hit = try await call()
       try hitStepReturned?()
     } catch {
+      hitsOutdated = true
       await refresh()
       self.error = error
       return
