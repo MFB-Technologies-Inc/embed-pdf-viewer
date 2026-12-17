@@ -133,6 +133,38 @@ struct StageReaderDetailTilesTests {
     try await viewer.destroy()
   }
 
+  /// The engine keeps a record of each tile surface's view id for the
+  /// document's life. A run of `task()` reuses the id of a surface an
+  /// earlier run disposed of, so a view that comes and goes doesn't leave a
+  /// record behind each time, and two runs open at once still get two.
+  @Test func aRestartedTaskReusesTheSurfaceIdItsLastRunDisposedOf() async throws {
+    let viewer = try PDFViewer(ViewerConfig(render: RenderConfig(), stage: StageConfig()))
+    try await viewer.start()
+    let model = try await deepZoomedModel(viewer)
+    let first = Task { await model.task() }
+    try await expectObserved({ model.detailTiles.isEmpty }, equals: false) {}
+    let id = try #require(model.tileSurfaceID)
+    first.cancel()
+    await first.value
+    #expect(model.tileSurfaceID == nil)
+
+    let second = Task { await model.task() }
+    try await expectObserved({ model.detailTiles.isEmpty }, equals: false) {}
+    #expect(model.tileSurfaceID == id)
+    #expect(try await tilesFill(model))
+    let page = try #require(model.detailTiles.keys.first)
+    let secondModel = try #require(model.tiledPageModel(for: page))
+    let third = Task { await model.task() }
+    try await expectObserved({ model.tiledPageModel(for: page) !== secondModel }, equals: true) {}
+    #expect(model.tileSurfaceID != nil)
+    #expect(model.tileSurfaceID != id)
+    third.cancel()
+    await third.value
+    second.cancel()
+    await second.value
+    try await viewer.destroy()
+  }
+
   /// A page that loses its tiles and gets them back at once has a new tile
   /// model on the same surface. The model releases the old one's page
   /// itself, and the new one declares its demand only after that release,

@@ -287,7 +287,10 @@ public final class StageReaderModel {
   /// first, each with the run that owns it. A view that disappears and
   /// comes back starts a new run before the old one has finished, so two
   /// can be open for a moment. Each run disposes only its own.
-  @ObservationIgnored private var tileSurfaces: [(run: Int, demand: RenderViewDemand)] = []
+  @ObservationIgnored private var tileSurfaces: [(run: Int, id: String, demand: RenderViewDemand)] = []
+  /// View ids of tile surfaces the model has disposed of, for the next ones
+  /// it opens.
+  @ObservationIgnored private var retiredSurfaceIDs: [String] = []
   /// The number of ``task()`` runs started, which names each run's surface.
   @ObservationIgnored private var tileRuns = 0
   /// The ``task()`` runs that have started and not returned.
@@ -305,6 +308,9 @@ public final class StageReaderModel {
   /// run has one, such as when ``task()`` isn't running or the render
   /// plugin has tiles off.
   private var tileDemand: RenderViewDemand? { tileSurfaces.last?.demand }
+  /// The view id of the surface the pages tile on, `nil` when there is
+  /// none.
+  package var tileSurfaceID: String? { tileSurfaces.last?.id }
   /// Runs in ``task()`` once its tile surface has opened, before the run
   /// takes it. Tests hold it so another run can open its surface first.
   @ObservationIgnored package var tileSurfaceOpened: (@MainActor () async -> Void)?
@@ -364,15 +370,18 @@ public final class StageReaderModel {
   /// whole-page images still draw, soft past the cap. A run cancelled while
   /// its surface opened disposes it at once rather than take it.
   private func openTileDemand(run: Int) async {
-    guard !Task.isCancelled, (try? await render.paintSettings())?.tiles == true,
-      let demand = try? await render.viewDemand("stage-reader-\(UUID().uuidString)")
-    else { return }
-    await tileSurfaceOpened?()
-    guard !Task.isCancelled else {
-      try? await demand.dispose()
+    guard !Task.isCancelled, (try? await render.paintSettings())?.tiles == true else { return }
+    let id = retiredSurfaceIDs.popLast() ?? "stage-reader-\(UUID().uuidString)"
+    guard let demand = try? await render.viewDemand(id) else {
+      retiredSurfaceIDs.append(id)
       return
     }
-    tileSurfaces.append((run, demand))
+    await tileSurfaceOpened?()
+    guard !Task.isCancelled else {
+      await dispose(demand, id: id)
+      return
+    }
+    tileSurfaces.append((run, id, demand))
     updateDetailTiles()
   }
 
@@ -382,9 +391,21 @@ public final class StageReaderModel {
   /// there is none.
   private func closeTileDemand(run: Int) async {
     guard let index = tileSurfaces.firstIndex(where: { $0.run == run }) else { return }
-    let demand = tileSurfaces.remove(at: index).demand
+    let surface = tileSurfaces.remove(at: index)
     updateDetailTiles()
-    try? await demand.dispose()
+    await dispose(surface.demand, id: surface.id)
+  }
+
+  /// Disposes of a tile surface and, once that succeeds, keeps its view id
+  /// for the next surface the model opens. The engine keeps a record of
+  /// every view id it has seen for the document's life, so a new id for
+  /// each run would leave one record behind per run. An id is reused only
+  /// after its surface is disposed, so no two open surfaces share one, and
+  /// a page's release from the old surface is ordered before its demand on
+  /// the new one (``releaseTiles(of:from:)``).
+  private func dispose(_ demand: RenderViewDemand, id: String) async {
+    guard (try? await demand.dispose()) != nil else { return }
+    retiredSurfaceIDs.append(id)
   }
 
   /// Creates a reader model.
