@@ -249,6 +249,12 @@ public final class StageReaderModel {
   /// by default. Turn it off to keep only the whole-page image, soft past
   /// the cap; turning it off drops the tiles shown and their memory.
   ///
+  /// The tiles also need the render plugin's tile plane: while its
+  /// `RenderSettings.tiles` is `.off` the reader draws none. It follows that
+  /// setting while ``task()`` runs, so an app that turns tiles on gets them,
+  /// and one that turns them off drops the tiles shown, as turning this off
+  /// does.
+  ///
   /// The tiles render once a zoom settles, at the stage's own scale, over
   /// the page's visible rect only, with the capped whole-page image
   /// underneath. They live in the page's frame, so the page's overlays stay
@@ -365,12 +371,43 @@ public final class StageReaderModel {
     tileReleases[page] = (id, task)
   }
 
-  /// Opens the tile surface of the ``task()`` run `run`, unless the render
-  /// plugin has tiles off. A failure leaves the reader without tiles: the
-  /// whole-page images still draw, soft past the cap. A run cancelled while
-  /// its surface opened disposes it at once rather than take it.
+  /// Keeps the ``task()`` run `run`'s tile surface open while the render
+  /// plugin has tiles on: opens it now if they are, and opens or closes it
+  /// as an app turns them on or off while the run lasts. A change to the
+  /// render settings bumps the viewer's state revision, which `revisions`
+  /// delivers.
+  private func followTileSettings(run: Int, revisions: AsyncStream<UInt64>) async {
+    await syncTileSurface(run: run)
+    for await _ in revisions {
+      guard !Task.isCancelled else { return }
+      // Performance: one `paintSettings` round trip for each state
+      // revision, and the viewer bumps it for any change to its state, not
+      // only to the render settings: a pan or a pinch that writes state can
+      // bump it at each step. Revisions coalesce, so at most one read waits
+      // while one runs. An event for render settings changes in the Swift
+      // API would read only when they change.
+      await syncTileSurface(run: run)
+    }
+  }
+
+  /// Opens or closes the run `run`'s tile surface to match the render
+  /// plugin's tiles setting. A failed read changes nothing.
+  private func syncTileSurface(run: Int) async {
+    guard let settings = try? await render.paintSettings(), !Task.isCancelled else { return }
+    let open = tileSurfaces.contains { $0.run == run }
+    if settings.tiles, !open {
+      await openTileDemand(run: run)
+    } else if !settings.tiles, open {
+      await closeTileDemand(run: run)
+    }
+  }
+
+  /// Opens the tile surface of the ``task()`` run `run`. A failure leaves
+  /// the reader without tiles: the whole-page images still draw, soft past
+  /// the cap. A run cancelled while its surface opened disposes it at once
+  /// rather than take it.
   private func openTileDemand(run: Int) async {
-    guard !Task.isCancelled, (try? await render.paintSettings())?.tiles == true else { return }
+    guard !Task.isCancelled else { return }
     let id = retiredSurfaceIDs.popLast() ?? "stage-reader-\(UUID().uuidString)"
     guard let demand = try? await render.viewDemand(id) else {
       retiredSurfaceIDs.append(id)
@@ -445,6 +482,9 @@ public final class StageReaderModel {
     // no tool change and no activation falls between.
     let toolEvents = interaction?.events
     let linkEvents = link?.events
+    // Before the first read of the tiles setting, so no change falls
+    // between.
+    let revisions = render.stateRevisions
     let linkTaps = await registerLinkTaps()
     defer { linkTaps?.unregister() }
     tileRuns += 1
@@ -479,8 +519,9 @@ public final class StageReaderModel {
         }
       }
       await refresh()
-      // After the first read, so the pages show without waiting for it.
-      await openTileDemand(run: run)
+      // After the first read, so the pages show without waiting for the
+      // tile surface.
+      group.addTask { await self.followTileSettings(run: run, revisions: revisions) }
       _ = await group.next()
       group.cancelAll()
     }

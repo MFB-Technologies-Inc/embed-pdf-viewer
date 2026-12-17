@@ -165,6 +165,51 @@ struct StageReaderDetailTilesTests {
     try await viewer.destroy()
   }
 
+  /// A reader started while the render plugin has tiles off draws none,
+  /// and opens its tile surface once an app turns them on, while it runs.
+  @Test func turningTilesOnWhileTheReaderRunsGivesItTiles() async throws {
+    let viewer = try PDFViewer(ViewerConfig(render: RenderConfig(), stage: StageConfig()))
+    try await viewer.start()
+    let model = try await deepZoomedModel(viewer)
+    try await model.render.updateSettings(RenderSettingsPatch(tiles: .off))
+    let task = Task { await model.task() }
+    try await expectObserved({ model.visiblePages.isEmpty }, equals: false) {}
+    #expect(model.detailTiles.isEmpty)
+    try await expectObserved({ model.detailTiles.isEmpty }, equals: false) {
+      // An `.on` patch that names no option leaves tiles off.
+      try await model.render.updateSettings(RenderSettingsPatch(tiles: .on(options: RenderTilesOptions(size: 512))))
+    }
+    #expect(try await tilesFill(model))
+    task.cancel()
+    await task.value
+    try await viewer.destroy()
+  }
+
+  /// Turning tiles off while the reader runs closes its tile surface: the
+  /// pages drop their tiles and their tile models, and so the images the
+  /// view shows.
+  @Test func turningTilesOffWhileTheReaderRunsDropsItsTiles() async throws {
+    let viewer = try PDFViewer(ViewerConfig(render: RenderConfig(), stage: StageConfig()))
+    try await viewer.start()
+    let model = try await deepZoomedModel(viewer)
+    let task = Task { await model.task() }
+    try await expectObserved({ model.detailTiles.isEmpty }, equals: false) {}
+    #expect(try await tilesFill(model))
+    let page = try #require(model.detailTiles.keys.first)
+    try await expectObserved({ model.detailTiles.isEmpty }, equals: true) {
+      try await model.render.updateSettings(RenderSettingsPatch(tiles: .off))
+    }
+    #expect(model.tiledPageModel(for: page) == nil)
+    #expect(model.tileSurfaceID == nil)
+    // And back on, from the settings as registered.
+    try await expectObserved({ model.detailTiles.isEmpty }, equals: false) {
+      try await model.render.resetSettings()
+    }
+    task.cancel()
+    await task.value
+    try await viewer.destroy()
+  }
+
   /// A page that loses its tiles and gets them back at once has a new tile
   /// model on the same surface. The model releases the old one's page
   /// itself, and the new one declares its demand only after that release,
