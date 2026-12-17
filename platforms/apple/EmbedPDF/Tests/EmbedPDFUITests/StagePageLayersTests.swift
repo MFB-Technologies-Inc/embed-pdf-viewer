@@ -1,0 +1,76 @@
+import CoreGraphics
+import EmbedPDF
+import EmbedPDFModels
+import EmbedPDFUI
+import Foundation
+import SwiftUI
+import Testing
+
+/// Where `StageReaderView` lays a page's detail tiles: in the page's frame,
+/// turned with the page at each quarter turn of the stage's view rotation,
+/// over the part of the page on screen, where the overlays place the same
+/// page points.
+@MainActor
+@Suite(.serialized, .timeLimit(.minutes(3)))
+struct StagePageLayersTests {
+  @Test(arguments: [0.0, 90.0, 180.0, 270.0])
+  func theTilesCoverThePartOfThePageOnScreen(turn: Double) async throws {
+    let viewer = try PDFViewer(ViewerConfig(render: RenderConfig(), stage: StageConfig()))
+    try await viewer.start()
+    let document = try await viewer.open(pluginFixture())
+    let model = StageReaderModel(
+      stage: try await viewer.stage(for: document), render: try await viewer.render(for: document))
+    await model.sizeChanged(CGSize(width: 390, height: 844), displayScale: 3)
+    try await model.stage.setViewRotation(turn)
+    // Zoomed about the viewport's top left, so the part of the page on
+    // screen sits near one corner of the page as shown.
+    try await model.stage.zoomTo(.level(level: 8), around: Point(x: 0, y: 0))
+    let task = Task { await model.task() }
+    try await expectObserved({ model.detailTiles.isEmpty }, equals: false) {}
+    let page = try #require(model.visiblePages.first { model.detailTiles[$0.page] != nil })
+    #expect(page.transform.rotation == turn)
+    let tiles = try #require(model.detailTiles[page.page])
+    let tileModel = try #require(model.tiledPageModel(for: page.page))
+    let size = CGSize(
+      width: page.transform.contentWidth / page.transform.viewScale,
+      height: page.transform.contentHeight / page.transform.viewScale)
+    await tileModel.update(deviceScale: tiles.deviceScale, unrotatedWidth: size.width, visibleRect: tiles.visibleRect)
+    #expect(!tileModel.tiles.isEmpty)
+
+    let info = PageInfo(page: page.page, index: 0, width: size.width, height: size.height, rotation: 0)
+    let scale = 0.05
+    let renderer = ImageRenderer(
+      content: ZStack(alignment: .topLeading) {
+        Color.red
+        StagePageLayers(page: page, model: model, showsSpinner: false)
+      }
+      .frame(width: page.transform.viewWidth, height: page.transform.viewHeight))
+    renderer.scale = scale
+    let image = try #require(renderer.cgImage)
+    let shown = tiles.visibleRect
+    let onScreen = Point(x: shown.x + shown.width / 2, y: shown.y + shown.height / 2)
+    let opposite = Point(x: size.width - onScreen.x, y: size.height - onScreen.y)
+    #expect(try !isRed(image, at: page.localPoint(onScreen, info: info), scale: scale))
+    #expect(try isRed(image, at: page.localPoint(opposite, info: info), scale: scale))
+    task.cancel()
+    await task.value
+    try await viewer.destroy()
+  }
+
+  /// Whether the pixel at `local`, a point in the page's frame, is the red
+  /// under the layers.
+  func isRed(_ image: CGImage, at local: CGPoint, scale: Double) throws -> Bool {
+    let x = min(max(Int(local.x * scale), 0), image.width - 1)
+    let y = min(max(Int(local.y * scale), 0), image.height - 1)
+    let space = try #require(CGColorSpace(name: CGColorSpace.sRGB))
+    let context = try #require(
+      CGContext(
+        data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: space,
+        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+    context.draw(
+      image,
+      in: CGRect(x: -x, y: y - image.height + 1, width: image.width, height: image.height))
+    let pixel = try #require(context.data).assumingMemoryBound(to: UInt8.self)
+    return pixel[0] > 200 && pixel[1] < 120 && pixel[2] < 120
+  }
+}
