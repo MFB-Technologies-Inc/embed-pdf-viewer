@@ -222,7 +222,9 @@ struct SearchModelTests {
     let deadline = ContinuousClock.now + .seconds(10)
     func rerunFinished() async -> Bool {
       guard (try? await search.status()) == .complete, let hits = try? await search.hits() else { return false }
-      return hits != before
+      // The two reads aren't one snapshot: a rerun that starts between them
+      // pairs the old search's status with its own empty or partial hits.
+      return hits.count == before.count && hits != before
     }
     // Hold every read until the rerun has finished, so the model never applies
     // the searching state in between: the count, query and status it then reads
