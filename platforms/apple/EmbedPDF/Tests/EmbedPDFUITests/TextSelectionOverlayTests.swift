@@ -2,6 +2,7 @@ import CoreGraphics
 import CustomDump
 import EmbedPDF
 import EmbedPDFModels
+import SwiftUI
 import Testing
 
 @testable import EmbedPDFUI
@@ -96,6 +97,35 @@ import Testing
       TextSelectionOverlay.localRect(
         rect, in: size, geometry: PageGeometry(turn: .none, pageSize: Size(width: 0, height: 792))),
       CGRect(x: 0, y: 10, width: 0, height: 20))
+  }
+
+  /// The initializers as they were before `onSelectionEnded`, as function
+  /// references, still compile.
+  @MainActor
+  @Test func theInitializersWithoutTheEndCallbackStillResolve() {
+    let byGeometry: (
+      TextSelectionModel, PageRef, PageGeometry, TextSelectionModel.Start, Color,
+      TextSelectionOverlay.Activation
+    ) -> TextSelectionOverlay = TextSelectionOverlay.init(
+      model:page:geometry:start:tint:activation:)
+    let byVisiblePage: (
+      TextSelectionModel, StageVisiblePage, PageInfo, TextSelectionModel.Start, Color,
+      TextSelectionOverlay.Activation
+    ) -> TextSelectionOverlay = TextSelectionOverlay.init(
+      model:visiblePage:info:start:tint:activation:)
+    _ = (byGeometry, byVisiblePage)
+    // Calls with and without the callback, a trailing one included, pick
+    // one initializer each.
+    let model: TextSelectionModel? = nil
+    if let model {
+      let page = PageRef(pageObjectNumber: 1)
+      let geometry = PageGeometry(turn: .none, pageSize: pageSize)
+      _ = TextSelectionOverlay(model: model, page: page, geometry: geometry)
+      _ = TextSelectionOverlay(model: model, page: page, geometry: geometry) { _ in }
+      _ = TextSelectionOverlay(
+        model: model, page: page, geometry: geometry, activation: .longPress,
+        onSelectionEnded: { _ in })
+    }
   }
 
   /// A model over the fixture's first page, with a point over its text.
