@@ -34,6 +34,12 @@ An overlay that needs every touch, such as a drawing tool or a UIKit recognizer,
 taps and double taps you don't report. ``StageReaderView/init(model:onLinkActivation:)``
 builds a reader with no overlay.
 
+``StageReaderView/pageBackground(_:)`` draws your view under each page image, in the same frame
+as the overlay. While a page renders the background shows in place of the spinner, so a white
+page with a shadow can stand in for paper. ``StageReaderView/onPagePhase(_:)`` reports each page
+render's ``PageImageView/Phase``, the same `.began`, `.painted` and `.settled` that
+``TiledPageImage`` reports.
+
 ## Page images
 
 ``StageReaderView`` redraws a page when the engine invalidates it, so edits, undo and redo show

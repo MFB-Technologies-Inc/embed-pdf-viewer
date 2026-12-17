@@ -611,6 +611,11 @@ struct StageReaderModelTests {
       _ = StageReaderView(model: model, onLinkActivation: { _ in })
       _ = StageReaderView(
         model: model, pageOverlay: { page in Text("\(page.pageIndex)") }, onLinkActivation: { _ in })
+      _ = StageReaderView(model: model)
+        .pageBackground { _ in Color.white.shadow(radius: 2) }
+        .onPagePhase { _, _ in }
+      _ = StageReaderView(model: model) { page in Text("\(page.pageIndex)") }
+        .pageBackground { page in Text("\(page.pageIndex)") }
     }
   }
 }
