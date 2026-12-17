@@ -175,6 +175,32 @@ struct StageReaderDetailTilesTests {
     try await viewer.destroy()
   }
 
+  /// The limit `drawsDetailTiles` documents: the engine judges a page's
+  /// need for tiles against the render plugin's whole-page budget, so with
+  /// `maxWidth` raised to 8192 a page wanted 6120 pixels wide, past the
+  /// reader's cap of about 3600, gets no tiles. With the default budget it
+  /// does.
+  @Test(arguments: [nil, 8192.0])
+  func aRaisedWholePageBudgetLeavesABandWithoutTiles(maxWidth: Double?) async throws {
+    let viewer = try PDFViewer(
+      ViewerConfig(render: RenderConfig(fullPage: RenderFullPageOptions(maxWidth: maxWidth)), stage: StageConfig()))
+    try await viewer.start()
+    let document = try await viewer.open(pluginFixture())
+    let model = StageReaderModel(
+      stage: try await viewer.stage(for: document), render: try await viewer.render(for: document))
+    await model.sizeChanged(CGSize(width: 390, height: 844), displayScale: 3)
+    try await model.stage.zoomTo(.level(level: 2.5))
+    let task = Task { await model.task() }
+    try await expectObserved({ model.detailTiles.isEmpty }, equals: false) {}
+    let (page, tiles) = try #require(model.detailTiles.first)
+    let width = StageReaderModel.pointSize(of: try #require(model.visiblePages.first { $0.page == page })).width
+    #expect(tiles.deviceScale * width > 3601 && tiles.deviceScale * width < 8192)
+    #expect(try await tilesFill(model) == (maxWidth == nil))
+    task.cancel()
+    await task.value
+    try await viewer.destroy()
+  }
+
   /// A reader started while the render plugin has tiles off draws none,
   /// and opens its tile surface once an app turns them on, while it runs.
   @Test func turningTilesOnWhileTheReaderRunsGivesItTiles() async throws {

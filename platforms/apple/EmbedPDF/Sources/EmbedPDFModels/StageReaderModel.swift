@@ -255,6 +255,22 @@ public final class StageReaderModel {
   /// and one that turns them off drops the tiles shown, as turning this off
   /// does.
   ///
+  /// The engine sends tiles only for a page it judges its own whole-page
+  /// picture too soft for, and it judges against the render plugin's
+  /// whole-page budget, not against this reader's cap. Tiles come when the
+  /// page's wanted width in device pixels is more than
+  /// `RenderConfig.fullPage.maxWidth` times the tile plane's `engageRatio`
+  /// (1.0 by default for exact sizes), or, under a `.ladder` budget, more
+  /// than its top rung times `engageRatio` (1.25 by default). The default
+  /// budget of 640 pixels is under the cap, so it changes nothing. A budget
+  /// raised past the cap's width, the square root of ``maxPagePixels``
+  /// times the page's width over its height, about 3600 pixels for a 612 by
+  /// 792 point page, leaves a band of zoom without tiles: from the cap's
+  /// width up to that threshold the page shows only its capped whole-page
+  /// image. With `maxWidth` at 8192, a 612 by 792 point page gets no tiles
+  /// from 3600 to 8192 pixels wide, so it shows up to 2.3 times softer than
+  /// the screen.
+  ///
   /// The tiles render once a zoom settles, at the stage's own scale, over
   /// the page's visible rect only, with the capped whole-page image
   /// underneath. They live in the page's frame, so the page's overlays stay
