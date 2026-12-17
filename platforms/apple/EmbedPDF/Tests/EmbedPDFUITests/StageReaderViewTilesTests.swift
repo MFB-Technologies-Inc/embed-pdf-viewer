@@ -29,11 +29,18 @@ struct StageReaderViewTilesTests {
     }
     try #require(try await waitUntil { !model.visiblePages.isEmpty })
     try await model.stage.zoomTo(.level(level: 8))
-    let tiled = try await waitUntil {
-      model.detailTiles.keys.contains { model.tiledPageModel(for: $0)?.tiles.isEmpty == false }
+    // Tiles arrive one by one; wait until those of some page cover all of
+    // the part of it on screen.
+    func covers(_ page: PageRef) -> Bool {
+      guard let detail = model.detailTiles[page], let tiles = model.tiledPageModel(for: page)?.tiles else {
+        return false
+      }
+      let shown = CGRect(detail.visibleRect).insetBy(dx: 0.5, dy: 0.5)
+      return Self.area(of: shown, coveredBy: tiles.map { CGRect($0.rect) }) >= shown.width * shown.height - 0.01
     }
+    let tiled = try await waitUntil { model.detailTiles.keys.contains(where: covers) }
     #expect(tiled)
-    let page = try #require(model.detailTiles.keys.first { model.tiledPageModel(for: $0)?.tiles.isEmpty == false })
+    let page = try #require(model.detailTiles.keys.first(where: covers))
     let tileModel = try #require(model.tiledPageModel(for: page))
     // The tiles the view asked for cover the part of the page on screen,
     // and not much more: the tiles a 512-pixel grid cuts around it.
@@ -41,7 +48,6 @@ struct StageReaderViewTilesTests {
     let shown = CGRect(detail.visibleRect)
     let tile = 512 / detail.deviceScale
     let covered = tileModel.tiles.map { CGRect($0.rect) }.reduce(CGRect.null) { $0.union($1) }
-    #expect(covered.contains(shown.insetBy(dx: 0.5, dy: 0.5)))
     #expect(shown.insetBy(dx: -tile - 1, dy: -tile - 1).contains(covered))
 
     try await model.stage.zoomTo(.level(level: 1))
@@ -82,6 +88,33 @@ struct StageReaderViewTilesTests {
     }
     #expect(filled)
     try await viewer.destroy()
+  }
+
+  /// The coverage check counts a hole that a bounding box would hide.
+  @Test
+  func theCoverageCountsAHoleBetweenTiles() {
+    let shown = CGRect(x: 0, y: 0, width: 30, height: 10)
+    let rects = [CGRect(x: 0, y: 0, width: 10, height: 10), CGRect(x: 20, y: 0, width: 10, height: 10)]
+    #expect(Self.area(of: shown, coveredBy: rects) == 200)
+    #expect(Self.area(of: shown, coveredBy: rects + [CGRect(x: 5, y: -5, width: 20, height: 30)]) == 300)
+  }
+
+  /// How much of `rect` the union of `rects` covers, in square points.
+  /// Cut along every rect's edges inside `rect`, each cell is wholly in or
+  /// out of each rect, so a hole between tiles counts against the union
+  /// where their bounding box would hide it.
+  static func area(of rect: CGRect, coveredBy rects: [CGRect]) -> CGFloat {
+    let pieces = rects.map { $0.intersection(rect) }.filter { !$0.isNull && !$0.isEmpty }
+    let xs = Set([rect.minX, rect.maxX] + pieces.flatMap { [$0.minX, $0.maxX] }).sorted()
+    let ys = Set([rect.minY, rect.maxY] + pieces.flatMap { [$0.minY, $0.maxY] }).sorted()
+    var area: CGFloat = 0
+    for (left, right) in zip(xs, xs.dropFirst()) {
+      for (top, bottom) in zip(ys, ys.dropFirst()) {
+        let center = CGPoint(x: (left + right) / 2, y: (top + bottom) / 2)
+        if pieces.contains(where: { $0.contains(center) }) { area += (right - left) * (bottom - top) }
+      }
+    }
+    return area
   }
 
   struct RGB {
