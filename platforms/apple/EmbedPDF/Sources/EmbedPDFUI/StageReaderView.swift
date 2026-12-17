@@ -105,11 +105,7 @@ public struct StageReaderView<PageOverlay: View>: View {
           ForEach(model.visiblePages, id: \.page.pageObjectNumber) { page in
             ZStack(alignment: .topLeading) {
               if let background { background(page) }
-              pageImage(page, model: model)
-                .frame(width: page.transform.viewWidth, height: page.transform.viewHeight)
-              if let tiles = model.detailTiles[page.page], let tileModel = model.tiledPageModel(for: page.page) {
-                detailTiles(tiles, model: tileModel, page: page, revision: model.renderRevision(for: page.page))
-              }
+              StagePageLayers(page: page, model: model, showsSpinner: background == nil, onPhase: onPhase)
               pageOverlay(page)
             }
             .frame(
@@ -172,57 +168,6 @@ public struct StageReaderView<PageOverlay: View>: View {
         .task(id: geometry.size) { await model.sizeChanged(geometry.size, displayScale: displayScale) }
       }
     }
-  }
-
-  /// The whole-page image of `page`, with the background in place of its
-  /// spinner when there is one.
-  private func pageImage(_ page: StageVisiblePage, model: StageReaderModel) -> PageImageView {
-    let scale = StageReaderModel.renderScale(for: page, zooming: model.isZooming)
-    let revision = model.renderRevision(for: page.page)
-    let pageRef = page.page
-    let onPresented: @MainActor (UInt64) -> Void = { revision in
-      model.pagePresented(pageRef, revision: revision)
-    }
-    var onPhase: (@MainActor (PageImageView.Phase) -> Void)?
-    if let report = self.onPhase {
-      onPhase = { phase in report(page, phase) }
-    }
-    guard background != nil else {
-      return PageImageView(
-        render: model.render, page: pageRef, scale: scale, revision: revision, onPresented: onPresented,
-        onPhase: onPhase)
-    }
-    // The background shows through while the page renders.
-    return PageImageView(
-      render: model.render, page: pageRef, scale: scale, revision: revision, onPresented: onPresented,
-      onPhase: onPhase
-    ) { Color.clear }
-  }
-
-  /// `page`'s detail tiles over its whole-page image, in the page's frame:
-  /// laid out unrotated at the page's content size, then turned with the
-  /// page about the frame's centre, as the overlays place page points.
-  /// While a pinch runs the tiles' demand holds still, so they scale with
-  /// the frame and start no render.
-  // Performance: a pan at deep zoom changes the visible rect at each step,
-  // and each change restarts the tile model's update: a demand call, a
-  // base key call and a new poll loop, though the engine holds fetches back
-  // for its 150 ms settle. It bites on a long slow pan. Snapping the rect
-  // outward to the tile grid restarts it only as the pan crosses a tile.
-  private func detailTiles(
-    _ tiles: StageDetailTiles, model: TiledPageModel, page: StageVisiblePage, revision: UInt64
-  ) -> some View {
-    let transform = page.transform
-    let scale = transform.viewScale > 0 ? transform.viewScale : 1
-    return TiledPageImage(
-      model: model,
-      unrotatedSize: CGSize(width: transform.contentWidth / scale, height: transform.contentHeight / scale),
-      deviceScale: tiles.deviceScale, visibleRect: tiles.visibleRect,
-      revision: Int(truncatingIfNeeded: revision), showsBase: false)
-      .frame(width: transform.contentWidth, height: transform.contentHeight)
-      .rotationEffect(.degrees(transform.rotation))
-      .frame(width: transform.viewWidth, height: transform.viewHeight)
-      .allowsHitTesting(false)
   }
 
   /// Where the reader's double-tap gesture is live under `policy`: only in
@@ -339,6 +284,11 @@ extension StageReaderView {
   /// band, when its pixels are invalidated, and when it comes back into
   /// view, so one page reports many renders. `action` runs on the main
   /// actor while the view's body is not being evaluated.
+  ///
+  /// The page comes as the model shows it when the phase is reported, so
+  /// its layout is current even when the page moved while it rendered. A
+  /// page that has left the view by then comes as it was laid out when its
+  /// render began.
   public func onPagePhase(
     _ action: @escaping @MainActor (StageVisiblePage, PageImageView.Phase) -> Void
   ) -> StageReaderView {
@@ -353,5 +303,91 @@ extension StageReaderView where PageOverlay == EmptyView {
   /// model's ``StageReaderModel/linkActivations`` while the view is shown.
   public init(model: StageReaderModel, onLinkActivation: @escaping @MainActor (LinkActivation) -> Void = { _ in }) {
     self.init(model: model, pageOverlay: { _ in EmptyView() }, onLinkActivation: onLinkActivation)
+  }
+}
+
+/// A visible page's whole-page image with its detail tiles over it, laid
+/// out unrotated at the page's content size and then turned with the page
+/// about the frame's centre into its footprint, as the overlays place page
+/// points. The image renders unrotated, as the tiles do, so both turn once,
+/// together.
+package struct StagePageLayers: View {
+  let page: StageVisiblePage
+  let model: StageReaderModel
+  /// Whether the image shows its spinner while it renders; `false` leaves
+  /// that space clear, for a background under it.
+  let showsSpinner: Bool
+  let onPhase: (@MainActor (StageVisiblePage, PageImageView.Phase) -> Void)?
+
+  package init(
+    page: StageVisiblePage, model: StageReaderModel, showsSpinner: Bool = true,
+    onPhase: (@MainActor (StageVisiblePage, PageImageView.Phase) -> Void)? = nil
+  ) {
+    self.page = page
+    self.model = model
+    self.showsSpinner = showsSpinner
+    self.onPhase = onPhase
+  }
+
+  package var body: some View {
+    let transform = page.transform
+    ZStack(alignment: .topLeading) {
+      pageImage
+        .frame(width: transform.contentWidth, height: transform.contentHeight)
+      if let tiles = model.detailTiles[page.page], let tileModel = model.tiledPageModel(for: page.page) {
+        detailTiles(tiles, model: tileModel, revision: model.renderRevision(for: page.page))
+      }
+    }
+    .frame(width: transform.contentWidth, height: transform.contentHeight, alignment: .topLeading)
+    .rotationEffect(.degrees(transform.rotation))
+    .frame(width: transform.viewWidth, height: transform.viewHeight)
+  }
+
+  /// The whole-page image, with a clear space in place of its spinner when
+  /// a background shows under it.
+  private var pageImage: PageImageView {
+    let scale = StageReaderModel.renderScale(for: page, zooming: model.isZooming)
+    let revision = model.renderRevision(for: page.page)
+    let pageRef = page.page
+    let model = model
+    let onPresented: @MainActor (UInt64) -> Void = { revision in
+      model.pagePresented(pageRef, revision: revision)
+    }
+    var onPhase: (@MainActor (PageImageView.Phase) -> Void)?
+    if let report = self.onPhase {
+      // A render's task keeps the closure it started with, so the page is
+      // looked up as each phase lands, not taken from when it began.
+      let page = page
+      onPhase = { phase in report(model.visiblePages.first { $0.page == pageRef } ?? page, phase) }
+    }
+    guard !showsSpinner else {
+      return PageImageView(
+        render: model.render, page: pageRef, scale: scale, revision: revision, onPresented: onPresented,
+        onPhase: onPhase)
+    }
+    // The background shows through while the page renders.
+    return PageImageView(
+      render: model.render, page: pageRef, scale: scale, revision: revision, onPresented: onPresented,
+      onPhase: onPhase
+    ) { Color.clear }
+  }
+
+  /// The page's detail tiles over its whole-page image, at the page's
+  /// content size. While a pinch runs the tiles' demand holds still, so
+  /// they scale with the frame and start no render.
+  // Performance: a pan at deep zoom changes the visible rect at each step,
+  // and each change restarts the tile model's update: a demand call and a
+  // new poll loop, though the engine holds fetches back for its 150 ms
+  // settle. It bites on a long slow pan. Snapping the rect outward to the
+  // tile grid restarts it only as the pan crosses a tile.
+  private func detailTiles(_ tiles: StageDetailTiles, model: TiledPageModel, revision: UInt64) -> some View {
+    let transform = page.transform
+    return TiledPageImage(
+      model: model,
+      unrotatedSize: StageReaderModel.pointSize(of: page),
+      deviceScale: tiles.deviceScale, visibleRect: tiles.visibleRect,
+      revision: Int(truncatingIfNeeded: revision), showsBase: false, releasesOnDisappear: false)
+      .frame(width: transform.contentWidth, height: transform.contentHeight)
+      .allowsHitTesting(false)
   }
 }

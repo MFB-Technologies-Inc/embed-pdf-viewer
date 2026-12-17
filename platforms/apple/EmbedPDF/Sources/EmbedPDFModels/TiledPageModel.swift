@@ -46,6 +46,11 @@ public final class TiledPageModel {
   public let includeAnnotations: Bool
 
   @ObservationIgnored private let render: RenderCapability
+  /// The annotation rule both planes render with.
+  @ObservationIgnored private var annotations: ContentInclusion
+  /// Whether an update renders ``base``. A host that draws its own image
+  /// under the tiles turns it off.
+  @ObservationIgnored private var rendersBase = true
   @ObservationIgnored private let demand: RenderViewDemand
   @ObservationIgnored private var baseKey: String?
   @ObservationIgnored private var images: [String: CGImage] = [:]
@@ -53,6 +58,9 @@ public final class TiledPageModel {
   @ObservationIgnored private var lastStamp: String?
   @ObservationIgnored private let renderWork = PageRenderTask()
   @ObservationIgnored private var demandGeneration = 0
+  /// The release of this page by the model it replaces on the same demand,
+  /// which the first demand waits for. `nil` once it has finished.
+  @ObservationIgnored private var predecessor: Task<Void, Never>?
 
   /// Between polls while tiles are in flight. The controller re-plans an
   /// arrival on its own about 16 ms later.
@@ -80,6 +88,27 @@ public final class TiledPageModel {
     self.demand = demand
     self.page = page
     self.includeAnnotations = includeAnnotations
+    annotations = includeAnnotations ? .always : .never
+  }
+
+  /// A model that renders only the tiles, for a host that draws its own
+  /// whole-page image under them, as `StageReaderView` does. ``base`` stays
+  /// `nil`. The tiles include annotations when the session may read them,
+  /// as a whole-page render does by default, so a session that may not
+  /// still gets tiles, without them.
+  ///
+  /// Its first demand waits for `predecessor`, the release of the same page
+  /// by the model it replaces on `demand`. The demand is keyed by page, so
+  /// a release that landed after this model's demand would leave the page
+  /// untiled.
+  package convenience init(
+    tilesOnly render: RenderCapability, demand: RenderViewDemand, page: PageRef,
+    after predecessor: Task<Void, Never>?
+  ) {
+    self.init(render: render, demand: demand, page: page)
+    annotations = .whenPermitted
+    rendersBase = false
+    self.predecessor = predecessor
   }
 
   /// Declares raster demand, refreshes the base, and polls for detail tiles.
@@ -159,21 +188,26 @@ public final class TiledPageModel {
     visibleRect: Rect?,
     onPainted: (@MainActor () -> Void)?
   ) async {
+    if let predecessor {
+      await predecessor.value
+      self.predecessor = nil
+    }
     do {
-      let annotations: ContentInclusion = includeAnnotations ? .always : .never
       try await demand.setDemand(
         page,
         RenderPageViewDemand(desiredDeviceWidth: deviceScale * unrotatedWidth, visibleRect: visibleRect),
         includeAnnotations: annotations)
       guard !Task.isCancelled else { return }
-      let key = try await render.sourceKey(page, scale: deviceScale, includeAnnotations: annotations)
-      guard !Task.isCancelled else { return }
-      if key != baseKey {
-        let rendered = try await render.renderSource(
-          page, scale: deviceScale, includeAnnotations: annotations)
+      if rendersBase {
+        let key = try await render.sourceKey(page, scale: deviceScale, includeAnnotations: annotations)
         guard !Task.isCancelled else { return }
-        base = rendered.image
-        baseKey = key
+        if key != baseKey {
+          let rendered = try await render.renderSource(
+            page, scale: deviceScale, includeAnnotations: annotations)
+          guard !Task.isCancelled else { return }
+          base = rendered.image
+          baseKey = key
+        }
       }
     } catch {
       return

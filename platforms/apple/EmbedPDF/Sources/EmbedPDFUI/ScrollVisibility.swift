@@ -8,7 +8,7 @@ extension View {
   /// report built neighboring pages as visible even outside the viewport.
   ///
   /// - Parameter isOnScreen: Destination binding, typically passed to
-  ///   ``PageImageView/init(render:page:scale:isOnScreen:revision:onPresented:onPhase:)``.
+  ///   ``PageImageView/init(render:page:scale:isOnScreen:revision:onPresented:)``.
   ///   The modifier writes it as visibility changes; choose the initial
   ///   value in the host.
   /// - Returns: A view that reports visibility through the supplied binding.

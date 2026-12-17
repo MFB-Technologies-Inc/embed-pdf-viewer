@@ -52,7 +52,6 @@ public struct PageImageView: View {
   ///   - onPresented: Called with `revision` each time a render made for it
   ///     replaces the image shown; defaults to `nil`. An overlay that draws
   ///     what the next render will show keeps drawing it until then.
-  ///   - onPhase: Called with each ``Phase`` of every render; defaults to `nil`.
   ///
   /// Lazy scroll hosts can drive visibility with
   /// ``SwiftUICore/View/trackingScrollVisibility(_:)``. Change `revision` when
@@ -60,7 +59,23 @@ public struct PageImageView: View {
   /// render capabilities between documents.
   public init(
     render: RenderCapability, page: PageRef, scale: Double, isOnScreen: Bool = true, revision: UInt64 = 0,
-    onPresented: (@MainActor (UInt64) -> Void)? = nil, onPhase: (@MainActor (Phase) -> Void)? = nil
+    onPresented: (@MainActor (UInt64) -> Void)? = nil
+  ) {
+    self.init(
+      render: render, page: page, scale: scale, isOnScreen: isOnScreen, revision: revision,
+      onPresented: onPresented, onPhase: nil, placeholder: nil)
+  }
+
+  /// Creates a page image that reports each ``Phase`` of every render to
+  /// `onPhase`.
+  ///
+  /// The other parameters are those of
+  /// ``init(render:page:scale:isOnScreen:revision:onPresented:)``.
+  /// `onPhase` has no default, so a call that leaves it out picks that
+  /// initializer.
+  public init(
+    render: RenderCapability, page: PageRef, scale: Double, isOnScreen: Bool = true, revision: UInt64 = 0,
+    onPresented: (@MainActor (UInt64) -> Void)? = nil, onPhase: (@MainActor (Phase) -> Void)?
   ) {
     self.init(
       render: render, page: page, scale: scale, isOnScreen: isOnScreen, revision: revision,
@@ -71,7 +86,8 @@ public struct PageImageView: View {
   /// until its first image lands.
   ///
   /// The parameters other than `placeholder` are those of
-  /// ``init(render:page:scale:isOnScreen:revision:onPresented:onPhase:)``.
+  /// ``init(render:page:scale:isOnScreen:revision:onPresented:onPhase:)``,
+  /// and `onPhase` defaults to `nil` here.
   /// The placeholder fills the view while no image is held: before the
   /// first render lands and after a switch to another page. A failed render
   /// with no image held still shows the error. A blank page shape, for
