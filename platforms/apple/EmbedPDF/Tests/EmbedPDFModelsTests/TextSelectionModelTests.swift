@@ -127,6 +127,39 @@ struct TextSelectionModelTests {
     try await viewer.destroy()
   }
 
+  @Test func aDragsPointAndEndStayItsOwnWhenTheNextDragBeginsBeforeTheyRun() async throws {
+    let (viewer, page, selection, model) = try await Self.opened()
+    let start = try await Self.pointOverText(page, selection)
+    let first = Point(x: start.x + 160, y: start.y)
+    let second = Point(x: start.x + 60, y: start.y)
+    let (reached, release) = Self.holdingFirstRectsRead(of: model)
+    model.dragBegan(at: start, on: page.page)
+    // The first drag's begin is held, so its point, its end, and the second
+    // drag's begin and point all queue behind it.
+    for await _ in reached { break }
+    model.dragChanged(to: first, on: page.page)
+    let (endQueued, queued) = AsyncStream<Void>.makeStream()
+    let firstEnd = Task {
+      // The end joins the chain before this task gives up the main actor.
+      queued.yield(())
+      return await model.dragEndedWithSelection()
+    }
+    for await _ in endQueued { break }
+    model.dragBegan(at: start, on: page.page)
+    model.dragChanged(to: second, on: page.page)
+    release()
+    let firstRects = await firstEnd.value
+    #expect(await model.dragEnded())
+    let secondRects = model.rects
+    expectNoDifference(model.extensionCount, 2)
+    let firstReference = try await Self.selectionRects(dragging: start, to: first, page, selection)
+    let secondReference = try await Self.selectionRects(dragging: start, to: second, page, selection)
+    #expect(firstReference != secondReference)
+    expectNoDifference(firstRects?[page.page], firstReference)
+    expectNoDifference(secondRects[page.page], secondReference)
+    try await viewer.destroy()
+  }
+
   @Test func aNewDragClearsTheLastError() async throws {
     let (viewer, page, selection, model) = try await Self.opened()
     let start = try await Self.pointOverText(page, selection)

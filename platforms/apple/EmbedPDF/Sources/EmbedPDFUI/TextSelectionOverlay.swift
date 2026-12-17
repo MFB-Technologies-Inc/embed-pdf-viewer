@@ -182,13 +182,15 @@ public struct TextSelectionOverlay: View {
   }
 
   /// Ends `model`'s drag and, when it began on text, hands `onSelectionEnded`
-  /// the rects the end left, which are the final selection's.
+  /// the rects the end left, which are the final selection's. They come
+  /// from the end itself, not from ``TextSelectionModel/rects`` read after
+  /// it, which a call queued behind the end can already have changed.
   static func finishDrag(
     of model: TextSelectionModel,
     onSelectionEnded: @MainActor ([PageRef: [Rect]]) async -> Void
   ) async {
-    guard await model.dragEnded() else { return }
-    await onSelectionEnded(model.rects)
+    guard let rects = await model.dragEndedWithSelection() else { return }
+    await onSelectionEnded(rects)
   }
 
   /// The point in unrotated page space at `local`, a point in a frame of

@@ -4,7 +4,9 @@ import Observation
 /// Turns a drag over a page into a text selection and mirrors the
 /// selection's rects onto the main actor. Every call runs after the calls
 /// made before it, and drag points that arrive while an extension waits
-/// collapse into the newest one.
+/// collapse into the newest one. A drag's points and its end belong to the
+/// drag open when they are made, so a drag that begins before the last
+/// one's calls have run leaves them to it.
 ///
 /// The model observes by itself from `init` until the document closes or the
 /// model is released; there is no task to run. Releasing it ends its event
@@ -48,11 +50,23 @@ public final class TextSelectionModel {
   /// The event-following task, which finishes when the document closes or
   /// the model is released. Tests await it.
   var observationTask: Task<Void, Never>? { observation?.task }
-  /// The newest drag point no extension has applied yet.
-  @ObservationIgnored private var pending: (point: Point, page: PageRef)?
-  /// Whether an extension waits in the chain; it applies whatever
-  /// `pending` holds when it runs.
-  @ObservationIgnored private var extensionQueued = false
+  /// Numbers the drags. A drag's points and its end carry the number of the
+  /// drag open when they are made, so a drag that begins before the last
+  /// one's calls have run never hands its points to that drag, and that
+  /// drag's end never drops them.
+  @ObservationIgnored private var gesture = 0
+  /// Per drag, the newest point no extension has applied yet.
+  @ObservationIgnored private var pending: [Int: (point: Point, page: PageRef)] = [:]
+  /// The drags with an extension waiting in the chain; each applies
+  /// whatever `pending` holds for its drag when it runs.
+  @ObservationIgnored private var extensionsQueued: Set<Int> = []
+
+  /// What an end found: whether its drag began on text, and the rects it
+  /// left.
+  private struct EndOutcome: Sendable {
+    let began: Bool
+    let rects: [PageRef: [Rect]]?
+  }
 
   /// Subscribes at once, so a selection made right after `init` still
   /// reaches ``rects``.
@@ -81,7 +95,7 @@ public final class TextSelectionModel {
       // rects refresh, and an extension that moves the selection emits one.
       // `applyPending` already refreshes after its own extension, so a drag
       // point pays two rounds of reads, and the second delays the next
-      // extension in the chain. A queued flag, as `extensionQueued` is for
+      // extension in the chain. A queued flag, as `extensionsQueued` is for
       // drag points, collapses back-to-back event refreshes into one.
       enqueue { await $0.refreshRects() }
     case .cleared:
@@ -96,23 +110,28 @@ public final class TextSelectionModel {
   /// failure after the word is selected leaves it selected with
   /// ``isSelecting`` false and the error in ``error``.
   public func dragBegan(at point: Point, on page: PageRef, start: Start = .caret) {
-    // A point left by a drag that never began belongs to that drag.
-    pending = nil
-    enqueue { await $0.applyBegin(at: point, on: page, start: start) }
+    gesture &+= 1
+    let gesture = gesture
+    enqueue { await $0.applyBegin(at: point, on: page, start: start, gesture: gesture) }
   }
 
   /// Moves the selection's focus to `point`. Points that arrive while an
   /// extension waits replace each other, and only the newest reaches the
   /// engine.
   public func dragChanged(to point: Point, on page: PageRef) {
-    pending = (point, page)
-    guard !extensionQueued else { return }
-    extensionQueued = true
+    let gesture = gesture
+    pending[gesture] = (point, page)
+    guard extensionsQueued.insert(gesture).inserted else { return }
     enqueue { model in
-      model.extensionQueued = false
-      // Before a begin succeeds, the point waits for it.
-      guard model.isSelecting else { return }
-      await model.applyPending()
+      model.extensionsQueued.remove(gesture)
+      // The drag's begin ran before this. A point it left is the drag's
+      // last, and the end drops it; with no text under the begin, nothing
+      // takes it.
+      guard model.isSelecting else {
+        model.pending[gesture] = nil
+        return
+      }
+      await model.applyPending(of: gesture)
     }
   }
 
@@ -122,7 +141,22 @@ public final class TextSelectionModel {
   /// before the end, a selection event's included, has been applied in order.
   @discardableResult
   public func dragEnded() async -> Bool {
-    await enqueue { await $0.applyEnd() }.value
+    await end().began
+  }
+
+  /// Ends the drag as ``dragEnded()`` does and returns the rects the end
+  /// left, or `nil` when ``dragEnded()`` would return false. The rects are
+  /// read inside the end, so a call queued after it, such as the next
+  /// drag's begin or a clear, can't change them before the caller sees
+  /// them, as it can change ``rects``.
+  public func dragEndedWithSelection() async -> [PageRef: [Rect]]? {
+    await end().rects
+  }
+
+  /// Queues the end of the drag open now.
+  private func end() async -> EndOutcome {
+    let gesture = gesture
+    return await enqueue { await $0.applyEnd(of: gesture) }.value
   }
 
   /// Clears the selection, ``rects`` and ``error``.
@@ -137,7 +171,7 @@ public final class TextSelectionModel {
     calls.enqueue { await work(self) }
   }
 
-  private func applyBegin(at point: Point, on page: PageRef, start: Start) async {
+  private func applyBegin(at point: Point, on page: PageRef, start: Start, gesture: Int) async {
     error = nil
     do {
       try await selection.ensureLoaded(page)
@@ -157,16 +191,15 @@ public final class TextSelectionModel {
     }
     // A point that arrived before or during the begin applies inside this
     // call, so an end queued behind the begin finds it applied.
-    if pending != nil {
-      await applyPending()
+    if pending[gesture] != nil {
+      await applyPending(of: gesture)
     } else {
       await refreshRects()
     }
   }
 
-  private func applyPending() async {
-    guard let (point, page) = pending else { return }
-    pending = nil
+  private func applyPending(of gesture: Int) async {
+    guard let (point, page) = pending.removeValue(forKey: gesture) else { return }
     do {
       // Performance: one `isLoaded` round trip before every extension,
       // though a drag stays on one page for most of its points. A set of the
@@ -184,9 +217,9 @@ public final class TextSelectionModel {
     await refreshRects()
   }
 
-  private func applyEnd() async -> Bool {
-    pending = nil
-    guard isSelecting else { return false }
+  private func applyEnd(of gesture: Int) async -> EndOutcome {
+    pending[gesture] = nil
+    guard isSelecting else { return EndOutcome(began: false, rects: nil) }
     do {
       try await selection.endGesture()
     } catch {
@@ -197,7 +230,7 @@ public final class TextSelectionModel {
     // event yet, and that event's refresh queues behind this call. Reading
     // here keeps ``dragEnded()``'s promise that ``rects`` are final.
     await refreshRects()
-    return true
+    return EndOutcome(began: true, rects: rects)
   }
 
   private func applyClear() async {
