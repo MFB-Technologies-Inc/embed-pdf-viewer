@@ -84,21 +84,31 @@ struct StageReaderDetailTilesTests {
     let model = try await deepZoomedModel(viewer)
     let (reached, reach) = AsyncStream<Void>.makeStream()
     let (gate, open) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
+    // Waited for in a task of its own, so cancelling the old run, which
+    // ends a stream wait in its own task, doesn't let it go early.
+    let release = Task { for await _ in gate { break } }
     var held = false
+    var oldReleased = false
     model.tileSurfaceOpened = {
       guard !held else { return }
       held = true
       reach.yield(())
-      for await _ in gate { break }
+      await release.value
+      oldReleased = true
     }
     let old = Task { await model.task() }
     for await _ in reached { break }
     old.cancel()
     let new = Task { await model.task() }
     try await expectObserved({ model.detailTiles.isEmpty }, equals: false) {}
+    // The new run's surface is open while the old one's is still held.
+    #expect(!oldReleased)
+    let newSurface = try #require(model.tileSurfaceID)
     open.yield(())
     await old.value
 
+    #expect(oldReleased)
+    #expect(model.tileSurfaceID == newSurface)
     #expect(!model.detailTiles.isEmpty)
     #expect(try await tilesFill(model))
     new.cancel()
