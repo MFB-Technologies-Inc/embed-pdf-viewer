@@ -147,6 +147,9 @@ public struct ThumbnailCell: View {
     let revision: UInt64
   }
 
+  /// The page's thumbnail, or the background until it lands, as a button
+  /// that calls `select`, outlined when `isCurrent`. It loads the thumbnail
+  /// when it appears and again when the model invalidates the page.
   public var body: some View {
     Button(action: select) {
       Group {
