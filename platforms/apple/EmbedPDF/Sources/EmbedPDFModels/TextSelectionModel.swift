@@ -32,6 +32,9 @@ public final class TextSelectionModel {
   /// Runs after a refresh's reads return and before they are applied. Tests
   /// hold a refresh here.
   @ObservationIgnored var rectsReadReturned: (@MainActor () async -> Void)?
+  /// Runs when an event arrives, before the model queues its refresh. Tests
+  /// hold an event here to make the end overtake it.
+  @ObservationIgnored var eventReceived: (@MainActor () async -> Void)?
   @ObservationIgnored private let selection: SelectionCapability
   /// Orders the drag calls and every rects refresh. SwiftUI hands a
   /// gesture's change and end to separate callbacks, and each call leaves
@@ -60,7 +63,11 @@ public final class TextSelectionModel {
     // so the task never keeps the model alive.
     observation = CancelOnRelease(
       Task { [weak self] in
-        for await event in events { self?.follow(event) }
+        for await event in events {
+          guard let self else { return }
+          await self.eventReceived?()
+          self.follow(event)
+        }
       })
   }
 
@@ -186,6 +193,10 @@ public final class TextSelectionModel {
       self.error = error
     }
     isSelecting = false
+    // The selection the end settles on may not have reached the model as an
+    // event yet, and that event's refresh queues behind this call. Reading
+    // here keeps ``dragEnded()``'s promise that ``rects`` are final.
+    await refreshRects()
     return true
   }
 
