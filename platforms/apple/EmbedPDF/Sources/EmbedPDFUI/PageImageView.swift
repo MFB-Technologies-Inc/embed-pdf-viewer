@@ -39,6 +39,7 @@ public struct PageImageView: View {
   @State private var rendered: RenderedPage?
   @State private var error: PDFError?
   @State private var renderedPage: PageRef?
+  @Environment(\.pageRenderReturned) private var renderReturned: (@MainActor (PageRef) async -> Void)?
 
   /// Creates a page image whose raster resolution follows its visibility.
   ///
@@ -155,6 +156,7 @@ public struct PageImageView: View {
         ? RenderPageOptions(scale: scale)
         : RenderPageOptions(width: PageRenderResolution.offScreenDeviceWidth)
       let image = try await render.renderPage(page, options: options)
+      await renderReturned?(page)
       // A newer task owns the view now; this result is for a page or scale
       // or revision it no longer shows.
       guard !Task.isCancelled else { return }
@@ -168,4 +170,18 @@ public struct PageImageView: View {
     }
     onPhase?(.settled)
   }
+}
+
+extension EnvironmentValues {
+  /// Runs in a ``PageImageView`` render after its image returns and before
+  /// the view shows it, with the page rendered. Tests hold it so the page
+  /// can change first.
+  package var pageRenderReturned: (@MainActor (PageRef) async -> Void)? {
+    get { self[PageRenderReturnedKey.self] }
+    set { self[PageRenderReturnedKey.self] = newValue }
+  }
+}
+
+private struct PageRenderReturnedKey: EnvironmentKey {
+  static let defaultValue: (@MainActor (PageRef) async -> Void)? = nil
 }
