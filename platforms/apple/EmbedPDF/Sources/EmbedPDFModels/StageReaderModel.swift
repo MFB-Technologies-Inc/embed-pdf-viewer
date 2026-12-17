@@ -176,9 +176,11 @@ public final class StageReaderModel {
   public nonisolated static let maxPagePixels: Double = 4096 * 4096
 
   /// The scale to render a page at: the stage's `renderScale`, capped so the
-  /// whole page stays within `maxPagePixels`. The reader renders pages whole
-  /// until it draws the tile plane, so past the cap a deep zoom is soft
-  /// rather than hundreds of megabytes a page. Sizes in page points.
+  /// whole page stays within `maxPagePixels`. Past the cap the whole-page
+  /// image would be soft, so `StageReaderView` lays detail tiles over the
+  /// visible part of the page (``drawsDetailTiles``) rather than rendering
+  /// hundreds of megabytes a page. Sizes in page points, not the view
+  /// points of `StagePageTransform.contentWidth`.
   ///
   /// While zooming the scale is first rounded up to a width band
   /// (`PageRenderResolution.bandedScale(_:pageWidth:)`), so a pinch
@@ -192,6 +194,90 @@ public final class StageReaderModel {
     let area = contentWidth * contentHeight
     guard area > 0 else { return wanted }
     return min(wanted, (maxPagePixels / area).squareRoot())
+  }
+
+  /// Whether `StageReaderView` lays detail tiles over a page the stage wants
+  /// sharper than ``maxPagePixels`` lets its whole-page image render. True
+  /// by default. Turn it off to keep only the whole-page image, soft past
+  /// the cap; turning it off drops the tiles shown and their memory.
+  ///
+  /// The tiles render once a zoom settles, at the stage's own scale, over
+  /// the page's visible rect only, with the capped whole-page image
+  /// underneath. They live in the page's frame, so the page's overlays stay
+  /// on them through a pinch, which scales the tiles already shown and
+  /// starts no new render.
+  ///
+  /// The memory budget: the tiles held on the Swift side are those the
+  /// engine's tile plan paints for the visible rects, and the visible rects
+  /// of all pages together are at most the viewport. That is about the
+  /// viewport's device pixels at 4 bytes each, plus the 512-pixel tiles cut
+  /// by each tiled page's edges (1 MB each), and up to twice that while a
+  /// level change waits for its new tiles to be acknowledged: about 12 MB
+  /// plus edges for a 1179 by 2556 pixel screen, 24 MB plus edges at worst. Each tiled page also holds the
+  /// tile plane's own whole-page base, 640 pixels wide, which the reader
+  /// does not draw. The engine caches tiles, those prefetched around the
+  /// visible rect included, in the render plugin's raster store, a
+  /// 128 MB least-recently-used budget shared with the document's other
+  /// rasters (`DEFAULT_MAX_COST` in `crates/plugins/render/src/raster_store.rs`).
+  ///
+  /// A session that may not read annotations gets no tiles, only the
+  /// whole-page image: the tiles include annotations, which that session
+  /// is refused.
+  public var drawsDetailTiles = true {
+    didSet { if oldValue != drawsDetailTiles { updateDetailTiles() } }
+  }
+
+  /// The detail tiles of each visible page that has them, from
+  /// ``detailTiles(for:zooming:held:)``. Empty while ``drawsDetailTiles``
+  /// is off and while no tile surface is open, which ``task()`` opens.
+  package private(set) var detailTiles: [PageRef: StageDetailTiles] = [:]
+  /// The tile model of each page in ``detailTiles``.
+  @ObservationIgnored private var tiledPages: [PageRef: TiledPageModel] = [:]
+  /// The tile surface ``task()`` opens for this reader, `nil` when it isn't
+  /// running or the render plugin has tiles off.
+  @ObservationIgnored private var tileDemand: RenderViewDemand?
+
+  /// The tile model that renders `page`'s ``detailTiles``, `nil` for a page
+  /// without them.
+  package func tiledPageModel(for page: PageRef) -> TiledPageModel? { tiledPages[page] }
+
+  /// Brings ``detailTiles`` and their models up to date with the visible
+  /// pages, the zoom and ``drawsDetailTiles``.
+  private func updateDetailTiles() {
+    var next: [PageRef: StageDetailTiles] = [:]
+    if drawsDetailTiles, tileDemand != nil {
+      next = Self.detailTiles(for: visiblePages, zooming: isZooming, held: detailTiles)
+    }
+    // The models first, so a view that reads the new tiles finds them. A
+    // model dropped here is released by the view that showed it, as it
+    // disappears.
+    for page in tiledPages.keys where next[page] == nil { tiledPages[page] = nil }
+    if let tileDemand {
+      for page in next.keys where tiledPages[page] == nil {
+        tiledPages[page] = TiledPageModel(render: render, demand: tileDemand, page: page)
+      }
+    }
+    if next != detailTiles { detailTiles = next }
+  }
+
+  /// Opens this reader's tile surface, unless the render plugin has tiles
+  /// off. A failure leaves the reader without tiles: the whole-page images
+  /// still draw, soft past the cap.
+  private func openTileDemand() async {
+    guard (try? await render.paintSettings())?.tiles == true,
+      let demand = try? await render.viewDemand("stage-reader-\(UUID().uuidString)")
+    else { return }
+    tileDemand = demand
+    updateDetailTiles()
+  }
+
+  /// Drops the tiles and disposes of the tile surface, which releases every
+  /// page it still tiles.
+  private func closeTileDemand() async {
+    guard let demand = tileDemand else { return }
+    tileDemand = nil
+    updateDetailTiles()
+    try? await demand.dispose()
   }
 
   /// Creates a reader model.
@@ -258,9 +344,12 @@ public final class StageReaderModel {
         }
       }
       await refresh()
+      // After the first read, so the pages show without waiting for it.
+      await openTileDemand()
       _ = await group.next()
       group.cancelAll()
     }
+    await closeTileDemand()
   }
 
   /// `nil` without a `LinkCapability`, or when registering fails; the
@@ -577,6 +666,7 @@ public final class StageReaderModel {
   /// Takes the stage's visible pages and, with a `LinkCapability`, starts
   /// loading the links of those that were not in view before.
   private func show(_ pages: [StageVisiblePage]) {
+    defer { updateDetailTiles() }
     guard let link else {
       visiblePages = pages
       return
@@ -631,7 +721,9 @@ public final class StageReaderModel {
   }
 
   private func setZooming(_ zooming: Bool) {
-    if isZooming != zooming { isZooming = zooming }
+    guard isZooming != zooming else { return }
+    isZooming = zooming
+    updateDetailTiles()
   }
 }
 

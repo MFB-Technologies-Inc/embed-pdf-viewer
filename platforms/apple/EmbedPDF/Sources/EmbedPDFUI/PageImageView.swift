@@ -16,12 +16,26 @@ import SwiftUI
 ///
 /// @Snippet(path: "EmbedPDF/Snippets/Reference/ReaderComponents", slice: "pageImage")
 public struct PageImageView: View {
+  /// Main-actor notifications for one render of the page, the same
+  /// vocabulary `TiledPageImage` reports.
+  ///
+  /// For a page image, `.began` comes as the render starts, `.painted` when
+  /// its image replaces the one shown (just before `onPresented`), and
+  /// `.settled` when the render's task returns without being cancelled,
+  /// after a failure as well as a success. A cancelled render sends nothing
+  /// after `.began`.
+  public typealias Phase = TiledPageImage.Phase
+
   let render: RenderCapability
   let page: PageRef
   let scale: Double
   let isOnScreen: Bool
   let revision: UInt64
   let onPresented: (@MainActor (UInt64) -> Void)?
+  let onPhase: (@MainActor (Phase) -> Void)?
+  /// Shown while no image is held and no error either; `nil` is the
+  /// spinner.
+  let placeholder: AnyView?
   @State private var rendered: RenderedPage?
   @State private var error: PDFError?
   @State private var renderedPage: PageRef?
@@ -38,6 +52,7 @@ public struct PageImageView: View {
   ///   - onPresented: Called with `revision` each time a render made for it
   ///     replaces the image shown; defaults to `nil`. An overlay that draws
   ///     what the next render will show keeps drawing it until then.
+  ///   - onPhase: Called with each ``Phase`` of every render; defaults to `nil`.
   ///
   /// Lazy scroll hosts can drive visibility with
   /// ``SwiftUICore/View/trackingScrollVisibility(_:)``. Change `revision` when
@@ -45,7 +60,36 @@ public struct PageImageView: View {
   /// render capabilities between documents.
   public init(
     render: RenderCapability, page: PageRef, scale: Double, isOnScreen: Bool = true, revision: UInt64 = 0,
-    onPresented: (@MainActor (UInt64) -> Void)? = nil
+    onPresented: (@MainActor (UInt64) -> Void)? = nil, onPhase: (@MainActor (Phase) -> Void)? = nil
+  ) {
+    self.init(
+      render: render, page: page, scale: scale, isOnScreen: isOnScreen, revision: revision,
+      onPresented: onPresented, onPhase: onPhase, placeholder: nil)
+  }
+
+  /// Creates a page image that shows `placeholder` in place of the spinner
+  /// until its first image lands.
+  ///
+  /// The parameters other than `placeholder` are those of
+  /// ``init(render:page:scale:isOnScreen:revision:onPresented:onPhase:)``.
+  /// The placeholder fills the view while no image is held: before the
+  /// first render lands and after a switch to another page. A failed render
+  /// with no image held still shows the error. A blank page shape, for
+  /// instance, reads as paper during a fast scroll where a spinner reads as
+  /// a slow app.
+  public init<Placeholder: View>(
+    render: RenderCapability, page: PageRef, scale: Double, isOnScreen: Bool = true, revision: UInt64 = 0,
+    onPresented: (@MainActor (UInt64) -> Void)? = nil, onPhase: (@MainActor (Phase) -> Void)? = nil,
+    @ViewBuilder placeholder: () -> Placeholder
+  ) {
+    self.init(
+      render: render, page: page, scale: scale, isOnScreen: isOnScreen, revision: revision,
+      onPresented: onPresented, onPhase: onPhase, placeholder: AnyView(placeholder()))
+  }
+
+  private init(
+    render: RenderCapability, page: PageRef, scale: Double, isOnScreen: Bool, revision: UInt64,
+    onPresented: (@MainActor (UInt64) -> Void)?, onPhase: (@MainActor (Phase) -> Void)?, placeholder: AnyView?
   ) {
     self.render = render
     self.page = page
@@ -53,9 +97,11 @@ public struct PageImageView: View {
     self.isOnScreen = isOnScreen
     self.revision = revision
     self.onPresented = onPresented
+    self.onPhase = onPhase
+    self.placeholder = placeholder
   }
 
-  /// The current page image, loading indicator, or render error.
+  /// The current page image, placeholder or loading indicator, or render error.
   public var body: some View {
     Group {
       if let rendered {
@@ -65,6 +111,8 @@ public struct PageImageView: View {
       } else if let error {
         ContentUnavailableView(
           "Page unavailable", systemImage: "doc", description: Text(error.detail))
+      } else if let placeholder {
+        placeholder
       } else {
         ProgressView()
       }
@@ -85,6 +133,7 @@ public struct PageImageView: View {
       renderedPage = nil
     }
     error = nil
+    onPhase?(.began)
     do {
       let options = isOnScreen
         ? RenderPageOptions(scale: scale)
@@ -95,10 +144,12 @@ public struct PageImageView: View {
       guard !Task.isCancelled else { return }
       rendered = image
       renderedPage = page
+      onPhase?(.painted)
       onPresented?(revision)
     } catch {
       guard !Task.isCancelled else { return }
       self.error = error
     }
+    onPhase?(.settled)
   }
 }

@@ -34,6 +34,12 @@ An overlay that needs every touch, such as a drawing tool or a UIKit recognizer,
 taps and double taps you don't report. ``StageReaderView/init(model:onLinkActivation:)``
 builds a reader with no overlay.
 
+``StageReaderView/pageBackground(_:)`` draws your view under each page image, in the same frame
+as the overlay. While a page renders the background shows in place of the spinner, so a white
+page with a shadow can stand in for paper. ``StageReaderView/onPagePhase(_:)`` reports each page
+render's ``PageImageView/Phase``, the same `.began`, `.painted` and `.settled` that
+``TiledPageImage`` reports.
+
 ## Page images
 
 ``StageReaderView`` redraws a page when the engine invalidates it, so edits, undo and redo show
@@ -41,6 +47,11 @@ on the visible pages. ``PageImageView`` renders one page straight from a `Render
 with no model. If you host one yourself, pass a new `revision` when its page is invalidated; a
 `RenderRevisions` gives you the number. ``TiledPageImage`` composes a page from a base image and
 detail tiles, over a `TiledPageModel`.
+
+``StageReaderView`` caps each whole-page image at `StageReaderModel.maxPagePixels`, 4096 by 4096.
+Past that zoom it lays detail tiles over the visible part of the page once the zoom settles, so
+small print stays sharp. Set the model's `drawsDetailTiles` to `false` to keep only the capped
+image, which goes soft at deep zoom but holds no tiles.
 
 ## Thumbnails
 

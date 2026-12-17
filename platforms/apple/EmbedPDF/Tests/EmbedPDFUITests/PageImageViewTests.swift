@@ -18,6 +18,8 @@ struct PageImageViewTests {
     /// Whether revision 1 gives way to revision 2 while it renders.
     let supersedes: Bool
     @ObservationIgnored var presented: [UInt64] = []
+    @ObservationIgnored var phases: [PageImageView.Phase] = []
+    @ObservationIgnored var placeholderAppeared = false
     init(supersedes: Bool = false) { self.supersedes = supersedes }
   }
 
@@ -29,7 +31,10 @@ struct PageImageViewTests {
     var body: some View {
       PageImageView(
         render: render, page: page, scale: harness.scale, revision: harness.revision,
-        onPresented: { harness.presented.append($0) })
+        onPresented: { harness.presented.append($0) }, onPhase: { harness.phases.append($0) }
+      ) {
+        Color.clear.onAppear { harness.placeholderAppeared = true }
+      }
         // Runs after the image's own task, so revision 1's render has
         // started when revision 2 cancels it.
         .task(id: harness.revision) {
@@ -78,6 +83,39 @@ struct PageImageViewTests {
       let reported = try await waitUntil { harness.presented.count > 1 }
       #expect(reported)
       expectNoDifference(harness.presented, [0, 0])
+    }
+  }
+
+  /// A render that lands reports it began, that its image replaced the one
+  /// shown, and that it returned, in that order, once each.
+  @Test
+  func aRenderReportsItsPhasesInOrder() async throws {
+    let harness = Harness()
+    try await showing(harness) {
+      let settled = try await waitUntil { harness.phases.count >= 3 }
+      #expect(settled)
+      expectNoDifference(harness.phases, [.began, .painted, .settled])
+    }
+  }
+
+  /// The placeholder an app passes stands where the spinner would while the
+  /// first render runs.
+  @Test
+  func thePlaceholderShowsWhileTheFirstRenderRuns() async throws {
+    let harness = Harness()
+    try await showing(harness) {
+      #expect(harness.placeholderAppeared)
+    }
+  }
+
+  /// The view without a placeholder still builds, with the spinner.
+  @Test
+  func theInitializerWithoutAPlaceholderBuilds() {
+    let render: RenderCapability? = nil
+    if let render {
+      _ = PageImageView(render: render, page: PageRef(pageObjectNumber: 1), scale: 1)
+      _ = PageImageView(
+        render: render, page: PageRef(pageObjectNumber: 1), scale: 1, onPhase: { _ in })
     }
   }
 

@@ -155,11 +155,7 @@ struct StageReaderModelTests {
 
   /// The scale each visible page renders at, as `StageReaderView` asks for it.
   func renderScales(_ model: StageReaderModel) -> [Double] {
-    model.visiblePages.map {
-      StageReaderModel.renderScale(
-        $0.transform.renderScale, contentWidth: $0.transform.contentWidth,
-        contentHeight: $0.transform.contentHeight, zooming: model.isZooming)
-    }
+    model.visiblePages.map { StageReaderModel.renderScale(for: $0, zooming: model.isZooming) }
   }
 
   /// A pan, a fling and a tap (a zero-distance drag) change no scale, so the
@@ -193,12 +189,8 @@ struct StageReaderModelTests {
     // Same zoom, other pages: each still renders at its own at-rest scale.
     for page in model.visiblePages {
       expectNoDifference(
-        StageReaderModel.renderScale(
-          page.transform.renderScale, contentWidth: page.transform.contentWidth,
-          contentHeight: page.transform.contentHeight, zooming: model.isZooming),
-        StageReaderModel.renderScale(
-          page.transform.renderScale, contentWidth: page.transform.contentWidth,
-          contentHeight: page.transform.contentHeight))
+        StageReaderModel.renderScale(for: page, zooming: model.isZooming),
+        StageReaderModel.renderScale(for: page))
     }
   }
 
@@ -611,6 +603,11 @@ struct StageReaderModelTests {
       _ = StageReaderView(model: model, onLinkActivation: { _ in })
       _ = StageReaderView(
         model: model, pageOverlay: { page in Text("\(page.pageIndex)") }, onLinkActivation: { _ in })
+      _ = StageReaderView(model: model)
+        .pageBackground { _ in Color.white.shadow(radius: 2) }
+        .onPagePhase { _, _ in }
+      _ = StageReaderView(model: model) { page in Text("\(page.pageIndex)") }
+        .pageBackground { page in Text("\(page.pageIndex)") }
     }
   }
 }
