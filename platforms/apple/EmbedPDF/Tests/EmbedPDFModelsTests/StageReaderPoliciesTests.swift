@@ -79,6 +79,22 @@ struct StageReaderPolicyRuleTests {
   }
 
   @Test
+  func theFractionRuleSkipsASpreadPageThatIsOffScreen() {
+    let rule = StageReaderModel.CurrentPageRule.viewportFraction(0.25)
+    // A spread panned so its tall left page sits wholly left of the view.
+    // The stage still lists it, as it lists every page of a visible spread,
+    // and it crosses the line; the short right page ends above the line.
+    let spread = [page(5, x: -400, y: 0, width: 400, height: 800), page(6, x: 0, y: 0, width: 400, height: 150)]
+    expectNoDifference(rule.pageIndex(in: spread, viewportSize: viewport), 6)
+    // A page that only touches the view's edge is off screen too.
+    let touching = [page(5, x: -400, y: 0, width: 400, height: 800), page(6, x: 0, y: 250, width: 400, height: 150)]
+    expectNoDifference(rule.pageIndex(in: touching, viewportSize: viewport), 6)
+    // With nothing on screen, the stage's page stands.
+    let gone = [page(5, x: -400, y: 0, width: 400, height: 800)]
+    #expect(rule.pageIndex(in: gone, viewportSize: viewport) == nil)
+  }
+
+  @Test
   func theFractionIsClampedToTheViewport() {
     let pages = [page(0, y: -100, height: 500), page(1, y: 410, height: 500)]
     expectNoDifference(

@@ -58,6 +58,9 @@ extension StageReaderModel {
     /// ``StageReaderModel/sizeChanged(_:displayScale:)``; before both are
     /// known, the stage's page stands.
     ///
+    /// Only pages that overlap the viewport count: the stage lists every
+    /// page of a spread it shows, even one panned wholly off screen.
+    ///
     /// Where the line crosses more than one page, as across a spread or a
     /// horizontal strip, the page that shows the longest stretch of the line
     /// on screen wins, and a tie goes to the lower display index: a spread
@@ -70,13 +73,20 @@ extension StageReaderModel {
 
     /// The display index this rule picks from `pages` in a viewport of
     /// `viewportSize`, or `nil` when the stage's page stands: under
-    /// ``stage``, with no page on screen, or with a viewport that has no
-    /// area.
+    /// ``stage``, with no page that overlaps the viewport, or with a viewport
+    /// that has no area.
     @_spi(Testing)
     public func pageIndex(in pages: [StageVisiblePage], viewportSize: CGSize) -> Int? {
-      guard case let .viewportFraction(fraction) = self, !pages.isEmpty, viewportSize.width > 0,
-        viewportSize.height > 0
+      guard case let .viewportFraction(fraction) = self, viewportSize.width > 0, viewportSize.height > 0
       else { return nil }
+      // The stage lists every page of a spread it shows, so a spread panned
+      // sideways can list a page wholly off screen. Only pages that overlap
+      // the viewport take part; one that only touches an edge does not.
+      let pages = pages.filter { page in
+        page.screenX < viewportSize.width && page.screenX + page.transform.viewWidth > 0
+          && page.screenY < viewportSize.height && page.screenY + page.transform.viewHeight > 0
+      }
+      guard !pages.isEmpty else { return nil }
       let clamped = fraction.isNaN ? 0 : min(max(fraction, 0), 1)
       let line = clamped * viewportSize.height
       func top(_ page: StageVisiblePage) -> Double { page.screenY }
