@@ -283,7 +283,7 @@ Kotlin, in the amd64 container: `PROFILE=dev bash platforms/android/build-aar.sh
 **Interfaces:**
 - Produces: `on_changed(committed)` also names the page of an `Erase` draft that ended in a change that wrote a record of that page. A cancelled erase names nothing.
 
-- [ ] **Step 1: Write the failing tests.**
+- [x] **Step 1: Write the failing tests.**
 
 `an_erase_in_progress_is_one_draft_item`: an ink listed, the eraser down and moved over it. `overlay_items` gives one item, `Draft`, whose nodes are `Poly` or `Path` and whose paint `stroke` is `#9ca3af`. The cut ink is not in the list.
 
@@ -291,13 +291,13 @@ Kotlin, in the amd64 container: `PROFILE=dev bash platforms/android/build-aar.sh
 
 `a_cancelled_erase_names_no_page`: `down`, `move`, cancel. Expected: the last call has `committed == []`.
 
-- [ ] **Step 2: Run them to see them fail** (`cargo test -p epdf-plugin-annotation --test ffi erase`). Expected: the second test sees `committed == []`.
+- [x] **Step 2: Run them to see them fail** (`cargo test -p epdf-plugin-annotation --test ffi erase`). Expected: the second test sees `committed == []`.
 
-- [ ] **Step 3: Implement.** Arm on an `Erase` draft as on a create draft, keeping the page's records by `Rc`; when the draft ends, the page counts as committed if a record it held is gone or is no longer the same `Rc`. Rewrite the `on_changed` doc to say a finished erase names its page too.
+- [x] **Step 3: Implement.** Arm on an `Erase` draft as on a create draft, keeping the page's records by `Rc`; when the draft ends, the page counts as committed if a record it held is gone or is no longer the same `Rc`. Rewrite the `on_changed` doc to say a finished erase names its page too.
 
-- [ ] **Step 4: Run the tests to see them pass**, the crate's tests, clippy, fmt.
+- [x] **Step 4: Run the tests to see them pass**, the crate's tests, clippy, fmt.
 
-- [ ] **Step 5: Commit**: `feat(annotation): a native overlay keeps an erase's trail until its page redraws`.
+- [x] **Step 5: Commit**: `feat(annotation): a native overlay keeps an erase's trail until its page redraws`.
 
 ---
 

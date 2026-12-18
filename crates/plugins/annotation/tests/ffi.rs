@@ -1498,3 +1498,119 @@ fn closing_the_document_ends_the_overlay_subscription() {
     block_on(thread.call(|k| k.close())).unwrap().unwrap();
     assert_eq!(calls.1.load(Ordering::SeqCst), 1);
 }
+
+// ── the ink eraser on the overlay ───────────────────────────────────────────
+
+/// `handle_over`, with the annotation plugin built with the ink eraser.
+fn handle_with_eraser(
+    annotations: Vec<Value>,
+) -> (KernelThread<TestKernel>, Arc<AnnotationHandle>) {
+    let thread = KernelThread::spawn(move |_| {
+        let plugin = epdf_plugin_annotation::annotation_plugin_with(
+            None,
+            epdf_plugin_annotation::AnnotationPluginOptions { ink_eraser: true },
+        );
+        TestKernel::open(
+            vec![interaction_plugin(InteractionConfig::default()), plugin],
+            spec(annotations),
+        )
+    })
+    .unwrap();
+    let post = thread.post();
+    let handle = block_on(
+        thread.call(move |k| AnnotationHandle::new(k.capability(&ANNOTATION).unwrap(), post)),
+    )
+    .unwrap();
+    (thread, handle)
+}
+
+/// An ink of width 2 from (100, 300) to (200, 300).
+fn line_ink(annot: u32) -> Value {
+    let mut ink = square(
+        annot,
+        json!({
+            "subtype": "ink", "rect": { "x": 99, "y": 299, "width": 102, "height": 2 },
+            "inkList": [[{ "x": 100, "y": 300 }, { "x": 200, "y": 300 }]], "intent": null
+        }),
+    );
+    let record = ink.as_object_mut().unwrap();
+    for key in ["box", "interiorColor", "cloudyIntensity"] {
+        record.remove(key);
+    }
+    ink
+}
+
+/// One finger's sample on page 1, sent through the hub as a touch screen sends it.
+fn touch(thread: &KernelThread<TestKernel>, phase: epdf_plugin_interaction::Phase, x: f64, y: f64) {
+    block_on(thread.call(move |k| {
+        use epdf_plugin_interaction::{PageHit, PointerKind, PointerSample};
+        let hit = PageHit {
+            page: epdf_kernel::geometry::PageRef::new(1),
+            point: epdf_geometry::Point { x, y },
+            scale: Some(1.0),
+            rotation: None,
+            zoom: Some(1.0),
+        };
+        let mut sample = PointerSample::new(phase, epdf_geometry::Point { x, y }, Some(hit));
+        sample.pointer_type = Some(PointerKind::Touch);
+        k.capability(&epdf_plugin_interaction::INTERACTION).unwrap().dispatch_pointer(&sample);
+    }))
+    .unwrap();
+}
+
+/// The eraser pressed above `line_ink` and moved down across it, not released.
+fn erase_across(thread: &KernelThread<TestKernel>) {
+    use epdf_plugin_interaction::Phase;
+    activate(thread, "ink-eraser");
+    touch(thread, Phase::Down, 150.0, 280.0);
+    touch(thread, Phase::Move, 150.0, 320.0);
+}
+
+#[test]
+fn an_erase_in_progress_is_one_draft_item() {
+    let (thread, annotations) = handle_with_eraser(vec![line_ink(7)]);
+    block_on(annotations.refresh(token())).unwrap();
+    erase_across(&thread);
+    let items = overlay(&annotations);
+    assert_eq!(items.len(), 1, "{items:?}");
+    let item = &items[0];
+    assert_eq!(item.source, AnnotationOverlaySource::Draft);
+    assert!(
+        item.nodes.iter().all(|n| matches!(
+            n,
+            AnnotationSceneNode::Path { .. } | AnnotationSceneNode::Poly { .. }
+        )),
+        "{:?}",
+        item.nodes
+    );
+    assert_eq!(paint_of(&item.nodes[0]).stroke.as_deref(), Some("#9ca3af"), "{:?}", item.nodes);
+}
+
+#[test]
+fn releasing_the_eraser_names_its_page() {
+    let (thread, annotations) = handle_with_eraser(vec![line_ink(7)]);
+    block_on(annotations.refresh(token())).unwrap();
+    let (calls, _sub) = overlay_listener(&thread, &annotations);
+    erase_across(&thread);
+    let before_up = calls.calls().len();
+    assert!(calls.calls().iter().all(Vec::is_empty), "{:?}", calls.calls());
+    touch(&thread, epdf_plugin_interaction::Phase::Up, 150.0, 320.0);
+    calls.wait_for_commit(&thread);
+    let all = calls.calls();
+    assert_eq!(all.last(), Some(&vec![PAGE_ONE]), "{all:?}");
+    assert_one_commit_after(&all, before_up);
+}
+
+#[test]
+fn a_cancelled_erase_names_no_page() {
+    let (thread, annotations) = handle_with_eraser(vec![line_ink(7)]);
+    block_on(annotations.refresh(token())).unwrap();
+    let (calls, _sub) = overlay_listener(&thread, &annotations);
+    erase_across(&thread);
+    touch(&thread, epdf_plugin_interaction::Phase::Cancel, 150.0, 320.0);
+    block_on(thread.call(|_| ())).unwrap();
+    let all = calls.calls();
+    assert!(all.len() >= 2, "{all:?}");
+    assert_eq!(all.last(), Some(&Vec::new()), "{all:?}");
+    assert!(all.iter().all(Vec::is_empty), "{all:?}");
+}
