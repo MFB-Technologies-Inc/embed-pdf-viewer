@@ -108,11 +108,16 @@ public final class TiledPageModel {
   @ObservationIgnored private var epochMoved = false
   /// The page width in points the latest update gave.
   @ObservationIgnored private var pageWidth = 0.0
-  /// The part of the page the latest update's tiles must cover to settle
-  /// it, in unrotated page points: its visible rect, or the whole page
-  /// without one, within the page. `nil` when the page's height can't be
-  /// told for a whole-page demand.
-  @ObservationIgnored private var coverage: Rect?
+  /// The latest update's visible rect, `nil` for the whole page.
+  @ObservationIgnored private var visibleRect: Rect?
+  /// The heights the page can have, from the latest update: its height,
+  /// or the range the shape of ``base`` allows. `nil` when neither is
+  /// known.
+  @ObservationIgnored private var heights: ClosedRange<Double>?
+  /// The tile plane's tile edge and bleed in device pixels, from the
+  /// latest update, as the engine defaults them.
+  @ObservationIgnored private var tileSize = 512.0
+  @ObservationIgnored private var bleedPx = 1.0
   /// Runs on each plan a poll reads, and the poll goes on with the plan it
   /// returns. Tests stand in for the engine's plan with it.
   @ObservationIgnored package var planReceived: (@MainActor (RenderTilePlan) -> RenderTilePlan)?
@@ -167,9 +172,13 @@ public final class TiledPageModel {
   /// asks for cover its visible rect, or the whole page without one. For a
   /// whole-page demand, which the engine clamps by the page's shape, that
   /// level comes from the shape of ``base``; when its rounding leaves two
-  /// ladder rungs, only the higher counts. Returns without throwing and
-  /// suppresses capability failures; returning does not guarantee that
-  /// every requested pixel exists.
+  /// ladder rungs, only the higher counts. The page's height comes from
+  /// that shape too, good to a fraction of a point, and the page counts
+  /// as its tallest until a tile of the level shows where it ends, so a
+  /// page that ends on a tile row's edge, under tiles without bleed,
+  /// polls to the limit when the tiles must reach its bottom. Returns
+  /// without throwing and suppresses capability failures; returning does
+  /// not guarantee that every requested pixel exists.
   /// Retains an earlier image if refreshing fails. A new update cancels and
   /// waits for the previous work before declaring its demand.
   ///
@@ -291,7 +300,10 @@ public final class TiledPageModel {
     updateEpoch = revision == nil ? nil : try? await render.renderEpoch(page, includeAnnotations: annotations)
     guard !Task.isCancelled else { return }
     levels = nil
-    coverage = nil
+    heights = nil
+    self.visibleRect = visibleRect
+    tileSize = tilePlane?.size ?? 512
+    bleedPx = max(tilePlane?.bleedPx ?? 1, 0)
     if visibleRect != nil {
       levels = Self.tileLevel(deviceScale: deviceScale, unrotatedWidth: unrotatedWidth, tiles: tilePlane)
         .map { $0...$0 }
@@ -316,14 +328,12 @@ public final class TiledPageModel {
     } catch {
       return
     }
-    let heights = pageHeights(unrotatedWidth: unrotatedWidth, unrotatedHeight: unrotatedHeight)
+    heights = pageHeights(unrotatedWidth: unrotatedWidth, unrotatedHeight: unrotatedHeight)
     if visibleRect == nil {
       levels = heights.flatMap {
         wholePageLevels(deviceScale: deviceScale, unrotatedWidth: unrotatedWidth, heights: $0, tiles: tilePlane)
       }
     }
-    coverage = Self.coverage(
-      of: visibleRect, unrotatedWidth: unrotatedWidth, unrotatedHeight: heights?.lowerBound)
     await pollUntilSettled(onPainted: onPainted)
   }
 
@@ -418,20 +428,54 @@ public final class TiledPageModel {
     }
   }
 
-  /// Whether tiles of the level the latest update asks for cover its
-  /// ``coverage`` in `plan`. An engaged plan whose tiles of that level
-  /// leave a gap still has them to fetch. When the level can't be told,
-  /// any tile counts.
+  /// Whether tiles of the level the latest update asks for cover, in
+  /// `plan`, its visible rect, or the whole page without one, within the
+  /// page. An engaged plan whose tiles of that level leave a gap still has
+  /// them to fetch. When the level can't be told, or the page's height
+  /// for a whole-page demand, any tile counts.
+  ///
+  /// A height read off ``base`` is good to a range. Until a tile of the
+  /// level shows where the page ends, the page counts as its tallest, so
+  /// a last row the plan doesn't hold yet keeps the update polling, to its
+  /// limit if the page ends on a row's edge under tiles without bleed.
   private func coversRequestedLevel(_ plan: RenderTilePlan) -> Bool {
-    guard let levels, let coverage else { return !plan.paint.isEmpty }
+    guard let levels else { return !plan.paint.isEmpty }
     // Within a pixel across the page: the engine works the exact level out
     // from a rounded width.
-    let rects = plan.paint.filter {
+    let sources = plan.paint.filter {
       ($0.scale - levels.lowerBound) * pageWidth >= -1 && ($0.scale - levels.upperBound) * pageWidth <= 1
-    }.map(\.rect)
+    }
+    let height = heights.map { heights in
+      heights.lowerBound == heights.upperBound
+        ? heights.lowerBound
+        : Self.pageBottom(in: sources, tileSize: tileSize, bleedPx: bleedPx, heights: heights) ?? heights.upperBound
+    }
+    guard let coverage = Self.coverage(of: visibleRect, unrotatedWidth: pageWidth, unrotatedHeight: height) else {
+      return !plan.paint.isEmpty
+    }
     // Neighboring tiles meet to within rounding: a gap under half a device
     // pixel isn't one.
-    return Self.covers(coverage, with: rects, slack: 0.5 / levels.upperBound)
+    return Self.covers(coverage, with: sources.map(\.rect), slack: 0.5 / levels.upperBound)
+  }
+
+  /// Where the page ends, in points, as a tile of `sources` in its last
+  /// row shows it, `nil` when none does or it lies outside `heights`. The
+  /// engine cuts its tiles, `tileSize` device pixels a side and grown by
+  /// `bleedPx` on each side, at the page's edge, so a tile that falls
+  /// short of its full span and bleed below ends where the page does.
+  static func pageBottom(
+    in sources: [RenderTileSource], tileSize: Double, bleedPx: Double, heights: ClosedRange<Double>
+  ) -> Double? {
+    for source in sources where source.scale > 0 {
+      let span = tileSize / source.scale
+      let bleed = bleedPx / source.scale
+      let top = source.rect.y <= 0 ? 0 : source.rect.y + bleed
+      let bottom = source.rect.y + source.rect.height
+      // Half a device pixel short: rounding isn't a cut.
+      let short = top + span + bleed - bottom > 0.5 / source.scale
+      if short, bottom >= heights.lowerBound - 1, bottom <= heights.upperBound + 1 { return bottom }
+    }
+    return nil
   }
 
   /// Whether `rects` together cover `target`, leaving no gap wider and
@@ -470,7 +514,8 @@ public final class TiledPageModel {
   /// The tile level, in device pixels per point, the engine picks for a
   /// demand of `deviceScale` over a page `unrotatedWidth` points wide under
   /// the tile plane `tiles`: the demanded width up to `maxScale` for exact
-  /// tiles, or a ladder's first scale at or above the demand, else its top.
+  /// tiles, or a ladder's first scale at or above the demanded width over
+  /// the page's width, else its top.
   /// `nil` while tiles are off or unread. A lattice's own tile scales,
   /// which the settings don't show, would win over the ladder; under one
   /// an update whose level never shows polls until its limit.
@@ -497,7 +542,10 @@ public final class TiledPageModel {
       return width / unrotatedWidth
     case let .ladder(scales):
       let sorted = scales.sorted()
-      let level = sorted.first { $0 >= deviceScale } ?? sorted.last
+      // The engine reads the scale back off the demanded width, which can
+      // land a hair past the scale and so past a rung equal to it.
+      let demanded = deviceScale * unrotatedWidth / unrotatedWidth
+      let level = sorted.first { $0 >= demanded } ?? sorted.last
       guard let widest, let level, (level * unrotatedWidth).rounded() > widest else { return level }
       return sorted.last { ($0 * unrotatedWidth).rounded() <= widest } ?? sorted.first
     }
