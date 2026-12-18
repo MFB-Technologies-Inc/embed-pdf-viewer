@@ -1603,3 +1603,30 @@ fn unregistering_restores_the_tool_the_registration_changed() {
     let refused = block_on(tools.register("not json".into())).err().expect("refused");
     assert_eq!(code(&refused), Some("invalid-input"));
 }
+
+/// `tool_json` is the public projection and leaves out `ink`; `ink_settings`
+/// reads the resolved tool.
+#[test]
+fn ink_settings_reads_the_resolved_ink_member() {
+    let (_thread, annotations) = handle_over(vec![]);
+    let tools = annotations.tools();
+    let read = |id: &str| -> Option<Value> {
+        block_on(tools.ink_settings(id.into())).unwrap().map(|j| serde_json::from_str(&j).unwrap())
+    };
+    assert_eq!(read("ink"), Some(json!({ "groupStrokesMs": 800 })));
+    assert_eq!(
+        read("ink-highlight"),
+        Some(json!({
+            "groupStrokesMs": 800,
+            "straighten": { "deviationThreshold": 0.15, "axisSnapDegrees": 15 }
+        }))
+    );
+    assert_eq!(read("square"), None);
+    assert_eq!(read("no-such-tool"), None);
+    let registration = block_on(
+        tools.register(json!({ "id": "ink-highlight", "ink": { "straighten": null } }).to_string()),
+    )
+    .unwrap();
+    assert_eq!(read("ink-highlight").unwrap()["straighten"], Value::Null);
+    registration.unregister();
+}

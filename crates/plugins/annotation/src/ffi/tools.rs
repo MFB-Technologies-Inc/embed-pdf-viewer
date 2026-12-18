@@ -124,6 +124,21 @@ impl AnnotationToolsHandle {
             .await
     }
 
+    /// The tool's resolved `ink` member as JSON: `groupStrokesMs` (how long a finished stroke
+    /// waits for the next one to join it) and `straighten` (the highlighter's straightening
+    /// options, or `null` when it is off). `None` when the tool has no `ink` member or doesn't
+    /// exist. `tools()` and `tool(id)` leave this member out; change it with `register`.
+    pub async fn ink_settings(&self, tool_id: String) -> Result<Option<String>, ViewerError> {
+        self.cap
+            .call(move |c| {
+                Ok(open(c)?
+                    .tool(&tool_id)
+                    .and_then(|t| t.ink.clone())
+                    .map(|ink| Value::Object(ink).to_string()))
+            })
+            .await
+    }
+
     /// `tools.getDefaults(id)`: the engine's field bag a new annotation from
     /// this tool starts with.
     pub async fn defaults(&self, tool_id: String) -> Result<String, ViewerError> {
