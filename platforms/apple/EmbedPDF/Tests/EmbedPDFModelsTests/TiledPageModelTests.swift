@@ -237,6 +237,64 @@ struct TiledPageModelTests {
     try await viewer.destroy()
   }
 
+  /// A visible rect down to the bottom of a page whose height the update
+  /// reads off its own whole-page image: on a 512 by 513 point page the
+  /// 640 by 641 pixel image leaves room for a page 512 points tall, whose
+  /// eight rows of 8x tiles would end at its bottom. The page has a ninth
+  /// row, and while it is slow the plan's first eight don't settle the
+  /// update.
+  @Test func aSlowLastRowUnderAnInferredHeightKeepsTheUpdatePolling() async throws {
+    let viewer = try PDFViewer(ViewerConfig(render: RenderConfig()))
+    try await viewer.start()
+    let document = try await viewer.open(onePage(width: 512, height: 513))
+    let page = try await viewer.pages(of: document)[0]
+    let render = try await viewer.render(for: document)
+    try await render.updateSettings(RenderSettingsPatch(tiles: .on(options: RenderTilesOptions(size: 512))))
+    let demand = try await render.viewDemand("slow-last-row")
+    let model = TiledPageModel(render: render, demand: demand, page: page.page)
+    await model.update(
+      deviceScale: 8, unrotatedWidth: page.width, visibleRect: Rect(x: 0, y: 384, width: 64, height: 128))
+    let base = try #require(model.base)
+    #expect(base.width == 640 && base.height == 641)
+    var old = try await demand.plan(page.page)
+    old.paint = old.paint.filter { $0.rect.y < 512 }
+    #expect(old.paint.contains { $0.scale == 8 && abs($0.rect.y + $0.rect.height - 512) < 1 })
+    let polls = Counter()
+    model.planReceived = { plan in
+      polls.count += 1
+      return polls.count <= 16 ? old : plan
+    }
+    await model.update(
+      deviceScale: 8, unrotatedWidth: page.width, visibleRect: Rect(x: 0, y: 448, width: 64, height: 65))
+    #expect(polls.count > 16)
+    let plan = try await demand.plan(page.page)
+    #expect(plan.paint.contains { $0.scale == 8 && $0.rect.y + $0.rect.height > 512.5 })
+    #expect(Set(model.tiles.map(\.id)) == Set(plan.paint.map(\.key)))
+    await model.release()
+    try await demand.dispose()
+    try await viewer.destroy()
+  }
+
+  /// The engine cuts its tiles at the page's edge, bleed and all, so a
+  /// tile of the last row shows where the page ends: one short of a full
+  /// span and bleed below. Without bleed a page that ends on a row's edge
+  /// leaves its last row whole, and nothing shows the end.
+  @Test func aLastRowTileShowsWhereThePageEnds() {
+    func tile(y: Double, height: Double) -> RenderTileSource {
+      RenderTileSource(key: "t", scale: 8, rect: Rect(x: 0, y: y, width: 64.125, height: height), z: 0)
+    }
+    let heights = 512.0...513.6
+    let inner = tile(y: 447.875, height: 64.25)
+    let last = tile(y: 511.875, height: 1.125)
+    #expect(TiledPageModel.pageBottom(in: [inner], tileSize: 512, bleedPx: 1, heights: heights) == nil)
+    #expect(TiledPageModel.pageBottom(in: [inner, last], tileSize: 512, bleedPx: 1, heights: heights) == 513)
+    let flush = tile(y: 447.875, height: 64.125)
+    #expect(TiledPageModel.pageBottom(in: [flush], tileSize: 512, bleedPx: 1, heights: 511.2...512.8) == 512)
+    let bare = tile(y: 448, height: 64)
+    #expect(TiledPageModel.pageBottom(in: [bare], tileSize: 512, bleedPx: 0, heights: 511.2...512.8) == nil)
+    #expect(TiledPageModel.pageBottom(in: [last], tileSize: 512, bleedPx: 1, heights: 400...420) == nil)
+  }
+
   /// A whole-page demand past the engine's whole-page clamp gets tiles of
   /// the clamped level, and the update knows it: it settles on them rather
   /// than polling to its limit for a level that never comes.
@@ -506,8 +564,14 @@ private final class Flag {
 
 /// A one-page PDF whose page is `side` points square.
 private func squarePage(side: Double) throws -> Data {
+  try onePage(width: side, height: side)
+}
+
+/// A one-page PDF whose page is `width` by `height` points.
+private func onePage(width: Double, height: Double) throws -> Data {
+  let side = min(width, height)
   let data = NSMutableData()
-  var box = CGRect(x: 0, y: 0, width: side, height: side)
+  var box = CGRect(x: 0, y: 0, width: width, height: height)
   let consumer = try #require(CGDataConsumer(data: data as CFMutableData))
   let context = try #require(CGContext(consumer: consumer, mediaBox: &box, nil))
   context.beginPDFPage(nil)
