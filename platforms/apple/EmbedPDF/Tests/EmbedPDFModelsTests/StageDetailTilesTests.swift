@@ -91,6 +91,60 @@ struct StageDetailTilesTests {
     }
   }
 
+  /// The reader works a page's points out of its layout box, so they carry
+  /// the float error of a multiply and a divide: 860 points at a content
+  /// scale of 96/72 come back 859.9999999999999. The engine counts the
+  /// page's own 860, and the cap still holds for it. Every page size of the
+  /// sweep above, at a few content scales, keeps its capped raster within
+  /// the cap when the reader's points are the reconstructed ones.
+  @Test
+  func reconstructedPointsStillRoundWithinTheCap() {
+    for contentScale in [96.0 / 72, 2.625, 1.1, 3.0 / 7] {
+      for width in stride(from: 100.0, through: 1500, by: 7) {
+        for height in stride(from: 100.0, through: 1500, by: 11) {
+          let scale = StageReaderModel.renderScale(
+            1000, contentWidth: width * contentScale / contentScale,
+            contentHeight: height * contentScale / contentScale)
+          let raster = rasterSize(width: width, height: height, scale: scale)
+          #expect(
+            raster.width * raster.height <= StageReaderModel.maxPagePixels,
+            "\(width) by \(height) at \(contentScale)")
+        }
+      }
+    }
+  }
+
+  /// A 520 by 860 point page laid out at a content scale of 96/72: the
+  /// reader's capped scale for it, through a real stage page, renders a real
+  /// raster within the cap. Its reconstructed height rounds the derived
+  /// raster height down to 5267 where the engine's rounds up to 5268.
+  @Test
+  func aReconstructedPageSizeRendersWithinTheCap() async throws {
+    let contentScale = 96.0 / 72
+    let stagePage = StageVisiblePage(
+      page: page, pageIndex: 0, x: 0, y: 0, width: 520 * contentScale, height: 860 * contentScale,
+      rotation: 0, contentScale: contentScale, screenX: 0, screenY: 0,
+      transform: StagePageTransform(
+        rotation: 0, viewWidth: 520 * 8, viewHeight: 860 * 8, contentWidth: 520 * 8,
+        contentHeight: 860 * 8, deviceWidth: 520 * 16, deviceHeight: 860 * 16, renderScale: 16,
+        viewScale: 8, baseScale: 1, zoom: 8),
+      visibleRect: Rect(x: 0, y: 0, width: 520, height: 860))
+    expectNoDifference(StageReaderModel.pointSize(of: stagePage).height, 859.9999999999999)
+    let scale = StageReaderModel.renderScale(for: stagePage)
+    let raster = rasterSize(width: 520, height: 860, scale: scale)
+    #expect(raster.width * raster.height <= StageReaderModel.maxPagePixels)
+
+    let viewer = try PDFViewer(ViewerConfig(render: RenderConfig()))
+    try await viewer.start()
+    let document = try await viewer.open(onePagePDF(width: 520, height: 860))
+    let pdfPage = try await viewer.pages(of: document)[0].page
+    let render = try await viewer.render(for: document)
+    let rendered = try await render.renderPage(pdfPage, options: RenderPageOptions(scale: scale))
+    #expect(Double(rendered.width * rendered.height) <= StageReaderModel.maxPagePixels)
+    #expect(Double(rendered.width * rendered.height) > StageReaderModel.maxPagePixels * 0.99)
+    try await viewer.destroy()
+  }
+
   /// The engine's own raster for a 612 by 790 point page at the capped scale
   /// stays within the cap.
   @Test
