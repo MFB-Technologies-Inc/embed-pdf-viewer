@@ -152,10 +152,9 @@ public final class TextSelectionModel {
   /// left, or `nil` when ``dragEnded()`` would return false or when the end
   /// or its read of the rects failed. After a failure ``error`` holds it,
   /// and ``rects`` keep what an earlier read left, which is not the final
-  /// selection. The rects are
-  /// read inside the end, so a call queued after it, such as the next
-  /// drag's begin or a clear, can't change them before the caller sees
-  /// them, as it can change ``rects``.
+  /// selection. The rects are read inside the end, so a call queued after
+  /// it, such as the next drag's begin or a clear, can't change them before
+  /// the caller sees them, as it can change ``rects``.
   public func dragEndedWithSelection() async -> [PageRef: [Rect]]? {
     await end().rects
   }
