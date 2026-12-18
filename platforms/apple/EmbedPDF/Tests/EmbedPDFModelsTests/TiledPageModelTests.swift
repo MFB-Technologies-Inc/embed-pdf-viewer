@@ -95,6 +95,35 @@ struct TiledPageModelTests {
     try await viewer.destroy()
   }
 
+  /// With the tile plane's `maxScale` at 2, the engine still sends tiles
+  /// for a deep zoom, at 2 device pixels a point, since it judges against
+  /// its own 640-pixel whole-page budget. A host whose own whole-page image
+  /// is sharper than that would get coarse tiles over it, so a tiles-only
+  /// update over a base scale leaves out the tiles no sharper than it.
+  @Test func tilesNoSharperThanTheHostsBaseAreLeftOut() async throws {
+    let viewer = try PDFViewer(ViewerConfig(render: RenderConfig()))
+    try await viewer.start()
+    let document = try await viewer.open(pluginFixture())
+    let page = try await viewer.pages(of: document)[0]
+    let render = try await viewer.render(for: document)
+    try await render.updateSettings(RenderSettingsPatch(tiles: .on(options: RenderTilesOptions(maxScale: 2))))
+    let demand = try await render.viewDemand("low-tile-ceiling")
+    let model = TiledPageModel(tilesOnly: render, demand: demand, page: page.page, after: nil)
+    let visible = Rect(x: 0, y: 0, width: page.width / 4, height: page.height / 8)
+    await model.update(deviceScale: 8, unrotatedWidth: page.width, visibleRect: visible, over: 5.88)
+    let plan = try await demand.plan(page.page)
+    #expect(plan.engaged && !plan.paint.isEmpty && plan.paint.allSatisfy { $0.scale <= 2 })
+    #expect(model.tiles.isEmpty)
+    // Tiles sharper than the base show.
+    try await render.updateSettings(RenderSettingsPatch(tiles: .on(options: RenderTilesOptions(maxScale: 128))))
+    await model.update(deviceScale: 8, unrotatedWidth: page.width, visibleRect: visible, over: 5.88)
+    #expect(!model.tiles.isEmpty)
+    #expect(model.tiles.allSatisfy { tile in plan.paint.allSatisfy { $0.key != tile.id } })
+    await model.release()
+    try await demand.dispose()
+    try await viewer.destroy()
+  }
+
   /// The tile level an update asks for, as the engine picks it: the
   /// demanded width itself up to `maxScale` for exact tiles, or the ladder's
   /// first scale at or above the demand, else its top.

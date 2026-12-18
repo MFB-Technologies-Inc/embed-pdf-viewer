@@ -84,6 +84,9 @@ public final class TiledPageModel {
   /// The tile level the latest update asks for, in device pixels per point,
   /// as the engine picks it; `nil` when that can't be told.
   @ObservationIgnored private var level: Double?
+  /// The scale of the host's own whole-page image under the tiles, from
+  /// the latest update. Tiles of a level at or under it are left out.
+  @ObservationIgnored private var baseScale = 0.0
   /// The page width in points the latest update gave.
   @ObservationIgnored private var pageWidth = 0.0
   /// Runs on each plan a poll reads, and the poll goes on with the plan it
@@ -158,11 +161,27 @@ public final class TiledPageModel {
     visibleRect: Rect?,
     onPainted: (@MainActor () -> Void)? = nil
   ) async {
+    await update(
+      deviceScale: deviceScale, unrotatedWidth: unrotatedWidth, visibleRect: visibleRect, over: 0,
+      onPainted: onPainted)
+  }
+
+  /// ``update(deviceScale:unrotatedWidth:visibleRect:onPainted:)`` under a
+  /// whole-page image the host draws itself at `baseScale` device pixels a
+  /// point. The engine judges a page soft against its own whole-page
+  /// budget, not against the host's image, so its plan can hold tiles no
+  /// sharper than that image: under a low `maxScale`, say. The tiles of a
+  /// level at or under `baseScale` are left out of ``tiles``, and their
+  /// pixels aren't fetched.
+  package func update(
+    deviceScale: Double, unrotatedWidth: Double, visibleRect: Rect?, over baseScale: Double,
+    onPainted: (@MainActor () -> Void)? = nil
+  ) async {
     demandGeneration += 1
     await renderWork.run { [weak self] in
       await self?.updateDemand(
         deviceScale: deviceScale, unrotatedWidth: unrotatedWidth,
-        visibleRect: visibleRect, onPainted: onPainted)
+        visibleRect: visibleRect, baseScale: baseScale, onPainted: onPainted)
     }
   }
 
@@ -209,6 +228,7 @@ public final class TiledPageModel {
     deviceScale: Double,
     unrotatedWidth: Double,
     visibleRect: Rect?,
+    baseScale: Double,
     onPainted: (@MainActor () -> Void)?
   ) async {
     if let predecessor {
@@ -224,6 +244,7 @@ public final class TiledPageModel {
     quiet = Self.quietPeriod(settleMs: tilePlane?.settleMs)
     limit = Self.pollLimit(settleMs: tilePlane?.settleMs)
     pageWidth = unrotatedWidth
+    self.baseScale = baseScale
     // A demand without a visible rect may be clamped to a coarser level
     // that this can't tell.
     level = visibleRect == nil
@@ -264,7 +285,7 @@ public final class TiledPageModel {
       await reconcile(plan)
       guard !Task.isCancelled else { return }
       let waiting = !plan.fetching.isEmpty || (plan.engaged && !paintsRequestedLevel(plan))
-      if !waiting, plan.paint.allSatisfy({ images[$0.key] != nil }) {
+      if !waiting, shown(plan).allSatisfy({ images[$0.key] != nil }) {
         onPainted?()
         onPainted = nil
       }
@@ -321,20 +342,26 @@ public final class TiledPageModel {
     return max(quietPeriod, .milliseconds(settleMs) + settleMargin)
   }
 
+  /// The tiles of `plan` sharper than the host's own image.
+  private func shown(_ plan: RenderTilePlan) -> [RenderTileSource] {
+    baseScale > 0 ? plan.paint.filter { $0.scale > baseScale } : plan.paint
+  }
+
   private func reconcile(_ plan: RenderTilePlan) async {
-    for source in plan.paint where images[source.key] == nil {
+    let paint = shown(plan)
+    for source in paint where images[source.key] == nil {
       guard let tile = try? await demand.tileImage(page, key: source.key) else { continue }
       guard !Task.isCancelled else { return }
       images[source.key] = tile.image
     }
-    let wanted = Set(plan.paint.map(\.key))
+    let wanted = Set(paint.map(\.key))
     for key in Set(images.keys).subtracting(wanted) {
       images[key] = nil
       if painted.remove(key) != nil {
         try? await demand.markUnpainted(page, key: key)
       }
     }
-    let next = plan.paint.compactMap { source in
+    let next = paint.compactMap { source in
       images[source.key].map { Tile(id: source.key, rect: source.rect, z: source.z, image: $0) }
     }
     if next != tiles {

@@ -23,6 +23,10 @@ public struct TiledPageImage: View {
   /// Whether to draw the model's base under the tiles. `StageReaderView`
   /// draws its own whole-page image there instead.
   var showsBase = true
+  /// The scale of the host's own whole-page image under the tiles, in
+  /// device pixels a point; tiles no sharper than it are left out. `0`
+  /// while the view draws the model's base.
+  var baseScale = 0.0
   /// Whether the view releases the page's demand as it disappears.
   /// `StageReaderView` releases it in its model instead, ordered before
   /// the page's next tile model.
@@ -75,18 +79,21 @@ public struct TiledPageImage: View {
   }
 
   /// A tiled image that draws only the tiles, over a base the host draws
-  /// itself. The other parameters are those of
+  /// itself at `baseScale` device pixels a point; tiles no sharper than
+  /// that base are left out. The other parameters are those of
   /// ``init(model:unrotatedSize:deviceScale:visibleRect:revision:onPhase:)``.
   /// Give it a model made to render only tiles, so no base renders that
   /// this view would not draw.
   package init(
     model: TiledPageModel, unrotatedSize: CGSize, deviceScale: Double, visibleRect: Rect?, revision: Int = 0,
-    showsBase: Bool, releasesOnDisappear: Bool = true, onPhase: (@MainActor (Phase) -> Void)? = nil
+    showsBase: Bool, baseScale: Double = 0, releasesOnDisappear: Bool = true,
+    onPhase: (@MainActor (Phase) -> Void)? = nil
   ) {
     self.init(
       model: model, unrotatedSize: unrotatedSize, deviceScale: deviceScale, visibleRect: visibleRect,
       revision: revision, onPhase: onPhase)
     self.showsBase = showsBase
+    self.baseScale = baseScale
     self.releasesOnDisappear = releasesOnDisappear
   }
 
@@ -105,7 +112,7 @@ public struct TiledPageImage: View {
         }
       }
     }
-    .task(id: Demand(deviceScale: deviceScale, visibleRect: visibleRect, revision: revision)) {
+    .task(id: Demand(deviceScale: deviceScale, visibleRect: visibleRect, revision: revision, baseScale: baseScale)) {
       await update()
     }
     .onDisappear {
@@ -119,7 +126,7 @@ public struct TiledPageImage: View {
   private func update() async {
     onPhase?(.began)
     await model.update(
-      deviceScale: deviceScale, unrotatedWidth: unrotatedSize.width, visibleRect: visibleRect,
+      deviceScale: deviceScale, unrotatedWidth: unrotatedSize.width, visibleRect: visibleRect, over: baseScale,
       onPainted: { onPhase?(.painted) })
     guard !Task.isCancelled else { return }
     onPhase?(.settled)
@@ -129,6 +136,7 @@ public struct TiledPageImage: View {
     let deviceScale: Double
     let visibleRect: Rect?
     let revision: Int
+    let baseScale: Double
   }
 }
 
