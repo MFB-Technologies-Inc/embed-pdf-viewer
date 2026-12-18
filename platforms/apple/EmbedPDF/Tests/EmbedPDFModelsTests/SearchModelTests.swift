@@ -377,6 +377,16 @@ struct SearchModelTests {
     expectNoDifference(model.activeHitIndex, 1)
   }
 
+  @Test func goingToAnIndexPastTheWireRangeSetsTheErrorAndKeepsTheActiveHit() async throws {
+    let (model, _) = try await model()
+    model.text = "the"
+    await model.searchSubmitted()
+    await model.nextButtonTapped()
+    await model.goToHit(Int.max)
+    #expect(model.error != nil)
+    expectNoDifference(model.activeHitIndex, 1)
+  }
+
   @Test func goingToAHitWithNoHitsLeavesNoneActive() async throws {
     let (model, _) = try await model()
     await model.goToHit(0)

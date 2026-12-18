@@ -273,10 +273,11 @@ public final class SearchModel {
   /// Makes the hit at `index` active and reveals it when the document has a
   /// stage, then refreshes, so ``activeHitIndex`` and the highlight follow.
   ///
-  /// An index past the last hit wraps modulo the hit count, as the
-  /// capability's `goToHit(_:reveal:)` does, so `hits.count` is the first
-  /// hit. A negative index is refused and lands in ``error``, leaving the
-  /// active hit as it was. With no hits, no hit becomes active. Any other
+  /// An index up to `UInt32.max` that is past the last hit wraps modulo the
+  /// hit count, as the capability's `goToHit(_:reveal:)` does, so
+  /// `hits.count` is the first hit. A negative index, or one past
+  /// `UInt32.max`, is refused and lands in ``error``, leaving the active hit
+  /// as it was. With no hits, no hit becomes active. Any other
   /// failure lands in ``error``. The engine makes the hit active before it
   /// reveals it, so after a failed reveal ``activeHitIndex`` still follows.
   ///
