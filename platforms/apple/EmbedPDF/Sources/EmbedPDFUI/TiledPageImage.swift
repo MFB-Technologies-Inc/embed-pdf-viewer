@@ -136,7 +136,9 @@ public struct TiledPageImage: View {
     onPhase?(.began)
     await model.update(
       deviceScale: deviceScale, unrotatedWidth: unrotatedSize.width, unrotatedHeight: unrotatedSize.height,
-      visibleRect: visibleRect, revision: revision, over: baseScale,
+      // Only a host that gates tiles on its image's revision needs them
+      // labelled; the label costs epoch reads.
+      visibleRect: visibleRect, revision: shownRevision == nil ? nil : revision, over: baseScale,
       onPainted: { onPhase?(.painted) })
     guard !Task.isCancelled else { return }
     onPhase?(.settled)
