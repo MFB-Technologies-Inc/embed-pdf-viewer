@@ -835,6 +835,62 @@ public struct AnnotationToolsCapability: Sendable {
     try await bridged { try await handle.updateDefaults(toolId: toolID.rawValue, changesJson: changesJSON) }
   }
 
+  /// Add a tool, or change the one whose `id` is taken, from its JSON: an
+  /// entry of the annotation settings' `tools` list. Members the entry leaves
+  /// out keep the tool's value.
+  ///
+  /// `unregister()` on the result takes the registration back: a tool it
+  /// added goes away, a tool it changed returns to what it was. Registrations
+  /// of one tool stack: removing the newest restores the one before it, and
+  /// removing them in any order ends with the tool as it was before the first.
+  /// Dropping the result keeps the registration.
+  ///
+  /// - Throws: ``PDFError/Code/invalidInput`` when `toolJSON` isn't JSON or
+  ///   the engine refuses the entry.
+  @discardableResult
+  public func register(toolJSON: String) async throws(PDFError) -> Registration {
+    let handle = handle
+    return Registration(handle: try await bridged { try await handle.register(definitionJson: toolJSON) })
+  }
+
+  /// How an ink tool joins strokes and whether it straightens them, as
+  /// `setInkBehavior(_:for:)` last set it or the tool started out: `ink` joins
+  /// strokes drawn within 800 ms and doesn't straighten, `ink-highlight` joins
+  /// within 800 ms and straightens a nearly straight stroke. `nil` when the
+  /// tool has no ink behavior (a tool that isn't an ink tool), or doesn't exist.
+  public func inkBehavior(for toolID: ToolID) async throws(PDFError) -> InkToolBehavior? {
+    let handle = handle
+    guard let json = try await bridged({ try await handle.inkSettings(toolId: toolID.rawValue) }) else {
+      return nil
+    }
+    return InkToolBehavior(inkJSON: json)
+  }
+
+  /// Set how the ink tool `toolID` joins strokes and whether it straightens
+  /// them. The tool's other members stay. Each tool is set on its own:
+  /// `ink-highlight` started as a copy of `ink`, so changing `ink` leaves it
+  /// alone.
+  ///
+  /// This registers the change through ``register(toolJSON:)``. The result's
+  /// `unregister()` restores the behavior the tool had before this call, and a
+  /// second call stacks on the first (see ``register(toolJSON:)`` for the
+  /// order). Each call sets both members, so the newest one is the behavior
+  /// while it is registered.
+  ///
+  /// A stroke already waiting to join keeps the window it started with; the
+  /// new behavior applies from the next stroke.
+  ///
+  /// - Throws: ``PDFError/Code/invalidInput`` when `joinWindow` is negative or
+  ///   isn't a whole number of milliseconds that fits a `Double`.
+  @discardableResult
+  public func setInkBehavior(_ behavior: InkToolBehavior, for toolID: ToolID)
+    async throws(PDFError) -> Registration
+  {
+    let current = try await inkBehavior(for: toolID)
+    let json = try behavior.registrationJSON(for: toolID, keepingStraightening: current?.straightens == true)
+    return try await register(toolJSON: json)
+  }
+
   /// What the tool's style panel shows.
   public func properties(for toolID: ToolID) async throws(PDFError) -> AnnotationSelectionProps {
     try await bridged { try await handle.properties(toolId: toolID.rawValue) }

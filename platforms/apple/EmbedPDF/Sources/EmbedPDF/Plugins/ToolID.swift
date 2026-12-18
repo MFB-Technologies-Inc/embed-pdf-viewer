@@ -106,10 +106,13 @@ public struct ToolID: RawRepresentable, Hashable, Sendable, Codable,
   /// Draws an area measurement: a polygon captioned with the area it encloses.
   public static let area = ToolID("area")
   /// Draws freehand. Strokes drawn within 800 ms of each other join one ink
-  /// annotation.
+  /// annotation. Change the window, or end joining, with
+  /// ``AnnotationToolsCapability/setInkBehavior(_:for:)``.
   public static let ink = ToolID("ink")
   /// Draws a freehand highlighter stroke, multiplied over the page, that
-  /// straightens a nearly straight stroke.
+  /// straightens a nearly straight stroke and joins strokes drawn within
+  /// 800 ms of each other, as `ink` does. Turn either off with
+  /// ``AnnotationToolsCapability/setInkBehavior(_:for:)``.
   public static let inkHighlight = ToolID("ink-highlight")
   /// Places a text box. A click places a 180 by 40 point one.
   public static let freeText = ToolID("free-text")
