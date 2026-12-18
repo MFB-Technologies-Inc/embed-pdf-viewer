@@ -235,17 +235,20 @@ public final class StageReaderModel {
   }
 
   /// The largest scale at which a page of `width` by `height` points renders
-  /// within ``maxPagePixels``. The engine rounds each side of the raster to
-  /// whole pixels, so the exact scale can round both sides up and land over
-  /// the cap: 612 by 792 points at it is 3601 by 4660 pixels, 3444 too many.
-  /// Each side is kept a quarter pixel under the half that would round it
-  /// up, so a small difference between these points and the engine's own
-  /// still rounds down.
+  /// within ``maxPagePixels``. The engine rounds the raster's width to whole
+  /// pixels and derives its height from that width and the page's shape,
+  /// rounded too, so the exact scale can land over the cap: 612 by 792
+  /// points at it is 3601 by 4660 pixels, 3444 too many. This picks the
+  /// widest whole-pixel width whose derived height still fits, and the
+  /// scale that lands on that width's middle, so a small difference between
+  /// these points and the engine's own still rounds to it.
   nonisolated static func cappedScale(width: Double, height: Double) -> Double {
     let exact = (maxPagePixels / (width * height)).squareRoot()
-    let columns = max((width * exact).rounded(.down), 1)
-    let rows = max((height * exact).rounded(.down), 1)
-    return min(exact, (columns + 0.25) / width, (rows + 0.25) / height)
+    var columns = max((width * exact).rounded(.down), 1)
+    while columns > 1, columns * max((columns * height / width).rounded(), 1) > maxPagePixels {
+      columns -= 1
+    }
+    return min(exact, columns / width)
   }
 
   /// Whether `StageReaderView` lays detail tiles over a page the stage wants
