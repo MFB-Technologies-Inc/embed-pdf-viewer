@@ -40,8 +40,8 @@ extension StageReaderModel {
   package nonisolated static func detailTiles(for page: StageVisiblePage) -> StageDetailTiles? {
     let wanted = page.transform.renderScale
     let size = pointSize(of: page)
-    // Against the cap before its rounding margin, which leaves a raster at
-    // most a pixel short on a side: not worth a tile.
+    // Against the exact cap, not the rounded raster `cappedScale` picks,
+    // which can fall a little short of it: not worth a tile.
     guard wanted > 0, wanted * wanted * size.width * size.height > maxPagePixels else { return nil }
     let rect = page.visibleRect
     let left = max(rect.x, 0)

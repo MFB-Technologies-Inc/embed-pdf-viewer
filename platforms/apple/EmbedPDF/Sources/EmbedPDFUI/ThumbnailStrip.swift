@@ -151,6 +151,8 @@ public struct ThumbnailCell: View {
     let revision: UInt64
   }
 
+  /// The identity the cell's load task restarts on: the model, the page
+  /// and the page's revision. For tests.
   @_spi(Testing) public static func loadID(model: ThumbnailModel, page: PageRef) -> AnyHashable {
     LoadID(model: ObjectIdentifier(model), page: page, revision: model.revision(for: page))
   }
