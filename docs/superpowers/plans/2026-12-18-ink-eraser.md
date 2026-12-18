@@ -157,7 +157,7 @@ Kotlin, in the amd64 container: `PROFILE=dev bash platforms/android/build-aar.sh
   - `pub fn erase_pointer(model: &Model, message: ...) -> CoreResult<(Model, Vec<Effect>)>` in `update/erase.rs`.
   - `new_records_at_most` (`crates/plugins/annotation-core/src/update/mod.rs:54-63`) answers 0 for it: an erase creates nothing.
 
-- [ ] **Step 1: Write the failing tests** in `tests/erase.rs`. Each builds a model with one page, sends JSON messages through `update`, and reads `UpdateResult`.
+- [x] **Step 1: Write the failing tests** in `tests/erase.rs`. Each builds a model with one page, sends JSON messages through `update`, and reads `UpdateResult`.
 
 `an_eraser_down_on_an_ink_holds_its_cut_and_writes_nothing`: an ink with path `[(0,0),(100,0)]`, width 2; `down` at (50,0) with width 16 and the ink in `targets`. Expected: no effects, the draft is `erase`, its cut of the ink holds two paths, and `trail` is `[(50,0)]`.
 
@@ -181,13 +181,13 @@ Kotlin, in the amd64 container: `PROFILE=dev bash platforms/android/build-aar.sh
 
 `an_ink_on_another_page_is_untouched`: the ink on page 2, the gesture on page 1. Expected: no cut.
 
-- [ ] **Step 2: Run them to see them fail.** Run: `cargo test -p epdf-annotation-core --test erase`. Expected: the JSON `erasePointer` is refused by `Message::read`, or the types are missing.
+- [x] **Step 2: Run them to see them fail.** Run: `cargo test -p epdf-annotation-core --test erase`. Expected: the JSON `erasePointer` is refused by `Message::read`, or the types are missing.
 
-- [ ] **Step 3: Implement.** On `down`, start a draft (replacing any other) with `trail` `[point]` and the targets that are ink records painted on the page, and cut them with a tap. On `move`, push the point to `trail` and cut every target's paths with the segment from the last trail point; the first cut of a record stores `base` from `shape_of` and works on its drawn paths, through `anchored_geom` with the draft's `view`, as `commit_view_gesture` does (`crates/plugins/annotation-core/src/update/changes.rs:36-47`). A record not in `deletable` whose cut would be empty keeps no cut. On `up`, for each cut in the model's `order`: skip it when `shape_of(record)` no longer equals `base` (`geom_equal`); delete it, with its link children as `delete_selection` does, when no path is left; otherwise `with_shape` the record with `ink_with_drawn_paths`, unanchored back. Clear the draft. Add the perf comment at the `move` cut: every target's paths are tested against each new segment; a page with thousands of ink points pays that per pointer sample, and a bounding box per path kept in the draft would skip the far ones.
+- [x] **Step 3: Implement.** On `down`, start a draft (replacing any other) with `trail` `[point]` and the targets that are ink records painted on the page, and cut them with a tap. On `move`, push the point to `trail` and cut every target's paths with the segment from the last trail point; the first cut of a record stores `base` from `shape_of` and works on its drawn paths, through `anchored_geom` with the draft's `view`, as `commit_view_gesture` does (`crates/plugins/annotation-core/src/update/changes.rs:36-47`). A record not in `deletable` whose cut would be empty keeps no cut. On `up`, for each cut in the model's `order`: skip it when `shape_of(record)` no longer equals `base` (`geom_equal`); delete it, with its link children as `delete_selection` does, when no path is left; otherwise `with_shape` the record with `ink_with_drawn_paths`, unanchored back. Clear the draft. Add the perf comment at the `move` cut: every target's paths are tested against each new segment; a page with thousands of ink points pays that per pointer sample, and a bounding box per path kept in the draft would skip the far ones.
 
-- [ ] **Step 4: Run the tests to see them pass**, then `cargo test -p epdf-annotation-core` (the vectors in `tests/conformance.rs` must still pass), clippy and fmt.
+- [x] **Step 4: Run the tests to see them pass**, then `cargo test -p epdf-annotation-core` (the vectors in `tests/conformance.rs` must still pass), clippy and fmt.
 
-- [ ] **Step 5: Commit** the files above: `feat(annotation-core): an erase gesture cuts the ink it crosses and writes the cuts on release`.
+- [x] **Step 5: Commit** the files above: `feat(annotation-core): an erase gesture cuts the ink it crosses and writes the cuts on release`.
 
 ---
 
