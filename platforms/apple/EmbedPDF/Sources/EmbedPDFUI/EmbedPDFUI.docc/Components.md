@@ -121,6 +121,13 @@ and the page redraws. Switching tools ends the wait at once, and so does `finish
 a drawing still waiting isn't in the saved bytes. `inkHighlight` doesn't group strokes, so its
 strokes commit when the pointer lifts. Swift has no setting for the wait yet.
 
+`inkEraser` erases the part of an ink stroke it passes over, highlighter strokes included. A
+stroke it cuts stays in the same annotation as the pieces left; an annotation with nothing left is
+deleted. Its width is its `strokeWidth` default, in page points (16 unless you change it with
+`updateDefaults(_:for: .inkEraser)` on the annotation tools). One gesture is one undo step,
+however many annotations it changes. The reader draws the eraser's trail while it moves and shows
+the cut once the page redraws.
+
 ## Panels
 
 ``OutlinePanel``, ``AttachmentPanel`` and ``HistoryControls`` show a document's bookmarks, its

@@ -360,9 +360,9 @@ Kotlin, in the amd64 container: `PROFILE=dev bash platforms/android/build-aar.sh
 **Interfaces:**
 - Produces: `public static let inkEraser = ToolID("ink-eraser")`, listed in `builtIn` right after `.inkHighlight`.
 
-- [ ] **Step 1: Rebuild the engine from this tree** (`bash platforms/apple/build-xcframework.sh`), so the bindings and the engine have Tasks 1 to 6.
+- [x] **Step 1: Rebuild the engine from this tree** (`bash platforms/apple/build-xcframework.sh`), so the bindings and the engine have Tasks 1 to 6. Done with `LIB_ROOT` at the four `fork-slice-*` artifacts of release-fork-slices run for `7aa3e8928e` (runtime `97f36fbb2`, the pinned gitlink), since `fetch-libpdfium.sh` has no `darwin-static-*` targets, and `EMBEDPDF_NM` at the Rust 1.100.0 `llvm-nm`, as `.github/actions/setup-rust/action.yml` sets it. Tests ran with `EMBEDPDF_LOCAL_ENGINE=1`.
 
-- [ ] **Step 2: Write the failing tests.** Add `(.inkEraser, "ink-eraser")` after the `ink-highlight` pair in `WireValueTests.tools`. `everyBuiltInToolIsANamedCase` (`platforms/apple/EmbedPDF/Tests/EmbedPDFTests/WireValueTests.swift:222-245`) already fails without the constant, since the host registers the tool. In `InkEraserTests`, with `ViewerConfig(interaction: true, annotation: "", history: true)` and the `report` fixture, as `platforms/apple/EmbedPDF/Tests/EmbedPDFTests/AnnotationDuplicateTests.swift:13-22` opens it:
+- [x] **Step 2: Write the failing tests.** Add `(.inkEraser, "ink-eraser")` after the `ink-highlight` pair in `WireValueTests.tools`. `everyBuiltInToolIsANamedCase` (`platforms/apple/EmbedPDF/Tests/EmbedPDFTests/WireValueTests.swift:222-245`) already fails without the constant, since the host registers the tool. In `InkEraserTests`, with `ViewerConfig(interaction: true, annotation: "", history: true)` and the `report` fixture, as `platforms/apple/EmbedPDF/Tests/EmbedPDFTests/AnnotationDuplicateTests.swift:13-22` opens it:
 
 `oneEraseIsOneUndoStep`: create two `InkAnnotationDraft`s, one `[(100,300),(200,300)]` and one `[(300,300),(310,300)]`; activate `.inkEraser`; `dispatchPointer` a touch `down` at (150,280), `move` to (150,320), `move` to (305,320), `move` to (305,280), `up`; wait for the writes. Expected: the first ink has two paths, the second is gone. `history.undo()` once: both read back as they were.
 
@@ -370,15 +370,15 @@ Kotlin, in the amd64 container: `PROFILE=dev bash platforms/android/build-aar.sh
 
 In `AnnotationOverlayModelTests`, `anEraseShowsItsTrailUntilThePageRedraws`: draw and finish an ink, then erase across it. Expected: one draft item while moving; after `up`, the item stays until the page's revision moves, as the existing committed-stroke test checks.
 
-- [ ] **Step 3: Run them to see them fail** (Commands above). Expected: `inkEraser` not found.
+- [x] **Step 3: Run them to see them fail** (Commands above). Expected: `inkEraser` not found.
 
-- [ ] **Step 4: Add the constant.** Doc comment: "Erases the part of an ink stroke it passes over, highlighter strokes included. Its width is its `strokeWidth` default, in page points. One gesture is one undo step." Add to `builtIn`.
+- [x] **Step 4: Add the constant.** Doc comment: "Erases the part of an ink stroke it passes over, highlighter strokes included. Its width is its `strokeWidth` default, in page points. One gesture is one undo step." Add to `builtIn`.
 
-- [ ] **Step 5: Write the Components.md paragraph**: what `inkEraser` erases, that a cut path stays in the same annotation and a fully erased one is deleted, how to change the width, that one gesture is one undo step, and that the reader shows the eraser's trail while it moves and the cut once the page redraws. Leave the existing paragraphs alone, though `platforms/apple/EmbedPDF/Sources/EmbedPDFUI/EmbedPDFUI.docc/Components.md:114-115` says the reader draws no live preview; mention that to the maintainer instead.
+- [x] **Step 5: Write the Components.md paragraph**: what `inkEraser` erases, that a cut path stays in the same annotation and a fully erased one is deleted, how to change the width, that one gesture is one undo step, and that the reader shows the eraser's trail while it moves and the cut once the page redraws. Leave the existing paragraphs alone, though `platforms/apple/EmbedPDF/Sources/EmbedPDFUI/EmbedPDFUI.docc/Components.md:114-115` says the reader draws no live preview; mention that to the maintainer instead.
 
-- [ ] **Step 6: Run** the tests and `bash platforms/apple/docs.sh --output "$(mktemp -d)"`. Expected: pass, exit 0.
+- [x] **Step 6: Run** the tests and `bash platforms/apple/docs.sh --output "$(mktemp -d)"`. Expected: pass, exit 0. Done: `swift test` 154, 645 and 353 tests passed; `docs.sh` exit 0.
 
-- [ ] **Step 7: Commit** the five files: `feat(apple): ToolID.inkEraser`.
+- [x] **Step 7: Commit** the five files: `feat(apple): ToolID.inkEraser`.
 
 ---
 
