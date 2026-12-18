@@ -137,7 +137,7 @@ members already say the task.
 
 A few calls take the engine's own JSON payload, for a field the typed layer doesn't cover yet:
 ``ViewerConfigBuilder/annotation(settingsJSON:)``, the annotation field bag
-``AnnotationCapability/update(_:_:)-(AnnotationRef,String)``, and the form overloads
+``AnnotationCapability/update(_:_:history:)-(AnnotationRef,String,Bool)``, and the form overloads
 ``FormCapability/create(draftJSON:)``, ``FormCapability/update(_:patchJSON:)`` and
 ``FormCapability/addWidget(to:placementJSON:)``.
 

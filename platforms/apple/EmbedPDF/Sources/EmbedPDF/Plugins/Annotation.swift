@@ -528,7 +528,7 @@ public struct AnnotationCapability: Sendable {
     try await bridged { try await handle.canUpdate(annotationRef: ref) }
   }
 
-  /// Whether ``delete(_:)`` would go through now:
+  /// Whether ``delete(_:history:)`` would go through now:
   /// ``AnnotationInfo/canDelete``, asked fresh. `false` for an annotation
   /// the document doesn't have.
   ///

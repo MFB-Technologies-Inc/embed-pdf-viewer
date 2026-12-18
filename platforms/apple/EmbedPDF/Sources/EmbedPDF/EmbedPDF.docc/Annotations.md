@@ -30,7 +30,7 @@ to match. A patch changes only the members you set. Stamps and file attachments 
 only, because creating one needs image or file bytes.
 
 The typed layer leaves out popup and widget. The JSON field bag,
-``AnnotationCapability/update(_:_:)-(AnnotationRef,String)``, still takes those.
+``AnnotationCapability/update(_:_:history:)-(AnnotationRef,String,Bool)``, still takes those.
 
 Three members repeat across the drafts and patches:
 
