@@ -313,15 +313,15 @@ Kotlin, in the amd64 container: `PROFILE=dev bash platforms/android/build-aar.sh
 **Interfaces:**
 - Produces: every viewer `epdf-viewer-host` builds with `annotation` set has `ink-eraser`. The `annotation-live` adapter reads a top-level `inkEraser: true` from its config, removes it before the rest becomes the plugin's settings, and builds with `annotation_plugin_with`. `annotationPlugin` in the bridge sends `inkEraser: true`.
 
-- [ ] **Step 1: Write the failing tests.** In `plugin_parity.rs`, `the_annotation_plugin_has_the_ink_eraser`: open with `annotation: Some(String::new())` and `interaction: true` (as `opened`, `crates/epdf-viewer-host/tests/plugin_parity.rs:17-24`), and assert the interaction tools include `ink-eraser`. In the core-wasm integration test, after the kernel opens a document, assert the annotation tools include `ink-eraser` and that `settings` holds no `inkEraser` member.
+- [x] **Step 1: Write the failing tests.** In `plugin_parity.rs`, `the_annotation_plugin_has_the_ink_eraser`: open with `annotation: Some(String::new())` and `interaction: true` (as `opened`, `crates/epdf-viewer-host/tests/plugin_parity.rs:17-24`), and assert the interaction tools include `ink-eraser`. In the core-wasm integration test, after the kernel opens a document, assert the annotation tools include `ink-eraser` and that `settings` holds no `inkEraser` member.
 
-- [ ] **Step 2: Run them to see them fail.** `cargo test -p epdf-viewer-host --test plugin_parity eraser`; in the container, rebuild the wasm payload (`pnpm --filter @embedpdf/core-wasm build:wasm`) and run `pnpm --filter @embedpdf/core-wasm test:wasm`. Expected: no `ink-eraser`.
+- [x] **Step 2: Run them to see them fail.** `cargo test -p epdf-viewer-host --test plugin_parity eraser`; in the container, rebuild the wasm payload (`pnpm --filter @embedpdf/core-wasm build:wasm`) and run `pnpm --filter @embedpdf/core-wasm test:wasm`. Expected: no `ink-eraser`.
 
-- [ ] **Step 3: Implement** the three changes and write the changeset (a minor bump: "The browser bridge's annotation plugin has the `ink-eraser` tool.").
+- [x] **Step 3: Implement** the three changes and write the changeset (a minor bump: "The browser bridge's annotation plugin has the `ink-eraser` tool."). Done without the changeset: `@embedpdf/core-wasm` is `"private": true`, and the changesets skill skips private packages.
 
-- [ ] **Step 4: Run** both suites again; expected pass. Run the whole `packages/core-wasm` suite: nothing else may change.
+- [x] **Step 4: Run** both suites again; expected pass. Run the whole `packages/core-wasm` suite: nothing else may change.
 
-- [ ] **Step 5: Commit** the five files: `feat(viewer-host,core-wasm): the native host and the browser bridge build the annotation plugin with the ink eraser`.
+- [x] **Step 5: Commit** the five files: `feat(viewer-host,core-wasm): the native host and the browser bridge build the annotation plugin with the ink eraser`.
 
 ---
 

@@ -337,3 +337,15 @@ fn missing_and_restricted_attachments_report_truthful_availability() {
         matches!(block_on(attachments.add(vec![],epdf_ffi::CancelToken::new())),Err(ViewerError::Kernel{code:Some(code),..}) if code=="permission-denied")
     );
 }
+
+#[test]
+fn the_annotation_plugin_has_the_ink_eraser() {
+    let (host, document) = opened(ViewerConfig {
+        annotation: Some(String::new()),
+        interaction: true,
+        ..Default::default()
+    });
+    let interaction = block_on(host.interaction(document)).unwrap();
+    let tools = block_on(interaction.tools()).unwrap();
+    assert!(tools.iter().any(|tool| tool.id == "ink-eraser"), "{:?}", tools.iter().map(|t| &t.id));
+}
