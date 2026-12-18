@@ -245,10 +245,21 @@ public final class StageReaderModel {
   /// widest whole-pixel width whose derived height still fits, and the
   /// scale that lands on that width's middle, so a small difference between
   /// these points and the engine's own still rounds to it.
+  ///
+  /// The reader works these points out of the stage's layout box, so they
+  /// can be a float step off the page's own: 860 points at a content scale
+  /// of 96/72 come back 859.9999999999999. A derived height that lands on a
+  /// half pixel, 5267.5 for a 520 by 860 point page 3185 pixels wide, then
+  /// rounds down here and up in the engine. So a height within a billionth
+  /// of rounding up counts as rounded up.
   nonisolated static func cappedScale(width: Double, height: Double) -> Double {
     let exact = (maxPagePixels / (width * height)).squareRoot()
     var columns = max((width * exact).rounded(.down), 1)
-    while columns > 1, columns * max((columns * height / width).rounded(), 1) > maxPagePixels {
+    func rows(_ columns: Double) -> Double {
+      let derived = columns * height / width
+      return max((derived * (1 + 1e-9)).rounded(), 1)
+    }
+    while columns > 1, columns * rows(columns) > maxPagePixels {
       columns -= 1
     }
     return min(exact, columns / width)
