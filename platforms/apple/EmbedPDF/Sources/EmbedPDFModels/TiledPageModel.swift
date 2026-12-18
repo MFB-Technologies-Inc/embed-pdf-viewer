@@ -94,6 +94,10 @@ public final class TiledPageModel {
   /// be read off its whole-page image, whose rounding leaves a range of
   /// exact levels a few pixels apart.
   @ObservationIgnored private var levels: ClosedRange<Double>?
+  /// Whether the latest update's tile plane renders exact levels, whose
+  /// tiles' scale is a whole device width over the page's width, rather
+  /// than a ladder's rungs.
+  @ObservationIgnored private var exactLevels = true
   /// The scale of the host's own whole-page image under the tiles, from
   /// the latest update. Tiles of a level at or under it are left out.
   @ObservationIgnored private var baseScale = 0.0
@@ -187,6 +191,8 @@ public final class TiledPageModel {
   ///   - unrotatedWidth: Positive page width in points, without its rotation.
   ///   - visibleRect: The visible region in unrotated page points, y-down;
   ///     `nil` is the whole page and a zero-area rectangle is a page built but off screen.
+  ///     The demand grows it out to whole points, as the engine keys its
+  ///     plan by the rect rounded to them, and tiles must cover the grown rect.
   ///   - onPainted: Main-actor callback invoked at most once after the base is
   ///     current and every tile in a nonwaiting plan has pixels. It can run
   ///     for a base-only plan. It acknowledges available pixels, not display
@@ -278,6 +284,7 @@ public final class TiledPageModel {
     baseScale: Double,
     onPainted: (@MainActor () -> Void)?
   ) async {
+    let visibleRect = Self.demandRect(visibleRect)
     if let predecessor {
       await predecessor.value
       self.predecessor = nil
@@ -303,6 +310,7 @@ public final class TiledPageModel {
     heights = nil
     self.visibleRect = visibleRect
     tileSize = tilePlane?.size ?? 512
+    if case .ladder = tilePlane?.quantize { exactLevels = false } else { exactLevels = true }
     bleedPx = max(tilePlane?.bleedPx ?? 1, 0)
     if visibleRect != nil {
       levels = Self.tileLevel(deviceScale: deviceScale, unrotatedWidth: unrotatedWidth, tiles: tilePlane)
@@ -440,10 +448,8 @@ public final class TiledPageModel {
   /// limit if the page ends on a row's edge under tiles without bleed.
   private func coversRequestedLevel(_ plan: RenderTilePlan) -> Bool {
     guard let levels else { return !plan.paint.isEmpty }
-    // Within a pixel across the page: the engine works the exact level out
-    // from a rounded width.
     let sources = plan.paint.filter {
-      ($0.scale - levels.lowerBound) * pageWidth >= -1 && ($0.scale - levels.upperBound) * pageWidth <= 1
+      Self.isLevel($0.scale, in: levels, exact: exactLevels, unrotatedWidth: pageWidth)
     }
     let height = heights.map { heights in
       heights.lowerBound == heights.upperBound
@@ -456,6 +462,37 @@ public final class TiledPageModel {
     // Neighboring tiles meet to within rounding: a gap under half a device
     // pixel isn't one.
     return Self.covers(coverage, with: sources.map(\.rect), slack: 0.5 / levels.upperBound)
+  }
+
+  /// The visible rect a demand sends for `rect`: grown out to whole
+  /// points. The engine keys its plan by the rect rounded to whole points,
+  /// so a rect a fraction of a point off one it planned would read back
+  /// that plan, which can stop short of the rect's edge. A whole-point
+  /// rect is its own key, and its plan covers what it asks for. A rect
+  /// without area, a page built but off screen, stays as it is.
+  static func demandRect(_ rect: Rect?) -> Rect? {
+    guard let rect, rect.width > 0, rect.height > 0 else { return rect }
+    let left = rect.x.rounded(.down)
+    let top = rect.y.rounded(.down)
+    return Rect(
+      x: left, y: top, width: (rect.x + rect.width).rounded(.up) - left,
+      height: (rect.y + rect.height).rounded(.up) - top)
+  }
+
+  /// Whether a tile of `scale` is of one of `levels` over a page
+  /// `unrotatedWidth` points wide. The engine works an exact level out as
+  /// a whole device width over the page's width, so exact levels compare
+  /// by that width, rounded: levels a pixel apart across the page are
+  /// different levels. A ladder's tiles carry the rung itself, which
+  /// compares within float error.
+  static func isLevel(_ scale: Double, in levels: ClosedRange<Double>, exact: Bool, unrotatedWidth: Double) -> Bool {
+    if exact {
+      let width = (scale * unrotatedWidth).rounded()
+      return width >= (levels.lowerBound * unrotatedWidth).rounded()
+        && width <= (levels.upperBound * unrotatedWidth).rounded()
+    }
+    let tolerance = 1e-9 * levels.upperBound
+    return scale >= levels.lowerBound - tolerance && scale <= levels.upperBound + tolerance
   }
 
   /// Where the page ends, in points, as a tile of `sources` in its last
