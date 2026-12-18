@@ -103,7 +103,7 @@ Kotlin, in the amd64 container: `PROFILE=dev bash platforms/android/build-aar.sh
   - `pub fn erase_path(path: &[Point], from: Point, to: Point, reach: f64) -> Option<Vec<Vec<Point>>>`: `None` when nothing is within `reach` of the segment `from`-`to` (the caller keeps the path as it is, by `Rc`), else the pieces left, possibly none. `reach` that is not a positive finite number erases nothing.
   - `pub fn ink_with_drawn_paths(shape: &InkShape, drawn: Vec<Vec<Point>>) -> InkShape`: the shape whose paths draw at `drawn`, its `rotation` kept.
 
-- [ ] **Step 1: Write the failing unit tests** in a `#[cfg(test)] mod tests` at the end of `erase.rs`, with `fn p(x: f64, y: f64) -> Point`. Each asserts the exact pieces.
+- [x] **Step 1: Write the failing unit tests** in a `#[cfg(test)] mod tests` at the end of `erase.rs`, with `fn p(x: f64, y: f64) -> Point`. Each asserts the exact pieces.
 
 `the_eraser_missing_a_path_leaves_it`: path `[p(0,0), p(100,0)]`, from `p(50,30)` to `p(60,30)`, reach 10. Expected `None`.
 
@@ -127,15 +127,15 @@ Kotlin, in the amd64 container: `PROFILE=dev bash platforms/android/build-aar.sh
 
 `a_turned_ink_keeps_its_pieces_where_they_are_drawn`: an `InkShape` with paths `[[p(0,0), p(100,0), p(100,50)]]` and `rotation: 30.0`. Take `drawn_strokes_of`, erase its first path with a tap at its first drawn point, reach 20, then `ink_with_drawn_paths`. Assert that `drawn_strokes_of` of the result equals the pieces erased, point by point within 1e-9, and that `rotation` is still 30.
 
-- [ ] **Step 2: Run them to see them fail.** Run: `cargo test -p epdf-annotation-core --lib erase`. Expected: compile errors naming `erase_path` and `ink_with_drawn_paths`.
+- [x] **Step 2: Run them to see them fail.** Run: `cargo test -p epdf-annotation-core --lib erase`. Expected: compile errors naming `erase_path` and `ink_with_drawn_paths`.
 
-- [ ] **Step 3: Implement `erase_path`.** For each segment of the path, intersect it with the capsule of radius `reach` around `from`-`to` (exact: the parameter interval inside either end disc, by the quadratic, and inside the rectangle between them, by clipping; the capsule is convex, so the union is one interval). A distance equal to `reach` counts as inside. Walk the path keeping runs outside the capsule; a run starts or ends at the interpolated crossing, and keeps every original point between. Drop runs shorter than `ERASE_MIN_PIECE` or with fewer than two distinct points. Return `None` when no segment and no lone point is inside, so an untouched path is never copied.
+- [x] **Step 3: Implement `erase_path`.** For each segment of the path, intersect it with the capsule of radius `reach` around `from`-`to` (exact: the parameter interval inside either end disc, by the quadratic, and inside the rectangle between them, by clipping; the capsule is convex, so the union is one interval). A distance equal to `reach` counts as inside. Walk the path keeping runs outside the capsule; a run starts or ends at the interpolated crossing, and keeps every original point between. Drop runs shorter than `ERASE_MIN_PIECE` or with fewer than two distinct points. Return `None` when no segment and no lone point is inside, so an untouched path is never copied.
 
-- [ ] **Step 4: Implement `ink_with_drawn_paths`.** With `rotation` 0 or NaN the drawn paths are the paths. Otherwise turn each drawn point back with the old shape's turn (`upright_point_of`), giving points `q`. The turn's pivot is the centre of the upright bounds (`points_middle_of`), and that centre moves when points go, so translate every `q` by `(R - I)(c' - c)`, where `R` turns by `rotation`, `c` is the old shape's middle and `c'` the middle of the `q`s. Then the pieces draw where they were. Comment the formula in one line.
+- [x] **Step 4: Implement `ink_with_drawn_paths`.** With `rotation` 0 or NaN the drawn paths are the paths. Otherwise turn each drawn point back with the old shape's turn (`upright_point_of`), giving points `q`. The turn's pivot is the centre of the upright bounds (`points_middle_of`), and that centre moves when points go, so translate every `q` by `(R - I)(c' - c)`, where `R` turns by `rotation`, `c` is the old shape's middle and `c'` the middle of the `q`s. Then the pieces draw where they were. Comment the formula in one line.
 
-- [ ] **Step 5: Run the tests to see them pass**, then `cargo clippy -p epdf-annotation-core --all-targets -- -D warnings` and `cargo fmt -p epdf-annotation-core`.
+- [x] **Step 5: Run the tests to see them pass**, then `cargo clippy -p epdf-annotation-core --all-targets -- -D warnings` and `cargo fmt -p epdf-annotation-core`.
 
-- [ ] **Step 6: Commit** `crates/plugins/annotation-core/src/erase.rs` and `crates/plugins/annotation-core/src/lib.rs`: `feat(annotation-core): cut an ink path where an eraser sweeps over it`.
+- [x] **Step 6: Commit** `crates/plugins/annotation-core/src/erase.rs` and `crates/plugins/annotation-core/src/lib.rs`: `feat(annotation-core): cut an ink path where an eraser sweeps over it`.
 
 ---
 
