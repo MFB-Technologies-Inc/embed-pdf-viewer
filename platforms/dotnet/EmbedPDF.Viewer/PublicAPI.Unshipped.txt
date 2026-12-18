@@ -14391,6 +14391,7 @@ static EmbedPDF.ToolId.FreeText.get -> EmbedPDF.ToolId
 static EmbedPDF.ToolId.FreeTextCallout.get -> EmbedPDF.ToolId
 static EmbedPDF.ToolId.Highlight.get -> EmbedPDF.ToolId
 static EmbedPDF.ToolId.Ink.get -> EmbedPDF.ToolId
+static EmbedPDF.ToolId.InkEraser.get -> EmbedPDF.ToolId
 static EmbedPDF.ToolId.InkHighlight.get -> EmbedPDF.ToolId
 static EmbedPDF.ToolId.InsertText.get -> EmbedPDF.ToolId
 static EmbedPDF.ToolId.Line.get -> EmbedPDF.ToolId

@@ -418,17 +418,17 @@ In `AnnotationOverlayModelTests`, `anEraseShowsItsTrailUntilThePageRedraws`: dra
 - Create: `platforms/dotnet/EmbedPDF.Viewer.Tests/InkEraserTests.cs`
 - Modify: `platforms/dotnet/docs/articles/annotations.md`
 
-- [ ] **Step 1: Rebuild the host library** (`bash platforms/dotnet/build-viewer-host.sh`).
+- [x] **Step 1: Rebuild the host library** (`bash platforms/dotnet/build-viewer-host.sh`).
 
-- [ ] **Step 2: Write the failing tests.** In `ToolIdTests`, the counts become 38 and `Assert.Equal("ink-eraser", ToolId.InkEraser.Value)`. `InkEraserTests.OneEraseIsOneUndoStep`: the Swift test's steps, with `DispatchPointer` (`platforms/dotnet/EmbedPDF.Viewer/Plugins/Interaction.cs:352`) and `UndoAsync`, opened as `platforms/dotnet/EmbedPDF.Viewer.Tests/AnnotationDuplicateTests.cs` opens with history.
+- [x] **Step 2: Write the failing tests.** In `ToolIdTests`, the counts become 38 and `Assert.Equal("ink-eraser", ToolId.InkEraser.Value)`. `InkEraserTests.OneEraseIsOneUndoStep`: the Swift test's steps, with `DispatchPointer` (`platforms/dotnet/EmbedPDF.Viewer/Plugins/Interaction.cs:352`) and `UndoAsync`, opened as `platforms/dotnet/EmbedPDF.Viewer.Tests/AnnotationDuplicateTests.cs` opens with history.
 
-- [ ] **Step 3: Run them to see them fail** (`dotnet test platforms/dotnet/EmbedPDF.sln --filter "ToolIdTests|InkEraserTests"`).
+- [x] **Step 3: Run them to see them fail** (`dotnet test platforms/dotnet/EmbedPDF.sln --filter "ToolIdTests|InkEraserTests"`).
 
-- [ ] **Step 4: Add the property** (`/// <summary><c>ink-eraser</c>: erases the part of an ink stroke it passes over.</summary>`), list it after `InkHighlight` in `BuiltIn`, add `static EmbedPDF.ToolId.InkEraser.get -> EmbedPDF.ToolId` to `PublicAPI.Unshipped.txt`, and add an "Erasing ink" section to `annotations.md`. Say there that a .NET reader shows the result once the page redraws, since it has no draft overlay.
+- [x] **Step 4: Add the property** (`/// <summary><c>ink-eraser</c>: erases the part of an ink stroke it passes over.</summary>`), list it after `InkHighlight` in `BuiltIn`, add `static EmbedPDF.ToolId.InkEraser.get -> EmbedPDF.ToolId` to `PublicAPI.Unshipped.txt`, and add an "Erasing ink" section to `annotations.md`. Say there that a .NET reader shows the result once the page redraws, since it has no draft overlay.
 
-- [ ] **Step 5: Run** the whole solution's tests; expected pass.
+- [x] **Step 5: Run** the whole solution's tests; expected pass. Done: `EmbedPDF.Viewer.Tests` 1,198 passed, 5 skipped, on net10.0 and net11.0, against a debug `epdf-viewer-host` built from this tree (`EpdfViewerNativeDir`). Step 1 used `cargo rustc -p epdf-viewer-host --crate-type cdylib` and `generate-bindings.sh` in place of `build-viewer-host.sh`. `EmbedPDF.Tests` (the engine binding, untouched here) was not run: it needs `EPDF_NATIVE_DIR` set to a separate engine build.
 
-- [ ] **Step 6: Commit** the five files: `feat(dotnet): ToolId.InkEraser`.
+- [x] **Step 6: Commit** the five files: `feat(dotnet): ToolId.InkEraser`.
 
 ---
 
