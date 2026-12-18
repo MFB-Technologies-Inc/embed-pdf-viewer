@@ -145,6 +145,27 @@ These inputs answer differently on purpose, each pinned by a test in `tests/`:
 - A `null` member in a rich-text style delta. `cleanDelta` keeps it; the typed delta reads it as
   absent.
 
+## Rust-only additions
+
+The ink eraser has no TypeScript counterpart: nothing under `packages/core/annotation` erases.
+
+- `src/erase.rs` cuts an ink path where an eraser sweeps over it. It works on the stored points,
+  not the drawn cubics, which stay within `INK_CURVE_TOLERANCE` of them. A point within
+  `eraserWidth / 2 + strokeWidth / 2` of the swept segment goes, a cut segment ends at the
+  crossing, and a piece shorter than `ERASE_MIN_PIECE` (0.5 points) is dropped.
+  `ink_with_drawn_paths` writes pieces back into a turned ink so they draw where they were, though
+  the turn's pivot moves with the bounds.
+- `Draft::Erase` holds the eraser's trail and, per ink it touched, the shape the cut started from
+  and the paths left. `Message::ErasePointer` (`src/update/erase.rs`) grows it on `down` and
+  `move` and writes on `up`: a patch for an ink with paths left, a delete (with its link children)
+  for one with none, all from the one message, so the plugin stages them as one change. An ink
+  changed elsewhere since its cut began is left out; one forgotten ends the gesture. The host
+  passes the inks the eraser may cut and empty; the core asks about no permission.
+- While the eraser is down, a cut ink draws its cut as a `vector` item, an emptied one draws
+  nothing, and the trail is a `draft` item in the eraser tool's look (`src/view.rs`).
+
+No vector reaches them. The unit tests in `src/erase.rs` and `tests/erase.rs` pin them.
+
 ## JavaScript numerics
 
 `src/js.rs` re-exports `epdf_geometry::js::to_fixed` (`Number#toFixed`) and adds `fixed`

@@ -130,11 +130,12 @@ public final class com/embedpdf/AnnotationCapability {
 	public final fun canDuplicate (Ljava/util/List;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun canRead (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun canUpdate (Luniffi/epdf_ffi/AnnotationRef;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
-	public final fun create-0zluWlU (Lcom/embedpdf/AnnotationDraft;Luniffi/epdf_ffi/PageRef;Ljava/lang/String;ZLkotlin/coroutines/Continuation;)Ljava/lang/Object;
-	public final fun create-0zluWlU (Ljava/lang/String;Luniffi/epdf_ffi/PageRef;Ljava/lang/String;ZLkotlin/coroutines/Continuation;)Ljava/lang/Object;
-	public static synthetic fun create-0zluWlU$default (Lcom/embedpdf/AnnotationCapability;Lcom/embedpdf/AnnotationDraft;Luniffi/epdf_ffi/PageRef;Ljava/lang/String;ZLkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
-	public static synthetic fun create-0zluWlU$default (Lcom/embedpdf/AnnotationCapability;Ljava/lang/String;Luniffi/epdf_ffi/PageRef;Ljava/lang/String;ZLkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
-	public final fun delete (Luniffi/epdf_ffi/AnnotationRef;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun create-v2eUlxo (Lcom/embedpdf/AnnotationDraft;Luniffi/epdf_ffi/PageRef;Ljava/lang/String;ZZLkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun create-v2eUlxo (Ljava/lang/String;Luniffi/epdf_ffi/PageRef;Ljava/lang/String;ZZLkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static synthetic fun create-v2eUlxo$default (Lcom/embedpdf/AnnotationCapability;Lcom/embedpdf/AnnotationDraft;Luniffi/epdf_ffi/PageRef;Ljava/lang/String;ZZLkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public static synthetic fun create-v2eUlxo$default (Lcom/embedpdf/AnnotationCapability;Ljava/lang/String;Luniffi/epdf_ffi/PageRef;Ljava/lang/String;ZZLkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public final fun delete (Luniffi/epdf_ffi/AnnotationRef;ZLkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static synthetic fun delete$default (Lcom/embedpdf/AnnotationCapability;Luniffi/epdf_ffi/AnnotationRef;ZLkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public final fun duplicate (Ljava/util/List;Luniffi/epdf_plugin_annotation/AnnotationDuplicateOptions;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static synthetic fun duplicate$default (Lcom/embedpdf/AnnotationCapability;Ljava/util/List;Luniffi/epdf_plugin_annotation/AnnotationDuplicateOptions;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public final fun export (Ljava/util/List;Ljava/util/List;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
@@ -161,8 +162,10 @@ public final class com/embedpdf/AnnotationCapability {
 	public final fun settings (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun stageRemeasure (Luniffi/epdf_ffi/PageRef;Luniffi/epdf_plugin_measurement/PdfMeasurement;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun status (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
-	public final fun update (Luniffi/epdf_ffi/AnnotationRef;Lcom/embedpdf/AnnotationPatch;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
-	public final fun update (Luniffi/epdf_ffi/AnnotationRef;Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun update (Luniffi/epdf_ffi/AnnotationRef;Lcom/embedpdf/AnnotationPatch;ZLkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun update (Luniffi/epdf_ffi/AnnotationRef;Ljava/lang/String;ZLkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static synthetic fun update$default (Lcom/embedpdf/AnnotationCapability;Luniffi/epdf_ffi/AnnotationRef;Lcom/embedpdf/AnnotationPatch;ZLkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public static synthetic fun update$default (Lcom/embedpdf/AnnotationCapability;Luniffi/epdf_ffi/AnnotationRef;Ljava/lang/String;ZLkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public final fun updateSettings (Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun whenRemeasurable (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun whenSynced (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
@@ -1459,7 +1462,10 @@ public final class com/embedpdf/AnnotationThreadsCapability {
 public final class com/embedpdf/AnnotationToolsCapability {
 	public final fun defaults-N6U4bZY (Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun defaults-eRCDJDM (Ljava/lang/String;Lcom/embedpdf/AnnotationPatch$Reader;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun inkBehavior-N6U4bZY (Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun properties-N6U4bZY (Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun register (Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun setInkBehavior-BHdyqVw (Lcom/embedpdf/InkToolBehavior;Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun tool-N6U4bZY (Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun tools (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun updateDefaults-BHdyqVw (Lcom/embedpdf/AnnotationPatch;Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
@@ -2268,6 +2274,19 @@ public final class com/embedpdf/InkAnnotationPatch : com/embedpdf/AnnotationPatc
 public final class com/embedpdf/InkAnnotationPatch$Companion : com/embedpdf/AnnotationPatch$Reader {
 	public synthetic fun fromJson (Ljava/lang/String;)Lcom/embedpdf/AnnotationPatch;
 	public fun fromJson (Ljava/lang/String;)Lcom/embedpdf/InkAnnotationPatch;
+}
+
+public final class com/embedpdf/InkToolBehavior {
+	public synthetic fun <init> (JZLkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1-UwyO8pc ()J
+	public final fun component2 ()Z
+	public final fun copy-VtjQ1oo (JZ)Lcom/embedpdf/InkToolBehavior;
+	public static synthetic fun copy-VtjQ1oo$default (Lcom/embedpdf/InkToolBehavior;JZILjava/lang/Object;)Lcom/embedpdf/InkToolBehavior;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getJoinWindow-UwyO8pc ()J
+	public final fun getStraightens ()Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
 }
 
 public final class com/embedpdf/InteractionCapability {
@@ -3957,6 +3976,7 @@ public final class com/embedpdf/ToolId$Companion {
 	public final fun getFREE_TEXT_CALLOUT-10NITR4 ()Ljava/lang/String;
 	public final fun getHIGHLIGHT-10NITR4 ()Ljava/lang/String;
 	public final fun getINK-10NITR4 ()Ljava/lang/String;
+	public final fun getINK_ERASER-10NITR4 ()Ljava/lang/String;
 	public final fun getINK_HIGHLIGHT-10NITR4 ()Ljava/lang/String;
 	public final fun getINSERT_TEXT-10NITR4 ()Ljava/lang/String;
 	public final fun getLINE-10NITR4 ()Ljava/lang/String;

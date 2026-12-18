@@ -15,7 +15,7 @@ use super::{
     refs_json, refs_out,
 };
 use crate::AnnotationCapability;
-use crate::write::crud::{CreateOptions, DuplicateOptions};
+use crate::write::crud::{CreateOptions, DuplicateOptions, WriteOptions};
 
 /// How `duplicate` copies (`AnnotationDuplicateOptions`).
 #[derive(Clone, Debug, Default, PartialEq, uniffi::Record)]
@@ -232,7 +232,7 @@ impl AnnotationHandle {
 
     /// The handle for the authoring tools.
     pub fn tools(&self) -> Arc<super::AnnotationToolsHandle> {
-        Arc::new(super::AnnotationToolsHandle { cap: self.cap.clone() })
+        Arc::new(super::AnnotationToolsHandle { cap: self.cap.clone(), post: self.post.clone() })
     }
 
     /// The annotation as you see it, with any change you made still on its way to the engine.
@@ -321,16 +321,18 @@ impl AnnotationHandle {
         self.cap.call_promise_cancellable(cancel, |c| Ok(open(c)?.records.settled()), |()| ()).await
     }
 
-    /// `create(page, fields, resources, { tool, select })`: resolves with the
-    /// created annotation's ref once the engine confirmed it. `fields_json`
-    /// is the engine's field bag for the subtype (`{"subtype": "square",
-    /// "box": …}`).
+    /// `create(page, fields, resources, { tool, select, history })`: resolves
+    /// with the created annotation's ref once the engine confirmed it.
+    /// `fields_json` is the engine's field bag for the subtype (`{"subtype":
+    /// "square", "box": …}`). `history: Some(false)` records no undo step;
+    /// `None` records one.
     pub async fn create(
         &self,
         page: PageRef,
         fields_json: String,
         tool: Option<String>,
         select: Option<bool>,
+        history: Option<bool>,
         cancel: Arc<CancelToken>,
     ) -> Result<AnnotationRef, ViewerError> {
         self.cap
@@ -338,8 +340,12 @@ impl AnnotationHandle {
                 cancel,
                 move |c| {
                     let fields = object_of(&fields_json)?;
-                    let options =
-                        CreateOptions { signal: None, tool, select: select.unwrap_or(false) };
+                    let options = CreateOptions {
+                        signal: None,
+                        tool,
+                        select: select.unwrap_or(false),
+                        history: history.unwrap_or(true),
+                    };
                     Ok(open(c)?.create(&page_json(page), &fields, None, options))
                 },
                 |created: Value| ref_out(&created["annotation"]["ref"]).map_err(ViewerError::from),
@@ -347,11 +353,13 @@ impl AnnotationHandle {
             .await?
     }
 
-    /// `update(ref, patch)`: `patch_json` is the engine's field bag.
+    /// `update(ref, patch, { history })`: `patch_json` is the engine's field
+    /// bag. `history: Some(false)` records no undo step; `None` records one.
     pub async fn update(
         &self,
         annotation_ref: AnnotationRef,
         patch_json: String,
+        history: Option<bool>,
         cancel: Arc<CancelToken>,
     ) -> Result<(), ViewerError> {
         self.cap
@@ -359,7 +367,8 @@ impl AnnotationHandle {
                 cancel,
                 move |c| {
                     let patch = object_of(&patch_json)?;
-                    Ok(open(c)?.update(&ref_json(&annotation_ref)?, &patch, None, None))
+                    let options = WriteOptions { signal: None, history: history.unwrap_or(true) };
+                    Ok(open(c)?.update_with(&ref_json(&annotation_ref)?, &patch, None, options))
                 },
                 |_: Value| (),
             )
@@ -367,15 +376,20 @@ impl AnnotationHandle {
     }
 
     /// Delete an annotation, with its popup and its replies. Raises `Deleted`.
+    /// `history: Some(false)` records no undo step; `None` records one.
     pub async fn delete(
         &self,
         annotation_ref: AnnotationRef,
+        history: Option<bool>,
         cancel: Arc<CancelToken>,
     ) -> Result<(), ViewerError> {
         self.cap
             .call_promise_cancellable(
                 cancel,
-                move |c| Ok(open(c)?.delete(&ref_json(&annotation_ref)?, None)),
+                move |c| {
+                    let options = WriteOptions { signal: None, history: history.unwrap_or(true) };
+                    Ok(open(c)?.delete_with(&ref_json(&annotation_ref)?, options))
+                },
                 |()| (),
             )
             .await

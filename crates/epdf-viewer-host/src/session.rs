@@ -124,7 +124,11 @@ impl Session {
                     return Err(error);
                 }
             };
-            plugins.push(epdf_plugin_annotation::annotation_plugin(registered));
+            // A native reader gets the ink eraser too, which the ported tool table lacks.
+            plugins.push(epdf_plugin_annotation::annotation_plugin_with(
+                registered,
+                epdf_plugin_annotation::AnnotationPluginOptions { ink_eraser: true },
+            ));
         }
         if let Some(form) = config.form {
             plugins.push(epdf_plugin_form::form_plugin(form.into()));

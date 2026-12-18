@@ -37,10 +37,10 @@ use crate::js::Object;
 use crate::read::annotations::AnnotationFilter;
 use crate::read::chrome::HitView;
 use crate::services::lending::LentRecords;
-use crate::write::crud::CreateOptions;
+use crate::write::crud::{CreateOptions, WriteOptions};
 use crate::write::selection::SelectionPatch;
 use crate::write::stamps::{StampInput, StampPreview};
-use crate::{ANNOTATION, AnnotationCapability, annotation_plugin};
+use crate::{ANNOTATION, AnnotationCapability, AnnotationPluginOptions, annotation_plugin_with};
 
 /// The adapter.
 pub struct Annotation;
@@ -163,6 +163,12 @@ fn noun_members(noun: &str) -> &'static [&'static str] {
 
 fn arg(args: &[Value], i: usize) -> Option<&Value> {
     args.get(i).filter(|v| !epdf_kernel::is_undefined(v))
+}
+
+/// Whether a write's options leave it a step of the history: only
+/// `history: false` keeps it out, as `import`'s `history !== false` reads.
+fn recorded(options: Option<&Value>) -> bool {
+    options.and_then(|o| o.get("history")) != Some(&Value::Bool(false))
 }
 
 fn value(args: &[Value], i: usize) -> Value {
@@ -691,8 +697,16 @@ impl HarnessPlugin for Annotation {
                         log.log("console.warn", args);
                     }
                 })));
-                Ok(annotation_plugin(
-                    Some(config.clone()).filter(|c| !epdf_kernel::is_undefined(c)),
+                // `inkEraser: true` builds the plugin with the ink eraser; the
+                // rest of the config is the plugin's settings.
+                let mut config = config.clone();
+                let ink_eraser = config
+                    .as_object_mut()
+                    .and_then(|c| c.remove("inkEraser"))
+                    .is_some_and(|v| v == Value::Bool(true));
+                Ok(annotation_plugin_with(
+                    Some(config).filter(|c| !epdf_kernel::is_undefined(c)),
+                    AnnotationPluginOptions { ink_eraser },
                 ))
             }
             "annotation-live-actions" => {
@@ -1138,20 +1152,27 @@ fn call_capability(a: &AnnotationCapability, method: &str, args: &[Value], h: &H
                 select: options
                     .get("select")
                     .is_some_and(|v| epdf_annotation_core::json::truthy(Some(v))),
+                history: recorded(arg(args, 3)),
             };
             let resources = arg(args, 2).filter(|r| !r.is_null()).cloned();
             promise(a.create(&value(args, 0), &object(args, 1), resources, create))
         }
         "update" => {
             let resources = arg(args, 2).filter(|r| !r.is_null()).cloned();
-            promise(a.update(
+            promise(a.update_with(
                 &value(args, 0),
                 &object(args, 1),
                 resources,
-                aborted_signal(arg(args, 3)),
+                WriteOptions {
+                    signal: aborted_signal(arg(args, 3)),
+                    history: recorded(arg(args, 3)),
+                },
             ))
         }
-        "delete" => promise_unit(a.delete(&value(args, 0), aborted_signal(arg(args, 1)))),
+        "delete" => promise_unit(a.delete_with(
+            &value(args, 0),
+            WriteOptions { signal: aborted_signal(arg(args, 1)), history: recorded(arg(args, 1)) },
+        )),
         "reorder" => {
             promise_unit(a.reorder(&refs(args, 0), &value(args, 1), aborted_signal(arg(args, 2))))
         }

@@ -692,6 +692,31 @@ js_object! {
     }
 }
 
+js_object! {
+    /// One ink's cut while the eraser is down: the shape the cut started
+    /// from, and the paths left of it, as they are drawn.
+    pub struct EraseCut {
+        "base" => pub base: Shape,
+        "paths" => pub paths: Vec<Rc<Vec<Point>>>,
+    }
+}
+
+js_object! {
+    /// An erase gesture: the eraser's trail on its page, the ink it may cut
+    /// (`targets`) and may empty (`deletable`), and each ink it has cut.
+    pub struct EraseDraft {
+        "preset" => pub preset: String,
+        "page" => pub page: PageRef,
+        /// The eraser's diameter, in page points.
+        "width" => pub width: f64,
+        "trail" => pub trail: Rc<Vec<Point>>,
+        "targets" => pub targets: Vec<Id>,
+        "deletable" => pub deletable: Vec<Id>,
+        "cuts" => pub cuts: Record<EraseCut>,
+        "view" => pub view: Option<ViewEnv>,
+    }
+}
+
 js_union! {
     /// The gesture in progress (`Draft`).
     pub enum Draft ("kind") {
@@ -708,6 +733,7 @@ js_union! {
         "caption" => Caption(CaptionDraft),
         "leader" => Leader(LeaderDraft),
         "marquee" => Marquee(MarqueeDraft),
+        "erase" => Erase(EraseDraft),
     }
 }
 
@@ -737,6 +763,7 @@ impl Draft {
             Draft::CreateInk(d) => Some(&d.page),
             Draft::CreateCallout(d) => Some(&d.page),
             Draft::Marquee(d) => Some(&d.page),
+            Draft::Erase(d) => Some(&d.page),
             _ => None,
         }
     }
@@ -750,6 +777,7 @@ impl Draft {
             Draft::Handle(d) => vec![&d.id],
             Draft::Caption(d) => vec![&d.id],
             Draft::Leader(d) => vec![&d.id],
+            Draft::Erase(d) => d.cuts.keys().collect(),
             _ => Vec::new(),
         }
     }
@@ -1867,6 +1895,18 @@ pub enum Message {
         input: PointerInput,
     },
     CreatePointer(Box<CreatePointerMessage>),
+    /// The ink eraser. `targets` are the ink records it may cut and
+    /// `deletable` those it may delete when it erases every path; the host
+    /// decides both, so the core never asks about permissions. `width` is
+    /// its diameter, in page points.
+    ErasePointer {
+        phase: Phase,
+        preset: String,
+        width: f64,
+        targets: Vec<Id>,
+        deletable: Vec<Id>,
+        input: PointerInput,
+    },
     FinishInkDraft,
     FinishCreationDraft,
     CreateCaret {
@@ -2011,6 +2051,14 @@ impl Message {
                 straighten_ink: read_member(object, "straightenInk")?,
                 input: input()?,
             })),
+            "erasePointer" => Message::ErasePointer {
+                phase: phase()?,
+                preset: read_member(object, "preset")?,
+                width: read_member(object, "width")?,
+                targets: read_member(object, "targets")?,
+                deletable: read_member(object, "deletable")?,
+                input: input()?,
+            },
             "finishInkDraft" => Message::FinishInkDraft,
             "finishCreationDraft" => Message::FinishCreationDraft,
             "createCaret" => Message::CreateCaret {

@@ -1,13 +1,15 @@
-use epdf_ffi::{KernelBound, ViewerError};
+use epdf_ffi::{KernelBound, KernelPost, RegistrationHandle, ViewerError};
 use serde_json::Value;
+use std::sync::Arc;
 
-use super::{object_of, open};
+use super::{invalid, object_of, open};
 use crate::AnnotationCapability;
 
 /// The authoring tools and their per-tool defaults.
 #[derive(uniffi::Object)]
 pub struct AnnotationToolsHandle {
     pub(crate) cap: KernelBound<AnnotationCapability>,
+    pub(crate) post: KernelPost,
 }
 
 /// One authoring tool (`ResolvedTool`). Activate it through the interaction
@@ -99,6 +101,40 @@ impl AnnotationToolsHandle {
             .call(move |c| {
                 let tool = open(c)?.tools_get(&id);
                 Ok((!tool.is_null()).then(|| tool_out(&tool)))
+            })
+            .await
+    }
+
+    /// `tools.register(definition)`: add a tool, or change the one whose `id` is taken. The
+    /// definition is the tool's JSON, as an entry of the annotation settings' `tools` list. The
+    /// returned handle's `unregister()` takes the registration back: a tool it added goes
+    /// away, a tool it changed goes back to what it was.
+    pub async fn register(
+        &self,
+        definition_json: String,
+    ) -> Result<Arc<RegistrationHandle>, ViewerError> {
+        let post = self.post.clone();
+        self.cap
+            .call(move |c| {
+                let definition: Value = serde_json::from_str(&definition_json)
+                    .map_err(|e| invalid(format!("a tool definition is not JSON: {e}")))?;
+                let off = open(c)?.tools_register(definition)?;
+                Ok(RegistrationHandle::new(post, move || off.call()))
+            })
+            .await
+    }
+
+    /// The tool's resolved `ink` member as JSON: `groupStrokesMs` (how long a finished stroke
+    /// waits for the next one to join it) and `straighten` (the highlighter's straightening
+    /// options, or `null` when it is off). `None` when the tool has no `ink` member or doesn't
+    /// exist. `tools()` and `tool(id)` leave this member out; change it with `register`.
+    pub async fn ink_settings(&self, tool_id: String) -> Result<Option<String>, ViewerError> {
+        self.cap
+            .call(move |c| {
+                Ok(open(c)?
+                    .tool(&tool_id)
+                    .and_then(|t| t.ink.clone())
+                    .map(|ink| Value::Object(ink).to_string()))
             })
             .await
     }

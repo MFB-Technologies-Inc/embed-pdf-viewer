@@ -353,6 +353,7 @@ fn create_then_update_then_delete_is_observed() {
         fields.to_string(),
         None,
         None,
+        None,
         token(),
     ))
     .unwrap();
@@ -360,10 +361,11 @@ fn create_then_update_then_delete_is_observed() {
     block_on(annotations.update(
         created.clone(),
         json!({ "contents": "Edited" }).to_string(),
+        None,
         token(),
     ))
     .unwrap();
-    block_on(annotations.delete(created, token())).unwrap();
+    block_on(annotations.delete(created, None, token())).unwrap();
     let kinds: Vec<_> = sent_ops(&thread).iter().map(|op| op["type"].clone()).collect();
     assert_eq!(
         kinds,
@@ -379,7 +381,7 @@ fn create_then_update_then_delete_is_observed() {
 fn a_refused_delete_rejects_and_the_record_stays() {
     let (_thread, annotations) = handle_over(vec![square(99, json!({}))]);
     block_on(annotations.refresh(token())).unwrap();
-    assert!(block_on(annotations.delete(obj(99), token())).is_err());
+    assert!(block_on(annotations.delete(obj(99), None, token())).is_err());
     assert_eq!(block_on(annotations.list(None)).unwrap().len(), 1);
 }
 
@@ -423,6 +425,7 @@ fn cancelling_a_create_before_it_runs_creates_nothing() {
     let create = annotations.create(
         PageRef { page_object_number: 1 },
         fields.to_string(),
+        None,
         None,
         None,
         cancel.clone(),
@@ -1450,7 +1453,7 @@ fn a_record_after_a_cancelled_stroke_is_not_a_commit() {
     block_on(annotations.drafts().cancel()).unwrap();
     let fields =
         json!({ "subtype": "square", "box": { "x": 0, "y": 0, "width": 10, "height": 10 } });
-    block_on(annotations.create(PAGE_ONE, fields.to_string(), None, None, token())).unwrap();
+    block_on(annotations.create(PAGE_ONE, fields.to_string(), None, None, None, token())).unwrap();
     block_on(thread.call(|_| ())).unwrap();
     let all = calls.calls();
     assert!(all.iter().all(Vec::is_empty), "{all:?}");
@@ -1497,4 +1500,252 @@ fn closing_the_document_ends_the_overlay_subscription() {
     let (calls, _sub) = overlay_listener(&thread, &annotations);
     block_on(thread.call(|k| k.close())).unwrap().unwrap();
     assert_eq!(calls.1.load(Ordering::SeqCst), 1);
+}
+
+// ── tool behaviour: ink joining and highlighter straightening ───────────────
+
+fn register_tool(thread: &KernelThread<TestKernel>, definition: Value) {
+    block_on(thread.call(move |k| {
+        // The remover is dropped: a registration stays until the kernel does.
+        let _ = k.capability(&ANNOTATION).unwrap().tools_register(definition).unwrap();
+    }))
+    .unwrap();
+}
+
+fn created_inks(thread: &KernelThread<TestKernel>) -> Vec<Value> {
+    sent_ops(thread).into_iter().filter(|op| op["type"] == "annotations.create").collect()
+}
+
+/// Two quick strokes, each pointer-down, a move and pointer-up.
+fn two_strokes(thread: &KernelThread<TestKernel>, tool: &'static str) {
+    activate(thread, tool);
+    for (x, y) in [(100.0, 100.0), (100.0, 300.0)] {
+        draw(thread, tool, "down", x, y);
+        draw(thread, tool, "move", x + 40.0, y + 20.0);
+        draw(thread, tool, "move", x + 80.0, y + 60.0);
+        draw(thread, tool, "up", x + 80.0, y + 60.0);
+    }
+}
+
+#[test]
+fn ink_strokes_join_into_one_annotation_by_default() {
+    let (thread, annotations) = handle_over(vec![]);
+    block_on(annotations.refresh(token())).unwrap();
+    two_strokes(&thread, "ink");
+    block_on(annotations.drafts().finish_ink_draft()).unwrap();
+    let ops = created_inks(&thread);
+    eprintln!("{ops:#?}");
+    assert_eq!(ops.len(), 1, "{ops:?}");
+}
+
+#[test]
+fn registering_a_zero_join_window_makes_each_stroke_its_own_annotation() {
+    let (thread, annotations) = handle_over(vec![]);
+    block_on(annotations.refresh(token())).unwrap();
+    register_tool(&thread, json!({ "id": "ink", "ink": { "groupStrokesMs": 0 } }));
+    two_strokes(&thread, "ink");
+    // Committed at stroke end: nothing is left in a draft.
+    let ops = created_inks(&thread);
+    assert_eq!(ops.len(), 2, "{ops:?}");
+    assert!(overlay(&annotations).is_empty());
+}
+
+/// One nearly straight stroke, left to right with a small wobble.
+fn wobbly_stroke(thread: &KernelThread<TestKernel>, tool: &'static str) -> usize {
+    activate(thread, tool);
+    draw(thread, tool, "down", 100.0, 100.0);
+    for (x, y) in [(140.0, 103.0), (180.0, 99.0), (220.0, 102.0), (260.0, 100.0)] {
+        draw(thread, tool, "move", x, y);
+    }
+    draw(thread, tool, "up", 260.0, 100.0);
+    block_on(thread.call(|k| {
+        k.capability(&ANNOTATION).unwrap().finish_ink_draft().unwrap();
+    }))
+    .unwrap();
+    let ops = created_inks(thread);
+    ops.last().map_or(0, |op| op["data"]["inkList"][0].as_array().map_or(0, Vec::len))
+}
+
+#[test]
+fn the_highlighter_straightens_a_nearly_straight_stroke_by_default() {
+    let (thread, annotations) = handle_over(vec![]);
+    block_on(annotations.refresh(token())).unwrap();
+    assert_eq!(wobbly_stroke(&thread, "ink-highlight"), 2);
+}
+
+#[test]
+fn registering_a_null_straighten_leaves_a_highlighter_stroke_as_drawn() {
+    let (thread, annotations) = handle_over(vec![]);
+    block_on(annotations.refresh(token())).unwrap();
+    register_tool(&thread, json!({ "id": "ink-highlight", "ink": { "straighten": null } }));
+    assert_eq!(wobbly_stroke(&thread, "ink-highlight"), 5);
+}
+
+/// The handle's registration is the one `tools.register` returns: its
+/// `unregister` puts the tool back as it was. (`tools()` projects a tool
+/// without its `ink` member, as the reference's `projectTool` does, so the
+/// effect is read off the strokes.)
+#[test]
+fn unregistering_restores_the_tool_the_registration_changed() {
+    let (thread, annotations) = handle_over(vec![]);
+    block_on(annotations.refresh(token())).unwrap();
+    let tools = annotations.tools();
+    let registration = block_on(
+        tools.register(json!({ "id": "ink", "ink": { "groupStrokesMs": 0 } }).to_string()),
+    )
+    .unwrap();
+    two_strokes(&thread, "ink");
+    assert_eq!(created_inks(&thread).len(), 2);
+    registration.unregister();
+    // `unregister` runs on the kernel thread after it returns; a call queues behind it.
+    block_on(thread.call(|_| ())).unwrap();
+    two_strokes(&thread, "ink");
+    block_on(annotations.drafts().finish_ink_draft()).unwrap();
+    // The two new strokes joined into one more annotation.
+    assert_eq!(created_inks(&thread).len(), 3);
+    let refused = block_on(tools.register("not json".into())).err().expect("refused");
+    assert_eq!(code(&refused), Some("invalid-input"));
+}
+
+/// `tool_json` is the public projection and leaves out `ink`; `ink_settings`
+/// reads the resolved tool.
+#[test]
+fn ink_settings_reads_the_resolved_ink_member() {
+    let (_thread, annotations) = handle_over(vec![]);
+    let tools = annotations.tools();
+    let read = |id: &str| -> Option<Value> {
+        block_on(tools.ink_settings(id.into())).unwrap().map(|j| serde_json::from_str(&j).unwrap())
+    };
+    assert_eq!(read("ink"), Some(json!({ "groupStrokesMs": 800 })));
+    assert_eq!(
+        read("ink-highlight"),
+        Some(json!({
+            "groupStrokesMs": 800,
+            "straighten": { "deviationThreshold": 0.15, "axisSnapDegrees": 15 }
+        }))
+    );
+    assert_eq!(read("square"), None);
+    assert_eq!(read("no-such-tool"), None);
+    let registration = block_on(
+        tools.register(json!({ "id": "ink-highlight", "ink": { "straighten": null } }).to_string()),
+    )
+    .unwrap();
+    assert_eq!(read("ink-highlight").unwrap()["straighten"], Value::Null);
+    registration.unregister();
+}
+
+// ── the ink eraser on the overlay ───────────────────────────────────────────
+
+/// `handle_over`, with the annotation plugin built with the ink eraser.
+fn handle_with_eraser(
+    annotations: Vec<Value>,
+) -> (KernelThread<TestKernel>, Arc<AnnotationHandle>) {
+    let thread = KernelThread::spawn(move |_| {
+        let plugin = epdf_plugin_annotation::annotation_plugin_with(
+            None,
+            epdf_plugin_annotation::AnnotationPluginOptions { ink_eraser: true },
+        );
+        TestKernel::open(
+            vec![interaction_plugin(InteractionConfig::default()), plugin],
+            spec(annotations),
+        )
+    })
+    .unwrap();
+    let post = thread.post();
+    let handle = block_on(
+        thread.call(move |k| AnnotationHandle::new(k.capability(&ANNOTATION).unwrap(), post)),
+    )
+    .unwrap();
+    (thread, handle)
+}
+
+/// An ink of width 2 from (100, 300) to (200, 300).
+fn line_ink(annot: u32) -> Value {
+    let mut ink = square(
+        annot,
+        json!({
+            "subtype": "ink", "rect": { "x": 99, "y": 299, "width": 102, "height": 2 },
+            "inkList": [[{ "x": 100, "y": 300 }, { "x": 200, "y": 300 }]], "intent": null
+        }),
+    );
+    let record = ink.as_object_mut().unwrap();
+    for key in ["box", "interiorColor", "cloudyIntensity"] {
+        record.remove(key);
+    }
+    ink
+}
+
+/// One finger's sample on page 1, sent through the hub as a touch screen sends it.
+fn touch(thread: &KernelThread<TestKernel>, phase: epdf_plugin_interaction::Phase, x: f64, y: f64) {
+    block_on(thread.call(move |k| {
+        use epdf_plugin_interaction::{PageHit, PointerKind, PointerSample};
+        let hit = PageHit {
+            page: epdf_kernel::geometry::PageRef::new(1),
+            point: epdf_geometry::Point { x, y },
+            scale: Some(1.0),
+            rotation: None,
+            zoom: Some(1.0),
+        };
+        let mut sample = PointerSample::new(phase, epdf_geometry::Point { x, y }, Some(hit));
+        sample.pointer_type = Some(PointerKind::Touch);
+        k.capability(&epdf_plugin_interaction::INTERACTION).unwrap().dispatch_pointer(&sample);
+    }))
+    .unwrap();
+}
+
+/// The eraser pressed above `line_ink` and moved down across it, not released.
+fn erase_across(thread: &KernelThread<TestKernel>) {
+    use epdf_plugin_interaction::Phase;
+    activate(thread, "ink-eraser");
+    touch(thread, Phase::Down, 150.0, 280.0);
+    touch(thread, Phase::Move, 150.0, 320.0);
+}
+
+#[test]
+fn an_erase_in_progress_is_one_draft_item() {
+    let (thread, annotations) = handle_with_eraser(vec![line_ink(7)]);
+    block_on(annotations.refresh(token())).unwrap();
+    erase_across(&thread);
+    let items = overlay(&annotations);
+    assert_eq!(items.len(), 1, "{items:?}");
+    let item = &items[0];
+    assert_eq!(item.source, AnnotationOverlaySource::Draft);
+    assert!(
+        item.nodes.iter().all(|n| matches!(
+            n,
+            AnnotationSceneNode::Path { .. } | AnnotationSceneNode::Poly { .. }
+        )),
+        "{:?}",
+        item.nodes
+    );
+    assert_eq!(paint_of(&item.nodes[0]).stroke.as_deref(), Some("#9ca3af"), "{:?}", item.nodes);
+}
+
+#[test]
+fn releasing_the_eraser_names_its_page() {
+    let (thread, annotations) = handle_with_eraser(vec![line_ink(7)]);
+    block_on(annotations.refresh(token())).unwrap();
+    let (calls, _sub) = overlay_listener(&thread, &annotations);
+    erase_across(&thread);
+    let before_up = calls.calls().len();
+    assert!(calls.calls().iter().all(Vec::is_empty), "{:?}", calls.calls());
+    touch(&thread, epdf_plugin_interaction::Phase::Up, 150.0, 320.0);
+    calls.wait_for_commit(&thread);
+    let all = calls.calls();
+    assert_eq!(all.last(), Some(&vec![PAGE_ONE]), "{all:?}");
+    assert_one_commit_after(&all, before_up);
+}
+
+#[test]
+fn a_cancelled_erase_names_no_page() {
+    let (thread, annotations) = handle_with_eraser(vec![line_ink(7)]);
+    block_on(annotations.refresh(token())).unwrap();
+    let (calls, _sub) = overlay_listener(&thread, &annotations);
+    erase_across(&thread);
+    touch(&thread, epdf_plugin_interaction::Phase::Cancel, 150.0, 320.0);
+    block_on(thread.call(|_| ())).unwrap();
+    let all = calls.calls();
+    assert!(all.len() >= 2, "{all:?}");
+    assert_eq!(all.last(), Some(&Vec::new()), "{all:?}");
+    assert!(all.iter().all(Vec::is_empty), "{all:?}");
 }

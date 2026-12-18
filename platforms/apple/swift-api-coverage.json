@@ -1247,8 +1247,14 @@
       "path": "crates/plugins/annotation/src/tools/registry.rs",
       "owner": "Core",
       "symbol": "tools_register",
-      "exclusion": "Annotation host rendering, text-editor or pointer/tool integration; native facade currently supports document CRUD, drafts, selection and threads, not the web chrome adapter.",
-      "classification": "host-presentation"
+      "export": {
+        "path": "crates/plugins/annotation/src/ffi/tools.rs",
+        "symbol": "register"
+      },
+      "swift": {
+        "path": "platforms/apple/EmbedPDF/Sources/EmbedPDF/Plugins/Annotation.swift",
+        "symbol": "register"
+      }
     },
     {
       "crate": "annotation",
@@ -1335,6 +1341,34 @@
       "path": "crates/plugins/annotation/src/write/crud.rs",
       "owner": "Core",
       "symbol": "delete",
+      "export": {
+        "path": "crates/plugins/annotation/src/ffi/handle.rs",
+        "symbol": "delete"
+      },
+      "swift": {
+        "path": "platforms/apple/EmbedPDF/Sources/EmbedPDF/Plugins/Annotation.swift",
+        "symbol": "delete"
+      }
+    },
+    {
+      "crate": "annotation",
+      "path": "crates/plugins/annotation/src/write/crud.rs",
+      "owner": "Core",
+      "symbol": "update_with",
+      "export": {
+        "path": "crates/plugins/annotation/src/ffi/handle.rs",
+        "symbol": "update"
+      },
+      "swift": {
+        "path": "platforms/apple/EmbedPDF/Sources/EmbedPDF/Plugins/Annotation.swift",
+        "symbol": "update"
+      }
+    },
+    {
+      "crate": "annotation",
+      "path": "crates/plugins/annotation/src/write/crud.rs",
+      "owner": "Core",
+      "symbol": "delete_with",
       "export": {
         "path": "crates/plugins/annotation/src/ffi/handle.rs",
         "symbol": "delete"

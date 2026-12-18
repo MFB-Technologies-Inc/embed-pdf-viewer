@@ -871,3 +871,119 @@ fn a_live_ghost_keeps_its_preview_while_the_stamp_is_the_same() {
     h.release_ref(id(&third));
     assert!(h.ref_was_released(id(&third)), "the closed document's preview is freed");
 }
+
+// ── history: false on create, update and delete ─────────────────────────────
+
+/// A probe plugin whose capability is the document's change queue, to read
+/// what each staged change says about the history.
+static QUEUE: std::sync::LazyLock<epdf_kernel::Token<epdf_kernel::changes::ChangeQueue>> =
+    std::sync::LazyLock::new(|| epdf_kernel::Token::new("queue-probe"));
+
+/// `kernel`, with the queue probe registered after the annotation plugin.
+fn kernel_with_queue(listed: Vec<Value>) -> Kernel {
+    rt::reset();
+    let fake = FakeEngine::new(json!({
+        "documents": { "a": {
+            "pages": [page_row()],
+            "security": { "allows": "*" },
+            "objectNumbers": [10001, 10002, 10003],
+            "responses": [{ "path": "annotations.list", "value": { "annotations": listed } }]
+        } }
+    }));
+    let probe = epdf_kernel::define::<Value, Value>("queue-probe")
+        .document_scoped()
+        .create(&QUEUE, |cx| Ok((cx.changes()?, None)))
+        .build();
+    let kernel = Kernel::new(
+        Rc::new(AsEngine(fake)),
+        vec![interaction_plugin(InteractionConfig::default()), annotation_plugin(None), probe],
+        KernelOptions {
+            report: None,
+            on_dispatch: None,
+            release_closed_sessions: false,
+            printer: None,
+            fetch: None,
+        },
+    )
+    .unwrap();
+    let _ = kernel.start();
+    rt::run_until_stalled();
+    let _ = kernel.documents().open(
+        OpenSource::Input(json!({ "kind": "bytes", "id": "a", "bytes": { "$bytes": "" } })),
+        OpenOptions::default(),
+    );
+    rt::run_until_stalled();
+    kernel
+}
+
+/// Whether each change staged while `act` runs is one for the history.
+fn staged_history(kernel: &Kernel, act: impl FnOnce()) -> Vec<bool> {
+    let queue = kernel.capability(&QUEUE, Some("a")).expect("the queue probe");
+    let seen = Rc::new(std::cell::RefCell::new(Vec::new()));
+    let log = seen.clone();
+    let off = queue.on_staged().on(move |change| {
+        log.borrow_mut().push(change.history());
+        Ok(())
+    });
+    act();
+    rt::run_until_stalled();
+    off.call();
+    seen.take()
+}
+
+#[test]
+fn create_update_and_delete_are_history_steps_unless_history_is_false() {
+    use epdf_plugin_annotation::write::crud::WriteOptions;
+    let kernel = kernel_with_queue(vec![square(7, 100.0, 100.0), square(8, 300.0, 300.0)]);
+    let cap = annotation(&kernel);
+    let mut fields = Map::new();
+    fields.insert("subtype".into(), json!("square"));
+    fields.insert("box".into(), json!({ "x": 10, "y": 10, "width": 20, "height": 20 }));
+    let mut patch = Map::new();
+    patch.insert("contents".into(), json!("from the server"));
+    let unrecorded = WriteOptions { history: false, ..WriteOptions::default() };
+
+    // The defaults record each change, as before.
+    let recorded = staged_history(&kernel, || {
+        let _ = cap.create(&page(), &fields, None, CreateOptions::default());
+        let _ = cap.update_with(&square_ref(7), &patch, None, WriteOptions::default());
+        let _ = cap.delete_with(&square_ref(7), WriteOptions::default());
+    });
+    assert_eq!(recorded, [true, true, true]);
+
+    // `history: false` stages each one as no step of the history.
+    let quiet = staged_history(&kernel, || {
+        let _ = cap.create(
+            &page(),
+            &fields,
+            None,
+            CreateOptions { history: false, ..CreateOptions::default() },
+        );
+        let _ = cap.update_with(&square_ref(8), &patch, None, unrecorded.clone());
+        let _ = cap.delete_with(&square_ref(8), unrecorded.clone());
+    });
+    assert_eq!(quiet, [false, false, false]);
+}
+
+/// The browser bridge calls through the conformance adapter: its options
+/// object reads `history: false` as the Rust API does.
+#[test]
+fn the_adapter_reads_history_false_from_create_update_and_delete_options() {
+    let kernel = kernel_with_queue(vec![square(7, 100.0, 100.0), square(8, 300.0, 300.0)]);
+    let cap = annotation(&kernel);
+    let call = adapter_call(&cap);
+    let fields =
+        json!({ "subtype": "square", "box": { "x": 10, "y": 10, "width": 20, "height": 20 } });
+    let patch = json!({ "contents": "from the server" });
+    let quiet = json!({ "history": false });
+    let staged = staged_history(&kernel, || {
+        let _ = call("create", vec![page(), fields.clone(), Value::Null, quiet.clone()]);
+        let _ = call("update", vec![square_ref(7), patch.clone(), Value::Null, quiet.clone()]);
+        let _ = call("delete", vec![square_ref(7), quiet.clone()]);
+        // Anything but `false` records, as `import` reads it.
+        let _ = call("create", vec![page(), fields.clone(), Value::Null, json!({ "history": 0 })]);
+        let _ = call("update", vec![square_ref(8), patch.clone()]);
+        let _ = call("delete", vec![square_ref(8), json!({ "history": true })]);
+    });
+    assert_eq!(staged, [false, false, false, true, true, true]);
+}

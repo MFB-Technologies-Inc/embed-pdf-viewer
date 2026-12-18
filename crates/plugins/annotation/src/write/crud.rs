@@ -37,11 +37,37 @@ fn not_found(reference: &Value) -> Error {
 }
 
 /// `create`'s options.
-#[derive(Clone, Default)]
+#[derive(Clone)]
 pub struct CreateOptions {
     pub signal: Option<AbortSignal>,
     pub tool: Option<String>,
     pub select: bool,
+    /// `false` applies and publishes the create as usual but records no
+    /// undo step, as `import`'s `history: false` does. Rust-only: the
+    /// TypeScript `create` has no such option.
+    pub history: bool,
+}
+
+impl Default for CreateOptions {
+    fn default() -> Self {
+        CreateOptions { signal: None, tool: None, select: false, history: true }
+    }
+}
+
+/// `update`'s and `delete`'s options: `OperationOptions & HistoryOptions`.
+#[derive(Clone)]
+pub struct WriteOptions {
+    pub signal: Option<AbortSignal>,
+    /// `false` applies and publishes the change as usual but records no
+    /// undo step, as `import`'s `history: false` does. Rust-only: the
+    /// TypeScript `update` and `delete` have no such option.
+    pub history: bool,
+}
+
+impl Default for WriteOptions {
+    fn default() -> Self {
+        WriteOptions { signal: None, history: true }
+    }
 }
 
 impl Core {
@@ -112,9 +138,13 @@ impl Core {
             },
             None => fields.clone(),
         };
-        let applied = self.apply_when_numbered(
+        let applied = self.apply_when_numbered_with(
             vec![StoreChange::Create { page: reference, draft: stated, resources }],
-            options.select,
+            ApplyOptions {
+                select: options.select,
+                history: options.history,
+                ..ApplyOptions::default()
+            },
         );
         let me = self.weak();
         let signal = options.signal.clone();
@@ -144,13 +174,26 @@ impl Core {
         resources: Option<Value>,
         signal: Option<AbortSignal>,
     ) -> Promise<Value> {
-        let applied = match self.apply(
+        self.update_with(reference, patch, resources, WriteOptions { signal, history: true })
+    }
+
+    /// `update(ref, patch, resources, { signal, history })`: `history: false`
+    /// applies the change without an undo step.
+    pub fn update_with(
+        &self,
+        reference: &Value,
+        patch: &Object,
+        resources: Option<Value>,
+        options: WriteOptions,
+    ) -> Promise<Value> {
+        let WriteOptions { signal, history } = options;
+        let applied = match self.apply_with(
             &[StoreChange::Update {
                 reference: reference.clone(),
                 patch: patch.clone(),
                 resources,
             }],
-            false,
+            ApplyOptions { history, ..ApplyOptions::default() },
         ) {
             Ok(a) => a,
             Err(e) => return Promise::rejected(e),
@@ -171,11 +214,20 @@ impl Core {
 
     /// `delete(ref, options)`.
     pub fn delete(&self, reference: &Value, signal: Option<AbortSignal>) -> Promise<()> {
-        let applied =
-            match self.apply(&[StoreChange::Delete { reference: reference.clone() }], false) {
-                Ok(a) => a,
-                Err(e) => return Promise::rejected(e),
-            };
+        self.delete_with(reference, WriteOptions { signal, history: true })
+    }
+
+    /// `delete(ref, { signal, history })`: `history: false` deletes without
+    /// an undo step.
+    pub fn delete_with(&self, reference: &Value, options: WriteOptions) -> Promise<()> {
+        let WriteOptions { signal, history } = options;
+        let applied = match self.apply_with(
+            &[StoreChange::Delete { reference: reference.clone() }],
+            ApplyOptions { history, ..ApplyOptions::default() },
+        ) {
+            Ok(a) => a,
+            Err(e) => return Promise::rejected(e),
+        };
         let done = self.cancellable(signal, applied_or_throw(&applied));
         Promise::spawn(async move {
             done.await?;
@@ -439,6 +491,7 @@ impl Core {
                         json!({ "key": key, "count": refs.len() + lent_ids.len() })
                     }),
                     lent: lent_copy.map(|(ops, _)| (ops, lent_ids.clone())),
+                    ..ApplyOptions::default()
                 };
                 Ok((core.apply_when_numbered_with(changes, options), lent_ids))
             }

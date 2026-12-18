@@ -337,3 +337,233 @@ fn missing_and_restricted_attachments_report_truthful_availability() {
         matches!(block_on(attachments.add(vec![],epdf_ffi::CancelToken::new())),Err(ViewerError::Kernel{code:Some(code),..}) if code=="permission-denied")
     );
 }
+
+// ── create, update and delete with history: false ───────────────────────────
+
+/// A document with history on, its annotations, its history, the history's
+/// events, and its first page.
+type Annotated = (
+    Arc<ViewerHost>,
+    Arc<epdf_plugin_annotation::ffi::AnnotationHandle>,
+    Arc<epdf_plugin_history::ffi::HistoryHandle>,
+    mpsc::Receiver<HistoryEvent>,
+    Arc<epdf_ffi::Subscription>,
+    epdf_ffi::PageRef,
+);
+
+fn annotated() -> Annotated {
+    let (host, document) = opened(ViewerConfig {
+        history: true,
+        interaction: true,
+        annotation: Some(String::new()),
+        ..Default::default()
+    });
+    let annotations = block_on(host.annotation(document.clone())).unwrap();
+    block_on(annotations.refresh(epdf_ffi::CancelToken::new())).unwrap();
+    let history = block_on(host.history(document.clone())).unwrap();
+    let (sender, receiver) = mpsc::channel();
+    let subscription = history.subscribe(Arc::new(HistoryEvents(Mutex::new(sender))));
+    let page = block_on(host.pages(document)).unwrap()[0].page;
+    (host, annotations, history, receiver, subscription, page)
+}
+
+const SQUARE: &str = r#"{"subtype":"square","box":{"x":72,"y":72,"width":100,"height":50}}"#;
+
+fn create(
+    annotations: &epdf_plugin_annotation::ffi::AnnotationHandle,
+    page: epdf_ffi::PageRef,
+    history: Option<bool>,
+) -> epdf_ffi::AnnotationRef {
+    block_on(annotations.create(
+        page,
+        SQUARE.into(),
+        None,
+        None,
+        history,
+        epdf_ffi::CancelToken::new(),
+    ))
+    .unwrap()
+}
+
+fn update(
+    annotations: &epdf_plugin_annotation::ffi::AnnotationHandle,
+    annotation: &epdf_ffi::AnnotationRef,
+    patch: &str,
+    history: Option<bool>,
+) {
+    block_on(annotations.update(
+        annotation.clone(),
+        patch.into(),
+        history,
+        epdf_ffi::CancelToken::new(),
+    ))
+    .unwrap();
+}
+
+fn delete(
+    annotations: &epdf_plugin_annotation::ffi::AnnotationHandle,
+    annotation: &epdf_ffi::AnnotationRef,
+    history: Option<bool>,
+) {
+    block_on(annotations.delete(annotation.clone(), history, epdf_ffi::CancelToken::new()))
+        .unwrap();
+}
+
+fn shown(
+    annotations: &epdf_plugin_annotation::ffi::AnnotationHandle,
+    annotation: &epdf_ffi::AnnotationRef,
+) -> Option<epdf_plugin_annotation::ffi::AnnotationRecord> {
+    block_on(annotations.get(annotation.clone())).unwrap()
+}
+
+/// The next `Undone` event: `(redo, skipped)`.
+fn undone(events: &mpsc::Receiver<HistoryEvent>) -> (bool, u64) {
+    match events.recv_timeout(Duration::from_secs(5)).expect("a history event") {
+        HistoryEvent::Undone { redo, skipped, .. } => (redo, skipped),
+        other => panic!("not an undo: {other:?}"),
+    }
+}
+
+fn can_undo(history: &epdf_plugin_history::ffi::HistoryHandle) -> bool {
+    block_on(history.can_undo()).unwrap()
+}
+
+fn can_redo(history: &epdf_plugin_history::ffi::HistoryHandle) -> bool {
+    block_on(history.can_redo()).unwrap()
+}
+
+const MOVED: &str = r#"{"box":{"x":200,"y":200,"width":100,"height":50}}"#;
+
+#[test]
+fn unrecorded_create_update_and_delete_leave_nothing_to_undo() {
+    let (_host, annotations, history, _events, _subscription, page) = annotated();
+    let made = create(&annotations, page, Some(false));
+    assert!(shown(&annotations, &made).is_some());
+    update(&annotations, &made, r#"{"contents":"from the server"}"#, Some(false));
+    assert_eq!(shown(&annotations, &made).unwrap().contents.as_deref(), Some("from the server"));
+    delete(&annotations, &made, Some(false));
+    assert!(shown(&annotations, &made).is_none());
+    assert!(!can_undo(&history) && !can_redo(&history));
+    // `None` records each one, as before; `Some(true)` too.
+    let recorded = create(&annotations, page, None);
+    update(&annotations, &recorded, MOVED, Some(true));
+    delete(&annotations, &recorded, None);
+    assert_eq!(block_on(history.undo_label()).unwrap().unwrap().key, "annotation.delete");
+}
+
+#[test]
+fn an_undo_after_unrecorded_changes_of_other_annotations_still_undoes_its_step() {
+    let (_host, annotations, history, events, _subscription, page) = annotated();
+    let other = create(&annotations, page, Some(false));
+    let gone = create(&annotations, page, Some(false));
+    let mine = create(&annotations, page, None);
+    let theirs = create(&annotations, page, Some(false));
+    update(&annotations, &other, r#"{"contents":"from the server"}"#, Some(false));
+    delete(&annotations, &gone, Some(false));
+    assert_eq!(block_on(history.undo_label()).unwrap().unwrap().key, "annotation.create");
+    block_on(history.undo()).unwrap();
+    assert_eq!(undone(&events), (false, 0));
+    assert!(shown(&annotations, &mine).is_none());
+    assert!(shown(&annotations, &theirs).is_some());
+    assert!(!can_undo(&history) && can_redo(&history));
+    block_on(history.redo()).unwrap();
+    assert_eq!(undone(&events), (true, 0));
+    assert!(shown(&annotations, &mine).is_some());
+}
+
+/// An undo goes by value, as it does after another session's change: what
+/// an unrecorded change changed since is left alone, the undo names it
+/// skipped, and a step with nothing left to undo leaves the history.
+#[test]
+fn an_undo_leaves_alone_what_an_unrecorded_change_changed_since() {
+    // The user moves it, then the server deletes it: the undo brings
+    // nothing back.
+    let (_host, annotations, history, events, _subscription, page) = annotated();
+    let loaded = create(&annotations, page, Some(false));
+    update(&annotations, &loaded, MOVED, None);
+    delete(&annotations, &loaded, Some(false));
+    assert!(can_undo(&history));
+    block_on(history.undo()).unwrap();
+    assert_eq!(undone(&events), (false, 1));
+    assert!(shown(&annotations, &loaded).is_none());
+    assert!(!can_undo(&history) && !can_redo(&history));
+
+    // The user moves it, then the server moves it again: the server's box stays.
+    let (_host, annotations, history, events, _subscription, page) = annotated();
+    let loaded = create(&annotations, page, Some(false));
+    update(&annotations, &loaded, MOVED, None);
+    update(
+        &annotations,
+        &loaded,
+        r#"{"box":{"x":300,"y":300,"width":100,"height":50}}"#,
+        Some(false),
+    );
+    block_on(history.undo()).unwrap();
+    assert_eq!(undone(&events), (false, 1));
+    let rect = shown(&annotations, &loaded).unwrap().rect;
+    assert_eq!((rect.x, rect.y), (300.0, 300.0));
+    assert!(!can_undo(&history) && !can_redo(&history));
+
+    // The user creates it, then the server changes it: the undo doesn't
+    // delete what the server wrote.
+    let (_host, annotations, history, events, _subscription, page) = annotated();
+    let mine = create(&annotations, page, None);
+    update(&annotations, &mine, r#"{"contents":"from the server"}"#, Some(false));
+    block_on(history.undo()).unwrap();
+    assert_eq!(undone(&events), (false, 1));
+    assert_eq!(shown(&annotations, &mine).unwrap().contents.as_deref(), Some("from the server"));
+    assert!(!can_undo(&history) && !can_redo(&history));
+
+    // The user creates it, then the server deletes it.
+    let (_host, annotations, history, events, _subscription, page) = annotated();
+    let mine = create(&annotations, page, None);
+    delete(&annotations, &mine, Some(false));
+    block_on(history.undo()).unwrap();
+    assert_eq!(undone(&events), (false, 1));
+    assert!(shown(&annotations, &mine).is_none());
+    assert!(!can_undo(&history) && !can_redo(&history));
+}
+
+#[test]
+fn an_unrecorded_change_keeps_the_redo_stack_and_a_redo_skips_what_it_changed() {
+    // An unrecorded create between an undo and its redo leaves the redo
+    // there, and the redo leaves the server's annotation alone.
+    let (_host, annotations, history, events, _subscription, page) = annotated();
+    let mine = create(&annotations, page, None);
+    block_on(history.undo()).unwrap();
+    assert_eq!(undone(&events), (false, 0));
+    let theirs = create(&annotations, page, Some(false));
+    assert!(can_redo(&history));
+    block_on(history.redo()).unwrap();
+    assert_eq!(undone(&events), (true, 0));
+    assert!(shown(&annotations, &mine).is_some());
+    assert!(shown(&annotations, &theirs).is_some());
+    assert!(can_undo(&history) && !can_redo(&history));
+
+    // The user deletes it and undoes that, then the server deletes it: the
+    // redo has nothing to delete, and the step leaves the history.
+    let (_host, annotations, history, events, _subscription, page) = annotated();
+    let loaded = create(&annotations, page, Some(false));
+    delete(&annotations, &loaded, None);
+    block_on(history.undo()).unwrap();
+    assert_eq!(undone(&events), (false, 0));
+    assert!(shown(&annotations, &loaded).is_some());
+    delete(&annotations, &loaded, Some(false));
+    assert!(can_redo(&history));
+    block_on(history.redo()).unwrap();
+    assert_eq!(undone(&events), (true, 1));
+    assert!(shown(&annotations, &loaded).is_none());
+    assert!(!can_undo(&history) && !can_redo(&history));
+}
+
+#[test]
+fn the_annotation_plugin_has_the_ink_eraser() {
+    let (host, document) = opened(ViewerConfig {
+        annotation: Some(String::new()),
+        interaction: true,
+        ..Default::default()
+    });
+    let interaction = block_on(host.interaction(document)).unwrap();
+    let tools = block_on(interaction.tools()).unwrap();
+    assert!(tools.iter().any(|tool| tool.id == "ink-eraser"), "{:?}", tools.iter().map(|t| &t.id));
+}

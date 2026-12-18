@@ -106,11 +106,18 @@ public struct ToolID: RawRepresentable, Hashable, Sendable, Codable,
   /// Draws an area measurement: a polygon captioned with the area it encloses.
   public static let area = ToolID("area")
   /// Draws freehand. Strokes drawn within 800 ms of each other join one ink
-  /// annotation.
+  /// annotation. Change the window, or end joining, with
+  /// ``AnnotationToolsCapability/setInkBehavior(_:for:)``.
   public static let ink = ToolID("ink")
   /// Draws a freehand highlighter stroke, multiplied over the page, that
-  /// straightens a nearly straight stroke.
+  /// straightens a nearly straight stroke and joins strokes drawn within
+  /// 800 ms of each other, as `ink` does. Turn either off with
+  /// ``AnnotationToolsCapability/setInkBehavior(_:for:)``.
   public static let inkHighlight = ToolID("ink-highlight")
+  /// Erases the part of an ink stroke it passes over, highlighter strokes
+  /// included. Its width is its `strokeWidth` default, in page points. One
+  /// gesture is one undo step.
+  public static let inkEraser = ToolID("ink-eraser")
   /// Places a text box. A click places a 180 by 40 point one.
   public static let freeText = ToolID("free-text")
   /// Draws a text box with a callout line that points at something.
@@ -149,8 +156,8 @@ public struct ToolID: RawRepresentable, Hashable, Sendable, Codable,
     .formCombobox, .formListbox, .formButton, .formSignature, .formImage, .signerSignature,
     .signerInitials, .signerDateSigned, .signerName, .signerEmail, .signerOrganization,
     .signerOrganizationTitle, .square, .circle, .line, .distance,
-    .calibrate, .polygon, .polyline, .perimeter, .area, .ink, .inkHighlight, .freeText,
-    .freeTextCallout, .highlight, .redact, .underline, .strikeout, .squiggly, .insertText,
+    .calibrate, .polygon, .polyline, .perimeter, .area, .ink, .inkHighlight, .inkEraser,
+    .freeText, .freeTextCallout, .highlight, .redact, .underline, .strikeout, .squiggly, .insertText,
     .replaceText, .stamp, .link, .note, .attachment,
   ]
 }

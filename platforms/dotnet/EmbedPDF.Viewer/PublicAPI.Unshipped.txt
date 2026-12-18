@@ -679,6 +679,7 @@ EmbedPDF.AnnotationCapability.CanReadAsync(System.Threading.CancellationToken ca
 EmbedPDF.AnnotationCapability.CanUpdateAsync(EmbedPDF.AnnotationRef! annotationRef, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
 EmbedPDF.AnnotationCapability.CreateAsync(EmbedPDF.AnnotationDraft! draft, EmbedPDF.PageRef page, EmbedPDF.AnnotationCreateOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<EmbedPDF.AnnotationRef!>!
 EmbedPDF.AnnotationCapability.CreateAsync(string! fieldsJson, EmbedPDF.PageRef page, EmbedPDF.AnnotationCreateOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<EmbedPDF.AnnotationRef!>!
+EmbedPDF.AnnotationCapability.DeleteAsync(EmbedPDF.AnnotationRef! annotationRef, EmbedPDF.AnnotationWriteOptions! options, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
 EmbedPDF.AnnotationCapability.DeleteAsync(EmbedPDF.AnnotationRef! annotationRef, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
 EmbedPDF.AnnotationCapability.Dispose() -> void
 EmbedPDF.AnnotationCapability.DuplicateAsync(System.Collections.Generic.IEnumerable<EmbedPDF.AnnotationRef!>! refs, EmbedPDF.AnnotationDuplicateOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<EmbedPDF.AnnotationDuplicateResult!>!
@@ -702,7 +703,9 @@ EmbedPDF.AnnotationCapability.ReorderAsync(System.Collections.Generic.IEnumerabl
 EmbedPDF.AnnotationCapability.ResetSettingsAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
 EmbedPDF.AnnotationCapability.SetFilePickerAsync(EmbedPDF.IAnnotationFilePicker? picker, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
 EmbedPDF.AnnotationCapability.StageRemeasureAsync(EmbedPDF.PageRef page, EmbedPDF.PdfMeasurement! scale, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<EmbedPDF.AnnotationRemeasureReport!>!
+EmbedPDF.AnnotationCapability.UpdateAsync(EmbedPDF.AnnotationRef! annotationRef, EmbedPDF.AnnotationPatch! patch, EmbedPDF.AnnotationWriteOptions! options, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
 EmbedPDF.AnnotationCapability.UpdateAsync(EmbedPDF.AnnotationRef! annotationRef, EmbedPDF.AnnotationPatch! patch, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+EmbedPDF.AnnotationCapability.UpdateAsync(EmbedPDF.AnnotationRef! annotationRef, string! patchJson, EmbedPDF.AnnotationWriteOptions! options, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
 EmbedPDF.AnnotationCapability.UpdateAsync(EmbedPDF.AnnotationRef! annotationRef, string! patchJson, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
 EmbedPDF.AnnotationCapability.UpdateSettingsAsync(string! changesJson, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
 EmbedPDF.AnnotationCapability.WhenRemeasurableAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
@@ -837,6 +840,8 @@ EmbedPDF.AnnotationCreateOptions
 EmbedPDF.AnnotationCreateOptions.<Clone>$() -> EmbedPDF.AnnotationCreateOptions!
 EmbedPDF.AnnotationCreateOptions.AnnotationCreateOptions() -> void
 EmbedPDF.AnnotationCreateOptions.Equals(EmbedPDF.AnnotationCreateOptions? other) -> bool
+EmbedPDF.AnnotationCreateOptions.History.get -> bool
+EmbedPDF.AnnotationCreateOptions.History.init -> void
 EmbedPDF.AnnotationCreateOptions.Select.get -> bool
 EmbedPDF.AnnotationCreateOptions.Select.init -> void
 EmbedPDF.AnnotationCreateOptions.Tool.get -> EmbedPDF.ToolId?
@@ -1779,6 +1784,12 @@ EmbedPDF.AnnotationVerticalAlignment
 EmbedPDF.AnnotationVerticalAlignment.Bottom = 2 -> EmbedPDF.AnnotationVerticalAlignment
 EmbedPDF.AnnotationVerticalAlignment.Middle = 1 -> EmbedPDF.AnnotationVerticalAlignment
 EmbedPDF.AnnotationVerticalAlignment.Top = 0 -> EmbedPDF.AnnotationVerticalAlignment
+EmbedPDF.AnnotationWriteOptions
+EmbedPDF.AnnotationWriteOptions.<Clone>$() -> EmbedPDF.AnnotationWriteOptions!
+EmbedPDF.AnnotationWriteOptions.AnnotationWriteOptions() -> void
+EmbedPDF.AnnotationWriteOptions.Equals(EmbedPDF.AnnotationWriteOptions? other) -> bool
+EmbedPDF.AnnotationWriteOptions.History.get -> bool
+EmbedPDF.AnnotationWriteOptions.History.init -> void
 EmbedPDF.AttachedFile
 EmbedPDF.AttachedFile.<Clone>$() -> EmbedPDF.AttachedFile!
 EmbedPDF.AttachedFile.AttachedFile(string! Id, EmbedPDF.AttachmentHome! Home, string! Name, string? MimeType, string? Description, long? SizeBytes, string? Md5, string? CreatedAt, string? ModifiedAt) -> void
@@ -10046,6 +10057,9 @@ override EmbedPDF.AnnotationThreadDeleteResult.ToString() -> string!
 override EmbedPDF.AnnotationTool.Equals(object? obj) -> bool
 override EmbedPDF.AnnotationTool.GetHashCode() -> int
 override EmbedPDF.AnnotationTool.ToString() -> string!
+override EmbedPDF.AnnotationWriteOptions.Equals(object? obj) -> bool
+override EmbedPDF.AnnotationWriteOptions.GetHashCode() -> int
+override EmbedPDF.AnnotationWriteOptions.ToString() -> string!
 override EmbedPDF.AttachedFile.Equals(object? obj) -> bool
 override EmbedPDF.AttachedFile.GetHashCode() -> int
 override EmbedPDF.AttachedFile.ToString() -> string!
@@ -13018,6 +13032,8 @@ static EmbedPDF.AnnotationThreadDeleteResult.operator !=(EmbedPDF.AnnotationThre
 static EmbedPDF.AnnotationThreadDeleteResult.operator ==(EmbedPDF.AnnotationThreadDeleteResult? left, EmbedPDF.AnnotationThreadDeleteResult? right) -> bool
 static EmbedPDF.AnnotationTool.operator !=(EmbedPDF.AnnotationTool? left, EmbedPDF.AnnotationTool? right) -> bool
 static EmbedPDF.AnnotationTool.operator ==(EmbedPDF.AnnotationTool? left, EmbedPDF.AnnotationTool? right) -> bool
+static EmbedPDF.AnnotationWriteOptions.operator !=(EmbedPDF.AnnotationWriteOptions? left, EmbedPDF.AnnotationWriteOptions? right) -> bool
+static EmbedPDF.AnnotationWriteOptions.operator ==(EmbedPDF.AnnotationWriteOptions? left, EmbedPDF.AnnotationWriteOptions? right) -> bool
 static EmbedPDF.AttachedFile.operator !=(EmbedPDF.AttachedFile? left, EmbedPDF.AttachedFile? right) -> bool
 static EmbedPDF.AttachedFile.operator ==(EmbedPDF.AttachedFile? left, EmbedPDF.AttachedFile? right) -> bool
 static EmbedPDF.AttachmentContent.operator !=(EmbedPDF.AttachmentContent? left, EmbedPDF.AttachmentContent? right) -> bool
@@ -14391,6 +14407,7 @@ static EmbedPDF.ToolId.FreeText.get -> EmbedPDF.ToolId
 static EmbedPDF.ToolId.FreeTextCallout.get -> EmbedPDF.ToolId
 static EmbedPDF.ToolId.Highlight.get -> EmbedPDF.ToolId
 static EmbedPDF.ToolId.Ink.get -> EmbedPDF.ToolId
+static EmbedPDF.ToolId.InkEraser.get -> EmbedPDF.ToolId
 static EmbedPDF.ToolId.InkHighlight.get -> EmbedPDF.ToolId
 static EmbedPDF.ToolId.InsertText.get -> EmbedPDF.ToolId
 static EmbedPDF.ToolId.Line.get -> EmbedPDF.ToolId
@@ -15001,3 +15018,20 @@ static EmbedPDF.SyncSnapshot.operator ==(EmbedPDF.SyncSnapshot? left, EmbedPDF.S
 virtual EmbedPDF.SyncKey.EqualityContract.get -> System.Type!
 virtual EmbedPDF.SyncKey.Equals(EmbedPDF.SyncKey? other) -> bool
 virtual EmbedPDF.SyncKey.PrintMembers(System.Text.StringBuilder! builder) -> bool
+EmbedPDF.AnnotationToolsCapability.GetInkBehaviorAsync(EmbedPDF.ToolId toolId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<EmbedPDF.InkToolBehavior?>!
+EmbedPDF.AnnotationToolsCapability.RegisterAsync(string! toolJson, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<EmbedPDF.Registration!>!
+EmbedPDF.AnnotationToolsCapability.SetInkBehaviorAsync(EmbedPDF.InkToolBehavior behavior, EmbedPDF.ToolId toolId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<EmbedPDF.Registration!>!
+EmbedPDF.InkToolBehavior
+EmbedPDF.InkToolBehavior.Deconstruct(out System.TimeSpan JoinWindow, out bool Straightens) -> void
+EmbedPDF.InkToolBehavior.Equals(EmbedPDF.InkToolBehavior other) -> bool
+EmbedPDF.InkToolBehavior.InkToolBehavior() -> void
+EmbedPDF.InkToolBehavior.InkToolBehavior(System.TimeSpan JoinWindow, bool Straightens) -> void
+EmbedPDF.InkToolBehavior.JoinWindow.get -> System.TimeSpan
+EmbedPDF.InkToolBehavior.JoinWindow.init -> void
+EmbedPDF.InkToolBehavior.Straightens.get -> bool
+EmbedPDF.InkToolBehavior.Straightens.init -> void
+override EmbedPDF.InkToolBehavior.GetHashCode() -> int
+static EmbedPDF.InkToolBehavior.operator !=(EmbedPDF.InkToolBehavior left, EmbedPDF.InkToolBehavior right) -> bool
+static EmbedPDF.InkToolBehavior.operator ==(EmbedPDF.InkToolBehavior left, EmbedPDF.InkToolBehavior right) -> bool
+~override EmbedPDF.InkToolBehavior.Equals(object obj) -> bool
+~override EmbedPDF.InkToolBehavior.ToString() -> string

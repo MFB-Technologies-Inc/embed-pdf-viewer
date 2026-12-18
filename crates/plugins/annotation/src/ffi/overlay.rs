@@ -14,7 +14,7 @@ use std::sync::Arc;
 use epdf_annotation_core::object::Json;
 use epdf_annotation_core::scene::scene;
 use epdf_annotation_core::types::{
-    Id, LentScene, Model, Paint, RenderItem, SceneNode, ShapeScene, ViewEnv,
+    Draft, Id, LentScene, Model, ModelAnnotation, Paint, RenderItem, SceneNode, ShapeScene, ViewEnv,
 };
 use epdf_ffi::{PageRef, Point, Rect, Subscription, ViewerError};
 use epdf_kernel::error::{code, plugin_error};
@@ -228,8 +228,9 @@ impl AnnotationDraftsHandle {
 #[uniffi::export(with_foreign)]
 pub trait AnnotationOverlayListener: Send + Sync {
     /// Something `overlay_items` keys on moved: read the pages you show again. `committed` lists
-    /// the pages where a drawing became an annotation in this change. Keep showing the drawing
-    /// there until the page's bitmap shows the annotation. A cancelled drawing commits nothing.
+    /// the pages where a drawing became an annotation, or an erase changed the ink it crossed, in
+    /// this change. Keep showing the drawing, or the eraser's trail, there until the page's bitmap
+    /// shows the change. A cancelled drawing or erase commits nothing.
     fn on_changed(&self, committed: Vec<PageRef>);
     /// The document closed. No more calls follow.
     fn on_end(&self);
@@ -269,58 +270,83 @@ impl OverlayKey {
     }
 }
 
-/// The create draft in progress: its page, and the records that page held
-/// when the drawing started. The record a commit adds is the one not among
-/// them.
+/// The create or erase draft in progress: its page, and the records that
+/// page held when the gesture started. The record a create adds is the one
+/// not among their ids; an erase writes a record that is gone, or is no
+/// longer the same record, by the time it ends.
 struct Armed {
     page: f64,
     before: HashSet<Id>,
+    erasing: Option<Vec<Rc<ModelAnnotation>>>,
 }
 
 impl Armed {
     fn of(model: &Model) -> Option<Self> {
-        let page = create_page(model)?;
-        Some(Armed { page, before: ids_on(model, page) })
+        let (page, erase) = armed_page(model)?;
+        Some(Armed::on(model, page, erase))
+    }
+
+    fn on(model: &Model, page: f64, erase: bool) -> Self {
+        if erase {
+            let held = records_on(model, page).cloned().collect();
+            return Armed { page, before: HashSet::new(), erasing: Some(held) };
+        }
+        Armed { page, before: ids_on(model, page), erasing: None }
+    }
+
+    /// Whether the gesture changed the page's records by `next`.
+    fn wrote(&self, next: &Model) -> bool {
+        match &self.erasing {
+            Some(held) => {
+                held.iter().any(|r| next.by_id.get(&r.id).is_none_or(|now| !Rc::ptr_eq(now, r)))
+            }
+            None => ids_on(next, self.page).iter().any(|id| !self.before.contains(id)),
+        }
     }
 }
 
-/// The page of the model's create draft (`Draft::is_create`), if it has one.
-fn create_page(model: &Model) -> Option<f64> {
-    model.draft().filter(|d| d.is_create()).and_then(|d| d.page()).map(|p| p.object_number)
+/// The page of the model's create draft (`Draft::is_create`) or erase
+/// draft, if it has one, and whether it is an erase.
+fn armed_page(model: &Model) -> Option<(f64, bool)> {
+    let draft = model.draft().filter(|d| d.is_create() || matches!(d, Draft::Erase(_)))?;
+    Some((draft.page()?.object_number, matches!(draft, Draft::Erase(_))))
 }
 
 // Perf: scans every record in the document (`model.by_id`), not only the
-// page's, at each create draft's start and again at its end. It bites on a
+// page's, at each create or erase draft's start and again at its end. It bites on a
 // document with many thousands of annotations, where starting or lifting a
 // stroke pays a full scan on the change path. Reading the page's records
 // from a per-page index, or from the page's slice, would make it cost the
 // page's records only.
 fn ids_on(model: &Model, page: f64) -> HashSet<Id> {
-    model.by_id.values().filter(|r| r.page_number() == Some(page)).map(|r| r.id.clone()).collect()
+    records_on(model, page).map(|r| r.id.clone()).collect()
 }
 
-/// The pages whose create draft ended in the change from `previous` to
-/// `next` while the page holds a record it didn't when the drawing started.
-/// A commit stages the record before it clears the draft, so by the change
-/// that ends the draft the record is there, whether it arrived in that
-/// change or an earlier one. A cancel ends the draft with no new record.
+fn records_on(model: &Model, page: f64) -> impl Iterator<Item = &Rc<ModelAnnotation>> {
+    model.by_id.values().filter(move |r| r.page_number() == Some(page))
+}
+
+/// The pages whose create or erase draft ended in the change from
+/// `previous` to `next` while the page holds a record it didn't when the
+/// drawing started, or the erase changed one of its records. A commit
+/// stages its records before it clears the draft, so by the change that
+/// ends the draft they are there, whether they arrived in that change or an
+/// earlier one. A cancel ends the draft with no record changed.
 fn committed(armed: &RefCell<Option<Armed>>, next: &Model, previous: &Model) -> Vec<PageRef> {
-    let (was, now) = (create_page(previous), create_page(next));
+    let (was, now) = (armed_page(previous), armed_page(next));
     let mut out = Vec::new();
-    if let Some(page) = was
-        && now != Some(page)
+    if let Some(gesture) = was
+        && now != Some(gesture)
     {
-        let ended = armed.borrow_mut().take().filter(|a| a.page == page);
-        if let Some(ended) = ended
-            && ids_on(next, page).iter().any(|id| !ended.before.contains(id))
-        {
-            out.push(PageRef { page_object_number: page as u32 });
+        let ended = armed.borrow_mut().take().filter(|a| a.page == gesture.0);
+        if ended.is_some_and(|a| a.wrote(next)) {
+            out.push(PageRef { page_object_number: gesture.0 as u32 });
         }
     }
-    if let Some(page) = now
-        && was != Some(page)
+    if let Some((page, erase)) = now
+        && was != now
     {
-        *armed.borrow_mut() = Some(Armed { page, before: ids_on(next, page) });
+        *armed.borrow_mut() = Some(Armed::on(next, page, erase));
     }
     out
 }

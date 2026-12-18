@@ -72,6 +72,8 @@ public readonly record struct ToolId(string Value)
     public static ToolId Ink { get; } = new("ink");
     /// <summary><c>ink-highlight</c>.</summary>
     public static ToolId InkHighlight { get; } = new("ink-highlight");
+    /// <summary><c>ink-eraser</c>: erases the part of an ink stroke it passes over.</summary>
+    public static ToolId InkEraser { get; } = new("ink-eraser");
     /// <summary><c>free-text</c>.</summary>
     public static ToolId FreeText { get; } = new("free-text");
     /// <summary><c>free-text-callout</c>.</summary>
@@ -107,7 +109,7 @@ public readonly record struct ToolId(string Value)
     [
         Pointer, Pan, Zoom, Snapshot, FormFill, FormEdit, FormText, FormCheckbox, FormRadio,
         FormCombobox, FormListbox, FormButton, FormSignature, Square, Circle, Line, Distance,
-        Calibrate, Polygon, Polyline, Perimeter, Area, Ink, InkHighlight, FreeText,
+        Calibrate, Polygon, Polyline, Perimeter, Area, Ink, InkHighlight, InkEraser, FreeText,
         FreeTextCallout, Highlight, Redact, Underline, Strikeout, Squiggly, InsertText,
         ReplaceText, Stamp, Link, Note, Attachment,
     ];

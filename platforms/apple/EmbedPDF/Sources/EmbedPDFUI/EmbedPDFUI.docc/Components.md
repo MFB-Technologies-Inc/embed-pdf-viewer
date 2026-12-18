@@ -108,17 +108,30 @@ with `.tools` has one in `tools`. Without it, make one from the document's inter
 `ToolModel(interaction: try await viewer.interaction(for: document))`, which needs
 `interaction()` in the viewer's config. Tapping a tool activates it, and tapping the active tool
 returns to the default one. `ToolModel.isSelected(_:)` and
-`isDisabled(_:)` give a picker of your own the same rules.
+`isDisabled(_:)` give a picker of your own the same rules, and `buttonTapped(_:)` runs the same
+toggle from your own buttons.
 
 A tool's annotation appears when its gesture commits. The reader draws no live preview, so
 nothing shows while a stroke is being drawn.
 
-The `ink` tool commits later than the others. It holds each finished stroke for 800 ms so the
-next stroke can join the same annotation, and the drawing appears only when that wait runs out
-and the page redraws. Switching tools ends the wait at once, and so does `finishInkDraft()` on
-`try await session.viewer.annotations(for: session.document).drafts`. Call it before you save:
-a drawing still waiting isn't in the saved bytes. `inkHighlight` doesn't group strokes, so its
-strokes commit when the pointer lifts. Swift has no setting for the wait yet.
+The `ink` and `inkHighlight` tools commit later than the others. Each holds a finished stroke for
+800 ms so the next stroke can join the same annotation, and the drawing appears only when that
+wait runs out and the page redraws. Switching tools ends the wait at once, and so does
+`finishInkDraft()` on `try await session.viewer.annotations(for: session.document).drafts`. Call
+it before you save: a drawing still waiting isn't in the saved bytes.
+
+`setInkBehavior(_:for:)` on `try await session.viewer.annotations(for: session.document).tools`
+changes this per tool. An `InkToolBehavior` with a zero `joinWindow` makes every stroke its own
+annotation, committed when the pointer lifts, and `straightens: false` leaves a nearly straight
+highlighter stroke as drawn. Each tool is set on its own: `inkHighlight` started as a copy of
+`ink`, so changing one leaves the other alone.
+
+`inkEraser` erases the part of an ink stroke it passes over, highlighter strokes included. A
+stroke it cuts stays in the same annotation as the pieces left; an annotation with nothing left is
+deleted. Its width is its `strokeWidth` default, in page points (16 unless you change it with
+`updateDefaults(_:for: .inkEraser)` on the annotation tools). One gesture is one undo step,
+however many annotations it changes. The reader draws the eraser's trail while it moves and shows
+the cut once the page redraws.
 
 ## Panels
 

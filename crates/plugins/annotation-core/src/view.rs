@@ -8,6 +8,7 @@ use serde_json::Value;
 use crate::anchor::{anchor_mode_of, anchored_geom, anchored_scale, anchored_stroke_width};
 use crate::appearance::{raster_placement_as, source_during, source_during_as};
 use crate::editable::is_transformable_by_hand;
+use crate::erase::ink_with_drawn_paths;
 use crate::flags::viewable;
 use crate::frame::placed;
 use crate::geometry::{
@@ -127,6 +128,13 @@ fn eff_geom_as(model: &Model, id: &str, view: Option<&ViewEnv>, dragged: bool) -
             let (sx, sy) = group_resize_factors(d.base, d.current);
             geom_scale_about(&geometry, d.anchor, sx, sy, Some(MIN_SIZE))
         }
+        Some(Draft::Erase(d)) => match (d.cuts.get(id), &geometry) {
+            (Some(cut), Shape::Ink(ink)) => Shape::Ink(ink_with_drawn_paths(
+                ink,
+                cut.paths.iter().map(|p| (**p).clone()).collect(),
+            )),
+            _ => geometry,
+        },
         _ => geometry,
     }
 }
@@ -295,7 +303,15 @@ pub fn page_items(model: &Model, page: &PageRef, view: Option<&ViewEnv>) -> Vec<
     let mut items = Vec::new();
     let dragged: HashSet<&str> =
         model.dragged_ids().unwrap_or_default().iter().map(Id::as_str).collect();
+    let erasing = match model.draft() {
+        Some(Draft::Erase(d)) => Some(d),
+        _ => None,
+    };
     for (id, record, kind) in painted_records(model, page) {
+        // An ink the eraser has wholly erased draws nothing until the gesture ends.
+        if erasing.and_then(|d| d.cuts.get(id)).is_some_and(|cut| cut.paths.is_empty()) {
+            continue;
+        }
         let dragged = dragged.contains(id.as_str());
         let text = kind.text_of(&record.annotation);
         let geometry = eff_geom_as(model, id, view, dragged);
@@ -460,6 +476,17 @@ pub fn page_items(model: &Model, page: &PageRef, view: Option<&ViewEnv>) -> Vec<
                 order: Default::default(),
             });
             Some((d.subtype.clone(), tool, geometry, None, false))
+        }
+        Some(Draft::Erase(d)) if on_page(&d.page) => {
+            let mut tool = tool_annotation(model, "ink", Some(&d.preset));
+            tool.insert("strokeWidth".into(), json::num(d.width));
+            let geometry = Shape::Ink(InkShape {
+                ink_list: vec![(*d.trail).clone()],
+                rotation: 0.0,
+                drawing: Some(true),
+                order: Default::default(),
+            });
+            Some(("ink".into(), tool, geometry, None, false))
         }
         _ => None,
     };
