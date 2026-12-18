@@ -619,6 +619,24 @@ struct SearchModelTests {
     try await viewer.destroy()
   }
 
+  /// Of two failed steps, the later one's error stays, whichever refresh
+  /// lands last.
+  @Test func aLaterFailedStepsErrorWinsOverAnEarlierOnesRefresh() async throws {
+    let (model, _) = try await model()
+    model.text = "the"
+    await model.searchSubmitted()
+    await model.nextButtonTapped()
+    let (reached, release) = holdingFirstRead(of: model.snapshots)
+    let first = Task { await model.goToHit(-1) }
+    var held = reached.makeAsyncIterator()
+    _ = await held.next()
+    await model.goToHit(Int.max)
+    let later = try #require(model.error)
+    release()
+    await first.value
+    expectNoDifference(model.error, later)
+  }
+
   @Test func aSearchRightAfterAClearKeepsItsHits() async throws {
     let (model, search) = try await model()
     model.text = "the"

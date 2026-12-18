@@ -48,9 +48,7 @@ public final class SearchModel {
   /// The latest failure of an action or a read. A successful
   /// ``searchSubmitted()`` or ``clearButtonTapped()`` clears it; a successful
   /// refresh doesn't.
-  public private(set) var error: PDFError? {
-    didSet { errorWrites &+= 1 }
-  }
+  public private(set) var error: PDFError?
   /// How the search plugin wants hits drawn, read from its settings with the
   /// rest of the snapshot. It holds the plugin's defaults until the first
   /// refresh lands.
@@ -63,10 +61,6 @@ public final class SearchModel {
   /// Set by a refused ``searchSubmitted()``, so a background refresh keeps
   /// `status` at `.error` until the next submitted search or clear.
   @ObservationIgnored private var submissionRefused = false
-  /// Bumped on each write to ``error``, so a failed step whose refresh was
-  /// out meanwhile doesn't put its older error over a later clear or
-  /// failure.
-  @ObservationIgnored private var errorWrites = 0
   @ObservationIgnored let search: SearchCapability
   @ObservationIgnored let snapshots = SnapshotRefresh()
   @ObservationIgnored private var observation: UInt64 = 0
@@ -310,10 +304,9 @@ public final class SearchModel {
   /// task saw, and a second refresh rereads it. After a failure there is
   /// no hit to check, so that one refresh rereads the list. These refreshes
   /// land when a ``task()`` ends meanwhile, unless a later refresh already
-  /// landed, as a later step's does. A failure's error is dropped when
-  /// ``error`` changed while its refresh was out: a successful
-  /// ``searchSubmitted()`` or ``clearButtonTapped()`` cleared it, or a later
-  /// failure, its own refresh's included, set it.
+  /// landed, as a later step's does. A failure lands in ``error`` before
+  /// its refresh, so a clear, search or failure that comes after it,
+  /// its own refresh's included, wins.
   private func step(_ call: () async throws(PDFError) -> SearchHit?) async {
     let hit: SearchHit?
     do {
@@ -321,9 +314,8 @@ public final class SearchModel {
       try hitStepReturned?()
     } catch {
       hitsOutdated = true
-      let writes = errorWrites
+      self.error = error
       await refresh(outlivesObservation: true)
-      if writes == errorWrites { self.error = error }
       return
     }
     await refresh(outlivesObservation: true)

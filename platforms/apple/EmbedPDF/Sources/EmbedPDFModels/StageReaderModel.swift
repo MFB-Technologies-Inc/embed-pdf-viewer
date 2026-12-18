@@ -315,8 +315,9 @@ public final class StageReaderModel {
   /// visible edges cut (512 by 512 pixels, 1 MB each): about 12 MB plus
   /// edges for a 1179 by 2556 pixel screen. That holds for the default
   /// exact-scale tiles; a ladder of tile scales renders at the rung at or
-  /// above the stage's scale, which multiplies it by the square of their
-  /// ratio, nearly 4 for a scale of 8.1 on a ladder of 8 and 16.
+  /// above the stage's scale (its highest rung when the scale is past it),
+  /// which multiplies it by the square of their ratio, nearly 4 for a
+  /// scale of 8.1 on a ladder of 8 and 16.
   ///
   /// After a zoom changes the tile level, the plan also paints the tiles of
   /// earlier levels that still overlap the visible rect, until the new
