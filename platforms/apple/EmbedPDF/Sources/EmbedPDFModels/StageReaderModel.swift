@@ -233,8 +233,11 @@ public final class StageReaderModel {
   ///
   /// At a deep zoom each of those four pages would otherwise hold a capped
   /// 64 MB raster, 256 MB for pages nobody sees; within this budget they
-  /// hold at most 100 MB. At the default zoom it caps nothing: a page at
-  /// the fit width renders as it will show once it scrolls into view. A
+  /// hold at most 100 MB once their renders land. A page that leaves the
+  /// view keeps its larger image until the smaller one replaces it, and
+  /// keeps it if that render fails. At the default zoom it caps nothing: a
+  /// page at the fit width renders as it will show once it scrolls into
+  /// view. A
   /// 612 by 792 point letter page at the 1179 pixel fit width of a 1179 by
   /// 2556 phone screen is 1179 by 1526 pixels, 1.8 million against this
   /// budget's 6.5 million. On a 2064 by 2752 tablet screen in portrait, the
