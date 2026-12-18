@@ -15001,3 +15001,20 @@ static EmbedPDF.SyncSnapshot.operator ==(EmbedPDF.SyncSnapshot? left, EmbedPDF.S
 virtual EmbedPDF.SyncKey.EqualityContract.get -> System.Type!
 virtual EmbedPDF.SyncKey.Equals(EmbedPDF.SyncKey? other) -> bool
 virtual EmbedPDF.SyncKey.PrintMembers(System.Text.StringBuilder! builder) -> bool
+EmbedPDF.AnnotationToolsCapability.GetInkBehaviorAsync(EmbedPDF.ToolId toolId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<EmbedPDF.InkToolBehavior?>!
+EmbedPDF.AnnotationToolsCapability.RegisterAsync(string! toolJson, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<EmbedPDF.Registration!>!
+EmbedPDF.AnnotationToolsCapability.SetInkBehaviorAsync(EmbedPDF.InkToolBehavior behavior, EmbedPDF.ToolId toolId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<EmbedPDF.Registration!>!
+EmbedPDF.InkToolBehavior
+EmbedPDF.InkToolBehavior.Deconstruct(out System.TimeSpan JoinWindow, out bool Straightens) -> void
+EmbedPDF.InkToolBehavior.Equals(EmbedPDF.InkToolBehavior other) -> bool
+EmbedPDF.InkToolBehavior.InkToolBehavior() -> void
+EmbedPDF.InkToolBehavior.InkToolBehavior(System.TimeSpan JoinWindow, bool Straightens) -> void
+EmbedPDF.InkToolBehavior.JoinWindow.get -> System.TimeSpan
+EmbedPDF.InkToolBehavior.JoinWindow.init -> void
+EmbedPDF.InkToolBehavior.Straightens.get -> bool
+EmbedPDF.InkToolBehavior.Straightens.init -> void
+override EmbedPDF.InkToolBehavior.GetHashCode() -> int
+static EmbedPDF.InkToolBehavior.operator !=(EmbedPDF.InkToolBehavior left, EmbedPDF.InkToolBehavior right) -> bool
+static EmbedPDF.InkToolBehavior.operator ==(EmbedPDF.InkToolBehavior left, EmbedPDF.InkToolBehavior right) -> bool
+~override EmbedPDF.InkToolBehavior.Equals(object obj) -> bool
+~override EmbedPDF.InkToolBehavior.ToString() -> string

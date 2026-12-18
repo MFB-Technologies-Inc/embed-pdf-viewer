@@ -1484,8 +1484,18 @@
       "path": "crates/plugins/annotation/src/tools/registry.rs",
       "owner": "Core",
       "symbol": "tools_register",
-      "exclusion": "Annotation host rendering, text-editor or pointer/tool integration; native facade currently supports document CRUD, drafts, selection and threads, not the web chrome adapter.",
-      "classification": "host-presentation"
+      "export": {
+        "path": "crates/plugins/annotation/src/ffi/tools.rs",
+        "symbol": "register"
+      },
+      "csharp": {
+        "type": "EmbedPDF.AnnotationToolsCapability",
+        "member": "RegisterAsync",
+        "parameters": [
+          "System.String",
+          "System.Threading.CancellationToken"
+        ]
+      }
     },
     {
       "crate": "annotation",

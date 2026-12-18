@@ -1498,3 +1498,135 @@ fn closing_the_document_ends_the_overlay_subscription() {
     block_on(thread.call(|k| k.close())).unwrap().unwrap();
     assert_eq!(calls.1.load(Ordering::SeqCst), 1);
 }
+
+// ── tool behaviour: ink joining and highlighter straightening ───────────────
+
+fn register_tool(thread: &KernelThread<TestKernel>, definition: Value) {
+    block_on(thread.call(move |k| {
+        // The remover is dropped: a registration stays until the kernel does.
+        let _ = k.capability(&ANNOTATION).unwrap().tools_register(definition).unwrap();
+    }))
+    .unwrap();
+}
+
+fn created_inks(thread: &KernelThread<TestKernel>) -> Vec<Value> {
+    sent_ops(thread).into_iter().filter(|op| op["type"] == "annotations.create").collect()
+}
+
+/// Two quick strokes, each pointer-down, a move and pointer-up.
+fn two_strokes(thread: &KernelThread<TestKernel>, tool: &'static str) {
+    activate(thread, tool);
+    for (x, y) in [(100.0, 100.0), (100.0, 300.0)] {
+        draw(thread, tool, "down", x, y);
+        draw(thread, tool, "move", x + 40.0, y + 20.0);
+        draw(thread, tool, "move", x + 80.0, y + 60.0);
+        draw(thread, tool, "up", x + 80.0, y + 60.0);
+    }
+}
+
+#[test]
+fn ink_strokes_join_into_one_annotation_by_default() {
+    let (thread, annotations) = handle_over(vec![]);
+    block_on(annotations.refresh(token())).unwrap();
+    two_strokes(&thread, "ink");
+    block_on(annotations.drafts().finish_ink_draft()).unwrap();
+    let ops = created_inks(&thread);
+    eprintln!("{ops:#?}");
+    assert_eq!(ops.len(), 1, "{ops:?}");
+}
+
+#[test]
+fn registering_a_zero_join_window_makes_each_stroke_its_own_annotation() {
+    let (thread, annotations) = handle_over(vec![]);
+    block_on(annotations.refresh(token())).unwrap();
+    register_tool(&thread, json!({ "id": "ink", "ink": { "groupStrokesMs": 0 } }));
+    two_strokes(&thread, "ink");
+    // Committed at stroke end: nothing is left in a draft.
+    let ops = created_inks(&thread);
+    assert_eq!(ops.len(), 2, "{ops:?}");
+    assert!(overlay(&annotations).is_empty());
+}
+
+/// One nearly straight stroke, left to right with a small wobble.
+fn wobbly_stroke(thread: &KernelThread<TestKernel>, tool: &'static str) -> usize {
+    activate(thread, tool);
+    draw(thread, tool, "down", 100.0, 100.0);
+    for (x, y) in [(140.0, 103.0), (180.0, 99.0), (220.0, 102.0), (260.0, 100.0)] {
+        draw(thread, tool, "move", x, y);
+    }
+    draw(thread, tool, "up", 260.0, 100.0);
+    block_on(thread.call(|k| {
+        k.capability(&ANNOTATION).unwrap().finish_ink_draft().unwrap();
+    }))
+    .unwrap();
+    let ops = created_inks(thread);
+    ops.last().map_or(0, |op| op["data"]["inkList"][0].as_array().map_or(0, Vec::len))
+}
+
+#[test]
+fn the_highlighter_straightens_a_nearly_straight_stroke_by_default() {
+    let (thread, annotations) = handle_over(vec![]);
+    block_on(annotations.refresh(token())).unwrap();
+    assert_eq!(wobbly_stroke(&thread, "ink-highlight"), 2);
+}
+
+#[test]
+fn registering_a_null_straighten_leaves_a_highlighter_stroke_as_drawn() {
+    let (thread, annotations) = handle_over(vec![]);
+    block_on(annotations.refresh(token())).unwrap();
+    register_tool(&thread, json!({ "id": "ink-highlight", "ink": { "straighten": null } }));
+    assert_eq!(wobbly_stroke(&thread, "ink-highlight"), 5);
+}
+
+/// The handle's registration is the one `tools.register` returns: its
+/// `unregister` puts the tool back as it was. (`tools()` projects a tool
+/// without its `ink` member, as the reference's `projectTool` does, so the
+/// effect is read off the strokes.)
+#[test]
+fn unregistering_restores_the_tool_the_registration_changed() {
+    let (thread, annotations) = handle_over(vec![]);
+    block_on(annotations.refresh(token())).unwrap();
+    let tools = annotations.tools();
+    let registration = block_on(
+        tools.register(json!({ "id": "ink", "ink": { "groupStrokesMs": 0 } }).to_string()),
+    )
+    .unwrap();
+    two_strokes(&thread, "ink");
+    assert_eq!(created_inks(&thread).len(), 2);
+    registration.unregister();
+    // `unregister` runs on the kernel thread after it returns; a call queues behind it.
+    block_on(thread.call(|_| ())).unwrap();
+    two_strokes(&thread, "ink");
+    block_on(annotations.drafts().finish_ink_draft()).unwrap();
+    // The two new strokes joined into one more annotation.
+    assert_eq!(created_inks(&thread).len(), 3);
+    let refused = block_on(tools.register("not json".into())).err().expect("refused");
+    assert_eq!(code(&refused), Some("invalid-input"));
+}
+
+/// `tool_json` is the public projection and leaves out `ink`; `ink_settings`
+/// reads the resolved tool.
+#[test]
+fn ink_settings_reads_the_resolved_ink_member() {
+    let (_thread, annotations) = handle_over(vec![]);
+    let tools = annotations.tools();
+    let read = |id: &str| -> Option<Value> {
+        block_on(tools.ink_settings(id.into())).unwrap().map(|j| serde_json::from_str(&j).unwrap())
+    };
+    assert_eq!(read("ink"), Some(json!({ "groupStrokesMs": 800 })));
+    assert_eq!(
+        read("ink-highlight"),
+        Some(json!({
+            "groupStrokesMs": 800,
+            "straighten": { "deviationThreshold": 0.15, "axisSnapDegrees": 15 }
+        }))
+    );
+    assert_eq!(read("square"), None);
+    assert_eq!(read("no-such-tool"), None);
+    let registration = block_on(
+        tools.register(json!({ "id": "ink-highlight", "ink": { "straighten": null } }).to_string()),
+    )
+    .unwrap();
+    assert_eq!(read("ink-highlight").unwrap()["straighten"], Value::Null);
+    registration.unregister();
+}

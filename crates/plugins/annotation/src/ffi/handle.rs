@@ -232,7 +232,7 @@ impl AnnotationHandle {
 
     /// The handle for the authoring tools.
     pub fn tools(&self) -> Arc<super::AnnotationToolsHandle> {
-        Arc::new(super::AnnotationToolsHandle { cap: self.cap.clone() })
+        Arc::new(super::AnnotationToolsHandle { cap: self.cap.clone(), post: self.post.clone() })
     }
 
     /// The annotation as you see it, with any change you made still on its way to the engine.

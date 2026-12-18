@@ -930,6 +930,47 @@ public class AnnotationToolsCapability internal constructor(
         updateDefaults(changes.json(), tool)
     }
 
+    /**
+     * Adds a tool, or changes the one whose id is taken, from its JSON: an entry of the
+     * annotation settings' `tools` list. Members the entry leaves out keep the tool's value.
+     *
+     * [Registration.unregister] takes the registration back: a tool it added goes away, a tool
+     * it changed returns to what it was. Registrations of one tool stack: removing the newest
+     * restores the one before it, and removing them in any order ends with the tool as it was
+     * before the first. Dropping the result keeps the registration.
+     *
+     * @throws PdfException with [PdfException.Code.INVALID_INPUT] when [toolJson] isn't JSON or
+     *   the engine refuses the entry.
+     */
+    public suspend fun register(toolJson: String): Registration =
+        Registration(viewer.call { handle.register(toolJson) })
+
+    /**
+     * How an ink tool joins strokes and whether it straightens them, as [setInkBehavior] last
+     * set it or the tool started out: `ink` joins strokes drawn within 800 ms and doesn't
+     * straighten, `ink-highlight` joins within 800 ms and straightens a nearly straight stroke.
+     * `null` for a tool without ink behavior, or no tool by that id.
+     */
+    public suspend fun inkBehavior(tool: ToolId): InkToolBehavior? =
+        viewer.call { handle.inkSettings(tool.value) }?.let(InkToolBehavior::fromJson)
+
+    /**
+     * Sets how the ink tool [tool] joins strokes and whether it straightens them. The tool's
+     * other members stay. Each tool is set on its own: `ink-highlight` started as a copy of
+     * `ink`, so changing `ink` leaves it alone.
+     *
+     * This registers the change through [register]. [Registration.unregister] restores the
+     * behavior the tool had before this call, and a second call stacks on the first. A stroke
+     * already waiting to join keeps the window it started with.
+     *
+     * @throws PdfException with [PdfException.Code.INVALID_INPUT] when the join window is
+     *   negative.
+     */
+    public suspend fun setInkBehavior(behavior: InkToolBehavior, tool: ToolId): Registration {
+        val alreadyStraightens = inkBehavior(tool)?.straightens == true
+        return register(behavior.registrationJson(tool, alreadyStraightens))
+    }
+
     /** What the tool's style panel shows. */
     public suspend fun properties(tool: ToolId): AnnotationSelectionProps = viewer.call { handle.properties(tool.value) }
 }
