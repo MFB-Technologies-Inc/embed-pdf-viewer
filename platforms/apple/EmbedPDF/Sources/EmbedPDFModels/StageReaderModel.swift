@@ -731,8 +731,13 @@ public final class StageReaderModel {
   /// Scrolls by wheel deltas in points, signed like `panBy`. Pass
   /// `timeMs` from the event's own clock. Returns `false` when the
   /// stage leaves the wheel to the view around the reader.
+  ///
+  /// A step the stage takes stops a zoom animation still settling, such as
+  /// a double tap's, and the stage reports no motion end for it, so the
+  /// model reads the stage again before returning and ``isZooming`` ends
+  /// with the animation.
   public func wheelScrolled(dx: Double, dy: Double, timeMs: Double) async -> Bool {
-    await dragCalls.enqueue {
+    let consumed = await dragCalls.enqueue {
       do throws(PDFError) {
         let consumed = try await self.stage.wheelBy(dx: dx, dy: dy, timeMs: timeMs)
         self.succeeded(.wheel)
@@ -742,6 +747,8 @@ public final class StageReaderModel {
         return true
       }
     }.value
+    if consumed, zoomPhase == .settling { await refresh() }
+    return consumed
   }
 
   private func applyDragChange(_ translation: CGSize) async {
