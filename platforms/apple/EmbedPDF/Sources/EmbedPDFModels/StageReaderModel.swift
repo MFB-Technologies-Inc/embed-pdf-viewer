@@ -297,13 +297,16 @@ public final class StageReaderModel {
   /// level's tiles cover them on screen. A zoom out brings an earlier
   /// level's prefetched tiles into view as well, and levels that change
   /// again before their tiles land stack up, so the Swift side has no fixed
-  /// bound of its own while that lasts. What bounds it is the engine's
-  /// raster store: a plan paints only tiles whose pixels the store still
-  /// holds, within a 128 MB least-recently-used budget shared with the
-  /// document's other rasters (`DEFAULT_MAX_COST` in
-  /// `crates/plugins/render/src/raster_store.rs`). The Swift copies come on
-  /// top of the store's, so the worst case is about 128 MB in each. The
-  /// tile models render no whole-page base of their own.
+  /// bound while that lasts. Neither does the engine. Its raster store
+  /// keeps 128 MiB of rasters, shared with the document's other renders
+  /// (`DEFAULT_MAX_COST` in `crates/plugins/render/src/raster_store.rs`),
+  /// but that is a cache budget, not a cap: a plan already made keeps its
+  /// tiles' pixels alive after the store evicts them. The Swift copies come
+  /// on top of the engine's, and a tile model copies a plan's new tiles
+  /// before it lets go of the ones they replace, so for a moment it holds
+  /// both. A new plan paints only tiles the store still holds, so the store
+  /// budget limits what one plan brings in, not what is resident. The tile
+  /// models render no whole-page base of their own.
   ///
   /// The tiles include annotations when the session may read them, as the
   /// whole-page image does, so a session that may not gets tiles without
