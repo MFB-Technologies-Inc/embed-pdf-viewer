@@ -208,8 +208,13 @@ struct StageReaderDetailTilesTests {
     try await viewer.start()
     let model = try await deepZoomedModel(viewer)
     try await model.render.updateSettings(RenderSettingsPatch(tiles: .off))
+    // `deepZoomedModel` already shows the pages, so wait for the reader's
+    // own read of the setting: turning tiles on before it would let the
+    // first read find them on.
+    let (reads, read) = AsyncStream<Bool>.makeStream()
+    model.tileSettingsRead = { read.yield($0) }
     let task = Task { await model.task() }
-    try await expectObserved({ model.visiblePages.isEmpty }, equals: false) {}
+    #expect(await firstValue(of: reads, within: .seconds(10)) == false)
     #expect(model.detailTiles.isEmpty)
     try await expectObserved({ model.detailTiles.isEmpty }, equals: false) {
       // An `.on` patch that names no option leaves tiles off.

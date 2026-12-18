@@ -348,6 +348,9 @@ public final class StageReaderModel {
   /// Runs in ``task()`` once its tile surface has opened, before the run
   /// takes it. Tests hold it so another run can open its surface first.
   @ObservationIgnored package var tileSurfaceOpened: (@MainActor () async -> Void)?
+  /// Runs in ``task()`` with the render plugin's tiles setting each time
+  /// the run reads it, before the run acts on it. Tests wait on it.
+  @ObservationIgnored package var tileSettingsRead: (@MainActor (Bool) -> Void)?
   /// Runs as the model releases a page whose tile model it dropped, before
   /// the release reaches the surface. Tests hold it.
   @ObservationIgnored package var tileReleaseReached: (@MainActor (PageRef) async -> Void)?
@@ -422,6 +425,7 @@ public final class StageReaderModel {
   /// plugin's tiles setting. A failed read changes nothing.
   private func syncTileSurface(run: Int) async {
     guard let settings = try? await render.paintSettings(), !Task.isCancelled else { return }
+    tileSettingsRead?(settings.tiles)
     let open = tileSurfaces.contains { $0.run == run }
     if settings.tiles, !open {
       await openTileDemand(run: run)
