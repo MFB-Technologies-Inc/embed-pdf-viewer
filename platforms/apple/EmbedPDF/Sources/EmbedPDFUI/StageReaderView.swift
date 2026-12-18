@@ -286,7 +286,8 @@ extension StageReaderView {
   ///
   /// While a page renders, its background shows in place of the spinner
   /// the reader shows by default, and once the image lands the image covers
-  /// it. A page that fails to render shows its error over the background. A
+  /// it. A page whose first render fails shows its error over the
+  /// background; a later render that fails keeps the image already shown. A
   /// white shape with a shadow, for instance, reads as paper during a fast
   /// scroll where a spinner reads as a slow app, and the shadow stays around
   /// the page once it renders. The background takes no touches from the
