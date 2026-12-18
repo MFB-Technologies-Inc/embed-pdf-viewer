@@ -91,17 +91,13 @@ public final class TiledPageModel {
   /// The poll limit of the latest update: ``pollLimit`` past the tile
   /// plane's `settleMs`.
   @ObservationIgnored private var limit = TiledPageModel.pollLimit
-  /// The tile level the latest update asks for, in device pixels per
-  /// point, as the engine picks it, as a range of one; `nil` when that
-  /// can't be told. A whole-page demand that left the page's height to be
-  /// read off its whole-page image takes the highest level that height's
-  /// range allows, until a tile shows where the page ends.
+  /// The tile levels the latest update can ask for, in device pixels per
+  /// point, as the engine picks them; `nil` when that can't be told. One
+  /// level, unless the update's whole-page demand left the page's height to
+  /// be read off its whole-page image, whose rounding leaves a range. Tiles
+  /// of any level in the range count, the previous level's among them when
+  /// the range spans it.
   @ObservationIgnored private var levels: ClosedRange<Double>?
-  /// The latest update's device pixels per point and tile plane, which a
-  /// whole-page demand's level is worked out again from once a tile shows
-  /// the page's height.
-  @ObservationIgnored private var deviceScale = 0.0
-  @ObservationIgnored private var tilePlane: RenderTilesSettings?
   /// Whether the latest update's tile plane renders exact levels, whose
   /// tiles' scale is a whole device width over the page's width, rather
   /// than a ladder's rungs.
@@ -120,16 +116,13 @@ public final class TiledPageModel {
   @ObservationIgnored private var epochMoved = false
   /// The page width in points the latest update gave.
   @ObservationIgnored private var pageWidth = 0.0
-  /// The latest update's visible rect, `nil` for the whole page.
-  @ObservationIgnored private var visibleRect: Rect?
-  /// The heights the page can have, from the latest update: its height,
-  /// or the range the shape of ``base`` allows. `nil` when neither is
-  /// known.
-  @ObservationIgnored private var heights: ClosedRange<Double>?
-  /// The tile plane's tile edge and bleed in device pixels, from the
-  /// latest update, as the engine defaults them.
-  @ObservationIgnored private var tileSize = 512.0
-  @ObservationIgnored private var bleedPx = 1.0
+  /// The part of the page the latest update's tiles must cover to settle
+  /// it, in unrotated page points: its visible rect, or the whole page
+  /// without one, within the page. `nil` when the page's height can't be
+  /// told for a whole-page demand. A height read off the whole-page image
+  /// is its range's shortest, so the coverage can stop short of a last
+  /// tile row that starts within that range.
+  @ObservationIgnored private var coverage: Rect?
   /// Runs on each plan a poll reads, and the poll goes on with the plan it
   /// returns. Tests stand in for the engine's plan with it.
   @ObservationIgnored package var planReceived: (@MainActor (RenderTilePlan) -> RenderTilePlan)?
@@ -183,16 +176,20 @@ public final class TiledPageModel {
   /// starts, so polling also goes on until tiles of the level this update
   /// asks for cover its visible rect, or the whole page without one. For a
   /// whole-page demand, which the engine clamps by the page's shape, that
-  /// level comes from the page's height. Without one from the host, the
-  /// update reads the height off the shape of ``base``, good to a fraction
-  /// of a point, until a tile of any level shows where the page ends, and
-  /// works the level out again from that edge. Until then the page counts
-  /// as its tallest, and its level is the highest the range allows, so a
-  /// page that ends within half a device pixel of a tile row's edge, under
-  /// tiles without bleed, polls to the limit when the tiles must reach its
-  /// bottom, or when its level is a lower one than that. The engine's tile
-  /// cache can evict a planned tile, acknowledged or not, and a re-plan
-  /// that finds its pixels gone drops it without fetching it again. So
+  /// level comes from the page's height. This overload has no height from
+  /// the host, so it reads the page's height off the shape of ``base``,
+  /// whose sides the engine rounds to whole pixels. That height is a range
+  /// a fraction of a point wide, which has two limits near a level
+  /// boundary. A whole-page demand accepts tiles of any level the range
+  /// allows, so when it spans two ladder rungs, or exact widths a pixel or
+  /// so apart, the previous level's tiles can settle the update: it reports
+  /// them painted and stops polling before the requested level's tiles
+  /// arrive. And tiles must cover the page only down to the range's
+  /// shortest height, so an update can settle without a last tile row that
+  /// starts within the range. `TiledPageImage` passes the page's height,
+  /// which avoids both. The engine's tile cache can evict a planned tile,
+  /// acknowledged or not, and a re-plan that finds its pixels gone drops
+  /// it without fetching it again. So
   /// when an engaged plan's tiles of the requested level leave a gap, with
   /// nothing in flight, for the quiet period, the update declares its
   /// demand again, once, which fetches what's missing. Returns without
@@ -208,10 +205,6 @@ public final class TiledPageModel {
   ///     `nil` is the whole page and a zero-area rectangle is a page built but off screen.
   ///     The demand grows it out to whole points, as the engine keys its
   ///     plan by the rect rounded to them, and tiles must cover the grown rect.
-  ///     The engine keys a whole-page plan by the page's size rounded the
-  ///     same way, so a whole-page demand after a rect from the page's
-  ///     corner to its rounded width first sends that rect a point wider,
-  ///     and the engine plans the whole page afresh.
   ///   - onPainted: Main-actor callback invoked at most once after the base is
   ///     current and every tile in a nonwaiting plan has pixels. It can run
   ///     for a base-only plan. It acknowledges available pixels, not display
@@ -242,7 +235,8 @@ public final class TiledPageModel {
   /// rotation. A demand without a visible rect tiles the whole page, and
   /// the engine clamps its level by the page's shape to keep the tile count
   /// down, so the update needs the height to know which level it asks for.
-  /// Without it the update reads the page's shape off ``base``.
+  /// Without it the update reads the page's shape off ``base``, with the
+  /// limits near a level boundary the public overload describes.
   package func update(
     deviceScale: Double, unrotatedWidth: Double, unrotatedHeight: Double? = nil, visibleRect: Rect?,
     revision: Int? = nil, over baseScale: Double, onPainted: (@MainActor () -> Void)? = nil
@@ -327,23 +321,14 @@ public final class TiledPageModel {
     updateEpoch = revision == nil ? nil : try? await render.renderEpoch(page, includeAnnotations: annotations)
     guard !Task.isCancelled else { return }
     levels = nil
-    heights = nil
-    self.visibleRect = visibleRect
-    self.deviceScale = deviceScale
-    self.tilePlane = tilePlane
-    tileSize = tilePlane?.size ?? 512
+    coverage = nil
     if case .ladder = tilePlane?.quantize { exactLevels = false } else { exactLevels = true }
-    bleedPx = max(tilePlane?.bleedPx ?? 1, 0)
     if visibleRect != nil {
       levels = Self.tileLevel(deviceScale: deviceScale, unrotatedWidth: unrotatedWidth, tiles: tilePlane)
         .map { $0...$0 }
     }
     do {
       let next = RenderPageViewDemand(desiredDeviceWidth: deviceScale * unrotatedWidth, visibleRect: visibleRect)
-      if let detour = Self.wholePageDetour(from: sentDemand, to: next, unrotatedWidth: unrotatedWidth) {
-        try await demand.setDemand(page, detour, includeAnnotations: annotations)
-        guard !Task.isCancelled else { return }
-      }
       try await demand.setDemand(page, next, includeAnnotations: annotations)
       sentDemand = next
       guard !Task.isCancelled else { return }
@@ -361,12 +346,14 @@ public final class TiledPageModel {
     } catch {
       return
     }
-    heights = pageHeights(unrotatedWidth: unrotatedWidth, unrotatedHeight: unrotatedHeight)
+    let heights = pageHeights(unrotatedWidth: unrotatedWidth, unrotatedHeight: unrotatedHeight)
     if visibleRect == nil {
       levels = heights.flatMap {
         wholePageLevels(deviceScale: deviceScale, unrotatedWidth: unrotatedWidth, heights: $0, tiles: tilePlane)
       }
     }
+    coverage = Self.coverage(
+      of: visibleRect, unrotatedWidth: unrotatedWidth, unrotatedHeight: heights?.lowerBound)
     await pollUntilSettled(onPainted: onPainted)
   }
 
@@ -405,23 +392,23 @@ public final class TiledPageModel {
     return Rect(x: left, y: top, width: max(right - left, 0), height: max(bottom - top, 0))
   }
 
-  /// The level a whole-page demand asks for over a page whose height lies
-  /// in `heights`: clamped by the page's shape. When the range allows two
-  /// rungs of a ladder, or exact widths a few pixels apart, only the
-  /// highest counts, since tiles of a lower one may be the old level's,
-  /// until a tile shows where the page ends and the level is worked out
-  /// again from that height. Only a page with no such tile (`bleedPx` 0,
-  /// ending within half a device pixel of a row edge) held at a lower
-  /// level polls to the limit.
+  /// The levels a whole-page demand can ask for over a page whose height
+  /// lies in `heights`: clamped by the page's shape, from the level the
+  /// tallest height allows to the one the shortest does. A host's height
+  /// gives one level. A range read off ``base`` can span two ladder rungs
+  /// or exact widths a pixel or so apart, and then a lower one that is the
+  /// previous level counts too.
   private func wholePageLevels(
     deviceScale: Double, unrotatedWidth: Double, heights: ClosedRange<Double>, tiles: RenderTilesSettings?
   ) -> ClosedRange<Double>? {
-    // The shorter the page, the higher the clamp.
+    // The taller the page, the lower the clamp.
     guard
-      let level = Self.tileLevel(
+      let low = Self.tileLevel(
+        deviceScale: deviceScale, unrotatedWidth: unrotatedWidth, unrotatedHeight: heights.upperBound, tiles: tiles),
+      let high = Self.tileLevel(
         deviceScale: deviceScale, unrotatedWidth: unrotatedWidth, unrotatedHeight: heights.lowerBound, tiles: tiles)
     else { return nil }
-    return level...level
+    return min(low, high)...max(low, high)
   }
 
   private func pollUntilSettled(onPainted: (@MainActor () -> Void)? = nil) async {
@@ -482,47 +469,21 @@ public final class TiledPageModel {
     }
   }
 
-  /// Whether tiles of the level the latest update asks for cover, in
-  /// `plan`, its visible rect, or the whole page without one, within the
-  /// page. An engaged plan whose tiles of that level leave a gap still has
-  /// them to fetch. When the level can't be told, or the page's height
-  /// for a whole-page demand, any tile counts.
-  ///
-  /// A height read off ``base`` is good to a range. Until a tile of any
-  /// level shows where the page ends, the page counts as its tallest, so
-  /// a last row the plan doesn't hold yet keeps the update polling, to its
-  /// limit if the page ends on a row's edge under tiles without bleed.
-  /// A whole-page demand's level is the highest the range allows until
-  /// one does, then comes from that height.
+  /// Whether tiles of the level the latest update asks for cover its
+  /// ``coverage`` in `plan`. An engaged plan whose tiles of that level
+  /// leave a gap still has them to fetch. When the level can't be told,
+  /// any tile counts. Under a height read off ``base``, tiles of any level
+  /// in ``levels`` count and the coverage ends at the shortest height, so
+  /// an update near a level boundary can settle on the previous level's
+  /// tiles or without a last tile row.
   private func coversRequestedLevel(_ plan: RenderTilePlan) -> Bool {
-    guard var levels else { return !plan.paint.isEmpty }
-    var height = heights?.lowerBound
-    if let heights, heights.lowerBound != heights.upperBound {
-      if let bottom = Self.pageBottom(in: plan.paint, tileSize: tileSize, bleedPx: bleedPx, heights: heights) {
-        height = bottom
-        // The tile's edge is the page's height to within float error. A
-        // hair less tall never clamps lower than the engine does, so an
-        // error can only keep the update polling, never settle it early.
-        let shortest = bottom * (1 - 1e-9)
-        if visibleRect == nil,
-          let resolved = wholePageLevels(
-            deviceScale: deviceScale, unrotatedWidth: pageWidth, heights: shortest...shortest, tiles: tilePlane)
-        {
-          levels = resolved
-        }
-      } else {
-        height = heights.upperBound
-      }
-    }
-    let sources = plan.paint.filter {
+    guard let levels, let coverage else { return !plan.paint.isEmpty }
+    let rects = plan.paint.filter {
       Self.isLevel($0.scale, in: levels, exact: exactLevels, unrotatedWidth: pageWidth)
-    }
-    guard let coverage = Self.coverage(of: visibleRect, unrotatedWidth: pageWidth, unrotatedHeight: height) else {
-      return !plan.paint.isEmpty
-    }
+    }.map(\.rect)
     // Neighboring tiles meet to within rounding: a gap under half a device
     // pixel isn't one.
-    return Self.covers(coverage, with: sources.map(\.rect), slack: 0.5 / levels.upperBound)
+    return Self.covers(coverage, with: rects, slack: 0.5 / levels.upperBound)
   }
 
   /// The visible rect a demand sends for `rect`: grown out to whole
@@ -540,28 +501,6 @@ public final class TiledPageModel {
       height: (rect.y + rect.height).rounded(.up) - top)
   }
 
-  /// The demand to send between `sent` and `next`, over a page
-  /// `unrotatedWidth` points wide, so the engine doesn't answer `next`
-  /// with the plan it keeps for `sent`; `nil` when none is needed. The
-  /// engine keys a plan by its level and its visible rect rounded to
-  /// whole points, a whole-page demand's rect being the page, so a
-  /// whole-page demand after a rect from the page's corner to its rounded
-  /// width can share the rect's key, and read back a plan that stops
-  /// short of the page's edge. The demand between is `sent` a point
-  /// wider: its level, so nothing changes level twice, and past the
-  /// page's edge, so its key is its own.
-  static func wholePageDetour(
-    from sent: RenderPageViewDemand?, to next: RenderPageViewDemand, unrotatedWidth: Double
-  ) -> RenderPageViewDemand? {
-    guard next.visibleRect == nil, var sent, let rect = sent.visibleRect,
-      rect.x == 0, rect.y == 0, rect.height > 0,
-      // The engine rounds halves up.
-      rect.width == (unrotatedWidth + 0.5).rounded(.down)
-    else { return nil }
-    sent.visibleRect = Rect(x: 0, y: 0, width: rect.width + 1, height: rect.height)
-    return sent
-  }
-
   /// Whether a tile of `scale` is of one of `levels` over a page
   /// `unrotatedWidth` points wide. The engine works an exact level out as
   /// a whole device width over the page's width, so exact levels compare
@@ -576,26 +515,6 @@ public final class TiledPageModel {
     }
     let tolerance = 1e-9 * levels.upperBound
     return scale >= levels.lowerBound - tolerance && scale <= levels.upperBound + tolerance
-  }
-
-  /// Where the page ends, in points, as a tile of `sources` in its last
-  /// row shows it, `nil` when none does or it lies outside `heights`. The
-  /// engine cuts its tiles, `tileSize` device pixels a side and grown by
-  /// `bleedPx` on each side, at the page's edge, so a tile that falls
-  /// short of its full span and bleed below ends where the page does.
-  static func pageBottom(
-    in sources: [RenderTileSource], tileSize: Double, bleedPx: Double, heights: ClosedRange<Double>
-  ) -> Double? {
-    for source in sources where source.scale > 0 {
-      let span = tileSize / source.scale
-      let bleed = bleedPx / source.scale
-      let top = source.rect.y <= 0 ? 0 : source.rect.y + bleed
-      let bottom = source.rect.y + source.rect.height
-      // Half a device pixel short: rounding isn't a cut.
-      let short = top + span + bleed - bottom > 0.5 / source.scale
-      if short, bottom >= heights.lowerBound - 1, bottom <= heights.upperBound + 1 { return bottom }
-    }
-    return nil
   }
 
   /// Whether `rects` together cover `target`, leaving no gap wider and

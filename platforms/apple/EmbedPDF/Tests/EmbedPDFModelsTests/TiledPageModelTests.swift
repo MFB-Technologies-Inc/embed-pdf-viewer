@@ -199,166 +199,6 @@ struct TiledPageModelTests {
     try await viewer.destroy()
   }
 
-  /// A whole-page demand whose height the update reads off its own
-  /// whole-page image: on a 512-point square page under 512-pixel tiles
-  /// and a ladder of 4 and 8, the 640-pixel image's rounding leaves room
-  /// for a page a little taller, which the clamp would hold at 4. The
-  /// engine picks 8, so the old level's tiles at 4 don't count as the new
-  /// level's while the first tile at 8 is slow.
-  @Test func aSlowFirstTileOfAnAmbiguousWholePageLevelKeepsTheUpdatePolling() async throws {
-    let viewer = try PDFViewer(ViewerConfig(render: RenderConfig()))
-    try await viewer.start()
-    let document = try await viewer.open(squarePage(side: 512))
-    let page = try await viewer.pages(of: document)[0]
-    let render = try await viewer.render(for: document)
-    try await render.updateSettings(
-      RenderSettingsPatch(tiles: .on(options: RenderTilesOptions(size: 512, quantize: .ladder(widths: [4, 8])))))
-    let demand = try await render.viewDemand("ambiguous-whole-page-level")
-    let model = TiledPageModel(render: render, demand: demand, page: page.page)
-    await model.update(deviceScale: 4, unrotatedWidth: page.width, visibleRect: nil)
-    let base = try #require(model.base)
-    #expect(base.width == 640 && base.height == 640)
-    let first = Set(model.tiles.map(\.id))
-    #expect(!first.isEmpty)
-    let old = try await demand.plan(page.page)
-    #expect(old.paint.allSatisfy { $0.scale == 4 })
-    let polls = Counter()
-    model.planReceived = { plan in
-      polls.count += 1
-      return polls.count <= 16 ? old : plan
-    }
-    await model.update(deviceScale: 8, unrotatedWidth: page.width, visibleRect: nil)
-    #expect(polls.count > 16)
-    let plan = try await demand.plan(page.page)
-    #expect(plan.paint.contains { $0.scale == 8 })
-    #expect(Set(model.tiles.map(\.id)) == Set(plan.paint.map(\.key)))
-    await model.release()
-    try await demand.dispose()
-    try await viewer.destroy()
-  }
-
-  /// An exact whole-page level whose height the update reads off its own
-  /// whole-page image, two levels a device pixel apart.
-  ///
-  /// On a 256-point square page under 256-pixel tiles the 640-pixel image
-  /// leaves room for a page up to 256.4 points tall, whose clamp would hold
-  /// a 2048-pixel demand at 2046. The tiles of the 2047-pixel level before
-  /// it end where the page does, at 256 points, where the engine clamps
-  /// nothing and picks 2048.
-  ///
-  /// On a 526 by 296 point page under a 2048-pixel whole-page budget and
-  /// 256-pixel tiles without bleed, the 2048 by 1152 image leaves room for
-  /// a page up to 296.0757 points tall, whose clamp would hold a 2730-pixel
-  /// demand at 2729. The engine, clamping at 296 points, picks 2730. The
-  /// 2729 level's last row ends 0.289 device pixels short of a full tile,
-  /// which reads as rounding, not the page's end, so nothing shows the
-  /// height, and its tiles reach within the coverage slack of the tallest
-  /// page.
-  ///
-  /// Either way, while the first tile of the new level is slow the old
-  /// level's tiles don't settle the update or report it painted.
-  ///
-  /// Two levels stay well within the engine's tile cache here. The 256
-  /// case at 512 points under 512-pixel tiles holds about 129 MiB of them,
-  /// over the 128 MiB budget.
-  @Test(arguments: [
-    AdjacentLevels(width: 256, height: 256, tileSize: 256, bleedPx: nil, wholePageWidth: nil, from: 2047, to: 2048),
-    AdjacentLevels(width: 526, height: 296, tileSize: 256, bleedPx: 0, wholePageWidth: 2048, from: 2729, to: 2730),
-  ])
-  func aSlowFirstTileOfAnAdjacentExactWholePageLevelKeepsTheUpdatePolling(_ levels: AdjacentLevels) async throws {
-    let viewer = try PDFViewer(
-      ViewerConfig(render: RenderConfig(fullPage: RenderFullPageOptions(maxWidth: levels.wholePageWidth))))
-    try await viewer.start()
-    let document = try await viewer.open(onePage(width: levels.width, height: levels.height))
-    let page = try await viewer.pages(of: document)[0]
-    let render = try await viewer.render(for: document)
-    try await render.updateSettings(
-      RenderSettingsPatch(tiles: .on(options: RenderTilesOptions(size: levels.tileSize, bleedPx: levels.bleedPx))))
-    let demand = try await render.viewDemand("adjacent-exact-whole-page-level")
-    let model = TiledPageModel(render: render, demand: demand, page: page.page)
-    await model.update(deviceScale: levels.from / page.width, unrotatedWidth: page.width, visibleRect: nil)
-    let base = try #require(model.base)
-    let budget = levels.wholePageWidth ?? 640
-    #expect(base.width == Int(budget) && base.height == Int((budget * page.height / page.width).rounded()))
-    let old = try await demand.plan(page.page)
-    #expect(!old.paint.isEmpty && old.paint.allSatisfy { $0.scale == levels.from / page.width })
-    let polls = Counter()
-    model.planReceived = { plan in
-      polls.count += 1
-      return polls.count <= 16 ? old : plan
-    }
-    let paintedAt = Counter()
-    await model.update(deviceScale: levels.to / page.width, unrotatedWidth: page.width, visibleRect: nil) {
-      paintedAt.count = polls.count
-    }
-    #expect(polls.count > 16)
-    #expect(paintedAt.count > 16)
-    let plan = try await demand.plan(page.page)
-    #expect(plan.paint.contains { $0.scale == levels.to / page.width })
-    #expect(Set(model.tiles.map(\.id)) == Set(plan.paint.map(\.key)))
-    await model.release()
-    try await demand.dispose()
-    try await viewer.destroy()
-  }
-
-  /// A visible rect down to the bottom of a page whose height the update
-  /// reads off its own whole-page image: on a 512 by 513 point page the
-  /// 640 by 641 pixel image leaves room for a page 512 points tall, whose
-  /// eight rows of 8x tiles would end at its bottom. The page has a ninth
-  /// row, and while it is slow the plan's first eight don't settle the
-  /// update.
-  @Test func aSlowLastRowUnderAnInferredHeightKeepsTheUpdatePolling() async throws {
-    let viewer = try PDFViewer(ViewerConfig(render: RenderConfig()))
-    try await viewer.start()
-    let document = try await viewer.open(onePage(width: 512, height: 513))
-    let page = try await viewer.pages(of: document)[0]
-    let render = try await viewer.render(for: document)
-    try await render.updateSettings(RenderSettingsPatch(tiles: .on(options: RenderTilesOptions(size: 512))))
-    let demand = try await render.viewDemand("slow-last-row")
-    let model = TiledPageModel(render: render, demand: demand, page: page.page)
-    await model.update(
-      deviceScale: 8, unrotatedWidth: page.width, visibleRect: Rect(x: 0, y: 384, width: 64, height: 128))
-    let base = try #require(model.base)
-    #expect(base.width == 640 && base.height == 641)
-    var old = try await demand.plan(page.page)
-    old.paint = old.paint.filter { $0.rect.y < 512 }
-    #expect(old.paint.contains { $0.scale == 8 && abs($0.rect.y + $0.rect.height - 512) < 1 })
-    let polls = Counter()
-    model.planReceived = { plan in
-      polls.count += 1
-      return polls.count <= 16 ? old : plan
-    }
-    await model.update(
-      deviceScale: 8, unrotatedWidth: page.width, visibleRect: Rect(x: 0, y: 448, width: 64, height: 65))
-    #expect(polls.count > 16)
-    let plan = try await demand.plan(page.page)
-    #expect(plan.paint.contains { $0.scale == 8 && $0.rect.y + $0.rect.height > 512.5 })
-    #expect(Set(model.tiles.map(\.id)) == Set(plan.paint.map(\.key)))
-    await model.release()
-    try await demand.dispose()
-    try await viewer.destroy()
-  }
-
-  /// The engine cuts its tiles at the page's edge, bleed and all, so a
-  /// tile of the last row shows where the page ends: one short of a full
-  /// span and bleed below. Without bleed a page that ends on a row's edge
-  /// leaves its last row whole, and nothing shows the end.
-  @Test func aLastRowTileShowsWhereThePageEnds() {
-    func tile(y: Double, height: Double) -> RenderTileSource {
-      RenderTileSource(key: "t", scale: 8, rect: Rect(x: 0, y: y, width: 64.125, height: height), z: 0)
-    }
-    let heights = 512.0...513.6
-    let inner = tile(y: 447.875, height: 64.25)
-    let last = tile(y: 511.875, height: 1.125)
-    #expect(TiledPageModel.pageBottom(in: [inner], tileSize: 512, bleedPx: 1, heights: heights) == nil)
-    #expect(TiledPageModel.pageBottom(in: [inner, last], tileSize: 512, bleedPx: 1, heights: heights) == 513)
-    let flush = tile(y: 447.875, height: 64.125)
-    #expect(TiledPageModel.pageBottom(in: [flush], tileSize: 512, bleedPx: 1, heights: 511.2...512.8) == 512)
-    let bare = tile(y: 448, height: 64)
-    #expect(TiledPageModel.pageBottom(in: [bare], tileSize: 512, bleedPx: 0, heights: 511.2...512.8) == nil)
-    #expect(TiledPageModel.pageBottom(in: [last], tileSize: 512, bleedPx: 1, heights: 400...420) == nil)
-  }
-
   /// A whole-page demand past the engine's whole-page clamp gets tiles of
   /// the clamped level, and the update knows it: it settles on them rather
   /// than polling to its limit for a level that never comes.
@@ -614,63 +454,6 @@ struct TiledPageModelTests {
     try await viewer.destroy()
   }
 
-  /// The engine keys a whole-page plan by the page's size rounded to
-  /// whole points, so on a page 256.375 points wide a whole-page demand
-  /// after a visible rect of the page's first 256 points would read back
-  /// that rect's plan, without the last column of tiles, even with that
-  /// column fetched by the prefetch ring. The update makes the engine plan
-  /// the whole page afresh, so it settles on the plan that covers it
-  /// rather than polling to its limit.
-  @Test func aWholePageDemandAfterARectItsKeyMatchesCoversThePage() async throws {
-    let viewer = try PDFViewer(ViewerConfig(render: RenderConfig()))
-    try await viewer.start()
-    let document = try await viewer.open(onePage(width: 256.375, height: 128))
-    let page = try await viewer.pages(of: document)[0]
-    let render = try await viewer.render(for: document)
-    try await render.updateSettings(RenderSettingsPatch(tiles: .on(options: RenderTilesOptions(size: 512))))
-    let demand = try await render.viewDemand("whole-page-after-rect")
-    let model = TiledPageModel(render: render, demand: demand, page: page.page)
-    let visible = Rect(x: 0, y: 0, width: 256, height: 128)
-    // The second update queues the prefetch ring, the first's tiles all
-    // fetched.
-    await model.update(deviceScale: 8, unrotatedWidth: page.width, visibleRect: visible)
-    await model.update(deviceScale: 8, unrotatedWidth: page.width, visibleRect: visible)
-    let old = try await demand.plan(page.page)
-    #expect(!old.paint.isEmpty && old.paint.allSatisfy { $0.rect.x + $0.rect.width < 256.2 })
-    let polls = Counter()
-    model.planReceived = { plan in
-      polls.count += 1
-      return plan
-    }
-    let painted = Flag()
-    await model.update(deviceScale: 8, unrotatedWidth: page.width, visibleRect: nil) { painted.isSet = true }
-    let plan = try await demand.plan(page.page)
-    #expect(plan.paint.contains { $0.rect.x + $0.rect.width > 256.3 })
-    #expect(Set(model.tiles.map(\.id)) == Set(plan.paint.map(\.key)))
-    #expect(painted.isSet)
-    // Five seconds of polls is about 150.
-    #expect(polls.count < 60)
-    await model.release()
-    try await demand.dispose()
-    try await viewer.destroy()
-  }
-
-  /// Only a whole-page demand after a rect the engine would key as the
-  /// page goes by way of that rect a point wider, at the rect's level.
-  @Test func aWholePageDemandDetoursOnlyPastARectWithThePagesKey() {
-    let whole = RenderPageViewDemand(desiredDeviceWidth: 4000, visibleRect: nil)
-    let corner = RenderPageViewDemand(desiredDeviceWidth: 2051, visibleRect: Rect(x: 0, y: 0, width: 256, height: 128))
-    #expect(
-      TiledPageModel.wholePageDetour(from: corner, to: whole, unrotatedWidth: 256.375)
-        == RenderPageViewDemand(desiredDeviceWidth: 2051, visibleRect: Rect(x: 0, y: 0, width: 257, height: 128)))
-    #expect(TiledPageModel.wholePageDetour(from: corner, to: whole, unrotatedWidth: 256.5) == nil)
-    #expect(TiledPageModel.wholePageDetour(from: corner, to: corner, unrotatedWidth: 256.375) == nil)
-    #expect(TiledPageModel.wholePageDetour(from: whole, to: whole, unrotatedWidth: 256.375) == nil)
-    #expect(TiledPageModel.wholePageDetour(from: nil, to: whole, unrotatedWidth: 256.375) == nil)
-    let shifted = RenderPageViewDemand(desiredDeviceWidth: 2051, visibleRect: Rect(x: 1, y: 0, width: 256, height: 128))
-    #expect(TiledPageModel.wholePageDetour(from: shifted, to: whole, unrotatedWidth: 256.375) == nil)
-  }
-
   /// A demand's visible rect grows out to whole points, as the engine
   /// keys its plan, and a page built but off screen keeps its rect empty.
   @Test func theDemandedRectGrowsOutToWholePoints() {
@@ -827,22 +610,6 @@ struct TiledPageModelTests {
   }
 }
 
-/// A page and two exact whole-page levels a device pixel apart, `from`
-/// and `to` device pixels wide, under tiles `tileSize` pixels a side with
-/// `bleedPx` of bleed and a whole-page budget `wholePageWidth` pixels wide,
-/// the engine's defaults where `nil`.
-struct AdjacentLevels: Sendable, CustomTestStringConvertible {
-  var width: Double
-  var height: Double
-  var tileSize: Double
-  var bleedPx: Double?
-  var wholePageWidth: Double?
-  var from: Double
-  var to: Double
-
-  var testDescription: String { "\(width)x\(height) pt, \(from) to \(to) px" }
-}
-
 /// A count a main-actor closure keeps.
 @MainActor
 private final class Counter {
@@ -857,14 +624,8 @@ private final class Flag {
 
 /// A one-page PDF whose page is `side` points square.
 private func squarePage(side: Double) throws -> Data {
-  try onePage(width: side, height: side)
-}
-
-/// A one-page PDF whose page is `width` by `height` points.
-private func onePage(width: Double, height: Double) throws -> Data {
-  let side = min(width, height)
   let data = NSMutableData()
-  var box = CGRect(x: 0, y: 0, width: width, height: height)
+  var box = CGRect(x: 0, y: 0, width: side, height: side)
   let consumer = try #require(CGDataConsumer(data: data as CFMutableData))
   let context = try #require(CGContext(consumer: consumer, mediaBox: &box, nil))
   context.beginPDFPage(nil)
