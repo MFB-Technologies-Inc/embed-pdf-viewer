@@ -46,6 +46,17 @@ struct StageReaderModelTests {
     return (model, task)
   }
 
+  /// Whether `condition` holds within ten seconds, polled, for state that
+  /// isn't observable or a wait that must not hang the suite.
+  func eventually(_ condition: @MainActor () -> Bool) async throws -> Bool {
+    let deadline = ContinuousClock.now + .seconds(10)
+    while !condition() {
+      guard ContinuousClock.now < deadline else { return false }
+      try await Task.sleep(for: .milliseconds(20))
+    }
+    return true
+  }
+
   @Test func sizingShowsPages() async throws {
     let (model, task) = try await model()
     defer { task.cancel() }
@@ -243,6 +254,32 @@ struct StageReaderModelTests {
     let next = Task { await model.task() }
     defer { next.cancel() }
     try await expectObserved({ model.isZooming }, equals: false) {}
+    let dropped = try await model.stage.camera().zoom
+    model.magnifyChanged(1.2, at: center)
+    let zoomed = try await model.stage.camera().zoom
+    #expect(abs(zoomed / dropped - 1.2) < 0.01, "zoomed by \(zoomed / dropped)")
+  }
+
+  /// A view rebuilt mid pinch starts its new `task()` before the old one
+  /// returns, so no run ends with none left. The pinch belongs to the view
+  /// that went away: the new run lets go of it, so the zoom settles and the
+  /// next pinch starts fresh.
+  @Test func aPinchOpenWhenAnotherRunStartsDoesNotOutliveTheOldRun() async throws {
+    let (model, old) = try await model()
+    await model.sizeChanged(CGSize(width: 390, height: 844), displayScale: 3)
+    // The surface id isn't observable; poll it.
+    #expect(try await eventually { model.tileSurfaceID != nil })
+    let oldSurface = model.tileSurfaceID
+    let center = CGPoint(x: 195, y: 422)
+    model.magnifyChanged(1.5, at: center)
+    #expect(model.isZooming)
+    let new = Task { await model.task() }
+    defer { new.cancel() }
+    // The new run has started once its surface is the newest.
+    #expect(try await eventually { model.tileSurfaceID != oldSurface })
+    old.cancel()
+    await old.value
+    #expect(try await eventually { !model.isZooming })
     let dropped = try await model.stage.camera().zoom
     model.magnifyChanged(1.2, at: center)
     let zoomed = try await model.stage.camera().zoom

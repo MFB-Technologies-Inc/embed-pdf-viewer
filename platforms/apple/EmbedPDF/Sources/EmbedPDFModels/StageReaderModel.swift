@@ -518,6 +518,10 @@ public final class StageReaderModel {
     tileRuns += 1
     let run = tileRuns
     activeRuns += 1
+    // A pinch open as a run starts belongs to a view that went away: a view
+    // rebuilt mid pinch starts its new run before the old one returns, so
+    // the drop as the last run returns would never come.
+    dropPinch()
     defer {
       activeRuns -= 1
       if activeRuns == 0 { dropPinch() }
@@ -828,10 +832,10 @@ public final class StageReaderModel {
     await magnifyEnded()
   }
 
-  /// Lets go of a pinch still open as the last ``task()`` run returns, as
-  /// when the view goes away mid pinch and SwiftUI never ends its gesture.
-  /// The next pinch starts fresh, and the next run's first refresh settles
-  /// the zoom.
+  /// Lets go of a pinch still open as a ``task()`` run starts or the last
+  /// one returns, as when the view goes away mid pinch and SwiftUI never
+  /// ends its gesture. The next pinch starts fresh, and the run's first
+  /// refresh, or the next run's, settles the zoom.
   private func dropPinch() {
     lastMagnification = 1
     guard zoomPhase == .pinching else { return }
