@@ -1,4 +1,5 @@
 import CoreGraphics
+import CustomDump
 import EmbedPDF
 import EmbedPDFModels
 import EmbedPDFUI
@@ -106,6 +107,45 @@ struct StagePageLayersTests {
     #expect(try !tilesShow())
     await update(revision: 2)
     #expect(try tilesShow())
+    task.cancel()
+    await task.value
+    try await viewer.destroy()
+  }
+
+  /// The stage lays out two pages past each end of the viewport, none of
+  /// them on screen. At a deep zoom on a middle page their whole-page
+  /// images render at the off-screen width, not at the zoom's capped scale,
+  /// which would hold a whole-page budget's raster for each of four pages
+  /// nobody sees.
+  @Test
+  func theOverscanPagesRenderAtTheOffScreenWidth() async throws {
+    let viewer = try PDFViewer(ViewerConfig(render: RenderConfig(), stage: StageConfig()))
+    try await viewer.start()
+    let document = try await viewer.open(pluginFixture())
+    let model = StageReaderModel(
+      stage: try await viewer.stage(for: document), render: try await viewer.render(for: document))
+    await model.sizeChanged(CGSize(width: 390, height: 844), displayScale: 3)
+    let middle = try await model.stage.pageCount() / 2
+    try await model.stage.goToPageIndex(middle, options: StageGoToOptions(behavior: .instant))
+    try await model.stage.zoomTo(.level(level: 8))
+    let task = Task { await model.task() }
+    try await expectObserved({ model.detailTiles.isEmpty }, equals: false) {}
+    func onScreen(_ page: StageVisiblePage) -> Bool {
+      page.visibleRect.width > 0 && page.visibleRect.height > 0
+    }
+    let offScreen = model.visiblePages.filter { !onScreen($0) }
+    #expect(offScreen.count == 4)
+    #expect(model.visiblePages.contains(where: onScreen))
+    for page in model.visiblePages {
+      let options = StagePageLayers(page: page, model: model).pageImageOptions
+      if onScreen(page) {
+        expectNoDifference(options, RenderPageOptions(scale: StageReaderModel.renderScale(for: page)))
+      } else {
+        expectNoDifference(options, RenderPageOptions(width: PageRenderResolution.offScreenDeviceWidth))
+        let image = try await model.render.renderPage(page.page, options: options)
+        #expect(Double(image.width) == PageRenderResolution.offScreenDeviceWidth)
+      }
+    }
     task.cancel()
     await task.value
     try await viewer.destroy()
