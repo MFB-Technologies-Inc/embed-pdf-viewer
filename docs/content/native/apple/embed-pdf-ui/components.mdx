@@ -93,8 +93,7 @@ with `.tools` has one in `tools`. Without it, make one from the document's inter
 `ToolModel(interaction: try await viewer.interaction(for: document))`, which needs
 `interaction()` in the viewer's config. Tapping a tool activates it, and tapping the active tool
 returns to the default one. `ToolModel.isSelected(_:)` and
-`isDisabled(_:)` give a picker of your own the same rules, and `buttonTapped(_:)` runs the same
-toggle from your own buttons.
+`isDisabled(_:)` give a picker of your own the same rules.
 
 A tool's annotation appears when its gesture commits. An ink stroke shows when the finger lifts,
 not while it moves: the reader draws no live preview.
