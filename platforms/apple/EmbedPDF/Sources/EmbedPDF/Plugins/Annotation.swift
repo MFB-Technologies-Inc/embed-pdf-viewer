@@ -892,8 +892,7 @@ public struct AnnotationToolsCapability: Sendable {
   /// A stroke already waiting to join keeps the window it started with; the
   /// new behavior applies from the next stroke.
   ///
-  /// - Throws: ``PDFError/Code/invalidInput`` when `joinWindow` is negative or
-  ///   isn't a whole number of milliseconds that fits a `Double`.
+  /// - Throws: ``PDFError/Code/invalidInput`` when `joinWindow` is negative.
   @discardableResult
   public func setInkBehavior(_ behavior: InkToolBehavior, for toolID: ToolID)
     async throws(PDFError) -> Registration
