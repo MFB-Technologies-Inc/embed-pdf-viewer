@@ -598,7 +598,7 @@ struct SearchModelTests {
     expectNoDifference(model.activeHitIndex, 2)
   }
 
-  /// A failed step's error lands after its refresh, and a clear or a
+  /// A failed step's error lands before its refresh, and a clear or a
   /// search that succeeds while that refresh is out clears ``error``. The
   /// step's error is older, so it stays cleared.
   @Test(arguments: [true, false])

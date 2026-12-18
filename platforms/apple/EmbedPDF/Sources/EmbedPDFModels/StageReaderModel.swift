@@ -227,13 +227,15 @@ public final class StageReaderModel {
   public nonisolated static let maxPagePixels: Double = 4096 * 4096
 
   /// The most pixels one page renders at while none of it is on screen: 2560
-  /// by 2560, 25 MB of RGBA. The stage lays out two pages past each end of
-  /// the viewport ahead of a scroll, and `StageReaderView` renders them
-  /// within this budget rather than ``maxPagePixels``.
+  /// by 2560, 25 MB of RGBA per page. The stage lays out two items past
+  /// each end of the viewport ahead of a scroll, and `StageReaderView`
+  /// renders their pages within this budget rather than ``maxPagePixels``.
   ///
-  /// At a deep zoom each of those four pages would otherwise hold a capped
-  /// 64 MB raster, 256 MB for pages nobody sees; within this budget they
-  /// hold at most 100 MB once their renders land. A page that leaves the
+  /// In a single-page layout, at a deep zoom each of those four pages would
+  /// otherwise hold a capped 64 MB raster, 256 MB for pages nobody sees;
+  /// within this budget they hold at most 100 MB once their renders land,
+  /// twice that for the eight pages of four two-page spreads. A page that
+  /// leaves the
   /// view keeps its larger image until the smaller one replaces it, and
   /// keeps it if that render fails. At the default zoom it caps nothing: a
   /// page at the fit width renders as it will show once it scrolls into

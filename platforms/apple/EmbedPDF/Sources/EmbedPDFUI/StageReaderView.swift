@@ -380,9 +380,9 @@ package struct StagePageLayers: View {
 
   /// The page's render scale. A page off screen is capped to
   /// ``StageReaderModel/maxOffScreenPagePixels``, so it renders as it will
-  /// show at the default zoom and holds no full raster at a deep one. A
-  /// page whose scale changes as it comes into view keeps its image up
-  /// while the new one renders.
+  /// show at the default zoom and renders within that budget at a deep
+  /// one. A page whose scale changes keeps its image up while the new one
+  /// renders, and keeps it if that render fails.
   private var pageImageScale: Double {
     StageReaderModel.renderScale(for: page, zooming: model.isZooming, onScreen: isOnScreen)
   }
