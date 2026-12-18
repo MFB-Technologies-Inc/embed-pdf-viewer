@@ -59,6 +59,7 @@ All four Highs and 29 of the 34 Mediums are fixed on `research/multi-platform-ru
 | M37 | `2f61c24ba`, fix round 1 | Task 14.5. The TypeScript keeps the registered and current values and `resolved.from`, and so does Rust now, in four tables |
 | M38 | `f6d95fc92` | Task 14.5. Serialisations were already one per confirmed form; the dump's snapshot copies drop from 10 to 0 over 10 changes |
 | M39 | `7b1fd8a60` | Task 14.5, in part: one deep copy per change remains where the TypeScript copies pointers |
+| ANNOTATION-INK-ERASER | `5068814e00`, `027ac728ac`, `1d7f5d3129`, `a022db490b`, `44a6fdc5d3`, `ba94d2241a` | Rust-only addition: an `ink-eraser` tool the TypeScript lacks, on through `AnnotationPluginOptions` (native host and browser bridge), not in `default_tools()`, so no vector changes (`crates/plugins/annotation/README.md`, "Kept divergences", "The ink eraser") |
 
 "Rust-only divergence" means Rust no longer has a bug TS still has, on a path no conformance vector covers.
 

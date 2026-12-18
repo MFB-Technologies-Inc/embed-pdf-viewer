@@ -67,6 +67,13 @@
     "pinnedBy": "crates/plugins/annotation-core/tests/engine_cross_check.rs::a_malformed_measure_the_typescript_throws_on_reads_loosely_in_both_copies"
   },
   {
+    "id": "ANNOTATION-INK-ERASER",
+    "summary": "An ink-eraser tool cuts ink paths and writes the cut as one change; the TypeScript has no eraser.",
+    "reason": "The cut is crates/plugins/annotation-core/src/erase.rs, the gesture Draft::Erase and Message::ErasePointer (crates/plugins/annotation-core/src/update/erase.rs), and the tool and its handler come with the constructor option AnnotationPluginOptions { ink_eraser: true } (crates/plugins/annotation/src/lib.rs), not with default_tools(), which stays the port of the TypeScript table. No vector builds the plugin with the option, so the replay never reaches the tool; the Rust tests in crates/plugins/annotation-core/tests/erase.rs, crates/plugins/annotation/tests/erase.rs and the overlay tests in crates/plugins/annotation/tests/ffi.rs are its only check. epdf-viewer-host and the browser bridge's annotation-live adapter build with it.",
+    "decided": "2026-12-18, a022db490b",
+    "pinnedBy": "crates/plugins/annotation/tests/erase.rs::one_erase_over_two_inks_is_one_write"
+  },
+  {
     "id": "M20",
     "summary": "A cloudy border or cloud outline past 1,000,000 curls or points is empty.",
     "reason": "The TypeScript allocates until memory runs out or loops. Recorded in docs/research/rust-plugins-branch-review.md, \"Status, 2026-10-13\", findings table (M20) and Task 13.7, and crates/plugins/annotation-core/README.md, \"Not ported\". A vector cannot record a run that never ends.",

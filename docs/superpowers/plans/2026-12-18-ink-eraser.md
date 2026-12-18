@@ -334,15 +334,15 @@ Kotlin, in the amd64 container: `PROFILE=dev bash platforms/android/build-aar.sh
 - Modify: `crates/plugins/annotation/README.md` ("Kept divergences", `crates/plugins/annotation/README.md:51-93`)
 - Modify: `docs/research/rust-plugins-branch-review.md` (the Status table, as the other Rust-only entries are)
 
-- [ ] **Step 1: Run the gates.** In the container: `pnpm --filter @embedpdf/tooling-plugin-conformance run vectors:check` and `run replay:check`. Expected: both pass with no vector change. If a case differs, stop and ask (Global Constraints).
+- [x] **Step 1: Run the gates.** In the container: `pnpm --filter @embedpdf/tooling-plugin-conformance run vectors:check` and `run replay:check`. Expected: both pass with no vector change. If a case differs, stop and ask (Global Constraints).
 
-- [ ] **Step 2: Add the ledger entry** `ANNOTATION-INK-ERASER`: summary "An ink-eraser tool cuts ink paths and writes the cut as one change; the TypeScript has no eraser.", reason naming `crates/plugins/annotation-core/src/erase.rs` and the constructor option, and that no vector builds the plugin with it, `decided` with today's commit, `pinnedBy` `crates/plugins/annotation/tests/erase.rs::one_erase_over_two_inks_is_one_write`. Run `cargo test -p plugin-conformance`: the ledger check must accept it.
+- [x] **Step 2: Add the ledger entry** `ANNOTATION-INK-ERASER`: summary "An ink-eraser tool cuts ink paths and writes the cut as one change; the TypeScript has no eraser.", reason naming `crates/plugins/annotation-core/src/erase.rs` and the constructor option, and that no vector builds the plugin with it, `decided` with today's commit, `pinnedBy` `crates/plugins/annotation/tests/erase.rs::one_erase_over_two_inks_is_one_write`. Run `cargo test -p plugin-conformance`: the ledger check must accept it.
 
-- [ ] **Step 3: Regenerate the Rust coverage record.** `pnpm --filter @embedpdf/tooling-plugin-conformance run rust-coverage`, then `run rust-coverage:check`. It costs an instrumented build of every reported crate; check host disk first (agent-workflow.md, "Disk"). Expected: only the new and changed files' lines move, with `erase.rs` as unit-only lines.
+- [x] **Step 3: Regenerate the Rust coverage record.** `pnpm --filter @embedpdf/tooling-plugin-conformance run rust-coverage`, then `run rust-coverage:check`. It costs an instrumented build of every reported crate; check host disk first (agent-workflow.md, "Disk"). Expected: only the new and changed files' lines move, with `erase.rs` as unit-only lines.
 
-- [ ] **Step 4: Write the README sections.** In `annotation-core`, what `erase.rs`, `Draft::Erase` and `Message::ErasePointer` do, that no vector reaches them, and the tests that pin them. In `annotation`, the tool, the option, why it isn't in `default_tools()`, and the test. Add the Status row.
+- [x] **Step 4: Write the README sections.** In `annotation-core`, what `erase.rs`, `Draft::Erase` and `Message::ErasePointer` do, that no vector reaches them, and the tests that pin them. In `annotation`, the tool, the option, why it isn't in `default_tools()`, and the test. Add the Status row.
 
-- [ ] **Step 5: Commit** the five files: `docs(annotation): record the ink eraser as a Rust-only addition`.
+- [x] **Step 5: Commit** the five files: `docs(annotation): record the ink eraser as a Rust-only addition`.
 
 ---
 
