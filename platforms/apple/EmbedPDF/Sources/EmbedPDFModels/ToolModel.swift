@@ -226,8 +226,9 @@ public final class ToolModel {
   }
 
   /// A tap on `id`'s button in a picker: the active tool's button returns to
-  /// the default tool, any other activates its tool.
-  package func buttonTapped(_ id: ToolID) async {
+  /// the default tool, any other activates its tool. `ToolPicker` calls it,
+  /// and a toolbar an app builds itself, with its own buttons, can too.
+  public func buttonTapped(_ id: ToolID) async {
     if isSelected(id) { await activateDefault() } else { await activate(id) }
   }
 }
