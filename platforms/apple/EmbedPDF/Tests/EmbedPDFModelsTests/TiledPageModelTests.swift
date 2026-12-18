@@ -1,3 +1,4 @@
+import CoreGraphics
 import EmbedPDF
 @testable import EmbedPDFModels
 import Foundation
@@ -130,6 +131,44 @@ struct TiledPageModelTests {
     #expect(polls.count > 16)
     let plan = try await demand.plan(page.page)
     #expect(plan.paint.contains { !first.contains($0.key) })
+    #expect(Set(model.tiles.map(\.id)) == Set(plan.paint.map(\.key)))
+    await model.release()
+    try await demand.dispose()
+    try await viewer.destroy()
+  }
+
+  /// A whole-page demand whose height the update reads off its own
+  /// whole-page image: on a 512-point square page under 512-pixel tiles
+  /// and a ladder of 4 and 8, the 640-pixel image's rounding leaves room
+  /// for a page a little taller, which the clamp would hold at 4. The
+  /// engine picks 8, so the old level's tiles at 4 don't count as the new
+  /// level's while the first tile at 8 is slow.
+  @Test func aSlowFirstTileOfAnAmbiguousWholePageLevelKeepsTheUpdatePolling() async throws {
+    let viewer = try PDFViewer(ViewerConfig(render: RenderConfig()))
+    try await viewer.start()
+    let document = try await viewer.open(squarePage(side: 512))
+    let page = try await viewer.pages(of: document)[0]
+    let render = try await viewer.render(for: document)
+    try await render.updateSettings(
+      RenderSettingsPatch(tiles: .on(options: RenderTilesOptions(size: 512, quantize: .ladder(widths: [4, 8])))))
+    let demand = try await render.viewDemand("ambiguous-whole-page-level")
+    let model = TiledPageModel(render: render, demand: demand, page: page.page)
+    await model.update(deviceScale: 4, unrotatedWidth: page.width, visibleRect: nil)
+    let base = try #require(model.base)
+    #expect(base.width == 640 && base.height == 640)
+    let first = Set(model.tiles.map(\.id))
+    #expect(!first.isEmpty)
+    let old = try await demand.plan(page.page)
+    #expect(old.paint.allSatisfy { $0.scale == 4 })
+    let polls = Counter()
+    model.planReceived = { plan in
+      polls.count += 1
+      return polls.count <= 16 ? old : plan
+    }
+    await model.update(deviceScale: 8, unrotatedWidth: page.width, visibleRect: nil)
+    #expect(polls.count > 16)
+    let plan = try await demand.plan(page.page)
+    #expect(plan.paint.contains { $0.scale == 8 })
     #expect(Set(model.tiles.map(\.id)) == Set(plan.paint.map(\.key)))
     await model.release()
     try await demand.dispose()
@@ -354,4 +393,18 @@ private final class Counter {
 @MainActor
 private final class Flag {
   var isSet = false
+}
+
+/// A one-page PDF whose page is `side` points square.
+private func squarePage(side: Double) throws -> Data {
+  let data = NSMutableData()
+  var box = CGRect(x: 0, y: 0, width: side, height: side)
+  let consumer = try #require(CGDataConsumer(data: data as CFMutableData))
+  let context = try #require(CGContext(consumer: consumer, mediaBox: &box, nil))
+  context.beginPDFPage(nil)
+  context.setFillColor(gray: 0.5, alpha: 1)
+  context.fill(CGRect(x: side / 4, y: side / 4, width: side / 2, height: side / 2))
+  context.endPDFPage()
+  context.closePDF()
+  return data as Data
 }

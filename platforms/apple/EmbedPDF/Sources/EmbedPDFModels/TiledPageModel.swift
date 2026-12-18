@@ -91,7 +91,8 @@ public final class TiledPageModel {
   /// The tile levels the latest update can ask for, in device pixels per
   /// point, as the engine picks them; `nil` when that can't be told. One
   /// level, unless the update's whole-page demand left the page's height to
-  /// be read off its whole-page image, whose rounding leaves a range.
+  /// be read off its whole-page image, whose rounding leaves a range of
+  /// exact levels a few pixels apart.
   @ObservationIgnored private var levels: ClosedRange<Double>?
   /// The scale of the host's own whole-page image under the tiles, from
   /// the latest update. Tiles of a level at or under it are left out.
@@ -160,7 +161,8 @@ public final class TiledPageModel {
   /// starts, so polling also goes on while the plan paints only tiles of
   /// levels other than the one this update asks for. For a whole-page
   /// demand, which the engine clamps by the page's shape, that level comes
-  /// from the shape of ``base``. Returns without throwing and suppresses
+  /// from the shape of ``base``; when its rounding leaves two ladder rungs,
+  /// only the higher counts. Returns without throwing and suppresses
   /// capability failures; returning does not guarantee that every
   /// requested pixel exists.
   /// Retains an earlier image if refreshing fails. A new update cancels and
@@ -319,7 +321,10 @@ public final class TiledPageModel {
   /// The levels a whole-page demand can ask for: clamped by the page's
   /// shape, from `unrotatedHeight` or else from ``base``, whose sides the
   /// engine rounds to whole pixels, so its shape is good to half a pixel a
-  /// side. `nil` when neither is known.
+  /// side. `nil` when neither is known. When that leaves two rungs of a
+  /// ladder, only the higher counts: tiles of the lower may be the old
+  /// level's, so a page whose clamp holds it at the lower polls to the
+  /// limit.
   private func wholePageLevels(
     deviceScale: Double, unrotatedWidth: Double, unrotatedHeight: Double?, tiles: RenderTilesSettings?
   ) -> ClosedRange<Double>? {
@@ -340,6 +345,7 @@ public final class TiledPageModel {
       let high = Self.tileLevel(
         deviceScale: deviceScale, unrotatedWidth: unrotatedWidth, unrotatedHeight: heights.lowerBound, tiles: tiles)
     else { return nil }
+    if case .ladder = tiles?.quantize, low != high { return max(low, high)...max(low, high) }
     return min(low, high)...max(low, high)
   }
 
