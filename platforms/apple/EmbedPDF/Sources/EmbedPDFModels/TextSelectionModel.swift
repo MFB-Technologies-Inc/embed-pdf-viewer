@@ -143,6 +143,8 @@ public final class TextSelectionModel {
   /// false when the point had no text, the begin failed, or no drag was
   /// open. ``rects`` are final when this returns: every refresh queued
   /// before the end, a selection event's included, has been applied in order.
+  /// A read that fails leaves the rects it last had, so a caller that needs
+  /// the selection as read at the end calls ``dragEndedWithSelection()``.
   @discardableResult
   public func dragEnded() async -> Bool {
     await end().began
