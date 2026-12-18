@@ -31,8 +31,15 @@ report.
 
 An overlay that needs every touch, such as a drawing tool or a UIKit recognizer, sets the model's
 `isPanEnabled` to `false` while it works. That stops only the pan: pinch stays active, and so do
-taps and double taps you don't report. ``StageReaderView/init(model:onLinkActivation:)``
-builds a reader with no overlay.
+taps and double taps you don't report. Set the model's `doubleTapZoom` to `.off` to stop the
+double tap's zoom as well, or to `.toggle(1, 2)` to switch between two zoom levels instead of the
+stage's ladder. ``StageReaderView/init(model:onLinkActivation:)`` builds a reader with no overlay.
+
+``StageReaderView/pageBackground(_:)`` draws your view under each page image, in the same frame
+as the overlay. While a page renders the background shows in place of the spinner, so a white
+page with a shadow can stand in for paper. ``StageReaderView/onPagePhase(_:)`` reports each page
+render's ``PageImageView/Phase``, the same `.began`, `.painted` and `.settled` that
+``TiledPageImage`` reports.
 
 ## Page images
 
@@ -42,11 +49,17 @@ with no model. If you host one yourself, pass a new `revision` when its page is 
 `RenderRevisions` gives you the number. ``TiledPageImage`` composes a page from a base image and
 detail tiles, over a `TiledPageModel`.
 
+``StageReaderView`` caps each whole-page image at `StageReaderModel.maxPagePixels`, 4096 by 4096.
+Past that zoom it lays detail tiles over the visible part of the page once the zoom settles, so
+small print stays sharp. Set the model's `drawsDetailTiles` to `false` to keep only the capped
+image, which goes soft at deep zoom but holds no tiles.
+
 ## Thumbnails
 
 ``ThumbnailStrip`` shows a scrolling strip of page thumbnails over a `ThumbnailModel`. Make one
 model per page list and give the strip the same `pages`. A cell loads its thumbnail when it
-appears and again when the engine invalidates its page.
+appears and again when the engine invalidates its page. ``ThumbnailCell`` is the strip's cell, public
+for layouts of your own, such as an adaptive grid.
 
 The strip doesn't scroll to `current` and doesn't show the model's `error`; both are yours to do
 where you need them. The page list is a snapshot, so after a page edit make a new model from the

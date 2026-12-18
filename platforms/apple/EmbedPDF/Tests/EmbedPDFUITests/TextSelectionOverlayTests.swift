@@ -1,6 +1,8 @@
 import CoreGraphics
 import CustomDump
 import EmbedPDF
+import EmbedPDFModels
+import SwiftUI
 import Testing
 
 @testable import EmbedPDFUI
@@ -95,5 +97,100 @@ import Testing
       TextSelectionOverlay.localRect(
         rect, in: size, geometry: PageGeometry(turn: .none, pageSize: Size(width: 0, height: 792))),
       CGRect(x: 0, y: 10, width: 0, height: 20))
+  }
+
+  /// The initializers as they were before `onSelectionEnded`, as function
+  /// references, still compile.
+  @MainActor
+  @Test func theInitializersWithoutTheEndCallbackStillResolve() {
+    let byGeometry: (
+      TextSelectionModel, PageRef, PageGeometry, TextSelectionModel.Start, Color,
+      TextSelectionOverlay.Activation
+    ) -> TextSelectionOverlay = TextSelectionOverlay.init(
+      model:page:geometry:start:tint:activation:)
+    let byVisiblePage: (
+      TextSelectionModel, StageVisiblePage, PageInfo, TextSelectionModel.Start, Color,
+      TextSelectionOverlay.Activation
+    ) -> TextSelectionOverlay = TextSelectionOverlay.init(
+      model:visiblePage:info:start:tint:activation:)
+    _ = (byGeometry, byVisiblePage)
+    // Calls with and without the callback, a trailing one included, pick
+    // one initializer each.
+    let model: TextSelectionModel? = nil
+    if let model {
+      let page = PageRef(pageObjectNumber: 1)
+      let geometry = PageGeometry(turn: .none, pageSize: pageSize)
+      _ = TextSelectionOverlay(model: model, page: page, geometry: geometry)
+      _ = TextSelectionOverlay(model: model, page: page, geometry: geometry) { _ in }
+      _ = TextSelectionOverlay(
+        model: model, page: page, geometry: geometry, activation: .longPress,
+        onSelectionEnded: { _ in })
+    }
+  }
+
+  /// A model over the fixture's first page, with a point over its text.
+  @MainActor
+  func openedModel() async throws -> (PDFViewer, PageInfo, SelectionCapability, TextSelectionModel, Point) {
+    let viewer = try PDFViewer(ViewerConfig(interaction: true, selection: true))
+    try await viewer.start()
+    let document = try await viewer.open(pluginFixture())
+    let page = try #require(try await viewer.pages(of: document).first)
+    let selection = try await viewer.selection(for: document)
+    try await selection.ensureLoaded(page.page)
+    try await selection.selectPage(page.page)
+    let first = try #require(try await selection.rects(on: page.page).first)
+    try await selection.clear()
+    let point = Point(x: first.x + first.width / 2, y: first.y + first.height / 2)
+    return (viewer, page, selection, TextSelectionModel(selection: selection), point)
+  }
+
+  @MainActor
+  @Test func aDragThatFoundTextEndsWithTheFinalRects() async throws {
+    let (viewer, page, selection, model, point) = try await openedModel()
+    model.dragBegan(at: point, on: page.page)
+    model.dragChanged(to: Point(x: point.x + 120, y: point.y), on: page.page)
+    var reported: [[PageRef: [Rect]]] = []
+    await TextSelectionOverlay.finishDrag(of: model) { reported.append($0) }
+    let engine = try await selection.rects(on: page.page)
+    #expect(!engine.isEmpty)
+    expectNoDifference(reported, [[page.page: engine]])
+    expectNoDifference(reported.first, model.rects)
+    try await viewer.destroy()
+  }
+
+  @MainActor
+  @Test func aDragWhoseEndFailsReportsNothing() async throws {
+    let viewer = try PDFViewer(ViewerConfig(interaction: true, selection: true))
+    try await viewer.start()
+    let document = try await viewer.open(pluginFixture())
+    let page = try #require(try await viewer.pages(of: document).first)
+    let selection = try await viewer.selection(for: document)
+    try await selection.ensureLoaded(page.page)
+    try await selection.selectPage(page.page)
+    let first = try #require(try await selection.rects(on: page.page).first)
+    try await selection.clear()
+    let model = TextSelectionModel(selection: selection)
+    try await expectObserved({ model.rects.isEmpty }, equals: false) {
+      model.dragBegan(
+        at: Point(x: first.x + first.width / 2, y: first.y + first.height / 2), on: page.page,
+        start: .word)
+    }
+    #expect(model.isSelecting)
+    // With the document closed, the end and its rects read both throw.
+    try await viewer.close(document)
+    var calls = 0
+    await TextSelectionOverlay.finishDrag(of: model) { _ in calls += 1 }
+    expectNoDifference(calls, 0)
+    #expect(model.error != nil)
+    try await viewer.destroy()
+  }
+
+  @MainActor
+  @Test func aDragEndWithNoOpenDragReportsNothing() async throws {
+    let (viewer, _, _, model, _) = try await openedModel()
+    var calls = 0
+    await TextSelectionOverlay.finishDrag(of: model) { _ in calls += 1 }
+    expectNoDifference(calls, 0)
+    try await viewer.destroy()
   }
 }

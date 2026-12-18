@@ -46,6 +46,17 @@ struct StageReaderModelTests {
     return (model, task)
   }
 
+  /// Whether `condition` holds within ten seconds, polled, for state that
+  /// isn't observable or a wait that must not hang the suite.
+  func eventually(_ condition: @MainActor () -> Bool) async throws -> Bool {
+    let deadline = ContinuousClock.now + .seconds(10)
+    while !condition() {
+      guard ContinuousClock.now < deadline else { return false }
+      try await Task.sleep(for: .milliseconds(20))
+    }
+    return true
+  }
+
   @Test func sizingShowsPages() async throws {
     let (model, task) = try await model()
     defer { task.cancel() }
@@ -155,11 +166,7 @@ struct StageReaderModelTests {
 
   /// The scale each visible page renders at, as `StageReaderView` asks for it.
   func renderScales(_ model: StageReaderModel) -> [Double] {
-    model.visiblePages.map {
-      StageReaderModel.renderScale(
-        $0.transform.renderScale, contentWidth: $0.transform.contentWidth,
-        contentHeight: $0.transform.contentHeight, zooming: model.isZooming)
-    }
+    model.visiblePages.map { StageReaderModel.renderScale(for: $0, zooming: model.isZooming) }
   }
 
   /// A pan, a fling and a tap (a zero-distance drag) change no scale, so the
@@ -193,12 +200,8 @@ struct StageReaderModelTests {
     // Same zoom, other pages: each still renders at its own at-rest scale.
     for page in model.visiblePages {
       expectNoDifference(
-        StageReaderModel.renderScale(
-          page.transform.renderScale, contentWidth: page.transform.contentWidth,
-          contentHeight: page.transform.contentHeight, zooming: model.isZooming),
-        StageReaderModel.renderScale(
-          page.transform.renderScale, contentWidth: page.transform.contentWidth,
-          contentHeight: page.transform.contentHeight))
+        StageReaderModel.renderScale(for: page, zooming: model.isZooming),
+        StageReaderModel.renderScale(for: page))
     }
   }
 
@@ -214,6 +217,73 @@ struct StageReaderModelTests {
     try await expectObserved({ model.isZooming }, equals: false) {
       await model.magnifyEnded()
     }
+  }
+
+  /// A pinch SwiftUI cancels without calling its end: the model's cancel
+  /// ends the zoom, and the next pinch zooms by its own magnification, not
+  /// by its ratio to where the dropped one stopped.
+  @Test func aCancelledPinchSettlesAndTheNextStartsFresh() async throws {
+    let (model, task) = try await model()
+    defer { task.cancel() }
+    await model.sizeChanged(CGSize(width: 390, height: 844), displayScale: 3)
+    let center = CGPoint(x: 195, y: 422)
+    model.magnifyChanged(1.5, at: center)
+    #expect(model.isZooming)
+    try await expectObserved({ model.isZooming }, equals: false) {
+      await model.magnifyCancelled()
+    }
+    let dropped = try await model.stage.camera().zoom
+    model.magnifyChanged(1.2, at: center)
+    let next = try await model.stage.camera().zoom
+    #expect(abs(next / dropped - 1.2) < 0.01, "zoomed by \(next / dropped)")
+    try await expectObserved({ model.isZooming }, equals: false) {
+      await model.magnifyEnded()
+    }
+  }
+
+  /// A pinch still open when `task()` ends, as when the view goes away mid
+  /// pinch, does not hold the zoom: the next run settles it, and the next
+  /// pinch starts fresh.
+  @Test func aPinchOpenWhenTheTaskEndsDoesNotOutliveIt() async throws {
+    let (model, task) = try await model()
+    await model.sizeChanged(CGSize(width: 390, height: 844), displayScale: 3)
+    let center = CGPoint(x: 195, y: 422)
+    model.magnifyChanged(1.5, at: center)
+    task.cancel()
+    await task.value
+    let next = Task { await model.task() }
+    defer { next.cancel() }
+    try await expectObserved({ model.isZooming }, equals: false) {}
+    let dropped = try await model.stage.camera().zoom
+    model.magnifyChanged(1.2, at: center)
+    let zoomed = try await model.stage.camera().zoom
+    #expect(abs(zoomed / dropped - 1.2) < 0.01, "zoomed by \(zoomed / dropped)")
+  }
+
+  /// A view rebuilt mid pinch starts its new `task()` before the old one
+  /// returns, so no run ends with none left. The pinch belongs to the view
+  /// that went away: the new run lets go of it, so the zoom settles and the
+  /// next pinch starts fresh.
+  @Test func aPinchOpenWhenAnotherRunStartsDoesNotOutliveTheOldRun() async throws {
+    let (model, old) = try await model()
+    await model.sizeChanged(CGSize(width: 390, height: 844), displayScale: 3)
+    // The surface id isn't observable; poll it.
+    #expect(try await eventually { model.tileSurfaceID != nil })
+    let oldSurface = model.tileSurfaceID
+    let center = CGPoint(x: 195, y: 422)
+    model.magnifyChanged(1.5, at: center)
+    #expect(model.isZooming)
+    let new = Task { await model.task() }
+    defer { new.cancel() }
+    // The new run has started once its surface is the newest.
+    #expect(try await eventually { model.tileSurfaceID != oldSurface })
+    old.cancel()
+    await old.value
+    #expect(try await eventually { !model.isZooming })
+    let dropped = try await model.stage.camera().zoom
+    model.magnifyChanged(1.2, at: center)
+    let zoomed = try await model.stage.camera().zoom
+    #expect(abs(zoomed / dropped - 1.2) < 0.01, "zoomed by \(zoomed / dropped)")
   }
 
   /// A double tap's zoom animation zooms until the stage settles.
@@ -611,6 +681,11 @@ struct StageReaderModelTests {
       _ = StageReaderView(model: model, onLinkActivation: { _ in })
       _ = StageReaderView(
         model: model, pageOverlay: { page in Text("\(page.pageIndex)") }, onLinkActivation: { _ in })
+      _ = StageReaderView(model: model)
+        .pageBackground { _ in Color.white.shadow(radius: 2) }
+        .onPagePhase { _, _ in }
+      _ = StageReaderView(model: model) { page in Text("\(page.pageIndex)") }
+        .pageBackground { page in Text("\(page.pageIndex)") }
     }
   }
 }

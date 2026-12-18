@@ -20,6 +20,7 @@ from `EmbedPDFModels`, which this module re-exports; ``PageImageView`` renders s
 - ``PageImageView``
 - ``TiledPageImage``
 - ``ThumbnailStrip``
+- ``ThumbnailCell``
 - ``ToolPicker``
 - ``AnnotationOverlay``
 - ``HapticFeedback``

@@ -98,6 +98,155 @@ struct TextSelectionModelTests {
     try await viewer.destroy()
   }
 
+  @Test func rectsAreFinalAfterTheEndWhenTheSelectionEventArrivesAfterIt() async throws {
+    let (viewer, document) = try await Self.openedDocument()
+    let page = try #require(try await viewer.pages(of: document).first)
+    let selection = try await viewer.selection(for: document)
+    let start = try await Self.pointOverText(page, selection)
+    // Made after the probe, so no event of the probe's selections reaches it.
+    let model = TextSelectionModel(selection: selection)
+    let (reached, release) = Self.holdingFirstRectsRead(of: model)
+    // Holds every selection event, so the end is queued before the event for
+    // the selection it settles on reaches the model.
+    let (gate, open) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
+    model.eventReceived = { _ in for await _ in gate { break } }
+    model.dragBegan(at: start, on: page.page)
+    // The begin's refresh has read the caret's rects and not applied them.
+    for await _ in reached { break }
+    try await selection.selectAll()
+    release()
+    #expect(await model.dragEnded())
+    let pages = try await selection.selectedPages()
+    #expect(!pages.isEmpty)
+    var engineRects: [PageRef: [Rect]] = [:]
+    for page in pages {
+      engineRects[page] = try await selection.rects(on: page)
+    }
+    expectNoDifference(model.rects, engineRects)
+    open.finish()
+    try await viewer.destroy()
+  }
+
+  @Test func aClearThatArrivesAfterTheNextDragsEndKeepsThatDragsRects() async throws {
+    let (viewer, document) = try await Self.openedDocument()
+    let page = try #require(try await viewer.pages(of: document).first)
+    let selection = try await viewer.selection(for: document)
+    let start = try await Self.pointOverText(page, selection)
+    // Made after the probe, so no event of the probe's selections reaches it.
+    let model = TextSelectionModel(selection: selection)
+    try await expectObserved({ model.rects[page.page]?.isEmpty == false }, equals: true) {
+      try await selection.ensureLoaded(page.page)
+      try await selection.selectPage(page.page)
+    }
+    // Holds the clear's event until the next drag has ended, then holds the
+    // event after it, so the test sees the clear's effect alone.
+    let (clearGate, openClear) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
+    let (restGate, openRest) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
+    let (followed, follow) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
+    var clearHeld = false
+    var restHeld = false
+    model.eventReceived = { event in
+      if !clearHeld {
+        guard case .cleared = event else { return }
+        clearHeld = true
+        for await _ in clearGate { break }
+      } else if !restHeld {
+        // The clear's effect is queued: the loop follows an event before it
+        // takes the next one.
+        restHeld = true
+        follow.yield(())
+        for await _ in restGate { break }
+      }
+    }
+    try await selection.clear()
+    model.dragBegan(at: start, on: page.page)
+    model.dragChanged(to: Point(x: start.x + 120, y: start.y), on: page.page)
+    #expect(await model.dragEnded())
+    let ended = model.rects
+    #expect(ended[page.page]?.isEmpty == false)
+    openClear.yield(())
+    openClear.finish()
+    for await _ in followed { break }
+    // No drag is open, so this end changes nothing and returns once the
+    // clear's queued effect has run.
+    #expect(!(await model.dragEnded()))
+    expectNoDifference(model.rects, ended)
+    openRest.finish()
+    try await viewer.destroy()
+  }
+
+  @Test func aDragsPointAndEndStayItsOwnWhenTheNextDragBeginsBeforeTheyRun() async throws {
+    let (viewer, page, selection, model) = try await Self.opened()
+    let start = try await Self.pointOverText(page, selection)
+    let first = Point(x: start.x + 160, y: start.y)
+    let second = Point(x: start.x + 60, y: start.y)
+    let (reached, release) = Self.holdingFirstRectsRead(of: model)
+    model.dragBegan(at: start, on: page.page)
+    // The first drag's begin is held, so its point, its end, and the second
+    // drag's begin and point all queue behind it.
+    for await _ in reached { break }
+    model.dragChanged(to: first, on: page.page)
+    let (endQueued, queued) = AsyncStream<Void>.makeStream()
+    let firstEnd = Task {
+      // The end joins the chain before this task gives up the main actor.
+      queued.yield(())
+      return await model.dragEndedWithSelection()
+    }
+    for await _ in endQueued { break }
+    model.dragBegan(at: start, on: page.page)
+    model.dragChanged(to: second, on: page.page)
+    release()
+    let firstRects = await firstEnd.value
+    #expect(await model.dragEnded())
+    let secondRects = model.rects
+    expectNoDifference(model.extensionCount, 2)
+    let firstReference = try await Self.selectionRects(dragging: start, to: first, page, selection)
+    let secondReference = try await Self.selectionRects(dragging: start, to: second, page, selection)
+    #expect(firstReference != secondReference)
+    expectNoDifference(firstRects?[page.page], firstReference)
+    expectNoDifference(secondRects[page.page], secondReference)
+    try await viewer.destroy()
+  }
+
+  @Test func anEndThatFailsHandsBackNoRectsAndStillReportsTheBegin() async throws {
+    let (viewer, document) = try await Self.openedDocument()
+    let page = try #require(try await viewer.pages(of: document).first)
+    let selection = try await viewer.selection(for: document)
+    let start = try await Self.pointOverText(page, selection)
+    let model = TextSelectionModel(selection: selection)
+    // The word under the start is selected once its rects land.
+    try await expectObserved({ model.rects.isEmpty }, equals: false) {
+      model.dragBegan(at: start, on: page.page, start: .word)
+    }
+    #expect(model.isSelecting)
+    let before = model.rects
+    #expect(!before.isEmpty)
+    // With the document closed, the end and its rects read both throw.
+    try await viewer.close(document)
+    let ended = await model.dragEndedWithSelection()
+    expectNoDifference(ended, nil)
+    #expect(model.error != nil)
+    #expect(!model.isSelecting)
+    // The read failed, so the rects are the begin's, not a final selection.
+    expectNoDifference(model.rects, before)
+    try await viewer.destroy()
+  }
+
+  @Test func dragEndedStillReportsABeginOnTextWhenTheEndFails() async throws {
+    let (viewer, document) = try await Self.openedDocument()
+    let page = try #require(try await viewer.pages(of: document).first)
+    let selection = try await viewer.selection(for: document)
+    let start = try await Self.pointOverText(page, selection)
+    let model = TextSelectionModel(selection: selection)
+    try await expectObserved({ model.isSelecting }, equals: true) {
+      model.dragBegan(at: start, on: page.page)
+    }
+    try await viewer.close(document)
+    #expect(await model.dragEnded())
+    #expect(model.error != nil)
+    try await viewer.destroy()
+  }
+
   @Test func aNewDragClearsTheLastError() async throws {
     let (viewer, page, selection, model) = try await Self.opened()
     let start = try await Self.pointOverText(page, selection)

@@ -1,6 +1,6 @@
 import CustomDump
 import EmbedPDF
-@testable import EmbedPDFModels
+@_spi(Testing) @testable import EmbedPDFModels
 import Foundation
 import Testing
 
@@ -10,6 +10,9 @@ struct SearchModelTests {
   /// Set in the task that clears, so a test's `readFinished` can tell the
   /// clear's refresh from the observation's.
   @TaskLocal static var clearing = false
+  /// Set in the task that steps to a hit, so a test's `readFinished` can
+  /// tell the step's refresh from the observation's.
+  @TaskLocal static var stepping = false
 
   func model() async throws -> (SearchModel, SearchCapability) {
     let url = try #require(
@@ -269,6 +272,131 @@ struct SearchModelTests {
     expectNoDifference(model.activeHitIndex, 0)
   }
 
+  @Test func goingToAHitMakesItActiveAndUpdatesTheModel() async throws {
+    let (model, search) = try await model()
+    model.text = "the"
+    await model.searchSubmitted()
+    #expect(model.hits.count > 2)
+    await model.goToHit(2)
+    expectNoDifference(model.activeHitIndex, 2)
+    expectNoDifference(model.activeHit, model.hits[2])
+    expectNoDifference(model.error, nil)
+    let kernel: Int? = try await search.activeHitIndex()
+    expectNoDifference(kernel, 2)
+    await model.goToHit(0)
+    expectNoDifference(model.activeHitIndex, 0)
+  }
+
+  /// The engine makes a hit active before it reveals it, and a reveal
+  /// throws only when the stage can't be made, which a test can't arrange.
+  /// The hook throws after a step that succeeded, which leaves the engine as
+  /// such a failure does.
+  func failingNextStep(of model: SearchModel) -> PDFError {
+    let failure = PDFError(.operationFailed, detail: "a reveal the test failed")
+    model.hitStepReturned = { () throws(PDFError) in
+      model.hitStepReturned = nil
+      throw failure
+    }
+    return failure
+  }
+
+  @Test func aStepWhoseRevealFailsStillMovesTheActiveHit() async throws {
+    let (model, search) = try await model()
+    model.text = "the"
+    await model.searchSubmitted()
+    #expect(model.hits.count > 2)
+    let failure = failingNextStep(of: model)
+    await model.goToHit(2)
+    expectNoDifference(model.error, failure)
+    let kernel: Int? = try await search.activeHitIndex()
+    expectNoDifference(kernel, 2)
+    expectNoDifference(model.activeHitIndex, 2)
+    expectNoDifference(model.activeHit, model.hits[2])
+    let next = failingNextStep(of: model)
+    await model.nextButtonTapped()
+    expectNoDifference(model.error, next)
+    expectNoDifference(model.activeHitIndex, 3)
+    let previous = failingNextStep(of: model)
+    await model.previousButtonTapped()
+    expectNoDifference(model.error, previous)
+    expectNoDifference(model.activeHitIndex, 2)
+  }
+
+  @Test func goingToAHitAfterAnUnobservedEditRereadsHitsThatMoved() async throws {
+    let (viewer, document, search, model) = try await opened()
+    model.text = "the"
+    await model.searchSubmitted()
+    let before = model.hits
+    let page = try #require(before.first).page
+    // No task runs, so the model doesn't see the plugin's rerun, which finds
+    // as many hits in other places.
+    try await moveToEndAndAwaitRerun(page, viewer: viewer, document: document, search: search, hits: before)
+    let kernel = try await search.hits()
+    expectNoDifference(kernel.count, before.count)
+    let moved = try #require(kernel.indices.first { kernel[$0] != before[$0] })
+    await model.goToHit(moved)
+    expectNoDifference(model.hits, kernel)
+    expectNoDifference(model.activeHitIndex, moved)
+    expectNoDifference(model.activeHit, kernel[moved])
+    try await viewer.destroy()
+  }
+
+  @Test func aFailedRevealAfterAnUnobservedEditRereadsHitsThatMoved() async throws {
+    let (viewer, document, search, model) = try await opened()
+    model.text = "the"
+    await model.searchSubmitted()
+    let before = model.hits
+    let page = try #require(before.first).page
+    try await moveToEndAndAwaitRerun(page, viewer: viewer, document: document, search: search, hits: before)
+    let kernel = try await search.hits()
+    expectNoDifference(kernel.count, before.count)
+    let moved = try #require(kernel.indices.first { kernel[$0] != before[$0] })
+    let failure = failingNextStep(of: model)
+    await model.goToHit(moved)
+    expectNoDifference(model.error, failure)
+    expectNoDifference(model.hits, kernel)
+    expectNoDifference(model.activeHitIndex, moved)
+    expectNoDifference(model.activeHit, kernel[moved])
+    try await viewer.destroy()
+  }
+
+  @Test func goingToAnIndexPastTheLastHitWrapsAsTheCapabilityDoes() async throws {
+    let (model, _) = try await model()
+    model.text = "the"
+    await model.searchSubmitted()
+    let count = model.hits.count
+    await model.goToHit(count + 1)
+    expectNoDifference(model.activeHitIndex, 1)
+    expectNoDifference(model.error, nil)
+  }
+
+  @Test func goingToANegativeIndexSetsTheErrorAndKeepsTheActiveHit() async throws {
+    let (model, _) = try await model()
+    model.text = "the"
+    await model.searchSubmitted()
+    await model.nextButtonTapped()
+    await model.goToHit(-1)
+    #expect(model.error != nil)
+    expectNoDifference(model.activeHitIndex, 1)
+  }
+
+  @Test func goingToAnIndexPastTheWireRangeSetsTheErrorAndKeepsTheActiveHit() async throws {
+    let (model, _) = try await model()
+    model.text = "the"
+    await model.searchSubmitted()
+    await model.nextButtonTapped()
+    await model.goToHit(Int.max)
+    #expect(model.error != nil)
+    expectNoDifference(model.activeHitIndex, 1)
+  }
+
+  @Test func goingToAHitWithNoHitsLeavesNoneActive() async throws {
+    let (model, _) = try await model()
+    await model.goToHit(0)
+    expectNoDifference(model.activeHitIndex, nil)
+    expectNoDifference(model.error, nil)
+  }
+
   /// The summary's text with both numbers in the host locale's digits and
   /// grouping, as `String(localized:)` formats them.
   func summary(_ position: Int, of count: Int) -> String {
@@ -377,6 +505,161 @@ struct SearchModelTests {
     expectNoDifference(model.activeHitIndex, nil)
     expectNoDifference(model.progress, SearchProgress(pagesSearched: 0, pageCount: 0))
     expectNoDifference(model.status, .idle)
+  }
+
+  /// Steps to hit 2 while an observation runs, holds the step's first read
+  /// until the observation has been cancelled and has returned, then lets
+  /// the step finish. The observation's reads wait until it is cancelled,
+  /// so none of them moves the model.
+  func stepToHit2WhileTheObservationEnds(_ model: SearchModel) async {
+    let (reached, reach) = AsyncStream<Void>.makeStream()
+    var released = false
+    model.snapshots.readFinished = {
+      if Self.stepping { reach.yield(()) }
+      while !released, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(5)) }
+    }
+    let observing = Task { await model.task() }
+    let step = Task { await Self.$stepping.withValue(true) { await model.goToHit(2) } }
+    var held = reached.makeAsyncIterator()
+    _ = await held.next()
+    observing.cancel()
+    await observing.value
+    released = true
+    await step.value
+  }
+
+  @Test func aHitStepLandsWhenTheObservationEndsMeanwhile() async throws {
+    let (model, search) = try await model()
+    model.text = "the"
+    await model.searchSubmitted()
+    #expect(model.hits.count > 2)
+    expectNoDifference(model.activeHitIndex, 0)
+    await stepToHit2WhileTheObservationEnds(model)
+    let kernel: Int? = try await search.activeHitIndex()
+    expectNoDifference(kernel, 2)
+    expectNoDifference(model.activeHitIndex, 2)
+    expectNoDifference(model.error, nil)
+  }
+
+  @Test func aFailedHitStepLandsWhenTheObservationEndsMeanwhile() async throws {
+    let (model, search) = try await model()
+    model.text = "the"
+    await model.searchSubmitted()
+    #expect(model.hits.count > 2)
+    expectNoDifference(model.activeHitIndex, 0)
+    let failure = failingNextStep(of: model)
+    await stepToHit2WhileTheObservationEnds(model)
+    let kernel: Int? = try await search.activeHitIndex()
+    expectNoDifference(kernel, 2)
+    expectNoDifference(model.activeHitIndex, 2)
+    expectNoDifference(model.error, failure)
+  }
+
+  /// The capability call can't be cancelled, so a step whose task is
+  /// cancelled after the engine moved the active hit still lands, with no
+  /// observation running to correct the model later. A failed reveal moves
+  /// the hit too.
+  @Test(arguments: [false, true])
+  func aHitStepLandsWhenItsOwnTaskIsCancelled(revealFails: Bool) async throws {
+    let (model, search) = try await model()
+    model.text = "the"
+    await model.searchSubmitted()
+    #expect(model.hits.count > 2)
+    expectNoDifference(model.activeHitIndex, 0)
+    let failure = revealFails ? failingNextStep(of: model) : nil
+    let (reached, release) = holdingFirstRead(of: model.snapshots)
+    let step = Task { await model.goToHit(2) }
+    var held = reached.makeAsyncIterator()
+    _ = await held.next()
+    step.cancel()
+    release()
+    await step.value
+    let kernel: Int? = try await search.activeHitIndex()
+    expectNoDifference(kernel, 2)
+    expectNoDifference(model.activeHitIndex, 2)
+    expectNoDifference(model.error, failure)
+  }
+
+  @Test func anEarlierHitStepNeverOverwritesALaterOne() async throws {
+    let (model, search) = try await model()
+    model.text = "the"
+    await model.searchSubmitted()
+    #expect(model.hits.count > 2)
+    let (reached, release) = holdingFirstRead(of: model.snapshots)
+    let earlier = Task { await model.goToHit(1) }
+    var held = reached.makeAsyncIterator()
+    _ = await held.next()
+    await model.goToHit(2)
+    expectNoDifference(model.activeHitIndex, 2)
+    release()
+    await earlier.value
+    let kernel: Int? = try await search.activeHitIndex()
+    expectNoDifference(kernel, 2)
+    expectNoDifference(model.activeHitIndex, 2)
+  }
+
+  /// A failed step's error lands before its refresh, and a clear or a
+  /// search that succeeds while that refresh is out clears ``error``. The
+  /// step's error is older, so it stays cleared.
+  @Test(arguments: [true, false])
+  func aClearOrSearchDuringAFailedStepsRefreshKeepsTheErrorCleared(clears: Bool) async throws {
+    let (model, _) = try await model()
+    model.text = "the"
+    await model.searchSubmitted()
+    await model.nextButtonTapped()
+    let (reached, release) = holdingFirstRead(of: model.snapshots)
+    let failed = Task { await model.goToHit(-1) }
+    var held = reached.makeAsyncIterator()
+    _ = await held.next()
+    if clears {
+      await model.clearButtonTapped()
+    } else {
+      await model.searchSubmitted()
+    }
+    expectNoDifference(model.error, nil)
+    release()
+    await failed.value
+    expectNoDifference(model.error, nil)
+    expectNoDifference(model.status, clears ? .idle : .complete)
+  }
+
+  /// `error` is the latest failure: a clear refused while a failed step's
+  /// refresh is out wins over the step's older error.
+  @Test func aFailureDuringAFailedStepsRefreshWinsOverTheStepsError() async throws {
+    let (viewer, document, _, model) = try await opened()
+    model.text = "the"
+    await model.searchSubmitted()
+    await model.nextButtonTapped()
+    let (reached, release) = holdingFirstRead(of: model.snapshots)
+    let failed = Task { await model.goToHit(-1) }
+    var held = reached.makeAsyncIterator()
+    _ = await held.next()
+    // The plugin refuses a closed document's clear.
+    try await viewer.close(document)
+    await model.clearButtonTapped()
+    expectNoDifference(model.error?.code, .instanceClosed)
+    release()
+    await failed.value
+    expectNoDifference(model.error?.code, .instanceClosed)
+    try await viewer.destroy()
+  }
+
+  /// Of two failed steps, the later one's error stays, whichever refresh
+  /// lands last.
+  @Test func aLaterFailedStepsErrorWinsOverAnEarlierOnesRefresh() async throws {
+    let (model, _) = try await model()
+    model.text = "the"
+    await model.searchSubmitted()
+    await model.nextButtonTapped()
+    let (reached, release) = holdingFirstRead(of: model.snapshots)
+    let first = Task { await model.goToHit(-1) }
+    var held = reached.makeAsyncIterator()
+    _ = await held.next()
+    await model.goToHit(Int.max)
+    let later = try #require(model.error)
+    release()
+    await first.value
+    expectNoDifference(model.error, later)
   }
 
   @Test func aSearchRightAfterAClearKeepsItsHits() async throws {

@@ -26,8 +26,37 @@ public final class StageReaderModel {
   /// and the zoom. Taken from each camera event while ``task()`` runs and
   /// read again with ``visiblePages``. `nil` until the first one lands.
   public private(set) var camera: Camera?
-  /// The stage's current page as a zero-based display position.
+  /// The current page as a zero-based display position, picked by
+  /// ``currentPageRule``: by default the stage's current page, the page
+  /// that fills most of the view.
   public private(set) var pageIndex = 0
+  /// How ``pageIndex`` picks the current page. ``CurrentPageRule/stage`` by
+  /// default, which keeps the stage's own current page. Changing it picks
+  /// ``pageIndex`` again at once, from the pages on screen, without waiting
+  /// for a scroll.
+  ///
+  /// The rule is the model's only: `StageCapability.currentPageIndex()` and
+  /// the stage's navigation, such as `nextPage()`, keep the stage's rule, so
+  /// under another rule ``pageIndex`` can differ from the stage's page.
+  public var currentPageRule = CurrentPageRule.stage {
+    didSet { if oldValue != currentPageRule { applyPageRule() } }
+  }
+  /// What ``doubleTapped(at:)`` does: step the stage's ladder
+  /// (``DoubleTapZoom/stage``, the default), toggle between two zoom levels
+  /// (``DoubleTapZoom/toggle(_:_:)``), or nothing (``DoubleTapZoom/off``).
+  /// `StageReaderView` starts no zoom on a double tap while it is
+  /// ``DoubleTapZoom/off``; turn it off while a drawing tool is active. A
+  /// change takes effect from the next double tap and leaves a zoom already
+  /// under way alone.
+  public var doubleTapZoom = DoubleTapZoom.stage
+  /// The stage's current page as it last reported it.
+  @ObservationIgnored private var stagePageIndex = 0
+  /// Counts the stage's page events, so a page read that one overtook is
+  /// dropped.
+  @ObservationIgnored private var stagePageEvents = 0
+  /// The size last passed to ``sizeChanged(_:displayScale:)``, `nil` before
+  /// the first.
+  @ObservationIgnored private var viewportSize: CGSize?
   /// The latest failure of one of the model's calls, `nil` when the latest
   /// call of that kind succeeded. The kinds are: a read of the stage's
   /// pages and camera, ``sizeChanged(_:displayScale:)``, a drag call,
@@ -147,14 +176,36 @@ public final class StageReaderModel {
   /// Runs in a double tap after the start is marked and before the stage
   /// call. Tests hold it so a refresh can land first.
   @ObservationIgnored var zoomStartReached: (@MainActor () async -> Void)?
+  /// Runs in a ``DoubleTapZoom/toggle(_:_:)`` double tap after its zoom
+  /// read returns and before its zoom write. Tests hold it so another tap
+  /// can arrive in between.
+  @_spi(Testing) @ObservationIgnored public var toggleZoomRead: (@MainActor () async -> Void)?
+  /// Runs in a ``DoubleTapZoom/toggle(_:_:)`` double tap once its zoom
+  /// read and write have joined the queue behind every earlier tap's.
+  /// Tests wait on it instead of sleeping.
+  @_spi(Testing) @ObservationIgnored public var toggleQueued: (@MainActor () -> Void)?
   /// Runs in a refresh after its `isMoving()` read returns and before the
   /// read is applied. Tests hold it so a double tap can run first.
   @ObservationIgnored var zoomReadReturned: (@MainActor () async -> Void)?
+  /// Waits out the delay before a settling zoom's motion is checked again
+  /// without an event. Tests replace it to run the check when they choose.
+  @_spi(Testing) @ObservationIgnored
+  public var settleCheckSleep: @MainActor (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
+  /// Whether a check of a settling zoom's motion waits out its delay.
+  @ObservationIgnored private var settleCheckPending = false
+  /// How long a settling zoom that a refresh found moving waits before its
+  /// motion is checked again without an event.
+  static let settleCheckDelay = Duration.milliseconds(250)
   /// The drag calls, each run after every earlier one. SwiftUI hands a
   /// gesture's change and end to separate tasks, and each call leaves the
   /// main actor while it reaches the stage, so without this an end could
   /// reach the stage before the begin it closes.
   @ObservationIgnored private let dragCalls = SerialCalls()
+  /// The ``DoubleTapZoom/toggle(_:_:)`` taps' zoom read and write, each
+  /// pair run after every earlier one. Each call leaves the main actor, so
+  /// without this two quick taps could both read the zoom before either
+  /// writes, and both go to the same level.
+  @ObservationIgnored private let toggleCalls = SerialCalls()
   @ObservationIgnored private let interaction: InteractionCapability?
   @ObservationIgnored private let link: LinkCapability?
   /// Sends the pointer calls to the hub. `nil` without an
@@ -175,10 +226,37 @@ public final class StageReaderModel {
   /// The most pixels one page renders at: 4096 by 4096, 64 MB of RGBA.
   public nonisolated static let maxPagePixels: Double = 4096 * 4096
 
+  /// The most pixels one page renders at while none of it is on screen: 2560
+  /// by 2560, 25 MB of RGBA per page. The stage lays out two items past
+  /// each end of the viewport ahead of a scroll, and `StageReaderView`
+  /// renders their pages within this budget rather than ``maxPagePixels``.
+  ///
+  /// In a single-page layout, at a deep zoom each of those four pages would
+  /// otherwise hold a capped 64 MB raster, 256 MB for pages nobody sees;
+  /// within this budget they hold at most 100 MB once their renders land,
+  /// twice that for the eight pages of four two-page spreads. A page that
+  /// leaves the
+  /// view keeps its larger image until the smaller one replaces it, and
+  /// keeps it if that render fails. At the default zoom it caps nothing: a
+  /// page at the fit width renders as it will show once it scrolls into
+  /// view. A
+  /// 612 by 792 point letter page at the 1179 pixel fit width of a 1179 by
+  /// 2556 phone screen is 1179 by 1526 pixels, 1.8 million against this
+  /// budget's 6.5 million. On a 2064 by 2752 tablet screen in portrait, the
+  /// largest current one, a letter page at the fit width is 2064 by 2671
+  /// pixels, 5.5 million, and an A4 page 2064 by 2921, 6.0 million: both
+  /// still fit. A letter page at the fit width of that tablet in
+  /// landscape, 2752 by 3561 pixels, 9.8 million, does not: it renders
+  /// softer until it comes into view, then renders again with the softer
+  /// image shown meanwhile.
+  package nonisolated static let maxOffScreenPagePixels: Double = 2560 * 2560
+
   /// The scale to render a page at: the stage's `renderScale`, capped so the
-  /// whole page stays within `maxPagePixels`. The reader renders pages whole
-  /// until it draws the tile plane, so past the cap a deep zoom is soft
-  /// rather than hundreds of megabytes a page. Sizes in page points.
+  /// whole page stays within `maxPagePixels`. Past the cap the whole-page
+  /// image would be soft, so `StageReaderView` lays detail tiles over the
+  /// visible part of the page (``drawsDetailTiles``) rather than rendering
+  /// hundreds of megabytes a page. Sizes in page points, not the view
+  /// points of `StagePageTransform.contentWidth`.
   ///
   /// While zooming the scale is first rounded up to a width band
   /// (`PageRenderResolution.bandedScale(_:pageWidth:)`), so a pinch
@@ -188,10 +266,331 @@ public final class StageReaderModel {
   public nonisolated static func renderScale(
     _ scale: Double, contentWidth: Double, contentHeight: Double, zooming: Bool = false
   ) -> Double {
+    renderScale(
+      scale, contentWidth: contentWidth, contentHeight: contentHeight, zooming: zooming, maxPixels: maxPagePixels)
+  }
+
+  /// ``renderScale(_:contentWidth:contentHeight:zooming:)`` capped to
+  /// `maxPixels` in place of ``maxPagePixels``.
+  package nonisolated static func renderScale(
+    _ scale: Double, contentWidth: Double, contentHeight: Double, zooming: Bool, maxPixels: Double
+  ) -> Double {
     let wanted = zooming ? PageRenderResolution.bandedScale(scale, pageWidth: contentWidth) : scale
-    let area = contentWidth * contentHeight
-    guard area > 0 else { return wanted }
-    return min(wanted, (maxPagePixels / area).squareRoot())
+    guard contentWidth * contentHeight > 0 else { return wanted }
+    return min(wanted, cappedScale(width: contentWidth, height: contentHeight, maxPixels: maxPixels))
+  }
+
+  /// The largest scale at which a page of `width` by `height` points renders
+  /// within `maxPixels`, ``maxPagePixels`` by default. The engine rounds the raster's width to whole
+  /// pixels and derives its height from that width and the page's shape,
+  /// rounded too, so the exact scale can land over the cap: 612 by 792
+  /// points at it is 3601 by 4660 pixels, 3444 too many. This picks the
+  /// widest whole-pixel width whose derived height still fits, and the
+  /// scale that lands on that width's middle, so a small difference between
+  /// these points and the engine's own still rounds to it.
+  ///
+  /// The reader works these points out of the stage's layout box, so they
+  /// can be a float step off the page's own: 860 points at a content scale
+  /// of 96/72 come back 859.9999999999999. A derived height that lands on a
+  /// half pixel, 5267.5 for a 520 by 860 point page 3185 pixels wide, then
+  /// rounds down here and up in the engine. So a height within a billionth
+  /// of rounding up counts as rounded up.
+  nonisolated static func cappedScale(width: Double, height: Double, maxPixels: Double = maxPagePixels) -> Double {
+    let exact = (maxPixels / (width * height)).squareRoot()
+    var columns = max((width * exact).rounded(.down), 1)
+    func rows(_ columns: Double) -> Double {
+      let derived = columns * height / width
+      return max((derived * (1 + 1e-9)).rounded(), 1)
+    }
+    while columns > 1, columns * rows(columns) > maxPixels {
+      columns -= 1
+    }
+    return min(exact, columns / width)
+  }
+
+  /// Whether `StageReaderView` lays detail tiles over a page the stage wants
+  /// sharper than ``maxPagePixels`` lets its whole-page image render. True
+  /// by default. Turn it off to keep only the whole-page image, soft past
+  /// the cap; turning it off drops the tiles shown and their memory.
+  ///
+  /// The tiles also need the render plugin's tile plane: while its
+  /// `RenderSettings.tiles` is `.off` the reader draws none. It follows that
+  /// setting while ``task()`` runs, so an app that turns tiles on gets them,
+  /// and one that turns them off drops the tiles shown, as turning this off
+  /// does.
+  ///
+  /// The engine sends tiles only for a page it judges its own whole-page
+  /// picture too soft for, and it judges against the render plugin's
+  /// whole-page budget, not against this reader's cap. Tiles come when the
+  /// page's wanted width in device pixels is more than
+  /// `RenderConfig.fullPage.maxWidth` times the tile plane's `engageRatio`
+  /// (1.0 by default for exact sizes), or, under a `.ladder` budget, more
+  /// than its top rung times `engageRatio` (1.25 by default). The default
+  /// budget of 640 pixels is under the cap, so it changes nothing. A budget
+  /// raised past the cap's width, the square root of ``maxPagePixels``
+  /// times the page's width over its height, about 3600 pixels for a 612 by
+  /// 792 point page, leaves a band of zoom without tiles: from the cap's
+  /// width up to that threshold the page shows only its capped whole-page
+  /// image. With `maxWidth` at 8192, a 612 by 792 point page gets no tiles
+  /// from 3600 to 8192 pixels wide, so it shows up to 2.3 times softer than
+  /// the screen.
+  ///
+  /// The tiles render once a zoom settles, at the stage's own scale, over
+  /// the page's visible rect only, with the capped whole-page image
+  /// underneath. They live in the page's frame, so the page's overlays stay
+  /// on them through a pinch, which scales the tiles already shown and
+  /// starts no new render.
+  ///
+  /// The memory: the Swift side holds its own copy of each tile the
+  /// engine's tile plan paints over a page's visible rect, and the visible
+  /// rects of all pages together are at most the viewport. At rest, once
+  /// the current level's tiles are on screen, that is about the viewport's
+  /// device pixels at 4 bytes each, plus the tiles each tiled page's
+  /// visible edges cut (512 by 512 pixels, 1 MB each): about 12 MB plus
+  /// edges for a 1179 by 2556 pixel screen. That holds for the default
+  /// exact-scale tiles; a ladder of tile scales renders at the rung at or
+  /// above the stage's scale (its highest rung when the scale is past it),
+  /// which multiplies it by the square of their ratio, nearly 4 for a
+  /// scale of 8.1 on a ladder of 8 and 16.
+  ///
+  /// After a zoom changes the tile level, the plan also paints the tiles of
+  /// earlier levels that still overlap the visible rect, until the new
+  /// level's tiles cover them on screen. A zoom out brings an earlier
+  /// level's prefetched tiles into view as well, and levels that change
+  /// again before their tiles land stack up, so the Swift side has no fixed
+  /// bound while that lasts. Neither does the engine. Its raster store
+  /// keeps 128 MiB of rasters, shared with the document's other renders
+  /// (`DEFAULT_MAX_COST` in `crates/plugins/render/src/raster_store.rs`),
+  /// but that is a cache budget, not a cap: a plan already made keeps its
+  /// tiles' pixels alive after the store evicts them. The Swift copies come
+  /// on top of the engine's, and a tile model copies a plan's new tiles
+  /// before it lets go of the ones they replace, so for a moment it holds
+  /// both. A new plan paints only tiles the store still holds, so the store
+  /// budget limits what one plan brings in, not what is resident. The tile
+  /// models render no whole-page base of their own.
+  ///
+  /// The tiles include annotations when the session may read them, as the
+  /// whole-page image does, so a session that may not gets tiles without
+  /// them.
+  ///
+  /// While ``task()`` runs the reader follows the render plugin's settings:
+  /// turning tiles on or off, and a change to the whole-page budget or the
+  /// tile options, takes effect without a camera move. After a change to
+  /// the budget or the tile options, a page that had tiles shows its
+  /// whole-page image alone until the new plan's tiles land.
+  ///
+  /// After an edit the tiles and the whole-page image render apart, and the
+  /// annotation overlay holds a committed drawing until the image shows it.
+  /// So a page shows its tiles only while they were made for the revision
+  /// its image shows (``presentedRevision(for:)``): a tiled page is soft
+  /// from the edit until both have rendered again, rather than drawing the
+  /// edit twice or showing tiles from before it.
+  public var drawsDetailTiles = true {
+    didSet { if oldValue != drawsDetailTiles { updateDetailTiles() } }
+  }
+
+  /// The detail tiles of each visible page that has them, from
+  /// ``detailTiles(for:zooming:held:)``. Empty while ``drawsDetailTiles``
+  /// is off and while no tile surface is open, which ``task()`` opens.
+  package private(set) var detailTiles: [PageRef: StageDetailTiles] = [:]
+  /// The tile model of each page in ``detailTiles``. Observed, so a view
+  /// that read a page's model reads it again when the surface under it
+  /// changes, though the page's tiles stay the same.
+  private var tiledPages: [PageRef: TiledPageModel] = [:]
+  /// The tile surfaces the running ``task()`` calls have opened, oldest
+  /// first, each with the run that owns it. A view that disappears and
+  /// comes back starts a new run before the old one has finished, so two
+  /// can be open for a moment. Each run disposes only its own.
+  @ObservationIgnored private var tileSurfaces: [(run: Int, id: String, demand: RenderViewDemand)] = []
+  /// View ids of tile surfaces the model has disposed of, for the next ones
+  /// it opens.
+  @ObservationIgnored private var retiredSurfaceIDs: [String] = []
+  /// The number of ``task()`` runs started, which names each run's surface.
+  @ObservationIgnored private var tileRuns = 0
+  /// The ``task()`` runs that have started and not returned.
+  @ObservationIgnored private var activeRuns = 0
+  /// The release of each page whose tile model the model dropped, with a
+  /// number that names it, until it finishes. The page's next model waits
+  /// for it before its first demand.
+  @ObservationIgnored private var tileReleases: [PageRef: (id: Int, task: Task<Void, Never>)] = [:]
+  /// The number of page releases started.
+  @ObservationIgnored private var tileReleaseCount = 0
+  /// The run whose surface ``tiledPages`` tile on, `nil` while they are
+  /// empty.
+  @ObservationIgnored private var tiledRun: Int?
+  /// The surface the pages tile on: the newest open run's, `nil` when no
+  /// run has one, such as when ``task()`` isn't running or the render
+  /// plugin has tiles off.
+  private var tileDemand: RenderViewDemand? { tileSurfaces.last?.demand }
+  /// The view id of the surface the pages tile on, `nil` when there is
+  /// none.
+  package var tileSurfaceID: String? { tileSurfaces.last?.id }
+  /// Runs in ``task()`` once its tile surface has opened, before the run
+  /// takes it. Tests hold it so another run can open its surface first.
+  @ObservationIgnored package var tileSurfaceOpened: (@MainActor () async -> Void)?
+  /// The render settings that shape the tile plan, as a run last read
+  /// them, `nil` before the first read.
+  @ObservationIgnored private var tilePlan: TilePlanSettings?
+  /// The part of the render settings the tile plan depends on.
+  private struct TilePlanSettings: Equatable {
+    let fullPage: RenderFullPageOptions
+    let tiles: RenderTilesSetting
+  }
+  /// Runs in ``task()`` with the render plugin's tiles setting each time
+  /// the run reads it, before the run acts on it. Tests wait on it.
+  @ObservationIgnored package var tileSettingsRead: (@MainActor (Bool) -> Void)?
+  /// Runs as the model releases a page whose tile model it dropped, before
+  /// the release reaches the surface. Tests hold it.
+  @ObservationIgnored package var tileReleaseReached: (@MainActor (PageRef) async -> Void)?
+
+  /// The tile model that renders `page`'s ``detailTiles``, `nil` for a page
+  /// without them.
+  package func tiledPageModel(for page: PageRef) -> TiledPageModel? { tiledPages[page] }
+
+  /// Brings ``detailTiles`` and their models up to date with the visible
+  /// pages, the zoom and ``drawsDetailTiles``. With `replacingModels` every
+  /// page gets a new tile model, so the view updates its demand again.
+  private func updateDetailTiles(replacingModels: Bool = false) {
+    var next: [PageRef: StageDetailTiles] = [:]
+    if drawsDetailTiles, tileDemand != nil {
+      next = Self.detailTiles(for: visiblePages, zooming: isZooming, held: detailTiles)
+    }
+    // The page models of another surface go, so the pages tile on the
+    // newest one.
+    let surfaceChanged = tiledRun != tileSurfaces.last?.run
+    tiledRun = tileSurfaces.last?.run
+    // The models first, so a view that reads the new tiles finds them. The
+    // model releases each page it drops, not the view that showed it, so
+    // the release comes before the page's next model declares its demand.
+    for (page, dropped) in tiledPages where surfaceChanged || replacingModels || next[page] == nil {
+      tiledPages[page] = nil
+      releaseTiles(of: page, from: dropped)
+    }
+    if let tileDemand {
+      for page in next.keys where tiledPages[page] == nil {
+        tiledPages[page] = TiledPageModel(
+          tilesOnly: render, demand: tileDemand, page: page, after: tileReleases[page]?.task)
+      }
+    }
+    if next != detailTiles { detailTiles = next }
+  }
+
+  /// Releases `page` from the surface `dropped` tiles it on, after any
+  /// earlier release of the page, so releases and demands for one page
+  /// reach the surface in the order the model made them.
+  private func releaseTiles(of page: PageRef, from dropped: TiledPageModel) {
+    let earlier = tileReleases[page]?.task
+    tileReleaseCount += 1
+    let id = tileReleaseCount
+    let task = Task {
+      await earlier?.value
+      await self.tileReleaseReached?(page)
+      await dropped.release()
+      if self.tileReleases[page]?.id == id { self.tileReleases[page] = nil }
+    }
+    tileReleases[page] = (id, task)
+  }
+
+  /// Keeps the ``task()`` run `run`'s tile surface open while the render
+  /// plugin has tiles on: opens it now if they are, and opens or closes it
+  /// as an app turns them on or off while the run lasts. A change to the
+  /// render settings bumps the viewer's state revision, which `revisions`
+  /// delivers.
+  private func followTileSettings(run: Int, revisions: AsyncStream<UInt64>) async {
+    await syncTileSurface(run: run)
+    for await _ in revisions {
+      guard !Task.isCancelled else { return }
+      // Performance: one `paintSettings` round trip for each state
+      // revision, and the viewer bumps it for any change to its state, not
+      // only to the render settings: a pan or a pinch that writes state can
+      // bump it at each step. Revisions coalesce, so at most one read waits
+      // while one runs. An event for render settings changes in the Swift
+      // API would read only when they change.
+      await syncTileSurface(run: run)
+    }
+  }
+
+  /// Opens or closes the run `run`'s tile surface to match the render
+  /// plugin's tiles setting, and while it stays open follows the settings
+  /// that shape the tile plan. A failed read changes nothing.
+  private func syncTileSurface(run: Int) async {
+    guard let settings = try? await render.paintSettings(), !Task.isCancelled else { return }
+    tileSettingsRead?(settings.tiles)
+    let open = tileSurfaces.contains { $0.run == run }
+    if settings.tiles, !open {
+      await openTileDemand(run: run)
+    } else if !settings.tiles, open {
+      await closeTileDemand(run: run)
+    }
+    guard settings.tiles, !Task.isCancelled else { return }
+    await followTilePlan(replans: open)
+  }
+
+  /// Reads the render settings that shape the tile plan: the whole-page
+  /// budget, which decides whether a page gets tiles, and the tile plane's
+  /// options, such as the tile size and the sharpest level. When they
+  /// changed since the last read and `replans` is true, every tiled page
+  /// gets a new tile model, whose view declares its demand again and polls
+  /// the new plan. The engine plans again on a settings change, but a tile
+  /// model polls only after an update, so without this a page would keep
+  /// the old plan's tiles, or none, until the camera moves. A surface that
+  /// has just opened has new models already, so it only records them.
+  ///
+  /// The cost: a new model starts with no tiles, so a page that had them
+  /// shows its whole-page image alone until the new plan's tiles land.
+  private func followTilePlan(replans: Bool) async {
+    // Performance: a second round trip for each state revision while
+    // tiles are on, beside `paintSettings`, under the same coalescing. An
+    // event for render settings changes would read them only when they
+    // change.
+    guard let settings = try? await render.settings(), !Task.isCancelled else { return }
+    let plan = TilePlanSettings(fullPage: settings.fullPage, tiles: settings.tiles)
+    let changed = tilePlan.map { $0 != plan } ?? false
+    tilePlan = plan
+    if changed, replans { updateDetailTiles(replacingModels: true) }
+  }
+
+  /// Opens the tile surface of the ``task()`` run `run`. A failure leaves
+  /// the reader without tiles: the whole-page images still draw, soft past
+  /// the cap. A run cancelled while its surface opened disposes it at once
+  /// rather than take it.
+  private func openTileDemand(run: Int) async {
+    guard !Task.isCancelled else { return }
+    let id = retiredSurfaceIDs.popLast() ?? "stage-reader-\(UUID().uuidString)"
+    guard let demand = try? await render.viewDemand(id) else {
+      retiredSurfaceIDs.append(id)
+      return
+    }
+    await tileSurfaceOpened?()
+    guard !Task.isCancelled else {
+      await dispose(demand, id: id)
+      return
+    }
+    tileSurfaces.append((run, id, demand))
+    updateDetailTiles()
+  }
+
+  /// Disposes of the tile surface of the ``task()`` run `run`, which
+  /// releases every page it still tiles. When it was the surface the pages
+  /// tile on, they move to the next newest run's, or drop their tiles when
+  /// there is none.
+  private func closeTileDemand(run: Int) async {
+    guard let index = tileSurfaces.firstIndex(where: { $0.run == run }) else { return }
+    let surface = tileSurfaces.remove(at: index)
+    updateDetailTiles()
+    await dispose(surface.demand, id: surface.id)
+  }
+
+  /// Disposes of a tile surface and, once that succeeds, keeps its view id
+  /// for the next surface the model opens. The engine keeps a record of
+  /// every view id it has seen for the document's life, so a new id for
+  /// each run would leave one record behind per run. An id is reused only
+  /// after its surface is disposed, so no two open surfaces share one, and
+  /// a page's release from the old surface is ordered before its demand on
+  /// the new one (``releaseTiles(of:from:)``).
+  private func dispose(_ demand: RenderViewDemand, id: String) async {
+    guard (try? await demand.dispose()) != nil else { return }
+    retiredSurfaceIDs.append(id)
   }
 
   /// Creates a reader model.
@@ -224,15 +623,31 @@ public final class StageReaderModel {
   /// Run for the view's lifetime, projecting stage events. With an
   /// `InteractionCapability` it also follows the active tool, and with a
   /// `LinkCapability` as well it registers the link tap handler, once, and
-  /// keeps the registration until it returns.
+  /// keeps the registration until it returns. Each run reads the stage's
+  /// current page as it starts, so navigation while no run was active
+  /// reaches ``pageIndex``.
   public func task() async {
     let stageEvents = stage.events
     // Subscribed before the first read and before the handler registers, so
     // no tool change and no activation falls between.
     let toolEvents = interaction?.events
     let linkEvents = link?.events
+    // Before the first read of the tiles setting, so no change falls
+    // between.
+    let revisions = render.stateRevisions
     let linkTaps = await registerLinkTaps()
     defer { linkTaps?.unregister() }
+    tileRuns += 1
+    let run = tileRuns
+    activeRuns += 1
+    // A pinch open as a run starts belongs to a view that went away: a view
+    // rebuilt mid pinch starts its new run before the old one returns, so
+    // the drop as the last run returns would never come.
+    dropPinch()
+    defer {
+      activeRuns -= 1
+      if activeRuns == 0 { dropPinch() }
+    }
     await withTaskGroup(of: Void.self) { group in
       group.addTask {
         for await event in stageEvents {
@@ -257,10 +672,18 @@ public final class StageReaderModel {
           }
         }
       }
+      // A run that starts again without a resize missed the page events in
+      // between. Read after the subscription, so a page event that lands
+      // meanwhile wins.
+      await readStagePage()
       await refresh()
+      // After the first read, so the pages show without waiting for the
+      // tile surface.
+      group.addTask { await self.followTileSettings(run: run, revisions: revisions) }
       _ = await group.next()
       group.cancelAll()
     }
+    await closeTileDemand(run: run)
   }
 
   /// `nil` without a `LinkCapability`, or when registering fails; the
@@ -357,6 +780,17 @@ public final class StageReaderModel {
   private func receiveStage(_ event: StageEvent) async {
     switch event {
     case let .cameraChanged(event):
+      // A zoom still settling may have been stopped by a call that reports
+      // no motion end and no zoom change, such as an app's instant
+      // `goToPage` or a wheel step, so the camera change checks the motion.
+      // Performance: three round trips instead of one for each camera event
+      // while a zoom settles, and the settling animation emits one per
+      // frame. The stage reporting the stop as a motion end would leave it
+      // at one.
+      if zoomPhase == .settling {
+        await refresh()
+        return
+      }
       // The event carries the camera; only the pages it shows are read back.
       camera = event.camera
       // Performance: one `visiblePages` round trip per camera event, and a
@@ -374,8 +808,10 @@ public final class StageReaderModel {
     case .motionEnded, .viewportChanged, .zoomChanged, .settingsChanged:
       await refresh()
     case let .pageChanged(event):
+      stagePageEvents += 1
       do {
-        pageIndex = try event.pageIndex.toInt("page index")
+        stagePageIndex = try event.pageIndex.toInt("page index")
+        applyPageRule()
       } catch {
         failed(.read, error)
       }
@@ -396,7 +832,9 @@ public final class StageReaderModel {
     do {
       try await stage.setDevicePixelRatio(Double(displayScale))
       try await stage.setViewportSize(Size(width: size.width, height: size.height))
-      pageIndex = try await stage.currentPageIndex()
+      viewportSize = size
+      stagePageIndex = try await stage.currentPageIndex()
+      applyPageRule()
       succeeded(.resize)
     } catch {
       failed(.resize, error)
@@ -431,8 +869,13 @@ public final class StageReaderModel {
   /// Scrolls by wheel deltas in points, signed like `panBy`. Pass
   /// `timeMs` from the event's own clock. Returns `false` when the
   /// stage leaves the wheel to the view around the reader.
+  ///
+  /// A step the stage takes stops a zoom animation still settling, such as
+  /// a double tap's, and the stage reports no motion end for it, so the
+  /// model reads the stage again before returning and ``isZooming`` ends
+  /// with the animation.
   public func wheelScrolled(dx: Double, dy: Double, timeMs: Double) async -> Bool {
-    await dragCalls.enqueue {
+    let consumed = await dragCalls.enqueue {
       do throws(PDFError) {
         let consumed = try await self.stage.wheelBy(dx: dx, dy: dy, timeMs: timeMs)
         self.succeeded(.wheel)
@@ -442,6 +885,8 @@ public final class StageReaderModel {
         return true
       }
     }.value
+    if consumed, zoomPhase == .settling { await refresh() }
+    return consumed
   }
 
   private func applyDragChange(_ translation: CGSize) async {
@@ -488,7 +933,8 @@ public final class StageReaderModel {
       if velocity != .zero, isPanEnabled, panned {
         try await stage.fling(velocityX: velocity.width, velocityY: velocity.height)
       }
-      pageIndex = try await stage.currentPageIndex()
+      stagePageIndex = try await stage.currentPageIndex()
+      applyPageRule()
       succeeded(.drag)
     } catch {
       failed(.drag, error)
@@ -520,20 +966,70 @@ public final class StageReaderModel {
     await refresh()
   }
 
-  /// Steps the stage's double-tap zoom ladder around a point: automatic, fit
-  /// width, then 2.5 times automatic, and around again.
+  /// Ends a pinch the gesture system took away without ending it, as a
+  /// SwiftUI gesture does when the system cancels it: the next pinch zooms
+  /// by its own magnification, not by its ratio to where this one stopped,
+  /// and the zoom settles as after ``magnifyEnded()``. Does nothing to the
+  /// zoom when no pinch is open, such as after the pinch's end.
+  public func magnifyCancelled() async {
+    lastMagnification = 1
+    guard zoomPhase == .pinching else { return }
+    await magnifyEnded()
+  }
+
+  /// Lets go of a pinch still open as a ``task()`` run starts or the last
+  /// one returns, as when the view goes away mid pinch and SwiftUI never
+  /// ends its gesture. The next pinch starts fresh, and the run's first
+  /// refresh, or the next run's, settles the zoom.
+  private func dropPinch() {
+    lastMagnification = 1
+    guard zoomPhase == .pinching else { return }
+    zoomPhase = .settling
+    zoomEpoch &+= 1
+  }
+
+  /// Zooms around a point as ``doubleTapZoom`` says: by default it steps
+  /// the stage's double-tap zoom ladder, automatic, fit width, then 2.5
+  /// times automatic, and around again. Under ``DoubleTapZoom/off`` it does
+  /// nothing.
   ///
-  /// ``isZooming`` is `true` until the zoom animation settles. A failure
-  /// lands in ``error``.
+  /// ``isZooming`` is `true` until the zoom settles. A failure lands in
+  /// ``error``.
   ///
   /// - Parameter location: The tap's point, in viewport points.
   public func doubleTapped(at location: CGPoint) async {
+    // Read once, so a change while the calls are out does not mix two
+    // policies in one tap.
+    let policy = doubleTapZoom
+    guard policy != .off else { return }
     if zoomPhase != .pinching { zoomPhase = .settling }
     zoomEpoch &+= 1
     zoomStartsInFlight += 1
     await zoomStartReached?()
     do {
-      try await stage.doubleTapZoom(Point(x: location.x, y: location.y))
+      let point = Point(x: location.x, y: location.y)
+      if policy == .stage {
+        try await stage.doubleTapZoom(point)
+      } else {
+        // The read and the write run as one, after every earlier toggle's,
+        // so a quick second tap reads the zoom the first one wrote.
+        let call = toggleCalls.enqueue { () -> Result<Void, PDFError> in
+          do throws(PDFError) {
+            let zoom = try await self.stage.camera().zoom
+            await self.toggleZoomRead?()
+            if let target = policy.target(from: zoom) {
+              // A jump, not an animation; the refresh below finds the stage
+              // still and ends the zoom.
+              try await self.stage.zoomTo(.level(level: target), around: point)
+            }
+            return .success(())
+          } catch {
+            return .failure(error)
+          }
+        }
+        toggleQueued?()
+        try await call.value.get()
+      }
       succeeded(.doubleTap)
     } catch {
       failed(.doubleTap, error)
@@ -541,6 +1037,21 @@ public final class StageReaderModel {
     zoomStartsInFlight -= 1
     zoomEpoch &+= 1
     await refresh()
+  }
+
+  /// Reads the stage's current page as a run starts. A page event that
+  /// arrives while the read is out is newer, so the read is dropped then. A
+  /// failure lands in ``error`` as a failed read.
+  private func readStagePage() async {
+    let events = stagePageEvents
+    do {
+      let index = try await stage.currentPageIndex()
+      guard events == stagePageEvents else { return }
+      stagePageIndex = index
+      applyPageRule()
+    } catch {
+      failed(.read, error)
+    }
   }
 
   /// Reads the pages, the camera and, after a pinch's end or a double tap,
@@ -565,6 +1076,7 @@ public final class StageReaderModel {
         await zoomReadReturned?()
         // A pinch may have started while the read was out.
         if epoch == zoomEpoch, zoomPhase == .settling, !moving { zoomPhase = .idle }
+        if moving { scheduleSettleCheck() }
       }
       succeeded(.read)
     } catch {
@@ -574,9 +1086,35 @@ public final class StageReaderModel {
     setZooming(zoomPhase != .idle)
   }
 
+  /// Refreshes once after ``settleCheckDelay`` while the zoom still
+  /// settles. A call can stop the motion and report nothing, no motion end
+  /// and no camera change, as an app's `beginZoomDrag(at:)` does, so
+  /// without this ``isZooming`` would stay set and hold the tiles. A
+  /// refresh that finds the stage still moving schedules the next check,
+  /// and only one waits at a time. The refresh keeps the ``zoomEpoch``
+  /// guard, so a check never ends a zoom a later start began.
+  ///
+  /// Performance: while a zoom settles, one more refresh, three round trips,
+  /// each ``settleCheckDelay``, on top of the one each camera event runs.
+  private func scheduleSettleCheck() {
+    guard !settleCheckPending else { return }
+    settleCheckPending = true
+    Task { [weak self] in
+      guard let sleep = self?.settleCheckSleep else { return }
+      try? await sleep(Self.settleCheckDelay)
+      guard let self else { return }
+      self.settleCheckPending = false
+      if self.zoomPhase == .settling { await self.refresh() }
+    }
+  }
+
   /// Takes the stage's visible pages and, with a `LinkCapability`, starts
   /// loading the links of those that were not in view before.
   private func show(_ pages: [StageVisiblePage]) {
+    defer {
+      applyPageRule()
+      updateDetailTiles()
+    }
     guard let link else {
       visiblePages = pages
       return
@@ -630,8 +1168,20 @@ public final class StageReaderModel {
     error = nil
   }
 
+  /// Sets ``pageIndex`` from ``currentPageRule``: the stage's page, or the
+  /// rule's pick from the pages on screen.
+  private func applyPageRule() {
+    var next = stagePageIndex
+    if let viewportSize, let picked = currentPageRule.pageIndex(in: visiblePages, viewportSize: viewportSize) {
+      next = picked
+    }
+    if pageIndex != next { pageIndex = next }
+  }
+
   private func setZooming(_ zooming: Bool) {
-    if isZooming != zooming { isZooming = zooming }
+    guard isZooming != zooming else { return }
+    isZooming = zooming
+    updateDetailTiles()
   }
 }
 

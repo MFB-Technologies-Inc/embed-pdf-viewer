@@ -442,6 +442,11 @@ public struct RenderCapability: Sendable {
     RenderViewDemand(handle: try await bridged { try await handle.createViewDemand(viewId: viewId) }, render: self)
   }
 
+  /// The viewer's state revisions, as `PDFViewer.observeStateRevisions()`
+  /// gives them. A change to the render settings bumps the revision, so a
+  /// view that follows the settings reads them again on each.
+  package var stateRevisions: AsyncStream<UInt64> { viewer.observeStateRevisions() }
+
   /// Invalidations, and rasters resolving or failing. Finishes when the
   /// document closes (at once if it already has) or the viewer is destroyed.
   /// Each read is a new subscription.

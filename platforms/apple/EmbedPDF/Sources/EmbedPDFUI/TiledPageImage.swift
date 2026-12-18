@@ -20,6 +20,21 @@ public struct TiledPageImage: View {
   let visibleRect: Rect?
   let revision: Int
   let onPhase: (@MainActor (Phase) -> Void)?
+  /// Whether to draw the model's base under the tiles. `StageReaderView`
+  /// draws its own whole-page image there instead.
+  var showsBase = true
+  /// The scale of the host's own whole-page image under the tiles, in
+  /// device pixels a point; tiles no sharper than it are left out. `0`
+  /// while the view draws the model's base.
+  var baseScale = 0.0
+  /// The revision of the host's own whole-page image under the tiles: the
+  /// view shows the tiles only while they were made for it. `nil` shows
+  /// them whatever their revision.
+  var shownRevision: Int?
+  /// Whether the view releases the page's demand as it disappears.
+  /// `StageReaderView` releases it in its model instead, ordered before
+  /// the page's next tile model.
+  var releasesOnDisappear = true
 
   /// Main-actor notifications for a view-driven raster update.
   ///
@@ -67,25 +82,50 @@ public struct TiledPageImage: View {
     self.onPhase = onPhase
   }
 
+  /// A tiled image that draws only the tiles, over a base the host draws
+  /// itself at `baseScale` device pixels a point; tiles no sharper than
+  /// that base are left out. The tiles show only while they were made for
+  /// `shownRevision`, the revision that base shows, when there is one. The
+  /// other parameters are those of
+  /// ``init(model:unrotatedSize:deviceScale:visibleRect:revision:onPhase:)``.
+  /// Give it a model made to render only tiles, so no base renders that
+  /// this view would not draw.
+  package init(
+    model: TiledPageModel, unrotatedSize: CGSize, deviceScale: Double, visibleRect: Rect?, revision: Int = 0,
+    showsBase: Bool, baseScale: Double = 0, shownRevision: Int? = nil, releasesOnDisappear: Bool = true,
+    onPhase: (@MainActor (Phase) -> Void)? = nil
+  ) {
+    self.init(
+      model: model, unrotatedSize: unrotatedSize, deviceScale: deviceScale, visibleRect: visibleRect,
+      revision: revision, onPhase: onPhase)
+    self.showsBase = showsBase
+    self.baseScale = baseScale
+    self.shownRevision = shownRevision
+    self.releasesOnDisappear = releasesOnDisappear
+  }
+
   /// The base-and-tile composition, with demand updates and page cleanup.
   public var body: some View {
     GeometryReader { geometry in
       let scale = geometry.size.width / max(unrotatedSize.width, 1)
       ZStack(alignment: .topLeading) {
-        if let base = model.base {
+        if showsBase, let base = model.base {
           Image(decorative: base, scale: 1)
             .resizable()
             .frame(width: geometry.size.width, height: geometry.size.height)
         }
-        ForEach(model.tiles) { tile in
-          TileView(tile: tile, scale: scale, model: model)
+        if shownRevision == nil || shownRevision == model.revision {
+          ForEach(model.tiles) { tile in
+            TileView(tile: tile, scale: scale, model: model)
+          }
         }
       }
     }
-    .task(id: Demand(deviceScale: deviceScale, visibleRect: visibleRect, revision: revision)) {
+    .task(id: Demand(deviceScale: deviceScale, visibleRect: visibleRect, revision: revision, baseScale: baseScale)) {
       await update()
     }
     .onDisappear {
+      guard releasesOnDisappear else { return }
       Task { await model.release() }
     }
     // Replacing a page model retires the old demand as well as starting new work.
@@ -95,7 +135,10 @@ public struct TiledPageImage: View {
   private func update() async {
     onPhase?(.began)
     await model.update(
-      deviceScale: deviceScale, unrotatedWidth: unrotatedSize.width, visibleRect: visibleRect,
+      deviceScale: deviceScale, unrotatedWidth: unrotatedSize.width, unrotatedHeight: unrotatedSize.height,
+      // Only a host that gates tiles on its image's revision needs them
+      // labelled; the label costs epoch reads.
+      visibleRect: visibleRect, revision: shownRevision == nil ? nil : revision, over: baseScale,
       onPainted: { onPhase?(.painted) })
     guard !Task.isCancelled else { return }
     onPhase?(.settled)
@@ -105,6 +148,7 @@ public struct TiledPageImage: View {
     let deviceScale: Double
     let visibleRect: Rect?
     let revision: Int
+    let baseScale: Double
   }
 }
 

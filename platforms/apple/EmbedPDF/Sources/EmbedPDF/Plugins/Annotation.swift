@@ -293,6 +293,11 @@ public struct AnnotationCapability: Sendable {
   }
 
   /// Copy a bundle using the engine's AnnotationImportOptions JSON vocabulary.
+  ///
+  /// With history on, an import is one undo step. Pass `{"history": false}` in
+  /// `optionsJSON` to keep the bundle out of the history, for annotations an
+  /// app loads itself, such as when a document opens, so the first undo
+  /// doesn't remove them. Create and delete have no such option.
   public func `import`(_ bundleJSON: String, optionsJSON: String = "{}") async throws(PDFError) -> AnnotationImportResult {
     try await bridgedCancellable { token in try await handle.import(bundleJson: bundleJSON, optionsJson: optionsJSON, cancel: token) }
   }

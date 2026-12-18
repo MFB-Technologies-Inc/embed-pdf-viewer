@@ -3,6 +3,9 @@ import SwiftUI
 
 /// A scrolling, zooming reader over a document's stage. Each visible page
 /// sits where the stage put it and renders at the stage's render scale.
+/// Past ``StageReaderModel/maxPagePixels`` the whole-page image stays at
+/// its capped scale and detail tiles cover the page's visible part once a
+/// zoom settles (``StageReaderModel/drawsDetailTiles``).
 ///
 /// A model made with an `InteractionCapability` also gets the reader's
 /// touches as pointer input. A drag pans under the default tool and goes to
@@ -39,6 +42,11 @@ public struct StageReaderView<PageOverlay: View>: View {
   let pageOverlay: (StageVisiblePage) -> PageOverlay
   let overlayTakesTap: @MainActor (StageVisiblePage, CGPoint) -> Bool
   let onLinkActivation: @MainActor (LinkActivation) -> Void
+  /// Drawn under each page's image; `nil` draws nothing there and leaves
+  /// the image's spinner. Set by ``pageBackground(_:)``.
+  private var background: ((StageVisiblePage) -> AnyView)?
+  /// Set by ``onPagePhase(_:)``.
+  private var onPhase: (@MainActor (StageVisiblePage, PageImageView.Phase) -> Void)?
   @Environment(\.displayScale) private var displayScale
   /// Where the open drag goes, chosen at its first change.
   private enum DragRoute { case pan, tool }
@@ -52,6 +60,11 @@ public struct StageReaderView<PageOverlay: View>: View {
   /// True while a drag is down. SwiftUI resets it when it cancels the
   /// gesture without calling `onEnded`.
   @GestureState private var touching = false
+  /// Whether a pinch has changed and not ended.
+  @State private var pinchOpen = false
+  /// True while a pinch is down. SwiftUI resets it when it cancels the
+  /// gesture without calling `onEnded`.
+  @GestureState private var pinching = false
 
   /// A reader that lays `pageOverlay` over each visible page, in the page's
   /// frame with its origin at the page's top left.
@@ -96,14 +109,8 @@ public struct StageReaderView<PageOverlay: View>: View {
           // unchanged through a pan.
           ForEach(model.visiblePages, id: \.page.pageObjectNumber) { page in
             ZStack(alignment: .topLeading) {
-              PageImageView(
-                render: model.render, page: page.page,
-                scale: StageReaderModel.renderScale(
-                  page.transform.renderScale, contentWidth: page.transform.contentWidth,
-                  contentHeight: page.transform.contentHeight, zooming: model.isZooming),
-                revision: model.renderRevision(for: page.page),
-                onPresented: { [page = page.page] revision in model.pagePresented(page, revision: revision) })
-                .frame(width: page.transform.viewWidth, height: page.transform.viewHeight)
+              if let background { background(page) }
+              StagePageLayers(page: page, model: model, showsSpinner: background == nil, onPhase: onPhase)
               pageOverlay(page)
             }
             .frame(
@@ -131,17 +138,30 @@ public struct StageReaderView<PageOverlay: View>: View {
         }
         .simultaneousGesture(
           MagnifyGesture()
-            .onChanged { value in model.magnifyChanged(value.magnification, at: value.startLocation) }
-            .onEnded { _ in Task { await model.magnifyEnded() } }
+            .updating($pinching) { _, pinching, _ in pinching = true }
+            .onChanged { value in
+              pinchOpen = true
+              model.magnifyChanged(value.magnification, at: value.startLocation)
+            }
+            .onEnded { _ in
+              pinchOpen = false
+              Task { await model.magnifyEnded() }
+            }
         )
+        .onChange(of: pinching) { _, pinching in
+          // After the turn `onEnded` runs in, as for the drag.
+          if !pinching { Task { pinchDropped(model: model) } }
+        }
         // Simultaneous: the zero-distance drag above recognizes on touch-down
-        // and would otherwise win every tap.
+        // and would otherwise win every tap. Masked while the model's
+        // double-tap zoom is off, so a double tap starts nothing.
         .simultaneousGesture(
           SpatialTapGesture(count: 2, coordinateSpace: .local)
             .onEnded { value in
               guard !overlayTook(value.location, model: model) else { return }
               Task { await model.doubleTapped(at: value.location) }
-            }
+            },
+          including: Self.doubleTapMask(for: model.doubleTapZoom)
         )
         // A forwarded drag has already sent this touch's down and up; a
         // second pair would be a second tap.
@@ -164,6 +184,13 @@ public struct StageReaderView<PageOverlay: View>: View {
         .task(id: geometry.size) { await model.sizeChanged(geometry.size, displayScale: displayScale) }
       }
     }
+  }
+
+  /// Where the reader's double-tap gesture is live under `policy`: only in
+  /// subviews, such as overlays, under ``StageReaderModel/DoubleTapZoom/off``,
+  /// so the reader's own double tap starts nothing, and everywhere otherwise.
+  package static func doubleTapMask(for policy: StageReaderModel.DoubleTapZoom) -> GestureMask {
+    policy == .off ? .subviews : .all
   }
 
   /// The topmost of `pages` drawn at `point` in the viewport, and the point
@@ -219,6 +246,14 @@ public struct StageReaderView<PageOverlay: View>: View {
     }
   }
 
+  /// Ends a pinch SwiftUI cancelled without calling `onEnded`, so the zoom
+  /// settles and the next pinch starts from a magnification of 1.
+  private func pinchDropped(model: StageReaderModel) {
+    guard pinchOpen else { return }
+    pinchOpen = false
+    Task { await model.magnifyCancelled() }
+  }
+
   /// Closes a drag SwiftUI cancelled without calling `onEnded`, whatever
   /// took it: a system gesture, the app leaving the foreground, or the mask
   /// when ``StageReaderModel/isPanEnabled`` turns false. A forwarded one is
@@ -244,10 +279,167 @@ public struct StageReaderView<PageOverlay: View>: View {
   }
 }
 
+extension StageReaderView {
+  /// The reader with `background` drawn under each visible page's image, in
+  /// the page's frame with its origin at the page's top left, as the page
+  /// overlay is laid out.
+  ///
+  /// While a page renders, its background shows in place of the spinner
+  /// the reader shows by default, and once the image lands the image covers
+  /// it. A page whose first render fails shows its error over the
+  /// background; a later render that fails keeps the image already shown. A
+  /// white shape with a shadow, for instance, reads as paper during a fast
+  /// scroll where a spinner reads as a slow app, and the shadow stays around
+  /// the page once it renders. The background takes no touches from the
+  /// reader's gestures beyond what its own views take.
+  public func pageBackground<Background: View>(
+    @ViewBuilder _ background: @escaping (StageVisiblePage) -> Background
+  ) -> StageReaderView {
+    var reader = self
+    reader.background = { AnyView(background($0)) }
+    return reader
+  }
+
+  /// The reader calling `action` with each ``PageImageView/Phase`` of each
+  /// visible page's whole-page render, and the page it is for.
+  ///
+  /// The phases are ``PageImageView``'s: `.began` as a render starts,
+  /// `.painted` as its image replaces the one shown, and `.settled` as it
+  /// returns uncancelled. A page renders again when it zooms across a width
+  /// band, when its pixels are invalidated, and when it comes back into
+  /// view, so one page reports many renders. `action` runs on the main
+  /// actor while the view's body is not being evaluated.
+  ///
+  /// The page comes as the model shows it when the phase is reported, so
+  /// its layout is current even when the page moved while it rendered. A
+  /// page that has left the view by then comes as it was laid out when its
+  /// render began.
+  public func onPagePhase(
+    _ action: @escaping @MainActor (StageVisiblePage, PageImageView.Phase) -> Void
+  ) -> StageReaderView {
+    var reader = self
+    reader.onPhase = action
+    return reader
+  }
+}
+
 extension StageReaderView where PageOverlay == EmptyView {
   /// A reader with no page overlay. `onLinkActivation` receives each of the
   /// model's ``StageReaderModel/linkActivations`` while the view is shown.
   public init(model: StageReaderModel, onLinkActivation: @escaping @MainActor (LinkActivation) -> Void = { _ in }) {
     self.init(model: model, pageOverlay: { _ in EmptyView() }, onLinkActivation: onLinkActivation)
+  }
+}
+
+/// A visible page's whole-page image with its detail tiles over it, laid
+/// out unrotated at the page's content size and then turned with the page
+/// about the frame's centre into its footprint, as the overlays place page
+/// points. The image renders unrotated, as the tiles do, so both turn once,
+/// together.
+package struct StagePageLayers: View {
+  let page: StageVisiblePage
+  let model: StageReaderModel
+  /// Whether the image shows its spinner while it renders; `false` leaves
+  /// that space clear, for a background under it.
+  let showsSpinner: Bool
+  let onPhase: (@MainActor (StageVisiblePage, PageImageView.Phase) -> Void)?
+
+  package init(
+    page: StageVisiblePage, model: StageReaderModel, showsSpinner: Bool = true,
+    onPhase: (@MainActor (StageVisiblePage, PageImageView.Phase) -> Void)? = nil
+  ) {
+    self.page = page
+    self.model = model
+    self.showsSpinner = showsSpinner
+    self.onPhase = onPhase
+  }
+
+  package var body: some View {
+    let transform = page.transform
+    ZStack(alignment: .topLeading) {
+      pageImage
+        .frame(width: transform.contentWidth, height: transform.contentHeight)
+      if let tiles = model.detailTiles[page.page], let tileModel = model.tiledPageModel(for: page.page) {
+        detailTiles(tiles, model: tileModel, revision: model.renderRevision(for: page.page))
+      }
+    }
+    .frame(width: transform.contentWidth, height: transform.contentHeight, alignment: .topLeading)
+    .rotationEffect(.degrees(transform.rotation))
+    .frame(width: transform.viewWidth, height: transform.viewHeight)
+  }
+
+  /// What the whole-page image renders with.
+  package var pageImageOptions: RenderPageOptions {
+    PageImageView.renderOptions(scale: pageImageScale, isOnScreen: true)
+  }
+
+  /// Whether any of the page is on screen. The stage lays out pages past
+  /// each end of the viewport ahead of a scroll, with an empty visible
+  /// rect.
+  private var isOnScreen: Bool { page.visibleRect.width > 0 && page.visibleRect.height > 0 }
+
+  /// The page's render scale. A page off screen is capped to
+  /// ``StageReaderModel/maxOffScreenPagePixels``, so it renders as it will
+  /// show at the default zoom and renders within that budget at a deep
+  /// one. A page whose scale changes keeps its image up while the new one
+  /// renders, and keeps it if that render fails.
+  private var pageImageScale: Double {
+    StageReaderModel.renderScale(for: page, zooming: model.isZooming, onScreen: isOnScreen)
+  }
+
+  /// The whole-page image, with a clear space in place of its spinner when
+  /// a background shows under it.
+  private var pageImage: PageImageView {
+    let scale = pageImageScale
+    let revision = model.renderRevision(for: page.page)
+    let pageRef = page.page
+    let model = model
+    let onPresented: @MainActor (UInt64) -> Void = { revision in
+      model.pagePresented(pageRef, revision: revision)
+    }
+    var onPhase: (@MainActor (PageImageView.Phase) -> Void)?
+    if let report = self.onPhase {
+      // A render's task keeps the closure it started with, so the page is
+      // looked up as each phase lands, not taken from when it began.
+      let page = page
+      onPhase = { phase in report(model.visiblePages.first { $0.page == pageRef } ?? page, phase) }
+    }
+    guard !showsSpinner else {
+      return PageImageView(
+        render: model.render, page: pageRef, scale: scale, revision: revision, onPresented: onPresented,
+        onPhase: onPhase)
+    }
+    // The background shows through while the page renders.
+    return PageImageView(
+      render: model.render, page: pageRef, scale: scale, revision: revision, onPresented: onPresented,
+      onPhase: onPhase
+    ) { Color.clear }
+  }
+
+  /// The page's detail tiles over its whole-page image, at the page's
+  /// content size. While a pinch runs the tiles' demand holds still, so
+  /// they scale with the frame and start no render.
+  // Performance: a pan at deep zoom changes the visible rect at each step,
+  // and each change restarts the tile model's update: a demand call and a
+  // new poll loop, though the engine holds fetches back for its 150 ms
+  // settle. It bites on a long slow pan. Snapping the rect outward to the
+  // tile grid restarts it only as the pan crosses a tile.
+  private func detailTiles(_ tiles: StageDetailTiles, model: TiledPageModel, revision: UInt64) -> some View {
+    let transform = page.transform
+    let size = StageReaderModel.pointSize(of: page)
+    // The whole-page image's scale at the tiles' own: its cap, as they
+    // exist only past it. Unlike the image's, it holds still through a
+    // pinch, as the tiles' demand does.
+    let baseScale = StageReaderModel.renderScale(
+      tiles.deviceScale, contentWidth: size.width, contentHeight: size.height)
+    return TiledPageImage(
+      model: model,
+      unrotatedSize: size,
+      deviceScale: tiles.deviceScale, visibleRect: tiles.visibleRect,
+      revision: Int(truncatingIfNeeded: revision), showsBase: false, baseScale: baseScale,
+      shownRevision: Int(truncatingIfNeeded: self.model.presentedRevision(for: page.page)),
+      releasesOnDisappear: false)
+      .frame(width: transform.contentWidth, height: transform.contentHeight)
+      .allowsHitTesting(false)
   }
 }
