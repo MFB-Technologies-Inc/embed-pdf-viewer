@@ -175,6 +175,49 @@ public sealed class AnnotationToolsCapability : IDisposable
         return viewer.Run(() => handle.UpdateDefaults(toolId.Value, Ffi.WellFormed(changesJson, "defaults")), cancellationToken);
     }
 
+    /// <summary>
+    /// Adds a tool, or changes the one whose id is taken, from its JSON: an entry of the
+    /// annotation settings' <c>tools</c> list. Members the entry leaves out keep the tool's value.
+    /// <see cref="Registration.Unregister"/> takes the registration back: a tool it added goes
+    /// away, a tool it changed returns to what it was. Registrations of one tool stack: removing
+    /// the newest restores the one before it, and removing them in any order ends with the tool as
+    /// it was before the first. Dropping the result keeps the registration.
+    /// </summary>
+    /// <exception cref="PdfException"><see cref="PdfErrorCode.InvalidInput"/> when <paramref name="toolJson"/> isn't JSON or the engine refuses the entry.</exception>
+    public async Task<Registration> RegisterAsync(string toolJson, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(toolJson);
+        return new(await viewer.Run(() => handle.Register(Ffi.WellFormed(toolJson, "the tool definition")), cancellationToken).ConfigureAwait(false));
+    }
+
+    /// <summary>
+    /// How an ink tool joins strokes and whether it straightens them, as
+    /// <see cref="SetInkBehaviorAsync"/> last set it or the tool started out. <see langword="null"/>
+    /// for a tool without ink behavior, or no tool by that id.
+    /// </summary>
+    public async Task<InkToolBehavior?> GetInkBehaviorAsync(ToolId toolId, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(toolId.Value, nameof(toolId));
+        var json = await viewer.Run(() => handle.InkSettings(toolId.Value), cancellationToken).ConfigureAwait(false);
+        return json is null ? null : InkToolBehavior.FromJson(json);
+    }
+
+    /// <summary>
+    /// Sets how the ink tool <paramref name="toolId"/> joins strokes and whether it straightens
+    /// them. The tool's other members stay. Each tool is set on its own: <c>ink-highlight</c>
+    /// started as a copy of <c>ink</c>, so changing <c>ink</c> leaves it alone. This registers the
+    /// change through <see cref="RegisterAsync"/>: <see cref="Registration.Unregister"/> restores
+    /// the behavior the tool had before this call, and a second call stacks on the first. A stroke
+    /// already waiting to join keeps the window it started with.
+    /// </summary>
+    /// <exception cref="PdfException"><see cref="PdfErrorCode.InvalidInput"/> when the join window is negative.</exception>
+    public async Task<Registration> SetInkBehaviorAsync(InkToolBehavior behavior, ToolId toolId, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(toolId.Value, nameof(toolId));
+        var already = (await GetInkBehaviorAsync(toolId, cancellationToken).ConfigureAwait(false))?.Straightens == true;
+        return await RegisterAsync(behavior.RegistrationJson(toolId, already), cancellationToken).ConfigureAwait(false);
+    }
+
     /// <summary>What the tool's style panel shows.</summary>
     public async Task<AnnotationSelectionProps> GetPropertiesAsync(ToolId toolId, CancellationToken cancellationToken = default)
     {
