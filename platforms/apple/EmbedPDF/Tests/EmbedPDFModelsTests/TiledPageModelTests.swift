@@ -237,6 +237,46 @@ struct TiledPageModelTests {
     try await viewer.destroy()
   }
 
+  /// An exact whole-page level whose height the update reads off its own
+  /// whole-page image: on a 512-point square page the 640-pixel image
+  /// leaves room for a page up to 512.8 points tall, whose clamp would
+  /// hold a 4096-pixel demand at 4092. The tiles of the 4095-pixel level
+  /// before it end where the page does, at 512 points, where the engine
+  /// clamps nothing and picks 4096, so while the first 4096 tile is slow
+  /// the old level's tiles don't settle the update.
+  @Test func aSlowFirstTileOfAnAdjacentExactWholePageLevelKeepsTheUpdatePolling() async throws {
+    let viewer = try PDFViewer(ViewerConfig(render: RenderConfig()))
+    try await viewer.start()
+    let document = try await viewer.open(squarePage(side: 512))
+    let page = try await viewer.pages(of: document)[0]
+    let render = try await viewer.render(for: document)
+    try await render.updateSettings(RenderSettingsPatch(tiles: .on(options: RenderTilesOptions(size: 512))))
+    let demand = try await render.viewDemand("adjacent-exact-whole-page-level")
+    let model = TiledPageModel(render: render, demand: demand, page: page.page)
+    await model.update(deviceScale: 4095.0 / 512, unrotatedWidth: page.width, visibleRect: nil)
+    let base = try #require(model.base)
+    #expect(base.width == 640 && base.height == 640)
+    let old = try await demand.plan(page.page)
+    #expect(!old.paint.isEmpty && old.paint.allSatisfy { $0.scale == 4095.0 / 512 })
+    let polls = Counter()
+    model.planReceived = { plan in
+      polls.count += 1
+      return polls.count <= 16 ? old : plan
+    }
+    let paintedAt = Counter()
+    await model.update(deviceScale: 8, unrotatedWidth: page.width, visibleRect: nil) {
+      paintedAt.count = polls.count
+    }
+    #expect(polls.count > 16)
+    #expect(paintedAt.count > 16)
+    let plan = try await demand.plan(page.page)
+    #expect(plan.paint.contains { $0.scale == 8 })
+    #expect(Set(model.tiles.map(\.id)) == Set(plan.paint.map(\.key)))
+    await model.release()
+    try await demand.dispose()
+    try await viewer.destroy()
+  }
+
   /// A visible rect down to the bottom of a page whose height the update
   /// reads off its own whole-page image: on a 512 by 513 point page the
   /// 640 by 641 pixel image leaves room for a page 512 points tall, whose
