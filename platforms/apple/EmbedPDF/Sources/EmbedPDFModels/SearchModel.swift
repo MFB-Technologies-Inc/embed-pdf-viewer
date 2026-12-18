@@ -306,7 +306,9 @@ public final class SearchModel {
   /// land when a ``task()`` ends meanwhile, unless a later refresh already
   /// landed, as a later step's does. A failure lands in ``error`` before
   /// its refresh, so a clear, search or failure that comes after it,
-  /// its own refresh's included, wins.
+  /// its own refresh's included, wins. The capability call can't be
+  /// cancelled, so the engine may have moved the hit even when the calling
+  /// task is cancelled: these refreshes land then too.
   private func step(_ call: () async throws(PDFError) -> SearchHit?) async {
     let hit: SearchHit?
     do {
@@ -315,14 +317,21 @@ public final class SearchModel {
     } catch {
       hitsOutdated = true
       self.error = error
-      await refresh(outlivesObservation: true)
+      await stepRefresh()
       return
     }
-    await refresh(outlivesObservation: true)
+    await stepRefresh()
     if let hit, activeHit != hit {
       hitsOutdated = true
-      await refresh(outlivesObservation: true)
+      await stepRefresh()
     }
+  }
+
+  /// A hit step's refresh, run in a task of its own so that cancelling the
+  /// step's caller doesn't drop it. A later refresh or a clear still
+  /// supersedes it.
+  private func stepRefresh() async {
+    await Task { await self.refresh(outlivesObservation: true) }.value
   }
 
   /// Scrolls the document's stage to the active hit, placed as the search

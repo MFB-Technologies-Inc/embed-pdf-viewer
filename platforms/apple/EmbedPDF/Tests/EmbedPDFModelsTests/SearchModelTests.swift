@@ -555,6 +555,31 @@ struct SearchModelTests {
     expectNoDifference(model.error, failure)
   }
 
+  /// The capability call can't be cancelled, so a step whose task is
+  /// cancelled after the engine moved the active hit still lands, with no
+  /// observation running to correct the model later. A failed reveal moves
+  /// the hit too.
+  @Test(arguments: [false, true])
+  func aHitStepLandsWhenItsOwnTaskIsCancelled(revealFails: Bool) async throws {
+    let (model, search) = try await model()
+    model.text = "the"
+    await model.searchSubmitted()
+    #expect(model.hits.count > 2)
+    expectNoDifference(model.activeHitIndex, 0)
+    let failure = revealFails ? failingNextStep(of: model) : nil
+    let (reached, release) = holdingFirstRead(of: model.snapshots)
+    let step = Task { await model.goToHit(2) }
+    var held = reached.makeAsyncIterator()
+    _ = await held.next()
+    step.cancel()
+    release()
+    await step.value
+    let kernel: Int? = try await search.activeHitIndex()
+    expectNoDifference(kernel, 2)
+    expectNoDifference(model.activeHitIndex, 2)
+    expectNoDifference(model.error, failure)
+  }
+
   @Test func anEarlierHitStepNeverOverwritesALaterOne() async throws {
     let (model, search) = try await model()
     model.text = "the"
