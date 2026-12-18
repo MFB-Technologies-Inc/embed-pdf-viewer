@@ -96,6 +96,68 @@ struct TiledPageModelTests {
     try await viewer.destroy()
   }
 
+  /// A tile of the requested level doesn't settle the update by itself:
+  /// the level's tiles must cover the visible rect. Back at a level after
+  /// a deeper one, the engine keeps the level's old tiles while the settle
+  /// holds the new ones back, so with the viewport moved past them the
+  /// plan paints the level over part of it, with nothing in flight. The
+  /// old tiles under the moved viewport stand in for that plan here.
+  @Test func tilesOfTheLevelOverPartOfTheViewportKeepTheUpdatePolling() async throws {
+    let viewer = try PDFViewer(ViewerConfig(render: RenderConfig()))
+    try await viewer.start()
+    let document = try await viewer.open(pluginFixture())
+    let page = try await viewer.pages(of: document)[0]
+    let render = try await viewer.render(for: document)
+    let demand = try await render.viewDemand("partial-level-coverage")
+    let model = TiledPageModel(render: render, demand: demand, page: page.page)
+    let visible = Rect(x: 0, y: 0, width: page.width / 4, height: page.height / 8)
+    await model.update(deviceScale: 8, unrotatedWidth: page.width, visibleRect: visible)
+    let first = Set(model.tiles.map(\.id))
+    #expect(!first.isEmpty)
+    let moved = Rect(x: page.width / 8, y: 0, width: page.width / 4, height: page.height / 8)
+    var old = try await demand.plan(page.page)
+    old.paint = old.paint.filter { $0.rect.x + $0.rect.width > moved.x }
+    #expect(!old.paint.isEmpty && old.paint.allSatisfy { $0.rect.x + $0.rect.width < moved.x + moved.width })
+    let polls = Counter()
+    model.planReceived = { plan in
+      polls.count += 1
+      return polls.count <= 16 ? old : plan
+    }
+    await model.update(deviceScale: 8, unrotatedWidth: page.width, visibleRect: moved)
+    #expect(polls.count > 16)
+    let plan = try await demand.plan(page.page)
+    #expect(plan.paint.contains { !first.contains($0.key) })
+    #expect(Set(model.tiles.map(\.id)) == Set(plan.paint.map(\.key)))
+    await model.release()
+    try await demand.dispose()
+    try await viewer.destroy()
+  }
+
+  /// Tiles cover a rect when together they leave no gap wider and taller
+  /// than the slack; a tile's rounding where it meets its neighbor isn't a
+  /// gap. The part to cover is the visible rect within the page, or the
+  /// whole page without one.
+  @Test func theRequestedLevelsTilesMustCoverTheVisiblePage() {
+    let target = Rect(x: 10, y: 10, width: 100, height: 50)
+    let halves = [Rect(x: 0, y: 0, width: 60.0000001, height: 64), Rect(x: 60, y: 0, width: 64, height: 64)]
+    #expect(TiledPageModel.covers(target, with: halves, slack: 0.0625))
+    #expect(!TiledPageModel.covers(target, with: [halves[0]], slack: 0.0625))
+    let gap = [Rect(x: 0, y: 0, width: 59, height: 64), Rect(x: 60, y: 0, width: 64, height: 64)]
+    #expect(!TiledPageModel.covers(target, with: gap, slack: 0.0625))
+    #expect(TiledPageModel.covers(Rect(x: 5, y: 5, width: 0, height: 20), with: [], slack: 0.0625))
+    let rect = Rect(x: -10, y: 700, width: 100, height: 200)
+    #expect(
+      TiledPageModel.coverage(of: rect, unrotatedWidth: 612, unrotatedHeight: 792)
+        == Rect(x: 0, y: 700, width: 90, height: 92))
+    #expect(
+      TiledPageModel.coverage(of: rect, unrotatedWidth: 612, unrotatedHeight: nil)
+        == Rect(x: 0, y: 700, width: 90, height: 200))
+    #expect(
+      TiledPageModel.coverage(of: nil, unrotatedWidth: 612, unrotatedHeight: 792)
+        == Rect(x: 0, y: 0, width: 612, height: 792))
+    #expect(TiledPageModel.coverage(of: nil, unrotatedWidth: 612, unrotatedHeight: nil) == nil)
+  }
+
   /// The same slow first tile for a whole-page demand, with no visible
   /// rect: going from 2 to 3 device pixels a point on a letter page, under
   /// the engine's whole-page clamp both times, the old level's tiles don't
