@@ -311,3 +311,72 @@ fn an_ink_on_another_page_is_untouched() {
     let result = update(&moved, &eraser("up", 50.0, 20.0, &[&id])).expect("an update");
     assert!(result.effects.is_empty());
 }
+
+// ── what the page draws while the eraser is down ────────────────────────────
+
+fn page_one() -> PageRef {
+    PageRef::new(1.0)
+}
+
+fn ink_paths(geometry: &Shape) -> Vec<Vec<Point>> {
+    match geometry {
+        Shape::Ink(ink) => ink.ink_list.clone(),
+        other => panic!("an ink geometry, not {other:?}"),
+    }
+}
+
+#[test]
+fn the_erase_draft_draws_the_cut_live() {
+    let (m, id) = line_ink();
+    let moved = run(&m, &crossing(&[&id]));
+    let items = view::page_items(&moved, &page_one(), None);
+    let item = items.iter().find(|i| i.id == id).expect("the ink's item");
+    assert_eq!(item.source, ItemSource::Vector);
+    assert_paths(
+        &ink_paths(&item.geometry),
+        &[vec![p(0.0, 0.0), p(41.0, 0.0)], vec![p(59.0, 0.0), p(100.0, 0.0)]],
+    );
+}
+
+#[test]
+fn an_emptied_ink_draws_nothing_while_the_eraser_is_down() {
+    let (m, id) = draw_ink(&session(), "ink", 1, &[&[(45.0, 0.0), (55.0, 0.0)]]);
+    let moved = run(&m, &crossing(&[&id]));
+    let items = view::page_items(&moved, &page_one(), None);
+    assert!(items.iter().all(|i| i.id != id), "{items:?}");
+}
+
+#[test]
+fn the_trail_is_a_draft_item_in_the_tool_look() {
+    let (m, id) = line_ink();
+    let m = run(
+        &m,
+        &[message(json!({
+            "type": "setDefaults", "preset": "ink-eraser",
+            "patch": { "strokeWidth": 16, "color": "#9ca3af", "opacity": 0.5 }
+        }))],
+    );
+    let moved = run(&m, &crossing(&[&id]));
+    let items = view::page_items(&moved, &page_one(), None);
+    let drafts: Vec<&RenderItem> = items.iter().filter(|i| i.id == view::DRAFT_ID).collect();
+    assert_eq!(drafts.len(), 1, "{items:?}");
+    let trail = drafts[0];
+    assert_eq!(trail.source, ItemSource::Draft);
+    assert_eq!(trail.style.stroke_width, 16.0);
+    assert_eq!(trail.style.color, Some(json!("#9ca3af")));
+    let Shape::Ink(ink) = &trail.geometry else { panic!("an ink geometry") };
+    assert_eq!(ink.ink_list, vec![vec![p(50.0, -20.0), p(50.0, 20.0)]]);
+    assert_eq!(ink.drawing, Some(true));
+}
+
+#[test]
+fn after_release_nothing_is_vector_or_draft() {
+    let (m, id) = line_ink();
+    let before = view::page_items(&m, &page_one(), None);
+    let source = before.iter().find(|i| i.id == id).expect("the ink's item").source;
+    let moved = run(&m, &crossing(&[&id]));
+    let after = run(&moved, &[eraser("up", 50.0, 20.0, &[&id])]);
+    let items = view::page_items(&after, &page_one(), None);
+    assert!(items.iter().all(|i| i.source != ItemSource::Draft), "{items:?}");
+    assert_eq!(items.iter().find(|i| i.id == id).expect("the ink's item").source, source);
+}

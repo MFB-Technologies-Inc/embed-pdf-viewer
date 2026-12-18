@@ -201,7 +201,7 @@ Kotlin, in the amd64 container: `PROFILE=dev bash platforms/android/build-aar.sh
 **Interfaces:**
 - Produces: while an `Erase` draft is on the page, a cut ink's item has `source` `vector` and an ink geometry of its cut paths; an ink whose cut is empty has no item; and one item `DRAFT_ID`, subtype `ink`, geometry `InkShape { ink_list: [trail], drawing: Some(true) }`, styled by `tool_annotation(model, "ink", Some(&d.preset))` with `strokeWidth` set to the draft's width, `source` `draft`.
 
-- [ ] **Step 1: Write the failing tests.**
+- [x] **Step 1: Write the failing tests.**
 
 `the_erase_draft_draws_the_cut_live`: Task 2's split, before `up`. `page_items` on page 1. Expected: the ink's item has `source` `vector` and two paths in its geometry.
 
@@ -211,13 +211,13 @@ Kotlin, in the amd64 container: `PROFILE=dev bash platforms/android/build-aar.sh
 
 `after_release_nothing_is_vector_or_draft`: after `up`, no item has `source` `draft`, and the ink's source is what it was before the gesture.
 
-- [ ] **Step 2: Run them to see them fail** (`cargo test -p epdf-annotation-core --test erase`). Expected: the ink item is `baked` and there is no draft item.
+- [x] **Step 2: Run them to see them fail** (`cargo test -p epdf-annotation-core --test erase`). Expected: the ink item is `baked` and there is no draft item.
 
-- [ ] **Step 3: Implement.** `source_during_as` answers `Vector` for an id in an `Erase` draft's `cuts`. `eff_geom_as` answers the cut's paths, as upright ink (`ink_with_drawn_paths`), for such an id. `page_items` skips an id whose cut is empty. The trail joins the `in_progress` match beside `CreateInk`.
+- [x] **Step 3: Implement.** `source_during_as` answers `Vector` for an id in an `Erase` draft's `cuts`. `eff_geom_as` answers the cut's paths, as upright ink (`ink_with_drawn_paths`), for such an id. `page_items` skips an id whose cut is empty. The trail joins the `in_progress` match beside `CreateInk`.
 
-- [ ] **Step 4: Run the tests to see them pass**, the whole crate's tests, clippy, fmt.
+- [x] **Step 4: Run the tests to see them pass**, the whole crate's tests, clippy, fmt.
 
-- [ ] **Step 5: Commit**: `feat(annotation-core): an ink under the eraser draws its cut, and the eraser draws its trail`.
+- [x] **Step 5: Commit**: `feat(annotation-core): an ink under the eraser draws its cut, and the eraser draws its trail`.
 
 ---
 
