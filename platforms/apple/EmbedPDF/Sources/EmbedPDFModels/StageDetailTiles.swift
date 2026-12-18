@@ -75,6 +75,13 @@ extension StageReaderModel {
   /// it would restart the whole-page render at each step of a pinch. A page
   /// without a content scale falls back to that size, or to its content
   /// size in view points when it has no view scale either.
+  ///
+  /// The layout box is the page's size times the content scale, so
+  /// dividing it back can land a float step off the page's own: 800 points
+  /// at a content scale of 96/72 come back 799.9999999999999. The engine
+  /// counts its own 800, for the whole-page cap and for the tile rung a
+  /// demand takes, so each side comes back as the engine's size where that
+  /// can be told (``enginePoints(_:)``).
   package nonisolated static func pointSize(of page: StageVisiblePage) -> CGSize {
     guard page.contentScale > 0, page.width > 0, page.height > 0 else {
       let transform = page.transform
@@ -89,6 +96,25 @@ extension StageReaderModel {
       }
     let width = (quarter ? page.height : page.width) / page.contentScale
     let height = (quarter ? page.width : page.height) / page.contentScale
-    return CGSize(width: width, height: height)
+    return CGSize(width: enginePoints(width), height: enginePoints(height))
+  }
+
+  /// The page side the engine holds for `reconstructed`, a side worked out
+  /// of the layout box. PDFium gives a page's size as `Float`s, and a
+  /// multiply and a divide move a side by a float step or two at most, far
+  /// less than the step between two `Float`s, so the one `Float` within four
+  /// steps is the engine's side. A side no `Float` holds, such as the width
+  /// of a box whose corner is off the origin, which the engine works out as
+  /// the difference of two `Float`s, has none there and stays as worked out,
+  /// still a float step or two off.
+  nonisolated static func enginePoints(_ reconstructed: Double) -> Double {
+    guard reconstructed.isFinite, reconstructed > 0 else { return reconstructed }
+    var side = reconstructed
+    for _ in 0..<4 { side = side.nextDown }
+    for _ in 0...8 {
+      if Double(Float(side)) == side { return side }
+      side = side.nextUp
+    }
+    return reconstructed
   }
 }
