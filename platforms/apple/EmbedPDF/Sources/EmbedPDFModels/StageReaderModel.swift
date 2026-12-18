@@ -51,6 +51,9 @@ public final class StageReaderModel {
   public var doubleTapZoom = DoubleTapZoom.stage
   /// The stage's current page as it last reported it.
   @ObservationIgnored private var stagePageIndex = 0
+  /// Counts the stage's page events, so a page read that one overtook is
+  /// dropped.
+  @ObservationIgnored private var stagePageEvents = 0
   /// The size last passed to ``sizeChanged(_:displayScale:)``, `nil` before
   /// the first.
   @ObservationIgnored private var viewportSize: CGSize?
@@ -562,7 +565,9 @@ public final class StageReaderModel {
   /// Run for the view's lifetime, projecting stage events. With an
   /// `InteractionCapability` it also follows the active tool, and with a
   /// `LinkCapability` as well it registers the link tap handler, once, and
-  /// keeps the registration until it returns.
+  /// keeps the registration until it returns. Each run reads the stage's
+  /// current page as it starts, so navigation while no run was active
+  /// reaches ``pageIndex``.
   public func task() async {
     let stageEvents = stage.events
     // Subscribed before the first read and before the handler registers, so
@@ -609,6 +614,10 @@ public final class StageReaderModel {
           }
         }
       }
+      // A run that starts again without a resize missed the page events in
+      // between. Read after the subscription, so a page event that lands
+      // meanwhile wins.
+      await readStagePage()
       await refresh()
       // After the first read, so the pages show without waiting for the
       // tile surface.
@@ -730,6 +739,7 @@ public final class StageReaderModel {
     case .motionEnded, .viewportChanged, .zoomChanged, .settingsChanged:
       await refresh()
     case let .pageChanged(event):
+      stagePageEvents += 1
       do {
         stagePageIndex = try event.pageIndex.toInt("page index")
         applyPageRule()
@@ -958,6 +968,21 @@ public final class StageReaderModel {
     zoomStartsInFlight -= 1
     zoomEpoch &+= 1
     await refresh()
+  }
+
+  /// Reads the stage's current page as a run starts. A page event that
+  /// arrives while the read is out is newer, so the read is dropped then. A
+  /// failure lands in ``error`` as a failed read.
+  private func readStagePage() async {
+    let events = stagePageEvents
+    do {
+      let index = try await stage.currentPageIndex()
+      guard events == stagePageEvents else { return }
+      stagePageIndex = index
+      applyPageRule()
+    } catch {
+      failed(.read, error)
+    }
   }
 
   /// Reads the pages, the camera and, after a pinch's end or a double tap,

@@ -295,4 +295,37 @@ struct StageReaderPoliciesTests {
     expectNoDifference(model.camera, camera)
     try await close(viewer, task)
   }
+
+  /// The stage moves while no ``StageReaderModel/task()`` runs, so no page
+  /// event reaches the model, and the next run starts without a resize.
+  @Test
+  func aRestartedRunReadsTheStagesPageAfterNavigationItMissed() async throws {
+    let viewer = try PDFViewer(ViewerConfig(render: RenderConfig(), stage: StageConfig()))
+    try await viewer.start()
+    let document = try await viewer.open(pluginFixture())
+    let model = StageReaderModel(
+      stage: try await viewer.stage(for: document), render: try await viewer.render(for: document))
+    let first = Task { await model.task() }
+    await model.sizeChanged(size, displayScale: 3)
+    try await expectObserved({ !model.visiblePages.isEmpty }, equals: true) {}
+    try await scrollPageOneToAThirdDown(model)
+    expectNoDifference(model.pageIndex, 1)
+    model.currentPageRule = .viewportFraction(0.25)
+    expectNoDifference(model.pageIndex, 0)
+    first.cancel()
+    await first.value
+
+    let pages = try await viewer.pages(of: document)
+    #expect(pages.count > 2)
+    let last = try #require(pages.last)
+    try await model.stage.goToPage(last.page, options: StageGoToOptions(behavior: .instant))
+    let stagePage = try await model.stage.currentPageIndex()
+    expectNoDifference(stagePage, pages.count - 1)
+
+    let second = Task { await model.task() }
+    try await expectObserved({ model.visiblePages.contains { $0.page == last.page } }, equals: true) {}
+    model.currentPageRule = .stage
+    expectNoDifference(model.pageIndex, pages.count - 1)
+    try await close(viewer, second)
+  }
 }
