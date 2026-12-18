@@ -511,6 +511,58 @@ struct TiledPageModelTests {
     try await viewer.destroy()
   }
 
+  /// The engine keys its plan by the visible rect rounded to whole
+  /// points, so a pan of three eighths of a point can read back the plan
+  /// of the rect before it, without the column of tiles the pan brought
+  /// in, even with that column's tiles fetched by the prefetch ring. The
+  /// update sends a rect grown out to whole points, whose key is its own,
+  /// so it settles on the plan that covers it rather than polling to its
+  /// limit.
+  @Test func aSubPointPanReadsAPlanThatCoversIt() async throws {
+    let viewer = try PDFViewer(ViewerConfig(render: RenderConfig()))
+    try await viewer.start()
+    let document = try await viewer.open(squarePage(side: 512))
+    let page = try await viewer.pages(of: document)[0]
+    let render = try await viewer.render(for: document)
+    try await render.updateSettings(RenderSettingsPatch(tiles: .on(options: RenderTilesOptions(size: 512))))
+    let demand = try await render.viewDemand("sub-point-pan")
+    let model = TiledPageModel(render: render, demand: demand, page: page.page)
+    await model.update(deviceScale: 8, unrotatedWidth: page.width, visibleRect: Rect(x: 0, y: 0, width: 64, height: 64))
+    let old = try await demand.plan(page.page)
+    #expect(!old.paint.isEmpty && old.paint.allSatisfy { $0.rect.x + $0.rect.width < 65 })
+    let polls = Counter()
+    model.planReceived = { plan in
+      polls.count += 1
+      return plan
+    }
+    let painted = Flag()
+    await model.update(
+      deviceScale: 8, unrotatedWidth: page.width, visibleRect: Rect(x: 0.375, y: 0, width: 64, height: 64)
+    ) { painted.isSet = true }
+    let plan = try await demand.plan(page.page)
+    #expect(plan.paint.contains { $0.rect.x > 63 })
+    #expect(Set(model.tiles.map(\.id)) == Set(plan.paint.map(\.key)))
+    #expect(painted.isSet)
+    // Five seconds of polls is about 150.
+    #expect(polls.count < 60)
+    await model.release()
+    try await demand.dispose()
+    try await viewer.destroy()
+  }
+
+  /// A demand's visible rect grows out to whole points, as the engine
+  /// keys its plan, and a page built but off screen keeps its rect empty.
+  @Test func theDemandedRectGrowsOutToWholePoints() {
+    #expect(
+      TiledPageModel.demandRect(Rect(x: 0.375, y: 10.5, width: 64, height: 20.25))
+        == Rect(x: 0, y: 10, width: 65, height: 21))
+    let whole = Rect(x: 0, y: 0, width: 64, height: 64)
+    #expect(TiledPageModel.demandRect(whole) == whole)
+    let offscreen = Rect(x: 10.5, y: 3.25, width: 0, height: 8)
+    #expect(TiledPageModel.demandRect(offscreen) == offscreen)
+    #expect(TiledPageModel.demandRect(nil) == nil)
+  }
+
   /// A tile plane whose settle outlasts the poll limit still gets its
   /// fetches seen: the limit counts from the end of the settle.
   @Test func thePollLimitAllowsForTheSettle() {

@@ -191,6 +191,8 @@ public final class TiledPageModel {
   ///   - unrotatedWidth: Positive page width in points, without its rotation.
   ///   - visibleRect: The visible region in unrotated page points, y-down;
   ///     `nil` is the whole page and a zero-area rectangle is a page built but off screen.
+  ///     The demand grows it out to whole points, as the engine keys its
+  ///     plan by the rect rounded to them, and tiles must cover the grown rect.
   ///   - onPainted: Main-actor callback invoked at most once after the base is
   ///     current and every tile in a nonwaiting plan has pixels. It can run
   ///     for a base-only plan. It acknowledges available pixels, not display
@@ -282,6 +284,7 @@ public final class TiledPageModel {
     baseScale: Double,
     onPainted: (@MainActor () -> Void)?
   ) async {
+    let visibleRect = Self.demandRect(visibleRect)
     if let predecessor {
       await predecessor.value
       self.predecessor = nil
@@ -459,6 +462,21 @@ public final class TiledPageModel {
     // Neighboring tiles meet to within rounding: a gap under half a device
     // pixel isn't one.
     return Self.covers(coverage, with: sources.map(\.rect), slack: 0.5 / levels.upperBound)
+  }
+
+  /// The visible rect a demand sends for `rect`: grown out to whole
+  /// points. The engine keys its plan by the rect rounded to whole points,
+  /// so a rect a fraction of a point off one it planned would read back
+  /// that plan, which can stop short of the rect's edge. A whole-point
+  /// rect is its own key, and its plan covers what it asks for. A rect
+  /// without area, a page built but off screen, stays as it is.
+  static func demandRect(_ rect: Rect?) -> Rect? {
+    guard let rect, rect.width > 0, rect.height > 0 else { return rect }
+    let left = rect.x.rounded(.down)
+    let top = rect.y.rounded(.down)
+    return Rect(
+      x: left, y: top, width: (rect.x + rect.width).rounded(.up) - left,
+      height: (rect.y + rect.height).rounded(.up) - top)
   }
 
   /// Whether a tile of `scale` is of one of `levels` over a page
