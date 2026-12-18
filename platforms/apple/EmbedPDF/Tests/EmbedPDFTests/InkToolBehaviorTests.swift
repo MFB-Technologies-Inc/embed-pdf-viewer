@@ -39,7 +39,7 @@ extension BaseSuite {
     }
 
     func inks(_ o: Opened) async throws -> [AnnotationInfo.Ink] {
-      try await o.annotations.finishInkDraft()
+      try await o.annotations.drafts.finishInkDraft()
       try await o.annotations.whenSynced()
       return try await o.annotations.list().compactMap(\.ink)
     }
@@ -52,14 +52,16 @@ extension BaseSuite {
     @Test func theDefaultsAreTheDocumentedOnes() async throws {
       let o = try await opened()
       let tools = o.annotations.tools
-      expectNoDifference(
-        try await tools.inkBehavior(for: .ink),
+      let read1 = try await tools.inkBehavior(for: .ink)
+      expectNoDifference(read1,
         InkToolBehavior(joinWindow: .milliseconds(800), straightens: false))
-      expectNoDifference(
-        try await tools.inkBehavior(for: .inkHighlight),
+      let read2 = try await tools.inkBehavior(for: .inkHighlight)
+      expectNoDifference(read2,
         InkToolBehavior(joinWindow: .milliseconds(800), straightens: true))
-      expectNoDifference(try await tools.inkBehavior(for: .square), nil)
-      expectNoDifference(try await tools.inkBehavior(for: "no-such-tool"), nil)
+      let read3 = try await tools.inkBehavior(for: .square)
+      expectNoDifference(read3, nil)
+      let read4 = try await tools.inkBehavior(for: "no-such-tool")
+      expectNoDifference(read4, nil)
     }
 
     @Test func twoQuickStrokesJoinByDefault() async throws {
@@ -79,8 +81,8 @@ extension BaseSuite {
       try await twoStrokes(o)
       let found = try await inks(o)
       expectNoDifference(found.count, 2)
-      expectNoDifference(
-        try await o.annotations.tools.inkBehavior(for: .ink),
+      let read5 = try await o.annotations.tools.inkBehavior(for: .ink)
+      expectNoDifference(read5,
         InkToolBehavior(joinWindow: .zero, straightens: false))
     }
 
@@ -91,14 +93,24 @@ extension BaseSuite {
       let on = try await opened()
       try await on.interaction.activateTool(.inkHighlight)
       try await stroke(on, wobble)
-      expectNoDifference(try await inks(on).first?.inkList.first?.count, 2)
+      let read6 = try await inks(on).first?.inkList.first?.count
+      expectNoDifference(read6, 2)
 
       let off = try await opened()
       try await off.annotations.tools.setInkBehavior(
         InkToolBehavior(joinWindow: .milliseconds(800), straightens: false), for: .inkHighlight)
       try await off.interaction.activateTool(.inkHighlight)
       try await stroke(off, wobble)
-      expectNoDifference(try await inks(off).first?.inkList.first?.count, 5)
+      let read7 = try await inks(off).first?.inkList.first
+
+      // As drawn: the same points the plain ink tool, which never
+      // straightens, keeps for the same stroke.
+      let plain = try await opened()
+      try await plain.interaction.activateTool(.ink)
+      try await stroke(plain, wobble)
+      let drawn = try await inks(plain).first?.inkList.first
+      #expect((drawn?.count ?? 0) > 2)
+      expectNoDifference(read7, drawn)
     }
 
     @Test func removingTheRegistrationRestoresThePreviousBehavior() async throws {
@@ -107,8 +119,8 @@ extension BaseSuite {
       let registration = try await tools.setInkBehavior(
         InkToolBehavior(joinWindow: .zero, straightens: false), for: .ink)
       registration.unregister()
-      expectNoDifference(
-        try await tools.inkBehavior(for: .ink),
+      let read8 = try await tools.inkBehavior(for: .ink)
+      expectNoDifference(read8,
         InkToolBehavior(joinWindow: .milliseconds(800), straightens: false))
     }
 
@@ -119,28 +131,28 @@ extension BaseSuite {
         InkToolBehavior(joinWindow: .zero, straightens: false), for: .ink)
       let second = try await tools.setInkBehavior(
         InkToolBehavior(joinWindow: .milliseconds(300), straightens: true), for: .ink)
-      expectNoDifference(
-        try await tools.inkBehavior(for: .ink),
+      let read9 = try await tools.inkBehavior(for: .ink)
+      expectNoDifference(read9,
         InkToolBehavior(joinWindow: .milliseconds(300), straightens: true))
       second.unregister()
-      expectNoDifference(
-        try await tools.inkBehavior(for: .ink),
+      let read10 = try await tools.inkBehavior(for: .ink)
+      expectNoDifference(read10,
         InkToolBehavior(joinWindow: .zero, straightens: false))
       first.unregister()
-      expectNoDifference(
-        try await tools.inkBehavior(for: .ink),
+      let read11 = try await tools.inkBehavior(for: .ink)
+      expectNoDifference(read11,
         InkToolBehavior(joinWindow: .milliseconds(800), straightens: false))
 
       // Removed oldest first, the tool still ends where it began.
       let a = try await tools.setInkBehavior(InkToolBehavior(joinWindow: .zero, straightens: false), for: .ink)
       let b = try await tools.setInkBehavior(InkToolBehavior(joinWindow: .seconds(2), straightens: false), for: .ink)
       a.unregister()
-      expectNoDifference(
-        try await tools.inkBehavior(for: .ink),
+      let read12 = try await tools.inkBehavior(for: .ink)
+      expectNoDifference(read12,
         InkToolBehavior(joinWindow: .seconds(2), straightens: false))
       b.unregister()
-      expectNoDifference(
-        try await tools.inkBehavior(for: .ink),
+      let read13 = try await tools.inkBehavior(for: .ink)
+      expectNoDifference(read13,
         InkToolBehavior(joinWindow: .milliseconds(800), straightens: false))
     }
 
@@ -156,8 +168,8 @@ extension BaseSuite {
       let o = try await opened()
       let tools = o.annotations.tools
       let registration = try await tools.register(toolJSON: #"{"id":"ink","ink":{"groupStrokesMs":50}}"#)
-      expectNoDifference(
-        try await tools.inkBehavior(for: .ink),
+      let read14 = try await tools.inkBehavior(for: .ink)
+      expectNoDifference(read14,
         InkToolBehavior(joinWindow: .milliseconds(50), straightens: false))
       registration.unregister()
       await #expect {
