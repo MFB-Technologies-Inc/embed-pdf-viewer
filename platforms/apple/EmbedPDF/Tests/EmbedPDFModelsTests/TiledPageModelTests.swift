@@ -238,45 +238,63 @@ struct TiledPageModelTests {
   }
 
   /// An exact whole-page level whose height the update reads off its own
-  /// whole-page image: on a 256-point square page under 256-pixel tiles
-  /// the 640-pixel image leaves room for a page up to 256.4 points tall,
-  /// whose clamp would hold a 2048-pixel demand at 2046. The tiles of the
-  /// 2047-pixel level before it end where the page does, at 256 points,
-  /// where the engine clamps nothing and picks 2048, so while the first
-  /// 2048 tile is slow the old level's tiles don't settle the update.
+  /// whole-page image, two levels a device pixel apart.
   ///
-  /// Two levels of 64 tiles each stay well within the engine's tile cache
-  /// here. The same case at 512 points under 512-pixel tiles holds about
-  /// 129 MiB of them, over the 128 MiB budget, and the cache can evict a
-  /// new level's tile, which the engine doesn't fetch again until the
-  /// demand changes.
-  @Test func aSlowFirstTileOfAnAdjacentExactWholePageLevelKeepsTheUpdatePolling() async throws {
-    let viewer = try PDFViewer(ViewerConfig(render: RenderConfig()))
+  /// On a 256-point square page under 256-pixel tiles the 640-pixel image
+  /// leaves room for a page up to 256.4 points tall, whose clamp would hold
+  /// a 2048-pixel demand at 2046. The tiles of the 2047-pixel level before
+  /// it end where the page does, at 256 points, where the engine clamps
+  /// nothing and picks 2048.
+  ///
+  /// On a 526 by 296 point page under a 2048-pixel whole-page budget and
+  /// 256-pixel tiles without bleed, the 2048 by 1152 image leaves room for
+  /// a page up to 296.0757 points tall, whose clamp would hold a 2730-pixel
+  /// demand at 2729. The engine, clamping at 296 points, picks 2730. The
+  /// 2729 level's last row ends 0.289 device pixels short of a full tile,
+  /// which reads as rounding, not the page's end, so nothing shows the
+  /// height, and its tiles reach within the coverage slack of the tallest
+  /// page.
+  ///
+  /// Either way, while the first tile of the new level is slow the old
+  /// level's tiles don't settle the update or report it painted.
+  ///
+  /// Two levels stay well within the engine's tile cache here. The 256
+  /// case at 512 points under 512-pixel tiles holds about 129 MiB of them,
+  /// over the 128 MiB budget.
+  @Test(arguments: [
+    AdjacentLevels(width: 256, height: 256, tileSize: 256, bleedPx: nil, wholePageWidth: nil, from: 2047, to: 2048),
+    AdjacentLevels(width: 526, height: 296, tileSize: 256, bleedPx: 0, wholePageWidth: 2048, from: 2729, to: 2730),
+  ])
+  func aSlowFirstTileOfAnAdjacentExactWholePageLevelKeepsTheUpdatePolling(_ levels: AdjacentLevels) async throws {
+    let viewer = try PDFViewer(
+      ViewerConfig(render: RenderConfig(fullPage: RenderFullPageOptions(maxWidth: levels.wholePageWidth))))
     try await viewer.start()
-    let document = try await viewer.open(squarePage(side: 256))
+    let document = try await viewer.open(onePage(width: levels.width, height: levels.height))
     let page = try await viewer.pages(of: document)[0]
     let render = try await viewer.render(for: document)
-    try await render.updateSettings(RenderSettingsPatch(tiles: .on(options: RenderTilesOptions(size: 256))))
+    try await render.updateSettings(
+      RenderSettingsPatch(tiles: .on(options: RenderTilesOptions(size: levels.tileSize, bleedPx: levels.bleedPx))))
     let demand = try await render.viewDemand("adjacent-exact-whole-page-level")
     let model = TiledPageModel(render: render, demand: demand, page: page.page)
-    await model.update(deviceScale: 2047.0 / 256, unrotatedWidth: page.width, visibleRect: nil)
+    await model.update(deviceScale: levels.from / page.width, unrotatedWidth: page.width, visibleRect: nil)
     let base = try #require(model.base)
-    #expect(base.width == 640 && base.height == 640)
+    let budget = levels.wholePageWidth ?? 640
+    #expect(base.width == Int(budget) && base.height == Int((budget * page.height / page.width).rounded()))
     let old = try await demand.plan(page.page)
-    #expect(!old.paint.isEmpty && old.paint.allSatisfy { $0.scale == 2047.0 / 256 })
+    #expect(!old.paint.isEmpty && old.paint.allSatisfy { $0.scale == levels.from / page.width })
     let polls = Counter()
     model.planReceived = { plan in
       polls.count += 1
       return polls.count <= 16 ? old : plan
     }
     let paintedAt = Counter()
-    await model.update(deviceScale: 8, unrotatedWidth: page.width, visibleRect: nil) {
+    await model.update(deviceScale: levels.to / page.width, unrotatedWidth: page.width, visibleRect: nil) {
       paintedAt.count = polls.count
     }
     #expect(polls.count > 16)
     #expect(paintedAt.count > 16)
     let plan = try await demand.plan(page.page)
-    #expect(plan.paint.contains { $0.scale == 8 })
+    #expect(plan.paint.contains { $0.scale == levels.to / page.width })
     #expect(Set(model.tiles.map(\.id)) == Set(plan.paint.map(\.key)))
     await model.release()
     try await demand.dispose()
@@ -666,6 +684,73 @@ struct TiledPageModelTests {
     #expect(TiledPageModel.demandRect(nil) == nil)
   }
 
+  /// The engine's tile cache can evict a tile the host acknowledged:
+  /// `tileDisplayed` doesn't pin it. On a 512-point square page under a
+  /// 4096-pixel whole-page budget, a 16-point viewport at 16x lies inside
+  /// one 512-pixel tile. Two 4096 by 4096 whole-page images of the same
+  /// page fill the 128 MiB cache between them and evict every tile, the
+  /// older entries. A 1-point pan inside the tile re-plans: the engine
+  /// finds the tile's entry still there, so it doesn't fetch it, then finds
+  /// its pixels gone and drops it, with nothing in flight, so the plan
+  /// shows nothing. The update declares the same demand again, which
+  /// fetches the tile, so it returns with the viewport covered and reports
+  /// it painted, well within the poll limit.
+  @Test func anAcknowledgedTileTheCacheEvictsIsFetchedAgain() async throws {
+    let viewer = try PDFViewer(ViewerConfig(render: RenderConfig(fullPage: RenderFullPageOptions(maxWidth: 4096))))
+    try await viewer.start()
+    let document = try await viewer.open(squarePage(side: 512))
+    let page = try await viewer.pages(of: document)[0]
+    let render = try await viewer.render(for: document)
+    try await render.updateSettings(RenderSettingsPatch(tiles: .on(options: RenderTilesOptions(size: 512))))
+    let demand = try await render.viewDemand("evicted-acknowledged-tile")
+    let model = TiledPageModel(tilesOnly: render, demand: demand, page: page.page, after: nil)
+    await model.update(deviceScale: 16, unrotatedWidth: page.width, visibleRect: Rect(x: 0, y: 0, width: 16, height: 16))
+    #expect(!model.tiles.isEmpty)
+    let shown = try await demand.plan(page.page)
+    for tile in model.tiles { await model.tileDisplayed(tile.id) }
+    // The acknowledgment re-plans the page a frame later, which reads the
+    // tile's pixels and so freshens it in the cache: wait for that, so the
+    // tile is older than both images.
+    let clock = ContinuousClock()
+    let replanned = clock.now + .seconds(5)
+    while try await demand.plan(page.page).stamp == shown.stamp, clock.now < replanned {
+      try await Task.sleep(for: .milliseconds(5))
+    }
+    #expect(try await demand.plan(page.page).stamp != shown.stamp)
+    let withAnnotations = try await render.sourceKey(page.page, scale: 8, includeAnnotations: .always)
+    let withoutAnnotations = try await render.sourceKey(page.page, scale: 8, includeAnnotations: .never)
+    #expect(withAnnotations != withoutAnnotations)
+    for inclusion in [ContentInclusion.always, .never] {
+      let image = try await render.renderSource(page.page, scale: 8, includeAnnotations: inclusion).image
+      #expect(image.width == 4096 && image.height == 4096)
+    }
+    let evicted = try await demand.plan(page.page)
+    #expect(evicted.engaged)
+    let dropped = Flag()
+    model.planReceived = { plan in
+      if plan.paint.isEmpty { dropped.isSet = true }
+      return plan
+    }
+    let painted = Flag()
+    let start = clock.now
+    await model.update(
+      deviceScale: 16, unrotatedWidth: page.width, visibleRect: Rect(x: 1, y: 0, width: 16, height: 16)
+    ) {
+      painted.isSet = true
+    }
+    #expect(dropped.isSet)
+    #expect(clock.now - start < TiledPageModel.pollLimit)
+    #expect(painted.isSet)
+    #expect(TiledPageModel.covers(
+      Rect(x: 1, y: 0, width: 16, height: 16), with: model.tiles.map(\.rect), slack: 0))
+    let plan = try await demand.plan(page.page)
+    #expect(plan.fetching.isEmpty)
+    #expect(Set(model.tiles.map(\.id)) == Set(plan.paint.map(\.key)))
+    await model.release()
+    try await demand.dispose()
+    try await viewer.destroy()
+  }
+
   /// A tile plane whose settle outlasts the poll limit still gets its
   /// fetches seen: the limit counts from the end of the settle.
   @Test func thePollLimitAllowsForTheSettle() {
@@ -740,6 +825,22 @@ struct TiledPageModelTests {
       #expect(model.tiles.map(\.id) == keys)
     }
   }
+}
+
+/// A page and two exact whole-page levels a device pixel apart, `from`
+/// and `to` device pixels wide, under tiles `tileSize` pixels a side with
+/// `bleedPx` of bleed and a whole-page budget `wholePageWidth` pixels wide,
+/// the engine's defaults where `nil`.
+struct AdjacentLevels: Sendable, CustomTestStringConvertible {
+  var width: Double
+  var height: Double
+  var tileSize: Double
+  var bleedPx: Double?
+  var wholePageWidth: Double?
+  var from: Double
+  var to: Double
+
+  var testDescription: String { "\(width)x\(height) pt, \(from) to \(to) px" }
 }
 
 /// A count a main-actor closure keeps.

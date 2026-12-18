@@ -91,12 +91,11 @@ public final class TiledPageModel {
   /// The poll limit of the latest update: ``pollLimit`` past the tile
   /// plane's `settleMs`.
   @ObservationIgnored private var limit = TiledPageModel.pollLimit
-  /// The tile levels the latest update can ask for, in device pixels per
-  /// point, as the engine picks them; `nil` when that can't be told. One
-  /// level, unless the update's whole-page demand left the page's height to
-  /// be read off its whole-page image, whose rounding leaves a range of
-  /// exact levels a few pixels apart, until a tile shows where the page
-  /// ends.
+  /// The tile level the latest update asks for, in device pixels per
+  /// point, as the engine picks it, as a range of one; `nil` when that
+  /// can't be told. A whole-page demand that left the page's height to be
+  /// read off its whole-page image takes the highest level that height's
+  /// range allows, until a tile shows where the page ends.
   @ObservationIgnored private var levels: ClosedRange<Double>?
   /// The latest update's device pixels per point and tile plane, which a
   /// whole-page demand's level is worked out again from once a tile shows
@@ -188,13 +187,19 @@ public final class TiledPageModel {
   /// update reads the height off the shape of ``base``, good to a fraction
   /// of a point, until a tile of any level shows where the page ends, and
   /// works the level out again from that edge. Until then the page counts
-  /// as its tallest, and its level is any the range allows, or the higher
-  /// of two ladder rungs, so a page that ends on a tile row's edge, under
+  /// as its tallest, and its level is the highest the range allows, so a
+  /// page that ends within half a device pixel of a tile row's edge, under
   /// tiles without bleed, polls to the limit when the tiles must reach its
-  /// bottom. Returns without throwing and suppresses capability failures;
-  /// returning does not guarantee that every requested pixel exists.
-  /// Retains an earlier image if refreshing fails. A new update cancels and
-  /// waits for the previous work before declaring its demand.
+  /// bottom, or when its level is a lower one than that. The engine's tile
+  /// cache can evict a planned tile, acknowledged or not, and a re-plan
+  /// that finds its pixels gone drops it without fetching it again. So
+  /// when an engaged plan's tiles of the requested level leave a gap, with
+  /// nothing in flight, for the quiet period, the update declares its
+  /// demand again, once, which fetches what's missing. Returns without
+  /// throwing and suppresses capability failures; returning does not
+  /// guarantee that every requested pixel exists. Retains an earlier image
+  /// if refreshing fails. A new update cancels and waits for the previous
+  /// work before declaring its demand.
   ///
   /// - Parameters:
   ///   - deviceScale: Positive device pixels per page point at the current zoom.
@@ -400,25 +405,23 @@ public final class TiledPageModel {
     return Rect(x: left, y: top, width: max(right - left, 0), height: max(bottom - top, 0))
   }
 
-  /// The levels a whole-page demand can ask for over a page whose height
-  /// lies in `heights`: clamped by the page's shape. When that leaves two
-  /// rungs of a ladder, only the higher counts, since tiles of the lower may
-  /// be the old level's, until a tile shows where the page ends and the
-  /// level is worked out again from that height. Only a page with no such
-  /// tile (`bleedPx` 0, ending on a row edge) held at the lower rung polls
-  /// to the limit.
+  /// The level a whole-page demand asks for over a page whose height lies
+  /// in `heights`: clamped by the page's shape. When the range allows two
+  /// rungs of a ladder, or exact widths a few pixels apart, only the
+  /// highest counts, since tiles of a lower one may be the old level's,
+  /// until a tile shows where the page ends and the level is worked out
+  /// again from that height. Only a page with no such tile (`bleedPx` 0,
+  /// ending within half a device pixel of a row edge) held at a lower
+  /// level polls to the limit.
   private func wholePageLevels(
     deviceScale: Double, unrotatedWidth: Double, heights: ClosedRange<Double>, tiles: RenderTilesSettings?
   ) -> ClosedRange<Double>? {
-    // The taller the page, the lower the clamp.
+    // The shorter the page, the higher the clamp.
     guard
-      let low = Self.tileLevel(
-        deviceScale: deviceScale, unrotatedWidth: unrotatedWidth, unrotatedHeight: heights.upperBound, tiles: tiles),
-      let high = Self.tileLevel(
+      let level = Self.tileLevel(
         deviceScale: deviceScale, unrotatedWidth: unrotatedWidth, unrotatedHeight: heights.lowerBound, tiles: tiles)
     else { return nil }
-    if case .ladder = tiles?.quantize, low != high { return max(low, high)...max(low, high) }
-    return min(low, high)...max(low, high)
+    return level...level
   }
 
   private func pollUntilSettled(onPainted: (@MainActor () -> Void)? = nil) async {
@@ -426,6 +429,11 @@ public final class TiledPageModel {
     let clock = ContinuousClock()
     let deadline = clock.now + limit
     var quietSince = clock.now
+    // Since when the plan has stayed engaged and short of the requested
+    // level with nothing in flight, and whether the demand was declared
+    // again for it.
+    var stalledSince: ContinuousClock.Instant?
+    var redeclared = false
     while !Task.isCancelled, clock.now < deadline {
       guard var plan = try? await demand.plan(page), !Task.isCancelled else { return }
       if let planReceived { plan = planReceived(plan) }
@@ -443,7 +451,8 @@ public final class TiledPageModel {
       }
       await reconcile(plan)
       guard !Task.isCancelled else { return }
-      let waiting = !plan.fetching.isEmpty || (plan.engaged && !coversRequestedLevel(plan))
+      let short = plan.engaged && !coversRequestedLevel(plan)
+      let waiting = !plan.fetching.isEmpty || short
       if !waiting, shown(plan).allSatisfy({ images[$0.key] != nil }) {
         onPainted?()
         onPainted = nil
@@ -452,6 +461,22 @@ public final class TiledPageModel {
         quietSince = clock.now
       } else if clock.now - quietSince >= quiet {
         return
+      }
+      // The engine's tile cache can evict a planned tile, acknowledged or
+      // not. A re-plan that finds its pixels gone drops it without fetching
+      // it again, and nothing in flight means nothing re-plans the page
+      // until its demand is declared again. Waiting out the quiet period
+      // first lets a level change's settle release its fetches.
+      if !short || changed || !plan.fetching.isEmpty {
+        stalledSince = nil
+      } else if let since = stalledSince {
+        if !redeclared, clock.now - since >= quiet, let sentDemand {
+          redeclared = true
+          try? await demand.setDemand(page, sentDemand, includeAnnotations: annotations)
+          guard !Task.isCancelled else { return }
+        }
+      } else {
+        stalledSince = clock.now
       }
       try? await Task.sleep(for: Self.pollInterval)
     }
@@ -467,8 +492,8 @@ public final class TiledPageModel {
   /// level shows where the page ends, the page counts as its tallest, so
   /// a last row the plan doesn't hold yet keeps the update polling, to its
   /// limit if the page ends on a row's edge under tiles without bleed.
-  /// Once one does, a whole-page demand's level comes from that height:
-  /// the range's other levels may be an earlier update's.
+  /// A whole-page demand's level is the highest the range allows until
+  /// one does, then comes from that height.
   private func coversRequestedLevel(_ plan: RenderTilePlan) -> Bool {
     guard var levels else { return !plan.paint.isEmpty }
     var height = heights?.lowerBound
