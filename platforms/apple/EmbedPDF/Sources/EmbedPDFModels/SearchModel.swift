@@ -61,6 +61,10 @@ public final class SearchModel {
   /// Set by a refused ``searchSubmitted()``, so a background refresh keeps
   /// `status` at `.error` until the next submitted search or clear.
   @ObservationIgnored private var submissionRefused = false
+  /// Bumped each time a successful ``searchSubmitted()`` or
+  /// ``clearButtonTapped()`` clears ``error``, so a failed step whose
+  /// refresh was out meanwhile doesn't put its older error back.
+  @ObservationIgnored private var errorClears = 0
   @ObservationIgnored let search: SearchCapability
   @ObservationIgnored let snapshots = SnapshotRefresh()
   @ObservationIgnored private var observation: UInt64 = 0
@@ -246,6 +250,7 @@ public final class SearchModel {
     do {
       _ = try await search.search(SearchQuery(text: text))
       error = nil
+      errorClears &+= 1
       submissionRefused = false
     } catch {
       snapshots.invalidate()
@@ -304,7 +309,9 @@ public final class SearchModel {
   /// task saw, and a second refresh rereads it. After a failure there is
   /// no hit to check, so that one refresh rereads the list. These refreshes
   /// land when a ``task()`` ends meanwhile, unless a later refresh already
-  /// landed, as a later step's does.
+  /// landed, as a later step's does. A failure's error is dropped when a
+  /// successful ``searchSubmitted()`` or ``clearButtonTapped()`` cleared
+  /// ``error`` while its refresh was out.
   private func step(_ call: () async throws(PDFError) -> SearchHit?) async {
     let hit: SearchHit?
     do {
@@ -312,8 +319,9 @@ public final class SearchModel {
       try hitStepReturned?()
     } catch {
       hitsOutdated = true
+      let clears = errorClears
       await refresh(outlivesObservation: true)
-      self.error = error
+      if clears == errorClears { self.error = error }
       return
     }
     await refresh(outlivesObservation: true)
@@ -343,6 +351,7 @@ public final class SearchModel {
     do {
       try await search.clear()
       error = nil
+      errorClears &+= 1
       submissionRefused = false
     } catch {
       self.error = error
