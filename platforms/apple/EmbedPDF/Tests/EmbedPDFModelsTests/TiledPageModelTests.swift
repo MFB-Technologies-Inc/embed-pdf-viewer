@@ -238,26 +238,32 @@ struct TiledPageModelTests {
   }
 
   /// An exact whole-page level whose height the update reads off its own
-  /// whole-page image: on a 512-point square page the 640-pixel image
-  /// leaves room for a page up to 512.8 points tall, whose clamp would
-  /// hold a 4096-pixel demand at 4092. The tiles of the 4095-pixel level
-  /// before it end where the page does, at 512 points, where the engine
-  /// clamps nothing and picks 4096, so while the first 4096 tile is slow
-  /// the old level's tiles don't settle the update.
+  /// whole-page image: on a 256-point square page under 256-pixel tiles
+  /// the 640-pixel image leaves room for a page up to 256.4 points tall,
+  /// whose clamp would hold a 2048-pixel demand at 2046. The tiles of the
+  /// 2047-pixel level before it end where the page does, at 256 points,
+  /// where the engine clamps nothing and picks 2048, so while the first
+  /// 2048 tile is slow the old level's tiles don't settle the update.
+  ///
+  /// Two levels of 64 tiles each stay well within the engine's tile cache
+  /// here. The same case at 512 points under 512-pixel tiles holds about
+  /// 129 MiB of them, over the 128 MiB budget, and the cache can evict a
+  /// new level's tile, which the engine doesn't fetch again until the
+  /// demand changes.
   @Test func aSlowFirstTileOfAnAdjacentExactWholePageLevelKeepsTheUpdatePolling() async throws {
     let viewer = try PDFViewer(ViewerConfig(render: RenderConfig()))
     try await viewer.start()
-    let document = try await viewer.open(squarePage(side: 512))
+    let document = try await viewer.open(squarePage(side: 256))
     let page = try await viewer.pages(of: document)[0]
     let render = try await viewer.render(for: document)
-    try await render.updateSettings(RenderSettingsPatch(tiles: .on(options: RenderTilesOptions(size: 512))))
+    try await render.updateSettings(RenderSettingsPatch(tiles: .on(options: RenderTilesOptions(size: 256))))
     let demand = try await render.viewDemand("adjacent-exact-whole-page-level")
     let model = TiledPageModel(render: render, demand: demand, page: page.page)
-    await model.update(deviceScale: 4095.0 / 512, unrotatedWidth: page.width, visibleRect: nil)
+    await model.update(deviceScale: 2047.0 / 256, unrotatedWidth: page.width, visibleRect: nil)
     let base = try #require(model.base)
     #expect(base.width == 640 && base.height == 640)
     let old = try await demand.plan(page.page)
-    #expect(!old.paint.isEmpty && old.paint.allSatisfy { $0.scale == 4095.0 / 512 })
+    #expect(!old.paint.isEmpty && old.paint.allSatisfy { $0.scale == 2047.0 / 256 })
     let polls = Counter()
     model.planReceived = { plan in
       polls.count += 1
