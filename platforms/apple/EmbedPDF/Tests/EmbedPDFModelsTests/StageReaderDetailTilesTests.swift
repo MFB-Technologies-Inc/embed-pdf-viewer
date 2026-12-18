@@ -1,6 +1,6 @@
 import CoreGraphics
 import EmbedPDF
-import EmbedPDFModels
+@_spi(Testing) import EmbedPDFModels
 import Foundation
 import Testing
 
@@ -476,6 +476,32 @@ struct StageReaderDetailTilesTests {
     #expect(!model.isZooming)
     task.cancel()
     await task.value
+    try await viewer.destroy()
+  }
+
+  /// A zoom-box drag an app begins and cancels during a settling fling
+  /// stops the motion, and the stage reports nothing for either call: no
+  /// motion end and no camera change. The reader checks a settling zoom's
+  /// motion again after a delay, so the zoom ends anyway.
+  @Test func aCancelledZoomDragThatStopsASettlingZoomEndsIt() async throws {
+    let viewer = try PDFViewer(ViewerConfig(render: RenderConfig(), stage: StageConfig()))
+    try await viewer.start()
+    // No `task()`, so no stage event can end the zoom.
+    let model = try await deepZoomedModel(viewer)
+    let (gate, open) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
+    model.settleCheckSleep = { _ in for await _ in gate { return } }
+
+    try await model.stage.fling(velocityX: 0, velocityY: -4000)
+    await model.magnifyEnded()
+    try #require(model.isZooming)
+    try #require(try await model.stage.isMoving())
+    try await model.stage.beginZoomDrag(at: Point(x: 195, y: 422))
+    try await model.stage.cancelZoomDrag()
+    try #require(try await !model.stage.isMoving())
+
+    open.yield()
+    #expect(try await eventually { !model.isZooming })
+    open.finish()
     try await viewer.destroy()
   }
 }

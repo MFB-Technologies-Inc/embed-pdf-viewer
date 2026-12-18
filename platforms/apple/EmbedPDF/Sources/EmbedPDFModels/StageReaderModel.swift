@@ -187,6 +187,15 @@ public final class StageReaderModel {
   /// Runs in a refresh after its `isMoving()` read returns and before the
   /// read is applied. Tests hold it so a double tap can run first.
   @ObservationIgnored var zoomReadReturned: (@MainActor () async -> Void)?
+  /// Waits out the delay before a settling zoom's motion is checked again
+  /// without an event. Tests replace it to run the check when they choose.
+  @_spi(Testing) @ObservationIgnored
+  public var settleCheckSleep: @MainActor (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
+  /// Whether a check of a settling zoom's motion waits out its delay.
+  @ObservationIgnored private var settleCheckPending = false
+  /// How long a settling zoom that a refresh found moving waits before its
+  /// motion is checked again without an event.
+  static let settleCheckDelay = Duration.milliseconds(250)
   /// The drag calls, each run after every earlier one. SwiftUI hands a
   /// gesture's change and end to separate tasks, and each call leaves the
   /// main actor while it reaches the stage, so without this an end could
@@ -1029,6 +1038,7 @@ public final class StageReaderModel {
         await zoomReadReturned?()
         // A pinch may have started while the read was out.
         if epoch == zoomEpoch, zoomPhase == .settling, !moving { zoomPhase = .idle }
+        if moving { scheduleSettleCheck() }
       }
       succeeded(.read)
     } catch {
@@ -1036,6 +1046,28 @@ public final class StageReaderModel {
       failed(.read, error)
     }
     setZooming(zoomPhase != .idle)
+  }
+
+  /// Refreshes once after ``settleCheckDelay`` while the zoom still
+  /// settles. A call can stop the motion and report nothing, no motion end
+  /// and no camera change, as an app's `beginZoomDrag(at:)` does, so
+  /// without this ``isZooming`` would stay set and hold the tiles. A
+  /// refresh that finds the stage still moving schedules the next check,
+  /// and only one waits at a time. The refresh keeps the ``zoomEpoch``
+  /// guard, so a check never ends a zoom a later start began.
+  ///
+  /// Performance: while a zoom settles, one more refresh, three round trips,
+  /// each ``settleCheckDelay``, on top of the one each camera event runs.
+  private func scheduleSettleCheck() {
+    guard !settleCheckPending else { return }
+    settleCheckPending = true
+    Task { [weak self] in
+      guard let sleep = self?.settleCheckSleep else { return }
+      try? await sleep(Self.settleCheckDelay)
+      guard let self else { return }
+      self.settleCheckPending = false
+      if self.zoomPhase == .settling { await self.refresh() }
+    }
   }
 
   /// Takes the stage's visible pages and, with a `LinkCapability`, starts
