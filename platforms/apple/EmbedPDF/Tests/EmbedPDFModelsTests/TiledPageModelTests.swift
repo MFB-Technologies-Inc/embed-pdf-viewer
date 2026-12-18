@@ -684,6 +684,73 @@ struct TiledPageModelTests {
     #expect(TiledPageModel.demandRect(nil) == nil)
   }
 
+  /// The engine's tile cache can evict a tile the host acknowledged:
+  /// `tileDisplayed` doesn't pin it. On a 512-point square page under a
+  /// 4096-pixel whole-page budget, a 16-point viewport at 16x lies inside
+  /// one 512-pixel tile. Two 4096 by 4096 whole-page images of the same
+  /// page fill the 128 MiB cache between them and evict every tile, the
+  /// older entries. A 1-point pan inside the tile re-plans: the engine
+  /// finds the tile's entry still there, so it doesn't fetch it, then finds
+  /// its pixels gone and drops it, with nothing in flight, so the plan
+  /// shows nothing. The update declares the same demand again, which
+  /// fetches the tile, so it returns with the viewport covered and reports
+  /// it painted, well within the poll limit.
+  @Test func anAcknowledgedTileTheCacheEvictsIsFetchedAgain() async throws {
+    let viewer = try PDFViewer(ViewerConfig(render: RenderConfig(fullPage: RenderFullPageOptions(maxWidth: 4096))))
+    try await viewer.start()
+    let document = try await viewer.open(squarePage(side: 512))
+    let page = try await viewer.pages(of: document)[0]
+    let render = try await viewer.render(for: document)
+    try await render.updateSettings(RenderSettingsPatch(tiles: .on(options: RenderTilesOptions(size: 512))))
+    let demand = try await render.viewDemand("evicted-acknowledged-tile")
+    let model = TiledPageModel(tilesOnly: render, demand: demand, page: page.page, after: nil)
+    await model.update(deviceScale: 16, unrotatedWidth: page.width, visibleRect: Rect(x: 0, y: 0, width: 16, height: 16))
+    #expect(!model.tiles.isEmpty)
+    let shown = try await demand.plan(page.page)
+    for tile in model.tiles { await model.tileDisplayed(tile.id) }
+    // The acknowledgment re-plans the page a frame later, which reads the
+    // tile's pixels and so freshens it in the cache: wait for that, so the
+    // tile is older than both images.
+    let clock = ContinuousClock()
+    let replanned = clock.now + .seconds(5)
+    while try await demand.plan(page.page).stamp == shown.stamp, clock.now < replanned {
+      try await Task.sleep(for: .milliseconds(5))
+    }
+    #expect(try await demand.plan(page.page).stamp != shown.stamp)
+    let withAnnotations = try await render.sourceKey(page.page, scale: 8, includeAnnotations: .always)
+    let withoutAnnotations = try await render.sourceKey(page.page, scale: 8, includeAnnotations: .never)
+    #expect(withAnnotations != withoutAnnotations)
+    for inclusion in [ContentInclusion.always, .never] {
+      let image = try await render.renderSource(page.page, scale: 8, includeAnnotations: inclusion).image
+      #expect(image.width == 4096 && image.height == 4096)
+    }
+    let evicted = try await demand.plan(page.page)
+    #expect(evicted.engaged)
+    let dropped = Flag()
+    model.planReceived = { plan in
+      if plan.paint.isEmpty { dropped.isSet = true }
+      return plan
+    }
+    let painted = Flag()
+    let start = clock.now
+    await model.update(
+      deviceScale: 16, unrotatedWidth: page.width, visibleRect: Rect(x: 1, y: 0, width: 16, height: 16)
+    ) {
+      painted.isSet = true
+    }
+    #expect(dropped.isSet)
+    #expect(clock.now - start < TiledPageModel.pollLimit)
+    #expect(painted.isSet)
+    #expect(TiledPageModel.covers(
+      Rect(x: 1, y: 0, width: 16, height: 16), with: model.tiles.map(\.rect), slack: 0))
+    let plan = try await demand.plan(page.page)
+    #expect(plan.fetching.isEmpty)
+    #expect(Set(model.tiles.map(\.id)) == Set(plan.paint.map(\.key)))
+    await model.release()
+    try await demand.dispose()
+    try await viewer.destroy()
+  }
+
   /// A tile plane whose settle outlasts the poll limit still gets its
   /// fetches seen: the limit counts from the end of the settle.
   @Test func thePollLimitAllowsForTheSettle() {

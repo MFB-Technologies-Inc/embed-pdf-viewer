@@ -190,7 +190,12 @@ public final class TiledPageModel {
   /// as its tallest, and its level is the highest the range allows, so a
   /// page that ends within half a device pixel of a tile row's edge, under
   /// tiles without bleed, polls to the limit when the tiles must reach its
-  /// bottom, or when its level is a lower one than that. Returns without
+  /// bottom, or when its level is a lower one than that. The engine's tile
+  /// cache can evict a planned tile, acknowledged or not, and a re-plan
+  /// that finds its pixels gone drops it without fetching it again. So
+  /// when an engaged plan's tiles of the requested level leave a gap, with
+  /// nothing in flight, for the quiet period, the update declares its
+  /// demand again, once, which fetches what's missing. Returns without
   /// throwing and suppresses capability failures; returning does not
   /// guarantee that every requested pixel exists. Retains an earlier image
   /// if refreshing fails. A new update cancels and waits for the previous
@@ -424,6 +429,11 @@ public final class TiledPageModel {
     let clock = ContinuousClock()
     let deadline = clock.now + limit
     var quietSince = clock.now
+    // Since when the plan has stayed engaged and short of the requested
+    // level with nothing in flight, and whether the demand was declared
+    // again for it.
+    var stalledSince: ContinuousClock.Instant?
+    var redeclared = false
     while !Task.isCancelled, clock.now < deadline {
       guard var plan = try? await demand.plan(page), !Task.isCancelled else { return }
       if let planReceived { plan = planReceived(plan) }
@@ -441,7 +451,8 @@ public final class TiledPageModel {
       }
       await reconcile(plan)
       guard !Task.isCancelled else { return }
-      let waiting = !plan.fetching.isEmpty || (plan.engaged && !coversRequestedLevel(plan))
+      let short = plan.engaged && !coversRequestedLevel(plan)
+      let waiting = !plan.fetching.isEmpty || short
       if !waiting, shown(plan).allSatisfy({ images[$0.key] != nil }) {
         onPainted?()
         onPainted = nil
@@ -450,6 +461,22 @@ public final class TiledPageModel {
         quietSince = clock.now
       } else if clock.now - quietSince >= quiet {
         return
+      }
+      // The engine's tile cache can evict a planned tile, acknowledged or
+      // not. A re-plan that finds its pixels gone drops it without fetching
+      // it again, and nothing in flight means nothing re-plans the page
+      // until its demand is declared again. Waiting out the quiet period
+      // first lets a level change's settle release its fetches.
+      if !short || changed || !plan.fetching.isEmpty {
+        stalledSince = nil
+      } else if let since = stalledSince {
+        if !redeclared, clock.now - since >= quiet, let sentDemand {
+          redeclared = true
+          try? await demand.setDemand(page, sentDemand, includeAnnotations: annotations)
+          guard !Task.isCancelled else { return }
+        }
+      } else {
+        stalledSince = clock.now
       }
       try? await Task.sleep(for: Self.pollInterval)
     }
