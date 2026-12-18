@@ -297,7 +297,8 @@ public struct AnnotationCapability: Sendable {
   /// With history on, an import is one undo step. Pass `{"history": false}` in
   /// `optionsJSON` to keep the bundle out of the history, for annotations an
   /// app loads itself, such as when a document opens, so the first undo
-  /// doesn't remove them. Create and delete have no such option.
+  /// doesn't remove them. `create`, `update` and `delete` take
+  /// `history: false` for the same purpose.
   public func `import`(_ bundleJSON: String, optionsJSON: String = "{}") async throws(PDFError) -> AnnotationImportResult {
     try await bridgedCancellable { token in try await handle.import(bundleJson: bundleJSON, optionsJson: optionsJSON, cancel: token) }
   }
@@ -401,12 +402,14 @@ public struct AnnotationCapability: Sendable {
   /// `PolygonAnnotationDraft`, `CaretAnnotationDraft`,
   /// `LinkAnnotationDraft` or `RedactionAnnotationDraft`. `tool` picks the
   /// tool whose defaults it starts from; `select` selects it afterwards.
-  /// Throws `invalid-input` for a value the engine refuses, naming the
-  /// field.
+  /// `history: false` creates it without an undo step, for an annotation
+  /// the app loads or receives from its server. Throws `invalid-input` for
+  /// a value the engine refuses, naming the field.
   public func create(
-    _ draft: some AnnotationDraft, on page: PageRef, tool: ToolID? = nil, select: Bool = false
+    _ draft: some AnnotationDraft, on page: PageRef, tool: ToolID? = nil, select: Bool = false,
+    history: Bool = true
   ) async throws(PDFError) -> AnnotationRef {
-    try await create(try draft.json(), on: page, tool: tool, engineSelect: select)
+    try await create(try draft.json(), on: page, tool: tool, engineSelect: select, history: history)
   }
 
   /// Resolves with the created annotation's ref once the engine confirmed
@@ -416,19 +419,22 @@ public struct AnnotationCapability: Sendable {
   /// `AnnotationDraft`) don't cover. `tool` picks the tool whose
   /// defaults it starts from; `select` selects it afterwards, and leaving it
   /// out is `false`, as in the engine (`AnnotationHandle::create` in
-  /// `crates/plugins/annotation/src/ffi/handle.rs`).
+  /// `crates/plugins/annotation/src/ffi/handle.rs`). `history: false`
+  /// creates it without an undo step.
   public func create(
-    _ fieldsJSON: String, on page: PageRef, tool: ToolID? = nil, select: Bool = false
+    _ fieldsJSON: String, on page: PageRef, tool: ToolID? = nil, select: Bool = false,
+    history: Bool = true
   ) async throws(PDFError) -> AnnotationRef {
-    try await create(fieldsJSON, on: page, tool: tool, engineSelect: select)
+    try await create(fieldsJSON, on: page, tool: tool, engineSelect: select, history: history)
   }
 
   private func create(
-    _ fieldsJSON: String, on page: PageRef, tool: ToolID?, engineSelect: Bool?
+    _ fieldsJSON: String, on page: PageRef, tool: ToolID?, engineSelect: Bool?, history: Bool
   ) async throws(PDFError) -> AnnotationRef {
     try await bridgedCancellable { token in
       try await handle.create(
-        page: page, fieldsJson: fieldsJSON, tool: tool?.rawValue, select: engineSelect, cancel: token)
+        page: page, fieldsJson: fieldsJSON, tool: tool?.rawValue, select: engineSelect,
+        history: history, cancel: token)
     }
   }
 
@@ -442,24 +448,30 @@ public struct AnnotationCapability: Sendable {
   /// `CaretAnnotationPatch`, `LinkAnnotationPatch`,
   /// `RedactionAnnotationPatch`, `StampAnnotationPatch` or
   /// `FileAttachmentAnnotationPatch`. Members the patch leaves `nil` keep
-  /// their values. Throws `invalid-input` for a value the engine refuses,
-  /// including a patch of another subtype's fields.
-  public func update(_ ref: AnnotationRef, _ patch: some AnnotationPatch) async throws(PDFError) {
-    try await update(ref, try patch.json())
+  /// their values. `history: false` changes it without an undo step, for a
+  /// change the app receives from its server. Throws `invalid-input` for a
+  /// value the engine refuses, including a patch of another subtype's
+  /// fields.
+  public func update(
+    _ ref: AnnotationRef, _ patch: some AnnotationPatch, history: Bool = true
+  ) async throws(PDFError) {
+    try await update(ref, try patch.json(), history: history)
   }
 
   /// `patchJSON` is the engine's field bag: the way to change a subtype, or
   /// a field, the typed patches (`update(_:_:)` with an `AnnotationPatch`)
-  /// don't cover.
-  public func update(_ ref: AnnotationRef, _ patchJSON: String) async throws(PDFError) {
+  /// don't cover. `history: false` changes it without an undo step.
+  public func update(_ ref: AnnotationRef, _ patchJSON: String, history: Bool = true) async throws(PDFError) {
     try await bridgedCancellable { token in
-      try await handle.update(annotationRef: ref, patchJson: patchJSON, cancel: token)
+      try await handle.update(annotationRef: ref, patchJson: patchJSON, history: history, cancel: token)
     }
   }
 
   /// Deletes an annotation with everything that goes with it: its replies
   /// and theirs, grouped parts, review statuses and popups. The delete shows
   /// at once, and the call returns when the engine has taken it.
+  /// `history: false` deletes it without an undo step, for a delete the app
+  /// receives from its server.
   ///
   /// - Throws: ``PDFError/Code/notFound`` when the document has no such
   ///   annotation, ``PDFError/Code/invalidInput`` for a form widget the
@@ -468,9 +480,9 @@ public struct AnnotationCapability: Sendable {
   ///   the session's scope don't allow it. Cancelling the task throws
   ///   ``PDFError/Code/operationCancelled``; a cancel after the engine took
   ///   the delete still throws, but the annotation is gone.
-  public func delete(_ ref: AnnotationRef) async throws(PDFError) {
+  public func delete(_ ref: AnnotationRef, history: Bool = true) async throws(PDFError) {
     try await bridgedCancellable { token in
-      try await handle.delete(annotationRef: ref, cancel: token)
+      try await handle.delete(annotationRef: ref, history: history, cancel: token)
     }
   }
 

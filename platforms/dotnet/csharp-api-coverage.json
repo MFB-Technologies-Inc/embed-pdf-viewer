@@ -1618,6 +1618,45 @@
       "crate": "annotation",
       "path": "crates/plugins/annotation/src/write/crud.rs",
       "owner": "Core",
+      "symbol": "update_with",
+      "export": {
+        "path": "crates/plugins/annotation/src/ffi/handle.rs",
+        "symbol": "update"
+      },
+      "csharp": {
+        "type": "EmbedPDF.AnnotationCapability",
+        "member": "UpdateAsync",
+        "parameters": [
+          "EmbedPDF.AnnotationRef",
+          "EmbedPDF.AnnotationPatch",
+          "EmbedPDF.AnnotationWriteOptions",
+          "System.Threading.CancellationToken"
+        ]
+      }
+    },
+    {
+      "crate": "annotation",
+      "path": "crates/plugins/annotation/src/write/crud.rs",
+      "owner": "Core",
+      "symbol": "delete_with",
+      "export": {
+        "path": "crates/plugins/annotation/src/ffi/handle.rs",
+        "symbol": "delete"
+      },
+      "csharp": {
+        "type": "EmbedPDF.AnnotationCapability",
+        "member": "DeleteAsync",
+        "parameters": [
+          "EmbedPDF.AnnotationRef",
+          "EmbedPDF.AnnotationWriteOptions",
+          "System.Threading.CancellationToken"
+        ]
+      }
+    },
+    {
+      "crate": "annotation",
+      "path": "crates/plugins/annotation/src/write/crud.rs",
+      "owner": "Core",
       "symbol": "reorder",
       "export": {
         "path": "crates/plugins/annotation/src/ffi/handle.rs",

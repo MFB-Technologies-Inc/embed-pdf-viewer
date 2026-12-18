@@ -120,7 +120,7 @@ pub struct StoreState {
 }
 
 /// `ApplyOptions`.
-#[derive(Clone, Default)]
+#[derive(Clone)]
 pub struct ApplyOptions {
     /// The records the change names are selected as they show.
     pub select: bool,
@@ -130,6 +130,16 @@ pub struct ApplyOptions {
     pub lent: Option<(Vec<Value>, Vec<Id>)>,
     /// What the change is called, when its ops alone don't say.
     pub label: Option<Value>,
+    /// The change is a step of the history; `false` stages it as none, as
+    /// `import`'s `history: false` does. Rust-only: the TypeScript store
+    /// records every change it applies.
+    pub history: bool,
+}
+
+impl Default for ApplyOptions {
+    fn default() -> Self {
+        ApplyOptions { select: false, lent: None, label: None, history: true }
+    }
 }
 
 impl StoreState {
@@ -425,13 +435,15 @@ impl Core {
 
     // ── the doors ───────────────────────────────────────────────────────────
 
-    /// Stage this plugin's ops and its lender's as one change.
+    /// Stage this plugin's ops and its lender's as one change, a step of the
+    /// history unless `history` is `false`.
     fn stage(
         &self,
         ops: &[Value],
         before: &Rc<Value>,
         lent: &[Value],
         label: Option<Value>,
+        history: bool,
     ) -> Result<PendingChange, Error> {
         let mut all = ops.to_vec();
         all.extend_from_slice(lent);
@@ -444,6 +456,7 @@ impl Core {
         undo.extend(undo_of(before, ops));
         let mut staged = StagedChange::ops(label.unwrap_or_else(|| label_of(&all)), all);
         staged.undo = undo;
+        staged.history = history;
         let change = self.changes()?.stage(staged)?;
         self.store.mine.borrow_mut().insert(change.op_id().to_string());
         Ok(change)
@@ -533,7 +546,7 @@ impl Core {
         }
         let mut written = Promise::resolved(NOTHING_WRITTEN());
         if !lent.is_empty() && into.is_none() {
-            let change = self.stage(&ops, &shown, &lent, None)?;
+            let change = self.stage(&ops, &shown, &lent, None, true)?;
             self.remember(change.op_id(), &before.selected, &result.session.selected);
             let mut all = ops.clone();
             all.extend(lent.iter().cloned());
@@ -551,7 +564,7 @@ impl Core {
                     written = written_of(&change, ids_of(&ops));
                 }
             } else {
-                let change = self.stage(&ops, &shown, &[], None)?;
+                let change = self.stage(&ops, &shown, &[], None, true)?;
                 self.remember(change.op_id(), &before.selected, &result.session.selected);
                 written = written_of(&change, ids_of(&ops));
             }
@@ -749,7 +762,8 @@ impl Core {
         let staged_ops = without_covered_deletes(&shown, all);
         // Before the copies show: a view reads their picture source as soon as they do.
         self.note_copies(&copied);
-        let change = self.stage(&staged_ops, &shown, &lent, options.label.clone())?;
+        let change =
+            self.stage(&staged_ops, &shown, &lent, options.label.clone(), options.history)?;
         let after: Vec<Id> = if select { ids.clone() } else { (*selected).clone() };
         self.remember(change.op_id(), &selected, &after);
         if !vector.is_empty() {

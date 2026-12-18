@@ -148,6 +148,7 @@ impl RedactionCapability {
                     signal,
                     tool: None,
                     select: false,
+                    history: true,
                 },
             )
             .await?;

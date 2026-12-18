@@ -353,6 +353,7 @@ fn create_then_update_then_delete_is_observed() {
         fields.to_string(),
         None,
         None,
+        None,
         token(),
     ))
     .unwrap();
@@ -360,10 +361,11 @@ fn create_then_update_then_delete_is_observed() {
     block_on(annotations.update(
         created.clone(),
         json!({ "contents": "Edited" }).to_string(),
+        None,
         token(),
     ))
     .unwrap();
-    block_on(annotations.delete(created, token())).unwrap();
+    block_on(annotations.delete(created, None, token())).unwrap();
     let kinds: Vec<_> = sent_ops(&thread).iter().map(|op| op["type"].clone()).collect();
     assert_eq!(
         kinds,
@@ -379,7 +381,7 @@ fn create_then_update_then_delete_is_observed() {
 fn a_refused_delete_rejects_and_the_record_stays() {
     let (_thread, annotations) = handle_over(vec![square(99, json!({}))]);
     block_on(annotations.refresh(token())).unwrap();
-    assert!(block_on(annotations.delete(obj(99), token())).is_err());
+    assert!(block_on(annotations.delete(obj(99), None, token())).is_err());
     assert_eq!(block_on(annotations.list(None)).unwrap().len(), 1);
 }
 
@@ -423,6 +425,7 @@ fn cancelling_a_create_before_it_runs_creates_nothing() {
     let create = annotations.create(
         PageRef { page_object_number: 1 },
         fields.to_string(),
+        None,
         None,
         None,
         cancel.clone(),
@@ -1450,7 +1453,7 @@ fn a_record_after_a_cancelled_stroke_is_not_a_commit() {
     block_on(annotations.drafts().cancel()).unwrap();
     let fields =
         json!({ "subtype": "square", "box": { "x": 0, "y": 0, "width": 10, "height": 10 } });
-    block_on(annotations.create(PAGE_ONE, fields.to_string(), None, None, token())).unwrap();
+    block_on(annotations.create(PAGE_ONE, fields.to_string(), None, None, None, token())).unwrap();
     block_on(thread.call(|_| ())).unwrap();
     let all = calls.calls();
     assert!(all.iter().all(Vec::is_empty), "{all:?}");

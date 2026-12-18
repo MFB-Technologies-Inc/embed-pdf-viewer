@@ -84,6 +84,23 @@ otherwise, as `services/index.ts:71` reads `ctx.engine.fonts.list()` behind `isL
 (`the_local_engines_registered_fonts_reach_the_font_lookup`). The native host registers no fonts and
 epdf-web's bridge has no font member yet, so both answer the kernel's empty default today.
 
+`create`, `update` and `delete` take `history: false`, as `import` does: the change is applied and
+published as usual, but the history records no undo step for it (`write/crud.rs` `CreateOptions`
+and `WriteOptions`, staged through `ApplyOptions::history` in `services/store.rs`). The TypeScript
+`create`, `update` and `delete` (`packages/plugin/annotation/src/write/crud.ts`) have no such
+option, so this is additive and Rust-only. A downstream application that mirrors its own
+annotation store into the engine uses it, so a change its server sends is not an undo step. An
+undo after such a change goes by value, as it does after another session's change: what the
+unrecorded change changed since is left alone and counted in the `undone` event's `skipped`, and a
+step left with nothing to undo leaves the history. An unrecorded change keeps the redo stack.
+`create_update_and_delete_are_history_steps_unless_history_is_false` and
+`the_adapter_reads_history_false_from_create_update_and_delete_options` in `tests/behavior.rs` pin
+the plugin side. Against the engine, `crates/epdf-viewer-host/tests/plugin_parity.rs` pins it in
+`an_undo_leaves_alone_what_an_unrecorded_change_changed_since`,
+`an_unrecorded_change_keeps_the_redo_stack_and_a_redo_skips_what_it_changed`,
+`an_undo_after_unrecorded_changes_of_other_annotations_still_undoes_its_step` and
+`unrecorded_create_update_and_delete_leave_nothing_to_undo`.
+
 One Rust-only difference, on a path no vector reaches, is registered in
 `docs/research/rust-plugins-branch-review.md`, Status:
 

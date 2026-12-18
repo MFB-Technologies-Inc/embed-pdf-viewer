@@ -20,6 +20,22 @@ public sealed record AnnotationCreateOptions
 
     /// <summary>Whether to select it afterwards.</summary>
     public bool Select { get; init; }
+
+    /// <summary>
+    /// Whether the create is an undo step. <see langword="false"/> creates it
+    /// without one, for an annotation the app loads or receives from its server.
+    /// </summary>
+    public bool History { get; init; } = true;
+}
+
+/// <summary>How an update or a delete is recorded.</summary>
+public sealed record AnnotationWriteOptions
+{
+    /// <summary>
+    /// Whether the change is an undo step. <see langword="false"/> applies it
+    /// without one, for a change the app receives from its server.
+    /// </summary>
+    public bool History { get; init; } = true;
 }
 
 /// <summary>An annotation a batch change could not apply.</summary>
