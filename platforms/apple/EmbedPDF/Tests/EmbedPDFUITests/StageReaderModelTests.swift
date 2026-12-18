@@ -208,6 +208,47 @@ struct StageReaderModelTests {
     }
   }
 
+  /// A pinch SwiftUI cancels without calling its end: the model's cancel
+  /// ends the zoom, and the next pinch zooms by its own magnification, not
+  /// by its ratio to where the dropped one stopped.
+  @Test func aCancelledPinchSettlesAndTheNextStartsFresh() async throws {
+    let (model, task) = try await model()
+    defer { task.cancel() }
+    await model.sizeChanged(CGSize(width: 390, height: 844), displayScale: 3)
+    let center = CGPoint(x: 195, y: 422)
+    model.magnifyChanged(1.5, at: center)
+    #expect(model.isZooming)
+    try await expectObserved({ model.isZooming }, equals: false) {
+      await model.magnifyCancelled()
+    }
+    let dropped = try await model.stage.camera().zoom
+    model.magnifyChanged(1.2, at: center)
+    let next = try await model.stage.camera().zoom
+    #expect(abs(next / dropped - 1.2) < 0.01, "zoomed by \(next / dropped)")
+    try await expectObserved({ model.isZooming }, equals: false) {
+      await model.magnifyEnded()
+    }
+  }
+
+  /// A pinch still open when `task()` ends, as when the view goes away mid
+  /// pinch, does not hold the zoom: the next run settles it, and the next
+  /// pinch starts fresh.
+  @Test func aPinchOpenWhenTheTaskEndsDoesNotOutliveIt() async throws {
+    let (model, task) = try await model()
+    await model.sizeChanged(CGSize(width: 390, height: 844), displayScale: 3)
+    let center = CGPoint(x: 195, y: 422)
+    model.magnifyChanged(1.5, at: center)
+    task.cancel()
+    await task.value
+    let next = Task { await model.task() }
+    defer { next.cancel() }
+    try await expectObserved({ model.isZooming }, equals: false) {}
+    let dropped = try await model.stage.camera().zoom
+    model.magnifyChanged(1.2, at: center)
+    let zoomed = try await model.stage.camera().zoom
+    #expect(abs(zoomed / dropped - 1.2) < 0.01, "zoomed by \(zoomed / dropped)")
+  }
+
   /// A double tap's zoom animation zooms until the stage settles.
   @Test func aDoubleTapZoomsUntilItSettles() async throws {
     let (model, task) = try await model()

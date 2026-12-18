@@ -67,8 +67,14 @@ public final class TiledPageModel {
   @ObservationIgnored static let pollInterval: Duration = .milliseconds(32)
   /// How long the plan must stay unchanged, with nothing in flight, to count
   /// as settled. Longer than the tile plane's default `settleMs` of 150, which
-  /// holds fetches back after a demand change.
+  /// holds fetches back after a level change.
   @ObservationIgnored static let quietPeriod: Duration = .milliseconds(250)
+  /// How much longer than the tile plane's `settleMs` the plan must stay
+  /// quiet, so the fetches the settle releases are seen in flight.
+  @ObservationIgnored static let settleMargin: Duration = .milliseconds(100)
+  /// The quiet period of the latest update: ``quietPeriod``, or the tile
+  /// plane's `settleMs` and ``settleMargin`` when that is longer.
+  @ObservationIgnored private var quiet = TiledPageModel.quietPeriod
   /// The longest an update keeps polling, so a plan that never fills can't
   /// poll forever.
   @ObservationIgnored static let pollLimit: Duration = .seconds(5)
@@ -114,8 +120,10 @@ public final class TiledPageModel {
   /// Declares raster demand, refreshes the base, and polls for detail tiles.
   ///
   /// Polls at 32-millisecond intervals until the plan stays quiet for 250
-  /// milliseconds, the calling task is cancelled, a plan request fails, or
-  /// five seconds elapse. Returns without throwing and suppresses capability
+  /// milliseconds, or for the tile plane's `settleMs` and 100 milliseconds
+  /// more when that is longer, the calling task is cancelled, a plan request
+  /// fails, or five seconds elapse. A level change holds the engine's
+  /// fetches back for `settleMs`, with the plan unchanged meanwhile. Returns without throwing and suppresses capability
   /// failures; returning does not guarantee that every requested pixel exists.
   /// Retains an earlier image if refreshing fails. A new update cancels and
   /// waits for the previous work before declaring its demand.
@@ -192,6 +200,12 @@ public final class TiledPageModel {
       await predecessor.value
       self.predecessor = nil
     }
+    // Performance: a settings read per update, one more round trip each
+    // time the visible rect or the scale changes. Following the render
+    // settings, or an event for their changes, would read them only when
+    // they change.
+    quiet = Self.quietPeriod(settleMs: try? await render.settings().settleMs)
+    guard !Task.isCancelled else { return }
     do {
       try await demand.setDemand(
         page,
@@ -233,11 +247,18 @@ public final class TiledPageModel {
       }
       if changed || waiting {
         quietSince = clock.now
-      } else if clock.now - quietSince >= Self.quietPeriod {
+      } else if clock.now - quietSince >= quiet {
         return
       }
       try? await Task.sleep(for: Self.pollInterval)
     }
+  }
+
+  /// How long a plan must stay quiet under a tile plane whose `settleMs`
+  /// is `settleMs`, `nil` when it can't be read or tiles are off.
+  static func quietPeriod(settleMs: Double?) -> Duration {
+    guard let settleMs, settleMs.isFinite, settleMs > 0 else { return quietPeriod }
+    return max(quietPeriod, .milliseconds(settleMs) + settleMargin)
   }
 
   private func reconcile(_ plan: RenderTilePlan) async {
@@ -259,5 +280,13 @@ public final class TiledPageModel {
     if next != tiles {
       tiles = next
     }
+  }
+}
+
+extension RenderSettings {
+  /// The tile plane's `settleMs`, `nil` while tiles are off.
+  fileprivate var settleMs: Double? {
+    guard case let .on(options) = tiles else { return nil }
+    return options.settleMs
   }
 }

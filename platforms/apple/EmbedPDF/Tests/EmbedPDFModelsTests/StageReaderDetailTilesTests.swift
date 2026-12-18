@@ -84,21 +84,31 @@ struct StageReaderDetailTilesTests {
     let model = try await deepZoomedModel(viewer)
     let (reached, reach) = AsyncStream<Void>.makeStream()
     let (gate, open) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
+    // Waited for in a task of its own, so cancelling the old run, which
+    // ends a stream wait in its own task, doesn't let it go early.
+    let release = Task { for await _ in gate { break } }
     var held = false
+    var oldReleased = false
     model.tileSurfaceOpened = {
       guard !held else { return }
       held = true
       reach.yield(())
-      for await _ in gate { break }
+      await release.value
+      oldReleased = true
     }
     let old = Task { await model.task() }
     for await _ in reached { break }
     old.cancel()
     let new = Task { await model.task() }
     try await expectObserved({ model.detailTiles.isEmpty }, equals: false) {}
+    // The new run's surface is open while the old one's is still held.
+    #expect(!oldReleased)
+    let newSurface = try #require(model.tileSurfaceID)
     open.yield(())
     await old.value
 
+    #expect(oldReleased)
+    #expect(model.tileSurfaceID == newSurface)
     #expect(!model.detailTiles.isEmpty)
     #expect(try await tilesFill(model))
     new.cancel()
@@ -130,6 +140,109 @@ struct StageReaderDetailTilesTests {
     first.cancel()
     await first.value
     #expect(model.detailTiles.isEmpty)
+    try await viewer.destroy()
+  }
+
+  /// The engine keeps a record of each tile surface's view id for the
+  /// document's life. A run of `task()` reuses the id of a surface an
+  /// earlier run disposed of, so a view that comes and goes doesn't leave a
+  /// record behind each time, and two runs open at once still get two.
+  @Test func aRestartedTaskReusesTheSurfaceIdItsLastRunDisposedOf() async throws {
+    let viewer = try PDFViewer(ViewerConfig(render: RenderConfig(), stage: StageConfig()))
+    try await viewer.start()
+    let model = try await deepZoomedModel(viewer)
+    let first = Task { await model.task() }
+    try await expectObserved({ model.detailTiles.isEmpty }, equals: false) {}
+    let id = try #require(model.tileSurfaceID)
+    first.cancel()
+    await first.value
+    #expect(model.tileSurfaceID == nil)
+
+    let second = Task { await model.task() }
+    try await expectObserved({ model.detailTiles.isEmpty }, equals: false) {}
+    #expect(model.tileSurfaceID == id)
+    #expect(try await tilesFill(model))
+    let page = try #require(model.detailTiles.keys.first)
+    let secondModel = try #require(model.tiledPageModel(for: page))
+    let third = Task { await model.task() }
+    try await expectObserved({ model.tiledPageModel(for: page) !== secondModel }, equals: true) {}
+    #expect(model.tileSurfaceID != nil)
+    #expect(model.tileSurfaceID != id)
+    third.cancel()
+    await third.value
+    second.cancel()
+    await second.value
+    try await viewer.destroy()
+  }
+
+  /// The limit `drawsDetailTiles` documents: the engine judges a page's
+  /// need for tiles against the render plugin's whole-page budget, so with
+  /// `maxWidth` raised to 8192 a page wanted 6120 pixels wide, past the
+  /// reader's cap of about 3600, gets no tiles. With the default budget it
+  /// does.
+  @Test(arguments: [nil, 8192.0])
+  func aRaisedWholePageBudgetLeavesABandWithoutTiles(maxWidth: Double?) async throws {
+    let viewer = try PDFViewer(
+      ViewerConfig(render: RenderConfig(fullPage: RenderFullPageOptions(maxWidth: maxWidth)), stage: StageConfig()))
+    try await viewer.start()
+    let document = try await viewer.open(pluginFixture())
+    let model = StageReaderModel(
+      stage: try await viewer.stage(for: document), render: try await viewer.render(for: document))
+    await model.sizeChanged(CGSize(width: 390, height: 844), displayScale: 3)
+    try await model.stage.zoomTo(.level(level: 2.5))
+    let task = Task { await model.task() }
+    try await expectObserved({ model.detailTiles.isEmpty }, equals: false) {}
+    let (page, tiles) = try #require(model.detailTiles.first)
+    let width = StageReaderModel.pointSize(of: try #require(model.visiblePages.first { $0.page == page })).width
+    #expect(tiles.deviceScale * width > 3601 && tiles.deviceScale * width < 8192)
+    #expect(try await tilesFill(model) == (maxWidth == nil))
+    task.cancel()
+    await task.value
+    try await viewer.destroy()
+  }
+
+  /// A reader started while the render plugin has tiles off draws none,
+  /// and opens its tile surface once an app turns them on, while it runs.
+  @Test func turningTilesOnWhileTheReaderRunsGivesItTiles() async throws {
+    let viewer = try PDFViewer(ViewerConfig(render: RenderConfig(), stage: StageConfig()))
+    try await viewer.start()
+    let model = try await deepZoomedModel(viewer)
+    try await model.render.updateSettings(RenderSettingsPatch(tiles: .off))
+    let task = Task { await model.task() }
+    try await expectObserved({ model.visiblePages.isEmpty }, equals: false) {}
+    #expect(model.detailTiles.isEmpty)
+    try await expectObserved({ model.detailTiles.isEmpty }, equals: false) {
+      // An `.on` patch that names no option leaves tiles off.
+      try await model.render.updateSettings(RenderSettingsPatch(tiles: .on(options: RenderTilesOptions(size: 512))))
+    }
+    #expect(try await tilesFill(model))
+    task.cancel()
+    await task.value
+    try await viewer.destroy()
+  }
+
+  /// Turning tiles off while the reader runs closes its tile surface: the
+  /// pages drop their tiles and their tile models, and so the images the
+  /// view shows.
+  @Test func turningTilesOffWhileTheReaderRunsDropsItsTiles() async throws {
+    let viewer = try PDFViewer(ViewerConfig(render: RenderConfig(), stage: StageConfig()))
+    try await viewer.start()
+    let model = try await deepZoomedModel(viewer)
+    let task = Task { await model.task() }
+    try await expectObserved({ model.detailTiles.isEmpty }, equals: false) {}
+    #expect(try await tilesFill(model))
+    let page = try #require(model.detailTiles.keys.first)
+    try await expectObserved({ model.detailTiles.isEmpty }, equals: true) {
+      try await model.render.updateSettings(RenderSettingsPatch(tiles: .off))
+    }
+    #expect(model.tiledPageModel(for: page) == nil)
+    #expect(model.tileSurfaceID == nil)
+    // And back on, from the settings as registered.
+    try await expectObserved({ model.detailTiles.isEmpty }, equals: false) {
+      try await model.render.resetSettings()
+    }
+    task.cancel()
+    await task.value
     try await viewer.destroy()
   }
 
@@ -227,6 +340,20 @@ struct StageReaderDetailTilesTests {
       scales.insert(StageReaderModel.renderScale(for: page, zooming: true))
     }
     #expect(scales.count == 1)
+    try await viewer.destroy()
+  }
+
+  /// The whole-page image a deep zoom renders, as the engine sizes it,
+  /// stays within the cap: the engine rounds each side to whole pixels.
+  @Test func theCappedWholePageRasterStaysWithinTheCap() async throws {
+    let viewer = try PDFViewer(ViewerConfig(render: RenderConfig(), stage: StageConfig()))
+    try await viewer.start()
+    let model = try await deepZoomedModel(viewer)
+    let page = try #require(try await model.stage.visiblePages().first { $0.pageIndex == 0 })
+    let scale = StageReaderModel.renderScale(for: page)
+    #expect(scale < page.transform.renderScale)
+    let image = try await model.render.renderPage(page.page, options: RenderPageOptions(scale: scale))
+    #expect(Double(image.width) * Double(image.height) <= StageReaderModel.maxPagePixels)
     try await viewer.destroy()
   }
 

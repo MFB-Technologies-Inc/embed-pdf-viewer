@@ -230,9 +230,22 @@ public final class StageReaderModel {
     _ scale: Double, contentWidth: Double, contentHeight: Double, zooming: Bool = false
   ) -> Double {
     let wanted = zooming ? PageRenderResolution.bandedScale(scale, pageWidth: contentWidth) : scale
-    let area = contentWidth * contentHeight
-    guard area > 0 else { return wanted }
-    return min(wanted, (maxPagePixels / area).squareRoot())
+    guard contentWidth * contentHeight > 0 else { return wanted }
+    return min(wanted, cappedScale(width: contentWidth, height: contentHeight))
+  }
+
+  /// The largest scale at which a page of `width` by `height` points renders
+  /// within ``maxPagePixels``. The engine rounds each side of the raster to
+  /// whole pixels, so the exact scale can round both sides up and land over
+  /// the cap: 612 by 792 points at it is 3601 by 4660 pixels, 3444 too many.
+  /// Each side is kept a quarter pixel under the half that would round it
+  /// up, so a small difference between these points and the engine's own
+  /// still rounds down.
+  nonisolated static func cappedScale(width: Double, height: Double) -> Double {
+    let exact = (maxPagePixels / (width * height)).squareRoot()
+    let columns = max((width * exact).rounded(.down), 1)
+    let rows = max((height * exact).rounded(.down), 1)
+    return min(exact, (columns + 0.25) / width, (rows + 0.25) / height)
   }
 
   /// Whether `StageReaderView` lays detail tiles over a page the stage wants
@@ -240,24 +253,54 @@ public final class StageReaderModel {
   /// by default. Turn it off to keep only the whole-page image, soft past
   /// the cap; turning it off drops the tiles shown and their memory.
   ///
+  /// The tiles also need the render plugin's tile plane: while its
+  /// `RenderSettings.tiles` is `.off` the reader draws none. It follows that
+  /// setting while ``task()`` runs, so an app that turns tiles on gets them,
+  /// and one that turns them off drops the tiles shown, as turning this off
+  /// does.
+  ///
+  /// The engine sends tiles only for a page it judges its own whole-page
+  /// picture too soft for, and it judges against the render plugin's
+  /// whole-page budget, not against this reader's cap. Tiles come when the
+  /// page's wanted width in device pixels is more than
+  /// `RenderConfig.fullPage.maxWidth` times the tile plane's `engageRatio`
+  /// (1.0 by default for exact sizes), or, under a `.ladder` budget, more
+  /// than its top rung times `engageRatio` (1.25 by default). The default
+  /// budget of 640 pixels is under the cap, so it changes nothing. A budget
+  /// raised past the cap's width, the square root of ``maxPagePixels``
+  /// times the page's width over its height, about 3600 pixels for a 612 by
+  /// 792 point page, leaves a band of zoom without tiles: from the cap's
+  /// width up to that threshold the page shows only its capped whole-page
+  /// image. With `maxWidth` at 8192, a 612 by 792 point page gets no tiles
+  /// from 3600 to 8192 pixels wide, so it shows up to 2.3 times softer than
+  /// the screen.
+  ///
   /// The tiles render once a zoom settles, at the stage's own scale, over
   /// the page's visible rect only, with the capped whole-page image
   /// underneath. They live in the page's frame, so the page's overlays stay
   /// on them through a pinch, which scales the tiles already shown and
   /// starts no new render.
   ///
-  /// The memory budget: the tiles held on the Swift side are those the
-  /// engine's tile plan paints for the visible rects, and the visible rects
-  /// of all pages together are at most the viewport. That is about the
-  /// viewport's device pixels at 4 bytes each, plus the 512-pixel tiles cut
-  /// by each tiled page's edges (1 MB each), and up to twice that while a
-  /// level change waits for its new tiles to be acknowledged: about 12 MB
-  /// plus edges for a 1179 by 2556 pixel screen, 24 MB plus edges at worst.
-  /// The tile models render no whole-page base of their own. The engine
-  /// caches tiles, those prefetched around the visible rect included, in
-  /// the render plugin's raster store, a 128 MB least-recently-used budget
-  /// shared with the document's other rasters (`DEFAULT_MAX_COST` in
-  /// `crates/plugins/render/src/raster_store.rs`).
+  /// The memory: the Swift side holds its own copy of each tile the
+  /// engine's tile plan paints over a page's visible rect, and the visible
+  /// rects of all pages together are at most the viewport. At rest, once
+  /// the current level's tiles are on screen, that is about the viewport's
+  /// device pixels at 4 bytes each, plus the tiles each tiled page's
+  /// visible edges cut (512 by 512 pixels, 1 MB each): about 12 MB plus
+  /// edges for a 1179 by 2556 pixel screen.
+  ///
+  /// After a zoom changes the tile level, the plan also paints the tiles of
+  /// earlier levels that still overlap the visible rect, until the new
+  /// level's tiles cover them on screen. A zoom out brings an earlier
+  /// level's prefetched tiles into view as well, and levels that change
+  /// again before their tiles land stack up, so the Swift side has no fixed
+  /// bound of its own while that lasts. What bounds it is the engine's
+  /// raster store: a plan paints only tiles whose pixels the store still
+  /// holds, within a 128 MB least-recently-used budget shared with the
+  /// document's other rasters (`DEFAULT_MAX_COST` in
+  /// `crates/plugins/render/src/raster_store.rs`). The Swift copies come on
+  /// top of the store's, so the worst case is about 128 MB in each. The
+  /// tile models render no whole-page base of their own.
   ///
   /// The tiles include annotations when the session may read them, as the
   /// whole-page image does, so a session that may not gets tiles without
@@ -278,9 +321,14 @@ public final class StageReaderModel {
   /// first, each with the run that owns it. A view that disappears and
   /// comes back starts a new run before the old one has finished, so two
   /// can be open for a moment. Each run disposes only its own.
-  @ObservationIgnored private var tileSurfaces: [(run: Int, demand: RenderViewDemand)] = []
+  @ObservationIgnored private var tileSurfaces: [(run: Int, id: String, demand: RenderViewDemand)] = []
+  /// View ids of tile surfaces the model has disposed of, for the next ones
+  /// it opens.
+  @ObservationIgnored private var retiredSurfaceIDs: [String] = []
   /// The number of ``task()`` runs started, which names each run's surface.
   @ObservationIgnored private var tileRuns = 0
+  /// The ``task()`` runs that have started and not returned.
+  @ObservationIgnored private var activeRuns = 0
   /// The release of each page whose tile model the model dropped, with a
   /// number that names it, until it finishes. The page's next model waits
   /// for it before its first demand.
@@ -294,6 +342,9 @@ public final class StageReaderModel {
   /// run has one, such as when ``task()`` isn't running or the render
   /// plugin has tiles off.
   private var tileDemand: RenderViewDemand? { tileSurfaces.last?.demand }
+  /// The view id of the surface the pages tile on, `nil` when there is
+  /// none.
+  package var tileSurfaceID: String? { tileSurfaces.last?.id }
   /// Runs in ``task()`` once its tile surface has opened, before the run
   /// takes it. Tests hold it so another run can open its surface first.
   @ObservationIgnored package var tileSurfaceOpened: (@MainActor () async -> Void)?
@@ -348,20 +399,54 @@ public final class StageReaderModel {
     tileReleases[page] = (id, task)
   }
 
-  /// Opens the tile surface of the ``task()`` run `run`, unless the render
-  /// plugin has tiles off. A failure leaves the reader without tiles: the
-  /// whole-page images still draw, soft past the cap. A run cancelled while
-  /// its surface opened disposes it at once rather than take it.
+  /// Keeps the ``task()`` run `run`'s tile surface open while the render
+  /// plugin has tiles on: opens it now if they are, and opens or closes it
+  /// as an app turns them on or off while the run lasts. A change to the
+  /// render settings bumps the viewer's state revision, which `revisions`
+  /// delivers.
+  private func followTileSettings(run: Int, revisions: AsyncStream<UInt64>) async {
+    await syncTileSurface(run: run)
+    for await _ in revisions {
+      guard !Task.isCancelled else { return }
+      // Performance: one `paintSettings` round trip for each state
+      // revision, and the viewer bumps it for any change to its state, not
+      // only to the render settings: a pan or a pinch that writes state can
+      // bump it at each step. Revisions coalesce, so at most one read waits
+      // while one runs. An event for render settings changes in the Swift
+      // API would read only when they change.
+      await syncTileSurface(run: run)
+    }
+  }
+
+  /// Opens or closes the run `run`'s tile surface to match the render
+  /// plugin's tiles setting. A failed read changes nothing.
+  private func syncTileSurface(run: Int) async {
+    guard let settings = try? await render.paintSettings(), !Task.isCancelled else { return }
+    let open = tileSurfaces.contains { $0.run == run }
+    if settings.tiles, !open {
+      await openTileDemand(run: run)
+    } else if !settings.tiles, open {
+      await closeTileDemand(run: run)
+    }
+  }
+
+  /// Opens the tile surface of the ``task()`` run `run`. A failure leaves
+  /// the reader without tiles: the whole-page images still draw, soft past
+  /// the cap. A run cancelled while its surface opened disposes it at once
+  /// rather than take it.
   private func openTileDemand(run: Int) async {
-    guard !Task.isCancelled, (try? await render.paintSettings())?.tiles == true,
-      let demand = try? await render.viewDemand("stage-reader-\(UUID().uuidString)")
-    else { return }
-    await tileSurfaceOpened?()
-    guard !Task.isCancelled else {
-      try? await demand.dispose()
+    guard !Task.isCancelled else { return }
+    let id = retiredSurfaceIDs.popLast() ?? "stage-reader-\(UUID().uuidString)"
+    guard let demand = try? await render.viewDemand(id) else {
+      retiredSurfaceIDs.append(id)
       return
     }
-    tileSurfaces.append((run, demand))
+    await tileSurfaceOpened?()
+    guard !Task.isCancelled else {
+      await dispose(demand, id: id)
+      return
+    }
+    tileSurfaces.append((run, id, demand))
     updateDetailTiles()
   }
 
@@ -371,9 +456,21 @@ public final class StageReaderModel {
   /// there is none.
   private func closeTileDemand(run: Int) async {
     guard let index = tileSurfaces.firstIndex(where: { $0.run == run }) else { return }
-    let demand = tileSurfaces.remove(at: index).demand
+    let surface = tileSurfaces.remove(at: index)
     updateDetailTiles()
-    try? await demand.dispose()
+    await dispose(surface.demand, id: surface.id)
+  }
+
+  /// Disposes of a tile surface and, once that succeeds, keeps its view id
+  /// for the next surface the model opens. The engine keeps a record of
+  /// every view id it has seen for the document's life, so a new id for
+  /// each run would leave one record behind per run. An id is reused only
+  /// after its surface is disposed, so no two open surfaces share one, and
+  /// a page's release from the old surface is ordered before its demand on
+  /// the new one (``releaseTiles(of:from:)``).
+  private func dispose(_ demand: RenderViewDemand, id: String) async {
+    guard (try? await demand.dispose()) != nil else { return }
+    retiredSurfaceIDs.append(id)
   }
 
   /// Creates a reader model.
@@ -413,10 +510,18 @@ public final class StageReaderModel {
     // no tool change and no activation falls between.
     let toolEvents = interaction?.events
     let linkEvents = link?.events
+    // Before the first read of the tiles setting, so no change falls
+    // between.
+    let revisions = render.stateRevisions
     let linkTaps = await registerLinkTaps()
     defer { linkTaps?.unregister() }
     tileRuns += 1
     let run = tileRuns
+    activeRuns += 1
+    defer {
+      activeRuns -= 1
+      if activeRuns == 0 { dropPinch() }
+    }
     await withTaskGroup(of: Void.self) { group in
       group.addTask {
         for await event in stageEvents {
@@ -442,8 +547,9 @@ public final class StageReaderModel {
         }
       }
       await refresh()
-      // After the first read, so the pages show without waiting for it.
-      await openTileDemand(run: run)
+      // After the first read, so the pages show without waiting for the
+      // tile surface.
+      group.addTask { await self.followTileSettings(run: run, revisions: revisions) }
       _ = await group.next()
       group.cancelAll()
     }
@@ -709,6 +815,28 @@ public final class StageReaderModel {
     zoomEpoch &+= 1
     lastMagnification = 1
     await refresh()
+  }
+
+  /// Ends a pinch the gesture system took away without ending it, as a
+  /// SwiftUI gesture does when the system cancels it: the next pinch zooms
+  /// by its own magnification, not by its ratio to where this one stopped,
+  /// and the zoom settles as after ``magnifyEnded()``. Does nothing to the
+  /// zoom when no pinch is open, such as after the pinch's end.
+  public func magnifyCancelled() async {
+    lastMagnification = 1
+    guard zoomPhase == .pinching else { return }
+    await magnifyEnded()
+  }
+
+  /// Lets go of a pinch still open as the last ``task()`` run returns, as
+  /// when the view goes away mid pinch and SwiftUI never ends its gesture.
+  /// The next pinch starts fresh, and the next run's first refresh settles
+  /// the zoom.
+  private func dropPinch() {
+    lastMagnification = 1
+    guard zoomPhase == .pinching else { return }
+    zoomPhase = .settling
+    zoomEpoch &+= 1
   }
 
   /// Zooms around a point as ``doubleTapZoom`` says: by default it steps

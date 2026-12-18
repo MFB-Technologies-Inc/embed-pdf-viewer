@@ -58,7 +58,8 @@ struct StageReaderViewSlotTests {
 
   /// A page's phases come with the page as the reader shows it when each
   /// is reported, not as it was when its render began: a page that moved
-  /// while it rendered reports where it is now.
+  /// while it rendered reports where it is now. The render is held once it
+  /// returns until the page has moved, so `.painted` lands after the move.
   @Test
   func aPhaseReportsThePageWhereItIsNow() async throws {
     let viewer = try PDFViewer(ViewerConfig(render: RenderConfig(), stage: StageConfig()))
@@ -68,10 +69,22 @@ struct StageReaderViewSlotTests {
       stage: try await viewer.stage(for: document), render: try await viewer.render(for: document))
     let record = Record()
     var stale = 0
+    var painted: StageVisiblePage?
+    var holding = false
+    let (reached, reach) = AsyncStream<Void>.makeStream()
+    let (gate, open) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
+    let release = Task { for await _ in gate { break } }
     let reader = StageReaderView(model: model)
       .onPagePhase { page, phase in
         record.phases[page.pageIndex, default: []].append(phase)
+        if phase == .painted, page.pageIndex == 0 { painted = page }
         if let shown = model.visiblePages.first(where: { $0.page == page.page }), shown != page { stale += 1 }
+      }
+      .environment(\.pageRenderReturned) { page in
+        guard holding, page == model.visiblePages.first(where: { $0.pageIndex == 0 })?.page else { return }
+        holding = false
+        reach.yield(())
+        await release.value
       }
     let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 320, height: 480))
     window.rootViewController = UIHostingController(rootView: reader)
@@ -82,12 +95,22 @@ struct StageReaderViewSlotTests {
     }
     try #require(try await waitUntil { record.phases[0]?.contains(.settled) == true })
     record.phases = [:]
-    // A new render of page 0 starts, and the page moves while it runs.
+    painted = nil
+    holding = true
+    // A new render of page 0 starts and is held once it returns.
     try await model.stage.zoomTo(.level(level: 8), around: Point(x: 0, y: 0))
-    try #require(try await waitUntil { record.phases[0]?.contains(.began) == true })
+    #expect(await firstValue(of: reached, within: .seconds(30)) != nil)
+    let began = try #require(model.visiblePages.first { $0.pageIndex == 0 })
+    #expect(record.phases[0]?.contains(.painted) != true)
+    // The page moves while the render is held.
     model.stage.panBy(dx: -40, dy: -40)
+    try #require(try await waitUntil { model.visiblePages.first { $0.pageIndex == 0 } != began })
+    open.yield(())
     try #require(try await waitUntil { record.phases[0]?.contains(.settled) == true })
     #expect(stale == 0)
+    let reported = try #require(painted)
+    #expect(reported != began)
+    #expect(reported == model.visiblePages.first { $0.pageIndex == 0 })
     try await viewer.destroy()
   }
 

@@ -39,14 +39,29 @@ struct StageDetailTilesTests {
   func theWholePageCapCountsPagePoints() {
     let zoomed = visiblePage(viewScale: 2)
     let scale = StageReaderModel.renderScale(for: zoomed)
-    expectNoDifference(scale, capScale)
-    #expect(612 * scale * 792 * scale <= StageReaderModel.maxPagePixels * 1.000001)
+    #expect(scale <= capScale && scale > capScale * 0.999)
+    #expect(612 * scale * 792 * scale <= StageReaderModel.maxPagePixels)
     // Under the cap it is the stage's own scale.
     expectNoDifference(StageReaderModel.renderScale(for: visiblePage(viewScale: 1)), 3)
     // And banded while zooming, as the sized form bands.
     expectNoDifference(
       StageReaderModel.renderScale(for: visiblePage(viewScale: 1), zooming: true),
       PageRenderResolution.bandedScale(3, pageWidth: 612))
+  }
+
+  /// The engine rounds each side of a page's raster to whole pixels, so a
+  /// scale that fits the page's points exactly into the cap can round both
+  /// sides up and land over it: 612 by 792 points at the exact cap scale is
+  /// 3601 by 4660 pixels, 3444 past it. The cap leaves room for the
+  /// rounding, whatever the page's size.
+  @Test
+  func theCappedRasterStaysWithinTheCapAfterRounding() {
+    for (width, height) in [(612.0, 792.0), (600, 800), (595.28, 841.89), (1000, 333), (17, 9000)] {
+      let scale = StageReaderModel.renderScale(1000, contentWidth: width, contentHeight: height)
+      let pixels = (width * scale).rounded() * (height * scale).rounded()
+      #expect(pixels <= StageReaderModel.maxPagePixels, "\(width) by \(height)")
+      #expect(pixels > StageReaderModel.maxPagePixels * 0.99, "\(width) by \(height)")
+    }
   }
 
   /// A page's size in its own points comes from its layout box, which a
