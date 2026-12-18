@@ -201,6 +201,48 @@ struct StageReaderDetailTilesTests {
     try await viewer.destroy()
   }
 
+  /// Whether `condition` holds within ten seconds, polled, so a wait for
+  /// a change that never comes fails rather than hangs the suite.
+  func eventually(_ condition: @MainActor () -> Bool) async throws -> Bool {
+    let deadline = ContinuousClock.now + .seconds(10)
+    while !condition() {
+      guard ContinuousClock.now < deadline else { return false }
+      try await Task.sleep(for: .milliseconds(20))
+    }
+    return true
+  }
+
+  /// A change to the render settings that changes the tile plan while
+  /// tiles stay on, here the whole-page budget, gives each tiled page a new
+  /// tile model, which the view updates, so the page gets the new plan's
+  /// tiles without a camera move. Raised past the cap the engine sends no
+  /// tiles; lowered again it does.
+  @Test(arguments: [(nil, 8192.0), (8192.0, 640.0)])
+  func aTilePlanSettingsChangeUpdatesTheTilesWithoutACameraMove(from: Double?, to: Double) async throws {
+    let viewer = try PDFViewer(
+      ViewerConfig(render: RenderConfig(fullPage: RenderFullPageOptions(maxWidth: from)), stage: StageConfig()))
+    try await viewer.start()
+    let document = try await viewer.open(pluginFixture())
+    let model = StageReaderModel(
+      stage: try await viewer.stage(for: document), render: try await viewer.render(for: document))
+    await model.sizeChanged(CGSize(width: 390, height: 844), displayScale: 3)
+    try await model.stage.zoomTo(.level(level: 2.5))
+    let task = Task { await model.task() }
+    try await expectObserved({ model.detailTiles.isEmpty }, equals: false) {}
+    let page = try #require(model.detailTiles.keys.first)
+    #expect(try await tilesFill(model) == (from == nil))
+    let before = try #require(model.tiledPageModel(for: page))
+    let camera = model.camera
+
+    try await model.render.updateSettings(RenderSettingsPatch(fullPage: RenderFullPageOptions(maxWidth: to)))
+    #expect(try await eventually { model.tiledPageModel(for: page).map { $0 !== before } ?? false })
+    #expect(model.camera == camera)
+    #expect(try await tilesFill(model) == (to < 3600))
+    task.cancel()
+    await task.value
+    try await viewer.destroy()
+  }
+
   /// A reader started while the render plugin has tiles off draws none,
   /// and opens its tile surface once an app turns them on, while it runs.
   @Test func turningTilesOnWhileTheReaderRunsGivesItTiles() async throws {
@@ -208,8 +250,13 @@ struct StageReaderDetailTilesTests {
     try await viewer.start()
     let model = try await deepZoomedModel(viewer)
     try await model.render.updateSettings(RenderSettingsPatch(tiles: .off))
+    // `deepZoomedModel` already shows the pages, so wait for the reader's
+    // own read of the setting: turning tiles on before it would let the
+    // first read find them on.
+    let (reads, read) = AsyncStream<Bool>.makeStream()
+    model.tileSettingsRead = { read.yield($0) }
     let task = Task { await model.task() }
-    try await expectObserved({ model.visiblePages.isEmpty }, equals: false) {}
+    #expect(await firstValue(of: reads, within: .seconds(10)) == false)
     #expect(model.detailTiles.isEmpty)
     try await expectObserved({ model.detailTiles.isEmpty }, equals: false) {
       // An `.on` patch that names no option leaves tiles off.

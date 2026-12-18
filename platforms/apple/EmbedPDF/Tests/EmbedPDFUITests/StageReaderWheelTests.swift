@@ -44,4 +44,21 @@ struct StageReaderWheelTests {
     model.isPanEnabled = false
     #expect(await model.wheelScrolled(dx: 0, dy: -40, timeMs: 0))
   }
+
+  /// A wheel step stops a zoom's settle animation without the stage's
+  /// motion end, so the reader checks the motion itself after the step: the
+  /// zoom has ended once the step returns. The animation here is a long
+  /// fling under a pinch's end, so the wheel lands while it still runs; a
+  /// double tap's 240 ms tween ends the same way.
+  @Test func aWheelThatStopsASettlingZoomEndsIt() async throws {
+    let (model, task) = try await model()
+    defer { task.cancel() }
+    await model.sizeChanged(CGSize(width: 390, height: 844), displayScale: 3)
+    try await model.stage.fling(velocityX: 0, velocityY: -4000)
+    await model.magnifyEnded()
+    try #require(model.isZooming)
+    #expect(await model.wheelScrolled(dx: 0, dy: -40, timeMs: 0))
+    #expect(!model.isZooming)
+    #expect(try await !model.stage.isMoving())
+  }
 }

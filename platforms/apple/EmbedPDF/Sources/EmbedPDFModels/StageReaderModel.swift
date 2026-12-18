@@ -361,6 +361,17 @@ public final class StageReaderModel {
   /// Runs in ``task()`` once its tile surface has opened, before the run
   /// takes it. Tests hold it so another run can open its surface first.
   @ObservationIgnored package var tileSurfaceOpened: (@MainActor () async -> Void)?
+  /// The render settings that shape the tile plan, as a run last read
+  /// them, `nil` before the first read.
+  @ObservationIgnored private var tilePlan: TilePlanSettings?
+  /// The part of the render settings the tile plan depends on.
+  private struct TilePlanSettings: Equatable {
+    let fullPage: RenderFullPageOptions
+    let tiles: RenderTilesSetting
+  }
+  /// Runs in ``task()`` with the render plugin's tiles setting each time
+  /// the run reads it, before the run acts on it. Tests wait on it.
+  @ObservationIgnored package var tileSettingsRead: (@MainActor (Bool) -> Void)?
   /// Runs as the model releases a page whose tile model it dropped, before
   /// the release reaches the surface. Tests hold it.
   @ObservationIgnored package var tileReleaseReached: (@MainActor (PageRef) async -> Void)?
@@ -370,8 +381,9 @@ public final class StageReaderModel {
   package func tiledPageModel(for page: PageRef) -> TiledPageModel? { tiledPages[page] }
 
   /// Brings ``detailTiles`` and their models up to date with the visible
-  /// pages, the zoom and ``drawsDetailTiles``.
-  private func updateDetailTiles() {
+  /// pages, the zoom and ``drawsDetailTiles``. With `replacingModels` every
+  /// page gets a new tile model, so the view updates its demand again.
+  private func updateDetailTiles(replacingModels: Bool = false) {
     var next: [PageRef: StageDetailTiles] = [:]
     if drawsDetailTiles, tileDemand != nil {
       next = Self.detailTiles(for: visiblePages, zooming: isZooming, held: detailTiles)
@@ -383,7 +395,7 @@ public final class StageReaderModel {
     // The models first, so a view that reads the new tiles finds them. The
     // model releases each page it drops, not the view that showed it, so
     // the release comes before the page's next model declares its demand.
-    for (page, dropped) in tiledPages where surfaceChanged || next[page] == nil {
+    for (page, dropped) in tiledPages where surfaceChanged || replacingModels || next[page] == nil {
       tiledPages[page] = nil
       releaseTiles(of: page, from: dropped)
     }
@@ -432,15 +444,43 @@ public final class StageReaderModel {
   }
 
   /// Opens or closes the run `run`'s tile surface to match the render
-  /// plugin's tiles setting. A failed read changes nothing.
+  /// plugin's tiles setting, and while it stays open follows the settings
+  /// that shape the tile plan. A failed read changes nothing.
   private func syncTileSurface(run: Int) async {
     guard let settings = try? await render.paintSettings(), !Task.isCancelled else { return }
+    tileSettingsRead?(settings.tiles)
     let open = tileSurfaces.contains { $0.run == run }
     if settings.tiles, !open {
       await openTileDemand(run: run)
     } else if !settings.tiles, open {
       await closeTileDemand(run: run)
     }
+    guard settings.tiles, !Task.isCancelled else { return }
+    await followTilePlan(replans: open)
+  }
+
+  /// Reads the render settings that shape the tile plan: the whole-page
+  /// budget, which decides whether a page gets tiles, and the tile plane's
+  /// options, such as the tile size and the sharpest level. When they
+  /// changed since the last read and `replans` is true, every tiled page
+  /// gets a new tile model, whose view declares its demand again and polls
+  /// the new plan. The engine plans again on a settings change, but a tile
+  /// model polls only after an update, so without this a page would keep
+  /// the old plan's tiles, or none, until the camera moves. A surface that
+  /// has just opened has new models already, so it only records them.
+  ///
+  /// The cost: a new model starts with no tiles, so a page that had them
+  /// shows its whole-page image alone until the new plan's tiles land.
+  private func followTilePlan(replans: Bool) async {
+    // Performance: a second round trip for each state revision while
+    // tiles are on, beside `paintSettings`, under the same coalescing. An
+    // event for render settings changes would read them only when they
+    // change.
+    guard let settings = try? await render.settings(), !Task.isCancelled else { return }
+    let plan = TilePlanSettings(fullPage: settings.fullPage, tiles: settings.tiles)
+    let changed = tilePlan.map { $0 != plan } ?? false
+    tilePlan = plan
+    if changed, replans { updateDetailTiles(replacingModels: true) }
   }
 
   /// Opens the tile surface of the ``task()`` run `run`. A failure leaves
@@ -531,6 +571,10 @@ public final class StageReaderModel {
     tileRuns += 1
     let run = tileRuns
     activeRuns += 1
+    // A pinch open as a run starts belongs to a view that went away: a view
+    // rebuilt mid pinch starts its new run before the old one returns, so
+    // the drop as the last run returns would never come.
+    dropPinch()
     defer {
       activeRuns -= 1
       if activeRuns == 0 { dropPinch() }
@@ -740,8 +784,13 @@ public final class StageReaderModel {
   /// Scrolls by wheel deltas in points, signed like `panBy`. Pass
   /// `timeMs` from the event's own clock. Returns `false` when the
   /// stage leaves the wheel to the view around the reader.
+  ///
+  /// A step the stage takes stops a zoom animation still settling, such as
+  /// a double tap's, and the stage reports no motion end for it, so the
+  /// model reads the stage again before returning and ``isZooming`` ends
+  /// with the animation.
   public func wheelScrolled(dx: Double, dy: Double, timeMs: Double) async -> Bool {
-    await dragCalls.enqueue {
+    let consumed = await dragCalls.enqueue {
       do throws(PDFError) {
         let consumed = try await self.stage.wheelBy(dx: dx, dy: dy, timeMs: timeMs)
         self.succeeded(.wheel)
@@ -751,6 +800,8 @@ public final class StageReaderModel {
         return true
       }
     }.value
+    if consumed, zoomPhase == .settling { await refresh() }
+    return consumed
   }
 
   private func applyDragChange(_ translation: CGSize) async {
@@ -841,10 +892,10 @@ public final class StageReaderModel {
     await magnifyEnded()
   }
 
-  /// Lets go of a pinch still open as the last ``task()`` run returns, as
-  /// when the view goes away mid pinch and SwiftUI never ends its gesture.
-  /// The next pinch starts fresh, and the next run's first refresh settles
-  /// the zoom.
+  /// Lets go of a pinch still open as a ``task()`` run starts or the last
+  /// one returns, as when the view goes away mid pinch and SwiftUI never
+  /// ends its gesture. The next pinch starts fresh, and the run's first
+  /// refresh, or the next run's, settles the zoom.
   private func dropPinch() {
     lastMagnification = 1
     guard zoomPhase == .pinching else { return }
