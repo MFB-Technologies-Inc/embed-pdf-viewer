@@ -135,8 +135,8 @@ public struct TiledPageImage: View {
   private func update() async {
     onPhase?(.began)
     await model.update(
-      deviceScale: deviceScale, unrotatedWidth: unrotatedSize.width, visibleRect: visibleRect, revision: revision,
-      over: baseScale,
+      deviceScale: deviceScale, unrotatedWidth: unrotatedSize.width, unrotatedHeight: unrotatedSize.height,
+      visibleRect: visibleRect, revision: revision, over: baseScale,
       onPainted: { onPhase?(.painted) })
     guard !Task.isCancelled else { return }
     onPhase?(.settled)

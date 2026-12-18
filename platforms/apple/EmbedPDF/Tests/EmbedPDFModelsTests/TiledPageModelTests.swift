@@ -95,6 +95,87 @@ struct TiledPageModelTests {
     try await viewer.destroy()
   }
 
+  /// The same slow first tile for a whole-page demand, with no visible
+  /// rect: going from 2 to 3 device pixels a point on a letter page, under
+  /// the engine's whole-page clamp both times, the old level's tiles don't
+  /// count as the new level's. The level holds whether the page's height
+  /// comes from the host or from the update's own whole-page image.
+  @Test(arguments: [false, true])
+  func aSlowFirstTileOfANewWholePageLevelKeepsTheUpdatePolling(hostGivesHeight: Bool) async throws {
+    let viewer = try PDFViewer(ViewerConfig(render: RenderConfig()))
+    try await viewer.start()
+    let document = try await viewer.open(pluginFixture())
+    let page = try await viewer.pages(of: document)[0]
+    let render = try await viewer.render(for: document)
+    let demand = try await render.viewDemand("slow-first-whole-page-tile")
+    let model = TiledPageModel(render: render, demand: demand, page: page.page)
+    func update(_ scale: Double) async {
+      if hostGivesHeight {
+        await model.update(
+          deviceScale: scale, unrotatedWidth: page.width, unrotatedHeight: page.height, visibleRect: nil, over: 0)
+      } else {
+        await model.update(deviceScale: scale, unrotatedWidth: page.width, visibleRect: nil)
+      }
+    }
+    await update(2)
+    let first = Set(model.tiles.map(\.id))
+    #expect(!first.isEmpty)
+    let old = try await demand.plan(page.page)
+    let polls = Counter()
+    model.planReceived = { plan in
+      polls.count += 1
+      return polls.count <= 16 ? old : plan
+    }
+    await update(3)
+    #expect(polls.count > 16)
+    let plan = try await demand.plan(page.page)
+    #expect(plan.paint.contains { !first.contains($0.key) })
+    #expect(Set(model.tiles.map(\.id)) == Set(plan.paint.map(\.key)))
+    await model.release()
+    try await demand.dispose()
+    try await viewer.destroy()
+  }
+
+  /// A whole-page demand past the engine's whole-page clamp gets tiles of
+  /// the clamped level, and the update knows it: it settles on them rather
+  /// than polling to its limit for a level that never comes.
+  @Test func aClampedWholePageDemandSettlesOnTheClampedLevel() async throws {
+    try await withModel { model, page in
+      let polls = Counter()
+      model.planReceived = { plan in
+        polls.count += 1
+        return plan
+      }
+      await model.update(deviceScale: 12, unrotatedWidth: page.width, visibleRect: nil)
+      #expect(!model.tiles.isEmpty)
+      // Five seconds of polls is about 150.
+      #expect(polls.count < 60)
+    }
+  }
+
+  /// A whole-page demand's level is clamped as the engine clamps it, so the
+  /// page's whole-page tile count stays near 64: the widest level is the
+  /// tile size times the square root of 64 times the page's width over its
+  /// height, and a ladder takes its widest scale within that, else its
+  /// smallest.
+  @Test func theWholePageLevelFollowsTheEnginesClamp() {
+    let exact = RenderTilesSettings()
+    let shape: Double = (64 * 612 / 792.0).squareRoot()
+    let widest: Double = (512 * shape).rounded(.down) / 612
+    let widestSmall: Double = (256 * shape).rounded(.down) / 612
+    #expect(TiledPageModel.tileLevel(deviceScale: 8, unrotatedWidth: 612, unrotatedHeight: 792, tiles: exact) == widest)
+    #expect(TiledPageModel.tileLevel(deviceScale: 3, unrotatedWidth: 612, unrotatedHeight: 792, tiles: exact) == 3)
+    var small = exact
+    small.size = 256
+    #expect(
+      TiledPageModel.tileLevel(deviceScale: 8, unrotatedWidth: 612, unrotatedHeight: 792, tiles: small) == widestSmall)
+    var ladder = exact
+    ladder.quantize = .ladder(widths: [16, 2, 8, 4])
+    #expect(TiledPageModel.tileLevel(deviceScale: 8, unrotatedWidth: 612, unrotatedHeight: 792, tiles: ladder) == 4)
+    ladder.quantize = .ladder(widths: [16, 8])
+    #expect(TiledPageModel.tileLevel(deviceScale: 12, unrotatedWidth: 612, unrotatedHeight: 792, tiles: ladder) == 8)
+  }
+
   /// With the tile plane's `maxScale` at 2, the engine still sends tiles
   /// for a deep zoom, at 2 device pixels a point, since it judges against
   /// its own 640-pixel whole-page budget. A host whose own whole-page image

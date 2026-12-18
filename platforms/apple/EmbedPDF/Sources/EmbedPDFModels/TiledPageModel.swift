@@ -85,9 +85,11 @@ public final class TiledPageModel {
   /// The poll limit of the latest update: ``pollLimit`` past the tile
   /// plane's `settleMs`.
   @ObservationIgnored private var limit = TiledPageModel.pollLimit
-  /// The tile level the latest update asks for, in device pixels per point,
-  /// as the engine picks it; `nil` when that can't be told.
-  @ObservationIgnored private var level: Double?
+  /// The tile levels the latest update can ask for, in device pixels per
+  /// point, as the engine picks them; `nil` when that can't be told. One
+  /// level, unless the update's whole-page demand left the page's height to
+  /// be read off its whole-page image, whose rounding leaves a range.
+  @ObservationIgnored private var levels: ClosedRange<Double>?
   /// The scale of the host's own whole-page image under the tiles, from
   /// the latest update. Tiles of a level at or under it are left out.
   @ObservationIgnored private var baseScale = 0.0
@@ -147,9 +149,11 @@ public final class TiledPageModel {
   /// the engine's fetches back for `settleMs`, with the plan unchanged
   /// meanwhile, and a tile shows in the plan as fetching only once its fetch
   /// starts, so polling also goes on while the plan paints only tiles of
-  /// levels other than the one this update asks for. Returns
-  /// without throwing and suppresses capability failures; returning does not
-  /// guarantee that every requested pixel exists.
+  /// levels other than the one this update asks for. For a whole-page
+  /// demand, which the engine clamps by the page's shape, that level comes
+  /// from the shape of ``base``. Returns without throwing and suppresses
+  /// capability failures; returning does not guarantee that every
+  /// requested pixel exists.
   /// Retains an earlier image if refreshing fails. A new update cancels and
   /// waits for the previous work before declaring its demand.
   ///
@@ -183,14 +187,20 @@ public final class TiledPageModel {
   ///
   /// A `revision` names the host revision the update is made for, which
   /// ``revision`` takes once the update's first plan has set ``tiles``.
+  ///
+  /// `unrotatedHeight` is the page's height in points, without its
+  /// rotation. A demand without a visible rect tiles the whole page, and
+  /// the engine clamps its level by the page's shape to keep the tile count
+  /// down, so the update needs the height to know which level it asks for.
+  /// Without it the update reads the page's shape off ``base``.
   package func update(
-    deviceScale: Double, unrotatedWidth: Double, visibleRect: Rect?, revision: Int? = nil, over baseScale: Double,
-    onPainted: (@MainActor () -> Void)? = nil
+    deviceScale: Double, unrotatedWidth: Double, unrotatedHeight: Double? = nil, visibleRect: Rect?,
+    revision: Int? = nil, over baseScale: Double, onPainted: (@MainActor () -> Void)? = nil
   ) async {
     demandGeneration += 1
     await renderWork.run { [weak self] in
       await self?.updateDemand(
-        deviceScale: deviceScale, unrotatedWidth: unrotatedWidth,
+        deviceScale: deviceScale, unrotatedWidth: unrotatedWidth, unrotatedHeight: unrotatedHeight,
         visibleRect: visibleRect, revision: revision, baseScale: baseScale, onPainted: onPainted)
     }
   }
@@ -237,6 +247,7 @@ public final class TiledPageModel {
   private func updateDemand(
     deviceScale: Double,
     unrotatedWidth: Double,
+    unrotatedHeight: Double?,
     visibleRect: Rect?,
     revision: Int?,
     baseScale: Double,
@@ -257,10 +268,11 @@ public final class TiledPageModel {
     pageWidth = unrotatedWidth
     self.baseScale = baseScale
     updateRevision = revision
-    // A demand without a visible rect may be clamped to a coarser level
-    // that this can't tell.
-    level = visibleRect == nil
-      ? nil : Self.tileLevel(deviceScale: deviceScale, unrotatedWidth: unrotatedWidth, tiles: tilePlane)
+    levels = nil
+    if visibleRect != nil {
+      levels = Self.tileLevel(deviceScale: deviceScale, unrotatedWidth: unrotatedWidth, tiles: tilePlane)
+        .map { $0...$0 }
+    }
     do {
       try await demand.setDemand(
         page,
@@ -281,7 +293,39 @@ public final class TiledPageModel {
     } catch {
       return
     }
+    if visibleRect == nil {
+      levels = wholePageLevels(
+        deviceScale: deviceScale, unrotatedWidth: unrotatedWidth, unrotatedHeight: unrotatedHeight,
+        tiles: tilePlane)
+    }
     await pollUntilSettled(onPainted: onPainted)
+  }
+
+  /// The levels a whole-page demand can ask for: clamped by the page's
+  /// shape, from `unrotatedHeight` or else from ``base``, whose sides the
+  /// engine rounds to whole pixels, so its shape is good to half a pixel a
+  /// side. `nil` when neither is known.
+  private func wholePageLevels(
+    deviceScale: Double, unrotatedWidth: Double, unrotatedHeight: Double?, tiles: RenderTilesSettings?
+  ) -> ClosedRange<Double>? {
+    let heights: ClosedRange<Double>
+    if let unrotatedHeight, unrotatedHeight > 0 {
+      heights = unrotatedHeight...unrotatedHeight
+    } else if let base, base.width > 1, base.height > 1 {
+      let width = Double(base.width)
+      let height = Double(base.height)
+      heights = (height - 0.5) / (width + 0.5) * unrotatedWidth...(height + 0.5) / (width - 0.5) * unrotatedWidth
+    } else {
+      return nil
+    }
+    // The taller the page, the lower the clamp.
+    guard
+      let low = Self.tileLevel(
+        deviceScale: deviceScale, unrotatedWidth: unrotatedWidth, unrotatedHeight: heights.upperBound, tiles: tiles),
+      let high = Self.tileLevel(
+        deviceScale: deviceScale, unrotatedWidth: unrotatedWidth, unrotatedHeight: heights.lowerBound, tiles: tiles)
+    else { return nil }
+    return min(low, high)...max(low, high)
   }
 
   private func pollUntilSettled(onPainted: (@MainActor () -> Void)? = nil) async {
@@ -314,10 +358,12 @@ public final class TiledPageModel {
   /// An engaged plan painting none still has that level to fetch. When the
   /// level can't be told, any tile counts.
   private func paintsRequestedLevel(_ plan: RenderTilePlan) -> Bool {
-    guard let level else { return !plan.paint.isEmpty }
+    guard let levels else { return !plan.paint.isEmpty }
     // Within a pixel across the page: the engine works the exact level out
     // from a rounded width.
-    return plan.paint.contains { abs($0.scale - level) * pageWidth <= 1 }
+    return plan.paint.contains {
+      ($0.scale - levels.lowerBound) * pageWidth >= -1 && ($0.scale - levels.upperBound) * pageWidth <= 1
+    }
   }
 
   /// The longest an update polls under a tile plane whose `settleMs` is
@@ -334,16 +380,32 @@ public final class TiledPageModel {
   /// `nil` while tiles are off or unread. A lattice's own tile scales,
   /// which the settings don't show, would win over the ladder; under one
   /// an update whose level never shows polls until its limit.
-  static func tileLevel(deviceScale: Double, unrotatedWidth: Double, tiles: RenderTilesSettings?) -> Double? {
+  ///
+  /// With `unrotatedHeight`, the level of a whole-page demand, which the
+  /// engine clamps so the page holds about 64 tiles: no wider than the tile
+  /// size times the square root of 64 times the page's width over its
+  /// height. A ladder then takes its widest scale within that, else its
+  /// smallest.
+  static func tileLevel(
+    deviceScale: Double, unrotatedWidth: Double, unrotatedHeight: Double? = nil, tiles: RenderTilesSettings?
+  ) -> Double? {
     guard let tiles, deviceScale > 0, unrotatedWidth > 0 else { return nil }
+    let widest: Double? = unrotatedHeight.flatMap { height in
+      guard height > 0 else { return nil }
+      let size = tiles.size ?? 512
+      return max(size, (size * (64 * unrotatedWidth / height).squareRoot()).rounded(.down))
+    }
     switch tiles.quantize ?? .exact {
     case .exact:
-      let width = min(
+      var width = min(
         max((deviceScale * unrotatedWidth).rounded(), 1), ((tiles.maxScale ?? 128) * unrotatedWidth).rounded())
+      if let widest { width = min(width, widest) }
       return width / unrotatedWidth
     case let .ladder(scales):
       let sorted = scales.sorted()
-      return sorted.first { $0 >= deviceScale } ?? sorted.last
+      let level = sorted.first { $0 >= deviceScale } ?? sorted.last
+      guard let widest, let level, (level * unrotatedWidth).rounded() > widest else { return level }
+      return sorted.last { ($0 * unrotatedWidth).rounded() <= widest } ?? sorted.first
     }
   }
 
