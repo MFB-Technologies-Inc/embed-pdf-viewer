@@ -155,7 +155,7 @@ public sealed class AnnotationCapability : IDisposable
     {
         ArgumentNullException.ThrowIfNull(fieldsJson);
         return Ffi.ToPublic(await viewer.RunCancellable(
-            token => handle.Create(Ffi.ToFfi(page), Ffi.WellFormed(fieldsJson, "fields"), options?.Tool?.Value, options?.Select ?? false, token), cancellationToken).ConfigureAwait(false));
+            token => handle.Create(Ffi.ToFfi(page), Ffi.WellFormed(fieldsJson, "fields"), options?.Tool?.Value, options?.Select ?? false, options?.History ?? true, token), cancellationToken).ConfigureAwait(false));
     }
 
     /// <summary>Changes an annotation with the typed patch of its subtype. Members the patch leaves null keep their values; another subtype's fields are <see cref="PdfErrorCode.InvalidInput"/>.</summary>
@@ -167,19 +167,39 @@ public sealed class AnnotationCapability : IDisposable
         await UpdateAsync(annotationRef, json, cancellationToken).ConfigureAwait(false);
     }
 
+    /// <summary>Changes an annotation with the typed patch of its subtype, recorded as <paramref name="options"/> says.</summary>
+    public async Task UpdateAsync(AnnotationRef annotationRef, AnnotationPatch patch, AnnotationWriteOptions options, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(annotationRef);
+        ArgumentNullException.ThrowIfNull(patch);
+        ArgumentNullException.ThrowIfNull(options);
+        var json = patch.ToJson();
+        await UpdateAsync(annotationRef, json, options, cancellationToken).ConfigureAwait(false);
+    }
+
     /// <summary>Changes an annotation with the engine's field bag: the way to change a field the typed patches don't cover.</summary>
-    public Task UpdateAsync(AnnotationRef annotationRef, string patchJson, CancellationToken cancellationToken = default)
+    public Task UpdateAsync(AnnotationRef annotationRef, string patchJson, CancellationToken cancellationToken = default) =>
+        UpdateAsync(annotationRef, patchJson, new AnnotationWriteOptions(), cancellationToken);
+
+    /// <summary>Changes an annotation with the engine's field bag, recorded as <paramref name="options"/> says.</summary>
+    public Task UpdateAsync(AnnotationRef annotationRef, string patchJson, AnnotationWriteOptions options, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(annotationRef);
         ArgumentNullException.ThrowIfNull(patchJson);
-        return viewer.RunCancellable(token => handle.Update(Ffi.ToFfi(annotationRef), Ffi.WellFormed(patchJson, "patch"), token), cancellationToken);
+        ArgumentNullException.ThrowIfNull(options);
+        return viewer.RunCancellable(token => handle.Update(Ffi.ToFfi(annotationRef), Ffi.WellFormed(patchJson, "patch"), options.History, token), cancellationToken);
     }
 
     /// <summary>Deletes an annotation.</summary>
-    public Task DeleteAsync(AnnotationRef annotationRef, CancellationToken cancellationToken = default)
+    public Task DeleteAsync(AnnotationRef annotationRef, CancellationToken cancellationToken = default) =>
+        DeleteAsync(annotationRef, new AnnotationWriteOptions(), cancellationToken);
+
+    /// <summary>Deletes an annotation, recorded as <paramref name="options"/> says.</summary>
+    public Task DeleteAsync(AnnotationRef annotationRef, AnnotationWriteOptions options, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(annotationRef);
-        return viewer.RunCancellable(token => handle.Delete(Ffi.ToFfi(annotationRef), token), cancellationToken);
+        ArgumentNullException.ThrowIfNull(options);
+        return viewer.RunCancellable(token => handle.Delete(Ffi.ToFfi(annotationRef), options.History, token), cancellationToken);
     }
 
     /// <summary>
