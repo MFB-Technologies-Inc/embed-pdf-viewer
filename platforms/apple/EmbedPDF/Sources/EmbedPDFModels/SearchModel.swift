@@ -144,7 +144,7 @@ public final class SearchModel {
   public func task() async {
     observation &+= 1
     let session = observation
-    defer { if observation == session { snapshots.invalidate() } }
+    defer { if observation == session { snapshots.endObservation() } }
     await observeCapability(
       viewer: search.viewer, events: search.events,
       initial: { if self.observation == session { await self.refresh() } },
@@ -168,8 +168,13 @@ public final class SearchModel {
   /// most revisions are a scroll or a zoom. The result is dropped when a later refresh started meanwhile or
   /// when the calling task is cancelled. A failed read empties the model and
   /// stores the failure in ``error``; this method doesn't throw.
-  public func refresh() async {
-    await snapshots.run(load: {
+  public func refresh() async { await refresh(outlivesObservation: false) }
+
+  /// Refreshes, keeping the result through the end of an observation when
+  /// `outlivesObservation` is set: a hit step's refresh carries the active
+  /// hit the step made, which no later observation refresh rereads.
+  private func refresh(outlivesObservation: Bool) async {
+    await snapshots.run(outlivesObservation: outlivesObservation, load: {
       let status = try await self.search.status()
       // Performance: the active index here and the hit list below are two of
       // this refresh's bridge round trips, and a search that starts between
@@ -297,7 +302,9 @@ public final class SearchModel {
   /// still moved the active hit. When the hit the step returned is not the
   /// active one in ``hits``, the list is out of date, as after an edit no
   /// task saw, and a second refresh rereads it. After a failure there is
-  /// no hit to check, so that one refresh rereads the list.
+  /// no hit to check, so that one refresh rereads the list. These refreshes
+  /// land when a ``task()`` ends meanwhile, unless a later refresh already
+  /// landed, as a later step's does.
   private func step(_ call: () async throws(PDFError) -> SearchHit?) async {
     let hit: SearchHit?
     do {
@@ -305,14 +312,14 @@ public final class SearchModel {
       try hitStepReturned?()
     } catch {
       hitsOutdated = true
-      await refresh()
+      await refresh(outlivesObservation: true)
       self.error = error
       return
     }
-    await refresh()
+    await refresh(outlivesObservation: true)
     if let hit, activeHit != hit {
       hitsOutdated = true
-      await refresh()
+      await refresh(outlivesObservation: true)
     }
   }
 

@@ -10,6 +10,9 @@ struct SearchModelTests {
   /// Set in the task that clears, so a test's `readFinished` can tell the
   /// clear's refresh from the observation's.
   @TaskLocal static var clearing = false
+  /// Set in the task that steps to a hit, so a test's `readFinished` can
+  /// tell the step's refresh from the observation's.
+  @TaskLocal static var stepping = false
 
   func model() async throws -> (SearchModel, SearchCapability) {
     let url = try #require(
@@ -502,6 +505,72 @@ struct SearchModelTests {
     expectNoDifference(model.activeHitIndex, nil)
     expectNoDifference(model.progress, SearchProgress(pagesSearched: 0, pageCount: 0))
     expectNoDifference(model.status, .idle)
+  }
+
+  /// Steps to hit 2 while an observation runs, holds the step's first read
+  /// until the observation has been cancelled and has returned, then lets
+  /// the step finish. The observation's reads wait until it is cancelled,
+  /// so none of them moves the model.
+  func stepToHit2WhileTheObservationEnds(_ model: SearchModel) async {
+    let (reached, reach) = AsyncStream<Void>.makeStream()
+    var released = false
+    model.snapshots.readFinished = {
+      if Self.stepping { reach.yield(()) }
+      while !released, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(5)) }
+    }
+    let observing = Task { await model.task() }
+    let step = Task { await Self.$stepping.withValue(true) { await model.goToHit(2) } }
+    var held = reached.makeAsyncIterator()
+    _ = await held.next()
+    observing.cancel()
+    await observing.value
+    released = true
+    await step.value
+  }
+
+  @Test func aHitStepLandsWhenTheObservationEndsMeanwhile() async throws {
+    let (model, search) = try await model()
+    model.text = "the"
+    await model.searchSubmitted()
+    #expect(model.hits.count > 2)
+    expectNoDifference(model.activeHitIndex, 0)
+    await stepToHit2WhileTheObservationEnds(model)
+    let kernel: Int? = try await search.activeHitIndex()
+    expectNoDifference(kernel, 2)
+    expectNoDifference(model.activeHitIndex, 2)
+    expectNoDifference(model.error, nil)
+  }
+
+  @Test func aFailedHitStepLandsWhenTheObservationEndsMeanwhile() async throws {
+    let (model, search) = try await model()
+    model.text = "the"
+    await model.searchSubmitted()
+    #expect(model.hits.count > 2)
+    expectNoDifference(model.activeHitIndex, 0)
+    let failure = failingNextStep(of: model)
+    await stepToHit2WhileTheObservationEnds(model)
+    let kernel: Int? = try await search.activeHitIndex()
+    expectNoDifference(kernel, 2)
+    expectNoDifference(model.activeHitIndex, 2)
+    expectNoDifference(model.error, failure)
+  }
+
+  @Test func anEarlierHitStepNeverOverwritesALaterOne() async throws {
+    let (model, search) = try await model()
+    model.text = "the"
+    await model.searchSubmitted()
+    #expect(model.hits.count > 2)
+    let (reached, release) = holdingFirstRead(of: model.snapshots)
+    let earlier = Task { await model.goToHit(1) }
+    var held = reached.makeAsyncIterator()
+    _ = await held.next()
+    await model.goToHit(2)
+    expectNoDifference(model.activeHitIndex, 2)
+    release()
+    await earlier.value
+    let kernel: Int? = try await search.activeHitIndex()
+    expectNoDifference(kernel, 2)
+    expectNoDifference(model.activeHitIndex, 2)
   }
 
   @Test func aSearchRightAfterAClearKeepsItsHits() async throws {
