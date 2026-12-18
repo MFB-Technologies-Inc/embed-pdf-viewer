@@ -368,10 +368,23 @@ package struct StagePageLayers: View {
     .frame(width: transform.viewWidth, height: transform.viewHeight)
   }
 
+  /// What the whole-page image renders with.
+  package var pageImageOptions: RenderPageOptions {
+    PageImageView.renderOptions(scale: pageImageScale, isOnScreen: isOnScreen)
+  }
+
+  /// Whether any of the page is on screen. The stage lays out pages past
+  /// each end of the viewport ahead of a scroll, with an empty visible
+  /// rect, and their images render at the off-screen width rather than
+  /// holding a full raster each for a page nobody sees.
+  private var isOnScreen: Bool { page.visibleRect.width > 0 && page.visibleRect.height > 0 }
+
+  private var pageImageScale: Double { StageReaderModel.renderScale(for: page, zooming: model.isZooming) }
+
   /// The whole-page image, with a clear space in place of its spinner when
   /// a background shows under it.
   private var pageImage: PageImageView {
-    let scale = StageReaderModel.renderScale(for: page, zooming: model.isZooming)
+    let scale = pageImageScale
     let revision = model.renderRevision(for: page.page)
     let pageRef = page.page
     let model = model
@@ -387,13 +400,13 @@ package struct StagePageLayers: View {
     }
     guard !showsSpinner else {
       return PageImageView(
-        render: model.render, page: pageRef, scale: scale, revision: revision, onPresented: onPresented,
-        onPhase: onPhase)
+        render: model.render, page: pageRef, scale: scale, isOnScreen: isOnScreen, revision: revision,
+        onPresented: onPresented, onPhase: onPhase)
     }
     // The background shows through while the page renders.
     return PageImageView(
-      render: model.render, page: pageRef, scale: scale, revision: revision, onPresented: onPresented,
-      onPhase: onPhase
+      render: model.render, page: pageRef, scale: scale, isOnScreen: isOnScreen, revision: revision,
+      onPresented: onPresented, onPhase: onPhase
     ) { Color.clear }
   }
 

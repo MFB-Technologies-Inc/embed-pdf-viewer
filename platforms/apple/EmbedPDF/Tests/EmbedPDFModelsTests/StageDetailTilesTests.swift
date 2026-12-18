@@ -116,8 +116,10 @@ struct StageDetailTilesTests {
 
   /// A 520 by 860 point page laid out at a content scale of 96/72: the
   /// reader's capped scale for it, through a real stage page, renders a real
-  /// raster within the cap. Its reconstructed height rounds the derived
-  /// raster height down to 5267 where the engine's rounds up to 5268.
+  /// raster within the cap. Divided back out of the layout box its height
+  /// is 859.9999999999999, which rounded the derived raster height down to
+  /// 5267 where the engine's rounds up to 5268, until the reader took the
+  /// page's own 860.
   @Test
   func aReconstructedPageSizeRendersWithinTheCap() async throws {
     let contentScale = 96.0 / 72
@@ -129,7 +131,7 @@ struct StageDetailTilesTests {
         contentHeight: 860 * 8, deviceWidth: 520 * 16, deviceHeight: 860 * 16, renderScale: 16,
         viewScale: 8, baseScale: 1, zoom: 8),
       visibleRect: Rect(x: 0, y: 0, width: 520, height: 860))
-    expectNoDifference(StageReaderModel.pointSize(of: stagePage).height, 859.9999999999999)
+    #expect(860 * contentScale / contentScale == 859.9999999999999)
     let scale = StageReaderModel.renderScale(for: stagePage)
     let raster = rasterSize(width: 520, height: 860, scale: scale)
     #expect(raster.width * raster.height <= StageReaderModel.maxPagePixels)
@@ -159,6 +161,67 @@ struct StageDetailTilesTests {
     #expect(Double(rendered.width * rendered.height) <= StageReaderModel.maxPagePixels)
     #expect(Double(rendered.width * rendered.height) > StageReaderModel.maxPagePixels * 0.99)
     try await viewer.destroy()
+  }
+
+  /// The reader's page points come back as the engine's own, though the
+  /// layout box carries a multiply's float error: an 800 by 1000 point page
+  /// at the stage's default content scale of 96/72 divides back to
+  /// 799.9999999999999 points wide. Under a ladder of 6.4 and 8 a demand of
+  /// 6.4 then reads back past 6.4 on the reader's width and expects the
+  /// rung of 8, while the engine divides by its 800 and paints 6.4, so the
+  /// update polled to its limit for tiles that never come.
+  @Test @MainActor
+  func aStagePagesPointsAreThePagesOwn() async throws {
+    let viewer = try PDFViewer(ViewerConfig(render: RenderConfig(), stage: StageConfig()))
+    try await viewer.start()
+    let document = try await viewer.open(onePagePDF(width: 800, height: 1000))
+    let info = try await viewer.pages(of: document)[0]
+    let render = try await viewer.render(for: document)
+    let stage = try await viewer.stage(for: document)
+    try await stage.setViewportSize(Size(width: 390, height: 844))
+    let stagePage = try #require(try await stage.visiblePages().first)
+    #expect(stagePage.contentScale == 96.0 / 72)
+    #expect(stagePage.width / stagePage.contentScale != 800)
+    let size = StageReaderModel.pointSize(of: stagePage)
+    expectNoDifference(size, CGSize(width: info.width, height: info.height))
+
+    try await render.updateSettings(
+      RenderSettingsPatch(tiles: .on(options: RenderTilesOptions(quantize: .ladder(widths: [6.4, 8])))))
+    let demand = try await render.viewDemand("reconstructed-width")
+    let model = TiledPageModel(render: render, demand: demand, page: info.page)
+    let visible = Rect(x: 0, y: 0, width: size.width / 4, height: size.height / 8)
+    let clock = ContinuousClock()
+    let start = clock.now
+    await model.update(deviceScale: 6.4, unrotatedWidth: size.width, visibleRect: visible)
+    #expect(clock.now - start < .seconds(3))
+    let plan = try await demand.plan(info.page)
+    #expect(!plan.paint.isEmpty && plan.paint.allSatisfy { $0.scale == 6.4 })
+    #expect(!model.tiles.isEmpty)
+    await model.release()
+    try await demand.dispose()
+    try await viewer.destroy()
+  }
+
+  /// A page's points come back exactly from its layout box at any content
+  /// scale, for every page size a `Float` holds, as the engine's page sizes
+  /// are: widths from 0.11 to 3000 points, at content scales above and
+  /// below one.
+  @Test
+  func everyFloatPageSizeComesBackExactly() {
+    for contentScale in [96.0 / 72, 2.625, 1.1, 3.0 / 7, 0.37, 1.7] {
+      for tenths in 1...30000 {
+        let side = Double(Float(Double(tenths) / 10 + 0.01))
+        var page = visiblePage(viewScale: 1)
+        page.width = side * contentScale
+        page.height = 792 * contentScale
+        page.contentScale = contentScale
+        let size = StageReaderModel.pointSize(of: page)
+        guard size.width == side, size.height == 792 else {
+          Issue.record("\(side) at \(contentScale) came back \(size)")
+          return
+        }
+      }
+    }
   }
 
   /// A one-page PDF of `width` by `height` points, drawn by Core Graphics.

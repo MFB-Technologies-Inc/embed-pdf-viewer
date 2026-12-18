@@ -152,10 +152,7 @@ public struct PageImageView: View {
     error = nil
     onPhase?(.began)
     do {
-      let options = isOnScreen
-        ? RenderPageOptions(scale: scale)
-        : RenderPageOptions(width: PageRenderResolution.offScreenDeviceWidth)
-      let image = try await render.renderPage(page, options: options)
+      let image = try await render.renderPage(page, options: Self.renderOptions(scale: scale, isOnScreen: isOnScreen))
       await renderReturned?(page)
       // A newer task owns the view now; this result is for a page or scale
       // or revision it no longer shows.
@@ -169,6 +166,16 @@ public struct PageImageView: View {
       self.error = error
     }
     onPhase?(.settled)
+  }
+}
+
+extension PageImageView {
+  /// The options a page image renders with: `scale` while it is on screen,
+  /// ``PageRenderResolution/offScreenDeviceWidth`` across otherwise.
+  package static func renderOptions(scale: Double, isOnScreen: Bool) -> RenderPageOptions {
+    isOnScreen
+      ? RenderPageOptions(scale: scale)
+      : RenderPageOptions(width: PageRenderResolution.offScreenDeviceWidth)
   }
 }
 
