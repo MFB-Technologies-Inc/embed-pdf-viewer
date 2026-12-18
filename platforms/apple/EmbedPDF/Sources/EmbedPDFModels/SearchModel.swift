@@ -48,7 +48,9 @@ public final class SearchModel {
   /// The latest failure of an action or a read. A successful
   /// ``searchSubmitted()`` or ``clearButtonTapped()`` clears it; a successful
   /// refresh doesn't.
-  public private(set) var error: PDFError?
+  public private(set) var error: PDFError? {
+    didSet { errorWrites &+= 1 }
+  }
   /// How the search plugin wants hits drawn, read from its settings with the
   /// rest of the snapshot. It holds the plugin's defaults until the first
   /// refresh lands.
@@ -61,10 +63,10 @@ public final class SearchModel {
   /// Set by a refused ``searchSubmitted()``, so a background refresh keeps
   /// `status` at `.error` until the next submitted search or clear.
   @ObservationIgnored private var submissionRefused = false
-  /// Bumped each time a successful ``searchSubmitted()`` or
-  /// ``clearButtonTapped()`` clears ``error``, so a failed step whose
-  /// refresh was out meanwhile doesn't put its older error back.
-  @ObservationIgnored private var errorClears = 0
+  /// Bumped on each write to ``error``, so a failed step whose refresh was
+  /// out meanwhile doesn't put its older error over a later clear or
+  /// failure.
+  @ObservationIgnored private var errorWrites = 0
   @ObservationIgnored let search: SearchCapability
   @ObservationIgnored let snapshots = SnapshotRefresh()
   @ObservationIgnored private var observation: UInt64 = 0
@@ -250,7 +252,6 @@ public final class SearchModel {
     do {
       _ = try await search.search(SearchQuery(text: text))
       error = nil
-      errorClears &+= 1
       submissionRefused = false
     } catch {
       snapshots.invalidate()
@@ -309,9 +310,10 @@ public final class SearchModel {
   /// task saw, and a second refresh rereads it. After a failure there is
   /// no hit to check, so that one refresh rereads the list. These refreshes
   /// land when a ``task()`` ends meanwhile, unless a later refresh already
-  /// landed, as a later step's does. A failure's error is dropped when a
-  /// successful ``searchSubmitted()`` or ``clearButtonTapped()`` cleared
-  /// ``error`` while its refresh was out.
+  /// landed, as a later step's does. A failure's error is dropped when
+  /// ``error`` changed while its refresh was out: a successful
+  /// ``searchSubmitted()`` or ``clearButtonTapped()`` cleared it, or a later
+  /// failure, its own refresh's included, set it.
   private func step(_ call: () async throws(PDFError) -> SearchHit?) async {
     let hit: SearchHit?
     do {
@@ -319,9 +321,9 @@ public final class SearchModel {
       try hitStepReturned?()
     } catch {
       hitsOutdated = true
-      let clears = errorClears
+      let writes = errorWrites
       await refresh(outlivesObservation: true)
-      if clears == errorClears { self.error = error }
+      if writes == errorWrites { self.error = error }
       return
     }
     await refresh(outlivesObservation: true)
@@ -351,7 +353,6 @@ public final class SearchModel {
     do {
       try await search.clear()
       error = nil
-      errorClears &+= 1
       submissionRefused = false
     } catch {
       self.error = error

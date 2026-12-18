@@ -598,6 +598,27 @@ struct SearchModelTests {
     expectNoDifference(model.status, clears ? .idle : .complete)
   }
 
+  /// `error` is the latest failure: a clear refused while a failed step's
+  /// refresh is out wins over the step's older error.
+  @Test func aFailureDuringAFailedStepsRefreshWinsOverTheStepsError() async throws {
+    let (viewer, document, _, model) = try await opened()
+    model.text = "the"
+    await model.searchSubmitted()
+    await model.nextButtonTapped()
+    let (reached, release) = holdingFirstRead(of: model.snapshots)
+    let failed = Task { await model.goToHit(-1) }
+    var held = reached.makeAsyncIterator()
+    _ = await held.next()
+    // The plugin refuses a closed document's clear.
+    try await viewer.close(document)
+    await model.clearButtonTapped()
+    expectNoDifference(model.error?.code, .instanceClosed)
+    release()
+    await failed.value
+    expectNoDifference(model.error?.code, .instanceClosed)
+    try await viewer.destroy()
+  }
+
   @Test func aSearchRightAfterAClearKeepsItsHits() async throws {
     let (model, search) = try await model()
     model.text = "the"
