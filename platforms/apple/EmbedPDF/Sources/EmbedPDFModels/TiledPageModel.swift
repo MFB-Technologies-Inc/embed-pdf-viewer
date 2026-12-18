@@ -402,10 +402,11 @@ public final class TiledPageModel {
 
   /// The levels a whole-page demand can ask for over a page whose height
   /// lies in `heights`: clamped by the page's shape. When that leaves two
-  /// rungs of a
-  /// ladder, only the higher counts: tiles of the lower may be the old
-  /// level's, so a page whose clamp holds it at the lower polls to the
-  /// limit.
+  /// rungs of a ladder, only the higher counts, since tiles of the lower may
+  /// be the old level's, until a tile shows where the page ends and the
+  /// level is worked out again from that height. Only a page with no such
+  /// tile (`bleedPx` 0, ending on a row edge) held at the lower rung polls
+  /// to the limit.
   private func wholePageLevels(
     deviceScale: Double, unrotatedWidth: Double, heights: ClosedRange<Double>, tiles: RenderTilesSettings?
   ) -> ClosedRange<Double>? {
