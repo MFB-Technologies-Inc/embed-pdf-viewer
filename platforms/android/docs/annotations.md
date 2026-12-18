@@ -97,6 +97,16 @@ val changes = launch(start = CoroutineStart.UNDISPATCHED) {
 }
 ```
 
+## Erase ink
+
+`ToolId.INK_ERASER` erases the part of an ink stroke it passes over, highlighter strokes
+included. A stroke it cuts stays in the same annotation as the pieces left; an annotation with
+nothing left is deleted. Its width is its `strokeWidth` default, in page points: 16 unless you
+change it with `annotations.tools.updateDefaults` for `ToolId.INK_ERASER`. One gesture is one undo
+step, however many annotations it changes. The draft overlay draws the eraser's trail while it
+moves, and `observeOverlayChanges` names the page when the gesture ends, so the trail stays until
+the page redraws with the cut.
+
 ## Place a stamp
 
 Enable `stamp`, `interaction`, and `annotation` to place a stamp. With the started `viewer`

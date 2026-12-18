@@ -3957,6 +3957,7 @@ public final class com/embedpdf/ToolId$Companion {
 	public final fun getFREE_TEXT_CALLOUT-10NITR4 ()Ljava/lang/String;
 	public final fun getHIGHLIGHT-10NITR4 ()Ljava/lang/String;
 	public final fun getINK-10NITR4 ()Ljava/lang/String;
+	public final fun getINK_ERASER-10NITR4 ()Ljava/lang/String;
 	public final fun getINK_HIGHLIGHT-10NITR4 ()Ljava/lang/String;
 	public final fun getINSERT_TEXT-10NITR4 ()Ljava/lang/String;
 	public final fun getLINE-10NITR4 ()Ljava/lang/String;

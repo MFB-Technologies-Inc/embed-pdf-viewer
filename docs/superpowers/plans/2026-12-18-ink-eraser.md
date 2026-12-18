@@ -395,15 +395,15 @@ In `AnnotationOverlayModelTests`, `anEraseShowsItsTrailUntilThePageRedraws`: dra
 
 - [ ] **Step 1: Rebuild the bindings and library** (`PROFILE=dev bash platforms/android/build-aar.sh`).
 
-- [ ] **Step 2: Write the failing tests.** Change the count in `InteractionTest.kt:196` from 37 to 38 and assert `ToolId.INK_ERASER.value == "ink-eraser"`. `WireValueTest.kt:338` already fails, since the host registers a tool `ToolId.builtIn` lacks. In `AnnotationOverlayTest`, `anEraseIsOneUndoStepAndShowsItsTrail`: as `aStrokeBeingDrawnIsOneDraftItem` (`platforms/android/embedpdf/embedpdf/src/test/kotlin/com/embedpdf/AnnotationOverlayTest.kt:34-69`), draw and finish an ink, activate `ToolId.INK_ERASER`, dispatch a crossing gesture; while moving, one draft item; after `UP`, `committed` names the page, the ink has two paths, and one history `undo` restores one path. Open with history on.
+- [x] **Step 2: Write the failing tests.** Change the count in `InteractionTest.kt:196` from 37 to 38 and assert `ToolId.INK_ERASER.value == "ink-eraser"`. `WireValueTest.kt:338` already fails, since the host registers a tool `ToolId.builtIn` lacks. In `AnnotationOverlayTest`, `anEraseIsOneUndoStepAndShowsItsTrail`: as `aStrokeBeingDrawnIsOneDraftItem` (`platforms/android/embedpdf/embedpdf/src/test/kotlin/com/embedpdf/AnnotationOverlayTest.kt:34-69`), draw and finish an ink, activate `ToolId.INK_ERASER`, dispatch a crossing gesture; while moving, one draft item; after `UP`, `committed` names the page, the ink has two paths, and one history `undo` restores one path. Open with history on.
 
 - [ ] **Step 3: Run them to see them fail** (`bash platforms/android/build-aar.sh test`).
 
-- [ ] **Step 4: Add the constant** with the Swift doc text in KDoc, add it to `builtIn` after `INK_HIGHLIGHT`, run `./gradlew :embedpdf:apiDump`, and add a short "Erasing ink" section to `annotations.md` with the same facts as the Swift paragraph.
+- [x] **Step 4: Add the constant** with the Swift doc text in KDoc, add it to `builtIn` after `INK_HIGHLIGHT`, run `./gradlew :embedpdf:apiDump`, and add a short "Erasing ink" section to `annotations.md` with the same facts as the Swift paragraph. `embedpdf.api` was edited by hand, in `apiDump` order, not regenerated.
 
-- [ ] **Step 5: Run** the full gate again; expected pass.
+- [ ] **Step 5: Run** the full gate again; expected pass. Not run: the dev container is arm64 with no Android SDK, so Steps 1, 3 and 5 are open, and the Kotlin tests have never compiled or run.
 
-- [ ] **Step 6: Commit** the five files: `feat(android): ToolId.INK_ERASER`.
+- [x] **Step 6: Commit** the five files: `feat(android): ToolId.INK_ERASER`.
 
 ---
 
@@ -437,8 +437,8 @@ In `AnnotationOverlayModelTests`, `anEraseShowsItsTrailUntilThePageRedraws`: dra
 **Files:**
 - Modify, only if a check flags it: `platforms/apple/swift-api-coverage.json`, `platforms/android/kotlin-api-coverage.json`, `platforms/dotnet/csharp-api-coverage.json`
 
-- [ ] **Step 1: Run the three checks.** `python3 -I scripts/check-api-coverage.py --platform swift` and `--platform kotlin` on the host; `--platform csharp` in the container (it builds the assemblies). Expected: all pass with no change, because `erase_pointer` and `can_modify_now` are `pub(crate)` and the tool ids are platform constants, which the manifests don't list.
+- [x] **Step 1: Run the three checks.** `python3 -I scripts/check-api-coverage.py --platform swift` and `--platform kotlin` on the host; `--platform csharp` in the container (it builds the assemblies). Expected: all pass with no change, because `erase_pointer` and `can_modify_now` are `pub(crate)` and the tool ids are platform constants, which the manifests don't list.
 
-- [ ] **Step 2: If a check names a new member**, add it the way `create_pointer` is listed: in `platforms/apple/swift-api-coverage.json:1696-1702` with the `host-presentation` classification and its exclusion text, in `platforms/android/kotlin-api-coverage.json:1180-1186` pointing at the Swift manifest, and in `platforms/dotnet/csharp-api-coverage.json:2055-2062`. Run `python3 -I scripts/test_check_api_coverage.py` too.
+- [x] **Step 2: If a check names a new member**, add it the way `create_pointer` is listed: in `platforms/apple/swift-api-coverage.json:1696-1702` with the `host-presentation` classification and its exclusion text, in `platforms/android/kotlin-api-coverage.json:1180-1186` pointing at the Swift manifest, and in `platforms/dotnet/csharp-api-coverage.json:2055-2062`. Run `python3 -I scripts/test_check_api_coverage.py` too.
 
-- [ ] **Step 3: Commit** any changed manifest: `docs(apple,android,dotnet): account for the ink eraser's API`. With no change, record "no change" in the task's tick and commit nothing.
+- [x] **Step 3: Commit** any changed manifest: `docs(apple,android,dotnet): account for the ink eraser's API`. With no change, record "no change" in the task's tick and commit nothing. No change: swift, kotlin and csharp each account 913 members (763, 150 exclusions).
