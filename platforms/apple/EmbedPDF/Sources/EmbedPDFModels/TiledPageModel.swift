@@ -39,6 +39,10 @@ public final class TiledPageModel {
   public private(set) var base: CGImage?
   /// Current plan's available tile images in paint order; initially empty.
   public private(set) var tiles: [Tile] = []
+  /// The host revision of the update whose plan ``tiles`` follow, `0`
+  /// before any. A host whose own whole-page image renders apart from the
+  /// tiles shows them only while this is the revision that image shows.
+  package private(set) var revision = 0
 
   /// Stable page reference served by this model for its entire lifetime.
   public let page: PageRef
@@ -75,9 +79,26 @@ public final class TiledPageModel {
   /// The quiet period of the latest update: ``quietPeriod``, or the tile
   /// plane's `settleMs` and ``settleMargin`` when that is longer.
   @ObservationIgnored private var quiet = TiledPageModel.quietPeriod
-  /// The longest an update keeps polling, so a plan that never fills can't
-  /// poll forever.
+  /// The longest an update keeps polling after the tile plane's
+  /// `settleMs`, so a plan that never fills can't poll forever.
   @ObservationIgnored static let pollLimit: Duration = .seconds(5)
+  /// The poll limit of the latest update: ``pollLimit`` past the tile
+  /// plane's `settleMs`.
+  @ObservationIgnored private var limit = TiledPageModel.pollLimit
+  /// The tile level the latest update asks for, in device pixels per point,
+  /// as the engine picks it; `nil` when that can't be told.
+  @ObservationIgnored private var level: Double?
+  /// The scale of the host's own whole-page image under the tiles, from
+  /// the latest update. Tiles of a level at or under it are left out.
+  @ObservationIgnored private var baseScale = 0.0
+  /// The host revision the latest update was made for, `nil` for one that
+  /// named none.
+  @ObservationIgnored private var updateRevision: Int?
+  /// The page width in points the latest update gave.
+  @ObservationIgnored private var pageWidth = 0.0
+  /// Runs on each plan a poll reads, and the poll goes on with the plan it
+  /// returns. Tests stand in for the engine's plan with it.
+  @ObservationIgnored package var planReceived: (@MainActor (RenderTilePlan) -> RenderTilePlan)?
 
   /// Creates a tiled raster model for one page in a reader surface.
   ///
@@ -122,9 +143,13 @@ public final class TiledPageModel {
   /// Polls at 32-millisecond intervals until the plan stays quiet for 250
   /// milliseconds, or for the tile plane's `settleMs` and 100 milliseconds
   /// more when that is longer, the calling task is cancelled, a plan request
-  /// fails, or five seconds elapse. A level change holds the engine's
-  /// fetches back for `settleMs`, with the plan unchanged meanwhile. Returns without throwing and suppresses capability
-  /// failures; returning does not guarantee that every requested pixel exists.
+  /// fails, or `settleMs` and five seconds more elapse. A level change holds
+  /// the engine's fetches back for `settleMs`, with the plan unchanged
+  /// meanwhile, and a tile shows in the plan as fetching only once its fetch
+  /// starts, so polling also goes on while the plan paints only tiles of
+  /// levels other than the one this update asks for. Returns
+  /// without throwing and suppresses capability failures; returning does not
+  /// guarantee that every requested pixel exists.
   /// Retains an earlier image if refreshing fails. A new update cancels and
   /// waits for the previous work before declaring its demand.
   ///
@@ -143,11 +168,30 @@ public final class TiledPageModel {
     visibleRect: Rect?,
     onPainted: (@MainActor () -> Void)? = nil
   ) async {
+    await update(
+      deviceScale: deviceScale, unrotatedWidth: unrotatedWidth, visibleRect: visibleRect, revision: nil, over: 0,
+      onPainted: onPainted)
+  }
+
+  /// ``update(deviceScale:unrotatedWidth:visibleRect:onPainted:)`` under a
+  /// whole-page image the host draws itself at `baseScale` device pixels a
+  /// point. The engine judges a page soft against its own whole-page
+  /// budget, not against the host's image, so its plan can hold tiles no
+  /// sharper than that image: under a low `maxScale`, say. The tiles of a
+  /// level at or under `baseScale` are left out of ``tiles``, and their
+  /// pixels aren't fetched.
+  ///
+  /// A `revision` names the host revision the update is made for, which
+  /// ``revision`` takes once the update's first plan has set ``tiles``.
+  package func update(
+    deviceScale: Double, unrotatedWidth: Double, visibleRect: Rect?, revision: Int? = nil, over baseScale: Double,
+    onPainted: (@MainActor () -> Void)? = nil
+  ) async {
     demandGeneration += 1
     await renderWork.run { [weak self] in
       await self?.updateDemand(
         deviceScale: deviceScale, unrotatedWidth: unrotatedWidth,
-        visibleRect: visibleRect, onPainted: onPainted)
+        visibleRect: visibleRect, revision: revision, baseScale: baseScale, onPainted: onPainted)
     }
   }
 
@@ -194,6 +238,8 @@ public final class TiledPageModel {
     deviceScale: Double,
     unrotatedWidth: Double,
     visibleRect: Rect?,
+    revision: Int?,
+    baseScale: Double,
     onPainted: (@MainActor () -> Void)?
   ) async {
     if let predecessor {
@@ -204,8 +250,17 @@ public final class TiledPageModel {
     // time the visible rect or the scale changes. Following the render
     // settings, or an event for their changes, would read them only when
     // they change.
-    quiet = Self.quietPeriod(settleMs: try? await render.settings().settleMs)
+    let tilePlane = try? await render.settings().tilePlane
     guard !Task.isCancelled else { return }
+    quiet = Self.quietPeriod(settleMs: tilePlane?.settleMs)
+    limit = Self.pollLimit(settleMs: tilePlane?.settleMs)
+    pageWidth = unrotatedWidth
+    self.baseScale = baseScale
+    updateRevision = revision
+    // A demand without a visible rect may be clamped to a coarser level
+    // that this can't tell.
+    level = visibleRect == nil
+      ? nil : Self.tileLevel(deviceScale: deviceScale, unrotatedWidth: unrotatedWidth, tiles: tilePlane)
     do {
       try await demand.setDemand(
         page,
@@ -232,16 +287,17 @@ public final class TiledPageModel {
   private func pollUntilSettled(onPainted: (@MainActor () -> Void)? = nil) async {
     var onPainted = onPainted
     let clock = ContinuousClock()
-    let deadline = clock.now + Self.pollLimit
+    let deadline = clock.now + limit
     var quietSince = clock.now
     while !Task.isCancelled, clock.now < deadline {
-      guard let plan = try? await demand.plan(page), !Task.isCancelled else { return }
+      guard var plan = try? await demand.plan(page), !Task.isCancelled else { return }
+      if let planReceived { plan = planReceived(plan) }
       let changed = plan.stamp != lastStamp
       lastStamp = plan.stamp
       await reconcile(plan)
       guard !Task.isCancelled else { return }
-      let waiting = !plan.fetching.isEmpty || (plan.engaged && plan.paint.isEmpty)
-      if !waiting, plan.paint.allSatisfy({ images[$0.key] != nil }) {
+      let waiting = !plan.fetching.isEmpty || (plan.engaged && !paintsRequestedLevel(plan))
+      if !waiting, shown(plan).allSatisfy({ images[$0.key] != nil }) {
         onPainted?()
         onPainted = nil
       }
@@ -254,6 +310,43 @@ public final class TiledPageModel {
     }
   }
 
+  /// Whether `plan` paints a tile of the level the latest update asks for.
+  /// An engaged plan painting none still has that level to fetch. When the
+  /// level can't be told, any tile counts.
+  private func paintsRequestedLevel(_ plan: RenderTilePlan) -> Bool {
+    guard let level else { return !plan.paint.isEmpty }
+    // Within a pixel across the page: the engine works the exact level out
+    // from a rounded width.
+    return plan.paint.contains { abs($0.scale - level) * pageWidth <= 1 }
+  }
+
+  /// The longest an update polls under a tile plane whose `settleMs` is
+  /// `settleMs`: ``pollLimit`` past the settle.
+  static func pollLimit(settleMs: Double?) -> Duration {
+    guard let settleMs, settleMs.isFinite, settleMs > 0 else { return pollLimit }
+    return pollLimit + .milliseconds(settleMs)
+  }
+
+  /// The tile level, in device pixels per point, the engine picks for a
+  /// demand of `deviceScale` over a page `unrotatedWidth` points wide under
+  /// the tile plane `tiles`: the demanded width up to `maxScale` for exact
+  /// tiles, or a ladder's first scale at or above the demand, else its top.
+  /// `nil` while tiles are off or unread. A lattice's own tile scales,
+  /// which the settings don't show, would win over the ladder; under one
+  /// an update whose level never shows polls until its limit.
+  static func tileLevel(deviceScale: Double, unrotatedWidth: Double, tiles: RenderTilesSettings?) -> Double? {
+    guard let tiles, deviceScale > 0, unrotatedWidth > 0 else { return nil }
+    switch tiles.quantize ?? .exact {
+    case .exact:
+      let width = min(
+        max((deviceScale * unrotatedWidth).rounded(), 1), ((tiles.maxScale ?? 128) * unrotatedWidth).rounded())
+      return width / unrotatedWidth
+    case let .ladder(scales):
+      let sorted = scales.sorted()
+      return sorted.first { $0 >= deviceScale } ?? sorted.last
+    }
+  }
+
   /// How long a plan must stay quiet under a tile plane whose `settleMs`
   /// is `settleMs`, `nil` when it can't be read or tiles are off.
   static func quietPeriod(settleMs: Double?) -> Duration {
@@ -261,32 +354,44 @@ public final class TiledPageModel {
     return max(quietPeriod, .milliseconds(settleMs) + settleMargin)
   }
 
+  /// The tiles of `plan` sharper than the host's own image.
+  private func shown(_ plan: RenderTilePlan) -> [RenderTileSource] {
+    baseScale > 0 ? plan.paint.filter { $0.scale > baseScale } : plan.paint
+  }
+
   private func reconcile(_ plan: RenderTilePlan) async {
-    for source in plan.paint where images[source.key] == nil {
+    let paint = shown(plan)
+    for source in paint where images[source.key] == nil {
       guard let tile = try? await demand.tileImage(page, key: source.key) else { continue }
       guard !Task.isCancelled else { return }
       images[source.key] = tile.image
     }
-    let wanted = Set(plan.paint.map(\.key))
+    let wanted = Set(paint.map(\.key))
     for key in Set(images.keys).subtracting(wanted) {
       images[key] = nil
       if painted.remove(key) != nil {
         try? await demand.markUnpainted(page, key: key)
       }
     }
-    let next = plan.paint.compactMap { source in
+    let next = paint.compactMap { source in
       images[source.key].map { Tile(id: source.key, rect: source.rect, z: source.z, image: $0) }
     }
     if next != tiles {
       tiles = next
     }
+    // The engine keys its tiles by the document's render epoch, so a plan
+    // read after the update's demand holds only tiles made since the edit
+    // that moved the revision.
+    if let updateRevision, updateRevision != revision {
+      revision = updateRevision
+    }
   }
 }
 
 extension RenderSettings {
-  /// The tile plane's `settleMs`, `nil` while tiles are off.
-  fileprivate var settleMs: Double? {
+  /// The tile plane's settings, `nil` while tiles are off.
+  fileprivate var tilePlane: RenderTilesSettings? {
     guard case let .on(options) = tiles else { return nil }
-    return options.settleMs
+    return options
   }
 }

@@ -406,11 +406,19 @@ package struct StagePageLayers: View {
   // tile grid restarts it only as the pan crosses a tile.
   private func detailTiles(_ tiles: StageDetailTiles, model: TiledPageModel, revision: UInt64) -> some View {
     let transform = page.transform
+    let size = StageReaderModel.pointSize(of: page)
+    // The whole-page image's scale at the tiles' own: its cap, as they
+    // exist only past it. Unlike the image's, it holds still through a
+    // pinch, as the tiles' demand does.
+    let baseScale = StageReaderModel.renderScale(
+      tiles.deviceScale, contentWidth: size.width, contentHeight: size.height)
     return TiledPageImage(
       model: model,
-      unrotatedSize: StageReaderModel.pointSize(of: page),
+      unrotatedSize: size,
       deviceScale: tiles.deviceScale, visibleRect: tiles.visibleRect,
-      revision: Int(truncatingIfNeeded: revision), showsBase: false, releasesOnDisappear: false)
+      revision: Int(truncatingIfNeeded: revision), showsBase: false, baseScale: baseScale,
+      shownRevision: Int(truncatingIfNeeded: self.model.presentedRevision(for: page.page)),
+      releasesOnDisappear: false)
       .frame(width: transform.contentWidth, height: transform.contentHeight)
       .allowsHitTesting(false)
   }

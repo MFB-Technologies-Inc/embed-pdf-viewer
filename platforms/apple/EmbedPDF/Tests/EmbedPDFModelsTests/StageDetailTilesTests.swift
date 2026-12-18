@@ -49,19 +49,76 @@ struct StageDetailTilesTests {
       PageRenderResolution.bandedScale(3, pageWidth: 612))
   }
 
-  /// The engine rounds each side of a page's raster to whole pixels, so a
-  /// scale that fits the page's points exactly into the cap can round both
-  /// sides up and land over it: 612 by 792 points at the exact cap scale is
-  /// 3601 by 4660 pixels, 3444 past it. The cap leaves room for the
-  /// rounding, whatever the page's size.
+  /// The raster the engine renders a page of `width` by `height` points at
+  /// `scale`: it rounds the width to whole pixels, then derives the height
+  /// from that width and the page's shape, and rounds it too.
+  func rasterSize(width: Double, height: Double, scale: Double) -> (width: Double, height: Double) {
+    let columns = max((width * scale).rounded(), 1)
+    return (columns, max((columns * height / width).rounded(), 1))
+  }
+
+  /// The engine rounds a page's raster to whole pixels, so a scale that fits
+  /// the page's points exactly into the cap can land over it: 612 by 792
+  /// points at the exact cap scale is 3601 by 4660 pixels, 3444 past it. And
+  /// it derives the height from the rounded width, so keeping each side
+  /// under its own rounding isn't enough: 612 by 790 points once came out
+  /// 3605 by 4654, 454 past it. The cap leaves room for the rounding,
+  /// whatever the page's size.
   @Test
   func theCappedRasterStaysWithinTheCapAfterRounding() {
-    for (width, height) in [(612.0, 792.0), (600, 800), (595.28, 841.89), (1000, 333), (17, 9000)] {
+    let sizes: [(Double, Double)] = [
+      (612, 792), (612, 790), (600, 800), (595.28, 841.89), (1000, 333), (17, 9000), (9000, 17),
+    ]
+    for (width, height) in sizes {
       let scale = StageReaderModel.renderScale(1000, contentWidth: width, contentHeight: height)
-      let pixels = (width * scale).rounded() * (height * scale).rounded()
+      let raster = rasterSize(width: width, height: height, scale: scale)
+      let pixels = raster.width * raster.height
       #expect(pixels <= StageReaderModel.maxPagePixels, "\(width) by \(height)")
       #expect(pixels > StageReaderModel.maxPagePixels * 0.99, "\(width) by \(height)")
     }
+  }
+
+  /// Every page size from 100 to 1500 points a side, in steps of 7 by 11,
+  /// keeps its capped raster within the cap.
+  @Test
+  func noPageSizeRoundsPastTheCap() {
+    for width in stride(from: 100.0, through: 1500, by: 7) {
+      for height in stride(from: 100.0, through: 1500, by: 11) {
+        let scale = StageReaderModel.renderScale(1000, contentWidth: width, contentHeight: height)
+        let raster = rasterSize(width: width, height: height, scale: scale)
+        #expect(raster.width * raster.height <= StageReaderModel.maxPagePixels, "\(width) by \(height)")
+      }
+    }
+  }
+
+  /// The engine's own raster for a 612 by 790 point page at the capped scale
+  /// stays within the cap.
+  @Test
+  func theEnginesCappedRasterStaysWithinTheCap() async throws {
+    let viewer = try PDFViewer(ViewerConfig(render: RenderConfig()))
+    try await viewer.start()
+    let document = try await viewer.open(onePagePDF(width: 612, height: 790))
+    let page = try await viewer.pages(of: document)[0].page
+    let render = try await viewer.render(for: document)
+    let scale = StageReaderModel.renderScale(1000, contentWidth: 612, contentHeight: 790)
+    let rendered = try await render.renderPage(page, options: RenderPageOptions(scale: scale))
+    #expect(Double(rendered.width * rendered.height) <= StageReaderModel.maxPagePixels)
+    #expect(Double(rendered.width * rendered.height) > StageReaderModel.maxPagePixels * 0.99)
+    try await viewer.destroy()
+  }
+
+  /// A one-page PDF of `width` by `height` points, drawn by Core Graphics.
+  func onePagePDF(width: Double, height: Double) throws -> Data {
+    let data = NSMutableData()
+    var box = CGRect(x: 0, y: 0, width: width, height: height)
+    let consumer = try #require(CGDataConsumer(data: data as CFMutableData))
+    let context = try #require(CGContext(consumer: consumer, mediaBox: &box, nil))
+    context.beginPDFPage(nil)
+    context.setFillColor(red: 1, green: 0, blue: 0, alpha: 1)
+    context.fill(CGRect(x: 10, y: 10, width: 50, height: 50))
+    context.endPDFPage()
+    context.closePDF()
+    return data as Data
   }
 
   /// A page's size in its own points comes from its layout box, which a

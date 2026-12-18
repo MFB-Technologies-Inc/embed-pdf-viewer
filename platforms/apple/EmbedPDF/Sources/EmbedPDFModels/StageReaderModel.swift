@@ -235,17 +235,20 @@ public final class StageReaderModel {
   }
 
   /// The largest scale at which a page of `width` by `height` points renders
-  /// within ``maxPagePixels``. The engine rounds each side of the raster to
-  /// whole pixels, so the exact scale can round both sides up and land over
-  /// the cap: 612 by 792 points at it is 3601 by 4660 pixels, 3444 too many.
-  /// Each side is kept a quarter pixel under the half that would round it
-  /// up, so a small difference between these points and the engine's own
-  /// still rounds down.
+  /// within ``maxPagePixels``. The engine rounds the raster's width to whole
+  /// pixels and derives its height from that width and the page's shape,
+  /// rounded too, so the exact scale can land over the cap: 612 by 792
+  /// points at it is 3601 by 4660 pixels, 3444 too many. This picks the
+  /// widest whole-pixel width whose derived height still fits, and the
+  /// scale that lands on that width's middle, so a small difference between
+  /// these points and the engine's own still rounds to it.
   nonisolated static func cappedScale(width: Double, height: Double) -> Double {
     let exact = (maxPagePixels / (width * height)).squareRoot()
-    let columns = max((width * exact).rounded(.down), 1)
-    let rows = max((height * exact).rounded(.down), 1)
-    return min(exact, (columns + 0.25) / width, (rows + 0.25) / height)
+    var columns = max((width * exact).rounded(.down), 1)
+    while columns > 1, columns * max((columns * height / width).rounded(), 1) > maxPagePixels {
+      columns -= 1
+    }
+    return min(exact, columns / width)
   }
 
   /// Whether `StageReaderView` lays detail tiles over a page the stage wants
@@ -294,17 +297,27 @@ public final class StageReaderModel {
   /// level's tiles cover them on screen. A zoom out brings an earlier
   /// level's prefetched tiles into view as well, and levels that change
   /// again before their tiles land stack up, so the Swift side has no fixed
-  /// bound of its own while that lasts. What bounds it is the engine's
-  /// raster store: a plan paints only tiles whose pixels the store still
-  /// holds, within a 128 MB least-recently-used budget shared with the
-  /// document's other rasters (`DEFAULT_MAX_COST` in
-  /// `crates/plugins/render/src/raster_store.rs`). The Swift copies come on
-  /// top of the store's, so the worst case is about 128 MB in each. The
-  /// tile models render no whole-page base of their own.
+  /// bound while that lasts. Neither does the engine. Its raster store
+  /// keeps 128 MiB of rasters, shared with the document's other renders
+  /// (`DEFAULT_MAX_COST` in `crates/plugins/render/src/raster_store.rs`),
+  /// but that is a cache budget, not a cap: a plan already made keeps its
+  /// tiles' pixels alive after the store evicts them. The Swift copies come
+  /// on top of the engine's, and a tile model copies a plan's new tiles
+  /// before it lets go of the ones they replace, so for a moment it holds
+  /// both. A new plan paints only tiles the store still holds, so the store
+  /// budget limits what one plan brings in, not what is resident. The tile
+  /// models render no whole-page base of their own.
   ///
   /// The tiles include annotations when the session may read them, as the
   /// whole-page image does, so a session that may not gets tiles without
   /// them.
+  ///
+  /// After an edit the tiles and the whole-page image render apart, and the
+  /// annotation overlay holds a committed drawing until the image shows it.
+  /// So a page shows its tiles only while they were made for the revision
+  /// its image shows (``presentedRevision(for:)``): a tiled page is soft
+  /// from the edit until both have rendered again, rather than drawing the
+  /// edit twice or showing tiles from before it.
   public var drawsDetailTiles = true {
     didSet { if oldValue != drawsDetailTiles { updateDetailTiles() } }
   }
