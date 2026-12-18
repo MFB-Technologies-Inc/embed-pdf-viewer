@@ -517,15 +517,23 @@ public class AnnotationCapability internal constructor(
      * a field, the typed drafts don't cover. [tool] picks the tool whose
      * defaults it starts from; [select] selects it afterwards, and leaving it
      * out is `false`, as in the engine (`AnnotationHandle::create` in
-     * `crates/plugins/annotation/src/ffi/handle.rs`). Throws `invalid-input`
-     * for a value the engine refuses, naming the field.
+     * `crates/plugins/annotation/src/ffi/handle.rs`). [history] `false`
+     * creates it without an undo step, for an annotation the app loads or
+     * receives from its server. Throws `invalid-input` for a value the engine
+     * refuses, naming the field.
      *
      * A create that started lands even when the caller is cancelled, and the
      * caller then sees its cancellation rather than the ref (see the
      * [Cancellation guide](https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/guides/concepts.html#cancellation)).
      */
-    public suspend fun create(fieldsJson: String, page: PageRef, tool: ToolId? = null, select: Boolean = false): AnnotationRef =
-        viewer.callCancellable { token -> handle.create(page, fieldsJson, tool?.value, select, token) }
+    public suspend fun create(
+        fieldsJson: String,
+        page: PageRef,
+        tool: ToolId? = null,
+        select: Boolean = false,
+        history: Boolean = true,
+    ): AnnotationRef =
+        viewer.callCancellable { token -> handle.create(page, fieldsJson, tool?.value, select, history, token) }
 
     /**
      * Resolves with the created annotation's ref once the engine confirmed
@@ -537,27 +545,34 @@ public class AnnotationCapability internal constructor(
      * [PolylineAnnotationDraft], [PolygonAnnotationDraft],
      * [CaretAnnotationDraft], [LinkAnnotationDraft] or
      * [RedactionAnnotationDraft]. [tool] picks the tool whose defaults it
-     * starts from; [select] selects it afterwards. Throws `invalid-input` for
-     * a value the engine refuses, naming the field, or for a number JSON
-     * can't hold.
+     * starts from; [select] selects it afterwards; [history] `false` creates
+     * it without an undo step. Throws `invalid-input` for a value the engine
+     * refuses, naming the field, or for a number JSON can't hold.
      *
      * A create that started lands even when the caller is cancelled, as with
      * the JSON form.
      */
-    public suspend fun create(draft: AnnotationDraft, page: PageRef, tool: ToolId? = null, select: Boolean = false): AnnotationRef =
-        create(draft.json(), page, tool, select)
+    public suspend fun create(
+        draft: AnnotationDraft,
+        page: PageRef,
+        tool: ToolId? = null,
+        select: Boolean = false,
+        history: Boolean = true,
+    ): AnnotationRef =
+        create(draft.json(), page, tool, select, history)
 
     /**
      * Changes an annotation. [patchJson] is the engine's field bag: members it
      * leaves out keep their values, and `null` clears one. Throws
      * `invalid-input` for a value the engine refuses, including another
-     * subtype's fields.
+     * subtype's fields. [history] `false` changes it without an undo step,
+     * for a change the app receives from its server.
      *
      * A change that started lands even when the caller is cancelled (see the
      * [Cancellation guide](https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/guides/concepts.html#cancellation)).
      */
-    public suspend fun update(ref: AnnotationRef, patchJson: String) {
-        viewer.callCancellable { token -> handle.update(ref, patchJson, token) }
+    public suspend fun update(ref: AnnotationRef, patchJson: String, history: Boolean = true) {
+        viewer.callCancellable { token -> handle.update(ref, patchJson, history, token) }
     }
 
     /**
@@ -571,23 +586,27 @@ public class AnnotationCapability internal constructor(
      * [CaretAnnotationPatch], [LinkAnnotationPatch],
      * [RedactionAnnotationPatch], [StampAnnotationPatch] or
      * [FileAttachmentAnnotationPatch]. Members the patch leaves out keep
-     * their values. Throws `invalid-input` for a value the engine refuses,
-     * including a patch of another subtype's fields.
+     * their values. [history] `false` changes it without an undo step.
+     * Throws `invalid-input` for a value the engine refuses, including a
+     * patch of another subtype's fields.
      *
      * A change that started lands even when the caller is cancelled, as with
      * the JSON form.
      * @sample com.embedpdf.samples.editAHighlight
      */
-    public suspend fun update(ref: AnnotationRef, patch: AnnotationPatch) {
-        update(ref, patch.json())
+    public suspend fun update(ref: AnnotationRef, patch: AnnotationPatch, history: Boolean = true) {
+        update(ref, patch.json(), history)
     }
 
     /**
+     * Deletes an annotation. [history] `false` deletes it without an undo
+     * step, for a delete the app receives from its server.
+     *
      * A delete that started lands even when the caller is cancelled (see the
      * [Cancellation guide](https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/guides/concepts.html#cancellation)).
      */
-    public suspend fun delete(ref: AnnotationRef) {
-        viewer.callCancellable { token -> handle.delete(ref, token) }
+    public suspend fun delete(ref: AnnotationRef, history: Boolean = true) {
+        viewer.callCancellable { token -> handle.delete(ref, history, token) }
     }
 
     /**
