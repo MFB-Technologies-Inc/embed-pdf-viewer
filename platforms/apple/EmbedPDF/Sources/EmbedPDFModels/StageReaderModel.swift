@@ -312,6 +312,12 @@ public final class StageReaderModel {
   /// whole-page image does, so a session that may not gets tiles without
   /// them.
   ///
+  /// While ``task()`` runs the reader follows the render plugin's settings:
+  /// turning tiles on or off, and a change to the whole-page budget or the
+  /// tile options, takes effect without a camera move. After a change to
+  /// the budget or the tile options, a page that had tiles shows its
+  /// whole-page image alone until the new plan's tiles land.
+  ///
   /// After an edit the tiles and the whole-page image render apart, and the
   /// annotation overlay holds a committed drawing until the image shows it.
   /// So a page shows its tiles only while they were made for the revision
