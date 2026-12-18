@@ -176,6 +176,53 @@ struct TiledPageModelTests {
     #expect(TiledPageModel.tileLevel(deviceScale: 12, unrotatedWidth: 612, unrotatedHeight: 792, tiles: ladder) == 8)
   }
 
+  /// The engine re-plans a page's tiles when its pixels change before it
+  /// tells anyone they did, so a poll already running for revision 1 can
+  /// read tiles made after the change. They aren't revision 1's: the
+  /// update's label drops, so a host shows them over no image until it
+  /// updates for the revision that follows the change. The change here is
+  /// a direct invalidation, the same engine path an annotation edit takes.
+  @Test func tilesMadeAfterAnInvalidationDuringAPollLoseTheirRevision() async throws {
+    let viewer = try PDFViewer(ViewerConfig(render: RenderConfig()))
+    try await viewer.start()
+    let document = try await viewer.open(pluginFixture())
+    let page = try await viewer.pages(of: document)[0]
+    let render = try await viewer.render(for: document)
+    let demand = try await render.viewDemand("invalidated-poll")
+    let model = TiledPageModel(tilesOnly: render, demand: demand, page: page.page, after: nil)
+    let visible = Rect(x: 0, y: 0, width: page.width / 4, height: page.height / 8)
+    // Until the invalidation lands, each plan reads as changed, so the poll
+    // keeps going.
+    let invalidated = Flag()
+    let polls = Counter()
+    model.planReceived = { plan in
+      polls.count += 1
+      guard !invalidated.isSet else { return plan }
+      var plan = plan
+      plan.stamp += "|poll\(polls.count)"
+      return plan
+    }
+    let update = Task {
+      await model.update(deviceScale: 8, unrotatedWidth: page.width, visibleRect: visible, revision: 1, over: 0)
+    }
+    try await expectObserved({ !model.tiles.isEmpty && model.revision == 1 }, equals: true) {}
+    let first = Set(model.tiles.map(\.id))
+    try await render.invalidate([page.page])
+    invalidated.isSet = true
+    await update.value
+    let plan = try await demand.plan(page.page)
+    #expect(!plan.paint.isEmpty && plan.paint.allSatisfy { !first.contains($0.key) })
+    #expect(Set(model.tiles.map(\.id)) == Set(plan.paint.map(\.key)))
+    #expect(model.revision != 1)
+    // The host's next update labels them again.
+    await model.update(deviceScale: 8, unrotatedWidth: page.width, visibleRect: visible, revision: 2, over: 0)
+    #expect(model.revision == 2)
+    #expect(!model.tiles.isEmpty)
+    await model.release()
+    try await demand.dispose()
+    try await viewer.destroy()
+  }
+
   /// With the tile plane's `maxScale` at 2, the engine still sends tiles
   /// for a deep zoom, at 2 device pixels a point, since it judges against
   /// its own 640-pixel whole-page budget. A host whose own whole-page image
@@ -301,4 +348,10 @@ struct TiledPageModelTests {
 @MainActor
 private final class Counter {
   var count = 0
+}
+
+/// A flag a main-actor closure reads.
+@MainActor
+private final class Flag {
+  var isSet = false
 }

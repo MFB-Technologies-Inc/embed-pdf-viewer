@@ -42,6 +42,9 @@ public final class TiledPageModel {
   /// The host revision of the update whose plan ``tiles`` follow, `0`
   /// before any. A host whose own whole-page image renders apart from the
   /// tiles shows them only while this is the revision that image shows.
+  /// `-1` once the page's pixels changed under the update, until the next
+  /// update: the tiles then come from after a change the update's revision
+  /// doesn't count.
   package private(set) var revision = 0
 
   /// Stable page reference served by this model for its entire lifetime.
@@ -96,6 +99,12 @@ public final class TiledPageModel {
   /// The host revision the latest update was made for, `nil` for one that
   /// named none.
   @ObservationIgnored private var updateRevision: Int?
+  /// The page's render epoch for the tiles' layers when the latest update
+  /// began, `nil` when it couldn't be read or the update named no revision.
+  @ObservationIgnored private var updateEpoch: UInt64?
+  /// Whether the page's pixels changed since the latest update began, so
+  /// its plan's tiles may be newer than its revision.
+  @ObservationIgnored private var epochMoved = false
   /// The page width in points the latest update gave.
   @ObservationIgnored private var pageWidth = 0.0
   /// Runs on each plan a poll reads, and the poll goes on with the plan it
@@ -268,6 +277,12 @@ public final class TiledPageModel {
     pageWidth = unrotatedWidth
     self.baseScale = baseScale
     updateRevision = revision
+    epochMoved = false
+    // Read before the demand, so any change after it moves the epoch.
+    // Performance: one more round trip per update, and one per changed
+    // plan while it polls; only an update that names a revision pays.
+    updateEpoch = revision == nil ? nil : try? await render.renderEpoch(page, includeAnnotations: annotations)
+    guard !Task.isCancelled else { return }
     levels = nil
     if visibleRect != nil {
       levels = Self.tileLevel(deviceScale: deviceScale, unrotatedWidth: unrotatedWidth, tiles: tilePlane)
@@ -338,6 +353,16 @@ public final class TiledPageModel {
       if let planReceived { plan = planReceived(plan) }
       let changed = plan.stamp != lastStamp
       lastStamp = plan.stamp
+      // The engine re-plans a page's tiles as its pixels change, before it
+      // tells the host, so a changed plan read here can hold tiles newer
+      // than the update's revision. The epoch is read after the plan: one
+      // that hasn't moved since the update began means the plan predates
+      // any change.
+      if changed, let updateEpoch, !epochMoved {
+        let epoch = try? await render.renderEpoch(page, includeAnnotations: annotations)
+        guard !Task.isCancelled else { return }
+        if epoch != updateEpoch { epochMoved = true }
+      }
       await reconcile(plan)
       guard !Task.isCancelled else { return }
       let waiting = !plan.fetching.isEmpty || (plan.engaged && !paintsRequestedLevel(plan))
@@ -443,9 +468,11 @@ public final class TiledPageModel {
     }
     // The engine keys its tiles by the document's render epoch, so a plan
     // read after the update's demand holds only tiles made since the edit
-    // that moved the revision.
-    if let updateRevision, updateRevision != revision {
-      revision = updateRevision
+    // that moved the revision, and, until the epoch moves again, none
+    // made after a later one.
+    let label = epochMoved ? -1 : updateRevision
+    if let label, label != revision {
+      revision = label
     }
   }
 }
