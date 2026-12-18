@@ -849,7 +849,10 @@
       "path": "crates/plugins/annotation/src/tools/registry.rs",
       "owner": "Core",
       "symbol": "tools_register",
-      "exclusion": "Excluded in platforms/apple/swift-api-coverage.json, which gives the reason."
+      "kotlin": {
+        "path": "platforms/android/embedpdf/embedpdf/src/main/kotlin/com/embedpdf/Annotation.kt",
+        "symbol": "register"
+      }
     },
     {
       "crate": "annotation",
