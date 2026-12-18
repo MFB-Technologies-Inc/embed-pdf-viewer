@@ -370,16 +370,22 @@ package struct StagePageLayers: View {
 
   /// What the whole-page image renders with.
   package var pageImageOptions: RenderPageOptions {
-    PageImageView.renderOptions(scale: pageImageScale, isOnScreen: isOnScreen)
+    PageImageView.renderOptions(scale: pageImageScale, isOnScreen: true)
   }
 
   /// Whether any of the page is on screen. The stage lays out pages past
   /// each end of the viewport ahead of a scroll, with an empty visible
-  /// rect, and their images render at the off-screen width rather than
-  /// holding a full raster each for a page nobody sees.
+  /// rect.
   private var isOnScreen: Bool { page.visibleRect.width > 0 && page.visibleRect.height > 0 }
 
-  private var pageImageScale: Double { StageReaderModel.renderScale(for: page, zooming: model.isZooming) }
+  /// The page's render scale. A page off screen is capped to
+  /// ``StageReaderModel/maxOffScreenPagePixels``, so it renders as it will
+  /// show at the default zoom and holds no full raster at a deep one. A
+  /// page whose scale changes as it comes into view keeps its image up
+  /// while the new one renders.
+  private var pageImageScale: Double {
+    StageReaderModel.renderScale(for: page, zooming: model.isZooming, onScreen: isOnScreen)
+  }
 
   /// The whole-page image, with a clear space in place of its spinner when
   /// a background shows under it.
@@ -400,13 +406,13 @@ package struct StagePageLayers: View {
     }
     guard !showsSpinner else {
       return PageImageView(
-        render: model.render, page: pageRef, scale: scale, isOnScreen: isOnScreen, revision: revision,
-        onPresented: onPresented, onPhase: onPhase)
+        render: model.render, page: pageRef, scale: scale, revision: revision, onPresented: onPresented,
+        onPhase: onPhase)
     }
     // The background shows through while the page renders.
     return PageImageView(
-      render: model.render, page: pageRef, scale: scale, isOnScreen: isOnScreen, revision: revision,
-      onPresented: onPresented, onPhase: onPhase
+      render: model.render, page: pageRef, scale: scale, revision: revision, onPresented: onPresented,
+      onPhase: onPhase
     ) { Color.clear }
   }
 

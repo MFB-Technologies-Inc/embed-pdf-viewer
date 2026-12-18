@@ -114,11 +114,11 @@ struct StagePageLayersTests {
 
   /// The stage lays out two pages past each end of the viewport, none of
   /// them on screen. At a deep zoom on a middle page their whole-page
-  /// images render at the off-screen width, not at the zoom's capped scale,
-  /// which would hold a whole-page budget's raster for each of four pages
-  /// nobody sees.
+  /// images render within the off-screen budget, not at the zoom's capped
+  /// scale, which would hold a whole-page budget's raster for each of four
+  /// pages nobody sees.
   @Test
-  func theOverscanPagesRenderAtTheOffScreenWidth() async throws {
+  func theOverscanPagesRenderWithinTheOffScreenBudgetAtADeepZoom() async throws {
     let viewer = try PDFViewer(ViewerConfig(render: RenderConfig(), stage: StageConfig()))
     try await viewer.start()
     let document = try await viewer.open(pluginFixture())
@@ -130,25 +130,56 @@ struct StagePageLayersTests {
     try await model.stage.zoomTo(.level(level: 8))
     let task = Task { await model.task() }
     try await expectObserved({ model.detailTiles.isEmpty }, equals: false) {}
-    func onScreen(_ page: StageVisiblePage) -> Bool {
-      page.visibleRect.width > 0 && page.visibleRect.height > 0
-    }
-    let offScreen = model.visiblePages.filter { !onScreen($0) }
+    let offScreen = model.visiblePages.filter { !Self.isOnScreen($0) }
     #expect(offScreen.count == 4)
-    #expect(model.visiblePages.contains(where: onScreen))
+    #expect(model.visiblePages.contains(where: Self.isOnScreen))
     for page in model.visiblePages {
       let options = StagePageLayers(page: page, model: model).pageImageOptions
-      if onScreen(page) {
-        expectNoDifference(options, RenderPageOptions(scale: StageReaderModel.renderScale(for: page)))
-      } else {
-        expectNoDifference(options, RenderPageOptions(width: PageRenderResolution.offScreenDeviceWidth))
-        let image = try await model.render.renderPage(page.page, options: options)
-        #expect(Double(image.width) == PageRenderResolution.offScreenDeviceWidth)
+      let full = StageReaderModel.renderScale(for: page)
+      guard !Self.isOnScreen(page) else {
+        expectNoDifference(options, RenderPageOptions(scale: full))
+        continue
       }
+      let scale = try #require(options.scale)
+      #expect(scale < full)
+      let size = StageReaderModel.pointSize(of: page)
+      #expect(scale * scale * size.width * size.height <= StageReaderModel.maxOffScreenPagePixels)
+      let image = try await model.render.renderPage(page.page, options: options)
+      #expect(Double(image.width * image.height) <= StageReaderModel.maxOffScreenPagePixels)
     }
     task.cancel()
     await task.value
     try await viewer.destroy()
+  }
+
+  /// At the default zoom an overscan page renders at the scale it will
+  /// show at, so a page scrolling into view is sharp already, not an
+  /// upscaled thumbnail until its full render lands.
+  @Test
+  func theOverscanPagesRenderAtTheirOnScreenScaleAtTheDefaultZoom() async throws {
+    let viewer = try PDFViewer(ViewerConfig(render: RenderConfig(), stage: StageConfig()))
+    try await viewer.start()
+    let document = try await viewer.open(pluginFixture())
+    let model = StageReaderModel(
+      stage: try await viewer.stage(for: document), render: try await viewer.render(for: document))
+    await model.sizeChanged(CGSize(width: 390, height: 844), displayScale: 3)
+    let middle = try await model.stage.pageCount() / 2
+    try await model.stage.goToPageIndex(middle, options: StageGoToOptions(behavior: .instant))
+    let task = Task { await model.task() }
+    try await expectObserved({ model.visiblePages.contains { !Self.isOnScreen($0) } }, equals: true) {}
+    let offScreen = model.visiblePages.filter { !Self.isOnScreen($0) }
+    #expect(!offScreen.isEmpty)
+    for page in offScreen {
+      let options = StagePageLayers(page: page, model: model).pageImageOptions
+      expectNoDifference(options, RenderPageOptions(scale: StageReaderModel.renderScale(for: page)))
+    }
+    task.cancel()
+    await task.value
+    try await viewer.destroy()
+  }
+
+  static func isOnScreen(_ page: StageVisiblePage) -> Bool {
+    page.visibleRect.width > 0 && page.visibleRect.height > 0
   }
 
   /// Whether the pixel at `local`, a point in the page's frame, is the red
