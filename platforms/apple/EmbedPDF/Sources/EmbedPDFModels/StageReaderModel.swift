@@ -308,6 +308,13 @@ public final class StageReaderModel {
   /// The tiles include annotations when the session may read them, as the
   /// whole-page image does, so a session that may not gets tiles without
   /// them.
+  ///
+  /// After an edit the tiles and the whole-page image render apart, and the
+  /// annotation overlay holds a committed drawing until the image shows it.
+  /// So a page shows its tiles only while they were made for the revision
+  /// its image shows (``presentedRevision(for:)``): a tiled page is soft
+  /// from the edit until both have rendered again, rather than drawing the
+  /// edit twice or showing tiles from before it.
   public var drawsDetailTiles = true {
     didSet { if oldValue != drawsDetailTiles { updateDetailTiles() } }
   }

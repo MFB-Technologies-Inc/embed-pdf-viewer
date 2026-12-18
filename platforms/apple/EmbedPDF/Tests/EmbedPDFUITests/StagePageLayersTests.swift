@@ -55,6 +55,62 @@ struct StagePageLayersTests {
     try await viewer.destroy()
   }
 
+  /// After an edit the tiles and the whole-page image render apart, and
+  /// the annotation overlay holds a committed drawing until the image shows
+  /// the edit. Tiles that land first would show the drawing under the held
+  /// one, doubling a translucent stroke; an image that lands first would
+  /// show under tiles made before the edit. So the tiles show only while
+  /// they were made for the revision the image shows, in either order.
+  @Test
+  func theTilesShowOnlyOverAnImageOfTheirRevision() async throws {
+    let viewer = try PDFViewer(ViewerConfig(render: RenderConfig(), stage: StageConfig()))
+    try await viewer.start()
+    let document = try await viewer.open(pluginFixture())
+    let model = StageReaderModel(
+      stage: try await viewer.stage(for: document), render: try await viewer.render(for: document))
+    await model.sizeChanged(CGSize(width: 390, height: 844), displayScale: 3)
+    try await model.stage.zoomTo(.level(level: 8), around: Point(x: 0, y: 0))
+    let task = Task { await model.task() }
+    try await expectObserved({ model.detailTiles.isEmpty }, equals: false) {}
+    let page = try #require(model.visiblePages.first { model.detailTiles[$0.page] != nil })
+    let tiles = try #require(model.detailTiles[page.page])
+    let tileModel = try #require(model.tiledPageModel(for: page.page))
+    let size = StageReaderModel.pointSize(of: page)
+    let info = PageInfo(page: page.page, index: 0, width: size.width, height: size.height, rotation: 0)
+    let shown = tiles.visibleRect
+    let onScreen = page.localPoint(Point(x: shown.x + shown.width / 2, y: shown.y + shown.height / 2), info: info)
+    func tilesShow() throws -> Bool {
+      let scale = 0.05
+      let renderer = ImageRenderer(
+        content: ZStack(alignment: .topLeading) {
+          Color.red
+          StagePageLayers(page: page, model: model, showsSpinner: false)
+        }
+        .frame(width: page.transform.viewWidth, height: page.transform.viewHeight))
+      renderer.scale = scale
+      return try !isRed(try #require(renderer.cgImage), at: onScreen, scale: scale)
+    }
+    func update(revision: Int) async {
+      await tileModel.update(
+        deviceScale: tiles.deviceScale, unrotatedWidth: size.width, visibleRect: shown, revision: revision, over: 0)
+    }
+
+    // The tiles land first.
+    await update(revision: 1)
+    #expect(!tileModel.tiles.isEmpty)
+    #expect(try !tilesShow())
+    model.pagePresented(page.page, revision: 1)
+    #expect(try tilesShow())
+    // The image lands first.
+    model.pagePresented(page.page, revision: 2)
+    #expect(try !tilesShow())
+    await update(revision: 2)
+    #expect(try tilesShow())
+    task.cancel()
+    await task.value
+    try await viewer.destroy()
+  }
+
   /// Whether the pixel at `local`, a point in the page's frame, is the red
   /// under the layers.
   func isRed(_ image: CGImage, at local: CGPoint, scale: Double) throws -> Bool {

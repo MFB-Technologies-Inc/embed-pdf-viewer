@@ -27,6 +27,10 @@ public struct TiledPageImage: View {
   /// device pixels a point; tiles no sharper than it are left out. `0`
   /// while the view draws the model's base.
   var baseScale = 0.0
+  /// The revision of the host's own whole-page image under the tiles: the
+  /// view shows the tiles only while they were made for it. `nil` shows
+  /// them whatever their revision.
+  var shownRevision: Int?
   /// Whether the view releases the page's demand as it disappears.
   /// `StageReaderView` releases it in its model instead, ordered before
   /// the page's next tile model.
@@ -80,13 +84,15 @@ public struct TiledPageImage: View {
 
   /// A tiled image that draws only the tiles, over a base the host draws
   /// itself at `baseScale` device pixels a point; tiles no sharper than
-  /// that base are left out. The other parameters are those of
+  /// that base are left out. The tiles show only while they were made for
+  /// `shownRevision`, the revision that base shows, when there is one. The
+  /// other parameters are those of
   /// ``init(model:unrotatedSize:deviceScale:visibleRect:revision:onPhase:)``.
   /// Give it a model made to render only tiles, so no base renders that
   /// this view would not draw.
   package init(
     model: TiledPageModel, unrotatedSize: CGSize, deviceScale: Double, visibleRect: Rect?, revision: Int = 0,
-    showsBase: Bool, baseScale: Double = 0, releasesOnDisappear: Bool = true,
+    showsBase: Bool, baseScale: Double = 0, shownRevision: Int? = nil, releasesOnDisappear: Bool = true,
     onPhase: (@MainActor (Phase) -> Void)? = nil
   ) {
     self.init(
@@ -94,6 +100,7 @@ public struct TiledPageImage: View {
       revision: revision, onPhase: onPhase)
     self.showsBase = showsBase
     self.baseScale = baseScale
+    self.shownRevision = shownRevision
     self.releasesOnDisappear = releasesOnDisappear
   }
 
@@ -107,8 +114,10 @@ public struct TiledPageImage: View {
             .resizable()
             .frame(width: geometry.size.width, height: geometry.size.height)
         }
-        ForEach(model.tiles) { tile in
-          TileView(tile: tile, scale: scale, model: model)
+        if shownRevision == nil || shownRevision == model.revision {
+          ForEach(model.tiles) { tile in
+            TileView(tile: tile, scale: scale, model: model)
+          }
         }
       }
     }
@@ -126,7 +135,8 @@ public struct TiledPageImage: View {
   private func update() async {
     onPhase?(.began)
     await model.update(
-      deviceScale: deviceScale, unrotatedWidth: unrotatedSize.width, visibleRect: visibleRect, over: baseScale,
+      deviceScale: deviceScale, unrotatedWidth: unrotatedSize.width, visibleRect: visibleRect, revision: revision,
+      over: baseScale,
       onPainted: { onPhase?(.painted) })
     guard !Task.isCancelled else { return }
     onPhase?(.settled)

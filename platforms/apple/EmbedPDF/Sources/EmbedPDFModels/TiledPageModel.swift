@@ -39,6 +39,10 @@ public final class TiledPageModel {
   public private(set) var base: CGImage?
   /// Current plan's available tile images in paint order; initially empty.
   public private(set) var tiles: [Tile] = []
+  /// The host revision of the update whose plan ``tiles`` follow, `0`
+  /// before any. A host whose own whole-page image renders apart from the
+  /// tiles shows them only while this is the revision that image shows.
+  package private(set) var revision = 0
 
   /// Stable page reference served by this model for its entire lifetime.
   public let page: PageRef
@@ -87,6 +91,9 @@ public final class TiledPageModel {
   /// The scale of the host's own whole-page image under the tiles, from
   /// the latest update. Tiles of a level at or under it are left out.
   @ObservationIgnored private var baseScale = 0.0
+  /// The host revision the latest update was made for, `nil` for one that
+  /// named none.
+  @ObservationIgnored private var updateRevision: Int?
   /// The page width in points the latest update gave.
   @ObservationIgnored private var pageWidth = 0.0
   /// Runs on each plan a poll reads, and the poll goes on with the plan it
@@ -162,7 +169,7 @@ public final class TiledPageModel {
     onPainted: (@MainActor () -> Void)? = nil
   ) async {
     await update(
-      deviceScale: deviceScale, unrotatedWidth: unrotatedWidth, visibleRect: visibleRect, over: 0,
+      deviceScale: deviceScale, unrotatedWidth: unrotatedWidth, visibleRect: visibleRect, revision: nil, over: 0,
       onPainted: onPainted)
   }
 
@@ -173,15 +180,18 @@ public final class TiledPageModel {
   /// sharper than that image: under a low `maxScale`, say. The tiles of a
   /// level at or under `baseScale` are left out of ``tiles``, and their
   /// pixels aren't fetched.
+  ///
+  /// A `revision` names the host revision the update is made for, which
+  /// ``revision`` takes once the update's first plan has set ``tiles``.
   package func update(
-    deviceScale: Double, unrotatedWidth: Double, visibleRect: Rect?, over baseScale: Double,
+    deviceScale: Double, unrotatedWidth: Double, visibleRect: Rect?, revision: Int? = nil, over baseScale: Double,
     onPainted: (@MainActor () -> Void)? = nil
   ) async {
     demandGeneration += 1
     await renderWork.run { [weak self] in
       await self?.updateDemand(
         deviceScale: deviceScale, unrotatedWidth: unrotatedWidth,
-        visibleRect: visibleRect, baseScale: baseScale, onPainted: onPainted)
+        visibleRect: visibleRect, revision: revision, baseScale: baseScale, onPainted: onPainted)
     }
   }
 
@@ -228,6 +238,7 @@ public final class TiledPageModel {
     deviceScale: Double,
     unrotatedWidth: Double,
     visibleRect: Rect?,
+    revision: Int?,
     baseScale: Double,
     onPainted: (@MainActor () -> Void)?
   ) async {
@@ -245,6 +256,7 @@ public final class TiledPageModel {
     limit = Self.pollLimit(settleMs: tilePlane?.settleMs)
     pageWidth = unrotatedWidth
     self.baseScale = baseScale
+    updateRevision = revision
     // A demand without a visible rect may be clamped to a coarser level
     // that this can't tell.
     level = visibleRect == nil
@@ -366,6 +378,12 @@ public final class TiledPageModel {
     }
     if next != tiles {
       tiles = next
+    }
+    // The engine keys its tiles by the document's render epoch, so a plan
+    // read after the update's demand holds only tiles made since the edit
+    // that moved the revision.
+    if let updateRevision, updateRevision != revision {
+      revision = updateRevision
     }
   }
 }

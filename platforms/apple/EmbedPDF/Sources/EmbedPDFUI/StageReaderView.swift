@@ -417,6 +417,7 @@ package struct StagePageLayers: View {
       unrotatedSize: size,
       deviceScale: tiles.deviceScale, visibleRect: tiles.visibleRect,
       revision: Int(truncatingIfNeeded: revision), showsBase: false, baseScale: baseScale,
+      shownRevision: Int(truncatingIfNeeded: self.model.presentedRevision(for: page.page)),
       releasesOnDisappear: false)
       .frame(width: transform.contentWidth, height: transform.contentHeight)
       .allowsHitTesting(false)
