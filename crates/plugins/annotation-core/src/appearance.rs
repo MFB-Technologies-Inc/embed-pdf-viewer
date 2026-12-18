@@ -109,6 +109,7 @@ pub(crate) fn source_during_as(model: &Model, id: &str, dragged: bool) -> Source
         Some(Draft::Leader(d)) if d.id == id => Source::Vector,
         Some(Draft::Rotate(_)) if dragged => Source::Vector,
         Some(Draft::Group(_)) if dragged => Source::Vector,
+        Some(Draft::Erase(d)) if d.cuts.get(id).is_some() => Source::Vector,
         _ => record.source,
     }
 }

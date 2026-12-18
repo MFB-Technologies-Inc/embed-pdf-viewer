@@ -52,6 +52,7 @@ struct AnnotationOverlayModelTests {
     let viewer: PDFViewer
     let model: StageReaderModel
     let annotations: AnnotationCapability
+    let interaction: InteractionCapability
     let overlay: AnnotationOverlayModel
     let revisions: Revisions
     let page: PageRef
@@ -94,7 +95,8 @@ struct AnnotationOverlayModelTests {
     let page = try #require(model.visiblePages.first?.page)
     await overlay.load(page, view: view)
     return Reader(
-      viewer: viewer, model: model, annotations: annotations, overlay: overlay, revisions: revisions,
+      viewer: viewer, model: model, annotations: annotations, interaction: interaction, overlay: overlay,
+      revisions: revisions,
       page: page, observing: observing, following: following)
   }
 
@@ -198,6 +200,54 @@ struct AnnotationOverlayModelTests {
     expectNoDifference(overlay.isHolding(page), false)
     expectNoDifference(overlay.items(on: page), [])
     expectNoDifference(reader.model.renderRevision(for: page), before)
+    try await reader.close()
+  }
+
+  /// A viewport point inside the first visible page, `x` of the way across
+  /// it and `y` of the way down.
+  func point(in model: StageReaderModel, x: Double, y: Double) throws -> CGPoint {
+    let page = try #require(model.visiblePages.first)
+    return CGPoint(
+      x: page.screenX + page.transform.viewWidth * x, y: page.screenY + page.transform.viewHeight * y)
+  }
+
+  /// The eraser's trail is drawn while it moves, and stays after the release
+  /// until the page's revision moves, as a committed stroke does.
+  @Test
+  func anEraseShowsItsTrailUntilThePageRedraws() async throws {
+    let reader = try await reader()
+    let overlay = reader.overlay
+    let page = reader.page
+    let inks = {
+      try await reader.annotations.list(AnnotationFilter(pages: [page])).filter { $0.subtype == .ink }
+    }
+    let before = Set(try await inks().map(\.annotationRef))
+    try await drawWaitingInk(reader)
+    try await reader.annotations.drafts.finishInkDraft()
+    try await expectObserved({ overlay.items(on: page).isEmpty && !overlay.isHolding(page) }, equals: true) {}
+    try await reader.interaction.activateTool(.inkEraser)
+
+    try await expectObserved({ overlay.items(on: page).map(\.source) }, equals: [.draft]) {
+      reader.model.pointerDown(at: try point(in: reader.model, x: 0.40, y: 0.30))
+      for fraction in [0.35, 0.30] {
+        reader.model.pointerMoved(to: try point(in: reader.model, x: fraction, y: 0.70 - fraction))
+        await reader.model.pointerCallsFinished()
+      }
+    }
+    let revision = reader.revisions.freeze(page)
+    try await expectObserved({ overlay.isHolding(page) }, equals: true) {
+      reader.model.pointerUp(at: try point(in: reader.model, x: 0.30, y: 0.40))
+      await reader.model.pointerCallsFinished()
+    }
+    let drawn = try await inks().filter { !before.contains($0.annotationRef) }
+    expectNoDifference(drawn.map { $0.ink?.inkList.count }, [2])
+    expectNoDifference(overlay.items(on: page).map(\.source), [.draft])
+    try await expectObserved({ reader.model.renderRevision(for: page) != revision }, equals: true) {}
+    expectNoDifference(overlay.items(on: page).count, 1)
+    try await expectObserved({ overlay.items(on: page).isEmpty }, equals: true) {
+      reader.revisions.thaw(page)
+    }
+    expectNoDifference(overlay.isHolding(page), false)
     try await reader.close()
   }
 

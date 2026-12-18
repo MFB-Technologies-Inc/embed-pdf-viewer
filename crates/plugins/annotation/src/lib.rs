@@ -56,13 +56,17 @@ use epdf_plugin_selection::SELECTION;
 use serde_json::Value;
 
 pub use contract::{ARMED_STAMP_TOOL_ID, annotation_defaults};
-pub use controller::{AnnotationCapability, Core, create_annotation_controller};
+pub use controller::{
+    AnnotationCapability, Core, create_annotation_controller, create_annotation_controller_with,
+};
 /// A form widget's Orientation, as the `box` and `rotation` an update takes
 /// (`orientationPatch`).
 pub use epdf_annotation_core::record::orientation_patch;
 pub use host_contract::*;
 pub use model::{AnnotationState, initial_annotation_state};
-pub use tools::definitions::{ResolvedTool, build_tool_registry, default_tools, tool_touch_of};
+pub use tools::definitions::{
+    ResolvedTool, build_tool_registry, default_tools, ink_eraser_tool, tool_touch_of,
+};
 
 /// `AnnotationToken`: the public lens and the host lens are one capability.
 pub static ANNOTATION: LazyLock<Token<AnnotationCapability>> = LazyLock::new(|| {
@@ -72,10 +76,27 @@ pub static ANNOTATION: LazyLock<Token<AnnotationCapability>> = LazyLock::new(|| 
     )
 });
 
+/// What a plugin built by [`annotation_plugin_with`] has beyond the ported
+/// plugin.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct AnnotationPluginOptions {
+    /// The [`ink_eraser_tool`], after the built-in tools and before the
+    /// app's `tools` entries, so an entry with its id changes it.
+    pub ink_eraser: bool,
+}
+
 /// `annotationPlugin(config)`: document-scoped; requires the interaction
 /// hub and optionally uses the selection, actions and render plugins.
 /// `config` is the settings the app registers, over [`annotation_defaults`].
 pub fn annotation_plugin(config: Option<Value>) -> AnyPlugin {
+    annotation_plugin_with(config, AnnotationPluginOptions::default())
+}
+
+/// [`annotation_plugin`], with what `options` adds.
+pub fn annotation_plugin_with(
+    config: Option<Value>,
+    options: AnnotationPluginOptions,
+) -> AnyPlugin {
     define::<AnnotationState, Value>("annotation")
         .document_scoped()
         .requires(INTERACTION.any())
@@ -88,6 +109,6 @@ pub fn annotation_plugin(config: Option<Value>) -> AnyPlugin {
             registered: config.filter(|c| !epdf_kernel::is_undefined(c)),
             whole: Vec::new(),
         })
-        .create(&ANNOTATION, create_annotation_controller)
+        .create(&ANNOTATION, move |cx| create_annotation_controller_with(cx, options))
         .build()
 }

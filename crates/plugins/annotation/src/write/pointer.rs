@@ -6,6 +6,7 @@
 use epdf_annotation_core::engine::measure::{
     DimensionInput, Readout, is_dimension, measurement_readout,
 };
+use epdf_annotation_core::flags::annot_transformable;
 use epdf_annotation_core::object::Json;
 use epdf_annotation_core::types::{
     Message, PageRef, Phase as PointerPhase, Point, PointerInput, Target,
@@ -262,6 +263,73 @@ impl Core {
         if phase == "up" && group_strokes_ms > 0.0 {
             self.wait_for_next_stroke(tool_id, group_strokes_ms);
         }
+        Ok(())
+    }
+
+    /// The ink eraser's sample on `page`, its gesture's page. The press
+    /// works out which ink the eraser may cut and empty, and its width from
+    /// the active eraser tool's `strokeWidth`; the release writes the cuts.
+    /// Nothing happens without the right to change annotations.
+    pub(crate) fn erase_pointer(
+        &self,
+        phase: &str,
+        page: &Value,
+        point: Point,
+        zoom: Option<f64>,
+        rotation: Option<f64>,
+    ) -> Result<(), epdf_kernel::Error> {
+        if !self.can_modify() {
+            return Ok(());
+        }
+        let phase = PointerPhase::read(phase).map_err(invalid_message)?;
+        let page_ref =
+            <Option<PageRef>>::from_json(Some(page)).map_err(|e| invalid_message(e.at("page")))?;
+        let tool = self.active_tool().filter(|t| t.enables("annotation-erase"));
+        let preset = tool.map_or_else(|| "ink-eraser".to_string(), |t| t.preset.clone());
+        let (mut targets, mut deletable) = (Vec::new(), Vec::new());
+        let mut width = f64::NAN;
+        if phase == PointerPhase::Down {
+            let number = page_object_number(page);
+            let engaged = self.engaged_ids_on(number);
+            let model = self.model();
+            // `can_delete` walks the page's records for each ink (`blockers_of`),
+            // so this is quadratic in the page's annotations; it runs once per
+            // gesture, on the press.
+            for id in model.order.iter() {
+                let Some(record) = model.by_id.get(id) else { continue };
+                if record.page_number() != Some(number)
+                    || record.subtype() != "ink"
+                    || !annot_transformable(&**record)
+                    || engaged.as_ref().is_some_and(|e| e.has(id))
+                {
+                    continue;
+                }
+                targets.push(id.clone());
+                let reference = record.annotation.get("ref").cloned().unwrap_or(Value::Null);
+                if self.can_delete(&reference) {
+                    deletable.push(id.clone());
+                }
+            }
+            width = defaults_for(&model, &preset)
+                .get("strokeWidth")
+                .and_then(Value::as_f64)
+                .unwrap_or(f64::NAN);
+        }
+        let input = PointerInput {
+            page: page_ref,
+            point,
+            shift: false,
+            finish: None,
+            page_box: None,
+            chrome: None,
+            display_rotation: rotation,
+            scale: None,
+            zoom,
+            upright: None,
+            inert: None,
+        };
+        let message = Message::ErasePointer { phase, preset, width, targets, deletable, input };
+        self.commit_message(message, None, None)?;
         Ok(())
     }
 

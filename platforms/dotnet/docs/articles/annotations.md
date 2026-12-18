@@ -74,3 +74,12 @@ stamps, and `GetThreads()` for comment threads and links. Pointer editing reache
 through <xref:EmbedPDF.InteractionCapability>.
 
 After its document closes, every call on the capability throws `instance-closed`.
+
+## Erasing ink
+
+`ToolId.InkEraser` erases the part of an ink stroke it passes over, highlighter strokes included.
+A stroke it cuts stays in the same annotation as the pieces left; an annotation with nothing left
+is deleted. Its width is its `strokeWidth` default, in page points: 16 unless you change it with
+`UpdateDefaultsAsync` on `GetTools()` for `ToolId.InkEraser`. One gesture is one undo step,
+however many annotations it changes. A .NET reader has no draft overlay, so it shows nothing while
+the eraser moves and shows the cut once the page redraws.

@@ -13,8 +13,8 @@ use serde_json::Value;
 
 use crate::controller::Core;
 use crate::host_contract::{
-    ANNOTATION_DRAW_PRIORITY, ANNOTATION_EDIT_PRIORITY, ANNOTATION_MARQUEE_PRIORITY,
-    ANNOTATION_PLACE_PRIORITY,
+    ANNOTATION_DRAW_PRIORITY, ANNOTATION_EDIT_PRIORITY, ANNOTATION_ERASE_PRIORITY,
+    ANNOTATION_MARQUEE_PRIORITY, ANNOTATION_PLACE_PRIORITY,
 };
 use crate::js::page_object_number;
 use crate::read::chrome::HitView;
@@ -481,6 +481,59 @@ impl InteractionHandler for DrawHandler {
             let _ = core.create_pointer(&tool, "move", &page, point, false, None);
         }
     }
+}
+
+/// The ink eraser's handler: it follows one gesture on the page it starts
+/// on, and sends each sample to [`Core::erase_pointer`].
+pub struct EraseHandler {
+    core: Weak<Core>,
+    page: RefCell<Option<Value>>,
+}
+
+impl EraseHandler {
+    fn send(&self, phase: &str, sample: &PointerSample) {
+        let Some(core) = self.core.upgrade() else { return };
+        let Some(page) = self.page.borrow().clone() else { return };
+        let Some(point) = point_on(sample, &page) else { return };
+        let view = view_of(sample);
+        let _ = core.erase_pointer(phase, &page, point, view.zoom, view.rotation);
+    }
+}
+
+impl InteractionHandler for EraseHandler {
+    fn id(&self) -> &str {
+        "annotation-erase"
+    }
+    fn priority(&self) -> f64 {
+        ANNOTATION_ERASE_PRIORITY
+    }
+    fn enabled_for(&self, tool: &Tool) -> bool {
+        tool.enables("annotation-erase")
+    }
+    fn on_pointer_down(&self, sample: &PointerSample) -> bool {
+        let Some(hit) = sample.page.as_ref() else { return false };
+        *self.page.borrow_mut() = Some(hit.page.to_json());
+        self.send("down", sample);
+        true
+    }
+    fn on_pointer_move(&self, sample: &PointerSample) {
+        self.send("move", sample);
+    }
+    fn on_pointer_up(&self, sample: &PointerSample) {
+        self.send("up", sample);
+        *self.page.borrow_mut() = None;
+    }
+    fn on_pointer_cancel(&self, _sample: &PointerSample) {
+        *self.page.borrow_mut() = None;
+        if let Some(core) = self.core.upgrade() {
+            core.cancel();
+        }
+    }
+}
+
+/// The ink eraser's handler, registered only by a plugin built with the eraser.
+pub fn create_erase_handler(core: &Core) -> Rc<EraseHandler> {
+    Rc::new(EraseHandler { core: core.weak(), page: RefCell::new(None) })
 }
 
 /// Build the four handlers.

@@ -18,6 +18,8 @@ use crate::services::lending::LentRecords;
 pub const ANNOTATION_EDIT_PRIORITY: f64 = 100.0;
 pub const ANNOTATION_PLACE_PRIORITY: f64 = 95.0;
 pub const ANNOTATION_DRAW_PRIORITY: f64 = 55.0;
+/// The ink eraser's: the draw handler's, since no tool enables both.
+pub const ANNOTATION_ERASE_PRIORITY: f64 = 55.0;
 pub const ANNOTATION_MARQUEE_PRIORITY: f64 = 50.0;
 
 /// `previewBucket(devicePixelWidth, maxWidth)`: powers of two from 128 px

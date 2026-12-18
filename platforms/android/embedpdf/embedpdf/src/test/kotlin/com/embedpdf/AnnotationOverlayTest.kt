@@ -67,6 +67,48 @@ class AnnotationOverlayTest {
         viewer.destroy()
     }
 
+    /**
+     * The eraser draws its trail while it moves. Its release names the page,
+     * so a reader keeps the trail until the page redraws, and the cut it
+     * writes is one undo step.
+     */
+    @Test
+    fun anEraseIsOneUndoStepAndShowsItsTrail() = viewerTest {
+        val (viewer, document, annotations) =
+            AnnotationTest.opened(config = ViewerConfig(interaction = true, annotation = "", history = true))
+        val page = viewer.pages(document)[0].page
+        val interaction = viewer.interaction(document)
+        val inks = suspend { annotations.list(AnnotationFilter(pages = listOf(page))).filter { it.subtype == AnnotationSubtype.INK } }
+        val before = inks().map { it.annotationRef }.toSet()
+        interaction.activateTool(ToolId.INK)
+        interaction.dispatchPointer(at(PointerPhase.DOWN, page, 100.0, 300.0))
+        interaction.dispatchPointer(at(PointerPhase.MOVE, page, 150.0, 300.0))
+        interaction.dispatchPointer(at(PointerPhase.MOVE, page, 200.0, 300.0))
+        interaction.dispatchPointer(at(PointerPhase.UP, page, 200.0, 300.0))
+        interaction.cursor()
+        annotations.drafts.finishInkDraft()
+        val drawn = inks().single { it.annotationRef !in before }.annotationRef
+        assertEquals(1, annotations.get(drawn)?.ink?.inkList?.size)
+        val history = viewer.history(document)
+        interaction.activateTool(ToolId.INK_ERASER)
+        val changes = subscribed(annotations.drafts.observeOverlayChanges())
+
+        interaction.dispatchPointer(at(PointerPhase.DOWN, page, 150.0, 280.0))
+        interaction.dispatchPointer(at(PointerPhase.MOVE, page, 150.0, 320.0))
+        interaction.cursor()
+        val items = annotations.drafts.overlayItems(page, view)
+        assertEquals(items.toString(), listOf(AnnotationOverlaySource.DRAFT), items.map { it.source })
+        interaction.dispatchPointer(at(PointerPhase.UP, page, 150.0, 320.0))
+        interaction.cursor()
+
+        assertEquals(listOf(page), changes.nextMapped { pages -> pages.takeIf { it.isNotEmpty() } })
+        assertEquals(2, annotations.get(drawn)?.ink?.inkList?.size)
+        history.undo()
+        assertEquals(1, annotations.get(drawn)?.ink?.inkList?.size)
+        viewer.destroy()
+        changes.drain()
+    }
+
     /** Finishing the drawing names its page, and leaves nothing to draw. */
     @Test
     fun finishingTheInkNamesItsPage() = viewerTest {

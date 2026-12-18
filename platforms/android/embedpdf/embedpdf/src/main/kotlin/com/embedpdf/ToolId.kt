@@ -116,6 +116,12 @@ public value class ToolId(public val value: String) {
          * straightens a nearly straight stroke.
          */
         public val INK_HIGHLIGHT: ToolId = ToolId("ink-highlight")
+        /**
+         * Erases the part of an ink stroke it passes over, highlighter strokes
+         * included. Its width is its `strokeWidth` default, in page points. One
+         * gesture is one undo step.
+         */
+        public val INK_ERASER: ToolId = ToolId("ink-eraser")
         /** Places a text box. A click places a 180 by 40 point one. */
         public val FREE_TEXT: ToolId = ToolId("free-text")
         /** Draws a text box with a callout line that points at something. */
@@ -162,8 +168,8 @@ public value class ToolId(public val value: String) {
         public val builtIn: List<ToolId> = listOf(
             POINTER, PAN, ZOOM, SNAPSHOT, FORM_FILL, FORM_EDIT, FORM_TEXT, FORM_CHECKBOX, FORM_RADIO,
             FORM_COMBOBOX, FORM_LISTBOX, FORM_BUTTON, FORM_SIGNATURE, SQUARE, CIRCLE, LINE, DISTANCE,
-            CALIBRATE, POLYGON, POLYLINE, PERIMETER, AREA, INK, INK_HIGHLIGHT, FREE_TEXT,
-            FREE_TEXT_CALLOUT, HIGHLIGHT, REDACT, UNDERLINE, STRIKEOUT, SQUIGGLY, INSERT_TEXT,
+            CALIBRATE, POLYGON, POLYLINE, PERIMETER, AREA, INK, INK_HIGHLIGHT, INK_ERASER,
+            FREE_TEXT, FREE_TEXT_CALLOUT, HIGHLIGHT, REDACT, UNDERLINE, STRIKEOUT, SQUIGGLY, INSERT_TEXT,
             REPLACE_TEXT, STAMP, LINK, NOTE, ATTACHMENT,
         )
     }

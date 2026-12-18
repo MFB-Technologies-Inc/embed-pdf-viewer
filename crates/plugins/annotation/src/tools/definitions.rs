@@ -102,7 +102,10 @@ pub fn tool_default_fields(kind: &str) -> Option<Vec<&'static str>> {
 
 /// `toolTouchOf(enables)`: drag-create tools draw with one finger; click-to-place tools tap.
 pub fn tool_touch_of(enables: &[String]) -> ToolTouch {
-    if enables.iter().any(|t| t == "annotation-draw" || t == "text-select") {
+    if enables
+        .iter()
+        .any(|t| t == "annotation-draw" || t == "annotation-erase" || t == "text-select")
+    {
         ToolTouch::Draw
     } else {
         ToolTouch::Tap
@@ -310,6 +313,17 @@ pub fn default_tools() -> Vec<Value> {
             "defaults": { "icon": "paperclip", "color": "#facc15" },
             "flags": { "noZoom": true, "noRotate": true }, "upright": true, "ghost": true }),
     ]
+}
+
+/// The ink eraser: it removes the part of an ink stroke it passes over,
+/// highlighter strokes included, and its `strokeWidth` is its diameter in
+/// page points. It is not in [`default_tools`], which is the TypeScript's
+/// table and which the conformance vectors print whole: a plugin built with
+/// `AnnotationPluginOptions::ink_eraser` applies it after the built-ins.
+pub fn ink_eraser_tool() -> Value {
+    json!({ "id": "ink-eraser", "subtype": "ink", "preset": "ink-eraser", "cursor": "crosshair",
+        "enables": ["annotation-erase"],
+        "defaults": { "strokeWidth": 16, "color": "#9ca3af", "opacity": 0.5 } })
 }
 
 fn present<'a>(def: &'a Value, key: &str) -> Option<&'a Value> {

@@ -31,6 +31,27 @@ impl Core {
         std::rc::Rc::new(move || me.upgrade().is_some_and(|core| core.can_create()))
     }
 
+    /// Whether the session may change annotations: `doc.annotate.modify`.
+    pub(crate) fn can_modify(&self) -> bool {
+        self.security().is_some_and(|s| s.allows("doc.annotate.modify"))
+    }
+
+    /// A hub tool's `canUse`: [`can_modify`](Self::can_modify) when asked,
+    /// held weakly as [`can_create_now`](Self::can_create_now) is.
+    pub(crate) fn can_modify_now(&self) -> epdf_plugin_interaction::ToolCanUse {
+        let me = self.weak();
+        std::rc::Rc::new(move || me.upgrade().is_some_and(|core| core.can_modify()))
+    }
+
+    /// The `canUse` of `tool` on the hub: the eraser changes annotations,
+    /// every other tool makes one.
+    pub(crate) fn can_use_now(
+        &self,
+        tool: &crate::ResolvedTool,
+    ) -> epdf_plugin_interaction::ToolCanUse {
+        if tool.enables("annotation-erase") { self.can_modify_now() } else { self.can_create_now() }
+    }
+
     /// `allowsMutation(action, ref)`: the target's stamped owner, asked of the engine's rules.
     pub(crate) fn allows_mutation(&self, action: &str, reference: &Value) -> bool {
         let model = self.model();

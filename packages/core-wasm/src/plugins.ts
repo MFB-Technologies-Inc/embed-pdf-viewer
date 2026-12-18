@@ -133,8 +133,17 @@ export const feedbackPlugin: typeof FeedbackPlugin = (options = {}) =>
   rust('feedback', { provider: options.provider !== undefined });
 
 export const selectionPlugin: typeof SelectionPlugin = (config = {}) => rust('selection', config);
+/** Whether the browser's annotation plugin has the `ink-eraser` tool, which
+ *  the TypeScript tool table lacks. The adapter takes the switch off the
+ *  config before the rest becomes the plugin's settings. */
+const INK_ERASER = true;
+
 export const annotationPlugin: typeof AnnotationPlugin = (config = {}) =>
-  rust('annotation-live', hosts.annotation ? { ...config, host: hosts.annotation } : config);
+  rust('annotation-live', {
+    ...config,
+    inkEraser: INK_ERASER,
+    ...(hosts.annotation ? { host: hosts.annotation } : {}),
+  });
 
 /** `assetEngine` is not carried: the adapter only knows its scripted ones. */
 export const stampPlugin: typeof StampPlugin = (config = {}) =>

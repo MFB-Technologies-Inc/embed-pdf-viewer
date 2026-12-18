@@ -126,6 +126,13 @@ annotation, committed when the pointer lifts, and `straightens: false` leaves a 
 highlighter stroke as drawn. Each tool is set on its own: `inkHighlight` started as a copy of
 `ink`, so changing one leaves the other alone.
 
+`inkEraser` erases the part of an ink stroke it passes over, highlighter strokes included. A
+stroke it cuts stays in the same annotation as the pieces left; an annotation with nothing left is
+deleted. Its width is its `strokeWidth` default, in page points (16 unless you change it with
+`updateDefaults(_:for: .inkEraser)` on the annotation tools). One gesture is one undo step,
+however many annotations it changes. The reader draws the eraser's trail while it moves and shows
+the cut once the page redraws.
+
 ## Panels
 
 ``OutlinePanel``, ``AttachmentPanel`` and ``HistoryControls`` show a document's bookmarks, its

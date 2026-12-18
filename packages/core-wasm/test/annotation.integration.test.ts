@@ -102,3 +102,9 @@ test.each([0, 1])(
   },
   5000,
 );
+
+test('the annotation plugin has the ink eraser, and its settings do not carry the switch', async () => {
+  const { annotation } = await openFixture();
+  expect(annotation.tools.list().map((tool) => tool.id)).toContain('ink-eraser');
+  expect(annotation.getSettings()).not.toHaveProperty('inkEraser');
+}, 5000);

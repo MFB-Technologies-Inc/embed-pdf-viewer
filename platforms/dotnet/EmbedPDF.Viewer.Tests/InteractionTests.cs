@@ -333,11 +333,12 @@ public sealed class ToolIdTests
     [Fact]
     public void NamedToolsAreDistinctAndInReferenceOrder()
     {
-        Assert.Equal(37, ToolId.BuiltIn.Count);
-        Assert.Equal(37, ToolId.BuiltIn.Distinct().Count());
+        Assert.Equal(38, ToolId.BuiltIn.Count);
+        Assert.Equal(38, ToolId.BuiltIn.Distinct().Count());
         Assert.Equal(ToolId.Pointer, ToolId.BuiltIn[0]);
         Assert.Equal("attachment", ToolId.BuiltIn[^1].Value);
         Assert.Equal("free-text-callout", ToolId.FreeTextCallout.Value);
+        Assert.Equal("ink-eraser", ToolId.InkEraser.Value);
     }
 
     [Fact]

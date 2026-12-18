@@ -20,6 +20,7 @@ use epdf_kernel::signal::AbortSignal;
 use epdf_kernel::{Controller, Error};
 use serde_json::Value;
 
+use crate::AnnotationPluginOptions;
 use crate::comments::threads::ThreadsState;
 use crate::contract::ParsedSettings;
 use crate::host_contract::{Behavior, FilePickerProvider};
@@ -47,6 +48,7 @@ pub const CAPABILITY: &str = "annotation";
 pub struct Core {
     pub(crate) me: Weak<Core>,
     pub(crate) cx: Controller<AnnotationState, Value>,
+    pub(crate) options: AnnotationPluginOptions,
     pub(crate) settings: InstanceSettings,
     parsed: RefCell<Option<ParsedSettings>>,
     pub(crate) events: Events,
@@ -317,12 +319,21 @@ impl Core {
 pub fn create_annotation_controller(
     cx: Controller<AnnotationState, Value>,
 ) -> Result<(AnnotationCapability, Option<ConnectFn>), Error> {
+    create_annotation_controller_with(cx, AnnotationPluginOptions::default())
+}
+
+/// [`create_annotation_controller`], with what `options` adds.
+pub fn create_annotation_controller_with(
+    cx: Controller<AnnotationState, Value>,
+    options: AnnotationPluginOptions,
+) -> Result<(AnnotationCapability, Option<ConnectFn>), Error> {
     let settings = cx.settings()?;
     let events = Events::new(&cx);
     let records = crate::sync::records::create_records_mirror(&cx, &events)?;
     let core = Rc::new_cyclic(|me| Core {
         me: me.clone(),
         cx: cx.clone(),
+        options,
         settings,
         parsed: RefCell::new(None),
         events,

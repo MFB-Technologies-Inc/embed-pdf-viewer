@@ -23,6 +23,7 @@ pub mod cloudy;
 pub mod editable;
 pub mod endings;
 pub mod engine;
+pub mod erase;
 pub mod error;
 pub mod flags;
 pub mod font_css;

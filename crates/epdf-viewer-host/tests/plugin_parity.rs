@@ -555,3 +555,15 @@ fn an_unrecorded_change_keeps_the_redo_stack_and_a_redo_skips_what_it_changed() 
     assert!(shown(&annotations, &loaded).is_none());
     assert!(!can_undo(&history) && !can_redo(&history));
 }
+
+#[test]
+fn the_annotation_plugin_has_the_ink_eraser() {
+    let (host, document) = opened(ViewerConfig {
+        annotation: Some(String::new()),
+        interaction: true,
+        ..Default::default()
+    });
+    let interaction = block_on(host.interaction(document)).unwrap();
+    let tools = block_on(interaction.tools()).unwrap();
+    assert!(tools.iter().any(|tool| tool.id == "ink-eraser"), "{:?}", tools.iter().map(|t| &t.id));
+}

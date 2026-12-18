@@ -40,7 +40,7 @@ use crate::services::lending::LentRecords;
 use crate::write::crud::{CreateOptions, WriteOptions};
 use crate::write::selection::SelectionPatch;
 use crate::write::stamps::{StampInput, StampPreview};
-use crate::{ANNOTATION, AnnotationCapability, annotation_plugin};
+use crate::{ANNOTATION, AnnotationCapability, AnnotationPluginOptions, annotation_plugin_with};
 
 /// The adapter.
 pub struct Annotation;
@@ -697,8 +697,16 @@ impl HarnessPlugin for Annotation {
                         log.log("console.warn", args);
                     }
                 })));
-                Ok(annotation_plugin(
-                    Some(config.clone()).filter(|c| !epdf_kernel::is_undefined(c)),
+                // `inkEraser: true` builds the plugin with the ink eraser; the
+                // rest of the config is the plugin's settings.
+                let mut config = config.clone();
+                let ink_eraser = config
+                    .as_object_mut()
+                    .and_then(|c| c.remove("inkEraser"))
+                    .is_some_and(|v| v == Value::Bool(true));
+                Ok(annotation_plugin_with(
+                    Some(config).filter(|c| !epdf_kernel::is_undefined(c)),
+                    AnnotationPluginOptions { ink_eraser },
                 ))
             }
             "annotation-live-actions" => {

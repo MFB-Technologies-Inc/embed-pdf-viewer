@@ -14,6 +14,7 @@ pub mod draw_callout;
 pub mod draw_distance;
 pub mod edit;
 pub mod edit_commit;
+pub mod erase;
 pub mod marquee;
 pub mod page_bound;
 pub mod selection_edits;
@@ -131,6 +132,19 @@ fn transition(model: &Model, message: &Message) -> CoreResult<(Model, Vec<Effect
             Ok(marquee::marquee_pointer(model, *phase, input))
         }
         Message::CreatePointer(m) => draw::create_pointer(model, m),
+        Message::ErasePointer { phase, preset, width, targets, deletable, input } => {
+            erase::erase_pointer(
+                model,
+                erase::ErasePointer {
+                    phase: *phase,
+                    preset,
+                    width: *width,
+                    targets,
+                    deletable,
+                    input,
+                },
+            )
+        }
         Message::FinishInkDraft => draw::finish_ink_create(model),
         Message::FinishCreationDraft => draw::finish_poly_create(model),
         Message::CreateCaret { page, anchor, flags } => {

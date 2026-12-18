@@ -109,6 +109,26 @@ One Rust-only difference, on a path no vector reaches, is registered in
   (`write/icons.rs`). The TypeScript throws inside the picker's `.then`, an unhandled rejection
   with no console line. Rust has no unhandled rejection to raise there.
 
+### The ink eraser
+
+`annotation_plugin_with(config, AnnotationPluginOptions { ink_eraser: true })` adds an
+`ink-eraser` tool (`ink_eraser_tool`, `src/tools/definitions.rs`) that removes the part of an ink
+stroke it passes over, highlighter strokes included. The TypeScript has no eraser. The tool is
+applied after the built-ins and before the app's `tools` entries, so an entry with its id changes
+it. It is not in `default_tools()`, which stays the port of the TypeScript table: the vectors print
+that table whole, and a new entry there would differ from every one of them. `annotation_plugin`
+builds without it, so the conformance replay never sees the tool and the Rust tests are its only
+check. `epdf-viewer-host` and the browser bridge's `annotation-live` adapter (with `inkEraser:
+true`) build with it.
+
+The tool enables `annotation-erase`, which `EraseHandler` serves; its hub `canUse` asks for
+`doc.annotate.modify`. Its width is its `strokeWidth` default, in page points. On the press,
+`erase_pointer` lists the page's inks the session may update and no behavior has engaged, and those
+it may delete; one gesture writes one staged change, so one undo step
+(`one_erase_over_two_inks_is_one_write` in `tests/erase.rs`). A native overlay names the page in
+`on_changed` once an erase writes, so a reader keeps the trail until the page redraws
+(`releasing_the_eraser_names_its_page` in `tests/ffi.rs`).
+
 ## Migrating from the pre-13.17 API
 
 For form (13.18), link, measurement, redaction, signature and stamp, and viewer-host and epdf-web
