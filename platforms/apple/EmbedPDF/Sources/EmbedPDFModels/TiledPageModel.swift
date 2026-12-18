@@ -179,20 +179,20 @@ public final class TiledPageModel {
   /// level comes from the page's height. This overload has no height from
   /// the host, so it reads the page's height off the shape of ``base``,
   /// whose sides the engine rounds to whole pixels. That height is a range
-  /// a fraction of a point wide, which has two limits near a level
-  /// boundary. A whole-page demand accepts tiles of any level the range
+  /// a fraction of a point wide, which has two limits. Near a level
+  /// boundary a whole-page demand accepts tiles of any level the range
   /// allows, so when it spans two ladder rungs, or exact widths a pixel or
   /// so apart, the previous level's tiles can settle the update: it reports
   /// them painted and stops polling before the requested level's tiles
   /// arrive. And tiles must cover the page only down to the range's
-  /// shortest height, so an update can settle without a last tile row that
-  /// starts within the range. `TiledPageImage` passes the page's height,
-  /// which avoids both. The engine's tile cache can evict a planned tile,
-  /// acknowledged or not, and a re-plan that finds its pixels gone drops
-  /// it without fetching it again. So
-  /// when an engaged plan's tiles of the requested level leave a gap, with
-  /// nothing in flight, for the quiet period, the update declares its
-  /// demand again, once, which fetches what's missing. Returns without
+  /// shortest height, so a demand reaching the page's bottom, with a rect
+  /// or without, can settle without a last tile row that starts within the
+  /// range. `TiledPageImage` passes the page's height, which avoids both.
+  /// The engine's tile cache can evict a planned tile, acknowledged or not,
+  /// and a re-plan that finds its pixels gone drops it without fetching it
+  /// again. So when an engaged plan's tiles of the requested level leave a
+  /// gap, with nothing in flight, for the quiet period, the update declares
+  /// its demand again, once, which fetches what's missing. Returns without
   /// throwing and suppresses capability failures; returning does not
   /// guarantee that every requested pixel exists. Retains an earlier image
   /// if refreshing fails. A new update cancels and waits for the previous
@@ -205,6 +205,11 @@ public final class TiledPageModel {
   ///     `nil` is the whole page and a zero-area rectangle is a page built but off screen.
   ///     The demand grows it out to whole points, as the engine keys its
   ///     plan by the rect rounded to them, and tiles must cover the grown rect.
+  ///     A whole-page demand right after a rect from the page's corner to its
+  ///     width rounded to whole points, on a page whose width isn't whole,
+  ///     shares that rect's plan key, so the engine can return the rect's
+  ///     plan; the update then polls to its limit with the last column's
+  ///     edge bare.
   ///   - onPainted: Main-actor callback invoked at most once after the base is
   ///     current and every tile in a nonwaiting plan has pixels. It can run
   ///     for a base-only plan. It acknowledges available pixels, not display
