@@ -926,6 +926,26 @@
       "crate": "annotation",
       "path": "crates/plugins/annotation/src/write/crud.rs",
       "owner": "Core",
+      "symbol": "update_with",
+      "kotlin": {
+        "path": "platforms/android/embedpdf/embedpdf/src/main/kotlin/com/embedpdf/Annotation.kt",
+        "symbol": "update"
+      }
+    },
+    {
+      "crate": "annotation",
+      "path": "crates/plugins/annotation/src/write/crud.rs",
+      "owner": "Core",
+      "symbol": "delete_with",
+      "kotlin": {
+        "path": "platforms/android/embedpdf/embedpdf/src/main/kotlin/com/embedpdf/Annotation.kt",
+        "symbol": "delete"
+      }
+    },
+    {
+      "crate": "annotation",
+      "path": "crates/plugins/annotation/src/write/crud.rs",
+      "owner": "Core",
       "symbol": "reorder",
       "kotlin": {
         "path": "platforms/android/embedpdf/embedpdf/src/main/kotlin/com/embedpdf/Annotation.kt",

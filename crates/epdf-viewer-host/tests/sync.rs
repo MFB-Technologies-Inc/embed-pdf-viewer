@@ -74,6 +74,7 @@ fn draw(host: &ViewerHost, doc: &str) -> epdf_ffi::AnnotationRef {
         json!({"subtype":"square","box":{"x":30,"y":60,"width":40,"height":20}}).to_string(),
         None,
         None,
+        None,
         CancelToken::new(),
     ))
     .unwrap()

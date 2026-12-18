@@ -89,6 +89,7 @@ fn selected_link_update_commits_the_selection_and_clear_without_crossing_documen
         json!({"subtype":"square","box":{"x":30,"y":60,"width":40,"height":20}}).to_string(),
         None,
         None,
+        None,
         CancelToken::new(),
     ))
     .unwrap();
@@ -150,6 +151,7 @@ fn annotation_bundles_copy_mixed_resources_and_typed_identities_between_document
     let square = block_on(source.create(
         page,
         json!({"subtype":"square","box":{"x":30,"y":60,"width":40,"height":20}}).to_string(),
+        None,
         None,
         None,
         CancelToken::new(),

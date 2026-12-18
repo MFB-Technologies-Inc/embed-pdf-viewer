@@ -747,6 +747,7 @@ mod tests {
             square.to_string(),
             None,
             None,
+            None,
             CancelToken::new(),
         ))
         .unwrap();
@@ -962,7 +963,7 @@ mod tests {
         let page = block_on(host.pages(doc.clone())).unwrap()[0].page;
         let annotation = block_on(host.annotation(doc.clone())).unwrap();
         let fields = square().to_string();
-        block_on(annotation.create(page, fields, None, None, CancelToken::new())).unwrap();
+        block_on(annotation.create(page, fields, None, None, None, CancelToken::new())).unwrap();
         block_on(host.sync_snapshot(doc, CancelToken::new())).unwrap()
     }
 

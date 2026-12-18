@@ -1136,6 +1136,7 @@ fn an_annotation_read_back_updates_through_the_native_engine() {
     block_on(annotations.update(
         first.annotation_ref.clone(),
         serde_json::json!({ "contents": "Edited from Rust" }).to_string(),
+        None,
         CancelToken::new(),
     ))
     .unwrap();
@@ -1158,6 +1159,7 @@ fn a_square_created_on_report_is_listed() {
                 "subtype": "square", "box": { "x": 72, "y": 72, "width": 100, "height": 50 }
             })
             .to_string(),
+            None,
             None,
             None,
             CancelToken::new(),
@@ -1198,6 +1200,7 @@ fn a_reply_lands_through_the_native_engine() {
                 "subtype": "square", "box": { "x": 72, "y": 72, "width": 100, "height": 50 }
             })
             .to_string(),
+            None,
             None,
             None,
             CancelToken::new(),
@@ -1242,6 +1245,7 @@ fn a_measured_lines_caption_updates_through_the_native_engine() {
         fields.to_string(),
         None,
         None,
+        None,
         CancelToken::new(),
     ))
     .unwrap();
@@ -1252,6 +1256,7 @@ fn a_measured_lines_caption_updates_through_the_native_engine() {
     block_on(annotations.update(
         created.clone(),
         serde_json::json!({ "captionPosition": "top" }).to_string(),
+        None,
         CancelToken::new(),
     ))
     .unwrap();
@@ -1278,6 +1283,7 @@ fn a_thread_deletes_with_its_replies_through_the_native_engine() {
                 "subtype": "square", "box": { "x": 72, "y": 72, "width": 100, "height": 50 }
             })
             .to_string(),
+            None,
             None,
             None,
             CancelToken::new(),
@@ -2801,6 +2807,7 @@ fn a_judgement_overtaken_by_the_close_reports_nothing() {
                     "subtype": "square", "box": { "x": 72, "y": 72, "width": 100, "height": 50 }
                 })
                 .to_string(),
+                None,
                 None,
                 None,
                 CancelToken::new(),
