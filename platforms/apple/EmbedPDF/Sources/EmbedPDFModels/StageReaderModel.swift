@@ -733,6 +733,17 @@ public final class StageReaderModel {
   private func receiveStage(_ event: StageEvent) async {
     switch event {
     case let .cameraChanged(event):
+      // A zoom still settling may have been stopped by a call that reports
+      // no motion end and no zoom change, such as an app's instant
+      // `goToPage` or a wheel step, so the camera change checks the motion.
+      // Performance: three round trips instead of one for each camera event
+      // while a zoom settles, and the settling animation emits one per
+      // frame. The stage reporting the stop as a motion end would leave it
+      // at one.
+      if zoomPhase == .settling {
+        await refresh()
+        return
+      }
       // The event carries the camera; only the pages it shows are read back.
       camera = event.camera
       // Performance: one `visiblePages` round trip per camera event, and a

@@ -448,4 +448,34 @@ struct StageReaderDetailTilesTests {
     await task.value
     try await viewer.destroy()
   }
+
+  /// An app's instant `goToPage` stops a zoom still settling, here a long
+  /// fling under a pinch's end, and the stage reports neither a motion end
+  /// nor a zoom change for it, only the camera and the page. The reader
+  /// checks the motion on that camera change, so the zoom ends and the page
+  /// it lands on gets its tiles.
+  @Test func anInstantJumpThatStopsASettlingZoomEndsIt() async throws {
+    let viewer = try PDFViewer(ViewerConfig(render: RenderConfig(), stage: StageConfig()))
+    try await viewer.start()
+    let model = try await deepZoomedModel(viewer)
+    let task = Task { await model.task() }
+    try await expectObserved({ model.detailTiles.isEmpty }, equals: false) {}
+    let zoom = try await model.stage.camera().zoom
+    let last = try await model.stage.pageCount() - 1
+
+    try await model.stage.fling(velocityX: 0, velocityY: -4000)
+    await model.magnifyEnded()
+    try #require(model.isZooming)
+    try #require(try await model.stage.isMoving())
+    try await model.stage.goToPageIndex(last, options: StageGoToOptions(behavior: .instant))
+    #expect(try await !model.stage.isMoving())
+    #expect(try await model.stage.camera().zoom == zoom)
+    let target = try #require(try await model.stage.currentPage())
+
+    try await expectObserved({ model.detailTiles[target] != nil }, equals: true) {}
+    #expect(!model.isZooming)
+    task.cancel()
+    await task.value
+    try await viewer.destroy()
+  }
 }

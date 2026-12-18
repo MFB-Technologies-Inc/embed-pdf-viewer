@@ -573,6 +573,31 @@ struct SearchModelTests {
     expectNoDifference(model.activeHitIndex, 2)
   }
 
+  /// A failed step's error lands after its refresh, and a clear or a
+  /// search that succeeds while that refresh is out clears ``error``. The
+  /// step's error is older, so it stays cleared.
+  @Test(arguments: [true, false])
+  func aClearOrSearchDuringAFailedStepsRefreshKeepsTheErrorCleared(clears: Bool) async throws {
+    let (model, _) = try await model()
+    model.text = "the"
+    await model.searchSubmitted()
+    await model.nextButtonTapped()
+    let (reached, release) = holdingFirstRead(of: model.snapshots)
+    let failed = Task { await model.goToHit(-1) }
+    var held = reached.makeAsyncIterator()
+    _ = await held.next()
+    if clears {
+      await model.clearButtonTapped()
+    } else {
+      await model.searchSubmitted()
+    }
+    expectNoDifference(model.error, nil)
+    release()
+    await failed.value
+    expectNoDifference(model.error, nil)
+    expectNoDifference(model.status, clears ? .idle : .complete)
+  }
+
   @Test func aSearchRightAfterAClearKeepsItsHits() async throws {
     let (model, search) = try await model()
     model.text = "the"
