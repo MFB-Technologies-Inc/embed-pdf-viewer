@@ -142,9 +142,17 @@ public struct ThumbnailCell: View {
     self.select = select
   }
 
+  /// What restarts the load task: the model, the page and the page's
+  /// revision. The model's identity is part of it, so a model swapped into a
+  /// mounted cell loads again even when the page and revision match.
   private struct LoadID: Hashable {
+    let model: ObjectIdentifier
     let page: PageRef
     let revision: UInt64
+  }
+
+  @_spi(Testing) public static func loadID(model: ThumbnailModel, page: PageRef) -> AnyHashable {
+    LoadID(model: ObjectIdentifier(model), page: page, revision: model.revision(for: page))
   }
 
   /// The page's thumbnail, or the background until it lands, as a button
@@ -175,7 +183,7 @@ public struct ThumbnailCell: View {
     // of every cell the lazy stack has made, not only that page's. It bites
     // on each annotation edit once a long strip has been scrolled. A stored
     // observable value per page limits an invalidation to its own cell.
-    .task(id: LoadID(page: page.page, revision: model.revision(for: page.page))) {
+    .task(id: Self.loadID(model: model, page: page.page)) {
       await model.load(page.page)
     }
   }
