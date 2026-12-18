@@ -474,6 +474,43 @@ struct TiledPageModelTests {
     try await viewer.destroy()
   }
 
+  /// Exact levels a pixel apart across the page are different levels: on
+  /// a 512-point page the engine renders a demand of 4097 device pixels
+  /// as tiles of 4097, not the 4096 it painted before, so while the new
+  /// level's first tile is slow the old level's tiles neither settle the
+  /// update nor report it painted.
+  @Test func anAdjacentExactWidthKeepsTheUpdatePolling() async throws {
+    let viewer = try PDFViewer(ViewerConfig(render: RenderConfig()))
+    try await viewer.start()
+    let document = try await viewer.open(squarePage(side: 512))
+    let page = try await viewer.pages(of: document)[0]
+    let render = try await viewer.render(for: document)
+    try await render.updateSettings(RenderSettingsPatch(tiles: .on(options: RenderTilesOptions(size: 512))))
+    let demand = try await render.viewDemand("adjacent-exact-width")
+    let model = TiledPageModel(render: render, demand: demand, page: page.page)
+    let visible = Rect(x: 0, y: 0, width: 128, height: 128)
+    await model.update(deviceScale: 8, unrotatedWidth: page.width, visibleRect: visible)
+    let old = try await demand.plan(page.page)
+    #expect(!old.paint.isEmpty && old.paint.allSatisfy { $0.scale == 8 })
+    let polls = Counter()
+    model.planReceived = { plan in
+      polls.count += 1
+      return polls.count <= 16 ? old : plan
+    }
+    let paintedAt = Counter()
+    await model.update(deviceScale: 4097.0 / 512, unrotatedWidth: page.width, visibleRect: visible) {
+      paintedAt.count = polls.count
+    }
+    #expect(polls.count > 16)
+    #expect(paintedAt.count > 16)
+    let plan = try await demand.plan(page.page)
+    #expect(plan.paint.contains { $0.scale == 4097.0 / 512 })
+    #expect(Set(model.tiles.map(\.id)) == Set(plan.paint.map(\.key)))
+    await model.release()
+    try await demand.dispose()
+    try await viewer.destroy()
+  }
+
   /// A tile plane whose settle outlasts the poll limit still gets its
   /// fetches seen: the limit counts from the end of the settle.
   @Test func thePollLimitAllowsForTheSettle() {
