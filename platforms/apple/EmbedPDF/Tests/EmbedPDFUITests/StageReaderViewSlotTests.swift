@@ -25,11 +25,16 @@ struct StageReaderViewSlotTests {
     let model = StageReaderModel(
       stage: try await viewer.stage(for: document), render: try await viewer.render(for: document))
     let record = Record()
+    // Every render is held once it returns until the loading state was
+    // checked, so the first image can't land before.
+    let (gate, open) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
+    let release = Task { for await _ in gate { break } }
     let reader = StageReaderView(model: model)
       .pageBackground { page in
         Color.red.onAppear { record.backgrounds.insert(page.pageIndex) }
       }
       .onPagePhase { page, phase in record.phases[page.pageIndex, default: []].append(phase) }
+      .environment(\.pageRenderReturned) { _ in await release.value }
     let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 320, height: 480))
     window.rootViewController = UIHostingController(rootView: reader)
     window.makeKeyAndVisible()
@@ -41,6 +46,8 @@ struct StageReaderViewSlotTests {
     // over it.
     try #require(try await waitUntil { record.backgrounds.contains(0) })
     #expect(!Self.showsSpinner(window))
+    #expect(record.phases[0]?.contains(.painted) != true)
+    open.yield(())
     let painted = try await waitUntil { record.phases[0]?.contains(.settled) == true }
     #expect(painted)
     // Once it lands the image covers the background, which is under it.
@@ -115,7 +122,8 @@ struct StageReaderViewSlotTests {
   }
 
   /// Without a background the reader shows a spinner while a page renders,
-  /// which ``showsSpinner(_:)`` finds.
+  /// which ``showsSpinner(_:)`` finds. The render is held so the spinner
+  /// is still there to find.
   @Test
   func withoutABackgroundAPageShowsItsSpinner() async throws {
     let viewer = try PDFViewer(ViewerConfig(render: RenderConfig(), stage: StageConfig()))
@@ -123,8 +131,13 @@ struct StageReaderViewSlotTests {
     let document = try await viewer.open(pluginFixture())
     let model = StageReaderModel(
       stage: try await viewer.stage(for: document), render: try await viewer.render(for: document))
+    // Every render is held once it returns until the spinner was looked
+    // for, so the first image can't land and take it away before.
+    let (gate, open) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
+    let release = Task { for await _ in gate { break } }
+    let reader = StageReaderView(model: model).environment(\.pageRenderReturned) { _ in await release.value }
     let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 320, height: 480))
-    window.rootViewController = UIHostingController(rootView: StageReaderView(model: model))
+    window.rootViewController = UIHostingController(rootView: reader)
     window.makeKeyAndVisible()
     defer {
       window.isHidden = true
@@ -132,6 +145,7 @@ struct StageReaderViewSlotTests {
     }
     let spun = try await waitUntil(within: .seconds(10)) { Self.showsSpinner(window) }
     #expect(spun)
+    open.yield(())
     try await viewer.destroy()
   }
 
