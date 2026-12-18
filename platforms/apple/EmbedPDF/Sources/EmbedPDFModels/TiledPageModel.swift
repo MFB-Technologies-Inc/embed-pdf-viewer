@@ -65,6 +65,9 @@ public final class TiledPageModel {
   @ObservationIgnored private var lastStamp: String?
   @ObservationIgnored private let renderWork = PageRenderTask()
   @ObservationIgnored private var demandGeneration = 0
+  /// The demand this model last sent the engine for its page, `nil`
+  /// before any and after ``release()``.
+  @ObservationIgnored private var sentDemand: RenderPageViewDemand?
   /// The release of this page by the model it replaces on the same demand,
   /// which the first demand waits for. `nil` once it has finished.
   @ObservationIgnored private var predecessor: Task<Void, Never>?
@@ -200,6 +203,10 @@ public final class TiledPageModel {
   ///     `nil` is the whole page and a zero-area rectangle is a page built but off screen.
   ///     The demand grows it out to whole points, as the engine keys its
   ///     plan by the rect rounded to them, and tiles must cover the grown rect.
+  ///     The engine keys a whole-page plan by the page's size rounded the
+  ///     same way, so a whole-page demand after a rect from the page's
+  ///     corner to its rounded width first sends that rect a point wider,
+  ///     and the engine plans the whole page afresh.
   ///   - onPainted: Main-actor callback invoked at most once after the base is
   ///     current and every tile in a nonwaiting plan has pixels. It can run
   ///     for a base-only plan. It acknowledges available pixels, not display
@@ -276,6 +283,7 @@ public final class TiledPageModel {
       images = [:]
       painted = []
       lastStamp = nil
+      sentDemand = nil
       try? await demand.release(page)
     }
   }
@@ -326,10 +334,13 @@ public final class TiledPageModel {
         .map { $0...$0 }
     }
     do {
-      try await demand.setDemand(
-        page,
-        RenderPageViewDemand(desiredDeviceWidth: deviceScale * unrotatedWidth, visibleRect: visibleRect),
-        includeAnnotations: annotations)
+      let next = RenderPageViewDemand(desiredDeviceWidth: deviceScale * unrotatedWidth, visibleRect: visibleRect)
+      if let detour = Self.wholePageDetour(from: sentDemand, to: next, unrotatedWidth: unrotatedWidth) {
+        try await demand.setDemand(page, detour, includeAnnotations: annotations)
+        guard !Task.isCancelled else { return }
+      }
+      try await demand.setDemand(page, next, includeAnnotations: annotations)
+      sentDemand = next
       guard !Task.isCancelled else { return }
       if rendersBase {
         let key = try await render.sourceKey(page, scale: deviceScale, includeAnnotations: annotations)
@@ -501,6 +512,28 @@ public final class TiledPageModel {
     return Rect(
       x: left, y: top, width: (rect.x + rect.width).rounded(.up) - left,
       height: (rect.y + rect.height).rounded(.up) - top)
+  }
+
+  /// The demand to send between `sent` and `next`, over a page
+  /// `unrotatedWidth` points wide, so the engine doesn't answer `next`
+  /// with the plan it keeps for `sent`; `nil` when none is needed. The
+  /// engine keys a plan by its level and its visible rect rounded to
+  /// whole points, a whole-page demand's rect being the page, so a
+  /// whole-page demand after a rect from the page's corner to its rounded
+  /// width can share the rect's key, and read back a plan that stops
+  /// short of the page's edge. The demand between is `sent` a point
+  /// wider: its level, so nothing changes level twice, and past the
+  /// page's edge, so its key is its own.
+  static func wholePageDetour(
+    from sent: RenderPageViewDemand?, to next: RenderPageViewDemand, unrotatedWidth: Double
+  ) -> RenderPageViewDemand? {
+    guard next.visibleRect == nil, var sent, let rect = sent.visibleRect,
+      rect.x == 0, rect.y == 0, rect.height > 0,
+      // The engine rounds halves up.
+      rect.width == (unrotatedWidth + 0.5).rounded(.down)
+    else { return nil }
+    sent.visibleRect = Rect(x: 0, y: 0, width: rect.width + 1, height: rect.height)
+    return sent
   }
 
   /// Whether a tile of `scale` is of one of `levels` over a page

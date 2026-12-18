@@ -590,6 +590,63 @@ struct TiledPageModelTests {
     try await viewer.destroy()
   }
 
+  /// The engine keys a whole-page plan by the page's size rounded to
+  /// whole points, so on a page 256.375 points wide a whole-page demand
+  /// after a visible rect of the page's first 256 points would read back
+  /// that rect's plan, without the last column of tiles, even with that
+  /// column fetched by the prefetch ring. The update makes the engine plan
+  /// the whole page afresh, so it settles on the plan that covers it
+  /// rather than polling to its limit.
+  @Test func aWholePageDemandAfterARectItsKeyMatchesCoversThePage() async throws {
+    let viewer = try PDFViewer(ViewerConfig(render: RenderConfig()))
+    try await viewer.start()
+    let document = try await viewer.open(onePage(width: 256.375, height: 128))
+    let page = try await viewer.pages(of: document)[0]
+    let render = try await viewer.render(for: document)
+    try await render.updateSettings(RenderSettingsPatch(tiles: .on(options: RenderTilesOptions(size: 512))))
+    let demand = try await render.viewDemand("whole-page-after-rect")
+    let model = TiledPageModel(render: render, demand: demand, page: page.page)
+    let visible = Rect(x: 0, y: 0, width: 256, height: 128)
+    // The second update queues the prefetch ring, the first's tiles all
+    // fetched.
+    await model.update(deviceScale: 8, unrotatedWidth: page.width, visibleRect: visible)
+    await model.update(deviceScale: 8, unrotatedWidth: page.width, visibleRect: visible)
+    let old = try await demand.plan(page.page)
+    #expect(!old.paint.isEmpty && old.paint.allSatisfy { $0.rect.x + $0.rect.width < 256.2 })
+    let polls = Counter()
+    model.planReceived = { plan in
+      polls.count += 1
+      return plan
+    }
+    let painted = Flag()
+    await model.update(deviceScale: 8, unrotatedWidth: page.width, visibleRect: nil) { painted.isSet = true }
+    let plan = try await demand.plan(page.page)
+    #expect(plan.paint.contains { $0.rect.x + $0.rect.width > 256.3 })
+    #expect(Set(model.tiles.map(\.id)) == Set(plan.paint.map(\.key)))
+    #expect(painted.isSet)
+    // Five seconds of polls is about 150.
+    #expect(polls.count < 60)
+    await model.release()
+    try await demand.dispose()
+    try await viewer.destroy()
+  }
+
+  /// Only a whole-page demand after a rect the engine would key as the
+  /// page goes by way of that rect a point wider, at the rect's level.
+  @Test func aWholePageDemandDetoursOnlyPastARectWithThePagesKey() {
+    let whole = RenderPageViewDemand(desiredDeviceWidth: 4000, visibleRect: nil)
+    let corner = RenderPageViewDemand(desiredDeviceWidth: 2051, visibleRect: Rect(x: 0, y: 0, width: 256, height: 128))
+    #expect(
+      TiledPageModel.wholePageDetour(from: corner, to: whole, unrotatedWidth: 256.375)
+        == RenderPageViewDemand(desiredDeviceWidth: 2051, visibleRect: Rect(x: 0, y: 0, width: 257, height: 128)))
+    #expect(TiledPageModel.wholePageDetour(from: corner, to: whole, unrotatedWidth: 256.5) == nil)
+    #expect(TiledPageModel.wholePageDetour(from: corner, to: corner, unrotatedWidth: 256.375) == nil)
+    #expect(TiledPageModel.wholePageDetour(from: whole, to: whole, unrotatedWidth: 256.375) == nil)
+    #expect(TiledPageModel.wholePageDetour(from: nil, to: whole, unrotatedWidth: 256.375) == nil)
+    let shifted = RenderPageViewDemand(desiredDeviceWidth: 2051, visibleRect: Rect(x: 1, y: 0, width: 256, height: 128))
+    #expect(TiledPageModel.wholePageDetour(from: shifted, to: whole, unrotatedWidth: 256.375) == nil)
+  }
+
   /// A demand's visible rect grows out to whole points, as the engine
   /// keys its plan, and a page built but off screen keeps its rect empty.
   @Test func theDemandedRectGrowsOutToWholePoints() {
