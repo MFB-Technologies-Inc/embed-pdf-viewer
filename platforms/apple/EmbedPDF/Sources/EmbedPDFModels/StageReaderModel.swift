@@ -226,6 +226,26 @@ public final class StageReaderModel {
   /// The most pixels one page renders at: 4096 by 4096, 64 MB of RGBA.
   public nonisolated static let maxPagePixels: Double = 4096 * 4096
 
+  /// The most pixels one page renders at while none of it is on screen: 2560
+  /// by 2560, 25 MB of RGBA. The stage lays out two pages past each end of
+  /// the viewport ahead of a scroll, and `StageReaderView` renders them
+  /// within this budget rather than ``maxPagePixels``.
+  ///
+  /// At a deep zoom each of those four pages would otherwise hold a capped
+  /// 64 MB raster, 256 MB for pages nobody sees; within this budget they
+  /// hold at most 100 MB. At the default zoom it caps nothing: a page at
+  /// the fit width renders as it will show once it scrolls into view. A
+  /// 612 by 792 point letter page at the 1179 pixel fit width of a 1179 by
+  /// 2556 phone screen is 1179 by 1526 pixels, 1.8 million against this
+  /// budget's 6.5 million. On a 2064 by 2752 tablet screen in portrait, the
+  /// largest current one, a letter page at the fit width is 2064 by 2671
+  /// pixels, 5.5 million, and an A4 page 2064 by 2921, 6.0 million: both
+  /// still fit. A letter page at the fit width of that tablet in
+  /// landscape, 2752 by 3561 pixels, 9.8 million, does not: it renders
+  /// softer until it comes into view, then renders again with the softer
+  /// image shown meanwhile.
+  package nonisolated static let maxOffScreenPagePixels: Double = 2560 * 2560
+
   /// The scale to render a page at: the stage's `renderScale`, capped so the
   /// whole page stays within `maxPagePixels`. Past the cap the whole-page
   /// image would be soft, so `StageReaderView` lays detail tiles over the
@@ -241,13 +261,22 @@ public final class StageReaderModel {
   public nonisolated static func renderScale(
     _ scale: Double, contentWidth: Double, contentHeight: Double, zooming: Bool = false
   ) -> Double {
+    renderScale(
+      scale, contentWidth: contentWidth, contentHeight: contentHeight, zooming: zooming, maxPixels: maxPagePixels)
+  }
+
+  /// ``renderScale(_:contentWidth:contentHeight:zooming:)`` capped to
+  /// `maxPixels` in place of ``maxPagePixels``.
+  package nonisolated static func renderScale(
+    _ scale: Double, contentWidth: Double, contentHeight: Double, zooming: Bool, maxPixels: Double
+  ) -> Double {
     let wanted = zooming ? PageRenderResolution.bandedScale(scale, pageWidth: contentWidth) : scale
     guard contentWidth * contentHeight > 0 else { return wanted }
-    return min(wanted, cappedScale(width: contentWidth, height: contentHeight))
+    return min(wanted, cappedScale(width: contentWidth, height: contentHeight, maxPixels: maxPixels))
   }
 
   /// The largest scale at which a page of `width` by `height` points renders
-  /// within ``maxPagePixels``. The engine rounds the raster's width to whole
+  /// within `maxPixels`, ``maxPagePixels`` by default. The engine rounds the raster's width to whole
   /// pixels and derives its height from that width and the page's shape,
   /// rounded too, so the exact scale can land over the cap: 612 by 792
   /// points at it is 3601 by 4660 pixels, 3444 too many. This picks the
@@ -261,14 +290,14 @@ public final class StageReaderModel {
   /// half pixel, 5267.5 for a 520 by 860 point page 3185 pixels wide, then
   /// rounds down here and up in the engine. So a height within a billionth
   /// of rounding up counts as rounded up.
-  nonisolated static func cappedScale(width: Double, height: Double) -> Double {
-    let exact = (maxPagePixels / (width * height)).squareRoot()
+  nonisolated static func cappedScale(width: Double, height: Double, maxPixels: Double = maxPagePixels) -> Double {
+    let exact = (maxPixels / (width * height)).squareRoot()
     var columns = max((width * exact).rounded(.down), 1)
     func rows(_ columns: Double) -> Double {
       let derived = columns * height / width
       return max((derived * (1 + 1e-9)).rounded(), 1)
     }
-    while columns > 1, columns * rows(columns) > maxPagePixels {
+    while columns > 1, columns * rows(columns) > maxPixels {
       columns -= 1
     }
     return min(exact, columns / width)

@@ -28,10 +28,16 @@ extension StageReaderModel {
   /// size in its own points. The stage's `contentWidth` and
   /// `contentHeight` are in view points, so this divides them by the view
   /// scale first; a page the stage has not scaled yet is taken as is.
-  package nonisolated static func renderScale(for page: StageVisiblePage, zooming: Bool = false) -> Double {
+  ///
+  /// A page with `onScreen` false is capped to ``maxOffScreenPagePixels``
+  /// in place of ``maxPagePixels``.
+  package nonisolated static func renderScale(
+    for page: StageVisiblePage, zooming: Bool = false, onScreen: Bool = true
+  ) -> Double {
     let size = pointSize(of: page)
     return renderScale(
-      page.transform.renderScale, contentWidth: size.width, contentHeight: size.height, zooming: zooming)
+      page.transform.renderScale, contentWidth: size.width, contentHeight: size.height, zooming: zooming,
+      maxPixels: onScreen ? maxPagePixels : maxOffScreenPagePixels)
   }
 
   /// The detail tiles `page` wants at rest: the stage's scale over its
