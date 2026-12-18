@@ -369,6 +369,53 @@ struct TiledPageModelTests {
     #expect(TiledPageModel.tileLevel(deviceScale: 8, unrotatedWidth: 600, tiles: nil) == nil)
   }
 
+  /// The engine takes a ladder's rung from the demanded device width over
+  /// the page's width, not from the scale, and compares it exactly: on a
+  /// 612-point page, 7.2 device pixels a point demands 4406.400000000001
+  /// pixels, which reads back as 7.200000000000001 and so takes the rung
+  /// of 8, not the one of 7.2.
+  @Test func theLadderRungFollowsTheDemandedWidth() {
+    var ladder = RenderTilesSettings()
+    ladder.quantize = .ladder(widths: [7.2, 8])
+    #expect(7.2 * 612 / 612 > 7.2)
+    #expect(TiledPageModel.tileLevel(deviceScale: 7.2, unrotatedWidth: 612, tiles: ladder) == 8)
+    #expect(TiledPageModel.tileLevel(deviceScale: 7.2, unrotatedWidth: 600, tiles: ladder) == 7.2)
+  }
+
+  /// The same boundary on a real page: the update knows the engine paints
+  /// the rung of 8 for a demand of 7.2 on the 612-point page, so it
+  /// settles on those tiles rather than polling to its limit for tiles of
+  /// 7.2 that never come.
+  @Test func aDemandAtARungSettlesOnTheRungTheEnginePicks() async throws {
+    let viewer = try PDFViewer(ViewerConfig(render: RenderConfig()))
+    try await viewer.start()
+    let document = try await viewer.open(pluginFixture())
+    let page = try await viewer.pages(of: document)[0]
+    #expect(page.width == 612)
+    let render = try await viewer.render(for: document)
+    try await render.updateSettings(
+      RenderSettingsPatch(tiles: .on(options: RenderTilesOptions(quantize: .ladder(widths: [7.2, 8])))))
+    let demand = try await render.viewDemand("rung-boundary")
+    let model = TiledPageModel(render: render, demand: demand, page: page.page)
+    let polls = Counter()
+    model.planReceived = { plan in
+      polls.count += 1
+      return plan
+    }
+    let painted = Flag()
+    let visible = Rect(x: 0, y: 0, width: page.width / 4, height: page.height / 8)
+    await model.update(deviceScale: 7.2, unrotatedWidth: page.width, visibleRect: visible) { painted.isSet = true }
+    let plan = try await demand.plan(page.page)
+    #expect(!plan.paint.isEmpty && plan.paint.allSatisfy { $0.scale == 8 })
+    #expect(!model.tiles.isEmpty)
+    #expect(painted.isSet)
+    // Five seconds of polls is about 150.
+    #expect(polls.count < 60)
+    await model.release()
+    try await demand.dispose()
+    try await viewer.destroy()
+  }
+
   /// A tile plane whose settle outlasts the poll limit still gets its
   /// fetches seen: the limit counts from the end of the settle.
   @Test func thePollLimitAllowsForTheSettle() {

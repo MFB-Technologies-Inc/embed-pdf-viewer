@@ -470,7 +470,8 @@ public final class TiledPageModel {
   /// The tile level, in device pixels per point, the engine picks for a
   /// demand of `deviceScale` over a page `unrotatedWidth` points wide under
   /// the tile plane `tiles`: the demanded width up to `maxScale` for exact
-  /// tiles, or a ladder's first scale at or above the demand, else its top.
+  /// tiles, or a ladder's first scale at or above the demanded width over
+  /// the page's width, else its top.
   /// `nil` while tiles are off or unread. A lattice's own tile scales,
   /// which the settings don't show, would win over the ladder; under one
   /// an update whose level never shows polls until its limit.
@@ -497,7 +498,10 @@ public final class TiledPageModel {
       return width / unrotatedWidth
     case let .ladder(scales):
       let sorted = scales.sorted()
-      let level = sorted.first { $0 >= deviceScale } ?? sorted.last
+      // The engine reads the scale back off the demanded width, which can
+      // land a hair past the scale and so past a rung equal to it.
+      let demanded = deviceScale * unrotatedWidth / unrotatedWidth
+      let level = sorted.first { $0 >= demanded } ?? sorted.last
       guard let widest, let level, (level * unrotatedWidth).rounded() > widest else { return level }
       return sorted.last { ($0 * unrotatedWidth).rounded() <= widest } ?? sorted.first
     }
