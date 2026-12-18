@@ -14,7 +14,7 @@ use epdf_plugin_selection::SELECTION;
 
 use crate::controller::Core;
 use crate::tools::definitions::ARMED_STAMP_TOOL_ID;
-use crate::tools::handlers::create_handlers;
+use crate::tools::handlers::{create_erase_handler, create_handlers};
 use crate::tools::registry::hub_tool;
 
 impl Core {
@@ -40,9 +40,10 @@ impl Core {
             if interaction.has_tool(&tool.id) {
                 continue;
             }
-            // Every tool here makes an annotation, so it needs that permission.
+            // Every tool here makes an annotation, so it needs that
+            // permission; the eraser changes them instead.
             let unregister = interaction.register_tool(
-                hub_tool(&tool, self.can_create_now()),
+                hub_tool(&tool, self.can_use_now(&tool)),
                 RegisterToolOptions::default(),
             )?;
             self.cx.cleanup_fn(move || unregister.call());
@@ -50,7 +51,9 @@ impl Core {
         let (place, edit, marquee, draw) = create_handlers(self, &interaction);
         draw.wire(self);
         let handlers: [Rc<dyn InteractionHandler>; 4] = [place, edit, marquee, draw];
-        for handler in handlers {
+        let erase: Option<Rc<dyn InteractionHandler>> =
+            self.options.ink_eraser.then(|| create_erase_handler(self) as _);
+        for handler in handlers.into_iter().chain(erase) {
             let unregister =
                 interaction.register_handler(handler, RegisterHandlerOptions::default());
             self.cx.cleanup_fn(move || unregister.call());

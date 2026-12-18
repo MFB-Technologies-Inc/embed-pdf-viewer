@@ -242,7 +242,7 @@ Kotlin, in the amd64 container: `PROFILE=dev bash platforms/android/build-aar.sh
   - `pub(crate) fn erase_pointer(&self, phase: &str, page: &Value, point: Point, zoom: Option<f64>, rotation: Option<f64>) -> Result<(), Error>`.
   - `ANNOTATION_ERASE_PRIORITY: f64 = 55.0` (the draw handler's; no tool enables both tags).
 
-- [ ] **Step 1: Write the failing tests** in `tests/erase.rs`. Drive the eraser through the hub: `activate_tool("ink-eraser")`, then `InteractionCapability::dispatch_pointer` (`crates/plugins/interaction/src/controller.rs:623`) with touch samples on page 1, as `platforms/android/embedpdf/embedpdf/src/test/kotlin/com/embedpdf/AnnotationOverlayTest.kt:12-18` builds them.
+- [x] **Step 1: Write the failing tests** in `tests/erase.rs`. Drive the eraser through the hub: `activate_tool("ink-eraser")`, then `InteractionCapability::dispatch_pointer` (`crates/plugins/interaction/src/controller.rs:623`) with touch samples on page 1, as `platforms/android/embedpdf/embedpdf/src/test/kotlin/com/embedpdf/AnnotationOverlayTest.kt:12-18` builds them.
 
 `the_eraser_is_a_tool_only_when_the_plugin_is_built_with_it`: with `annotation_plugin(None)`, the hub has no `ink-eraser`; with the option, it has one whose `enables` is `{annotation-erase}` and `touch` is `Draw`, and the annotation tools list it last of the built-ins.
 
@@ -264,13 +264,13 @@ Kotlin, in the amd64 container: `PROFILE=dev bash platforms/android/build-aar.sh
 
 `changing_tools_mid_gesture_writes_nothing`: `down`, `move`, activate `ink`. Expected: no draft, no `apply` call.
 
-- [ ] **Step 2: Run them to see them fail** (`cargo test -p epdf-plugin-annotation --test erase`). Expected: `annotation_plugin_with` not found.
+- [x] **Step 2: Run them to see them fail** (`cargo test -p epdf-plugin-annotation --test erase`). Expected: `annotation_plugin_with` not found.
 
-- [ ] **Step 3: Implement.** The plugin keeps the options in its state. `create_tool_registry` builds from `ink_eraser_tool()` followed by the settings' `tools` when the option is on, so an app's entry for `ink-eraser` changes it (`apply_tool`, `crates/plugins/annotation/src/tools/definitions.rs:483-515`). In `connect.rs`, a tool that enables `annotation-erase` gets `can_modify_now` (`doc.annotate.modify`, as `create_pointer` asks for a capture tool, `crates/plugins/annotation/src/write/pointer.rs:125-129`) as its `can_use`, and the erase handler registers only when the option is on, so a plugin built without it registers what it does today. `erase_pointer` returns at once without the permission; on `down` it lists the ink records on the page that pass `can_update` and are not in `engaged_ids_on`, and the subset that passes `can_delete`; it reads the width from the tool's `strokeWidth` default (`defaults_for`); then commits `Message::ErasePointer` with `commit_message`. `EraseHandler` follows `DrawHandler` (`crates/plugins/annotation/src/tools/handlers.rs:359-484`): it keeps the gesture's page, sends `down`, `move` and `up` with the sample's zoom and rotation (`view_of`, `crates/plugins/annotation/src/tools/handlers.rs:46-53`), and `core.cancel()` on cancel. Add the perf comment at the `down` scan: `can_delete` walks the page's records for each ink (`blockers_of`), so the scan is quadratic in the page's annotations; it runs once per gesture.
+- [x] **Step 3: Implement.** The plugin keeps the options in its state. `create_tool_registry` builds from `ink_eraser_tool()` followed by the settings' `tools` when the option is on, so an app's entry for `ink-eraser` changes it (`apply_tool`, `crates/plugins/annotation/src/tools/definitions.rs:483-515`). In `connect.rs`, a tool that enables `annotation-erase` gets `can_modify_now` (`doc.annotate.modify`, as `create_pointer` asks for a capture tool, `crates/plugins/annotation/src/write/pointer.rs:125-129`) as its `can_use`, and the erase handler registers only when the option is on, so a plugin built without it registers what it does today. `erase_pointer` returns at once without the permission; on `down` it lists the ink records on the page that pass `can_update` and are not in `engaged_ids_on`, and the subset that passes `can_delete`; it reads the width from the tool's `strokeWidth` default (`defaults_for`); then commits `Message::ErasePointer` with `commit_message`. `EraseHandler` follows `DrawHandler` (`crates/plugins/annotation/src/tools/handlers.rs:359-484`): it keeps the gesture's page, sends `down`, `move` and `up` with the sample's zoom and rotation (`view_of`, `crates/plugins/annotation/src/tools/handlers.rs:46-53`), and `core.cancel()` on cancel. Add the perf comment at the `down` scan: `can_delete` walks the page's records for each ink (`blockers_of`), so the scan is quadratic in the page's annotations; it runs once per gesture.
 
-- [ ] **Step 4: Run the tests to see them pass**, then `cargo test -p epdf-plugin-annotation` (its `tests/conformance.rs` included), clippy, fmt.
+- [x] **Step 4: Run the tests to see them pass**, then `cargo test -p epdf-plugin-annotation` (its `tests/conformance.rs` included), clippy, fmt.
 
-- [ ] **Step 5: Commit**: `feat(annotation): an ink-eraser tool, on when the plugin is built with it`.
+- [x] **Step 5: Commit**: `feat(annotation): an ink-eraser tool, on when the plugin is built with it`.
 
 ---
 

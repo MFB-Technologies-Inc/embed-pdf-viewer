@@ -71,8 +71,11 @@ impl Core {
     /// `createToolRegistry(ctx, settingTools, store, events)`: every tool's
     /// next annotation starts from its defaults.
     pub(crate) fn create_tool_registry(&self) -> Result<(), Error> {
-        let config = self.parsed().tools();
-        let registry = build_tool_registry(&config)?;
+        let mut entries = self.parsed().tools();
+        if self.options.ink_eraser {
+            entries.insert(0, crate::tools::definitions::ink_eraser_tool());
+        }
+        let registry = build_tool_registry(&entries)?;
         *self.tools.registry.borrow_mut() = registry.clone();
         for tool in registry.values() {
             if let Some(defaults) = &tool.defaults {
@@ -205,7 +208,7 @@ impl Core {
     fn register_on_hub(&self, tool: &ResolvedTool) -> Result<Option<Unregister>, Error> {
         match self.cx.try_get(&INTERACTION).ok().flatten() {
             Some(interaction) => Ok(Some(interaction.register_tool(
-                hub_tool(tool, self.can_create_now()),
+                hub_tool(tool, self.can_use_now(tool)),
                 RegisterToolOptions { replace: true },
             )?)),
             None => Ok(None),
