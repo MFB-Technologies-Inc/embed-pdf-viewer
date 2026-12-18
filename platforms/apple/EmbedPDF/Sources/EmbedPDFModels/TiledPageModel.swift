@@ -123,8 +123,9 @@ public final class TiledPageModel {
   /// milliseconds, or for the tile plane's `settleMs` and 100 milliseconds
   /// more when that is longer, the calling task is cancelled, a plan request
   /// fails, or five seconds elapse. A level change holds the engine's
-  /// fetches back for `settleMs`, with the plan unchanged meanwhile. Returns without throwing and suppresses capability
-  /// failures; returning does not guarantee that every requested pixel exists.
+  /// fetches back for `settleMs`, with the plan unchanged meanwhile. Returns
+  /// without throwing and suppresses capability failures; returning does not
+  /// guarantee that every requested pixel exists.
   /// Retains an earlier image if refreshing fails. A new update cancels and
   /// waits for the previous work before declaring its demand.
   ///
