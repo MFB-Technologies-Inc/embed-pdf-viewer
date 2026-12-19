@@ -118,7 +118,7 @@ contains upstream's pin, so `sync-upstream.sh` runs with `--runtime-commit 97f36
 `api/`, `cloudpdf/**`, the website and docs arrive by the merge alone. Sync remains local-engine
 only upstream.
 
-## Decisions (for the user)
+## Decisions (ruled by the user, 2026-12-18: every recommendation taken)
 
 D-1. Server order everywhere. Port `'server'` order (`pending`, `onPending`, `answer`, the
 reconciler, refused-edit restore) into the Rust engine and expose it in `epdf-web`, Swift,
@@ -137,7 +137,7 @@ against a file-backed test storage. No native adapter ships. About 4 days.
 pending submissions in memory, as upstream allows ("Without syncStorage, save these before
 closing"). About 1.5 days.
 (c) None now; `syncStorage` refused on every Rust surface with a clear error, filed as an issue.
-Recommended: (a). It keeps the "every wrapper catches up" rule, and the callback protocol is the
+Ruled: (a). It keeps the "every wrapper catches up" rule, and the callback protocol is the
 hard part, which only gets harder once apps build on (b). Cost: three new callback surfaces that
 cross threads (storage calls come from the engine's worker), each with a timeout path to test.
 
