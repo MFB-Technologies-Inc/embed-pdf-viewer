@@ -25,13 +25,13 @@ A step that says "per map-core §2.12" means: the signatures, constants and mess
 ## Global Constraints
 
 - Anything that can run in a dev container runs there: Rust, Node, pnpm, vitest, Kotlin and Gradle, .NET, vector and conformance scripts, the bundle build, the runtime's Linux, Android and wasm PDFium builds. The Mac runs only Swift, Xcode, simulators, the Android emulator, the iOS and darwin-static PDFium slices, and the osx `validate.sh` rows. No Node on the Mac, not once.
-- Containers. Everything runs in the arm64 container `embed-pdf-catchup1218` (`embedpdf-dev:latest`, volume `embedpdf-catchup1218`, one worktree per task under `/workspaces/wt/<task>`), with three exceptions:
-  - Kotlin and Gradle need the Android SDK and NDK, which exist only for x86_64 Linux. CU-C9 runs in a second container `embed-pdf-catchup1218-android` on `embedpdf-dev:amd64` (volume `embedpdf-catchup1218-android`), created when CU-C9 starts and fed by git bundle.
+- Containers. Everything runs in the arm64 container `embed-pdf-catchup1218` (`embedpdf-dev:latest`, volume `embedpdf-catchup1218`), with three exceptions. Each branch has one worktree, and tasks on one branch run one at a time: `/workspaces/embed-pdf-viewer` holds `research/catchup-2026-12-18-plugins`, `/workspaces/wt/signature` holds `research/catchup-2026-12-18-signature`, `/workspaces/runtime` holds `catchup/2026-12-18-runtime`, `/workspaces/wt/dotnet` holds `research/catchup-2026-12-18-dotnet`, `/workspaces/wt/android` in the android container holds `research/catchup-2026-12-18-android`, and a Mac worktree holds `research/catchup-2026-12-18-swift`.
+  - Kotlin and Gradle need the Android SDK and NDK, which exist only for x86_64 Linux. CU-C9 runs in a second container `embed-pdf-catchup1218-android` on `embedpdf-dev:amd64` (volume `embedpdf-catchup1218-android`), created when CU-C9 starts and fed by git bundle; its worktree is `/workspaces/wt/android`.
   - The runtime's PDFium slice builds (CU-C1R) need a throwaway container, because `ensure-deps.sh` installs packages. Try `embedpdf-runtime-build-c1218` on `debian:trixie` for linux/arm64 first. Only if Chromium's toolchain fails there (no linux-arm64 host package for clang, gn or ninja, or an exec-format error), remove it and use `embedpdf-runtime-build-c1218-amd64` on `debian:trixie` for linux/amd64. The CU-C1R report records which one built each slice. Both mount `embedpdf-catchup1218` at `/dev-ws`, as `docs/research/upstream-catchup-2026-12-14/scripts/build-c1214.sh:3-5` expects.
   - Apple and Swift steps run on the Mac host: the iOS and darwin-static slices, the Apple engine link, `swift test`, `docs.sh`.
-- In the steps, a command block marked `(container)` runs as `docker exec -w /workspaces/wt/<task> embed-pdf-catchup1218 bash -lc '<command>'`; `(android container)` and `(build container)` name the other two; `(Mac)` is the host. Heavy builds go through `heavy-build.sh`. Branches move between containers and the host as git bundles.
-- CU-C0 already ran: the container's branch `research/catchup-2026-12-18-plugins` holds the CU-C0 report commit, and CU-C0 Step 5 below retargets that container to `401af2f8db`.
-- `packages/**` upstream behaviour stays as upstream wrote it, except the approved exceptions in the `plugins-ts-exceptions` record. `packages/core-wasm` is fork-owned port code and may change.
+- In the steps, a command block marked `(container)` runs as `docker exec -w <the branch's worktree> embed-pdf-catchup1218 bash -lc '<command>'`; `(android container)` and `(build container)` name the other two; `(Mac)` is the host. Heavy builds go through `heavy-build.sh`. Branches move between containers and the host as git bundles.
+- CU-C0 already ran, Step 5 included: the container's branch `research/catchup-2026-12-18-plugins` holds the CU-C0 report commits, and the container holds `401af2f8db`.
+- `packages/**` upstream behaviour stays as upstream wrote it, except the approved exceptions in the maintainer's `plugins-ts-exceptions` record. Workers cannot write that record: they record each new divergence in `docs/research/upstream-catchup-2026-12-18/decisions.md`, and the maintainer carries it over. `packages/core-wasm` is fork-owned port code and may change.
 - Rust matches upstream TS: names snake_cased with the TS name in the doc comment, error messages byte for byte, `Result<_, EngineError>` built with `EngineError::with_message(..).with_details(json!(..))` (map-core §1.3). Each ported test is a `#[test] fn` named by the snake-cased `it()` text with a `// ts: <path>:<line>` comment, the line at `401af2f8db`. A vector case ported from an `it()` is named `<suite>-<slug>`, the slug being the kebab-cased `it()` text with any `${CONSTANT}` replaced by its value.
 - `cargo fmt -p <crate>` only on crates you touched; revert any reorder of lines outside your change. `cargo clippy -p <crate> --all-targets -- -D warnings` clean before each commit.
 - No push, merge to a remote, or fast-forward of plugins without the user's approval for that action (D-5). `research/multi-platform-rust-core-impl` is never touched. The runtime fork's `research/multi-platform-rust-core` moves only by a fast-forward push in CU-C12, never a force push.
@@ -130,26 +130,26 @@ CU-C0 setup (done; Step 5 retargets)
   → CU-C1R runtime merge → CU-C1 viewer merge → CU-C2 measure
   → two tracks, side by side:
       sync:       CU-C3a..f → CU-C4a..d → CU-C5a..c → CU-C6c..e (CU-C6a, CU-C6b any time after CU-C2) → CU-C7
-      signature:  CU-SE1, CU-SE2 → CU-SE3 → CU-SE4; CU-SE5, CU-SE6 any time
-                  CU-SA1 → CU-SB1, CU-SA2 → CU-SA3 → CU-SA4, CU-SA6 → CU-SA5 (needs CU-SE1, CU-SB1) ; CU-SA7 after CU-SA1
-                  → CU-SC1, CU-SC2, CU-SC6 → CU-SC3 → CU-SC4 → CU-SC5, CU-SC7 → CU-SA8
+      signature:  CU-SE1, CU-SE2 → CU-SE3 (with CU-SE4's regeneration); CU-SE5, CU-SE6 any time
+                  CU-SA1 → CU-SB1, CU-SA2 → CU-SA3 → CU-SA4 → CU-SA5 (needs CU-SE1, CU-SB1) → CU-SA6 → CU-SA7
+                  → CU-SC1, CU-SC2 → CU-SC6 → CU-SC3 → CU-SC4 → CU-SC5, CU-SC7 → CU-SA8
   → CU-C8 integration (merges the signature branch; runs the Rust viewer check of the chrome)
   → CU-C9 Kotlin, CU-C10 .NET, CU-C11 Swift, side by side, each with its sync and signature surface
   → approval gate → CU-C12 release → CU-C13 cleanup
 ```
 
-CU-C3 is pure logic with no PDF and no threads: the best part to port by hand. The signature track touches no file the sync track does until CU-SC7 (`crates/epdf-viewer-host/src/lib.rs`, `session.rs`), which CU-C8's merge resolves. CU-SE5 needs the `2efde111cd` library that CU-C1 Step 5 fetches. Every vector task (CU-SE4, CU-SB1, CU-SA3 onward, CU-SC1, CU-SC4) needs the upstream merge in the tree, since the generators import upstream TS.
+A comma lists tasks with no order between them; on one branch they still run one at a time. CU-C3 is pure logic with no PDF and no threads: the best part to port by hand. The two tracks share a few files, which CU-C8's merge resolves: CU-SC7's `crates/epdf-viewer-host/src/lib.rs` and `session.rs`; CU-SE1's doc comments in `crates/epdf-engine/src/host.rs` and `error.rs`, which CU-C4a, CU-C4b and CU-C4d rewrite; the `pub mod` lines CU-SE3 adds to `crates/epdf-engine/tests/common/mod.rs`; `decisions.md`; and `Cargo.lock` (CU-SA2). CU-SE5 needs the `2efde111cd` library that CU-C1 Step 5 fetches, and the `4e1acb1cf` copy CU-C1 Step 5 keeps at `/workspaces/pdfium/lib-4e1acb1cf`. Every vector task (CU-SE4, CU-SB1, CU-SA3 onward, CU-SC1, CU-SC4) needs the upstream merge in the tree, since the generators import upstream TS.
 
 | Branch | Tasks | Where |
 |---|---|---|
-| `catchup/2026-12-18-runtime` (runtime fork, from `97f36fbb2`) | CU-C1R | container clone `/workspaces/runtime`; build container for the Linux, Android and wasm slices; Mac (bundle into `$EMBEDPDF_RUNTIME_REPO`) for the Apple slices |
-| `research/catchup-2026-12-18-plugins` | CU-C0, CU-C1, CU-C2, CU-C3 to CU-C8 | container |
-| `research/catchup-2026-12-18-signature` (from CU-C2's tip) | CU-SE1 to CU-SE6, CU-SB1, CU-SA1 to CU-SA8, CU-SC1 to CU-SC7 | container |
-| `research/catchup-2026-12-18-android` (from CU-C8's tip) | CU-C9 | android container; Mac for the emulator |
-| `research/catchup-2026-12-18-dotnet` (from CU-C8's tip) | CU-C10 | container; Mac for the osx RIDs |
-| `research/catchup-2026-12-18-swift` (from CU-C8's tip) | CU-C11 | Mac |
+| `catchup/2026-12-18-runtime` (runtime fork, from `97f36fbb2`) | CU-C1R (its viewer-side scripts and record go in `/workspaces/embed-pdf-viewer`) | container clone `/workspaces/runtime`; build container for the Linux, Android and wasm slices; Mac (bundle into `$EMBEDPDF_RUNTIME_REPO`) for the Apple slices |
+| `research/catchup-2026-12-18-plugins` | CU-C0, CU-C1R's record, CU-C1, CU-C2, CU-C3 to CU-C8 | container, `/workspaces/embed-pdf-viewer` |
+| `research/catchup-2026-12-18-signature` (from CU-C2's tip) | CU-SE1 to CU-SE6, CU-SB1, CU-SA1 to CU-SA8, CU-SC1 to CU-SC7 | container, `/workspaces/wt/signature` |
+| `research/catchup-2026-12-18-android` (from CU-C8's tip) | CU-C9 | android container, `/workspaces/wt/android`; Mac for the emulator |
+| `research/catchup-2026-12-18-dotnet` (from CU-C8's tip) | CU-C10 | container, `/workspaces/wt/dotnet`; Mac for the osx RIDs |
+| `research/catchup-2026-12-18-swift` (from CU-C8's tip) | CU-C11 | Mac worktree |
 
-Reports go to `docs/research/upstream-catchup-2026-12-18/reports/CU-C<n>.md` (CU-C1R and each CU-S task get their own), divergences to `docs/research/upstream-catchup-2026-12-18/decisions.md`. The 12-14 scripts in `docs/research/upstream-catchup-2026-12-14/scripts/` are copied to `.../2026-12-18/scripts/` and reused.
+Reports go to `docs/research/upstream-catchup-2026-12-18/reports/CU-C<n>.md` (CU-C1R and each CU-S task get their own), divergences to `docs/research/upstream-catchup-2026-12-18/decisions.md`. The 12-14 scripts in `docs/research/upstream-catchup-2026-12-14/scripts/` are copied to `docs/research/upstream-catchup-2026-12-18/scripts/` by CU-C1R (`cu-c8/` and `cu-c9/` included) and reused from there.
 
 ---
 
@@ -159,20 +159,20 @@ Reports go to `docs/research/upstream-catchup-2026-12-18/reports/CU-C<n>.md` (CU
 
 - [x] **Step 1: Wait for release train run 50393513902 to end** (done; the starting tip is in the CU-C0 report).
 - [x] **Step 2: Check the image pins** (done).
-- [x] **Step 3: Create the container and volume, clone the starting tip into `/workspaces/wt/base`** (done).
+- [x] **Step 3: Create the container and volume, clone the starting tip into `/workspaces/embed-pdf-viewer`** (done).
 - [x] **Step 4: Baseline** (`cargo test -p epdf-engine sync && cargo test -p epdf-viewer-host sync && cargo test -p epdf-kernel`; done, counts in the report).
 
-- [ ] **Step 5: Retarget to `401af2f8db`**
+- [x] **Step 5: Retarget to `401af2f8db`** (done)
 
 ```bash
-# (container) in /workspaces/wt/base
+# (container) in /workspaces/embed-pdf-viewer
 git fetch https://github.com/embedpdf/embed-pdf-viewer.git main
 git cat-file -t 401af2f8dbf90b36b7b6dcad165cf80ff31fa791
 git merge-base --is-ancestor 57832c36e4 401af2f8db && echo ancestor
 git branch upstream-401af2f8db 401af2f8db
 cargo test -p epdf-engine --test 'signature_*' && cargo test -p epdf-signature-core && cargo test -p epdf-plugin-signature
 ```
-Expected: `commit`, `ancestor`; the three signature suites pass at the starting tip. Then clone the runtime fork (the `FORK_RUNTIME` url, `scripts/sync-upstream.sh:16`) into `/workspaces/runtime`, `git -C /workspaces/runtime fetch https://github.com/embedpdf/runtime.git main`, and confirm `git -C /workspaces/runtime rev-parse 97f36fbb2 2efde111cd` prints two commits. Append a "Retarget" section with the signature pass counts to the CU-C0 report and commit it: `docs(research): CU-C0 retargets 401af2f8db`.
+Expected: `commit`, `ancestor`; the three signature suites pass at the starting tip. Then clone the runtime fork (the `FORK_RUNTIME` url, `scripts/sync-upstream.sh:16`) into `/workspaces/runtime`, `git -C /workspaces/runtime fetch https://github.com/embedpdf/runtime.git embedpdf/main` (upstream runtime has no `main` branch), and confirm `git -C /workspaces/runtime rev-parse 97f36fbb2 2efde111cd` prints two commits. Append a "Retarget" section with the signature pass counts to the CU-C0 report and commit it: `docs(research): CU-C0 retargets 401af2f8db`.
 
 **Done when:** the container holds `401af2f8db` and the runtime clone, the signature baseline is recorded, and the host has at least 150 GB free.
 
@@ -182,11 +182,12 @@ The 12-14 shape (`docs/superpowers/plans/2026-12-14-upstream-catchup.md:166-174`
 
 **Files (runtime fork, branch `catchup/2026-12-18-runtime`):**
 - Modify (conflicts): `docs/embedpdf/fork-ledger.md`, `patches/embedpdf-runtime/wasm/config-eh.gn`, `scripts/embedpdf-runtime/apply-patches.sh`, `build-target.sh`, `emsdk-version.sh`, `tests/emsdk-version.test.sh`, `package-target.sh`, `target-args.sh`, `unapply-patches.sh`
+- Modify: `scripts/embedpdf-runtime/tests/fork-targets.test.sh` (the moved ordering assertion, Step 2)
 - Create: `docs/embedpdf/syncs/<YYYY-MM-DD>-2efde111c.md` (the merge date; shape of `2026-12-14-4e1acb1cf.md`)
 
 **Files (viewer, branch `research/catchup-2026-12-18-plugins`):**
 - Create: `docs/research/upstream-catchup-2026-12-18/reports/CU-C1R.md`
-- Create: `docs/research/upstream-catchup-2026-12-18/scripts/build-c1218.sh` (copy of `build-c1214.sh`, `BRANCH` default `catchup/2026-12-18-runtime`, `TARGETS` default `wasm32-eh wasm32 linux-arm64 android-arm64`, header comment naming the container used), `apple-slice-mac.sh` (copy of `ios-arm64-mac.sh` taking the target as `$1`), and copies of `lib-exports.sh`, `runtime-verify.sh`, `header-proto.py`, `pdfium-sys-check.sh`, `pdfium-sys-wasm32-eh-check.sh` and the `cu-c1-probe` crate, each script with a `# CU-C1R (2026-12-18)` first comment line
+- Create: `docs/research/upstream-catchup-2026-12-18/scripts/build-c1218.sh` (copy of `build-c1214.sh`, `BRANCH` default `catchup/2026-12-18-runtime`, `TARGETS` default `wasm32-eh wasm32 linux-arm64 android-arm64`, header comment naming the container used), `apple-slice-mac.sh` (copy of `ios-arm64-mac.sh` taking the target as `$1`), and copies of `lib-exports.sh`, `runtime-verify.sh`, `header-proto.py`, `pdfium-sys-check.sh`, `pdfium-sys-wasm32-eh-check.sh`, the `cu-c1-probe` crate, and the `cu-c8/` and `cu-c9/` folders (`cu-c8/kotlin.sh`, `cu-c8/dotnet.sh`, `cu-c8/two-tab/two-tab.sh`, `cu-c9/framework.sh`, `cu-c9/swift-tests.sh` among them), each script with a `# CU-C1R (2026-12-18)` first comment line
 
 **Interfaces:**
 - Produces: the runtime merge commit (call it `R1218`) that CU-C1 pins; the four container slices and four Apple slices CU-C11 links against.
@@ -237,13 +238,13 @@ Write `docs/embedpdf/syncs/<YYYY-MM-DD>-2efde111c.md` with the range (#157, #159
 
 - [ ] **Step 5: Build the four container slices**
 
-Copy the build scripts (see **Files**) into the task's worktree `/workspaces/wt/CU-C1R`. The runtime clone `/workspaces/runtime` is `/dev-ws/runtime` inside the build container, which is where `build-c1218.sh` clones `$BRANCH` from. Then:
+Copy the build scripts (see **Files**) into the plugins worktree `/workspaces/embed-pdf-viewer` (`/dev-ws/embed-pdf-viewer` inside the build container). The runtime clone `/workspaces/runtime` is `/dev-ws/runtime` inside the build container, which is where `build-c1218.sh` clones `$BRANCH` from. Then:
 
 ```bash
 # (Mac)
 docker run -d --name embedpdf-runtime-build-c1218 --platform linux/arm64 \
   -v embedpdf-catchup1218:/dev-ws -v embedpdf-runtime-build-c1218:/work debian:trixie sleep infinity
-docker exec embedpdf-runtime-build-c1218 bash /dev-ws/wt/CU-C1R/docs/research/upstream-catchup-2026-12-18/scripts/build-c1218.sh
+docker exec embedpdf-runtime-build-c1218 bash /dev-ws/embed-pdf-viewer/docs/research/upstream-catchup-2026-12-18/scripts/build-c1218.sh
 ```
 Expected: `ALL DONE`. If `depot-tools-bootstrap`, `sync` or the first `build-*` step fails for a host-toolchain reason, remove the container and its volume, rerun both commands with `embedpdf-runtime-build-c1218-amd64` and `--platform linux/amd64`, and record the failing step and its log line in the report. Then, in the build container:
 
@@ -273,9 +274,9 @@ The `97f36fbb2` archives are the `slices-runtime` and `slices-eh` artifacts of r
 - [ ] **Step 7: Load the libraries from `pdfium-sys`**
 
 ```bash
-# (container) a worktree at the starting tip, the new archives extracted under /workspaces/pdfium/lib
-bash docs/research/upstream-catchup-2026-12-18/scripts/pdfium-sys-check.sh /workspaces/wt/CU-C1R docs/research/upstream-catchup-2026-12-18/scripts/cu-c1-probe
-bash docs/research/upstream-catchup-2026-12-18/scripts/pdfium-sys-wasm32-eh-check.sh /workspaces/wt/CU-C1R docs/research/upstream-catchup-2026-12-18/scripts/cu-c1-probe
+# (container) the plugins worktree, still at the starting tip, the new archives extracted under /workspaces/pdfium/lib
+bash docs/research/upstream-catchup-2026-12-18/scripts/pdfium-sys-check.sh /workspaces/embed-pdf-viewer docs/research/upstream-catchup-2026-12-18/scripts/cu-c1-probe
+bash docs/research/upstream-catchup-2026-12-18/scripts/pdfium-sys-wasm32-eh-check.sh /workspaces/embed-pdf-viewer docs/research/upstream-catchup-2026-12-18/scripts/cu-c1-probe
 ```
 `cu-c1-probe` is the 12-14 probe crate (`docs/research/upstream-catchup-2026-12-14/scripts/cu-c1-probe`), copied with the other scripts. Use linux-arm64 where the 12-14 script says linux-x64. Expected: both builds pass and each probe prints `1 passed`.
 
@@ -305,11 +306,11 @@ The first `apply-patches.sh darwin-static-arm64` run proves `patches/embedpdf-ru
 
 - [ ] **Step 10: Link the Apple engine and run the Swift tests (Mac)**
 
-At the starting tip, run CU-C11 Step 1's `scripts/cu-c9/framework.sh` with `EMBEDPDF_PREBUILT_ENGINE=local`, `EMBEDPDF_NM` set and `LIB_ROOT` at the Step 9 slices, then `scripts/cu-c9/swift-tests.sh` (iOS simulator, macOS arm64, macOS x86_64). Expected: the link reports no duplicate symbol and no libc++abi error; the three Swift runs pass as they did for swift.20.
+At the starting tip, run CU-C11 Step 1's `docs/research/upstream-catchup-2026-12-18/scripts/cu-c9/framework.sh` with `EMBEDPDF_PREBUILT_ENGINE=local`, `EMBEDPDF_NM` set and `LIB_ROOT` at the Step 9 slices, then `docs/research/upstream-catchup-2026-12-18/scripts/cu-c9/swift-tests.sh` (iOS simulator, macOS arm64, macOS x86_64). Expected: the link reports no duplicate symbol and no libc++abi error; the three Swift runs pass as they did for swift.20.
 
 - [ ] **Step 11: Commit the record**
 
-In the viewer, `git add` the report and the copied scripts by path; commit `docs(research): CU-C1R merges upstream runtime 2efde111cd into the runtime fork`.
+In the viewer (`/workspaces/embed-pdf-viewer`), `git add` the report and the copied scripts, `cu-c8/` and `cu-c9/` included, by path; commit `docs(research): CU-C1R merges upstream runtime 2efde111cd into the runtime fork`.
 
 **Done when:** `R1218` exists on `catchup/2026-12-18-runtime` in the container clone and on the Mac, the script tests and the strict tag check pass, all eight slices build without Rust, the export diff shows only `FPDF_SetEntropySource`, both probes load, the wasm32-eh payload uses only the standard encoding, and the Apple engine links and tests.
 
@@ -318,13 +319,14 @@ In the viewer, `git add` the report and the copied scripts by path; commit `docs
 **Files:**
 - Modify: `packages/engine/runtime/runtime-src` (gitlink, set to `R1218` by the sync script)
 - Modify: `packages/engine/services/src/worker-host/WorkerHost.ts` (conflict, three hunks)
+- Modify: `packages/engine/services/src/worker-host/RustSessionRehearsal.ts` (Step 3)
 - Modify: `pnpm-lock.yaml` (upstream's, regenerated)
 - Modify: `packages/engine/runtime/build/compile.esm.sh:33-36` (comment, separate commit)
 
 - [ ] **Step 1: Run the sync script**
 
 ```bash
-# (container) on research/catchup-2026-12-18-plugins from the CU-C0 commit
+# (container) in /workspaces/embed-pdf-viewer, on research/catchup-2026-12-18-plugins at CU-C1R's record commit
 git -C packages/engine/runtime/runtime-src fetch /workspaces/runtime catchup/2026-12-18-runtime
 scripts/sync-upstream.sh --from upstream-401af2f8db --runtime-commit <R1218>
 git ls-files -s packages/engine/runtime/runtime-src
@@ -356,8 +358,11 @@ Expected: `10` (the eight fork-only importers survive, and upstream's `packages/
 
 - [ ] **Step 5: Fetch the new libraries and build**
 
+First keep the `4e1acb1cf` libraries for CU-SE5 Step 2, since the fetch below overwrites them:
+
 ```bash
 # (container)
+mkdir -p /workspaces/pdfium && cp -a /workspaces/embed-pdf-viewer/packages/engine/runtime/build/libpdfium /workspaces/pdfium/lib-4e1acb1cf
 grep -c 2efde111cd packages/engine/runtime/engine-runtime-build.json
 bash packages/engine/runtime/scripts/fetch-libpdfium.sh linux-arm64
 cargo build --workspace
@@ -376,7 +381,7 @@ Expected: upstream's packages pass as they do upstream, `packages/core/trust-lis
 - [ ] **Step 7: Commit the merge**
 
 ```bash
-git add packages/engine/services/src/worker-host/WorkerHost.ts pnpm-lock.yaml packages/engine/runtime/runtime-src
+git add packages/engine/services/src/worker-host/WorkerHost.ts packages/engine/services/src/worker-host/RustSessionRehearsal.ts pnpm-lock.yaml packages/engine/runtime/runtime-src
 git commit
 ```
 Message: `merge: upstream 401af2f8db (server-ordered sync, offline sync storage, viewer sync connection, signature trust and document verdicts, runtime 2efde111cd)`.
@@ -392,7 +397,7 @@ If CU-C1R Step 8 kept upstream's `config-eh.gn`, replace the sentence "All three
 **Files:**
 - Create: `docs/research/upstream-catchup-2026-12-18/reports/CU-C2.md`
 
-- [ ] **Step 1: Regenerate engine and plugin vectors twice each; record any that differ between runs.**
+- [ ] **Step 1: Regenerate engine and plugin vectors twice each; record any that differ between runs.** Compare the runs, then `git checkout -- tooling/engine-conformance/vectors tooling/plugin-conformance/vectors` so no regenerated vector stays in the tree (it would turn the Rust signature suites red from here on); the tasks that own each file regenerate it.
 - [ ] **Step 2: `cargo test --workspace --no-fail-fast`; list each failure by crate and cause.**
 - [ ] **Step 3: List each new conformance case with no Rust pass:** the eight `packages/engine/core/fixtures/sync/*.json`, `runSyncStorageConformance`, the `write-transactions` additions, and the two `runSignatureConformance.ts` EOF cases (`U:packages/engine/core/src/conformance/runSignatureConformance.ts:908`, `:944`).
 - [ ] **Step 4: Triage open fork issues #107, #108, #109, #112, #113, #119** against the upstream range (#1253 changed `apply` without `author`; the codec gained snapshots). Mark each fixed by the merge, changed, or still open, with the commit that decides it.
@@ -405,7 +410,7 @@ pnpm --filter @embedpdf/tooling-plugin-conformance run vectors:check
 pnpm --filter @embedpdf/tooling-engine-conformance run signature-ltv:check
 pnpm --filter @embedpdf/tooling-engine-conformance run signature-protection:check
 ```
-Expected stale: `core/signature-trust.json`, `core/signature-document.json`, `core/signature-long-term.json` (map-sig A §1 names the three causes), `plugins/signature.json` and `plugins/signature-functions.json` (map-sig C §4); the engine checks report nothing stale until CU-SE3 moves the policy version. Record each stale file and its first differing case.
+Expected stale: `core/signature-trust.json`, `core/signature-document.json`, `core/signature-long-term.json` (map-sig A §1 names the three causes), `plugins/signature.json` and `plugins/signature-functions.json` (map-sig C §4); and from the engine checks `long-term.json`, `protection.json`, `validation-info.json` and `timestamp-field.json`, because the generators import upstream TS (`tooling/engine-conformance/package.json:15-16`, `:79-80`), whose `SIGNATURE_POLICY_VERSION` is already 8 after CU-C1, while the Rust constant stays 6 until CU-SE3. These nine are expected, not regressions. Record each stale file and its first differing case.
 
 **Done when:** the report lists every failure and gap, and every later task can be started from it.
 
@@ -545,7 +550,7 @@ cargo test -p epdf-engine
 
 **Files:**
 - Modify: `crates/epdf-engine/src/features/changes/transaction.rs:120-134` (today the result is written before the native commit; that is the bug upstream's `stagedChanges` fixes), `host.rs` (retry by opId answers from the staged result)
-- Modify: `host.rs:3345` default scope (P-7)
+- Modify: `crates/epdf-engine/src/host.rs:3350-3351` default scope (P-7)
 - Test: `crates/epdf-engine/tests/write_transactions.rs` (create if absent)
 
 **Interfaces:**
@@ -595,15 +600,17 @@ cargo test -p epdf-engine
 **Files:**
 - Create: `crates/epdf-engine/src/features/sync/checkpoint_writer.rs`
 - Modify: `tracker.rs` (`track_checkpoints`, `checkpoint_changes`, `restore`, `place_recreated`, `storage_bound`), `host.rs` (`recovery` on open and unlock, `restoring`, `sync.restore`, `recoveryBase` in the open answer, `disposeSession`, the reply envelope's `checkpoint` field in the P-5 spelling, the `recovery-required` override)
-- Test: create `crates/epdf-engine/tests/common/checkpoint_rows.rs` (port of `helpers/CheckpointRows.ts`), `sync_checkpoint.rs`, `sync_restore.rs`, `sync_reconnect.rs`; modify `sync_layer_file.rs`, `sync_after_signature.rs`
+- Create: `crates/test-support/src/checkpoint_rows.rs` (port of `helpers/CheckpointRows.ts`, shared with CU-C5b; it works on `serde_json::Value` so `test-support` gains no `epdf-engine` dependency), and its `pub mod` line in `crates/test-support/src/lib.rs`
+- Modify: `crates/epdf-engine/tests/common/mod.rs` (a `pub mod` line for any new shared test module; CU-SE3 adds one too, and CU-C8 keeps both)
+- Test: create `crates/epdf-engine/tests/sync_checkpoint.rs`, `sync_restore.rs`, `sync_reconnect.rs`; modify `sync_layer_file.rs`, `sync_after_signature.rs`
 
 **Interfaces:**
 - Consumes: CU-C3f checkpoint types.
 - Produces (wire, for CU-C5b): open option `sync.recovery = { userId, scope }`; open answer `recoveryBase`; message `sync.restore` taking a checkpoint; every committed reply carries `checkpoint` changes. Per map-engine §2.2.
 
-- [ ] **Step 1: Write `checkpoint_rows.rs`** (in-memory replay of batches: `commit(batch)`, `read(header)`).
+- [ ] **Step 1: Write `crates/test-support/src/checkpoint_rows.rs`** (in-memory replay of batches: `commit(batch)`, `read(header)`), used from `epdf-engine`'s tests through the existing `test-support` dev-dependency.
 - [ ] **Step 2: Port the worker-side cases of `sync-checkpoint`, `sync-restore`, `sync-reconnect`, `sync-layer-file`, `sync-after-signature`** (map-engine §4.2, the `E:` rows). They drive the host synchronously; no storage trait. Run. Expected: FAIL.
-- [ ] **Step 3: Implement the writer, the tracker hooks and the host arms.** Record the P-5 wire spelling in `decisions.md` and `plugins-ts-exceptions`.
+- [ ] **Step 3: Implement the writer, the tracker hooks and the host arms.** Record the P-5 wire spelling in `docs/research/upstream-catchup-2026-12-18/decisions.md` only; `plugins-ts-exceptions` is the maintainer's record, outside the repository, and the maintainer updates it.
 - [ ] **Step 4: Run.** Expected: PASS.
 - [ ] **Step 5: Commit** `feat(epdf-engine): checkpoint changes on every committed sync write, and restore`.
 
@@ -623,7 +630,7 @@ cargo test -p epdf-viewer-host && cargo test -p epdf-kernel
 ### Task CU-C5a: Identity, order, listeners, reasons
 
 **Files:**
-- Modify: `crates/epdf-viewer-host/src/api.rs` (`ViewerConfig.identity` per P-1, `OpenDocumentOptions.sync: Option<OpenSync>` with `enum OpenSync { Inherit, Off, Client, Server }`, `annotation_name_prefix`; `:179-181` stops writing `sync: true`), `native_engine.rs` (`:475` reads the order; `:1350-1376` listener table de-duplicates by `Rc::ptr_eq`, P-8; deliver at stop and close; one shared close; `:356-359` sync-disabled text; `:1507-1511` identity), `sync.rs` (`:249-250` reasons list grows by the sixteen reasons of map-wrappers §5.1; `sync_order`, `subscribe_sync_pending`, `sync_pending`, `sync_answer`)
+- Modify: `crates/epdf-viewer-host/src/api.rs` (`ViewerConfig.identity` per P-1, `OpenDocumentOptions.sync: Option<OpenSync>` with `enum OpenSync { Off, Client, Server }` and `#[uniffi(default = None)]`, `None` meaning inherit the viewer's setting, `annotation_name_prefix`; `:179-181` stops writing `sync: true`), `native_engine.rs` (`:475` reads the order; `:1350-1376` listener table de-duplicates by `Rc::ptr_eq`, P-8; deliver at stop and close; one shared close; `:356-359` sync-disabled text; `:1507-1511` identity), `sync.rs` (`:249-250` reasons list grows by the sixteen reasons of map-wrappers §5.1; `sync_order`, `subscribe_sync_pending`, `sync_pending`, `sync_answer`)
 - Modify: `crates/epdf-kernel/src/engine.rs` (`DocumentHandle::sync_order`, `on_sync_pending`, `sync_recovery` with defaults, map-kernel §0), `guarded.rs:196-197`, `unlock_count.rs:60-61` (forward the three)
 - Modify: the page-edit and signing error path through `plugin_code_of` so `pending-submissions` and `mixed-base-change` keep their reason (map-wrappers §1.5)
 - Test: `crates/epdf-viewer-host/tests/sync.rs`, `src/sync.rs` tests
@@ -644,11 +651,11 @@ cargo test -p epdf-viewer-host && cargo test -p epdf-kernel
 **Files:**
 - Create: `crates/epdf-viewer-host/src/sync_storage/{mod.rs, binding.rs, checkpoint_writer.rs, timeouts.rs, conformance.rs}` (map-engine §3.3, layer 1)
 - Modify: `native_engine.rs` (open recovery flow inside the existing `rt::spawn` at `:512-515`; per-document gate that parks calls while a commit runs; reply timer; recovery copy through `downloadBuffer`; shutdown)
-- Test: create `crates/epdf-viewer-host/tests/sync_storage.rs`, `sync_recovery.rs`, `sync_storage_conformance.rs`, and `tests/common/memory_storage.rs` (on a `CheckpointRows` port)
+- Test: create `crates/epdf-viewer-host/tests/sync_storage.rs`, `sync_recovery.rs`, `sync_storage_conformance.rs`, and `tests/common/memory_storage.rs` (on CU-C4d's `test_support::checkpoint_rows`, not a second port)
 
 **Interfaces:**
 - Consumes: CU-C4d wire; CU-C3f types.
-- Produces: kernel-thread `trait SyncStorage { acquire(scope, signal) -> Promise<Option<Rc<dyn SyncStorageSession>>>; require_existing(); timeouts() }`, `trait SyncStorageSession { load; commit -> Promise<StorageDecision>; release() }`, `enum StorageDecision { Stored, Stale, Aborted }`; defaults `storage_timeout_ms = 30_000`, `worker_timeout_ms = 120_000`, `retry_decision_timeout_ms = 300_000`; `pub fn run_sync_storage_conformance(make: impl Fn(&str, &str) -> Rc<dyn SyncStorage>)` with upstream's two cases (map-engine §2.5).
+- Produces: kernel-thread `trait StorageBackend { acquire(scope, signal) -> Promise<Option<Rc<dyn StorageSession>>>; require_existing(); timeouts() }`, `trait StorageSession { load; commit -> Promise<StorageDecision>; release() }`, `enum StorageDecision { Stored, Stale, Aborted }`. Upstream calls the two traits `SyncStorage` and `SyncStorageSession`; those names go to CU-C5c's foreign traits, which surface in Kotlin, Swift and C#, so the internal pair is renamed and each doc comment names the TS name; defaults `storage_timeout_ms = 30_000`, `worker_timeout_ms = 120_000`, `retry_decision_timeout_ms = 300_000`; `pub fn run_sync_storage_conformance(make: impl Fn(&str, &str) -> Rc<dyn StorageBackend>)` with upstream's two cases (map-engine §2.5).
 
 - [ ] **Step 1: Port the `V:` rows of `sync-storage`, `sync-recovery`, `sync-capacity`, `sync-storage-conformance`** (map-engine §4.2) against `MemoryStorage`. Add the Review Focus 2 cases by name: `a stale commit leaves the document as it was and moves recovery to retrying`, `a storage timeout fails the write and retry stores the same batch`, `a reopen restores the checkpoint before the first read`, `a late commit after release is fenced`. Run. Expected: FAIL.
 - [ ] **Step 2: Write `timeouts.rs` and `checkpoint_writer.rs`** (deadline races use `rt::sleep`, `crates/epdf-kernel/src/rt.rs:393`).
@@ -666,7 +673,7 @@ cargo test -p epdf-viewer-host && cargo test -p epdf-kernel
 - Test: `crates/epdf-viewer-host/tests/sync_storage_foreign.rs` (a Rust impl of the foreign traits answering from another thread)
 
 **Interfaces:**
-- Produces (UniFFI, consumed by CU-C9 to CU-C11): foreign traits `SyncStorage { acquire(scope, completion) -> Arc<dyn SyncStorageCancellation> }`, `SyncStorageSession { load; commit; release }`, `SyncStorageCancellation { cancel }`; completion objects over `ForeignSettle` (`crates/epdf-ffi/src/foreign.rs:17-44`); records `SyncCheckpointScope`, `SyncStorageOptions`, `SyncCheckpointEntry`, `StoredSyncSubmission`, `SyncCheckpointChanges`, `SyncCheckpoint`, `SyncStorageBatch`, `enum SyncCommitOutcome`, `SyncRecoveryStatus`, `enum SyncRecoveryState`, `enum SyncFailureOutcome`, `trait SyncFailureListener`. Ordered maps cross as `Vec` entries; rows cross as JSON text. Exact shapes in map-wrappers §5.1.
+- Produces (UniFFI, consumed by CU-C9 to CU-C11): foreign traits `SyncStorage { acquire(scope, completion) -> Arc<dyn SyncStorageCancellation> }`, `SyncStorageSession { load; commit; release }`, `SyncStorageCancellation { cancel }`; completion objects over `ForeignSettle` (`crates/epdf-ffi/src/foreign.rs:17-44`); records `SyncCheckpointScope`, `SyncStorageOptions`, `SyncCheckpointEntry`, `StoredSyncSubmission`, `SyncCheckpointChanges`, `SyncCheckpoint`, `SyncStorageBatch`, `enum SyncCommitOutcome` (with one `From<SyncCommitOutcome> for StorageDecision`), `SyncRecoveryStatus`, `enum SyncRecoveryState`, `enum SyncFailureOutcome`, `trait SyncFailureListener`. Ordered maps cross as `Vec` entries; rows cross as JSON text. Exact shapes in map-wrappers §5.1. Several records share their names with CU-C3f's engine types (`SyncCheckpoint`, `SyncCheckpointChanges`, `SyncCheckpointScope`, `StoredSyncSubmission`, `SyncStorageBatch`): viewer-host imports the engine's under an alias (`use epdf_engine::sync as engine_sync`), never a glob.
 
 - [ ] **Step 1: Write the foreign-thread test**, including a completion dropped unanswered (rejects) and a cancel racing an answer (first wins). Run. Expected: FAIL.
 - [ ] **Step 2: Implement the adapter on the `NativeFetch` model** (`crates/epdf-viewer-host/src/fetch.rs:72-97`).
@@ -766,7 +773,7 @@ cargo test -p epdf-kernel
 
 ## CU-S: Signature trust (branch `research/catchup-2026-12-18-signature`, from CU-C2's tip)
 
-Engine tasks CU-SE1 to CU-SE6 port map-sig-engine §5; CU-SB1 ports the signers of map-sig B §4; CU-SA1 to CU-SA8 port map-sig A §5; CU-SC1 to CU-SC7 port map-sig C §8 S1 to S7. Map-sig C §8 S8 to S10 (the three wrappers), S11 (the Rust viewer check) and map-sig B §5 item 3 (the native docs note) are folded into CU-C9 to CU-C11 and CU-C8, so each platform is visited once. Map-sig B §5 item 2 (the browser pass-through) is CU-SC5. Every command runs in the container. Shared commands:
+Engine tasks CU-SE1 to CU-SE6 port map-sig-engine §5; CU-SB1 ports the signers of map-sig B §4; CU-SA1 to CU-SA8 port map-sig A §5; CU-SC1 to CU-SC7 port map-sig C §8 S1 to S7. Map-sig C §8 S8 to S10 (the three wrappers), S11 (the Rust viewer check) and map-sig B §5 item 3 (the native docs note) are folded into CU-C9 to CU-C11 and CU-C8, so each platform is visited once. Map-sig B §5 item 2 (the browser pass-through) is CU-SC5. Every command runs in the container, in the branch's worktree `/workspaces/wt/signature` (made once from the main clone at CU-C2's tip: `git -C /workspaces/embed-pdf-viewer worktree add -b research/catchup-2026-12-18-signature /workspaces/wt/signature`), one task at a time in the Task order above. Shared commands:
 
 ```bash
 # (container) signature core and plugin
@@ -776,6 +783,8 @@ pnpm --filter @embedpdf/tooling-plugin-conformance run vectors
 pnpm --filter @embedpdf/tooling-plugin-conformance run vectors:check
 pnpm --filter @embedpdf/tooling-plugin-conformance run replay:check
 ```
+
+Vectors in this track. CU-C2 lists `core/signature-trust.json`, `signature-document.json`, `signature-long-term.json`, `plugins/signature.json` and `signature-functions.json` as stale until the task that owns each (CU-SA3, CU-SA5, CU-SA4, CU-SC4). So a task regenerates only its own files, with `vectors -- --only core/<file>` (`--only` is a prefix of the vector path, one per run, `tooling/plugin-conformance/src/cli/generate.ts:32-36`), runs only its own replay tests (`crates/plugins/signature-core/tests/conformance.rs:11-46` has one test per file), and "PASS" for `vectors:check` or `replay:check` means: no stale or failing file other than those a later task owns, each listed in the task's report. The full commands must pass from CU-SA5 on for `core/` and from CU-SC4 on for `plugins/`. Some intermediate commits leave the full conformance suite red; that is expected.
 
 Fixtures: the new certificate kinds (leaves with key-usage and EKU variants, policy chains, self-signed non-CA seals, NFC and NFD issuer names, a country in a timestamp authority) are added by re-running `npx tsx --conditions=development fixtures/signature/generate.ts` in `tooling/plugin-conformance`; it extends `fixtures.json` and keeps every existing key (`tooling/plugin-conformance/fixtures/signature/generate.ts:9-13`). The 1,001-certificate path-limit families are not written to the file: CU-SA2 builds them in Rust.
 
@@ -795,7 +804,7 @@ Fixtures: the new certificate kinds (leaves with key-usage and EKU variants, pol
   - `only_new_entries_count_toward_the_limit_and_a_refused_batch_writes_nothing` (`:126`): with 1,999 CRLs, `{ certificates: [e0], crls: [e1999, e2000] }` is refused with `value: 2001` and the counts stay `{ crls: 1999 }`; `[e1999, e1999, e0]` adds 1, then 0; `[e2000]` is refused; the store then reads 2,000 CRLs, the last equal to `e1999`.
   - `a_store_of_exactly_2000_entries_is_read_whole` (`:152`): the first entry is 100,000 bytes (larger than the 64 KiB first buffer); the read returns all 2,000 and the first equals its bytes.
 - [ ] **Step 2: Run** `cargo test -p epdf-engine --test signature_validation_store`. Expected: FAIL; the first test reads 2,001 entries with no error.
-- [ ] **Step 3: Add `dss_data_into`**: one `EPDFDss_GetData` call into `buffer`; when the length exceeds the capacity, grow `buffer` to exactly the length and call again, requiring the written length to equal it; `Ok(None)` when the call answers 0. Delete `dss_data` if `grep -rn dss_data crates` then finds no other caller.
+- [ ] **Step 3: Add `dss_data_into`**: one `EPDFDss_GetData` call into `buffer`; when the length exceeds the capacity, grow `buffer` to exactly the length and call again, requiring the written length to equal it; `Ok(None)` when the call answers 0. Keep `dss_data` (it has callers, `crates/pdfium/tests/signature.rs:67-79`), reimplemented as a thin wrapper over `dss_data_into` with a fresh `Vec`, so the probe-then-read loop exists once.
 - [ ] **Step 4: Rewrite `read_validation_store`**: count every kind with `dss_count(kind).max(0)` and `check_store_count` each before decoding any entry; then read each kind with count above 0 through one reused buffer; keep the per-entry `Unknown` text `failed to read entry <index> of the document's <kind>` (`validation_info.rs:232-237`) unchanged; return the counts beside the entries. `read` returns `.0`.
 - [ ] **Step 5: Rewrite `add` in two passes**: first, for every kind and entry, skip one already held (byte for byte, earlier entries of the same call included), else `check_store_count(kind, counts.get(kind) + pending[kind].len() + 1)` and push to `held` and `pending`; `cancel.check()?` before each check. Only after every kind passed, write the pending entries, `cancel.check()?` before each write. `ValidationInfoAddResult` is unchanged.
 - [ ] **Step 6: Extend the doc comments** at `error.rs:61-64` with ", or a security store's entries of one kind", and on `read`, `add` and the two host arms with upstream's sentences (map-sig-engine §2.4).
@@ -807,7 +816,7 @@ Fixtures: the new certificate kinds (leaves with key-usage and EKU variants, pol
 **Files:**
 - Modify: `crates/epdf-engine/src/features/signature/analysis/evaluate.rs` (`unwritten_objects_to_read` at `:104-133`, `StepContext` at `:329-341`, `RoleIndex` at `:291-297`, the rules at `:660-663`, `:716-719`, `:756`, `:817-824`, `:1037-1056`)
 - Modify: `crates/epdf-engine/src/features/signature/analysis/pdf_value.rs:14-55` (`Entries::without`)
-- Modify (callers): `crates/epdf-engine/src/features/signature/analyzer.rs:344`, `:426`; `analysis/tests.rs:241`
+- Modify (callers): `crates/epdf-engine/src/features/signature/analyzer.rs:344`, `:426`; `crates/epdf-engine/src/features/signature/analysis/tests.rs:243`
 - Test: `crates/epdf-engine/src/features/signature/analysis/tests.rs`, new section `// ── evaluateStep: document timestamp revisions (#1282) ──` after `:1991`
 
 **Interfaces:**
@@ -836,6 +845,8 @@ Fixtures: the new certificate kinds (leaves with key-usage and EKU variants, pol
 - Modify: `crates/epdf-engine/src/features/signature/protection.rs:15-24`
 - Modify: `crates/epdf-engine/tests/signature_analyze.rs:40`, `signature_read.rs:34` (use `SIGNATURE_POLICY_VERSION`), `signature_compat_v4.rs:77` (T-5)
 - Create: `crates/epdf-engine/tests/common/mini_pdf.rs`, `crates/epdf-engine/tests/signature_adversarial.rs`
+- Modify: `crates/epdf-engine/tests/common/mod.rs` (`pub mod mini_pdf;`; CU-C4d may add a line there too, and CU-C8 keeps both)
+- Modify (regenerated, CU-SE4 folded in): `tooling/engine-conformance/vectors/signature/long-term.json`, `protection.json`, `validation-info.json`, `timestamp-field.json`
 
 **Interfaces:**
 - Consumes: CU-SE2's `evaluate_step(input, Some(stamp))`.
@@ -846,10 +857,23 @@ Fixtures: the new certificate kinds (leaves with key-usage and EKU variants, pol
 - [ ] **Step 3: Rework the net step** per map-sig-engine §2.7: compute the candidate `at` (the last `after.signatures` entry with `kind == timestamp`, `coverage == whole-revision`, a revision index, and `since < at < until`) before `after` moves into the input; evaluate once with `None`; only when that verdict is `forbidden` and `until - since > 1`, open prefixes `at - 1` and `at` with `open_prefix`, `read_structure` both, `compare(&from, &to, &prior, &stamped)?`, and re-evaluate with `Some(StepInput { older: at - 1, newer: at, changes, unwritten, before: prior, after: stamped, health: Some(health), restrictions: None, level_override: None })`. `undone` stays computed from the first changes; `walk_steps` is unchanged. Change the comment above it to upstream's "A timestamp may need its own pair as evidence for the net state below."
 - [ ] **Step 4: Set `SIGNATURE_POLICY_VERSION = 8`** and append to its doc, in the existing style: "Version 7 (9ec9345a80) recognizes equivalent catalog and resource dictionaries and the extension declaration accompanying a document timestamp. Version 8 (06335b1f2d) checks their original revision when a later update adds validation data."
 - [ ] **Step 5: Follow the output literals**: `signature_analyze.rs:40` and `signature_read.rs:34` compare with `SIGNATURE_POLICY_VERSION`; in `signature_compat_v4.rs:77` replace `analysis["policyVersion"] != json!(6)` with `analysis["policyVersion"].as_u64() < entry["policyVersion"].as_u64()` (T-5), keeping the expectations-file assertion at `:50` on 6.
-- [ ] **Step 6: Run** `cargo test -p epdf-engine --test signature_adversarial --test signature_analyze --test signature_read --test signature_compat_v4 --test signature_protection`. Expected: PASS.
-- [ ] **Step 7: Commit** `feat(epdf-engine): verify a timestamp's own revision when later validation data follows`.
+- [ ] **Step 6: Regenerate the engine signature vectors under policy 8 and check the diff.** `signature_protection` and `signature_ltv` compare with vectors that still say 6, so they stay red until this step. This is CU-SE4's work, done here:
+
+```bash
+# (container) in /workspaces/wt/signature
+pnpm --filter @embedpdf/tooling-engine-conformance run signature-ltv
+pnpm --filter @embedpdf/tooling-engine-conformance run signature-protection
+for f in $(git diff --name-only -- tooling/engine-conformance/vectors/signature/); do
+  diff <(git show HEAD:$f | jq -S 'walk(if type=="object" and has("policyVersion") then .policyVersion=8 else . end)') <(jq -S . $f)
+done
+```
+Expected: the four files change; the loop prints nothing (only `policyVersion` moved, 6 to 8; a line diff cannot show this, since each vector case is one line). Any other difference, a moved `verdict` in `long-term.json` above all, is a finding: stop, write it in the CU-SE3 report, and ask. Leave the generator's "policy 5" text (`tooling/engine-conformance/src/generate-signature-ltv-vectors.ts:15`, `:375`) unless the regenerated description changed.
+- [ ] **Step 7: Run** `cargo test -p epdf-engine --test signature_adversarial --test signature_analyze --test signature_read --test signature_compat_v4 --test signature_protection --test signature_ltv`. Expected: PASS.
+- [ ] **Step 8: Commit** the code and the four regenerated vector files together, `feat(epdf-engine): verify a timestamp's own revision when later validation data follows, with the signature vectors under policy 8`, so no commit has a red engine suite.
 
 ### Task CU-SE4: Engine signature vectors under policy 8 (about 0.25 day)
+
+Runs inside CU-SE3, by the same worker, between CU-SE3 Step 5 and Step 7; CU-SE3 Step 8 commits its output. It has no commit of its own.
 
 **Files:** `tooling/engine-conformance/vectors/signature/long-term.json`, `protection.json`, `validation-info.json`, `timestamp-field.json` (regenerated).
 
@@ -859,11 +883,13 @@ Fixtures: the new certificate kinds (leaves with key-usage and EKU variants, pol
 # (container)
 pnpm --filter @embedpdf/tooling-engine-conformance run signature-ltv
 pnpm --filter @embedpdf/tooling-engine-conformance run signature-protection
-git diff -U0 tooling/engine-conformance/vectors/signature/ | grep -E '^[-+][^-+]' | grep -v policyVersion
+for f in $(git diff --name-only -- tooling/engine-conformance/vectors/signature/); do
+  diff <(git show HEAD:$f | jq -S 'walk(if type=="object" and has("policyVersion") then .policyVersion=8 else . end)') <(jq -S . $f)
+done
 ```
-Expected: the four files change; the last command prints nothing (only `policyVersion` moved, 6 to 8). Any other line, a moved `verdict` in `long-term.json` above all, is a finding: stop, write it in the CU-SE4 report, and ask.
+Each vector case sits on one line, so a line diff cannot tell a `policyVersion` change from a `verdict` change on the same line; this compares the JSON with every old `policyVersion` set to 8. Expected: the four files change; the loop prints nothing. Any other line, a moved `verdict` in `long-term.json` above all, is a finding: stop, write it in the CU-SE4 report, and ask.
 - [ ] **Step 2: Run** `cargo test -p epdf-engine --test signature_ltv --test signature_protection`. Expected: PASS. Leave the generator's "policy 5" text (`tooling/engine-conformance/src/generate-signature-ltv-vectors.ts:15`, `:375`) unless the regenerated description changed.
-- [ ] **Step 3: Commit** `test(engine-conformance): regenerate the signature vectors under policy 8`.
+- [ ] **Step 3: No commit here.** CU-SE3 Step 8 commits the four files with the code.
 
 ### Task CU-SE5: Signing a file that ends at `%%EOF` (about 0.25 day)
 
@@ -874,7 +900,7 @@ Expected: the four files change; the last command prints nothing (only `policyVe
 - [ ] **Step 1: Write the two tests** with helpers `fn is_line_ending(byte: u8) -> bool` (`0x0a` or `0x0d`) and `fn without_last_line_ending(bytes: &[u8]) -> Vec<u8>`, which panics with `the fixture must end in "%%EOF" and a line ending` when there was none or the bytes before it are not `%%EOF`. Fixture: `unsigned_sigfield.pdf` (field `sig`, text field `group.total`).
   - `a_file_that_ends_at_eof_with_no_line_ending_is_signed` (`// ts: packages/engine/core/src/conformance/runSignatureConformance.ts:908`): coverage `whole-revision`, `revisionIndex` 1; the download keeps the source as its prefix and the next byte is a line ending; reopened, 2 revisions.
   - `a_saved_edit_of_such_a_file_keeps_its_revisions_and_is_signed_after` (`:944`): `forms.setValue` on `group.total` to `saved`, download, reopen (2 revisions), sign (`revisionIndex` 2).
-- [ ] **Step 2: See them fail on the old library.** `PDF_RUNTIME_LIB_DIR=/workspaces/wt/base/packages/engine/runtime/build/libpdfium cargo test -p epdf-engine --test signature_sign -- eof such_a_file`. Expected: FAIL at the revision count (the `4e1acb1cf` library).
+- [ ] **Step 2: See them fail on the old library.** `PDF_RUNTIME_LIB_DIR=/workspaces/pdfium/lib-4e1acb1cf cargo test -p epdf-engine --test signature_sign -- eof such_a_file`. Expected: FAIL at the revision count (the `4e1acb1cf` library, copied there by CU-C1 Step 5 before its fetch).
 - [ ] **Step 3: Run on the pinned library** (CU-C1 Step 5): `cargo test -p epdf-engine --test signature_sign`. Expected: PASS. If it fails, trace `assert_sealed_signature` (`crates/epdf-engine/src/features/signature/mutator.rs:752-753`) for a revision that ends exactly at `%%EOF`.
 - [ ] **Step 4: Change the doc comment** at `crates/plugins/signature/src/ffi/records.rs:201` from "just past the revision's `%%EOF` line ending" to "just past the line ending after `%%EOF`, or just past `%%EOF` when the file ends there".
 - [ ] **Step 5: Commit** `test(epdf-engine): sign a file that ends at %%EOF with no line ending`.
@@ -891,10 +917,10 @@ Expected: the four files change; the last command prints nothing (only `policyVe
 
 **Files:**
 - Modify: `crates/plugins/signature-core/src/oids.rs`, `trust.rs:27-42`, `lib.rs`
-- Create: `crates/plugins/signature-core/src/anchors.rs` (types only in this task)
+- Create: `crates/plugins/signature-core/src/anchors.rs` (types only in this task), and `qualification.rs` if the §3.4 types go there (types only)
 
 **Interfaces:**
-- Produces: the twelve OIDs of map-sig A §3.9 verbatim (`CERTIFICATE_POLICIES = "2.5.29.32"` through `EMAIL_ADDRESS = "1.2.840.113549.1.9.1"`, `COUNTRY_NAME = "2.5.4.6"` among them); in `anchors.rs` the types of map-sig A §3.1 (`TrustUse`, `FromAList`, `TrustSource` with kinds `app`, `eu-trusted-list`, `adobe-approved`, `adobe-eu`, `trust-list`, `other`, `TrustAnchor`, `TrustRestriction`, `TrustRequest`, `TrustAnchors` with a `pub(crate) unconfigured: Option<String>` skipped in JSON, `TrustSourceGap`, `GapReason`, `TrustProblem`, `TrustedCertificate`, `PortAnswer`) and `#[derive(Clone)] pub struct TrustCheck(Rc<()>)` with `PartialEq` by `Rc::ptr_eq`, `pub fn new() -> Self`, `pub fn id(&self) -> u64` (a process counter); `TrustPort` gains `fn trust_anchors(&self, request: &TrustRequest) -> Option<Promise<TrustAnchors>> { None }` and `fn qualification(&self, request: &QualificationRequest) -> Option<Promise<QualificationAnswer>> { None }` (map-sig A §3.2), with `QualificationRequest` and `QualificationAnswer` declared here as the shapes of map-sig A §3.4 so the trait compiles. Every existing implementor keeps compiling.
+- Produces: the twelve OIDs of map-sig A §3.9 verbatim (`CERTIFICATE_POLICIES = "2.5.29.32"` through `EMAIL_ADDRESS = "1.2.840.113549.1.9.1"`, `COUNTRY_NAME = "2.5.4.6"` among them); in `anchors.rs` the types of map-sig A §3.1 (`TrustUse`, `FromAList`, `TrustSource` with kinds `app`, `eu-trusted-list`, `adobe-approved`, `adobe-eu`, `trust-list`, `other`, `TrustAnchor`, `TrustRestriction`, `TrustRequest`, `TrustAnchors` with a `pub(crate) unconfigured: Option<String>` skipped in JSON, `TrustSourceGap`, `GapReason`, `TrustProblem`, `TrustedCertificate`, `PortAnswer`) and `#[derive(Clone)] pub struct TrustCheck(Rc<u64>)`, the value taken from a static `AtomicU64` in `pub fn new() -> Self`, `PartialEq` by `Rc::ptr_eq`, `pub fn id(&self) -> u64` reading the value, and no derived `Hash` (the map's `#[derive(Hash)]`, `docs/superpowers/plans/2026-12-18-upstream-catchup/map-signature-plugins.md:157`, would hash the value, not the pointer; hash `id()` where a `Hash` is needed); `TrustPort` gains `fn trust_anchors(&self, request: &TrustRequest) -> Option<Promise<TrustAnchors>> { None }` and `fn qualification(&self, request: &QualificationRequest) -> Option<Promise<QualificationAnswer>> { None }` (map-sig A §3.2), with `QualificationRequest` and `QualificationAnswer` declared here with their whole type closure from map-sig A §3.4 (`SignerQualificationAnswer`, `AuthorityQualificationAnswer`, `QualifiedStatus`, `QualificationProblem`, `QualificationWarning`, `QualifiedFor`, `CertificateQualification` and the rest that the two reach), in `anchors.rs` or a types-only `qualification.rs`, so the trait compiles; CU-SA6 adds functions only. Every existing implementor keeps compiling.
 
 - [ ] **Step 1: Write unit tests in `anchors.rs`**: `trust_source_json_keeps_upstreams_member_order` (each kind round-trips through JSON with the TS object-literal order), `trust_problem_and_gap_reason_are_kebab_case` (`none-configured`, `source-out-of-date`, `not-for-timestamping`, `out-of-date`, `not-understood`), `a_trust_check_equals_only_itself` (`TrustCheck::new() != TrustCheck::new()`, a clone equals its source, ids differ). Run `cargo test -p epdf-signature-core anchors`. Expected: FAIL (no module).
 - [ ] **Step 2: Add the OIDs, the types with serde, the two trait members and `lib.rs` re-exports.**
@@ -913,7 +939,7 @@ Expected: the four files change; the last command prints nothing (only `policyVe
 
 - [ ] **Step 1: Add the vector cases** to the signer suite: the six `certificateSubject` cases, one `certificateCommonName` and one `holderNameOf` of `U:packages/core/signature/test/signers/self-signed.test.ts` (names in map-sig B §4.2), and `signers-self-signed-country` checking the TBS bytes of a timestamp authority made with `country: 'DE'`. Run `pnpm --filter @embedpdf/tooling-plugin-conformance run vectors -- --only core/signature-signers && cargo test -p epdf-signature-core --test conformance signers_match_the_typescript`. Expected: FAIL; the harness has no `certificateSubject` arm.
 - [ ] **Step 2: Add `printable_string`, the `country` parameters, `certificate_subject`, `holder_name_of`, and the harness arms `certificateSubject`, `holderNameOf` and the `country` option of `createTestTimestampAuthority`.** Update the callers of `certificate_common_name` (`crates/plugins/signature/src/write/sign.rs:17`, `:189`; `crates/plugins/signature-core/src/attach.rs:88`; `tests/timestamp.rs:20`, `:396`) only if the signature changed.
-- [ ] **Step 3: Run the shared signature command and `vectors:check`.** Expected: PASS.
+- [ ] **Step 3: Run the shared signature command, `cargo test -p epdf-signature-core --test conformance signers_match_the_typescript` and `vectors:check`.** Expected: PASS in the sense of the track header: `core/signature-signers.json` is current, and the only stale files are those CU-C2 listed for later tasks, named in the report.
 - [ ] **Step 4: Commit** `feat(epdf-signature-core): a certificate's subject and holder name, and a country in self-signed certificates`.
 
 ### Task CU-SA2: The issuer index and path-search limits (about 2.5 days)
@@ -921,12 +947,12 @@ Expected: the four files change; the last command prints nothing (only `policyVe
 **Files:**
 - Create: `crates/plugins/signature-core/src/issuers.rs` (replaces the graph at `crates/plugins/signature-core/src/trust.rs:419-575` and its PERF note at `:424-431`)
 - Modify: `trust.rs` (`ChainEngine::verify` at `:715` returns the pkijs result code with its message), `Cargo.toml` (`unicode-normalization`, added with `cargo add -p epdf-signature-core unicode-normalization`)
-- Create: `crates/plugins/signature-core/tests/path_limits.rs`, a `#[cfg(test)]`/`pub(crate)` test issuer over the `rsa` crate (T-3), and a check counter on `SignatureChecks` visible to the test
+- Create: `crates/plugins/signature-core/tests/path_limits.rs`, and the test issuer over the `rsa` crate (T-3; `rsa` is already a normal dependency in `crates/plugins/signature-core/Cargo.toml`) in `crates/plugins/signature-core/tests/common/issuer.rs`. An integration test links the library built without `cfg(test)` and sees only `pub` items, so the check counter on `SignatureChecks` is a `pub` `#[doc(hidden)]` item behind the existing default-on `harness` feature (same `Cargo.toml`); a host that turns it off with `default-features = false` does not see it
 
 **Interfaces:**
 - Produces: `pub const MAX_OFFERED_CERTIFICATES: usize = 1000;`, `MAX_ISSUER_CANDIDATES = 50`, `MAX_SIGNATURE_CHECKS = 1000`; `pub struct SearchLimitReached(pub String)`; `pub struct SignatureChecks` with `pub fn signed_by(&self, certificate: &Certificate, issuer: &Certificate) -> Result<bool, SearchLimitReached>` keyed by DER hex and SPKI hex; `pub struct OfferedCertificates` (`named`, `reached_from`, `could_have_issued`, `named_as_issuer_of`); `pub struct IssuerGraph` with `pub fn of(target, offered, checks) -> Result<IssuerGraph, SearchLimitReached>` and `pub fn path_to(target, anchor) -> HashMap<usize, usize>`; `fn signed_itself`, `fn same_name`, `fn name_key` (JSON of `[type, 'text', NFC(stringPrep(value))]` for the twelve text kinds, else `[type, 'bytes', hex]`), `fn key_identifier_of`, `fn authority_of`, `fn same_tbs`. Texts verbatim: `more than 1000 certificate signatures would have to be checked: too many to check`; `more than 50 certificates could have issued "<name>": too many to check`. Certificates are positions in a `pool: Vec<Certificate>`, as `trust.rs:404-417` already models them. All per map-sig A §3.5.
 
-- [ ] **Step 1: Write the seven counting tests** in `path_limits.rs` with the test issuer (each `// ts: packages/core/signature/test/path-limits.test.ts:<line>`): `pkijs_is_handed_one_path_the_first_issuer_of_each_layer_in_the_order_offered` (`:247`), `sixteen_million_paths_the_one_that_holds_is_found_without_listing_them` (`:272`), `certificates_that_share_a_key_share_their_checks` (`:331`), `who_issued_whom_is_found_once_whatever_anchors_a_path_may_end_at` (`:371`), `more_than_1000_certificates_unknown_and_the_trust_port_isnt_asked` (`:506`), `a_chain_of_names_as_long_as_the_limit_is_followed_by_an_index_not_by_comparing_every_pair` (`:550`), `each_check_is_made_once_for_every_signature_of_the_document` (`:647`). Each asserts the counts upstream's spies assert. Run `cargo test -p epdf-signature-core --test path_limits`. Expected: FAIL to compile (no `issuers` module).
+- [ ] **Step 1: Write the seven counting tests** in `path_limits.rs` with the test issuer (each `// ts: packages/core/signature/test/path-limits.test.ts:<line>`): `pkijs_is_handed_one_path_the_first_issuer_of_each_layer_in_the_order_offered` (`:247`), `sixteen_million_paths_the_one_that_holds_is_found_without_listing_them` (`:272`), `certificates_that_share_a_key_share_their_checks` (`:331`), `who_issued_whom_is_found_once_whatever_anchors_a_path_may_end_at` (`:371`), `more_than_1000_certificates_unknown_and_the_trust_port_isnt_asked` (`:506`), `a_chain_of_names_as_long_as_the_limit_is_followed_by_an_index_not_by_comparing_every_pair` (`:550`), `each_check_is_made_once_for_every_signature_of_the_document` (`:647`). Each asserts the counts upstream's spies assert, reading the `harness`-gated counter. Run `cargo test -p epdf-signature-core --test path_limits`. Expected: FAIL to compile (no `issuers` module).
 - [ ] **Step 2: Write `issuers.rs`.**
 - [ ] **Step 3: Feed `ChainEngine` from `IssuerGraph::path_to`, one anchor at a time, and return result codes; delete the old graph and its PERF note.**
 - [ ] **Step 4: Run** `cargo test -p epdf-signature-core --test path_limits --test conformance`. Expected: `path_limits` PASS; `conformance` unchanged where outcomes are unchanged (the existing `signature-trust.json` cases still replay; CU-SA3 regenerates the file).
@@ -944,11 +970,11 @@ Expected: the four files change; the last command prints nothing (only `policyVe
 - Consumes: CU-SA1 types, CU-SA2 graph, CU-SB1 `holder_name_of`.
 - Produces: `TrustVerdict` gains `problem`, `trusted_through`, `gaps`; `pub struct HeldPath { path, asked: Option<Vec<Vec<u8>>>, source: TrustSource }`; `pub struct ChainJudgement { status, reason, path, without_issuer, problem, trusted_through, gaps, paths: Vec<HeldPath> }`; `validate_chain_among(cms, trust, at, known, checks: &SignatureChecks, trust_check: &TrustCheck, use: TrustUse) -> Result<ChainJudgement, Error>`; `validate_timestamp_authority(input: TimestampAuthorityInput) -> ChainJudgement`; `fn signing_purpose_problem(cert) -> Option<&'static str>` with `SIGNING_PURPOSES`; `FAILURE_RANK`; `judge_certificate`, `attempt_path`, `limit_problem`, `passed_limit_problem`, `policy_holds` (`ANY_POLICY = "2.5.29.32.0"`), `problem_of_code`, `name_and_key_of`; `pub async fn validate_certificate_path(certificate: &[u8], anchor: &[u8], intermediates: &[Vec<u8>], at: &str) -> Result<Option<Vec<Vec<u8>>>, Error>`; in `anchors.rs`, `pub fn trusted_certificates(entries: Vec<TrustedCertificate>) -> Result<Rc<dyn TrustPort>, Error>` (InvalidArg `trustedCertificates(): entry <index> holds no certificate that can be read: <message>`, details `{ field: 'certificate', index }`), `pub fn combine_trust(ports: Vec<Rc<dyn TrustPort>>) -> Rc<dyn TrustPort>`, `pub(crate) async fn anchors_for`, `pub(crate) async fn certificate_anchors_for`, `fn failed`. Every text verbatim from map-sig A §3.1 and §3.3.
 
-- [ ] **Step 1: Extend the fixtures and write the vector cases.** Re-run the fixture generator for the new certificate kinds. In `signature-core.ts` add suite `core/signature-anchors.json` (one case per `it()` of map-sig A §4.1 outside `in a signed document`, and the five §4.2 cases) and `core/signature-paths.json` (the outcome cases of §4.3: `:346`, `:357`, `:422`, `:437`, `:461`, `:476`, `:506` outcome half, `:576` NFC and NFD, `:596`). Add the two `conformance.rs` tests. Run `pnpm --filter @embedpdf/tooling-plugin-conformance run vectors -- --only core/ && cargo test -p epdf-signature-core --test conformance`. Expected: FAIL; the new files mismatch, and `signature-trust.json` case `trust-anchors-reject` now reads `unknown` with problem `source-unavailable`.
+- [ ] **Step 1: Extend the fixtures and write the vector cases.** Re-run the fixture generator for the new certificate kinds. In `signature-core.ts` add suite `core/signature-anchors.json` (one case per `it()` of map-sig A §4.1 outside `in a signed document`, and the five §4.2 cases) and `core/signature-paths.json` (the outcome cases of §4.3: `:346`, `:357`, `:422`, `:437`, `:461`, `:476`, `:506` outcome half, `:576` NFC and NFD, `:596`). Add the two `conformance.rs` tests. Regenerate only this task's three files, one `--only` per run (regenerating all of `core/` would also rewrite the document and long-term files that CU-SA4 and CU-SA5 own): `for f in core/signature-anchors core/signature-paths core/signature-trust; do pnpm --filter @embedpdf/tooling-plugin-conformance run vectors -- --only $f; done`, then `cargo test -p epdf-signature-core --test conformance -- anchors_match_the_typescript path_limits_match_the_typescript trust_matches_the_typescript`. Expected: FAIL; the new files mismatch, and `signature-trust.json` case `trust-anchors-reject` now reads `unknown` with problem `source-unavailable`.
 - [ ] **Step 2: Write the anchor functions in `anchors.rs`.**
 - [ ] **Step 3: Rewrite the top half of `trust.rs`**: `judge_certificate` in the order map-sig A §3.3 gives, `attempt_path` replacing the anchor-equals-target shortcut at `trust.rs:252-261`, the limits and restrictions, the purpose refusal, `validate_certificate_path`, `name_and_key_of` (reuse the TBS writer in `signers.rs`; validity 1950-01-01 to 9999-12-31T23:59:59Z, both GeneralizedTime as pkijs `Time({type: 1})` writes them).
 - [ ] **Step 4: Grow the harness** with the scripted members and the two functions.
-- [ ] **Step 5: Run the shared signature command, `vectors:check` and `replay:check`.** Expected: PASS.
+- [ ] **Step 5: Run the shared signature command, `vectors:check` and `replay:check`.** Expected: PASS in the sense of the track header: the anchors, paths and trust files current and replaying; `core/signature-document.json`, `signature-long-term.json` (CU-SA5, CU-SA4) and the two `plugins/` files (CU-SC4) may still be stale, each named in the report.
 - [ ] **Step 6: Commit** `feat(epdf-signature-core): judge trust per anchor, use and limit, with sources that could not answer`.
 
 ### Task CU-SA4: The pool, long-term findings and filling (about 1.5 days)
@@ -961,9 +987,9 @@ Expected: the four files change; the last command prints nothing (only `policyVe
 - Consumes: CU-SE1's error (as engine JSON with `code: "PayloadTooLarge"`), CU-SA3 `HeldPath`, `TrustCheck`.
 - Produces: `ValidationPool::new(store_limit: Option<String>)`, `pub store_limit: Option<String>`, `pub checks: SignatureChecks`; `read_validation_pool(doc, purpose: PoolPurpose)` with `enum PoolPurpose { Validate, Collect }`, where `Validate` turns a `PayloadTooLarge` read into a pool whose `store_limit` is the error message; `pub trait AskedPath { fn path(&self) -> &[Vec<u8>]; fn asked(&self) -> Option<&[Vec<u8>]>; }`; `pub struct PathsRevocation<'a, P>` and `paths_revocation(pool, paths, at, from)`; `LongTermInput.signer.held` and `ProvenTime { .., revocation_checked: bool, held: Vec<HeldPath> }`; the unasked gap `{ certificate, reason: 'no-answer', der }`; `fill_pool(.., trust_check)` over held paths. Per map-sig A §3.10 to §3.12. `long_term_verdict` stays as a thin wrapper over `long_term_findings`.
 
-- [ ] **Step 1: Add the vector cases** of map-sig A §4.7 for `test/long-term.test.ts` (`describe('its own certificate trusted as it is')`, four cases) and `test/collect.test.ts` (`'a list is asked again with the fetched issuer, and its anchor then holds'`) to `core/signature-long-term.json`. Run the vectors and `cargo test -p epdf-signature-core --test conformance`. Expected: FAIL.
+- [ ] **Step 1: Add the vector cases** of map-sig A §4.7 for `test/long-term.test.ts` (`describe('its own certificate trusted as it is')`, four cases) and `test/collect.test.ts` (`'a list is asked again with the fetched issuer, and its anchor then holds'`) to `core/signature-long-term.json`. Run `pnpm --filter @embedpdf/tooling-plugin-conformance run vectors -- --only core/signature-long-term` and `cargo test -p epdf-signature-core --test conformance trusted_timestamps_long_term_and_answers_match_the_typescript` (the replay of `core/signature-long-term.json`). Expected: FAIL.
 - [ ] **Step 2: Implement the pool, the long-term changes and filling.**
-- [ ] **Step 3: Run the shared signature command and `vectors:check`.** Expected: PASS.
+- [ ] **Step 3: Run the shared signature command and `vectors:check`.** Expected: PASS in the sense of the track header: `core/signature-long-term.json` current and replaying; `core/signature-document.json` (CU-SA5, whose cases include the store-limit one of Review Focus 4) and the two `plugins/` files (CU-SC4) may still be stale, each named in the report.
 - [ ] **Step 4: Commit** `feat(epdf-signature-core): every held path is asked about withdrawal, and a store past its limit is read as such`.
 
 ### Task CU-SA5: Judgements and verdicts (about 3 days)
@@ -974,44 +1000,48 @@ Expected: the four files change; the last command prints nothing (only `policyVe
 
 **Interfaces:**
 - Consumes: CU-SA4 pool; CU-SB1 `holder_name_of`; the engine's `restrictions[].own` (exists, `crates/epdf-engine/src/features/signature/analysis/types.rs:205`) and CU-SE1's store limit.
-- Produces: `Judgement` gains `trust_problem`, `trusted_through`, `trust_gaps`, `held`, `revocation_answered`, `timestamp_held`; `Reading.certification`; `JudgedToken.{revocation_checked, held}`; `judge(readings, trust, pool, requested, trust_check)` as one newest-first loop; `proves_revision`; `certifies_as_sealed(snapshot, signature, analysis)`; `pub async fn validate_with_pool(doc, options, proposed: Option<ValidationPool>, check: Option<&dyn Fn(&Reading, &LongTermFindings) -> Result<(), Error>>) -> Result<Value, Error>`; verdict JSON members in the TS object-literal order of `U:packages/core/signature/src/verdict.ts:375-410` (`trustProblem`, `trustedThrough`, `trustGaps`, `path`, `signerName`, `revocationAnswered`, `persistedSummary`, `invalidationPredicted`, `shownSummary`, then `qualification` as `null` until CU-SA6); `revoked` makes a summary `invalid` whatever the trust. Texts per map-sig A §3.6 and §3.7 (`NO_ISSUER` unchanged; `"<name>" is trusted as it is, and the certificate that issued it isn't at hand, so nobody was asked whether it was withdrawn`).
+- Produces: `Judgement` gains `trust_problem`, `trusted_through`, `trust_gaps`, `held`, `revocation_answered`, `timestamp_held`; `Reading.certification`; `JudgedToken.{revocation_checked, held}`; `judge(readings, trust, pool, requested, trust_check)` as one newest-first loop; `proves_revision`; `certifies_as_sealed(snapshot, signature, analysis)`; `pub async fn validate_with_pool(doc, options, proposed: Option<ValidationPool>, check: Option<&dyn Fn(&Reading, &LongTermFindings) -> Result<(), Error>>) -> Result<Value, Error>`; verdict JSON members in the TS object-literal order of `U:packages/core/signature/src/verdict.ts:375-410` (`trustProblem`, `trustedThrough`, `trustGaps`, `path`, `signerName`, `revocationAnswered`, `persistedSummary`, `invalidationPredicted`, `shownSummary`, then `qualification` as `null` until CU-SA6, which runs next); `revoked` makes a summary `invalid` whatever the trust. Texts per map-sig A §3.6 and §3.7 (`NO_ISSUER` unchanged; `"<name>" is trusted as it is, and the certificate that issued it isn't at hand, so nobody was asked whether it was withdrawn`).
 
 - [ ] **Step 1: Confirm the analyze reply carries `restrictions[].own`** for an earlier-revision DocMDP signature (`cargo test -p epdf-engine --test signature_analyze -- --nocapture` and read one reply). If it does not, stop and report: CU-SA5 then needs an engine change first.
-- [ ] **Step 2: Add the vector cases** to `core/signature-document.json`: the `in a signed document` cases of map-sig A §4.1 (`:912` to `:1768`), the `test/unsaved-edits.test.ts` cases of §4.6, and the `test/verdict.test.ts` cases of §4.7 (`document-a-store-past-its-limit-leaves-the-signer-and-both-kinds-of-timestamp-unchecked`, `...a-later-timestamped-signature-proves-an-earlier-revision-including-its-expired-timestamp`, `...a-covering-timestamp-cannot-prove-a-token-dated-after-it`, the six `who signed` cases); the fake document (`FakeDocumentSpec`, `signature-core.ts:500`) gains an `analyze` answer with `restrictions[].own` and a `readSecurityStore` that can reject with `PayloadTooLarge`. Run the vectors and `cargo test -p epdf-signature-core --test conformance`. Expected: FAIL.
+- [ ] **Step 2: Add the vector cases** to `core/signature-document.json`: the `in a signed document` cases of map-sig A §4.1 (`:912` to `:1768`), the `test/unsaved-edits.test.ts` cases of §4.6, and the `test/verdict.test.ts` cases of §4.7 (`document-a-store-past-its-limit-leaves-the-signer-and-both-kinds-of-timestamp-unchecked`, `...a-later-timestamped-signature-proves-an-earlier-revision-including-its-expired-timestamp`, `...a-covering-timestamp-cannot-prove-a-token-dated-after-it`, the six `who signed` cases); the fake document (`FakeDocumentSpec`, `signature-core.ts:500`) gains an `analyze` answer with `restrictions[].own` and a `readSecurityStore` that can reject with `PayloadTooLarge`. Run `pnpm --filter @embedpdf/tooling-plugin-conformance run vectors -- --only core/signature-document` and `cargo test -p epdf-signature-core --test conformance`. Expected: FAIL.
 - [ ] **Step 3: Rework `judgement.rs`.**
 - [ ] **Step 4: Rework `verdict.rs`** (`validate_signatures` calls `validate_with_pool(doc, options, None, None)`; filling also requires `pool.store_limit.is_none()`; `persisted` analysis only for a working-copy basis; `invalidationPredicted = summary == invalid && persisted != invalid`).
 - [ ] **Step 5: Rework `collect.rs`** to check the proposed pool before writing (`failure_of` texts compared with `U:packages/core/signature/src/collect.ts:194-216`).
-- [ ] **Step 6: Run the shared signature command, `vectors:check` and `replay:check`.** Expected: PASS.
+- [ ] **Step 6: Run the shared signature command, `vectors:check` and `replay:check`.** Expected: every `core/` file current and replaying (from here on the full `core/` check must pass); only the two `plugins/` files (CU-SC4) may be stale, named in the report.
 - [ ] **Step 7: Commit** `feat(epdf-signature-core): verdicts name the signer, the source that vouched and what a save would do`.
 
 ### Task CU-SA6: Qualified status (about 2.5 days)
 
 **Files:**
-- Create: `crates/plugins/signature-core/src/qualification.rs`
+- Create: `crates/plugins/signature-core/src/qualification.rs` (or extend it, if CU-SA1 put the §3.4 types there)
 - Modify: `anchors.rs` (`qualification_for`, the qualification arm of `combine_trust`), `judgement.rs` (`authority_qualification`), `verdict.rs` (`signer_qualification`), `harness.rs` (the five function cases below)
 - Create (vectors): `core/signature-qualification.json.zst`; `conformance.rs` gains `qualification_matches_the_typescript`
 
 **Interfaces:**
-- Produces: the rest of the types of map-sig A §3.4, beside `QualificationRequest` and `QualificationAnswer` from CU-SA1 (`QualifiedStatus`, `QualificationProblem` 17 values, `QualificationWarning` 4 values, `QualifiedFor`, `CertificateQualification`, `SignatureQualification`, `AuthorityAt`, `TimestampQualification`, `QualificationRequest`, `QualificationAnswer` tagged by `use`); `problem` and `warnings` in host answers kept as `String` (upstream passes unknown values through; the vectors show it); `signature_qualification_of`, `timestamp_qualification_of`, `pub fn is_qualification_time(value: &Value) -> bool` (a hand-written matcher for `^(\d{4}-\d{2}-\d{2})(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2}))?$` plus the round-trip check; the crate has no `regex`), `is_qualification_answer`, `failed_qualification`, `unknown_qualification`, `agreed_qualification`. Texts: `qualification() answered for <use>`, `qualification() returned a malformed or inconsistent answer`.
+- Consumes: CU-SA1's §3.4 types (`QualificationRequest`, `QualificationAnswer` tagged by `use`, and their closure: `QualifiedStatus`, `QualificationProblem` 17 values, `QualificationWarning` 4 values, `QualifiedFor`, `CertificateQualification`, ...); CU-SA5's verdict members and its reworked `judgement.rs` and `verdict.rs`, which this task hooks into.
+- Produces: functions only, plus any §3.4 type CU-SA1 did not need (`SignatureQualification`, `AuthorityAt`, `TimestampQualification` if absent); `problem` and `warnings` in host answers kept as `String` (upstream passes unknown values through; the vectors show it); `signature_qualification_of`, `timestamp_qualification_of`, `pub fn is_qualification_time(value: &Value) -> bool` (a hand-written matcher for `^(\d{4}-\d{2}-\d{2})(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2}))?$` plus the round-trip check; the crate has no `regex`), `is_qualification_answer`, `failed_qualification`, `unknown_qualification`, `agreed_qualification`. Texts: `qualification() answered for <use>`, `qualification() returned a malformed or inconsistent answer`.
 
-- [ ] **Step 1: Write the cases** of map-sig A §4.4 into `core/signature-qualification.json`: the fifteen function cases (`:119` to `:349`, exposing the five functions to the harness from `src/qualification`), the port scenarios (`:382`, `:405`, `:462`, `:501`), the `validateCertificatePath()` scenarios (`:514`, `:525`, `:534`, `:572`) and the `in the verdict` scenarios (`:702` to `:1001`). Run the vectors and the conformance test. Expected: FAIL.
+- [ ] **Step 1: Write the cases** of map-sig A §4.4 into `core/signature-qualification.json`: the fifteen function cases (`:119` to `:349`, exposing the five functions to the harness from `src/qualification`), the port scenarios (`:382`, `:405`, `:462`, `:501`), the `validateCertificatePath()` scenarios (`:514`, `:525`, `:534`, `:572`) and the `in the verdict` scenarios (`:702` to `:1001`, which need CU-SA5's verdict members). Run `pnpm --filter @embedpdf/tooling-plugin-conformance run vectors -- --only core/signature-qualification` and `cargo test -p epdf-signature-core --test conformance qualification_matches_the_typescript`. Expected: FAIL.
 - [ ] **Step 2: Write `qualification.rs`.**
 - [ ] **Step 3: Hook it into the verdicts** (`signer_qualification` only when the port has `qualification`, the reading is not a document timestamp and parsed; `authority_qualification` with `stampedAt` the token's `genTime` as ISO) and into `combine_trust`.
-- [ ] **Step 4: Run the shared signature command and `vectors:check`.** Expected: PASS.
+- [ ] **Step 4: Run the shared signature command and `vectors:check`.** Expected: every `core/` file current and replaying; only the two `plugins/` files (CU-SC4) may be stale, named in the report.
 - [ ] **Step 5: Commit** `feat(epdf-signature-core): say whether a signature, seal or timestamp is qualified, when a source answers`.
 
 ### Task CU-SA7: The document verdict (about 0.75 day)
+
+Runs after CU-SA6: its document cases (`:321`, `:327`, `:371`) run validation and read `persistedSummary`, `shownSummary` and `invalidationPredicted`, which CU-SA5 adds.
 
 **Files:**
 - Create: `crates/plugins/signature-core/src/document_verdict.rs`, `crates/plugins/signature-core/tests/document_verdict.rs`
 - Modify: `lib.rs` (root exports), suite function cases
 
 **Interfaces:**
+- Consumes: CU-SA5's verdict members.
 - Produces: `pub fn shown_summary_of(summary: &str, persisted: &str) -> &'static str` (`WORST_FIRST = [invalid, indeterminate, valid-untrusted, valid]`); `pub fn document_verdict(verdicts: &[Value]) -> Option<Value>` giving `{ summary, persistedSummary, shownSummary, invalidationPredicted, decidedBy, coverage: { last, complete }, certification }` (`LINES_WORST_FIRST = [invalid, indeterminate, invalid-once-saved, valid-untrusted, valid]`; ties go to the one signed earlier; a null revision index is never earlier). Consumed by CU-SC1 and CU-SC3.
 
 - [ ] **Step 1: Write the tests**: the function cases of map-sig A §4.5 (`:122`, `:134`, `:138`, `:182`, `:195`, `:211`, `:225`, `:242`) and the document cases (`:321`, `:327`, `:371`) as vectors, and in `tests/document_verdict.rs` the exhaustive `every_combination_of_one_to_three_signatures_reads_what_its_worst_signature_reads` (`// ts: packages/core/signature/test/document-verdict.test.ts:155`) looping over the same combinations. Run `cargo test -p epdf-signature-core --test document_verdict`. Expected: FAIL to compile.
 - [ ] **Step 2: Write `document_verdict.rs` and export it.**
-- [ ] **Step 3: Run** `cargo test -p epdf-signature-core --test document_verdict --test conformance` and `vectors:check`. Expected: PASS.
+- [ ] **Step 3: Run** `cargo test -p epdf-signature-core --test document_verdict --test conformance` and `vectors:check`. Expected: PASS for every `core/` file; only the two `plugins/` files (CU-SC4) may be stale, named in the report.
 - [ ] **Step 4: Commit** `feat(epdf-signature-core): one verdict for the whole document`.
 
 ### Task CU-SC1: Document verdict and pending state in the plugin model (about 0.5 day)
@@ -1059,7 +1089,7 @@ Expected: the four files change; the last command prints nothing (only `policyVe
 
 **Files:** `tooling/plugin-conformance/src/suites/signature-plugin.ts`, `vectors/plugins/signature.json.zst`, `signature-functions.json.zst`, `crates/plugins/signature/tests/validation_engine.rs`.
 
-- [ ] **Step 1: Add the scenarios** `trust-change-marks-pending-and-rejudges`, `validation-revocation-opt-in`, `timestamp-trust-for-a-seal` (`// ts: packages/plugin/signature/test/signature.test.ts:1349`), `document-verdict-on-validated`, `retry-after-a-failed-check`; and in `validation_engine.rs` `checks_a_signed_file_on_open_when_the_app_provides_a_validation_source` (`:2240`) and `uses_only_the_opt_in_validation_source_for_a_signed_file_and_leaves_the_file_untouched` (`:2254`; `revocation` is never asked and nothing is written through `addValidationInfo`). Run `pnpm --filter @embedpdf/tooling-plugin-conformance run vectors && cargo test -p epdf-plugin-signature --test conformance --test validation_engine`. Expected: the new cases pass or fail only where the Rust differs; fix the Rust, never the vectors.
+- [ ] **Step 1: Add the scenarios** `trust-change-marks-pending-and-rejudges`, `validation-revocation-opt-in`, `timestamp-trust-for-a-seal` (`// ts: packages/plugin/signature/test/signature.test.ts:1349`), `document-verdict-on-validated`, `retry-after-a-failed-check`; and in `validation_engine.rs` `checks_a_signed_file_on_open_when_the_app_provides_a_validation_source` (`// ts: packages/plugin/signature/test/signature.test.ts:2240`) and `uses_only_the_opt_in_validation_source_for_a_signed_file_and_leaves_the_file_untouched` (`packages/plugin/signature/test/signature.test.ts:2254`; `revocation` is never asked and nothing is written through `addValidationInfo`). Run `pnpm --filter @embedpdf/tooling-plugin-conformance run vectors && cargo test -p epdf-plugin-signature --test conformance --test validation_engine`. Expected: the new cases pass or fail only where the Rust differs; fix the Rust, never the vectors.
 - [ ] **Step 2: Read every changed existing trace** (`validate-and-the-invalidation-edge`, `document-events`, `nothing-signed-is-never-re-judged`, `background-failures-are-reported`, the `getSettings` prints, the `onValidated` payloads) and record in the CU-SC4 report that each change is one map-sig C §4 names.
 - [ ] **Step 3: Run** `pnpm --filter @embedpdf/tooling-plugin-conformance run vectors:check && cargo test -p epdf-plugin-signature`. Expected: PASS.
 - [ ] **Step 4: Commit** `test(epdf-plugin-signature): vectors for trust changes, opt-in lookups and the document verdict`.
@@ -1082,13 +1112,16 @@ Fixes the first bug of Review Focus 3: `ScriptedTrust` (`crates/plugins/signatur
 - [ ] **Step 2: Grow `ScriptedTrust` and the request encoding; decode `$trust` descriptions into `trusted_certificates` and `combine_trust` ports.**
 - [ ] **Step 3: Redirect the two factories and map check ids in `core-wasm`.**
 - [ ] **Step 4: Run** the two Step 1 commands, `npx vitest run -c vitest.gc.config.ts`, `pnpm run typecheck`, and `CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER=wasm-bindgen-test-runner cargo test -p epdf-web --target wasm32-unknown-unknown --test '*'`. Expected: PASS.
-- [ ] **Step 5: Commit** `feat(epdf-web): trust ports with uses and sources cross to the Rust signature plugin`.
+- [ ] **Step 5: Commit** `feat(epdf-plugin-signature): trust ports with uses and sources cross to the Rust signature plugin` (the change is in `crates/plugins/signature` and `packages/core-wasm`, none in `crates/epdf-web`).
 
 ### Task CU-SC6: UniFFI verdict, document verdict and qualification records (about 1.5 days)
+
+Runs after CU-SC1 and CU-SC2: its handle members call CU-SC1's model functions, and its settings, config and `Validated` event map CU-SC2's contract fields and `SignatureValidatedEvent`.
 
 **Files:** `crates/plugins/signature/src/ffi/records.rs` (`SignatureVerdict` at `:644-672`, `SignatureTimestampVerdict` at `:687`, `SignatureEvent::Validated` at `:1204-1207`), `ffi/mod.rs` (`SignatureConfig` at `:102-125`, `SignatureHandle` beside `verdicts()` at `:228`), `ffi/settings.rs:4-48`, `tests/ffi.rs`, `tests/ffi_settings.rs`.
 
 **Interfaces:**
+- Consumes: CU-SC1 `get_document_verdict`, `has_pending_verdicts`, `has_validation_failed`; CU-SC2 `validation_revocation`, `timestamp_trust`, `SignatureValidatedEvent.document_verdict`.
 - Produces (UniFFI): `SignatureVerdict` gains `signer_name`, `persisted_summary`, `invalidation_predicted`, `shown_summary`, `trust_problem`, `trusted_through`, `trust_gaps`, `path: Option<Vec<Vec<u8>>>`, `revocation_answered`, `qualification`; `SignatureTimestampVerdict` gains the six trust and qualification members; enums `SignatureTrustProblem`, `SignatureTrustGapReason`, `SignatureQualifiedStatus`; `enum SignatureTrustSource` (tag `kind`, with a hand-written `Deserialize` so an unknown kind reads as `Other { name }`, since `serde(other)` needs a unit variant); records `SignatureTrustSourceGap`, `SignatureQualification`, `SignatureTimestampQualification`, `SignatureDocumentCoverage`, `SignatureDocumentVerdict`; `SignatureEvent::Validated { verdicts, document_verdict: Option<SignatureDocumentVerdict> }`; `SignatureHandle::{document_verdict, has_pending_verdicts, has_validation_failed}`; `SignatureSettings.{has_validation_revocation, has_timestamp_trust}`, `SignatureSettingsPatch.{validation_revocation, clear_validation_revocation}`, `SignatureConfig.validation_revocation`. Every new member `#[serde(default)]` or `Option`. Exact shapes in map-sig C §7.1.
 
 - [ ] **Step 1: Write** `tests/ffi.rs` cases `a_verdict_carries_its_trust_source_gaps_and_path`, `an_unknown_trust_source_kind_reads_as_other`, `the_document_verdict_reads_through_the_handle`, `validated_carries_the_document_verdict`, and `tests/ffi_settings.rs` `validation_revocation_sets_and_clears`. Run `cargo test -p epdf-plugin-signature --test ffi --test ffi_settings`. Expected: FAIL.
@@ -1100,16 +1133,16 @@ Fixes the first bug of Review Focus 3: `ScriptedTrust` (`crates/plugins/signatur
 
 Fixes the second bug of Review Focus 3: `ViewerHost::set_signature_trust` only writes the slot (`crates/epdf-viewer-host/src/lib.rs:701-703`), and the plugin's `trust` setting never changes value, so upstream's recheck on a trust change never fires on native.
 
-**Files:** `crates/plugins/signature/src/ffi/ports.rs` (beside `SignatureTrust` at `:114-120`, `ForeignTrust` `:171-180`, `SlotTrust` `:189-204`), `crates/epdf-viewer-host/src/lib.rs:701-703`, `session.rs:18-25` (`SignatureSlots` gains `timestamp_trust`), `tests/viewer_host.rs`.
+**Files:** `crates/plugins/signature/src/ffi/ports.rs` (beside `SignatureTrust` at `:114-120`, `SignatureTrustSlot` at `:126`, `ForeignTrust` `:171-180`, `SlotTrust` `:189-204`), `crates/plugins/signature/src/ffi/mod.rs:135`, `crates/epdf-viewer-host/src/lib.rs:701-703`, `session.rs:18-25` (`SignatureSlots` gains `timestamp_trust`), `tests/viewer_host.rs`.
 
 **Interfaces:**
-- Produces (UniFFI): `enum SignatureTrustUse { Signatures, Certification, Timestamps }`; records `SignatureTrustRequest { use_, at, at_kind, check: u64, certificate, candidates }`, `SignatureTrustAnchor`, `SignatureTrustPeriod`, `SignatureTrustAnswer`, `SignatureTrustedCertificate`; the foreign trait `SignatureTrustProvider { fn trust_anchors(&self, request: SignatureTrustRequest, completion: Arc<SignatureTrustCompletion>); }` with the completion over `ForeignSettle`; the opaque `SignatureTrustPort` (holds a `Send` description and builds its `Rc<dyn TrustPort>` per registration on the kernel thread); `trusted_certificates(entries) -> Result<Arc<SignatureTrustPort>, ViewerError>` (InvalidArg text of CU-SA3), `combine_trust(ports) -> Arc<SignatureTrustPort>`, `foreign_trust(provider) -> Arc<SignatureTrustPort>`; `ViewerHost::set_signature_timestamp_trust`. The old `SignatureTrust` keeps working as every anchor, every use, `source: app`. Map-sig C §7.2 calls the foreign trait `SignatureTrustSource`, which collides with the CU-SC6 enum of that name; it is `SignatureTrustProvider` here.
+- Produces (UniFFI): `enum SignatureTrustUse { Signatures, Certification, Timestamps }`; records `SignatureTrustRequest { use_, at, at_kind, check: u64, certificate, candidates }`, `SignatureTrustAnchor`, `SignatureTrustPeriod`, `SignatureTrustAnswer`, `SignatureTrustedCertificate`; the foreign trait `SignatureTrustProvider { fn trust_anchors(&self, request: SignatureTrustRequest, completion: Arc<SignatureTrustCompletion>); }` with the completion over `ForeignSettle`; the opaque `SignatureTrustPort` (holds a `Send` description and builds its `Rc<dyn TrustPort>` per registration on the kernel thread); `trusted_certificates(entries) -> Result<Arc<SignatureTrustPort>, ViewerError>` (InvalidArg text of CU-SA3), `combine_trust(ports) -> Arc<SignatureTrustPort>`, `foreign_trust(provider) -> Arc<SignatureTrustPort>`, and a constructor `SignatureTrustPort::from_trust(trust: Arc<dyn SignatureTrust>)` so a wrapper can route the legacy trait through a port. How a port reaches the plugin: `SignatureTrustSlot` holds `Option<TrustSlotValue>` with `enum TrustSlotValue { Legacy(Arc<dyn SignatureTrust>), Port(Arc<SignatureTrustPort>) }`, and `SlotTrust` answers from either arm; `ViewerHost::set_signature_trust` keeps its type (`Option<Arc<dyn SignatureTrust>>`, writing `Legacy`) so no wrapper breaks, and the new `ViewerHost::set_signature_trust_port(port: Option<Arc<SignatureTrustPort>>)` and `ViewerHost::set_signature_timestamp_trust(port: Option<Arc<SignatureTrustPort>>)` write `Port` into the trust slot and the new timestamp slot. Each wrapper gains one setter for ports. The old `SignatureTrust` keeps working as every anchor, every use, `source: app`. Map-sig C §7.2 calls the foreign trait `SignatureTrustSource`, which collides with the CU-SC6 enum of that name; it is `SignatureTrustProvider` here.
 - Native verdicts carry `qualification: None` (T-1).
 
-- [ ] **Step 1: Write the failing tests** in `tests/viewer_host.rs`: `setting_signature_trust_marks_verdicts_pending_and_checks_again` (validate a signed fixture with no trust; set trust to the fixture root; `has_pending_verdicts()` is true at once; then a `Validated` event arrives whose verdict is `valid` with `trusted_through` named), `setting_timestamp_trust_checks_again`, `trusted_certificates_names_the_source_that_vouches`, `a_foreign_trust_provider_is_asked_with_the_request`. Run `cargo test -p epdf-viewer-host signature`. Expected: FAIL; no `Validated` event follows the trust change.
-- [ ] **Step 2: Add the trust port records, trait, constructors and the second slot.**
-- [ ] **Step 3: Make `set_signature_trust` and `set_signature_timestamp_trust` post to the kernel thread** and call `update_settings(SignatureConfig { trust: Some(Some(Rc::new(SlotTrust(slot)))), .. })` (and `timestamp_trust` likewise) with a fresh `Rc`, so the settings store sees a new value and fires `onSettingsChanged`.
-- [ ] **Step 4: Run** `cargo test -p epdf-viewer-host signature` and the C# bindings build. Expected: PASS.
+- [ ] **Step 1: Write the failing tests** in `tests/viewer_host.rs`: `setting_signature_trust_marks_verdicts_pending_and_checks_again` (validate a signed fixture with no trust; set trust to the fixture root; `has_pending_verdicts()` is true at once; then a `Validated` event arrives whose verdict is `valid` with `trusted_through` named), `setting_timestamp_trust_checks_again`, `trusted_certificates_names_the_source_that_vouches`, `a_foreign_trust_provider_is_asked_with_the_request`. Run `cargo test -p epdf-viewer-host --test viewer_host trust` (the filter `signature` would match only the first of the four). Expected: FAIL; no `Validated` event follows the trust change.
+- [ ] **Step 2: Add the trust port records, trait, constructors, `TrustSlotValue` and the second slot.**
+- [ ] **Step 3: Make `set_signature_trust`, `set_signature_trust_port` and `set_signature_timestamp_trust` post to the kernel thread** and call `update_settings(SignatureConfig { trust: Some(Some(Rc::new(SlotTrust(slot)))), .. })` (and `timestamp_trust` likewise) with a fresh `Rc`, so the settings store sees a new value and fires `onSettingsChanged`.
+- [ ] **Step 4: Run** `cargo test -p epdf-viewer-host --test viewer_host trust`, `cargo test -p epdf-viewer-host` and the C# bindings build. Expected: PASS.
 - [ ] **Step 5: Commit** `feat(epdf-viewer-host): trust sources with uses, timestamp trust, and a recheck when trust is set`.
 
 ### Task CU-SA8: Close the signature port (about 1.5 days)
@@ -1131,9 +1164,9 @@ Fixes the second bug of Review Focus 3: `ViewerHost::set_signature_trust` only w
 - Create: `docs/research/upstream-catchup-2026-12-18/reports/CU-C8.md`
 - Modify (only on a found fix): `packages/rust-viewer-bundle/src/index.ts`, `types/index.d.ts` (export `trustedCertificates` and `combineTrust`)
 
-- [ ] **Step 1: Merge the signature branch.** On `research/catchup-2026-12-18-plugins` at CU-C7's tip: `git merge --no-ff research/catchup-2026-12-18-signature`. The expected overlap is `crates/epdf-viewer-host/src/lib.rs`, `session.rs` and `api.rs` (sync's identity, order and connector against CU-SC7's trust slots): keep both sides. Then run CU-C1 Step 4's lockfile check again. Commit message: `merge: the 2026-12-18 signature trust port`.
+- [ ] **Step 1: Merge the signature branch.** On `research/catchup-2026-12-18-plugins` at CU-C7's tip: `git merge --no-ff research/catchup-2026-12-18-signature`. The expected overlaps, each resolved by keeping both sides: `crates/epdf-viewer-host/src/lib.rs` and `session.rs` (sync's identity, order and connector against CU-SC7's trust slots and setters); `crates/epdf-engine/src/host.rs` and `error.rs` (CU-SE1's doc comments against CU-C4a, CU-C4b and CU-C4d); `crates/epdf-engine/tests/common/mod.rs` (CU-SE3's and CU-C4d's `pub mod` lines); `docs/research/upstream-catchup-2026-12-18/decisions.md` (both tracks); `Cargo.lock` (CU-SA2's `unicode-normalization`). Any other conflict is a finding. Then run CU-C1 Step 4's lockfile check again. Commit message: `merge: the 2026-12-18 signature trust port`.
 - [ ] **Step 2: Run the 12-14 integration rows** against the starting tip: `cargo test --workspace`, engine `:check`, `vectors:check`, `replay:check`, `coverage:check`, `test:harness`, `typecheck`, `packages/**` tests, `core-wasm` vitest and `test:gc`, `epdf-web`, `epdf-node`. Expected: nothing worse than the start.
-- [ ] **Step 3: Build `packages/rust-viewer-bundle` and drive `rust-kernel-eval` in headless Chromium in the container** (`pnpm --filter @mfb/embedpdf-rust-viewer build:all && pnpm --filter @mfb/embedpdf-rust-viewer typecheck`). Sync: open with `serverSync()` against a stub server in the page, edit, see `pending()` hold it, answer it, refuse one and watch the annotation return; open with IndexedDB storage, reload mid-edit, see the checkpoint restore. Extend the copied `scripts/cu-c8/two-tab/two-tab.sh`. Signatures (map-sig C §6.4): the status bar is off with `signatures: true` and on with `'signatures.statusBar': true`; an edit hides the bar's verdict until the recheck; a failed check shows "Validation failed" and "Try again" in the bar and the panel; `trustedCertificates([root])` makes a signer "Trusted" with the source named; `combineTrust()` with nothing configured reads "Not checked"; the inspector's "Show certificates" lists the path. Qualified rows: use a `@embedpdf/core-trust-lists` test list if the page can load one, else list them as not checked. Record each result.
+- [ ] **Step 3: Build `packages/rust-viewer-bundle` and drive `rust-kernel-eval` in headless Chromium in the container** (`pnpm --filter @mfb/embedpdf-rust-viewer build:all && pnpm --filter @mfb/embedpdf-rust-viewer typecheck`). Sync: open with `serverSync()` against a stub server in the page, edit, see `pending()` hold it, answer it, refuse one and watch the annotation return; open with IndexedDB storage, reload mid-edit, see the checkpoint restore. Extend the copied `docs/research/upstream-catchup-2026-12-18/scripts/cu-c8/two-tab/two-tab.sh`. Signatures (map-sig C §6.4): the status bar is off with `signatures: true` and on with `'signatures.statusBar': true`; an edit hides the bar's verdict until the recheck; a failed check shows "Validation failed" and "Try again" in the bar and the panel; `trustedCertificates([root])` makes a signer "Trusted" with the source named; `combineTrust()` with nothing configured reads "Not checked"; the inspector's "Show certificates" lists the path. Qualified rows: use a `@embedpdf/core-trust-lists` test list if the page can load one, else list them as not checked. Record each result.
 - [ ] **Step 4: Extend `packages/core-wasm/test/sync-mixed-peer.test.ts` to server order** (Review Focus 1): a TS engine and the Rust engine (`EPDF_NODE_ADDON` set) each submit, one stub server answers both, and their snapshots end equal, refused edit included.
 - [ ] **Step 5: Run `sync_bench` and upstream's `sync-recovery-bench` against both engines;** record the numbers in the CU-C8 report. The 12-14 `sync_bench` sync-off numbers must not regress.
 - [ ] **Step 6: Re-pin the .NET parity gate** per `tooling/dotnet-parity/README.md:32-52`: the binding source `packages/engine/runtime/src/core/pdf-functions.generated.ts` gained `FPDF_SetEntropySource`, so its pinned sha256 (`tooling/dotnet-parity/run.mjs:362-366`) no longer matches. Commit the new manifest and records: `test(dotnet-parity): pin the binding source with FPDF_SetEntropySource`.
@@ -1149,45 +1182,45 @@ The three platform tasks start from CU-C8's tip on their own branches and can ru
 
 **Files:**
 - Sync, per map-wrappers §5.3: `platforms/android/embedpdf/embedpdf/src/main/kotlin/com/embedpdf/Sync.kt` (sealed `DocumentSync` with `Disabled`, `Client`, `Server`; `pending()`, `answer()`, `pendingFlow`; `SyncRecovery`; a `SyncStorage` interface with `suspend` adapters over the foreign traits, the first suspend adapter in the module), `ViewerConfigBuilder` (`identity`, `sync`, `annotationNamePrefix`).
-- Signatures, per map-sig C §7.3: `platforms/android/embedpdf/embedpdf/src/main/kotlin/com/embedpdf/Signature.kt` (`suspend fun documentVerdict()`, `hasPendingVerdicts()`, `hasValidationFailed()` beside `verdicts()` at `platforms/android/embedpdf/embedpdf/src/main/kotlin/com/embedpdf/Signature.kt:669`; `PdfViewer.setTimestampTrust` beside `PdfViewer.setTrust` at `platforms/android/embedpdf/embedpdf/src/main/kotlin/com/embedpdf/Signature.kt:909`; typealiases for the new records and enums), `platforms/android/embedpdf/embedpdf/src/main/kotlin/com/embedpdf/TrustAnchors.kt:20` (`uses`, `name`; `trustedCertificates`, `combineTrust`, `foreignTrust`).
+- Signatures, per map-sig C §7.3: `platforms/android/embedpdf/embedpdf/src/main/kotlin/com/embedpdf/Signature.kt` (`suspend fun documentVerdict()`, `hasPendingVerdicts()`, `hasValidationFailed()` beside `verdicts()` at `platforms/android/embedpdf/embedpdf/src/main/kotlin/com/embedpdf/Signature.kt:669`; `PdfViewer.setTimestampTrust` beside `PdfViewer.setTrust` at `platforms/android/embedpdf/embedpdf/src/main/kotlin/com/embedpdf/Signature.kt:909`, and a `setTrust` overload for a trust port over CU-SC7's `set_signature_trust_port`; typealiases for the new records and enums), `platforms/android/embedpdf/embedpdf/src/main/kotlin/com/embedpdf/TrustAnchors.kt:20` (`uses`, `name`; `trustedCertificates`, `combineTrust`, `foreignTrust`).
 - `api/embedpdf.api` (via `apiDump`); `platforms/android/docs/forms-and-signatures.md` (a "Trust from your own server" section: getting EU or AATL anchors from the app's server, for example with upstream's `readEuTrustedLists` or `trustListRoute`, into `trustedCertificates`, and that native verdicts carry no qualified status, T-1).
 - **Test:** `src/test/kotlin/com/embedpdf/SyncTest.kt`, `SyncStorageTest.kt`, `ViewerConfigBuilderTest.kt`, `SignatureTest.kt`.
 
-- [ ] **Step 1: Create the android container and feed it.** `docker run` on `embedpdf-dev:amd64` with volume `embedpdf-catchup1218-android`; bundle CU-C8's tip from the arm64 container, `docker cp` it across, fetch it, and branch `research/catchup-2026-12-18-android`. Run `PROFILE=dev bash platforms/android/build-aar.sh` once.
-- [ ] **Step 2: Write the sync tests:** `wrong-sync-order`; a submission answered `Settled` and one refused (the annotation returns); a storage commit that fails, then `retry()` succeeds; the storage conformance cases over a file-backed test storage; closing mid-send. Run `./gradlew --no-daemon :embedpdf:testDebugUnitTest --tests 'com.embedpdf.Sync*'`. Expected: FAIL.
+- [ ] **Step 1: Create the android container and feed it.** `docker run` on `embedpdf-dev:amd64` with volume `embedpdf-catchup1218-android`; bundle CU-C8's tip from the arm64 container, `docker cp` it across, fetch it into `/workspaces/wt/android`, and branch `research/catchup-2026-12-18-android` there. Run `PROFILE=dev bash platforms/android/build-aar.sh` once.
+- [ ] **Step 2: Write the sync tests:** `wrong-sync-order`; a submission answered `Settled` and one refused (the annotation returns); a storage commit that fails, then `retry()` succeeds; the storage conformance cases over a file-backed test storage; closing mid-send. Run `cd platforms/android/embedpdf && ./gradlew --no-daemon :embedpdf:testDebugUnitTest --tests 'com.embedpdf.Sync*'`. Expected: FAIL.
 - [ ] **Step 3: Implement the sync surface.** Run the Step 2 command. Expected: PASS. Commit `feat(android): server-ordered sync, offline storage and viewer sync`.
-- [ ] **Step 4: Write the signature tests** in `SignatureTest.kt`: `documentVerdictReadsTheWholeDocument`, `aTrustChangeMarksVerdictsPendingAndChecksAgain` (`hasPendingVerdicts()` true at once after `setTrust`, then a `Validated` event under the new trust), `trustedCertificatesNamesTheSourceThatVouches`, `timestampTrustIsSetApartFromTrust`, `validationRevocationRoundTripsThroughTheConfig`. Run `./gradlew --no-daemon :embedpdf:testDebugUnitTest --tests 'com.embedpdf.Signature*'`. Expected: FAIL.
+- [ ] **Step 4: Write the signature tests** in `SignatureTest.kt`: `documentVerdictReadsTheWholeDocument`, `aTrustChangeMarksVerdictsPendingAndChecksAgain` (`hasPendingVerdicts()` true at once after `setTrust`, then a `Validated` event under the new trust), `trustedCertificatesNamesTheSourceThatVouches`, `timestampTrustIsSetApartFromTrust`, `validationRevocationRoundTripsThroughTheConfig`. Run `cd platforms/android/embedpdf && ./gradlew --no-daemon :embedpdf:testDebugUnitTest --tests 'com.embedpdf.Signature*'`. Expected: FAIL.
 - [ ] **Step 5: Implement the signature surface and write the docs section.** Run the Step 4 command. Expected: PASS. Commit `feat(android): document verdict, pending checks and trusted certificates`.
-- [ ] **Step 6: Run the full Kotlin row** (`scripts/cu-c8/kotlin.sh`: unit tests, `apiDump`/`apiCheck`, `test-command-context.sh`, `build-aar.sh` with 16 KB checks), then the emulator smoke on the Mac. Expected: PASS. Bundle the branch back to the arm64 container.
+- [ ] **Step 6: Run the full Kotlin row** (`docs/research/upstream-catchup-2026-12-18/scripts/cu-c8/kotlin.sh`: unit tests, `apiDump`/`apiCheck`, `test-command-context.sh`, `build-aar.sh` with 16 KB checks), then the emulator smoke on the Mac. Expected: PASS. Bundle the branch back to the arm64 container.
 
 ### Task CU-C10: .NET (about 3 days, container; osx RIDs on the Mac)
 
 **Files:**
-- Sync, per map-wrappers §5.4: `platforms/dotnet/EmbedPDF.Viewer/Sync.cs` (an abstract `DocumentSync` record with three sealed subtypes; `Task`-returning server calls; `ISyncStorage` with an adapter on the `FetcherAdapter` model, `DocumentFetch.cs:105-175`), `ViewerConfigBuilder.cs`.
-- Signatures, per map-sig C §7.3: `platforms/dotnet/EmbedPDF.Viewer/Plugins/Signature.Types.cs` (`SignatureVerdict` at `platforms/dotnet/EmbedPDF.Viewer/Plugins/Signature.Types.cs:386` grows ten members; new hand records for every new enum and record; `SignatureSettings` at `:189`, `SignatureSettingsPatch` at `:192` of the same file), `platforms/dotnet/EmbedPDF.Viewer/Plugins/Signature.Ffi.cs` (`ToPublic` mappings at `platforms/dotnet/EmbedPDF.Viewer/Plugins/Signature.Ffi.cs:14`, `:67`), `platforms/dotnet/EmbedPDF.Viewer/Plugins/Signature.cs` (`GetDocumentVerdictAsync` beside `platforms/dotnet/EmbedPDF.Viewer/Plugins/Signature.cs:62`, `HasPendingVerdictsAsync`, `HasValidationFailedAsync`, `SetTimestampTrust` beside `platforms/dotnet/EmbedPDF.Viewer/Plugins/Signature.cs:317`), `platforms/dotnet/EmbedPDF.Viewer/Plugins/Signature.Ports.cs` (`ISignatureTrust` at `platforms/dotnet/EmbedPDF.Viewer/Plugins/Signature.Ports.cs:60` gains an async `TrustAnchorsAsync`), `platforms/dotnet/EmbedPDF.Viewer/Plugins/TrustAnchors.cs:13`.
+- Sync, per map-wrappers §5.4: `platforms/dotnet/EmbedPDF.Viewer/Sync.cs` (an abstract `DocumentSync` record with three sealed subtypes; `Task`-returning server calls; `ISyncStorage` with an adapter on the `FetcherAdapter` model, `DocumentFetch.cs:105-175`) in a new `platforms/dotnet/EmbedPDF.Viewer/SyncStorage.cs`; `platforms/dotnet/EmbedPDF.Viewer/PdfViewer.Documents.cs` (`OpenDocumentOptions`); `platforms/dotnet/EmbedPDF.Viewer/PdfViewerOptions.cs` and `PdfViewerOptionsBuilder.cs` (`identity`, `sync`, `annotationNamePrefix`). The full list is map-wrappers §5.4 (`docs/superpowers/plans/2026-12-18-upstream-catchup/map-wrappers.md:712-716`).
+- Signatures, per map-sig C §7.3: `platforms/dotnet/EmbedPDF.Viewer/Plugins/Signature.Types.cs` (`SignatureVerdict` at `platforms/dotnet/EmbedPDF.Viewer/Plugins/Signature.Types.cs:386` grows ten members; new hand records for every new enum and record; `SignatureSettings` at `:189`, `SignatureSettingsPatch` at `:192` of the same file), `platforms/dotnet/EmbedPDF.Viewer/Plugins/Signature.Ffi.cs` (`ToPublic` mappings at `platforms/dotnet/EmbedPDF.Viewer/Plugins/Signature.Ffi.cs:14`, `:67`), `platforms/dotnet/EmbedPDF.Viewer/Plugins/Signature.cs` (`GetDocumentVerdictAsync` beside `platforms/dotnet/EmbedPDF.Viewer/Plugins/Signature.cs:62`, `HasPendingVerdictsAsync`, `HasValidationFailedAsync`, `SetTimestampTrust` beside `platforms/dotnet/EmbedPDF.Viewer/Plugins/Signature.cs:317`, and a `SetTrust` overload for a trust port over CU-SC7's `set_signature_trust_port`), `platforms/dotnet/EmbedPDF.Viewer/Plugins/Signature.Ports.cs` (`ISignatureTrust` at `platforms/dotnet/EmbedPDF.Viewer/Plugins/Signature.Ports.cs:60` gains an async `TrustAnchorsAsync`), `platforms/dotnet/EmbedPDF.Viewer/Plugins/TrustAnchors.cs:13`.
 - `PublicAPI.Unshipped.txt`; `platforms/dotnet/docs/articles/forms-and-signatures.md` (the same "Trust from your own server" section).
 - **Test:** `platforms/dotnet/EmbedPDF.Viewer.Tests/SyncTests.cs`, `SyncStorageTests.cs`, `ViewerConfigBuilderTests.cs`, `SignatureTests.cs`.
 
-- [ ] **Step 1: Branch** `research/catchup-2026-12-18-dotnet` from CU-C8's tip.
+- [ ] **Step 1: Branch** `research/catchup-2026-12-18-dotnet` from CU-C8's tip in a new container worktree `/workspaces/wt/dotnet`; every later step runs there.
 - [ ] **Step 2: Write the same five sync tests as CU-C9.** Run `dotnet test platforms/dotnet/EmbedPDF.Viewer.Tests/EmbedPDF.Viewer.Tests.csproj -f net10.0 --filter FullyQualifiedName~Sync` and `-f net11.0`. Expected: FAIL.
 - [ ] **Step 3: Implement the sync surface.** Run Step 2. Expected: PASS. Commit `feat(dotnet): server-ordered sync, offline storage and viewer sync`.
 - [ ] **Step 4: Write the same five signature tests as CU-C9** (`DocumentVerdictReadsTheWholeDocument`, ...). Run with `--filter FullyQualifiedName~Signature` on both frameworks. Expected: FAIL.
 - [ ] **Step 5: Implement the signature surface and write the docs section.** Run Step 4. Expected: PASS. Commit `feat(dotnet): document verdict, pending checks and trusted certificates`.
-- [ ] **Step 6: Run the full .NET row** (`scripts/cu-c8/dotnet.sh`: `EmbedPDF.Tests`, parity self-test, packaging tests, `EmbedPDF.Models.Tests`, `check-api-coverage.py --platform csharp`, `check-dotnet-engine.sh`, `pack.sh`, `validate.sh` for `linux-arm64` and `linux-x64`), then `validate.sh` for `osx-arm64` and `osx-x64` on the Mac; `win-x64` reported as not run. Expected: PASS.
+- [ ] **Step 6: Run the full .NET row** (`docs/research/upstream-catchup-2026-12-18/scripts/cu-c8/dotnet.sh`: `EmbedPDF.Tests`, parity self-test, packaging tests, `EmbedPDF.Models.Tests`, `check-api-coverage.py --platform csharp`, `check-dotnet-engine.sh`, `pack.sh`, `validate.sh` for `linux-arm64` and `linux-x64`), then `validate.sh` for `osx-arm64` and `osx-x64` on the Mac; `win-x64` reported as not run. Expected: PASS.
 
 ### Task CU-C11: Swift (about 3 days, Mac)
 
 **Files:**
 - Sync, per map-wrappers §5.5: `platforms/apple/EmbedPDF/Sources/EmbedPDF/Sync.swift` (an enum `DocumentSync` with `disabled`, `client`, `server` cases; `async throws(PDFError)` server calls; a `Sendable` `SyncStorage` protocol with `async` methods and an adapter on the `ClosureDocumentVerb` model, `Plugins/Actions.swift:303-321`), `PDFViewer` configuration (`identity`, `sync`, `annotationNamePrefix`).
-- Signatures, per map-sig C §7.3: `platforms/apple/EmbedPDF/Sources/EmbedPDF/Plugins/Signature.swift` (`func documentVerdict() async throws(PDFError) -> SignatureDocumentVerdict?` beside `verdicts()` at `platforms/apple/EmbedPDF/Sources/EmbedPDF/Plugins/Signature.swift:436`, `hasPendingVerdicts()`, `hasValidationFailed()`, `setTimestampTrust(_:)` beside `setTrust` at `platforms/apple/EmbedPDF/Sources/EmbedPDF/Plugins/Signature.swift:698`; typealiases), `platforms/apple/EmbedPDF/Sources/EmbedPDF/Plugins/KeychainSigner.swift:215` (`TrustAnchors` gains `uses:` and `name:`; `TrustedCertificates`, `combineTrust`), `platforms/apple/EmbedPDF/Snippets/FormsAndSignatures/ValidateSignatures.swift`, `platforms/apple/EmbedPDF/Sources/EmbedPDF/EmbedPDF.docc/FormsAndSignatures.md` (the same "Trust from your own server" section).
+- Signatures, per map-sig C §7.3: `platforms/apple/EmbedPDF/Sources/EmbedPDF/Plugins/Signature.swift` (`func documentVerdict() async throws(PDFError) -> SignatureDocumentVerdict?` beside `verdicts()` at `platforms/apple/EmbedPDF/Sources/EmbedPDF/Plugins/Signature.swift:436`, `hasPendingVerdicts()`, `hasValidationFailed()`, `setTimestampTrust(_:)` beside `setTrust` at `platforms/apple/EmbedPDF/Sources/EmbedPDF/Plugins/Signature.swift:698`, and a `setTrust` overload for a trust port over CU-SC7's `set_signature_trust_port`; typealiases), `platforms/apple/EmbedPDF/Sources/EmbedPDF/Plugins/KeychainSigner.swift:215` (`TrustAnchors` gains `uses:` and `name:`; `TrustedCertificates`, `combineTrust`), `platforms/apple/EmbedPDF/Snippets/FormsAndSignatures/ValidateSignatures.swift`, `platforms/apple/EmbedPDF/Sources/EmbedPDF/EmbedPDF.docc/FormsAndSignatures.md` (the same "Trust from your own server" section).
 - **Test:** `platforms/apple/EmbedPDF/Tests/EmbedPDFTests/SyncTests.swift`, `SyncStorageTests.swift`, `ViewerConfigBuilderTests.swift`, `SignatureTests.swift` (`@_spi(Testing)`).
 
-- [ ] **Step 1: Build the engine and package locally** (`scripts/cu-c9/framework.sh`; `EMBEDPDF_PREBUILT_ENGINE=local`, `EMBEDPDF_NM` set) on `research/catchup-2026-12-18-swift` from CU-C8's tip, with `LIB_ROOT` at CU-C1R Step 9's four Apple slices (the runtime moved, so the release-fork-slices artifacts of `97f36fbb2` no longer match).
-- [ ] **Step 2: Write the same five sync tests as CU-C9.** Run `EMBEDPDF_PREBUILT_ENGINE=local swift test --filter Sync`. Expected: FAIL.
+- [ ] **Step 1: Build the engine and package locally** (`docs/research/upstream-catchup-2026-12-18/scripts/cu-c9/framework.sh`; `EMBEDPDF_PREBUILT_ENGINE=local`, `EMBEDPDF_NM` set) on `research/catchup-2026-12-18-swift` from CU-C8's tip, in a Mac worktree, with `LIB_ROOT` at CU-C1R Step 9's four Apple slices (the runtime moved, so the release-fork-slices artifacts of `97f36fbb2` no longer match).
+- [ ] **Step 2: Write the same five sync tests as CU-C9.** Run `cd platforms/apple/EmbedPDF && EMBEDPDF_PREBUILT_ENGINE=local swift test --filter Sync`. Expected: FAIL.
 - [ ] **Step 3: Implement the sync surface.** Run Step 2. Expected: PASS. Commit `feat(apple): server-ordered sync, offline storage and viewer sync`.
 - [ ] **Step 4: Write the same five signature tests as CU-C9** in `SignatureTests.swift`. Run `cd platforms/apple/EmbedPDF && EMBEDPDF_PREBUILT_ENGINE=local swift test --filter Signature`. Expected: FAIL.
 - [ ] **Step 5: Implement the signature surface, update the snippet and write the docs section.** Run Step 4. Expected: PASS. Commit `feat(apple): document verdict, pending checks and trusted certificates`.
-- [ ] **Step 6: Run `python3 -I platforms/apple/check-swift-api-coverage.py`, `platforms/apple/docs.sh` strict, and the Swift tests on the iOS simulator, macOS arm64 and x86_64** (`scripts/cu-c9/swift-tests.sh`). Expected: no new coverage gap; the three runs no worse than the start.
+- [ ] **Step 6: Run `python3 -I platforms/apple/check-swift-api-coverage.py`, `platforms/apple/docs.sh` strict, and the Swift tests on the iOS simulator, macOS arm64 and x86_64** (`docs/research/upstream-catchup-2026-12-18/scripts/cu-c9/swift-tests.sh`). Expected: no new coverage gap; the three runs no worse than the start.
 
 ---
 
@@ -1195,14 +1228,15 @@ The three platform tasks start from CU-C8's tip on their own branches and can ru
 
 - [ ] Merge `research/catchup-2026-12-18-android`, `-dotnet` and `-swift` into `research/catchup-2026-12-18-plugins` on the host (bundles from the two containers), each `--no-ff`. They touch disjoint `platforms/` trees; any conflict is a finding.
 - [ ] Fill the ledger. Run a whole-branch review that reads CU-C3 to CU-C6 and CU-SA2 to CU-SA6 against the TS source file by file (the 11-30 and 12-14 reviews both found real port bugs this way).
-- [ ] Ask the user to approve, in this order: pushing `catchup/2026-12-18-runtime` to the runtime fork's `research/multi-platform-rust-core` (a fast-forward of `97f36fbb2`); fast-forwarding plugins to `research/catchup-2026-12-18-plugins` and pushing it to `fork`; dispatching the train. Stop here until each is approved (D-5, D-6).
+- [ ] Make CU-C12's release commits now, locally on `research/catchup-2026-12-18-plugins`: the release notes, the `docs/releases/dotnet-engine.md` section and the `packages/rust-viewer-bundle/package.json` bump (CU-C12 bullet 3), and the .NET and Android re-pins (bullet 4) if they can be made before the runtime is pushed. If a re-pin needs the pushed runtime, leave it for CU-C12 and say so in the ask.
+- [ ] Ask the user to approve, in this order: pushing `catchup/2026-12-18-runtime` to the runtime fork's `research/multi-platform-rust-core` (a fast-forward of `97f36fbb2`); fast-forwarding plugins to `research/catchup-2026-12-18-plugins` and pushing it to `fork`; if a re-pin had to wait for the pushed runtime, a second push of plugins to `fork` after CU-C12's re-pin commits; dispatching the train. Stop here until each is approved (D-5, D-6).
 
 ### Task CU-C12: Push and release (on go-ahead only)
 
 - [ ] Push the runtime branch first, because `release-fork-slices.yml:139-150` fetches `runtime-src` at the gitlink: `git -C /workspaces/runtime push <runtime fork remote> catchup/2026-12-18-runtime:research/multi-platform-rust-core`. Expected: a fast-forward from `97f36fbb2` to `R1218`. Never force.
-- [ ] Push plugins to `fork`.
-- [ ] Release notes in `docs/releases/` for the four versions, each calling out D-4's `sync: true` break, P-7's scope default, signature policy version 8, the new verdict members and the document verdict, the store limit (`PayloadTooLarge` past 2,000 entries of one kind), the trust ports with uses and sources, and that native verdicts carry no qualified status (T-1); Android's notes say it stays static (T-4). The per-release section in `docs/releases/dotnet-engine.md`; bump `packages/rust-viewer-bundle/package.json`.
-- [ ] Re-pin .NET and Android until `check-dotnet-engine.sh` and `check-android-engine.sh` exit 0 (every engine hash changes with the gitlink).
+- [ ] Push plugins to `fork`. It already holds the release notes, the bump and any re-pin made before the gate.
+- [ ] (Made before the gate's ask.) Release notes in `docs/releases/` for the four versions, each calling out D-4's `sync: true` break, P-7's scope default, signature policy version 8, the new verdict members and the document verdict, the store limit (`PayloadTooLarge` past 2,000 entries of one kind), the trust ports with uses and sources, and that native verdicts carry no qualified status (T-1); Android's notes say it stays static (T-4). The per-release section in `docs/releases/dotnet-engine.md`; bump `packages/rust-viewer-bundle/package.json`.
+- [ ] Re-pin .NET and Android until `check-dotnet-engine.sh` and `check-android-engine.sh` exit 0 (every engine hash changes with the gitlink). Made before the gate's ask where possible; a re-pin that needed the pushed runtime is committed now and pushed as the second plugins push the gate's ask named, and only if that push was approved.
 - [ ] Tell the user to hold all merges; check the fork tip; dispatch `release-train.yml` with `dry_run=false`. The train rebuilds every fork slice, since they are cached per runtime-src commit: `slices-apple` (ios-arm64, ios-sim-arm64, darwin-static-arm64, darwin-static-x64), `slices-eh` (wasm32-eh), `slices-runtime` (linux-arm64, android-arm64, android-x64, wasm32) (`.github/workflows/release-train.yml:323-339`), then the five-target runtime manifest, the wasm payload, the Apple engine, Android and .NET. Review at the `approve` gate; dispatch `pages.yml` by hand after the train.
 
 ### Task CU-C13: Cleanup (about 30 minutes)
@@ -1225,6 +1259,6 @@ The three platform tasks start from CU-C8's tip on their own branches and can ru
 | Approval gate, CU-C12, CU-C13 | 1 day | |
 | Total work | about 52 days | 18 before the retarget, plus 1.5 runtime, 3.5 engine signature, 28.75 signature plugins |
 
-Elapsed, with the sync and signature tracks side by side after CU-C2 and the three platform tasks side by side after CU-C8: about 2 days to CU-C2; the signature track is the longer one at about 20 days (CU-SE runs beside CU-SA1 to CU-SA4; CU-SA4 and CU-SA6 run together; CU-SC1, CU-SC2 and CU-SC6 run together), against about 11 for sync; then CU-C8 at 1.5 days and the platforms at about 3; then the gate and release at 1. About 28 days elapsed. Run strictly one task at a time, it is the 52.
+Elapsed, with the sync and signature tracks side by side after CU-C2 and the three platform tasks side by side after CU-C8: about 2 days to CU-C2; the signature track is the longer one, against about 11 for sync; then CU-C8 at 1.5 days and the platforms at about 3; then the gate and release at 1. The pre-flight order (CU-SA4 → CU-SA5 → CU-SA6 → CU-SA7, and CU-SC6 after CU-SC1 and CU-SC2) adds about 2.5 days to the signature path: about 22.5 days if tasks inside the track could overlap (CU-SE beside CU-SA1 to CU-SA4), about 30 elapsed in all. With one worktree per branch and its tasks one at a time, they cannot overlap, and the signature track is its whole 28.5 days (3.5 engine plus 25), about 36 elapsed in all. Run strictly one task at a time across every branch, it is the 52.
 
-The cost of folding the signature wrappers into CU-C9 to CU-C11: those tasks wait for the whole signature track, so no platform work starts until about day 23. The benefit is one android container, one Swift engine link and one API dump per platform instead of two. The risks are, for sync, the storage callbacks crossing threads on three platforms, where a deadline that fires while a callback still runs is the case most likely to leak a reservation (each platform has a fenced-late-call test), and reconciliation, where a restore placed one stack position off shows up only with replies under the refused annotation; for signatures, CU-SA3, whose one function `judge_certificate` decides every trust outcome and whose vectors are hand-written scenarios, and the pkijs Unicode behaviour behind the NFC and NFD path cases (map-sig A §6), which no one has checked.
+The cost of folding the signature wrappers into CU-C9 to CU-C11: those tasks wait for the whole signature track, so no platform work starts until about day 32 (about day 26 if the signature tasks could overlap). The benefit is one android container, one Swift engine link and one API dump per platform instead of two. The risks are, for sync, the storage callbacks crossing threads on three platforms, where a deadline that fires while a callback still runs is the case most likely to leak a reservation (each platform has a fenced-late-call test), and reconciliation, where a restore placed one stack position off shows up only with replies under the refused annotation; for signatures, CU-SA3, whose one function `judge_certificate` decides every trust outcome and whose vectors are hand-written scenarios, and the pkijs Unicode behaviour behind the NFC and NFD path cases (map-sig A §6), which no one has checked.
