@@ -52,11 +52,11 @@ A step that says "per map-core §2.12" means: the signatures, constants and mess
 | Merge base (the 12-14 target) | `5c27704b47` |
 | Upstream runtime pin | `4e1acb1cf`, unchanged |
 | Runtime fork `research/multi-platform-rust-core` | `97f36fbb2`, already contains `4e1acb1cf`: no runtime job |
-| Plugins | `707d4d9c9c`, or the tip after release train run 50393513902 ends (its `pin` job may push) |
+| Plugins | `b4a7ff6d73` (train run 50393513902 succeeded; its pin `ecf2bd699a` and one docs commit sit on `707d4d9c9c`) |
 
 The range is 100 commits, 14 first-parent merges: #1243, #1241, #1244, #1234, #1245, #1237, #1250, #1251, #1253, #1254, #1257, #1258, #1255, #1261. 451 files change, 286 under `packages/`, 129 under `cloudpdf/` and `api/`. `merge-tree` finds one conflicted file, `packages/engine/services/src/worker-host/WorkerHost.ts` (CU-C1).
 
-Next release versions, assuming run 50393513902 publishes: `0.0.0-swift.21`, `rust-viewer-0.0.0-preview.17`, `0.0.0-dotnet.11`, `0.0.0-android.14`.
+Next release versions (run 50393513902 published swift.20, preview.16, dotnet.10, android.13): `0.0.0-swift.21`, `rust-viewer-0.0.0-preview.17`, `0.0.0-dotnet.11`, `0.0.0-android.14`.
 
 ## Decisions
 
