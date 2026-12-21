@@ -19,3 +19,24 @@ Baseline, `cargo test -p <crate>` at the starting tip:
 | `epdf-kernel` | 230 | 0 |
 
 The host had 652 GiB free after the build.
+
+## Retarget
+
+The target moves to upstream `401af2f8db`, the head of upstream `main` on 2026-12-21. It descends
+from the old target `57832c36e4`, and `upstream-401af2f8db` pins it. It pins runtime `2efde111cd`,
+the head of `embedpdf/runtime` `embedpdf/main`; the starting tip pins the fork merge `97f36fbb2`.
+The upstream runtime has no `main` branch, so the fetch names `embedpdf/main`.
+
+The runtime fork is cloned into `/workspaces/runtime` (branch `embedpdf/main`, with
+`origin/research/multi-platform-rust-core` at `97f36fbb2`), and upstream `2efde111cd` is fetched
+into it for CU-C1R.
+
+Signature baseline at the starting tip:
+
+| Command | Passed | Failed | Ignored |
+|---|---|---|---|
+| `cargo test -p epdf-engine --test "signature_*"` | 60 | 0 | 0 |
+| `cargo test -p epdf-signature-core` | 60 | 0 | 1 |
+| `cargo test -p epdf-plugin-signature` | 39 | 0 | 0 |
+
+The ignored test is `tests/no_harness_build.rs` in `epdf-signature-core`. The host had 646 GiB free.
