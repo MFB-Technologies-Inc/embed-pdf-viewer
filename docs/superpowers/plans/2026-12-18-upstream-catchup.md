@@ -22,7 +22,7 @@ A step that says "per map-core §2.12" means: the signatures, constants and mess
 ## Global Constraints
 
 - Anything that can run in the dev container runs there: Rust, Node, pnpm, vitest, Kotlin and Gradle (linux/amd64 image), .NET, vector and conformance scripts, the bundle build. The Mac runs only Swift, Xcode, simulators, the Android emulator and the osx `validate.sh` rows. No Node on the Mac, not once.
-- Container: `embed-pdf-catchup1218`, volume `embedpdf-catchup1218`, one worktree per task under `/workspaces/wt/<task>`. In the steps, a command block marked `(container)` runs as `docker exec -w /workspaces/wt/<task> embed-pdf-catchup1218 bash -lc '<command>'`. Heavy builds go through `heavy-build.sh`. Branches move to the host as git bundles.
+- Container: `embed-pdf-catchup1218` (arm64, `embedpdf-dev:latest`), volume `embedpdf-catchup1218`, one worktree per task under `/workspaces/wt/<task>`. Kotlin and Gradle need the Android SDK and NDK, which exist only for x86_64 Linux, so CU-C9 runs in a second container `embed-pdf-catchup1218-android` on `embedpdf-dev:amd64` (volume `embedpdf-catchup1218-android`), created when CU-C9 starts and fed by git bundle. Everything else stays on arm64, where it runs without emulation. In the steps, a command block marked `(container)` runs as `docker exec -w /workspaces/wt/<task> embed-pdf-catchup1218 bash -lc '<command>'`. Heavy builds go through `heavy-build.sh`. Branches move to the host as git bundles.
 - `packages/**` upstream behaviour stays as upstream wrote it, except the approved exceptions in the `plugins-ts-exceptions` record. `packages/core-wasm` is fork-owned port code and may change.
 - Rust matches upstream TS: names snake_cased with the TS name in the doc comment, error messages byte for byte, `Result<_, EngineError>` built with `EngineError::with_message(..).with_details(json!(..))` (map-core §1.3). Each ported test is a `#[test] fn` named by the snake-cased `it()` text with a `// ts: <path>:<line>` comment at `57832c36e4` lines.
 - `cargo fmt -p <crate>` only on crates you touched; revert any reorder of lines outside your change. `cargo clippy -p <crate> --all-targets -- -D warnings` clean before each commit.
@@ -100,7 +100,7 @@ CU-C3 is pure logic with no PDF and no threads: the best part to port by hand. C
 | Branch | Tasks | Where |
 |---|---|---|
 | `research/catchup-2026-12-18-plugins` | CU-C1 to CU-C8 | container |
-| `research/catchup-2026-12-18-platforms` | CU-C9, CU-C10, from CU-C8's tip | container, Mac for the emulator and osx RIDs |
+| `research/catchup-2026-12-18-platforms` | CU-C9, CU-C10, from CU-C8's tip | CU-C9 in the amd64 container, CU-C10 in the arm64 one; Mac for the emulator and osx RIDs |
 | `research/catchup-2026-12-18-swift` | CU-C11, from CU-C10's tip | Mac |
 
 Reports go to `docs/research/upstream-catchup-2026-12-18/reports/CU-C<n>.md`, divergences to `docs/research/upstream-catchup-2026-12-18/decisions.md`. The 12-14 scripts in `docs/research/upstream-catchup-2026-12-14/scripts/` are copied to `.../2026-12-18/scripts/` and reused.
@@ -567,7 +567,7 @@ cargo test -p epdf-kernel
 
 ---
 
-### Task CU-C9: Kotlin (about 1.5 days, container; emulator on the Mac)
+### Task CU-C9: Kotlin (about 1.5 days, amd64 container `embed-pdf-catchup1218-android`; emulator on the Mac)
 
 **Files:** per map-wrappers §5.3: `platforms/android/embedpdf/embedpdf/src/main/kotlin/com/embedpdf/Sync.kt` (sealed `DocumentSync` with `Disabled`, `Client`, `Server`; `pending()`, `answer()`, `pendingFlow`; `SyncRecovery`; a `SyncStorage` interface with `suspend` adapters over the foreign traits, the first suspend adapter in the module), `ViewerConfigBuilder` (`identity`, `sync`, `annotationNamePrefix`), `api/embedpdf.api` (via `apiDump`).
 **Test:** `src/test/kotlin/com/embedpdf/SyncTest.kt`, `SyncStorageTest.kt`, `ViewerConfigBuilderTest.kt`.
