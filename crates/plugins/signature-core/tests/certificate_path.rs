@@ -111,7 +111,8 @@ fn the_certificate_and_the_anchor_listed_among_the_intermediates_are_passed_over
 }
 
 /// Not an upstream case: `MAX_OFFERED_CERTIFICATES` intermediates are
-/// searched, one more is refused (`trust.ts:989-991`).
+/// searched, one more is refused (`trust.ts:989-991`), and a copy of the
+/// certificate or the anchor among them is not counted (`trust.ts:983`).
 #[test]
 fn a_thousand_intermediates_are_searched_and_one_more_is_refused() {
     let (leaf, inter, other) = (fixture("leaf"), fixture("inter"), fixture("otherRoot"));
@@ -122,6 +123,14 @@ fn a_thousand_intermediates_are_searched_and_one_more_is_refused() {
     };
     assert_eq!(
         path_through(&leaf, &fixture("root"), listed(1000)),
+        Ok(Some(vec![leaf.clone(), inter.clone(), fixture("root")]))
+    );
+    // The certificate and the anchor are passed over before the count.
+    let mut with_copies = listed(1000);
+    with_copies.push(leaf.clone());
+    with_copies.push(fixture("root"));
+    assert_eq!(
+        path_through(&leaf, &fixture("root"), with_copies),
         Ok(Some(vec![leaf.clone(), inter.clone(), fixture("root")]))
     );
     assert_eq!(
