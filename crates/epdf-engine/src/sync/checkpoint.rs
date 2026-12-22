@@ -17,7 +17,7 @@ pub const SYNC_CHECKPOINT_FORMAT: &str = "embedpdf/sync-checkpoint";
 /// `SYNC_CHECKPOINT_VERSION`.
 pub const SYNC_CHECKPOINT_VERSION: u32 = 1;
 /// The most submissions a checkpoint holds pending (`MAX_SYNC_SUBMISSIONS`).
-pub const MAX_SYNC_SUBMISSIONS: usize = 1000;
+pub(crate) const MAX_SYNC_SUBMISSIONS: usize = 1000;
 
 /// The file, layer and writer a checkpoint belongs to
 /// (`SyncCheckpointScope`).
@@ -124,7 +124,7 @@ impl SyncCheckpoint {
         map.insert("keptAside".into(), rows(&self.kept_aside));
         map.insert(
             "pending".into(),
-            serde_json::to_value(&self.pending).unwrap_or_else(|_| Value::Array(Vec::new())),
+            serde_json::to_value(&self.pending).expect("a stored submission serializes to JSON"),
         );
         Value::Object(map)
     }

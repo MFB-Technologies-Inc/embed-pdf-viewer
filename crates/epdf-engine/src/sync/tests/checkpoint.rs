@@ -438,6 +438,20 @@ fn checks_the_version_before_any_version_specific_fields_and_requires_the_openin
     assert!(expect_err(error).message.contains("page"));
 }
 
+/// `isRecord(input.resources)` (`readCheckpoint.ts:110`): a stored
+/// checkpoint's `resources` field may be left out, since its bytes come
+/// beside it, but one that is there must be a record.
+#[test]
+fn a_resources_field_that_is_not_a_record_is_refused_as_invalid_tables() {
+    let copy = saved();
+    for bad in [json!([]), json!("file"), json!(null), json!(1)] {
+        let error = expect_err(read(&spread(&copy, json!({ "resources": bad })), &copy.resources));
+        assert_eq!(error.code, EngineErrorCode::InvalidArg, "{bad}: {}", error.message);
+        assert!(error.message.ends_with("invalid tables"), "{bad}: {}", error.message);
+    }
+    read(&spread(&copy, json!({ "resources": {} })), &copy.resources).expect("a record is read");
+}
+
 /// `pending(change)`: the first pending submission with `change` spread
 /// over its change.
 fn pending_with(copy: &SyncCheckpoint, change: Value) -> Value {

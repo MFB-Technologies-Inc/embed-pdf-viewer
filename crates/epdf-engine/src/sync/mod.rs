@@ -78,8 +78,8 @@ pub fn project_sync_annotation(
 }
 
 pub use checkpoint::{
-    MAX_SYNC_SUBMISSIONS, SYNC_CHECKPOINT_FORMAT, SYNC_CHECKPOINT_VERSION, StoredSyncSubmission,
-    SyncCheckpoint, SyncCheckpointChanges, SyncCheckpointHeader, SyncCheckpointScope,
+    SYNC_CHECKPOINT_FORMAT, SYNC_CHECKPOINT_VERSION, StoredSyncSubmission, SyncCheckpoint,
+    SyncCheckpointChanges, SyncCheckpointHeader, SyncCheckpointScope,
 };
 pub use codec::{
     SyncTransferOptions, parse_sync_answer, parse_sync_change, parse_sync_snapshot,

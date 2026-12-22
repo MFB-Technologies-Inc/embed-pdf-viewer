@@ -100,7 +100,8 @@ fn check_base(expected: &SyncBase, actual: &SyncBase) -> Result<(), EngineError>
 ///
 /// `input` is the checkpoint without its bytes, which are `resources`:
 /// `None` when storage returned none. A field `resources` in `input` is
-/// allowed, as upstream's checkpoint has one, and not read.
+/// allowed, as upstream's checkpoint has one, and must be a record; its
+/// entries are not read.
 ///
 /// The shared record and change validators also run outside recovery: an
 /// `InvalidArg` of theirs gains `details.reason` `invalid-checkpoint`,
@@ -166,7 +167,9 @@ fn validate_checkpoint(
     else {
         return Err(invalid("invalid tables"));
     };
-    if map.keys().any(|field| !FIELDS.contains(&field.as_str())) {
+    if map.keys().any(|field| !FIELDS.contains(&field.as_str()))
+        || map.get("resources").is_some_and(|field| !field.is_object())
+    {
         return Err(invalid("invalid tables"));
     }
     let base_field = map.get("base").cloned();
