@@ -1,5 +1,6 @@
 package com.embedpdf
 
+import kotlinx.coroutines.CancellableContinuation
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -7,6 +8,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import java.lang.ref.WeakReference
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.resume
 
 /**
@@ -18,8 +20,8 @@ import kotlin.coroutines.resume
  * The document stays loading until it returns, so wait only for the initial setup: a connection
  * that waits for the document to open never finishes. Its coroutine is cancelled when the open is
  * cancelled or rolled back, or the viewer is destroyed. A throw, or that cancellation, fails the
- * open with the thrown error's code (`operation-failed` for one without a code). Return a
- * [SyncCleanup] to end what it started, such as leaving a room.
+ * open with `operation-failed`. Return a [SyncCleanup] to end what it started, such as leaving a
+ * room.
  */
 public fun interface SyncConnect {
     public suspend fun connect(connection: SyncConnection): SyncCleanup?
@@ -46,23 +48,42 @@ public class SyncConnection internal constructor(
     public val sync: DocumentSync,
     private val signal: SyncConnectSignal,
 ) {
+    private val waiters = ConcurrentHashMap.newKeySet<CancellableContinuation<Unit>>()
+    private val listening = AtomicBoolean(false)
+
     /**
      * Whether the connection is over: its setup failed or was cancelled, or the document is
      * closing and the last edits have reached their flows.
      */
     public val isAborted: Boolean get() = signal.isAborted()
 
-    /** Returns once the connection is over, as [isAborted] says, just before the cleanup runs. */
+    /**
+     * Returns once the connection is over, as [isAborted] says, just before the cleanup runs.
+     * Cancelling the caller ends the wait and leaves nothing registered. A viewer destroyed before
+     * the connection aborts never tells it, so pair a long wait with a timeout or a scope that
+     * ends with the viewer.
+     */
     public suspend fun aborted() {
         if (signal.isAborted()) return
         suspendCancellableCoroutine { continuation ->
-            signal.onAbort(
-                object : SyncConnectAbortListener {
-                    override fun onAbort() {
-                        if (continuation.isActive) continuation.resume(Unit)
-                    }
-                },
-            )
+            waiters.add(continuation)
+            continuation.invokeOnCancellation { waiters.remove(continuation) }
+            // One listener for the connection, however many waits: the signal can't drop one.
+            if (listening.compareAndSet(false, true)) {
+                signal.onAbort(
+                    object : SyncConnectAbortListener {
+                        override fun onAbort() = resumeWaiters()
+                    },
+                )
+            }
+            // An abort between the check above and the add already told the listener.
+            if (signal.isAborted()) resumeWaiters()
+        }
+    }
+
+    private fun resumeWaiters() {
+        for (waiter in waiters) {
+            if (waiters.remove(waiter)) waiter.resume(Unit)
         }
     }
 }

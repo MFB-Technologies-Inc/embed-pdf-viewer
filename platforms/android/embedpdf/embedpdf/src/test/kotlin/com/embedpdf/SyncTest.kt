@@ -392,7 +392,7 @@ class SyncTest {
         viewer.destroy()
     }
 
-    /** A connect that throws fails the open, with the thrown error's code. */
+    /** A connect that throws fails the open with `operation-failed`, whatever it threw. */
     @Test
     fun aConnectThatThrowsFailsTheOpen() = viewerTest {
         val viewer = started(
