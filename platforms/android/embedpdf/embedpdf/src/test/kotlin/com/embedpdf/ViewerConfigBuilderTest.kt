@@ -136,14 +136,11 @@ class ViewerConfigBuilderTest {
 
     @Test
     fun syncTakesItsConnector() {
-        val connector = object : SyncConnector {
-            override fun connect(documentId: String, completion: SyncConnectCompletion, signal: SyncConnectSignal) = completion.finish()
-
-            override fun end(documentId: String, completion: SyncConnectCompletion) = completion.finish()
-        }
-        val sync = ViewerConfigBuilder().sync(SyncOrder.SERVER, connector).build().sync
+        val connect = SyncConnect { null }
+        val sync = ViewerConfigBuilder().sync(SyncOrder.SERVER, connect).build().sync
         assertEquals(SyncOrder.SERVER, sync?.order)
-        assertTrue(sync?.connector === connector)
+        assertTrue(sync?.connector is SyncConnectorBridge)
+        assertEquals(null, ViewerConfigBuilder().sync(SyncOrder.SERVER).build().sync?.connector)
         assertEquals(null, ViewerConfigBuilder().sync(SyncOrder.SERVER).sync(null).build().sync)
     }
 

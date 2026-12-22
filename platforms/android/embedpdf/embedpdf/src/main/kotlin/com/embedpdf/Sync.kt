@@ -81,16 +81,10 @@ public typealias SyncFailureOutcome = uniffi.epdf_viewer_host.SyncFailureOutcome
  */
 public typealias ViewerSyncConfig = uniffi.epdf_viewer_host.ViewerSyncConfig
 /**
- * Connects one open document's annotation sync to the app's transport. Both calls come on the
- * viewer's thread and must return at once; answer the completion later, from any thread.
- *
- * `connect` runs before the document's plugins exist, so before any write, and the document
- * stays loading until its completion answers: wait only for the initial setup there. `end` runs
- * once when the document closes. In client order, send changes from [DocumentSync.Client.sends]:
- * the close waits for each send you haven't answered, up to its deadline, before the signal
- * aborts. Nothing waits for [DocumentSync.Client.observeChanges] or for a server-ordered
- * document's submissions: a close leaves unanswered submissions waiting, and they are sent
- * again after the next open (with storage) or lost (without).
+ * The viewer's connector trait as the engine calls it: both calls come on the viewer's thread and
+ * must return at once, answering their completion later. Build a viewer's connector with
+ * [ViewerConfigBuilder.sync] and a [SyncConnect], which runs off that thread; implement this
+ * trait only for a [ViewerSyncConfig] made by hand.
  */
 public typealias SyncConnector = uniffi.epdf_viewer_host.SyncConnector
 /** The answer to one [SyncConnector] call: `finish()`, or `failWith` your error. The first answer wins. */
@@ -104,8 +98,12 @@ public typealias SyncConnectAbortListener = uniffi.epdf_viewer_host.SyncConnectA
  * A document's annotation sync, in the shape of the order it opened with: [Disabled] without
  * sync, [Client] when each device orders its own edits, [Server] when a server orders them. Get
  * it with [PdfViewer.sync], which asks the document; [PdfViewer.clientSync] and
- * [PdfViewer.serverSync] give one shape without asking, and its calls throw
- * [PdfException.Code.WRONG_SYNC_ORDER] on a document of the other order.
+ * [PdfViewer.serverSync] give one shape without asking. Only the calls that belong to one order
+ * check it, and throw [PdfException.Code.WRONG_SYNC_ORDER] on a document of the other:
+ * [Client.observeChanges] and [Client.sends], [Server.pending], [Server.pendingFlow] and
+ * [Server.answer]. `apply`, [snapshot], [keyOf] and [refOf] work on either order: an `apply`
+ * without an author is the trusted restore on both, and one with an author on a server-ordered
+ * document throws `invalid-input` ("sync: server rows must be authoritative").
  *
  * Adding, deleting, restoring, reordering or rotating pages, flattening, and
  * applying redactions pause the exchange, and undo doesn't lift the pause. From
@@ -168,9 +166,11 @@ public sealed class DocumentSync(
 
     /**
      * Client order: each local write's records go to the other copies of the same file, and
-     * their records come back through `apply`. Calls throw [PdfException.Code.WRONG_SYNC_ORDER]
-     * on a server-ordered document and [PdfException.Code.SYNC_DISABLED] on one without sync.
-     * A change for another file throws [PdfException.Code.OTHER_VERSION].
+     * their records come back through `apply`. [observeChanges] and [sends] throw
+     * [PdfException.Code.WRONG_SYNC_ORDER] on a server-ordered document; the `apply` overloads
+     * don't check the order (see [DocumentSync]). Calls throw [PdfException.Code.SYNC_DISABLED]
+     * on a document without sync, and a change for another file throws
+     * [PdfException.Code.OTHER_VERSION].
      */
     public class Client internal constructor(documentId: String, viewer: PdfViewer) : DocumentSync(documentId, viewer) {
         override val order: SyncOrder get() = SyncOrder.CLIENT
@@ -276,8 +276,10 @@ public sealed class DocumentSync(
     /**
      * Server order: each local edit waits as a [SyncSubmission] until the server's [SyncAnswer]
      * settles it. Send what [pending] lists, in order, each time [pendingFlow] hints, and pass
-     * each answer to [answer]. Calls throw [PdfException.Code.WRONG_SYNC_ORDER] on a
-     * client-ordered document and [PdfException.Code.SYNC_DISABLED] on one without sync.
+     * each answer to [answer]. [pending], [pendingFlow] and [answer] throw
+     * [PdfException.Code.WRONG_SYNC_ORDER] on a client-ordered document; `apply` there is the
+     * trusted restore (see [DocumentSync]). Calls throw [PdfException.Code.SYNC_DISABLED] on a
+     * document without sync.
      *
      * A close doesn't wait for submissions in flight: they stay waiting, and with storage
      * ([PdfViewer.open]'s `syncStorage`) the next open sends them again.
@@ -450,16 +452,19 @@ public suspend fun PdfViewer.sync(document: DocumentInfo): DocumentSync =
     }
 
 /**
- * The client-order sync of [document], without asking it. Its calls throw
- * [PdfException.Code.WRONG_SYNC_ORDER] when [document] is server-ordered and
+ * The client-order sync of [document], without asking it. [DocumentSync.Client.observeChanges]
+ * and [DocumentSync.Client.sends] throw [PdfException.Code.WRONG_SYNC_ORDER] when [document] is
+ * server-ordered; its other calls work there as [DocumentSync] says. Calls throw
  * [PdfException.Code.SYNC_DISABLED] when it was opened without sync.
  */
 public fun PdfViewer.clientSync(document: DocumentInfo): DocumentSync.Client = DocumentSync.Client(document.id, this)
 
 /**
- * The server-order sync of [document], without asking it. Its calls throw
- * [PdfException.Code.WRONG_SYNC_ORDER] when [document] is client-ordered and
- * [PdfException.Code.SYNC_DISABLED] when it was opened without sync.
+ * The server-order sync of [document], without asking it. [DocumentSync.Server.pending],
+ * [DocumentSync.Server.pendingFlow] and [DocumentSync.Server.answer] throw
+ * [PdfException.Code.WRONG_SYNC_ORDER] when [document] is client-ordered; its other calls work
+ * there as [DocumentSync] says. Calls throw [PdfException.Code.SYNC_DISABLED] when it was opened
+ * without sync.
  */
 public fun PdfViewer.serverSync(document: DocumentInfo): DocumentSync.Server = DocumentSync.Server(document.id, this)
 

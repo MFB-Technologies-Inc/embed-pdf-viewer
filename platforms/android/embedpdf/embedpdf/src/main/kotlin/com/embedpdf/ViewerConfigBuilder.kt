@@ -65,13 +65,18 @@ public class ViewerConfigBuilder(
 
     /**
      * The annotation sync every document keeps unless its
-     * [PdfViewer.open] says otherwise, and the [connector] that connects each
+     * [PdfViewer.open] says otherwise, and [connect], which connects each
      * document opened in [order] to the app's transport before its plugins
-     * exist. Without a connector the app calls [PdfViewer.sync] itself. `null`
-     * keeps no sync.
+     * exist (see [SyncConnect]). Without it the app calls [PdfViewer.sync]
+     * itself. `null` keeps no sync.
+     *
+     * A server-ordered document's close doesn't wait for what you send from
+     * [DocumentSync.Server.pendingFlow]: what the server hasn't answered stays
+     * in [DocumentSync.Server.pending]. Keep your transport open until the
+     * [SyncCleanup] runs.
      */
-    public fun sync(order: SyncOrder?, connector: SyncConnector? = null): ViewerConfigBuilder =
-        changing { copy(sync = order?.let { ViewerSyncConfig(it, connector) }) }
+    public fun sync(order: SyncOrder?, connect: SyncConnect? = null): ViewerConfigBuilder =
+        changing { copy(sync = order?.let { ViewerSyncConfig(it, connect?.let { SyncConnectorBridge(order, it) }) }) }
 
     /**
      * What the names of the annotations every document makes start with,

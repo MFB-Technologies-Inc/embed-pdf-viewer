@@ -42,9 +42,9 @@ public class PdfViewer(
     internal val isReleased: Boolean get() = released.get()
 
     /**
-     * Where the calls of each [SyncStorage] run, cancelled when the viewer is destroyed or
-     * closed: a storage call the kernel still waits for then fails, and the kernel releases its
-     * slot.
+     * Where the calls of each [SyncStorage] and each [SyncConnect] run, cancelled when the viewer
+     * is destroyed or closed: a call the kernel still waits for then fails, and the kernel
+     * releases what it held.
      */
     internal val storageScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
@@ -75,14 +75,21 @@ public class PdfViewer(
         scriptEngine?.attach(scriptReports)
     }
 
+    /** The config's [SyncConnect], as a connector of this viewer's own, bound below. */
+    private val connector: SyncConnectorBridge? = (config.sync?.connector as? SyncConnectorBridge)?.unbound()
+
     internal val host: ViewerHost = try {
         ViewerHost.newWithFetcher(
-            withoutUnavailableJavaScript(config),
+            withoutUnavailableJavaScript(connector?.let { config.copy(sync = config.sync?.copy(connector = it)) } ?: config),
             StateRelay(revisionHub, errorHub),
             GuardedFetcher(documentFetcher, errorHub),
         )
     } catch (e: Exception) {
         throw PdfException.from(e)
+    }
+
+    init {
+        connector?.bind(this)
     }
 
     /** `PdfViewer(config, documentFetcher)` for a config described by a builder. */

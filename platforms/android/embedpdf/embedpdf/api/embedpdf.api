@@ -3967,6 +3967,21 @@ public final class com/embedpdf/StrikeoutAnnotationPatch$Companion : com/embedpd
 	public fun fromJson (Ljava/lang/String;)Lcom/embedpdf/StrikeoutAnnotationPatch;
 }
 
+public abstract interface class com/embedpdf/SyncCleanup {
+	public abstract fun end (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+}
+
+public abstract interface class com/embedpdf/SyncConnect {
+	public abstract fun connect (Lcom/embedpdf/SyncConnection;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+}
+
+public final class com/embedpdf/SyncConnection {
+	public final fun aborted (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun getDocumentId ()Ljava/lang/String;
+	public final fun getSync ()Lcom/embedpdf/DocumentSync;
+	public final fun isAborted ()Z
+}
+
 public final class com/embedpdf/SyncKt {
 	public static final fun clientSync (Lcom/embedpdf/PdfViewer;Luniffi/epdf_viewer_host/DocumentInfo;)Lcom/embedpdf/DocumentSync$Client;
 	public static final fun parseSyncAnswer (Ljava/lang/String;)Luniffi/epdf_viewer_host/SyncAnswer;
@@ -4246,8 +4261,8 @@ public final class com/embedpdf/ViewerConfigBuilder {
 	public final fun stage (Luniffi/epdf_plugin_stage/StageConfig;)Lcom/embedpdf/ViewerConfigBuilder;
 	public final fun stamp (Luniffi/epdf_plugin_stamp/StampConfig;)Lcom/embedpdf/ViewerConfigBuilder;
 	public final fun standardCommands (Ljava/util/List;)Lcom/embedpdf/ViewerConfigBuilder;
-	public final fun sync (Luniffi/epdf_viewer_host/SyncOrder;Luniffi/epdf_viewer_host/SyncConnector;)Lcom/embedpdf/ViewerConfigBuilder;
-	public static synthetic fun sync$default (Lcom/embedpdf/ViewerConfigBuilder;Luniffi/epdf_viewer_host/SyncOrder;Luniffi/epdf_viewer_host/SyncConnector;ILjava/lang/Object;)Lcom/embedpdf/ViewerConfigBuilder;
+	public final fun sync (Luniffi/epdf_viewer_host/SyncOrder;Lcom/embedpdf/SyncConnect;)Lcom/embedpdf/ViewerConfigBuilder;
+	public static synthetic fun sync$default (Lcom/embedpdf/ViewerConfigBuilder;Luniffi/epdf_viewer_host/SyncOrder;Lcom/embedpdf/SyncConnect;ILjava/lang/Object;)Lcom/embedpdf/ViewerConfigBuilder;
 	public final fun viewManager (Z)Lcom/embedpdf/ViewerConfigBuilder;
 	public static synthetic fun viewManager$default (Lcom/embedpdf/ViewerConfigBuilder;ZILjava/lang/Object;)Lcom/embedpdf/ViewerConfigBuilder;
 }

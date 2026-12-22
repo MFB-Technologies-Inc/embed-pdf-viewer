@@ -1,5 +1,8 @@
 package com.embedpdf
 
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
@@ -306,19 +309,16 @@ class SyncTest {
 
     // ── the viewer's sync ──
 
-    /** A connector that answers at once and counts its calls. */
-    private class Connector : SyncConnector {
+    /** A [SyncConnect] that answers at once and counts its calls. */
+    private class Connector : SyncConnect {
         val connected = CopyOnWriteArrayList<String>()
+        val threads = CopyOnWriteArrayList<String>()
         val ended = AtomicInteger()
 
-        override fun connect(documentId: String, completion: SyncConnectCompletion, signal: SyncConnectSignal) {
-            connected.add(documentId)
-            completion.finish()
-        }
-
-        override fun end(documentId: String, completion: SyncConnectCompletion) {
-            ended.incrementAndGet()
-            completion.finish()
+        override suspend fun connect(connection: SyncConnection): SyncCleanup {
+            connected.add(connection.documentId)
+            threads.add(Thread.currentThread().name)
+            return SyncCleanup { ended.incrementAndGet() }
         }
     }
 
@@ -331,6 +331,7 @@ class SyncTest {
         val connected = viewer.open(Fixture.bytes("report"))
         val off = viewer.open(Fixture.bytes("report"), sync = OpenSync.OFF)
         assertEquals(listOf(connected.id), connector.connected)
+        assertTrue(connector.threads.single(), connector.threads.single().startsWith("DefaultDispatcher"))
         assertTrue(viewer.sync(connected) is DocumentSync.Client)
         assertTrue(viewer.sync(off) is DocumentSync.Disabled)
         val square = viewer.square(connected)
@@ -362,6 +363,73 @@ class SyncTest {
         send.sent()
         closing.await()
         assertEquals(1, connector.ended.get())
+        viewer.destroy()
+    }
+
+    /** A connect that suspends: the open waits for it, then the document is connected. */
+    @Test
+    fun aConnectThatSuspendsHoldsTheOpenUntilItReturns() = viewerTest {
+        val gate = CompletableDeferred<Unit>()
+        val connections = CopyOnWriteArrayList<SyncConnection>()
+        val viewer = started(
+            ViewerConfigBuilder(config).sync(SyncOrder.SERVER) { connection ->
+                connections.add(connection)
+                gate.await()
+                null
+            }.build(),
+        )
+        val opening = async(start = CoroutineStart.UNDISPATCHED) { viewer.open(Fixture.bytes("report")) }
+        withTimeout(10_000) { while (connections.isEmpty()) delay(10) }
+        delay(200)
+        assertFalse("the open waits for the connect", opening.isCompleted)
+        gate.complete(Unit)
+        val document = withTimeout(10_000) { opening.await() }
+        val connection = connections.single()
+        assertEquals(document.id, connection.documentId)
+        assertTrue(connection.sync is DocumentSync.Server)
+        assertFalse(connection.isAborted)
+        assertEquals(0, viewer.serverSync(document).pending().size)
+        viewer.destroy()
+    }
+
+    /** A connect that throws fails the open, with the thrown error's code. */
+    @Test
+    fun aConnectThatThrowsFailsTheOpen() = viewerTest {
+        val viewer = started(
+            ViewerConfigBuilder(config).sync(SyncOrder.CLIENT) { throw java.io.IOException("the room is full") }.build(),
+        )
+        val refused = withTimeout(10_000) {
+            expectCode(PdfException.Code.OPERATION_FAILED) { viewer.open(Fixture.bytes("report")) }
+        }
+        assertTrue(refused.detail, refused.detail.startsWith("initial sync of"))
+        viewer.destroy()
+    }
+
+    /** A document closed while its connect is pending aborts the connection, which cancels the connect. */
+    @Test
+    fun anAbortWhileTheConnectIsPendingCancelsIt() = viewerTest {
+        val started = CompletableDeferred<SyncConnection>()
+        val cancelled = CompletableDeferred<Unit>()
+        val viewer = started(
+            ViewerConfigBuilder(config).sync(SyncOrder.CLIENT) { connection ->
+                started.complete(connection)
+                try {
+                    awaitCancellation()
+                } finally {
+                    cancelled.complete(Unit)
+                }
+            }.build(),
+        )
+        val opening = async(start = CoroutineStart.UNDISPATCHED) { runCatching { viewer.open(Fixture.bytes("report")) } }
+        val connection = withTimeout(10_000) { started.await() }
+        // Closing the tab while it loads rolls the open back, which aborts the connection.
+        val loading = checkNotNull(viewer.document(connection.documentId))
+        assertEquals(DocumentStatus.LOADING, loading.status)
+        viewer.close(loading)
+        withTimeout(10_000) { connection.aborted() }
+        assertTrue(connection.isAborted)
+        withTimeout(10_000) { cancelled.await() }
+        assertTrue("the open failed", withTimeout(10_000) { opening.await() }.isFailure)
         viewer.destroy()
     }
 }

@@ -657,8 +657,12 @@ Upstream's `doc.sync` returns one object whose methods throw `wrong-sync-order` 
 order. Kotlin gives a sealed `DocumentSync` (`Disabled`, `Client`, `Server`) so each order's calls
 exist only where they apply. `PdfViewer.sync(document)` reads the order through `host.syncOrder`,
 so it became `suspend` and throws `not-ready` for a document still loading. `clientSync` and
-`serverSync` build one shape without asking, and their calls throw `wrong-sync-order` on a
-document of the other order, which is how the tests reach that reason. The cost is a source
+`serverSync` build one shape without asking. Only the calls that belong to one order check it and
+throw `wrong-sync-order` on the other: `observeChanges`, `sends`, `pending`, `pendingFlow` and
+`answer` (`crates/epdf-viewer-host/src/native_engine.rs:2148`, `:2539`, `:2547`). `apply` works on
+either order: without an author it is the trusted restore on both, and with an author on a
+server-ordered document it throws `invalid-input` ("sync: server rows must be authoritative",
+`native_engine.rs:2228-2230`). `snapshot`, `keyOf` and `refOf` work on both. The cost is a source
 break: `sync(document)` called outside a coroutine no longer compiles, and `DocumentSync.apply`
 and `observeChanges` moved to `DocumentSync.Client`.
 
@@ -680,3 +684,17 @@ through a port made an unconfigured or empty trust read `UNTRUSTED`/`NO_PATH` in
 `anEmptyAnchorListReadsNoneConfigured` hold the plain path to that. The cost is that
 `TrustAnchors(certs, uses, name)` passed straight to `setTrust` ignores `uses` and `name`, which
 its KDoc says.
+
+### CU-C9-D5: the viewer's sync connector is a suspend `SyncConnect`
+
+`ViewerConfigBuilder.sync(order, connect)` takes a `SyncConnect`, a `suspend fun
+connect(connection: SyncConnection): SyncCleanup?`, as map §5.3 and the siblings shape it (.NET's
+Task-based `ISyncConnector`, Swift's closure in CU-C11-D3). An internal `SyncConnectorBridge`
+implements the generated `SyncConnector`: `connect` returns at once and runs the app's code in a
+coroutine on the viewer's `storageScope` (`Dispatchers.Default`), settling the completion from
+there. A throw, an `Error` or a cancellation fails the open; the signal's abort cancels the
+coroutine. `end` runs the returned `SyncCleanup` on a scope of its own, so a destroy that cancels
+`storageScope` doesn't skip it. As in Swift, each `PdfViewer` binds its own copy of the bridge,
+weakly. The raw `SyncConnector` typealias stays for a `ViewerSyncConfig` built by hand. The cost:
+`ViewerConfigBuilder.sync`'s second parameter changed type from `SyncConnector?` to
+`SyncConnect?` since `bc7ee360d`, which no release shipped.
