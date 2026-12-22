@@ -103,11 +103,15 @@ fn an_edit_that_is_refused_and_then_changed_again_ends_on_the_change_whichever_a
             answers.reverse();
         }
         let first = network.deliver(&answers[0], false, false).unwrap();
-        // The first answer leaves a later write unanswered: kept aside, the
-        // write still shown.
+        // Only a stored row is held aside. A refusal with no row leaves the
+        // original in the document's capture until the last answer.
         assert_eq!(first.kept_aside.len(), 0);
         assert_eq!(contents(&network, 0, NOTE), Some(json!("changed again")));
-        assert!(network.devices[0].state.server.as_ref().unwrap().kept_aside.contains_key(NOTE));
+        let kept = network.devices[0].state.server.as_ref().unwrap().kept_aside.get(NOTE).cloned();
+        assert_eq!(
+            kept.and_then(|row| row.data().map(|data| data["contents"].clone())),
+            (!in_order).then(|| json!("changed again")),
+        );
         network.deliver(&answers[1], false, false);
         network.deliver_all(&mut Random::new(1), DeliveryOdds::default());
         network.expect_converged();

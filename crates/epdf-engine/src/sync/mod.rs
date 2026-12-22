@@ -35,12 +35,14 @@
 #![cfg_attr(not(test), allow(dead_code))]
 
 pub(crate) mod answer;
+pub(crate) mod answer_keys;
 pub mod codec;
 pub mod key;
 pub(crate) mod local;
 pub(crate) mod ordering;
 pub mod owner;
 pub(crate) mod plan;
+pub(crate) mod record_checks;
 pub(crate) mod records;
 pub mod revision;
 pub mod rights;

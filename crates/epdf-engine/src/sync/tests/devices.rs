@@ -28,16 +28,17 @@ use crate::sync::answer::{SyncAnswerInput, plan_sync_answer};
 use crate::sync::codec::json_text;
 use crate::sync::key::{decode_sync_key, encode_sync_key, page_of_sync_key};
 use crate::sync::local::{SyncLocalChangeInput, plan_local_change};
-use crate::sync::plan::{
-    SyncApplyInput, SyncPlan, SyncWrite, commit_sync_plan, plan_sync_apply, sync_links_of,
-};
+use crate::sync::plan::{SyncApplyInput, SyncPlan, SyncWrite, commit_sync_plan, plan_sync_apply};
+use crate::sync::record_checks::sync_links_of;
 use crate::sync::records::{
     Annotation, SyncKeyContext, SyncLocalContext, records_of, sync_annotation_of,
 };
 use crate::sync::revision::{compare_sync_revisions, file_revision, utf16_cmp};
 use crate::sync::rights::SyncAuthorContext;
 use crate::sync::state::{SyncDocumentView, SyncOrdering, SyncShown, SyncState, empty_sync_state};
-use crate::sync::types::{SyncAnswer, SyncApplyResult, SyncKey, SyncRecord, SyncRevision};
+use crate::sync::types::{
+    SyncAnswer, SyncAnswerRows, SyncApplyResult, SyncKey, SyncRecord, SyncRevision,
+};
 
 /// A seeded source of numbers, so a failing run can be run again: upstream's
 /// mulberry32, bit for bit, so a seed gives the same numbers in both.
@@ -504,7 +505,7 @@ impl SimDevice {
     }
 
     /// Take a server's answer to one of this device's changes.
-    pub fn answer(&mut self, op_id: &str, answer: &SyncAnswer) -> SyncApplyResult {
+    pub fn answer(&mut self, op_id: &str, answer: SyncAnswerRows<'_>) -> SyncApplyResult {
         let Some(keys) = self.unanswered_ops.shift_remove(op_id) else {
             panic!("{}: an answer to {op_id}, which isn't waiting for one", self.session);
         };
@@ -1620,7 +1621,7 @@ impl SyncNetwork {
                 Some(self.devices[*to].receive(records, author.as_ref()))
             }
             MessageKind::Answer { to, op_id, answer } => {
-                Some(self.devices[*to].answer(op_id, answer))
+                Some(self.devices[*to].answer(op_id, answer.rows()))
             }
             MessageKind::Change { from, op_id, records } => {
                 let (answer, stored) = self.server.as_mut().unwrap().take(records, refuse);

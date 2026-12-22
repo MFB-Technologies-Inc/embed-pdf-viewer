@@ -3,7 +3,8 @@
 use indexmap::IndexSet;
 
 use super::key::encode_sync_key;
-use super::plan::{Placement, SyncPlan, SyncPlanner, sync_links_of, unanswered_write};
+use super::plan::{Placement, SyncPlan, SyncPlanner};
+use super::record_checks::sync_links_of;
 use super::records::SyncLocalChange;
 use super::state::{SyncDocumentView, SyncState};
 use crate::error::EngineError;
@@ -62,7 +63,7 @@ pub(crate) fn plan_local_change(input: SyncLocalChangeInput<'_>) -> Result<SyncP
         planner.unwait(&key);
         let rev = record.rev().cloned().unwrap_or_else(super::revision::file_revision);
         let previous = input.state.records.get(&key);
-        planner.order.submit(&key, unanswered_write(input.submission_id, &rev), previous);
+        planner.order.submit(&key, Some(input.submission_id), &rev, previous)?;
         let data = record.data().filter(|_| !record.is_delete()).cloned();
         if let Some(data) = &data {
             if removed_keys.contains(&key) && !planner.overlay.is_shown(&key) {

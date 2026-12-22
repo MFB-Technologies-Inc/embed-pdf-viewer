@@ -10,6 +10,8 @@ use indexmap::IndexMap;
 
 use super::revision::is_later_revision;
 use super::state::{Rec, SyncServerState, SyncUnansweredWrite};
+use super::types::SyncRevision;
+use crate::error::{EngineError, EngineErrorCode};
 
 /// The order a document's records are decided in (`SyncOrder`): each device
 /// by revision, or a server whose answers stand.
@@ -41,10 +43,19 @@ impl<'s> SyncOrder<'s> {
         }
     }
 
-    /// `submit`: a local write to `key`, and the record it replaced.
-    pub fn submit(&mut self, key: &str, write: SyncUnansweredWrite, previous: Option<&Rec>) {
-        if let Self::Server(order) = self {
-            order.submit(key, write, previous);
+    /// `submit`: a local write to `key` at `rev`, and the record it
+    /// replaced. Client order keeps nothing; a server order needs the
+    /// submission the write goes in.
+    pub fn submit(
+        &mut self,
+        key: &str,
+        submission_id: Option<&str>,
+        rev: &SyncRevision,
+        previous: Option<&Rec>,
+    ) -> Result<(), EngineError> {
+        match self {
+            Self::Client => Ok(()),
+            Self::Server(order) => order.submit(key, submission_id, rev, previous),
         }
     }
 
@@ -95,8 +106,8 @@ fn later(left: &Rec, right: &Rec) -> bool {
 pub(crate) enum Answered {
     /// `undefined`: the local value stays.
     Keeps,
-    /// `null`: no row; a refused creation goes.
-    Removes,
+    /// `null`: no confirmed row; the key goes back to how it was at open.
+    Original,
     /// The row to show.
     Shows(Rec),
 }
@@ -156,7 +167,19 @@ impl<'s> ServerOrder<'s> {
         }
     }
 
-    fn submit(&mut self, key: &str, write: SyncUnansweredWrite, previous: Option<&Rec>) {
+    fn submit(
+        &mut self,
+        key: &str,
+        submission_id: Option<&str>,
+        rev: &SyncRevision,
+        previous: Option<&Rec>,
+    ) -> Result<(), EngineError> {
+        let Some(submission_id) = submission_id.filter(|id| !id.is_empty()) else {
+            return Err(EngineError::with_message(
+                EngineErrorCode::Unknown,
+                "sync: missing submission for a local write",
+            ));
+        };
         // Only the first outstanding edit replaces a confirmed row. Later
         // writes to this key replace provisional values.
         if !self.unanswered().contains_key(key)
@@ -165,8 +188,10 @@ impl<'s> ServerOrder<'s> {
         {
             self.hold(key, previous.clone());
         }
-        let writes = self.writes_mut();
-        writes.entry(key.to_owned()).or_default().push(write);
+        let write =
+            SyncUnansweredWrite { submission_id: submission_id.to_owned(), rev: rev.clone() };
+        self.writes_mut().entry(key.to_owned()).or_default().push(write);
+        Ok(())
     }
 
     fn hold(&mut self, key: &str, row: Rec) {
@@ -179,23 +204,18 @@ impl<'s> ServerOrder<'s> {
         self.confirmed.insert(key.to_owned(), Some(row));
     }
 
-    /// The answer to `submission_id` for `key`: [`Answered::Keeps`] when the key has
-    /// no such write, or a later one still unanswered (the row is kept
-    /// aside); otherwise the newest of the row and what was kept aside.
-    pub fn answer(
-        &mut self,
-        key: &str,
-        submission_id: &str,
-        row_of: impl FnOnce() -> Option<Rec>,
-    ) -> Answered {
+    /// The answer to `submission_id` for `key`, with the server's `row`:
+    /// [`Answered::Keeps`] when the key has no such write, or a later one
+    /// still unanswered (the row is kept aside); otherwise the newest of the
+    /// row and what was kept aside, or [`Answered::Original`] when there is
+    /// neither.
+    pub fn answer(&mut self, key: &str, submission_id: &str, row: Option<Rec>) -> Answered {
         let Some(pending) = self.unanswered().get(key) else { return Answered::Keeps };
         if !pending.iter().any(|write| write.submission_id == submission_id) {
             return Answered::Keeps;
         }
         let remaining: Vec<SyncUnansweredWrite> =
             pending.iter().filter(|write| write.submission_id != submission_id).cloned().collect();
-        self.writes_mut();
-        let row = row_of();
         if !remaining.is_empty() {
             self.writes_mut().insert(key.to_owned(), remaining);
             if let Some(row) = row {
@@ -206,6 +226,6 @@ impl<'s> ServerOrder<'s> {
         self.writes_mut().shift_remove(key);
         let winner = newest_confirmed(row, self.kept_aside_of(key));
         self.confirmed.insert(key.to_owned(), None);
-        winner.map_or(Answered::Removes, Answered::Shows)
+        winner.map_or(Answered::Original, Answered::Shows)
     }
 }
