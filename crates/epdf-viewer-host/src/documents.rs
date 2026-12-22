@@ -35,12 +35,16 @@ impl ViewerHost {
                 sync_storage,
             } = options;
             let storage = sync_storage.map(|storage| (storage, post));
-            let engine =
-                crate::api::engine_options(password, sync, annotation_name_prefix, storage);
+            let engine = crate::api::engine_options(password, annotation_name_prefix, storage);
             let documents = s.kernel.documents();
             let opened = documents.open_with_signal(
                 byte_source(base, Some(artifact)),
-                OpenOptions { name, activate: Some(activate), engine },
+                OpenOptions {
+                    name,
+                    activate: Some(activate),
+                    sync: crate::api::kernel_sync(sync),
+                    engine,
+                },
                 signal.clone(),
             );
             Ok(opened
@@ -69,12 +73,16 @@ impl ViewerHost {
                 sync_storage,
             } = options;
             let storage = sync_storage.map(|storage| (storage, post));
-            let engine =
-                crate::api::engine_options(password, sync, annotation_name_prefix, storage);
+            let engine = crate::api::engine_options(password, annotation_name_prefix, storage);
             let documents = s.kernel.documents();
             let opened = documents.open_with_signal(
                 OpenSource::Input(json!({"kind":"url", "url":url})),
-                OpenOptions { name, activate: Some(activate), engine },
+                OpenOptions {
+                    name,
+                    activate: Some(activate),
+                    sync: crate::api::kernel_sync(sync),
+                    engine,
+                },
                 signal.clone(),
             );
             Ok(opened

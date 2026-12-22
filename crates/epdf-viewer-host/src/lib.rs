@@ -274,12 +274,16 @@ impl ViewerHost {
             move |s| {
                 // The kernel hands `engine` to `Engine::open` as its options,
                 // which is where `NativeEngine::open` reads the password.
-                let engine =
-                    crate::api::engine_options(password, sync, annotation_name_prefix, storage);
+                let engine = crate::api::engine_options(password, annotation_name_prefix, storage);
                 let documents = s.kernel.documents();
                 let opened = documents.open(
                     documents::byte_source(bytes, None),
-                    OpenOptions { activate: Some(activate), name, engine },
+                    OpenOptions {
+                        activate: Some(activate),
+                        name,
+                        sync: crate::api::kernel_sync(sync),
+                        engine,
+                    },
                 );
                 // `open()` resolves `{ document: DocumentInfo }`.
                 Ok(opened.map(move |opened| {

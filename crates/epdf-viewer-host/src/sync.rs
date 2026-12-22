@@ -1196,6 +1196,37 @@ mod tests {
         fn report(&self, _error: ViewerError) {}
     }
 
+    /// The kernel's viewer `sync` reaches `NativeEngine::open`: a document
+    /// that names no sync of its own opens with the viewer's order, and one
+    /// opened with `Off` keeps none. The native wrappers can't set the
+    /// viewer's `sync` yet, so the test sets the kernel's settings directly.
+    #[test]
+    fn a_document_that_names_no_sync_opens_with_the_viewers() {
+        let host = ViewerHost::new(ViewerConfig::default(), Arc::new(Quiet)).unwrap();
+        block_on(host.start()).unwrap();
+        block_on(host.call(|s| {
+            s.kernel.update_settings(&json!({ "sync": "client" }));
+            Ok(())
+        }))
+        .unwrap();
+        let open = |sync| {
+            let options = OpenDocumentOptions {
+                name: None,
+                password: None,
+                activate: true,
+                sync,
+                annotation_name_prefix: None,
+                sync_storage: None,
+            };
+            let bytes = test_support::fixture(test_support::REPORT);
+            block_on(host.open_document(bytes, options)).unwrap().id
+        };
+        let (follows, off) = (open(None), open(Some(crate::OpenSync::Off)));
+
+        assert_eq!(block_on(host.sync_order(follows)).unwrap(), Some(super::SyncOrder::Client));
+        assert_eq!(block_on(host.sync_order(off)).unwrap(), None);
+    }
+
     /// The engine event itself, since the annotation plugin's surface drops
     /// the origin (`AnnotationChangedEvent`).
     #[test]

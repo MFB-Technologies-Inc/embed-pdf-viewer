@@ -39,6 +39,7 @@ use crate::rt::{self, Promise};
 use crate::scope::{Scope, cancelled, is_cancelled};
 use crate::signal::AbortSignal;
 use crate::store::{Report, SliceLease, Store, Unsubscribe};
+use crate::sync_connection::{ViewerSync, sync_order_of};
 use crate::token::{AnyToken, Token};
 use crate::types::*;
 
@@ -86,28 +87,40 @@ pub enum OpenSource {
     Thunk(Rc<dyn Fn(AbortSignal) -> Result<Promise<Value>, Error>>),
 }
 
-/// `OpenDocumentOptions`: `activate` and `name` are the kernel's; the rest
-/// go to the engine as they are.
+/// `OpenDocumentOptions`: `activate`, `name` and `sync` are the kernel's;
+/// the rest go to the engine as they are.
 #[derive(Clone, Debug, Default)]
 pub struct OpenOptions {
     pub activate: Option<bool>,
     pub name: Option<String>,
+    /// `sync`: how the document's annotation changes are tracked as records.
+    /// Left out (`None`), the document takes the viewer's `sync`
+    /// (`kernel.get_settings()["sync"]`); `Some(ViewerSync::None)` is `null`,
+    /// for none, even when the viewer has one. The local engine only. The
+    /// engine gets the order. A `sync` member of `engine` is the document's
+    /// own too, as the TypeScript object gives it; this one wins over it.
+    pub sync: Option<ViewerSync>,
     /// Everything else, as a JSON object (password, scope, identity, ...).
     pub engine: serde_json::Map<String, Value>,
 }
 
 impl OpenOptions {
-    /// Split a TypeScript options object into the kernel's two members and
-    /// the engine's rest.
+    /// Split a TypeScript options object into the kernel's three members and
+    /// the engine's rest. A `sync` that is no order stays in `engine`.
     pub fn from_json(value: &Value) -> Self {
         let mut engine = value.as_object().cloned().unwrap_or_default();
         // An `undefined` member is no member once the engine reads it.
         engine.retain(|_, member| !crate::is_undefined(member));
-        let activate = engine.remove("activate").and_then(|v| v.as_bool());
-        let name = engine.remove("name").and_then(|v| v.as_str().map(str::to_string));
+        // `shift_remove`: the engine reads the rest in the order given.
+        let activate = engine.shift_remove("activate").and_then(|v| v.as_bool());
+        let name = engine.shift_remove("name").and_then(|v| v.as_str().map(str::to_string));
+        let sync = engine.get("sync").and_then(ViewerSync::from_json);
+        if sync.is_some() {
+            engine.shift_remove("sync");
+        }
         // The engine's open takes no signal.
-        engine.remove("signal");
-        OpenOptions { activate, name, engine }
+        engine.shift_remove("signal");
+        OpenOptions { activate, name, sync, engine }
     }
 }
 
@@ -1882,6 +1895,45 @@ impl Inner {
         self.reserve_and_open_as(input, options, hold, None)
     }
 
+    /// `syncOf(options)`: the `sync` a document opens with, its own, else
+    /// the viewer's. A document's `null` is its own answer (no sync), so
+    /// only a `sync` left out takes the viewer's. `None` when neither names
+    /// one. As JSON: the viewer's may be a connection.
+    fn sync_of(&self, own: Option<Value>) -> Option<Value> {
+        own.or_else(|| {
+            let viewer = self.viewer_settings.get();
+            viewer.get("sync").filter(|v| !v.is_null() && !crate::is_undefined(v)).cloned()
+        })
+    }
+
+    /// `engineOptionsOf(options)`: the engine's open options for a
+    /// document, its own, and the viewer's `scope`, `identity`,
+    /// `annotationNamePrefix` and `sync` where it has none. A document's own
+    /// replace the viewer's, never merge. Of `sync` the engine gets the
+    /// order; the connection is the kernel's to make. The viewer's come
+    /// after the document's own members, in the order the spread puts them.
+    fn engine_options_of(
+        &self,
+        sync: Option<ViewerSync>,
+        mut engine_options: serde_json::Map<String, Value>,
+    ) -> serde_json::Map<String, Value> {
+        let member = engine_options.shift_remove("sync").filter(|v| !crate::is_undefined(v));
+        let own_sync = sync.map(ViewerSync::order).or(member);
+        if let Some(order) = self.sync_of(own_sync).as_ref().and_then(sync_order_of) {
+            engine_options.insert("sync".into(), order);
+        }
+        let viewer = self.viewer_settings.get();
+        for key in ["annotationNamePrefix", "scope", "identity"] {
+            if engine_options.get(key).is_none_or(|v| v.is_null() || crate::is_undefined(v))
+                && let Some(value) =
+                    viewer.get(key).filter(|v| !v.is_null() && !crate::is_undefined(v))
+            {
+                engine_options.insert(key.into(), value.clone());
+            }
+        }
+        engine_options
+    }
+
     fn reserve_and_open_as(
         &self,
         input: OpenSource,
@@ -1892,16 +1944,8 @@ impl Inner {
         self.guard_usable("documents.open()")?;
         let hold = hold.or_else(|| HostHold::of(&input, &options));
         let recorded = (input.clone(), options.clone(), hold);
-        let OpenOptions { activate, name, engine: mut engine_options } = options;
-        let viewer = self.viewer_settings.get();
-        for key in ["scope", "identity"] {
-            if engine_options.get(key).is_none_or(|v| v.is_null() || crate::is_undefined(v))
-                && let Some(value) =
-                    viewer.get(key).filter(|v| !v.is_null() && !crate::is_undefined(v))
-            {
-                engine_options.insert(key.into(), value.clone());
-            }
-        }
+        let engine_options = self.engine_options_of(options.sync, options.engine);
+        let OpenOptions { activate, name, .. } = options;
         let requested_id = reuse_id.unwrap_or_else(|| match &input {
             OpenSource::Thunk(_) => self.next_ticket(),
             OpenSource::Input(value) => id_of_input(value).unwrap_or_else(|| self.next_ticket()),
@@ -2288,9 +2332,9 @@ impl Kernel {
         let weak_store = Rc::downgrade(&store);
         let viewer_settings = crate::settings::Settings::new(
             crate::settings::SettingsDeclaration {
-                defaults: serde_json::json!({"identity":null,"scope":null,"accent":"#3858e9","page":{"background":"#ffffff","shadow":"0 6px 18px rgb(0 0 0 / 0.18)"}}),
+                defaults: serde_json::json!({"identity":null,"scope":null,"sync":null,"annotationNamePrefix":null,"accent":"#3858e9","page":{"background":"#ffffff","shadow":"0 6px 18px rgb(0 0 0 / 0.18)"}}),
                 registered,
-                whole: vec!["identity".into()],
+                whole: vec!["identity".into(), "sync".into()],
             },
             Rc::new(move || {
                 if let Some(store) = weak_store.upgrade() {

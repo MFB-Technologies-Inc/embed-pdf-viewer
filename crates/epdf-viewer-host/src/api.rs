@@ -193,32 +193,29 @@ pub enum OpenSync {
     Server,
 }
 
-/// The engine's open options (`OpenInput`) of an `OpenDocumentOptions`: the kernel hands them to
-/// `Engine::open`, where `NativeEngine::open` reads the password, `sync`, `annotationNamePrefix`
-/// and `syncStorage`. On the kernel thread: the storage waits there for the open under the handle
-/// `syncStorage` names (`{"$storage": n}`).
+/// The kernel's `sync` of an `OpenDocumentOptions`: the kernel writes the order into the engine's
+/// open options, the document's own or else the viewer's, where `NativeEngine::open` reads it.
+pub(crate) fn kernel_sync(sync: Option<OpenSync>) -> Option<epdf_kernel::ViewerSync> {
+    use epdf_kernel::ViewerSync;
+    sync.map(|sync| match sync {
+        OpenSync::Off => ViewerSync::None,
+        OpenSync::Client => ViewerSync::Client,
+        OpenSync::Server => ViewerSync::Server,
+    })
+}
+
+/// The engine's open options (`OpenInput`) of an `OpenDocumentOptions`, but for `sync`
+/// ([`kernel_sync`]): the kernel hands them to `Engine::open`, where `NativeEngine::open` reads the
+/// password, `annotationNamePrefix` and `syncStorage`. On the kernel thread: the storage waits
+/// there for the open under the handle `syncStorage` names (`{"$storage": n}`).
 pub(crate) fn engine_options(
     password: Option<String>,
-    sync: Option<OpenSync>,
     annotation_name_prefix: Option<String>,
     sync_storage: Option<(Arc<crate::sync_storage::foreign::SyncStorageConfig>, KernelPost)>,
 ) -> serde_json::Map<String, Value> {
     let mut engine = serde_json::Map::new();
     if let Some(password) = password {
         engine.insert("password".into(), password.into());
-    }
-    match sync {
-        // Left out: the viewer's setting applies.
-        None => {}
-        Some(OpenSync::Off) => {
-            engine.insert("sync".into(), Value::Null);
-        }
-        Some(OpenSync::Client) => {
-            engine.insert("sync".into(), "client".into());
-        }
-        Some(OpenSync::Server) => {
-            engine.insert("sync".into(), "server".into());
-        }
     }
     if let Some(prefix) = annotation_name_prefix {
         engine.insert("annotationNamePrefix".into(), prefix.into());
