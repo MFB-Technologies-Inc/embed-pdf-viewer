@@ -8,14 +8,16 @@ use std::fmt;
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 
-use epdf_ffi::{ForeignSettle, HostFailure, KernelPost};
-use epdf_kernel::Promise;
+use epdf_ffi::{ForeignSettle, HostError, HostFailure, KernelPost, ViewerError};
 use epdf_kernel::engine::DocumentHandle;
+use epdf_kernel::error::plugin_error;
 use epdf_kernel::sync_connection::{
     ClientSyncView, Connected, ServerSyncView, SyncCleanup, SyncDocument, ViewerSync, client_sync,
     server_sync,
 };
+use epdf_kernel::{Error, Promise};
 
+use crate::api::ViewerDelegate;
 use crate::sync::SyncOrder;
 
 /// The viewer's annotation sync (`ViewerSettings.sync`): every document opened without its own
@@ -43,30 +45,37 @@ impl fmt::Debug for ViewerSyncConfig {
 
 /// Connects one open document's annotation sync to the app's transport (`SyncConnect`). Both
 /// calls come on the viewer's thread and must return at once; answer the completion later, from
-/// any thread.
+/// any thread. Throwing from either is the same as answering `fail_with`.
 #[uniffi::export(with_foreign)]
 pub trait SyncConnector: Send + Sync {
     /// Connect `document_id` before the viewer creates its plugins, so before any write. Its
     /// `sync_*` members answer from now on. The document stays loading until `completion`
     /// answers, so wait only for the initial setup: a connection that waits for the document to
-    /// open never finishes. `fail_with`, or dropping the completion unanswered, fails the open
-    /// with `operation-failed` (`initial sync of "<id>" failed`). `signal` aborts when setup
-    /// fails or is cancelled, and on close once the last edits have reached the document's
-    /// listeners, just before `end`.
+    /// open never finishes. `fail_with`, a throw, or dropping the completion unanswered fails the
+    /// open with `operation-failed` (`initial sync of "<id>" failed`).
+    ///
+    /// Send client-order changes from a `subscribe_sync_sends` listener: the close waits for each
+    /// send it has not answered, up to its deadline, before `signal` aborts, so the transport can
+    /// close on abort. A `subscribe_sync` or `subscribe_sync_pending` listener is not waited for:
+    /// keep the transport open until `end` for what it sends.
     fn connect(
         &self,
         document_id: String,
         completion: Arc<SyncConnectCompletion>,
         signal: Arc<SyncConnectSignal>,
-    );
+    ) -> Result<(), HostError>;
 
     /// End what `connect` started, such as leaving a room or closing a socket (`SyncCleanup`).
     /// Called once, after a `connect` that finished, when the document closes or its open is
     /// rolled back; also when `connect` finishes after the close began. The close waits for
-    /// `completion` up to its deadline (10 seconds for the whole close), so send what is left
-    /// first. A failure is reported (`the sync cleanup of "<id>" failed`), and the document
-    /// closes anyway.
-    fn end(&self, document_id: String, completion: Arc<SyncConnectCompletion>);
+    /// `completion` up to its deadline (10 seconds for the whole close), and the `sync_*` members
+    /// answer for the document until then. A failure or a throw is reported (`the sync cleanup
+    /// of "<id>" failed`), and the document closes anyway.
+    fn end(
+        &self,
+        document_id: String,
+        completion: Arc<SyncConnectCompletion>,
+    ) -> Result<(), HostError>;
 }
 
 /// The answer to one `connect` or `end` call. The first answer wins; later ones do nothing.
@@ -91,15 +100,20 @@ impl SyncConnectCompletion {
 /// Told when a connection is over (`SyncDocument.signal`).
 #[uniffi::export(with_foreign)]
 pub trait SyncConnectAbortListener: Send + Sync {
-    /// The connection's signal aborted. Called once, on the viewer's thread; don't block.
-    fn on_abort(&self);
+    /// The connection's signal aborted. Called once; don't block. A throw is reported to
+    /// `ViewerDelegate.report`.
+    fn on_abort(&self) -> Result<(), HostError>;
 }
 
-/// Whether a connection is over (`SyncDocument.signal`): aborted when setup fails or is
-/// cancelled, and on close once the last edits are sent, before `end`.
+/// Whether a connection is over (`SyncDocument.signal`). It aborts when setup fails or is
+/// cancelled, and on close once the last edits have reached the document's listeners and every
+/// `subscribe_sync_sends` send has been answered (or the close deadline passed), just before
+/// `end`. It does not wait for what a `subscribe_sync` or `subscribe_sync_pending` listener sends.
 #[derive(uniffi::Object)]
 pub struct SyncConnectSignal {
+    document_id: String,
     state: Mutex<SignalState>,
+    delegate: Arc<dyn ViewerDelegate>,
 }
 
 #[derive(Default)]
@@ -115,13 +129,13 @@ impl SyncConnectSignal {
         self.state.lock().unwrap().aborted
     }
 
-    /// Call `listener` once when the signal aborts: at once, on the calling thread, when it
-    /// already has.
+    /// Call `listener` once when the signal aborts, on the viewer's thread: at once, on the
+    /// calling thread, when it already has.
     pub fn on_abort(&self, listener: Arc<dyn SyncConnectAbortListener>) {
         let mut state = self.state.lock().unwrap();
         if state.aborted {
             drop(state);
-            listener.on_abort();
+            self.tell(&listener);
         } else {
             state.listeners.push(listener);
         }
@@ -135,48 +149,78 @@ impl SyncConnectSignal {
             state.aborted = true;
             std::mem::take(&mut state.listeners)
         };
-        for listener in listeners {
-            listener.on_abort();
+        for listener in &listeners {
+            self.tell(listener);
+        }
+    }
+
+    fn tell(&self, listener: &Arc<dyn SyncConnectAbortListener>) {
+        if let Err(error) = listener.on_abort() {
+            let cause = Error::from(error).to_canonical();
+            let id = &self.document_id;
+            let message = format!("a sync abort listener of \"{id}\" failed");
+            let error = plugin_error("operation-failed", "documents", message, Some(cause), None);
+            self.delegate.report(ViewerError::from(error));
         }
     }
 }
 
-/// The documents a connector holds before the kernel hands them out: from `connect` until the
-/// open fails or `end` answers. The kernel has no document for an id until its connection is
-/// set up, so the `sync_*` members find these here. On the kernel thread.
+/// A connection the viewer's connector made: the document id, the engine's document, and the
+/// client-order view `subscribe_sync_sends` listens through.
+struct Held {
+    id: String,
+    doc: Rc<dyn DocumentHandle>,
+    client: Option<ClientSyncView>,
+}
+
+/// The connections the viewer's connector holds: from `connect` until the open fails, `end`
+/// answers or the document's close finishes. The kernel has no document for an id until its
+/// connection is set up, nor after its close begins, so the `sync_*` members find these here.
+/// On the kernel thread.
 #[derive(Clone, Default)]
 pub(crate) struct Connecting(Rc<RefCell<Vec<Held>>>);
-
-/// A document id, and the engine's document its connection holds.
-type Held = (String, Rc<dyn DocumentHandle>);
 
 impl Connecting {
     /// The engine's document a connection of `document_id` holds.
     pub fn get(&self, document_id: &str) -> Option<Rc<dyn DocumentHandle>> {
-        self.0.borrow().iter().find(|(id, _)| id == document_id).map(|(_, doc)| doc.clone())
+        self.0.borrow().iter().find(|held| held.id == document_id).map(|held| held.doc.clone())
     }
 
-    fn insert(&self, document_id: &str, doc: &Rc<dyn DocumentHandle>) {
+    /// The client-order view of the connection of `document_id`, when it has one.
+    pub fn client(&self, document_id: &str) -> Option<ClientSyncView> {
+        self.0.borrow().iter().find(|held| held.id == document_id).and_then(|h| h.client.clone())
+    }
+
+    fn insert(&self, held: Held) {
         let mut entries = self.0.borrow_mut();
         // A retry opens the same id again; the newest connection answers for it.
-        entries.retain(|(id, _)| id != document_id);
-        entries.push((document_id.to_owned(), doc.clone()));
+        entries.retain(|old| old.id != held.id);
+        entries.push(held);
     }
 
     /// Forget `doc`, but not a later connection of the same id.
     fn remove(&self, document_id: &str, doc: &Rc<dyn DocumentHandle>) {
-        self.0.borrow_mut().retain(|(id, held)| !(id == document_id && Rc::ptr_eq(held, doc)));
+        self.0.borrow_mut().retain(|held| !(held.id == document_id && Rc::ptr_eq(&held.doc, doc)));
+    }
+
+    /// The close of `document_id` finished: whatever `end` still holds, the id is gone.
+    pub fn closed(&self, document_id: &str) {
+        self.0.borrow_mut().retain(|held| held.id != document_id);
     }
 }
 
 /// A connection's view of `doc.sync`, as far as the connector needs it.
 trait View: 'static {
     fn document(&self) -> &Rc<dyn DocumentHandle>;
+    fn client(&self) -> Option<ClientSyncView>;
 }
 
 impl View for ClientSyncView {
     fn document(&self) -> &Rc<dyn DocumentHandle> {
         ClientSyncView::document(self)
+    }
+    fn client(&self) -> Option<ClientSyncView> {
+        Some(self.clone())
     }
 }
 
@@ -184,23 +228,30 @@ impl View for ServerSyncView {
     fn document(&self) -> &Rc<dyn DocumentHandle> {
         ServerSyncView::document(self)
     }
+    fn client(&self) -> Option<ClientSyncView> {
+        None
+    }
+}
+
+/// What the connector adapter needs from the session.
+pub(crate) struct ConnectorHost {
+    pub post: KernelPost,
+    pub connecting: Connecting,
+    pub delegate: Arc<dyn ViewerDelegate>,
 }
 
 /// The kernel's `sync` of a `ViewerSyncConfig`: the order alone, or the order with a connection
 /// that calls `connector`. On the kernel thread.
-pub(crate) fn viewer_sync(
-    config: ViewerSyncConfig,
-    post: KernelPost,
-    connecting: Connecting,
-) -> ViewerSync {
+pub(crate) fn viewer_sync(config: ViewerSyncConfig, host: ConnectorHost) -> ViewerSync {
+    let host = Rc::new(host);
     match (config.order, config.connector) {
         (SyncOrder::Client, None) => ViewerSync::Client,
         (SyncOrder::Server, None) => ViewerSync::Server,
         (SyncOrder::Client, Some(connector)) => {
-            ViewerSync::ClientConnection(client_sync(connect_with(connector, post, connecting)))
+            ViewerSync::ClientConnection(client_sync(connect_with(connector, host)))
         }
         (SyncOrder::Server, Some(connector)) => {
-            ViewerSync::ServerConnection(server_sync(connect_with(connector, post, connecting)))
+            ViewerSync::ServerConnection(server_sync(connect_with(connector, host)))
         }
     }
 }
@@ -216,37 +267,43 @@ fn completion(post: &KernelPost, what: &'static str) -> (Arc<SyncConnectCompleti
 /// `ViewerHost`'s `sync_*` members by id, so it gets the id alone.
 fn connect_with<V: View>(
     connector: Arc<dyn SyncConnector>,
-    post: KernelPost,
-    connecting: Connecting,
-) -> impl Fn(SyncDocument<V>) -> Result<Connected, epdf_kernel::Error> + 'static {
+    host: Rc<ConnectorHost>,
+) -> impl Fn(SyncDocument<V>) -> Result<Connected, Error> + 'static {
     move |document: SyncDocument<V>| {
         let SyncDocument { id, signal: lifetime, sync } = document;
         let doc = sync.document().clone();
-        connecting.insert(&id, &doc);
+        host.connecting.insert(Held { id: id.clone(), doc: doc.clone(), client: sync.client() });
         let connected = Rc::new(Cell::new(false));
-        let signal = Arc::new(SyncConnectSignal { state: Mutex::default() });
+        let signal = Arc::new(SyncConnectSignal {
+            document_id: id.clone(),
+            state: Mutex::default(),
+            delegate: host.delegate.clone(),
+        });
         {
-            let (signal, connected, connecting) =
-                (signal.clone(), connected.clone(), connecting.clone());
+            let (signal, connected, host) = (signal.clone(), connected.clone(), host.clone());
             let (id, doc) = (id.clone(), doc.clone());
             // The registration goes with the document's signal.
             let _ = lifetime.on_abort(Rc::new(move |_| {
                 // A connection that never finished has no `end` to wait for.
                 if !connected.get() {
-                    connecting.remove(&id, &doc);
+                    host.connecting.remove(&id, &doc);
                 }
                 signal.abort();
             }));
         }
-        let (answer, ready) = completion(&post, "a SyncConnector connect completion");
-        connector.connect(id.clone(), answer, signal);
+        let (answer, ready) = completion(&host.post, "a SyncConnector connect completion");
+        // A throw fails the open, as a synchronous throw of `connect` does.
+        connector.connect(id.clone(), answer, signal).map_err(Error::from)?;
 
-        let (connector, post, connecting) = (connector.clone(), post.clone(), connecting.clone());
+        let (connector, host) = (connector.clone(), host.clone());
         let cleanup: SyncCleanup = Rc::new(move || {
-            let (answer, ended) = completion(&post, "a SyncConnector end completion");
-            connector.end(id.clone(), answer);
+            let (answer, ended) = completion(&host.post, "a SyncConnector end completion");
+            if let Err(error) = connector.end(id.clone(), answer) {
+                host.connecting.remove(&id, &doc);
+                return Err(error.into());
+            }
             // `end` may read the document a last time, until it answers.
-            let (connecting, id, doc) = (connecting.clone(), id.clone(), doc.clone());
+            let (connecting, id, doc) = (host.connecting.clone(), id.clone(), doc.clone());
             ended.on_settle(move |_| connecting.remove(&id, &doc));
             Ok(Some(ended))
         });

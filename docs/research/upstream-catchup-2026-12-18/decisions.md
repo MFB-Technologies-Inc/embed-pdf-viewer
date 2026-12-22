@@ -342,3 +342,66 @@ included (bring-up starts in `opening` now, so `tryForDocument` answers null ins
 The regenerated files are not committed; CU-C6d owns them. Until then that test fails against the
 committed vectors, as it already did after CU-C6b.
 
+
+### CU-C6e-D1: a native connector reaches `doc.sync` by id through a viewer-host table
+
+Upstream's `connect` gets `SyncDocument.sync`, a live view of the document. A native
+`SyncConnector::connect` gets only the document id and calls `ViewerHost`'s `sync_*` members.
+The kernel hands out a document handle only from `Bringup` on
+(`crates/epdf-kernel/src/kernel.rs:1720-1726`), after the connection is ready. So the sync calls
+by id answered `not-ready` inside `connect`. The fix is two read-only getters,
+`ClientSyncView::document()` and `ServerSyncView::document()`
+(`crates/epdf-kernel/src/sync_connection.rs`), and a viewer-host table, `Connecting`
+(`crates/epdf-viewer-host/src/sync_connector.rs`). `handle()` in
+`crates/epdf-viewer-host/src/sync.rs` falls back to that table when the kernel has no handle.
+
+An entry lives from `connect` until whichever comes first: the signal aborts before setup
+finished, `end` answers, or the kernel's `closed` event for the id. So `end` can read the
+document until it answers or the close deadline passes, and after the close every call answers
+`not-found`. Only sync members widen; no plugin sees the document earlier. The cost is a second
+place, beside the kernel, that says which documents exist. The alternative was letting
+`Kernel::document_handle` answer during `Opening`, which changes what every plugin can see.
+
+### CU-C6e-D2: the connect signal tells the app through `SyncConnectAbortListener`
+
+Map-wrappers §5.1 names `SyncConnectSignal` but not its members. It has `is_aborted()` and
+`on_abort(listener)`, with a foreign `SyncConnectAbortListener`. A poll-only signal would give a
+stalled setup no way to hear that its document closed. The cost is one more foreign trait for
+each of the three wrappers to bind (CU-C9 to CU-C11).
+
+### CU-C6e-D3: native sends the close waits for go through `subscribe_sync_sends`
+
+Upstream's close waits, up to `SYNC_CLOSE_WAIT_MS`, for the promises its connection's handlers
+returned, then aborts the signal (`packages/core/main/src/sync-connection.ts:300-324`). The
+comment at `:317` says why: "An app may close the transport on abort." The native
+`SyncChangeListener::on_change` returns nothing and registers straight on the engine handle,
+so nothing waited for it. An app that closed its socket on abort could drop the last
+client-order change, and in client order nothing sends it again.
+
+The fix is a new call, `ViewerHost::subscribe_sync_sends`, with a `SyncSendListener` whose
+`on_change` gets a `SyncSendCompletion`. On a client-order document the viewer's connector
+connected, the listener is registered through the connection's view, so each unanswered send is
+one of the kernel's running handlers. The close then waits for it before the abort, a failure
+is reported as `a sync handler of "<id>" failed`, and the listener stops with the connection.
+`tests/sync_connector.rs` `the_abort_waits_for_a_send_in_flight` failed before the change (abort
+logged while the send was held) and passes after it.
+
+`SyncChangeListener` keeps its signature, because the three wrappers implement it today. The
+cost is two subscriptions for one thing, and the docs on `SyncChangeListener`, `SyncConnector`
+and `SyncConnectSignal` say which one the close waits for.
+
+Known gap: server order. `SyncPendingListener` has no completion, so the close does not wait for
+a pending handler (upstream does, `sync-connection.test.ts:783`). A server-order submission stays
+in `sync_pending` until answered, so the cost is a resend on the next open with storage, or the
+submission lost with an in-memory document, which loses it at close in any case. A
+`SyncPendingSendListener` on the same model would close it.
+
+### CU-C6e-D4: the connector's foreign methods answer `Result<_, HostError>`
+
+`SyncConnector::connect` and `end`, `SyncConnectAbortListener::on_abort` and both
+`SyncSendListener` methods return `Result<(), HostError>`, as the storage traits do (CU-C5c), so
+an app callback that throws reaches Rust as an error, not a panic on the kernel thread. A throw
+from `connect` fails the open like `fail_with`. A throw from `end` is reported as the cleanup's
+failure. A throw from `on_abort` or a send listener is reported to `ViewerDelegate.report`.
+`DocumentFetcher::fetch` has the same pre-existing risk and stays as it is; it is out of this
+task's scope.

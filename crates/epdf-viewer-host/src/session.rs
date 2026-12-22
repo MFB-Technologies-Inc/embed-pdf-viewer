@@ -30,7 +30,9 @@ pub struct Session {
     /// The stamp plugin's asset engine thread, once its factory has run.
     asset_worker: Rc<RefCell<Option<EngineWorker>>>,
     on_change: Unsubscribe,
-    /// The documents a `SyncConnector` holds while their connection sets up.
+    /// Forgets a connection's document once its close finishes.
+    on_closed: Option<Unsubscribe>,
+    /// The documents the viewer's `SyncConnector` connected, while it holds them.
     pub(crate) connecting: crate::sync_connector::Connecting,
 }
 
@@ -57,9 +59,14 @@ impl Session {
         // defaults as `createKernel({ settings })` does. The kernel copies them into the engine
         // options of each document that has none of its own.
         let connecting = crate::sync_connector::Connecting::default();
-        let sync = config
-            .sync
-            .map(|sync| crate::sync_connector::viewer_sync(sync, post.clone(), connecting.clone()));
+        let sync = config.sync.map(|sync| {
+            let host = crate::sync_connector::ConnectorHost {
+                post: post.clone(),
+                connecting: connecting.clone(),
+                delegate: delegate.clone(),
+            };
+            crate::sync_connector::viewer_sync(sync, host)
+        });
         let registered = config
             .annotation_name_prefix
             .map(|prefix| serde_json::json!({ "annotationNamePrefix": prefix }));
@@ -247,7 +254,17 @@ impl Session {
             }
             Ok(())
         }));
-        Ok(Session { kernel, worker, asset_worker, on_change, connecting })
+        // Once a close finishes, its id is gone, even if `end` has not answered.
+        let on_closed = kernel.documents().events().map(|events| {
+            let connecting = connecting.clone();
+            events.closed.on(move |event: &serde_json::Value| {
+                if let Some(id) = event.get("documentId").and_then(serde_json::Value::as_str) {
+                    connecting.closed(id);
+                }
+                Ok(())
+            })
+        });
+        Ok(Session { kernel, worker, asset_worker, on_change, on_closed, connecting })
     }
 
     /// The viewer's engine worker: a test's way to hold a call in line or
@@ -309,6 +326,9 @@ fn settings_json(plugin: &str, text: &str) -> Result<Option<serde_json::Value>, 
 impl Drop for Session {
     fn drop(&mut self) {
         self.on_change.call();
+        if let Some(on_closed) = &self.on_closed {
+            on_closed.call();
+        }
         // On the kernel thread, as it stops: the client thread's last
         // replies post here and fail without blocking, so this join cannot
         // wait on itself. PDFium is closed when it returns.

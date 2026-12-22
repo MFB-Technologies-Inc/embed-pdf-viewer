@@ -18,7 +18,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use epdf_engine::sync::codec::SyncTransferOptions;
-use epdf_ffi::{AnnotationRef, CancelToken, PageRef, Subscription, ViewerError};
+use epdf_ffi::{AnnotationRef, CancelToken, HostError, PageRef, Subscription, ViewerError};
 use epdf_kernel::bytes::Bytes;
 use epdf_kernel::error::{code, plugin_error};
 use epdf_kernel::signal::AbortSignal;
@@ -307,7 +307,9 @@ pub trait SyncPendingListener: Send + Sync {
 }
 
 /// Receives a document's sync changes. Called on the viewer's own thread: return quickly and move
-/// work elsewhere.
+/// work elsewhere. A close does not wait for what the listener sends: a `SyncConnector` whose
+/// transport closes when its signal aborts can lose the last change. Use `SyncSendListener` to
+/// have the close wait for each send.
 #[uniffi::export(with_foreign)]
 pub trait SyncChangeListener: Send + Sync {
     /// A local write changed annotations: send `change` to the other copies. Not called while the
@@ -315,6 +317,41 @@ pub trait SyncChangeListener: Send + Sync {
     fn on_change(&self, change: SyncChange);
     /// The document closed: no more changes. Called once, and not after a cancel.
     fn on_end(&self);
+}
+
+/// Receives a document's sync changes, and says when each is sent (`onChange` with a handler that
+/// returns a promise). Called on the viewer's own thread: return quickly and send elsewhere.
+#[uniffi::export(with_foreign)]
+pub trait SyncSendListener: Send + Sync {
+    /// A local write changed annotations: send `change` to the other copies, then answer `sent`.
+    /// On a document the viewer's `SyncConnector` connected, its close waits for every
+    /// unanswered `sent`, up to the close deadline (10 seconds for the whole close), before the
+    /// connection's signal aborts. A throw, `fail_with` or a dropped `sent` is reported
+    /// (`a sync handler of "<id>" failed`). Not called while the exchange is paused, as
+    /// `syncApply` describes.
+    fn on_change(&self, change: SyncChange, sent: Arc<SyncSendCompletion>)
+    -> Result<(), HostError>;
+    /// The document closed: no more changes. Called once, and not after a cancel.
+    fn on_end(&self) -> Result<(), HostError>;
+}
+
+/// The answer to one `SyncSendListener::on_change`. The first answer wins.
+#[derive(uniffi::Object)]
+pub struct SyncSendCompletion {
+    settle: epdf_ffi::ForeignSettle<()>,
+}
+
+#[uniffi::export]
+impl SyncSendCompletion {
+    /// The change is sent.
+    pub fn finish(&self) {
+        self.settle.settle(|| Ok(()));
+    }
+
+    /// Sending failed, with your error's name, code and message.
+    pub fn fail_with(&self, failure: epdf_ffi::HostFailure) {
+        self.settle.fail(failure, "documents");
+    }
 }
 
 /// The text of `change` (`stringifySyncChange`): the format other copies read with
@@ -957,6 +994,78 @@ impl ViewerHost {
                         })
                     },
                     move || ending.on_end(),
+                );
+                Ok(Ok(()))
+            })
+            .await?;
+        registered.map_err(ViewerError::from)?;
+        Ok(subscription)
+    }
+
+    /// `doc.sync.onChange(handler)` with a handler whose promise is `sent`: as `subscribe_sync`,
+    /// and on a client-order document the viewer's `SyncConnector` connected, the listener is
+    /// one of the connection's handlers. The close then waits for every unanswered send, up to
+    /// its deadline, before the connection's signal aborts and its `end` runs, and stops the
+    /// listener with the connection. On any other document nothing waits for `sent`.
+    pub async fn subscribe_sync_sends(
+        &self,
+        document_id: String,
+        listener: Arc<dyn SyncSendListener>,
+    ) -> Result<Arc<Subscription>, ViewerError> {
+        let (subscription, slot) = Subscription::pending(self.post.clone());
+        let post = self.post.clone();
+        let registered = self
+            .call(move |s| {
+                let doc = handle(s, &document_id)?;
+                let ending = listener.clone();
+                let report = crate::reporter(&s.kernel);
+                let of = document_id.clone();
+                let undelivered_report = report.clone();
+                let deliver = move |change: &Value| -> Result<Option<Promise<()>>, Error> {
+                    // A change that doesn't read is a bug in the bindings, as in `subscribe_sync`.
+                    let change = match change_out(change) {
+                        Ok(change) => change,
+                        Err(error) => {
+                            undelivered_report(&undelivered(&of, &error));
+                            return Ok(None);
+                        }
+                    };
+                    let (sent, resolver) = Promise::pending();
+                    let what = "a SyncSendListener completion";
+                    let settle = epdf_ffi::ForeignSettle::new(resolver, post.clone(), what);
+                    listener.on_change(change, Arc::new(SyncSendCompletion { settle }))?;
+                    Ok(Some(sent))
+                };
+                let off = match s.connecting.client(&document_id) {
+                    // Through the connection: its close waits for `sent`, and reports failures.
+                    Some(view) => view.on_change(std::rc::Rc::new(deliver)),
+                    None => {
+                        let report = report.clone();
+                        doc.on_sync_change(std::rc::Rc::new(move |change: &Value| {
+                            if let Err(error) = deliver(change) {
+                                report(&error);
+                            }
+                        }))
+                    }
+                };
+                let off = match off {
+                    Ok(off) => off,
+                    Err(error) => return Ok(Err(refusal(error))),
+                };
+                let (closed, watch) = closed_signal(s, document_id);
+                slot.fill_until_end(
+                    &closed,
+                    || {
+                        Unsubscribe::new(move || {
+                            off.call();
+                            watch.iter().for_each(Unsubscribe::call);
+                        })
+                    },
+                    move || {
+                        if let Err(error) = ending.on_end() {
+                            report(&Error::from(error));
+                        }
+                    },
                 );
                 Ok(Ok(()))
             })
