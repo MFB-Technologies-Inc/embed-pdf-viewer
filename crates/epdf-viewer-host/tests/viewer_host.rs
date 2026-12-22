@@ -1790,6 +1790,22 @@ fn a_plain_pdf_imports_one_asset_per_page() {
 }
 
 #[test]
+fn a_library_pdf_whose_flags_forbid_copying_and_changing_still_imports() {
+    // The asset engine opens library bytes with every permission, as
+    // upstream's does (`asset-engine.ts`, `{ scope: ['*'] }`): the file's
+    // flags are no reason to refuse an import. The USCIS Form I-140 allows
+    // neither copying nor changing pages.
+    let host = with_stamp();
+    let stamp = block_on(host.stamp()).unwrap();
+    let restricted =
+        test_support::fixture("packages/engine/main/test/fixtures/uscis-i-140-protected.pdf");
+    let library =
+        block_on(stamp.import_library(restricted, Default::default(), CancelToken::new())).unwrap();
+    let filter = StampAssetFilter { library_id: Some(library), ..Default::default() };
+    assert!(!block_on(stamp.assets(Some(filter))).unwrap().is_empty());
+}
+
+#[test]
 fn importing_bytes_that_are_not_a_pdf_is_invalid_input() {
     let host = with_stamp();
     let stamp = block_on(host.stamp()).unwrap();

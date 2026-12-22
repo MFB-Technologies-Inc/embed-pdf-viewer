@@ -124,7 +124,11 @@ impl NativeEngine {
         let worker = EngineWorker::spawn_with(|| {
             epdf_engine::host::Host::new().with_encoder(Box::new(crate::png_encoder::PngEncoder))
         });
-        (NativeEngine::with(worker.clone(), post, true, None), worker)
+        // Library bytes open with every permission, as upstream's asset
+        // engine opens them (`asset-engine.ts`, `{ scope: ['*'] }`): a
+        // library file's flags are no reason to refuse an import.
+        let every = Some(vec!["*".to_string()]);
+        (NativeEngine::with(worker.clone(), post, true, every), worker)
     }
 
     fn with(
@@ -479,6 +483,11 @@ impl Engine for NativeEngine {
         // `LocalEngine.open`: `sync === true` keeps a sync, under a session
         // id of its own, and the host checks `annotationNamePrefix`.
         let sync = option("sync") == Some(Value::Bool(true));
+        // `LocalEngine.open`'s `scope`: one the open names, as a plugin's
+        // own source document asks for `['*']`, or the viewer's.
+        let scope: Vec<String> = option("scope")
+            .and_then(|scope| serde_json::from_value(scope).ok())
+            .unwrap_or_else(|| self.inner.scope.clone());
         let prefix = option("annotationNamePrefix");
         let session = match sync {
             true => match epdf_engine::features::sync::client::LocalDocumentSync::open_fields(
@@ -499,7 +508,7 @@ impl Engine for NativeEngine {
                 "jobId": job,
                 "docId": doc,
                 "password": password.unwrap_or(Value::Null),
-                "scope": self.inner.scope,
+                "scope": scope,
                 "reserveObjectNumbers": OBJECT_NUMBER_POOL_SIZE,
             });
             if let Some(session) = session {
@@ -534,7 +543,12 @@ impl Engine for NativeEngine {
             // (`markPasswordRejected`), and `NativeSecurity::unlock` loads
             // it.
             let security = answer.get_mut("security").map(Value::take).unwrap_or(Value::Null);
-            let state = Rc::new(NativeDocumentState::new(doc.clone(), inner.clone(), security));
+            let state = Rc::new(NativeDocumentState::with_scope(
+                doc.clone(),
+                inner.clone(),
+                &scope,
+                security,
+            ));
             if sync {
                 *state.sync.borrow_mut() = Some(NativeSync::default());
             }
@@ -719,12 +733,23 @@ struct NativeDocumentState {
 }
 
 impl NativeDocumentState {
+    #[cfg(test)]
     fn new(id: String, inner: Rc<Inner>, security: Value) -> NativeDocumentState {
+        let scope = inner.scope.clone();
+        NativeDocumentState::with_scope(id, inner, &scope, security)
+    }
+
+    /// The state of a document opened with `scope`.
+    fn with_scope(
+        id: String,
+        inner: Rc<Inner>,
+        scope: &[String],
+        security: Value,
+    ) -> NativeDocumentState {
         // A scope the engine refused fails the open before this runs; the
         // default grants nothing, should one get here anyway.
-        let authority =
-            SessionAuthority::new(&inner.scope, IdentityClaims::default(), Default::default())
-                .unwrap_or_default();
+        let authority = SessionAuthority::new(scope, IdentityClaims::default(), Default::default())
+            .unwrap_or_default();
         let state = NativeDocumentState {
             id,
             inner,
