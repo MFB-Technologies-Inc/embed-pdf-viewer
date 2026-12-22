@@ -32,12 +32,16 @@ import type { AnyPlugin } from '@embedpdf/core';
 
 import {
   attachSignatureTimestamp,
+  combineTrust,
   completeSignature,
   addValidationInfo,
   buildDetachedCms,
   certificateCommonName,
+  certificateSubject,
   createTestCertificateAuthority,
   createTestSigner,
+  createTestTimestampAuthority,
+  documentVerdict,
   ecdsaRawFromDer,
   generateSigningKeyPair,
   httpRevocationSource,
@@ -49,6 +53,8 @@ import {
   remoteSigner,
   selfSignedCertificate,
   sign,
+  trustedCertificates,
+  validateCertificatePath,
   validateChain,
   validateSignatures,
   verifyCmsSignature,
@@ -57,7 +63,32 @@ import {
   webCryptoSigner,
   type PersonalKeyRecord,
   type RawSigner,
+  type SignatureVerdict,
+  type TrustPort,
+  type TrustRequest,
+  type ValidationTime,
 } from '../../../../packages/core/signature/src/index';
+import { validateChainAmong, validateTimestampAuthority, type ChainJudgement } from '../../../../packages/core/signature/src/trust';
+import { qualificationFor } from '../../../../packages/core/signature/src/anchors';
+import { shownSummaryOf } from '../../../../packages/core/signature/src/document-verdict';
+import {
+  agreedQualification,
+  isQualificationAnswer,
+  isQualificationTime,
+  signatureQualificationOf,
+  timestampQualificationOf,
+  type QualificationRequest,
+} from '../../../../packages/core/signature/src/qualification';
+import { checkTimestampToken } from '../../../../packages/core/signature/src/cms/verify-timestamp';
+import { OID } from '../../../../packages/core/signature/src/cms/oids';
+import {
+  createAuthorityRoot,
+  createIdentity,
+  createTimestampAuthorityIdentity,
+  reissued,
+  type TestIdentity,
+} from '../../../../packages/core/signature/test/helpers/pki';
+import { holderNameOf } from '../../../../packages/core/signature/src/signers/self-signed';
 import { buildTestToken } from '../../../../packages/core/signature/test/helpers/tokens';
 import { detachedCmsSize } from '../../../../packages/core/signature/src/cms/build';
 import { certificateFromDer, parseCmsInternal } from '../../../../packages/core/signature/src/cms/parse';
@@ -72,6 +103,7 @@ import {
   type Issuer,
 } from '../../../../packages/core/signature/src/signers/test-authority';
 import { buildOcspRequest } from '../../../../packages/core/signature/src/revocation/request';
+import { revocationAddresses } from '../../../../packages/core/signature/src/revocation/addresses';
 
 import type { FakeDocumentSpec, ResponseSpec } from '../fake-engine';
 import { registerPlugin, type PluginEnv, type ScenarioCase, type Step } from '../scenario';
@@ -301,22 +333,132 @@ function errorOf(error: unknown) {
   return { code: e.code ?? null, message: e.message ?? String(error), details: e.details ?? null };
 }
 
+/** A judgement as the vectors record it: every member, in the order `trust.ts` declares them. */
+const judgementJson = (judged: ChainJudgement) => ({
+  status: judged.status,
+  ...(judged.reason !== undefined ? { reason: judged.reason } : {}),
+  ...(judged.path ? { path: judged.path } : {}),
+  ...(judged.withoutIssuer ? { withoutIssuer: judged.withoutIssuer } : {}),
+  problem: judged.problem,
+  trustedThrough: judged.trustedThrough,
+  gaps: judged.gaps,
+  paths: judged.paths.map((held) => ({ path: held.path, asked: held.asked, source: held.source })),
+});
+
+/**
+ * A trust port from a case: `{ $trustedCertificates: entries }`, `{ $combineTrust: ports }`, or
+ * scripted members. A scripted `trustAnchors` or `qualification` is told each request with its
+ * `check` as an ordinal, 0 for the first check the case makes, since the object itself can't be
+ * compared across runners. A `qualification` of `{ $byUse: { signatures, timestamps } }` answers
+ * each request with the member its `use` names.
+ */
+type ScriptedQualification = NonNullable<TrustPort['qualification']>;
+type TrustSpec = { $trustedCertificates?: Parameters<typeof trustedCertificates>[0]; $combineTrust?: TrustSpec[] } & Omit<
+  Partial<TrustPort>,
+  'qualification'
+> & { qualification?: ScriptedQualification | { $byUse: Record<string, ScriptedQualification> } };
+function trustPorts() {
+  const checks = new Map<object, number>();
+  const ordinal = (check: object) => {
+    if (!checks.has(check)) checks.set(check, checks.size);
+    return checks.get(check)!;
+  };
+  const trustOf = (spec: TrustSpec | null | undefined): TrustPort | null => {
+    if (spec === null || spec === undefined) return null;
+    if (spec.$trustedCertificates) return trustedCertificates(spec.$trustedCertificates);
+    if (spec.$combineTrust) return combineTrust(...spec.$combineTrust.map((part) => trustOf(part)!));
+    const scripted = spec;
+    return {
+      anchors: scripted.anchors!,
+      ...(scripted.timestampAnchors ? { timestampAnchors: scripted.timestampAnchors } : {}),
+      ...(scripted.trustAnchors
+        ? { trustAnchors: (request: TrustRequest) => scripted.trustAnchors!({ ...request, check: ordinal(request.check) as unknown as object }) }
+        : {}),
+      ...(scripted.qualification
+        ? {
+            qualification: (request: QualificationRequest) => {
+              const member = scripted.qualification!;
+              const asked = typeof member === 'function' ? member : member.$byUse[request.use]!;
+              return asked({ ...request, check: ordinal(request.check) as unknown as object });
+            },
+          }
+        : {}),
+    };
+  };
+  return trustOf;
+}
+
 function signaturePlugin(env: PluginEnv): AnyPlugin {
   return {
     id: 'signature-core',
     token: env.token('signature-core'),
-    create: (ctx) => ({
+    create: (ctx) => {
+      const trustOf = trustPorts();
+      return {
       api: {
       verifyCmsSignature: (cms: Uint8Array) => verifyCmsSignature(cms),
       buildDetachedCms: (input: Parameters<typeof buildDetachedCms>[0]) => buildDetachedCms(input),
       verifyForCompletion: (input: Parameters<typeof verifyForCompletion>[0]) => verifyForCompletion(input),
-      validateChain: (cms: Uint8Array, trust: Parameters<typeof validateChain>[1], at?: Parameters<typeof validateChain>[2]) =>
-        validateChain(cms, trust, at),
+      validateChain: (cms: Uint8Array, trust: TrustSpec | null, at?: Parameters<typeof validateChain>[2]) =>
+        validateChain(cms, trustOf(trust), at),
+      validateChainAmong: async (cms: Uint8Array, trust: TrustSpec | null, at: ValidationTime, known: Uint8Array[]) =>
+        judgementJson(await validateChainAmong(cms, trustOf(trust), at, known.map(certificateFromDer))),
+      validateTimestampAuthority: async (input: {
+        token: Uint8Array;
+        digest: Uint8Array;
+        trust: TrustSpec | null;
+        at?: ValidationTime;
+        genTime: string;
+      }) => {
+        const check = await checkTimestampToken({ token: input.token, stamped: { kind: 'digest', digest: input.digest, algorithm: 'sha256' } });
+        if (!check.token) throw new Error(`[signature-core] the token does not verify: ${check.detail}`);
+        return judgementJson(
+          await validateTimestampAuthority({
+            token: check.token,
+            trust: trustOf(input.trust),
+            ...(input.at ? { at: input.at } : {}),
+            genTime: new Date(input.genTime),
+          }),
+        );
+      },
+      askTrust: async (spec: TrustSpec, request?: Omit<TrustRequest, 'check'>) => {
+        const port = trustOf(spec)!;
+        return {
+          anchors: await port.anchors(),
+          timestampAnchors: port.timestampAnchors ? await port.timestampAnchors() : null,
+          trustAnchors:
+            request === undefined || !port.trustAnchors
+              ? null
+              : await port.trustAnchors({
+                  use: request.use,
+                  at: request.at,
+                  atKind: request.atKind,
+                  check: {},
+                  certificate: request.certificate,
+                  candidates: request.candidates,
+                }),
+        };
+      },
       sign: (documentId: string, input: Parameters<typeof sign>[1]) => sign(ctx.documentHandle(documentId)!, input),
       validateSignatures: (
         documentId: string,
         options?: Parameters<typeof validateSignatures>[1],
-      ) => validateSignatures(ctx.documentHandle(documentId)!, options),
+      ) =>
+        // The port as `trustOf` builds it, so a request's check is logged as its ordinal.
+        validateSignatures(
+          ctx.documentHandle(documentId)!,
+          options?.trust ? { ...options, trust: trustOf(options.trust as TrustSpec)! } : options,
+        ),
+      documentVerdict: (verdicts: SignatureVerdict[]) => documentVerdict(verdicts),
+      shownSummaryOf: (...args: Parameters<typeof shownSummaryOf>) => shownSummaryOf(...args),
+      // Upstream's `judged`: the verdict of the whole document, from `validateSignatures`.
+      documentVerdictOf: async (documentId: string, options?: Parameters<typeof validateSignatures>[1]) =>
+        documentVerdict(
+          await validateSignatures(
+            ctx.documentHandle(documentId)!,
+            options?.trust ? { ...options, trust: trustOf(options.trust as TrustSpec)! } : options,
+          ),
+        ),
       remoteSign: (port: Parameters<typeof remoteSigner>[0], request: Parameters<ReturnType<typeof remoteSigner>['sign']>[0]) => {
         const signer = remoteSigner(port);
         return signer.sign(request);
@@ -360,7 +502,10 @@ function signaturePlugin(env: PluginEnv): AnyPlugin {
           }),
         ),
       addValidationInfo: (documentId: string, options: Parameters<typeof addValidationInfo>[1]) =>
-        addValidationInfo(ctx.documentHandle(documentId)!, options),
+        addValidationInfo(
+          ctx.documentHandle(documentId)!,
+          options.trust ? { ...options, trust: trustOf(options.trust as TrustSpec)! } : options,
+        ),
       ecdsaRawFromDer: (der: Uint8Array, curve: Parameters<typeof ecdsaRawFromDer>[1]) => ecdsaRawFromDer(der, curve),
       memoryKeyStore: async (ops: { op: 'load' | 'save' | 'remove'; subject: string; record?: unknown }[]) => {
         const store = memoryKeyStore();
@@ -423,8 +568,29 @@ function signaturePlugin(env: PluginEnv): AnyPlugin {
           }
           return out;
         }),
+      certificateSubject: (der: Uint8Array) => certificateSubject(der),
+      certificateCommonName: (der: Uint8Array) => certificateCommonName(der),
+      holderNameOf: (der: Uint8Array) => holderNameOf(der),
+      signatureQualificationOf: (...args: Parameters<typeof signatureQualificationOf>) => signatureQualificationOf(...args),
+      timestampQualificationOf: (...args: Parameters<typeof timestampQualificationOf>) => timestampQualificationOf(...args),
+      agreedQualification: (...args: Parameters<typeof agreedQualification>) => agreedQualification(...args),
+      isQualificationAnswer: (...args: Parameters<typeof isQualificationAnswer>) => isQualificationAnswer(...args),
+      isQualificationTime: (value: unknown) => isQualificationTime(value),
+      qualificationFor: (spec: TrustSpec, request: QualificationRequest) => qualificationFor(trustOf(spec)!, request),
+      // The member itself, where `qualificationFor` would read its answer: null when the port has none.
+      askQualification: async (spec: TrustSpec, request: QualificationRequest) => {
+        const port = trustOf(spec)!;
+        return port.qualification ? await port.qualification(request) : null;
       },
-    }),
+      validateCertificatePath: (input: Parameters<typeof validateCertificatePath>[0]) => validateCertificatePath(input),
+      createTestTimestampAuthority: (options?: Parameters<typeof createTestTimestampAuthority>[0]) =>
+        withWebCrypto(env.log, async () => {
+          const authority = await createTestTimestampAuthority(options);
+          return { kind: authority.kind, certificate: authority.certificate };
+        }),
+      },
+      };
+    },
   };
 }
 
@@ -1349,6 +1515,50 @@ const signerCases: ScenarioCase[] = [
       },
     }),
   ]),
+  // The subject readers of upstream's packages/core/signature/test/signers/self-signed.test.ts
+  // (2026-12-18 CU-SB1), one case per test, over the `subject*` fixture certificates its
+  // `createIdentity` calls describe.
+  scenario('signers-reads-every-part-of-the-subject-by-name-however-its-text-is-encoded',
+    'certificateSubject reads each part by its OID, as UTF8String, PrintableString or IA5String (self-signed.test.ts:23).', [
+    call('certificateSubject', certArg('subjectEveryPart')),
+  ]),
+  scenario('signers-a-part-the-subject-does-not-have-is-null',
+    'certificateSubject: a subject with only a common name, then one with only an organization (self-signed.test.ts:46).', [
+    call('certificateSubject', certArg('subjectCommonNameOnly')),
+    call('certificateSubject', certArg('subjectOrganizationOnly')),
+  ]),
+  scenario('signers-a-part-without-text-is-null-as-one-that-is-not-there',
+    'certificateSubject: an empty common name is null (self-signed.test.ts:59).', [
+    call('certificateSubject', certArg('subjectEmptyCommonName')),
+  ]),
+  scenario('signers-a-part-the-subject-gives-twice-is-the-first-one',
+    'certificateSubject: of two organizational units, the first (self-signed.test.ts:67).', [
+    call('certificateSubject', certArg('subjectUnitTwice')),
+  ]),
+  scenario('signers-serial-number-is-the-subjects-own-not-the-certificates-serial-number',
+    "certificateSubject: the subject's serialNumber attribute, and null for a subject without one (self-signed.test.ts:78).", [
+    call('certificateSubject', certArg('subjectSerialNumber')),
+    call('certificateSubject', certArg('subjectAcmeOnly')),
+  ]),
+  scenario('signers-throws-for-bytes-that-are-not-a-certificate',
+    'certificateSubject throws for BER that is not a certificate (self-signed.test.ts:90).', [
+    call('certificateSubject', $b(b64(new Uint8Array([0x30, 0x03, 0x02, 0x01, 0x05])))),
+  ]),
+  scenario('signers-is-the-subjects-common-name-or-null-when-it-has-none',
+    'certificateCommonName: a person with an organization, then an organization alone (self-signed.test.ts:96).', [
+    call('certificateCommonName', certArg('subjectPerson')),
+    call('certificateCommonName', certArg('subjectOrganizationOnly')),
+  ]),
+  scenario('signers-is-the-common-name-the-organization-without-one-and-null-without-either',
+    'holderNameOf: a person, a company, and a subject with only a country (self-signed.test.ts:111).', [
+    call('holderNameOf', certArg('subjectPerson')),
+    call('holderNameOf', certArg('subjectCompany')),
+    call('holderNameOf', certArg('subjectNameless')),
+  ]),
+  scenario('signers-self-signed-country',
+    "createTestTimestampAuthority with a country: a PrintableString countryName before the common name, in the certificate's issuer and subject.", [
+    call('createTestTimestampAuthority', { country: 'DE' }),
+  ]),
 ];
 
 // ── timestamps over HTTP, the revocation route, token verdicts ──────────────
@@ -1515,7 +1725,7 @@ const authority = await withWebCrypto(() => {}, async () => {
     });
   const digest = digestBytes(32, 21);
   const cmsBy = (signer: typeof good) => buildDetachedCms({ digest, hash: 'sha256', profile: 'cades-b', signer });
-  return {
+  const made = {
     root: ca.certificate,
     good: good.certificate,
     ocspGood: await ocspFor(good.certificate),
@@ -1527,6 +1737,10 @@ const authority = await withWebCrypto(() => {}, async () => {
     cmsGood: await cmsBy(good),
     cmsWithdrawn: await cmsBy(withdrawn),
   };
+  // Made last, so every answer above keeps its bytes: the signer withdrawn a minute before
+  // the day, as upstream's `signature.test.ts:2254` revokes it.
+  ca.revoke(good, { at: new Date(JAN_2026 - 60_000), reason: 'key-compromise' });
+  return { ...made, ocspRevoked: await ocspFor(good.certificate) };
 });
 const $bytesOf = (b64text: string) => bytesOf(b64text);
 const ltvTrust = { anchors: { $fn: 'trust.anchors', resolves: [$b(b64(authority.root))] } };
@@ -1644,15 +1858,19 @@ const sigToken = await stamp();
 const cmsStamped = addUnsignedAttribute(authority.cmsGood, timestampTokenAttribute(sigToken));
 /**
  * The long-term fixtures `signature-plugin.ts` reuses: the authority's root, its signer and the
- * timestamp authority's certificate (base64), its OCSP answer for the signer, the signed digest,
- * a CAdES signature timestamped by the authority, and the signature it is listed as.
+ * timestamp authority's certificate (base64), its OCSP answers for the signer (good, and once
+ * withdrawn), the signed digest, the CAdES signature over it without and with the authority's
+ * timestamp, that token, and the signature it is listed as.
  */
 export const LONG_TERM = {
   root: b64(authority.root),
   good: b64(authority.good),
   tsa: fixtures.certs.tsa!,
   ocspGood: b64(authority.ocspGood),
+  ocspRevoked: b64(authority.ocspRevoked),
   digest: b64(authority.digest),
+  cms: b64(authority.cmsGood),
+  token: b64(sigToken),
   cmsStamped: b64(cmsStamped),
   signature: ltvSignature,
 };
@@ -2025,6 +2243,2574 @@ const longTermCases2: ScenarioCase[] = [
   ]),
 ];
 
+// ── anchors: whom a check trusts, and for what ───────────────────────────────
+
+/**
+ * Upstream's `test/anchors.test.ts`, `trust.test.ts` "a signer's certificate must be made for
+ * signing" and the outcome cases of `path-limits.test.ts`, made deterministic: every identity is
+ * built with `test/helpers/pki.ts` (or that test file's own `issue`) under {@link withPki}, which
+ * hands out the fixture's RSA-2048 keys in turn, numbers serials in order and stops the clock at
+ * 2026-01-15, the time each case then judges at.
+ */
+const PKI_KEYS = [
+  'pki0', 'pki1', 'pki2', 'pki3', 'pki4', 'pki5', 'pki6', 'pki7', 'pki8', 'pki9',
+  'root', 'inter', 'leaf', 'other', 'tsa', 'cross1', 'cross2', 'cross3', 'cross4',
+] as const;
+let pkiSerial = 0x1000;
+
+async function withPki<T>(build: () => Promise<T>): Promise<T> {
+  const subtle = webcrypto.subtle as unknown as Subtle;
+  const cryptoObject = globalThis.crypto as unknown as Record<string, unknown>;
+  const realRandom = cryptoObject.getRandomValues;
+  const realNow = Date.now;
+  let next = 0;
+  subtle.generateKey = async (_params: unknown, extractable: boolean) => {
+    const fixture = fixtures.keys[PKI_KEYS[next++ % PKI_KEYS.length]!]!;
+    const algorithm = { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' };
+    return {
+      privateKey: await webcrypto.subtle.importKey('pkcs8', bytesOf(fixture.pkcs8), algorithm, extractable, ['sign']),
+      publicKey: await webcrypto.subtle.importKey('spki', bytesOf(fixture.spki), algorithm, true, ['verify']),
+    };
+  };
+  cryptoObject.getRandomValues = <A extends ArrayBufferView>(array: A): A => {
+    const view = new Uint8Array(array.buffer, array.byteOffset, array.byteLength).fill(0);
+    let n = pkiSerial++;
+    for (let i = view.length - 1; i >= 0 && n > 0; i--, n = Math.floor(n / 256)) view[i] = n & 0xff;
+    return array;
+  };
+  Date.now = () => JAN_2026;
+  try {
+    return await build();
+  } finally {
+    delete subtle.generateKey;
+    cryptoObject.getRandomValues = realRandom;
+    Date.now = realNow;
+  }
+}
+
+const DAY_MS = 24 * 3600 * 1000;
+const daysAgo = (days: number) => new Date(JAN_2026 - days * DAY_MS);
+const anchorsDigest = new Uint8Array(32).map((_, i) => (i * 7 + 3) & 0xff);
+const $der = (bytes: Uint8Array) => $b(b64(bytes));
+const atTime = (time: Date) => ({ kind: 'timestamp' as const, genTime: time.toISOString(), tokenVerified: true as const });
+
+/** A CAdES signature by `signer`, carrying `carried` after the signer's own certificate. */
+function signatureOf(signer: TestIdentity, carried: Uint8Array[] = []): Promise<Uint8Array> {
+  const key: RawSigner = { ...signer.signer, certificateChain: [signer.certificate, ...carried] };
+  return buildDetachedCms({ digest: anchorsDigest, hash: 'sha256', profile: 'cades-b', signer: key });
+}
+
+/** A token by `authority` over `anchorsDigest`, stamped at `genTime`. */
+const tokenOf = (authority: TestIdentity, genTime: Date) =>
+  buildTestToken({ digest: anchorsDigest, authority: authority.signer, genTime });
+
+// Trust ports as the harness builds them.
+type AnchorSpec = {
+  certificate: Uint8Array;
+  uses: string[];
+  signers?: Uint8Array[];
+  policies?: string[];
+  policiesOn?: 'path' | 'signer';
+  periods?: { from: string; until: string | null }[];
+};
+type Source = { kind: string; name: string };
+/** An anchor or a restriction as a port answers it, its members in the order the type lists them. */
+const anchorJson = (anchor: AnchorSpec, source: Source) => ({
+  certificate: $der(anchor.certificate),
+  uses: anchor.uses,
+  source,
+  ...(anchor.signers ? { signers: anchor.signers.map($der) } : {}),
+  ...(anchor.policies ? { policies: anchor.policies } : {}),
+  ...(anchor.policiesOn ? { policiesOn: anchor.policiesOn } : {}),
+  ...(anchor.periods ? { periods: anchor.periods } : {}),
+});
+const gapOf = (name: string, reason: string) => ({ source: { kind: 'other', name }, reason, detail: null });
+/** `{ anchors: async () => certificates }`. */
+const bare = (...certificates: Uint8Array[]) => ({ anchors: { $fn: 'trust.anchors', resolves: certificates.map($der) } });
+const failing = (message: string, how: 'throws' | 'rejects' = 'rejects') => ({ $fn: 'trust.anchors', [how]: { message } });
+type Entry = { certificate: Uint8Array; uses?: string[]; signers?: Uint8Array[]; name?: string };
+/** `trustedCertificates(entries)`. */
+const trusted = (...entries: Entry[]) => ({
+  $trustedCertificates: entries.map((entry) => ({
+    certificate: $der(entry.certificate),
+    ...(entry.uses ? { uses: entry.uses } : {}),
+    ...(entry.signers ? { signers: entry.signers.map($der) } : {}),
+    ...(entry.name ? { name: entry.name } : {}),
+  })),
+});
+/** `combineTrust(...ports)`. */
+const combined = (...ports: unknown[]) => ({ $combineTrust: ports });
+/** A port that answers each request with `answer`, and nothing from the older members. */
+const answering = (answer: Record<string, unknown>, older: 'both' | 'anchors' = 'both') => ({
+  anchors: { $fn: 'trust.anchors', resolves: [] },
+  ...(older === 'both' ? { timestampAnchors: { $fn: 'trust.timestampAnchors', resolves: [] } } : {}),
+  trustAnchors: { $fn: 'trust.trustAnchors', resolves: answer },
+});
+/** Upstream's `listPort`: a source that isn't the app's own, every anchor of it named `name`. */
+const listPort = (name: string, anchors: AnchorSpec[], missing: unknown[] = []) =>
+  answering({ anchors: anchors.map((anchor) => anchorJson(anchor, { kind: 'other', name })), missing });
+/** Upstream's `naming`: a source that answers with `anchors` and with `candidates`. */
+const naming = (anchors: Uint8Array[], candidates: Uint8Array[]) =>
+  answering(
+    {
+      anchors: anchors.map((certificate) => anchorJson({ certificate, uses: ['signatures'] }, { kind: 'other', name: 'a list' })),
+      missing: [],
+      candidates: candidates.map($der),
+    },
+    'anchors',
+  );
+
+const judge = (cms: Uint8Array, trust: unknown, at?: unknown) =>
+  at === undefined ? call('validateChain', $der(cms), trust) : call('validateChain', $der(cms), trust, at);
+const judgeAmong = (cms: Uint8Array, trust: unknown, known: Uint8Array[], at: unknown = { kind: 'now' }) =>
+  call('validateChainAmong', $der(cms), trust, at, known.map($der));
+const judgeAuthority = (token: Uint8Array, trust: unknown, genTime: Date, at?: unknown) =>
+  call('validateTimestampAuthority', {
+    token: $der(token),
+    digest: $der(anchorsDigest),
+    trust,
+    ...(at === undefined ? {} : { at }),
+    genTime: genTime.toISOString(),
+  });
+const askTrust = (trust: unknown, request?: { use: string; certificate: Uint8Array; candidates?: Uint8Array[] }) =>
+  request === undefined
+    ? call('askTrust', trust)
+    : call('askTrust', trust, {
+        use: request.use,
+        at: iso(JAN_2026),
+        atKind: 'now',
+        certificate: $der(request.certificate),
+        candidates: (request.candidates ?? []).map($der),
+      });
+
+/** A case name's slug: the `it()` text in kebab case, without its apostrophes. */
+const slugOf = (text: string) =>
+  text
+    .toLowerCase()
+    .replace(/['’]/g, '')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '');
+const anchorCases: ScenarioCase[] = [];
+/** A case named for the `it()` it ports, `test` being where that is upstream. */
+const anchorCase = (text: string, test: string, steps: Step[]) =>
+  anchorCases.push(scenario(`anchors-${slugOf(text)}`, `${test}: ${text}.`, steps));
+
+// trustedCertificates() (anchors.test.ts:150)
+await withPki(async () => {
+  const root = await createAuthorityRoot('Acme root');
+  anchorCase('an entry vouches for every use, named after its certificate, unless it says otherwise', 'anchors.test.ts:151', [
+      askTrust(trusted({ certificate: root.certificate }, { certificate: root.certificate, uses: ['timestamps'], name: 'Acme time' }), {
+        use: 'signatures',
+        certificate: root.certificate,
+      }),
+    ]);
+  anchorCase('an entry whose certificate cannot be read fails at once', 'anchors.test.ts:175', [
+    askTrust(trusted({ certificate: new Uint8Array([1, 2, 3]) })),
+  ]);
+  const listed = listPort('a list', [{ certificate: root.certificate, uses: ['signatures'], policies: ['1.3.6.1.4.1.32473.2'] }]);
+  anchorCase('a caller that knows only the older members sees nothing', 'anchors.test.ts:186', [
+    askTrust(trusted({ certificate: root.certificate, uses: ['timestamps'] })),
+    askTrust(combined(listed, bare(root.certificate))),
+  ]);
+});
+
+// only our seal (anchors.test.ts:208)
+await withPki(async () => {
+  const issuer = await createAuthorityRoot('Acme issuing authority');
+  const seal = await createIdentity({ commonName: 'Acme seal', issuer });
+  const other = await createIdentity({ commonName: 'another customer', issuer });
+  const renewed = await createIdentity({ commonName: 'Acme seal', issuer });
+  const copy = await reissued(seal, issuer);
+  const ours = (signers = [seal.certificate]) =>
+    trusted({ certificate: issuer.certificate, signers, uses: ['signatures'], name: 'Acme seal' });
+  const sealWithIssuer = await signatureOf(seal, [issuer.certificate]);
+  const sealAlone = await signatureOf(seal);
+  anchorCase('the seal reads trusted, through the name the app gave it', 'anchors.test.ts:223', [
+    judge(sealWithIssuer, ours()),
+  ]);
+  anchorCase('the issuer can be missing from the signature: it is the anchor', 'anchors.test.ts:234', [
+    judge(sealAlone, ours()),
+  ]);
+  anchorCase('listing both an issued signer and its issuer allows the issuer path', 'anchors.test.ts:238', [
+    judge(sealAlone, bare(seal.certificate, issuer.certificate)),
+    judge(sealAlone, bare(issuer.certificate, seal.certificate)),
+  ]);
+  anchorCase('another signer under the same issuer is refused', 'anchors.test.ts:250', [
+    judge(await signatureOf(other, [issuer.certificate]), ours()),
+  ]);
+  const renewedAlone = await signatureOf(renewed);
+  anchorCase('two pins, while a seal is being replaced', 'anchors.test.ts:259', [
+    judge(sealAlone, ours([seal.certificate, renewed.certificate])),
+    judge(renewedAlone, ours([seal.certificate, renewed.certificate])),
+    judge(renewedAlone, ours()),
+  ]);
+  const copied = await buildDetachedCms({
+    digest: anchorsDigest,
+    hash: 'sha256',
+    profile: 'cades-b',
+    signer: { ...seal.signer, certificateChain: [copy, issuer.certificate] },
+  });
+  anchorCase('a certificate issued again with the same name and key is another certificate', 'anchors.test.ts:268', [
+    judge(copied, ours()),
+  ]);
+  anchorCase("listing the seal's own certificate says to list its issuer instead", 'anchors.test.ts:282', [
+    judge(sealWithIssuer, bare(seal.certificate)),
+  ]);
+  anchorCase('listing an issued seal alone gives guidance even when its issuer is absent', 'anchors.test.ts:294', [
+    judge(sealAlone, bare(seal.certificate)),
+  ]);
+  const own = await createIdentity({ commonName: 'a seal of its own', ca: true });
+  anchorCase('a certificate that signed itself is its own root', 'anchors.test.ts:303', [
+    judge(await signatureOf(own), trusted({ certificate: own.certificate })),
+  ]);
+  const shapes = [
+    await createIdentity({ commonName: 'no basic constraints', ca: null }),
+    await createIdentity({ commonName: 'not a certificate authority', ca: false }),
+    await createIdentity({ commonName: 'version 1', version: 1 }),
+  ];
+  const shapeSteps: Step[] = [];
+  for (const shape of shapes) {
+    const cms = await signatureOf(shape);
+    shapeSteps.push(judge(cms, trusted({ certificate: shape.certificate })), judge(cms, bare(shape.certificate)));
+  }
+  anchorCase("a certificate that signed itself needn't be a certificate authority", 'anchors.test.ts:315', shapeSteps);
+  const expired = await createIdentity({ commonName: 'an expired seal of its own', ca: null, notBefore: daysAgo(30), notAfter: daysAgo(10) });
+  const expiredCms = await signatureOf(expired);
+  anchorCase('a certificate that signed itself is trusted only within its own dates', 'anchors.test.ts:337', [
+    judge(expiredCms, trusted({ certificate: expired.certificate })),
+    judge(expiredCms, trusted({ certificate: expired.certificate }), atTime(daysAgo(20))),
+  ]);
+});
+
+// paths (anchors.test.ts:354)
+await withPki(async () => {
+  const root = await createAuthorityRoot('a root');
+  const intermediate = await createAuthorityRoot('an intermediate', root);
+  const signer = await createIdentity({ commonName: 'the signer', issuer: intermediate });
+  anchorCase('an issuing anchor that did not sign itself', 'anchors.test.ts:355', [
+    judge(await signatureOf(signer, [intermediate.certificate]), trusted({ certificate: intermediate.certificate })),
+  ]);
+});
+await withPki(async () => {
+  const root = await createAuthorityRoot('a root');
+  const issuer = await createAuthorityRoot('the issuer', root);
+  const signer = await createIdentity({ commonName: 'the signer', issuer });
+  const steps: Step[] = [];
+  for (const carried of [[], [issuer.certificate]]) {
+    const cms = await signatureOf(signer, carried);
+    steps.push(judge(cms, bare(root.certificate, issuer.certificate)), judge(cms, bare(issuer.certificate, root.certificate)));
+  }
+  anchorCase('source order picks the displayed path, with or without a carried issuer', 'anchors.test.ts:367', steps);
+});
+await withPki(async () => {
+  const root = await createAuthorityRoot('a root');
+  const issuer = await createAuthorityRoot('the issuer', root);
+  const signer = await createIdentity({ commonName: 'the signer', issuer });
+  const cms = await signatureOf(signer);
+  const limited = trusted({ certificate: issuer.certificate, uses: ['timestamps'] });
+  const blocked = trusted({ certificate: root.certificate, signers: [] });
+  const allowed = listPort('the root', [{ certificate: root.certificate, uses: ['signatures'] }]);
+  anchorCase('an anchor on the way to another never widens its own limits', 'anchors.test.ts:386', [
+    judge(cms, combined(limited, blocked)),
+    judge(cms, combined(limited, allowed)),
+    judge(cms, combined(allowed, limited)),
+    judge(cms, allowed),
+    judge(await signatureOf(signer, [issuer.certificate]), allowed),
+  ]);
+});
+await withPki(async () => {
+  const policy = '1.3.6.1.4.1.32473.2.1';
+  const root = await createAuthorityRoot('a root');
+  const issuer = await createAuthorityRoot('the issuer', root);
+  const seal = await createIdentity({ commonName: 'the seal', issuer, policies: [policy] });
+  const other = await createIdentity({ commonName: 'someone else', issuer });
+  const rootList = listPort('the root', [{ certificate: root.certificate, uses: ['signatures'] }]);
+  const judged = async (signer: TestIdentity, limits: Partial<AnchorSpec>) =>
+    judge(
+      await signatureOf(signer, [issuer.certificate]),
+      combined(rootList, listPort('the issuer', [{ certificate: issuer.certificate, uses: ['signatures'], ...limits }])),
+    );
+  const ended = new Date(JAN_2026 - DAY_MS).toISOString();
+  anchorCase('an anchor on the way holds the path to its signers, policies and periods', 'anchors.test.ts:416', [
+    await judged(other, { signers: [seal.certificate] }),
+    await judged(other, { policies: [policy] }),
+    await judged(seal, { periods: [{ from: daysAgo(30).toISOString(), until: ended }] }),
+    await judged(seal, { signers: [seal.certificate] }),
+    await judged(seal, { policies: [policy] }),
+  ]);
+});
+await withPki(async () => {
+  const root = await createAuthorityRoot('a root');
+  const issuer = await createAuthorityRoot('the issuer', root);
+  const renamed = await createIdentity({ commonName: 'the issuer, under another name', issuer: root, ca: true, keys: issuer.keys });
+  const signer = await createIdentity({ commonName: 'the signer', issuer });
+  anchorCase('a listed key holds every certificate for it, whatever its name', 'anchors.test.ts:457', [
+    judge(
+      await signatureOf(signer, [issuer.certificate]),
+      combined(listPort('the root', [{ certificate: root.certificate, uses: ['signatures'] }]), trusted({ certificate: renamed.certificate, uses: ['timestamps'] })),
+    ),
+  ]);
+});
+await withPki(async () => {
+  const root = await createAuthorityRoot('a root');
+  const authority = await createAuthorityRoot('an authority that signs', root);
+  anchorCase('the certificate that signed is held to its own listing too', 'anchors.test.ts:480', [
+    judge(
+      await signatureOf(authority),
+      combined(listPort('the root', [{ certificate: root.certificate, uses: ['signatures'] }]), trusted({ certificate: authority.certificate, uses: ['timestamps'] })),
+    ),
+  ]);
+});
+await withPki(async () => {
+  const root = await createAuthorityRoot('a root');
+  const signer = await createIdentity({ commonName: 'the signer', issuer: root });
+  const authority = await createTimestampAuthorityIdentity('a clock', root);
+  const token = await tokenOf(authority, new Date(JAN_2026));
+  const forTime = trusted({ certificate: root.certificate, uses: ['timestamps'], name: 'time only' });
+  const forSigners = trusted({ certificate: root.certificate, uses: ['signatures'], name: 'signers only' });
+  anchorCase('an anchor trusted for the other use vouches for nothing here', 'anchors.test.ts:494', [
+    judge(await signatureOf(signer), forTime),
+    judgeAuthority(token, forSigners, new Date(JAN_2026)),
+    judgeAuthority(token, forTime, new Date(JAN_2026)),
+  ]);
+});
+await withPki(async () => {
+  const policy = '1.3.6.1.4.1.32473.2.1';
+  const another = '1.3.6.1.4.1.32473.2.2';
+  const root = await createAuthorityRoot('a root with policies');
+  const named = await createIdentity({ commonName: 'names it', issuer: root, ca: true, policies: [policy] });
+  const any = await createIdentity({ commonName: 'names any policy', issuer: root, ca: true, policies: ['2.5.29.32.0'] });
+  const none = await createIdentity({ commonName: 'names none', issuer: root, ca: true });
+  const rows: [TestIdentity, string[], 'path' | 'signer' | undefined][] = [
+    [named, [policy], 'path'],
+    [named, [policy], undefined],
+    [any, [policy], 'path'],
+    [none, [policy], 'path'],
+    [none, [policy], undefined],
+    [none, [policy], 'signer'],
+    [named, [another], 'path'],
+    [named, [another], 'signer'],
+    [named, [], 'signer'],
+  ];
+  const steps: Step[] = [];
+  for (const [issuer, signerPolicies, policiesOn] of rows) {
+    const signer = await createIdentity({ commonName: 'the signer', issuer, policies: signerPolicies });
+    steps.push(
+      judge(
+        await signatureOf(signer, [issuer.certificate]),
+        listPort('a list', [{ certificate: root.certificate, uses: ['signatures'], policies: [policy], ...(policiesOn ? { policiesOn } : {}) }]),
+      ),
+    );
+  }
+  anchorCase('a policy on the whole path, and on the signer only', 'anchors.test.ts:516', steps);
+});
+await withPki(async () => {
+  const longValid = { notBefore: daysAgo(60) };
+  const root = await createAuthorityRoot('a root', undefined, longValid);
+  const signer = await createIdentity({ commonName: 'the signer', issuer: root, ...longValid });
+  const cms = await signatureOf(signer);
+  const port = (periods: AnchorSpec['periods']) => listPort('a list', [{ certificate: root.certificate, uses: ['signatures'], periods }]);
+  const periods = [
+    { from: daysAgo(10).toISOString(), until: daysAgo(5).toISOString() },
+    { from: daysAgo(3).toISOString(), until: daysAgo(2).toISOString() },
+  ];
+  anchorCase('a time outside every period', 'anchors.test.ts:572', [
+    judge(cms, port(periods)),
+    judge(cms, port(periods), atTime(daysAgo(7))),
+    judge(cms, port(periods), atTime(daysAgo(2.5))),
+    judge(cms, port(periods), atTime(daysAgo(4))),
+    judge(cms, port(periods), atTime(new Date(periods[0]!.from))),
+    judge(cms, port(periods), atTime(new Date(periods[0]!.until))),
+    judge(cms, port([{ from: daysAgo(1).toISOString(), until: null }])),
+  ]);
+});
+await withPki(async () => {
+  const root = await createAuthorityRoot('a shared root');
+  const seal = await createIdentity({ commonName: 'the seal', issuer: root });
+  const other = await createIdentity({ commonName: 'someone else', issuer: root });
+  const limited = trusted({ certificate: root.certificate, signers: [seal.certificate], name: 'only the seal' });
+  const everyone = listPort('everyone', [{ certificate: root.certificate, uses: ['signatures'] }]);
+  const someone = await signatureOf(other);
+  const sealed = await signatureOf(seal);
+  anchorCase('two sources with the same certificate and different limits', 'anchors.test.ts:600', [
+    judge(someone, limited),
+    judge(someone, combined(limited, everyone)),
+    judge(someone, combined(everyone, limited)),
+    judge(sealed, combined(limited, everyone)),
+    judge(sealed, combined(everyone, limited)),
+  ]);
+});
+await withPki(async () => {
+  const own = await createIdentity({ commonName: 'a seal that signed itself' });
+  const cms = await signatureOf(own);
+  const limited = trusted({ certificate: own.certificate, uses: ['timestamps'], name: 'time only' });
+  const everyone = listPort('everyone', [{ certificate: own.certificate, uses: ['signatures'] }]);
+  anchorCase('a certificate that signed itself, from two sources: each vouches within its own limits', 'anchors.test.ts:634', [
+    judge(cms, combined(limited, everyone)),
+    judge(cms, combined(everyone, limited)),
+  ]);
+});
+await withPki(async () => {
+  const root = await createAuthorityRoot('a list root');
+  const intermediate = await createAuthorityRoot('our issuer', root);
+  const signer = await createIdentity({ commonName: 'the seal', issuer: intermediate });
+  const own = trusted({ certificate: intermediate.certificate, signers: [signer.certificate], name: 'our seal' });
+  const list = listPort('a list', [{ certificate: root.certificate, uses: ['signatures'] }]);
+  const cms = await signatureOf(signer, [intermediate.certificate]);
+  anchorCase('the same sources in any order: one answer, and the first that vouches is named', 'anchors.test.ts:649', [
+    judge(cms, combined(own, list)),
+    judge(cms, combined(list, own)),
+  ]);
+});
+await withPki(async () => {
+  const authority = await createTimestampAuthorityIdentity('listed later', undefined, { notBefore: daysAgo(30) });
+  const genTime = daysAgo(20);
+  const token = await tokenOf(authority, genTime);
+  const current: AnchorSpec = { certificate: authority.certificate, uses: ['timestamps'], periods: [{ from: daysAgo(1).toISOString(), until: null }] };
+  const past: AnchorSpec = { ...current, periods: [{ from: daysAgo(25).toISOString(), until: daysAgo(10).toISOString() }] };
+  const evaluate = (...records: AnchorSpec[]) => judgeAuthority(token, listPort('clock', records), genTime);
+  const restricted = answering({
+    anchors: [anchorJson(current, { kind: 'other', name: 'clock' })],
+    missing: [],
+    restrictions: [anchorJson(past, { kind: 'app', name: 'past limits' })],
+  });
+  anchorCase('a service trusted today cannot vouch for a token issued before its first period', 'anchors.test.ts:669', [
+    evaluate(current),
+    evaluate(past),
+    evaluate(current, { ...past, uses: ['signatures'] }),
+    evaluate(current, { ...past, signers: [] }),
+    judgeAuthority(token, restricted, genTime),
+    evaluate(current, past),
+  ]);
+});
+await withPki(async () => {
+  const authority = await createTimestampAuthorityIdentity('our clock');
+  anchorCase("a timestamp authority's own certificate as an anchor is a path of one", 'anchors.test.ts:713', [
+    judgeAuthority(await tokenOf(authority, new Date(JAN_2026)), trusted({ certificate: authority.certificate, uses: ['timestamps'] }), new Date(JAN_2026)),
+  ]);
+});
+await withPki(async () => {
+  const root = await createAuthorityRoot('a root');
+  const intermediate = await createAuthorityRoot('an intermediate', root);
+  const signer = await createIdentity({ commonName: 'the signer', issuer: intermediate });
+  const list = listPort('a list', [{ certificate: root.certificate, uses: ['signatures'] }]);
+  anchorCase('a list is asked with the signer, the time and every other certificate at hand', 'anchors.test.ts:726', [
+    judge(await signatureOf(signer, [intermediate.certificate]), list, atTime(daysAgo(0.5))),
+  ]);
+});
+
+// sources that cannot answer (anchors.test.ts:741)
+await withPki(async () => {
+  const root = await createAuthorityRoot('a root');
+  const unrelated = await createAuthorityRoot('an unrelated root');
+  const cms = await signatureOf(await createIdentity({ commonName: 'the signer', issuer: root }));
+  const unreadable = new Uint8Array([0]);
+  anchorCase('a synchronous source failure does not reject a check of an unreadable CMS', 'anchors.test.ts:752', [
+    judge(unreadable, { anchors: failing('offline', 'throws') }),
+  ]);
+  anchorCase('an asynchronous failure also reports the gap for unreadable CMS', 'anchors.test.ts:763', [
+    judge(unreadable, { anchors: failing('offline') }),
+  ]);
+  anchorCase('a malformed certificate in a bare list leaves other anchors usable', 'anchors.test.ts:776', [
+    judge(cms, bare(unreadable)),
+    judge(cms, bare(unreadable, root.certificate)),
+  ]);
+  const empty = bare();
+  anchorCase('zero trust sources means none configured, even when nested', 'anchors.test.ts:792', [
+    judge(cms, combined()),
+    judge(cms, combined(empty, combined())),
+    judge(cms, combined(combined())),
+    judge(cms, combined(combined(), trusted())),
+  ]);
+  const twice = combined(empty, combined(empty, empty));
+  anchorCase('only empty bare lists give no configuration, even when combined again', 'anchors.test.ts:813', [
+    judge(cms, twice),
+    judge(cms, combined(twice, trusted())),
+  ]);
+  const authority = await createTimestampAuthorityIdentity('a clock', root);
+  const down = failing('the directory is down');
+  anchorCase('a port that rejects is a source that could not answer', 'anchors.test.ts:830', [
+    judge(cms, { anchors: down }),
+    judge(cms, { anchors: { $fn: 'trust.anchors', resolves: [] }, trustAnchors: { ...down, $fn: 'trust.trustAnchors' } }),
+    judgeAuthority(
+      await tokenOf(authority, new Date(JAN_2026)),
+      { anchors: { $fn: 'trust.anchors', resolves: [$der(root.certificate)] }, timestampAnchors: { ...down, $fn: 'trust.timestampAnchors' } },
+      new Date(JAN_2026),
+    ),
+  ]);
+  anchorCase('a source that vouches, next to one that did not load: trusted, with the gap listed', 'anchors.test.ts:855', [
+    judge(cms, combined(trusted({ certificate: root.certificate }), listPort('a list', [], [gapOf('a list', 'not-loaded')]))),
+  ]);
+  const own = trusted({ certificate: unrelated.certificate });
+  const missing = (...gaps: unknown[]) => judge(cms, combined(own, listPort('a list', [], gaps)));
+  anchorCase('nothing that answered vouches, and a source is missing: unknown', 'anchors.test.ts:866', [
+    missing(gapOf('a list', 'not-loaded')),
+    missing(gapOf('a list', 'out-of-date')),
+    missing(gapOf('a list', 'out-of-date'), gapOf('another list', 'not-authentic')),
+    judge(cms, combined(trusted({ certificate: root.certificate, signers: [unrelated.certificate] }), listPort('a list', [], [gapOf('a list', 'not-loaded')]))),
+  ]);
+  anchorCase('a list that says nothing of it could matter has answered: untrusted', 'anchors.test.ts:895', [
+    judge(cms, listPort('a list', [])),
+    judge(cms, trusted()),
+  ]);
+  anchorCase('no port, or one of the older kind with no certificates, is none-configured', 'anchors.test.ts:901', [
+    judge(cms, null),
+    judge(cms, empty),
+  ]);
+});
+
+// certificates that turn up later (anchors.test.ts:1802)
+await withPki(async () => {
+  const root = await createAuthorityRoot('a root');
+  const intermediate = await createAuthorityRoot('an intermediate', root);
+  const signer = await createIdentity({ commonName: 'the signer', issuer: intermediate });
+  const list = listPort('a list', [{ certificate: root.certificate, uses: ['signatures'] }]);
+  const cms = await signatureOf(signer);
+  anchorCase('the list is asked again with them', 'anchors.test.ts:1803', [
+    judge(cms, list),
+    judgeAmong(cms, list, [intermediate.certificate]),
+  ]);
+});
+
+// certificates a source names without trusting them (anchors.test.ts:1819)
+await withPki(async () => {
+  const root = await createAuthorityRoot('a root');
+  const intermediate = await createAuthorityRoot('an intermediate', root);
+  const signer = await createIdentity({ commonName: 'the signer', issuer: intermediate });
+  const cms = await signatureOf(signer);
+  anchorCase('one can be on the way to an anchor the signature does not reach alone', 'anchors.test.ts:1834', [
+    judge(cms, naming([root.certificate], [])),
+    judge(cms, naming([root.certificate], [intermediate.certificate])),
+  ]);
+  anchorCase('one ends no path, also when it signed itself', 'anchors.test.ts:1853', [
+    judge(await signatureOf(signer, [intermediate.certificate]), naming([], [intermediate.certificate, root.certificate])),
+  ]);
+  const trust = combined(naming([], [new Uint8Array([1, 2, 3]), intermediate.certificate]), naming([root.certificate], []));
+  anchorCase('another source can name it, and one that cannot be read is left out', 'anchors.test.ts:1863', [
+    judge(cms, trust),
+    askTrust(trust, { use: 'signatures', certificate: signer.certificate }),
+  ]);
+  const restricting = (uses: string[], anchors = [root.certificate]) =>
+    answering(
+      {
+        anchors: anchors.map((certificate) => anchorJson({ certificate, uses: ['signatures'] }, { kind: 'other', name: 'a list' })),
+        missing: [],
+        candidates: [$der(intermediate.certificate)],
+        restrictions: [anchorJson({ certificate: intermediate.certificate, uses }, { kind: 'other', name: 'the intermediate on a list' })],
+      },
+      'anchors',
+    );
+  const anchorOnly = naming([root.certificate], [intermediate.certificate]);
+  anchorCase('a restriction holds every path through its key, and ends none', 'anchors.test.ts:1887', [
+    judge(cms, restricting(['timestamps'])),
+    judge(cms, restricting(['signatures'])),
+    judge(cms, restricting(['signatures'], [])),
+    judge(cms, combined(anchorOnly, restricting(['timestamps'], []))),
+    judge(cms, combined(restricting(['timestamps'], []), anchorOnly)),
+  ]);
+});
+await withPki(async () => {
+  const root = await createAuthorityRoot('a root');
+  const signer = await createIdentity({ commonName: 'the signer', issuer: root });
+  anchorCase('a restriction that cannot be read is a gap', 'anchors.test.ts:1936', [
+    judge(
+      await signatureOf(signer),
+      answering(
+        {
+          anchors: [anchorJson({ certificate: root.certificate, uses: ['signatures'] }, { kind: 'app', name: 'ours' })],
+          missing: [],
+          restrictions: [anchorJson({ certificate: new Uint8Array([1, 2, 3]), uses: [] }, { kind: 'other', name: 'a list' })],
+        },
+        'anchors',
+      ),
+    ),
+  ]);
+});
+await withPki(async () => {
+  const root = await createAuthorityRoot('a root');
+  const middle = await createAuthorityRoot('a middle authority', root);
+  const intermediate = await createAuthorityRoot('an intermediate', middle);
+  const signer = await createIdentity({ commonName: 'the signer', issuer: intermediate });
+  anchorCase('the issuer of one that is not at hand can be fetched', 'anchors.test.ts:1969', [
+    judge(await signatureOf(signer), naming([root.certificate], [intermediate.certificate])),
+  ]);
+});
+
+// a signer's certificate must be made for signing (trust.test.ts:301)
+{
+  const serverAuth = '1.3.6.1.5.5.7.3.1';
+  const clientAuth = '1.3.6.1.5.5.7.3.2';
+  const codeSigning = '1.3.6.1.5.5.7.3.3';
+  const webServer = (issuer?: TestIdentity) =>
+    createIdentity({
+      commonName: 'a web server',
+      issuer,
+      ca: !issuer,
+      usage: issuer ? ['digitalSignature', 'keyEncipherment'] : ['digitalSignature', 'keyEncipherment', 'keyCertSign'],
+      purposes: [serverAuth],
+      purposesCritical: false,
+    });
+  await withPki(async () => {
+    const root = await createAuthorityRoot('a root');
+    const inputs: Parameters<typeof createIdentity>[0][] = [
+      { commonName: 'no key usage', usage: null },
+      { commonName: 'digitalSignature', usage: ['digitalSignature'] },
+      { commonName: 'nonRepudiation', usage: ['nonRepudiation'] },
+      { commonName: 'keyEncipherment', usage: ['keyEncipherment'] },
+      { commonName: 'a certificate authority', usage: ['keyCertSign', 'cRLSign'] },
+      { commonName: 'document signing', purposes: [OID.documentSigning] },
+      { commonName: 'Adobe', purposes: [OID.adobeAuthenticDocuments] },
+      { commonName: 'Microsoft', purposes: [OID.microsoftDocumentSigning] },
+      { commonName: 'email protection', purposes: [OID.emailProtection] },
+      { commonName: 'any purpose', purposes: [OID.anyExtendedKeyUsage] },
+      { commonName: 'not critical', purposes: [OID.documentSigning], purposesCritical: false },
+      { commonName: 'server authentication', purposes: [serverAuth] },
+      { commonName: 'client authentication', purposes: [clientAuth] },
+      { commonName: 'code signing', purposes: [codeSigning] },
+      { commonName: 'timestamping', purposes: [OID.timeStamping] },
+      { commonName: 'server and email', purposes: [serverAuth, OID.emailProtection] },
+      { commonName: 'key usage fits, extended does not', usage: ['digitalSignature', 'nonRepudiation'], purposes: [serverAuth] },
+      { commonName: 'extended fits, key usage does not', usage: ['keyEncipherment'], purposes: [OID.documentSigning] },
+    ];
+    const steps: Step[] = [];
+    for (const input of inputs) {
+      const signer = await createIdentity({ ...input, issuer: root });
+      steps.push(judge(await signatureOf(signer), bare(root.certificate)));
+    }
+    anchorCase('key usage and extended key usage, each when present, and both', 'trust.test.ts:328', steps);
+  });
+  await withPki(async () => {
+    const root = await createAuthorityRoot('a root');
+    const issued = await webServer(root);
+    const own = await webServer();
+    const issuedCms = await signatureOf(issued);
+    const ownCms = await signatureOf(own);
+    const seal = await createIdentity({ commonName: 'our seal', ca: true });
+    anchorCase('from every source, a certificate listed as it is included', 'trust.test.ts:381', [
+      judge(issuedCms, bare(root.certificate)),
+      judge(issuedCms, answering({ anchors: [anchorJson({ certificate: root.certificate, uses: ['signatures'] }, { kind: 'other', name: 'a list' })], missing: [] }, 'anchors')),
+      judge(issuedCms, trusted({ certificate: root.certificate })),
+      judge(issuedCms, trusted({ certificate: root.certificate, signers: [issued.certificate] })),
+      judge(issuedCms, trusted({ certificate: issued.certificate })),
+      judge(issuedCms, combined(bare(), trusted({ certificate: root.certificate }))),
+      judge(ownCms, bare(own.certificate)),
+      judge(ownCms, trusted({ certificate: own.certificate, name: 'our server' })),
+      judge(await signatureOf(seal), trusted({ certificate: seal.certificate })),
+    ]);
+  });
+  await withPki(async () => {
+    const root = await createAuthorityRoot('a root');
+    const signature = await signatureOf(await webServer(root));
+    const offline = { anchors: failing('offline') };
+    anchorCase('a source that could not answer or be read leaves it untrusted, with its gap', 'trust.test.ts:441', [
+      judge(signature, offline),
+      judge(signature, combined(offline, trusted({ certificate: root.certificate }))),
+      judge(signature, bare(new Uint8Array([0]), root.certificate)),
+    ]);
+  });
+  await withPki(async () => {
+    const root = await createAuthorityRoot('a root');
+    const signature = await signatureOf(await webServer(root));
+    anchorCase('without trust, or with no anchors, it is not checked', 'trust.test.ts:467', [
+      judge(signature, null),
+      judge(signature, bare()),
+    ]);
+  });
+  await withPki(async () => {
+    const authority = await createTimestampAuthorityIdentity('the clock');
+    const trust = {
+      anchors: { $fn: 'trust.anchors', resolves: [$der(authority.certificate)] },
+      timestampAnchors: { $fn: 'trust.timestampAnchors', resolves: [$der(authority.certificate)] },
+    };
+    anchorCase("a timestamp authority's certificate keeps its own rule", 'trust.test.ts:480', [
+      judge(await signatureOf(authority), trust),
+      judgeAuthority(await tokenOf(authority, new Date(JAN_2026)), trust, new Date(JAN_2026)),
+    ]);
+  });
+}
+
+// ── paths: what a file can make a path search cost ───────────────────────────
+
+/**
+ * Upstream's `path-limits.test.ts` builders, over the fixture's RSA keys (upstream issues with
+ * fresh ECDSA keys, whose signatures would differ each run): `issue`, `junk`, `anchorNamed`,
+ * `mutual`, and a signature by a certificate's key.
+ */
+const pkijsModule = await import('../../../../packages/core/signature/node_modules/pkijs/build/index.js');
+const asn1jsModule = await import('../../../../packages/core/signature/node_modules/asn1js/build/index.js');
+let pathSerial = 1;
+const pathKeys = () => generateSigningKeyPair('RSA-PKCS1-v1_5', 'sha256', true) as Promise<CryptoKeyPair>;
+
+function pathName(commonName: string) {
+  const name = new pkijsModule.RelativeDistinguishedNames();
+  name.typesAndValues.push(
+    new pkijsModule.AttributeTypeAndValue({ type: '2.5.4.3', value: new asn1jsModule.Utf8String({ value: commonName }) }),
+  );
+  return name;
+}
+
+const keyIdOf = (fill: number) => new asn1jsModule.OctetString({ valueHex: new Uint8Array(20).fill(fill).buffer });
+
+async function issue(input: {
+  subject: string;
+  issuer: string;
+  publicKey: CryptoKey;
+  signingKey: CryptoKey;
+  authority?: boolean;
+  ownKeyId?: number;
+  issuerKeyId?: number;
+  issuerAndSerial?: Uint8Array;
+}): Promise<Uint8Array> {
+  const certificate = new pkijsModule.Certificate();
+  certificate.version = 2;
+  certificate.serialNumber = new asn1jsModule.Integer({ value: pathSerial++ });
+  certificate.subject = pathName(input.subject);
+  certificate.issuer = pathName(input.issuer);
+  certificate.notBefore.value = new Date(Date.now() - DAY_MS);
+  certificate.notAfter.value = new Date(Date.now() + 365 * DAY_MS);
+  const extensions: InstanceType<typeof pkijsModule.Extension>[] = [];
+  if (input.authority !== undefined) {
+    const constraints = new pkijsModule.BasicConstraints({ cA: input.authority });
+    extensions.push(new pkijsModule.Extension({ extnID: '2.5.29.19', critical: true, extnValue: constraints.toSchema().toBER(false), parsedValue: constraints }));
+  }
+  if (input.ownKeyId !== undefined) {
+    const identifier = keyIdOf(input.ownKeyId);
+    extensions.push(new pkijsModule.Extension({ extnID: '2.5.29.14', extnValue: identifier.toBER(false), parsedValue: identifier }));
+  }
+  if (input.issuerKeyId !== undefined || input.issuerAndSerial) {
+    const issuer = input.issuerAndSerial && certificateFromDer(input.issuerAndSerial);
+    const authority = new pkijsModule.AuthorityKeyIdentifier(
+      issuer
+        ? { authorityCertIssuer: [new pkijsModule.GeneralName({ type: 4, value: issuer.issuer })], authorityCertSerialNumber: issuer.serialNumber }
+        : { keyIdentifier: keyIdOf(input.issuerKeyId!) },
+    );
+    extensions.push(new pkijsModule.Extension({ extnID: '2.5.29.35', extnValue: authority.toSchema().toBER(false), parsedValue: authority }));
+  }
+  if (extensions.length > 0) certificate.extensions = extensions;
+  await certificate.subjectPublicKeyInfo.importKey(input.publicKey);
+  await certificate.sign(input.signingKey, 'SHA-256');
+  return new Uint8Array(certificate.toSchema(true).toBER(false));
+}
+
+/** A certificate whose signature and key are filler: no check of it holds. */
+function junk(subject: string, issuer: string): Uint8Array {
+  const certificate = new pkijsModule.Certificate();
+  certificate.version = 2;
+  certificate.serialNumber = new asn1jsModule.Integer({ value: pathSerial++ });
+  certificate.subject = pathName(subject);
+  certificate.issuer = pathName(issuer);
+  certificate.notBefore.value = new Date(Date.now() - DAY_MS);
+  certificate.notAfter.value = new Date(Date.now() + 365 * DAY_MS);
+  certificate.signature.algorithmId = '1.2.840.10045.4.3.2';
+  certificate.signatureAlgorithm.algorithmId = '1.2.840.10045.4.3.2';
+  const key = new Uint8Array(65);
+  key[0] = 4;
+  new DataView(key.buffer).setUint32(1, pathSerial);
+  certificate.subjectPublicKeyInfo.algorithm.algorithmId = '1.2.840.10045.2.1';
+  certificate.subjectPublicKeyInfo.algorithm.algorithmParams = new asn1jsModule.ObjectIdentifier({ value: '1.2.840.10045.3.1.7' });
+  certificate.subjectPublicKeyInfo.subjectPublicKey = new asn1jsModule.BitString({ valueHex: key.buffer });
+  certificate.signatureValue = new asn1jsModule.BitString({ valueHex: new Uint8Array(70).fill(1).buffer });
+  return new Uint8Array(certificate.toSchema(true).toBER(false));
+}
+
+async function anchorNamed(name: string, ownKeyId?: number) {
+  const keys = await pathKeys();
+  const certificate = await issue({ subject: name, issuer: name, publicKey: keys.publicKey, signingKey: keys.privateKey, authority: true, ownKeyId });
+  return { certificate, keys };
+}
+
+function signedWith(certificate: Uint8Array, privateKey: CryptoKey, carried: Uint8Array[] = []): Promise<Uint8Array> {
+  const signer = webCryptoSigner({ privateKey, certificateChain: [certificate, ...carried], hash: 'sha256' });
+  return buildDetachedCms({ digest: anchorsDigest, hash: 'sha256', profile: 'cades-b', signer });
+}
+
+/** Two groups that issued each other, X and Y, `size` of each, and a signer under X. */
+async function mutual(size: number, fillers = 0) {
+  const anchor = await anchorNamed('Mutual anchor');
+  const x = await pathKeys();
+  const y = await pathKeys();
+  const signerKeys = await pathKeys();
+  const carried: Uint8Array[] = [];
+  for (let i = 0; i < size; i++) carried.push(await issue({ subject: 'X', issuer: 'Y', publicKey: x.publicKey, signingKey: y.privateKey }));
+  for (let i = 0; i < size; i++) carried.push(await issue({ subject: 'Y', issuer: 'X', publicKey: y.publicKey, signingKey: x.privateKey }));
+  for (let i = 0; i < fillers; i++) carried.push(junk('X', 'Y'));
+  for (let i = 1; i < fillers; i++) carried.push(junk('Y', 'X'));
+  carried.push(junk('Y', 'Mutual anchor'));
+  const signer = await issue({ subject: 'Mutual signer', issuer: 'X', publicKey: signerKeys.publicKey, signingKey: x.privateKey });
+  return { anchor, cms: await signedWith(signer, signerKeys.privateKey, carried) };
+}
+
+/** `trustedCertificates()` over each anchor. */
+const trusting = (...anchors: { certificate: Uint8Array }[]) => trusted(...anchors.map(({ certificate }) => ({ certificate })));
+
+const pathCases: ScenarioCase[] = [];
+const pathCase = (text: string, test: string, steps: Step[]) =>
+  pathCases.push(scenario(`paths-${slugOf(text)}`, `${test}: ${text}.`, steps));
+
+await withPki(async () => {
+  const many = await mutual(50);
+  pathCase('more than 50 certificates named as one issuer: unknown, and why', 'path-limits.test.ts:346', [
+    judge(many.cms, trusting(many.anchor)),
+  ]);
+});
+await withPki(async () => {
+  const checked = await mutual(25, 25);
+  pathCase('more than 1000 checks: unknown, and why', 'path-limits.test.ts:357', [judge(checked.cms, trusting(checked.anchor))]);
+});
+await withPki(async () => {
+  const anchor = await anchorNamed('Key anchor', 1);
+  const pair = await pathKeys();
+  const signer = await issue({ subject: 'Signer', issuer: 'Key anchor', publicKey: pair.publicKey, signingKey: anchor.keys.privateKey, issuerKeyId: 2 });
+  pathCase("a key identifier that isn't the issuer's own rules that issuer out, whatever its name", 'path-limits.test.ts:422', [
+    judge(await signedWith(signer, pair.privateKey), trusting(anchor)),
+  ]);
+});
+await withPki(async () => {
+  const anchor = await anchorNamed('Two of a name root');
+  const pair = await pathKeys();
+  const intermediate = (ownKeyId: number) =>
+    issue({ subject: 'Two of a name', issuer: 'Two of a name root', publicKey: pair.publicKey, signingKey: anchor.keys.privateKey, authority: true, ownKeyId });
+  const [first, second] = [await intermediate(5), await intermediate(6)];
+  const signerKeys = await pathKeys();
+  const signer = await issue({ subject: 'Signer', issuer: 'Two of a name', publicKey: signerKeys.publicKey, signingKey: pair.privateKey, issuerKeyId: 6 });
+  pathCase('of two issuers with one name and one key, the one whose key identifier is named', 'path-limits.test.ts:437', [
+    judge(await signedWith(signer, signerKeys.privateKey, [first, second]), trusting(anchor)),
+  ]);
+});
+await withPki(async () => {
+  const anchor = await anchorNamed('Serial anchor');
+  const pair = await pathKeys();
+  const signer = await issue({ subject: 'Signer', issuer: 'Serial anchor', publicKey: pair.publicKey, signingKey: anchor.keys.privateKey, issuerAndSerial: anchor.certificate });
+  pathCase('a certificate that names its issuer by issuer and serial number alone has none', 'path-limits.test.ts:461', [
+    judge(await signedWith(signer, pair.privateKey), trusting(anchor)),
+  ]);
+});
+await withPki(async () => {
+  const anchor = await anchorNamed('Self');
+  const pair = await pathKeys();
+  const own = await issue({ subject: 'Self', issuer: 'Self', publicKey: pair.publicKey, signingKey: pair.privateKey, authority: true });
+  const others = Array.from({ length: 20 }, () => junk('Self', 'Self'));
+  const signerKeys = await pathKeys();
+  const signer = await issue({ subject: 'Signer', issuer: 'Self', publicKey: signerKeys.publicKey, signingKey: pair.privateKey });
+  pathCase('a certificate that signed itself is where its search ends', 'path-limits.test.ts:476', [
+    judge(await signedWith(signer, signerKeys.privateKey, [own, ...others]), trusting(anchor)),
+  ]);
+});
+await withPki(async () => {
+  const anchor = await anchorNamed('Offered anchor');
+  const signerKeys = await pathKeys();
+  const signer = await issue({ subject: 'Offered signer', issuer: 'Offered anchor', publicKey: signerKeys.publicKey, signingKey: anchor.keys.privateKey });
+  const cms = await signedWith(signer, signerKeys.privateKey);
+  const offered = Array.from({ length: 1000 }, (_, i) => junk(`Offered filler ${i}`, 'Nobody'));
+  const extra = junk('Another issuer', 'Nobody');
+  const withCandidate = answering(
+    { anchors: [anchorJson({ certificate: anchor.certificate, uses: ['signatures', 'certification', 'timestamps'] }, { kind: 'app', name: 'Offered anchor' })], missing: [], candidates: [$der(extra)] },
+  );
+  pathCase("more than 1000 certificates: unknown, and the trust port isn't asked", 'path-limits.test.ts:506', [
+    judgeAmong(cms, trusting(anchor), offered),
+    judgeAmong(cms, trusting(anchor), [...offered, junk('One more', 'Nobody')]),
+    judgeAmong(cms, withCandidate, offered),
+  ]);
+});
+for (const form of ['NFC', 'NFD'] as const) {
+  await withPki(async () => {
+    const name = 'Café';
+    const anchor = await anchorNamed(name.normalize(form));
+    const signerKeys = await pathKeys();
+    const signer = await issue({
+      subject: 'A signer',
+      issuer: name.normalize(form === 'NFC' ? 'NFD' : 'NFC'),
+      publicKey: signerKeys.publicKey,
+      signingKey: anchor.keys.privateKey,
+    });
+    pathCase(`an issuer name in ${form} matches its other Unicode form`, 'path-limits.test.ts:576', [
+      judge(await signedWith(signer, signerKeys.privateKey), trusting(anchor)),
+    ]);
+  });
+}
+await withPki(async () => {
+  const anchor = await anchorNamed('Prepared  Anchor');
+  const signerKeys = await pathKeys();
+  const signer = await issue({ subject: 'Prepared signer', issuer: ' prepared anchor ', publicKey: signerKeys.publicKey, signingKey: anchor.keys.privateKey });
+  pathCase('names are the same after string preparation: case and runs of spaces', 'path-limits.test.ts:596', [
+    judge(await signedWith(signer, signerKeys.privateKey), trusting(anchor)),
+  ]);
+});
+// Not an upstream case: pkijs compares prepared names with `localeCompare`, which passes over
+// the code points collation ignores, such as U+00AD SOFT HYPHEN. The intermediate names its
+// issuer with one and links to the anchor by key identifier; a filler of the same name that
+// names the anchor plainly lets the search reach the anchor, which it finds by name.
+await withPki(async () => {
+  const anchor = await anchorNamed('TestRoot', 7);
+  const middle = await pathKeys();
+  const intermediate = await issue({
+    subject: 'Soft hyphen intermediate',
+    issuer: 'Test\u00ADRoot',
+    publicKey: middle.publicKey,
+    signingKey: anchor.keys.privateKey,
+    authority: true,
+    issuerKeyId: 7,
+  });
+  const signerKeys = await pathKeys();
+  const signer = await issue({
+    subject: 'Soft hyphen signer',
+    issuer: 'Soft hyphen intermediate',
+    publicKey: signerKeys.publicKey,
+    signingKey: middle.privateKey,
+  });
+  const filler = junk('Soft hyphen intermediate', 'TestRoot');
+  pathCase('an issuer name with a soft hyphen chains to the anchor named without it', 'AttributeTypeAndValue.isEqual', [
+    judge(await signedWith(signer, signerKeys.privateKey, [intermediate, filler]), trusting(anchor)),
+  ]);
+});
+
+// ── held paths asked about withdrawal (long-term.test.ts, collect.test.ts) ──
+
+/**
+ * Cases of upstream's `test/long-term.test.ts` and `test/collect.test.ts` about the paths that
+ * hold, each asked whether a certificate on it was withdrawn. Every identity is built under
+ * {@link withPki}, with "now" at 2026-01-15, the time each scenario judges "now" at, and the
+ * times upstream takes from the clock set from it as the test does.
+ */
+const heldCases: ScenarioCase[] = [];
+const heldCase = (suite: string, text: string, test: string, steps: Step[], engine: Record<string, FakeDocumentSpec>) =>
+  heldCases.push(scenario(`${suite}-${slugOf(text)}`, `${test}: ${text}.`, steps, engine));
+/** Open document `id` of the scenario's engine, as `openDoc` opens `d`. */
+const openAs = (id: string): Step => ({ op: 'call', target: 'documents', method: 'open', args: [{ kind: 'bytes', id, bytes: $b('') }] });
+/** A document whose one signature, by `signer`, is `cms`, with `info` as its validation data. */
+const heldDoc = (cms: Uint8Array, signer: string, info: ReturnType<typeof stored>): FakeDocumentSpec => ({
+  pages: [],
+  services: ['signatures'],
+  responses: [
+    { path: 'signatures.list', value: { chainValid: true, revisions: [{ index: 0 }], signatures: [{ ...ltvSignature, signer: { name: signer } }], protection: {} } },
+    { path: 'signatures.getValidationInfo', value: info },
+    { path: 'signatures.getContents', value: $der(cms) },
+    { path: 'signatures.getDigest', value: $der(authority.digest) },
+  ],
+});
+/** Upstream's `both`: the signature judged by default, at the earliest timestamp, and now. */
+const bothOf = (doc: string, trust: unknown) => [
+  call('validateSignatures', doc, { trust }),
+  call('validateSignatures', doc, { trust, validationTime: { kind: 'earliest-timestamp' } }),
+  call('validateSignatures', doc, { trust, validationTime: { kind: 'now' } }),
+];
+
+// long-term.test.ts:430 "a timestamp authority under a root", :521 "its own certificate trusted as it is"
+await withPki(async () => {
+  const MINUTE = 60 * 1000;
+  const HOUR = 60 * MINUTE;
+  const DAY = 24 * HOUR;
+  const SIGNED = new Date(JAN_2026 - 6 * HOUR);
+  const after = (ms: number) => new Date(SIGNED.getTime() + ms);
+  let clock = new Date(JAN_2026);
+  const ca = await createTestCertificateAuthority({ commonName: 'the certificate authority', now: () => clock });
+  const signer = await ca.issueSigner({ commonName: 'Ada' });
+  const keys = await generateSigningKeyPair('RSA-PKCS1-v1_5', 'sha256', true);
+  const rootCertificate = await issueCertificate({
+    kind: 'authority',
+    commonName: 'the authority root',
+    publicKey: keys.publicKey,
+    privateKey: keys.privateKey,
+    notBefore: new Date(JAN_2026 - 60 * DAY),
+  });
+  const rootDer = new Uint8Array(rootCertificate.toSchema(true).toBER(false));
+  const root: TestIdentity = {
+    certificate: rootDer,
+    keys: keys as CryptoKeyPair,
+    signer: webCryptoSigner({ privateKey: keys.privateKey, certificateChain: [rootDer] }),
+  };
+  const under = await createTimestampAuthorityIdentity('the issued authority', root, { notBefore: new Date(JAN_2026 - 60 * DAY) });
+  /** The root's list of withdrawn certificates, made an hour after the signing. */
+  const list = (withdrawn: Date | null) =>
+    buildCrl({
+      issuer: { certificate: certificateFromDer(root.certificate), privateKey: root.keys.privateKey },
+      thisUpdate: after(HOUR),
+      nextUpdate: after(7 * DAY),
+      revoked: withdrawn ? [{ serialNumber: certificateFromDer(under.certificate).serialNumber, at: withdrawn }] : [],
+    });
+  // What the authority answers about Ada when its clock says a minute after the signing.
+  clock = after(MINUTE);
+  const ada = certificateFromDer(signer.certificate);
+  const ocsp = await ca.revocation.fetch({
+    kind: 'ocsp',
+    url: revocationAddresses(ada).ocsp[0]!,
+    body: await buildOcspRequest(ada, certificateFromDer(ca.certificate)),
+  });
+  // Signed as Ada with a token of the issued authority, which carries its own certificate and
+  // not the root's.
+  const signed = await buildDetachedCms({ digest: authority.digest, hash: 'sha256', profile: 'cades-b', signer });
+  const value = signatureValueOf(parseCmsInternal(signed).signerInfo);
+  const token = await buildTestToken({ digest: sha256(value), authority: under.signer, genTime: SIGNED });
+  const cms = addUnsignedAttribute(signed, timestampTokenAttribute(token));
+  const port = {
+    anchors: { $fn: 'trust.anchors', resolves: [$der(ca.certificate)] },
+    timestampAnchors: { $fn: 'trust.timestampAnchors', resolves: [$der(under.certificate)] },
+  };
+  /** `signedAsItIs`: the file holds the answer about Ada, and with `issuerInFile` the root's certificate. */
+  const asItIs = (issuerInFile: boolean, more: { certificates?: Uint8Array[]; crls?: Uint8Array[] } = {}) =>
+    heldDoc(cms, 'Ada', stored({
+      ocspResponses: [ocsp],
+      certificates: [...(issuerInFile ? [root.certificate] : []), ...(more.certificates ?? [])],
+      crls: more.crls ?? [],
+    }));
+  const good = await list(null);
+
+  heldCase('long-term', 'with its issuer at hand, the issuer is asked', 'long-term.test.ts:539', [
+    ...bothOf('d', port),
+    openAs('e'),
+    ...bothOf('e', port),
+  ], { d: asItIs(true), e: asItIs(true, { crls: [good] }) });
+  heldCase('long-term', 'a directly trusted authority can use an issuer supplied only by the app', 'long-term.test.ts:568', [
+    ...bothOf('d', { ...port, timestampAnchors: { $fn: 'trust.timestampAnchors', resolves: [$der(under.certificate), $der(root.certificate)] } }),
+  ], { d: asItIs(false, { crls: [await list(after(-HOUR))] }) });
+  heldCase('long-term', 'a withdrawal its issuer shows reads revoked', 'long-term.test.ts:587', [
+    ...bothOf('d', port),
+  ], { d: asItIs(true, { crls: [await list(after(2 * HOUR))] }) });
+  heldCase('long-term', 'with no issuer at hand, nobody was asked: unknown, never good', 'long-term.test.ts:601', [
+    ...bothOf('d', port),
+    openAs('e'),
+    ...bothOf('e', port),
+  ], { d: asItIs(false, { crls: [good] }), e: asItIs(false, { crls: [good], certificates: [root.certificate] }) });
+});
+
+// collect.test.ts:509 "a signer under an intermediate the signature leaves out"
+await withPki(async () => {
+  const HOUR = 3600 * 1000;
+  const DAY = 24 * HOUR;
+  const URL_BASE = 'http://issuing.invalid';
+  const SIGNED = new Date(JAN_2026 - HOUR);
+  const authorityOfTime = await createTimestampAuthorityIdentity('the timestamp authority', undefined, {
+    notBefore: new Date(JAN_2026 - 60 * DAY),
+  });
+  const make = async (
+    kind: 'authority' | 'signer',
+    commonName: string,
+    issuer?: Issuer,
+    addresses?: { ocsp?: string; crl?: string; issuer?: string },
+  ): Promise<Issuer> => {
+    const pair = await generateSigningKeyPair('RSA-PKCS1-v1_5', 'sha256', true);
+    return {
+      certificate: await issueCertificate({
+        kind,
+        commonName,
+        publicKey: pair.publicKey,
+        ...(issuer ? { issuer } : { privateKey: pair.privateKey }),
+        ...(addresses ? { addresses } : {}),
+      }),
+      privateKey: pair.privateKey,
+    };
+  };
+  const derOf = (certificate: Issuer['certificate']) => new Uint8Array(certificate.toSchema(true).toBER(false));
+  const root = await make('authority', 'the root');
+  const intermediate = await make('authority', 'the intermediate', root, { crl: `${URL_BASE}/root.crl` });
+  const signing = await make('signer', 'Grace', intermediate, { ocsp: `${URL_BASE}/ocsp`, issuer: `${URL_BASE}/intermediate.cer` });
+  const leaf = webCryptoSigner({ privateKey: signing.privateKey, certificateChain: [derOf(signing.certificate)] });
+  // What upstream's source serves, in the order a check asks: the issuer, Grace's responder,
+  // the root's list.
+  const served = [
+    derOf(intermediate.certificate),
+    await buildOcspResponse({
+      certificate: signing.certificate,
+      issuer: intermediate.certificate,
+      signer: intermediate,
+      status: 'good',
+      producedAt: new Date(JAN_2026),
+      thisUpdate: new Date(JAN_2026),
+      nextUpdate: new Date(JAN_2026 + HOUR),
+    }),
+    await buildCrl({ issuer: root, thisUpdate: new Date(JAN_2026), nextUpdate: new Date(JAN_2026 + DAY), revoked: [] }),
+  ];
+  const signed = await buildDetachedCms({ digest: authority.digest, hash: 'sha256', profile: 'cades-b', signer: leaf });
+  const value = signatureValueOf(parseCmsInternal(signed).signerInfo);
+  const token = await buildTestToken({ digest: sha256(value), authority: authorityOfTime.signer, genTime: SIGNED });
+  const fromList = { kind: 'other', name: 'a list' };
+  const list = answering({
+    anchors: [
+      anchorJson({ certificate: derOf(root.certificate), uses: ['signatures'] }, fromList),
+      anchorJson({ certificate: authorityOfTime.certificate, uses: ['timestamps'] }, fromList),
+    ],
+    missing: [],
+  });
+  heldCase('collect', 'a list is asked again with the fetched issuer, and its anchor then holds', 'collect.test.ts:631', [
+    call('validateSignatures', 'd', {
+      trust: list,
+      revocation: { fetch: { $fn: 'revocation.fetch', seq: served.map((der) => ({ resolves: $der(der) })) } },
+    }),
+  ], { d: heldDoc(addUnsignedAttribute(signed, timestampTokenAttribute(token)), 'Grace', stored()) });
+});
+
+// ── signatures in a document: judgements and verdicts ────────────────────────
+
+const documentCases: ScenarioCase[] = [];
+/** A case named `<suite>-<slug>` for the `it()` it ports, `test` being where that is upstream. */
+const documentCase = (suite: string, text: string, test: string, steps: Step[], engine?: Record<string, FakeDocumentSpec>) =>
+  documentCases.push(scenario(`${suite}-${slugOf(text)}`, `${test}: ${text}.`, steps, engine));
+/** What the engine hashes the bytes a signature seals to, unless a case says otherwise. */
+const SEALED_DIGEST = digestBytes(32, 31);
+const OTHER_DIGEST = digestBytes(32, 9);
+/** A signed field as the engine lists it. */
+type Sealed = {
+  name: string;
+  cms: Uint8Array;
+  /** The revision it seals; its byte range covers every byte before its /Contents. */
+  revision: number | null;
+  kind?: 'signature' | 'timestamp';
+  docMdp?: number | null;
+  catalogCertification?: boolean;
+  /** The name the file states. */
+  signer?: string;
+  /** What the engine hashes the bytes it seals to. */
+  digest?: Uint8Array;
+};
+const fieldNamed = (name: string) => ({ kind: 'fqn', name });
+/** Revision `r` seals bytes 0 to 10000·r, then its /Contents, then 100 more bytes. */
+const byteRangeOf = (revision: number | null) => {
+  const r = revision ?? 1;
+  return [0, 10000 * r, 10000 * r + 8192, 100];
+};
+const listedAs = (sealed: Sealed, index: number) => ({
+  ...ltvSignature,
+  index,
+  field: fieldNamed(sealed.name),
+  fieldName: sealed.name,
+  kind: sealed.kind ?? 'signature',
+  subFilter: sealed.kind === 'timestamp' ? 'ETSI.RFC3161' : 'ETSI.CAdES.detached',
+  byteRange: byteRangeOf(sealed.revision),
+  revisionIndex: sealed.revision,
+  signer: sealed.kind === 'timestamp' ? null : { name: sealed.signer ?? sealed.name },
+  docMdp: sealed.docMdp ?? null,
+  catalogCertification: sealed.catalogCertification ?? false,
+});
+/**
+ * A document of `revisions` revisions holding `sealed`, with an empty security store unless
+ * `store` answers. `more` comes first, so it can answer before the defaults.
+ */
+const docOf = (
+  sealed: Sealed[],
+  over: { revisions?: number; store?: ResponseSpec[]; more?: ResponseSpec[] } = {},
+): FakeDocumentSpec => ({
+  pages: [],
+  services: ['signatures'],
+  responses: [
+    ...(over.more ?? []),
+    {
+      path: 'signatures.list',
+      value: {
+        chainValid: true,
+        revisions: Array.from({ length: over.revisions ?? 2 }, (_, index) => ({ index })),
+        signatures: sealed.map(listedAs),
+        protection: {},
+      },
+    },
+    ...(over.store ?? [{ path: 'signatures.getValidationInfo', value: stored() }]),
+    ...sealed.flatMap((each): ResponseSpec[] => [
+      { path: 'signatures.getContents', args: [fieldNamed(each.name)], value: $der(each.cms) },
+      { path: 'signatures.getDigest', args: [fieldNamed(each.name), 'sha256'], value: $der(each.digest ?? SEALED_DIGEST) },
+    ]),
+  ],
+});
+/** An analysis as the engine answers it, `later` revisions after the one sealed. */
+const analysisWith = (
+  verdict: string,
+  over: { basis?: string; later?: number; undone?: number[]; restrictions?: unknown[]; primary?: unknown } = {},
+) => ({
+  current: { verdict, primary: over.primary ?? null },
+  basis: { source: over.basis ?? 'persisted' },
+  later: { revisionCount: over.later ?? 1, undoneObjectNumbers: over.undone ?? [] },
+  restrictions: over.restrictions ?? [],
+});
+/** The engine's answer to `analyze({ since: { signatureIndex: index }, until })`. */
+const analyzed = (index: number, until: string | null, value: unknown, times?: number): ResponseSpec => ({
+  path: 'signatures.analyze',
+  args: [{ since: { signatureIndex: index }, ...(until === null ? {} : { until }) }],
+  value,
+  ...(times === undefined ? {} : { times }),
+});
+/** A DocMDP restriction of signature `signatureIndex`, `own` for the signature analyzed. */
+const docMdpOf = (signatureIndex: number, revisionIndex: number, own: boolean) => ({
+  signatureIndex,
+  revisionIndex,
+  source: 'docmdp',
+  own,
+  permission: 2,
+});
+const ADDS_NOTHING: ResponseSpec = {
+  path: 'signatures.addValidationInfo',
+  args: [{}],
+  value: { added: { certificates: 0, ocspResponses: 0, crls: 0 } },
+};
+/** A CAdES signature over `SEALED_DIGEST` by `key`, with a token from `stamp` over its value. */
+async function sealedBy(key: RawSigner, stamp?: (digest: Uint8Array) => Promise<Uint8Array>): Promise<Uint8Array> {
+  const cms = await buildDetachedCms({ digest: SEALED_DIGEST, hash: 'sha256', profile: 'cades-b', signer: key });
+  if (!stamp) return cms;
+  const value = signatureValueOf(parseCmsInternal(cms).signerInfo);
+  return addUnsignedAttribute(cms, timestampTokenAttribute(await stamp(sha256(value))));
+}
+/** A port of the older kind: `anchors` and, when given, `timestampAnchors`. */
+const olderPort = (anchors: Uint8Array[], timestamps?: Uint8Array[]) => ({
+  anchors: { $fn: 'trust.anchors', resolves: anchors.map($der) },
+  ...(timestamps ? { timestampAnchors: { $fn: 'trust.timestampAnchors', resolves: timestamps.map($der) } } : {}),
+});
+const validating = (doc: string, options?: Record<string, unknown>) =>
+  options === undefined ? call('validateSignatures', doc) : call('validateSignatures', doc, options);
+const certificateDer = (certificate: Issuer['certificate']) => new Uint8Array(certificate.toSchema(true).toBER(false));
+const issuerOfIdentity = (identity: TestIdentity): Issuer => ({
+  certificate: certificateFromDer(identity.certificate),
+  privateKey: identity.keys.privateKey,
+});
+
+// anchors.test.ts:912 "in a signed document": a seal under an issuing authority, a clock
+await withPki(async () => {
+  const MINUTE = 60 * 1000;
+  const HOUR = 60 * MINUTE;
+  const DAY = 24 * HOUR;
+  const SIGNED = new Date(Math.floor((JAN_2026 - 6 * HOUR) / 1000) * 1000);
+  const after = (ms: number) => new Date(SIGNED.getTime() + ms);
+  const clock = await createTimestampAuthorityIdentity('the clock', undefined, { notBefore: daysAgo(60) });
+  const issued = async (kind: 'authority' | 'signer', commonName: string, issuer?: Issuer): Promise<Issuer> => {
+    const keys = await generateSigningKeyPair('RSA-PKCS1-v1_5', 'sha256', true);
+    return {
+      certificate: await issueCertificate({
+        kind,
+        commonName,
+        publicKey: keys.publicKey,
+        ...(issuer ? { issuer } : { privateKey: keys.privateKey }),
+        notBefore: daysAgo(30),
+      }),
+      privateKey: keys.privateKey,
+    };
+  };
+  const root = await issued('authority', 'a list root');
+  const issuing = await issued('authority', 'our issuing authority', root);
+  const seal = await issued('signer', 'our seal', issuing);
+  const sealKey = webCryptoSigner({ privateKey: seal.privateKey, certificateChain: [certificateDer(seal.certificate), certificateDer(issuing.certificate)] });
+  const stamping = (digest: Uint8Array) => buildTestToken({ digest, authority: clock.signer, genTime: SIGNED });
+  /** `issuer`'s list of withdrawn certificates, an hour after the signing. */
+  const listOf = (issuer: Issuer, withdrawn: { of: Issuer; at: Date }[] = []) =>
+    buildCrl({
+      issuer,
+      thisUpdate: after(HOUR),
+      nextUpdate: after(7 * DAY),
+      revoked: withdrawn.map((entry) => ({ serialNumber: entry.of.certificate.serialNumber, at: entry.at })),
+    });
+  const rootDer = certificateDer(root.certificate);
+  const issuingDer = certificateDer(issuing.certificate);
+  const sealDer = certificateDer(seal.certificate);
+  const own = trusted(
+    { certificate: issuingDer, signers: [sealDer], name: 'our seal' },
+    { certificate: clock.certificate, uses: ['timestamps'], name: 'our clock' },
+  );
+  const list = listPort('a list', [
+    { certificate: rootDer, uses: ['signatures', 'timestamps'] },
+    { certificate: clock.certificate, uses: ['timestamps'] },
+  ]);
+  const certifiers = listPort('a list', [
+    { certificate: rootDer, uses: ['certification'] },
+    { certificate: clock.certificate, uses: ['timestamps'] },
+  ]);
+  /** The same two sources as ports of the older kind: one bare list of certificates. */
+  const older = (first: Uint8Array, second: Uint8Array) => olderPort([first, second], [clock.certificate]);
+  const cms = await sealedBy(sealKey, stamping);
+  /** Upstream's `sealed`: the fixture signed as the seal, with a timestamp from the clock. */
+  const sealed = (over: Partial<Sealed> = {}, doc: Parameters<typeof docOf>[1] = {}) =>
+    docOf([{ name: 'sig', cms, revision: 1, ...over }], doc);
+  /** Upstream's `certified`: the same signature, certifying with permission 2. */
+  const certified = (doc: Parameters<typeof docOf>[1] = {}) => sealed({ docMdp: 2, catalogCertification: true }, doc);
+  const withCrls = (...crls: Uint8Array[]): Parameters<typeof docOf>[1] => ({
+    store: [{ path: 'signatures.getValidationInfo', value: stored({ crls }) }],
+  });
+
+  documentCase('anchors', 'the verdict says through which source, along which path, and with which gaps', 'anchors.test.ts:1030', [
+    validating('d', { trust: combined(own, listPort('a down list', [], [gapOf('a down list', 'not-loaded')])) }),
+    validating('d', { trust: trusted({ certificate: clock.certificate, uses: ['timestamps'] }) }),
+  ], { d: sealed() });
+
+  // a certification (anchors.test.ts:1068)
+  documentCase('anchors', 'is judged for certification, and nothing else vouches for it', 'anchors.test.ts:1084', [
+    validating('d', { trust: list }),
+    validating('d', { trust: certifiers }),
+    // A source of qualified status is asked about signatures and timestamps, never certification.
+    validating('d', {
+      trust: { ...certifiers, qualification: { $fn: 'trust.qualification', rejects: { message: 'no qualification data' } } },
+    }),
+    openAs('e'),
+    validating('e', { trust: list }),
+  ], { d: certified(), e: sealed() });
+
+  const laterRevision = (over: Partial<Sealed>, restrictions: unknown[]) =>
+    sealed(over, { revisions: 3, more: [analyzed(0, 'persisted', analysisWith('permitted', { restrictions }))] });
+  documentCase('anchors', 'is the one the revision it seals names, whatever a later revision says', 'anchors.test.ts:1122', [
+    // A later revision drops the catalog's word.
+    validating('d', { trust: list }),
+    validating('d', { trust: certifiers }),
+    // A later revision drops the signature's own DocMDP reference.
+    openAs('e'),
+    validating('e', { trust: list }),
+    validating('e', { trust: certifiers }),
+    // A later revision names an approval signature as the certification.
+    openAs('f'),
+    validating('f', { trust: certifiers }),
+    validating('f', { trust: list }),
+  ], {
+    d: laterRevision({ docMdp: 2, catalogCertification: false }, [docMdpOf(0, 1, true)]),
+    e: laterRevision({ docMdp: null, catalogCertification: true }, [docMdpOf(0, 1, true)]),
+    f: laterRevision({ docMdp: null, catalogCertification: true }, []),
+  });
+
+  documentCase('anchors', 'is never a later signature, whose revision only inherits it', 'anchors.test.ts:1181', [
+    validating('d', { trust: certifiers }),
+  ], {
+    d: docOf(
+      [
+        { name: 'sig', cms, revision: 1, docMdp: 2, catalogCertification: true },
+        { name: 'second', cms, revision: 2 },
+      ],
+      {
+        revisions: 4,
+        more: [
+          analyzed(0, 'persisted', analysisWith('permitted', { later: 2, restrictions: [docMdpOf(0, 1, true)] })),
+          analyzed(1, 'persisted', analysisWith('permitted', { restrictions: [docMdpOf(0, 1, false)] })),
+        ],
+      },
+    ),
+  });
+
+  documentCase('anchors', 'needs a DocMDP reference, also when the catalog of the revision it seals names it', 'anchors.test.ts:1237', [
+    validating('d', { trust: certifiers }),
+  ], { d: sealed({ catalogCertification: true }) });
+
+  documentCase('anchors', "when the revision it seals can't be read, is the one its own dictionary says", 'anchors.test.ts:1260', [
+    validating('d', { trust: list }),
+  ], {
+    d: sealed(
+      { docMdp: null, catalogCertification: true },
+      { revisions: 3, more: [{ path: 'signatures.analyze', error: { message: 'the revision cannot be read' } }] },
+    ),
+  });
+
+  documentCase('anchors', 'an entry without uses, and a port of the older kind, vouch for it', 'anchors.test.ts:1287', [
+    validating('d', { trust: trusted({ certificate: rootDer }, { certificate: clock.certificate, uses: ['timestamps'] }) }),
+    validating('d', { trust: older(rootDer, issuingDer) }),
+    validating('d', { trust: olderPort([rootDer, clock.certificate]) }),
+  ], { d: certified() });
+
+  documentCase('anchors', 'a certifier trusted as it is must have signed itself', 'anchors.test.ts:1303', [
+    validating('d', { trust: trusted({ certificate: sealDer, uses: ['certification'] }, { certificate: clock.certificate, uses: ['timestamps'] }) }),
+  ], { d: certified() });
+
+  documentCase('anchors', 'a port is told how the time it is asked at was set', 'anchors.test.ts:1512', [
+    validating('d', { trust: list }),
+    validating('d', { trust: listPort('a list', [{ certificate: rootDer, uses: ['signatures'] }]) }),
+    validating('d', { trust: list, validationTime: atTime(after(-HOUR)) }),
+    validating('d', { trust: list, validationTime: { kind: 'now' } }),
+  ], { d: sealed() });
+
+  const offline = { fetch: { $fn: 'revocation.fetch', rejects: { message: 'offline' } } };
+  documentCase('anchors', 'every request of one check carries the same object, and the next check another', 'anchors.test.ts:1548', [
+    validating('d', { trust: list, validationTime: { kind: 'now' }, revocation: offline }),
+    validating('d', { trust: list, validationTime: { kind: 'now' }, revocation: offline }),
+  ], { d: sealed() });
+
+  documentCase('anchors', 'a port that rejects: the check resolves, and every other fact stands', 'anchors.test.ts:1572', [
+    validating('d', { trust: { anchors: failing('the directory is down') } }),
+  ], { d: sealed() });
+
+  const orders = [combined(own, list), combined(list, own), older(issuingDer, rootDer), older(rootDer, issuingDer)];
+  documentCase('anchors', 'the same sources in any order give the same answer; only the name differs', 'anchors.test.ts:1593', [
+    ...orders.map((trust) => validating('d', { trust })),
+  ], { d: sealed({}, withCrls(await listOf(issuing))) });
+
+  // Upstream's `withoutEmbeddedIssuer`: the seal's certificate alone, and the root's list says
+  // the issuing authority was withdrawn.
+  const alone = await sealedBy(webCryptoSigner({ privateKey: seal.privateKey, certificateChain: [sealDer] }), stamping);
+  const issuingWithdrawn = withCrls(await listOf(issuing), await listOf(root, [{ of: issuing, at: after(-HOUR) }]));
+  const withoutEmbeddedIssuer = (more: ResponseSpec[] = []) =>
+    docOf([{ name: 'sig', cms: alone, revision: 1 }], { ...issuingWithdrawn, more });
+  documentCase('anchors', 'an issuer supplied by the app still leads to the root that withdrew it', 'anchors.test.ts:1641', [
+    ...orders.map((trust) => validating('d', { trust })),
+  ], { d: withoutEmbeddedIssuer() });
+
+  const writes: ResponseSpec[] = [
+    ADDS_NOTHING,
+    { path: 'signatures.addValidationInfo', value: { added: { certificates: 1, ocspResponses: 0, crls: 0 } } },
+  ];
+  documentCase('anchors', 'collecting refuses a withdrawn issuer before writing any certificates', 'anchors.test.ts:1661', [
+    call('addValidationInfo', 'd', { trust: combined(own, list) }),
+  ], { d: withoutEmbeddedIssuer(writes) });
+
+  // A directory that answers with the list's anchors only when the issuing authority is among
+  // the candidates, which only the proposed store holds: the requests come in this order, and
+  // the ones after the fourth carry it.
+  const nothing = { resolves: { anchors: [], missing: [] } };
+  const rootList = {
+    resolves: {
+      anchors: [
+        anchorJson({ certificate: rootDer, uses: ['signatures', 'timestamps'] }, { kind: 'other', name: 'a list' }),
+        anchorJson({ certificate: clock.certificate, uses: ['timestamps'] }, { kind: 'other', name: 'a list' }),
+      ],
+      missing: [],
+    },
+  };
+  const directory = {
+    anchors: { $fn: 'trust.anchors', resolves: [] },
+    trustAnchors: { $fn: 'trust.trustAnchors', seq: [nothing, nothing, nothing, nothing, rootList] },
+  };
+  documentCase('anchors', 'a list that recognizes only the proposed store can still stop the write', 'anchors.test.ts:1677', [
+    call('addValidationInfo', 'd', { trust: combined(own, directory) }),
+  ], { d: withoutEmbeddedIssuer(writes) });
+
+  documentCase('anchors', 'a withdrawal one path shows is never hidden by another', 'anchors.test.ts:1699', [
+    ...orders.map((trust) => validating('d', { trust })),
+  ], { d: sealed({}, issuingWithdrawn) });
+
+  const approval = await issued('signer', 'approver', issuing);
+  const approvalKey = webCryptoSigner({ privateKey: approval.privateKey, certificateChain: [certificateDer(approval.certificate), issuingDer] });
+  const unstamped = await sealedBy(sealKey);
+  const approved = await sealedBy(approvalKey, stamping);
+  /** The seal's signature, then an approval timestamped by the clock, with `crls` stored. */
+  const approvedDoc = (crls: Uint8Array[] | null) =>
+    docOf(
+      [
+        { name: 'sig', cms: unstamped, revision: 1 },
+        { name: 'approval', cms: approved, revision: 2 },
+      ],
+      {
+        revisions: 3,
+        more: [analyzed(0, 'persisted', analysisWith('permitted'))],
+        ...(crls ? withCrls(...crls) : {}),
+      },
+    );
+  const approvals: Record<string, FakeDocumentSpec> = {};
+  const approvalSteps: Step[] = [];
+  for (const [index, withdrawn] of [null, approval, seal].entries()) {
+    const [unproven, proven] = [`u${index}`, `p${index}`];
+    approvals[unproven] = approvedDoc(null);
+    approvals[proven] = approvedDoc([await listOf(issuing, withdrawn ? [{ of: withdrawn, at: after(-HOUR) }] : [])]);
+    const trust = older(issuingDer, rootDer);
+    approvalSteps.push(openAs(unproven), validating(unproven, { trust }), openAs(proven), validating(proven, { trust }));
+  }
+  documentCase('anchors', 'a timestamped approval can prove an earlier signature only with good revocation evidence', 'anchors.test.ts:1722', [
+    ...approvalSteps,
+  ], { d: approvedDoc(null), ...approvals });
+
+  documentCase('anchors', 'only our seal: withdrawn before the trusted timestamp, and after it', 'anchors.test.ts:1768', [
+    validating('d', { trust: own }),
+    validating('d', { trust: own, validationTime: { kind: 'now' } }),
+    openAs('e'),
+    validating('e', { trust: own }),
+  ], {
+    d: sealed({}, withCrls(await listOf(issuing, [{ of: seal, at: after(30 * MINUTE) }]))),
+    e: sealed({}, withCrls(await listOf(issuing, [{ of: seal, at: after(-HOUR) }]))),
+  });
+});
+
+// anchors.test.ts:1317, :1341, :1373: signers of other kinds, under the same clock
+await withPki(async () => {
+  const HOUR = 3600 * 1000;
+  const DAY = 24 * HOUR;
+  const SIGNED = new Date(Math.floor((JAN_2026 - 6 * HOUR) / 1000) * 1000);
+  const after = (ms: number) => new Date(SIGNED.getTime() + ms);
+  const clock = await createTimestampAuthorityIdentity('the clock', undefined, { notBefore: daysAgo(60) });
+  const stamping = (digest: Uint8Array) => buildTestToken({ digest, authority: clock.signer, genTime: SIGNED });
+  const forTimestamps = { certificate: clock.certificate, uses: ['timestamps'] };
+  const signedBy = async (signer: RawSigner) => docOf([{ name: 'sig', cms: await sealedBy(signer, stamping), revision: 1 }]);
+
+  const ownSeal = await createIdentity({ commonName: 'a seal of its own', ca: null });
+  documentCase('anchors', "a seal that signed itself, and isn't a certificate authority: valid, and nobody to ask", 'anchors.test.ts:1317', [
+    validating('d', { trust: trusted({ certificate: ownSeal.certificate, uses: ['signatures'] }, forTimestamps) }),
+  ], { d: await signedBy(ownSeal.signer) });
+
+  const authorityRoot = await createAuthorityRoot('a list root');
+  const server = await createIdentity({
+    commonName: 'a web server',
+    issuer: authorityRoot,
+    usage: ['digitalSignature', 'keyEncipherment'],
+    purposes: ['1.3.6.1.5.5.7.3.1'],
+    purposesCritical: false,
+  });
+  documentCase('anchors', "a signer not made for signing isn't trusted, and its timestamp is", 'anchors.test.ts:1341', [
+    validating('d', { trust: trusted({ certificate: authorityRoot.certificate }, forTimestamps) }),
+  ], { d: await signedBy(server.signer) });
+
+  const listRoot = await createIdentity({
+    commonName: 'a list root',
+    ca: true,
+    usage: ['digitalSignature', 'keyCertSign', 'cRLSign'],
+    notBefore: daysAgo(30),
+  });
+  const webServer = await createIdentity({
+    commonName: 'a web server',
+    issuer: listRoot,
+    usage: ['digitalSignature', 'keyEncipherment'],
+    purposes: ['1.3.6.1.5.5.7.3.1'],
+    purposesCritical: false,
+  });
+  const serverCms = await sealedBy(webServer.signer, stamping);
+  const listed = async (withdrawn: boolean) =>
+    docOf([{ name: 'sig', cms: serverCms, revision: 1 }], {
+      store: [{
+        path: 'signatures.getValidationInfo',
+        value: stored({
+          crls: [await buildCrl({
+            issuer: issuerOfIdentity(listRoot),
+            thisUpdate: after(HOUR),
+            nextUpdate: after(7 * DAY),
+            revoked: withdrawn ? [{ serialNumber: certificateFromDer(webServer.certificate).serialNumber, at: after(-HOUR) }] : [],
+          })],
+        }),
+      }],
+    });
+  const rootTrust = trusted({ certificate: listRoot.certificate }, forTimestamps);
+  documentCase('anchors', 'a signer not made for signing is still asked about along its path: withdrawn is invalid', 'anchors.test.ts:1373', [
+    validating('d', { trust: rootTrust }),
+    openAs('e'),
+    validating('e', { trust: rootTrust }),
+  ], { d: await listed(false), e: await listed(true) });
+});
+
+// anchors.test.ts:1419 "checking a withdrawal through a revocation source"
+await withPki(async () => {
+  const HOUR = 3600 * 1000;
+  const DAY = 24 * HOUR;
+  const SIGNED = new Date(Math.floor((JAN_2026 - 6 * HOUR) / 1000) * 1000);
+  const after = (ms: number) => new Date(SIGNED.getTime() + ms);
+  const clock = await createTimestampAuthorityIdentity('the clock', undefined, { notBefore: daysAgo(60) });
+  const stamping = (digest: Uint8Array) => buildTestToken({ digest, authority: clock.signer, genTime: SIGNED });
+  const addresses = { issuer: 'https://issuer.example/authority.cer', crl: 'https://issuer.example/withdrawn.crl' };
+  const server = { purposes: ['1.3.6.1.5.5.7.3.1'], purposesCritical: false };
+  const anchor = await createAuthorityRoot('root', undefined, { notBefore: daysAgo(30) });
+  const issuer = await createIdentity({
+    commonName: 'issuer',
+    issuer: anchor,
+    ca: true,
+    usage: ['digitalSignature', 'keyCertSign', 'cRLSign'],
+    notBefore: daysAgo(20),
+  });
+  const cases: { name: string; profile: Record<string, unknown>; missingIssuer?: boolean; stored?: boolean }[] = [
+    { name: 'a signing certificate', profile: {} },
+    { name: 'a server certificate', profile: server },
+    { name: 'an encryption certificate', profile: { usage: ['keyEncipherment'] } },
+    { name: 'a server with a missing issuer', profile: server, missingIssuer: true },
+    { name: 'a server with a stored list and a missing issuer', profile: server, missingIssuer: true, stored: true },
+  ];
+  for (const { name, profile, missingIssuer, stored: kept } of cases) {
+    const signer = await createIdentity({ commonName: name, issuer, addresses, ...profile });
+    const key = { ...signer.signer, certificateChain: [signer.certificate] };
+    const trust = trusted(
+      { certificate: missingIssuer ? anchor.certificate : issuer.certificate },
+      { certificate: clock.certificate, uses: ['timestamps'] },
+    );
+    const list = await buildCrl({
+      issuer: issuerOfIdentity(issuer),
+      thisUpdate: after(HOUR),
+      nextUpdate: after(7 * DAY),
+      revoked: [{ serialNumber: certificateFromDer(signer.certificate).serialNumber, at: after(-HOUR) }],
+    });
+    // What the source serves, in the order upstream expects to be asked: the issuer when it is
+    // missing, then the list unless the file holds it.
+    const served = [...(missingIssuer ? [issuer.certificate] : []), ...(kept ? [] : [list])];
+    const fetch = served.length > 0
+      ? { $fn: 'revocation.fetch', seq: served.map((der) => ({ resolves: $der(der) })) }
+      : { $fn: 'revocation.fetch', rejects: { message: 'unexpected OCSP request' } };
+    documentCase('anchors', `a withdrawal makes ${name} invalid`, 'anchors.test.ts:1439', [
+      judge(await signatureOf(signer), trust),
+      validating('d', { trust, revocation: { fetch } }),
+    ], {
+      d: docOf([{ name: 'sig', cms: await sealedBy(key, stamping), revision: 1 }], {
+        store: [{ path: 'signatures.getValidationInfo', value: stored({ crls: kept ? [list] : [] }) }],
+      }),
+    });
+  }
+
+  const refused = await createIdentity({ commonName: 'clock', issuer, addresses, ...server });
+  const token = await buildTestToken({
+    digest: anchorsDigest,
+    authority: { ...refused.signer, certificateChain: [refused.certificate] },
+    genTime: new Date(JAN_2026),
+  });
+  documentCase('anchors', 'a certificate refused for timestamping needs no issuer lookup', 'anchors.test.ts:1501', [
+    judgeAuthority(token, trusted({ certificate: anchor.certificate }), new Date(JAN_2026)),
+  ]);
+});
+
+// unsaved-edits.test.ts:34 "unsaved edits and the loaded file"
+await withPki(async () => {
+  const HOUR = 3600 * 1000;
+  const STATED_NAME = 'Ada Lovelace';
+  const signer = await createTestSigner({ commonName: 'Unsaved edits' });
+  const trust = olderPort([signer.certificate]);
+  const cms = await sealedBy(signer);
+  const workingCopy = (options: Record<string, unknown> = {}) => ({ ...options, until: 'working-copy' });
+  /** Upstream's `signedFile`, with `revisions` revisions in all. */
+  const signedFile = (more: ResponseSpec[], over: Partial<Sealed> = {}, revisions = 2, store?: ResponseSpec[]) =>
+    docOf([{ name: 'sig', cms, revision: 1, signer: STATED_NAME, ...over }], { revisions, more, ...(store ? { store } : {}) });
+  const forbidden = { verdict: 'forbidden', objectNumber: 21, rule: 'form-field', detail: 'a field was added' };
+
+  documentCase('unsaved-edits', 'a failed analysis cannot establish full coverage of the file or working copy', 'unsaved-edits.test.ts:95', [
+    validating('d', { trust }),
+    validating('d', { trust, until: 'persisted' }),
+    validating('d', workingCopy({ trust })),
+  ], {
+    d: signedFile(
+      [analyzed(0, 'persisted', analysisWith('permitted'), 1), { path: 'signatures.analyze', error: { message: 'unavailable' } }],
+      {},
+      3,
+    ),
+  });
+
+  documentCase('unsaved-edits', 'an edit the signature permits: valid in both', 'unsaved-edits.test.ts:120', [
+    validating('d', workingCopy({ trust })),
+  ], { d: signedFile([analyzed(0, 'working-copy', analysisWith('permitted', { basis: 'working-copy' }))]) });
+
+  documentCase('unsaved-edits', 'an edit the signature forbids: invalid once saved, valid in the file', 'unsaved-edits.test.ts:134', [
+    validating('d', workingCopy({ trust })),
+    validating('d', workingCopy()),
+    validating('d', { trust }),
+  ], { d: signedFile([analyzed(0, 'working-copy', analysisWith('forbidden', { basis: 'working-copy', primary: forbidden }))]) });
+
+  documentCase('unsaved-edits', 'a changed signed byte: invalid in both, whatever is unsaved', 'unsaved-edits.test.ts:168', [
+    validating('d', workingCopy({ trust })),
+    validating('d', workingCopy({ trust })),
+    validating('d', workingCopy({ trust })),
+  ], {
+    d: signedFile(
+      [
+        analyzed(0, 'working-copy', analysisWith('unchanged', { later: 0 }), 1),
+        analyzed(0, 'working-copy', analysisWith('permitted', { basis: 'working-copy' }), 1),
+        analyzed(0, 'working-copy', analysisWith('forbidden', { basis: 'working-copy', primary: forbidden })),
+      ],
+      { signer: 'Bda Lovelace', digest: OTHER_DIGEST },
+    ),
+  });
+
+  documentCase('unsaved-edits', 'a forbidden change saved in the file: invalid in both, whatever is unsaved', 'unsaved-edits.test.ts:201', [
+    validating('d', workingCopy({ trust })),
+    validating('d', workingCopy({ trust })),
+  ], {
+    d: signedFile(
+      [
+        analyzed(0, 'working-copy', analysisWith('forbidden', { primary: forbidden }), 1),
+        analyzed(0, 'working-copy', analysisWith('forbidden', { basis: 'working-copy', later: 2, primary: forbidden })),
+        analyzed(0, 'persisted', analysisWith('forbidden', { primary: forbidden })),
+      ],
+      {},
+      3,
+    ),
+  });
+
+  documentCase('unsaved-edits', 'a forbidden change in the file, taken back and not saved: invalid in the file only', 'unsaved-edits.test.ts:228', [
+    validating('d', workingCopy({ trust })),
+  ], {
+    d: signedFile(
+      [
+        analyzed(0, 'working-copy', analysisWith('permitted', { basis: 'working-copy', later: 2, undone: [21] })),
+        analyzed(0, 'persisted', analysisWith('forbidden', { primary: forbidden })),
+      ],
+      {},
+      3,
+    ),
+  });
+
+  const ca = await createTestCertificateAuthority({ commonName: 'the authority', now: () => new Date(JAN_2026) });
+  const ada = await ca.issueSigner({ commonName: 'Ada' });
+  ca.revoke(ada, { at: new Date(JAN_2026 - HOUR) });
+  const url = revocationAddresses(certificateFromDer(ada.certificate)).crl[0]!;
+  const crl = await ca.revocation.fetch({ kind: 'crl', url });
+  documentCase('unsaved-edits', 'a withdrawn certificate: invalid in both, whatever is unsaved', 'unsaved-edits.test.ts:249', [
+    validating('d', workingCopy({ trust: olderPort([ca.certificate]) })),
+    validating('d', workingCopy({ trust: olderPort([ca.certificate]) })),
+  ], {
+    d: docOf([{ name: 'sig', cms: await sealedBy(ada), revision: 1 }], {
+      revisions: 3,
+      store: [{ path: 'signatures.getValidationInfo', value: stored({ crls: [crl] }) }],
+      more: [
+        analyzed(0, 'working-copy', analysisWith('permitted'), 1),
+        analyzed(0, 'working-copy', analysisWith('permitted', { basis: 'working-copy', later: 2 })),
+        analyzed(0, 'persisted', analysisWith('permitted')),
+      ],
+    }),
+  });
+
+  const twice = (more: ResponseSpec[]) =>
+    docOf(
+      [
+        { name: 'sig', cms, revision: 1, signer: STATED_NAME },
+        { name: 'sig2', cms, revision: 2, signer: STATED_NAME },
+      ],
+      { revisions: 3, more },
+    );
+  documentCase('unsaved-edits', 'an earlier signature: the file is judged on its own later revisions', 'unsaved-edits.test.ts:286', [
+    validating('d', workingCopy({ trust })),
+  ], {
+    d: twice([
+      analyzed(0, 'working-copy', analysisWith('forbidden', { basis: 'working-copy', later: 2, primary: forbidden })),
+      analyzed(0, 'persisted', analysisWith('permitted')),
+      analyzed(1, 'working-copy', analysisWith('forbidden', { basis: 'working-copy', primary: forbidden })),
+    ]),
+  });
+
+  documentCase('unsaved-edits', 'the loaded file costs one more analysis, and only where unsaved edits were judged', 'unsaved-edits.test.ts:315', [
+    validating('d', workingCopy({ trust })),
+    validating('d', workingCopy({ trust })),
+  ], {
+    d: twice([
+      analyzed(0, 'working-copy', analysisWith('permitted'), 1),
+      analyzed(1, 'working-copy', analysisWith('unchanged', { later: 0 }), 1),
+      analyzed(0, 'working-copy', analysisWith('permitted', { basis: 'working-copy', later: 2 })),
+      analyzed(0, 'persisted', analysisWith('permitted')),
+      analyzed(1, 'working-copy', analysisWith('permitted', { basis: 'working-copy' })),
+    ]),
+  });
+});
+
+// verdict.test.ts:54 "reading timestamps"
+await withPki(async () => {
+  const expiredSigner = await createIdentity({
+    commonName: 'a signer whose certificate ran out',
+    ca: true,
+    notBefore: daysAgo(30),
+    notAfter: daysAgo(10),
+  });
+  const clock = await createTimestampAuthorityIdentity('the authority', undefined, { notBefore: daysAgo(60) });
+  const trusting = (signer: Uint8Array, ...authorities: Uint8Array[]) => olderPort([signer], authorities);
+  const stampedBy = (identity: TestIdentity, genTime: Date) => (digest: Uint8Array) =>
+    buildTestToken({ digest, authority: identity.signer, genTime });
+
+  const signer = await createTestSigner();
+  // Upstream's test authority stamps the time it is asked at: here, "now".
+  const stamper = await createTimestampAuthorityIdentity('the timestamp authority');
+  const stamperToken = stampedBy(stamper, new Date(JAN_2026));
+  const reason = "the document's security store exceeds the limit of 2000 entries for crls";
+  const trust = trusting(signer.certificate, stamper.certificate);
+  const fetch = { fetch: { $fn: 'revocation.fetch', resolves: $b('') } };
+  documentCase('document', 'a store past its limit leaves the signer and both kinds of timestamp unchecked', 'verdict.test.ts:128', [
+    validating('d', { trust }),
+    validating('d', { trust, revocation: fetch }),
+    call('addValidationInfo', 'd', { trust, partial: true, revocation: fetch }),
+  ], {
+    d: docOf(
+      [
+        { name: 'sig', cms: await sealedBy(signer, stamperToken), revision: 1 },
+        { name: 'document stamp', cms: await stamperToken(SEALED_DIGEST), revision: 2, kind: 'timestamp' },
+      ],
+      {
+        revisions: 3,
+        store: [
+          { path: 'signatures.getValidationInfo', times: 1, value: stored() },
+          {
+            path: 'signatures.getValidationInfo',
+            error: { name: 'EngineError', code: 'PayloadTooLarge', message: reason, details: { limit: 'crls', max: 2000, value: 2001 } },
+          },
+        ],
+        more: [analyzed(0, 'persisted', analysisWith('permitted')), ADDS_NOTHING],
+      },
+    ),
+  });
+
+  const lapsed = await createTimestampAuthorityIdentity('old clock', undefined, { notBefore: daysAgo(40), notAfter: daysAgo(15) });
+  const original = daysAgo(20);
+  const later = daysAgo(18);
+  const both = trusting(expiredSigner.certificate, clock.certificate, lapsed.certificate);
+  const first = await sealedBy(expiredSigner.signer, stampedBy(lapsed, original));
+  const second = await sealedBy(expiredSigner.signer, stampedBy(clock, later));
+  const approvedFile = (approvalDigest = SEALED_DIGEST) =>
+    docOf(
+      [
+        { name: 'sig', cms: first, revision: 1 },
+        { name: 'approval', cms: second, revision: 2, digest: approvalDigest },
+      ],
+      { revisions: 3, more: [analyzed(0, 'persisted', analysisWith('permitted'))] },
+    );
+  documentCase('document', 'a later timestamped signature proves an earlier revision, including its expired timestamp', 'verdict.test.ts:537', [
+    validating('d', { trust: both }),
+    openAs('e'),
+    validating('e', { trust: both }),
+    validating('e', { trust: both, validationTime: { kind: 'now' } }),
+    validating('e', { trust: trusting(expiredSigner.certificate, lapsed.certificate) }),
+    // The timestamp on the approval still verifies, but the approval no longer covers its bytes.
+    openAs('f'),
+    validating('f', { trust: both }),
+  ], {
+    d: docOf([{ name: 'sig', cms: first, revision: 1 }]),
+    e: approvedFile(),
+    f: approvedFile(OTHER_DIGEST),
+  });
+
+  documentCase('document', 'a covering timestamp cannot prove a token dated after it', 'verdict.test.ts:606', [
+    validating('d', { trust: trusting(expiredSigner.certificate, clock.certificate) }),
+  ], {
+    d: docOf(
+      [
+        { name: 'sig', cms: await sealedBy(expiredSigner.signer, stampedBy(clock, daysAgo(18))), revision: 1 },
+        { name: 'earlier', cms: await stampedBy(clock, daysAgo(20))(SEALED_DIGEST), revision: 2, kind: 'timestamp' },
+      ],
+      { revisions: 3, more: [analyzed(0, 'persisted', analysisWith('permitted'))] },
+    ),
+  });
+});
+
+// verdict.test.ts:761 "who signed"
+await withPki(async () => {
+  const STATED = 'Ada Lovelace';
+  const signedAs = (cms: Uint8Array, over: Partial<Sealed> = {}) =>
+    docOf([{ name: 'sig', cms, revision: 1, signer: STATED, ...over }]);
+
+  const service = await createIdentity({
+    commonName: 'Acme Ltd',
+    subject: [{ type: OID.organizationName, value: 'Acme Holdings' }],
+    ca: true,
+  });
+  documentCase('document', "`signerName` is the certificate's common name, whatever name the file states", 'verdict.test.ts:783', [
+    validating('d', { trust: olderPort([service.certificate]) }),
+    validating('d'),
+  ], { d: signedAs(await sealedBy(service.signer)) });
+
+  const acme = await createIdentity({ commonName: 'Acme Ltd', ca: true });
+  const acmeCms = await sealedBy(acme.signer);
+  documentCase('document', 'a file changed after signing keeps its trusted certificate and its name: only `summary` says it is not valid', 'verdict.test.ts:804', [
+    validating('d', { trust: olderPort([acme.certificate]) }),
+    openAs('e'),
+    validating('e', { trust: olderPort([acme.certificate]) }),
+  ], { d: signedAs(acmeCms), e: signedAs(acmeCms, { signer: 'Bda Lovelace', digest: OTHER_DIGEST }) });
+
+  const company = await createIdentity({
+    subject: [
+      { type: OID.countryName, value: 'GB', encoding: 'printable' },
+      { type: OID.organizationName, value: 'Acme Ltd' },
+    ],
+  });
+  documentCase('document', 'a certificate with no common name is named by its organization', 'verdict.test.ts:840', [
+    validating('d'),
+  ], { d: signedAs(await sealedBy(company.signer)) });
+
+  const nameless = await createIdentity({ subject: [{ type: OID.countryName, value: 'GB', encoding: 'printable' }] });
+  documentCase('document', 'a certificate with neither has no name', 'verdict.test.ts:855', [
+    validating('d'),
+  ], { d: signedAs(await sealedBy(nameless.signer)) });
+
+  documentCase('document', 'a signature whose certificate cannot be read has no name, only what the file states', 'verdict.test.ts:868', [
+    validating('d'),
+  ], { d: signedAs(new Uint8Array([0x30, 0x03, 0x02, 0x01, 0x05])) });
+
+  const stamper = await createTimestampAuthorityIdentity('Acme Timestamps');
+  documentCase('document', "a document timestamp's `signerName` is its authority's name", 'verdict.test.ts:886', [
+    validating('d'),
+    validating('d', { trust: olderPort([], [stamper.certificate]) }),
+  ], { d: docOf([{ name: 'sig', cms: await buildTestToken({ digest: SEALED_DIGEST, authority: stamper.signer, genTime: new Date(JAN_2026) }), revision: 1, kind: 'timestamp' }]) });
+});
+
+// ── qualified status (qualification.test.ts) ─────────────────────────────────
+
+const qualificationCases: ScenarioCase[] = [];
+/** A case named `qualification-<slug>` for the `it()` it ports, `test` being where that is upstream. */
+const qualificationCase = (text: string, test: string, steps: Step[], engine?: Record<string, FakeDocumentSpec>) =>
+  qualificationCases.push(scenario(`qualification-${slugOf(text)}`, `${test}: ${text}.`, steps, engine));
+const Q_AT = '2025-03-01T10:00:00.000Z';
+const Q_ISSUED = '2024-01-01T00:00:00.000Z';
+type Status = 'qualified' | 'not-qualified' | 'unknown';
+/** Upstream's `service`: a listed service named `name`. */
+const qService = (name: string) => ({
+  kind: 'eu-trusted-list',
+  name,
+  country: 'EE',
+  provider: 'Test provider',
+  service: name,
+  serviceType: 'http://uri.etsi.org/TrstSvc/Svctype/CA/QC',
+  publisherChecked: true,
+  issuedAt: '2025-01-01T00:00:00.000Z',
+  refreshedAt: '2025-01-01T00:00:00.000Z',
+});
+/** Upstream's `signerAnswer`: qualified for signatures, not for the others, its key in a qualified device. */
+function signerAnswer(
+  overrides: {
+    forSignatures?: Status;
+    forSeals?: Status;
+    forWebsites?: Status;
+    device?: Status | null;
+    problem?: string;
+    services?: unknown[];
+    warnings?: string[];
+  } = {},
+) {
+  const forSignatures = overrides.forSignatures ?? 'qualified';
+  const forSeals = overrides.forSeals ?? 'not-qualified';
+  const forWebsites = overrides.forWebsites ?? 'not-qualified';
+  const kinds = { forSignatures, forSeals, forWebsites };
+  return {
+    use: 'signatures' as const,
+    certificate: {
+      ...kinds,
+      whenJudged: { at: Q_AT, ...kinds },
+      whenIssued: { at: Q_ISSUED, ...kinds },
+      services: overrides.services ?? [qService('Qualified certificates')],
+    },
+    device: overrides.device === undefined ? 'qualified' : overrides.device,
+    problem: overrides.problem ?? null,
+    warnings: overrides.warnings ?? [],
+    gaps: [] as unknown[],
+  };
+}
+/** Upstream's `authorityAnswer`. */
+const authorityAnswer = (authority: Status, problem: string | null = null) => ({
+  use: 'timestamps' as const,
+  authority,
+  whenJudged: { at: Q_AT, authority },
+  whenStamped: { at: Q_AT, authority },
+  services: [qService('Qualified timestamps')],
+  problem,
+  warnings: [] as string[],
+  gaps: [] as unknown[],
+});
+/** Upstream's `signerRequest`, its members in the order the verdict writes a request's. */
+const signerRequest = {
+  use: 'signatures',
+  at: Q_AT,
+  atKind: 'now',
+  check: {},
+  certificate: $b(b64(new Uint8Array([1]))),
+  candidates: [],
+  stampedAt: null,
+};
+const ofSigner = (answer: unknown, summaries: [string, string], revocation: string) =>
+  call('signatureQualificationOf', answer, summaries, revocation);
+const ofTimestamp = (answer: unknown, summary: string, revocation: string) =>
+  call('timestampQualificationOf', answer, summary, revocation);
+const agreed = (request: unknown, answers: unknown[]) => call('agreedQualification', request, answers);
+/** A port with nothing of the older kind and `qualification` scripted as `answer`. */
+const qualifying = (answer: Record<string, unknown>) => ({
+  anchors: { $fn: 'trust.anchors', resolves: [] },
+  qualification: { $fn: 'trust.qualification', ...answer },
+});
+const saying = (answer: unknown) => qualifying({ resolves: answer });
+
+// "the signature's conclusion" (qualification.test.ts:118)
+qualificationCase('qualified: both summaries valid, the certificate qualified for one kind, the device qualified', 'qualification.test.ts:119', [
+  ofSigner(signerAnswer(), ['valid', 'valid'], 'good'),
+  ofSigner(signerAnswer({ forSignatures: 'not-qualified', forSeals: 'qualified' }), ['valid', 'valid'], 'good'),
+]);
+qualificationCase("invalid in either summary: not qualified, whatever the certificate's answer", 'qualification.test.ts:133', [
+  ...([['invalid', 'valid'], ['valid', 'invalid'], ['invalid', 'invalid']] as [string, string][]).map((summaries) =>
+    ofSigner(signerAnswer(), summaries, 'good'),
+  ),
+  ofSigner(signerAnswer({ forSignatures: 'unknown', problem: 'list-inconsistent' }), ['valid', 'invalid'], 'good'),
+]);
+qualificationCase('neither summary invalid, not both valid: undecided, for want of the signature', 'qualification.test.ts:152', [
+  ...([['valid-untrusted', 'valid'], ['valid', 'indeterminate'], ['valid-untrusted', 'valid-untrusted']] as [string, string][]).map(
+    (summaries) => ofSigner(signerAnswer(), summaries, 'good'),
+  ),
+]);
+qualificationCase("qualified for neither signatures nor seals: not qualified, for the certificate's reason", 'qualification.test.ts:165', [
+  ofSigner(signerAnswer({ forSignatures: 'not-qualified', device: null, problem: 'not-a-qualified-certificate' }), ['valid', 'valid'], 'good'),
+  // Qualified only for websites makes no qualified signature.
+  ofSigner(
+    signerAnswer({ forSignatures: 'not-qualified', forWebsites: 'qualified', device: null, problem: 'not-a-qualified-certificate' }),
+    ['valid', 'valid'],
+    'good',
+  ),
+]);
+qualificationCase("undecided for signatures or seals, qualified for neither: undecided, for the certificate's reason", 'qualification.test.ts:190', [
+  ofSigner(signerAnswer({ forSignatures: 'unknown', device: null, problem: 'list-not-understood' }), ['valid', 'valid'], 'good'),
+  ofSigner(signerAnswer({ forSignatures: 'not-qualified', forSeals: 'unknown', device: null, problem: 'times-disagree' }), ['valid', 'valid'], 'good'),
+]);
+qualificationCase('a qualified certificate whose key was not in a qualified device: not qualified', 'qualification.test.ts:213', [
+  ofSigner(signerAnswer({ device: 'not-qualified' }), ['valid', 'valid'], 'good'),
+  ofSigner(signerAnswer({ device: 'unknown', problem: 'list-inconsistent' }), ['valid', 'valid'], 'good'),
+]);
+qualificationCase("valid, but nobody said its path wasn't withdrawn: undecided", 'qualification.test.ts:227', [
+  ofSigner(signerAnswer(), ['valid', 'valid'], 'unknown'),
+  // An answer that already says no stays no.
+  ofSigner(signerAnswer({ forSignatures: 'not-qualified', problem: 'not-granted' }), ['valid', 'valid'], 'unknown'),
+]);
+
+// "a timestamp's conclusion" (qualification.test.ts:242)
+qualificationCase('qualified: a valid token from a qualified authority', 'qualification.test.ts:243', [
+  ofTimestamp(authorityAnswer('qualified'), 'valid', 'good'),
+]);
+qualificationCase('an invalid token is not qualified; one not checked is undecided', 'qualification.test.ts:251', [
+  ofTimestamp(authorityAnswer('qualified'), 'invalid', 'good'),
+  ofTimestamp(authorityAnswer('qualified'), 'indeterminate', 'good'),
+]);
+qualificationCase("a valid token, but nobody said the authority's path wasn't withdrawn: undecided", 'qualification.test.ts:266', [
+  ofTimestamp(authorityAnswer('qualified'), 'valid', 'unknown'),
+  ofTimestamp(authorityAnswer('not-qualified', 'not-listed'), 'valid', 'unknown'),
+]);
+qualificationCase("the authority's answer when it isn't qualified", 'qualification.test.ts:275', [
+  ofTimestamp(authorityAnswer('not-qualified', 'not-listed'), 'valid', 'good'),
+  ofTimestamp(authorityAnswer('unknown', 'times-disagree'), 'valid', 'good'),
+]);
+
+// "several sources" (qualification.test.ts:285)
+qualificationCase('answers that agree count once, with every service and warning', 'qualification.test.ts:286', [
+  agreed(signerRequest, [
+    signerAnswer({ services: [qService('one')], warnings: ['service-listed-twice'] }),
+    signerAnswer({ services: [qService('two'), qService('one')], warnings: ['several-types'] }),
+  ]),
+]);
+{
+  const signer = signerAnswer();
+  const { certificate } = signer;
+  const { at, forWebsites, forSeals, forSignatures } = certificate.whenJudged;
+  const other = {
+    ...signer,
+    certificate: {
+      ...certificate,
+      whenJudged: { forWebsites, forSeals, forSignatures, at },
+      whenIssued: { ...certificate.whenIssued, at: '2024-01-01T01:00:00+01:00' },
+    },
+  };
+  const stamp = authorityAnswer('qualified');
+  const second = { ...stamp, whenStamped: { authority: stamp.authority, at: Q_AT } };
+  const request = { ...signerRequest, use: 'timestamps', stampedAt: Q_AT };
+  qualificationCase('equivalent decisions agree across property order and time offsets', 'qualification.test.ts:301', [
+    agreed(signerRequest, [signer, other]),
+    agreed(request, [stamp, second]),
+    agreed(request, [stamp, { ...second, whenStamped: { ...second.whenStamped, at: Q_ISSUED } }]),
+  ]);
+}
+{
+  const qualified = signerAnswer();
+  const not = signerAnswer({ forSignatures: 'not-qualified', device: null });
+  qualificationCase('two that differ decide nothing, in either order', 'qualification.test.ts:329', [
+    agreed(signerRequest, [qualified, not]),
+    agreed(signerRequest, [not, qualified]),
+    // The device decides too.
+    agreed(signerRequest, [qualified, signerAnswer({ device: 'not-qualified' })]),
+  ]);
+}
+{
+  const gap = { source: { kind: 'app', name: 'lists' }, reason: 'not-loaded', detail: 'offline' };
+  const unavailable = {
+    ...signerAnswer({ forSignatures: 'unknown', forSeals: 'unknown', forWebsites: 'unknown', device: null, problem: 'source-unavailable' }),
+    gaps: [gap],
+  };
+  const outOfDate = { ...unavailable, problem: 'source-out-of-date', gaps: [{ ...gap, reason: 'out-of-date' }] };
+  qualificationCase('a source without its list leaves the deciding to the others, and its gap stays', 'qualification.test.ts:349', [
+    agreed(signerRequest, [unavailable, signerAnswer()]),
+    agreed(signerRequest, [unavailable, unavailable]),
+    agreed(signerRequest, [outOfDate, outOfDate]),
+  ]);
+}
+qualificationCase('a source that fails, or answers the other question, is a gap', 'qualification.test.ts:382', [
+  call('qualificationFor', qualifying({ rejects: { message: 'the lists are down' } }), signerRequest),
+  call('qualificationFor', saying(authorityAnswer('qualified')), signerRequest),
+  call('qualificationFor', { anchors: { $fn: 'trust.anchors', resolves: [] } }, signerRequest),
+]);
+{
+  const good = signerAnswer();
+  const malformed: unknown[] = [
+    { ...good, certificate: undefined },
+    { ...good, certificate: { ...good.certificate, forSignatures: 'yes' } },
+    { ...good, certificate: { ...good.certificate, whenJudged: undefined } },
+    { ...good, certificate: { ...good.certificate, whenIssued: { at: 'soon' } } },
+    { ...good, certificate: { ...good.certificate, whenIssued: { ...good.certificate.whenIssued, at: '2025-02-30T00:00:00Z' } } },
+    { ...good, certificate: { ...good.certificate, services: 'all' } },
+    { ...good, device: 'maybe' },
+    { ...good, problem: 7 },
+    { ...good, warnings: [1] },
+    { ...good, gaps: [{ reason: 'other' }] },
+  ];
+  const stamp = authorityAnswer('qualified');
+  const timestampRequest = { ...signerRequest, use: 'timestamps' };
+  qualificationCase('a source that answers with the wrong shape is a gap, never a rejection', 'qualification.test.ts:405', [
+    ...malformed.map((answer) => call('qualificationFor', saying(answer), signerRequest)),
+    ...[{ ...stamp, authority: 'yes' }, { ...stamp, whenStamped: null }, { ...stamp, services: undefined }].map((answer) =>
+      call('qualificationFor', saying(answer), timestampRequest),
+    ),
+    // A problem or a warning this version doesn't know still fits.
+    call('qualificationFor', saying({ ...good, problem: 'newer-problem', warnings: ['newer-warning'] }), signerRequest),
+  ]);
+}
+{
+  const signer = signerAnswer();
+  const { certificate } = signer;
+  const stamp = authorityAnswer('qualified');
+  const conflicting: { use: string; [member: string]: unknown }[] = [
+    signerAnswer({ forSeals: 'qualified' }),
+    signerAnswer({ forWebsites: 'qualified' }),
+    { ...signer, certificate: { ...certificate, whenIssued: { ...certificate.whenIssued, forSignatures: 'not-qualified' } } },
+    { ...signer, certificate: { ...certificate, whenJudged: { ...certificate.whenJudged, forSeals: 'qualified' } } },
+    { ...stamp, whenStamped: { at: Q_AT, authority: 'unknown' } },
+    { ...stamp, whenJudged: { at: Q_AT, authority: 'not-qualified' } },
+  ];
+  qualificationCase('a source cannot qualify conflicting kinds or override either time', 'qualification.test.ts:462', [
+    ...conflicting.map((answer) => call('qualificationFor', saying(answer), { ...signerRequest, use: answer.use })),
+  ]);
+}
+{
+  const plain = { anchors: { $fn: 'trust.anchors', resolves: [] } };
+  qualificationCase('combineTrust() answers only when one of its sources can', 'qualification.test.ts:501', [
+    call('askQualification', combined(plain, plain), signerRequest),
+    call('askQualification', combined(plain, saying(signerAnswer())), signerRequest),
+  ]);
+}
+
+// validateCertificatePath() (qualification.test.ts:513)
+/** A test authority's clock: `new Date()` doesn't read the `Date.now` that `withPki` sets. */
+const atJan2026 = () => new Date(JAN_2026);
+const pathOf = (certificate: Uint8Array, anchor: Uint8Array, at: string) =>
+  call('validateCertificatePath', { certificate: $der(certificate), anchor: $der(anchor), at });
+await withPki(async () => {
+  const bytes = Uint8Array.of(1, 2, 3);
+  const { certificate } = await createTestCertificateAuthority({ now: atJan2026 });
+  qualificationCase('a direct match still requires a readable certificate', 'qualification.test.ts:514', [
+    pathOf(bytes, bytes.slice(), Q_AT),
+    pathOf(certificate, certificate.slice(), Q_AT),
+  ]);
+
+  const ca = await createTestCertificateAuthority({ now: atJan2026 });
+  const issued = await ca.issueSigner();
+  qualificationCase('invalid validation times cannot produce a path', 'qualification.test.ts:525', [
+    ...['not-a-date', '2025-02-30T00:00:00Z', ''].flatMap((at) => [
+      pathOf(issued.certificate, ca.certificate, at),
+      pathOf(issued.certificate, issued.certificate, at),
+    ]),
+  ]);
+
+  const authority = await createTestCertificateAuthority({ commonName: 'listed', now: atJan2026 });
+  const signer = await authority.issueSigner({ commonName: 'Ada' });
+  const now = new Date(JAN_2026).toISOString();
+  const other = await createTestCertificateAuthority({ commonName: 'other', now: atJan2026 });
+  qualificationCase('a path from the listed certificate to the one judged, at a time', 'qualification.test.ts:534', [
+    pathOf(signer.certificate, authority.certificate, now),
+    pathOf(signer.certificate, other.certificate, now),
+    // Before the certificates were issued, no path holds.
+    pathOf(signer.certificate, authority.certificate, '2001-01-01T00:00:00Z'),
+    pathOf(new Uint8Array([1, 2, 3]), authority.certificate, now),
+  ]);
+
+  const DAY = 24 * 3600 * 1000;
+  const ago = (days: number) => new Date(Date.now() - days * DAY);
+  const keys = await generateSigningKeyPair('RSA-PKCS1-v1_5', 'sha256', true);
+  const der = (cert: { toSchema(full: boolean): { toBER(): ArrayBuffer } }) => new Uint8Array(cert.toSchema(true).toBER());
+  /** A certificate of the one name and key, as `kind`, valid as given. */
+  const listed = (kind: 'authority' | 'signer', notBefore: Date, notAfter: Date) =>
+    issueCertificate({
+      kind,
+      commonName: 'Listed authority',
+      country: 'EE',
+      publicKey: keys.publicKey,
+      privateKey: keys.privateKey,
+      notBefore,
+      notAfter,
+    });
+  const original = await listed('authority', ago(2000), ago(-2000));
+  const signerKeys = await generateSigningKeyPair('ECDSA', 'sha256', true);
+  const judged = der(
+    await issueCertificate({
+      kind: 'signer',
+      commonName: 'Ada',
+      publicKey: signerKeys.publicKey,
+      issuer: { certificate: original, privateKey: keys.privateKey },
+      notBefore: ago(100),
+      notAfter: ago(-300),
+    }),
+  );
+  const issuedAt = new Date(ago(100).getTime() + 1000).toISOString();
+  const anchorsNow = new Date(JAN_2026).toISOString();
+  const renewals = [
+    // a renewal valid only since after the signer was issued
+    await listed('authority', ago(10), ago(-2000)),
+    // one that ran out before
+    await listed('authority', ago(2000), ago(200)),
+    // one that says it is no authority
+    await listed('signer', ago(2000), ago(-2000)),
+  ];
+  qualificationCase(
+    "the anchor counts by its name and key: its own dates and whether it says it is an authority don't",
+    'qualification.test.ts:572',
+    [
+      ...renewals.flatMap((anchor) => [issuedAt, anchorsNow].map((at) => pathOf(judged, der(anchor), at))),
+      // The certificate judged is still held to its own dates.
+      pathOf(judged, der(original), ago(200).toISOString()),
+    ],
+  );
+});
+
+// "in the verdict" (qualification.test.ts:633)
+await withPki(async () => {
+  const signer = await createTestSigner({ commonName: 'Ada Lovelace' });
+  const signedFile = (more: ResponseSpec[] = [], revisions = 2) =>
+    docOf([{ name: 'sig', cms: signedCms, revision: 1, signer: 'Ada Lovelace' }], { revisions, more });
+  const signedCms = await sealedBy(signer);
+  /** Upstream's `trustSaying`: trust in the signer's own certificate, and a source that says it is qualified. */
+  const trustSaying = (answer: unknown = signerAnswer()) => ({
+    anchors: { $fn: 'trust.anchors', resolves: [] },
+    trustAnchors: {
+      $fn: 'trust.trustAnchors',
+      resolves: { anchors: [anchorJson({ certificate: signer.certificate, uses: ['signatures'] }, { kind: 'app', name: 'Own signer' })], missing: [] },
+    },
+    qualification: { $fn: 'trust.qualification', resolves: answer },
+  });
+  /** A `qualification` that answers a signer's request with `signatures` and an authority's with `timestamps`. */
+  const byUse = (signatures: unknown, timestamps: unknown) => ({
+    $byUse: {
+      signatures: { $fn: 'trust.qualification', resolves: signatures },
+      timestamps: { $fn: 'trust.qualification', resolves: timestamps },
+    },
+  });
+  const forbidden = { verdict: 'forbidden', objectNumber: 21, rule: 'form-field', detail: 'a field was added' };
+
+  qualificationCase('a qualified signature, asked about its signer, in the same check as trust', 'qualification.test.ts:702', [
+    validating('d', { trust: trustSaying() }),
+  ], { d: signedFile() });
+
+  const clock = await createTimestampAuthorityIdentity('the clock');
+  const stampedSignature = await sealedBy(signer, (digest) =>
+    buildTestToken({ digest, authority: clock.signer, genTime: new Date(JAN_2026 - 3600 * 1000) }),
+  );
+  qualificationCase('a signature with a timestamp: its signer is asked at the time the timestamp proves', 'qualification.test.ts:722', [
+    validating('d', {
+      trust: {
+        anchors: { $fn: 'trust.anchors', resolves: [] },
+        trustAnchors: {
+          $fn: 'trust.trustAnchors',
+          resolves: {
+            anchors: [
+              anchorJson({ certificate: signer.certificate, uses: ['signatures'] }, { kind: 'app', name: 'Own' }),
+              anchorJson({ certificate: clock.certificate, uses: ['timestamps'] }, { kind: 'app', name: 'Own' }),
+            ],
+            missing: [],
+          },
+        },
+        qualification: byUse(signerAnswer(), authorityAnswer('qualified')),
+      },
+    }),
+  ], { d: docOf([{ name: 'sig', cms: stampedSignature, revision: 1 }]) });
+
+  {
+    const ca = await createTestCertificateAuthority({ country: 'EE', organization: 'Test provider', now: atJan2026 });
+    const issued = await ca.issueSigner({ qcStatements: { compliance: true, types: ['signatures'], qscd: true } });
+    const ocspFor = async () =>
+      ca.revocation.fetch({
+        kind: 'ocsp',
+        url: 'http://test-authority.example/ocsp',
+        body: await buildOcspRequest(certificateFromDer(issued.certificate), certificateFromDer(ca.certificate)),
+      });
+    const good = await ocspFor();
+    ca.revoke(issued, { at: new Date(JAN_2026 - 3600_000), reason: 'key-compromise' });
+    const revoked = await ocspFor();
+    const trust = {
+      anchors: { $fn: 'trust.anchors', resolves: [] },
+      trustAnchors: {
+        $fn: 'trust.trustAnchors',
+        resolves: { anchors: [anchorJson({ certificate: ca.certificate, uses: ['signatures'] }, { kind: 'app', name: 'CA' })], missing: [] },
+      },
+      qualification: { $fn: 'trust.qualification', resolves: signerAnswer() },
+    };
+    qualificationCase('a signer issued by a listed authority: qualified only with an answer that it was not withdrawn', 'qualification.test.ts:766', [
+      validating('d', { trust }),
+      validating('d', { trust, revocation: source(good) }),
+      validating('d', { trust, revocation: source(revoked) }),
+      // Without anyone to ask, the withdrawal isn't seen, and the signature isn't qualified.
+      validating('d', { trust }),
+    ], { d: docOf([{ name: 'sig', cms: await sealedBy(issued), revision: 1 }]) });
+  }
+
+  {
+    const root = await createAuthorityRoot('Timestamp root');
+    const issuedAuthority = await createTimestampAuthorityIdentity('Issued authority', root);
+    const direct = await createTimestampAuthorityIdentity('Test timestamp authority');
+    const tokenBy = (identity: TestIdentity, genTime: number) => (digest: Uint8Array) =>
+      buildTestToken({ digest, hash: 'sha256', authority: identity.signer, genTime: new Date(genTime) });
+    const trust = {
+      anchors: { $fn: 'trust.anchors', resolves: [$der(signer.certificate)] },
+      timestampAnchors: { $fn: 'trust.timestampAnchors', resolves: [$der(root.certificate), $der(direct.certificate)] },
+      qualification: byUse(signerAnswer(), authorityAnswer('qualified')),
+    };
+    const SIGNED = JAN_2026 - 2 * 3600 * 1000;
+    const STAMPED = JAN_2026 - 3600 * 1000;
+    for (const mode of ['signature', 'document', 'chain'] as const) {
+      const cms = await sealedBy(
+        signer,
+        mode === 'signature' ? tokenBy(issuedAuthority, SIGNED) : mode === 'chain' ? tokenBy(direct, SIGNED) : undefined,
+      );
+      const sealed: Sealed[] =
+        mode === 'signature'
+          ? [{ name: 'sig', cms, revision: 1 }]
+          : [
+              { name: 'sig', cms, revision: 1 },
+              { name: 'stamp', cms: await tokenBy(issuedAuthority, STAMPED)(SEALED_DIGEST), revision: 2, kind: 'timestamp' },
+            ];
+      qualificationCase(
+        `qualification needs revocation evidence for the ${mode} timestamp that proves the time`,
+        'qualification.test.ts:821',
+        [
+          validating('d', { trust }),
+          // When judging the signer now, no timestamp establishes the validation time.
+          validating('d', { trust, validationTime: { kind: 'now' } }),
+        ],
+        {
+          d: docOf(sealed, mode === 'signature' ? {} : { revisions: 3, more: [analyzed(0, 'persisted', analysisWith('permitted'))] }),
+        },
+      );
+    }
+
+    qualificationCase('a document timestamp from an authority an issuer certified: qualified only with an answer about it', 'qualification.test.ts:870', [
+      validating('d', {
+        trust: {
+          anchors: { $fn: 'trust.anchors', resolves: [] },
+          trustAnchors: {
+            $fn: 'trust.trustAnchors',
+            resolves: { anchors: [anchorJson({ certificate: root.certificate, uses: ['timestamps'] }, { kind: 'app', name: 'Root' })], missing: [] },
+          },
+          qualification: { $fn: 'trust.qualification', resolves: authorityAnswer('qualified') },
+        },
+      }),
+    ], { d: docOf([{ name: 'sig', cms: await tokenBy(issuedAuthority, STAMPED)(SEALED_DIGEST), revision: 1, kind: 'timestamp' }]) });
+  }
+
+  qualificationCase('no source that answers: null', 'qualification.test.ts:912', [
+    validating('d', { trust: olderPort([signer.certificate]) }),
+  ], { d: signedFile() });
+
+  qualificationCase('a signer nobody vouches for: the certificate is still judged, the signature undecided', 'qualification.test.ts:921', [
+    validating('d', { trust: saying(signerAnswer()) }),
+  ], { d: signedFile() });
+
+  qualificationCase('a save that would break a qualified signature: not qualified', 'qualification.test.ts:938', [
+    validating('d', { trust: trustSaying(), until: 'working-copy' }),
+  ], { d: signedFile([analyzed(0, 'working-copy', analysisWith('forbidden', { basis: 'working-copy', primary: forbidden }))]) });
+
+  qualificationCase("an opened file whose signature doesn't hold: not qualified, though a save would mend it", 'qualification.test.ts:951', [
+    validating('d', { trust: trustSaying(), until: 'working-copy' }),
+  ], {
+    d: signedFile(
+      [
+        analyzed(0, 'working-copy', analysisWith('permitted', { basis: 'working-copy', later: 2, undone: [21] })),
+        analyzed(0, 'persisted', analysisWith('forbidden', { primary: forbidden })),
+      ],
+      3,
+    ),
+  });
+
+  qualificationCase('a source that answers with the wrong shape leaves the verdict whole', 'qualification.test.ts:969', [
+    validating('d', { trust: { ...olderPort([signer.certificate]), qualification: { $fn: 'trust.qualification', resolves: { use: 'signatures' } } } }),
+  ], { d: signedFile() });
+
+  qualificationCase('a source that fails leaves the verdict whole', 'qualification.test.ts:984', [
+    validating('d', {
+      trust: { ...olderPort([signer.certificate]), qualification: { $fn: 'trust.qualification', rejects: { message: 'the lists are down' } } },
+    }),
+  ], { d: signedFile() });
+
+  const authority = await createTimestampAuthorityIdentity('Own authority');
+  qualificationCase("a document timestamp: no signature's answer, the token's from its authority", 'qualification.test.ts:1001', [
+    validating('d', {
+      trust: {
+        anchors: { $fn: 'trust.anchors', resolves: [] },
+        trustAnchors: {
+          $fn: 'trust.trustAnchors',
+          resolves: {
+            anchors: [anchorJson({ certificate: authority.certificate, uses: ['timestamps'] }, { kind: 'app', name: 'Own authority' })],
+            missing: [],
+          },
+        },
+        qualification: { $fn: 'trust.qualification', resolves: authorityAnswer('qualified') },
+      },
+    }),
+  ], {
+    d: docOf([
+      {
+        name: 'sig',
+        cms: await buildTestToken({ digest: SEALED_DIGEST, authority: authority.signer, genTime: new Date(JAN_2026 - 3600 * 1000) }),
+        revision: 1,
+        kind: 'timestamp',
+      },
+    ]),
+  });
+});
+
+// ── the verdict of a whole document (document-verdict.test.ts) ───────────────
+// Last, so the certificates it issues move no serial number of an earlier case.
+
+type Summary = SignatureVerdict['summary'];
+/**
+ * Upstream's `verdict()`: a verdict by what a save would write (`summary`) and what the loaded
+ * file says (`persisted`), with the derived answers as `validateSignatures` fills them. `index`
+ * is upstream's running count, so no two verdicts of a case are equal.
+ */
+const handVerdict = (
+  index: number,
+  summary: Summary,
+  persisted: Summary = summary,
+  place: { revisionIndex?: number | null; laterRevisions?: number; certification?: boolean } = {},
+) => ({
+  signature: {
+    index,
+    fieldName: `sig${index}`,
+    revisionIndex: place.revisionIndex === undefined ? index : place.revisionIndex,
+    catalogCertification: place.certification ?? false,
+  },
+  summary,
+  persistedSummary: persisted,
+  invalidationPredicted: summary === 'invalid' && persisted !== 'invalid',
+  shownSummary: shownSummaryOf(summary, persisted),
+  modifications: {
+    verdict: place.laterRevisions ? 'permitted' : 'unchanged',
+    basis: 'persisted',
+    ...(place.laterRevisions ? { laterRevisions: place.laterRevisions } : {}),
+  },
+});
+/** Every pair of answers one signature can have (upstream's `REACHABLE`). */
+const REACHABLE: [Summary, Summary][] = [];
+for (const holding of ['valid', 'valid-untrusted'] as const) {
+  for (const summary of ['invalid', 'indeterminate', holding] as const) {
+    for (const persisted of ['invalid', 'indeterminate', holding] as const) {
+      if (!REACHABLE.some(([s, p]) => s === summary && p === persisted)) REACHABLE.push([summary, persisted]);
+    }
+  }
+}
+const judgedWhole = (verdicts: unknown[]) => call('documentVerdict', verdicts);
+
+documentCase('document-verdict', 'it never reads better than the file, and the line warns where it reads better than a save', 'document-verdict.test.ts:122', [
+  ...REACHABLE.map(([s, p]) => call('shownSummaryOf', s, p)),
+]);
+documentCase('document-verdict', 'a document with nothing signed has none', 'document-verdict.test.ts:134', [judgedWhole([])]);
+REACHABLE.forEach(([s, p], index) =>
+  documentCase('document-verdict', `one signature, ${s} once saved and ${p} in the file: its own answers`, 'document-verdict.test.ts:138', [
+    judgedWhole([handVerdict(index, s, p)]),
+  ]),
+);
+{
+  const second = handVerdict(0, 'indeterminate', 'indeterminate', { revisionIndex: 2 });
+  const first = handVerdict(1, 'indeterminate', 'indeterminate', { revisionIndex: 1 });
+  const fine = handVerdict(2, 'valid', 'valid', { revisionIndex: 0 });
+  documentCase('document-verdict', 'the worst decides, and among equals the one signed first is named', 'document-verdict.test.ts:182', [
+    judgedWhole([fine, second, first]),
+    // The list's order doesn't decide; the signing order does.
+    judgedWhole([first, second, fine]),
+  ]);
+}
+{
+  const untrusted = handVerdict(0, 'valid-untrusted', 'valid-untrusted', { revisionIndex: 0 });
+  const breaking = handVerdict(1, 'invalid', 'valid', { revisionIndex: 1 });
+  const unknown = handVerdict(2, 'indeterminate', 'indeterminate', { revisionIndex: 2 });
+  documentCase('document-verdict', 'one a save would invalidate reads worse than any that holds', 'document-verdict.test.ts:195', [
+    judgedWhole([untrusted, breaking]),
+    // Indeterminate is worse still.
+    judgedWhole([untrusted, breaking, unknown]),
+  ]);
+}
+{
+  const loose = handVerdict(0, 'indeterminate', 'indeterminate', { revisionIndex: null });
+  const sealed = handVerdict(1, 'indeterminate', 'indeterminate', { revisionIndex: 3 });
+  const other = handVerdict(2, 'indeterminate', 'indeterminate', { revisionIndex: null });
+  documentCase('document-verdict', 'one that seals no whole revision is never signed first or last before one that does', 'document-verdict.test.ts:211', [
+    judgedWhole([loose, sealed]),
+    // With no place for any, the list's order decides.
+    judgedWhole([loose, other]),
+  ]);
+}
+{
+  const early = handVerdict(0, 'valid', 'valid', { revisionIndex: 0, laterRevisions: 2 });
+  const late = handVerdict(1, 'valid', 'valid', { revisionIndex: 1 });
+  const followed = handVerdict(2, 'valid', 'valid', { revisionIndex: 1, laterRevisions: 1 });
+  documentCase('document-verdict', 'coverage: the one signed last, and whether anything follows it', 'document-verdict.test.ts:225', [
+    judgedWhole([late, early]),
+    judgedWhole([early, followed]),
+  ]);
+}
+{
+  const certification = handVerdict(0, 'valid', 'valid', { revisionIndex: 0, certification: true });
+  const approval = handVerdict(1, 'valid', 'valid', { revisionIndex: 1 });
+  documentCase('document-verdict', 'the certification, when there is one', 'document-verdict.test.ts:242', [
+    judgedWhole([certification, approval]),
+    judgedWhole([approval]),
+  ]);
+}
+
+// document-verdict.test.ts:254 "the verdict of a signed document", over a scripted engine: the
+// analyses are what upstream's real engine answers for a comment and a new field.
+await withPki(async () => {
+  const signer = await createTestSigner({ commonName: 'Document verdict' });
+  const stamper = await createTimestampAuthorityIdentity('Document stamper');
+  const trust = olderPort([signer.certificate], [stamper.certificate]);
+  const judging = (doc: string, options: Record<string, unknown>) => call('documentVerdictOf', doc, options);
+  const workingCopy = { trust, until: 'working-copy' };
+  const cms = await sealedBy(signer);
+
+  documentCase('document-verdict', 'nothing signed: no verdict', 'document-verdict.test.ts:321', [judging('d', { trust })], {
+    d: docOf([], { revisions: 1 }),
+  });
+
+  const newField = { verdict: 'forbidden', objectNumber: 21, rule: 'form-field', detail: 'a field was added' };
+  documentCase('document-verdict', 'an approval signature, then changes it allows and changes it forbids', 'document-verdict.test.ts:327', [
+    validating('d', { trust }),
+    judging('d', { trust }),
+    // A comment follows the signature, and the signature allows it.
+    judging('d', workingCopy),
+    // The loaded file alone: nothing follows it.
+    judging('d', { trust }),
+    // A new field: valid in the file, invalid once saved.
+    judging('d', workingCopy),
+  ], {
+    d: docOf([{ name: 'sig', cms, revision: 1 }], {
+      more: [
+        analyzed(0, 'working-copy', analysisWith('permitted', { basis: 'working-copy' }), 1),
+        analyzed(0, 'working-copy', analysisWith('forbidden', { basis: 'working-copy', primary: newField })),
+      ],
+    }),
+  });
+
+  const comment = { verdict: 'forbidden', objectNumber: 22, rule: 'annotation', detail: 'an annotation was added' };
+  documentCase('document-verdict', 'a certification and a document timestamp', 'document-verdict.test.ts:371', [
+    validating('d', { trust }),
+    judging('d', { trust }),
+    // A comment the certification forbids: the certification decides, and a save would
+    // invalidate the document.
+    judging('d', workingCopy),
+  ], {
+    d: docOf(
+      [
+        { name: 'sig', cms, revision: 1, docMdp: 2, catalogCertification: true },
+        {
+          name: 'document stamp',
+          cms: await buildTestToken({ digest: SEALED_DIGEST, authority: stamper.signer, genTime: new Date(JAN_2026) }),
+          revision: 2,
+          kind: 'timestamp',
+        },
+      ],
+      {
+        revisions: 3,
+        more: [
+          analyzed(0, 'persisted', analysisWith('permitted', { restrictions: [docMdpOf(0, 1, true)] })),
+          analyzed(0, 'working-copy', analysisWith('forbidden', { basis: 'working-copy', later: 2, primary: comment, restrictions: [docMdpOf(0, 1, true)] })),
+          analyzed(1, 'working-copy', analysisWith('permitted', { basis: 'working-copy', restrictions: [docMdpOf(0, 1, false)] })),
+        ],
+      },
+    ),
+  });
+});
+
+// document-verdict.test.ts:99: every pair of `summary` and `persistedSummary`, after the cases
+// above so their serial numbers stay put.
+(
+  [
+    ['valid', 'valid', 'valid'],
+    ['valid', 'valid-untrusted', 'valid-untrusted'],
+    ['valid', 'indeterminate', 'indeterminate'],
+    ['valid', 'invalid', 'invalid'],
+    ['valid-untrusted', 'valid', 'valid-untrusted'],
+    ['valid-untrusted', 'valid-untrusted', 'valid-untrusted'],
+    ['valid-untrusted', 'indeterminate', 'indeterminate'],
+    ['valid-untrusted', 'invalid', 'invalid'],
+    ['indeterminate', 'valid', 'indeterminate'],
+    ['indeterminate', 'valid-untrusted', 'indeterminate'],
+    ['indeterminate', 'indeterminate', 'indeterminate'],
+    ['indeterminate', 'invalid', 'invalid'],
+    // A save would invalidate one that holds in the file: the file's answer, with the warning.
+    ['invalid', 'valid', 'valid'],
+    ['invalid', 'valid-untrusted', 'valid-untrusted'],
+    // One that is indeterminate in the file and that a save would invalidate reads invalid.
+    ['invalid', 'indeterminate', 'invalid'],
+    ['invalid', 'invalid', 'invalid'],
+  ] as [Summary, Summary, Summary][]
+).forEach(([s, p, shown]) =>
+  documentCase('document-verdict', `${s} once saved, ${p} in the file: ${shown}`, 'document-verdict.test.ts:99', [
+    call('shownSummaryOf', s, p),
+  ]),
+);
+
 export const suites: Suite[] = [
   {
     kind: 'function',
@@ -2047,10 +4833,30 @@ export const suites: Suite[] = [
   },
   {
     kind: 'scenario',
+    file: 'core/signature-anchors.json',
+    describes:
+      "packages/core/signature: trust judged per anchor, use and limit: trustedCertificates, combineTrust, sources that can't answer, candidates and restrictions, and a signer's purpose.",
+    cases: anchorCases,
+  },
+  {
+    kind: 'scenario',
+    file: 'core/signature-qualification.json',
+    describes:
+      "packages/core/signature: qualified status: the signature's and the timestamp's conclusions, several sources, a source that fails, validateCertificatePath(), and qualification in the verdict.",
+    cases: qualificationCases,
+  },
+  {
+    kind: 'scenario',
+    file: 'core/signature-paths.json',
+    describes: 'packages/core/signature: what a file can make a path search cost, and how issuers are named.',
+    cases: pathCases,
+  },
+  {
+    kind: 'scenario',
     file: 'core/signature-document.json',
     describes:
-      "packages/core/signature: sign() and validateSignatures() over a document handle's signatures service.",
-    cases: [...signCases, ...roomCases, ...validateCases],
+      "packages/core/signature: sign() and validateSignatures() over a document handle's signatures service, and documentVerdict().",
+    cases: [...signCases, ...roomCases, ...validateCases, ...documentCases],
   },
   {
     kind: 'scenario',
@@ -2077,6 +4883,6 @@ export const suites: Suite[] = [
     file: 'core/signature-long-term.json',
     describes:
       'packages/core/signature: trusted signature and document timestamps, long-term validation, attachSignatureTimestamp, completeSignature, the gate on tokens, and checkRevocationAnswer branch by branch.',
-    cases: longTermCases2,
+    cases: [...longTermCases2, ...heldCases],
   },
 ];

@@ -9,6 +9,9 @@ import {
   type SyncTables,
 } from '@embedpdf/engine-core/runtime';
 
+import { SyncCheckpointWriter } from './SyncCheckpointWriter';
+import type { SyncOriginal } from './syncOriginal';
+import { SyncSubmissions } from './SyncSubmissions';
 import { JournaledMap, type MapJournal } from '../../../shared/journaledMap';
 
 /**
@@ -21,15 +24,36 @@ export class SyncRecordStore {
   private readonly references: Map<ResourceId, number>;
   state: SyncState;
 
-  constructor(journal: MapJournal) {
+  /** Private to this layer. Undo eviction cannot discard an unanswered edit's original. */
+  readonly originals?: Map<string, SyncOriginal>;
+  readonly submissions?: SyncSubmissions;
+
+  constructor(
+    private readonly journal: MapJournal,
+    order: 'client' | 'server' = 'client',
+  ) {
+    if (order === 'server') {
+      this.originals = new JournaledMap(journal);
+      this.submissions = new SyncSubmissions(journal);
+    }
     this.tables = {
       records: new JournaledMap(journal),
       waiting: new JournaledMap(journal),
       waitingByLink: new JournaledMap(journal),
       unconfirmed: new JournaledMap(journal),
+      unresolved: new JournaledMap(journal),
+      waitingUsage: new JournaledMap(journal),
+      waitingReferences: new JournaledMap(journal),
     };
     this.references = new JournaledMap(journal);
-    this.state = { ...emptySyncState(), ...this.tables };
+    this.state = { ...emptySyncState(order), ...this.tables };
+  }
+
+  /** Start once on the clean or restored state, before the next write transaction. */
+  trackCheckpoints(
+    bytesOf: (records: readonly SyncRecord[]) => Readonly<Record<ResourceId, Uint8Array>>,
+  ): SyncCheckpointWriter {
+    return new SyncCheckpointWriter(this.journal, this, bytesOf);
   }
 
   get(key: string): SyncRecord | undefined {
@@ -37,8 +61,11 @@ export class SyncRecordStore {
   }
 
   *records(): IterableIterator<SyncRecord> {
-    for (const record of this.tables.records.values()) {
-      if (record.rev.n !== FILE_REVISION.n) yield record;
+    const { server } = this.state;
+    for (const [key, record] of this.tables.records) {
+      // Only a confirmed row belongs in a snapshot, even while the user sees a newer local edit.
+      const confirmed = server?.unanswered.has(key) ? server.keptAside.get(key) : record;
+      if (confirmed && confirmed.rev.n !== FILE_REVISION.n) yield confirmed;
     }
   }
 

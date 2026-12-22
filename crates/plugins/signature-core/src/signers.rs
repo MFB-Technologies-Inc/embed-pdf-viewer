@@ -279,6 +279,7 @@ pub async fn self_signed_certificate(
         public_key,
         private_key,
         common_name,
+        None,
         hash,
         validity_days,
         CertificatePurpose::Signing,
@@ -290,11 +291,14 @@ pub async fn self_signed_certificate(
 /// timestamp authority. Timestamping is its only purpose, in a critical
 /// extended key usage (RFC 3161 2.3), and its key usage is
 /// `digitalSignature` alone.
+///
+/// `country` is the two-letter country in its name, when it names one.
 pub async fn timestamp_authority_certificate(
     crypto: Rc<dyn WebCrypto>,
     public_key: CryptoKey,
     private_key: CryptoKey,
     common_name: String,
+    country: Option<String>,
     hash: Digest,
     validity_days: Option<f64>,
 ) -> Result<Vec<u8>, Error> {
@@ -303,6 +307,7 @@ pub async fn timestamp_authority_certificate(
         public_key,
         private_key,
         common_name,
+        country,
         hash,
         validity_days,
         CertificatePurpose::Timestamping,
@@ -310,21 +315,27 @@ pub async fn timestamp_authority_certificate(
     .await
 }
 
-/// `buildSelfSignedCertificate`.
+/// `buildSelfSignedCertificate`. A `country` (when it is not empty) is a
+/// PrintableString `countryName` before the UTF8String common name, in the
+/// one set pkijs writes the issuer and the subject as.
+#[allow(clippy::too_many_arguments)]
 pub async fn build_self_signed_certificate(
     crypto: Rc<dyn WebCrypto>,
     public_key: CryptoKey,
     private_key: CryptoKey,
     common_name: String,
+    country: Option<String>,
     hash: Digest,
     validity_days: Option<f64>,
     purpose: CertificatePurpose,
 ) -> Result<Vec<u8>, Error> {
     let serial = random_positive_integer(&*crypto)?;
-    let name = der::sequence(&[der::set(&[der::sequence(&[
-        der::oid(oids::COMMON_NAME),
-        der::utf8_string(&common_name),
-    ])])]);
+    let mut parts = Vec::new();
+    if let Some(country) = country.filter(|c| !c.is_empty()) {
+        parts.push(der::sequence(&[der::oid(oids::COUNTRY_NAME), der::printable_string(&country)]));
+    }
+    parts.push(der::sequence(&[der::oid(oids::COMMON_NAME), der::utf8_string(&common_name)]));
+    let name = der::sequence(&[der::set(&parts)]);
     let now = epdf_kernel::rt::now();
     let validity = der::sequence(&[
         der::x509_time(now - DAY_MS),
@@ -380,16 +391,65 @@ pub async fn build_self_signed_certificate(
     Ok(der::sequence(&[tbs, algorithm, der::bit_string(0, &signature)]))
 }
 
-/// `certificateCommonName`.
-pub fn certificate_common_name(der: &[u8]) -> Result<Option<String>, Error> {
+/// `CertificateSubject`: the parts of a certificate's subject, the name of
+/// its holder (RFC 5280 4.1.2.6). A part is `None` when the subject has
+/// none, and the first one when the subject gives it more than once.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct CertificateSubject {
+    /// `commonName`.
+    pub common_name: Option<String>,
+    /// `organization`.
+    pub organization: Option<String>,
+    /// `organizationalUnit`.
+    pub organizational_unit: Option<String>,
+    /// `country`: the two-letter country code.
+    pub country: Option<String>,
+    /// `locality`.
+    pub locality: Option<String>,
+    /// `email`: the subject's own `emailAddress` attribute. An address the
+    /// certificate carries only as an alternative name is not read.
+    pub email: Option<String>,
+    /// `serialNumber`: the subject's `serialNumber` attribute, which tells
+    /// apart two holders of one name. It is not the certificate's serial
+    /// number.
+    pub serial_number: Option<String>,
+}
+
+/// `certificateSubject`: the parts of a DER certificate's subject, by name.
+/// An error when `der` is not a certificate.
+pub fn certificate_subject(der: &[u8]) -> Result<CertificateSubject, Error> {
     let cert = Certificate::from_ber(der)?;
-    Ok(cert
-        .subject
-        .attributes
-        .iter()
-        .find(|(t, _)| t == oids::COMMON_NAME)
-        .and_then(|(_, v)| v.text())
-        .filter(|t| !t.is_empty()))
+    let part = |oid: &str| {
+        cert.subject
+            .attributes
+            .iter()
+            .find(|(t, _)| t == oid)
+            .and_then(|(_, v)| v.text())
+            .filter(|t| !t.is_empty())
+    };
+    Ok(CertificateSubject {
+        common_name: part(oids::COMMON_NAME),
+        organization: part(oids::ORGANIZATION_NAME),
+        organizational_unit: part(oids::ORGANIZATIONAL_UNIT_NAME),
+        country: part(oids::COUNTRY_NAME),
+        locality: part(oids::LOCALITY_NAME),
+        email: part(oids::EMAIL_ADDRESS),
+        serial_number: part(oids::NAME_SERIAL_NUMBER),
+    })
+}
+
+/// `certificateCommonName`: the subject common name of a DER certificate,
+/// or `None` when it has none.
+pub fn certificate_common_name(der: &[u8]) -> Result<Option<String>, Error> {
+    certificate_subject(der).map(|s| s.common_name)
+}
+
+/// `holderNameOf`: the one name a DER certificate's holder goes by, the
+/// subject's common name, or its organization when it has no common name.
+/// `None` when it has neither.
+pub fn holder_name_of(der: &[u8]) -> Result<Option<String>, Error> {
+    let subject = certificate_subject(der)?;
+    Ok(subject.common_name.or(subject.organization))
 }
 
 /// `TestSigner`.
@@ -442,10 +502,11 @@ pub struct TestTimestampAuthority {
 /// for tests and demos. It stamps whatever digest it is given with the
 /// current time, signed by a fresh self-signed key. The key for a
 /// `sign(doc, { kind: 'timestamp', ... })`; never use it to stamp a real
-/// document.
+/// document. `common_name` and `country` name its certificate's holder.
 pub async fn create_test_timestamp_authority(
     crypto: Rc<dyn WebCrypto>,
     common_name: Option<String>,
+    country: Option<String>,
 ) -> Result<TestTimestampAuthority, Error> {
     let keys =
         generate_signing_key_pair(&*crypto, RawAlgorithm::RsaPkcs1, Digest::Sha256, true).await?;
@@ -454,6 +515,7 @@ pub async fn create_test_timestamp_authority(
         keys.public_key.clone(),
         keys.private_key.clone(),
         common_name.unwrap_or_else(|| "EmbedPDF test timestamp authority".into()),
+        country,
         Digest::Sha256,
         None,
     )

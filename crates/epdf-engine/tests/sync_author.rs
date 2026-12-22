@@ -27,19 +27,19 @@ fn fixture() -> Fixture {
     Fixture { engine, file }
 }
 
-/// `{ sync: true, scope: ['*'], ...options }`.
+/// `{ sync: 'client', scope: ['*'], ...options }`.
 #[derive(Default)]
 struct Open {
     user: Option<(&'static str, &'static str)>,
     scope: Option<Vec<&'static str>>,
     prefix: Option<&'static str>,
-    sync: Option<bool>,
+    sync: Option<Option<SyncOrder>>,
 }
 
 impl Fixture {
     fn try_open(&self, options: Open) -> Result<Doc, EngineError> {
         let open = OpenOptions {
-            sync: options.sync.unwrap_or(true),
+            sync: options.sync.unwrap_or(Some(SyncOrder::Client)),
             user_id: options.user.map(|(user, _)| user.to_owned()),
             display_name: options.user.map(|(_, name)| name.to_owned()),
             scope: options.scope.map(|scope| scope.iter().map(|s| s.to_string()).collect()),
@@ -481,7 +481,7 @@ fn reviewers_cannot_claim_a_different_group_or_delete_an_unseen_key_without_dele
 fn a_key_prefix_does_not_enable_tracking_or_rename_an_annotation_from_the_original_file() {
     let f = fixture();
     let page = &f.file.page;
-    let mut doc = f.open(Open { sync: Some(false), prefix: Some("reviewer:"), ..Open::default() });
+    let mut doc = f.open(Open { sync: Some(None), prefix: Some("reviewer:"), ..Open::default() });
     assert!(doc.list(page).iter().any(|a| a["nm"] == "file-note"));
     let made = doc.create(page, note()).unwrap();
     assert!(made["annotation"]["nm"].as_str().unwrap().starts_with("reviewer:"));

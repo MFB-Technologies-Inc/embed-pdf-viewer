@@ -7,17 +7,23 @@ use serde_json::{Value, json};
 
 use crate::cert::Certificate;
 use crate::revocation::pool::{
-    AnswersFrom, CertificateRevocation, ValidationPool, path_revocation,
+    AnswersFrom, AskedPath, CertificateRevocation, ValidationPool, paths_revocation,
 };
 use crate::revocation::status::Status;
+use crate::trust::HeldPath;
 
 /// `ProvenTime`: a timestamp whose token verifies and whose authority is
 /// trusted.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ProvenTime {
     pub gen_time: String,
+    /// `revocationChecked`: revocation was checked for this authority and
+    /// every timestamp that vouches for it.
+    pub revocation_checked: bool,
     /// The authority's validated path, anchor last.
     pub path: Vec<Vec<u8>>,
+    /// Every path of the authority that holds, `path` first.
+    pub held: Vec<HeldPath>,
     pub authority_certificate: Vec<u8>,
 }
 
@@ -73,8 +79,11 @@ pub struct LongTermInput {
     pub relies_on: Option<ProvenTime>,
     /// `no-timestamp` or `untrusted`.
     pub without_time: &'static str,
+    /// `signer`: whether the signer is trusted at that time, with the
+    /// validated path and every path that holds. Unused for a timestamp.
     pub signer_trusted: bool,
     pub signer_path: Option<Vec<Vec<u8>>>,
+    pub signer_held: Vec<HeldPath>,
     pub document_timestamps: Vec<ProvenDocumentTimestamp>,
     pub pool: ValidationPool,
     pub answers_from: AnswersFrom,
@@ -84,9 +93,13 @@ pub struct LongTermInput {
 #[derive(Clone, Debug)]
 pub struct LongTermFindings {
     pub verdict: LongTermVerdict,
+    /// What the file says about each certificate that needs an answer, the
+    /// good ones included.
     pub rows: Vec<CertificateRevocation>,
 }
 
+/// The verdict alone. Upstream dropped `longTermVerdict` for
+/// [`long_term_findings`]; this stays as a thin wrapper over it.
 pub fn long_term_verdict(input: &LongTermInput) -> Result<LongTermVerdict, Error> {
     Ok(long_term_findings(input)?.verdict)
 }
@@ -143,17 +156,32 @@ pub fn long_term_findings(input: &LongTermInput) -> Result<LongTermFindings, Err
         ));
     }
 
+    // Each certificate at the time it signed: the signer's path at the
+    // proven time, the authority's path at the time of its own token, which
+    // is that same time. Of several paths that hold, the one whose answers
+    // count.
     let at = crate::der::date_from_iso(&proven.gen_time);
+    let mut unasked: Vec<LongTermGap> = Vec::new();
+    let mut answered = |held: &[HeldPath]| -> Result<Vec<CertificateRevocation>, Error> {
+        let counted = paths_revocation(&input.pool, held, at, input.answers_from)?;
+        if let Some(rows) = counted.rows {
+            return Ok(rows);
+        }
+        // Trusted as it is, its issuer not at hand: nobody was asked.
+        if let Some(der) = counted.path.and_then(|p| p.path().first()) {
+            unasked.push(LongTermGap {
+                certificate: crate::signers::certificate_common_name(der)?,
+                reason: "no-answer",
+                der: Some(der.clone()),
+            });
+        }
+        Ok(Vec::new())
+    };
     let mut all = Vec::new();
     if !input.is_timestamp {
-        all.extend(path_revocation(
-            &input.pool,
-            input.signer_path.as_deref().unwrap_or_default(),
-            at,
-            input.answers_from,
-        )?);
+        all.extend(answered(&input.signer_held)?);
     }
-    all.extend(path_revocation(&input.pool, &proven.path, at, input.answers_from)?);
+    all.extend(answered(&proven.held)?);
     // A certificate on both paths is asked about once.
     let mut rows: Vec<CertificateRevocation> = Vec::new();
     for row in all {
@@ -161,7 +189,7 @@ pub fn long_term_findings(input: &LongTermInput) -> Result<LongTermFindings, Err
             rows.push(row);
         }
     }
-    let gaps: Vec<LongTermGap> = rows
+    let mut gaps: Vec<LongTermGap> = rows
         .iter()
         .filter(|row| row.status != Status::Good)
         .map(|row| LongTermGap {
@@ -170,6 +198,7 @@ pub fn long_term_findings(input: &LongTermInput) -> Result<LongTermFindings, Err
             der: Some(row.certificate.clone()),
         })
         .collect();
+    gaps.extend(unasked);
     if !gaps.is_empty() {
         return Ok(without(Some(proven.gen_time.clone()), gaps, rows));
     }

@@ -212,20 +212,90 @@ struct DERReader {
 
 /// Trust anchors the app supplies, DER. iOS can't list the system's roots,
 /// so anchors are the app's own (its organisation's CA, say).
+///
+/// Built with `uses` or `name` and at least one certificate, the anchors
+/// vouch only for those uses, and a verdict calls them by that name:
+/// `PDFViewer.setTrust(_:)` sets them as their ``port()``. Otherwise each
+/// anchor vouches for every use, under the name in its certificate, and an
+/// empty list, named or not, is no trust at all (`.unknown` with
+/// `.noneConfigured`). For a name alone, pass `uses: nil`:
+/// `TrustAnchors(der: roots, name: "Our CA", uses: nil)`.
 public final class TrustAnchors: SignatureTrust, Sendable {
   /// The anchors, as DER, in the order given.
   public let certificates: [Data]
+  /// What the anchors may vouch for, or `nil` for every use.
+  public let uses: [SignatureTrustUse]?
+  /// What a verdict calls these anchors, or `nil` for the name in each
+  /// certificate.
+  public let name: String?
+  /// The port of anchors built with `uses` or `name` and at least one
+  /// certificate, made when they were built.
+  let restricted: SignatureTrustPort?
 
   /// Anchors from DER certificates, kept as they are: this initializer
   /// doesn't parse or check them.
   ///
   /// - Parameter der: The certificates to trust, such as your
   ///   organization's root.
-  public init(der: [Data]) { certificates = der }
+  public init(der: [Data]) {
+    certificates = der
+    uses = nil
+    name = nil
+    restricted = nil
+  }
+
+  /// Anchors from DER certificates that vouch only for `uses`, called
+  /// `name` in a verdict.
+  ///
+  /// - Parameters:
+  ///   - der: The certificates to trust.
+  ///   - name: What a verdict calls the source, or `nil` for the name in
+  ///     each certificate.
+  ///   - uses: What they may vouch for, or `nil` for every use. It has no
+  ///     default, so a call names it: pass `nil` to set only a name.
+  /// - Throws: ``PDFError/Code/invalidInput`` for a certificate that can't
+  ///   be read, when `uses` or `name` is set. Without either, the
+  ///   certificates are kept unchecked, as `init(der:)` keeps them.
+  public init(der: [Data], name: String? = nil, uses: [SignatureTrustUse]?) throws(PDFError) {
+    certificates = der
+    self.uses = uses
+    self.name = name
+    // No port for an empty list: `trustedCertificates([])` is configured
+    // trust with no path, where no anchors at all is none configured.
+    guard uses != nil || name != nil, !der.isEmpty else {
+      restricted = nil
+      return
+    }
+    restricted = try trustedCertificates(
+      der.map { SignatureTrustedCertificate(certificate: $0, uses: uses, signers: nil, name: name) })
+  }
 
   /// Throws `unreadableCertificate` for a PEM that isn't a certificate.
   public init(pem: [String]) throws {
     certificates = try pem.map { SecCertificateCopyData(try KeychainSigner.certificate(pem: $0)) as Data }
+    uses = nil
+    name = nil
+    restricted = nil
+  }
+
+  /// Anchors from PEM certificates that vouch only for `uses`, called
+  /// `name` in a verdict, as `init(der:name:uses:)`.
+  ///
+  /// Throws `unreadableCertificate` for a PEM that isn't a certificate.
+  public convenience init(pem: [String], name: String? = nil, uses: [SignatureTrustUse]?) throws {
+    let der = try pem.map { SecCertificateCopyData(try KeychainSigner.certificate(pem: $0)) as Data }
+    try self.init(der: der, name: name, uses: uses)
+  }
+
+  /// The anchors as a trust port, for `PDFViewer.setTimestampTrust(_:)` or
+  /// ``combineTrust(_:)``: each certificate with `uses` and `name`.
+  ///
+  /// - Throws: ``PDFError/Code/invalidInput`` for a certificate that can't
+  ///   be read.
+  public func port() throws(PDFError) -> SignatureTrustPort {
+    if let restricted { return restricted }
+    return try trustedCertificates(
+      certificates.map { SignatureTrustedCertificate(certificate: $0, uses: uses, signers: nil, name: name) })
   }
 
   /// The anchors validation trusts: ``certificates``, read on the kernel

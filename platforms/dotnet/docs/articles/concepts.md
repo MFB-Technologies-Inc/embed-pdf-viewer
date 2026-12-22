@@ -49,7 +49,8 @@ annotation with no object number, its position in the page's annotation list.
 Two things limit what a document lets you do. The document's own permissions, set by its author
 and enforced by its password, are one. The other is the scope you give the viewer in
 <xref:EmbedPDF.PdfViewerOptions.Scope>: a list of capabilities such as `doc.download` or
-`doc.annotate.modify` that every document opens with. A `null` scope is `["*"]`: everything.
+`doc.annotate.modify` that every document opens with. A `null` scope follows the file's permission
+flags and allows what they don't govern; `["*"]` is everything.
 
 Ask before you offer an action:
 

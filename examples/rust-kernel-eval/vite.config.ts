@@ -3,8 +3,9 @@
  * with one difference: the kernel and the plugins are the Rust ones.
  *
  * The React-to-Preact aliases are viewer/main's (`packages/viewer/main/vite.config.ts`).
- * The `rust-kernel` plugin resolves the bare specifiers `@embedpdf/core` and
- * `@embedpdf/plugin-<id>` to `packages/core-wasm/src/redirect/<name>.ts`.
+ * The `rust-kernel` plugin resolves the bare specifiers `@embedpdf/core`,
+ * `@embedpdf/core-signature` (its trust factories) and `@embedpdf/plugin-<id>`
+ * to `packages/core-wasm/src/redirect/<name>.ts`.
  * Subpaths (`@embedpdf/plugin-stage/contract/host`) resolve normally, and so
  * does every import made from inside `packages/core-wasm`: the redirect
  * modules `export *` from the real packages.
@@ -24,7 +25,7 @@ const redirects = path.join(coreWasm, 'src/redirect');
 // Absolute file paths, resolved from this package (see viewer/main's config).
 const preact = (specifier: string) => fileURLToPath(import.meta.resolve(specifier));
 
-const REDIRECTED = /^@embedpdf\/(core|plugin-[a-z0-9-]+)$/;
+const REDIRECTED = /^@embedpdf\/(core|core-signature|plugin-[a-z0-9-]+)$/;
 
 function rustKernel(): Plugin {
   return {

@@ -6,7 +6,7 @@
  * document events with {@link foldSignatureEvent}.
  */
 import { reload, type MirrorReload } from '@embedpdf/core';
-import type { SignatureVerdict } from '@embedpdf/core-signature';
+import type { DocumentVerdict, SignatureVerdict } from '@embedpdf/core-signature';
 import type {
   DocumentEvent,
   FormFieldRef,
@@ -19,6 +19,12 @@ import type { SignaturePending } from './contract';
 export interface SignatureModel {
   /** The last validation; null until one ran. */
   readonly verdicts: readonly SignatureVerdict[] | null;
+  /** The whole document's verdict from the last validation; null until one ran and when nothing is signed. */
+  readonly documentVerdict: DocumentVerdict | null;
+  /** A document or trust change still needs current verdicts, even if the first check failed. */
+  readonly verdictsPending: boolean;
+  /** A check failed before any verdicts for the current document and trust could be published. */
+  readonly validationFailed: boolean;
   /** The field the user chose to sign next ("select the field, then pick a mark"). */
   readonly target: FormFieldRef | null;
   /** A sign or fill call is in flight. */
@@ -27,6 +33,9 @@ export interface SignatureModel {
 
 export const initialSignatureModel = (): SignatureModel => ({
   verdicts: null,
+  documentVerdict: null,
+  verdictsPending: false,
+  validationFailed: false,
   target: null,
   busy: false,
 });
@@ -40,11 +49,35 @@ export const sameFieldRef = (left: FormFieldRef, right: FormFieldRef): boolean =
 
 // ── transitions ──
 
+/**
+ * Publishing current verdicts, with the whole document's verdict made from them, clears any
+ * pending or failed check.
+ */
 export function setVerdicts(
   state: SignatureModel,
   verdicts: readonly SignatureVerdict[] | null,
+  documentVerdict: DocumentVerdict | null,
 ): SignatureModel {
-  return state.verdicts === verdicts ? state : { ...state, verdicts };
+  return state.verdicts === verdicts &&
+    state.documentVerdict === documentVerdict &&
+    !state.verdictsPending &&
+    !state.validationFailed
+    ? state
+    : { ...state, verdicts, documentVerdict, verdictsPending: false, validationFailed: false };
+}
+
+/** A change invalidates the previous check, including a failure with no saved verdicts. */
+export function markVerdictsPending(state: SignatureModel): SignatureModel {
+  return state.verdictsPending && !state.validationFailed
+    ? state
+    : { ...state, verdictsPending: true, validationFailed: false };
+}
+
+/** Keep stale results hidden. A concurrent successful check takes precedence over a failure. */
+export function markValidationFailed(state: SignatureModel): SignatureModel {
+  return state.validationFailed || (state.verdicts !== null && !state.verdictsPending)
+    ? state
+    : { ...state, validationFailed: true };
 }
 
 /** Name the sign-here target; the same field (by ref) changes nothing. */
@@ -61,18 +94,17 @@ export function setBusy(state: SignatureModel, busy: boolean): SignatureModel {
 // ── projections ──
 
 /**
- * The verdicts that turned invalid because of unsaved edits: judged on the
- * working copy, invalid now, and not already invalid in the previous
- * validation (a signature that held, or was never judged).
+ * The verdicts that turned invalid because of unsaved edits: a save would
+ * invalidate them (`invalidationPredicted`), and they were not already
+ * invalid in the previous validation (a signature that held, or was never
+ * judged).
  */
 export function newlyInvalidated(
   previous: readonly SignatureVerdict[] | null,
   next: readonly SignatureVerdict[],
 ): SignatureVerdict[] {
   return next.filter((verdict) => {
-    if (verdict.modifications.basis !== 'working-copy' || verdict.summary !== 'invalid') {
-      return false;
-    }
+    if (!verdict.invalidationPredicted) return false;
     const before = previous?.find((earlier) => earlier.signature.index === verdict.signature.index);
     return !before || before.summary !== 'invalid';
   });

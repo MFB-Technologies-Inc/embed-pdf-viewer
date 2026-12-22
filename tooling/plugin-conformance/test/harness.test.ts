@@ -285,8 +285,8 @@ test('bring-up resolution and page reads exercise current public semantics', asy
 test('the turn meter pins lifecycle settlement and cleanup ordering', async () => {
   const expected: Record<string, readonly string[]> = {
     'open-settles-on-its-turn': ['1:12:alpha.create', '1:12:alpha.connect', '1:18:@@settled'],
-    'a-failed-open-rejects-on-its-turn': ['1:11:@@settled'],
-    'a-throwing-thunk-rejects-on-its-turn': ['1:-1:throwing', '1:6:@@settled'],
+    'a-failed-open-rejects-on-its-turn': ['1:12:@@settled'],
+    'a-throwing-thunk-rejects-on-its-turn': ['1:-1:throwing', '1:7:@@settled'],
     'unlock-settles-on-its-turn': [
       '2:10:@@settled',
       '3:12:alpha.create',
@@ -297,8 +297,8 @@ test('the turn meter pins lifecycle settlement and cleanup ordering', async () =
     'close-joins-a-thunk-open-on-its-turn': [
       '2:-1:source',
       '3:7:@@settled',
-      '3:9:closed',
-      '3:11:@@settled',
+      '3:10:closed',
+      '3:13:@@settled',
     ],
     'destroy-joins-start-on-its-turn': [
       '0:-1:ws.create',
@@ -306,14 +306,14 @@ test('the turn meter pins lifecycle settlement and cleanup ordering', async () =
       '1:2:ws.teardown',
       '1:17:@@settled',
     ],
-    'close-joins-an-open-on-its-turn': ['3:7:@@settled', '3:12:closed', '3:14:@@settled'],
-    'close-joins-a-pending-policy-on-its-turn': ['4:7:@@settled', '4:12:closed', '4:14:@@settled'],
+    'close-joins-an-open-on-its-turn': ['3:7:@@settled', '3:13:closed', '3:16:@@settled'],
+    'close-joins-a-pending-policy-on-its-turn': ['4:7:@@settled', '4:13:closed', '4:16:@@settled'],
     'close-of-a-ready-document-on-its-turn': [
       '2:-1:alpha.create',
       '2:-1:alpha.connect',
       '3:1:alpha.teardown',
-      '3:13:closed',
-      '3:15:@@settled',
+      '3:14:closed',
+      '3:17:@@settled',
     ],
     'destroy-closes-a-document-on-its-turn': [
       '0:-1:ws.create',
@@ -321,9 +321,9 @@ test('the turn meter pins lifecycle settlement and cleanup ordering', async () =
       '2:-1:alpha.create',
       '2:-1:alpha.connect',
       '3:3:alpha.teardown',
-      '3:15:closed',
-      '3:17:ws.teardown',
-      '3:32:@@settled',
+      '3:16:closed',
+      '3:19:ws.teardown',
+      '3:34:@@settled',
     ],
     'bring-up-awaits-the-render-policy-on-its-turn': [
       '1:12:alpha.create',

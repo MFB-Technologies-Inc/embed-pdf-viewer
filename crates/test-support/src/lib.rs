@@ -5,6 +5,7 @@
 //! examples rather than carrying a second copy, so a fixture fix reaches both
 //! implementations at once.
 
+pub mod checkpoint_rows;
 pub mod corpus;
 
 use std::path::{Path, PathBuf};

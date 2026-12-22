@@ -6,15 +6,11 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 
-import {
-  EngineError,
-  EngineErrorCode,
-  toPageRef,
-  type SyncRecord,
-} from '@embedpdf/engine-core/runtime';
+import { EngineError, toPageRef, type SyncRecord } from '@embedpdf/engine-core/runtime';
 import { createPdfRuntime } from '@embedpdf/engine-runtime';
 import { test } from 'vitest';
 
+import { clientSync, serverSync, refuse } from './helpers/syncHandles';
 import { RawAnnotationReader } from '../../services/src/features/annotations/RawAnnotationReader';
 import { LocalEngine } from '../src/LocalEngine';
 import { pdf, type Objects } from './helpers/miniPdf';
@@ -77,7 +73,11 @@ test.skipIf(!process.env.EPDF_SYNC_BENCH)(
     const open = (bytes: Uint8Array, mode: Mode) =>
       engine.open(
         { kind: 'bytes', id: 'bench' + ++seq, bytes: bytes.slice() },
-        { ...(mode === 'off' ? {} : { sync: true }), scope: ['*'], identity: { userId: 'bench' } },
+        {
+          ...(mode === 'off' ? {} : { sync: 'client' as const }),
+          scope: ['*'],
+          identity: { userId: 'bench' },
+        },
       );
     const rect = { x: 50, y: 50, width: 20, height: 20 };
     const used = () => {
@@ -104,7 +104,7 @@ test.skipIf(!process.env.EPDF_SYNC_BENCH)(
         return ans;
       };
       const doc = await time('open', () => open(bytes, mode));
-      if (listener) doc.sync.onChange(() => {});
+      if (listener) clientSync(doc).onChange(() => {});
       const page = toPageRef(4);
       const ann = doc.page(page).annotations;
       if (label === 'paused') {
@@ -207,7 +207,7 @@ test.skipIf(!process.env.EPDF_SYNC_BENCH)(
       // A fresh document isolates the first write that must read every page's keys.
       if (label === 'links' || label === 'small' || label === 'empty') {
         const fresh = await open(bytes, mode);
-        if (listener) fresh.sync.onChange(() => {});
+        if (listener) clientSync(fresh).onChange(() => {});
         await time('rotateFirst', () => fresh.pages.rotate([page], 90));
         if (mode !== 'off') {
           await assert.rejects(
@@ -230,7 +230,7 @@ test.skipIf(!process.env.EPDF_SYNC_BENCH)(
       const ann = a.page(page).annotations;
       const sent: (readonly SyncRecord[])[] = [];
       if (mode === 'listener')
-        a.sync.onChange((change) => {
+        clientSync(a).onChange((change) => {
           sent.push(change.records);
         });
       const names = new Map<string, string>();
@@ -329,9 +329,9 @@ test.skipIf(!process.env.EPDF_SYNC_BENCH)(
   300_000,
 );
 
-// Two distinct replies exceed the default aggregate limit only once both must wait.
+// Each reply fits a transfer. Their combined bytes exceed one transfer.
 test.skipIf(!process.env.EPDF_SYNC_BENCH_LIMITS)(
-  'a refused thread delete leaves the PDF and keys intact',
+  'deleting and restoring a thread keeps both large attachments',
   async () => {
     const engine = LocalEngine.fromTransport({
       transport: new InlineTransport(await createPdfRuntime({ prefer: 'wasm' })),
@@ -339,7 +339,7 @@ test.skipIf(!process.env.EPDF_SYNC_BENCH_LIMITS)(
     try {
       const doc = await engine.open(
         { kind: 'bytes', id: 'sync-limit', bytes: fixture(1, 0) },
-        { sync: true, scope: ['*'], identity: { userId: 'bench' } },
+        { sync: 'client' as const, scope: ['*'], identity: { userId: 'bench' } },
       );
       const ann = doc.page(toPageRef(4)).annotations;
       const rect = { x: 50, y: 50, width: 20, height: 20 };
@@ -355,30 +355,103 @@ test.skipIf(!process.env.EPDF_SYNC_BENCH_LIMITS)(
           },
           { resources: { file: new Uint8Array(26 * 1024 * 1024).fill(byte) } },
         );
-        children.push(annotation.ref);
+        children.push(await doc.sync.keyOf(annotation.ref));
       }
       const key = await doc.sync.keyOf(parent.ref);
       assert.ok(key);
-      await assert.rejects(
-        Promise.resolve(ann.delete(parent.ref)),
-        (e) =>
-          EngineError.is(e) &&
-          e.code === EngineErrorCode.PayloadTooLarge &&
-          e.details?.limit === 'bundleBytes',
-      );
-      assert.deepEqual(await doc.sync.refOf(key), parent.ref);
-      assert.equal((await ann.list()).annotations.filter((a) => a.subtype !== 'widget').length, 3);
-      await ann.delete(children[0]!);
-      await ann.delete(parent.ref);
+      const deleted = await ann.delete(parent.ref);
       assert.equal(await doc.sync.refOf(key), null);
-      assert.deepEqual(
-        Object.values((await doc.sync.snapshot()).resources).map((b) => b.byteLength),
-        [26 * 1024 * 1024],
-      );
+      const checkFiles = async () => {
+        const { resources } = await doc.sync.snapshot();
+        assert.deepEqual(
+          Object.values(resources)
+            .map((b) => b[0])
+            .sort(),
+          [1, 2],
+        );
+        for (const [id, file] of Object.entries(resources)) {
+          assert.equal(file.byteLength, 26 * 1024 * 1024);
+          assert.equal(id, 'sha256-' + createHash('sha256').update(file).digest('hex'));
+        }
+      };
+      await checkFiles();
+      await doc.apply({ undoOf: deleted.meta.opId });
+      assert.ok(await doc.sync.refOf(key));
+      for (const child of children) assert.ok(await doc.sync.refOf(child!));
+      await checkFiles();
       await doc.close();
     } finally {
       await engine.destroy();
     }
   },
   60_000,
+);
+
+// EPDF_SYNC_SERVER_BENCH=1 runs both extremes of the bounded submission queue.
+test.skipIf(!process.env.EPDF_SYNC_SERVER_BENCH)(
+  'server queue at capacity',
+  async () => {
+    const engine = LocalEngine.fromTransport({
+      transport: new InlineTransport(await createPdfRuntime({ prefer: 'wasm' })),
+    });
+    const count = 1000;
+    const bytes = fixture(1, count, true);
+    const retained = () => {
+      global.gc?.();
+      const m = process.memoryUsage();
+      return m.heapUsed + m.arrayBuffers;
+    };
+    try {
+      for (const distinct of [false, true]) {
+        const doc = await engine.open(
+          { kind: 'bytes', bytes: bytes.slice() },
+          { sync: 'server', scope: ['*'], identity: { userId: 'bench' } },
+        );
+        try {
+          const sync = serverSync(doc);
+          const page = doc.page(toPageRef(4)).annotations;
+          const squares = (await page.list()).annotations.filter((a) => a.subtype === 'square');
+          assert.equal(squares.length, count);
+          const baseline = retained();
+          const started = performance.now();
+          const write = (i: number) =>
+            page.update(squares[distinct ? i % count : 0]!.ref, { contents: 'edit-' + i });
+          for (let i = 0; i < count; i++) await write(i);
+          const editMs = performance.now() - started;
+          const retainedBytes = retained() - baseline;
+          await assert.rejects(write(count), {
+            code: 'Conflict',
+            details: { reason: 'pending-full', limit: 'submissions', max: count, used: count + 1 },
+          });
+          const reading = performance.now();
+          const pending = await sync.pending();
+          const readMs = performance.now() - reading;
+          assert.equal(pending.length, count);
+          const exportBytes = Buffer.byteLength(JSON.stringify(pending));
+          const settling = performance.now();
+          for (const entry of pending)
+            await sync.answer({ ...refuse(entry), records: entry.change.records, none: [] });
+          const settleMs = performance.now() - settling;
+          assert.equal((await sync.pending()).length, 0);
+          await write(count);
+          assert.equal((await sync.pending()).length, 1);
+          console.log(
+            JSON.stringify({
+              distinct,
+              editMs,
+              readMs,
+              settleMs,
+              exportBytes,
+              retainedBytes: global.gc ? retainedBytes : null,
+            }),
+          );
+        } finally {
+          await doc.close();
+        }
+      }
+    } finally {
+      await engine.destroy();
+    }
+  },
+  300000,
 );

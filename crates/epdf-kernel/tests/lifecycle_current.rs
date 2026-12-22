@@ -1163,3 +1163,108 @@ fn stored_validation_data_marks_the_document_unsaved_and_the_signing_notices_do_
     assert!(kernel.documents().get("doc").unwrap().has_unsaved_changes);
     run(kernel.destroy()).unwrap();
 }
+
+#[test]
+fn host_values_in_engine_options_are_held_until_the_tab_closes() {
+    rt::reset();
+    let released = Rc::new(RefCell::new(Vec::new()));
+    let record = released.clone();
+    epdf_kernel::bytes::set_host_releaser(Some(Rc::new(move |value| {
+        record.borrow_mut().push(value.clone())
+    })));
+    let document = doc(false);
+    let kernel = Kernel::new(Rc::new(TestEngine(document.clone())), vec![], options()).unwrap();
+    run(kernel.start()).unwrap();
+    let mut engine = serde_json::Map::new();
+    engine.insert("syncStorage".into(), json!({ "$host": 41 }));
+    let opened = run(kernel.documents().open(
+        OpenSource::Input(json!({ "kind": "bytes" })),
+        OpenOptions { engine, ..OpenOptions::default() },
+    ))
+    .unwrap();
+    assert!(released.borrow().is_empty(), "held while the tab is open");
+    let id = opened["document"]["id"].as_str().unwrap().to_owned();
+    run(kernel.documents().close(&id)).unwrap();
+    assert_eq!(*released.borrow(), vec![json!({ "$host": 41 })]);
+    epdf_kernel::bytes::set_host_releaser(None);
+    run(kernel.destroy()).unwrap();
+}
+
+/// A close that wins while a failed open or unlock is still cleaning up
+/// takes the tab for good: the open turns into the cancellation, so no
+/// failed tab is published for a `retry` to open again under the closing id.
+/// Upstream checks the session after `await session.scope.destroy()` in both
+/// error branches (`kernel.ts:1710-1711`, `:1758-1759`); before, the retry
+/// reopened the id and the close still emitted `closed` for it.
+#[test]
+fn a_close_during_a_failed_open_cleanup_leaves_no_failed_tab_to_retry() {
+    for unlock in [false, true] {
+        rt::reset();
+        let fail = Rc::new(Cell::new(true));
+        let (cleaned, clean) = Promise::<()>::pending();
+        let token = Token::<()>::new("test");
+        let failing = fail.clone();
+        let reports: Rc<RefCell<Vec<String>>> = Rc::default();
+        let log = reports.clone();
+        let plugin = define::<Value, CoreAction>("test")
+            .document_scoped()
+            .create(&token, move |ctx| {
+                let cleaned = cleaned.clone();
+                // The rollback waits for this cleanup: the close lands meanwhile.
+                ctx.defer(Box::new(move || Ok(Some(cleaned))));
+                if failing.replace(false) {
+                    Err(Error::new("create failed"))
+                } else {
+                    Ok(((), None))
+                }
+            })
+            .build();
+        let kernel = Kernel::new(
+            Rc::new(QueueEngine(RefCell::new([doc(unlock), doc(false)].into()))),
+            vec![plugin],
+            KernelOptions {
+                report: Some(Rc::new(move |e| log.borrow_mut().push(e.message.clone()))),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        run(kernel.start()).unwrap();
+        let events = kernel.documents().events().unwrap();
+        let closed = Rc::new(Cell::new(0));
+        let count = closed.clone();
+        let _off_closed = events.closed.on(move |_| {
+            count.set(count.get() + 1);
+            Ok(())
+        });
+        // Whoever sees the failed tab retries it at once.
+        let retries: Rc<RefCell<Vec<Promise<Value>>>> = Rc::default();
+        let (retried, documents) = (retries.clone(), kernel.documents());
+        let _off_failed = events.open_failed.on(move |event| {
+            let id = event["documentId"].as_str().unwrap_or_default().to_owned();
+            retried.borrow_mut().push(documents.retry(&id));
+            Ok(())
+        });
+
+        let opening = if unlock {
+            let opened = run(kernel.documents().open(input(), OpenOptions::default())).unwrap();
+            assert_eq!(opened["document"]["status"], "locked");
+            kernel.documents().unlock("doc", "right")
+        } else {
+            kernel.documents().open(input(), OpenOptions::default()).convert(|_| Ok(()))
+        };
+        rt::run_until_stalled();
+        assert!(!opening.is_settled(), "the rollback waits for the cleanup");
+        let closing = kernel.documents().close("doc");
+        clean.resolve(());
+        run(closing).unwrap();
+
+        assert_eq!(opening.peek().unwrap().unwrap_err().code(), Some("operation-cancelled"));
+        assert_eq!(*reports.borrow(), Vec::<String>::new());
+        assert!(retries.borrow().is_empty(), "no failed tab was published");
+        assert!(kernel.documents().get("doc").is_none());
+        assert_eq!(closed.get(), 1);
+        let again = run(kernel.documents().retry("doc")).unwrap_err();
+        assert_eq!(again.message, "doc didn't fail to open; nothing to retry");
+        run(kernel.destroy()).unwrap();
+    }
+}

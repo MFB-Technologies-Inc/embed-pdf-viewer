@@ -81,9 +81,10 @@ public sealed class DisabledPluginTests
     {
         var fields = typeof(PdfViewerOptions).GetProperties(BindingFlags.Public | BindingFlags.Instance)
             .Select(p => p.Name)
-            // Not plugins: the permission scope, the lists the commands plugin
-            // takes, and the viewer's own services.
-            .Except(["Scope", "StandardCommands", "DocumentFetcher", "Logger"]);
+            // Not plugins: the permission scope, the identity, the viewer's sync
+            // and name prefix, the lists the commands plugin takes, and the
+            // viewer's own services.
+            .Except(["Scope", "Identity", "Sync", "AnnotationNamePrefix", "StandardCommands", "DocumentFetcher", "Logger"]);
         Assert.Equal(fields.Order(), Accessors.Select(a => a.Field).Order());
         Assert.Equal(Accessors.Count, Accessors.Select(a => a.Field).Distinct().Count());
     }

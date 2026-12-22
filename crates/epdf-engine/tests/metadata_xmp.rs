@@ -302,7 +302,7 @@ const TOOL: &str = "Adobe Acrobat 26.2.21931";
 fn open(bytes: Vec<u8>) -> Host {
     let mut host = Host::new();
     let response = host.call_filled(
-        &json!({ "kind": "open.fatMem", "jobId": 1, "docId": "d" }).to_string(),
+        &json!({ "kind": "open.fatMem", "jobId": 1, "docId": "d", "scope": ["*"] }).to_string(),
         vec![bytes],
     );
     assert!(!response.json.contains("\"error\""), "{}", response.json);

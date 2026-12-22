@@ -18,7 +18,12 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { createLocalEngine } from '@embedpdf/engine';
-import type { SyncChange, SyncRecord } from '@embedpdf/engine-core/runtime';
+import type {
+  SyncAnswer,
+  SyncChange,
+  SyncRecord,
+  SyncSubmission,
+} from '@embedpdf/engine-core/runtime';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(here, '..', '..', '..');
@@ -74,6 +79,7 @@ class RustPeer {
     private readonly engine: NativeEngine,
     private readonly docId: string,
     bytes: Uint8Array,
+    order: 'client' | 'server' = 'client',
   ) {
     const opened = this.call(
       {
@@ -81,7 +87,7 @@ class RustPeer {
         effect: 'open',
         scope: ['*'],
         identity: { user_id: 'rust', display_name: 'Rust' },
-        sync: { session: `local:${crypto.randomUUID()}` },
+        sync: { session: `local:${crypto.randomUUID()}`, order },
       },
       [bytes],
     );
@@ -96,6 +102,11 @@ class RustPeer {
     const envelope = JSON.parse(response.json);
     if (envelope.error) throw Object.assign(new Error(envelope.error.message), envelope.error);
     return { result: envelope.result, payloads: response.payloads };
+  }
+
+  /** The opId of the last write. */
+  get lastOpId() {
+    return `rust-op-${this.op}`;
   }
 
   /** A write, as `doc.sync` sends it: its change kept when it sent one. */
@@ -152,6 +163,42 @@ class RustPeer {
     ).result;
   }
 
+  /** `pending()`: the submissions waiting for the server, their bytes as arrays. */
+  pending(): SyncSubmission[] {
+    const { result, payloads } = this.call({ kind: 'sync.pending', effect: 'snapshot' });
+    return result.submissions.map(
+      ({ submissionId, change }: { submissionId: string; change: SyncChange }) => ({
+        submissionId,
+        change: {
+          ...change,
+          resources: bytesOf(
+            change.resources as unknown as Record<string, { payload: number }>,
+            payloads,
+          ),
+        },
+      }),
+    );
+  }
+
+  /** `answer(answer)`: the server's answer to one submission; its status. */
+  answer(answer: SyncAnswer): string {
+    const named: Record<string, { payload: number }> = {};
+    const payloads: Uint8Array[] = [];
+    for (const [id, bytes] of Object.entries(answer.resources)) {
+      named[id] = { payload: payloads.length };
+      payloads.push(bytes);
+    }
+    return this.call(
+      {
+        kind: 'sync.answer',
+        effect: 'write',
+        opId: `rust-answer-${++this.op}`,
+        answer: { ...answer, resources: named },
+      },
+      payloads,
+    ).result.status;
+  }
+
   snapshot(): Snapshot {
     const { result, payloads } = this.call({ kind: 'sync.snapshot', effect: 'snapshot' });
     return {
@@ -197,6 +244,9 @@ function sorted(snapshot: Snapshot) {
   };
 }
 
+/** What `answer` returns for a submission the server refused: a refusal settles it too. */
+const REFUSED_STATUS = 'settled';
+
 const flush = () => new Promise((done) => setTimeout(done, 0));
 const icon = (x: number, y: number) => ({ x, y, width: 20, height: 20 });
 /** A 1x1 red PNG (`tinyPng`). */
@@ -206,6 +256,41 @@ const PNG = Uint8Array.from(
     'base64',
   ),
 );
+
+/**
+ * One server for both peers (`packages/engine/main/test/sync-server.test.ts`'s `Room`): it
+ * decides each submission once, confirming its rows with the next revision, or refusing them and
+ * answering with the row it has, or none. What it confirms goes to the other peer as rows with
+ * the bytes they name.
+ */
+class Room {
+  private readonly rows = new Map<string, SyncRecord>();
+  submit({ submissionId, change }: SyncSubmission, accept: boolean) {
+    const records: SyncRecord[] = [];
+    const none: unknown[] = [];
+    for (const row of change.records) {
+      const key = JSON.stringify(row.key);
+      const previous = this.rows.get(key);
+      if (accept) {
+        const confirmed = { ...row, rev: { ...row.rev, n: (previous?.rev.n ?? 0) + 1 } };
+        this.rows.set(key, confirmed);
+        records.push(confirmed);
+      } else if (previous) records.push(previous);
+      else none.push(row.key);
+    }
+    const answer = {
+      format: 'embedpdf/sync-answer',
+      version: 1,
+      base: change.base,
+      submissionId,
+      records,
+      none,
+      resources: {},
+    } as unknown as SyncAnswer;
+    const broadcast = accept ? { base: change.base, records, resources: change.resources } : null;
+    return { answer, broadcast };
+  }
+}
 
 const built = addonPath();
 if (!built)
@@ -232,7 +317,7 @@ describe.skipIf(!built)('a TypeScript peer and a Rust peer', () => {
     const rust = new RustPeer(engine, 'mixed', bytes);
     const doc = await ts.open(
       { kind: 'bytes', id: 'mixed-ts', bytes: bytes.slice() },
-      { sync: true, scope: ['*'], identity: { userId: 'ts', displayName: 'TS' } },
+      { sync: 'client', scope: ['*'], identity: { userId: 'ts', displayName: 'TS' } },
     );
     try {
       const tsSent: SyncChange[] = [];
@@ -342,6 +427,179 @@ describe.skipIf(!built)('a TypeScript peer and a Rust peer', () => {
           }).result.key,
       );
       expect(rustShown).toEqual(tsShown);
+    } finally {
+      await doc.close();
+      engine.shutdown();
+    }
+  });
+});
+
+describe.skipIf(!built)('a TypeScript peer and a Rust peer under one server', () => {
+  let native: { Engine: new () => NativeEngine };
+  const ts = createLocalEngine({ runtime: { prefer: 'wasm' } });
+
+  beforeAll(() => {
+    const staged = join(mkdtempSync(join(tmpdir(), 'epdf-node-')), 'epdf.node');
+    copyFileSync(built!, staged);
+    native = createRequire(import.meta.url)(staged);
+  });
+  afterAll(async () => {
+    await ts.destroy();
+  });
+
+  test('each submits, one server answers both, a refused edit on either side returns, and the snapshots end equal', async () => {
+    const bytes = new Uint8Array(readFileSync(FIXTURE));
+    const engine = new native.Engine();
+    const rust = new RustPeer(engine, 'server', bytes, 'server');
+    const doc = await ts.open(
+      { kind: 'bytes', id: 'server-ts', bytes: bytes.slice() },
+      { sync: 'server', scope: ['*'], identity: { userId: 'ts', displayName: 'TS' } },
+    );
+    try {
+      if (doc.sync.order !== 'server') throw new Error('expected server order');
+      const sync = doc.sync;
+      const room = new Room();
+      const page = (await doc.pages.list()).pages[0]!.ref;
+      const annotations = doc.page(page).annotations;
+
+      /** The server takes each peer's waiting submissions, answers them, tells the other peer. */
+      const serve = async (refuse: (submission: SyncSubmission) => boolean = () => false) => {
+        const statuses: Array<{ peer: 'ts' | 'rust'; refused: boolean; status: string }> = [];
+        for (const submission of await sync.pending()) {
+          const refused = refuse(submission);
+          const { answer, broadcast } = room.submit(submission, !refused);
+          statuses.push({ peer: 'ts', refused, status: await sync.answer(answer) });
+          if (broadcast) rust.apply(broadcast);
+        }
+        for (const submission of rust.pending()) {
+          const refused = refuse(submission);
+          const { answer, broadcast } = room.submit(submission, !refused);
+          statuses.push({ peer: 'rust', refused, status: rust.answer(answer) });
+          if (broadcast) await sync.apply(broadcast);
+        }
+        return statuses;
+      };
+      const touches = (key: unknown) => {
+        const text = JSON.stringify(key);
+        return ({ change }: SyncSubmission) =>
+          change.records.some((record) => JSON.stringify(record.key) === text);
+      };
+      /** The contents each peer shows for a key: TypeScript's, then Rust's. */
+      const bothShow = async (key: unknown) => {
+        const ref = rust.refOf(key);
+        const onRust = ref
+          ? (rust.list(page) as Array<{ ref: unknown; contents?: string | null }>).find(
+              (item) => JSON.stringify(item.ref) === JSON.stringify(ref),
+            )?.contents
+          : undefined;
+        return [await contentsOf(key), onRust];
+      };
+      const contentsOf = async (key: unknown) => {
+        const ref = await sync.refOf(key as never);
+        if (!ref) return undefined;
+        const listed = (await annotations.list()).annotations;
+        return listed.find((item) => JSON.stringify(item.ref) === JSON.stringify(ref))?.contents;
+      };
+
+      // Round one: the TypeScript peer makes a note and a stamp with its drawing, the Rust peer
+      // a square and a circle. The server confirms every one.
+      const { annotation: note } = await annotations.create({
+        subtype: 'text',
+        rect: icon(100, 100),
+        contents: 'from ts',
+      });
+      await annotations.create(
+        { subtype: 'stamp', rect: { x: 200, y: 300, width: 160, height: 80 }, name: 'Approved' },
+        { resources: { appearance: PNG } },
+      );
+      rust.write({
+        kind: 'annotations.create',
+        page,
+        draft: {
+          subtype: 'square',
+          rect: { x: 300, y: 100, width: 40, height: 40 },
+          contents: 'from rust',
+        },
+      });
+      rust.write({
+        kind: 'annotations.create',
+        page,
+        draft: { subtype: 'circle', rect: { x: 360, y: 100, width: 40, height: 40 } },
+      });
+      expect((await sync.pending()).length).toBeGreaterThan(0);
+      expect(rust.pending().length).toBeGreaterThan(0);
+      const first = await serve();
+      expect(first.length).toBeGreaterThanOrEqual(4);
+      expect(first.every(({ status }) => status === 'settled')).toBe(true);
+      expect(sorted(rust.snapshot())).toEqual(sorted(await sync.snapshot()));
+
+      // Round two: the TypeScript peer edits its note, the server refuses it, and the note goes
+      // back to the row the server has. The Rust peer edits the square, which the server takes.
+      const noteKey = await sync.keyOf(note.ref);
+      const noteEdit = await annotations.update(note.ref, { contents: 'from ts, edited' });
+      const squareKey = (rust.snapshot().records as SyncRecord[]).find(
+        (record) => (record.data as { subtype?: string } | null)?.subtype === 'square',
+      )!.key;
+      rust.write({
+        kind: 'annotations.update',
+        ref: rust.refOf(squareKey),
+        patch: { contents: 'from rust, edited' },
+      });
+      const squareEdit = rust.lastOpId;
+      const second = await serve(touches(noteKey));
+      expect(second).toEqual([
+        { peer: 'ts', refused: true, status: REFUSED_STATUS },
+        { peer: 'rust', refused: false, status: 'settled' },
+      ]);
+      expect(await bothShow(noteKey)).toEqual(['from ts', 'from ts']);
+      expect(await bothShow(squareKey)).toEqual(['from rust, edited', 'from rust, edited']);
+
+      // Round two, the other way: the Rust peer edits the square again and the server refuses
+      // that edit. The square goes back to the server's row on the Rust peer, and both peers
+      // show the same row.
+      rust.write({
+        kind: 'annotations.update',
+        ref: rust.refOf(squareKey),
+        patch: { contents: 'from rust, refused' },
+      });
+      const refusedSquareEdit = rust.lastOpId;
+      expect(await bothShow(squareKey)).toEqual(['from rust, edited', 'from rust, refused']);
+      const refusedOnRust = await serve(touches(squareKey));
+      expect(refusedOnRust).toEqual([{ peer: 'rust', refused: true, status: REFUSED_STATUS }]);
+      expect(await bothShow(squareKey)).toEqual(['from rust, edited', 'from rust, edited']);
+      expect(sorted(rust.snapshot())).toEqual(sorted(await sync.snapshot()));
+
+      // The undo stack on each refusing side: a refused edit leaves no undo record, so undoing
+      // it is skipped, and the edit below it is still the one an undo takes back.
+      const tsUndoRefused = await doc.apply({ undoOf: noteEdit.meta.opId });
+      expect(tsUndoRefused.items.map((item) => item.type)).toEqual(['skipped']);
+      const rustUndoRefused = rust.write({
+        kind: 'document.apply',
+        change: { undoOf: refusedSquareEdit },
+      });
+      expect(rustUndoRefused.items.map((item: { type: string }) => item.type)).toEqual(['skipped']);
+      expect(await bothShow(squareKey)).toEqual(['from rust, edited', 'from rust, edited']);
+      rust.write({ kind: 'document.apply', change: { undoOf: squareEdit } });
+      expect(await serve()).toEqual([{ peer: 'rust', refused: false, status: 'settled' }]);
+      expect(await bothShow(squareKey)).toEqual(['from rust', 'from rust']);
+
+      // Round three: a create the server refuses is gone again on the peer that made it.
+      rust.write({
+        kind: 'annotations.create',
+        page,
+        draft: { subtype: 'square', rect: { x: 420, y: 100, width: 40, height: 40 } },
+      });
+      const before = rust.list(page).length;
+      await serve(() => true);
+      expect(rust.list(page).length).toBe(before - 1);
+
+      expect(await sync.pending()).toEqual([]);
+      expect(rust.pending()).toEqual([]);
+      const fromRust = sorted(rust.snapshot());
+      const fromTs = sorted(await sync.snapshot());
+      expect(fromRust).toEqual(fromTs);
+      expect(fromRust.records.length).toBe(4);
+      expect(fromRust.resources.length).toBe(1);
     } finally {
       await doc.close();
       engine.shutdown();

@@ -20,6 +20,7 @@ use std::rc::Rc;
 
 use epdf_kernel::engine::{
     Answer, CallFacts, DocumentHandle, DocumentSecurity, Engine, EngineCall, ObjectNumbersLost,
+    SyncOrder,
 };
 use epdf_kernel::store::Unsubscribe;
 use epdf_kernel::{Error, Promise};
@@ -87,6 +88,22 @@ extern "C" {
     ) -> Result<js_sys::Function, JsValue>;
     #[wasm_bindgen(method, catch, js_name = onSyncChange)]
     fn on_sync_change(
+        this: &EngineBridge,
+        doc: &str,
+        listener: &Closure<dyn FnMut(String)>,
+    ) -> Result<js_sys::Function, JsValue>;
+    #[wasm_bindgen(method, catch, js_name = syncOrder)]
+    fn sync_order(this: &EngineBridge, doc: &str) -> Result<Option<String>, JsValue>;
+    #[wasm_bindgen(method, catch, js_name = onSyncPending)]
+    fn on_sync_pending(
+        this: &EngineBridge,
+        doc: &str,
+        listener: &Closure<dyn FnMut()>,
+    ) -> Result<js_sys::Function, JsValue>;
+    #[wasm_bindgen(method, catch, js_name = syncRecovery)]
+    fn sync_recovery(this: &EngineBridge, doc: &str) -> Result<String, JsValue>;
+    #[wasm_bindgen(method, catch, js_name = onSyncFailure)]
+    fn on_sync_failure(
         this: &EngineBridge,
         doc: &str,
         listener: &Closure<dyn FnMut(String)>,
@@ -281,12 +298,12 @@ pub struct JsDocumentHandle {
 /// A live `events.subscribe` or `objectNumbers.onLost` registration.
 /// Dropping it unsubscribes, so the closure is never called after it is
 /// freed.
-struct Subscription {
+struct Subscription<F: ?Sized = dyn FnMut(String)> {
     off: js_sys::Function,
-    _listener: Closure<dyn FnMut(String)>,
+    _listener: Closure<F>,
 }
 
-impl Drop for Subscription {
+impl<F: ?Sized> Drop for Subscription<F> {
     fn drop(&mut self) {
         let _ = self.off.call0(&JsValue::UNDEFINED);
     }
@@ -478,6 +495,41 @@ impl DocumentHandle for JsDocumentHandle {
         Ok(Unsubscribe::new(move || drop(subscription)))
     }
 
+    /// `doc.sync.order`, through the bridge's `syncOrder`. A bridge that
+    /// throws (the document is gone) answers none, as a document without
+    /// sync does.
+    fn sync_order(&self) -> Option<SyncOrder> {
+        match self.bridge.sync_order(&self.id).ok().flatten().as_deref() {
+            Some("client") => Some(SyncOrder::Client),
+            Some("server") => Some(SyncOrder::Server),
+            _ => None,
+        }
+    }
+
+    /// `doc.sync.onPending(handler)`, through the bridge's `onSyncPending`.
+    /// What `onPending` throws (sync off, client order) is the refusal.
+    fn on_sync_pending(&self, listener: Rc<dyn Fn()>) -> Result<Unsubscribe, Error> {
+        // A hint to read `pending()` is a JavaScript entry into the kernel.
+        let closure = Closure::<dyn FnMut()>::new(move || runtime::entry(|| listener()));
+        let off = self
+            .bridge
+            .on_sync_pending(&self.id, &closure)
+            .map_err(|thrown| refused(js_to_error(&thrown)))?;
+        let subscription = Subscription { off, _listener: closure };
+        Ok(Unsubscribe::new(move || drop(subscription)))
+    }
+
+    /// `doc.sync.recovery`'s readable members (`state`, `canRetry`,
+    /// `canDownloadCopy`) as JSON, read live through the bridge's
+    /// `syncRecovery`: `null` for none, and when the bridge threw.
+    fn sync_recovery(&self) -> Value {
+        self.bridge
+            .sync_recovery(&self.id)
+            .ok()
+            .and_then(|text| serde_json::from_str(&text).ok())
+            .unwrap_or(Value::Null)
+    }
+
     /// `doc.setWorkingSet(view, pages)`, through the bridge's `call`: a
     /// hint nobody waits on. A refusal is observed rather than left
     /// unhandled.
@@ -485,6 +537,25 @@ impl DocumentHandle for JsDocumentHandle {
         let args = args_json(&[Value::String(view.to_string()), pages]);
         drop(engine_call(self.bridge.call(&self.id, "setWorkingSet", None, &args)));
     }
+}
+
+/// `doc.sync.recovery.onFailure(handler)` on the bridge's document `doc`
+/// (an engine handle's id): `listener` gets each outcome, `"aborted"` or
+/// `"unknown"`, until the answer is called. The kernel's engine contract has
+/// no such member: only a browser host reaches it, through its own bridge.
+/// What `onFailure` throws (no recovery) is the refusal.
+pub fn on_sync_failure(
+    bridge: &EngineBridge,
+    doc: &str,
+    listener: Rc<dyn Fn(&str)>,
+) -> Result<Unsubscribe, Error> {
+    let closure = Closure::<dyn FnMut(String)>::new(move |outcome: String| {
+        runtime::entry(|| listener(&outcome))
+    });
+    let off =
+        bridge.on_sync_failure(doc, &closure).map_err(|thrown| refused(js_to_error(&thrown)))?;
+    let subscription = Subscription { off, _listener: closure };
+    Ok(Unsubscribe::new(move || drop(subscription)))
 }
 
 /// `doc.security`, read live through the bridge.

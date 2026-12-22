@@ -9,7 +9,8 @@ use std::rc::Rc;
 use epdf_kernel::rt::Promise;
 use epdf_kernel::settings::Settings;
 use epdf_kernel::signal::AbortSignal;
-use epdf_kernel::{AnyPlugin, AnyToken, Error, undefined};
+use epdf_kernel::sync_connection::ViewerSync;
+use epdf_kernel::{AnyPlugin, AnyToken, Error, OpenOptions, undefined};
 use serde_json::{Value, json};
 
 use crate::fake_engine::FakeEngine;
@@ -297,7 +298,14 @@ pub(crate) struct Inner {
     /// Set while a step's turn meter runs (`meter` in the README): a
     /// tracked promise that settles then also logs `@@settled`.
     pub metering: std::cell::Cell<bool>,
+    /// Set by a host whose open options can carry a sync connection of its
+    /// own: what [`Harness::sync_connection`] asks.
+    pub sync_reader: RefCell<Option<SyncReader>>,
 }
+
+/// A host's reading of an open's `sync` member as a connection
+/// ([`Harness::set_sync_reader`]).
+pub type SyncReader = Rc<dyn Fn(&Value, &Harness) -> Option<ViewerSync>>;
 
 /// The per-run harness. Cheap to clone.
 #[derive(Clone)]
@@ -334,6 +342,7 @@ impl Harness {
             live_text,
             release,
             held: RefCell::new(HashMap::new()),
+            sync_reader: RefCell::new(None),
         }))
     }
 
@@ -498,6 +507,28 @@ impl Harness {
         };
         // Dropped once no table is borrowed: a drop can reach back in.
         drop((refs, promises));
+    }
+
+    /// How an open's `sync` member that is no order becomes a connection on
+    /// this host: the browser's `{order, pin}` (`crates/epdf-web/src/sync.rs`).
+    /// Unset, such a member is the engine's (`OpenOptions::from_json`).
+    pub fn set_sync_reader(&self, reader: Option<SyncReader>) {
+        *self.0.sync_reader.borrow_mut() = reader;
+    }
+
+    /// `options` as `OpenOptions::from_json` reads them, with a `sync`
+    /// member the host's reader takes as a connection moved to
+    /// `OpenOptions::sync`.
+    pub fn open_options(&self, options: &Value) -> OpenOptions {
+        let mut read = OpenOptions::from_json(options);
+        let reader = self.0.sync_reader.borrow().clone();
+        if let (None, Some(reader)) = (&read.sync, reader)
+            && let Some(connection) = read.engine.get("sync").and_then(|sync| reader(sync, self))
+        {
+            read.engine.shift_remove("sync");
+            read.sync = Some(connection);
+        }
+        read
     }
 
     /// Free ref `id` on a live harness, once nothing on the caller's side

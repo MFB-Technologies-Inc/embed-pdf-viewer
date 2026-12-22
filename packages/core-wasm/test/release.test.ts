@@ -15,8 +15,10 @@ import { StageToken } from '@embedpdf/plugin-stage';
 import { RenderToken } from '@embedpdf/plugin-render/contract/host';
 
 import { WasmKernel, set_host_bytes_source, set_host_release } from '../wasm-node/epdf_web.js';
+import { clientSync, serverSync } from '@embedpdf/core';
 import {
   createKernel,
+  documentSync,
   interactionPlugin,
   kernelCounts,
   renderPlugin,
@@ -398,6 +400,98 @@ describe("a document's bytes", () => {
     } finally {
       setWasmKernel(WasmKernel);
     }
+  });
+});
+
+describe("a sync connection's view", () => {
+  test('gives its refs and functions back once the document closes and the app drops them', async () => {
+    const k = await openFixture();
+    await collectUntil(() => false);
+    const settled = () => {
+      const { refs, heldFns, subscriptions } = kernelCounts(k);
+      return { refs, heldFns, subscriptions };
+    };
+    const before = settled();
+    let cleaned = 0;
+    k.updateSettings({
+      sync: clientSync(({ sync, signal }) => {
+        sync.onChange(() => {});
+        signal.addEventListener('abort', () => {});
+        return () => void cleaned++;
+      }),
+    });
+    const ready = new Promise<void>((done) => {
+      const off = k.documents.onOpened((event) => {
+        if (event.documentId !== 'synced') return;
+        off();
+        done();
+      });
+    });
+    k.documents.openAll([{ source: { kind: 'bytes', id: 'synced', bytes }, scope: ['*'] }]);
+    await ready;
+    // `doc.sync` of the open document, read and dropped.
+    expect(documentSync(k, 'synced').order).toBe('client');
+    expect(kernelCounts(k).syncConnections).toBe(1);
+    await k.documents.close('synced');
+    expect(cleaned).toBe(1);
+    k.updateSettings({ sync: null });
+    expect(kernelCounts(k).syncConnections).toBe(0);
+    expect(await collectUntil(() => JSON.stringify(settled()) === JSON.stringify(before))).toBe(
+      true,
+    );
+  });
+});
+
+describe("a server connection's view", () => {
+  test('lets go of its handlers when the document closes, and of its refs and storage once dropped', async () => {
+    const k = await openFixture();
+    await collectUntil(() => false);
+    const counted = () => {
+      const { refs, heldFns, subscriptions, hosts } = kernelCounts(k);
+      return { refs, heldFns, subscriptions, hosts };
+    };
+    const before = counted();
+    const storage = {
+      acquire: async () => ({
+        load: async () => null,
+        commit: async () => 'stored' as const,
+        release: () => {},
+      }),
+    };
+    k.updateSettings({
+      identity: { userId: 'ann' },
+      sync: serverSync(({ sync, signal }) => {
+        sync.onPending(() => {});
+        sync.recovery!.onFailure(() => {});
+        signal.addEventListener('abort', () => {});
+      }),
+    });
+    const ready = new Promise<void>((done) => {
+      const off = k.documents.onOpened((event) => {
+        if (event.documentId !== 'served') return;
+        off();
+        done();
+      });
+    });
+    k.documents.openAll([
+      { source: { kind: 'bytes', id: 'served', bytes }, scope: ['*'], syncStorage: storage },
+    ]);
+    await ready;
+    expect(documentSync(k, 'served').order).toBe('server');
+    const open = kernelCounts(k).heldFns;
+    await k.documents.close('served');
+    k.updateSettings({ sync: null, identity: null });
+    // Before any collection, at close: `onFailure`'s handler, the pin,
+    // `connect` and the `onPending` handler are let go of. The close stops
+    // the subscription the app never stopped, and a stop lets go of its
+    // handler's form (`Forms::release` in
+    // `crates/epdf-kernel/src/sync_connection.rs`), so the view's refs no
+    // longer keep the handler.
+    expect(open).toBeGreaterThan(before.heldFns + 1);
+    expect(kernelCounts(k).heldFns).toBe(before.heldFns);
+    expect(await collectUntil(() => JSON.stringify(counted()) === JSON.stringify(before))).toBe(
+      true,
+    );
   });
 });
 

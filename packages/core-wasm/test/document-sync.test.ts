@@ -20,6 +20,7 @@ import {
   annotationPlugin,
   createKernel,
   documentSync,
+  type KernelClientDocumentSync,
   interactionPlugin,
   kernelCounts,
   pageEditPlugin,
@@ -66,14 +67,14 @@ async function open(
 ) {
   await kernel.documents.open(
     { kind: 'bytes', id, bytes: file.slice() },
-    { scope: ['*'], sync, ...options },
+    { scope: ['*'], sync: sync ? 'client' : null, ...options },
   );
   const stage = kernel.capability(StageToken, id);
   stage.setViewportSize({ width: 800, height: 600 });
   return {
     page: stage.listVisiblePages()[0].ref,
     annotation: kernel.capability(AnnotationToken, id),
-    sync: documentSync(kernel, id),
+    sync: documentSync(kernel, id) as KernelClientDocumentSync,
   };
 }
 
@@ -129,8 +130,10 @@ test('a handler that throws or rejects is reported; the write stands and the oth
 test('opt-in off answers sync-disabled', async () => {
   const kernel = await viewer();
   const doc = await open(kernel, 'plain', false);
+  expect(doc.sync.order).toBeNull();
   await expect(doc.sync.snapshot()).rejects.toMatchObject({
     code: 'Conflict',
+    message: "open with sync: 'client' or 'server' to exchange annotations",
     details: { reason: 'sync-disabled' },
   });
   let thrown: unknown;
@@ -380,7 +383,7 @@ test('a document that is still loading is not ready, and an unknown one not foun
   const kernel = await viewer();
   const opening = kernel.documents.open(
     { kind: 'bytes', id: 'loading', bytes: bytes.slice() },
-    { scope: ['*'], sync: true },
+    { scope: ['*'], sync: 'client' },
   );
   expect(kernel.documents.get('loading')?.status).toBe('loading');
   for (const [id, code] of [

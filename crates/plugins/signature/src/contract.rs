@@ -120,13 +120,26 @@ pub struct SignatureSettings {
     /// so a reader can check it with no network. Needs `trust`. `None` for
     /// none.
     pub revocation: Option<Rc<dyn RevocationSource>>,
+    /// `validationRevocation`: ask for missing issuer certificates and
+    /// revocation answers when checking signatures, including on open.
+    /// Requires `trust`. Answers are used for that check only. Off by
+    /// default (`None`).
+    pub validation_revocation: Option<Rc<dyn RevocationSource>>,
     /// Add a document timestamp after the validation data, from
     /// `timestamp_authority`: proof that the data was in the file by then.
     pub document_timestamp: bool,
     /// The certificates you trust: for checking signatures, where a verdict
-    /// without them is at best `valid-untrusted`, and for sealing, where a
-    /// timestamp from an authority they don't cover is refused.
+    /// without them is at best `valid-untrusted`, and for sealing when there
+    /// is no `timestamp_trust`. A change checks the signatures again, and
+    /// `hasPendingVerdicts()` is `true` until that check is in.
     pub trust: Option<Rc<dyn TrustPort>>,
+    /// `timestampTrust`: which timestamp authorities may timestamp what this
+    /// plugin seals: a timestamp from one it doesn't vouch for is refused,
+    /// and so is the signing. `None` uses `trust`. Set it when `trust` holds
+    /// more than your own certificates: every authority a wide source
+    /// vouches for could otherwise timestamp your signatures, and a source
+    /// that can't answer would refuse a signing.
+    pub timestamp_trust: Option<Rc<dyn TrustPort>>,
     /// Let a first signature be a certification (still needs
     /// `doc.sign.certify`).
     pub allow_certify: bool,
@@ -145,8 +158,10 @@ pub struct SignatureConfig {
     pub mode: Option<Option<SignatureMode>>,
     pub timestamp_authority: Option<Option<CmsSigner>>,
     pub revocation: Option<Option<Rc<dyn RevocationSource>>>,
+    pub validation_revocation: Option<Option<Rc<dyn RevocationSource>>>,
     pub document_timestamp: Option<bool>,
     pub trust: Option<Option<Rc<dyn TrustPort>>>,
+    pub timestamp_trust: Option<Option<Rc<dyn TrustPort>>>,
     pub allow_certify: Option<bool>,
 }
 
@@ -385,8 +400,12 @@ pub struct SignatureClearedEvent {
 
 /// `SignatureValidatedEvent`.
 #[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct SignatureValidatedEvent {
     pub verdicts: Value,
+    /// `documentVerdict`: the whole document's verdict, made from
+    /// `verdicts`; `null` for a document with nothing signed.
+    pub document_verdict: Value,
 }
 
 /// `SignatureProtectionChangedEvent`.

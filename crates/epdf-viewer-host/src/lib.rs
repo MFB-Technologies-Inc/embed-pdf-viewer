@@ -16,6 +16,8 @@ pub mod native_engine;
 pub mod png_encoder;
 pub mod session;
 pub mod sync;
+pub mod sync_connector;
+pub mod sync_storage;
 pub mod translate;
 
 // Nothing here calls `epdf_uniffi`, and rustc leaves an unreferenced
@@ -50,7 +52,8 @@ use epdf_plugin_search::ffi::SearchHandle;
 use epdf_plugin_selection::ffi::SelectionHandle;
 use epdf_plugin_shell::ffi::ShellHandle;
 use epdf_plugin_signature::ffi::{
-    SignatureHandle, SignatureSigner, SignatureTransport, SignatureTrust,
+    SignatureHandle, SignatureSigner, SignatureTransport, SignatureTrust, SignatureTrustPort,
+    TrustSlotValue,
 };
 use epdf_plugin_stage::ffi::StageHandle;
 use epdf_plugin_stamp::ffi::StampHandle;
@@ -59,14 +62,18 @@ use serde_json::Value;
 
 pub use api::{
     DocumentEvent, DocumentEventListener, DocumentInfo, DocumentStatus, OpenDocumentOptions,
-    PageInfo, SaveMode, ViewerConfig, ViewerDelegate, ViewerSettings, ViewerSettingsField,
-    ViewerSettingsPatch,
+    OpenSync, PageInfo, SaveMode, ViewerConfig, ViewerDelegate, ViewerSettings,
+    ViewerSettingsField, ViewerSettingsPatch,
 };
 use api::{Lifecycle, decode_pages};
 pub use commands::{StandardCommandCompletion, StandardCommandList, StandardCommandsPlatform};
 pub use fetch::{DocumentFetchCancellation, DocumentFetchCompletion, DocumentFetcher};
 use host_table::HostTable;
 use session::{Session, SignatureSlots};
+pub use sync_connector::{
+    SyncConnectAbortListener, SyncConnectCompletion, SyncConnectSignal, SyncConnector,
+    ViewerSyncConfig,
+};
 
 /// The kernel's report sink, for an adapter that calls a foreign port and
 /// has nowhere else to send its failure. It reaches `ViewerDelegate.report`.
@@ -212,6 +219,21 @@ impl ViewerHost {
         reply
     }
 
+    /// On the kernel thread, behind every call already sent: write the trust
+    /// slot, then tell the signature plugin. The slot changes only between
+    /// kernel turns, so no check sees it change under one of its probes.
+    fn set_trust(&self, value: Option<TrustSlotValue>) {
+        let slot = self.signature_slots.trust.clone();
+        self.fire(move |s| {
+            *slot.lock().unwrap() = value;
+            // Fails only for a kernel without the signature plugin's
+            // settings, and the session holds no trust then.
+            if let Err(error) = s.signature_trust_changed() {
+                epdf_plugin_signature::console::error("[signature] trust", &error);
+            }
+        });
+    }
+
     /// No reply. A job posted after `shutdown` is dropped unrun.
     fn fire(&self, f: impl FnOnce(&mut Session) + Send + 'static) {
         if let Some(thread) = self.thread.lock().unwrap().as_ref() {
@@ -260,17 +282,29 @@ impl ViewerHost {
         bytes: Vec<u8>,
         options: OpenDocumentOptions,
     ) -> Result<DocumentInfo, ViewerError> {
-        let OpenDocumentOptions { name, password, activate, sync, annotation_name_prefix } =
-            options;
+        let OpenDocumentOptions {
+            name,
+            password,
+            activate,
+            sync,
+            annotation_name_prefix,
+            sync_storage,
+        } = options;
+        let storage = sync_storage.map(|storage| (storage, self.post.clone()));
         self.call_promise(
             move |s| {
                 // The kernel hands `engine` to `Engine::open` as its options,
                 // which is where `NativeEngine::open` reads the password.
-                let engine = crate::api::engine_options(password, sync, annotation_name_prefix);
+                let engine = crate::api::engine_options(password, annotation_name_prefix, storage);
                 let documents = s.kernel.documents();
                 let opened = documents.open(
                     documents::byte_source(bytes, None),
-                    OpenOptions { activate: Some(activate), name, engine },
+                    OpenOptions {
+                        activate: Some(activate),
+                        name,
+                        sync: crate::api::kernel_sync(sync),
+                        engine,
+                    },
                 );
                 // `open()` resolves `{ document: DocumentInfo }`.
                 Ok(opened.map(move |opened| {
@@ -696,10 +730,35 @@ impl ViewerHost {
         *self.signature_slots.signer.lock().unwrap() = signer;
     }
 
-    /// The anchors validation trusts. `None` makes every verdict top out at
-    /// `ValidUntrusted`.
+    /// The anchors validation trusts, each for every use, from the app. `None` makes every
+    /// verdict top out at `ValidUntrusted`. Every open document marks its verdicts pending and
+    /// checks its signatures again.
     pub fn set_signature_trust(&self, trust: Option<Arc<dyn SignatureTrust>>) {
-        *self.signature_slots.trust.lock().unwrap() = trust;
+        self.set_trust(trust.map(TrustSlotValue::Legacy));
+    }
+
+    /// The trust validation uses, with what each anchor may vouch for and where it comes from.
+    /// Replaces what `set_signature_trust` set. `None` makes every verdict top out at
+    /// `ValidUntrusted`. Every open document marks its verdicts pending and checks its
+    /// signatures again.
+    pub fn set_signature_trust_port(&self, port: Option<Arc<SignatureTrustPort>>) {
+        self.set_trust(port.map(TrustSlotValue::Port));
+    }
+
+    /// Which timestamp authorities may timestamp what this viewer seals: a timestamp from one
+    /// it doesn't vouch for is refused, and so is the signing. `None` uses the trust set with
+    /// `set_signature_trust` or `set_signature_trust_port`. Set it when that trust holds more
+    /// than your own certificates. Takes effect at the next seal; nothing is checked again.
+    pub fn set_signature_timestamp_trust(&self, port: Option<Arc<SignatureTrustPort>>) {
+        let (slot, value) =
+            (self.signature_slots.timestamp_trust.clone(), port.map(TrustSlotValue::Port));
+        // As `set_trust`: written on the kernel thread, between turns.
+        self.fire(move |s| {
+            *slot.lock().unwrap() = value;
+            if let Err(error) = s.signature_timestamp_trust_changed() {
+                epdf_plugin_signature::console::error("[signature] timestamp trust", &error);
+            }
+        });
     }
 
     /// The HTTP stack the signature plugin's timestamp authority and

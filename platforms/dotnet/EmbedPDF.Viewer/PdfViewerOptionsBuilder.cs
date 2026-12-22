@@ -30,8 +30,17 @@ public sealed class PdfViewerOptionsBuilder
 
     PdfViewerOptionsBuilder With(Func<PdfViewerOptions, PdfViewerOptions> change) => new(change(options));
 
-    /// <summary>The capability scope every document opens with. <see langword="null"/> is <c>["*"]</c>.</summary>
+    /// <summary>The capability scope every document opens with. <see langword="null"/> follows the file's permission flags; <c>["*"]</c> is everything.</summary>
     public PdfViewerOptionsBuilder Scope(IEnumerable<string>? scope) => With(o => o with { Scope = scope?.ToArray() });
+
+    /// <summary>Who opens every document; <see langword="null"/> opens as nobody.</summary>
+    public PdfViewerOptionsBuilder Identity(SyncIdentity? identity) => With(o => o with { Identity = identity });
+
+    /// <summary>The annotation sync every document keeps unless it says otherwise; <see langword="null"/> keeps none.</summary>
+    public PdfViewerOptionsBuilder Sync(ViewerSyncOptions? sync) => With(o => o with { Sync = sync });
+
+    /// <summary>What the names of the annotations every document makes start with; <see langword="null"/> for the engine's own.</summary>
+    public PdfViewerOptionsBuilder AnnotationNamePrefix(string? prefix) => With(o => o with { AnnotationNamePrefix = prefix });
 
     /// <summary>Installs the metadata plugin, or leaves it out.</summary>
     public PdfViewerOptionsBuilder Metadata(bool enabled = true) => With(o => o with { Metadata = enabled });

@@ -39,6 +39,9 @@ private object SilentFeedback : PlatformFeedback {
 class ViewerConfigBuilderTest {
     private val rows: List<Pair<String, (ViewerConfigBuilder) -> ViewerConfigBuilder>> = listOf(
         "scope" to { it.scope(listOf("doc.open")) },
+        "identity" to { it.identity(SyncIdentity("ann")) },
+        "sync" to { it.sync(SyncOrder.CLIENT) },
+        "annotationNamePrefix" to { it.annotationNamePrefix("ann:") },
         "metadata" to { it.metadata() },
         "search" to { it.search(SearchConfig()) },
         "render" to { it.render(RenderConfig()) },
@@ -129,6 +132,16 @@ class ViewerConfigBuilderTest {
     @Test
     fun theBlockFormBuildsWhatItsChainReturns() {
         assertEquals(ViewerConfig(interaction = true, selection = true), viewerConfig { interaction().selection() })
+    }
+
+    @Test
+    fun syncTakesItsConnector() {
+        val connect = SyncConnect { null }
+        val sync = ViewerConfigBuilder().sync(SyncOrder.SERVER, connect).build().sync
+        assertEquals(SyncOrder.SERVER, sync?.order)
+        assertTrue(sync?.connector is SyncConnectorBridge)
+        assertEquals(null, ViewerConfigBuilder().sync(SyncOrder.SERVER).build().sync?.connector)
+        assertEquals(null, ViewerConfigBuilder().sync(SyncOrder.SERVER).sync(null).build().sync)
     }
 
     @Test

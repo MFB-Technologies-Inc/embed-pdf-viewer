@@ -13,28 +13,26 @@
 //! Where upstream compares records with `===`, this compares the [`Rec`]s
 //! by pointer: a record is the one given, or the one stamped for it.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use indexmap::{IndexMap, IndexSet};
 use serde_json::Value;
 
-use super::codec::manifest_bytes_of;
-use super::key::{decode_sync_key, encode_sync_key, is_sync_key, page_of_sync_key};
+use super::key::{decode_sync_key, encode_sync_key};
 use super::ordering::{SyncOrder, order_for};
-use super::owner::{is_sync_owner, sync_owner_of};
-use super::revision::{
-    compare_sync_revisions, file_revision, is_later_revision, is_valid_sync_revision, utf16_cmp,
-};
+use super::owner::sync_owner_of;
+use super::record_checks::{problem_of, sync_links_of, truthy};
+use super::revision::{compare_sync_revisions, file_revision, is_later_revision, utf16_cmp};
 use super::rights::{SyncAuthorContext, SyncRightsVerdict, assert_sync_author, check_sync_record};
 use super::state::{
-    Rec, SyncDocumentView, SyncServerState, SyncShown, SyncState, SyncUnansweredWrite,
-    SyncUnconfirmedRecord,
+    Rec, SyncDocumentView, SyncServerState, SyncShown, SyncState, SyncUnconfirmedRecord,
 };
 use super::types::{
     SyncAnnotation, SyncApplyResult, SyncDrop, SyncDropReason, SyncExisting, SyncKey, SyncRecord,
     SyncRevision,
 };
+use super::waiting::{WaitingChanges, account_for_waiting};
 use crate::error::{EngineError, EngineErrorCode};
 use crate::features::annotation::write::appearance::semantic_equal;
 use crate::features::transfer::limits::{BundleLimits, DEFAULT_BUNDLE_LIMITS};
@@ -63,12 +61,20 @@ pub(crate) enum ShowType {
     Revert,
 }
 
-/// The counts and the server state a plan leaves (`SyncPlan.pending`).
+/// The server state a plan leaves (`SyncPlan.pending`).
 #[derive(Debug, Clone)]
 pub(crate) struct SyncPending {
-    pub waiting_count: i64,
     pub server: Option<SyncServerState>,
-    pub waiting_bytes: i64,
+}
+
+/// The records behind a plan's `result.waiting` and `result.dropped`, as
+/// the planner holds them (no counterpart upstream, whose result holds the
+/// records themselves): the waiting allowance and the pass loop compare
+/// them by pointer, where upstream compares objects.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct PlanOutcomes {
+    pub waiting: Vec<Rec>,
+    pub dropped: Vec<(Rec, SyncDropReason)>,
 }
 
 /// The writes of one apply, in order, and the state once they are made
@@ -86,8 +92,13 @@ pub(crate) struct SyncPlan {
     pub waiting_by_link: IndexMap<String, IndexSet<String>>,
     /// Changed candidates only. An empty list clears the key.
     pub unconfirmed: IndexMap<String, Vec<SyncUnconfirmedRecord>>,
+    /// What the plan changes in the derived waiting tables; `None` where no
+    /// allowance was worked out (an answer, a server order).
+    pub capacity: Option<WaitingChanges>,
     pub pending: SyncPending,
     pub result: SyncApplyResult,
+    /// The records behind `result`, by identity.
+    pub outcomes: PlanOutcomes,
 }
 
 /// Install a plan in the state (`commitSyncPlan`). The waiting index points
@@ -127,9 +138,30 @@ pub(crate) fn commit_sync_plan(state: &mut SyncState, plan: &SyncPlan) {
             state.unconfirmed.insert(key.clone(), candidates.clone());
         }
     }
-    state.waiting_count = plan.pending.waiting_count;
+    if let Some(capacity) = &plan.capacity {
+        for (key, missing) in &capacity.unresolved {
+            if *missing {
+                state.unresolved.insert(key.clone(), true);
+            } else {
+                state.unresolved.shift_remove(key);
+            }
+        }
+        for (key, usage) in &capacity.usage {
+            if usage.items != 0 {
+                state.waiting_usage.insert(key.clone(), *usage);
+            } else {
+                state.waiting_usage.shift_remove(key);
+            }
+        }
+        for (key, count) in &capacity.references {
+            if *count != 0 {
+                state.waiting_references.insert(key.clone(), *count);
+            } else {
+                state.waiting_references.shift_remove(key);
+            }
+        }
+    }
     state.server = plan.pending.server.clone();
-    state.waiting_bytes = plan.pending.waiting_bytes;
 }
 
 /// What to apply (`SyncApplyInput`).
@@ -151,10 +183,14 @@ pub(crate) struct SyncApplyInput<'a> {
 /// annotation with an unanswered local write are kept aside.
 ///
 /// `PayloadTooLarge` when there are more records than `limits.items` or
-/// removing an annotation would lose a child already accepted. A new record
-/// with no room to wait is dropped as `waiting-full`. An invalid or
+/// settling dependent refusals would exceed the planning limit. A checked
+/// input with no room to wait is dropped as `waiting-full`. An invalid or
 /// unauthorized record is dropped with a reason. An author without a user
 /// id is refused with `InvalidArg`.
+///
+/// Each input is wrapped in an [`Rc`] once and the same `Rc` is given to
+/// every pass, so a record keeps its identity across passes as upstream's
+/// input objects do.
 pub(crate) fn plan_sync_apply(input: SyncApplyInput<'_>) -> Result<SyncPlan, EngineError> {
     let limits = input.limits.unwrap_or(DEFAULT_BUNDLE_LIMITS);
     let count = input.records.len() as u64;
@@ -170,11 +206,164 @@ pub(crate) fn plan_sync_apply(input: SyncApplyInput<'_>) -> Result<SyncPlan, Eng
     if let Some(author) = input.author {
         assert_sync_author(author)?;
     }
-    let mut planner = SyncPlanner::new(input.state, input.document, limits, None);
-    for record in input.records {
-        planner.receive(Rc::new(record.clone()), input.author)?;
+    let inputs: Vec<Rec> = input.records.iter().map(|record| Rc::new(record.clone())).collect();
+    let mut refused: IndexSet<String> = IndexSet::new();
+    let mut dropped: IndexMap<usize, (Rec, SyncDropReason)> = IndexMap::new();
+    let checked: Option<HashSet<usize>> = input.author.map(|_| inputs.iter().map(ptr).collect());
+    for _pass in 1..=MAX_PLANNING_PASSES {
+        let mut planner = SyncPlanner::new(input.state, input.document, None);
+        let mut deferred_checks: IndexSet<String> = IndexSet::new();
+        for record in &inputs {
+            if dropped.contains_key(&ptr(record)) {
+                continue;
+            }
+            planner.receive(record.clone(), input.author, Some(&refused))?;
+            // A reply takes its place as soon as its parent appears, even
+            // when the same rows arrive in one transfer or during checkpoint
+            // replay.
+            planner.release(Some(&mut deferred_checks))?;
+        }
+        // A held edit still needs the final owner, not a transient revision.
+        for key in &deferred_checks {
+            planner.enqueue(key);
+        }
+        let (mut plan, excess) = account_for_waiting(
+            input.state,
+            input.document,
+            planner.finish()?,
+            checked.as_ref(),
+            input.limits,
+        )?;
+        let Some(checked) = checked.as_ref().filter(|_| !excess.is_empty()) else {
+            if dropped.is_empty() {
+                return Ok(plan);
+            }
+            let earlier: Vec<(Rec, SyncDropReason)> = dropped.into_values().collect();
+            let mut result_dropped: Vec<SyncDrop> = earlier
+                .iter()
+                .map(|(record, reason)| SyncDrop { record: (**record).clone(), reason: *reason })
+                .collect();
+            result_dropped.append(&mut plan.result.dropped);
+            plan.result.dropped = result_dropped;
+            let mut outcomes = earlier;
+            outcomes.append(&mut plan.outcomes.dropped);
+            plan.outcomes.dropped = outcomes;
+            return Ok(plan);
+        };
+
+        // Only the latest eligible revision of a key can stand for this
+        // transfer. Keep the reasons for rejected inputs. Earlier calls'
+        // held records must still be checked against the owner that
+        // survives the next pass.
+        for (record, reason) in &plan.outcomes.dropped {
+            if checked.contains(&ptr(record)) {
+                dropped.insert(ptr(record), (record.clone(), *reason));
+            }
+        }
+        for row in independent_refusals(&input, &plan, &excess) {
+            refused.insert(row.key_text().unwrap_or_default().to_owned());
+        }
     }
-    planner.finish()
+
+    Err(EngineError::with_message(
+        EngineErrorCode::PayloadTooLarge,
+        "sync: too many dependent refusals, send smaller batches",
+    )
+    .with_details(serde_json::json!({
+        "reason": "sync-too-complex",
+        "limit": "planningPasses",
+        "max": MAX_PLANNING_PASSES,
+        "value": MAX_PLANNING_PASSES + 1,
+    })))
+}
+
+// Normal deliveries need one pass, and an independent refusal needs a
+// second. Leave room for dependent moves without allowing a pass per input
+// record.
+const MAX_PLANNING_PASSES: u32 = 8;
+
+/// Restore a parent first only if it can change the placement or allowance
+/// of a child (`independentRefusals`). Reverting a chain of hidden edits to
+/// equally hidden replies does neither. A previous link that the batch
+/// changes may itself become visible.
+fn independent_refusals(input: &SyncApplyInput<'_>, plan: &SyncPlan, excess: &[Rec]) -> Vec<Rec> {
+    let (state, document) = (input.state, input.document);
+    let mut changed: IndexSet<String> = IndexSet::new();
+    let mut stable: IndexSet<String> = IndexSet::new();
+    let missing = |key: &str| -> bool {
+        plan.capacity
+            .as_ref()
+            .and_then(|capacity| capacity.unresolved.get(key).copied())
+            .unwrap_or_else(|| state.unresolved.contains_key(key))
+    };
+    let modified_by = |record: Option<&Rec>| -> Option<Value> {
+        record.and_then(|record| record.data()).and_then(|data| data.get("modifiedBy")).cloned()
+    };
+    for row in excess {
+        let key = row.key_text().unwrap_or_default().to_owned();
+        if let Some(prior) = state.waiting.get(&key) {
+            let data = prior.data().expect("a waiting record has data");
+            let standing = plan.waiting.get(&key).cloned().flatten();
+            if data.get("subtype").and_then(Value::as_str) == Some("popup")
+                || (missing(&key)
+                    && data.get("modifiedBy").cloned() != modified_by(standing.as_ref()))
+                || state.unresolved.contains_key(&key) != missing(&key)
+            {
+                changed.insert(key);
+            } else {
+                stable.insert(key);
+            }
+        } else if state.records.contains_key(&key)
+            || document.came_with_file(&key)
+            || !missing(&key)
+        {
+            changed.insert(key);
+        }
+    }
+    // Follow the old links through the replies that would be restored. An
+    // old target edited elsewhere in the batch can release an entire thread.
+    let mut affected: IndexSet<String> = IndexSet::new();
+    for key in &stable {
+        let data = state.waiting[key].data().expect("a waiting record has data");
+        for parent in sync_links_of(data) {
+            if !stable.contains(&parent)
+                && (plan.accepted.contains_key(&parent) || plan.waiting.contains_key(&parent))
+            {
+                affected.insert(key.clone());
+            }
+        }
+    }
+    // JavaScript sets visit what is added while they are iterated.
+    let mut at = 0;
+    while at < affected.len() {
+        let key = affected[at].clone();
+        changed.insert(key.clone());
+        for child in state.waiting_by_link.get(&key).into_iter().flatten() {
+            if stable.contains(child) {
+                affected.insert(child.clone());
+            }
+        }
+        at += 1;
+    }
+    let mut at = 0;
+    while at < changed.len() {
+        let key = changed[at].clone();
+        let children = plan.waiting_by_link.get(&key).or_else(|| state.waiting_by_link.get(&key));
+        for child in children.into_iter().flatten() {
+            changed.insert(child.clone());
+        }
+        at += 1;
+    }
+    let roots: Vec<Rec> = excess
+        .iter()
+        .filter(|row| {
+            row.data()
+                .filter(|_| !row.is_delete())
+                .is_none_or(|data| !sync_links_of(data).iter().any(|link| changed.contains(link)))
+        })
+        .cloned()
+        .collect();
+    if roots.is_empty() { excess.to_vec() } else { roots }
 }
 
 /// Whether a record can be shown, and which shown popup it would take the
@@ -184,103 +373,6 @@ pub(crate) enum Placement {
     /// `WAITS`: it can't be shown yet.
     Waits,
     Holder(Option<String>),
-}
-
-/// JavaScript's truthiness of an optional JSON value.
-fn truthy(value: Option<&Value>) -> bool {
-    match value {
-        None | Some(Value::Null) => false,
-        Some(Value::Bool(flag)) => *flag,
-        Some(Value::Number(number)) => number.as_f64().is_some_and(|n| n != 0.0 && !n.is_nan()),
-        Some(Value::String(text)) => !text.is_empty(),
-        Some(_) => true,
-    }
-}
-
-/// The keys `data` links to: what it replies to, and the annotation a popup
-/// shows (`syncLinksOf`).
-pub(crate) fn sync_links_of(data: &SyncAnnotation) -> Vec<String> {
-    let mut links = Vec::new();
-    if truthy(data.get("reply"))
-        && let Some(to) =
-            data.get("reply").and_then(|reply| reply.get("to")).and_then(SyncKey::from_value)
-    {
-        links.push(encode_sync_key(&to));
-    }
-    if data.get("subtype").and_then(Value::as_str) == Some("popup")
-        && truthy(data.get("parent"))
-        && let Some(parent) = data.get("parent").and_then(SyncKey::from_value)
-    {
-        links.push(encode_sync_key(&parent));
-    }
-    links
-}
-
-/// `pageRefsEqual(value, page)` for a value that may be no page ref.
-fn page_equals(value: &Value, page: crate::identity::PageRef) -> bool {
-    value.get("kind").and_then(Value::as_str) == Some("objectNumber")
-        && value.get("objectNumber").and_then(Value::as_f64)
-            == Some(f64::from(page.object_number().get()))
-}
-
-/// Why `record` can't be applied, or `None` (`problemOf`). A link is to an
-/// annotation on the same page and never to itself: replies and popups are
-/// on their parent's page (ISO 32000-2 §12.5.6.2).
-pub(crate) fn problem_of(
-    record: &SyncRecord,
-    document: &dyn SyncDocumentView,
-) -> Option<SyncDropReason> {
-    if record.record_type() != Some("annotation") {
-        return Some(SyncDropReason::UnsupportedKind);
-    }
-    if !record.field("rev").is_some_and(is_valid_sync_revision) {
-        return Some(SyncDropReason::InvalidRevision);
-    }
-    let Some(key) = record.key() else { return Some(SyncDropReason::InvalidKey) };
-    if let Some(owner) = record.field("owner")
-        && (!record.is_delete() || !is_sync_owner(owner))
-    {
-        return Some(SyncDropReason::InvalidOwner);
-    }
-    let key_text = encode_sync_key(key);
-    if matches!(key, SyncKey::Base { .. }) && !document.came_with_file(&key_text) {
-        return Some(SyncDropReason::InvalidKey);
-    }
-    if record.is_delete() {
-        return None;
-    }
-    let Some(annotation) = record.data() else { return Some(SyncDropReason::UnsupportedKind) };
-    let Some(subtype) = annotation.get("subtype").and_then(Value::as_str) else {
-        return Some(SyncDropReason::UnsupportedKind);
-    };
-    if subtype == "widget" || subtype == "unsupported" {
-        return Some(SyncDropReason::UnsupportedKind);
-    }
-    let page = page_of_sync_key(key);
-    if let Some(data_page) = annotation.get("page")
-        && truthy(Some(data_page))
-        && !page_equals(data_page, page)
-    {
-        return Some(SyncDropReason::InvalidKey);
-    }
-    let is_link = |to: Option<&Value>| {
-        to.filter(|to| is_sync_key(to))
-            .and_then(SyncKey::from_value)
-            .is_some_and(|to| page_of_sync_key(&to) == page && encode_sync_key(&to) != key_text)
-    };
-    if let Some(reply) = annotation.get("reply").filter(|reply| !reply.is_null()) {
-        if !reply.is_object() || !is_link(reply.get("to")) {
-            return Some(SyncDropReason::InvalidLink);
-        }
-        let reply_type = reply.get("type").and_then(Value::as_str);
-        if reply_type != Some("reply") && reply_type != Some("group") {
-            return Some(SyncDropReason::InvalidLink);
-        }
-    }
-    if subtype == "popup" && !is_link(annotation.get("parent")) {
-        return Some(SyncDropReason::InvalidLink);
-    }
-    None
 }
 
 /// The document as the writes so far leave it: the view, with what they
@@ -369,14 +461,11 @@ fn ptr(record: &Rec) -> usize {
 pub(crate) struct SyncPlanner<'a> {
     state: &'a SyncState,
     pub document: &'a dyn SyncDocumentView,
-    limits: BundleLimits,
     pub order: SyncOrder<'a>,
     pub accepted: IndexMap<String, Option<Rec>>,
     waiting: IndexMap<String, Option<Rec>>,
     unconfirmed: IndexMap<String, Vec<SyncUnconfirmedRecord>>,
     pub overlay: DocumentOverlay<'a>,
-    waiting_bytes: i64,
-    waiting_count: i64,
     writes: Vec<SyncWrite>,
     /// By link target, the waiting records that link to it.
     waiters: IndexMap<String, IndexSet<String>>,
@@ -390,34 +479,28 @@ pub(crate) struct SyncPlanner<'a> {
     /// once its author is stamped.
     stamped: HashMap<usize, Rec>,
     dropped: Vec<(Rec, SyncDropReason)>,
-    bytes: HashMap<usize, (Rec, i64)>,
 }
 
 impl<'a> SyncPlanner<'a> {
     pub fn new(
         state: &'a SyncState,
         document: &'a dyn SyncDocumentView,
-        limits: BundleLimits,
         order: Option<SyncOrder<'a>>,
     ) -> Self {
         Self {
             state,
             document,
-            limits,
             order: order.unwrap_or_else(|| order_for(state.server.as_ref())),
             accepted: IndexMap::new(),
             waiting: IndexMap::new(),
             unconfirmed: IndexMap::new(),
             overlay: DocumentOverlay::new(document),
-            waiting_bytes: state.waiting_bytes,
-            waiting_count: state.waiting_count,
             writes: Vec::new(),
             waiters: IndexMap::new(),
             queue: IndexSet::new(),
             received: IndexMap::new(),
             stamped: HashMap::new(),
             dropped: Vec::new(),
-            bytes: HashMap::new(),
         }
     }
 
@@ -489,19 +572,24 @@ impl<'a> SyncPlanner<'a> {
     }
 
     /// An incoming record: dropped, kept aside, superseded, held for its
-    /// author, or accepted (`receive`).
+    /// author, or accepted (`receive`). A key in `refused` has no room to
+    /// wait: a checked record for it is dropped as `waiting-full`.
     pub fn receive(
         &mut self,
         record: Rec,
         author: Option<&SyncAuthorContext>,
+        refused: Option<&IndexSet<String>>,
     ) -> Result<(), EngineError> {
+        #[cfg(test)]
+        spy::received(&record);
         self.received.entry(ptr(&record)).or_insert_with(|| record.clone());
-        if let Some(problem) = problem_of(&record, self.document) {
+        if let Some(problem) = problem_of(&record, &|key| self.document.came_with_file(key)) {
             self.dropped.push((record, problem));
             return Ok(());
         }
         let key = record.key_text().unwrap_or_default().to_owned();
-        self.consider(&key, record, author)
+        let full = refused.is_some_and(|refused| refused.contains(&key));
+        self.consider(&key, record, author, full)
     }
 
     /// `consider`: the order decides whether the record can take a place;
@@ -512,9 +600,10 @@ impl<'a> SyncPlanner<'a> {
         key: &str,
         record: Rec,
         author: Option<&SyncAuthorContext>,
+        full: bool,
     ) -> Result<(), EngineError> {
         let effective = if self.order.is_unanswered(key) {
-            if let Some(row) = self.checked(key, &record, author)? {
+            if let Some(row) = self.checked(key, &record, author, full)? {
                 self.order.hold(key, row);
             }
             None
@@ -522,13 +611,13 @@ impl<'a> SyncPlanner<'a> {
             let standing = self.standing_of(key);
             match record.rev() {
                 Some(rev) if is_later_revision(rev, standing.as_ref()) => {
-                    self.checked(key, &record, author)?
+                    self.checked(key, &record, author, full)?
                 }
                 _ => None,
             }
         };
         if let Some(effective) = effective {
-            self.accept(key, effective, Some(&record))?;
+            self.accept(key, effective);
         }
         Ok(())
     }
@@ -538,27 +627,38 @@ impl<'a> SyncPlanner<'a> {
         key: &str,
         record: &Rec,
         author: Option<&SyncAuthorContext>,
+        full: bool,
     ) -> Result<Option<Rec>, EngineError> {
         match author {
-            Some(author) => self.check(key, record, author),
+            Some(author) => self.check(key, record, author, full),
             None => Ok(Some(record.clone())),
         }
     }
 
     /// `record` as its author may write it, or `None` when it is dropped or
-    /// waits for its annotation (`check`).
+    /// waits for its annotation (`check`). With `full`, a record that could
+    /// stand is dropped as `waiting-full`.
     fn check(
         &mut self,
         key: &str,
         record: &Rec,
         author: &SyncAuthorContext,
+        full: bool,
     ) -> Result<Option<Rec>, EngineError> {
         let existing = self.existing_of(key);
-        match check_sync_record(record, existing.as_ref(), author)? {
-            SyncRightsVerdict::Refused { reason } => {
-                self.dropped.push((record.clone(), reason));
-                Ok(None)
-            }
+        let verdict = check_sync_record(record, existing.as_ref(), author)?;
+        // A newer row may have superseded this revision before its first
+        // check.
+        if full || matches!(verdict, SyncRightsVerdict::Refused { .. }) {
+            let reason = match verdict {
+                SyncRightsVerdict::Refused { reason } => reason,
+                _ => SyncDropReason::WaitingFull,
+            };
+            self.dropped.push((record.clone(), reason));
+            return Ok(None);
+        }
+        match verdict {
+            SyncRightsVerdict::Refused { .. } => unreachable!("dropped above"),
             SyncRightsVerdict::Unconfirmed => {
                 self.hold_unconfirmed(key, record.clone(), author);
                 Ok(None)
@@ -572,50 +672,35 @@ impl<'a> SyncPlanner<'a> {
     }
 
     /// Make `record` what stands for `key`, whatever stood before: shown
-    /// when it can be, waiting otherwise (`accept`). Only a new incoming
-    /// record may be dropped at capacity. Recovery of a file row uses
-    /// revision zero.
-    pub fn accept(
-        &mut self,
-        key: &str,
-        record: Rec,
-        submitted: Option<&Rec>,
-    ) -> Result<(), EngineError> {
+    /// when it can be, waiting otherwise (`accept`). Only checked inputs
+    /// compete for room. Confirmed rows and children hidden by a delete
+    /// already belong to the document, even when they arrive before their
+    /// parent.
+    pub fn accept(&mut self, key: &str, record: Rec) {
         let shown = self.overlay.is_shown(key);
         let Some(data) = record.data().filter(|_| !record.is_delete()).cloned() else {
             self.accepted.insert(key.to_owned(), Some(record));
             self.unwait(key);
             if shown {
-                self.remove(key)?;
+                self.remove(key);
             }
             // Records held for the key are now checked against its owner.
             self.enqueue(key);
-            return Ok(());
+            return;
         };
         let placement = self.placement_of(key, &data);
         let Placement::Holder(holder) = placement else {
-            if let Some(submitted) = submitted
-                && !self.has_room_to_wait(key, &record)
-            {
-                self.dropped.push((submitted.clone(), SyncDropReason::WaitingFull));
-                return Ok(());
-            }
             self.accepted.insert(key.to_owned(), Some(record.clone()));
             if shown {
-                self.remove(key)?;
+                self.remove(key);
             }
-            return self.wait(key, record);
+            self.wait(key, record);
+            return;
         };
         self.accepted.insert(key.to_owned(), Some(record.clone()));
         self.unwait(key);
-        let show_type = if record.rev().is_some_and(|rev| rev.n == file_revision().n) {
-            ShowType::Revert
-        } else if shown {
-            ShowType::Update
-        } else {
-            ShowType::Create
-        };
-        self.show(key, record, holder, show_type)
+        let show_type = if shown { ShowType::Update } else { ShowType::Create };
+        self.show(key, record, holder, show_type);
     }
 
     /// Bring a shown annotation in line with what stands for its key, after
@@ -623,24 +708,24 @@ impl<'a> SyncPlanner<'a> {
     /// delete, or nothing, where a server refused the write that made it.
     /// When the document shows what waits for it already, there is nothing
     /// to write.
-    pub fn reconcile(&mut self, key: &str) -> Result<(), EngineError> {
+    pub fn reconcile(&mut self, key: &str) {
         if let Some(record) = self.waiting_of(key) {
             let data = record.data().cloned().unwrap_or_default();
             let Placement::Holder(holder) = self.placement_of(key, &data) else {
-                return self.remove(key);
+                self.remove(key);
+                return;
             };
             self.unwait(key);
             if !self.shows_already(key, &record) {
-                self.show(key, record, holder, ShowType::Update)?;
+                self.show(key, record, holder, ShowType::Update);
             } else if let Some(holder) = holder {
-                self.displace(&holder)?;
+                self.displace(&holder);
             }
         } else if self.record_of(key).is_some_and(|record| record.is_delete())
             || self.standing_of(key).is_none()
         {
-            self.remove(key)?;
+            self.remove(key);
         }
-        Ok(())
     }
 
     /// Whether the document shows `record`'s data and resources under
@@ -712,21 +797,20 @@ impl<'a> SyncPlanner<'a> {
         utf16_cmp(key, holder) == std::cmp::Ordering::Less
     }
 
-    fn show(
-        &mut self,
-        key: &str,
-        record: Rec,
-        holder: Option<String>,
-        show_type: ShowType,
-    ) -> Result<(), EngineError> {
+    fn show(&mut self, key: &str, record: Rec, holder: Option<String>, show_type: ShowType) {
         if let Some(holder) = holder {
-            self.displace(&holder)?;
+            self.displace(&holder);
         }
         let previous = self.overlay.shown_of(key);
         let shown = SyncShown {
             data: record.data().cloned().unwrap_or_default(),
             resources: record.resources(),
         };
+        // A file child can wait while its parent is missing. In server order
+        // the layer still has its original capture when it comes back.
+        let restore = self.state.server.is_some()
+            && record.rev().is_some_and(|rev| rev.n == file_revision().n);
+        let show_type = if restore { ShowType::Revert } else { show_type };
         self.writes.push(match show_type {
             ShowType::Create => SyncWrite::Create(record),
             ShowType::Update => SyncWrite::Update(record),
@@ -739,23 +823,22 @@ impl<'a> SyncPlanner<'a> {
             self.enqueue(&link);
         }
         self.enqueue(key);
-        Ok(())
     }
 
     /// Take `key` out of the document with everything that links to it, as
     /// a delete does (`remove`). What goes with it waits, as it stands,
     /// unless its own delete stands or nothing stands for it.
-    pub fn remove(&mut self, key: &str) -> Result<(), EngineError> {
-        self.take_out(key, false)
+    pub fn remove(&mut self, key: &str) {
+        self.take_out(key, false);
     }
 
     /// Take a shown popup out of its place for another: it waits too, as it
     /// stands (`displace`).
-    pub fn displace(&mut self, key: &str) -> Result<(), EngineError> {
-        self.take_out(key, true)
+    pub fn displace(&mut self, key: &str) {
+        self.take_out(key, true);
     }
 
-    fn take_out(&mut self, key: &str, key_waits: bool) -> Result<(), EngineError> {
+    fn take_out(&mut self, key: &str, key_waits: bool) {
         let members = self.closure_of(key);
         self.writes.push(SyncWrite::Remove {
             key: decode_sync_key(key).expect("a shown annotation's key decodes"),
@@ -767,7 +850,7 @@ impl<'a> SyncPlanner<'a> {
             let Some(standing) = self.as_it_stands(member, &shown.data, &shown.resources) else {
                 continue;
             };
-            self.wait(member, standing)?;
+            self.wait(member, standing);
         }
         for member in &members {
             let shown = self.overlay.shown_of(member);
@@ -776,63 +859,37 @@ impl<'a> SyncPlanner<'a> {
                 self.enqueue(&link);
             }
         }
-        Ok(())
     }
 
     /// `key` and every shown annotation that links to it, directly or
-    /// through another, `key` first.
+    /// through another, `key` first (`closureOf`). An explicit stack, the
+    /// children pushed last first, gives the pre-order a recursion would.
     fn closure_of(&self, key: &str) -> Vec<String> {
-        fn visit(
-            overlay: &DocumentOverlay<'_>,
-            member: &str,
-            seen: &mut std::collections::HashSet<String>,
-            members: &mut Vec<String>,
-        ) {
-            if !seen.insert(member.to_owned()) {
-                return;
-            }
-            members.push(member.to_owned());
-            for child in overlay.linked_to(member) {
-                visit(overlay, &child, seen, members);
-            }
-        }
         let mut members = Vec::new();
-        visit(&self.overlay, key, &mut std::collections::HashSet::new(), &mut members);
+        let mut seen = HashSet::new();
+        let mut stack = vec![key.to_owned()];
+        while let Some(member) = stack.pop() {
+            if !seen.insert(member.clone()) {
+                continue;
+            }
+            let children = self.overlay.linked_to(&member);
+            members.push(member);
+            stack.extend(children.into_iter().rev());
+        }
         members
     }
 
-    /// Whether one more record, or this one in place of the key's, stays
-    /// within the limits (`hasRoomToWait`).
-    pub fn has_room_to_wait(&mut self, key: &str, record: &Rec) -> bool {
-        let replacing = self.waiting_of(key);
-        let count = self.waiting_count + i64::from(replacing.is_none());
-        let replaced = replacing.map_or(0, |replacing| self.bytes_of(&replacing));
-        let bytes = self.waiting_bytes - replaced + self.bytes_of(record);
-        count as u64 <= self.limits.items && bytes as u64 <= self.limits.manifest_bytes
-    }
-
-    /// `wait`: an incoming record can be refused before acceptance; once it
-    /// stands, a delete that cannot retain it fails as a whole.
-    pub fn wait(&mut self, key: &str, record: Rec) -> Result<(), EngineError> {
-        if !self.has_room_to_wait(key, &record) {
-            return Err(EngineError::with_message(
-                EngineErrorCode::PayloadTooLarge,
-                "sync: no room to retain a removed annotation",
-            )
-            .with_details(serde_json::json!({ "reason": "waiting-full" })));
-        }
+    /// `wait`.
+    pub fn wait(&mut self, key: &str, record: Rec) {
         self.unwait(key);
         if self.record_of(key).is_none() {
             self.accepted.insert(key.to_owned(), Some(record.clone()));
         }
-        self.waiting_count += 1;
-        self.waiting_bytes += self.bytes_of(&record);
         for link in record.data().map(sync_links_of).unwrap_or_default() {
             self.waiters_of(&link).insert(key.to_owned());
         }
         self.waiting.insert(key.to_owned(), Some(record));
         self.enqueue(key);
-        Ok(())
     }
 
     /// `unwait`.
@@ -842,8 +899,6 @@ impl<'a> SyncPlanner<'a> {
         for link in record.data().map(sync_links_of).unwrap_or_default() {
             self.waiters_of(&link).shift_remove(key);
         }
-        self.waiting_count -= 1;
-        self.waiting_bytes -= self.bytes_of(&record);
     }
 
     /// Copy only the link set that this transaction changes.
@@ -863,30 +918,33 @@ impl<'a> SyncPlanner<'a> {
         if held.iter().any(same) {
             return;
         }
-        let bytes = self.bytes_of(&record);
-        if (self.waiting_count + 1) as u64 > self.limits.items
-            || (self.waiting_bytes + bytes) as u64 > self.limits.manifest_bytes
-        {
-            self.dropped.push((record, SyncDropReason::WaitingFull));
-            return;
-        }
         let mut candidates = held;
         candidates.push(SyncUnconfirmedRecord { record, author: author.clone() });
         self.unconfirmed.insert(key.to_owned(), candidates);
-        self.waiting_count += 1;
-        self.waiting_bytes += bytes;
     }
 
     pub fn enqueue(&mut self, key: &str) {
         self.queue.insert(key.to_owned());
     }
 
-    /// Show every waiting record that can now be shown, and check every
-    /// unconfirmed record whose annotation is now there, until nothing more
-    /// changes (`release`).
-    fn release(&mut self) -> Result<(), EngineError> {
+    /// Show ready replies and check held records until nothing more changes
+    /// (`release`). During a transfer, collect the ownership checks for the
+    /// end of the batch in `deferred_checks`. The queue is taken from its
+    /// front, so keys enqueued while releasing their parents are visited
+    /// too, as a JavaScript `Set` iterator visits them.
+    pub fn release(
+        &mut self,
+        mut deferred_checks: Option<&mut IndexSet<String>>,
+    ) -> Result<(), EngineError> {
         while let Some(key) = self.queue.shift_remove_index(0) {
-            self.check_unconfirmed(&key)?;
+            match deferred_checks.as_deref_mut() {
+                None => self.check_unconfirmed(&key)?,
+                Some(deferred) => {
+                    if self.unconfirmed_of(&key).is_some_and(|held| !held.is_empty()) {
+                        deferred.insert(key.clone());
+                    }
+                }
+            }
             let waiters = self.waiters.get(&key).or_else(|| self.state.waiting_by_link.get(&key));
             let mut waiters: Vec<String> = waiters.into_iter().flatten().cloned().collect();
             waiters.sort_by(|left, right| utf16_cmp(left, right));
@@ -900,7 +958,7 @@ impl<'a> SyncPlanner<'a> {
                     continue;
                 };
                 self.unwait(&waiter);
-                self.show(&waiter, record, holder, ShowType::Create)?;
+                self.show(&waiter, record, holder, ShowType::Create);
             }
         }
         Ok(())
@@ -914,10 +972,6 @@ impl<'a> SyncPlanner<'a> {
             return Ok(());
         }
         self.unconfirmed.insert(key.to_owned(), Vec::new());
-        for entry in &held {
-            self.waiting_count -= 1;
-            self.waiting_bytes -= self.bytes_of(&entry.record);
-        }
         let mut ordered = held;
         // Held candidates have distinct revisions, so the order is total.
         ordered.sort_by(|left, right| match (left.record.rev(), right.record.rev()) {
@@ -926,46 +980,37 @@ impl<'a> SyncPlanner<'a> {
         });
         for SyncUnconfirmedRecord { record, author } in ordered {
             self.received.entry(ptr(&record)).or_insert_with(|| record.clone());
-            self.consider(key, record, Some(&author))?;
+            self.consider(key, record, Some(&author), false)?;
         }
         Ok(())
-    }
-
-    fn bytes_of(&mut self, record: &Rec) -> i64 {
-        if let Some((_, size)) = self.bytes.get(&ptr(record)) {
-            return *size;
-        }
-        let size = manifest_bytes_of(record.as_value()) as i64;
-        self.bytes.insert(ptr(record), (record.clone(), size));
-        size
     }
 
     /// Show what can now be shown, and return the writes, the state and
     /// what became of each record (`finish`).
     pub fn finish(mut self) -> Result<SyncPlan, EngineError> {
-        self.release()?;
-        let server = self.order.finish();
-        let pending = SyncPending {
-            waiting_count: self.waiting_count,
-            server,
-            waiting_bytes: self.waiting_bytes,
-        };
-        let result = self.result_of();
+        #[cfg(test)]
+        spy::finished();
+        self.release(None)?;
+        let pending = SyncPending { server: self.order.finish() };
+        let (result, outcomes) = self.result_of();
         Ok(SyncPlan {
             writes: self.writes,
             accepted: self.accepted,
             waiting: self.waiting,
             waiting_by_link: self.waiters,
             unconfirmed: self.unconfirmed,
+            capacity: None,
             pending,
             result,
+            outcomes,
         })
     }
 
-    fn result_of(&self) -> SyncApplyResult {
+    fn result_of(&self) -> (SyncApplyResult, PlanOutcomes) {
         let dropped: std::collections::HashSet<usize> =
             self.dropped.iter().map(|(record, _)| ptr(record)).collect();
         let mut result = SyncApplyResult::default();
+        let mut outcomes = PlanOutcomes::default();
         let same =
             |left: Option<&Rec>, right: &Rec| left.is_some_and(|left| Rc::ptr_eq(left, right));
         for record in self.received.values() {
@@ -978,12 +1023,14 @@ impl<'a> SyncPlanner<'a> {
                 .unconfirmed_of(key)
                 .is_some_and(|held| held.iter().any(|entry| Rc::ptr_eq(&entry.record, record)));
             let list = if held {
+                outcomes.waiting.push(record.clone());
                 &mut result.waiting
             } else if self.order.kept(key, effective) {
                 &mut result.kept_aside
             } else if !same(self.accepted.get(key).and_then(Option::as_ref), effective) {
                 &mut result.superseded
             } else if same(self.waiting_of(key).as_ref(), effective) {
+                outcomes.waiting.push(record.clone());
                 &mut result.waiting
             } else {
                 &mut result.applied
@@ -995,11 +1042,70 @@ impl<'a> SyncPlanner<'a> {
             .iter()
             .map(|(record, reason)| SyncDrop { record: (**record).clone(), reason: *reason })
             .collect();
-        result
+        outcomes.dropped = self.dropped.clone();
+        (result, outcomes)
     }
 }
 
-/// `SyncUnansweredWrite` for a local write to a key.
-pub(crate) fn unanswered_write(op_id: &str, rev: &SyncRevision) -> SyncUnansweredWrite {
-    SyncUnansweredWrite { op_id: op_id.to_owned(), rev: rev.clone() }
+/// Counts of planner calls, for the tests that count passes the way
+/// upstream spies on `SyncPlanner.prototype.receive` and `finish`. Off until
+/// a test turns it on, on its own thread.
+#[cfg(test)]
+pub(crate) mod spy {
+    use std::cell::RefCell;
+
+    use super::Rec;
+
+    #[derive(Debug, Default)]
+    struct Calls {
+        on: bool,
+        received: Vec<String>,
+        finished: usize,
+    }
+
+    thread_local! {
+        static CALLS: RefCell<Calls> = RefCell::new(Calls::default());
+    }
+
+    pub(super) fn received(record: &Rec) {
+        CALLS.with_borrow_mut(|calls| {
+            if calls.on {
+                calls.received.push(record.key_text().unwrap_or_default().to_owned());
+            }
+        });
+    }
+
+    pub(super) fn finished() {
+        CALLS.with_borrow_mut(|calls| {
+            if calls.on {
+                calls.finished += 1;
+            }
+        });
+    }
+
+    /// Counting on this thread until it is dropped.
+    pub(crate) struct PlannerSpy;
+
+    pub(crate) fn on_planner() -> PlannerSpy {
+        CALLS.with_borrow_mut(|calls| *calls = Calls { on: true, ..Calls::default() });
+        PlannerSpy
+    }
+
+    impl PlannerSpy {
+        /// The key of each record `receive` was given, in call order.
+        pub fn received(&self) -> Vec<String> {
+            CALLS.with_borrow(|calls| calls.received.clone())
+        }
+
+        /// How many times `finish` ran.
+        pub fn finished(&self) -> usize {
+            CALLS.with_borrow(|calls| calls.finished)
+        }
+    }
+
+    impl Drop for PlannerSpy {
+        fn drop(&mut self) {
+            CALLS.with_borrow_mut(|calls| *calls = Calls::default());
+        }
+    }
 }

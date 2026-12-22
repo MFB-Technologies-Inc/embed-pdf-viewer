@@ -75,6 +75,9 @@ pub enum Decode {
     /// transaction the written items' events go out in, with `origin`
     /// (`SyncApplyOrigin`) on each (`publishRemote`).
     SyncApply { op_id: String, origin: Option<Value> },
+    /// `sync.answer`: a write answering `{status, written, hasPending}`, the
+    /// written items' events published as the server's (`notice`).
+    SyncAnswer,
 }
 
 /// A decoded answer: the call's value, and the document events the write
@@ -101,6 +104,46 @@ pub struct Reply {
 impl Reply {
     pub fn parse(response: HostResponse) -> Reply {
         Reply { envelope: serde_json::from_str(&response.json), payloads: response.payloads }
+    }
+
+    /// The envelope's `checkpoint`, taken out of it (decisions.md
+    /// CU-C4d-D1): `None` when the job changed nothing in storage,
+    /// `Some(Ok(None))` for upstream's `checkpoint: null` (the claim
+    /// ended), and the changes, their bytes taken out of the payloads
+    /// after the result's own.
+    pub(crate) fn take_checkpoint(
+        &mut self,
+    ) -> Option<Result<Option<epdf_engine::sync::SyncCheckpointChanges>, Error>> {
+        let wire = self.envelope.as_mut().ok()?.as_object_mut()?.remove("checkpoint")?;
+        if wire.is_null() {
+            return Some(Ok(None));
+        }
+        Some(crate::sync_storage::changes_of_wire(&wire, &mut self.payloads).map(Some))
+    }
+
+    /// Whether the envelope parses.
+    pub(crate) fn reads(&self) -> bool {
+        self.envelope.is_ok()
+    }
+
+    /// An envelope that does not parse, in place of this one.
+    pub(crate) fn garble(&mut self) {
+        self.envelope = serde_json::from_str("{");
+    }
+
+    /// The envelope, if it reads.
+    pub(crate) fn envelope_mut(&mut self) -> Option<&mut Value> {
+        self.envelope.as_mut().ok()
+    }
+
+    /// The answer's `result`, if it has one.
+    pub(crate) fn result(&self) -> Option<&Value> {
+        self.envelope.as_ref().ok()?.get("result")
+    }
+
+    /// The `details.reason` of a refusal, if it is one with a reason.
+    pub(crate) fn refusal_reason(&self) -> Option<&str> {
+        self.envelope.as_ref().ok()?.get("error")?.get("details")?.get("reason")?.as_str()
     }
 }
 
@@ -881,8 +924,13 @@ pub fn decode(decode: &Decode, reply: Reply) -> Result<Decoded, Error> {
         Decode::Field(name) => take(&mut result, name)?,
         Decode::Only(name) => json!({ *name: take(&mut result, name)? }),
         Decode::Inner => take(&mut result, "result")?,
-        Decode::Mutation | Decode::SyncApply { .. } => {
+        Decode::Mutation | Decode::SyncApply { .. } | Decode::SyncAnswer => {
             let mut value = match decode {
+                Decode::SyncAnswer => json!({
+                    "status": take(&mut result, "status")?,
+                    "written": result.remove("written").unwrap_or_else(|| json!([])),
+                    "hasPending": result.remove("hasPending").unwrap_or(Value::Bool(false)),
+                }),
                 // `{result, written}`: what the apply did, and the items
                 // whose events go out as the remote sessions'.
                 Decode::SyncApply { .. } => json!({

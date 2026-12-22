@@ -69,9 +69,11 @@ use wasm_bindgen::prelude::*;
 
 use crate::adapters::adapters;
 use crate::clock::PageClock;
-use crate::engine::{EngineBridge, JsEngine};
+use crate::engine::{EngineBridge, JsEngine, on_sync_failure};
 use crate::fetch::JsFetch;
 use crate::runtime::{self, entry, js_to_error, js_to_value, value_to_js};
+use crate::sync::{JsConnections, document_connection};
+use epdf_kernel::sync_connection::ViewerSync;
 
 #[wasm_bindgen]
 extern "C" {
@@ -304,6 +306,18 @@ pub struct WasmKernel {
     /// [`runtime::at_exit`], which holds it weakly: it runs for as long as
     /// this kernel lives.
     _release_fns: Rc<dyn Fn()>,
+    /// The engine bridge, for `doc.sync.recovery.onFailure`, which the
+    /// kernel's engine contract does not carry.
+    bridge: EngineBridge,
+    /// The viewer `sync` connections JavaScript gave, by pin (`crate::sync`).
+    connections: Rc<JsConnections>,
+    /// How deep the viewer settings writes in progress go: a write a settings
+    /// listener makes inside another one leaves the connections for the
+    /// outer one to prune, as the kernel's own table does.
+    settings_depth: Cell<usize>,
+    /// The connection the app registered with the kernel, which a reset
+    /// brings back.
+    registered_sync: Option<ViewerSync>,
 }
 
 #[wasm_bindgen]
@@ -405,13 +419,28 @@ impl WasmKernel {
             .map(serde_json::from_str::<Value>)
             .transpose()
             .map_err(|e| Error::named("TypeError", format!("malformed viewer settings: {e}")))?;
-        let kernel = Kernel::new_with_clock_and_settings(
-            Rc::new(JsEngine::new(bridge)),
+        // A document's own connection in its open options, read by the
+        // documents adapter (`Harness::open_options`).
+        let reader_bridge = bridge.clone();
+        harness.set_sync_reader(Some(Rc::new(move |value: &Value, h: &Harness| {
+            document_connection(value, h, &reader_bridge)
+        })));
+        let connections = Rc::new(JsConnections::default());
+        let registered_sync = registered
+            .as_ref()
+            .and_then(|settings| settings.get("sync"))
+            .and_then(|sync| connections.of(sync, &harness, &bridge));
+        let kernel = Kernel::new_with_viewer_sync(
+            Rc::new(JsEngine::new(bridge.clone())),
             plugins,
             options,
             Rc::new(PageClock::new(next_frame)),
             registered,
+            registered_sync.clone(),
         )?;
+        if let Some(sync) = &registered_sync {
+            connections.note(sync, &kernel.sync_setting(sync));
+        }
         // The capability `kernel.capability(DocumentsToken)` answers, so the
         // two describe as one proxy with one set of pinned refs.
         let documents = kernel.capability_any(DOCUMENTS.any(), None)?;
@@ -447,6 +476,10 @@ impl WasmKernel {
             documents,
             aborts: Rc::new(RefCell::new(HashMap::new())),
             _release_fns: release_fns,
+            bridge,
+            connections,
+            settings_depth: Cell::new(0),
+            registered_sync,
         })
     }
 
@@ -522,7 +555,11 @@ impl WasmKernel {
     pub fn get_settings(&self, token_name: Option<String>) -> Result<String, JsValue> {
         entry(|| {
             Ok(match token_name {
-                None => self.kernel.get_settings().to_string(),
+                None => {
+                    let settings = self.kernel.get_settings();
+                    let app = self.connections.app_setting(&settings);
+                    app.as_ref().unwrap_or(&settings).to_string()
+                }
                 Some(name) => {
                     let settings = self.settings_of(&name)?;
                     let snapshot = settings.get_settings();
@@ -552,11 +589,23 @@ impl WasmKernel {
         changes_json: &str,
     ) -> Result<(), JsValue> {
         entry(|| {
-            let changes: Value = serde_json::from_str(changes_json).map_err(|e| {
+            let mut changes: Value = serde_json::from_str(changes_json).map_err(|e| {
                 thrown(&Error::named("TypeError", format!("malformed settings: {e}")))
             })?;
             match token_name {
-                None => self.kernel.update_settings(&changes),
+                None => {
+                    // A connection is held by the kernel's own table: the
+                    // same one is the same setting, so no change.
+                    let connection = changes
+                        .get("sync")
+                        .and_then(|sync| self.connections.of(sync, &self.harness, &self.bridge));
+                    if let Some(connection) = connection {
+                        let handle = self.kernel.sync_setting(&connection);
+                        self.connections.note(&connection, &handle);
+                        changes["sync"] = handle;
+                    }
+                    self.settings_write(|| self.kernel.update_settings(&changes));
+                }
                 Some(name) => {
                     let settings = self.settings_of(&name)?;
                     if let Some(result) =
@@ -575,7 +624,7 @@ impl WasmKernel {
     pub fn reset_settings(&self, token_name: Option<String>) -> Result<(), JsValue> {
         entry(|| {
             match token_name {
-                None => self.kernel.reset_settings(),
+                None => self.settings_write(|| self.kernel.reset_settings()),
                 Some(name) => {
                     let settings = self.settings_of(&name)?;
                     if !self.harness.reset_settings_view(&name, &settings) {
@@ -601,10 +650,12 @@ impl WasmKernel {
                 Some(name) => self.settings_of(name)?.on_settings_changed(),
             };
             let harness = self.harness.clone();
+            let connections = self.connections.clone();
             let off = source.on(move |event: &SettingsChanged| {
-                let view = token_name
-                    .as_deref()
-                    .and_then(|name| harness.settings_view(name, &event.settings));
+                let view = match token_name.as_deref() {
+                    Some(name) => harness.settings_view(name, &event.settings),
+                    None => connections.app_setting(&event.settings),
+                };
                 let text = json!({
                     "settings": view.as_ref().unwrap_or(&event.settings),
                     "changedKeys": event.changed,
@@ -804,24 +855,74 @@ impl WasmKernel {
                     }
                 }))
                 .map_err(|e| thrown(&e))?;
-            let id = self.next_subscription.get();
-            self.next_subscription.set(id + 1);
-            let subscriptions = Rc::downgrade(&self.subscriptions);
-            let watch = self.kernel.documents().events().map(|events| {
-                events.closed.on(move |event: &Value| {
-                    if event.get("documentId").and_then(Value::as_str) == Some(&*doc_id) {
-                        let off = subscriptions.upgrade().and_then(|s| s.borrow_mut().remove(&id));
-                        off.iter().for_each(Unsubscribe::call);
+            Ok(self.until_closed(doc_id, off))
+        })
+    }
+
+    /// `doc.sync.order` of document `doc_id`: `"client"`, `"server"`, or
+    /// `undefined` for a document opened without sync. Throws as
+    /// [`sync_call`](Self::sync_call) refuses: `not-found`, `not-ready`.
+    pub fn sync_order(&self, doc_id: String) -> Result<Option<String>, JsValue> {
+        entry(|| {
+            let handle = self.sync_handle(&doc_id).map_err(|e| thrown(&e))?;
+            Ok(handle.sync_order().map(|order| order.as_str().to_string()))
+        })
+    }
+
+    /// `doc.sync.onPending(listener)` on document `doc_id`, server order:
+    /// `listener()` after each local submission commits, until
+    /// [`unsubscribe`](Self::unsubscribe) with the id this returns, or until
+    /// the document closes. Throws what `onPending` throws (`sync-disabled`,
+    /// `wrong-sync-order`).
+    pub fn sync_on_pending(
+        &self,
+        doc_id: String,
+        listener: js_sys::Function,
+    ) -> Result<u32, JsValue> {
+        entry(|| {
+            let handle = self.sync_handle(&doc_id).map_err(|e| thrown(&e))?;
+            let off = handle
+                .on_sync_pending(Rc::new(move || {
+                    if let Err(error) = listener.call0(&JsValue::NULL) {
+                        console_error("[core-wasm] a sync pending hint was not delivered", &error);
                     }
-                    Ok(())
-                })
+                }))
+                .map_err(|e| thrown(&e))?;
+            Ok(self.until_closed(doc_id, off))
+        })
+    }
+
+    /// `doc.sync.recovery` of document `doc_id`: its readable members
+    /// `{"state", "canRetry", "canDownloadCopy"}` as JSON, read now, or
+    /// `null` for a document whose sync keeps nothing in storage. `retry`
+    /// and `downloadCopy` are [`sync_call`](Self::sync_call)s of
+    /// `sync.recovery.retry` and `sync.recovery.downloadCopy`.
+    pub fn sync_recovery(&self, doc_id: String) -> Result<String, JsValue> {
+        entry(|| {
+            let handle = self.sync_handle(&doc_id).map_err(|e| thrown(&e))?;
+            Ok(handle.sync_recovery().to_string())
+        })
+    }
+
+    /// `doc.sync.recovery.onFailure(listener)` on document `doc_id`:
+    /// `listener(outcome)` with `"aborted"` or `"unknown"`, until
+    /// [`unsubscribe`](Self::unsubscribe) with the id this returns, or until
+    /// the document closes. Throws what `onFailure` throws.
+    pub fn sync_recovery_on_failure(
+        &self,
+        doc_id: String,
+        listener: js_sys::Function,
+    ) -> Result<u32, JsValue> {
+        entry(|| {
+            let handle = self.sync_handle(&doc_id).map_err(|e| thrown(&e))?;
+            let listener = Rc::new(move |outcome: &str| {
+                if let Err(error) = listener.call1(&JsValue::NULL, &JsValue::from_str(outcome)) {
+                    console_error("[core-wasm] a sync failure was not delivered", &error);
+                }
             });
-            let off = Unsubscribe::new(move || {
-                off.call();
-                watch.iter().for_each(Unsubscribe::call);
-            });
-            self.subscriptions.borrow_mut().insert(id, off);
-            Ok(id)
+            let off =
+                on_sync_failure(&self.bridge, &handle.id(), listener).map_err(|e| thrown(&e))?;
+            Ok(self.until_closed(doc_id, off))
         })
     }
 
@@ -847,15 +948,18 @@ impl WasmKernel {
     /// kernel has described (`describe`'s memo), how many taken promises
     /// it keeps abortable (`aborts`, which holds a never-settling promise's
     /// entry for good), how many listeners are subscribed and how many tokens
-    /// the harness knows by name: `{"refs": n, "promises": n, "heldFns": n,
-    /// "described": n, "aborts": n, "subscriptions": n, "tokens": n}`. Dev-only, for the eval build's memory
-    /// soak test.
+    /// the harness knows by name, and how many viewer sync connections it
+    /// keeps (`syncConnections`: the current setting's and the registered
+    /// one's): `{"refs": n, "promises": n, "heldFns": n, "described": n,
+    /// "aborts": n, "subscriptions": n, "syncConnections": n, "tokens": n}`.
+    /// Dev-only, for the eval build's memory soak test.
     pub fn debug_counts(&self) -> String {
         entry(|| {
             let mut counts = self.harness.counts();
             counts["described"] = json!(self.memo.described.borrow().len());
             counts["aborts"] = json!(self.aborts.borrow().len());
             counts["subscriptions"] = json!(self.subscriptions.borrow().len());
+            counts["syncConnections"] = json!(self.connections.count());
             counts["tokens"] = json!(self.harness.token_count());
             counts.to_string()
         })
@@ -863,6 +967,45 @@ impl WasmKernel {
 }
 
 impl WasmKernel {
+    /// Keep `off` under a subscription id until
+    /// [`unsubscribe`](Self::unsubscribe), or until document `doc_id`
+    /// closes, which drops it (upstream's `LocalSyncTable.close`): the
+    /// listener that drops it holds the table weakly.
+    fn until_closed(&self, doc_id: String, off: Unsubscribe) -> u32 {
+        let id = self.next_subscription.get();
+        self.next_subscription.set(id + 1);
+        let subscriptions = Rc::downgrade(&self.subscriptions);
+        let watch = self.kernel.documents().events().map(|events| {
+            events.closed.on(move |event: &Value| {
+                if event.get("documentId").and_then(Value::as_str) == Some(&*doc_id) {
+                    let off = subscriptions.upgrade().and_then(|s| s.borrow_mut().remove(&id));
+                    off.iter().for_each(Unsubscribe::call);
+                }
+                Ok(())
+            })
+        });
+        let off = Unsubscribe::new(move || {
+            off.call();
+            watch.iter().for_each(Unsubscribe::call);
+        });
+        self.subscriptions.borrow_mut().insert(id, off);
+        id
+    }
+
+    /// Run a viewer settings write, then, once the outermost one is done,
+    /// let go of the connections neither the viewer's settings nor the
+    /// registered ones name.
+    fn settings_write(&self, write: impl FnOnce()) {
+        self.settings_depth.set(self.settings_depth.get() + 1);
+        write();
+        let depth = self.settings_depth.get() - 1;
+        self.settings_depth.set(depth);
+        if depth == 0 {
+            let keep = [self.kernel.viewer_sync(), self.registered_sync.clone()];
+            self.connections.keep_only(&keep);
+        }
+    }
+
     /// Document `doc_id`'s engine handle, for `doc.sync`. A document that
     /// exists but is not open (loading, locked, failed, closing) is
     /// `not-ready`, an unknown one `not-found`, as on the native wrappers.
@@ -950,6 +1093,7 @@ impl Drop for WasmKernel {
             subscriptions.values().for_each(Unsubscribe::call);
             let described = std::mem::take(&mut *self.memo.described.borrow_mut());
             let aborts = std::mem::take(&mut *self.aborts.borrow_mut());
+            self.connections.keep_only(&[]);
             self.memo.evicted.borrow_mut().clear();
             drop((described, aborts, subscriptions));
             self.harness.clear_live();

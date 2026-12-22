@@ -8,8 +8,10 @@
 //! `{"$signatureAuthority": n}`, `{"$signatureRevocation": n}` or
 //! `{"$signatureTrust": n}`, into a table the registration owns (one per
 //! `signature_plugin(config)`, shared by its instances as the store is).
-//! The same port reads back as the same value. All four are declared
-//! `whole`, as `signature.plugin.ts` declares them: a change replaces them.
+//! The same port reads back as the same value. `validationRevocation` is a
+//! revocation source and `timestampTrust` a trust port, in the same tables.
+//! All six are declared `whole`, as `signature.plugin.ts` declares them: a
+//! change replaces them.
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -154,11 +156,17 @@ impl PortTable {
         if let Some(source) = &config.revocation {
             out.insert("revocation".into(), self.revocation_json(source));
         }
+        if let Some(source) = &config.validation_revocation {
+            out.insert("validationRevocation".into(), self.revocation_json(source));
+        }
         if let Some(stamp) = config.document_timestamp {
             out.insert("documentTimestamp".into(), json!(stamp));
         }
         if let Some(trust) = &config.trust {
             out.insert("trust".into(), self.trust_json(trust));
+        }
+        if let Some(trust) = &config.timestamp_trust {
+            out.insert("timestampTrust".into(), self.trust_json(trust));
         }
         if let Some(allow) = config.allow_certify {
             out.insert("allowCertify".into(), json!(allow));
@@ -177,8 +185,12 @@ impl PortTable {
             revocation: value
                 .get("revocation")
                 .and_then(|v| port_at(&self.revocations, v, REVOCATION_HANDLE)),
+            validation_revocation: value
+                .get("validationRevocation")
+                .and_then(|v| port_at(&self.revocations, v, REVOCATION_HANDLE)),
             document_timestamp: value.get("documentTimestamp").is_some_and(crate::js::truthy),
             trust: value.get("trust").and_then(|v| self.trust_of(v)),
+            timestamp_trust: value.get("timestampTrust").and_then(|v| self.trust_of(v)),
             allow_certify: value.get("allowCertify").is_some_and(crate::js::truthy),
         }
     }
@@ -191,8 +203,10 @@ pub fn defaults_json() -> Value {
         "mode": null,
         "timestampAuthority": null,
         "revocation": null,
+        "validationRevocation": null,
         "documentTimestamp": false,
         "trust": null,
+        "timestampTrust": null,
         "allowCertify": false,
     })
 }

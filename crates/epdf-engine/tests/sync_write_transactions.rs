@@ -1,6 +1,6 @@
 //! A failed write on a document that syncs leaves its records, its base and
 //! its waiting resources as they were
-//! (`packages/engine/main/test/write-transactions.test.ts:101`, `:154`).
+//! (`packages/engine/main/test/write-transactions.test.ts:201`, `:257`).
 //! Upstream forces the failure by making `EPDFLayer_IsInTransaction` throw;
 //! here the session arms the same point
 //! ([`DocumentSession::force_commit_failure`], as `write_transactions.rs`
@@ -23,8 +23,11 @@ fn rect(x: f64) -> Value {
 
 fn open(engine: &Engine) -> (Doc, Value) {
     let bytes = test_support::fixture(HELLO);
-    let options =
-        OpenOptions { sync: true, scope: Some(vec!["*".into()]), ..OpenOptions::default() };
+    let options = OpenOptions {
+        sync: Some(SyncOrder::Client),
+        scope: Some(vec!["*".into()]),
+        ..OpenOptions::default()
+    };
     let mut doc = engine.open("tx", Source::Bytes(&bytes), &options).expect("open");
     let first = doc.first_page();
     (doc, first)
@@ -49,6 +52,7 @@ fn fired(doc: &Doc) -> bool {
         .is_none()
 }
 
+// ts: packages/engine/main/test/write-transactions.test.ts:201
 #[test]
 fn a_failed_batch_before_the_first_sync_call_preserves_earlier_records_and_can_retry() {
     let engine = Engine::default();
@@ -67,7 +71,7 @@ fn a_failed_batch_before_the_first_sync_call_preserves_earlier_records_and_can_r
                     "reply": { "to": note } },
                   "resources": { "file": { "payload": 0 } } },
                 { "type": "annotations.delete", "ref": note },
-            ] } }),
+            ] }, "opId": "retry-batch" }),
             vec![vec![0, 1, 2, 3]],
         )
     };
@@ -91,6 +95,7 @@ fn a_failed_batch_before_the_first_sync_call_preserves_earlier_records_and_can_r
     assert_eq!(retried.resources.values().cloned().collect::<Vec<_>>(), vec![vec![0u8, 1, 2, 3]]);
 }
 
+// ts: packages/engine/main/test/write-transactions.test.ts:257
 #[test]
 fn a_failed_structural_commit_preserves_the_sync_base_and_waiting_resources() {
     let engine = Engine::default();

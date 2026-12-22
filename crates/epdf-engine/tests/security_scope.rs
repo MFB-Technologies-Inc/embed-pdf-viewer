@@ -5,6 +5,7 @@ use epdf_engine::auth::scope::{
     materialize_pdf_permissions, parse_all, parse_scope, permission_flags_of,
 };
 use epdf_engine::host::Host;
+use epdf_engine::session::registry::SessionKey;
 use serde_json::json;
 
 mod common;
@@ -544,4 +545,112 @@ mod fields {
             FieldGroupRight::All
         );
     }
+}
+
+// --- Without a scope (`opening.test.ts`, "without a scope"): an
+// `open.fatMem` that carries none allows what the file allows, and what no
+// flag governs.
+
+const FIXTURES: &str = "packages/engine/main/test/fixtures";
+
+/// What no PDF flag governs, which the file never takes away.
+const UNFLAGGED: [&str; 7] = [
+    "doc.download",
+    "doc.download.flattened",
+    "doc.annotate.import",
+    "doc.forms.import",
+    "doc.forms.script",
+    "doc.forms.submit",
+    "doc.sign.certify",
+];
+
+/// `fixture` opened with `extra` and no scope, on a host of its own.
+fn open_unscoped(fixture: &str, extra: serde_json::Value) -> (Host, String) {
+    let mut host = Host::new();
+    let doc = sig_open_fixture_with(&mut host, &format!("{FIXTURES}/{fixture}"), extra);
+    (host, doc)
+}
+
+/// Whether the session `doc` allows `capability`
+/// (`doc.security.allows`).
+fn allows(host: &Host, doc: &str, capability: &str) -> bool {
+    let capability = DocCapability::parse(capability).expect(capability);
+    host.sessions()
+        .session(&SessionKey::document(doc))
+        .expect("the session")
+        .authority()
+        .allows(capability)
+}
+
+// ts: packages/engine/main/test/opening.test.ts:168
+#[test]
+fn a_document_allows_what_the_file_allows_everything_for_a_file_without_restrictions() {
+    let (host, doc) = open_unscoped("hello_world.pdf", json!({}));
+    for capability in [
+        "doc.print",
+        "doc.print.high",
+        "doc.text.copy",
+        "doc.annotate.modify",
+        "doc.forms.modify",
+        "doc.pages.modify",
+        "doc.redact",
+    ]
+    .into_iter()
+    .chain(UNFLAGGED)
+    {
+        assert!(allows(&host, &doc, capability), "{capability}");
+    }
+}
+
+// ts: packages/engine/main/test/opening.test.ts:187
+#[test]
+fn a_protected_file_keeps_its_restrictions_and_the_owner_password_lifts_them() {
+    let (mut host, doc) = open_unscoped("encrypted.pdf", json!({ "password": "1234" }));
+    assert!(!allows(&host, &doc, "doc.print"));
+    assert!(!allows(&host, &doc, "doc.text.copy"));
+    // Finding and selecting text aren't copying it, as in Acrobat.
+    assert!(allows(&host, &doc, "doc.text.search"));
+    assert!(allows(&host, &doc, "doc.text.select"));
+    for capability in UNFLAGGED {
+        assert!(allows(&host, &doc, capability), "{capability}");
+    }
+
+    // `doc.security.unlock({ password: '5678', mode: 'owner' })`.
+    common::sig_call(
+        &mut host,
+        json!({ "kind": "document.checkPasswordPermissions", "docId": doc,
+            "password": "5678", "mode": "owner" }),
+    );
+    assert!(allows(&host, &doc, "doc.print"));
+    assert!(allows(&host, &doc, "doc.text.copy"));
+}
+
+/// The owner password at the open lifts the file's restrictions as an
+/// unlock with it does: the open answers, and the session enforces, the
+/// word that password grants.
+#[test]
+fn an_open_with_the_owner_password_allows_what_the_owner_may_do() {
+    let (host, doc) = open_unscoped("encrypted.pdf", json!({ "password": "5678" }));
+    assert!(allows(&host, &doc, "doc.print"));
+    assert!(allows(&host, &doc, "doc.text.copy"));
+    let (host, doc) = open_unscoped("encrypted.pdf", json!({ "password": "1234" }));
+    assert!(!allows(&host, &doc, "doc.print"));
+}
+
+// ts: packages/engine/main/test/opening.test.ts:209
+#[test]
+fn the_uscis_form_i_140_as_published_found_and_selected_not_copied_its_pages_kept() {
+    // Its flags allow printing, commenting and filling in; not copying or
+    // changing pages.
+    let (host, doc) = open_unscoped("uscis-i-140-protected.pdf", json!({}));
+    let allowed = |capabilities: &[&str]| -> Vec<bool> {
+        capabilities.iter().map(|capability| allows(&host, &doc, capability)).collect()
+    };
+    assert_eq!(allowed(&["doc.text.search", "doc.text.select"]), [true, true]);
+    assert_eq!(allowed(&["doc.text.copy", "doc.content.copy"]), [false, false]);
+    assert_eq!(
+        allowed(&["doc.print", "doc.annotate.modify", "doc.forms.fill"]),
+        [true, true, true]
+    );
+    assert_eq!(allowed(&["doc.pages.assemble", "doc.forms.modify"]), [false, false]);
 }

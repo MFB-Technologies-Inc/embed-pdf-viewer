@@ -62,7 +62,8 @@ suspend fun pageIdentity(viewer: PdfViewer, document: DocumentInfo) {
 /** A viewer that may only render and search, and a check of what a document allows. */
 suspend fun limitedScope(bytes: ByteArray) {
     // region scope
-    // The scope is fixed when the viewer is made, and every document opens with it. The default is everything.
+    // The scope is fixed when the viewer is made, and every document opens with it. Without one, each
+    // PDF's permission flags decide, plus what no flag governs; `["*"]` is everything.
     val viewer = PdfViewer(
         ViewerConfigBuilder()
             .scope(listOf(DocumentPermission.OPEN, DocumentPermission.RENDER, DocumentPermission.TEXT_SEARCH).map { it.value })

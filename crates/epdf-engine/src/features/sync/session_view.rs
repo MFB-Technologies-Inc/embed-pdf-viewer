@@ -1,11 +1,12 @@
 //! The document as sync reads it
 //! (`packages/engine/services/src/features/sync/internal/SyncSessionView.ts`).
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 
 use serde_json::{Map, Value};
 
+use super::journal::JournaledMap;
 use super::record_store::SyncRecordStore;
 use super::tracker::SyncKeys;
 use crate::cancel::CancelToken;
@@ -62,7 +63,14 @@ fn ref_of(annotation: &Map<String, Value>) -> Option<AnnotationRef> {
 pub(crate) struct SessionView<'a> {
     session: &'a DocumentSession,
     keys: &'a RefCell<SyncKeys>,
+    /// The tracker's records, for the originals a refusal puts back.
+    store: &'a RefCell<SyncRecordStore>,
+    /// The bytes the tracker holds, by id (`retained`).
+    retained: &'a RefCell<JournaledMap<String, Vec<u8>>>,
     cancel: &'a CancelToken,
+    /// The next read of a page not read yet reads only its target
+    /// (`singleRead`).
+    single_read: Cell<bool>,
     pages: RefCell<HashMap<u32, Vec<Map<String, Value>>>>,
     shown: RefCell<HashMap<String, Option<SyncShown>>>,
     written_by_ref: RefCell<HashMap<String, Map<String, Value>>>,
@@ -77,12 +85,18 @@ impl<'a> SessionView<'a> {
     pub fn new(
         session: &'a DocumentSession,
         keys: &'a RefCell<SyncKeys>,
+        store: &'a RefCell<SyncRecordStore>,
+        retained: &'a RefCell<JournaledMap<String, Vec<u8>>>,
         cancel: &'a CancelToken,
+        single_read: bool,
     ) -> Self {
         Self {
             session,
             keys,
+            store,
+            retained,
             cancel,
+            single_read: Cell::new(single_read),
             pages: RefCell::default(),
             shown: RefCell::default(),
             written_by_ref: RefCell::default(),
@@ -161,6 +175,19 @@ impl<'a> SessionView<'a> {
             return Ok(Some(written.clone()));
         }
         let wanted = reference.key();
+        // Read one target directly. Further lookups before the next write
+        // share a page read.
+        if self.single_read.get() && !self.pages.borrow().contains_key(&reference.page().get()) {
+            self.single_read.set(false);
+            let row = match self.read_one(reference) {
+                Ok(row) => row,
+                // A page that is gone holds nothing.
+                Err(error) if error.code == EngineErrorCode::NotFound => return Ok(None),
+                Err(error) => return Err(error),
+            };
+            self.written_by_ref.borrow_mut().insert(wanted, row.clone());
+            return Ok(Some(row));
+        }
         let found = match self.with_page(reference.page(), |annotations| {
             annotations
                 .iter()
@@ -253,6 +280,25 @@ impl<'a> SessionView<'a> {
         self.written_by_ref.borrow_mut().clear();
         self.pages.borrow_mut().remove(&page.get());
         self.shown.borrow_mut().clear();
+        // A batch compares each update against the PDF left by the previous
+        // write. Give that comparison a fresh single read instead of
+        // listing the page again.
+        self.single_read.set(true);
+    }
+
+    /// The one annotation `reference` names, as a list reads it, in page
+    /// space (`RawAnnotationReader.readOne`).
+    fn read_one(&self, reference: &AnnotationRef) -> Result<Map<String, Value>, EngineError> {
+        self.cancel.check()?;
+        let row =
+            crate::features::annotation::read::list::read_one(self.session.document()?, reference)?;
+        match self.page_annotation_of(Value::Object(row))? {
+            Value::Object(annotation) => Ok(annotation),
+            _ => Err(EngineError::with_message(
+                EngineErrorCode::Unknown,
+                "an annotation read as no object",
+            )),
+        }
     }
 
     fn with_page<T>(
@@ -358,13 +404,40 @@ impl SyncDocumentView for SessionView<'_> {
         self.kept(SyncKeys::came_with_file(self.keys, self.session, key)).unwrap_or(false)
     }
 
-    /// Read for a server's answer, which this engine doesn't take:
-    /// upstream throws `NotImplemented`.
-    fn file_of(&self, _key: &str) -> Option<SyncShown> {
-        self.kept::<()>(Err(EngineError::with_message(
-            EngineErrorCode::NotImplemented,
-            "the file's own state of an annotation is read for a server's answer, which this engine doesn't take",
-        )));
-        None
+    /// The original a refusal puts back holds what the file showed: `None`
+    /// for a key the file didn't come with (`fileOf`).
+    fn file_of(&self, key: &str) -> Option<SyncShown> {
+        if !self.came_with_file(key) {
+            return None;
+        }
+        let store = self.store.borrow();
+        let file = store
+            .originals
+            .as_ref()
+            .and_then(|originals| originals.get(&key.to_owned()))
+            .and_then(|original| original.file.as_ref())
+            .map(|file| file.shown.clone());
+        drop(store);
+        if file.is_none() {
+            self.kept::<()>(Err(EngineError::with_message(
+                EngineErrorCode::Unknown,
+                format!("sync: missing original of {key}"),
+            )));
+        }
+        file
+    }
+
+    /// A buffer the tracker holds, or this view read (`resourceBytesOf`).
+    fn resource_bytes_of(&self, id: &str) -> Option<u64> {
+        let held = self.retained.borrow().get(&id.to_owned()).map(|bytes| bytes.len() as u64);
+        let bytes =
+            held.or_else(|| self.resources.borrow().bytes_of(id).map(|bytes| bytes.len() as u64));
+        if bytes.is_none() {
+            self.kept::<()>(Err(EngineError::with_message(
+                EngineErrorCode::Unknown,
+                format!("sync: missing retained resource {id}"),
+            )));
+        }
+        bytes
     }
 }

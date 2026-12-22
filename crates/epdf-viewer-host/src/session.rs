@@ -15,14 +15,9 @@ use crate::engine_worker::EngineWorker;
 use crate::host_table::HostTable;
 use crate::native_engine::NativeEngine;
 
-/// The signer, trust anchors and HTTP transport a host sets, shared with
-/// the signature plugin's ports (16 signature, D-1).
-#[derive(Clone, Default)]
-pub struct SignatureSlots {
-    pub signer: epdf_plugin_signature::ffi::ports::SignatureSignerSlot,
-    pub trust: epdf_plugin_signature::ffi::ports::SignatureTrustSlot,
-    pub transport: epdf_plugin_signature::ffi::SignatureTransportSlot,
-}
+/// The signer, trust, timestamp trust and HTTP transport a host sets,
+/// shared with the signature plugin's ports (16 signature, D-1).
+pub type SignatureSlots = epdf_plugin_signature::ffi::HostSlots;
 
 pub struct Session {
     pub kernel: Kernel,
@@ -30,6 +25,12 @@ pub struct Session {
     /// The stamp plugin's asset engine thread, once its factory has run.
     asset_worker: Rc<RefCell<Option<EngineWorker>>>,
     on_change: Unsubscribe,
+    /// Forgets a connection's document once its close finishes.
+    on_closed: Option<Unsubscribe>,
+    /// The documents the viewer's `SyncConnector` connected, while it holds them.
+    pub(crate) connecting: crate::sync_connector::Connecting,
+    /// The signature registration's trust, when the plugin is installed.
+    signature_trust: Option<epdf_plugin_signature::ffi::HostTrust>,
 }
 
 impl Session {
@@ -46,7 +47,26 @@ impl Session {
     ) -> Result<Session, Error> {
         let worker = EngineWorker::spawn();
         HostTable::install_bytes_resolver();
-        let engine = Rc::new(NativeEngine::new(worker.clone(), post.clone(), config.scope.clone()));
+        let identity = config.identity.as_ref().map(crate::sync::identity_in);
+        let engine = Rc::new(
+            NativeEngine::new(worker.clone(), post.clone(), config.scope.clone())
+                .identified(identity),
+        );
+        // The viewer's own `sync` and `annotationNamePrefix`, registered over the kernel's
+        // defaults as `createKernel({ settings })` does. The kernel copies them into the engine
+        // options of each document that has none of its own.
+        let connecting = crate::sync_connector::Connecting::default();
+        let sync = config.sync.map(|sync| {
+            let host = crate::sync_connector::ConnectorHost {
+                post: post.clone(),
+                connecting: connecting.clone(),
+                delegate: delegate.clone(),
+            };
+            crate::sync_connector::viewer_sync(sync, host)
+        });
+        let registered = config
+            .annotation_name_prefix
+            .map(|prefix| serde_json::json!({ "annotationNamePrefix": prefix }));
         let reporter = delegate.clone();
         let options = KernelOptions {
             fetch: fetcher.map(|foreign| {
@@ -201,23 +221,25 @@ impl Session {
         if config.attachment {
             plugins.push(epdf_plugin_attachment::attachment_plugin());
         }
+        let mut signature_trust = None;
         if let Some(signature) = config.signature {
-            let SignatureSlots { signer, trust, transport } = signature_slots;
-            plugins.push(epdf_plugin_signature::ffi::host_plugin(
+            let (plugin, trust) = epdf_plugin_signature::ffi::host_registration(
                 signature,
-                signer,
-                trust,
-                transport,
+                signature_slots,
                 post.clone(),
-            ));
+            );
+            plugins.push(plugin);
+            signature_trust = Some(trust);
         }
-        let kernel = match Kernel::new_with_clock(engine, plugins, options, Rc::new(FrameClock)) {
-            Ok(kernel) => kernel,
-            Err(error) => {
-                worker.join();
-                return Err(error);
-            }
-        };
+        let clock = Rc::new(FrameClock);
+        let kernel =
+            match Kernel::new_with_viewer_sync(engine, plugins, options, clock, registered, sync) {
+                Ok(kernel) => kernel,
+                Err(error) => {
+                    worker.join();
+                    return Err(error);
+                }
+            };
         // Weak: the store holds this listener, so a strong store here would
         // keep the store alive past the session.
         let store = Rc::downgrade(&kernel.store());
@@ -229,7 +251,42 @@ impl Session {
             }
             Ok(())
         }));
-        Ok(Session { kernel, worker, asset_worker, on_change })
+        // Once a close finishes, its id is gone, even if `end` has not answered.
+        let on_closed = kernel.documents().events().map(|events| {
+            let (connecting, documents) = (connecting.clone(), kernel.documents());
+            events.closed.on(move |event: &serde_json::Value| {
+                if let Some(id) = event.get("documentId").and_then(serde_json::Value::as_str) {
+                    // A tab under the id is a newer session's (a retry); this close was not it.
+                    connecting.closed(id, documents.has(id));
+                }
+                Ok(())
+            })
+        });
+        Ok(Session {
+            kernel,
+            worker,
+            asset_worker,
+            on_change,
+            on_closed,
+            connecting,
+            signature_trust,
+        })
+    }
+
+    /// The host's trust slot changed: the signature plugin checks again.
+    pub fn signature_trust_changed(&self) -> Result<(), Error> {
+        match &self.signature_trust {
+            Some(trust) => trust.trust_changed(&self.kernel),
+            None => Ok(()),
+        }
+    }
+
+    /// The host's timestamp trust slot changed.
+    pub fn signature_timestamp_trust_changed(&self) -> Result<(), Error> {
+        match &self.signature_trust {
+            Some(trust) => trust.timestamp_trust_changed(&self.kernel),
+            None => Ok(()),
+        }
     }
 
     /// The viewer's engine worker: a test's way to hold a call in line or
@@ -291,6 +348,9 @@ fn settings_json(plugin: &str, text: &str) -> Result<Option<serde_json::Value>, 
 impl Drop for Session {
     fn drop(&mut self) {
         self.on_change.call();
+        if let Some(on_closed) = &self.on_closed {
+            on_closed.call();
+        }
         // On the kernel thread, as it stops: the client thread's last
         // replies post here and fail without blocking, so this join cannot
         // wait on itself. PDFium is closed when it returns.

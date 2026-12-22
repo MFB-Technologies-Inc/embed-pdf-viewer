@@ -60,6 +60,15 @@ impl DocumentHandle for CountingHandle {
     fn on_sync_change(&self, listener: Rc<dyn Fn(&Value)>) -> Result<Unsubscribe, Error> {
         self.inner.on_sync_change(listener)
     }
+    fn sync_order(&self) -> Option<crate::engine::SyncOrder> {
+        self.inner.sync_order()
+    }
+    fn on_sync_pending(&self, listener: Rc<dyn Fn()>) -> Result<Unsubscribe, Error> {
+        self.inner.on_sync_pending(listener)
+    }
+    fn sync_recovery(&self) -> Value {
+        self.inner.sync_recovery()
+    }
     fn has(&self, member: &str) -> bool {
         self.inner.has(member)
     }

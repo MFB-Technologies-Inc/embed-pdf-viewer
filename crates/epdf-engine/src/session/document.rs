@@ -36,6 +36,7 @@ use crate::access::OwnedDocument;
 use crate::auth::scope::{DocCapability, permission_flags_of};
 use crate::error::{EngineError, EngineErrorCode};
 use crate::features::changes::ledger::ChangeLedger;
+use crate::features::changes::transaction::{StagedChange, is_kept_refusal};
 use crate::features::signature::types::SignedDocumentPolicy;
 use crate::identity::{
     OBJECT_NUMBER_CEILING, OBJECT_NUMBER_ISSUE_LIMIT, ObjectNumberRange, PageObjectNumber,
@@ -86,6 +87,21 @@ pub struct ParkedLayer {
     pub base_key: String,
     pub base: ParkedBase,
     pub source: LayerOpenSource,
+}
+
+/// How a session is parked for a password ([`DocumentSession::parked`]).
+#[derive(Debug, Clone)]
+pub(crate) struct Parked {
+    bytes: Option<Vec<u8>>,
+    layer: Option<ParkedLayer>,
+    authority: Option<SessionAuthority>,
+}
+
+impl Parked {
+    /// The layer open it parks, if it parks one.
+    pub(crate) fn layer(&self) -> Option<&ParkedLayer> {
+        self.layer.as_ref()
+    }
 }
 
 /// Where a parked layer's base is read from: the bytes `open.layerMemBase`
@@ -186,6 +202,9 @@ pub struct DocumentSession {
     /// What this session keeps of its changes: every answer under its
     /// `opId`, and the records that undo them (`changeLedgerOf`).
     ledger: ChangeLedger,
+    /// The change the open transaction ran, kept in the ledger only once
+    /// the transaction commits (`stagedChanges`).
+    staged_change: Option<StagedChange>,
     /// Whether a write on a layer session also answers the layer artifact
     /// (`persistLayerArtifact`). False for a session opened from bytes,
     /// whose caller holds the document and never asked for artifacts.
@@ -223,6 +242,10 @@ pub enum CommitFailure {
     InTransactionCheck,
     /// `EPDFLayer_CommitTransaction` itself: the session becomes unusable.
     Commit,
+    /// `EPDFLayer_GetLastObjectNumber`, which the commit reads to check the
+    /// ceiling, answers this number once, as upstream's tests force a
+    /// native call to return one.
+    LastObjectNumber(u32),
 }
 
 /// `COMMIT_FAILED`.
@@ -319,6 +342,7 @@ impl DocumentSession {
             held_object_numbers: Vec::new(),
             transaction: None,
             ledger: ChangeLedger::new(),
+            staged_change: None,
             persist_layer_artifact: true,
             unusable_reason: None,
             residency: None,
@@ -377,8 +401,9 @@ impl DocumentSession {
         &mut self,
         sync_session: String,
         layer: crate::features::sync::LayerHashSource,
+        order: crate::sync::state::SyncOrdering,
     ) {
-        self.sync = Some(crate::features::sync::SyncTracker::keep(sync_session, layer));
+        self.sync = Some(crate::features::sync::SyncTracker::keep(sync_session, layer, order));
     }
 
     pub(crate) fn set_fonts_seen(&mut self, seen: crate::features::fonts::document::FontsSeen) {
@@ -433,6 +458,24 @@ impl DocumentSession {
         &self.authority
     }
 
+    /// Take the file's permission word that `password` grants, as
+    /// `pdf.permissions` reads it (`ScopeGuard.setPdfPermissions`): the
+    /// owner password lifts the file's restrictions. A password the document
+    /// rejects changes nothing.
+    pub fn take_password_permissions(&mut self, password: &str) -> Result<(), EngineError> {
+        let checked = self.document()?.document().check_password_permissions(password);
+        if let Some(checked) = checked {
+            self.set_permission_word(Some(checked.effective_permissions));
+        }
+        Ok(())
+    }
+
+    /// Take `word` as the file's permission word (`setPdfPermissions`);
+    /// `None` is the most restrictive reading.
+    pub fn set_permission_word(&mut self, word: Option<u32>) {
+        self.authority.set_permission_flags(permission_flags_of(word.map(i64::from)));
+    }
+
     /// Refuse unless the capability is granted. The native enforcement point.
     pub fn require(&self, capability: DocCapability) -> Result<(), EngineError> {
         self.authority.require(capability)
@@ -473,6 +516,9 @@ impl DocumentSession {
             ));
         }
         let document = open_bytes_as_layer(bytes, password)?;
+        // What `pdf.permissions` expands from: the word the password that
+        // opened the document grants. Read before the elevation below.
+        let word = password_permission_word(&document, password.unwrap_or(""));
 
         // PDFium's own subsystems, forms especially, consult the permission
         // bits and would otherwise refuse work this engine has already
@@ -485,13 +531,8 @@ impl DocumentSession {
             document.set_runtime_owner_permissions(true);
         }
 
-        // The declared permission word, for `pdf.permissions` expansion. Read
-        // before the elevation above would make it meaningless: after it,
-        // `permissions()` reports the owner word for every encrypted document.
         let mut authority = authority;
-        authority.set_permission_flags(permission_flags_of(Some(i64::from(
-            document.user_permissions(),
-        ))));
+        authority.set_permission_flags(permission_flags_of(Some(i64::from(word))));
         authority.set_protection(document_protection(&document));
 
         self.open = Some(OpenState {
@@ -659,6 +700,31 @@ impl DocumentSession {
     /// parked without one.
     pub fn parked_authority(&self) -> SessionAuthority {
         self.parked_authority.clone().unwrap_or_else(SessionAuthority::unrestricted)
+    }
+
+    /// How the session is parked, to park it again after an unlock its
+    /// caller refuses ([`DocumentSession::repark`]).
+    pub(crate) fn parked(&self) -> Parked {
+        Parked {
+            bytes: self.parked_bytes.clone(),
+            layer: self.parked_layer.clone(),
+            authority: self.parked_authority.clone(),
+        }
+    }
+
+    /// Close what an unlock opened and park the session again as `parked`
+    /// says (`unlockWith`'s failed `verify`).
+    pub(crate) fn repark(&mut self, parked: Parked) {
+        if let Some(mut state) = self.open.take() {
+            state.pages.close_all();
+            state.revisions.clear();
+            state.records.clear();
+        }
+        self.parked_bytes = parked.bytes;
+        self.parked_layer = parked.layer;
+        self.parked_authority = parked.authority;
+        self.password = None;
+        self.authority = SessionAuthority::default();
     }
 
     /// The password the document opened with, as an unlock gives it
@@ -957,7 +1023,7 @@ impl DocumentSession {
 
     /// `invalidateDerived`: make every cache keyed on
     /// [`DocumentSession::cache_sequence`] build again.
-    fn invalidate_derived(&self) {
+    pub(crate) fn invalidate_derived(&self) {
         self.cache_sequence.set(self.cache_sequence.get().saturating_add(1));
     }
 
@@ -1055,6 +1121,7 @@ impl DocumentSession {
         self.transaction = None;
         self.unusable_reason = None;
         self.ledger.clear();
+        self.staged_change = None;
         self.sync = None;
         // Back to granting nothing, so a closed session cannot be read through
         // even if a caller holds a reference to it.
@@ -1145,7 +1212,10 @@ impl DocumentSession {
                 "the layer transaction is no longer open",
             ));
         }
-        let last_object_number = document.layer_last_object_number();
+        let last_object_number = match forced {
+            Some(CommitFailure::LastObjectNumber(number)) => number,
+            _ => document.layer_last_object_number(),
+        };
         if last_object_number > OBJECT_NUMBER_CEILING {
             return Err(EngineError::with_message(
                 EngineErrorCode::LayerFull,
@@ -1166,6 +1236,9 @@ impl DocumentSession {
         // What the transaction wrote is kept whether or not the write goes
         // on to finish, so caches built before it are stale from here.
         self.invalidate_derived();
+        // Its change answers retries and counts for undo from here
+        // (`commitWrite`).
+        self.settle_change(None);
         Ok(())
     }
 
@@ -1181,6 +1254,48 @@ impl DocumentSession {
     #[doc(hidden)]
     pub fn pending_commit_failure(&self) -> Option<CommitFailure> {
         self.forced_failure.get()
+    }
+
+    /// What a server refusal of the key string `key` would put back, while
+    /// the sync keeps it (`tracker.originalOf`). For tests: nothing else
+    /// calls it.
+    #[cfg(feature = "call-count")]
+    #[doc(hidden)]
+    pub fn sync_original_of(
+        &self,
+        key: &str,
+    ) -> Option<crate::features::sync::probe::HeldOriginal> {
+        let original = self.sync_tracker()?.borrow().original_of(key)?;
+        Some(crate::features::sync::probe::HeldOriginal::of(&original))
+    }
+
+    /// The complete stored generation `generation` of `user_id`, as the
+    /// sync counts it once a restore started it (`tracker.checkpoint(userId,
+    /// generation)`): the checkpoint as JSON without its bytes, and the
+    /// bytes. `None` without sync. For tests: nothing else calls it.
+    #[cfg(feature = "call-count")]
+    #[doc(hidden)]
+    pub fn sync_checkpoint(
+        &self,
+        user_id: &str,
+        generation: &str,
+    ) -> Option<Result<(serde_json::Value, crate::sync::SyncResources), EngineError>> {
+        let tracker = self.sync_tracker()?;
+        let checkpoint = tracker.borrow_mut().checkpoint(self, user_id, generation);
+        Some(checkpoint.map(|checkpoint| (checkpoint.to_value(), checkpoint.resources)))
+    }
+
+    /// The dictionary `object_number` as an update replaces it, with the
+    /// objects under `/AP` and `/FS` the layer holds (`exportDict(…, ['AP',
+    /// 'FS'])`), once the sync knows the hash of the file it was opened on,
+    /// which a layer's captures include. For tests: nothing else calls it.
+    #[cfg(feature = "call-count")]
+    #[doc(hidden)]
+    pub fn raw_dict(&self, object_number: u32) -> Option<Vec<u8>> {
+        if let Some(tracker) = self.sync_tracker() {
+            tracker.borrow_mut().base(self).ok()?;
+        }
+        self.document().ok()?.document().export_dict_raw(object_number, "AP FS")
     }
 
     /// Refuse a session a transaction left in an unknown state
@@ -1249,6 +1364,9 @@ impl DocumentSession {
         if self.transaction.take().is_none() {
             return;
         }
+        // The caller settles a staged change with the refusal before it
+        // aborts; one left unsettled kept nothing and may run again.
+        self.staged_change = None;
         // A cache may have been built from what the transaction wrote.
         self.invalidate_derived();
         let Some(state) = self.open.as_mut() else { return };
@@ -1259,6 +1377,32 @@ impl DocumentSession {
         let reindexed = state.document.reindex().is_ok();
         if !aborted || !reindexed {
             self.unusable_reason = Some("a layer transaction failed to abort");
+        }
+    }
+
+    /// Hold the change the open transaction ran until the transaction
+    /// commits: until then it must not answer a retry or push an older undo
+    /// record out of the ledger.
+    pub(crate) fn stage_change(&mut self, change: StagedChange) {
+        self.staged_change = Some(change);
+    }
+
+    /// Settle the staged change, if any (`settleChange`): kept as applied
+    /// once its transaction committed (`error` `None`), or as the refusal
+    /// that failed the write when that refusal is one a change keeps, such
+    /// as a full layer at the commit. Any other failure keeps nothing, so
+    /// the same `opId` may run again.
+    pub(crate) fn settle_change(&mut self, error: Option<&EngineError>) {
+        let Some(StagedChange { op_id, fingerprint, result, record }) = self.staged_change.take()
+        else {
+            return;
+        };
+        match error {
+            None => self.ledger.keep_applied(&op_id, fingerprint, result, record),
+            Some(error) if is_kept_refusal(error.code) => {
+                self.ledger.keep_refused(&op_id, fingerprint, error.clone());
+            }
+            Some(_) => {}
         }
     }
 
@@ -1400,6 +1544,16 @@ fn document_protection(
     document: &Document,
 ) -> Option<crate::features::signature::types::DocumentProtection> {
     crate::features::signature::reader::read_protection(document).ok()
+}
+
+/// The permission word `password` opens `document` with
+/// (`checkPasswordPermissions`'s effective word, which the open answers): the
+/// owner password lifts the file's restrictions. The declared user word
+/// when the check is refused.
+fn password_permission_word(document: &Document, password: &str) -> u32 {
+    document
+        .check_password_permissions(password)
+        .map_or_else(|| document.user_permissions(), |checked| checked.effective_permissions)
 }
 
 #[cfg(test)]

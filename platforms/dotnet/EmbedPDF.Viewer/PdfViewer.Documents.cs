@@ -16,14 +16,25 @@ public sealed record OpenDocumentOptions
     public bool Activate { get; init; } = true;
 
     /// <summary>
-    /// Whether the document exchanges annotation records with other copies of
-    /// the file, through <see cref="PdfViewer.GetSync"/>. Defaults to <see langword="false"/>.
+    /// Whether the document keeps annotation sync, and who orders its records
+    /// (<see cref="PdfViewer.GetSyncAsync(DocumentInfo, CancellationToken)"/>).
+    /// <see cref="OpenSync.Client"/>: each local change goes to
+    /// <see cref="DocumentSync.Client"/>'s observers as records, and the records of
+    /// other copies of the file apply. <see cref="OpenSync.Server"/>: each local
+    /// change waits as a submission until the server's answer settles it
+    /// (<see cref="DocumentSync.Server"/>). <see cref="OpenSync.Off"/> keeps none,
+    /// even when the viewer has sync. <see langword="null"/>, the default,
+    /// follows <see cref="PdfViewerOptions.Sync"/>, and is connected by its
+    /// connector.
     /// </summary>
-    public bool Sync { get; init; }
+    public OpenSync? Sync { get; init; }
 
     /// <summary>
     /// The prefix the names of the annotations this session makes start with,
-    /// with or without <see cref="Sync"/>; <see langword="null"/> for none.
+    /// with or without <see cref="Sync"/>: nonempty text without a null
+    /// character, else the open throws <see cref="PdfErrorCode.InvalidInput"/>.
+    /// <see langword="null"/> follows <see cref="PdfViewerOptions.AnnotationNamePrefix"/>,
+    /// else the engine's own names.
     /// </summary>
     /// <remarks>
     /// Where a copy can receive an edit before the annotation it edits, give each
@@ -34,7 +45,21 @@ public sealed record OpenDocumentOptions
     /// </remarks>
     public string? AnnotationNamePrefix { get; init; }
 
-    internal GH.OpenDocumentOptions ToFfi() => new(Name, Password, Activate, Sync, AnnotationNamePrefix);
+    /// <summary>
+    /// Where a server-ordered document keeps what the server has not confirmed
+    /// yet, so an edit survives a restart: the open restores the stored
+    /// checkpoint before the first read, and each edit resolves once what it
+    /// changed is stored. Needs <see cref="Sync"/> <see cref="OpenSync.Server"/>
+    /// (or a viewer whose <see cref="PdfViewerOptions.Sync"/> is server order)
+    /// and a <see cref="PdfViewerOptions.Identity"/> with a user id that isn't
+    /// blank, else the open throws <see cref="PdfErrorCode.InvalidInput"/>.
+    /// <see langword="null"/> keeps nothing.
+    /// </summary>
+    public ISyncStorage? SyncStorage { get; init; }
+
+    internal GH.OpenDocumentOptions ToFfi(KernelMark mark, Microsoft.Extensions.Logging.ILogger logger) => new(
+        Name, Password, Activate, Sync is { } sync ? Ffi.ToFfi(sync) : null, AnnotationNamePrefix,
+        SyncStorage is null ? null : SyncStorageAdapter.Config(SyncStorage, mark, logger));
 }
 
 // The open overloads share an optional options record and token on purpose:
@@ -43,7 +68,7 @@ public sealed record OpenDocumentOptions
 [SuppressMessage("ApiDesign", "RS0026:Do not add multiple public overloads with optional parameters", Justification = "Open settings grow in OpenDocumentOptions.")]
 public sealed partial class PdfViewer
 {
-    static GH.OpenDocumentOptions Options(OpenDocumentOptions? options) => (options ?? new OpenDocumentOptions()).ToFfi();
+    GH.OpenDocumentOptions Options(OpenDocumentOptions? options) => (options ?? new OpenDocumentOptions()).ToFfi(Mark, Logger);
 
     /// <summary>
     /// Opens PDF bytes. Bytes that are not a PDF fail the open

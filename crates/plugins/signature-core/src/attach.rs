@@ -12,7 +12,7 @@ use crate::oids::Digest;
 use crate::parse::{CmsContent, read_cms_parts};
 use crate::sign::{CmsSignRequest, CmsSigner, signing_refused};
 use crate::splice::{add_unsigned_attribute, encode_element};
-use crate::trust::{TrustPort, TrustStatus, ValidationTime, validate_timestamp_authority};
+use crate::trust::{TimestampAuthorityInput, TrustPort, TrustStatus, validate_timestamp_authority};
 use crate::verify_timestamp::{
     Stamped, TimestampCheck, TimestampProblem, check_timestamp_token, signature_value_of,
 };
@@ -74,13 +74,15 @@ pub async fn require_trusted_authority(
     let (Some(token), Some(info)) = (&check.token, &check.info) else {
         return Err(Error::named("TypeError", "Cannot read properties of null (reading 'parsed')"));
     };
-    let judged = validate_timestamp_authority(
+    let judged = validate_timestamp_authority(TimestampAuthorityInput {
         token,
         certificates,
-        Some(trust),
-        &ValidationTime::Now,
-        info.gen_time,
-    )
+        trust: Some(trust),
+        trust_check: None,
+        at: None,
+        gen_time: info.gen_time,
+        checks: None,
+    })
     .await?;
     if judged.status == TrustStatus::Trusted {
         return Ok(());

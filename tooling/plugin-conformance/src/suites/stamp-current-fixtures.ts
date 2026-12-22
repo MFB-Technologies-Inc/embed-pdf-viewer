@@ -77,12 +77,13 @@ export function localAssetEngine(engine: Engine): LocalEngine {
     get canOpenFiles() {
       return engine.canOpenFiles;
     },
-    open: (input, options) =>
+    // One body for every overload: the order the document carries is the one it was opened with.
+    open: ((input: Parameters<Engine['open']>[0], options?: Parameters<Engine['open']>[1]) =>
       AbortablePromise.run(async (signal) => {
         const doc = await engine.open(input, options).abortWith(signal);
         if (!isLocalDocument(doc)) throw new Error('[stamp-current] asset document must be local');
         return doc;
-      }),
+      })) as LocalEngine['open'],
     destroy: () => engine.destroy(),
     warmup: unused,
     fonts: {

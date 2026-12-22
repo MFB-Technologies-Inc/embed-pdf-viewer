@@ -42,11 +42,7 @@ const el = EmbedPDF.init({
   // (`RustPageGeometryReader`). The engine falls back to TypeScript on a
   // payload built without the core.
   engine: { rustRouting: { rustReads: true } },
-  annotations: {
-    fonts: [
-      { key: 'roboto', url: '/fonts/Roboto-Regular.ttf', label: 'Roboto', familyName: 'Roboto' },
-    ],
-  },
+  fonts: [{ key: 'roboto', url: '/fonts/Roboto-Regular.ttf', familyName: 'Roboto' }],
 });
 
 // The DRIVE door from page script, as in viewer/main's index.html.

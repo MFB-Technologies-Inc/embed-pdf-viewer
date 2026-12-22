@@ -3,11 +3,13 @@
 use indexmap::IndexSet;
 
 use super::key::encode_sync_key;
-use super::plan::{Placement, SyncPlan, SyncPlanner, sync_links_of, unanswered_write};
+use super::plan::{Placement, SyncPlan, SyncPlanner};
+use super::record_checks::sync_links_of;
 use super::records::SyncLocalChange;
 use super::state::{SyncDocumentView, SyncState};
+use super::waiting::account_for_waiting;
 use crate::error::EngineError;
-use crate::features::transfer::limits::{BundleLimits, DEFAULT_BUNDLE_LIMITS};
+use crate::features::transfer::limits::BundleLimits;
 use std::rc::Rc;
 
 /// A local change to plan (`SyncLocalChangeInput`).
@@ -15,9 +17,13 @@ pub(crate) struct SyncLocalChangeInput<'a> {
     pub state: &'a SyncState,
     /// What [`super::records::records_of`] made of the change.
     pub change: &'a SyncLocalChange,
-    pub op_id: &'a str,
+    /// Stable on retry. Only server submissions enter the unanswered
+    /// index.
+    pub submission_id: Option<&'a str>,
     /// The document after the change, its new keys included.
     pub document: &'a dyn SyncDocumentView,
+    /// Declared, as upstream's is; the plan reads no limits.
+    #[cfg_attr(test, allow(dead_code))]
     pub limits: Option<BundleLimits>,
 }
 
@@ -28,12 +34,7 @@ pub(crate) struct SyncLocalChangeInput<'a> {
 /// deleted, or waiting; and what waited for an annotation the change made is
 /// shown.
 pub(crate) fn plan_local_change(input: SyncLocalChangeInput<'_>) -> Result<SyncPlan, EngineError> {
-    let mut planner = SyncPlanner::new(
-        input.state,
-        input.document,
-        input.limits.unwrap_or(DEFAULT_BUNDLE_LIMITS),
-        None,
-    );
+    let mut planner = SyncPlanner::new(input.state, input.document, None);
     // The batch can write a child before deleting its parent. Only untouched
     // children inherit their previous revision. The others have their own
     // final record.
@@ -53,7 +54,7 @@ pub(crate) fn plan_local_change(input: SyncLocalChangeInput<'_>) -> Result<SyncP
         let Some(record) = planner.as_it_stands(&key, &removed.data, &removed.resources) else {
             continue;
         };
-        planner.wait(&key, record)?;
+        planner.wait(&key, record);
     }
     for record in &input.change.records {
         let Some(key) = record.key().map(encode_sync_key) else { continue };
@@ -62,20 +63,20 @@ pub(crate) fn plan_local_change(input: SyncLocalChangeInput<'_>) -> Result<SyncP
         planner.unwait(&key);
         let rev = record.rev().cloned().unwrap_or_else(super::revision::file_revision);
         let previous = input.state.records.get(&key);
-        planner.order.submit(&key, unanswered_write(input.op_id, &rev), previous);
+        planner.order.submit(&key, input.submission_id, &rev, previous)?;
         let data = record.data().filter(|_| !record.is_delete()).cloned();
         if let Some(data) = &data {
             if removed_keys.contains(&key) && !planner.overlay.is_shown(&key) {
-                planner.wait(&key, record.clone())?;
+                planner.wait(&key, record.clone());
             } else if planner.overlay.is_shown(&key) {
                 // An undo can bring an annotation back under a parent that
                 // has gone since.
                 match planner.placement_of(&key, data) {
                     Placement::Waits => {
-                        planner.remove(&key)?;
-                        planner.wait(&key, record.clone())?;
+                        planner.remove(&key);
+                        planner.wait(&key, record.clone());
                     }
-                    Placement::Holder(Some(holder)) => planner.displace(&holder)?,
+                    Placement::Holder(Some(holder)) => planner.displace(&holder),
                     Placement::Holder(None) => {}
                 }
             }
@@ -92,9 +93,11 @@ pub(crate) fn plan_local_change(input: SyncLocalChangeInput<'_>) -> Result<SyncP
     for restored in &input.change.restored {
         let key = encode_sync_key(restored);
         if planner.overlay.is_shown(&key) {
-            planner.reconcile(&key)?;
+            planner.reconcile(&key);
         }
         planner.enqueue(&key);
     }
-    planner.finish()
+    let (plan, _) =
+        account_for_waiting(input.state, input.document, planner.finish()?, None, None)?;
+    Ok(plan)
 }

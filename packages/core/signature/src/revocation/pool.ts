@@ -9,6 +9,7 @@ import type * as pkijs from 'pkijs';
 
 import { bytesEqual, toHex } from '../cms/engine';
 import { certDer, certificateFromDer, type CarriedRevocation } from '../cms/parse';
+import { SignatureChecks } from '../issuers';
 import { certificateCommonName } from '../signers/self-signed';
 import { cannotBeRevoked } from './addresses';
 import { checkRevocationAnswer, type RevocationAnswer, type RevocationAnswerCheck } from './answer';
@@ -21,6 +22,9 @@ export interface PooledAnswer extends RevocationAnswer {
 }
 
 export class ValidationPool {
+  /** A store too large to read leaves every path unchecked, even if the CMS carries a chain. */
+  constructor(readonly storeLimit: string | null = null) {}
+
   private readonly certificateByDer = new Map<
     string,
     { certificate: pkijs.Certificate; inFile: boolean }
@@ -28,6 +32,12 @@ export class ValidationPool {
   private readonly answerByDer = new Map<string, PooledAnswer>();
   /** What each answer says about one certificate, in the order the answers were offered. */
   private readonly checked = new Map<string, Promise<RevocationAnswerCheck>[]>();
+  /**
+   * Whether one certificate's signature holds under another's key, as paths are searched: each
+   * pair is checked once for every signature, timestamp and pass of one validation, within one
+   * limit.
+   */
+  readonly checks = new SignatureChecks();
 
   /** Every certificate offered, each once. */
   get certificates(): pkijs.Certificate[] {
@@ -99,9 +109,13 @@ export class ValidationPool {
 /**
  * The pool of a document: what its validation data holds (its security store), read as the
  * document is now. What its signatures carry themselves is added by the caller, as each CMS is
- * read. An engine that can't read validation data offers none.
+ * read. An engine that can't read validation data offers none. An oversized store stops
+ * collection. Validation can still check the signed bytes and report why trust is unknown.
  */
-export async function readValidationPool(doc: DocumentHandle): Promise<ValidationPool> {
+export async function readValidationPool(
+  doc: DocumentHandle,
+  purpose: 'validate' | 'collect',
+): Promise<ValidationPool> {
   const pool = new ValidationPool();
   if (typeof doc.signatures?.getValidationInfo !== 'function') return pool;
   try {
@@ -110,6 +124,9 @@ export async function readValidationPool(doc: DocumentHandle): Promise<Validatio
     for (const der of stored.ocspResponses) pool.addAnswer('ocsp', der);
     for (const der of stored.crls) pool.addAnswer('crl', der);
   } catch (error) {
+    if (purpose === 'validate' && EngineError.is(error, EngineErrorCode.PayloadTooLarge)) {
+      return new ValidationPool(error.message);
+    }
     if (!EngineError.is(error, EngineErrorCode.NotImplemented)) throw error;
   }
   return pool;
@@ -164,6 +181,55 @@ export async function pathRevocation(
     });
   }
   return rows;
+}
+
+/** A path that holds, as far as asking about it goes. */
+export interface AskedPath {
+  /** The validated certificates, the one judged first. */
+  path: readonly Uint8Array[];
+  /**
+   * The certificates to ask about, the one judged first; null when nobody can be asked: a
+   * certificate trusted as it is whose issuer isn't at hand.
+   */
+  asked: readonly Uint8Array[] | null;
+}
+
+/** What the answers say about the paths that hold, by the rule that picks the one reported. */
+export interface PathsRevocation<P extends AskedPath> {
+  /**
+   * The path whose answers count: the first that shows a withdrawal; else the first answered
+   * in full; else the first. Null when no path holds.
+   */
+  path: P | null;
+  /** Its rows, or null when nobody can be asked about it. */
+  rows: CertificateRevocation[] | null;
+  /** The rows of every path, for the code that fills in answers. */
+  all: CertificateRevocation[];
+}
+
+/**
+ * {@link pathRevocation} for every path that holds, and the one whose answers count. Adding a
+ * path can never hide a withdrawal another one shows, and never turns an answered check into
+ * an unanswered one.
+ */
+export async function pathsRevocation<P extends AskedPath>(
+  pool: ValidationPool,
+  paths: readonly P[],
+  at: Date,
+  from: 'anywhere' | 'file' = 'anywhere',
+): Promise<PathsRevocation<P>> {
+  const each: (CertificateRevocation[] | null)[] = [];
+  for (const held of paths) {
+    each.push(held.asked ? await pathRevocation(pool, held.asked, at, from) : null);
+  }
+  const revoked = each.findIndex((rows) => rows?.some((row) => row.status === 'revoked'));
+  const answered = each.findIndex((rows) => rows?.every((row) => row.status === 'good'));
+  const index = revoked >= 0 ? revoked : answered >= 0 ? answered : 0;
+  return {
+    path: paths[index] ?? null,
+    rows: each[index] ?? null,
+    all: each.flatMap((rows) => rows ?? []),
+  };
 }
 
 /**

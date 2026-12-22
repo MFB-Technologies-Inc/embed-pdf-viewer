@@ -3,6 +3,9 @@
 
 use std::sync::Arc;
 
+pub mod kernel;
+pub mod memory_storage;
+
 use epdf_ffi::ViewerError;
 use epdf_viewer_host::{OpenDocumentOptions, ViewerDelegate};
 
@@ -24,8 +27,9 @@ pub fn options() -> OpenDocumentOptions {
         name: None,
         password: None,
         activate: true,
-        sync: false,
+        sync: None,
         annotation_name_prefix: None,
+        sync_storage: None,
     }
 }
 

@@ -5,9 +5,20 @@
   import { useAnnotation } from '@embedpdf/svelte/annotation';
   import { toFieldRef, useForm, useFormState } from '@embedpdf/svelte/form';
   import { useSignature, useSignatureEvent, useSignatureState } from '@embedpdf/svelte/signature';
+  import type { SignatureVerdict } from '@embedpdf/svelte/signature';
 
   // Lanternfield's signature field, signed before the agreement was sent.
   const PROVIDER = toFieldRef('provider');
+
+  // Who signed is the name in the certificate. It is "Signed by" only when the signature is valid
+  // in the file as it was opened and in the file a download would give.
+  const whoSigned = (verdict: SignatureVerdict | null) => {
+    if (!verdict) return 'Signed, checking…';
+    const valid = verdict.summary === 'valid' && verdict.persistedSummary === 'valid';
+    const label = valid ? 'Signed by' : 'Certificate holder';
+    const status = verdict.invalidationPredicted ? 'Invalid on save' : verdict.shownSummary;
+    return `${label} ${verdict.signerName ?? 'unknown'}: ${status}`;
+  };
 
   const form = useForm();
   const stage = useStage();
@@ -81,10 +92,6 @@
   <button type="button" class="button" disabled={!signed || made.field} onclick={addField}>
     Add a form field
   </button>
-  <output class="readout">
-    {signed
-      ? `Signed by ${signed.signer.name}: ${signed.verdict?.summary ?? 'checking…'}`
-      : 'Opening…'}
-  </output>
+  <output class="readout">{signed ? whoSigned(signed.verdict) : 'Opening…'}</output>
   {#if warning}<output class="warning">{warning}</output>{/if}
 </div>

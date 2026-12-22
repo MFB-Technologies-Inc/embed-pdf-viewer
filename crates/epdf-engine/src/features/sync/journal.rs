@@ -53,6 +53,16 @@ impl<K: Clone + Eq + Hash, V: Clone> MapLog<K, V> {
         self.noted.clear();
     }
 
+    /// Each entry the run touched, its value before the run and now, in
+    /// first-write order (`MapJournal.changesOf`). Read before the run is
+    /// kept or taken back, which forget it.
+    pub fn changes<'a>(
+        &'a self,
+        map: &'a IndexMap<K, V>,
+    ) -> impl Iterator<Item = (&'a K, Option<&'a V>, Option<&'a V>)> + 'a {
+        self.before.iter().map(move |(key, before)| (key, before.as_ref(), map.get(key)))
+    }
+
     /// Forget the run (`forget`).
     pub fn clear(&mut self) {
         self.before.clear();
@@ -150,6 +160,20 @@ impl<K: Clone + Eq + Hash, V: Clone> JournaledMap<K, V> {
     pub fn keys(&self) -> impl Iterator<Item = &K> {
         self.map.keys()
     }
+
+    pub fn values(&self) -> impl Iterator<Item = &V> {
+        self.map.values()
+    }
+
+    pub fn len(&self) -> usize {
+        self.map.len()
+    }
+
+    /// Each entry the open run touched, its value before the run and now,
+    /// in first-write order (`MapJournal.changesOf`).
+    pub fn changes(&self) -> impl Iterator<Item = (&K, Option<&V>, Option<&V>)> {
+        self.log.changes(&self.map)
+    }
 }
 
 #[cfg(test)]
@@ -172,6 +196,32 @@ mod tests {
         let entries: Vec<(&String, &i32)> = map.map.iter().collect();
         // `a` comes back at the end, as `Map.prototype.set` appends it.
         assert_eq!(entries, [(&"b".into(), &2), (&"c".into(), &3), (&"a".into(), &1)]);
+    }
+
+    #[test]
+    fn the_changes_of_a_run_are_each_entry_before_and_after_in_first_write_order() {
+        let mut map: JournaledMap<String, i32> = JournaledMap::default();
+        map.set("a".into(), 1);
+        map.set("b".into(), 2);
+        map.begin();
+        map.set("b".into(), 20);
+        map.delete(&"a".into());
+        map.set("c".into(), 3);
+        map.set("b".into(), 21);
+        let changes: Vec<(String, Option<i32>, Option<i32>)> = map
+            .changes()
+            .map(|(key, before, after)| (key.clone(), before.copied(), after.copied()))
+            .collect();
+        assert_eq!(
+            changes,
+            [
+                ("b".into(), Some(2), Some(21)),
+                ("a".into(), Some(1), None),
+                ("c".into(), None, Some(3)),
+            ]
+        );
+        map.keep();
+        assert_eq!(map.changes().count(), 0, "a kept run is forgotten");
     }
 
     #[test]

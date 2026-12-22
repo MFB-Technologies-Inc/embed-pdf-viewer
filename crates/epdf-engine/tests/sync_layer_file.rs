@@ -68,6 +68,33 @@ impl Fixture {
     }
 }
 
+#[test]
+// ts: packages/engine/main/test/sync-layer-file.test.ts:110
+fn a_late_server_answer_names_the_exact_layer_across_disk_and_memory_opens() {
+    let f = fixture("late-answer");
+    let options = OpenOptions { sync: Some(SyncOrder::Server), ..as_user("writer") };
+    let open = |label: &str, source: Source<'_>| f.engine.open(label, source, &options).unwrap();
+    let mut from_disk =
+        open("from-disk", Source::LayerFiles { base: &f.base_path, layer: Some(&f.layer_path) });
+    let mut from_bytes = open("from-bytes", Source::Layer { base: &f.base, layer: Some(&f.layer) });
+    let mut other = open("other", Source::Layer { base: &f.base, layer: None });
+    from_disk
+        .create(
+            &f.page,
+            json!({ "subtype": "circle", "rect": { "x": 12, "y": 14, "width": 25, "height": 25 } }),
+        )
+        .unwrap();
+    let answer = refuse(&from_disk.pending().unwrap()[0]);
+    let layer_sha256: String =
+        pdfium::sha256(&f.layer).unwrap().iter().map(|b| format!("{b:02x}")).collect();
+    assert_eq!(answer.base.layer_sha256.as_deref(), Some(layer_sha256.as_str()));
+    assert_eq!(from_bytes.answer(&answer).unwrap(), SyncAnswerStatus::Ignored);
+    let error = other.answer(&answer).unwrap_err();
+    assert_eq!(error.details.unwrap()["reason"], "other-version");
+    assert_eq!(from_disk.answer(&answer).unwrap(), SyncAnswerStatus::Settled);
+    assert_eq!(from_disk.annotations_by_key(&f.page), from_bytes.annotations_by_key(&f.page));
+}
+
 /// Found without `doc.sync`: a lookup there is a use of the sync.
 fn find(doc: &mut Doc, page: &Value, nm: &str) -> Value {
     doc.list(page)

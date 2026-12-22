@@ -7,9 +7,7 @@ import {
   pdfAnnotationDraftOf,
   pdfAnnotationPatchOf,
   semanticEqual,
-  type Annotation,
   type AnnotationAuthority,
-  type AnnotationDraft,
   type AnnotationPatch,
   type AnnotationRef,
   type ChangeItem,
@@ -22,9 +20,10 @@ import {
   type SyncWrite,
   type WireAnnotationResources,
 } from '@embedpdf/engine-core/runtime';
-import { writableDraftOf } from '@embedpdf/engine-core/validation';
+import { syncDraftOf } from '@embedpdf/engine-core/validation';
 import type { PdfRuntimeModule } from '@embedpdf/engine-runtime';
 
+import { restoreOriginal } from './syncOriginal';
 import type { SyncKeyTable, SyncSessionView } from './SyncSessionView';
 import type { DocumentSession } from '../../../document-session/DocumentSession';
 import { throwIfAborted } from '../../../shared/abort';
@@ -55,6 +54,8 @@ export interface SyncPlanWriteInput {
   readonly bytesOf: (id: ResourceId) => ArrayBuffer | null;
   /** Each write's keys, given and taken, as it is made. */
   readonly assign: (assignments: readonly SyncKeyAssignment[]) => void;
+  /** A recreated object has no native capture to put it back in the page stack. */
+  readonly placeCreated: (key: string, ref: AnnotationRef) => void;
   readonly signal: AbortSignal;
 }
 
@@ -109,7 +110,7 @@ export function writeSyncPlan(input: SyncPlanWriteInput): SyncWritten[] {
     throwIfAborted(signal);
     if (!record.data) continue;
     const page = pageOfSyncKey(record.key);
-    const draft = draftOfRecord(record);
+    const draft = syncDraftOf(record);
     batch.checkDraft(pdfAnnotationDraftOf(draft, boxOf(page), boxOf), resourcesOf(record));
   }
 
@@ -126,25 +127,30 @@ export function writeSyncPlan(input: SyncPlanWriteInput): SyncWritten[] {
       });
       continue;
     }
-    if (write.type === 'revert') {
-      throw new EngineError(
-        EngineErrorCode.NotImplemented,
-        "sync: putting back the file's own state is part of taking a server's answer",
-      );
-    }
     const { record } = write;
     const key = encodeSyncKey(record.key);
+    if (write.type === 'revert') {
+      const item = restoreOriginal(input, record);
+      if (item) written.push({ session: input.sessionOf(key), item });
+      continue;
+    }
     const data = record.data!;
     const page = pageOfSyncKey(record.key);
     const { reply } = data;
     const parent = data.subtype === 'popup' ? data.parent : null;
-    const draft = draftOfRecord(record, parent ? refOf(parent, 'a popup of') : undefined);
+    const draft = syncDraftOf(record, parent ? refOf(parent, 'a popup of') : undefined);
     // A note and its popup share one open flag, which travels in the note's record.
     const shows = data.subtype === 'popup' && parent ? view.shownOf(encodeSyncKey(parent)) : null;
     if (draft.subtype === 'popup' && shows?.data.subtype === 'text') draft.open = shows.data.open;
     const attribution = attributionOf(data);
 
-    if (write.type === 'create') {
+    // Restore membership before comparing values. A newer confirmed row can
+    // have won while the annotation was absent.
+    const restored =
+      write.type === 'create' && table.originalOf(key)?.removed
+        ? restoreOriginal(input, record)
+        : null;
+    if (write.type === 'create' && !restored) {
       const { created, meta } = batch.create(
         [
           {
@@ -162,9 +168,7 @@ export function writeSyncPlan(input: SyncPlanWriteInput): SyncWritten[] {
               from: attribution,
               ...(attribution.importedBy ? { importedBy: attribution.importedBy } : {}),
             },
-            ...(data.subtype === 'file-attachment' && data.file
-              ? { fileDates: { createdAt: data.file.createdAt, modifiedAt: data.file.modifiedAt } }
-              : {}),
+            ...(attribution.fileDates ? { fileDates: attribution.fileDates } : {}),
             keepsTakenName: true,
             label: `sync: ${key}`,
           },
@@ -173,6 +177,7 @@ export function writeSyncPlan(input: SyncPlanWriteInput): SyncWritten[] {
       );
       const annotation = created[0]!;
       input.assign([{ ref: annotation.ref, key: record.key }]);
+      input.placeCreated(key, annotation.ref);
       view.forget(page.objectNumber);
       written.push({
         session: record.rev.session,
@@ -188,6 +193,7 @@ export function writeSyncPlan(input: SyncPlanWriteInput): SyncWritten[] {
       semanticEqual(shown.data, data) &&
       semanticEqual(shown.resources, record.resources)
     ) {
+      if (restored) written.push({ session: input.sessionOf(key), item: restored });
       continue;
     }
     const ref = refOf(record.key, 'an update of');
@@ -213,27 +219,13 @@ export function writeSyncPlan(input: SyncPlanWriteInput): SyncWritten[] {
     view.forget(page.objectNumber);
     written.push({
       session: record.rev.session,
-      item: { type: 'annotations.update', page, ...result },
+      item:
+        restored?.type === 'annotations.restore'
+          ? { ...restored, annotations: [result.annotation] }
+          : { type: 'annotations.update', page, ...result },
     });
   }
   return written;
-}
-
-/** The draft schema checks a popup's parent ref, then discards it. While
- * the parent is missing, use a page-local ref for that shape check only.
- * The write resolves the actual link by key. */
-function draftOfRecord(record: SyncRecord, parent?: AnnotationRef): AnnotationDraft {
-  const data = record.data!;
-  return writableDraftOf(
-    {
-      ...data,
-      reply: null,
-      ...(data.subtype === 'popup'
-        ? { parent: parent ?? { kind: 'baseIndex', page: pageOfSyncKey(record.key), baseIndex: 0 } }
-        : {}),
-    } as unknown as Annotation,
-    `sync: ${encodeSyncKey(record.key)}`,
-  );
 }
 
 /** The fields an update writes as its record's attribution, not as values of the patch. */
@@ -261,5 +253,8 @@ function attributionOf(data: SyncAnnotation): ExactAttribution {
     modifiedBy: text(fields.modifiedBy),
     groupId: text(fields.groupId),
     importedBy: text(fields.importedBy),
+    ...(data.subtype === 'file-attachment' && data.file
+      ? { fileDates: { createdAt: data.file.createdAt, modifiedAt: data.file.modifiedAt } }
+      : {}),
   };
 }

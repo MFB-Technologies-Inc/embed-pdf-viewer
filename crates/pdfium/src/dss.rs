@@ -30,32 +30,65 @@ impl Document {
         unsafe { pdfium_sys::EPDFDss_GetCount(self.as_raw(), kind) }
     }
 
-    /// `EPDFDss_GetData`, two-call: the decoded data of stream `index` of
-    /// `kind`. `Ok(None)` when the index is out of range or the stream's data
-    /// can't be decoded (the call answers 0); an error when the second call
-    /// writes another length than the first reported.
+    /// `EPDFDss_GetData`: the decoded data of stream `index` of `kind`, in a
+    /// fresh buffer. [`Document::dss_data_into`] with a buffer of its own.
     pub fn dss_data(&self, kind: i32, index: i32) -> Result<Option<Vec<u8>>, PdfiumError> {
-        // SAFETY: a NULL buffer of length 0 asks for the length only.
-        let length = unsafe {
-            pdfium_sys::EPDFDss_GetData(self.as_raw(), kind, index, std::ptr::null_mut(), 0)
-        };
+        let mut out = Vec::new();
+        Ok(self.dss_data_into(kind, index, &mut out)?.map(|_| out))
+    }
+
+    /// `EPDFDss_GetData` into `buffer`: one call when the entry fits its
+    /// capacity, a second after growing `buffer` to the entry's length when
+    /// it doesn't. On success `buffer` holds exactly the entry and its length
+    /// is answered. `Ok(None)` when the index is out of range or the stream's
+    /// data can't be decoded (the call answers 0); an error when the second
+    /// call writes another length than the first reported. The header's
+    /// contract (`epdf_signature.h`): nothing is copied unless the buffer
+    /// holds the whole entry, and each call walks the store up to `index`.
+    pub fn dss_data_into(
+        &self,
+        kind: i32,
+        index: i32,
+        buffer: &mut Vec<u8>,
+    ) -> Result<Option<usize>, PdfiumError> {
+        buffer.clear();
+        let capacity = buffer.capacity();
+        let offered = c_ulong::try_from(capacity).unwrap_or(c_ulong::MAX);
+        let pointer = if capacity == 0 { std::ptr::null_mut() } else { buffer.as_mut_ptr().cast() };
+        // SAFETY: `buffer`'s allocation has `capacity` writable bytes (a NULL
+        // pointer and 0 ask for the length only).
+        let length =
+            unsafe { pdfium_sys::EPDFDss_GetData(self.as_raw(), kind, index, pointer, offered) };
         if length == 0 {
             return Ok(None);
         }
         let size = usize::try_from(length).map_err(|_| PdfiumError::OutOfMemory)?;
-        let mut out: Vec<u8> = Vec::new();
-        out.try_reserve_exact(size).map_err(|_| PdfiumError::OutOfMemory)?;
-        out.resize(size, 0);
-        // SAFETY: `out` holds `length` writable bytes.
+        if length <= offered {
+            // SAFETY: the buffer offered held the whole entry, so the call
+            // copied its `size` bytes into the allocation and they are
+            // initialized.
+            unsafe { buffer.set_len(size) };
+            return Ok(Some(size));
+        }
+        buffer.try_reserve_exact(size).map_err(|_| PdfiumError::OutOfMemory)?;
+        buffer.resize(size, 0);
+        // SAFETY: `buffer` holds `length` writable bytes.
         let written = unsafe {
-            pdfium_sys::EPDFDss_GetData(self.as_raw(), kind, index, out.as_mut_ptr().cast(), length)
+            pdfium_sys::EPDFDss_GetData(
+                self.as_raw(),
+                kind,
+                index,
+                buffer.as_mut_ptr().cast(),
+                length,
+            )
         };
         if written != length {
+            buffer.clear();
             return Err(PdfiumError::InvalidArgument(
                 "the store entry changed length between reads",
             ));
         }
-        Ok(Some(out))
+        Ok(Some(size))
     }
 
     /// `EPDFDss_Add`: store `data` as a new stream at the end of the list of

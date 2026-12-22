@@ -1132,6 +1132,15 @@ export const OPERATIONS: readonly OperationRow[] = [
   // New in the 2026-12-14 catch-up (CU-C6): the annotation sync a document
   // opened with sync: true keeps beside it (features/sync).
   {
+    kind: 'sync.answer',
+    group: 'G11',
+    stage: 'C',
+    phase: 4,
+    cancellation: 'after-first-write',
+    rustStatus: 'ported',
+    note: "A server's answer to one submission of a server-ordered document, taken as one write under its own opId (WorkerHost.handleSyncAnswer, SyncTracker.answer): checked against the submission it names (assertSyncAnswer), planned with planSyncAnswer, written in page space and committed with the table, the submission removed; one for no waiting submission is ignored. Answers status, written and hasPending, and saves only when it wrote. InvalidArg on a client-ordered document. Gated by doc.annotate.modify and doc.annotate.import. Gated by crates/epdf-engine/tests/sync_server.rs and sync_server_worker.rs.",
+  },
+  {
     kind: 'sync.apply',
     group: 'G11',
     stage: 'C',
@@ -1150,6 +1159,15 @@ export const OPERATIONS: readonly OperationRow[] = [
     note: "The sync key of an annotation ref, its page's keys read first if they are not yet (readPageKeys, from the page's dictionary, the page unloaded). Gated by doc.annotate.read. Gated by crates/epdf-engine/tests/sync_keys_as_opened.rs.",
   },
   {
+    kind: 'sync.pending',
+    group: 'G11',
+    stage: 'A',
+    phase: 4,
+    cancellation: 'cooperative',
+    rustStatus: 'ported',
+    note: "A copy of every submission a server-ordered document has not had answered, in commit order (WorkerHost.handleSyncPending, SyncTracker.pendingSubmissions), the bytes they name as payloads, each buffer once however many submissions share it. InvalidArg on a client-ordered document. Gated by doc.annotate.read and doc.download. Gated by crates/epdf-engine/tests/sync_server.rs and sync_server_worker.rs.",
+  },
+  {
     kind: 'sync.refOf',
     group: 'G11',
     stage: 'A',
@@ -1157,6 +1175,15 @@ export const OPERATIONS: readonly OperationRow[] = [
     cancellation: 'queued-only',
     rustStatus: 'ported',
     note: "The annotation a sync key names now, or null. Gated by doc.annotate.read. Gated by crates/epdf-engine/tests/sync_keys_as_opened.rs.",
+  },
+  {
+    kind: 'sync.restore',
+    group: 'G11',
+    stage: 'C',
+    phase: 4,
+    cancellation: 'after-first-write',
+    rustStatus: 'ported',
+    note: "The one restore a fresh open or unlock of a server-ordered document asked for with sync.recovery (WorkerHost.restoreSync, SyncTracker.restore): a stored checkpoint, checked against the opening base and writer (readSyncCheckpoint), is written onto the PDF in a transaction of its own; from then on every committed write answers what it changes in storage as the reply's checkpoint. Answers hasPending. Conflict 'sync: no restore requested' without an authorized recovery; the open or unlock checks the writer's grants (doc.annotate.read, doc.download, doc.annotate.modify, doc.annotate.import) first. Gated by crates/epdf-engine/tests/sync_checkpoint.rs, sync_restore.rs and sync_reconnect.rs.",
   },
   {
     kind: 'sync.snapshot',

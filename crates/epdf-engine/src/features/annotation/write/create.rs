@@ -131,7 +131,15 @@ pub struct CreateServices<'a> {
     pub name_prefix: &'a str,
     /// The watch a document opened with sync tells what its writes do.
     pub watch: Option<&'a crate::features::sync::watch::AnnotationWriteWatch>,
+    /// Told before a popup's create writes the link and open flag of an
+    /// existing parent a server refusal would need back (the watch's
+    /// `changing`).
+    pub changing: Option<Changing<'a>>,
 }
+
+/// Told before a write can replace the annotation a ref names (the watch's
+/// `changing`).
+pub type Changing<'a> = &'a dyn Fn(&AnnotationRef) -> Result<(), EngineError>;
 
 impl CreateServices<'_> {
     /// A fresh name for an annotation the engine makes on `page`: the
@@ -214,6 +222,9 @@ pub fn create_annotation(
         .as_ref()
         .map(|parent| link_target(document, page_index, page, parent, Link::Popup))
         .transpose()?;
+    if let (Some(changing), Some(parent)) = (services.changing, &parent) {
+        changing(parent)?;
+    }
     // The apply boundary: everything below writes.
     cancel.check()?;
 
@@ -1223,6 +1234,13 @@ pub fn create_batch(
         });
     }
 
+    if let Some(changing) = services.changing {
+        for create in &creates {
+            if let Some(BatchLinkTarget::Existing(parent)) = &create.parent {
+                changing(parent)?;
+            }
+        }
+    }
     let mut placed = Vec::with_capacity(count);
     for (create, (page_index, draft, _, _)) in creates.iter().zip(&prepared) {
         cancel.check()?;
@@ -1401,6 +1419,9 @@ fn restore_attribution(
 pub struct ExactAttribution {
     pub restored: RestoredAttribution,
     pub imported_by: Option<String>,
+    /// An attached file's `/Params` dates, created and modified, as its
+    /// record carries them (`fileDates`).
+    pub file_dates: Option<(Option<String>, Option<String>)>,
 }
 
 /// `writeExactAttribution`: the attribution exactly as given, over what the
@@ -1423,7 +1444,11 @@ pub fn write_exact_attribution(
             Some(date) => p::set_string(annotation, key, &crate::clock::format_pdf_date(date)?)?,
         }
     }
-    apply_embed_metadata_exactly(annotation, from)
+    apply_embed_metadata_exactly(annotation, from)?;
+    if let Some((created, modified)) = &from.file_dates {
+        restore_file_dates(annotation, created.as_deref(), modified.as_deref())?;
+    }
+    Ok(())
 }
 
 /// `applyEmbedMetadataExactly`: `/EMBD_Metadata` holds exactly the fields

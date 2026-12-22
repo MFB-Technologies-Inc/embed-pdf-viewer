@@ -160,6 +160,7 @@ export type {
   ObjectNumberRange,
   ObjectNumbersLost,
   // Data.
+  BaseVersionInfo,
   PageRef,
   PageLayout,
   PageTabOrder,
@@ -203,6 +204,10 @@ export type {
   AnnotationDraft,
   AnnotationPatch,
   AnnotationSubtype,
+  AnnotationReplyType,
+  AnnotationResourceRole,
+  ResourceId,
+  BundleLimits,
   AnnotationBundle,
   AnnotationList,
   AnnotationListOptions,
@@ -271,12 +276,27 @@ export type {
   DocumentEventType,
   EventOrigin,
   // Sync: a document's annotations as records, kept the same on other devices.
+  ClientDocumentSync,
+  DisabledDocumentSync,
   DocumentSync,
+  ServerDocumentSync,
+  SyncStorage,
+  SyncStorageSession,
+  SyncStorageBatch,
+  SyncRecovery,
+  SyncCheckpoint,
+  SyncCheckpointChanges,
+  SyncCheckpointHeader,
+  SyncCheckpointScope,
+  StoredSyncSubmission,
+  SyncPendingHandler,
   SyncApplyOptions,
   SyncApplyOrigin,
+  SyncAuthor,
   SyncChangeHandler,
   SyncAnnotation,
   SyncAnswer,
+  SyncSubmission,
   SyncApplyResult,
   SyncBase,
   SyncChange,
@@ -291,11 +311,14 @@ export type {
   SyncTransferOptions,
 } from './runtime';
 
-// Sync: each key's one string form, and changes and answers as JSON.
+// Sync: each key's one string form, and changes, snapshots and answers as JSON.
 export { decodeSyncKey, encodeSyncKey } from './sync/key';
 export {
   parseSyncAnswer,
   parseSyncChange,
+  parseSyncSnapshot,
+  splitSyncSnapshot,
   stringifySyncAnswer,
   stringifySyncChange,
+  stringifySyncSnapshot,
 } from './sync/codec';

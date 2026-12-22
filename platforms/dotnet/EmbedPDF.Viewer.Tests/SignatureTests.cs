@@ -744,4 +744,185 @@ public sealed class SignatureTests
         Assert.Null(await signatures.GetPendingAsync());
         Assert.Equal(0, signer.Calls);
     }
+
+    static ReadOnlyMemory<byte> TestCertificate() => TestKeys.Certificate().RawData;
+
+    /// <summary>A file signed with the test key, its signature validated once.</summary>
+    static async Task<(PdfViewer Viewer, SignatureCapability Signatures, FormFieldRef Field)> SignedWithTheTestKey()
+    {
+        var (viewer, _, signatures) = await Opened("unsigned_sigfield");
+        var field = await UnsignedField(signatures);
+        await signatures.SignAsync(SignInput(field));
+        return (viewer, signatures, field);
+    }
+
+    [Fact]
+    public async Task DocumentVerdictReadsTheWholeDocument()
+    {
+        var (viewer, _, signatures) = await Opened("signed_two_approvals");
+        await using var _v = viewer;
+        var verdicts = await signatures.ValidateAsync();
+        var document = await signatures.GetDocumentVerdictAsync();
+        Assert.NotNull(document);
+        // The line it leads with repeats one of the two verdicts.
+        Assert.Contains(verdicts, v => v.Signature.Index == document.DecidedBy.Signature.Index && v.ShownSummary == document.DecidedBy.ShownSummary);
+        Assert.Equal(document.DecidedBy.ShownSummary, document.ShownSummary);
+        // The second approval seals the last revision, and nothing follows it.
+        Assert.Equal(verdicts.Max(v => v.Signature.Index), document.Coverage.Last.Signature.Index);
+        Assert.True(document.Coverage.Complete);
+        Assert.Null(document.Certification);
+        Assert.False(document.InvalidationPredicted);
+        Assert.All(verdicts, v => Assert.Equal(v.Summary, v.PersistedSummary));
+        Assert.False(await signatures.HasValidationFailedAsync());
+    }
+
+    [Fact]
+    public async Task ATrustChangeMarksVerdictsPendingAndChecksAgain()
+    {
+        var (viewer, signatures, field) = await SignedWithTheTestKey();
+        await using var _v = viewer;
+        Assert.Equal(SignatureTrustStatus.Unknown, (await signatures.ValidateFieldAsync(field)).Trust);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        await using var events = signatures.ObserveEvents(timeout.Token).GetAsyncEnumerator(timeout.Token);
+        // The subscription is live once a call queued after it has answered.
+        Assert.False(await signatures.HasPendingVerdictsAsync());
+        viewer.SetTrust(new PemTrust());
+        Assert.True(await signatures.HasPendingVerdictsAsync());
+        SignatureEvent.Validated? validated = null;
+        while (validated is null && await events.MoveNextAsync())
+        {
+            validated = events.Current as SignatureEvent.Validated;
+        }
+        Assert.NotNull(validated);
+        var verdict = Assert.Single(validated.Verdicts);
+        Assert.Equal(SignatureTrustStatus.Trusted, verdict.Trust);
+        Assert.Equal(SignatureSummary.Valid, verdict.ShownSummary);
+        Assert.Equal(SignatureSummary.Valid, validated.DocumentVerdict?.ShownSummary);
+        Assert.False(await signatures.HasPendingVerdictsAsync());
+        Assert.False(await signatures.HasValidationFailedAsync());
+    }
+
+    [Fact]
+    public async Task TrustedCertificatesNamesTheSourceThatVouches()
+    {
+        var (viewer, signatures, field) = await SignedWithTheTestKey();
+        await using var _v = viewer;
+        viewer.SetTrust(SignatureTrustPort.TrustedCertificates([new SignatureTrustedCertificate(TestCertificate()) { Name = "Our root" }]));
+        var named = await signatures.ValidateFieldAsync(field);
+        Assert.Equal(SignatureTrustStatus.Trusted, named.Trust);
+        Assert.Null(named.TrustProblem);
+        Assert.Equal(new SignatureTrustSource.App("Our root"), named.TrustedThrough);
+        Assert.Empty(named.TrustGaps);
+        Assert.True(named.Path is { Count: > 0 } path && path[^1].Span.SequenceEqual(TestCertificate().Span));
+        Assert.Equal("EmbedPDF PUBLIC TEST KEY ONLY", named.SignerName);
+        Assert.Null(named.Qualification);
+
+        // Without a name, the name in the certificate; the TrustAnchors route names the same way.
+        viewer.SetTrust(new TrustAnchors([TestCertificate()]) { Name = "Pinned" });
+        Assert.Equal(new SignatureTrustSource.App("Pinned"), (await signatures.ValidateFieldAsync(field)).TrustedThrough);
+        viewer.SetTrust(SignatureTrustPort.Combine([
+            SignatureTrustPort.TrustedCertificates([]),
+            SignatureTrustPort.TrustedCertificates([new SignatureTrustedCertificate(TestCertificate())]),
+        ]));
+        Assert.Equal(new SignatureTrustSource.App("EmbedPDF PUBLIC TEST KEY ONLY"), (await signatures.ValidateFieldAsync(field)).TrustedThrough);
+
+        // A port that vouches for timestamps only leaves the signer without an anchor.
+        viewer.SetTrust(SignatureTrustPort.TrustedCertificates([new SignatureTrustedCertificate(TestCertificate()) { Uses = [SignatureTrustUse.Timestamps] }]));
+        var limited = await signatures.ValidateFieldAsync(field);
+        Assert.NotEqual(SignatureTrustStatus.Trusted, limited.Trust);
+        Assert.NotNull(limited.TrustProblem);
+        // So does a TrustAnchors limited to timestamps, set as it is.
+        viewer.SetTrust(new TrustAnchors([TestCertificate()]) { Uses = [SignatureTrustUse.Timestamps] });
+        var timestampsOnly = await signatures.ValidateFieldAsync(field);
+        Assert.NotEqual(SignatureTrustStatus.Trusted, timestampsOnly.Trust);
+        Assert.NotNull(timestampsOnly.TrustProblem);
+
+        // A provider's own source, and a provider that fails is a gap.
+        viewer.SetTrust(new ProviderTrust(request => Task.FromResult(new SignatureTrustAnswer(
+            [new SignatureTrustAnchor(TestCertificate(), [SignatureTrustUse.Signatures], new SignatureTrustSource.TrustList("Server list", "https://lists.example/"))]))));
+        Assert.Equal(new SignatureTrustSource.TrustList("Server list", "https://lists.example/"), (await signatures.ValidateFieldAsync(field)).TrustedThrough);
+        viewer.SetTrust(new ProviderTrust(_ => throw new InvalidOperationException("the list server is down")));
+        var unavailable = await signatures.ValidateFieldAsync(field);
+        Assert.Equal(SignatureTrustStatus.Unknown, unavailable.Trust);
+        Assert.Equal(SignatureTrustProblem.SourceUnavailable, unavailable.TrustProblem);
+        Assert.Contains(unavailable.TrustGaps, g => g.Reason == SignatureTrustGapReason.NotLoaded && g.Detail?.Contains("the list server is down") == true);
+
+        var error = Assert.Throws<PdfException>(() => SignatureTrustPort.TrustedCertificates([new SignatureTrustedCertificate(new byte[] { 1, 2, 3 })]));
+        Assert.Equal(PdfErrorCode.InvalidInput, error.Code);
+    }
+
+    /// <summary>Trust from the app's server: <see cref="ISignatureTrustProvider.TrustAnchorsAsync"/> answers, its anchors left empty.</summary>
+    sealed class ProviderTrust(Func<SignatureTrustRequest, Task<SignatureTrustAnswer>> answer) : ISignatureTrustProvider
+    {
+        public IReadOnlyList<ReadOnlyMemory<byte>> GetAnchors() => [];
+        public Task<SignatureTrustAnswer> TrustAnchorsAsync(SignatureTrustRequest request) => answer(request);
+    }
+
+    sealed class EmptyTrust : ISignatureTrust
+    {
+        public IReadOnlyList<ReadOnlyMemory<byte>> GetAnchors() => [];
+    }
+
+    /// <summary>
+    /// Trust with no anchors is no trust configured: <see cref="SignatureTrustStatus.Unknown"/>
+    /// and <see cref="SignatureTrustProblem.NoneConfigured"/>, as before any trust is set.
+    /// A <see cref="SignatureTrustPort.TrustedCertificates"/> of nothing is configured and names no path.
+    /// </summary>
+    [Fact]
+    public async Task TrustWithoutAnchorsReadsNoneConfigured()
+    {
+        var (viewer, signatures, field) = await SignedWithTheTestKey();
+        await using var _v = viewer;
+        var unset = await signatures.ValidateFieldAsync(field);
+        Assert.Equal((SignatureTrustStatus.Unknown, SignatureTrustProblem.NoneConfigured), (unset.Trust, unset.TrustProblem));
+        foreach (var trust in new ISignatureTrust[] { new EmptyTrust(), new TrustAnchors([]), new TrustAnchors([]) { Name = "Nobody" } })
+        {
+            viewer.SetTrust(trust);
+            var verdict = await signatures.ValidateFieldAsync(field);
+            Assert.Equal((SignatureTrustStatus.Unknown, SignatureTrustProblem.NoneConfigured), (verdict.Trust, verdict.TrustProblem));
+            Assert.Null(verdict.TrustedThrough);
+        }
+        viewer.SetTrust(SignatureTrustPort.Combine([]));
+        Assert.Equal(SignatureTrustProblem.NoneConfigured, (await signatures.ValidateFieldAsync(field)).TrustProblem);
+        viewer.SetTrust(SignatureTrustPort.TrustedCertificates([]));
+        var none = await signatures.ValidateFieldAsync(field);
+        Assert.Equal((SignatureTrustStatus.Untrusted, SignatureTrustProblem.NoPath), (none.Trust, none.TrustProblem));
+        // Without uses or a name, an unreadable anchor is not read when it is set.
+        viewer.SetTrust(new TrustAnchors([new byte[] { 1, 2, 3 }]));
+        var named = Assert.Throws<PdfException>(() => viewer.SetTrust(new TrustAnchors([new byte[] { 1, 2, 3 }]) { Name = "Broken" }));
+        Assert.Equal(PdfErrorCode.InvalidInput, named.Code);
+    }
+
+    [Fact]
+    public async Task TimestampTrustIsSetApartFromTrust()
+    {
+        var (viewer, _, signatures) = await Opened("unsigned_sigfield");
+        await using var _v = viewer;
+        Assert.False((await signatures.GetSettingsAsync()).HasTimestampTrust);
+        viewer.SetTimestampTrust(SignatureTrustPort.TrustedCertificates([new SignatureTrustedCertificate(TestCertificate()) { Uses = [SignatureTrustUse.Timestamps] }]));
+        Assert.True((await signatures.GetSettingsAsync()).HasTimestampTrust);
+        viewer.SetTrust(new PemTrust());
+        Assert.True((await signatures.GetSettingsAsync()).HasTimestampTrust);
+        viewer.SetTimestampTrust(null);
+        Assert.False((await signatures.GetSettingsAsync()).HasTimestampTrust);
+    }
+
+    [Fact]
+    public async Task ValidationRevocationRoundTripsThroughTheConfig()
+    {
+        var (viewer, _, signatures) = await Opened("unsigned_sigfield", signer: false, new SignatureConfig
+        {
+            ValidationRevocation = new SignatureRevocationRoute("https://revocation.example/check"),
+        });
+        await using var _v = viewer;
+        var settings = await signatures.GetSettingsAsync();
+        Assert.True(settings.HasValidationRevocation && !settings.HasRevocation, settings.ToString());
+        await signatures.UpdateSettingsAsync(new SignatureSettingsPatch { ClearValidationRevocation = true });
+        Assert.False((await signatures.GetSettingsAsync()).HasValidationRevocation);
+        await signatures.UpdateSettingsAsync(new SignatureSettingsPatch { ValidationRevocation = new SignatureRevocationRoute("https://revocation.example/other") });
+        Assert.True((await signatures.GetSettingsAsync()).HasValidationRevocation);
+        await signatures.UpdateSettingsAsync(new SignatureSettingsPatch { ClearValidationRevocation = true });
+        await signatures.ResetSettingsAsync();
+        Assert.True((await signatures.GetSettingsAsync()).HasValidationRevocation);
+    }
 }

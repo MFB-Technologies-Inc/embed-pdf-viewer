@@ -98,6 +98,15 @@ public sealed class EnumMirrorTests
         { typeof(SignatureRevocationStatus), typeof(uniffi.epdf_plugin_signature.SignatureRevocationStatus) },
         { typeof(SignatureSummary), typeof(uniffi.epdf_plugin_signature.SignatureSummary) },
         { typeof(SignatureTrustStatus), typeof(uniffi.epdf_plugin_signature.SignatureTrustStatus) },
+        { typeof(SignatureTrustProblem), typeof(uniffi.epdf_plugin_signature.SignatureTrustProblem) },
+        { typeof(SignatureTrustGapReason), typeof(uniffi.epdf_plugin_signature.SignatureTrustGapReason) },
+        { typeof(SignatureQualifiedStatus), typeof(uniffi.epdf_plugin_signature.SignatureQualifiedStatus) },
+        { typeof(SignatureQualifiedKind), typeof(uniffi.epdf_plugin_signature.SignatureQualifiedKind) },
+        { typeof(SignatureQualificationProblem), typeof(uniffi.epdf_plugin_signature.SignatureQualificationProblem) },
+        { typeof(SignatureQualificationWarning), typeof(uniffi.epdf_plugin_signature.SignatureQualificationWarning) },
+        { typeof(SignatureTrustUse), typeof(uniffi.epdf_plugin_signature.SignatureTrustUse) },
+        { typeof(SignatureValidationTimeKind), typeof(uniffi.epdf_plugin_signature.SignatureValidationTimeKind) },
+        { typeof(SignaturePoliciesOn), typeof(uniffi.epdf_plugin_signature.SignaturePoliciesOn) },
     };
 
     [Theory]

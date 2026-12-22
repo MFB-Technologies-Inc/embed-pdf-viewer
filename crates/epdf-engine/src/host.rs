@@ -69,6 +69,13 @@ struct Envelope<'a> {
     /// mutationSequence, event}`.
     #[serde(skip_serializing_if = "Option::is_none")]
     event: Option<serde_json::Value>,
+    /// What a committed write of a storage-backed document changes in its
+    /// checkpoint (`resolve.checkpoint`): `null` when the write ended the
+    /// claim (a new base), absent when it changed nothing storage holds.
+    /// Spelled as ordered pairs, its bytes payloads after the result's own
+    /// (decisions.md CU-C4d-D1).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    checkpoint: Option<serde_json::Value>,
 }
 
 /// An answer before its envelope is written. The page-space boundary
@@ -81,20 +88,27 @@ pub(crate) struct Reply {
     pub(crate) event: Option<serde_json::Value>,
     /// Binary outputs, positional on the same terms as the inputs.
     pub(crate) payloads: Payloads,
+    /// What the job changed in its document's checkpoint (`resolve`'s
+    /// `checkpoint`): `Some(None)` is upstream's `null`.
+    pub(crate) checkpoint: Option<Option<crate::sync::SyncCheckpointChanges>>,
 }
 
 impl Reply {
     /// `result` with its payloads and no notice.
     pub(crate) fn new(result: serde_json::Value, payloads: Payloads) -> Self {
-        Self { result, event: None, payloads }
+        Self { result, event: None, payloads, checkpoint: None }
     }
 
-    /// The envelope as text.
-    fn print(self) -> HostResponse {
+    /// The envelope as text. A checkpoint's bytes go after the result's own
+    /// payloads, as upstream transfers them after the result's.
+    fn print(mut self) -> HostResponse {
+        let checkpoint =
+            self.checkpoint.map(|changes| checkpoint_wire(changes, &mut self.payloads));
         let json = serde_json::to_string(&Envelope {
             result: Some(self.result),
             error: None,
             event: self.event,
+            checkpoint,
         })
         .unwrap_or_else(|_| String::from(r#"{"error":{"code":"Unknown","message":"Unknown"}}"#));
         HostResponse { json, payloads: self.payloads }
@@ -140,6 +154,7 @@ impl RequestHeader {
 /// and an optional `objectNumberFloor`.
 pub const WRITE_KINDS: &[&str] = &[
     "sync.apply",
+    "sync.answer",
     "annotations.create",
     "annotations.delete",
     "annotations.flatten",
@@ -314,9 +329,12 @@ impl RequestEffect {
             "signatures.revisionBytes" => Read,
             "signatures.validationInfo" => Read,
             "signatures.addValidationInfo" => Write,
+            "sync.answer" => Write,
             "sync.apply" => Write,
             "sync.keyOf" => Read,
+            "sync.pending" => Snapshot,
             "sync.refOf" => Read,
+            "sync.restore" => Open,
             "sync.snapshot" => Snapshot,
             _ => return None,
         })
@@ -531,6 +549,9 @@ pub struct Host {
     /// The sync a locked session keeps once it is unlocked, by session key
     /// (`lockedSync`).
     locked_sync: std::collections::BTreeMap<SessionKey, SyncOpen>,
+    /// The writer whose stored checkpoint each fresh authorized open or
+    /// unlock may restore, once (`restoring`).
+    restoring: std::collections::BTreeMap<SessionKey, String>,
 }
 
 /// What an open asks of the document's sync (`SyncOpenRequest`), and the
@@ -539,6 +560,9 @@ pub struct Host {
 struct SyncOpen {
     session: String,
     layer: crate::features::sync::LayerHashSource,
+    order: crate::sync::state::SyncOrdering,
+    /// `recovery`, as the open sent it: checked once the session opens.
+    recovery: Option<serde_json::Value>,
 }
 
 impl Default for Host {
@@ -574,6 +598,7 @@ impl Host {
             encoder: None,
             artifact_path: None,
             locked_sync: std::collections::BTreeMap::new(),
+            restoring: std::collections::BTreeMap::new(),
         }
     }
 
@@ -722,6 +747,25 @@ impl Host {
         session.require(DocCapability::DocDownload)
     }
 
+    /// Whether the session's authority may take a server's answers
+    /// (`LocalDocumentSync.answer`'s `assertIncoming`): an answer can
+    /// replace annotations, as an import does, so it needs
+    /// `doc.annotate.modify` and `doc.annotate.import`. `NotFound` for a
+    /// document not open.
+    pub fn require_sync_receiver(
+        &self,
+        doc_id: &str,
+        layer: Option<&str>,
+    ) -> Result<(), EngineError> {
+        let key = match layer {
+            Some(layer) => SessionKey::layer(doc_id, layer),
+            None => SessionKey::document(doc_id),
+        };
+        let session = self.sessions.session(&key)?;
+        session.require(DocCapability::DocAnnotateModify)?;
+        session.require(DocCapability::DocAnnotateImport)
+    }
+
     /// [`Host::call`] with the envelope filled in ([`Host::fill_envelope`]).
     /// A request that is not JSON goes as it came, for [`Host::call`] to
     /// refuse. Not for wire bindings; Task 13 deletes it with
@@ -765,6 +809,7 @@ impl Host {
                     result: None,
                     error: Some(&error),
                     event: None,
+                    checkpoint: None,
                 })
                 .unwrap_or_else(|_| {
                     // A serializer that cannot write an error has left
@@ -829,6 +874,9 @@ impl Host {
             crate::page_space::boundary::request_in_file_space(kind, &mut body, &mut box_of)?;
         }
         self.artifact_path = optional(&body, "artifactPath")?;
+        // A storage-backed document whose write ends its claim answers
+        // `checkpoint: null` (`tracking`).
+        let tracking = self.tracking_checkpoints_of(header);
         let written = self.begin_write(header, &job, &body);
         let routed = written.and_then(|transacted| {
             let routed = self
@@ -838,7 +886,10 @@ impl Host {
         });
         self.write_ended(header);
         self.artifact_path = None;
-        let reply = routed?;
+        let mut reply = routed?;
+        if tracking.is_some_and(|tracker| !tracker.borrow().tracking_checkpoints()) {
+            reply.checkpoint = Some(None);
+        }
         let reply = match kind {
             Some(kind) => {
                 let mut box_of =
@@ -848,6 +899,26 @@ impl Host {
             None => reply,
         };
         Ok(reply.print())
+    }
+
+    /// The sync of the open session a write changes, when it counts what
+    /// storage holds (`writtenSync.trackingCheckpoints` before the job): any
+    /// `write` or `contentWrite` (`sessionWrittenBy`).
+    fn tracking_checkpoints_of(
+        &self,
+        header: &RequestHeader,
+    ) -> Option<std::rc::Rc<std::cell::RefCell<crate::features::sync::SyncTracker>>> {
+        if !matches!(
+            RequestEffect::of(&header.kind),
+            Some(RequestEffect::Write | RequestEffect::ContentWrite)
+        ) {
+            return None;
+        }
+        let session = self.sessions.session(&header.key().ok()?).ok()?;
+        if !session.is_open() {
+            return None;
+        }
+        session.sync_tracker().filter(|tracker| tracker.borrow().tracking_checkpoints()).cloned()
     }
 
     /// `closePagesChangedBy`: closes the pages a job of `effect` may change,
@@ -909,7 +980,8 @@ impl Host {
                 == Some(&serde_json::Value::Bool(true))
                 || session.require(DocCapability::DocAnnotateRead).is_err()
                 || session.require(DocCapability::DocDownload).is_err();
-            sync.borrow_mut().begin_job(sends_nothing);
+            let delivery_error = sync_delivery_error(session, &sync.borrow(), header, body)?;
+            sync.borrow_mut().begin_job(sends_nothing, delivery_error);
         }
         Ok(Some(key))
     }
@@ -943,7 +1015,7 @@ impl Host {
         // ends.
         if written && let Some(sync) = session.sync_tracker().cloned() {
             let pages = crate::features::sync::pages_written_by(&header.kind, body);
-            sync.borrow().before_write(session, &pages, cancel)?;
+            sync.borrow_mut().before_write(session, &pages, cancel)?;
         }
         if TRANSACTED_KINDS.contains(&header.kind.as_str()) {
             crate::features::changes::applier::clear_missing_characters(session);
@@ -954,7 +1026,9 @@ impl Host {
     /// `WorkerHost.run`, after the arm: a write that is done but saved
     /// nothing (it had nothing to do) commits here; any refusal aborts the
     /// transaction, leaving the document as it was. A write that committed
-    /// before its artifact was saved stays committed whatever followed.
+    /// before its artifact was saved stays committed whatever followed. The
+    /// change a write staged is kept once its transaction commits, or kept
+    /// as the refusal that failed it (`settleChange`).
     fn end_write(
         &mut self,
         transacted: Option<&SessionKey>,
@@ -963,27 +1037,52 @@ impl Host {
         let Some(session) = transacted.and_then(|key| self.sessions.entry_mut(key)) else {
             return routed;
         };
+        let sync = session.sync_tracker().cloned();
+        // What the job changes in storage, read once it committed. Even a
+        // settlement with no PDF writes can remove a submission.
+        let mut checkpoint = None;
         let committed = routed.and_then(|response| {
             if session.in_transaction() {
                 session.commit_transaction()?;
             }
+            checkpoint = sync.as_ref().and_then(|sync| sync.borrow().checkpoint_changes());
             Ok(response)
         });
         // A write committed before a failure stays written; its table stays
         // with it.
-        let sync = session.sync_tracker().cloned();
-        let kept = match &committed {
-            Ok(_) => true,
-            Err(_) => {
-                let dropped = session.in_transaction();
-                session.abort_transaction();
-                !dropped
+        match committed {
+            Ok(mut response) => {
+                if let Some(sync) = sync {
+                    sync.borrow_mut().end_job(true);
+                }
+                response.checkpoint = checkpoint.map(Some);
+                Ok(response)
             }
-        };
-        if let Some(sync) = sync {
-            sync.borrow_mut().end_job(kept);
+            Err(mut refused) => {
+                let dropped = session.in_transaction();
+                // A failure after the native commit cannot be retried on
+                // this PDF. Never expose its changed state under the
+                // previous stored generation.
+                let uncertain = !dropped
+                    && (checkpoint.is_some()
+                        || sync
+                            .as_ref()
+                            .is_some_and(|sync| sync.borrow().has_checkpoint_changes()));
+                // A failed commit can itself be a refusal a retry must get
+                // again, such as a full layer (`settleChange`).
+                session.settle_change(Some(&refused));
+                session.abort_transaction();
+                if let Some(sync) = sync {
+                    sync.borrow_mut().end_job(!dropped);
+                }
+                if uncertain {
+                    refused.details = Some(
+                        serde_json::json!({ "reason": "recovery-required", "outcome": "worker" }),
+                    );
+                }
+                Err(refused)
+            }
         }
-        committed
     }
 
     /// The write job ended, done or failed (`writeEnded`): the sync reads
@@ -1355,6 +1454,12 @@ impl Host {
                 let names_field = raw.get("field").is_some_and(js_truthy);
                 let certifies = raw.get("certify").is_some_and(js_truthy);
                 let session = self.sessions.session(&key)?;
+                // Signing puts the document on new bytes: the server's
+                // outstanding answers would have no base left
+                // (`handleSignaturesPrepare`).
+                if let Some(sync) = session.sync_tracker() {
+                    sync.borrow().assert_no_pending()?;
+                }
                 // A timestamp with no field gets one made for it, which takes
                 // the right to sign the document itself (ba5f54d5f).
                 if names_field {
@@ -1425,6 +1530,12 @@ impl Host {
                 let op_id = self.op_id_of(&job)?;
                 let session = self.sessions.session_mut(&key)?;
                 require_some_signing(session)?;
+                // A replay of an earlier completion installs nothing.
+                let installs =
+                    session.signing().borrow().pending_id() == Some(input.signing_id.as_str());
+                if installs && let Some(sync) = session.sync_tracker() {
+                    sync.borrow().assert_no_pending()?;
+                }
                 let authority = job.change_authority()?;
                 let result =
                     f::signature::mutator::complete(session, &input, cms, &op_id, &authority)?;
@@ -1493,7 +1604,8 @@ impl Host {
             // `doc.forms.read`, then `WorkerHost.handleSignaturesValidationInfo`
             // (67ed292a6): the store as the document holds it now, each entry
             // a payload, the certificates first, then the OCSP responses,
-            // then the CRLs.
+            // then the CRLs. The read fails with `PayloadTooLarge` if any one
+            // kind has more than 2,000 entries.
             "signatures.validationInfo" => {
                 let session = self.sessions.session(&key)?;
                 session.require(DocCapability::DocFormsRead)?;
@@ -1519,7 +1631,9 @@ impl Host {
             // (67ed292a6) under the request's `opId`: a write that stored
             // nothing is not finished as a mutation and publishes nothing;
             // one that stored something publishes
-            // `signatures.validationInfoAdded`. Never undoable.
+            // `signatures.validationInfoAdded`. Never undoable. If the store
+            // has or would have more than 2,000 entries of any one kind after
+            // deduplication, the whole write fails with `PayloadTooLarge`.
             "signatures.addValidationInfo" => {
                 self.sessions.session(&key)?.require(DocCapability::DocSign)?;
                 let job = JobEnvelope::parse(&header.kind, body)?;
@@ -1856,27 +1970,53 @@ impl Host {
                 // session, "check this password" loads the parked bytes with
                 // it (`WorkerHost.handleDocumentCheckPasswordPermissions`).
                 // A wrong one fails and leaves the session parked.
-                if self.sessions.is_locked(&key) {
-                    self.sessions.unlock_parked(&key, &password)?;
-                    if let Some(sync) = self.locked_sync.remove(&key) {
-                        self.sessions.session_mut(&key)?.keep_sync(sync.session, sync.layer);
-                    }
-                }
                 let mode: crate::features::security::reader::PasswordMode =
                     optional(body, "mode")?.unwrap_or_default();
-                let probe = self.sessions.check_password_permissions(
-                    &key,
-                    &password,
-                    mode,
-                    self.clock.as_ref(),
-                )?;
+                // The user password opens the PDF even when the caller
+                // requires the owner's: the check runs inside the unlock,
+                // which parks the session again when it fails
+                // (`unlockWith(password, verify)`).
+                let unlocking = self.sessions.is_locked(&key);
+                let clock = self.clock.as_ref();
+                let probe = if unlocking {
+                    self.sessions.unlock_parked_checked(&key, &password, |session| {
+                        crate::features::security::reader::check_password(
+                            session.document()?.document(),
+                            &password,
+                            mode,
+                            clock,
+                        )
+                    })?
+                } else {
+                    self.sessions.check_password_permissions(&key, &password, mode, clock)?
+                };
+                // The unlock applies from the next call on: the file's
+                // permission word is the one this password grants, every
+                // permission for the owner's (`setPdfPermissions`).
+                self.sessions.session_mut(&key)?.set_permission_word(probe.pdf_permissions_bits);
+                let sync = self.locked_sync.remove(&key).filter(|_| unlocking);
                 // `{ tag: 'document.checkPasswordPermissions', security,
-                // protection }`: the protection beside the probe, so a host
-                // that just unlocked knows what the signatures forbid.
-                Ok(ok(serde_json::json!({
-                    "security": value(&probe)?,
-                    "protection": self.protection_of(&key),
-                })))
+                // protection, recoveryBase? }`: the protection beside the
+                // probe, so a host that just unlocked knows what the
+                // signatures forbid.
+                let answered = self
+                    .keep_unlocked_sync(&key, sync, probe.pdf_permissions_bits)
+                    .and_then(|recovery_base| {
+                        let mut answer = serde_json::json!({
+                            "security": value(&probe)?,
+                            "protection": self.protection_of(&key),
+                        });
+                        if let Some(base) = recovery_base {
+                            answer["recoveryBase"] = value(&base)?;
+                        }
+                        Ok(ok(answer))
+                    });
+                // A wrong password never gets here. A failed restore must
+                // leave no readable session.
+                if answered.is_err() && unlocking {
+                    self.dispose_session(&key);
+                }
+                answered
             }
 
             // ── Mutations ─────────────────────────────────────────────
@@ -2177,22 +2317,8 @@ impl Host {
                 session.require(DocCapability::DocAnnotateModify)?;
                 session.require(DocCapability::DocAnnotateImport)?;
                 let tracker = require_sync_tracker(session, &key)?;
-                // Records of another file name other annotations: none is
-                // applied. A copy opened with another saved layer, or with
-                // none, is another file.
                 let expected: crate::sync::types::SyncBase = field(body, "base")?;
-                let base = tracker.borrow_mut().base(session)?;
-                if base != expected {
-                    return Err(EngineError::with_message(
-                        EngineErrorCode::Conflict,
-                        "sync: the records belong to another version of the file",
-                    )
-                    .with_details(serde_json::json!({
-                        "reason": "other-version",
-                        "expected": value(&expected)?,
-                        "actual": value(&base)?,
-                    })));
-                }
+                tracker.borrow_mut().check_base(session, &expected)?;
                 let author = sync_author_field(body)?;
                 let records = sync_records_field(body)?;
                 let resources = sync_resources_field(body, &payloads)?;
@@ -2223,6 +2349,87 @@ impl Host {
                     self.finish_write(&key, crate::session::save::MutationFamily::Ordinary)?;
                 answer["mutationSequence"] = serde_json::json!(finished.sequence);
                 Ok(finished.respond(answer))
+            }
+            // `WorkerHost.handleSyncPending`: a copy of every unanswered
+            // submission, in commit order. Bytes two submissions share go
+            // once, as upstream transfers each buffer once.
+            // `WorkerHost.restoreSync`: the one restore a fresh authorized
+            // open or unlock asked for, `{ tag: 'sync.restore', hasPending }`.
+            "sync.restore" => {
+                let has_pending = self.restore_sync(&key, body, &payloads, cancel)?;
+                Ok(ok(serde_json::json!({ "hasPending": has_pending })))
+            }
+            "sync.pending" => {
+                let session = self.sessions.session(&key)?;
+                // A submission carries what a change does (`assertOutgoing`).
+                session.require(DocCapability::DocAnnotateRead)?;
+                session.require(DocCapability::DocDownload)?;
+                let tracker = require_sync_tracker(session, &key)?;
+                let submissions = tracker.borrow().pending_submissions(cancel)?;
+                let mut payloads: Payloads = Vec::new();
+                let mut named: std::collections::HashMap<String, usize> =
+                    std::collections::HashMap::new();
+                let mut listed = Vec::with_capacity(submissions.len());
+                for submission in submissions {
+                    let mut change = crate::sync::codec::change_envelope(&submission.change);
+                    let mut resources = serde_json::Map::new();
+                    for (id, bytes) in submission.change.resources {
+                        let index = *named.entry(id.clone()).or_insert_with(|| {
+                            payloads.push(bytes);
+                            payloads.len() - 1
+                        });
+                        resources.insert(id, serde_json::json!({ "payload": index }));
+                    }
+                    change["resources"] = serde_json::Value::Object(resources);
+                    listed.push(serde_json::json!({
+                        "submissionId": submission.submission_id,
+                        "change": change,
+                    }));
+                }
+                Ok(Reply::new(serde_json::json!({ "submissions": listed }), payloads))
+            }
+            // `WorkerHost.handleSyncAnswer`: the server's answer to one
+            // submission, taken in the job's transaction. An answer that
+            // writes nothing saves nothing.
+            "sync.answer" => {
+                let session = self.sessions.session(&key)?;
+                // The server's rows are another person's edits
+                // (`assertIncoming`).
+                session.require(DocCapability::DocAnnotateModify)?;
+                session.require(DocCapability::DocAnnotateImport)?;
+                let tracker = require_sync_tracker(session, &key)?;
+                let mut answer =
+                    body.get("answer").filter(|a| a.is_object()).cloned().ok_or_else(|| {
+                        EngineError::with_message(
+                            EngineErrorCode::WireFormat,
+                            "'answer' is not a SyncAnswer",
+                        )
+                    })?;
+                let resources = sync_resources_field(&answer, &payloads)?;
+                if let Some(map) = answer.as_object_mut() {
+                    map.remove("resources");
+                }
+                let services = f::sync::tracker::SyncServices {
+                    fonts: self.fonts.as_ref(),
+                    clock: self.clock.as_ref(),
+                    ids: self.ids.as_ref(),
+                };
+                let answered =
+                    tracker.borrow_mut().answer(session, &answer, resources, cancel, &services)?;
+                let has_pending = tracker.borrow().has_pending();
+                let written = written_in_page_space(session, answered.written)?;
+                let mut reply = serde_json::json!({
+                    "status": answered.status.as_str(),
+                    "written": written,
+                    "hasPending": has_pending,
+                });
+                if reply["written"].as_array().is_some_and(Vec::is_empty) {
+                    return Ok(ok(reply));
+                }
+                let finished =
+                    self.finish_write(&key, crate::session::save::MutationFamily::Ordinary)?;
+                reply["mutationSequence"] = serde_json::json!(finished.sequence);
+                Ok(finished.respond(reply))
             }
             // `WorkerHost.handleSyncSnapshot`: everything that differs from
             // the file as opened, as records, their bytes the payloads.
@@ -2734,6 +2941,19 @@ impl Host {
         self.finalize(key, crate::session::save::MutationFamily::Ordinary, None, result)
     }
 
+    /// Commit a final change, then end undo for it and every change before
+    /// it (`commitWrite`, then `endUndo` in `finishMutation`): a final
+    /// change refused at its commit ends nothing. The save that follows
+    /// finds the transaction committed.
+    fn commit_final_change(&mut self, key: &SessionKey) -> Result<(), EngineError> {
+        let session = self.sessions.session_mut(key)?;
+        if session.in_transaction() {
+            session.commit_transaction()?;
+        }
+        session.ledger_mut().end_undo();
+        Ok(())
+    }
+
     fn finalize(
         &mut self,
         key: &SessionKey,
@@ -2746,7 +2966,7 @@ impl Host {
         // completed signing, each of which finishes here with its event. The
         // flattens and redaction apply end it in [`Host::finish_flatten`].
         if event.as_ref().is_some_and(|(_, event)| event.ends_undo()) {
-            self.sessions.session_mut(key)?.ledger_mut().end_undo();
+            self.commit_final_change(key)?;
         }
         let written = self.finish_write(key, family)?;
         let mut answer = serde_json::json!({
@@ -2843,12 +3063,12 @@ impl Host {
             })));
         }
         let session = self.sessions.session_mut(key)?;
-        session.ledger_mut().end_undo();
         // The transaction decides whether the new base is required,
         // including a failed artifact save.
         if let Some(sync) = session.sync_tracker() {
-            sync.borrow_mut().require_new_base();
+            sync.borrow_mut().require_new_base()?;
         }
+        self.commit_final_change(key)?;
         let written = self.finish_write(key, save::MutationFamily::Ordinary)?;
         let init = value(&event(result.clone()))?;
         let mut events = self.stamp_change(key, op_id, None, vec![init])?;
@@ -3182,7 +3402,7 @@ impl Host {
         payloads: Vec<Vec<u8>>,
     ) -> Result<Reply, EngineError> {
         let event = self.stamp_write(key, op_id, notice)?;
-        Ok(Reply { result, event: Some(event), payloads })
+        Ok(Reply { result, event: Some(event), payloads, checkpoint: None })
     }
 
     /// The open document behind a key.
@@ -3256,6 +3476,7 @@ impl Host {
             }
         };
 
+        let authority = open_authority(body)?;
         let opened = if file_base {
             let path = string_field(body, "basePath")?;
             self.sessions.open_layer_file_from(
@@ -3264,7 +3485,7 @@ impl Host {
                 std::path::Path::new(&path),
                 &source,
                 password.as_deref(),
-                SessionAuthority::unrestricted(),
+                authority,
             )
         } else {
             // The base bytes are a payload, never a JSON field, for the same
@@ -3276,35 +3497,233 @@ impl Host {
                 bytes,
                 &source,
                 password.as_deref(),
-                SessionAuthority::unrestricted(),
+                authority,
             )
         };
         self.parked_or(&key, opened)?;
-        self.keep_sync_on_open(&key, sync, layer);
-        self.open_answer(&key, options, password.as_deref())
+        let recovery = self.keep_sync_on_open(&key, sync, layer);
+        self.open_answer(&key, options, password.as_deref(), recovery)
     }
 
     /// `handleOpen`'s sync: a session that opened keeps its sync now, a
     /// parked one once it is unlocked (`keepSync`, `lockedSync`). No key is
-    /// read yet.
+    /// read yet. Answers the recovery an open session asked for, and its
+    /// order, for the open answer to check (`keepSync`'s recovery).
     fn keep_sync_on_open(
         &mut self,
         key: &SessionKey,
         sync: Option<SyncOpenRequest>,
         layer: crate::features::sync::LayerHashSource,
-    ) {
+    ) -> Option<(serde_json::Value, crate::sync::state::SyncOrdering)> {
         if let Some(session) = self.sessions.configure(key) {
             session.set_annotation_name_prefix(
                 sync.as_ref().and_then(|sync| sync.prefix.clone()).unwrap_or_default(),
             );
         }
-        let Some(SyncOpenRequest { session: Some(sync_session), .. }) = sync else { return };
-        let sync = SyncOpen { session: sync_session, layer };
+        let Some(SyncOpenRequest { session: Some(sync_session), order, recovery, .. }) = sync
+        else {
+            return None;
+        };
+        let sync = SyncOpen { session: sync_session, layer, order, recovery };
         if self.sessions.is_locked(key) {
             self.locked_sync.insert(key.clone(), sync);
-        } else if let Some(session) = self.sessions.configure(key) {
-            session.keep_sync(sync.session, sync.layer);
+            return None;
         }
+        let session = self.sessions.configure(key)?;
+        session.keep_sync(sync.session, sync.layer, sync.order);
+        sync.recovery.map(|recovery| (recovery, sync.order))
+    }
+
+    /// The sync a parked session asked for, kept once it is unlocked with
+    /// the permission word the password grants (`keepSync` at unlock).
+    /// Answers the base a recovery restores onto (`recoveryBase`).
+    fn keep_unlocked_sync(
+        &mut self,
+        key: &SessionKey,
+        sync: Option<SyncOpen>,
+        pdf_permissions_bits: Option<u32>,
+    ) -> Result<Option<crate::sync::types::SyncBase>, EngineError> {
+        let Some(SyncOpen { session: sync_session, layer, order, recovery }) = sync else {
+            return Ok(None);
+        };
+        self.sessions.session_mut(key)?.keep_sync(sync_session, layer, order);
+        match recovery {
+            Some(recovery) => self.authorize_recovery(key, &recovery, order, pdf_permissions_bits),
+            None => Ok(None),
+        }
+    }
+
+    /// `keepSync`'s recovery: only an identified server writer whose scope
+    /// and the file's permissions grant every right a sync needs may
+    /// restore, once, and the open answers the base it restores onto
+    /// (`recoveryBase`). Every input arrives here with its actual PDF
+    /// permissions, a parked open's included. `null` asks for none.
+    fn authorize_recovery(
+        &mut self,
+        key: &SessionKey,
+        recovery: &serde_json::Value,
+        order: crate::sync::state::SyncOrdering,
+        pdf_permissions_bits: Option<u32>,
+    ) -> Result<Option<crate::sync::types::SyncBase>, EngineError> {
+        use crate::features::signature::types::SignedDocumentPolicy;
+        if recovery.is_null() {
+            return Ok(None);
+        }
+        let user_id = recovery.get("userId").and_then(serde_json::Value::as_str);
+        let scope = recovery.get("scope").and_then(serde_json::Value::as_array);
+        let (Some(user_id), Some(scope)) = (user_id, scope) else {
+            return Err(unidentified_writer());
+        };
+        if order != crate::sync::state::SyncOrdering::Server || user_id.trim().is_empty() {
+            return Err(unidentified_writer());
+        }
+        // `validateScopeArray`: every entry a scope string.
+        let scope: Vec<String> = scope
+            .iter()
+            .map(|entry| entry.as_str().map(str::to_owned))
+            .collect::<Option<_>>()
+            .ok_or_else(|| {
+                EngineError::with_message(
+                    EngineErrorCode::InvalidArg,
+                    "invalid scope: not a string",
+                )
+            })?;
+        let flags = crate::auth::scope::permission_flags_of(pdf_permissions_bits.map(i64::from));
+        let mut authority =
+            SessionAuthority::new(&scope, Default::default(), flags).map_err(|e| {
+                EngineError::with_message(
+                    EngineErrorCode::InvalidArg,
+                    format!("invalid scope: {e}"),
+                )
+            })?;
+        let session = self.sessions.session(key)?;
+        let protect = session.signed_document_policy() == SignedDocumentPolicy::Protect;
+        // `probeProtection(session, sync)`: recovery could modify the
+        // opening document before the first read, so an unreadable
+        // signature model fails it.
+        let protection = match session.authority().document_protection() {
+            Some(protection) => Some(protection.clone()),
+            None if protect => Some(crate::features::signature::reader::read_protection(
+                session.document()?.document(),
+            )?),
+            None => None,
+        };
+        let enforced = protection.as_ref().filter(|_| protect);
+        authority.set_protection(enforced.cloned());
+        for capability in crate::sync::rights::SYNC_OUTGOING_CAPABILITIES
+            .iter()
+            .chain(&crate::sync::rights::SYNC_INCOMING_CAPABILITIES)
+        {
+            let capability = DocCapability::parse(capability).expect("a sync capability");
+            if authority.allows(capability) {
+                continue;
+            }
+            if let Some(enforced) = enforced
+                && crate::features::signature::protection::protected_capabilities(Some(enforced))
+                    .contains(&capability)
+            {
+                return Err(EngineError::with_message(
+                    EngineErrorCode::ProtectedDocument,
+                    crate::features::signature::protection::describe_protection(
+                        capability, enforced,
+                    ),
+                ));
+            }
+            return Err(EngineError::permission_denied(
+                capability.as_str(),
+                Some("engine-local"),
+                None,
+            ));
+        }
+        let session = self.sessions.session(key)?;
+        let tracker = require_sync_tracker(session, key)?;
+        self.restoring.insert(key.clone(), user_id.to_owned());
+        let base = tracker.borrow_mut().base(session)?;
+        Ok(Some(base))
+    }
+
+    /// `WorkerHost.restoreSync`: the one restore a fresh authorized open or
+    /// unlock asked for. A checkpoint is written onto the opening PDF in a
+    /// transaction of its own; then, with a checkpoint or `null`, the
+    /// document counts what storage holds. Answers whether a submission
+    /// waits.
+    fn restore_sync(
+        &mut self,
+        key: &SessionKey,
+        body: &serde_json::Value,
+        payloads: &Payloads,
+        cancel: &CancelToken,
+    ) -> Result<bool, EngineError> {
+        let checkpoint = match body.get("checkpoint") {
+            Some(serde_json::Value::Null) => None,
+            Some(checkpoint @ serde_json::Value::Object(_)) => Some(checkpoint),
+            _ => {
+                return Err(EngineError::with_message(
+                    EngineErrorCode::WireFormat,
+                    "'checkpoint' is not a SyncCheckpoint or null",
+                ));
+            }
+        };
+        let resources = checkpoint
+            .filter(|checkpoint| checkpoint.get("resources").is_some_and(|r| !r.is_null()))
+            .map(|checkpoint| sync_resources_field(checkpoint, payloads))
+            .transpose()?;
+        self.sessions.session(key)?;
+        let Some(user_id) = self.restoring.remove(key) else {
+            return Err(EngineError::with_message(
+                EngineErrorCode::Conflict,
+                "sync: no restore requested",
+            ));
+        };
+        let op_id = self.ids.next_uuid_v4()?;
+        let session = self.sessions.session_mut(key)?;
+        let tracker = require_sync_tracker(session, key)?;
+        if let Some(checkpoint) = checkpoint {
+            let services = crate::features::sync::tracker::SyncServices {
+                fonts: self.fonts.as_ref(),
+                clock: self.clock.as_ref(),
+                ids: self.ids.as_ref(),
+            };
+            session.begin_transaction(op_id)?;
+            tracker.borrow_mut().begin_job(true, None);
+            let restored = tracker
+                .borrow_mut()
+                .restore(session, checkpoint, resources.as_ref(), &user_id, cancel, &services)
+                .and_then(|changed| {
+                    #[cfg(feature = "call-count")]
+                    crate::features::sync::probe::restored(changed);
+                    session.commit_transaction().map(|()| changed)
+                });
+            let restored = match restored {
+                Ok(changed) => {
+                    tracker.borrow_mut().end_job(true);
+                    if changed {
+                        session.note_mutation();
+                    }
+                    Ok(())
+                }
+                Err(error) => {
+                    if session.in_transaction() {
+                        session.abort_transaction();
+                    }
+                    tracker.borrow_mut().end_job(false);
+                    Err(error)
+                }
+            };
+            tracker.borrow().write_ended();
+            restored?;
+        }
+        tracker.borrow_mut().track_checkpoints()?;
+        let has_pending = tracker.borrow().has_pending();
+        Ok(has_pending)
+    }
+
+    /// `disposeSession`: end one session, and whatever its open asked of
+    /// its sync.
+    fn dispose_session(&mut self, key: &SessionKey) {
+        self.sessions.close_layer(key);
+        self.locked_sync.remove(key);
+        self.restoring.remove(key);
     }
 
     /// `WorkerHost.handleOpen`: a password failure is a state, not an
@@ -3345,49 +3764,58 @@ impl Host {
         let password = body.get("password").and_then(serde_json::Value::as_str);
         let key = header.key()?;
         let options = OpenOptions::parse(body)?;
-        // A native extension of the wire: the TypeScript enforces scope in
-        // `engine/main`, above the worker, and a native host has no such
-        // layer. Absent is `["*"]`, everything.
-        let scope: Vec<String> = optional(body, "scope")?.unwrap_or_else(|| vec!["*".to_string()]);
-        let identity: WireIdentity = optional(body, "identity")?.unwrap_or_default();
-        let authority = SessionAuthority::new(&scope, identity.into(), Default::default())
-            .map_err(|e| {
-                EngineError::with_message(
-                    EngineErrorCode::InvalidArg,
-                    format!("invalid scope: {e}"),
-                )
-            })?;
+        let authority = open_authority(body)?;
         let sync = SyncOpenRequest::parse(body)?;
         let opened = self.sessions.open_memory(key.clone(), bytes, password, authority);
         self.parked_or(&key, opened)?;
-        self.keep_sync_on_open(&key, sync, crate::features::sync::LayerHashSource::None);
-        self.open_answer(&key, options, password)
+        let recovery =
+            self.keep_sync_on_open(&key, sync, crate::features::sync::LayerHashSource::None);
+        self.open_answer(&key, options, password, recovery)
     }
 
     /// The open answer (`{ tag: 'open', docId, security, protection,
-    /// objectNumbers?, lastObjectNumber? }`), once the session for `key`
-    /// exists, open or parked.
+    /// recoveryBase?, objectNumbers?, lastObjectNumber? }`), once the
+    /// session for `key` exists, open or parked.
     ///
     /// `WorkerHost.handleOpen` sets the session's object number authority
     /// and signed-document policy before it loads, so a parked session keeps
     /// them; and only an open that loaded hands out the numbers it asked
-    /// for and reports the layer's last object number. A failed reserve
-    /// fails the open and leaves the session open, as upstream's does. A
-    /// parked open answers the security probe alone (no `protection`), and
-    /// `passwordRejected` when a password was given and was wrong.
+    /// for and reports the layer's last object number. Any failure once the
+    /// session exists, a refused recovery or a failed reserve, fails the
+    /// open and disposes the session (`disposeSession`), as upstream's does.
+    /// A parked open answers the security probe alone (no `protection`),
+    /// and `passwordRejected` when a password was given and was wrong.
     fn open_answer(
         &mut self,
         key: &SessionKey,
         options: OpenOptions,
         password: Option<&str>,
+        recovery: Option<(serde_json::Value, crate::sync::state::SyncOrdering)>,
+    ) -> Result<serde_json::Value, EngineError> {
+        // `handleOpen`: a failure once the document loaded leaves no
+        // session (`disposeSession`).
+        let answered = self.open_answer_of(key, options, password, recovery);
+        if answered.is_err() {
+            self.dispose_session(key);
+        }
+        answered
+    }
+
+    fn open_answer_of(
+        &mut self,
+        key: &SessionKey,
+        options: OpenOptions,
+        password: Option<&str>,
+        recovery: Option<(serde_json::Value, crate::sync::state::SyncOrdering)>,
     ) -> Result<serde_json::Value, EngineError> {
         if let Some(session) = self.sessions.configure(key) {
             session.set_object_number_authority(options.object_numbers);
             session.set_signed_document_policy(options.signed_document_policy);
         }
+        let security = self.security_on_open(key, password)?;
         let mut answer = serde_json::json!({
             "docId": key.doc_id,
-            "security": value(&self.security_on_open(key)?)?,
+            "security": value(&security)?,
         });
         if self.sessions.is_locked(key) {
             if password.is_some_and(|password| !password.is_empty()) {
@@ -3396,6 +3824,12 @@ impl Host {
             return Ok(answer);
         }
         answer["protection"] = self.protection_of(key);
+        if let Some((recovery, order)) = recovery {
+            let bits = security.pdf_permissions_bits;
+            if let Some(base) = self.authorize_recovery(key, &recovery, order, bits)? {
+                answer["recoveryBase"] = value(&base)?;
+            }
+        }
         let session = self.sessions.session_mut(key)?;
         if let Some(count) = options.reserve_object_numbers {
             answer["objectNumbers"] = value(&session.reserve_object_numbers(count)?)?;
@@ -3444,11 +3878,17 @@ impl Host {
     /// failing the open. That is a STATE, not an error: the session holds its
     /// key and its bytes, and a later `document.checkPasswordPermissions`
     /// does the actual load without transferring the document again.
+    ///
+    /// An open session reports what its password grants
+    /// (`checkPasswordPermissions(session, password ?? '')`): the owner
+    /// password, every permission.
     fn security_on_open(
         &self,
         key: &SessionKey,
+        password: Option<&str>,
     ) -> Result<crate::features::security::state::SecurityProbeInfo, EngineError> {
-        use crate::features::security::{reader::read_live, state::password_blocked};
+        use crate::features::security::reader::{PasswordMode, check_password, read_live};
+        use crate::features::security::state::password_blocked;
 
         let session = match self.sessions.session(key) {
             Ok(session) => session,
@@ -3460,7 +3900,10 @@ impl Host {
             }
             Err(error) => return Err(error),
         };
-        Ok(read_live(session.document()?.document(), self.clock.as_ref()))
+        let document = session.document()?.document();
+        let clock = self.clock.as_ref();
+        Ok(check_password(document, password.unwrap_or(""), PasswordMode::Any, clock)
+            .unwrap_or_else(|_| read_live(document, clock)))
     }
 
     /// `WorkerHost.handleClose`: every session of the document, answered
@@ -3472,14 +3915,14 @@ impl Host {
         })?;
         self.sessions.close_document(doc_id);
         self.locked_sync.retain(|key, _| key.doc_id != doc_id);
+        self.restoring.retain(|key, _| key.doc_id != doc_id);
         Ok(serde_json::Value::Null)
     }
 
     /// `WorkerHost.handleLayerClose`: one session, answered as `close` is.
     fn close_layer(&mut self, header: &RequestHeader) -> Result<serde_json::Value, EngineError> {
         let key = header.key()?;
-        self.sessions.close_layer(&key);
-        self.locked_sync.remove(&key);
+        self.dispose_session(&key);
         Ok(serde_json::Value::Null)
     }
 }
@@ -3554,10 +3997,19 @@ fn sync_write_of(
     let (resources, payloads) = resources_as_payloads(local.resources, 0);
     let mut facts = serde_json::json!({
         "opId": local.op_id,
+    });
+    // A server submission waits for `sync.pending` (`enqueued`).
+    if local.enqueued {
+        facts["enqueued"] = serde_json::json!(true);
+    }
+    let rest = serde_json::json!({
         "records": value(&local.records)?,
         "resources": resources,
         "settled": written_in_page_space(session, local.settled)?,
     });
+    if let (Some(facts), serde_json::Value::Object(rest)) = (facts.as_object_mut(), rest) {
+        facts.extend(rest);
+    }
     if let Some(base) = &local.base {
         facts["base"] = value(base)?;
     }
@@ -3597,6 +4049,108 @@ fn resources_as_payloads(
         payloads.push(bytes);
     }
     (serde_json::Value::Object(named), payloads)
+}
+
+/// The authority an open request asks for, from its `scope` and
+/// `identity`: a fat open and a layer open alike, as upstream builds every
+/// handle's scope context in one place (`LocalEngine.openResult`,
+/// `packages/engine/main/src/LocalEngine.ts:384-394`, which `open.fatMem`
+/// and `open.layerMemBase` both answer through). A native extension of the
+/// wire: the TypeScript enforces scope in `engine/main`, above the worker,
+/// and a native host has no such layer. Absent is what the file allows, as
+/// upstream's local engine opens without one (`DEFAULT_LOCAL_SCOPE`).
+fn open_authority(body: &serde_json::Value) -> Result<SessionAuthority, EngineError> {
+    let scope: Vec<String> = optional(body, "scope")?.unwrap_or_else(|| {
+        crate::session::authority::DEFAULT_LOCAL_SCOPE.iter().map(|s| s.to_string()).collect()
+    });
+    let identity: WireIdentity = optional(body, "identity")?.unwrap_or_default();
+    SessionAuthority::new(&scope, identity.into(), Default::default()).map_err(|e| {
+        EngineError::with_message(EngineErrorCode::InvalidArg, format!("invalid scope: {e}"))
+    })
+}
+
+/// Why a write to a server-ordered document may not queue a submission
+/// (`syncDeliveryError`): the one its caller sent, or, as `withSyncAsk`
+/// works it out, the first right to send or settle one the session lacks.
+/// Only for a write, and never for `sync.answer` or `sync.apply`, which
+/// queue nothing.
+fn sync_delivery_error(
+    session: &crate::session::document::DocumentSession,
+    tracker: &crate::features::sync::SyncTracker,
+    header: &RequestHeader,
+    body: &serde_json::Value,
+) -> Result<Option<EngineError>, EngineError> {
+    if let Some(sent) = body.get("syncDeliveryError").filter(|e| !e.is_null()) {
+        return serde_json::from_value(sent.clone()).map(Some).map_err(|e| {
+            EngineError::with_message(
+                EngineErrorCode::WireFormat,
+                format!("'syncDeliveryError' is not an error: {e}"),
+            )
+        });
+    }
+    if !tracker.is_server_ordered() || matches!(header.kind.as_str(), "sync.answer" | "sync.apply")
+    {
+        return Ok(None);
+    }
+    for capability in [
+        DocCapability::DocAnnotateRead,
+        DocCapability::DocDownload,
+        DocCapability::DocAnnotateModify,
+        DocCapability::DocAnnotateImport,
+    ] {
+        if let Err(refused) = session.require(capability) {
+            return Ok(Some(refused));
+        }
+    }
+    Ok(None)
+}
+
+/// `keepSync`'s refusal of a recovery that names no server writer.
+fn unidentified_writer() -> EngineError {
+    EngineError::with_message(
+        EngineErrorCode::InvalidArg,
+        "sync: recovery requires an identified server writer",
+    )
+}
+
+/// `checkpoint` as the reply envelope spells it (decisions.md CU-C4d-D1):
+/// `effective`, `keptAside` and `pending` as ordered `[key, value]` pairs,
+/// `null` removing the entry; `resources` by id as the payload holding the
+/// bytes, appended to `payloads`; `released` as a list. `None` is
+/// upstream's `checkpoint: null`.
+fn checkpoint_wire(
+    changes: Option<crate::sync::SyncCheckpointChanges>,
+    payloads: &mut Payloads,
+) -> serde_json::Value {
+    let Some(changes) = changes else { return serde_json::Value::Null };
+    let rows = |rows: &indexmap::IndexMap<String, Option<crate::sync::types::SyncRecord>>| {
+        rows.iter()
+            .map(|(key, row)| serde_json::json!([key, row.as_ref().map(|row| row.as_value())]))
+            .collect::<Vec<_>>()
+    };
+    let pending: Vec<serde_json::Value> = changes
+        .pending
+        .iter()
+        .map(|(id, stored)| {
+            let stored = stored.as_ref().map(|stored| {
+                serde_json::to_value(stored).expect("a stored submission serializes to JSON")
+            });
+            serde_json::json!([id, stored])
+        })
+        .collect();
+    let mut resources = serde_json::Map::new();
+    // The bytes move from the batch to the payloads: no copy.
+    for (id, bytes) in changes.resources {
+        resources.insert(id, serde_json::json!({ "payload": payloads.len() }));
+        payloads.push(bytes);
+    }
+    serde_json::json!({
+        "effective": rows(&changes.effective),
+        "keptAside": rows(&changes.kept_aside),
+        "pending": pending,
+        "resources": resources,
+        "released": changes.released,
+    })
 }
 
 /// A `sync.apply`'s `records`, each as it came.
@@ -4223,6 +4777,7 @@ const TRANSACTED_KINDS: &[&str] = &[
     "pieceInfo.delete",
     "signatures.addValidationInfo",
     "sync.apply",
+    "sync.answer",
 ];
 
 /// What the three open kinds ask of the session beside the document
@@ -4255,11 +4810,18 @@ impl OpenOptions {
 /// What an open asks of the annotations it writes: `annotationNamePrefix`,
 /// checked as `assertAnnotationNamePrefix` checks it (upstream checks it in
 /// `LocalEngine.open`, above the worker; a native host has no such layer),
-/// and `sync: { session }` (`SyncOpenRequest`). `None` when it asks neither.
+/// and `sync: { session, order }` (`SyncOpenRequest`). `None` when it asks
+/// neither.
 #[derive(Debug, Clone)]
 struct SyncOpenRequest {
     prefix: Option<String>,
     session: Option<String>,
+    /// Who decides the order of the records: the client when the request
+    /// names none, as `SyncTracker.keep` defaults it.
+    order: crate::sync::state::SyncOrdering,
+    /// `recovery: { userId, scope }`, as sent: checked once the session
+    /// opens (`keepSync`).
+    recovery: Option<serde_json::Value>,
 }
 
 impl SyncOpenRequest {
@@ -4278,12 +4840,38 @@ impl SyncOpenRequest {
         #[derive(Deserialize)]
         struct Wire {
             session: String,
+            #[serde(default)]
+            order: Option<String>,
+            #[serde(default)]
+            recovery: Option<serde_json::Value>,
         }
-        let session = match body.get("sync") {
-            None | Some(serde_json::Value::Null) => None,
-            Some(_) => Some(field::<Wire>(body, "sync")?.session),
+        let (session, order, recovery) = match body.get("sync") {
+            None | Some(serde_json::Value::Null) => (None, None, None),
+            Some(_) => {
+                let wire = field::<Wire>(body, "sync")?;
+                (Some(wire.session), wire.order, wire.recovery.filter(|r| !r.is_null()))
+            }
         };
-        Ok((prefix.is_some() || session.is_some()).then_some(Self { prefix, session }))
+        use crate::sync::state::SyncOrdering;
+        let order = match order.as_deref() {
+            None | Some("client") => SyncOrdering::Client,
+            Some("server") => SyncOrdering::Server,
+            // A native host has no `LocalEngine.open` above it to refuse
+            // an order it doesn't know.
+            Some(_) => {
+                return Err(EngineError::with_message(
+                    EngineErrorCode::InvalidArg,
+                    "sync must be 'client', 'server' or null when specified",
+                )
+                .with_details(serde_json::json!({ "field": "sync.order" })));
+            }
+        };
+        Ok((prefix.is_some() || session.is_some()).then_some(Self {
+            prefix,
+            session,
+            order,
+            recovery,
+        }))
     }
 }
 

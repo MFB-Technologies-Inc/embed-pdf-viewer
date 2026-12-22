@@ -46,6 +46,7 @@ pub mod settle;
 pub mod signal;
 pub mod state;
 pub mod store;
+pub mod sync_connection;
 pub mod token;
 pub mod types;
 mod unlock_count;
@@ -58,6 +59,10 @@ pub use kernel::{
 pub use plugin::{AnyPlugin, Controller, ControllerContext, Ctx, EffectCtx, define};
 pub use rt::Promise;
 pub use store::Unsubscribe;
+pub use sync_connection::{
+    ClientSyncConnection, ClientSyncView, Connected, ServerSyncConnection, ServerSyncView,
+    SyncCleanup, SyncConnect, SyncConnection, SyncDocument, ViewerSync, client_sync, server_sync,
+};
 pub use token::{AnyToken, Token};
 
 /// JavaScript's `undefined` where a JSON value has to carry it: an argument

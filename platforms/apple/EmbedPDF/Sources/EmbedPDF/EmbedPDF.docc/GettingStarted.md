@@ -148,7 +148,7 @@ Here `url` is the file URL of the PDF to open:
 You build a viewer from a ``ViewerConfigBuilder`` that names the plugins you want, then call
 ``PDFViewer/start()`` once before you open anything.
 
-`open(_:name:password:activate:sync:annotationNamePrefix:)` gives you a ``DocumentInfo``, a tab in the viewer. You pass it
+`open(_:name:password:activate:sync:syncStorage:annotationNamePrefix:)` gives you a ``DocumentInfo``, a tab in the viewer. You pass it
 to every call that works on one document, including each plugin's accessor, such as
 ``PDFViewer/search(for:)``. The accessor returns a capability, here a
 ``SearchCapability``, that keeps the viewer alive for as long as you hold it.

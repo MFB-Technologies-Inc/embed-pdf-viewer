@@ -13,9 +13,15 @@
 //! Document security is enforced from `ViewerConfig.scope`: `NativeSecurity`
 //! answers from the same scope and permission bits the engine checks with,
 //! and each write carries that authority (`guard.changeAuthority()`).
+//!
+//! A document opened with `syncStorage` keeps its server-ordered sync in
+//! the app's storage (`WorkerQueue`'s writers): the open restores the stored
+//! checkpoint before the first read, each call of the document waits in its
+//! line (`sync_storage::gate`), and a write's caller hears of it once what it
+//! changed is stored.
 
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use epdf_engine::auth::scope::{
@@ -33,27 +39,33 @@ use epdf_engine::session::authority::SessionAuthority;
 use epdf_ffi::KernelPost;
 use epdf_kernel::engine::{
     CallFacts, DocumentHandle, DocumentSecurity, Engine, EngineCall, ObjectNumbersLost,
-    ObjectNumbersLostReason,
+    ObjectNumbersLostReason, SyncOrder,
 };
 use epdf_kernel::geometry::PageRef;
-use epdf_kernel::rt::{self, Resolver};
+use epdf_kernel::rt::{self, Resolver, TimerId};
+use epdf_kernel::signal::AbortSignal;
 use epdf_kernel::{Error, Promise, Unsubscribe};
 use serde_json::{Value, json};
 
 use crate::engine_worker::EngineWorker;
 use crate::host_table::HostTable;
+use crate::sync_storage::binding::RecoveryCopy;
+use crate::sync_storage::{self, RecoveryState, StorageBinding, SyncRecovery, gate, unavailable};
 use crate::translate::{self, Client, Decode, Decoded, Reply, WireCall};
 
 /// Who gets each call's answer, until the answer comes or the caller aborts.
 type Pending = (u64, HashMap<u64, Resolver<Value>>);
 
-/// A call on the worker: its document, how to read the answer, and its
-/// number in its document's sync, when it has one. Its reply owns it, so one
-/// the worker drops unanswered leaves nothing behind.
+/// A call on the worker: its document, and how to read the answer. Its
+/// reply owns it, so one the worker drops unanswered leaves nothing behind.
 struct Sent {
     doc: String,
     decode: Decode,
-    ask: Option<u64>,
+    /// The request's `kind`.
+    kind: String,
+    /// It waits in its document's storage line, which hears its answer
+    /// even when its caller stopped waiting.
+    lined: bool,
 }
 
 impl Sent {
@@ -63,7 +75,10 @@ impl Sent {
     /// is told of. None of these puts bytes in the `HostTable`, so one read
     /// with nobody to take its value leaves none there.
     fn tells(&self) -> bool {
-        matches!(self.decode, Decode::Mutation | Decode::SyncApply { .. } | Decode::Inner)
+        matches!(
+            self.decode,
+            Decode::Mutation | Decode::SyncApply { .. } | Decode::SyncAnswer | Decode::Inner
+        )
     }
 }
 type Listener = Rc<dyn Fn(&Value)>;
@@ -74,6 +89,10 @@ thread_local! {
     static PENDING: RefCell<Pending> = RefCell::new((0, HashMap::new()));
     /// `events.subscribe` listeners, by document id.
     static LISTENERS: RefCell<Listeners> = RefCell::new((0, HashMap::new()));
+    /// Who listened to its document's sync as each call that can tell of a
+    /// write was asked for, by job id, until its answer is read. A call's
+    /// `Sent` crosses to the engine's client thread, and this does not.
+    static ASKS: RefCell<HashMap<u64, SyncAsk>> = RefCell::new(HashMap::new());
     /// `destroy` calls waiting for the worker to drain, by id.
     static DRAINED: RefCell<(u64, HashMap<u64, Resolver<()>>)> = RefCell::new((0, HashMap::new()));
     /// Each open document's current `PageListSnapshot`: the one its open
@@ -83,6 +102,153 @@ thread_local! {
     /// hand it the new protection and its pool can drop its numbers.
     static STATES: RefCell<HashMap<String, std::rc::Weak<NativeDocumentState>>> =
         RefCell::new(HashMap::new());
+    /// Each storage-backed document's binding (`WorkerQueue.writers`), from
+    /// its open's answer until its close's.
+    static BINDINGS: RefCell<HashMap<String, Rc<StorageBinding>>> = RefCell::new(HashMap::new());
+    /// Each storage-backed document, by id, for as long as a handle of it
+    /// lives: a closed document's recovery answers `closed`. The state
+    /// keeps the recovery; an entry whose state is gone is dropped as the
+    /// next one goes in, so the map never outgrows the live handles.
+    static RECOVERIES: RefCell<HashMap<String, std::rc::Weak<NativeDocumentState>>> =
+        RefCell::new(HashMap::new());
+    /// What a storage line keeps of each call it sent, by job id.
+    static LINED: RefCell<HashMap<u64, LinedCall>> = RefCell::new(HashMap::new());
+    /// Calls whose reply timer fired: a late answer is dropped whole.
+    static TIMED_OUT: RefCell<HashSet<u64>> = RefCell::new(HashSet::new());
+    /// The unlock checks a document's line holds until their restore is
+    /// done: each check's job, and its document.
+    static HELD: RefCell<HashMap<u64, String>> = RefCell::new(HashMap::new());
+    /// The restore each open or unlock waits for, by document: a shutdown,
+    /// or the open's abort, stops it (`job.restoring`).
+    static RESTORES: RefCell<HashMap<String, AbortSignal>> = RefCell::new(HashMap::new());
+    /// A test's look at each reply before it is read.
+    static INTERCEPT: RefCell<Option<Interceptor>> = const { RefCell::new(None) };
+}
+
+/// A test's hook on replies: it keeps a reply by answering `None`.
+type Interceptor = Rc<dyn Fn(HeldReply) -> Option<HeldReply>>;
+
+/// What a storage line keeps of a call it sent.
+struct LinedCall {
+    doc: String,
+    kind: String,
+    /// It holds the line (`waitsForReads`, or a close).
+    barrier: bool,
+    /// The line is released by the unlock that sent it, not by its answer.
+    held: bool,
+    /// A recovery copy: its end lets retries run again (`endCopy`).
+    end_copy: Option<Box<dyn FnOnce()>>,
+    /// `replyTimer`.
+    timer: Option<TimerId>,
+}
+
+impl LinedCall {
+    /// Call `id`, taken out of the calls a line keeps.
+    fn take(id: u64) -> Option<LinedCall> {
+        LINED.with(|calls| calls.borrow_mut().remove(&id))
+    }
+
+    /// Its reply timer stops and a copy ends.
+    fn halt(&mut self) {
+        if let Some(timer) = self.timer.take() {
+            rt::clear_timer(timer);
+        }
+        if let Some(end) = self.end_copy.take() {
+            end();
+        }
+    }
+
+    /// Call `id` is done: it halts, its ask goes, and its line lets what
+    /// waited go unless the unlock that sent it holds it.
+    fn end(mut self, id: u64) {
+        self.halt();
+        ASKS.with(|asks| asks.borrow_mut().remove(&id));
+        if !self.held {
+            finish_lined(&self.doc, id);
+        }
+    }
+}
+
+/// A recovery copy's check, run again when its turn comes.
+type CopyCheck = Rc<dyn Fn() -> Result<(), Error>>;
+
+/// How a call goes to the worker.
+enum Route {
+    /// In its document's line, if it has one.
+    Queued,
+    /// Ahead of everything waiting in line, holding it until answered: the
+    /// restore an open or unlock inserts (`enqueueAt(indexOf(job))`).
+    Ahead,
+    /// In line, holding it until the unlock that sent it lets go.
+    Held,
+    /// A recovery copy, `check` run again when its turn comes
+    /// (`checkRecoveryCopy`).
+    Copy(CopyCheck),
+}
+
+/// A reply as it arrives, before it is read: a test can change it, keep
+/// it, or let it go on.
+#[doc(hidden)]
+pub struct HeldReply {
+    id: u64,
+    sent: Sent,
+    reply: Reply,
+}
+
+impl HeldReply {
+    /// The request's `kind`.
+    pub fn kind(&self) -> &str {
+        &self.sent.kind
+    }
+
+    /// The envelope as the worker sent it.
+    pub fn envelope(&mut self) -> Option<&mut Value> {
+        self.reply.envelope_mut()
+    }
+
+    /// Make the envelope one that does not parse, as a reply garbled on
+    /// the way.
+    pub fn garble(&mut self) {
+        self.reply.garble();
+    }
+
+    /// Read it now, as if it had just arrived.
+    pub fn deliver(self) {
+        settle(self.id, self.sent, self.reply);
+    }
+}
+
+/// Look at every reply of this thread's engines before it is read, until
+/// `None` is set again. For tests that lose, hold or change a reply.
+#[doc(hidden)]
+pub fn intercept_replies(hook: Option<Rc<dyn Fn(HeldReply) -> Option<HeldReply>>>) {
+    INTERCEPT.with(|intercept| *intercept.borrow_mut() = hook);
+}
+
+/// `doc`'s storage binding, while it has one.
+fn binding_of(doc: &str) -> Option<Rc<StorageBinding>> {
+    BINDINGS.with(|bindings| bindings.borrow().get(doc).cloned())
+}
+
+/// The recovery of storage-backed document `doc` (`doc.sync.recovery`):
+/// `None` for a document whose sync keeps nothing in storage.
+pub fn sync_recovery(doc: &str) -> Option<SyncRecovery> {
+    let state = RECOVERIES.with(|recoveries| recoveries.borrow().get(doc).cloned())?;
+    state.upgrade()?.recovery.borrow().clone()
+}
+
+/// `noRecoveryCopy()`.
+fn no_recovery_copy() -> Error {
+    Error::engine("Conflict", "sync: no recovery copy available")
+        .with("details", json!({ "reason": "no-recovery-copy" }))
+}
+
+/// Refuse call `id` with `error`, if its caller still waits.
+fn refuse(id: u64, error: Error) {
+    ASKS.with(|asks| asks.borrow_mut().remove(&id));
+    if let Some(resolver) = PENDING.with(|p| p.borrow_mut().1.remove(&id)) {
+        resolver.reject(error);
+    }
 }
 
 /// `OBJECT_NUMBER_POOL_SIZE`: how many numbers the pool keeps; it gets them
@@ -106,8 +272,14 @@ struct Inner {
     /// `LAYOUTS` are per kernel thread and keyed by id, and the asset engine
     /// shares the thread with the viewer's engine, so their ids must differ.
     prefix: &'static str,
-    /// The scope every `open.fatMem` carries. `["*"]` when none was set.
+    /// The scope every `open.fatMem` carries. What the file allows
+    /// (`DEFAULT_LOCAL_SCOPE`) when none was set.
     scope: Vec<String>,
+    /// The identity every open carries (`OpenInput.identity`), unless the
+    /// open names its own: `ViewerConfig.identity` (P-1).
+    identity: Option<Value>,
+    /// The one shutdown every `destroy` shares, once one asked for it.
+    destroying: RefCell<Option<Promise<()>>>,
 }
 
 impl NativeEngine {
@@ -123,7 +295,11 @@ impl NativeEngine {
         let worker = EngineWorker::spawn_with(|| {
             epdf_engine::host::Host::new().with_encoder(Box::new(crate::png_encoder::PngEncoder))
         });
-        (NativeEngine::with(worker.clone(), post, true, None), worker)
+        // Library bytes open with every permission, as upstream's asset
+        // engine opens them (`asset-engine.ts`, `{ scope: ['*'] }`): a
+        // library file's flags are no reason to refuse an import.
+        let every = Some(vec!["*".to_string()]);
+        (NativeEngine::with(worker.clone(), post, true, every), worker)
     }
 
     fn with(
@@ -134,10 +310,36 @@ impl NativeEngine {
     ) -> NativeEngine {
         let prefix = if encoded_renders { "asset" } else { "doc" };
         let documents = Cell::new(0);
-        let scope = scope.unwrap_or_else(|| vec!["*".to_string()]);
+        let scope = scope.unwrap_or_else(|| {
+            epdf_engine::session::authority::DEFAULT_LOCAL_SCOPE
+                .iter()
+                .map(|s| s.to_string())
+                .collect()
+        });
         NativeEngine {
-            inner: Rc::new(Inner { worker, post, documents, encoded_renders, prefix, scope }),
+            inner: Rc::new(Inner {
+                worker,
+                post,
+                documents,
+                encoded_renders,
+                prefix,
+                scope,
+                identity: None,
+                destroying: RefCell::new(None),
+            }),
         }
+    }
+
+    /// The engine with `identity` (an `Identity` as JSON) for every open
+    /// that names none of its own. Called on the engine `new` returned,
+    /// before anything shares it: a shared engine panics rather than open
+    /// documents without the identity.
+    pub fn identified(mut self, identity: Option<Value>) -> NativeEngine {
+        let Some(inner) = Rc::get_mut(&mut self.inner) else {
+            panic!("NativeEngine::identified on an engine already shared");
+        };
+        inner.identity = identity.filter(|identity| !identity.is_null());
+        self
     }
 }
 
@@ -169,42 +371,100 @@ impl Inner {
         doc: &str,
         build: impl FnOnce(u64) -> Result<WireCall, Error>,
     ) -> Promise<Value> {
+        self.send_as(doc, Route::Queued, build)
+    }
+
+    /// [`send`](Self::send), by `route`. A storage-backed document's calls
+    /// wait in its line (`WorkerQueue.enqueue`): a call from inside its
+    /// storage's own commit is refused, as is a recovery copy the binding
+    /// does not allow, and a close stops the binding taking decisions.
+    fn send_as(
+        &self,
+        doc: &str,
+        route: Route,
+        build: impl FnOnce(u64) -> Result<WireCall, Error>,
+    ) -> Promise<Value> {
         let (promise, resolver) = Promise::pending();
         let id = next_job();
-        let call = match build(id) {
+        let mut call = match build(id) {
             Ok(call) => call,
             Err(error) => return Promise::rejected(error),
         };
-        // `noticingSyncChanges`: on a document opened with sync, each job is
-        // numbered as it is asked for, and a write no handler listens to
-        // tells the host to send nothing.
-        let mut call = call;
+        let kind = call.request.get("kind").and_then(Value::as_str).unwrap_or_default().to_owned();
+        let binding = binding_of(doc);
+        if binding.as_ref().is_some_and(|binding| binding.calling_store()) {
+            return Promise::rejected(Error::engine(
+                "Conflict",
+                "sync: storage cannot call its own document",
+            ));
+        }
+        if matches!(route, Route::Copy(_))
+            && !binding.as_ref().is_some_and(|binding| binding.can_download_copy())
+        {
+            return Promise::rejected(no_recovery_copy());
+        }
+        if kind == "close"
+            && let Some(binding) = &binding
+        {
+            binding.begin_close();
+        }
+        // `noticingSyncChanges`: on a document opened with sync, each job
+        // keeps the handlers listening as it is asked for, and a write no
+        // handler listens to tells the host to send nothing.
         let ask = sync_ask(doc, &mut call.request);
         PENDING.with(|p| p.borrow_mut().1.insert(id, resolver));
-        let sent = Sent { doc: doc.to_owned(), decode: call.decode, ask };
-        let post = self.post.clone();
-        let cancel = CancelToken::default();
-        let aborted = cancel.clone();
+        let lined = gate::lined(doc);
+        let sent = Sent { doc: doc.to_owned(), decode: call.decode, kind: kind.clone(), lined };
+        if let Some(ask) = ask.filter(|_| sent.tells()) {
+            ASKS.with(|asks| asks.borrow_mut().insert(id, ask));
+        }
         // `WorkerHost` runs a write in one go: an abort after it has started
         // never stops half of it.
+        let effect = RequestEffect::of(&kind);
         let stops_mid_call = !matches!(
-            call.request.get("kind").and_then(Value::as_str).and_then(RequestEffect::of),
+            effect,
             Some(RequestEffect::Write | RequestEffect::ContentWrite | RequestEffect::RuntimeWrite)
         );
-        self.worker.submit(
-            call.request.to_string(),
-            call.payloads,
-            cancel.clone(),
+        let incremental = kind == "document.saveBuffer"
+            && call.request.get("mode").and_then(Value::as_str) == Some("incremental");
+        let cancel = CancelToken::default();
+        let outgoing = Outgoing {
+            id,
+            request: call.request.to_string(),
+            payloads: call.payloads,
+            cancel: cancel.clone(),
             stops_mid_call,
-            Box::new(move |response| {
-                // The abort settled it, and a read has nothing else to tell.
-                if aborted.is_cancelled() && !sent.tells() {
-                    return;
+            sent,
+        };
+        if lined {
+            // `waitsForReads`: a mutation, the restore and the unlock check
+            // wait for the reads before them and hold back what follows; a
+            // close waits for everything before it.
+            let barrier = kind == "close"
+                || kind == "sync.restore"
+                || kind == "document.checkPasswordPermissions"
+                || matches!(effect, Some(RequestEffect::Write | RequestEffect::ContentWrite));
+            let (held, ahead) = (matches!(route, Route::Held), matches!(route, Route::Ahead));
+            let copy = match route {
+                Route::Copy(check) => Some((check, incremental)),
+                _ => None,
+            };
+            let (worker, post) = (self.worker.clone(), self.post.clone());
+            let timed = barrier && kind != "close";
+            let send = move || dispatch(&worker, &post, outgoing, barrier, timed, held, copy);
+            if ahead {
+                if send() {
+                    gate::sent_ahead(doc, id);
                 }
-                let reply = Reply::parse(response);
-                post(Box::new(move || settle(id, &sent, reply)));
-            }),
-        );
+            } else {
+                if held {
+                    HELD.with(|h| h.borrow_mut().insert(id, doc.to_owned()));
+                }
+                gate::enqueue(doc, id, barrier, cancel.clone(), Box::new(send));
+            }
+        } else {
+            dispatch(&self.worker, &self.post, outgoing, false, false, false, None);
+        }
         promise.with_abort(move |reason| {
             if let Some(resolver) = PENDING.with(|p| p.borrow_mut().1.remove(&id)) {
                 cancel.cancel();
@@ -220,19 +480,290 @@ impl Inner {
     }
 }
 
+/// A call ready for the worker.
+struct Outgoing {
+    id: u64,
+    request: String,
+    payloads: Vec<Vec<u8>>,
+    cancel: CancelToken,
+    stops_mid_call: bool,
+    sent: Sent,
+}
+
+/// Send `call` to the worker, answering whether it went. A call of a
+/// storage-backed document is checked again as its turn comes
+/// (`WorkerQueue.tick`): one aborted while it waited never goes, a stopped
+/// binding refuses everything but a close and a recovery copy, and a copy
+/// checks it may still be made. A mutation, the restore and a copy get a
+/// reply timer (`workerTimeoutMs`).
+fn dispatch(
+    worker: &EngineWorker,
+    post: &KernelPost,
+    call: Outgoing,
+    barrier: bool,
+    timed: bool,
+    held: bool,
+    copy: Option<(CopyCheck, bool)>,
+) -> bool {
+    let Outgoing { id, request, payloads, cancel, stops_mid_call, sent } = call;
+    if cancel.is_cancelled() {
+        ASKS.with(|asks| asks.borrow_mut().remove(&id));
+        return false;
+    }
+    let mut end_copy = None;
+    let mut timer = None;
+    if sent.lined {
+        let binding = binding_of(&sent.doc);
+        if let Some(failure) = binding.as_ref().and_then(|binding| binding.failure())
+            && sent.kind != "close"
+            && copy.is_none()
+        {
+            refuse(id, failure);
+            return false;
+        }
+        if let Some((check, incremental)) = copy {
+            let began = match &binding {
+                Some(binding) if binding.can_download_copy() && incremental => {
+                    check().map(|()| binding.begin_copy())
+                }
+                _ => Err(no_recovery_copy()),
+            };
+            match began {
+                Ok(end) => end_copy = Some(end),
+                Err(error) => {
+                    refuse(id, error);
+                    return false;
+                }
+            }
+        }
+        if let Some(binding) = binding.filter(|_| timed || end_copy.is_some()) {
+            let ms = binding.timeouts().worker_timeout_ms;
+            timer = Some(rt::set_timeout(ms, move || timed_out(id)));
+        }
+        let lined = LinedCall {
+            doc: sent.doc.clone(),
+            kind: sent.kind.clone(),
+            barrier,
+            held,
+            end_copy,
+            timer,
+        };
+        LINED.with(|calls| calls.borrow_mut().insert(id, lined));
+    }
+    // A call the worker drops unanswered, aborted before it ran, still
+    // leaves its document's line.
+    let dropped = sent.lined.then(|| Unanswered { post: post.clone(), id, armed: true });
+    let post = post.clone();
+    let aborted = cancel.clone();
+    worker.submit(
+        request,
+        payloads,
+        cancel,
+        stops_mid_call,
+        Box::new(move |response| {
+            if let Some(mut answered) = dropped {
+                answered.armed = false;
+            }
+            // The abort settled it, and a read has nothing else to tell,
+            // unless its document's line waits for it.
+            if aborted.is_cancelled() && !sent.tells() && !sent.lined {
+                return;
+            }
+            let reply = Reply::parse(response);
+            post(Box::new(move || arrive(id, sent, reply)));
+        }),
+    );
+    true
+}
+
+/// Dropped with a lined call's reply closure if the worker never calls
+/// it: the call leaves its line on the kernel thread.
+struct Unanswered {
+    post: KernelPost,
+    id: u64,
+    armed: bool,
+}
+
+impl Drop for Unanswered {
+    fn drop(&mut self) {
+        if !self.armed {
+            return;
+        }
+        let id = self.id;
+        (self.post)(Box::new(move || {
+            // A call whose timer fired keeps its id until its answer; one
+            // never coming lets it go here.
+            TIMED_OUT.with(|timed| timed.borrow_mut().remove(&id));
+            if let Some(call) = LinedCall::take(id) {
+                call.end(id);
+            }
+        }));
+    }
+}
+
+/// `workerTimeout(job, writer)`: the worker did not answer call `id` in
+/// time. A copy's caller hears so; a restore's open fails before anything
+/// is claimed; a mutation's may have committed, so the binding stops. Its
+/// answer, should it come, is dropped.
+fn timed_out(id: u64) {
+    let Some(mut call) = LinedCall::take(id) else { return };
+    TIMED_OUT.with(|timed| timed.borrow_mut().insert(id));
+    // The timer has fired.
+    call.timer = None;
+    let copy = call.end_copy.is_some();
+    call.halt();
+    let error = if copy {
+        Error::engine("Conflict", "sync: recovery copy timed out")
+            .with("details", json!({ "reason": "recovery-copy-timeout" }))
+    } else if call.kind == "sync.restore" {
+        Error::engine("Conflict", "sync: timed out restoring the checkpoint")
+            .with("details", json!({ "reason": "restore-timeout" }))
+    } else {
+        binding_of(&call.doc).map_or_else(|| unavailable("recovery-required"), |b| b.stop())
+    };
+    refuse(id, error);
+    call.end(id);
+}
+
+/// Call `id` of `doc` is done: its line lets what waited go, and a
+/// document no binding is left for stops waiting in line once it is empty.
+fn finish_lined(doc: &str, id: u64) {
+    gate::finish(doc, id);
+    if binding_of(doc).is_none() {
+        gate::close_line(doc);
+    }
+}
+
+/// A reply arrived: a test's hook sees it first.
+fn arrive(id: u64, sent: Sent, reply: Reply) {
+    let hook = INTERCEPT.with(|intercept| intercept.borrow().clone());
+    let held = HeldReply { id, sent, reply };
+    let held = match hook {
+        Some(hook) => hook(held),
+        None => Some(held),
+    };
+    if let Some(held) = held {
+        held.deliver();
+    }
+}
+
+/// Read call `id`'s reply. For a storage-backed document first
+/// (`WorkerQueue.handleResponse`): a late reply after its timer is dropped;
+/// a checkpoint of `null` releases the claim for a reopen; changes are
+/// stored before the caller, or anyone listening, hears of the write, and a
+/// failed store refuses it with the binding's failure; a write that
+/// enqueued or settled a submission without changes, which would wake a
+/// sender for nothing stored, stops the binding, as does a write whose
+/// reply or checkpoint does not read; and a close releases the slot before
+/// it resolves.
+fn settle(id: u64, sent: Sent, mut reply: Reply) {
+    if !sent.lined {
+        return settle_now(id, &sent, reply);
+    }
+    if TIMED_OUT.with(|timed| timed.borrow_mut().remove(&id)) {
+        return;
+    }
+    let mut call = LinedCall::take(id);
+    if let Some(timer) = call.as_mut().and_then(|call| call.timer.take()) {
+        rt::clear_timer(timer);
+    }
+    // A write is a barrier other than the close, the restore and the
+    // unlock check.
+    let write = call.as_ref().is_some_and(|call| call.barrier)
+        && !matches!(
+            sent.kind.as_str(),
+            "close" | "sync.restore" | "document.checkPasswordPermissions"
+        );
+    let doc = sent.doc.clone();
+    let finish = move || match call {
+        Some(call) => call.end(id),
+        None => finish_lined(&doc, id),
+    };
+    let binding = binding_of(&sent.doc);
+    // A write's reply that does not read may stand for a commit storage
+    // never gets: fence the binding, as upstream does with any uncertain
+    // write (`WorkerQueue.ts:417-421`, `:719-720`).
+    let fenced = binding.as_ref().filter(|_| write);
+    if !reply.reads()
+        && let Some(binding) = fenced
+    {
+        refuse(id, binding.stop());
+        return finish();
+    }
+    match reply.take_checkpoint() {
+        Some(Err(error)) => {
+            refuse(id, fenced.map_or(error, |binding| binding.stop()));
+            return finish();
+        }
+        Some(Ok(None)) => {
+            if let Some(binding) = &binding {
+                binding.release(RecoveryState::Reopen);
+            }
+        }
+        Some(Ok(Some(changes))) => {
+            let Some(binding) = binding else {
+                refuse(id, Error::engine("WireFormat", "sync: unexpected checkpoint"));
+                return finish();
+            };
+            // The sent job stays a barrier until its batch is stored.
+            let stored = binding.write(changes);
+            rt::spawn(async move {
+                match stored.await {
+                    Ok(()) => settle_now(id, &sent, reply),
+                    Err(_) => refuse(id, binding.stop()),
+                }
+                finish();
+            });
+            return;
+        }
+        None => {}
+    }
+    if let Some(binding) = binding {
+        let result = reply.result();
+        let enqueued =
+            result.and_then(|result| result.get("sync")).and_then(|facts| facts.get("enqueued"))
+                == Some(&Value::Bool(true));
+        let settled = sent.kind == "sync.answer"
+            && result.and_then(|result| result.get("status")).and_then(Value::as_str)
+                == Some("settled");
+        if enqueued || settled {
+            refuse(id, binding.stop());
+            return finish();
+        }
+        if reply.refusal_reason() == Some("recovery-required") {
+            binding.stop();
+        }
+        if sent.kind == "close" {
+            BINDINGS.with(|bindings| bindings.borrow_mut().remove(&sent.doc));
+            let closed = binding.close();
+            rt::spawn(async move {
+                match closed.await {
+                    Ok(()) => settle_now(id, &sent, reply),
+                    Err(error) => refuse(id, error),
+                }
+                finish();
+            });
+            return;
+        }
+    }
+    settle_now(id, &sent, reply);
+    finish();
+}
+
 /// Answer call `id`. One aborted has no resolver left: its caller got the
 /// `AbortError`. If it wrote all the same, the document has changed, so its
 /// events and its sync change still go out, as for any write; otherwise
 /// every mirror of the document, and every copy it exchanges annotations
 /// with, would be stale for good. Upstream's local engine tells nobody
 /// (`WorkerQueue.handleResponse` rejects an aborted job): ER-D1.
-fn settle(id: u64, sent: &Sent, reply: Reply) {
+fn settle_now(id: u64, sent: &Sent, reply: Reply) {
     let resolver = PENDING.with(|p| p.borrow_mut().1.remove(&id));
+    let ask = ASKS.with(|asks| asks.borrow_mut().remove(&id));
     if resolver.is_none() && !sent.tells() {
         return;
     }
     let delivered = match translate::decode(&sent.decode, reply) {
-        Ok(decoded) => deliver(sent, decoded).map_err(engine_refusal),
+        Ok(decoded) => deliver(sent, ask.as_ref(), decoded).map_err(engine_refusal),
         Err(error) => match resolver {
             Some(resolver) => return resolver.reject(error),
             // Refused, or it never ran: nothing was written.
@@ -256,13 +787,16 @@ fn settle(id: u64, sent: &Sent, reply: Reply) {
 /// Publish what an answer tells of its document, then hand back its value
 /// for the caller (`LocalDocumentSync.call`: the write's events, then its
 /// change to the handlers, then the answer).
-fn deliver(sent: &Sent, mut decoded: Decoded) -> Result<Value, EngineError> {
+fn deliver(sent: &Sent, ask: Option<&SyncAsk>, mut decoded: Decoded) -> Result<Value, EngineError> {
     let doc = &sent.doc;
     for event in &decoded.events {
         publish(doc, event);
     }
-    if let (Some(number), Some(facts)) = (sent.ask, decoded.sync.take()) {
-        sync_send(doc, &facts, number)?;
+    if let (Some(ask), Some(facts)) = (ask, decoded.sync.take()) {
+        // Its events are out, so its records go now (`published`).
+        let op_id = facts.get("opId").and_then(Value::as_str).unwrap_or_default().to_owned();
+        ask.table.notice(facts, ask);
+        ask.table.published(&op_id)?;
     }
     if let Decode::SyncApply { op_id, origin } = &sent.decode {
         let written =
@@ -275,87 +809,338 @@ fn deliver(sent: &Sent, mut decoded: Decoded) -> Result<Value, EngineError> {
         )?;
         return Ok(decoded.value.get_mut("result").map(Value::take).unwrap_or_default());
     }
+    if let Decode::SyncAnswer = &sent.decode {
+        // `notice` of a `sync.answer`: whether a submission still waits, and
+        // the events of what the answer wrote, as the server's.
+        let written =
+            decoded.value.get("written").and_then(Value::as_array).cloned().unwrap_or_default();
+        let has_pending = decoded.value.get("hasPending") == Some(&Value::Bool(true));
+        if let Some(ask) = ask {
+            ask.table.answered(&written, has_pending)?;
+        }
+        return Ok(decoded.value.get_mut("status").map(Value::take).unwrap_or_default());
+    }
     Ok(decoded.value)
 }
 
-/// `doc.sync`'s handlers of one document (`LocalSyncTable`): each with the
-/// number of the first job asked for after it was added.
+/// Who listens as a job is asked for (`SyncAsk`): the `onChange` handlers
+/// listening then, whose the job's records are, also after they stop.
+struct SyncAsk {
+    table: Rc<SyncTable>,
+    listeners: Rc<[Listener]>,
+}
+
+/// A local write the worker answered: its `SyncWriteFacts`, and the
+/// handlers listening as it was asked for (`AnsweredWrite`).
+struct AnsweredWrite {
+    facts: Value,
+    listeners: Rc<[Listener]>,
+}
+
+/// What every handle of one open document shares of its sync
+/// (`LocalSyncTable`): its order, the change and pending handlers, and each
+/// local write the worker answered until its records are sent.
+pub(crate) struct SyncTable {
+    doc: String,
+    order: SyncOrder,
+    state: RefCell<TableState>,
+}
+
 #[derive(Default)]
-struct NativeSync {
-    handlers: Vec<(u64, u64, Listener)>,
-    next_handler: u64,
-    asked: u64,
+struct TableState {
+    /// One entry for each `onChange` call still listening, by its own id.
+    listenings: Vec<(u64, Listener)>,
+    /// The handlers listening now, each once. A new list replaces it when
+    /// one joins or stops, so a job keeps the handlers that listened as it
+    /// was asked for.
+    listeners: Option<Rc<[Listener]>>,
+    next: u64,
+    /// The local writes answered and not sent yet, by `opId`, in the order
+    /// they were answered.
+    unsent: Vec<(String, AnsweredWrite)>,
+    /// The `onPending` handlers, by their own id.
+    senders: Vec<(u64, Rc<dyn Fn()>)>,
+    /// A submission may wait (`hasPending`).
+    has_pending: bool,
+}
+
+impl SyncTable {
+    fn new(doc: String, order: SyncOrder) -> SyncTable {
+        SyncTable { doc, order, state: RefCell::default() }
+    }
+
+    /// `onChange(handler)`: `handler` gets the records of each write asked
+    /// for from now until it stops. The stop ends this call's listening
+    /// alone: the same function may be listening again by then, from another
+    /// call, and keeps listening.
+    fn on_change(self: &Rc<Self>, handler: Listener) -> Unsubscribe {
+        let id = {
+            let mut state = self.state.borrow_mut();
+            let id = state.next;
+            state.next += 1;
+            state.listenings.push((id, handler));
+            state.listeners = None;
+            id
+        };
+        let table = Rc::downgrade(self);
+        Unsubscribe::new(move || {
+            if let Some(table) = table.upgrade() {
+                let mut state = table.state.borrow_mut();
+                let before = state.listenings.len();
+                state.listenings.retain(|(each, _)| *each != id);
+                if state.listenings.len() != before {
+                    state.listeners = None;
+                }
+            }
+        })
+    }
+
+    /// The handlers listening now: a function that listens more than once
+    /// is called once for a write (`listen`, P-8: the same `Rc`).
+    fn listeners(&self) -> Rc<[Listener]> {
+        let mut state = self.state.borrow_mut();
+        if let Some(listeners) = &state.listeners {
+            return listeners.clone();
+        }
+        let mut once: Vec<Listener> = Vec::new();
+        for (_, handler) in &state.listenings {
+            if !once.iter().any(|held| Rc::ptr_eq(held, handler)) {
+                once.push(handler.clone());
+            }
+        }
+        let listeners: Rc<[Listener]> = once.into();
+        state.listeners = Some(listeners.clone());
+        listeners
+    }
+
+    /// `onPending(handler)`: registered before checking for work already
+    /// waiting, so a commit cannot fall between. A submission that waits now
+    /// is told of on a later turn, if it still waits and `handler` still
+    /// listens then.
+    fn on_pending(self: &Rc<Self>, handler: Rc<dyn Fn()>) -> Unsubscribe {
+        let (id, waiting) = {
+            let mut state = self.state.borrow_mut();
+            let id = state.next;
+            state.next += 1;
+            state.senders.push((id, handler.clone()));
+            (id, state.has_pending)
+        };
+        if waiting {
+            let table = Rc::downgrade(self);
+            rt::spawn(async move {
+                rt::tick().await;
+                let Some(table) = table.upgrade() else { return };
+                let still = {
+                    let state = table.state.borrow();
+                    state.has_pending && state.senders.iter().any(|(each, _)| *each == id)
+                };
+                if still {
+                    notify_pending(&handler);
+                }
+            });
+        }
+        let table = Rc::downgrade(self);
+        Unsubscribe::new(move || {
+            if let Some(table) = table.upgrade() {
+                table.state.borrow_mut().senders.retain(|(each, _)| *each != id);
+            }
+        })
+    }
+
+    /// Every `onPending` handler hears that a submission waits
+    /// (`wakeSenders`); one a handler removed is not called.
+    fn wake_senders(&self) {
+        let senders: Vec<(u64, Rc<dyn Fn()>)> = self.state.borrow().senders.clone();
+        for (id, notify) in senders {
+            let listening = self.state.borrow().senders.iter().any(|(each, _)| *each == id);
+            if listening {
+                notify_pending(&notify);
+            }
+        }
+    }
+
+    /// `resumePending()`: a restore left a submission waiting, so a sender
+    /// listening now hears of it.
+    fn resume_pending(&self) {
+        self.state.borrow_mut().has_pending = true;
+        self.wake_senders();
+    }
+
+    /// A job is asked for: who listens now (`ask`).
+    fn ask(self: &Rc<Self>) -> SyncAsk {
+        SyncAsk { table: self.clone(), listeners: self.listeners() }
+    }
+
+    /// What a local write's answer says of the sync (`notice`): its facts,
+    /// for those of its `ask`, wait for its events to be published.
+    fn notice(&self, facts: Value, ask: &SyncAsk) {
+        let op_id = facts.get("opId").and_then(Value::as_str).unwrap_or_default().to_owned();
+        let write = AnsweredWrite { facts, listeners: ask.listeners.clone() };
+        let mut state = self.state.borrow_mut();
+        state.unsent.retain(|(each, _)| *each != op_id);
+        state.unsent.push((op_id, write));
+    }
+
+    /// `notice` of a `sync.answer`: whether a submission still waits, and
+    /// what the answer wrote, published as the server's.
+    fn answered(&self, written: &[Value], has_pending: bool) -> Result<(), EngineError> {
+        self.state.borrow_mut().has_pending = has_pending;
+        if written.is_empty() {
+            return Ok(());
+        }
+        use epdf_engine::ids::IdSource;
+        let id = epdf_engine::ids::SystemIdSource.next_uuid_v4()?;
+        let doc = &self.doc;
+        epdf_engine::features::sync::client::publish_remote(&id, written, None, &mut |event| {
+            publish(doc, event)
+        })
+    }
+
+    /// The last event of write `op_id` is out (`published`): its records go
+    /// now, unless the close sent them first.
+    fn published(&self, op_id: &str) -> Result<(), EngineError> {
+        let write = {
+            let mut state = self.state.borrow_mut();
+            let at = state.unsent.iter().position(|(each, _)| each == op_id);
+            at.map(|at| state.unsent.remove(at).1)
+        };
+        match write {
+            Some(write) => self.send(&write),
+            None => Ok(()),
+        }
+    }
+
+    /// What a published write sent (`send`): what waited for an annotation
+    /// it brought back is shown now, as the sessions' that wrote it; a
+    /// submission wakes the `onPending` handlers; any other write's records
+    /// go to its handlers.
+    fn send(&self, write: &AnsweredWrite) -> Result<(), EngineError> {
+        use epdf_engine::features::sync::client::publish_remote;
+        use epdf_engine::ids::IdSource;
+        let settled =
+            write.facts.get("settled").and_then(Value::as_array).cloned().unwrap_or_default();
+        if !settled.is_empty() {
+            let id = epdf_engine::ids::SystemIdSource.next_uuid_v4()?;
+            let doc = &self.doc;
+            publish_remote(&id, &settled, None, &mut |event| publish(doc, event))?;
+        }
+        if write.facts.get("enqueued") == Some(&Value::Bool(true)) {
+            self.state.borrow_mut().has_pending = true;
+            self.wake_senders();
+            return Ok(());
+        }
+        self.deliver(write);
+        Ok(())
+    }
+
+    /// Hand a write's records to each handler that listened as it was asked
+    /// for (`deliver`): one that stopped since still gets them.
+    fn deliver(&self, write: &AnsweredWrite) {
+        let facts = &write.facts;
+        // No base: no handler listened as the write was asked for.
+        let Some(base) = facts.get("base").filter(|base| !base.is_null()) else { return };
+        let records = facts.get("records").and_then(Value::as_array).cloned().unwrap_or_default();
+        if facts.get("enqueued") == Some(&Value::Bool(true)) || records.is_empty() {
+            return;
+        }
+        let change = json!({
+            "format": epdf_engine::sync::types::SYNC_CHANGE_FORMAT,
+            "version": epdf_engine::sync::types::SYNC_CHANGE_VERSION,
+            "base": base,
+            "opId": facts.get("opId").and_then(Value::as_str).unwrap_or_default(),
+            "records": records,
+            "resources": facts.get("resources").cloned().unwrap_or_else(|| json!({})),
+        });
+        for handler in write.listeners.iter() {
+            // A handler that fails is reported by the panic hook; the write
+            // stands and the other handlers get the change (CU-C6-D7).
+            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| handler(&change)));
+        }
+    }
+
+    /// The document is closing (`closing`): `pending()` refuses from now on,
+    /// so no hint of pending work is sent. The writes asked for before still
+    /// send their records.
+    fn closing(&self) {
+        self.state.borrow_mut().senders.clear();
+    }
+
+    /// The close was answered, after every write asked for before it
+    /// (`close`): the records of one not sent yet go out now, in the order
+    /// the writes were answered. Nothing more is sent.
+    fn close(&self) {
+        let unsent = {
+            let mut state = self.state.borrow_mut();
+            state.senders.clear();
+            std::mem::take(&mut state.unsent)
+        };
+        for (_, write) in &unsent {
+            self.deliver(write);
+        }
+        let mut state = self.state.borrow_mut();
+        state.listenings.clear();
+        state.listeners = None;
+        drop(state);
+        // Every call asked for before the close was answered before it; one
+        // the worker dropped unanswered leaves its ask here.
+        ASKS.with(|asks| asks.borrow_mut().retain(|_, ask| !std::ptr::eq(&*ask.table, self)));
+    }
+}
+
+/// Call one `onPending` handler. A handler that fails is reported by the
+/// panic hook; the others still hear the submission.
+fn notify_pending(notify: &Rc<dyn Fn()>) {
+    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| notify()));
 }
 
 /// The sync of `doc`, when it was opened with sync and is open.
-fn sync_state(doc: &str) -> Option<Rc<NativeDocumentState>> {
+fn sync_table(doc: &str) -> Option<Rc<SyncTable>> {
     STATES
         .with(|s| s.borrow().get(doc).and_then(std::rc::Weak::upgrade))
-        .filter(|state| state.sync.borrow().is_some())
+        .and_then(|state| state.sync.clone())
 }
 
-/// Number a job of `doc` (`ask`), and mark a write no handler listens to
-/// `syncSendsNothing`. `None` for a document without sync.
-fn sync_ask(doc: &str, request: &mut Value) -> Option<u64> {
-    let state = sync_state(doc)?;
-    let mut sync = state.sync.borrow_mut();
-    let sync = sync.as_mut()?;
-    let number = sync.asked;
-    sync.asked += 1;
-    if sync.handlers.is_empty() && request.get("opId").is_some() {
+/// Who listens to `doc`'s sync as a job is asked for, and a write no
+/// handler listens to marked `syncSendsNothing`. `None` for a document
+/// without sync.
+fn sync_ask(doc: &str, request: &mut Value) -> Option<SyncAsk> {
+    let ask = sync_table(doc)?.ask();
+    if ask.listeners.is_empty() && request.get("opId").is_some() {
         request["syncSendsNothing"] = json!(true);
     }
-    Some(number)
+    Some(ask)
 }
 
-/// What write `number` of `doc` sent (`LocalDocumentSync.send`): what
-/// waited for an annotation it brought back is shown now, as the sessions'
-/// that wrote it, then each handler added before the write was asked for
-/// gets its records as a `SyncChange`.
-pub(crate) fn sync_send(doc: &str, facts: &Value, number: u64) -> Result<(), EngineError> {
-    use epdf_engine::features::sync::client::publish_remote;
-    use epdf_engine::ids::IdSource;
-    let settled = facts.get("settled").and_then(Value::as_array).cloned().unwrap_or_default();
-    if !settled.is_empty() {
-        let id = epdf_engine::ids::SystemIdSource.next_uuid_v4()?;
-        publish_remote(&id, &settled, None, &mut |event| publish(doc, event))?;
-    }
-    // No base: no handler listened as the write was asked for.
-    let Some(base) = facts.get("base").filter(|base| !base.is_null()) else { return Ok(()) };
-    let records = facts.get("records").and_then(Value::as_array).cloned().unwrap_or_default();
-    if records.is_empty() {
-        return Ok(());
-    }
-    let change = json!({
-        "format": epdf_engine::sync::types::SYNC_CHANGE_FORMAT,
-        "version": epdf_engine::sync::types::SYNC_CHANGE_VERSION,
-        "base": base,
-        "opId": facts.get("opId").and_then(Value::as_str).unwrap_or_default(),
-        "records": records,
-        "resources": facts.get("resources").cloned().unwrap_or_else(|| json!({})),
-    });
-    let Some(state) = sync_state(doc) else { return Ok(()) };
-    let handlers: Vec<Listener> = state
-        .sync
-        .borrow()
-        .iter()
-        .flat_map(|sync| sync.handlers.iter())
-        // A write asked for before the handler was added is not its to get.
-        .filter(|(_, since, _)| number >= *since)
-        .map(|(_, _, handler)| handler.clone())
-        .collect();
-    for handler in handlers {
-        // A handler that fails is reported by the panic hook; the write
-        // stands and the other handlers get the change (CU-C6-D7).
-        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| handler(&change)));
-    }
-    Ok(())
+/// Send `facts` as a write of `doc` answered now, to the handlers listening
+/// now: what a write's answer hands its table.
+#[cfg(test)]
+pub(crate) fn sync_send(doc: &str, facts: &Value) -> Result<(), EngineError> {
+    let Some(table) = sync_table(doc) else { return Ok(()) };
+    let write = AnsweredWrite { facts: facts.clone(), listeners: table.listeners() };
+    table.send(&write)
 }
 
 /// `doc.sync` on a document opened without it (`requireTable`).
 fn sync_disabled() -> Error {
-    Error::engine("Conflict", "open with sync: true to exchange annotations")
+    Error::engine("Conflict", "open with sync: 'client' or 'server' to exchange annotations")
         .with("details", json!({ "reason": "sync-disabled" }))
+}
+
+/// `doc.sync` called for the order the document was not opened in
+/// (`requireTable(expected)`).
+fn wrong_sync_order(expected: SyncOrder, actual: SyncOrder) -> Error {
+    Error::engine(
+        "Conflict",
+        format!("sync: this operation requires {} ordering", expected.as_str()),
+    )
+    .with(
+        "details",
+        json!({
+            "reason": "wrong-sync-order",
+            "expected": expected.as_str(),
+            "actual": actual.as_str(),
+        }),
+    )
 }
 
 /// The layout a page write's event carries, as `kernel.rs` reads it.
@@ -470,19 +1255,68 @@ impl Engine for NativeEngine {
                 .filter(|v| !epdf_kernel::is_undefined(v))
                 .cloned()
         };
-        // `LocalEngine.open`: `sync === true` keeps a sync, under a session
-        // id of its own, and the host checks `annotationNamePrefix`.
-        let sync = option("sync") == Some(Value::Bool(true));
-        let prefix = option("annotationNamePrefix");
-        let session = match sync {
-            true => match epdf_engine::features::sync::client::LocalDocumentSync::open_fields(
-                &epdf_engine::ids::SystemIdSource,
-            ) {
-                Ok(fields) => Some(fields),
-                Err(error) => return Promise::rejected(engine_refusal(error)),
-            },
-            false => None,
+        // `LocalEngine.open`: `sync: 'client' | 'server'` keeps a sync,
+        // under a session id of its own; absent or `null` keeps none, and
+        // anything else is refused before the document opens. The host
+        // checks `annotationNamePrefix`.
+        use epdf_engine::features::sync::client::SyncOrder as EngineOrder;
+        let order = match EngineOrder::from_option(option("sync").as_ref()) {
+            Ok(order) => order,
+            Err(error) => return Promise::rejected(engine_refusal(error)),
         };
+        // `LocalEngine.open`'s `identity`: one the open names, or the
+        // viewer's (P-1).
+        let identity = option("identity")
+            .filter(|identity| !identity.is_null())
+            .or_else(|| self.inner.identity.clone());
+        // `LocalEngine.open`'s `scope`: one the open names, as a plugin's
+        // own source document asks for `['*']`, or the viewer's.
+        let scope: Vec<String> = option("scope")
+            .and_then(|scope| serde_json::from_value(scope).ok())
+            .unwrap_or_else(|| self.inner.scope.clone());
+        let prefix = option("annotationNamePrefix");
+        // `LocalEngine.open`'s `syncStorage`: a server-ordered open by a
+        // named user, its deadlines checked before any slot is acquired.
+        let storage = match option("syncStorage") {
+            None => None,
+            Some(handle) => {
+                let user_id = identity
+                    .as_ref()
+                    .and_then(|identity| identity.get("userId"))
+                    .and_then(Value::as_str)
+                    .filter(|user_id| !user_id.trim().is_empty())
+                    .map(str::to_owned);
+                let storage = sync_storage::storage_of(&handle);
+                let (Some(storage), Some(user_id), Some(EngineOrder::Server)) =
+                    (storage, user_id, order)
+                else {
+                    return Promise::rejected(Error::engine(
+                        "InvalidArg",
+                        "syncStorage requires server order and identity.userId",
+                    ));
+                };
+                match StorageBinding::new(storage, user_id.clone()) {
+                    Ok(binding) => Some((Rc::new(binding), user_id)),
+                    Err(error) => return Promise::rejected(error),
+                }
+            }
+        };
+        let session = match order {
+            Some(order) => {
+                match epdf_engine::features::sync::client::LocalDocumentSync::open_fields(
+                    &epdf_engine::ids::SystemIdSource,
+                    order,
+                ) {
+                    Ok(fields) => Some(fields),
+                    Err(error) => return Promise::rejected(engine_refusal(error)),
+                }
+            }
+            None => None,
+        };
+        let order = order.map(|order| match order {
+            EngineOrder::Client => SyncOrder::Client,
+            EngineOrder::Server => SyncOrder::Server,
+        });
         let n = self.inner.documents.get() + 1;
         self.inner.documents.set(n);
         let doc = format!("{}-{n}", self.inner.prefix);
@@ -493,11 +1327,17 @@ impl Engine for NativeEngine {
                 "jobId": job,
                 "docId": doc,
                 "password": password.unwrap_or(Value::Null),
-                "scope": self.inner.scope,
+                "scope": scope,
                 "reserveObjectNumbers": OBJECT_NUMBER_POOL_SIZE,
             });
             if let Some(session) = session {
                 request["sync"] = session;
+            }
+            if let Some((_, user_id)) = &storage {
+                request["sync"]["recovery"] = json!({ "userId": user_id, "scope": scope });
+            }
+            if let Some(identity) = &identity {
+                request["identity"] = identity.clone();
             }
             if let Some(prefix) = prefix {
                 request["annotationNamePrefix"] = prefix;
@@ -514,6 +1354,9 @@ impl Engine for NativeEngine {
         let aborted = Rc::new(Cell::new(false));
         let inner = self.inner.clone();
         let (settled, stopped) = (resolver.clone(), aborted.clone());
+        let binding = storage.map(|(binding, _)| binding);
+        let restoring = AbortSignal::new();
+        let stop_restoring = restoring.clone();
         rt::spawn(async move {
             let mut answer = match opened.await {
                 Ok(answer) => answer,
@@ -528,10 +1371,15 @@ impl Engine for NativeEngine {
             // (`markPasswordRejected`), and `NativeSecurity::unlock` loads
             // it.
             let security = answer.get_mut("security").map(Value::take).unwrap_or(Value::Null);
-            let state = Rc::new(NativeDocumentState::new(doc.clone(), inner.clone(), security));
-            if sync {
-                *state.sync.borrow_mut() = Some(NativeSync::default());
-            }
+            let mut state = NativeDocumentState::with_scope(
+                doc.clone(),
+                inner.clone(),
+                &scope,
+                identity.unwrap_or(Value::Null),
+                security,
+            );
+            state.sync = order.map(|order| Rc::new(SyncTable::new(doc.clone(), order)));
+            let state = Rc::new(state);
             state.take_protection(answer.get("protection").unwrap_or(&Value::Null));
             // The open asked for numbers: a range it cannot hold is the
             // host's malformed answer, and the open fails rather than
@@ -546,9 +1394,46 @@ impl Engine for NativeEngine {
                 state.password_rejected.set(true);
             }
             STATES.with(|s| s.borrow_mut().insert(doc.clone(), Rc::downgrade(&state)));
+            if let Some(binding) = &binding {
+                // `writers.set(docId, binding)`: its calls wait in line
+                // from now on.
+                BINDINGS.with(|b| b.borrow_mut().insert(doc.clone(), binding.clone()));
+                gate::open_line(&doc);
+                let copy = Rc::new(NativeCopy { state: Rc::downgrade(&state) });
+                let recovery = SyncRecovery::new(binding.clone(), copy);
+                *state.recovery.borrow_mut() = Some(recovery);
+                RECOVERIES.with(|r| {
+                    let mut recoveries = r.borrow_mut();
+                    recoveries.retain(|_, state| state.strong_count() > 0);
+                    recoveries.insert(doc.clone(), Rc::downgrade(&state));
+                });
+            }
             if state.locked.get() {
                 let pages = json!({ "pages": [] });
                 return settled.resolve(Rc::new(NativeDocument { id: doc, inner, pages, state }));
+            }
+            if let Some(binding) = &binding {
+                RESTORES.with(|r| r.borrow_mut().insert(doc.clone(), restoring.clone()));
+                let recovered = recover(&inner, &doc, binding, &answer, restoring.clone()).await;
+                RESTORES.with(|r| r.borrow_mut().remove(&doc));
+                match recovered {
+                    Ok(has_pending) => {
+                        if has_pending && let Some(table) = &state.sync {
+                            table.resume_pending();
+                        }
+                    }
+                    Err(error) => {
+                        // A failed restore releases what it acquired, and
+                        // the document it opened closes.
+                        binding.abandon();
+                        BINDINGS.with(|b| b.borrow_mut().remove(&doc));
+                        gate::close_line(&doc);
+                        STATES.with(|s| s.borrow_mut().remove(&doc));
+                        LAYOUTS.with(|l| l.borrow_mut().remove(&doc));
+                        inner.close(&doc);
+                        return settled.reject(error);
+                    }
+                }
             }
             let listed =
                 inner.send(&doc, |job| state.translate("pages.list", None, &[], job)).await;
@@ -566,13 +1451,98 @@ impl Engine for NativeEngine {
         });
         promise.with_abort(move |reason| {
             aborted.set(true);
+            // A committed write must still be stored; a restore not
+            // claimed yet stops.
+            stop_restoring.abort(Error::dom_abort());
             resolver.reject(Error::abort(reason));
         })
     }
 
     /// Resolves once the worker has answered every call queued before it.
     /// Later calls are refused; `Session::drop` joins the thread.
+    ///
+    /// With storage-backed documents (`WorkerQueue.shutdown`): no binding
+    /// takes a decision any more, a restore not claimed yet stops, and a
+    /// call still waiting in line is refused. Once the worker has answered,
+    /// every store a write waits for runs to its end, a mutation the worker
+    /// never answered stops its binding, and every slot is released. Rejects
+    /// with the first failure among them. Every call shares one shutdown.
     fn destroy(&self) -> EngineCall<()> {
+        if let Some(destroying) = self.inner.destroying.borrow().clone() {
+            return destroying;
+        }
+        let own = format!("{}-", self.inner.prefix);
+        let docs: Vec<String> =
+            gate::documents().into_iter().filter(|doc| doc.starts_with(&own)).collect();
+        let bindings: Vec<(String, Rc<StorageBinding>)> = BINDINGS.with(|b| {
+            b.borrow()
+                .iter()
+                .filter(|(doc, _)| doc.starts_with(&own))
+                .map(|(doc, binding)| (doc.clone(), binding.clone()))
+                .collect()
+        });
+        for (_, binding) in &bindings {
+            binding.begin_close();
+        }
+        let restores: Vec<AbortSignal> = RESTORES.with(|r| {
+            r.borrow()
+                .iter()
+                .filter(|(doc, _)| doc.starts_with(&own))
+                .map(|(_, s)| s.clone())
+                .collect()
+        });
+        for restore in restores {
+            restore.abort(Error::dom_abort());
+        }
+        for doc in &docs {
+            for id in gate::take_parked(doc) {
+                refuse(id, Error::engine("RuntimeUnavailable", "engine destroyed"));
+            }
+        }
+        let drained = self.drain();
+        let destroying = Promise::spawn(async move {
+            drained.await?;
+            for (_, binding) in &bindings {
+                if let Some(saving) = binding.saving() {
+                    let _ = saving.await;
+                }
+            }
+            for doc in &docs {
+                for id in gate::out(doc) {
+                    let Some(mut call) = LinedCall::take(id) else { continue };
+                    call.halt();
+                    let binding = binding_of(doc).filter(|_| call.barrier && call.kind != "close");
+                    refuse(
+                        id,
+                        binding.map_or_else(
+                            || Error::engine("RuntimeUnavailable", "engine destroyed"),
+                            |binding| binding.stop(),
+                        ),
+                    );
+                    gate::finish(doc, id);
+                }
+            }
+            let mut failure = None;
+            for (doc, binding) in bindings {
+                BINDINGS.with(|b| b.borrow_mut().remove(&doc));
+                if let Err(error) = binding.close().await {
+                    failure.get_or_insert(error);
+                }
+                gate::close_line(&doc);
+            }
+            match failure {
+                Some(error) => Err(error),
+                None => Ok(()),
+            }
+        });
+        *self.inner.destroying.borrow_mut() = Some(destroying.clone());
+        destroying
+    }
+}
+
+impl NativeEngine {
+    /// Resolves once the worker has answered every call queued before it.
+    fn drain(&self) -> Promise<()> {
         let (promise, resolver) = Promise::pending();
         let id = DRAINED.with(|d| {
             let mut d = d.borrow_mut();
@@ -590,6 +1560,110 @@ impl Engine for NativeEngine {
             }));
         }));
         promise
+    }
+}
+
+/// `WorkerQueue.recover`: restore what storage holds for the base the
+/// worker answered, ahead of every call waiting for the document, then
+/// claim the slot. Answers whether a submission waits.
+fn recover(
+    inner: &Rc<Inner>,
+    doc: &str,
+    binding: &Rc<StorageBinding>,
+    answer: &Value,
+    restoring: AbortSignal,
+) -> Promise<bool> {
+    let base = answer
+        .get("recoveryBase")
+        .and_then(|base| serde_json::from_value::<epdf_engine::sync::SyncBase>(base.clone()).ok());
+    let Some(base) = base else {
+        return Promise::rejected(Error::engine(
+            "WireFormat",
+            "sync: worker did not identify the opening base",
+        ));
+    };
+    let (inner, doc, signal) = (inner.clone(), doc.to_owned(), restoring.clone());
+    let opened = binding.open(base, restoring.clone(), move |checkpoint| {
+        if signal.aborted() {
+            return Promise::rejected(Error::abort(None));
+        }
+        let (checkpoint, payloads) = sync_storage::restore_checkpoint(checkpoint.as_ref());
+        let restored = inner.send_as(&doc, Route::Ahead, |job| {
+            Ok(WireCall {
+                request: json!({ "kind": "sync.restore", "effect": "open", "jobId": job,
+                                 "docId": doc, "checkpoint": checkpoint }),
+                payloads,
+                decode: Decode::Result,
+            })
+        });
+        Promise::spawn(async move {
+            let restored = restored.await?;
+            restored
+                .get("hasPending")
+                .and_then(Value::as_bool)
+                .ok_or_else(|| Error::engine("WireFormat", "sync: unexpected restore result"))
+        })
+    });
+    Promise::spawn(async move {
+        let has_pending = opened.await?;
+        if restoring.aborted() {
+            return Err(Error::abort(restoring.reason_value()));
+        }
+        Ok(has_pending)
+    })
+}
+
+/// What a recovery copy needs from its document: it is open, and its
+/// handle may download (`downloadBuffer(…, 'incremental', true)`).
+struct NativeCopy {
+    state: std::rc::Weak<NativeDocumentState>,
+}
+
+impl NativeCopy {
+    /// `DocNotOpen` once the document closed, then `doc.download`.
+    fn check(state: &std::rc::Weak<NativeDocumentState>) -> Result<Rc<NativeDocumentState>, Error> {
+        let open =
+            state.upgrade().filter(|state| STATES.with(|s| s.borrow().contains_key(&state.id)));
+        let Some(state) = open else {
+            let id = state.upgrade().map(|state| state.id.clone()).unwrap_or_default();
+            return Err(Error::engine("DocNotOpen", format!("document not open: {id}")));
+        };
+        state.assert_capability(DocCapability::DocDownload)?;
+        Ok(state)
+    }
+}
+
+impl RecoveryCopy for NativeCopy {
+    fn allowed(&self) -> bool {
+        NativeCopy::check(&self.state).is_ok()
+    }
+
+    fn download(&self) -> Promise<Vec<u8>> {
+        let state = match NativeCopy::check(&self.state) {
+            Ok(state) => state,
+            Err(error) => return Promise::rejected(error),
+        };
+        let weak = self.state.clone();
+        let check: CopyCheck = Rc::new(move || NativeCopy::check(&weak).map(|_| ()));
+        let options = [json!({ "mode": "incremental" })];
+        let saved = state.inner.send_as(&state.id, Route::Copy(check), |job| {
+            state.translate("download", None, &options, job)
+        });
+        let abort = saved.abort_handle();
+        let copied = Promise::spawn(async move {
+            let saved = saved.await?;
+            saved
+                .get("$hostBytes")
+                .and_then(Value::as_u64)
+                .and_then(HostTable::take)
+                .ok_or_else(|| Error::engine("WireFormat", "a recovery copy without its bytes"))
+        });
+        // The caller stops waiting; the copy stays out until the worker
+        // answers, and retries wait for it (`endCopy`).
+        match abort {
+            Some(abort) => copied.with_abort(move |reason| abort(reason)),
+            None => copied,
+        }
     }
 }
 
@@ -708,16 +1782,35 @@ struct NativeDocumentState {
     /// `incorrect`).
     password_rejected: Cell<bool>,
     pool: ObjectNumberPool,
-    /// `doc.sync`'s handlers, when the document was opened with sync.
-    sync: RefCell<Option<NativeSync>>,
+    /// The identity it was opened with, as given (`security.identity`).
+    identity: Value,
+    /// `doc.sync`'s table, when the document was opened with sync.
+    sync: Option<Rc<SyncTable>>,
+    /// The one close every caller shares, once one asked for it.
+    closing: RefCell<Option<Promise<Value>>>,
+    /// `doc.sync.recovery`, when the document keeps its sync in storage.
+    recovery: RefCell<Option<SyncRecovery>>,
 }
 
 impl NativeDocumentState {
+    #[cfg(test)]
     fn new(id: String, inner: Rc<Inner>, security: Value) -> NativeDocumentState {
+        let scope = inner.scope.clone();
+        NativeDocumentState::with_scope(id, inner, &scope, Value::Null, security)
+    }
+
+    /// The state of a document opened with `scope` as `identity`.
+    fn with_scope(
+        id: String,
+        inner: Rc<Inner>,
+        scope: &[String],
+        identity: Value,
+        security: Value,
+    ) -> NativeDocumentState {
         // A scope the engine refused fails the open before this runs; the
         // default grants nothing, should one get here anyway.
         let authority =
-            SessionAuthority::new(&inner.scope, IdentityClaims::default(), Default::default())
+            SessionAuthority::new(scope, identity_claims(&identity), Default::default())
                 .unwrap_or_default();
         let state = NativeDocumentState {
             id,
@@ -727,7 +1820,10 @@ impl NativeDocumentState {
             locked: Cell::new(false),
             password_rejected: Cell::new(false),
             pool: ObjectNumberPool::default(),
-            sync: RefCell::new(None),
+            identity,
+            sync: None,
+            closing: RefCell::new(None),
+            recovery: RefCell::new(None),
         };
         state.take_probe(security);
         state
@@ -1016,26 +2112,64 @@ impl NativeDocumentState {
 }
 
 impl NativeDocument {
-    /// `doc.sync`'s calls (`LocalDocumentSync`): `apply(change, options)`,
-    /// `snapshot()`, `keyOf(ref)`, `refOf(key)`. Resources cross as
-    /// `{"$bytes"}` values both ways.
-    fn sync_call(&self, path: &str, args: &[Value]) -> EngineCall<Value> {
-        if self.state.sync.borrow().is_none() {
-            return Promise::rejected(sync_disabled());
+    /// `requireTable(expected)`: the document's sync table, refused with
+    /// `DocNotOpen` once it closed, `sync-disabled` when it was opened
+    /// without sync, and `wrong-sync-order` when `expected` is not its order.
+    fn require_table(&self, expected: Option<SyncOrder>) -> Result<Rc<SyncTable>, Error> {
+        if !STATES.with(|s| s.borrow().contains_key(&self.id)) {
+            return Err(Error::engine("DocNotOpen", format!("document not open: {}", self.id)));
         }
+        let table = self.state.sync.clone().ok_or_else(sync_disabled)?;
+        match expected {
+            Some(expected) if expected != table.order => {
+                Err(wrong_sync_order(expected, table.order))
+            }
+            _ => Ok(table),
+        }
+    }
+
+    /// `assertOutgoing`: what a change carries may leave the document.
+    fn assert_outgoing(&self) -> Result<(), Error> {
+        self.state.assert_capability(DocCapability::DocAnnotateRead)?;
+        self.state.assert_capability(DocCapability::DocDownload)
+    }
+
+    /// `assertIncoming`: another person's edits may come in.
+    fn assert_incoming(&self) -> Result<(), Error> {
+        self.state.assert_capability(DocCapability::DocAnnotateModify)?;
+        self.state.assert_capability(DocCapability::DocAnnotateImport)
+    }
+
+    /// `doc.sync`'s calls (`LocalDocumentSync`): `apply(change, options)`,
+    /// `snapshot()`, `keyOf(ref)`, `refOf(key)`, and in server order
+    /// `pending()` and `answer(answer)`. Resources cross as `{"$bytes"}`
+    /// values both ways.
+    fn sync_call(&self, path: &str, args: &[Value]) -> EngineCall<Value> {
+        let expected = matches!(path, "sync.pending" | "sync.answer").then_some(SyncOrder::Server);
+        let table = match self.require_table(expected) {
+            Ok(table) => table,
+            Err(error) => return Promise::rejected(error),
+        };
         let arg = |i: usize| {
             args.get(i).filter(|v| !v.is_null() && !epdf_kernel::is_undefined(v)).cloned()
         };
         let doc = self.id.clone();
         let call = match path {
             "sync.snapshot" => Ok((json!({ "kind": "sync.snapshot" }), Vec::new(), Decode::Result)),
+            // A submission carries what a change does.
+            "sync.pending" => self.assert_outgoing().map(|()| {
+                (json!({ "kind": "sync.pending" }), Vec::new(), Decode::Field("submissions"))
+            }),
+            "sync.answer" => {
+                self.assert_incoming().and_then(|()| sync_answer_request(arg(0).as_ref()))
+            }
             "sync.keyOf" => {
                 let reference = arg(0).unwrap_or(Value::Null);
                 let request = json!({ "kind": "sync.keyOf", "page": reference.get("page").cloned().unwrap_or(Value::Null), "ref": reference });
                 Ok((request, Vec::new(), Decode::Field("key")))
             }
             "sync.refOf" => sync_ref_of_request(arg(0)),
-            _ => self.sync_apply_request(arg(0), args.get(1).cloned()),
+            _ => self.sync_apply_request(table.order, arg(0), args.get(1).cloned()),
         };
         let (mut request, payloads, decode) = match call {
             Ok(call) => call,
@@ -1051,10 +2185,14 @@ impl NativeDocument {
             // The records came from another person: what reads as a marker of
             // this process in them is data, and the engine judges them whole.
             let mut records = request.get_mut("records").map(Value::take);
+            let answer = request.get_mut("answer").map(Value::take);
             translate::whole_numbers(&mut request);
             if let Some(records) = &mut records {
                 translate::whole_numbers_in_data(records);
                 request["records"] = records.take();
+            }
+            if let Some(answer) = answer {
+                request["answer"] = answer;
             }
             Ok(WireCall { request, payloads, decode })
         });
@@ -1064,7 +2202,7 @@ impl NativeDocument {
         // `{base, records, resources}`, without the host's tag.
         answer.map(|mut snapshot| {
             if let Some(map) = snapshot.as_object_mut() {
-                map.remove("tag");
+                map.shift_remove("tag");
             }
             Ok(snapshot)
         })
@@ -1076,17 +2214,26 @@ impl NativeDocument {
     /// as payloads.
     fn sync_apply_request(
         &self,
+        order: SyncOrder,
         change: Option<Value>,
         options: Option<Value>,
     ) -> Result<(Value, Vec<Vec<u8>>, Decode), Error> {
         use epdf_engine::features::sync::client::SyncChangeInput;
+        // `assertIncoming` first, as `LocalDocumentSync.apply` checks: a
+        // handle that may not take another person's edits is refused before
+        // its input is read.
+        self.assert_incoming()?;
+        let options = options.unwrap_or(Value::Null);
+        // A server's rows are the record: no author is checked against them.
+        if order == SyncOrder::Server && options.get("author").is_some() {
+            return Err(Error::engine("InvalidArg", "sync: server rows must be authoritative"));
+        }
         let change = change.unwrap_or(Value::Null);
         let input = sync_input(&change).map_err(engine_refusal)?;
-        let options = options.unwrap_or(Value::Null);
         let member =
             |name: &str| options.get(name).filter(|v| !epdf_kernel::is_undefined(v)).cloned();
         let author = member("author");
-        input.check(author.as_ref()).map_err(engine_refusal)?;
+        input.check(author.as_ref(), order == SyncOrder::Server).map_err(engine_refusal)?;
         let op_id = match &input {
             SyncChangeInput::Change(change) => change.op_id.clone(),
             SyncChangeInput::Snapshot(_) => {
@@ -1117,6 +2264,48 @@ impl NativeDocument {
         }
         let origin = member("origin").filter(|origin| !origin.is_null());
         Ok((request, payloads, Decode::SyncApply { op_id, origin }))
+    }
+
+    /// `close()` (`LocalDocumentHandle.close`): every caller shares one
+    /// close. The worker answers the writes asked for before it first, so
+    /// what they sent reaches the sync's handlers before the close resolves.
+    /// A caller that stops waiting leaves it running: no write is left
+    /// without its handlers, and a later call resolves when it does.
+    fn close(&self) -> EngineCall<Value> {
+        // Storage waiting on a commit it is making would wait on itself.
+        if binding_of(&self.id).is_some_and(|binding| binding.calling_store()) {
+            return Promise::rejected(Error::engine(
+                "Conflict",
+                "sync: storage cannot close its own document",
+            ));
+        }
+        let shared = self.state.closing.borrow().clone();
+        let closing = match shared {
+            Some(closing) => closing,
+            None => {
+                LAYOUTS.with(|l| l.borrow_mut().remove(&self.id));
+                STATES.with(|s| s.borrow_mut().remove(&self.id));
+                if let Some(table) = &self.state.sync {
+                    table.closing();
+                }
+                let sent =
+                    self.inner.send(&self.id, |job| self.state.translate("close", None, &[], job));
+                let table = self.state.sync.clone();
+                let closing = Promise::spawn(async move {
+                    let answered = sent.await;
+                    if let Some(table) = table {
+                        table.close();
+                    }
+                    answered
+                });
+                *self.state.closing.borrow_mut() = Some(closing.clone());
+                closing
+            }
+        };
+        let (waiter, resolver) = Promise::pending();
+        let settle = resolver.clone();
+        rt::spawn(async move { settle.settle(closing.await) });
+        waiter.with_abort(move |reason| resolver.reject(Error::abort(reason)))
     }
 
     /// `pageVerbs`' `one(op, options, answer)`: a page-structure verb as a
@@ -1260,14 +2449,12 @@ impl DocumentHandle for NativeDocument {
 
     fn call(&self, path: &str, pon: Option<u32>, args: Vec<Value>) -> EngineCall<Value> {
         match path {
-            "close" => {
-                LAYOUTS.with(|l| l.borrow_mut().remove(&self.id));
-                STATES.with(|s| s.borrow_mut().remove(&self.id));
-            }
+            "close" => return self.close(),
             // `render: { getPolicy: () => resolveValue(renderPolicy) }`, the
             // local engine's default `CONTINUOUS_RENDER_POLICY`.
             "render.getPolicy" => return Promise::resolved(json!({ "kind": "continuous" })),
-            "sync.apply" | "sync.snapshot" | "sync.keyOf" | "sync.refOf" => {
+            "sync.apply" | "sync.snapshot" | "sync.keyOf" | "sync.refOf" | "sync.pending"
+            | "sync.answer" => {
                 return self.sync_call(path, &args);
             }
             "pages.reorder" | "pages.rotate" | "pages.delete" | "pages.insert"
@@ -1344,35 +2531,40 @@ impl DocumentHandle for NativeDocument {
         })
     }
 
-    /// `doc.sync.onChange(handler)` (`LocalDocumentSync.onChange`): refused
-    /// without sync, and without `doc.annotate.read` and `doc.download`,
-    /// since a change can carry files and drawings.
+    /// `doc.sync.onChange(handler)` (`LocalDocumentSync.onChange`): client
+    /// order only, and refused without `doc.annotate.read` and
+    /// `doc.download`, since a change can carry files and drawings. The same
+    /// `Rc` added twice gets each write once, and listens until both stop.
     fn on_sync_change(&self, listener: Rc<dyn Fn(&Value)>) -> Result<Unsubscribe, Error> {
-        if self.state.sync.borrow().is_none() {
-            return Err(sync_disabled());
+        let table = self.require_table(Some(SyncOrder::Client))?;
+        self.assert_outgoing()?;
+        Ok(table.on_change(listener))
+    }
+
+    /// `doc.sync.onPending(handler)` (`LocalDocumentSync.onPending`): server
+    /// order only, with the rights `pending()` needs.
+    fn on_sync_pending(&self, listener: Rc<dyn Fn()>) -> Result<Unsubscribe, Error> {
+        let table = self.require_table(Some(SyncOrder::Server))?;
+        self.assert_outgoing()?;
+        Ok(table.on_pending(listener))
+    }
+
+    /// `doc.sync.order`.
+    fn sync_order(&self) -> Option<SyncOrder> {
+        self.state.sync.as_ref().map(|table| table.order)
+    }
+
+    /// `doc.sync.recovery`: `{state, canRetry, canDownloadCopy}` of a
+    /// storage-backed document, `null` for any other.
+    fn sync_recovery(&self) -> Value {
+        match self.state.recovery.borrow().clone() {
+            Some(recovery) => json!({
+                "state": recovery.state().as_str(),
+                "canRetry": recovery.can_retry(),
+                "canDownloadCopy": recovery.can_download_copy(),
+            }),
+            None => Value::Null,
         }
-        if !STATES.with(|s| s.borrow().contains_key(&self.id)) {
-            return Err(Error::engine("DocNotOpen", format!("document not open: {}", self.id)));
-        }
-        self.state.assert_capability(DocCapability::DocAnnotateRead)?;
-        self.state.assert_capability(DocCapability::DocDownload)?;
-        let id = {
-            let mut sync = self.state.sync.borrow_mut();
-            let sync = sync.as_mut().ok_or_else(sync_disabled)?;
-            let id = sync.next_handler;
-            sync.next_handler += 1;
-            let since = sync.asked;
-            sync.handlers.push((id, since, listener));
-            id
-        };
-        let state = Rc::downgrade(&self.state);
-        Ok(Unsubscribe::new(move || {
-            if let Some(state) = state.upgrade()
-                && let Some(sync) = state.sync.borrow_mut().as_mut()
-            {
-                sync.handlers.retain(|(each, _, _)| *each != id);
-            }
-        }))
     }
 
     /// `setWorkingSet(view, pages)`: what `view` shows of the document, a
@@ -1504,10 +2696,13 @@ impl DocumentSecurity for NativeSecurity {
         scope
     }
 
-    /// No identity is configured natively, so `null`, as the TypeScript
-    /// answers for an empty one.
+    /// The identity the document was opened with, as given, or `null` when
+    /// it has none or an empty one.
     fn identity(&self) -> Value {
-        Value::Null
+        match &self.state.identity {
+            Value::Object(identity) if !identity.is_empty() => self.state.identity.clone(),
+            _ => Value::Null,
+        }
     }
 
     /// `securityStateFromProbe(probe)`, as `LocalDocumentSecurityService`
@@ -1547,7 +2742,12 @@ impl DocumentSecurity for NativeSecurity {
         let password = input.get("password").cloned().unwrap_or(Value::Null);
         let mode = input.get("mode").cloned().unwrap_or_else(|| json!("any"));
         let id = state.id.clone();
-        let checked = state.inner.send(&id, |job| {
+        // A storage-backed document's line waits for the check, and for
+        // the restore its answer starts, before anything else is sent.
+        let check = Rc::new(Cell::new(0));
+        let job_of_check = check.clone();
+        let checked = state.inner.send_as(&id, Route::Held, |job| {
+            job_of_check.set(job);
             Ok(WireCall {
                 request: json!({ "kind": "document.checkPasswordPermissions", "effect": "open",
                                  "jobId": job, "docId": id, "password": password, "mode": mode }),
@@ -1557,10 +2757,12 @@ impl DocumentSecurity for NativeSecurity {
         });
         let (promise, resolver) = Promise::pending();
         rt::spawn(async move {
-            // `{ security, protection }`, as `WorkerHost` answers it.
-            let (security, protection) = match checked.await {
-                Ok(mut answer) => (answer["security"].take(), answer["protection"].take()),
+            // `{ security, protection, recoveryBase? }`, as `WorkerHost`
+            // answers it.
+            let (security, protection, answer) = match checked.await {
+                Ok(mut answer) => (answer["security"].take(), answer["protection"].take(), answer),
                 Err(error) => {
+                    release_held(check.get());
                     if error.code() == Some("DocPasswordIncorrect") {
                         state.password_rejected.set(true);
                     }
@@ -1568,6 +2770,32 @@ impl DocumentSecurity for NativeSecurity {
                 }
             };
             state.password_rejected.set(false);
+            // `WorkerQueue.recover` at unlock: the first unlock of a parked
+            // storage-backed open restores before the first read. A failed
+            // restore leaves the document refusing every call until it
+            // closes.
+            let opening =
+                binding_of(&state.id).filter(|binding| binding.state() == RecoveryState::Opening);
+            if let Some(binding) = opening {
+                let restoring = AbortSignal::new();
+                RESTORES.with(|r| r.borrow_mut().insert(state.id.clone(), restoring.clone()));
+                let recovered =
+                    recover(&state.inner, &state.id, &binding, &answer, restoring).await;
+                RESTORES.with(|r| r.borrow_mut().remove(&state.id));
+                match recovered {
+                    Ok(has_pending) => {
+                        if has_pending && let Some(table) = &state.sync {
+                            table.resume_pending();
+                        }
+                    }
+                    Err(error) => {
+                        binding.abandon();
+                        release_held(check.get());
+                        return resolver.reject(error);
+                    }
+                }
+            }
+            release_held(check.get());
             let pages = state
                 .inner
                 .send(&state.id, |job| state.translate("pages.list", None, &[], job))
@@ -1586,6 +2814,15 @@ impl DocumentSecurity for NativeSecurity {
     }
 }
 
+/// Unlock check `id` lets go of its document's line: what waited behind it
+/// may go. Keyed by the check's own job, so one unlock refused while
+/// another waits never lets go of the other's.
+fn release_held(id: u64) {
+    if let Some(doc) = HELD.with(|h| h.borrow_mut().remove(&id)) {
+        finish_lined(&doc, id);
+    }
+}
+
 /// An engine refusal made on this side, as the kernel sees one from the
 /// engine: a `PermissionDenied` keeps its shape, anything else is an
 /// `EngineError` with its code and details.
@@ -1598,6 +2835,58 @@ pub(crate) fn engine_refusal(error: EngineError) -> Error {
     }
     let refused = Error::engine(error.code.as_str(), error.message);
     if details.is_null() { refused } else { refused.with("details", details) }
+}
+
+/// The identity claims of an `Identity` as JSON (`OpenInput.identity`):
+/// `userId`, `groupId`, `groups` and `displayName`, each one that reads.
+fn identity_claims(identity: &Value) -> IdentityClaims {
+    let text = |key: &str| identity.get(key).and_then(Value::as_str).map(str::to_owned);
+    IdentityClaims {
+        user_id: text("userId"),
+        group_id: text("groupId"),
+        groups: identity
+            .get("groups")
+            .and_then(Value::as_array)
+            .map(|groups| groups.iter().filter_map(Value::as_str).map(str::to_owned).collect())
+            .unwrap_or_default(),
+        display_name: text("displayName"),
+    }
+}
+
+/// `answer(answer)`'s request (`LocalDocumentSync.answer`): the answer
+/// checked as `assertSyncAnswer` checks it, with a fresh `opId`, its
+/// resources as payloads.
+fn sync_answer_request(answer: Option<&Value>) -> Result<(Value, Vec<Vec<u8>>, Decode), Error> {
+    use epdf_engine::ids::IdSource;
+    let mut answer = answer.cloned().unwrap_or(Value::Null);
+    let given = answer.as_object_mut().and_then(|map| map.remove("resources"));
+    let mut resources = epdf_engine::sync::types::SyncResources::default();
+    for (id, bytes) in given.as_ref().and_then(Value::as_object).into_iter().flatten() {
+        let bytes = epdf_kernel::bytes::Bytes::from_json(bytes).ok_or_else(|| {
+            Error::engine("InvalidArg", format!("sync: resource {id} is not bytes"))
+        })?;
+        resources.insert(id.clone(), bytes.0);
+    }
+    translate::whole_numbers_in_data(&mut answer);
+    epdf_engine::sync::codec::sync_answer_of(
+        &answer,
+        resources.clone(),
+        &epdf_engine::features::transfer::limits::DEFAULT_BUNDLE_LIMITS,
+        None,
+    )
+    .map_err(engine_refusal)?;
+    let mut named = serde_json::Map::new();
+    let mut payloads = Vec::new();
+    for (id, bytes) in resources {
+        named.insert(id, json!({ "payload": payloads.len() }));
+        payloads.push(bytes);
+    }
+    if let Some(map) = answer.as_object_mut() {
+        map.insert("resources".into(), Value::Object(named));
+    }
+    let op_id = epdf_engine::ids::SystemIdSource.next_uuid_v4().map_err(engine_refusal)?;
+    let request = json!({ "kind": "sync.answer", "opId": op_id, "answer": answer });
+    Ok((request, payloads, Decode::SyncAnswer))
 }
 
 /// `refOf(key)`'s request: on the key's page.
@@ -1658,10 +2947,58 @@ mod tests {
     use futures::channel::oneshot;
     use serde_json::{Value, json};
 
-    use super::{NativeEngine, ObjectNumberPool, publish, reserved_from};
+    use epdf_kernel::engine::SyncOrder;
+
+    use super::{NativeEngine, ObjectNumberPool, SyncTable, publish, reserved_from};
     use crate::engine_worker::EngineWorker;
     use crate::host_table::HostTable;
     use crate::translate;
+
+    /// A local write's facts as the worker answers them (`SyncWriteFacts`).
+    fn facts(op_id: &str) -> Value {
+        json!({
+            "opId": op_id,
+            "base": { "sha256": "file", "sizeBytes": 1 },
+            "records": [{ "key": { "name": op_id } }],
+            "resources": {},
+            "settled": [],
+        })
+    }
+
+    /// A handler that keeps the `opId` of each change it gets.
+    fn op_ids(got: &Rc<RefCell<Vec<String>>>) -> Rc<dyn Fn(&Value)> {
+        let got = got.clone();
+        Rc::new(move |change: &Value| {
+            got.borrow_mut().push(change["opId"].as_str().unwrap_or_default().to_owned())
+        })
+    }
+
+    // ts: packages/engine/main/test/sync-listener-timing.test.ts:537
+    #[test]
+    fn a_write_answered_with_its_events_still_to_come_is_handed_over_when_the_close_is_answered() {
+        let table = Rc::new(SyncTable::new("table".into(), SyncOrder::Client));
+        let got = Rc::new(RefCell::new(Vec::new()));
+        let _listening = table.on_change(op_ids(&got));
+        table.notice(facts("write"), &table.ask());
+        assert!(got.borrow().is_empty());
+        table.close();
+        assert_eq!(*got.borrow(), ["write"]);
+    }
+
+    // ts: packages/engine/main/test/sync-listener-timing.test.ts:549
+    #[test]
+    fn it_goes_to_the_handlers_that_listened_as_it_was_asked_for_and_once() {
+        let table = Rc::new(SyncTable::new("table".into(), SyncOrder::Client));
+        let (first, later) = (Rc::new(RefCell::new(Vec::new())), Rc::new(RefCell::new(Vec::new())));
+        let stop = table.on_change(op_ids(&first));
+        let ask = table.ask();
+        stop.call();
+        let _listening = table.on_change(op_ids(&later));
+        table.notice(facts("write"), &ask);
+        table.close();
+        assert_eq!(*first.borrow(), ["write"]);
+        assert!(later.borrow().is_empty());
+    }
 
     #[test]
     fn a_malformed_range_leaves_the_pool_as_it_was() {
@@ -1812,8 +3149,10 @@ mod tests {
     fn the_fill_and_sign_checks_answer_as_the_write_does() {
         use epdf_kernel::engine::DocumentSecurity;
         let worker = EngineWorker::spawn();
+        // Every permission, as the conformance suite's `withDoc` opens.
+        let scope = Some(vec!["*".to_string()]);
         let thread =
-            KernelThread::spawn(move |post| Ok(NativeEngine::new(worker, post, None))).unwrap();
+            KernelThread::spawn(move |post| Ok(NativeEngine::new(worker, post, scope))).unwrap();
         let answers = futures::executor::block_on(thread.call(move |engine: &mut NativeEngine| {
             let state = Rc::new(super::NativeDocumentState::new(
                 "field-locks".into(),

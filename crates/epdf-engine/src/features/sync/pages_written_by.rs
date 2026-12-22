@@ -68,7 +68,17 @@ pub(crate) fn pages_written_by(kind: &str, request: &Value) -> WrittenPages {
             }
             pages(&named)
         }
-        "sync.apply" => pages_of_records(request.get("records")),
+        "sync.answer" => {
+            // The tracker rejects a malformed envelope before any PDF write.
+            let answer = request.get("answer");
+            let records = answer.and_then(|answer| answer.get("records"));
+            let none = answer.and_then(|answer| answer.get("none")).and_then(Value::as_array);
+            match (records.filter(|records| records.is_array()), none) {
+                (Some(records), Some(none)) => pages_of_records(Some(records), none),
+                _ => WrittenPages::Pages(Vec::new()),
+            }
+        }
+        "sync.apply" => pages_of_records(request.get("records"), &[]),
         // It writes no annotation of the document as it is: it installs the
         // signed bytes, whose keys are read anew.
         "signatures.complete" => WrittenPages::Pages(Vec::new()),
@@ -85,9 +95,10 @@ fn ref_page_of(value: Option<&Value>) -> Option<PageObjectNumber> {
 }
 
 /// The pages records write on: each one's key names it, and what a record
-/// links to (its reply's parent, a popup's parent) is on the same page. A
-/// record whose keys can't be read makes it every page (`pagesOfRecords`).
-fn pages_of_records(records: Option<&Value>) -> WrittenPages {
+/// links to (its reply's parent, a popup's parent) is on the same page; an
+/// answer's keys without a row, `none`, are on theirs. A record whose keys
+/// can't be read makes it every page (`pagesOfRecords`).
+fn pages_of_records(records: Option<&Value>, none: &[Value]) -> WrittenPages {
     let Some(records) = records.and_then(Value::as_array) else { return WrittenPages::Every };
     let mut pages = Vec::new();
     let mut add = |key: Option<&Value>| -> bool {
@@ -100,6 +111,11 @@ fn pages_of_records(records: Option<&Value>) -> WrittenPages {
             None => false,
         }
     };
+    for key in none {
+        if !add(Some(key)) {
+            return WrittenPages::Every;
+        }
+    }
     for record in records {
         if !add(record.get("key")) {
             return WrittenPages::Every;

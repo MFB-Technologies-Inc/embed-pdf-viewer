@@ -9,3 +9,4 @@ pub mod engine;
 pub mod exports;
 pub mod fetch;
 pub mod runtime;
+pub mod sync;

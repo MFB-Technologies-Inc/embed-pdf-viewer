@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { reload } from '@embedpdf/core';
-import type { SignatureVerdict } from '@embedpdf/core-signature';
+import type { DocumentVerdict, SignatureVerdict } from '@embedpdf/core-signature';
 import type {
   DocumentEvent,
   EventOrigin,
@@ -45,11 +45,17 @@ const snapshot = {
 } as unknown as SignatureSnapshot;
 const loaded: SignatureRecord = { snapshot, pending: null };
 
-const verdict = (index: number, summary: string, basis: string) =>
+/**
+ * A verdict by what a save would write (`summary`) and what the loaded file says (`persisted`),
+ * with `invalidationPredicted` as `validateSignatures` fills it.
+ */
+const verdict = (index: number, summary: string, persisted = summary) =>
   ({
     signature: { index, field },
     summary,
-    modifications: { basis },
+    persistedSummary: persisted,
+    invalidationPredicted: summary === 'invalid' && persisted !== 'invalid',
+    modifications: { basis: summary === persisted ? 'persisted' : 'working-copy' },
   }) as unknown as SignatureVerdict;
 
 describe('session transitions', () => {
@@ -57,7 +63,13 @@ describe('session transitions', () => {
     const state = initialSignatureModel();
     expect(setBusy(state, false)).toBe(state);
     expect(setTarget(state, null)).toBe(state);
-    expect(setVerdicts(state, null)).toBe(state);
+    expect(setVerdicts(state, null, null)).toBe(state);
+    // The whole document's verdict is part of what was published.
+    const judged = [verdict(0, 'valid')];
+    const published = setVerdicts(state, judged, null);
+    expect(setVerdicts(published, judged, null)).toBe(published);
+    const document = { summary: 'valid' } as unknown as DocumentVerdict;
+    expect(setVerdicts(published, judged, document).documentVerdict).toBe(document);
     const targeted = setTarget(state, field);
     expect(targeted.target).toBe(field);
     // The same field by another ref object is no change.
@@ -65,11 +77,29 @@ describe('session transitions', () => {
     expect(setBusy(state, true).busy).toBe(true);
   });
 
-  it('newlyInvalidated names only working-copy verdicts that turned invalid', () => {
-    const held = [verdict(0, 'valid', 'persisted'), verdict(1, 'invalid', 'working-copy')];
-    const next = [verdict(0, 'invalid', 'working-copy'), verdict(1, 'invalid', 'working-copy')];
-    expect(newlyInvalidated(held, next).map((item) => item.signature.index)).toEqual([0]);
-    expect(newlyInvalidated(null, [verdict(0, 'invalid', 'persisted')])).toEqual([]);
+  it('newlyInvalidated names only the verdicts unsaved edits turned invalid', () => {
+    const indexes = (verdicts: SignatureVerdict[]) => verdicts.map((item) => item.signature.index);
+    const held = [verdict(0, 'valid'), verdict(1, 'invalid', 'valid')];
+    const next = [verdict(0, 'invalid', 'valid'), verdict(1, 'invalid', 'valid')];
+    // Once per edge: the second one was invalid for the same reason before.
+    expect(indexes(newlyInvalidated(held, next))).toEqual([0]);
+    expect(newlyInvalidated(null, [verdict(0, 'invalid')])).toEqual([]);
+    // A signer nobody vouches for holds in the file too; one never judged before counts.
+    expect(indexes(newlyInvalidated(null, [verdict(0, 'invalid', 'valid-untrusted')]))).toEqual([
+      0,
+    ]);
+  });
+
+  it('newlyInvalidated leaves out a signature that is invalid in the loaded file', () => {
+    // Judged with unsaved edits, and invalid before them: a changed signed byte, a forbidden
+    // change saved in the file, a withdrawn certificate. The edits are not why.
+    const withEdits = {
+      ...verdict(0, 'invalid'),
+      modifications: { verdict: 'permitted', basis: 'working-copy' },
+    } as unknown as SignatureVerdict;
+    expect(newlyInvalidated(null, [withEdits])).toEqual([]);
+    expect(newlyInvalidated([verdict(0, 'valid')], [withEdits])).toEqual([]);
+    expect(newlyInvalidated([verdict(0, 'indeterminate')], [withEdits])).toEqual([]);
   });
 });
 

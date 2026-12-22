@@ -135,13 +135,30 @@ pub enum SettledChange {
     Applied { change: PendingChange, result: Value },
     Refused { change: PendingChange, error: Error },
 }
+/// Where the queue is in a document's life (`phase` in `changes.ts`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum QueuePhase {
+    /// Taking input.
+    Open,
+    /// The tab has gone: a plugin's write queue, while its flush runs, can
+    /// still stage the effects of earlier input. Nothing else can.
+    Flushing,
+    /// The plugins finished: the last writes are on their way, and nothing
+    /// more is taken.
+    Waiting,
+    Closed,
+}
+/// A plugin context's flag for its queue: whether one of that plugin's
+/// settle flushes is running (`flushing` in `forPlugin(capability, flushing)`).
+pub type Flushing = Rc<dyn Fn() -> bool>;
 #[derive(Clone)]
 pub struct DocumentChanges(Rc<Inner>);
 struct Inner {
     entries: RefCell<Vec<PendingChange>>,
     seq: Cell<u64>,
     version: Cell<u64>,
-    closed: Cell<bool>,
+    // During a flush, a plugin's write queue can still stage the effects of earlier input.
+    phase: Cell<QueuePhase>,
     group: RefCell<Option<(Value, String, Option<PendingChange>)>>,
     apply: Apply,
     notify: Rc<dyn Fn()>,
@@ -156,7 +173,7 @@ impl DocumentChanges {
             entries: RefCell::new(vec![]),
             seq: Cell::new(0),
             version: Cell::new(0),
-            closed: Cell::new(false),
+            phase: Cell::new(QueuePhase::Open),
             group: RefCell::new(None),
             apply,
             notify,
@@ -179,8 +196,12 @@ impl DocumentChanges {
         *self.0.take.borrow_mut() = take;
         *self.0.reserve.borrow_mut() = reserve;
     }
-    pub fn for_plugin(&self, capability: &str) -> ChangeQueue {
-        ChangeQueue { changes: self.clone(), capability: capability.into() }
+    /// `forPlugin(capability, flushing?)`: the queue as one plugin uses it;
+    /// its refusals name that plugin. While `flushing` answers true, the
+    /// plugin may still stage after the tab has gone (see
+    /// [`stop_input`](Self::stop_input)).
+    pub fn for_plugin(&self, capability: &str, flushing: Option<Flushing>) -> ChangeQueue {
+        ChangeQueue { changes: self.clone(), capability: capability.into(), flushing }
     }
     pub fn shown(&self) -> Vec<PendingChange> {
         self.0.entries.borrow().clone()
@@ -340,8 +361,22 @@ impl DocumentChanges {
         self.send_holds();
         self.when_settled()
     }
+    /// `stopInput()`: the tab has gone. No new typing or groups while the
+    /// plugins finish their queued writes.
+    pub fn stop_input(&self) {
+        self.0.phase.set(QueuePhase::Flushing);
+    }
+    /// `finish()`: the plugins finished. Wait for the last writes they sent
+    /// and accept no more.
+    pub fn finish(&self) -> Promise<()> {
+        self.0.phase.set(QueuePhase::Waiting);
+        self.send_holds();
+        self.when_settled()
+    }
+    /// `close()`: the document closed: every change still waiting rejects
+    /// `instance-closed`.
     pub fn close(&self) {
-        if self.0.closed.replace(true) {
+        if self.0.phase.replace(QueuePhase::Closed) == QueuePhase::Closed {
             return;
         }
         let entries = std::mem::take(&mut *self.0.entries.borrow_mut());
@@ -364,26 +399,29 @@ impl DocumentChanges {
 pub struct ChangeQueue {
     changes: DocumentChanges,
     capability: String,
+    flushing: Option<Flushing>,
 }
 impl ChangeQueue {
-    fn assert_open(&self) -> Result<(), Error> {
-        if self.changes.0.closed.get() {
-            Err(plugin_error(
+    /// `assertOpen(capability, allowFlush)`: an open queue takes anything; a
+    /// flushing one only what `allow_flush` lets through.
+    fn assert_open(&self, allow_flush: bool) -> Result<(), Error> {
+        match self.changes.0.phase.get() {
+            QueuePhase::Open => Ok(()),
+            QueuePhase::Flushing if allow_flush => Ok(()),
+            _ => Err(plugin_error(
                 "instance-closed",
                 &self.capability,
                 "the document closed",
                 None,
                 None,
-            ))
-        } else {
-            Ok(())
+            )),
         }
     }
     fn invalid(&self, msg: &str) -> Error {
         plugin_error("invalid-input", &self.capability, msg, None, None)
     }
     pub fn stage(&self, change: StagedChange) -> Result<PendingChange, Error> {
-        self.assert_open()?;
+        self.assert_open(self.flushing.as_ref().is_some_and(|flushing| flushing()))?;
         let grouping = self.changes.0.group.borrow().clone();
         if change.undo_of.is_some() {
             if grouping.is_some() {
@@ -436,7 +474,7 @@ impl ChangeQueue {
         Ok(e)
     }
     pub fn hold(&self, label: Value, merge: Option<String>) -> Result<HeldChange, Error> {
-        self.assert_open()?;
+        self.assert_open(false)?;
         if self.changes.0.group.borrow().is_some() {
             return Err(self.invalid("a change can not be held inside a group"));
         }
@@ -453,7 +491,7 @@ impl ChangeQueue {
         label: Value,
         run: impl FnOnce() -> Result<T, Error>,
     ) -> Result<T, Error> {
-        self.assert_open()?;
+        self.assert_open(false)?;
         if self.changes.0.group.borrow().is_some() {
             return run();
         }
@@ -521,10 +559,15 @@ struct Held {
 #[derive(Clone)]
 pub struct HeldChange(Rc<Held>);
 impl HeldChange {
+    /// `open`: a hold with a change stays open while that change is held,
+    /// through the close's flush; one with none yet only while the queue
+    /// takes input.
     pub fn open(&self) -> bool {
-        !self.0.queue.changes.0.closed.get()
-            && !self.0.cancelled.get()
-            && self.0.entry.borrow().as_ref().is_none_or(|e| e.held() && !e.0.answered.get())
+        !self.0.cancelled.get()
+            && match self.0.entry.borrow().as_ref() {
+                None => self.0.queue.changes.0.phase.get() == QueuePhase::Open,
+                Some(e) => e.held() && !e.0.answered.get(),
+            }
     }
     pub fn change(&self) -> Option<PendingChange> {
         self.0.entry.borrow().clone()
@@ -635,4 +678,144 @@ fn references(value: &Value) -> HashSet<u64> {
     let mut out = HashSet::new();
     visit(value, &mut out);
     out
+}
+
+#[cfg(test)]
+mod tests {
+    //! The close's phases (map-kernel §2.4; `changes.ts:311-324`, `:552`,
+    //! `:644-654`): after `stop_input` only a flushing plugin stages, after
+    //! `finish` nobody does, and a hold already holding a change keeps it.
+    use super::*;
+
+    struct Queue {
+        changes: DocumentChanges,
+        /// The answers the engine has not given yet, in send order.
+        answers: Rc<RefCell<Vec<crate::rt::Resolver<Value>>>>,
+    }
+
+    fn queue() -> Queue {
+        rt::reset();
+        let answers: Rc<RefCell<Vec<crate::rt::Resolver<Value>>>> = Rc::default();
+        let pending = answers.clone();
+        let changes = DocumentChanges::new(
+            Rc::new(move |_, _| {
+                let (answer, resolver) = Promise::pending();
+                pending.borrow_mut().push(resolver);
+                answer
+            }),
+            Rc::new(|| {}),
+            Rc::new(|e| panic!("unexpected report: {e}")),
+        );
+        Queue { changes, answers }
+    }
+
+    fn edit(key: &str) -> StagedChange {
+        StagedChange::ops(json!({ "key": key }), vec![json!({ "type": "metadata.set" })])
+    }
+
+    fn closed_code<T>(result: Result<T, Error>) -> Option<String> {
+        result.err().and_then(|e| e.code().map(str::to_owned))
+    }
+
+    #[test]
+    fn stop_input_refuses_holds_and_groups_and_stages_only_while_the_plugin_flushes() {
+        let q = queue();
+        let running = Rc::new(Cell::new(false));
+        let flag = running.clone();
+        let writer = q.changes.for_plugin("writer", Some(Rc::new(move || flag.get())));
+        let other = q.changes.for_plugin("other", None);
+        q.changes.stop_input();
+
+        let closed = Some("instance-closed".to_owned());
+        assert_eq!(closed_code(writer.hold(json!({ "key": "typing" }), None)), closed);
+        assert_eq!(closed_code(writer.group(json!({ "key": "g" }), || Ok(()))), closed);
+        assert_eq!(closed_code(other.stage(edit("other"))), closed);
+        assert_eq!(closed_code(writer.stage(edit("idle"))), closed);
+
+        running.set(true);
+        // Its write queue finishes the edit it already had.
+        let staged = writer.stage(edit("finish")).expect("a flushing plugin stages");
+        assert_eq!(q.answers.borrow().len(), 1);
+        assert_eq!(closed_code(writer.hold(json!({ "key": "typing" }), None)), closed);
+        assert_eq!(closed_code(writer.group(json!({ "key": "g" }), || Ok(()))), closed);
+        assert!(!staged.result().is_settled());
+    }
+
+    #[test]
+    fn a_hold_with_a_change_stays_open_through_the_flush_and_an_empty_one_closes() {
+        let q = queue();
+        let queue = q.changes.for_plugin("typing", None);
+        let held = queue.hold(json!({ "key": "typing" }), None).unwrap();
+        held.set(vec![json!({ "type": "metadata.set", "title": "before" })], vec![]).unwrap();
+        let empty = queue.hold(json!({ "key": "typing" }), None).unwrap();
+        q.changes.stop_input();
+
+        assert!(held.open());
+        assert!(!empty.open());
+        // What an empty hold is told now goes nowhere.
+        empty.set(vec![json!({ "type": "metadata.set" })], vec![]).unwrap();
+        assert!(empty.change().is_none());
+        // The typing still being held takes its last keystroke.
+        held.set(vec![json!({ "type": "metadata.set", "title": "after" })], vec![]).unwrap();
+        assert_eq!(
+            held.change().unwrap().shows(),
+            vec![json!({ "type": "metadata.set", "title": "after" })]
+        );
+        assert!(q.answers.borrow().is_empty(), "nothing sent before the finish");
+    }
+
+    #[test]
+    fn finish_sends_the_holds_waits_for_every_answer_and_takes_nothing_more() {
+        let q = queue();
+        let running = Rc::new(Cell::new(true));
+        let flag = running.clone();
+        let queue = q.changes.for_plugin("typing", Some(Rc::new(move || flag.get())));
+        let held = queue.hold(json!({ "key": "typing" }), None).unwrap();
+        held.set(vec![json!({ "type": "metadata.set" })], vec![]).unwrap();
+        q.changes.stop_input();
+        queue.stage(edit("written")).unwrap();
+        assert_eq!(q.answers.borrow().len(), 2, "the stage sent the hold before it");
+
+        let finished = q.changes.finish();
+        assert!(!held.open());
+        // Even a flushing plugin stages nothing once the queue waits.
+        assert_eq!(closed_code(queue.stage(edit("late"))), Some("instance-closed".to_owned()));
+        rt::run_until_stalled();
+        assert!(!finished.is_settled());
+
+        let answers = std::mem::take(&mut *q.answers.borrow_mut());
+        for answer in answers {
+            answer.resolve(json!({ "applied": true }));
+        }
+        rt::run_until_stalled();
+        assert!(finished.peek().unwrap().is_ok());
+        assert!(!queue.has_pending());
+    }
+
+    #[test]
+    fn finish_sends_a_hold_left_waiting() {
+        let q = queue();
+        let held = q.changes.for_plugin("typing", None).hold(json!({ "key": "typing" }), None);
+        held.unwrap().set(vec![json!({ "type": "metadata.set" })], vec![]).unwrap();
+        q.changes.stop_input();
+        assert!(q.answers.borrow().is_empty());
+        let finished = q.changes.finish();
+        assert_eq!(q.answers.borrow().len(), 1);
+        assert!(!finished.is_settled());
+    }
+
+    #[test]
+    fn close_after_finish_rejects_what_is_still_waiting() {
+        let q = queue();
+        let queue = q.changes.for_plugin("writer", Some(Rc::new(|| true)));
+        q.changes.stop_input();
+        let staged = queue.stage(edit("finish")).unwrap();
+        let finished = q.changes.finish();
+        q.changes.close();
+        rt::run_until_stalled();
+        assert_eq!(staged.result().peek().unwrap().unwrap_err().code(), Some("instance-closed"));
+        assert!(finished.peek().unwrap().is_ok());
+        // A second close is no close.
+        q.changes.close();
+    }
 }

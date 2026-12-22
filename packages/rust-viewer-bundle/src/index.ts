@@ -45,3 +45,11 @@ export async function createViewer(options: InitOptions) {
 
 /** Live sizes of the kernel's tables, for chasing leaks from the console. */
 export { kernelCounts };
+
+/**
+ * The trust ports the signature options `trust` and `timestampTrust` name, as the viewer exports
+ * them. This package's Vite config resolves them to `packages/core-wasm/src/redirect/
+ * core-signature.ts`: each returns a description the Rust signature plugin builds its own port
+ * from.
+ */
+export { combineTrust, trustedCertificates } from '../../viewer/main/src/doors/snippet';

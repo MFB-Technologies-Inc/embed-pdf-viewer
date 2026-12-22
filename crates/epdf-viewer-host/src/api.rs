@@ -7,7 +7,7 @@
 
 use std::sync::Arc;
 
-use epdf_ffi::{PluginErrorInfo, ViewerError};
+use epdf_ffi::{KernelPost, PluginErrorInfo, ViewerError};
 use epdf_kernel::Error;
 use epdf_kernel::types::{DocInfo, DocStatus};
 use epdf_plugin_actions::ffi::ActionsConfig;
@@ -26,9 +26,28 @@ pub(crate) use epdf_ffi::page::decode_pages;
 pub struct ViewerConfig {
     /// The capability scope every document opens with, as the engine
     /// parses it (`doc.open`, `doc.annotate.modify`, `pdf.permissions`,
-    /// ...). `None` is `["*"]`: everything.
+    /// ...). `None` follows the file's permission flags and allows what
+    /// they do not govern (`DEFAULT_LOCAL_SCOPE`); `["*"]` is everything.
     #[uniffi(default = None)]
     pub scope: Option<Vec<String>>,
+    /// Who opens every document (`OpenInput.identity`): what annotations are
+    /// attributed to, what `:self` and `:group=` scopes and collaboration
+    /// rights are checked against, and the account a server-ordered sync's
+    /// storage belongs to. Fixed when the host is created, like `scope`.
+    /// `None` opens as nobody.
+    #[uniffi(default = None)]
+    pub identity: Option<crate::sync::SyncIdentity>,
+    /// The annotation sync every document keeps unless its `OpenDocumentOptions.sync` says
+    /// otherwise (`ViewerSettings.sync`), and the connector that connects each one to the app's
+    /// transport. Fixed when the host is created, like `scope`. `None` keeps no sync.
+    #[uniffi(default = None)]
+    pub sync: Option<crate::sync_connector::ViewerSyncConfig>,
+    /// What the names of the annotations every document makes start with, unless its
+    /// `OpenDocumentOptions.annotation_name_prefix` says otherwise
+    /// (`ViewerSettings.annotationNamePrefix`). The same rules as that option. Fixed when the
+    /// host is created. `None` for the engine's own names.
+    #[uniffi(default = None)]
+    pub annotation_name_prefix: Option<String>,
     /// Install `metadataPlugin()`: the document Info dict, read and edited.
     #[uniffi(default = false)]
     pub metadata: bool,
@@ -148,39 +167,74 @@ pub struct OpenDocumentOptions {
     /// Whether the new document becomes the active one. Defaults to `true`.
     #[uniffi(default = true)]
     pub activate: bool,
-    /// Keep annotation sync for the document (`OpenInput.sync`): each local change to its
-    /// annotations goes to `subscribeSync`'s listeners as records, and `syncApply` takes the
-    /// records of other copies of the file. Defaults to `false`, which makes every sync call
-    /// refuse with `sync-disabled`.
-    #[uniffi(default = false)]
-    pub sync: bool,
+    /// Keep annotation sync for the document, and who orders its records (`OpenInput.sync`).
+    /// `Client`: each local change to its annotations goes to `subscribeSync`'s listeners as
+    /// records, and `syncApply` takes the records of other copies of the file. `Server`: each local
+    /// change waits as a submission (`syncPending`, `subscribeSyncPending`) until the server's
+    /// answer settles it (`syncAnswer`). `Off` keeps none, even when the viewer has sync, and
+    /// every sync call refuses with `sync-disabled`. Absent follows `ViewerConfig.sync`, and is
+    /// connected by its connector.
+    #[uniffi(default = None)]
+    pub sync: Option<OpenSync>,
     /// What the names of the annotations this session makes start with
     /// (`OpenInput.annotationNamePrefix`): nonempty text without a null character, else
     /// `invalid-input`. It applies without `sync` too. Where a copy can receive an edit before the
     /// annotation it edits, give each author a prefix that doesn't start with another author's,
     /// and pass the same value as `SyncAuthor.namePrefix` where their changes are applied. Absent
-    /// for the engine's own names.
+    /// follows `ViewerConfig.annotation_name_prefix`, else the engine's own names.
     #[uniffi(default = None)]
     pub annotation_name_prefix: Option<String>,
+    /// Where a server-ordered document keeps what the server has not confirmed yet
+    /// (`OpenInput.syncStorage`), so an edit survives a restart: the open restores the stored
+    /// checkpoint before the first read, and each edit resolves once what it changed is stored.
+    /// Needs `sync` `Server` and a `ViewerConfig.identity` with a nonblank `user_id`, else
+    /// `invalid-input`. `syncRecovery` tells how the storage is doing. Absent keeps nothing.
+    #[uniffi(default = None)]
+    pub sync_storage: Option<Arc<crate::sync_storage::foreign::SyncStorageConfig>>,
 }
 
-/// The engine's open options (`OpenInput`) of an `OpenDocumentOptions`: the kernel hands them to
-/// `Engine::open`, where `NativeEngine::open` reads the password, `sync` and
-/// `annotationNamePrefix`.
+/// Whether a document keeps annotation sync, and who orders its records (`OpenInput.sync`, where
+/// `null` is `Off` and a missing member the viewer's setting).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum OpenSync {
+    /// No sync, even when the viewer has one: every sync call refuses with `sync-disabled`.
+    Off,
+    /// Each device orders its own edits: for save and restore, peers and relays.
+    Client,
+    /// A server orders every edit: local changes wait as submissions for its answers.
+    Server,
+}
+
+/// The kernel's `sync` of an `OpenDocumentOptions`: the kernel writes the order into the engine's
+/// open options, the document's own or else the viewer's, where `NativeEngine::open` reads it.
+pub(crate) fn kernel_sync(sync: Option<OpenSync>) -> Option<epdf_kernel::ViewerSync> {
+    use epdf_kernel::ViewerSync;
+    sync.map(|sync| match sync {
+        OpenSync::Off => ViewerSync::None,
+        OpenSync::Client => ViewerSync::Client,
+        OpenSync::Server => ViewerSync::Server,
+    })
+}
+
+/// The engine's open options (`OpenInput`) of an `OpenDocumentOptions`, but for `sync`
+/// ([`kernel_sync`]): the kernel hands them to `Engine::open`, where `NativeEngine::open` reads the
+/// password, `annotationNamePrefix` and `syncStorage`. On the kernel thread: the storage waits
+/// there for the open under the handle `syncStorage` names (`{"$storage": n}`).
 pub(crate) fn engine_options(
     password: Option<String>,
-    sync: bool,
     annotation_name_prefix: Option<String>,
+    sync_storage: Option<(Arc<crate::sync_storage::foreign::SyncStorageConfig>, KernelPost)>,
 ) -> serde_json::Map<String, Value> {
     let mut engine = serde_json::Map::new();
     if let Some(password) = password {
         engine.insert("password".into(), password.into());
     }
-    if sync {
-        engine.insert("sync".into(), true.into());
-    }
     if let Some(prefix) = annotation_name_prefix {
         engine.insert("annotationNamePrefix".into(), prefix.into());
+    }
+    if let Some((storage, post)) = sync_storage {
+        let handle = crate::sync_storage::register_storage(storage.backend(post));
+        engine.insert("syncStorage".into(), handle);
     }
     engine
 }

@@ -15,6 +15,11 @@ pub struct SignatureSettings {
     /// Whether adding validation data also adds a document timestamp, as proof the data was in the
     /// file by then.
     pub document_timestamp: bool,
+    /// A revocation source for checking signatures is set.
+    pub has_validation_revocation: bool,
+    /// Trust for the timestamp authorities of what this plugin seals is set apart from the trust
+    /// anchors (`ViewerHost::set_signature_timestamp_trust`).
+    pub has_timestamp_trust: bool,
 }
 /// Changes to the signature settings. An absent field stays as it is.
 #[derive(Clone, Debug, Default, PartialEq, uniffi::Record)]
@@ -44,6 +49,14 @@ pub struct SignatureSettingsPatch {
     /// is.
     #[uniffi(default = None)]
     pub document_timestamp: Option<bool>,
+    /// A new route to ask for missing issuer certificates and revocation answers when checking
+    /// signatures, through the host's transport. Requires trust anchors. Answers are used for
+    /// that check only. Off by default.
+    #[uniffi(default = None)]
+    pub validation_revocation: Option<SignatureRevocationRoute>,
+    /// `true` removes the route for checking. Wins over `validationRevocation`.
+    #[uniffi(default = false)]
+    pub clear_validation_revocation: bool,
 }
 #[uniffi::export]
 impl SignatureHandle {
@@ -51,13 +64,16 @@ impl SignatureHandle {
     pub async fn settings(&self) -> Result<SignatureSettings, ViewerError> {
         self.cap
             .call(|c| {
-                let settings = open(c)?.get_settings();
+                // A host's empty trust slot is no setting.
+                let settings = open(c)?.settings();
                 Ok(SignatureSettings {
                     mode: settings.mode.map(Into::into),
                     allow_certify: settings.allow_certify,
                     has_timestamp_authority: settings.timestamp_authority.is_some(),
                     has_revocation: settings.revocation.is_some(),
                     document_timestamp: settings.document_timestamp,
+                    has_validation_revocation: settings.validation_revocation.is_some(),
+                    has_timestamp_trust: settings.timestamp_trust.is_some(),
                 })
             })
             .await
@@ -85,7 +101,12 @@ impl SignatureHandle {
                         revocation: if patch.clear_revocation {
                             Some(None)
                         } else {
-                            patch.revocation.map(|r| Some(r.source(http)))
+                            patch.revocation.map(|r| Some(r.source(http.clone())))
+                        },
+                        validation_revocation: if patch.clear_validation_revocation {
+                            Some(None)
+                        } else {
+                            patch.validation_revocation.map(|r| Some(r.source(http)))
                         },
                         document_timestamp: patch.document_timestamp,
                         ..Default::default()

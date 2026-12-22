@@ -8,11 +8,23 @@ the signer ports. Document timestamps (`sign` with `kind: 'timestamp'`, `cms/tim
 `complete_signature`), the RFC 3161 protocol and `httpTimestampAuthority`, revocation answers and
 long-term validation (`revocation/`, `judgement.rs`, `long_term.rs`), `addValidationInfo`
 (`collect.rs`), and the host transport both HTTP clients send through (`transport.rs`, decision
-D-1 of the 2026-11-18 catch-up). All 511 cases in the eight `vectors/core/signature-*.json` files
-replay identically (`cargo test -p epdf-signature-core`): 204 parse cases, 97 for verify, build
-and the gate, 96 for trust, 35 for signing and validation over a document, 28 for the signers, 17
-for the timestamp and revocation clients over a scripted transport, 11 for revocation answers,
-long-term validation and collecting, and 23 for trusted timestamps, attaching, issuer fetching and answers
+D-1 of the 2026-11-18 catch-up).
+
+The 2026-12-18 catch-up ports upstream's trust work at `401af2f8db`. Anchors carry uses, sources
+and limits, and the ports answer with them (`anchors.rs`). Issuers are found through an index,
+within fixed limits (`issuers.rs`). Trust is judged per anchor, use and limit, and names the
+sources that could not answer (`trust.rs`). Every held path is asked about withdrawal
+(`judgement.rs`, `long_term.rs`). A signature, seal or timestamp says whether it is qualified when
+a source answers (`qualification.rs`). Verdicts name the signer, the source that vouched and what a
+save would do (`verdict.rs`). The whole document gets one verdict (`document_verdict.rs`), and a
+certificate's subject and holder name are read as upstream reads them (`signers.rs`).
+
+All 740 cases in the eleven `vectors/core/signature-*.json` files replay identically
+(`cargo test -p epdf-signature-core`): 215 parse cases, 97 for verify, build and the gate, 103 for
+trust, 51 for anchors and trust ports, 10 for path limits, 37 for qualified status, 134 for
+signing, validation and the document verdict over a document, 37 for the signers, 17 for the
+timestamp and revocation clients over a scripted transport, 11 for revocation answers, long-term
+validation and collecting, and 28 for trusted timestamps, attaching, issuer fetching and answers
 branch by branch.
 
 ## What ports and what the host supplies
@@ -47,8 +59,12 @@ These are recorded rather than fixed; the TypeScript is the oracle.
   `trust-expired-leaf-not-checked` is an expired signer with a valid intermediate, now untrusted.
   When the engine fails and some certificate on the way up has no issuer among those offered, the
   reason names it ("no certificate was found that issued ...") instead of the engine's message.
-- A carried certificate that is itself an anchor is a path of itself twice
-  (`trust-intermediate-anchor-carried`, `trust-self-signed-anchor`).
+- A self-signed signer that is itself an anchor is a path of itself twice
+  (`trust-self-signed-anchor`). A carried intermediate that is also an anchor no longer ends the
+  path there: anchors are tried in the order the port lists them, so with the root listed first
+  the path runs signer, intermediate, root and `trustedThrough` names the root
+  (`trust-intermediate-anchor-carried`, a path of 3 where it was 2 before the catch-up). The
+  case's own `covers` text, written by the generator, still says "a path of two copies".
 - Verification hashes with the CMS digest algorithm and never reads the signature algorithm's own
   hash for RSA or ECDSA, so an MD5-with-RSA signature algorithm over a SHA-256 digest verifies
   (`verify-unknownSignatureAlgorithm`).
@@ -146,6 +162,41 @@ These are recorded rather than fixed; the TypeScript is the oracle.
   `verify_prehash`, which is what WebCrypto's integer conversion does; the `ecdsa` crate would
   otherwise refuse it.
 
+### From the 2026-12-18 trust catch-up
+
+The decisions this catch-up recorded are in
+`docs/research/upstream-catchup-2026-12-18/decisions.md`: CU-SA6-D1 for sources and gap reasons a
+host hands over, CU-SC5-D1 and CU-SC5-D2 for the browser build, CU-SC7-D1 to CU-SC7-D3 for native
+hosts.
+
+A trust check crosses every boundary as a number. Upstream's `TrustRequest.check` is an object
+a port compares by identity (`packages/core/signature/src/anchors.ts:120`). `TrustCheck`
+(`anchors.rs:259`) wraps a number from a process-wide counter in an `Rc`: two checks are equal
+only when one is a clone of the other, and `id()` gives the number. A native provider receives
+that number as `check: u64` (`crates/plugins/signature/src/ffi/ports.rs:238`), the same for every
+request of one check and never reused in the process. In the browser the number crosses to
+`packages/core-wasm/src/proxy.ts`, which swaps it for one `{}` per check (CU-SC5-D1). The cost is
+that a provider caching per check keys its cache on a number and is never told a check has ended.
+
+A qualification answer's `problem` and `warnings` stay strings. `QualificationProblem` and
+`QualificationWarning` list upstream's values, but the answers and the two qualification records
+hold `Option<String>` and `Vec<String>` (`qualification.rs:163-165`, `:179-181`, `:219-220`,
+`:243-244`). Upstream's types name the unions, yet its answer check lets any string through "for
+forward compatibility" (`packages/core/signature/src/qualification.ts:329-337`), and a verdict
+carries the source's text as given. An enum would need an `other` that drops that text, which is
+what a trust problem and a gap reason do (CU-SA6-D1). The cost is that Rust code compares text,
+with `QualificationProblem::name()` for upstream's spelling.
+
+`holder_name_of` is public at `signers::holder_name_of` and is not re-exported from the crate
+root, because upstream's `index.ts` does not export `holderNameOf` (its `signers/self-signed`
+exports are `packages/core/signature/src/index.ts:105-110`). CU-SB1 had re-exported it; CU-SA8
+dropped that, since nothing outside the crate called it.
+
+`unwritten_objects_to_read` in `epdf-engine`
+(`crates/epdf-engine/src/features/signature/analysis/evaluate.rs:109-143`) answers its object
+numbers sorted. The catch-up's plan listed that as a deviation. It isn't one: upstream sorts too
+(`packages/engine/core/src/signature/analysis/evaluate.ts:151`).
+
 ## Coverage
 
 The generators reach 1,264 of the package's 1,314 statements and 295 of its 301 branches. What
@@ -168,7 +219,68 @@ signers in `packages/engine/main/test/fixtures`, one of them with the OpenSSL-st
 `rsaEncryption` signature algorithm, and 49 chains, up to four CAs deep, that exercise the chain
 engine's policy and name-constraint half.
 
+The statement and branch counts above predate the 2026-12-18 catch-up: `vectors/coverage.json`
+was not regenerated for the TypeScript it added. On the Rust side, `vectors/rust-coverage.json`,
+regenerated at the end of that catch-up, has the vectors reach 887 of the 941 lines llvm-cov maps
+in `trust.rs`, 409 of 440 in `qualification.rs`, 297 of 327 in `anchors.rs`, 234 of 241 in
+`issuers.rs` and 98 of 100 in `document_verdict.rs`. The crate's own tests reach some of the rest
+(the file's `unitOnlyLines`).
+
 ## Mutation testing
+
+### The trust files of the 2026-12-18 catch-up
+
+`scripts/mutants.sh -p epdf-signature-core --test-package epdf-signature-core --file
+crates/plugins/signature-core/src/<file>` ran over the five files the trust catch-up added or
+rewrote most: `trust.rs`, `issuers.rs`, `anchors.rs`, `qualification.rs` and
+`document_verdict.rs` (cargo-mutants 27.1.0, 2026-12-22). Of 855 mutants, 138 are unviable. The
+first pass caught 629 of the 717 viable ones and timed out on 6, every timeout a loop that no
+longer ends. Tests added for the misses catch 52 more, each confirmed by a run with
+`--iterate`: four tests in `tests/document_verdict.rs`, the failure-rank case and two lower
+bounds in `tests/path_limits.rs`, two tests in `tests/certificate_path.rs`, and unit tests in
+`anchors.rs`, `qualification.rs` and `trust.rs`. That leaves 681 caught, 6 timeouts and 30
+survivors. 29 of them are equivalent or change nothing a verdict reads; the one not shown to be,
+`judge_certificate`'s `offered` filter below, would add a certificate the issuer graph may pass
+through, not drop a check. The other files the catch-up changed (`judgement.rs`,
+`verdict.rs`, `long_term.rs`, `collect.rs`, `revocation/`) were not in this pass.
+
+`document_verdict.rs`
+
+- `<` to `<=` in `worst_of`: two summaries of equal rank are the same text, or two texts it
+  doesn't know, which `shown_summary_of` answers as `"invalid"` either way.
+
+`qualification.rs`
+
+- Deleting the `"invalid"` arm of `summary_rank`: `None` orders below every `Some`, so `invalid`
+  is still the worse of any pair.
+
+`trust.rs`
+
+- `TrustPort::trust_anchors` and `TrustPort::qualification` returning `None` (2): their default
+  bodies already do.
+- `+` to `*` in the `Vec::with_capacity` of `judge_certificate`: capacity only.
+- Deleting `gaps` from the struct `unconfigured` builds: the base it spreads,
+  `beyond_limits(reason, Vec::new())`, has no gaps either.
+- `-` to `/` in the range of `passed_limit_problem`: the one more index it walks is the anchor's,
+  whose key is `end` and is skipped.
+- `>` to `>=` in the length guard of `policy_holds`: every chain has at least two entries, since
+  a signer that is its own anchor is a path of itself twice.
+- `&&` to `||` in the filter that builds `offered` in `judge_certificate`: a copy of the signer
+  or the anchor joins what the issuer graph may pass through, after the certificate it copies,
+  and every path and answer the tests and vectors see is the same. No input we tried tells them
+  apart, which is not proof that none does.
+- The chain engine's result codes (13): `policy_code` returning `0`, `1` or `-1`, deleting each of
+  its six arms, and the `-1` of its fallback, of `build_path`, of `sort` and of `verify` as `1`.
+  A code is read only by `problem_of_code`, which names 8, 9, 10, 60 and 97 and otherwise reads
+  the message. None of these codes is one of the five, and each comes with its own message.
+- pkijs's de-duplication and shortest-path pick in `ChainEngine::sort` (8): since CU-SA2 the
+  engine is handed one path the issuer graph laid out, so `build_path` returns at most one path
+  and the pick has nothing to choose from. The de-duplicated list only decides which certificate
+  is the leaf. The one input we know of where that changes the answer is an anchor that shares the
+  signer's TBS but not its bytes (one certificate signed twice under ECDSA), and no fixture has
+  one.
+
+### Earlier full pass
 
 These counts predate the 2026-11-18 catch-up and the Task 13.9 catch-up (document timestamps, `CompletionProfile`, the
 harness's `pkcs7` fallback for an unknown gate profile) and are stale: the in-diff run over Task 14's changed lines (`4a0b9c126..172f5369d`, 2026-10-27) caught 235 of 239 viable mutants (234 caught, 1 timeout; 13 unviable); the 4 left are equivalent (`.superpowers/sdd/multiplatform-upstream-catchup/task-14.8b-report.md`).

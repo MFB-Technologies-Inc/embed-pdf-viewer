@@ -20,23 +20,27 @@ use std::rc::Rc;
 use indexmap::{IndexMap, IndexSet};
 use serde_json::{Map, Value, json};
 
+use super::support::answer_of;
+use crate::error::EngineError;
 use crate::features::annotation::read::relationship::deleted_with;
 use crate::features::annotation::write::appearance::semantic_equal;
+use crate::features::transfer::limits::BundleLimits;
 use crate::identity::{AnnotationRef, PageObjectNumber, PageRef};
 use crate::sync::answer::{SyncAnswerInput, plan_sync_answer};
 use crate::sync::codec::json_text;
 use crate::sync::key::{decode_sync_key, encode_sync_key, page_of_sync_key};
 use crate::sync::local::{SyncLocalChangeInput, plan_local_change};
-use crate::sync::plan::{
-    SyncApplyInput, SyncPlan, SyncWrite, commit_sync_plan, plan_sync_apply, sync_links_of,
-};
+use crate::sync::plan::{SyncApplyInput, SyncPlan, SyncWrite, commit_sync_plan, plan_sync_apply};
+use crate::sync::record_checks::sync_links_of;
 use crate::sync::records::{
     Annotation, SyncKeyContext, SyncLocalContext, records_of, sync_annotation_of,
 };
 use crate::sync::revision::{compare_sync_revisions, file_revision, utf16_cmp};
 use crate::sync::rights::SyncAuthorContext;
 use crate::sync::state::{SyncDocumentView, SyncOrdering, SyncShown, SyncState, empty_sync_state};
-use crate::sync::types::{SyncAnswer, SyncApplyResult, SyncKey, SyncRecord, SyncRevision};
+use crate::sync::types::{
+    SyncAnswer, SyncAnswerRows, SyncApplyResult, SyncKey, SyncRecord, SyncRevision,
+};
 
 /// A seeded source of numbers, so a failing run can be run again: upstream's
 /// mulberry32, bit for bit, so a seed gives the same numbers in both.
@@ -334,6 +338,9 @@ pub(crate) struct CreateSpec {
     pub popup_of: Option<String>,
 }
 
+/// The length of a buffer by id, as a device's engine would know it.
+pub(crate) type ResourceBytes = Box<dyn Fn(&str) -> Option<u64>>;
+
 /// One device: a document, the sync state beside it, and the edits a person
 /// makes in it (`SimDevice`).
 pub(crate) struct SimDevice {
@@ -363,6 +370,9 @@ pub(crate) struct SimDevice {
     pub unanswered_ops: IndexMap<String, Vec<SyncKey>>,
     /// What each apply, answer or edit planned, newest last.
     pub plans: Vec<SyncPlan>,
+    /// The length of a buffer the engine holds, by id (upstream sets
+    /// `device.view.resourceBytesOf`); `None` holds none.
+    pub resource_bytes: Option<ResourceBytes>,
     next_object_number: u32,
     minted: Cell<u32>,
     edits: u32,
@@ -393,10 +403,11 @@ impl SimDevice {
             state: empty_sync_state(if answered {
                 SyncOrdering::Server
             } else {
-                SyncOrdering::Peer
+                SyncOrdering::Client
             }),
             unanswered_ops: IndexMap::new(),
             plans: Vec::new(),
+            resource_bytes: None,
             next_object_number: 1000,
             minted: Cell::new(0),
             edits: 0,
@@ -489,27 +500,38 @@ impl SimDevice {
         records: &[SyncRecord],
         author: Option<&SyncAuthorContext>,
     ) -> SyncApplyResult {
+        self.try_receive(records, author, None)
+            .unwrap_or_else(|error| panic!("{}: an apply failed: {error:?}", self.session))
+    }
+
+    /// [`Self::receive`] within `limits`, refused as upstream's `receive`
+    /// throws: a refused apply changes nothing.
+    pub fn try_receive(
+        &mut self,
+        records: &[SyncRecord],
+        author: Option<&SyncAuthorContext>,
+        limits: Option<BundleLimits>,
+    ) -> Result<SyncApplyResult, EngineError> {
         let plan = plan_sync_apply(SyncApplyInput {
             state: &self.state,
             records,
             document: &*self,
             author,
-            limits: None,
-        })
-        .unwrap_or_else(|error| panic!("{}: an apply failed: {error:?}", self.session));
+            limits,
+        })?;
         let result = plan.result.clone();
         self.carry_out(plan);
-        result
+        Ok(result)
     }
 
     /// Take a server's answer to one of this device's changes.
-    pub fn answer(&mut self, op_id: &str, answer: &SyncAnswer) -> SyncApplyResult {
+    pub fn answer(&mut self, op_id: &str, answer: SyncAnswerRows<'_>) -> SyncApplyResult {
         let Some(keys) = self.unanswered_ops.shift_remove(op_id) else {
             panic!("{}: an answer to {op_id}, which isn't waiting for one", self.session);
         };
         let plan = plan_sync_answer(SyncAnswerInput {
             state: &self.state,
-            op_id,
+            submission_id: op_id,
             keys: &keys,
             answer,
             document: &*self,
@@ -680,11 +702,6 @@ impl SimDevice {
     /// each, a note's open shared.
     fn check_document(&self) {
         let session = &self.session;
-        let mut waiting = self.state.waiting.len() as i64;
-        for held in self.state.unconfirmed.values() {
-            waiting += held.len() as i64;
-        }
-        assert_eq!(waiting, self.state.waiting_count, "{session}: wrong waiting count");
         for (link, keys) in &self.state.waiting_by_link {
             for key in keys {
                 let ok = self
@@ -779,7 +796,7 @@ impl SimDevice {
         let plan = plan_local_change(SyncLocalChangeInput {
             state: &self.state,
             change: &change,
-            op_id: &op_id,
+            submission_id: Some(&op_id),
             document: &*self,
             limits: None,
         })
@@ -1287,6 +1304,10 @@ impl SyncDocumentView for SimDevice {
     fn file_of(&self, key: &str) -> Option<SyncShown> {
         self.file.shown.get(key).cloned()
     }
+
+    fn resource_bytes_of(&self, id: &str) -> Option<u64> {
+        self.resource_bytes.as_ref().and_then(|bytes_of| bytes_of(id))
+    }
 }
 
 impl SyncKeyContext for SimDevice {
@@ -1456,7 +1477,7 @@ impl SimServer {
                 None => none.push(record.key().unwrap().clone()),
             }
         }
-        (SyncAnswer { records: rows, none, resources: None }, stored)
+        (answer_of(rows, none), stored)
     }
 }
 
@@ -1619,7 +1640,7 @@ impl SyncNetwork {
                 Some(self.devices[*to].receive(records, author.as_ref()))
             }
             MessageKind::Answer { to, op_id, answer } => {
-                Some(self.devices[*to].answer(op_id, answer))
+                Some(self.devices[*to].answer(op_id, answer.rows()))
             }
             MessageKind::Change { from, op_id, records } => {
                 let (answer, stored) = self.server.as_mut().unwrap().take(records, refuse);

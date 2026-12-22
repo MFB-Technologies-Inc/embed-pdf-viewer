@@ -12,6 +12,7 @@ import {
   useSignatureEvent,
   useSignatureState,
 } from '@embedpdf/react/signature';
+import type { SignatureVerdict } from '@embedpdf/react/signature';
 import { cloudEngine } from '@cloudpdf/engine';
 
 import './break-warning.css';
@@ -38,6 +39,16 @@ const agreement: OpenInput = { kind: 'grant', grant: 'shr_G5GcxJeEBa2IiwIs0DCNru
 
 // Lanternfield's signature field, signed before the agreement was sent.
 const PROVIDER = toFieldRef('provider');
+
+// Who signed is the name in the certificate. It is "Signed by" only when the signature is valid
+// in the file as it was opened and in the file a download would give.
+const whoSigned = (verdict: SignatureVerdict | null) => {
+  if (!verdict) return 'Signed, checking…';
+  const valid = verdict.summary === 'valid' && verdict.persistedSummary === 'valid';
+  const label = valid ? 'Signed by' : 'Certificate holder';
+  const status = verdict.invalidationPredicted ? 'Invalid on save' : verdict.shownSummary;
+  return `${label} ${verdict.signerName ?? 'unknown'}: ${status}`;
+};
 
 // Two edits after an approval signature: a comment keeps it valid, a new form field breaks it.
 function WarningBar() {
@@ -114,11 +125,7 @@ function WarningBar() {
       >
         Add a form field
       </button>
-      <output className="readout">
-        {signed
-          ? `Signed by ${signed.signer.name}: ${signed.verdict?.summary ?? 'checking…'}`
-          : 'Opening…'}
-      </output>
+      <output className="readout">{signed ? whoSigned(signed.verdict) : 'Opening…'}</output>
       {warning && <output className="warning">{warning}</output>}
     </div>
   );

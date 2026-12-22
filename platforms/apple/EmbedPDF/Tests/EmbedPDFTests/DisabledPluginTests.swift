@@ -117,8 +117,9 @@ extension BaseSuite {
 
     @Test func everyPluginInViewerConfigHasARow() {
       let fields = Set(Mirror(reflecting: ViewerConfig()).children.compactMap { $0.label })
-        // Not plugins: the permission scope, and the lists the commands plugin takes.
-        .subtracting(["scope", "standardCommands"])
+        // Not plugins: the permission scope, the lists the commands plugin takes,
+        // and the sync identity, order and annotation name prefix.
+        .subtracting(["scope", "standardCommands", "identity", "sync", "annotationNamePrefix"])
       let rows = Self.accessors.map(\.field)
       expectNoDifference(Set(rows), fields)
       expectNoDifference(rows.count, Set(rows).count)

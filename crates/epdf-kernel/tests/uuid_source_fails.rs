@@ -35,7 +35,7 @@ fn a_change_staged_while_the_source_fails_is_refused_and_the_queue_goes_on() {
         Rc::new(|| {}),
         Rc::new(|e| panic!("{e}")),
     );
-    let queue = q.for_plugin("test");
+    let queue = q.for_plugin("test", None);
     let change = || StagedChange::ops(json!({"key":"edit"}), vec![json!({"type":"metadata.set"})]);
     let guard = with_fallible_uuid_source(Rc::new(|_| Err(no_web_crypto())), Rc::new(|| 0.0));
     let refused = queue.stage(change()).err().map(|e| (e.name, e.message));

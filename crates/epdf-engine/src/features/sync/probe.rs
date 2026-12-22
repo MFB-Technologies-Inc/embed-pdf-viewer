@@ -2,8 +2,13 @@
 //! (`vi.mock` of `pagesWrittenBy` and `readPageKeys` in upstream's
 //! `sync-opt-in.test.ts`): how often each ran on this thread, and a fault
 //! each can be made to give once; and how often a layer was hashed (its
-//! `digest` watched in `sync-layer-file.test.ts`). Compiled only with the `call-count`
-//! feature.
+//! `digest` watched in `sync-layer-file.test.ts`); how often a page's
+//! annotations were listed (`RawAnnotationReader.listOne` spied on in
+//! `sync-refusal.test.ts` and `sync-remote-reads.test.ts`); and the size the
+//! submissions retain, made to answer once (`SyncSubmissions.retain`
+//! mocked in `sync-refusal.test.ts`); and what each restore answered before
+//! its commit (`SyncTracker.prototype.restore` spied on in
+//! `sync-restore.test.ts`). Compiled only with the `call-count` feature.
 
 use std::cell::{Cell, RefCell};
 
@@ -16,6 +21,9 @@ thread_local! {
     static LAYER_FILES_HASHED: Cell<u64> = const { Cell::new(0) };
     static ASKED: RefCell<Vec<(String, Option<String>)>> = const { RefCell::new(Vec::new()) };
     static PAGES_READ: RefCell<Vec<u64>> = const { RefCell::new(Vec::new()) };
+    static PAGE_LISTS: Cell<u64> = const { Cell::new(0) };
+    static RETAIN_ONCE: Cell<Option<u64>> = const { Cell::new(None) };
+    static RESTORES: RefCell<Vec<bool>> = const { RefCell::new(Vec::new()) };
 }
 
 /// Zeroes both counters and disarms both faults on this thread.
@@ -28,6 +36,70 @@ pub fn reset() {
     LAYER_FILES_HASHED.with(|n| n.set(0));
     ASKED.with(|asked| asked.borrow_mut().clear());
     PAGES_READ.with(|read| read.borrow_mut().clear());
+    PAGE_LISTS.with(|n| n.set(0));
+    RETAIN_ONCE.with(|once| once.set(None));
+    RESTORES.with(|restores| restores.borrow_mut().clear());
+}
+
+/// Whether each restore on this thread wrote the PDF, as it answered
+/// before its commit (`restore.apply(this, args)`), in order.
+pub fn restores() -> Vec<bool> {
+    RESTORES.with(|restores| restores.borrow().clone())
+}
+
+/// A restore's answer, before its commit: whether it wrote.
+pub(crate) fn restored(changed: bool) {
+    RESTORES.with(|restores| restores.borrow_mut().push(changed));
+}
+
+/// How many times a page's annotations were listed whole
+/// (`RawAnnotationReader.listOne.mock.calls.length`).
+pub fn page_lists() -> u64 {
+    PAGE_LISTS.with(Cell::get)
+}
+
+/// What a server refusal of one key would put back, as a test sees it
+/// (`SyncOriginal`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HeldOriginal {
+    /// The file's own dictionary is kept.
+    pub file: bool,
+    /// The page entry a delete removed, as captured; `None` when no delete
+    /// removed it.
+    pub removed: Option<Vec<u8>>,
+    /// Which order of the page the delete shares, by identity: two deletes
+    /// of one page share one.
+    pub positions: Option<usize>,
+}
+
+impl HeldOriginal {
+    pub(crate) fn of(original: &super::original::SyncOriginal) -> Self {
+        Self {
+            file: original.file.is_some(),
+            removed: original.removed.as_ref().map(|removed| removed.capture.clone()),
+            positions: original
+                .removed
+                .as_ref()
+                .map(|removed| std::rc::Rc::as_ptr(&removed.positions) as usize),
+        }
+    }
+}
+
+/// A page's annotations listed whole: counted.
+pub(crate) fn page_listed() {
+    PAGE_LISTS.with(|n| n.set(n.get() + 1));
+}
+
+/// The next time the submissions count what they retain, they answer
+/// `bytes` (`vi.spyOn(SyncSubmissions.prototype, 'retain')
+/// .mockReturnValueOnce(bytes)`). The ids they name are still kept.
+pub fn retain_answers_once(bytes: u64) {
+    RETAIN_ONCE.with(|once| once.set(Some(bytes)));
+}
+
+/// What the submissions retain, unless a test armed another answer.
+pub(crate) fn retained(bytes: u64) -> u64 {
+    RETAIN_ONCE.with(|once| once.take()).unwrap_or(bytes)
 }
 
 /// Each write that asked which pages it writes, in order: its kind and its
@@ -42,12 +114,16 @@ pub fn pages_read() -> Vec<u64> {
     PAGES_READ.with(|read| read.borrow().clone())
 }
 
-/// Whether a write of `request` reads every page's keys before it runs
-/// (`pagesWrittenBy(request) === 'every'`).
-pub fn writes_every_page(request: &serde_json::Value) -> bool {
+/// The object numbers of the pages a write of `request` reads the keys of
+/// before it runs, in order: `None` for every page (`pagesWrittenBy`).
+pub fn pages_written_by(request: &serde_json::Value) -> Option<Vec<u32>> {
     let kind = request["kind"].as_str().unwrap_or_default();
-    super::pages_written_by::pages_written_by(kind, request)
-        == super::pages_written_by::WrittenPages::Every
+    match super::pages_written_by::pages_written_by(kind, request) {
+        super::pages_written_by::WrittenPages::Every => None,
+        super::pages_written_by::WrittenPages::Pages(pages) => {
+            Some(pages.into_iter().map(|page| page.get()).collect())
+        }
+    }
 }
 
 /// How often a layer opened as bytes was hashed (`sha256HexOf` of the

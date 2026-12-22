@@ -1,5 +1,25 @@
 # @embedpdf/core
 
+## 3.9.0
+
+### Minor Changes
+
+- [#1261](https://github.com/embedpdf/embed-pdf-viewer/pull/1261) by [@bobsingor](https://github.com/bobsingor) – The viewer now waits for promises returned by `clientSync` and `serverSync` before opening a document, and a thrown or rejected setup error fails the open with the option to retry.
+
+  Each callback receives a `signal` that aborts on setup failure or cancellation. On normal close, the viewer waits for outstanding sends up to the shared close deadline, then aborts the signal and runs any returned cleanup. A cleanup that arrives after cancellation still runs once.
+
+## 3.8.0
+
+### Minor Changes
+
+- [#1254](https://github.com/embedpdf/embed-pdf-viewer/pull/1254) by [@bobsingor](https://github.com/bobsingor) – Connect annotation sync when a document opens: `sync` on `documents.open()` also takes `clientSync(connect)` or `serverSync(connect)`. `connect` is called once per open document with its id and its `doc.sync`, and may return a cleanup that runs as the document closes.
+
+  The viewer's settings gain `sync` and `annotationNamePrefix`, beside `identity` and `scope`: every document opens with them unless it gives its own, and a document's `sync: null` opens it without sync. A change reaches the documents opened after it. `createSyncFollower()` is for a viewer whose `sync` is a prop: it answers with one connection per order, whose `connect` is the latest one given, so a connection written again at every render is no change of the setting. A document keeps the `connect` it reads as it starts to open, as it keeps its `identity` and `scope`.
+
+  Closing a document opened with `sync` removes its tab immediately. The viewer gives pending edits and the connection's handlers up to 10 seconds in all to finish before it closes the engine document. A handler that fails is reported to the kernel's `report` with the document's id.
+
+## 3.7.0
+
 ## 3.6.0
 
 ### Minor Changes

@@ -508,7 +508,7 @@ mod tests {
 
         // The blank page the prediction writes has integer geometry.
         let change = changes
-            .for_plugin("test")
+            .for_plugin("test", None)
             .stage(StagedChange::ops(
                 json!({ "key": "pages.insertBlank" }),
                 vec![json!({ "type": "pages.insertBlank",

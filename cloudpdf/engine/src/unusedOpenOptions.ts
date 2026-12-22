@@ -23,10 +23,16 @@ export function warnUnusedOpenOptions(
         'the session may do (`doc.security` reads it).',
     );
   }
-  if (options?.sync === true) {
+  if (options?.syncStorage !== undefined) {
+    devWarn(
+      'open-sync-storage',
+      '[cloudpdf] open() ignores `syncStorage`. Offline annotation storage is available only in the local engine.',
+    );
+  }
+  if (options?.sync != null) {
     devWarn(
       'open-sync',
-      '[cloudpdf] open() ignores `sync: true`. Annotation synchronization is available only in the local engine.',
+      '[cloudpdf] open() ignores `sync`. Annotation synchronization is available only in the local engine.',
     );
   }
   if (options?.annotationNamePrefix !== undefined) {

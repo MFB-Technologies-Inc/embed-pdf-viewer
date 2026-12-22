@@ -9033,6 +9033,48 @@
     },
     {
       "crate": "signature",
+      "path": "crates/plugins/signature/src/read/signatures.rs",
+      "owner": "SignatureCapability",
+      "symbol": "get_document_verdict",
+      "export": {
+        "path": "crates/plugins/signature/src/ffi/mod.rs",
+        "symbol": "document_verdict"
+      },
+      "swift": {
+        "path": "platforms/apple/EmbedPDF/Sources/EmbedPDF/Plugins/Signature.swift",
+        "symbol": "documentVerdict"
+      }
+    },
+    {
+      "crate": "signature",
+      "path": "crates/plugins/signature/src/read/signatures.rs",
+      "owner": "SignatureCapability",
+      "symbol": "has_pending_verdicts",
+      "export": {
+        "path": "crates/plugins/signature/src/ffi/mod.rs",
+        "symbol": "has_pending_verdicts"
+      },
+      "swift": {
+        "path": "platforms/apple/EmbedPDF/Sources/EmbedPDF/Plugins/Signature.swift",
+        "symbol": "hasPendingVerdicts"
+      }
+    },
+    {
+      "crate": "signature",
+      "path": "crates/plugins/signature/src/read/signatures.rs",
+      "owner": "SignatureCapability",
+      "symbol": "has_validation_failed",
+      "export": {
+        "path": "crates/plugins/signature/src/ffi/mod.rs",
+        "symbol": "has_validation_failed"
+      },
+      "swift": {
+        "path": "platforms/apple/EmbedPDF/Sources/EmbedPDF/Plugins/Signature.swift",
+        "symbol": "hasValidationFailed"
+      }
+    },
+    {
+      "crate": "signature",
       "path": "crates/plugins/signature/src/services/authority.rs",
       "owner": "SignatureCapability",
       "symbol": "get_mode",
@@ -9127,6 +9169,20 @@
       "swift": {
         "path": "platforms/apple/EmbedPDF/Sources/EmbedPDF/Plugins/Signature.swift",
         "symbol": "canAddValidationInfo"
+      }
+    },
+    {
+      "crate": "signature",
+      "path": "crates/plugins/signature/src/services/authority.rs",
+      "owner": "SignatureCapability",
+      "symbol": "timestamp_trust",
+      "export": {
+        "path": "crates/epdf-viewer-host/src/lib.rs",
+        "symbol": "set_signature_timestamp_trust"
+      },
+      "swift": {
+        "path": "platforms/apple/EmbedPDF/Sources/EmbedPDF/Plugins/Signature.swift",
+        "symbol": "setTimestampTrust"
       }
     },
     {
@@ -12116,6 +12172,38 @@
         "path": "platforms/apple/EmbedPDF/Sources/EmbedPDF/PDFViewer.swift",
         "symbol": "documentEvents"
       }
+    },
+    {
+      "crate": "epdf-kernel",
+      "path": "crates/epdf-kernel/src/kernel.rs",
+      "owner": "Kernel",
+      "symbol": "new_with_viewer_sync",
+      "exclusion": "Kernel construction, scope, dependency resolution, store or serialization resource; ViewerHost owns lifetime and exports typed app capabilities and observeStateRevisions.",
+      "classification": "internal-resource"
+    },
+    {
+      "crate": "epdf-kernel",
+      "path": "crates/epdf-kernel/src/kernel.rs",
+      "owner": "Kernel",
+      "symbol": "sync_setting",
+      "exclusion": "Kernel construction, scope, dependency resolution, store or serialization resource; ViewerHost owns lifetime and exports typed app capabilities and observeStateRevisions.",
+      "classification": "internal-resource"
+    },
+    {
+      "crate": "epdf-kernel",
+      "path": "crates/epdf-kernel/src/kernel.rs",
+      "owner": "Kernel",
+      "symbol": "set_viewer_sync",
+      "exclusion": "The viewer's sync is fixed when the host is created (ViewerConfig.sync, set with ViewerConfigBuilder.sync(_:connect:)); the native host neither reads it back nor changes it later, as it treats scope.",
+      "classification": "internal-resource"
+    },
+    {
+      "crate": "epdf-kernel",
+      "path": "crates/epdf-kernel/src/kernel.rs",
+      "owner": "Kernel",
+      "symbol": "viewer_sync",
+      "exclusion": "The viewer's sync is fixed when the host is created (ViewerConfig.sync, set with ViewerConfigBuilder.sync(_:connect:)); the native host neither reads it back nor changes it later, as it treats scope.",
+      "classification": "internal-resource"
     }
   ],
   "kernel": {

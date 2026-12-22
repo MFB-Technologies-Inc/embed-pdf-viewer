@@ -11,8 +11,11 @@ use std::rc::Rc;
 
 use epdf_engine::error::{EngineError, EngineErrorCode};
 use epdf_engine::features::sync::client::{LocalDocumentSync, SyncApplyOptions, SyncChangeInput};
+pub use epdf_engine::features::sync::client::{SyncAnswerStatus, SyncOrder};
 use epdf_engine::host::Host;
-use epdf_engine::sync::types::{SyncApplyResult, SyncChange, SyncKey, SyncRecord, SyncSnapshot};
+use epdf_engine::sync::types::{
+    SyncAnswer, SyncApplyResult, SyncChange, SyncKey, SyncRecord, SyncSnapshot, SyncSubmission,
+};
 use epdf_engine::sync::{decode_sync_key, encode_sync_key};
 use serde_json::{Map, Value, json};
 
@@ -45,7 +48,8 @@ pub fn fresh_id(label: &str) -> String {
 /// How a document opens (`OpenOptions`).
 #[derive(Debug, Clone, Default)]
 pub struct OpenOptions {
-    pub sync: bool,
+    /// `sync`: the order a document's sync keeps; `None` opens without.
+    pub sync: Option<SyncOrder>,
     pub user_id: Option<String>,
     /// Shown as; the user id when `None`.
     pub display_name: Option<String>,
@@ -55,7 +59,11 @@ pub struct OpenOptions {
 
 /// Open options as `userId` opens with sync, everything in scope.
 pub fn as_user(user_id: &str) -> OpenOptions {
-    OpenOptions { sync: true, user_id: Some(user_id.into()), ..OpenOptions::default() }
+    OpenOptions {
+        sync: Some(SyncOrder::Client),
+        user_id: Some(user_id.into()),
+        ..OpenOptions::default()
+    }
 }
 
 /// What a document opens from.
@@ -96,7 +104,36 @@ impl Engine {
         source: Source<'_>,
         options: &OpenOptions,
     ) -> Result<Doc, EngineError> {
-        let id = fresh_id(label);
+        self.open_answered(label, source, options, None).map(|(doc, _)| doc)
+    }
+
+    /// [`Self::open`] with the open's `sync.recovery` (`{ userId, scope }`)
+    /// when one is given, answering the open's result beside the document.
+    pub fn open_answered(
+        &self,
+        label: &str,
+        source: Source<'_>,
+        options: &OpenOptions,
+        recovery: Option<Value>,
+    ) -> Result<(Doc, Value), EngineError> {
+        let mut extra = json!({});
+        if let Some(recovery) = recovery {
+            extra["recovery"] = recovery;
+        }
+        self.open_with(fresh_id(label), source, options, extra)
+    }
+
+    /// [`Self::open_answered`] under the document id `id`, with `extra`'s
+    /// fields added to the open request: `recovery` into its `sync`, the
+    /// others (such as `password`) as they are.
+    pub fn open_with(
+        &self,
+        id: String,
+        source: Source<'_>,
+        options: &OpenOptions,
+        mut extra: Value,
+    ) -> Result<(Doc, Value), EngineError> {
+        let recovery = extra.as_object_mut().and_then(|extra| extra.remove("recovery"));
         let mut request = json!({ "docId": id, "scope": ["*"] });
         if let Some(scope) = &options.scope {
             request["scope"] = json!(scope);
@@ -106,11 +143,18 @@ impl Engine {
             let name = options.display_name.as_ref().unwrap_or(user);
             request["identity"] = json!({ "user_id": user, "display_name": name });
         }
-        if options.sync {
-            request["sync"] = LocalDocumentSync::open_fields(&epdf_engine::ids::SystemIdSource)?;
+        if let Some(order) = options.sync {
+            request["sync"] =
+                LocalDocumentSync::open_fields(&epdf_engine::ids::SystemIdSource, order)?;
+            if let Some(recovery) = recovery {
+                request["sync"]["recovery"] = recovery;
+            }
         }
         if let Some(prefix) = &options.prefix {
             request["annotationNamePrefix"] = json!(prefix);
+        }
+        for (field, value) in extra.as_object().into_iter().flatten() {
+            request[field] = value.clone();
         }
         let (payloads, layer_name) = match source {
             Source::Bytes(bytes) => {
@@ -157,8 +201,8 @@ impl Engine {
             },
             closed: false,
         };
-        doc.raw(request, payloads)?;
-        Ok(doc)
+        let (answer, _) = doc.raw(request, payloads)?;
+        Ok((doc, answer))
     }
 
     /// A copy of `bytes`, as an app opens it from its bytes.
@@ -171,7 +215,7 @@ impl Doc {
     /// `source` opened with sync as `user`, shown as `name`.
     pub fn opened(engine: &Engine, label: &str, source: Source<'_>, user: &str, name: &str) -> Doc {
         let options = OpenOptions {
-            sync: true,
+            sync: Some(SyncOrder::Client),
             user_id: Some(user.into()),
             display_name: Some(name.into()),
             ..OpenOptions::default()
@@ -395,6 +439,29 @@ impl Doc {
     pub fn snapshot(&mut self) -> Result<SyncSnapshot, EngineError> {
         let mut host = self.engine.host.borrow_mut();
         self.sync.snapshot(&mut host)
+    }
+
+    /// `doc.sync.onPending(handler)`: the handler's id.
+    pub fn on_pending(
+        &mut self,
+        handler: epdf_engine::features::sync::client::SyncPendingHandler,
+    ) -> Result<u64, EngineError> {
+        let host = self.engine.host.borrow();
+        self.sync.on_pending(&host, handler)
+    }
+
+    /// `doc.sync.pending()`.
+    pub fn pending(&mut self) -> Result<Vec<SyncSubmission>, EngineError> {
+        let mut host = self.engine.host.borrow_mut();
+        self.sync.pending(&mut host)
+    }
+
+    /// `doc.sync.answer(answer)`: its events go to the document's
+    /// listeners.
+    pub fn answer(&mut self, answer: &SyncAnswer) -> Result<SyncAnswerStatus, EngineError> {
+        let events = self.events.clone();
+        let mut host = self.engine.host.borrow_mut();
+        self.sync.answer(&mut host, answer, &mut |event| events.borrow_mut().push(event.clone()))
     }
 
     pub fn apply_change(&mut self, change: &SyncChange) -> Result<SyncApplyResult, EngineError> {
@@ -625,6 +692,18 @@ pub fn decode(key: &str) -> SyncKey {
 }
 
 /// The code of an error, as text.
+/// The server has no confirmed row for any key of this submission
+/// (`refuse`, `helpers/syncHandles.ts`).
+pub fn refuse(submission: &SyncSubmission) -> SyncAnswer {
+    SyncAnswer::new(
+        submission.change.base.clone(),
+        submission.submission_id.clone(),
+        Vec::new(),
+        submission.change.records.iter().filter_map(|row| row.key().cloned()).collect(),
+        Default::default(),
+    )
+}
+
 pub fn code_of(error: &EngineError) -> EngineErrorCode {
     error.code
 }

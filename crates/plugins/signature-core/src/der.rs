@@ -358,6 +358,11 @@ pub fn utf8_string(text: &str) -> Vec<u8> {
     tlv(0x0c, text.as_bytes())
 }
 
+/// A PrintableString, as `asn1js` writes one: the text's octets, unchecked.
+pub(crate) fn printable_string(text: &str) -> Vec<u8> {
+    tlv(0x13, text.as_bytes())
+}
+
 pub fn bit_string(unused: u8, bits: &[u8]) -> Vec<u8> {
     let mut content = vec![unused];
     content.extend_from_slice(bits);
@@ -491,11 +496,13 @@ pub fn iso_string(ms: f64) -> Option<String> {
     Some(format!("{year}-{mo:02}-{d:02}T{h:02}:{mi:02}:{s:02}.{millis:03}Z"))
 }
 
-/// `new Date(text).getTime()` over the ISO 8601 date-time forms
-/// `toISOString` writes (`YYYY-MM-DD`, `THH:mm`, seconds, a fraction, and
-/// `Z` or an offset; a six-digit signed year): anything else is `NaN`. A
-/// date-time without an offset reads as UTC, as it does where the vectors
-/// were generated.
+/// `new Date(text).getTime()` over the ISO 8601 date-time forms V8 reads
+/// (`YYYY`, `-MM`, `-DD`, `THH:mm`, seconds, a fraction, and `Z` or an
+/// offset with or without its colon; a six-digit signed year), with V8's
+/// leniencies: a lower-case `t` or `z`, a space for the `T`, and `24:00` as
+/// the end of the day. Anything else is `NaN`, as are V8's legacy forms
+/// (unpadded fields, month names). A date-time without an offset reads as
+/// UTC, as it does where the vectors were generated.
 pub fn date_from_iso(text: &str) -> f64 {
     fn number(s: &str, n: usize) -> Option<(i64, &str)> {
         if s.len() < n || !s.as_bytes()[..n].iter().all(u8::is_ascii_digit) {
@@ -507,6 +514,10 @@ pub fn date_from_iso(text: &str) -> f64 {
         let (year, rest) = match text.as_bytes().first()? {
             b'+' | b'-' => {
                 let (year, rest) = number(&text[1..], 6)?;
+                // `-000000` is not a year.
+                if year == 0 && text.starts_with('-') {
+                    return None;
+                }
                 (if text.starts_with('-') { -year } else { year }, rest)
             }
             _ => number(text, 4)?,
@@ -528,7 +539,8 @@ pub fn date_from_iso(text: &str) -> f64 {
             return None;
         }
         let (mut hours, mut minutes, mut seconds, mut millis, mut offset) = (0, 0, 0, 0f64, 0i64);
-        if let Some(r) = rest.strip_prefix('T') {
+        let mut fraction = false;
+        if let Some(r) = rest.strip_prefix(['T', 't', ' ']) {
             let (h, r) = number(r, 2)?;
             let (m, r) = number(r.strip_prefix(':')?, 2)?;
             (hours, minutes, rest) = (h, m, r);
@@ -541,18 +553,25 @@ pub fn date_from_iso(text: &str) -> f64 {
                         return None;
                     }
                     millis = (format!("0.{}", &r[..len]).parse::<f64>().ok()? * 1000.0).trunc();
+                    fraction = r[..len].bytes().any(|b| b != b'0');
                     rest = &r[len..];
                 }
             }
-            if let Some(r) = rest.strip_prefix('Z') {
+            if let Some(r) = rest.strip_prefix(['Z', 'z']) {
                 rest = r;
             } else if rest.starts_with('+') || rest.starts_with('-') {
                 let sign = if rest.starts_with('-') { -1 } else { 1 };
                 let (oh, r) = number(&rest[1..], 2)?;
-                let (om, r) = number(r.strip_prefix(':')?, 2)?;
+                let r = r.strip_prefix(':').unwrap_or(r);
+                let (om, r) = number(r, 2)?;
+                if oh > 23 || om > 59 {
+                    return None;
+                }
                 (offset, rest) = (sign * (oh * 60 + om), r);
             }
-            if hours > 24 || minutes > 59 || seconds > 59 {
+            // 24:00 is the end of the day, and nothing past it.
+            let end_of_day = hours == 24 && minutes == 0 && seconds == 0 && !fraction;
+            if (hours > 23 && !end_of_day) || minutes > 59 || seconds > 59 {
                 return None;
             }
         }

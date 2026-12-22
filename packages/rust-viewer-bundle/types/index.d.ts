@@ -29,6 +29,18 @@ export interface LocalEngineConfig {
   [key: string]: unknown;
 }
 
+/** One font for `fonts`: `url` or `data`, and the rest optional. */
+export interface ViewerFont {
+  key: string;
+  url?: string;
+  data?: Uint8Array | ArrayBuffer;
+  familyName?: string;
+  weight?: number;
+  italic?: boolean;
+  /** What the style panel calls it; else its family's name. */
+  label?: string;
+}
+
 export interface CreateViewerOptions {
   /** The element, or a selector for it, the viewer is appended to. Give it a height. */
   target: HTMLElement | string;
@@ -43,10 +55,8 @@ export interface CreateViewerOptions {
   readOnly?: boolean | Record<string, unknown>;
   /** Features to turn off, e.g. `['forms', 'redaction']`. */
   disable?: readonly string[];
-  annotations?: {
-    fonts?: readonly { key: string; url: string; label: string; familyName: string }[];
-    [key: string]: unknown;
-  };
+  /** Fonts beyond the standard 14, registered under `key`, the name a `fontFamily` takes. */
+  fonts?: readonly ViewerFont[];
   onReady?: (viewer: Viewer) => void;
   onDocumentChange?: (documentId: string | null) => void;
   /** Every other `EmbedPDF.init` option, passed through as is. */
@@ -85,6 +95,30 @@ export function createViewer(options: CreateViewerOptions): Promise<EmbedPdfView
 
 /** Live sizes of the kernel's tables, for chasing leaks from the console. */
 export function kernelCounts(): Record<string, number>;
+
+/** One entry of `trustedCertificates` (`@embedpdf/core-signature`'s `TrustedCertificate`). */
+export interface TrustedCertificate {
+  /** The certificate you trust (DER): a root, or a certificate a root issued. */
+  certificate: Uint8Array;
+  /** What it may vouch for. Absent: all three. */
+  uses?: readonly ('signatures' | 'certification' | 'timestamps')[];
+  /** Only these certificates may have signed under it (DER, byte for byte). Absent: any. */
+  signers?: readonly Uint8Array[];
+  /** What a verdict calls this source. Absent: the name in the certificate. */
+  name?: string;
+}
+
+/**
+ * A trust port for the signature options `trust` and `timestampTrust`. Here it is a
+ * description the Rust signature plugin builds its own port from, with no members to call.
+ */
+export type TrustPort = object;
+
+/** `trustedCertificates(entries)`: a port of your own certificates. */
+export function trustedCertificates(entries: readonly TrustedCertificate[]): TrustPort;
+
+/** `combineTrust(...ports)`: one port for several. With none configured, trust is unknown. */
+export function combineTrust(...ports: readonly TrustPort[]): TrustPort;
 
 /** The commit this bundle was built from. */
 export const buildInfo: {

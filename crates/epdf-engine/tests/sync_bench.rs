@@ -92,7 +92,7 @@ impl Mode {
 
 fn open(engine: &Engine, bytes: &[u8], mode: Mode) -> Doc {
     let options = OpenOptions {
-        sync: mode != Mode::Off,
+        sync: (mode != Mode::Off).then_some(SyncOrder::Client),
         user_id: Some("bench".into()),
         display_name: Some("bench".into()),
         scope: Some(vec!["*".into()]),

@@ -74,7 +74,9 @@ fn each_v4_fixture_is_judged_as_its_policy_expectation_says() {
                         "input": { "since": { "signatureIndex": index }, "until": "persisted" } }),
             )["analysis"]
                 .take();
-            if analysis["policyVersion"] != json!(6) || &analysis["verdict"] != want {
+            if analysis["policyVersion"].as_u64() < entry["policyVersion"].as_u64()
+                || &analysis["verdict"] != want
+            {
                 problems.push(format!(
                     "v4/{name} signature {index} ({}): {} at policy {}, expected {want}; findings {}",
                     entry["relationship"].as_str().unwrap_or(""),

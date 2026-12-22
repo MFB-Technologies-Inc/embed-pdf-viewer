@@ -12,10 +12,17 @@ import {
   type SyncChange,
   type WorkerJobRequest,
 } from '@embedpdf/engine-core/runtime';
-import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, expectTypeOf, test, vi } from 'vitest';
 
+import { clientSync, refuse } from './helpers/syncHandles';
 import { LocalSyncTable, noticingSyncChanges } from '../src/document/LocalDocumentSync';
-import { createLocalEngine, type LocalDocumentHandle, type LocalEngine } from '../src/index';
+import {
+  createLocalEngine,
+  parseSyncSnapshot,
+  stringifySyncSnapshot,
+  type LocalDocumentHandle,
+  type LocalEngine,
+} from '../src/index';
 import { listed, syncFile } from './helpers/syncNetwork';
 import { pagesWrittenBy } from '../../services/src/features/sync/internal/pagesWrittenBy';
 import { readPageKeys } from '../../services/src/features/sync/internal/readPageKeys';
@@ -61,7 +68,7 @@ let copies = 0;
 function openCopy(label: string): Promise<LocalDocumentHandle> {
   return engine.open(
     { kind: 'bytes', id: `sync-opt-in-${label}-${++copies}`, bytes: original.slice() },
-    { sync: true, scope: ['*'], identity: { userId: 'user', displayName: 'user' } },
+    { sync: 'client' as const, scope: ['*'], identity: { userId: 'user', displayName: 'user' } },
   );
 }
 
@@ -100,31 +107,121 @@ const contentsOf = async (doc: LocalDocumentHandle): Promise<(string | null)[]> 
 const settled = () => new Promise((done) => setTimeout(done, 0));
 
 describe('choosing whether to track when opening a local document', () => {
-  test.each([undefined, false])(
-    'sync %s skips key scans and preserves editing and undo',
+  test.each([true, false, 'peer', '', 1])(
+    'invalid sync option %s fails before opening',
+    async (sync) => {
+      await expect(
+        engine.open({ kind: 'bytes', bytes: original.slice() }, { sync: sync as 'client' }),
+      ).rejects.toMatchObject({ code: 'InvalidArg' });
+    },
+  );
+
+  test('a literal order is available inside a named function and across views', async () => {
+    const input = () => ({ kind: 'bytes' as const, bytes: original.slice() });
+    const server = await engine.open(input(), { sync: 'server', scope: ['*'] });
+    const client = await engine.open(input(), { sync: 'client', scope: ['*'] });
+    try {
+      async function pending() {
+        return server.with({ view: 'other' }).sync.pending();
+      }
+      expect(await pending()).toEqual([]);
+      const stop = client.with({}).sync.onChange(() => {});
+      stop();
+      expectTypeOf(server.sync.order).toEqualTypeOf<'server'>();
+      expectTypeOf(client.sync.order).toEqualTypeOf<'client'>();
+    } finally {
+      await server.close();
+      await client.close();
+    }
+  });
+
+  test.each(['client', 'server'] as const)(
+    'apply points callers to parseSyncSnapshot for snapshot JSON in %s order',
     async (sync) => {
       const doc = await engine.open(
-        { kind: 'bytes', id: `without-sync-${++copies}`, bytes: original.slice() },
-        { scope: ['*'], ...(sync === undefined ? {} : { sync }) },
+        { kind: 'bytes', bytes: original.slice() },
+        { sync, scope: ['*'] },
       );
       try {
-        const { annotation } = await doc.page(pageRef).annotations.create(circle('local'));
-        const deletion = await doc.page(pageRef).annotations.delete(annotation.ref);
-        await doc.apply({ undoOf: deletion.meta.opId });
-        expect(await contentsOf(doc)).toContain('local');
-        expect(pagesWrittenBy).not.toHaveBeenCalled();
-        expect(readPageKeys).not.toHaveBeenCalled();
-        const disabled = { code: 'Conflict', details: { reason: 'sync-disabled' } };
-        const snapshot = { base: await doc.version(), records: [], resources: {} };
-        await expect(doc.sync.snapshot()).rejects.toMatchObject(disabled);
-        await expect(doc.sync.apply(snapshot)).rejects.toMatchObject(disabled);
-        await expect(doc.sync.keyOf(annotation.ref)).rejects.toMatchObject(disabled);
-        await expect(
-          doc.sync.refOf({ kind: 'named', page: pageRef, name: 'local' }),
-        ).rejects.toMatchObject(disabled);
-        expect(() => doc.sync.onChange(() => {})).toThrow(expect.objectContaining(disabled));
-        await expect(doc.with({}).sync.snapshot()).rejects.toMatchObject(disabled);
-        expect(readPageKeys).not.toHaveBeenCalled();
+        const snapshot = await doc.sync.snapshot();
+        const text = stringifySyncSnapshot(snapshot);
+        await expect(doc.sync.apply(JSON.parse(text))).rejects.toMatchObject({
+          code: 'InvalidArg',
+          message: 'sync snapshot: use parseSyncSnapshot(text) before calling apply()',
+        });
+        await doc.sync.apply(await parseSyncSnapshot(text));
+        expect(await doc.sync.snapshot()).toEqual(snapshot);
+      } finally {
+        await doc.close();
+      }
+    },
+  );
+
+  test('omitting sync skips key scans and preserves editing and undo', async () => {
+    const doc = await engine.open(
+      { kind: 'bytes', id: `without-sync-${++copies}`, bytes: original.slice() },
+      { scope: ['*'] },
+    );
+    try {
+      const { annotation } = await doc.page(pageRef).annotations.create(circle('local'));
+      const deletion = await doc.page(pageRef).annotations.delete(annotation.ref);
+      await doc.apply({ undoOf: deletion.meta.opId });
+      expect(await contentsOf(doc)).toContain('local');
+      expect(pagesWrittenBy).not.toHaveBeenCalled();
+      expect(readPageKeys).not.toHaveBeenCalled();
+      const disabled = { code: 'Conflict', details: { reason: 'sync-disabled' } };
+      const snapshot = { base: await doc.version(), records: [], resources: {} };
+      await expect(doc.sync.snapshot()).rejects.toMatchObject(disabled);
+      await expect(doc.sync.apply(snapshot)).rejects.toMatchObject(disabled);
+      await expect(doc.sync.keyOf(annotation.ref)).rejects.toMatchObject(disabled);
+      await expect(
+        doc.sync.refOf({ kind: 'named', page: pageRef, name: 'local' }),
+      ).rejects.toMatchObject(disabled);
+      expectTypeOf(doc.sync.order).toEqualTypeOf<null>();
+      expect(doc.sync.order).toBeNull();
+      expect(() => Reflect.get(doc.sync, 'onChange').call(doc.sync, () => {})).toThrow(
+        expect.objectContaining(disabled),
+      );
+      await expect(doc.with({}).sync.snapshot()).rejects.toMatchObject(disabled);
+      expect(readPageKeys).not.toHaveBeenCalled();
+    } finally {
+      await doc.close();
+    }
+  });
+
+  test.each([null, 'client', 'server'] as const)(
+    'JavaScript calls outside the chosen order (%s) report a sync conflict',
+    async (order) => {
+      const doc = await engine.open(
+        { kind: 'bytes', bytes: original.slice() },
+        { sync: order, scope: ['*'] },
+      );
+      try {
+        const sync = doc.with({}).sync;
+        expect(sync.order).toBe(order);
+        const conflict = (expected: 'client' | 'server') =>
+          expect.objectContaining({
+            code: 'Conflict',
+            details:
+              order === null
+                ? { reason: 'sync-disabled' }
+                : { reason: 'wrong-sync-order', expected, actual: order },
+          });
+        if (order !== 'client') {
+          expect(() => Reflect.get(sync, 'onChange').call(sync, () => {})).toThrow(
+            conflict('client'),
+          );
+        }
+        if (order !== 'server') {
+          expect(() => Reflect.get(sync, 'onPending').call(sync, () => {})).toThrow(
+            conflict('server'),
+          );
+          await expect(Reflect.get(sync, 'pending').call(sync)).rejects.toEqual(conflict('server'));
+          await expect(Reflect.get(sync, 'answer').call(sync, {})).rejects.toEqual(
+            conflict('server'),
+          );
+        }
+        if (order === null) expect(readPageKeys).not.toHaveBeenCalled();
       } finally {
         await doc.close();
       }
@@ -132,14 +229,15 @@ describe('choosing whether to track when opening a local document', () => {
   );
 
   test('the original open choice applies to every handle, including after a queued open', async () => {
-    const options = { sync: true, scope: ['*'] };
+    const options = { sync: 'client' as 'client' | 'server', scope: ['*'] };
     const opening = engine.open(
       { kind: 'bytes', id: `sync-queued-${++copies}`, bytes: original.slice() },
       options,
     );
-    options.sync = false;
+    options.sync = 'server';
     const doc = await opening;
     try {
+      expect(doc.with({}).sync.order).toBe('client');
       await doc.with({}).page(pageRef).annotations.create(circle('early'));
       expect((await doc.sync.snapshot()).records[0]?.data?.contents).toBe('early');
     } finally {
@@ -149,6 +247,30 @@ describe('choosing whether to track when opening a local document', () => {
 });
 
 describe('an opted-in document before its first sync call', () => {
+  test('server ordering retries an injected read failure without queuing a partial write', async () => {
+    const doc = await engine.open(
+      { kind: 'bytes', bytes: original.slice() },
+      { scope: ['*'], sync: 'server' },
+    );
+    try {
+      const sync = doc.sync;
+      const wake = vi.fn();
+      sync.onPending(wake);
+      failNextKeyRead();
+      await expect(doc.page(pageRef).annotations.create(circle('refused'))).rejects.toThrow(
+        'cannot be read',
+      );
+      expect(await sync.pending()).toEqual([]);
+      expect(wake).not.toHaveBeenCalled();
+      await doc.page(pageRef).annotations.create(circle('retry'));
+      expect(wake).toHaveBeenCalledTimes(1);
+      await sync.answer(refuse((await sync.pending())[0]!));
+      expect(await contentsOf(doc)).not.toContain('refused');
+    } finally {
+      await doc.close();
+    }
+  });
+
   test('a failed key read rejects the first write and the same document can retry', async () => {
     const doc = await openCopy('unreadable');
     try {
@@ -217,7 +339,7 @@ describe('a document whose sync is used', () => {
   test('with a handler from before the write: the failure refuses the write, and the sync goes on', async () => {
     const doc = await openCopy('handler');
     const sent: SyncChange[] = [];
-    doc.sync.onChange((change) => {
+    clientSync(doc).onChange((change) => {
       sent.push(change);
     });
     failNextKeyRead();

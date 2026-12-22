@@ -5,6 +5,8 @@ use std::cell::RefCell;
 
 use serde_json::{Map, Value};
 
+use super::original::restore_original;
+use super::record_store::SyncRecordStore;
 use super::session_view::SessionView;
 use super::tracker::SyncKeys;
 use super::watch::AnnotationWriteWatch;
@@ -51,6 +53,9 @@ pub(crate) struct WriteServices<'a> {
 pub(crate) struct WritePlanInput<'a, 'v> {
     pub session: &'a DocumentSession,
     pub keys: &'a RefCell<SyncKeys>,
+    /// The tracker's records: the originals a refusal puts back
+    /// (`table.originalOf`).
+    pub store: &'a RefCell<SyncRecordStore>,
     pub view: &'a SessionView<'v>,
     pub writes: &'a [SyncWrite],
     /// Incoming records that could write later, once their parent or owner
@@ -60,6 +65,15 @@ pub(crate) struct WritePlanInput<'a, 'v> {
     pub session_of: &'a dyn Fn(&str) -> String,
     /// The bytes of a resource a record names.
     pub bytes_of: &'a dyn Fn(&str) -> Option<Vec<u8>>,
+    /// An edit is about to replace this annotation (the watch's
+    /// `changing`, which the tracker's own writes call directly).
+    pub changing: &'a dyn Fn(&AnnotationRef) -> Result<(), EngineError>,
+    /// A delete is about to remove these members (the watch's `removing`
+    /// originals, called directly as `changing` is).
+    pub removing: &'a dyn Fn(&[Value]) -> Result<(), EngineError>,
+    /// A recreated object has no native capture to put it back in the page
+    /// stack (`placeCreated`).
+    pub place_created: &'a dyn Fn(&str, &AnnotationRef),
     pub services: WriteServices<'a>,
     pub cancel: &'a CancelToken,
 }
@@ -164,6 +178,7 @@ pub(crate) fn write_sync_plan(
                 let page = reference.page();
                 let page_index = owned.page_index(page)?;
                 let removing = |members: &[Value]| -> Result<(), EngineError> {
+                    (input.removing)(members)?;
                     match input.services.watch {
                         Some(watch) => watch.removing(owned, members),
                         None => Ok(()),
@@ -192,11 +207,12 @@ pub(crate) fn write_sync_plan(
                 });
                 continue;
             }
-            SyncWrite::Revert(_) => {
-                return Err(EngineError::with_message(
-                    EngineErrorCode::NotImplemented,
-                    "sync: putting back the file's own state is part of taking a server's answer",
-                ));
+            SyncWrite::Revert(record) => {
+                if let Some(item) = restore_original(&input, record)? {
+                    let key = record.key().map(encode_sync_key).unwrap_or_default();
+                    written.push(SyncWritten { session: (input.session_of)(&key), item });
+                }
+                continue;
             }
             SyncWrite::Create(record) | SyncWrite::Update(record) => record,
         };
@@ -232,7 +248,18 @@ pub(crate) fn write_sync_plan(
         let attribution = attribution_of(data);
         let drawings = session.drawing_index()?;
 
-        if matches!(write, SyncWrite::Create(_)) {
+        // Restore membership before comparing values. A newer confirmed row
+        // can have won while the annotation was absent.
+        let removed = matches!(write, SyncWrite::Create(_))
+            && input
+                .store
+                .borrow()
+                .originals
+                .as_ref()
+                .and_then(|originals| originals.get(&key))
+                .is_some_and(|original| original.removed.is_some());
+        let restored = if removed { restore_original(&input, record)? } else { None };
+        if matches!(write, SyncWrite::Create(_)) && restored.is_none() {
             let draft = crate::page_space::annotations::pdf_annotation_draft_of(
                 draft,
                 box_of(page)?,
@@ -242,14 +269,6 @@ pub(crate) fn write_sync_plan(
                 Some("group") => AnnotationReplyType::Group,
                 _ => AnnotationReplyType::Reply,
             };
-            let file_dates = (data.get("subtype").and_then(Value::as_str)
-                == Some("file-attachment"))
-            .then(|| data.get("file").filter(|file| file.is_object()))
-            .flatten()
-            .map(|file| {
-                let text = |name: &str| file.get(name).and_then(Value::as_str).map(str::to_owned);
-                (text("createdAt"), text("modifiedAt"))
-            });
             let (appearance, file) = resources_of(record, None)?;
             let services = CreateServices {
                 context: &context,
@@ -258,8 +277,9 @@ pub(crate) fn write_sync_plan(
                 ids: input.services.ids,
                 name_prefix: session.annotation_name_prefix(),
                 watch: input.services.watch,
+                changing: Some(input.changing),
             };
-            let ExactAttribution { restored, imported_by } = attribution;
+            let ExactAttribution { restored, imported_by, file_dates } = attribution;
             let result = create_batch(
                 owned,
                 &stamp,
@@ -289,8 +309,11 @@ pub(crate) fn write_sync_plan(
                 .map_err(|e| unknown(format!("a record did not serialize: {e}")))?;
             let reference: AnnotationRef = serde_json::from_value(annotation["ref"].clone())
                 .map_err(|e| unknown(format!("a created annotation has no ref: {e}")))?;
-            keys.borrow_mut()
-                .assign(&[SyncKeyAssignment { reference, key: Some(key_value.clone()) }]);
+            keys.borrow_mut().assign(&[SyncKeyAssignment {
+                reference: reference.clone(),
+                key: Some(key_value.clone()),
+            }]);
+            (input.place_created)(&key, &reference);
             view.forget(page);
             written.push(SyncWritten {
                 session: record.rev().map(|rev| rev.session.clone()).unwrap_or_default(),
@@ -312,6 +335,9 @@ pub(crate) fn write_sync_plan(
                 Some(&Value::Object(resources.clone())),
             )
         {
+            if let Some(restored) = restored {
+                written.push(SyncWritten { session: (input.session_of)(&key), item: restored });
+            }
             continue;
         }
         let reference = ref_of(key_value, "an update of")?;
@@ -346,7 +372,12 @@ pub(crate) fn write_sync_plan(
         )?;
         let (appearance, file) =
             resources_of(record, shown.as_ref().map(|shown| &shown.resources))?;
-        let services = UpdateServices { context: &context, drawings, clock: input.services.clock };
+        let services = UpdateServices {
+            context: &context,
+            drawings,
+            clock: input.services.clock,
+            changing: Some(input.changing),
+        };
         let result = update_annotation(
             document,
             page_index,
@@ -365,42 +396,37 @@ pub(crate) fn write_sync_plan(
             cancel,
         )?;
         view.forget(page);
-        written.push(SyncWritten {
-            session: record.rev().map(|rev| rev.session.clone()).unwrap_or_default(),
-            item: ChangeItem::AnnotationsUpdate {
+        let item = match restored {
+            Some(ChangeItem::AnnotationsRestore { page, meta, .. }) => {
+                ChangeItem::AnnotationsRestore {
+                    page,
+                    annotations: vec![Value::Object(result.annotation)],
+                    meta,
+                }
+            }
+            _ => ChangeItem::AnnotationsUpdate {
                 page,
                 annotation: Value::Object(result.annotation),
                 appearance: result.appearance,
                 meta: result.meta,
                 skipped: Vec::new(),
             },
+        };
+        written.push(SyncWritten {
+            session: record.rev().map(|rev| rev.session.clone()).unwrap_or_default(),
+            item,
         });
     }
     Ok(written)
 }
 
-/// The draft a record writes (`draftOfRecord`): its data, as an import
-/// writes a read, without its reply, which the write links itself. The
-/// draft schema checks a popup's parent ref, then discards it. While the
-/// parent is missing, a page-local ref stands in for that shape check only:
-/// the write links the parent by key.
+/// The draft a record writes (`syncDraftOf`), checked on the open
+/// document's page.
 fn draft_of_record(
     record: &SyncRecord,
     parent: Option<&AnnotationRef>,
     owned: &crate::access::OwnedDocument,
 ) -> Result<Map<String, Value>, EngineError> {
-    let key = record.key().ok_or_else(|| unknown("sync: a record with no key".into()))?;
-    let page = page_of_sync_key(key);
-    let mut fields = record.data().cloned().unwrap_or_default();
-    fields.insert("reply".into(), Value::Null);
-    if fields.get("subtype").and_then(Value::as_str) == Some("popup") {
-        let stand_in = match parent {
-            Some(parent) => serde_json::to_value(parent).unwrap_or_default(),
-            None => serde_json::json!({ "kind": "baseIndex", "page": page, "baseIndex": 0 }),
-        };
-        fields.insert("parent".into(), stand_in);
-    }
-    let label = format!("sync: {}", encode_sync_key(key));
     let box_of = |page: PageObjectNumber| crate::features::pages::visible_box_of(owned, page);
     let mut check = |page: crate::identity::PageRef, draft: &Map<String, Value>| {
         let converted = crate::page_space::annotations::pdf_annotation_draft_of(
@@ -410,18 +436,22 @@ fn draft_of_record(
         )?;
         crate::features::annotation::write::prepare::check_draft(converted).map(|_| ())
     };
-    crate::features::transfer::plan_annotation::writable_draft_of(
-        &Value::Object(fields),
-        &label,
-        page,
-        &mut check,
-    )
+    crate::sync::draft::sync_draft_of(record, parent, &mut check)
 }
 
-/// Who made an annotation and when, as its record says (`attributionOf`).
+/// Who made an annotation and when, as its record says, and an attached
+/// file's dates (`attributionOf`).
 fn attribution_of(data: &Map<String, Value>) -> ExactAttribution {
     let text = |key: &str| data.get(key).and_then(Value::as_str).map(str::to_owned);
+    let file_dates = (data.get("subtype").and_then(Value::as_str) == Some("file-attachment"))
+        .then(|| data.get("file").filter(|file| file.is_object()))
+        .flatten()
+        .map(|file| {
+            let text = |name: &str| file.get(name).and_then(Value::as_str).map(str::to_owned);
+            (text("createdAt"), text("modifiedAt"))
+        });
     ExactAttribution {
+        file_dates,
         restored: RestoredAttribution {
             author: text("author"),
             created_at: text("createdAt"),

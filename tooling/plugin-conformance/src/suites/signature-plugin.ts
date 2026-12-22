@@ -17,9 +17,16 @@
  *     `AnswerSpec` whose `resolves` may carry `$bytes`); `thunk: true` wraps
  *     it in a function that logs `signer.resolve` and resolves it.
  *     `config.trust` is `{anchors}`, an `AnswerSpec` logged as
- *     `trust.anchors`. `config.timestampAuthority` is `{answer}`, a CMS
- *     key whose `sign` logs as `authority.sign`; `config.revocation` is
- *     `{answer}`, a source whose `fetch` logs as `revocation.fetch`.
+ *     `trust.anchors`, and `trustAnchors` when it has one, an `AnswerSpec`
+ *     logged as `trust.trustAnchors` with each request's `check` as an
+ *     ordinal, 0 for the first check the case makes, since the object itself
+ *     can't be compared across runners. `config.timestampAuthority` is
+ *     `{answer}`, a CMS key whose `sign` logs as `authority.sign`;
+ *     `config.revocation` is `{answer}`, a source whose `fetch` logs as
+ *     `revocation.fetch`.
+ *     `config.timestampTrust` is `{anchors}` as `trust` is, logged as
+ *     `timestampTrust.anchors`; `config.validationRevocation` is
+ *     `{answer}`, logged as `validationRevocation.fetch`.
  *     A per-call signer or timestamp authority rides the call's arguments
  *     as a scripted `$fn`, which the runner decodes itself.
  *   - `config.shape: 'controller'` builds the shipping controller and runs its connect.
@@ -189,9 +196,11 @@ interface SignatureSpec {
   readonly mode?: SignatureConfig['mode'];
   readonly allowCertify?: boolean;
   readonly signer?: SignerSpec;
-  readonly trust?: { readonly anchors: AnswerSpec };
+  readonly trust?: { readonly anchors: AnswerSpec; readonly trustAnchors?: AnswerSpec };
   readonly timestampAuthority?: { readonly answer: AnswerSpec; readonly maxCmsBytes?: number };
   readonly revocation?: { readonly answer: AnswerSpec };
+  readonly timestampTrust?: { readonly anchors: AnswerSpec };
+  readonly validationRevocation?: { readonly answer: AnswerSpec };
   readonly documentTimestamp?: boolean;
   readonly shape?: 'controller';
 }
@@ -219,14 +228,30 @@ function signerOf(spec: SignerSpec, env: PluginEnv): NonNullable<SignatureConfig
   };
 }
 
+/** `config.trust`: `anchors`, and `trustAnchors` told each request with its `check` as an
+ *  ordinal. */
+function trustOf(spec: NonNullable<SignatureSpec['trust']>, env: PluginEnv) {
+  const anchors = answering('trust.anchors', spec.anchors, env) as never;
+  if (!spec.trustAnchors) return { anchors };
+  const asked = answering('trust.trustAnchors', spec.trustAnchors, env);
+  const checks = new Map<object, number>();
+  const ordinal = (check: object) => {
+    if (!checks.has(check)) checks.set(check, checks.size);
+    return checks.get(check)!;
+  };
+  return {
+    anchors,
+    trustAnchors: ((request: { check: object }) =>
+      asked({ ...request, check: ordinal(request.check) })) as never,
+  };
+}
+
 function configOf(spec: SignatureSpec, env: PluginEnv): SignatureConfig {
   return {
     ...(spec.mode !== undefined ? { mode: spec.mode } : {}),
     ...(spec.allowCertify !== undefined ? { allowCertify: spec.allowCertify } : {}),
     ...(spec.signer ? { signingKey: signerOf(spec.signer, env) } : {}),
-    ...(spec.trust
-      ? { trust: { anchors: answering('trust.anchors', spec.trust.anchors, env) as never } }
-      : {}),
+    ...(spec.trust ? { trust: trustOf(spec.trust, env) } : {}),
     ...(spec.timestampAuthority
       ? {
           timestampAuthority: {
@@ -242,6 +267,24 @@ function configOf(spec: SignatureSpec, env: PluginEnv): SignatureConfig {
       ? {
           revocation: {
             fetch: answering('revocation.fetch', spec.revocation.answer, env) as never,
+          },
+        }
+      : {}),
+    ...(spec.timestampTrust
+      ? {
+          timestampTrust: {
+            anchors: answering('timestampTrust.anchors', spec.timestampTrust.anchors, env) as never,
+          },
+        }
+      : {}),
+    ...(spec.validationRevocation
+      ? {
+          validationRevocation: {
+            fetch: answering(
+              'validationRevocation.fetch',
+              spec.validationRevocation.answer,
+              env,
+            ) as never,
           },
         }
       : {}),
@@ -267,7 +310,14 @@ registerPlugin('signature', {
       state: initialSignatureState,
       settings: {
         defaults: SIGNATURE_DEFAULTS,
-        whole: ['signingKey', 'timestampAuthority', 'revocation', 'trust'],
+        whole: [
+          'signingKey',
+          'timestampAuthority',
+          'revocation',
+          'validationRevocation',
+          'trust',
+          'timestampTrust',
+        ],
       },
       create: (ctx) => createSignatureController(ctx as never),
     }) as unknown as AnyPlugin;
@@ -469,6 +519,8 @@ const docOf = (o: DocOptions = {}): FakeDocumentSpec => ({
   ],
 });
 
+/** The one revision the long-term signature seals, whole, with every member a `PdfRevision` has. */
+const LT_REVISIONS = { revisions: [{ index: 0, end: 8342, xrefOffset: 8300, signatureIndex: 0 }] };
 /** The long-term signature of `signature-core.ts`, listed as Sig1 (by name) or Sig2 (by ref). */
 const LT_SIG1 = LONG_TERM.signature;
 const LT_SIG2 = { ...LONG_TERM.signature, field: ref(2), fieldName: 'Sig2' };
@@ -485,10 +537,11 @@ const LONG_TERM_DOC = (signature: unknown, more: ResponseSpec[] = []): FakeDocum
       // Only the two reads `addValidationInfo` makes of each call see the chain intact: the
       // load, its validation, and the validation each call starts after it see it broken, so
       // none of them reads a CMS (see the header).
-      listed([signature], {}, { times: 2 }),
-      listed([signature], { chainValid: true }, { times: 2 }),
-      listed([signature], {}, { times: 1 }),
-      listed([signature], { chainValid: true }, { times: 2 }),
+      listed([signature], LT_REVISIONS, { times: 2 }),
+      listed([signature], { ...LT_REVISIONS, chainValid: true }, { times: 2 }),
+      listed([signature], LT_REVISIONS, { times: 1 }),
+      listed([signature], { ...LT_REVISIONS, chainValid: true }, { times: 2 }),
+      listed([signature], LT_REVISIONS),
       {
         path: 'signatures.getValidationInfo',
         value: {
@@ -1067,7 +1120,7 @@ const hydration: ScenarioCase[] = [
   {
     name: 'validate-and-the-invalidation-edge',
     covers:
-      "validate judges the working copy by default and records the verdicts. A verdict that turns invalid because of unsaved edits warns once, on the edge (its detail, or '' without one); staying invalid doesn't warn again, and neither does a persisted basis. `at` and `until` pass through; validateField answers one field's verdict or rejects not-found.",
+      "validate judges the working copy by default and records the verdicts. A verdict that turns invalid because of unsaved edits warns once, on the edge (its detail, or '' without one); staying invalid doesn't warn again. `at` and `until` pass through; a check of the persisted file publishes nothing while a current verdict was judged on the working copy (#1273); validateField answers one field's verdict or rejects not-found.",
     plugins: FORM_SIG({ trust: { anchors: { resolves: [] } } }),
     engine: {
       documents: {
@@ -1150,7 +1203,7 @@ const events: ScenarioCase[] = [
   {
     name: 'document-events',
     covers:
-      'A parked, aborted or completed signing sets and clears the pending signing. A new version or a desync re-reads and re-judges; a change of the field set re-reads and re-judges soon; an edit of the working copy re-judges soon, coalesced into one validation 300 ms after the last edit. Other events are ignored.',
+      'A parked, aborted or completed signing sets and clears the pending signing. Every event but a parked or cancelled signing marks the verdicts pending at once (#1273). A new version or a desync re-reads and re-judges; a change of the field set re-reads and re-judges soon; an edit of the working copy re-judges soon, coalesced into one validation 300 ms after the last edit; any other event, such as a rendered page, re-judges soon too.',
     plugins: FORM_SIG(),
     engine: { documents: { a: docOf() } },
     snapshot: ['signature::a'],
@@ -1199,7 +1252,7 @@ const events: ScenarioCase[] = [
   {
     name: 'background-failures-are-reported',
     covers:
-      'A re-read after a new version or a field-set change that fails is reported, as is a scheduled validation that fails.',
+      'A re-read after a new version or a field-set change that fails is reported, as is a scheduled validation that fails; a failed check marks the validation failed and the next edit marks it pending again (#1273).',
     plugins: FORM_SIG(),
     engine: {
       documents: {
@@ -1779,6 +1832,259 @@ const signing: ScenarioCase[] = [
     engine: { documents: { a: docOf() } },
     ...UNSNAPSHOTTED,
     steps: [...boot, sig('sign', { field: ref(2), mark: MARK })],
+  },
+];
+
+// ── trust changes, opt-in lookups, the document verdict ───────────────────────
+
+/** A port `updateSettings` names, whose `anchors` answers `resolves`. */
+const trustPort = (name: string, resolves: unknown[] = []) => ({ anchors: fn(name, { resolves }) });
+/** The long-term signature on an intact chain for the `validate()` calls alone, in a file that
+ *  holds no validation data: its signer's revocation is found only through a source the check
+ *  may ask. `lists` are the snapshot reads, in order. */
+const LONG_TERM_UNSTORED = (lists: ResponseSpec[]): FakeDocumentSpec =>
+  docOf({
+    signatures: [LT_SIG1],
+    responses: [
+      ...lists,
+      listed([LT_SIG1], LT_REVISIONS),
+      { path: 'signatures.getContents', value: $b(LONG_TERM.cmsStamped) },
+      { path: 'signatures.getDigest', value: $b(LONG_TERM.digest) },
+    ],
+  });
+const intact = (times: number) =>
+  listed([LT_SIG1], { ...LT_REVISIONS, chainValid: true }, { times });
+const broken = (times: number) => listed([LT_SIG1], LT_REVISIONS, { times });
+/** The prepared signing over the long-term digest, so its CAdES signature passes the gate. */
+const LT_PREPARE: ResponseSpec = {
+  ...PREPARE,
+  value: prepared({ digest: $b(LONG_TERM.digest) }),
+};
+const onB = (method: keyof SignatureCapability, ...args: unknown[]): Step => ({
+  op: 'call',
+  target: { token: 'signature', doc: 'b' },
+  method,
+  args,
+});
+
+const trustChanges: ScenarioCase[] = [
+  {
+    name: 'trust-change-marks-pending-and-rejudges',
+    covers:
+      'A change of trust marks the verdicts pending at once and judges again in the background, without the 300 ms wait; the new verdicts clear the flag and onValidated carries them with the document verdict, and a check after it asks the new port, which trusts the signer the old one did not. A change of mode, of the signing revocation source or of timestampTrust judges nothing. resetSettings, which puts the registered trust back, judges again (#1273).',
+    plugins: FORM_SIG({ trust: { anchors: { resolves: [] } } }),
+    engine: {
+      documents: {
+        a: LONG_TERM_UNSTORED([
+          broken(2),
+          intact(1),
+          { ...broken(1), defer: 'rejudging' },
+          intact(1),
+        ]),
+      },
+    },
+    snapshot: ['signature::a'],
+    awaitCalls: true,
+    steps: [
+      ...LONG_TERM_BOOT,
+      listen('onValidated'),
+      drain,
+      sig('validate'),
+      drain,
+      sig('updateSettings', { mode: 'visual' }),
+      sig('updateSettings', { revocation: { fetch: fn('signing.fetch') } }),
+      sig('updateSettings', { timestampTrust: trustPort('timestampTrust.anchors') }),
+      sig('hasPendingVerdicts'),
+      sig('updateSettings', {
+        trust: trustPort('another.anchors', [$b(LONG_TERM.root), $b(LONG_TERM.tsa)]),
+      }),
+      sig('hasPendingVerdicts'),
+      settle('rejudging', broken(1).value),
+      sig('hasPendingVerdicts'),
+      sig('validate'),
+      drain,
+      sig('resetSettings'),
+      sig('hasPendingVerdicts'),
+    ],
+  },
+  {
+    name: 'validation-revocation-opt-in',
+    covers:
+      'validationRevocation is the one source a check asks for an answer the file lacks: with only the signing source set the revocation reads unknown and that source is never asked; with validationRevocation the check asks it and reads good, and canAddValidationInfo stays false, so nothing is written to the file; a source that answers the signer withdrawn makes the verdict invalid; set to null the check reads unknown again. Each change of it judges again (#1282).',
+    plugins: FORM_SIG({
+      trust: { anchors: { resolves: [$b(LONG_TERM.root), $b(LONG_TERM.tsa)] } },
+      revocation: { answer: { resolves: $b(LONG_TERM.ocspGood) } },
+    }),
+    engine: {
+      documents: {
+        a: LONG_TERM_UNSTORED([
+          broken(2),
+          intact(1),
+          broken(1),
+          intact(1),
+          broken(1),
+          intact(1),
+          broken(1),
+          intact(1),
+        ]),
+      },
+    },
+    snapshot: ['signature::a'],
+    awaitCalls: true,
+    steps: [
+      ...LONG_TERM_BOOT,
+      drain,
+      sig('validate'),
+      drain,
+      sig('canAddValidationInfo'),
+      sig('updateSettings', {
+        validationRevocation: { fetch: fn('reading.fetch', { resolves: $b(LONG_TERM.ocspGood) }) },
+        revocation: null,
+      }),
+      drain,
+      sig('canAddValidationInfo'),
+      sig('validate'),
+      drain,
+      sig('updateSettings', {
+        validationRevocation: {
+          fetch: fn('revoked.fetch', { resolves: $b(LONG_TERM.ocspRevoked) }),
+        },
+      }),
+      drain,
+      sig('validate'),
+      drain,
+      sig('updateSettings', { validationRevocation: null }),
+      drain,
+      sig('validate'),
+      drain,
+    ],
+  },
+  {
+    // ts: packages/plugin/signature/test/signature.test.ts:1349
+    name: 'timestamp-trust-for-a-seal',
+    covers:
+      "timestampTrust says which authorities may timestamp a seal, apart from trust: with trust vouching for the authority and timestampTrust not, sign refuses operation-failed with details.trust untrusted and the field stays unsigned; once timestampTrust names the authority the seal goes through, also while trust can't answer (#1273).",
+    plugins: FORM_SIG({
+      signer: { kind: 'cms', answer: { resolves: $b(LONG_TERM.cms) } },
+      timestampAuthority: { answer: { resolves: $b(LONG_TERM.token) } },
+      trust: { anchors: { resolves: [$b(LONG_TERM.tsa)] } },
+      // An anchor that is not the authority's: no path, so untrusted.
+      timestampTrust: { anchors: { resolves: [$b(LONG_TERM.root)] } },
+    }),
+    engine: {
+      documents: {
+        a: docOf({
+          responses: [
+            listed([SIG1, SIG2], {}, { times: 4 }),
+            listed(BOTH_SIGNED),
+            LT_PREPARE,
+            COMPLETE,
+          ],
+        }),
+        b: docOf({
+          responses: [
+            listed([SIG1, SIG2], {}, { times: 3 }),
+            listed(BOTH_SIGNED),
+            LT_PREPARE,
+            COMPLETE,
+          ],
+        }),
+      },
+    },
+    snapshot: ['signature::a', 'signature::b'],
+    awaitCalls: true,
+    steps: [
+      // The authority's token is from half past midnight on the long-term day.
+      ...LONG_TERM_BOOT,
+      advance(3600 * 1000),
+      open('b'),
+      drain,
+      sig('sign', { field: ref(2), mark: MARK }),
+      drain,
+      sig('getSignature', ref(2)),
+      sig('updateSettings', { timestampTrust: trustPort('ours.anchors', [$b(LONG_TERM.tsa)]) }),
+      drain,
+      sig('sign', { field: ref(2), mark: MARK }),
+      drain,
+      sig('updateSettings', {
+        trust: {
+          anchors: fn('down.anchors', {
+            rejects: { name: 'Error', message: 'the list did not load' },
+          }),
+        },
+      }),
+      drain,
+      onB('sign', { field: ref(2), mark: MARK }),
+      drain,
+    ],
+  },
+  {
+    name: 'trusted-certificates-reach-the-plugin',
+    covers:
+      'A port with trustAnchors, whose anchors answers nothing, as trustedCertificates() makes one: the check asks trustAnchors, every request of the check carrying the same check, and not anchors, and the signature it vouches for reads valid, trusted through the source the port names (#1273).',
+    plugins: FORM_SIG({
+      trust: {
+        anchors: { resolves: [] },
+        trustAnchors: {
+          resolves: {
+            anchors: [LONG_TERM.root, LONG_TERM.tsa].map((certificate) => ({
+              certificate: $b(certificate),
+              uses: ['signatures', 'certification', 'timestamps'],
+              source: { kind: 'app', name: 'Example app' },
+            })),
+            missing: [],
+          },
+        },
+      },
+    }),
+    engine: { documents: { a: LONG_TERM_UNSTORED([broken(2), intact(1)]) } },
+    snapshot: ['signature::a'],
+    awaitCalls: true,
+    steps: [...LONG_TERM_BOOT, drain, sig('validate'), drain],
+  },
+  {
+    name: 'document-verdict-on-validated',
+    covers:
+      "The whole document's verdict is made from the verdicts, published with them, read back by getDocumentVerdict and sent with onValidated; for a document with nothing signed it is null, in state and in the event (#1281).",
+    plugins: FORM_SIG(),
+    engine: { documents: { a: docOf(), b: docOf({ signatures: [SIG2] }) } },
+    snapshot: ['signature::a', 'signature::b'],
+    steps: [
+      ...boot,
+      open('b'),
+      sig('getDocumentVerdict'),
+      listen('onValidated'),
+      sig('validate'),
+      sig('getDocumentVerdict'),
+      onB('getDocumentVerdict'),
+      onB('onValidated', fn('validatedB')),
+      onB('validate'),
+      onB('getDocumentVerdict'),
+    ],
+  },
+  {
+    name: 'retry-after-a-failed-check',
+    covers:
+      'A check that fails after a change of trust leaves the old verdicts pending and marks the validation failed, logging the failure; a validate() that succeeds clears both flags and publishes (#1273).',
+    plugins: FORM_SIG({ trust: { anchors: { resolves: [] } } }),
+    engine: {
+      documents: {
+        a: docOf({
+          responses: [listed([SIG1, SIG2], {}, { times: 2 }), { ...LIST_FAILS, times: 1 }],
+        }),
+      },
+    },
+    snapshot: ['signature::a'],
+    steps: [
+      ...boot,
+      listen('onValidated'),
+      sig('updateSettings', { trust: trustPort('another.anchors') }),
+      sig('hasPendingVerdicts'),
+      sig('hasValidationFailed'),
+      sig('validate'),
+      sig('hasPendingVerdicts'),
+      sig('hasValidationFailed'),
+    ],
   },
 ];
 
@@ -2562,6 +2868,9 @@ const shapes: ScenarioCase[] = [
 const functions = {
   initialSignatureState: () => initialSignatureState(),
   setVerdicts: model.setVerdicts,
+  markVerdictsPending: model.markVerdictsPending,
+  markValidationFailed: model.markValidationFailed,
+  newlyInvalidated: model.newlyInvalidated,
   setBusy: model.setBusy,
   markRoleOf: (asset: { name: string }) => markRoleOf(asset),
   setTarget: (
@@ -2576,9 +2885,60 @@ const functions = {
 };
 
 const S0 = initialSignatureState();
+/** A verdict as `newlyInvalidated` reads it: the index, the summary and the save prediction. */
+const judged = (index: number, summary: string, invalidationPredicted: unknown) => ({
+  signature: { index, field: ref(9) },
+  summary,
+  invalidationPredicted,
+});
+const VERDICTS = [judged(0, 'valid', false)];
+const PENDING = { ...S0, verdictsPending: true };
+const FAILED = { ...S0, validationFailed: true };
 const functionCases: FunctionCase[] = [
   { name: 'initial-state', fn: 'initialSignatureState', args: [] },
-  { name: 'set-verdicts', fn: 'setVerdicts', args: [S0, []] },
+  { name: 'set-verdicts', fn: 'setVerdicts', args: [S0, [], null] },
+  {
+    name: 'set-verdicts-clears-flags',
+    fn: 'setVerdicts',
+    args: [
+      { ...S0, verdictsPending: true, validationFailed: true },
+      VERDICTS,
+      { summary: 'valid' },
+    ],
+  },
+  { name: 'set-verdicts-unchanged', fn: 'setVerdicts', args: [S0, null, null] },
+  { name: 'mark-verdicts-pending', fn: 'markVerdictsPending', args: [S0] },
+  { name: 'mark-verdicts-pending-already-pending', fn: 'markVerdictsPending', args: [PENDING] },
+  { name: 'mark-verdicts-pending-after-a-failure', fn: 'markVerdictsPending', args: [FAILED] },
+  { name: 'mark-validation-failed', fn: 'markValidationFailed', args: [S0] },
+  {
+    name: 'mark-validation-failed-with-current-verdicts',
+    fn: 'markValidationFailed',
+    args: [{ ...S0, verdicts: VERDICTS }],
+  },
+  {
+    name: 'mark-validation-failed-with-pending-verdicts',
+    fn: 'markValidationFailed',
+    args: [{ ...S0, verdicts: VERDICTS, verdictsPending: true }],
+  },
+  {
+    name: 'newly-invalidated-predicted',
+    fn: 'newlyInvalidated',
+    args: [null, [judged(0, 'invalid', true), judged(1, 'invalid', false)]],
+  },
+  {
+    name: 'newly-invalidated-once-per-edge',
+    fn: 'newlyInvalidated',
+    args: [
+      [judged(0, 'valid', false), judged(1, 'invalid', true)],
+      [judged(0, 'invalid', true), judged(1, 'invalid', true)],
+    ],
+  },
+  {
+    name: 'newly-invalidated-truthy-prediction',
+    fn: 'newlyInvalidated',
+    args: [null, [judged(0, 'invalid', 1), judged(1, 'invalid', 0), judged(2, 'invalid', null)]],
+  },
   { name: 'set-target', fn: 'setTarget', args: [null, ref(2)] },
   { name: 'set-busy', fn: 'setBusy', args: [S0, true] },
   { name: 'mark-role-initials', fn: 'markRoleOf', args: [{ name: 'initials' }] },
@@ -2601,6 +2961,7 @@ export const suites: Suite[] = [
       ...reads,
       ...hydration,
       ...events,
+      ...trustChanges,
       ...fills,
       ...signing,
       ...finishing,
@@ -2614,7 +2975,7 @@ export const suites: Suite[] = [
     kind: 'function',
     file: 'plugins/signature-functions.json',
     describes:
-      'packages/plugin/signature: session transitions, the blank page, markRoleOf, setTarget and sameFieldRef.',
+      'packages/plugin/signature: session transitions, pending and failed checks, newlyInvalidated, the blank page, markRoleOf, setTarget and sameFieldRef.',
     functions,
     cases: functionCases,
   },

@@ -1,22 +1,23 @@
 //! The codec round trip against upstream (Review Focus 1): each fixture is
 //! what upstream's `codec.ts` writes, made by
-//! `docs/research/upstream-catchup-2026-12-14/scripts/cu-c5/codec-round-trip.sh write`.
+//! `docs/research/upstream-catchup-2026-12-18/scripts/codec-round-trip.sh write`.
 //! The Rust codec reads it and writes it again to the same bytes. With
 //! `SYNC_CODEC_OUT=<dir>` it also leaves what it wrote there, for the
 //! script's `check`, where upstream reads the Rust text back.
 
 use serde_json::Value;
 
-use crate::sync::codec::{assert_sync_input, json_text};
+use crate::sync::codec::{SyncInputCheck, assert_sync_input, json_text};
 use crate::sync::{
-    SyncResources, SyncTransferOptions, parse_sync_answer, parse_sync_change,
-    stringify_sync_answer, stringify_sync_change,
+    SyncResources, SyncTransferOptions, parse_sync_answer, parse_sync_change, parse_sync_snapshot,
+    stringify_sync_answer, stringify_sync_change, stringify_sync_snapshot,
 };
 
 const CHANGE: &str = include_str!("fixtures/codec/change.json");
 const ANSWER: &str = include_str!("fixtures/codec/answer.json");
 const ANSWER_BARE: &str = include_str!("fixtures/codec/answer-bare.json");
 const SNAPSHOT: &str = include_str!("fixtures/codec/snapshot.json");
+const SNAPSHOT_TEXT: &str = include_str!("fixtures/codec/snapshot-text.json");
 const CHANGE_BASE_REORDERED: &str = include_str!("fixtures/codec/change-base-reordered.json");
 const CHANGE_DOUBLES: &str = include_str!("fixtures/codec/change-doubles.json");
 
@@ -30,12 +31,17 @@ fn answer_again(text: &str) -> String {
     stringify_sync_answer(&answer, SyncTransferOptions::default()).unwrap()
 }
 
-/// A snapshot crosses as the JSON of its base and records; upstream has no
-/// stringify for one.
+/// An in-memory snapshot crosses as the JSON of its base and records,
+/// checked as `assertSyncInput` checks it.
 fn snapshot_again(text: &str) -> String {
     let value: Value = serde_json::from_str(text).unwrap();
-    assert_sync_input(&value, Some(&SyncResources::new())).unwrap();
+    assert_sync_input(&value, Some(&SyncResources::new()), SyncInputCheck::Manifest).unwrap();
     json_text(&value)
+}
+
+fn snapshot_text_again(text: &str) -> String {
+    let snapshot = parse_sync_snapshot(text, SyncTransferOptions::default()).unwrap();
+    stringify_sync_snapshot(&snapshot, SyncTransferOptions::default()).unwrap()
 }
 
 fn leave(name: &str, text: &str) {
@@ -58,6 +64,7 @@ fn an_answer_upstream_wrote_is_written_again_to_the_same_bytes() {
     assert_eq!(again, ANSWER);
 }
 
+/// An answer that leaves out the bytes the submission already holds.
 #[test]
 fn an_answer_without_resources_upstream_wrote_is_written_again_to_the_same_bytes() {
     let again = answer_again(ANSWER_BARE);
@@ -70,6 +77,13 @@ fn a_snapshot_upstream_wrote_is_written_again_to_the_same_bytes() {
     let again = snapshot_again(SNAPSHOT);
     leave("snapshot.json", &again);
     assert_eq!(again, SNAPSHOT);
+}
+
+#[test]
+fn a_snapshot_text_upstream_wrote_is_written_again_to_the_same_bytes() {
+    let again = snapshot_text_again(SNAPSHOT_TEXT);
+    leave("snapshot-text.json", &again);
+    assert_eq!(again, SNAPSHOT_TEXT);
 }
 
 /// 2,000 doubles of 17 significant digits: read without `serde_json`'s

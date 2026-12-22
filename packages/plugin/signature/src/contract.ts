@@ -13,6 +13,7 @@ import type {
 } from '@embedpdf/core';
 import type {
   CmsSigner,
+  DocumentVerdict,
   RevocationSource,
   SignatureVerdict,
   SignerPort,
@@ -60,6 +61,8 @@ export type {
 export type {
   AppliedValidationTime,
   CmsSigner,
+  DocumentCoverage,
+  DocumentVerdict,
   HttpRevocationSourceOptions,
   HttpTimestampAuthorityOptions,
   LongTermGap,
@@ -70,7 +73,15 @@ export type {
   SignatureVerdict,
   SignerPort,
   TimestampVerdict,
+  TrustAnchor,
+  TrustAnchors,
+  TrustedCertificate,
   TrustPort,
+  TrustProblem,
+  TrustRequest,
+  TrustSource,
+  TrustSourceGap,
+  TrustUse,
   ValidationTime,
 } from '@embedpdf/core-signature';
 
@@ -112,16 +123,28 @@ export interface SignatureSettings {
    */
   readonly revocation: RevocationSource | null;
   /**
+   * Ask for missing issuer certificates and revocation answers when checking signatures,
+   * including on open. Requires `trust`. Answers are used for that check only. Off by default.
+   */
+  readonly validationRevocation?: RevocationSource | null;
+  /**
    * Add a document timestamp after the validation data, from `timestampAuthority`: proof that
    * the data was in the file by then.
    */
   readonly documentTimestamp: boolean;
   /**
    * The certificates you trust: for checking signatures, where a verdict without them is at best
-   * `valid-untrusted`, and for sealing, where a timestamp from an authority they don't cover is
-   * refused.
+   * `valid-untrusted`, and for sealing when there is no `timestampTrust`. A change checks the
+   * signatures again, and `hasPendingVerdicts()` is `true` until that check is in.
    */
   readonly trust: TrustPort | null;
+  /**
+   * Which timestamp authorities may timestamp what this plugin seals: a timestamp from one it
+   * doesn't vouch for is refused, and so is the signing. `null` uses `trust`. Set it when `trust`
+   * holds more than your own certificates: every authority a wide source vouches for could
+   * otherwise timestamp your signatures, and a source that can't answer would refuse a signing.
+   */
+  readonly timestampTrust?: TrustPort | null;
   /** Let a first signature be a certification (still needs `doc.sign.certify`). */
   readonly allowCertify: boolean;
 }
@@ -132,8 +155,10 @@ export const SIGNATURE_DEFAULTS: SignatureSettings = {
   mode: null,
   timestampAuthority: null,
   revocation: null,
+  validationRevocation: null,
   documentTimestamp: false,
   trust: null,
+  timestampTrust: null,
   allowCertify: false,
 };
 
@@ -361,6 +386,8 @@ export interface SignatureClearedEvent {
 }
 export interface SignatureValidatedEvent {
   readonly verdicts: readonly SignatureVerdict[];
+  /** The whole document's verdict, made from `verdicts`; `null` for a document with nothing signed. */
+  readonly documentVerdict: DocumentVerdict | null;
 }
 export interface SignatureProtectionChangedEvent {
   readonly protection: DocumentProtection;
@@ -416,6 +443,18 @@ export interface SignatureCapability extends SettingsApi<SignatureSettings> {
   listVerdicts(): readonly SignatureVerdict[] | null;
   /** One signed field's verdict from the last check, or `null`. */
   getVerdict(field: SignatureFieldAddress): SignatureVerdict | null;
+  /**
+   * The whole document's verdict from the last check, made from its verdicts: the line a PDF
+   * app leads with. `null` before the first check and for a document with nothing signed.
+   */
+  getDocumentVerdict(): DocumentVerdict | null;
+  /**
+   * Whether a document or trust change is awaiting current verdicts. Keep any previous
+   * verdicts hidden until a check succeeds, including when a retry is needed.
+   */
+  hasPendingVerdicts(): boolean;
+  /** Whether validation failed with no current verdicts. Call `validate()` to retry. */
+  hasValidationFailed(): boolean;
   /** What the document's signatures allow, or `null` before they're read. */
   getProtection(): DocumentProtection | null;
   /** A signature prepared in two steps and not completed: the document can't be changed until it is, or is cancelled. */
@@ -580,7 +619,8 @@ export interface SignatureCapability extends SettingsApi<SignatureSettings> {
   /**
    * Check every signature again and resolve the verdicts. Unsaved changes
    * count, so the verdict is the one the downloaded file will get;
-   * `until: 'persisted'` checks the file as it was opened. Fires `onValidated`.
+   * `until: 'persisted'` checks the file as it was opened. Only a check that applies
+   * to the current working copy and validation settings updates the viewer and fires `onValidated`.
    */
   validate(options?: SignatureValidateOptions): Promise<readonly SignatureVerdict[]>;
   /** Check one signed field. Rejects `not-found` for an unsigned or unknown field. */

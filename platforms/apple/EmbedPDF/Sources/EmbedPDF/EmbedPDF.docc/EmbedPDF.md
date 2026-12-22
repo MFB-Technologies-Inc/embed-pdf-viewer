@@ -33,6 +33,13 @@ can't, like the network transport and the signer.
 - ``DocumentPermission``
 - ``DocumentProtection``
 - ``DocumentSync``
+- ``ClientDocumentSync``
+- ``ServerDocumentSync``
+- ``SyncRecovery``
+- ``SyncSend``
+- ``SyncConnection``
+- ``SyncStorage``
+- ``SyncStorageSession``
 - ``SyncChange``
 - ``SyncSnapshot``
 - ``SyncAuthor``

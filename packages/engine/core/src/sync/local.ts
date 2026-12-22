@@ -1,14 +1,17 @@
 import { encodeSyncKey } from './key';
-import { SyncPlanner, syncLinksOf, WAITS, type SyncPlan } from './plan';
+import { SyncPlanner, WAITS, type SyncPlan } from './plan';
+import { syncLinksOf } from './recordChecks';
 import type { SyncLocalChange } from './records';
 import type { SyncDocumentView, SyncState } from './state';
-import { DEFAULT_BUNDLE_LIMITS, type BundleLimits } from '../transfer/bundleLimits';
+import { accountForWaiting } from './waiting';
+import type { BundleLimits } from '../transfer/bundleLimits';
 
 export interface SyncLocalChangeInput {
   readonly state: SyncState;
   /** What {@link recordsOf} made of the change. */
   readonly change: SyncLocalChange;
-  readonly opId: string;
+  /** Stable on retry. Only server submissions enter the unanswered index. */
+  readonly submissionId?: string;
   /** The document after the change, its new keys included. */
   readonly document: SyncDocumentView;
   readonly limits?: BundleLimits;
@@ -22,11 +25,7 @@ export interface SyncLocalChangeInput {
  * what waited for an annotation the change made is shown.
  */
 export function planLocalChange(input: SyncLocalChangeInput): SyncPlan {
-  const planner = new SyncPlanner(
-    input.state,
-    input.document,
-    input.limits ?? DEFAULT_BUNDLE_LIMITS,
-  );
+  const planner = new SyncPlanner(input.state, input.document);
   // The batch can write a child before deleting its parent. Only untouched
   // children inherit their previous revision. The others have their own final record.
   const removedKeys = new Set(input.change.removed.map(({ key }) => encodeSyncKey(key)));
@@ -42,7 +41,7 @@ export function planLocalChange(input: SyncLocalChangeInput): SyncPlan {
     const key = encodeSyncKey(record.key);
     planner.accepted.set(key, record);
     planner.unwait(key);
-    planner.order.submit(key, { opId: input.opId, rev: record.rev }, input.state.records.get(key));
+    planner.order.submit(key, input.submissionId, record.rev, input.state.records.get(key));
     if (record.data && removedKeys.has(key) && !planner.overlay.isShown(key)) {
       planner.wait(key, record);
     } else if (record.data && planner.overlay.isShown(key)) {
@@ -65,5 +64,5 @@ export function planLocalChange(input: SyncLocalChangeInput): SyncPlan {
     if (planner.overlay.isShown(key)) planner.reconcile(key);
     planner.enqueue(key);
   }
-  return planner.finish();
+  return accountForWaiting(input.state, input.document, planner.finish()).plan;
 }

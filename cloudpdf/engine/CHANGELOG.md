@@ -1,5 +1,25 @@
 # @cloudpdf/engine
 
+## 3.9.0
+
+## 3.8.0
+
+### Minor Changes
+
+- [#1253](https://github.com/embedpdf/embed-pdf-viewer/pull/1253) by [@bobsingor](https://github.com/bobsingor) – Export `SyncAuthor`, `ResourceId`, `AnnotationResourceRole`, `AnnotationReplyType`, `BundleLimits`, `SyncCheckpointHeader` and `BaseVersionInfo` from `@cloudpdf/engine` for code that shares annotation sync types across both engines.
+
+- [#1251](https://github.com/embedpdf/embed-pdf-viewer/pull/1251) by [@bobsingor](https://github.com/bobsingor) – Use `splitSyncSnapshot` to split large annotation snapshots before encoding them. Each part preserves record order and includes the files and images it needs.
+
+## 3.7.0
+
+### Patch Changes
+
+- [#1239](https://github.com/embedpdf/embed-pdf-viewer/pull/1239) by [@bobsingor](https://github.com/bobsingor) – Warn in development when `open()` receives `annotationNamePrefix`, which only the local engine uses.
+
+- [#1217](https://github.com/embedpdf/embed-pdf-viewer/pull/1217) by [@bobsingor](https://github.com/bobsingor) – Warn once in development when a token or grant opens a cloud document with either local annotation sync option, `sync: 'client'` or `sync: 'server'`. Omit the option or pass `null` on CloudPDF documents.
+
+- [#1244](https://github.com/embedpdf/embed-pdf-viewer/pull/1244) by [@bobsingor](https://github.com/bobsingor) – Warn in development if a cloud document receives the local-only `syncStorage` option. Cloud documents never open a local recovery store.
+
 ## 3.6.0
 
 ## 3.5.0

@@ -15,7 +15,9 @@ import type { BaseVersionInfo } from '../signature/types';
  * what only an engine running PDFium itself can do. Code that takes any
  * document checks with {@link isLocalDocument}.
  */
-export interface LocalDocumentHandle extends DocumentHandle {
+export interface LocalDocumentHandle<
+  Sync extends DocumentSync = DocumentSync,
+> extends DocumentHandle {
   /** As {@link DocumentHandle.fonts}, with the session's font settings. */
   readonly fonts: LocalDocumentFontsService;
   /**
@@ -25,7 +27,7 @@ export interface LocalDocumentHandle extends DocumentHandle {
    */
   readonly pieceInfo: PieceInfoService;
   page(ref: PageRef): LocalPageHandle;
-  with(facts: CallFacts): LocalDocumentHandle;
+  with(facts: CallFacts): LocalDocumentHandle<Sync>;
   /**
    * Node only: write the document to a local file without moving its bytes
    * through JS. An untouched session (no unsaved edits, incremental mode) is
@@ -45,11 +47,11 @@ export interface LocalDocumentHandle extends DocumentHandle {
    */
   downloadLayer(): AbortablePromise<Uint8Array>;
   /**
-   * Open with `sync: true` to use this handle's sync methods.
+   * Open with `sync: 'client'` or `sync: 'server'` to track changes.
    * The document's annotations as records, to keep its copies on other
    * devices the same: each local write out, records from elsewhere in.
    */
-  readonly sync: DocumentSync;
+  readonly sync: Sync;
 }
 
 /**

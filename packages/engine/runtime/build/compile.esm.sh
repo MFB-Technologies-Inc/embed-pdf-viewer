@@ -31,9 +31,11 @@ GEN_DIR="$ROOT/build/generated"
 # -fwasm-exceptions together with SUPPORT_LONGJMP=emscripten, which is what
 # PDFium's libpng and libjpeg error handling would otherwise select, and emsdk
 # 4.0.0 still defaults -fwasm-exceptions to the legacy encoding that Firefox
-# never shipped. All three flags are the fork's, in
-# patches/embedpdf-runtime/wasm/config-eh.gn; they are repeated here because a
-# static archive carries no link settings with it.
+# never shipped. Two of the three flags are in
+# patches/embedpdf-runtime/wasm/config-eh.gn. The archive's objects are
+# legacy-encoded; -sWASM_LEGACY_EXCEPTIONS=0 at this link translates them. All
+# three are repeated here because a static archive carries no link settings
+# with it.
 #
 # The Rust core needs this variant: rustc's precompiled std for
 # wasm32-unknown-emscripten imports __cpp_exception as a wasm tag.

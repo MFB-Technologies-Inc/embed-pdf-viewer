@@ -965,6 +965,80 @@ fn unsaved_edits_are_sealed_in_the_signatures_own_revision() {
     assert_eq!(total.unwrap()["value"], json!("42"), "{form}");
 }
 
+// ── a file that ends at %%EOF (runSignatureConformance) ──────────────────
+
+fn is_line_ending(byte: u8) -> bool {
+    byte == 0x0a || byte == 0x0d
+}
+
+/// `bytes` up to and including its last `%%EOF`: the fixture without the
+/// line ending that closes it.
+fn without_last_line_ending(bytes: &[u8]) -> Vec<u8> {
+    let mut end = bytes.len();
+    while end > 0 && is_line_ending(bytes[end - 1]) {
+        end -= 1;
+    }
+    if end == bytes.len() || end < 5 || &bytes[end - 5..end] != b"%%EOF" {
+        panic!("the fixture must end in \"%%EOF\" and a line ending");
+    }
+    bytes[..end].to_vec()
+}
+
+#[test]
+fn sign_a_file_that_ends_at_eof_with_no_line_ending_is_signed() {
+    // ts: packages/engine/core/src/conformance/runSignatureConformance.ts:908
+    // Many files end right after `%%EOF`. The update a signature appends
+    // starts on a line of its own, so the file keeps its revisions and the
+    // signature seals the last one.
+    let source = without_last_line_ending(&fixture("unsigned_sigfield.pdf"));
+    let mut host = Host::new();
+    let doc = sig_open_fixture_bytes(&mut host, "bare-eof", source.clone());
+    let completed = sign(&mut host, &doc, json!({ "field": fqn("sig") }));
+    assert_eq!(completed["result"]["status"], json!("completed"), "{completed}");
+    let signature = &completed["result"]["signature"];
+    assert_eq!(signature["coverage"], json!("whole-revision"), "{completed}");
+    assert_eq!(signature["revisionIndex"], json!(1), "{completed}");
+
+    let bytes = sig_call_bytes(
+        &mut host,
+        json!({ "kind": "document.saveBuffer", "docId": doc, "mode": "incremental" }),
+    );
+    assert_eq!(&bytes[..source.len()], &source[..]);
+    assert!(is_line_ending(bytes[source.len()]), "{:?}", bytes[source.len()]);
+    let reopened = sig_open_fixture_bytes(&mut host, "bare-eof-signed", bytes);
+    let fresh = sig_list(&mut host, json!({ "kind": "signatures.list", "docId": reopened }));
+    assert_eq!(fresh["revisions"].as_array().unwrap().len(), 2, "{fresh}");
+    assert_eq!(fresh["signatures"][0]["coverage"], json!("whole-revision"), "{fresh}");
+}
+
+#[test]
+fn sign_a_saved_edit_of_such_a_file_keeps_its_revisions_and_is_signed_after() {
+    // ts: packages/engine/core/src/conformance/runSignatureConformance.ts:944
+    let source = without_last_line_ending(&fixture("unsigned_sigfield.pdf"));
+    let mut host = Host::new();
+    let doc = sig_open_fixture_bytes(&mut host, "bare-eof-edit", source.clone());
+    sig_call(
+        &mut host,
+        json!({ "kind": "forms.setValue", "docId": doc, "opId": "fill",
+            "ref": fqn("group.total"), "value": { "value": "saved" } }),
+    );
+    let saved = sig_call_bytes(
+        &mut host,
+        json!({ "kind": "document.saveBuffer", "docId": doc, "mode": "incremental" }),
+    );
+    assert_eq!(&saved[..source.len()], &source[..]);
+    assert!(is_line_ending(saved[source.len()]), "{:?}", saved[source.len()]);
+
+    let reopened = sig_open_fixture_bytes(&mut host, "bare-eof-saved", saved);
+    let listed = sig_list(&mut host, json!({ "kind": "signatures.list", "docId": reopened }));
+    assert_eq!(listed["revisions"].as_array().unwrap().len(), 2, "{listed}");
+    let completed = sign(&mut host, &reopened, json!({ "field": fqn("sig") }));
+    assert_eq!(completed["result"]["status"], json!("completed"), "{completed}");
+    let signature = &completed["result"]["signature"];
+    assert_eq!(signature["coverage"], json!("whole-revision"), "{completed}");
+    assert_eq!(signature["revisionIndex"], json!(2), "{completed}");
+}
+
 /// Open `bytes` as document `doc` with the default scope.
 fn sig_open_fixture_bytes(host: &mut Host, doc: &str, bytes: Vec<u8>) -> String {
     let response = host.call_filled(

@@ -23,6 +23,8 @@ import {
   personalSigner,
   profileFor,
   remoteSigner,
+  sign as signDocument,
+  trustedCertificates,
   type CmsSigner,
   type TestSigner,
 } from '@embedpdf/core-signature';
@@ -48,6 +50,7 @@ import {
   type SignatureConfig,
   type SignatureSettings,
   type SignatureSignedEvent,
+  type SignatureValidatedEvent,
 } from '../src/contract';
 import { createSignatureController } from '../src/controller';
 import { initialSignatureModel, type SignatureModel } from '../src/model';
@@ -157,7 +160,14 @@ function makeSignature(
     settings: {
       defaults: SIGNATURE_DEFAULTS,
       registered: config,
-      whole: ['signingKey', 'timestampAuthority', 'revocation', 'trust'],
+      whole: [
+        'signingKey',
+        'timestampAuthority',
+        'revocation',
+        'validationRevocation',
+        'trust',
+        'timestampTrust',
+      ],
     },
     documentId: 'doc-1',
     doc,
@@ -963,11 +973,27 @@ describe('signing', () => {
       });
       expect(events.some((event) => event.type === 'protectionChanged')).toBe(true);
 
+      expect(signature.getDocumentVerdict()).toBeNull();
+      const validated: SignatureValidatedEvent[] = [];
+      signature.onValidated((event) => validated.push(event));
       const verdicts = await signature.validate();
       expect(verdicts).toHaveLength(1);
       expect(verdicts[0]!.summary).toBe('valid');
       expect(signature.getVerdict(SIG)?.integrity).toBe('valid');
       expect(signature.listVerdicts()).toBe(verdicts);
+      // The whole document: its one signature decides, and covers the whole file.
+      const document = signature.getDocumentVerdict();
+      expect(document).toEqual({
+        summary: 'valid',
+        persistedSummary: 'valid',
+        shownSummary: 'valid',
+        invalidationPredicted: false,
+        decidedBy: verdicts[0],
+        coverage: { last: verdicts[0], complete: true },
+        certification: null,
+      });
+      expect(validated.at(-1)).toEqual({ verdicts, documentVerdict: document });
+      expect(signatureState.read(signature).documentVerdict).toBe(document);
       // The state's signatures carry their verdict, and stay the same array until one changes.
       const state = signatureState.read(signature);
       expect(state.signatures.map((entry) => entry.verdict?.summary)).toEqual(['valid']);
@@ -1309,6 +1335,60 @@ describe('timestamps', () => {
         const { signature } = makeSignature(
           doc,
           { signingKey: signer, ...config },
+          { stamp: stampStub(artwork) },
+        );
+        await signature.refresh();
+        await signature.sign({ field: SIG, mark });
+        expect(signature.getSignature(SIG)?.signed).toBe(true);
+      } finally {
+        await doc.close();
+      }
+    }
+  });
+
+  it('timestampTrust says which authorities may timestamp a seal, apart from trust', async () => {
+    const signer = await createTestSigner();
+    const ours = await createTestTimestampAuthority({ commonName: 'our clock' });
+    const listed = await createTestTimestampAuthority({ commonName: 'a listed clock' });
+    // A wide trust that vouches for both authorities, and one for sealing that names ours.
+    const trust = {
+      anchors: async () => [signer.certificate],
+      timestampAnchors: async () => [ours.certificate, listed.certificate],
+    };
+    const timestampTrust = trustedCertificates([
+      { certificate: ours.certificate, uses: ['timestamps'] },
+    ]);
+    const down = {
+      anchors: async (): Promise<Uint8Array[]> => {
+        throw new Error('the list did not load');
+      },
+    };
+
+    const refusing = await openDoc();
+    try {
+      const { signature } = makeSignature(
+        refusing,
+        { signingKey: signer, timestampAuthority: listed, trust, timestampTrust },
+        { stamp: stampStub(artwork) },
+      );
+      await signature.refresh();
+      await expect(signature.sign({ field: SIG, mark })).rejects.toMatchObject({
+        name: 'PluginError',
+        code: 'operation-failed',
+        details: { trust: 'untrusted' },
+      });
+      expect(signature.getSignature(SIG)?.signed).toBe(false);
+    } finally {
+      await refusing.close();
+    }
+
+    // Ours seals, also while the checking `trust` can't answer.
+    for (const checking of [trust, down]) {
+      const doc = await openDoc();
+      try {
+        const { signature } = makeSignature(
+          doc,
+          { signingKey: signer, timestampAuthority: ours, trust: checking, timestampTrust },
           { stamp: stampStub(artwork) },
         );
         await signature.refresh();
@@ -1999,6 +2079,7 @@ describe('judging what a save would write', () => {
         summary: 'invalid',
         modifications: { verdict: 'forbidden', basis: 'working-copy' },
       });
+      const warnedVerdict = signature.getVerdict(SIG);
       const warnings = events.filter((event) => event.type === 'invalidating');
       expect(warnings).toHaveLength(1);
       // The field ref is the durable one the snapshot carries (object number).
@@ -2011,9 +2092,93 @@ describe('judging what a save would write', () => {
       expect(events.filter((event) => event.type === 'invalidating')).toHaveLength(1);
 
       // The loaded bytes still say valid: that is what a file on disk says.
+      const current = signature.getDocumentVerdict();
+      expect(current?.invalidationPredicted).toBe(true);
       const persisted = await signature.validate({ until: 'persisted' });
+      expect(signature.getDocumentVerdict()).toBe(current);
+      expect(signature.getVerdict(SIG)?.invalidationPredicted).toBe(true);
       expect(persisted[0]!.summary).toBe('valid');
       expect(persisted[0]!.modifications.basis).toBe('persisted');
+      // The working-copy verdict says so itself, beside what a save would write.
+      expect(warnedVerdict).toMatchObject({
+        summary: 'invalid',
+        persistedSummary: 'valid',
+        invalidationPredicted: true,
+      });
+    } finally {
+      await doc.close();
+    }
+  });
+
+  it('does not warn about a signature that is invalid in the loaded file', async () => {
+    const signer = await createTestSigner({ commonName: 'Invalid as loaded' });
+    // A signed file with one signed byte changed, in the name the file states.
+    const signing = await openDoc();
+    let changed: Uint8Array;
+    try {
+      const { signature } = makeSignature(
+        signing,
+        { signingKey: signer },
+        { stamp: stampStub(artwork) },
+      );
+      await signature.refresh();
+      await signature.sign({
+        field: SIG,
+        mark: { assetId: 'people:signature' },
+        signer: { name: 'Ada Lovelace' },
+      });
+      changed = new Uint8Array(await signing.download());
+    } finally {
+      await signing.close();
+    }
+    const at = new TextDecoder('latin1').decode(changed).indexOf('Ada Lovelace');
+    expect(at).toBeGreaterThan(0);
+    changed[at] = 'B'.charCodeAt(0);
+
+    const doc = await engine.open(
+      { kind: 'bytes', id: `sig-plugin-${++openCount}`, bytes: changed },
+      { scope: ['*'] },
+    );
+    try {
+      // An edit made before anything judged the signature: the first verdict already counts
+      // unsaved edits, and has no earlier one to compare with.
+      const page = (await doc.pages.list()).pages[0]!;
+      await doc.page(page.ref).annotations.create({
+        subtype: 'ink',
+        inkList: [
+          [
+            { x: 20, y: 20 },
+            { x: 80, y: 60 },
+          ],
+        ],
+        color: '#000000',
+        strokeWidth: 2,
+      } as never);
+      const { signature } = makeSignature(doc, {
+        trust: { anchors: async () => [signer.certificate] },
+      });
+      const events: SignatureChange[] = [];
+      collectEvents(signature, events);
+      await signature.refresh();
+      await signature.validate();
+      expect(signature.getVerdict(SIG)).toMatchObject({
+        summary: 'invalid',
+        persistedSummary: 'invalid',
+        invalidationPredicted: false,
+        integrity: 'invalid',
+        modifications: { verdict: 'permitted', basis: 'working-copy' },
+      });
+
+      // Nor does an edit the signature forbids: the file was invalid before it.
+      await doc.forms.create({ kind: 'text', name: 'late_field' } as never);
+      await settle(700);
+      expect(signature.getVerdict(SIG)).toMatchObject({
+        summary: 'invalid',
+        persistedSummary: 'invalid',
+        invalidationPredicted: false,
+        modifications: { verdict: 'forbidden', basis: 'working-copy' },
+      });
+      expect(events.filter((event) => event.type === 'invalidating')).toHaveLength(0);
     } finally {
       await doc.close();
     }
@@ -2071,6 +2236,55 @@ describe('validation data', () => {
       throw new Error('nobody answers');
     },
   };
+
+  it('checks a signed file on open when the app provides a validation source', async () => {
+    const doc = await openDoc();
+    try {
+      const { ca, signer, trust } = await setUp();
+      await signDocument(doc, { field: SIG, key: signer });
+      const { signature } = makeSignature(doc, { trust, validationRevocation: ca.revocation });
+      await new Promise<void>((resolve) => signature.onValidated(() => resolve()));
+      expect(signature.getVerdict(SIG)).toMatchObject({ summary: 'valid', revocation: 'good' });
+      expect(signature.canAddValidationInfo()).toBe(false);
+    } finally {
+      await doc.close();
+    }
+  });
+
+  it('uses only the opt-in validation source for a signed file and leaves the file untouched', async () => {
+    const doc = await openDoc();
+    try {
+      const { ca, signer, trust } = await setUp();
+      await signDocument(doc, { field: SIG, key: signer });
+      const signing = { fetch: vi.fn(ca.revocation.fetch.bind(ca.revocation)) };
+      const reading = { fetch: vi.fn(ca.revocation.fetch.bind(ca.revocation)) };
+      const { signature } = makeSignature(doc, { trust, revocation: signing });
+      const check = async () => (await signature.validate())[0]!;
+      expect((await check()).revocation).toBe('unknown');
+      expect(signing.fetch).not.toHaveBeenCalled();
+
+      signature.updateSettings({ validationRevocation: reading, revocation: null });
+      expect(signature.canAddValidationInfo()).toBe(false);
+      expect((await check()).revocation).toBe('good');
+      expect(reading.fetch).toHaveBeenCalled();
+      expect(signing.fetch).not.toHaveBeenCalled();
+      expect(await doc.signatures.getValidationInfo()).toMatchObject({
+        certificates: [],
+        ocspResponses: [],
+        crls: [],
+      });
+
+      signature.updateSettings({ validationRevocation: silent });
+      expect((await check()).revocation).toBe('unknown');
+      ca.revoke(signer, { at: new Date(Date.now() - 60_000), reason: 'key-compromise' });
+      signature.updateSettings({ validationRevocation: reading });
+      expect(await check()).toMatchObject({ revocation: 'revoked', summary: 'invalid' });
+      signature.updateSettings({ validationRevocation: null });
+      expect((await check()).revocation).toBe('unknown');
+    } finally {
+      await doc.close();
+    }
+  });
 
   it('follows a seal when `revocation` is set, and the verdict reads enabled', async () => {
     const doc = await openDoc();

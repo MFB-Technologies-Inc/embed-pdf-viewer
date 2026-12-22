@@ -42,15 +42,40 @@ root certificate you trust, such as your organization's:
 The signature plugin needs form. ``SignatureCapability/validate(_:)-(SignatureValidateRequest)``
 judges every signature and answers a ``SignatureVerdict`` for each.
 
-Trust anchors are your app's own, set with ``PDFViewer/setTrust(_:)``, usually as
+Trust anchors are your app's own, set with `PDFViewer.setTrust(_:)`, usually as
 ``TrustAnchors`` built from your organization's root certificate.
 
 > Important: Without anchors, a good signature tops out at `.validUntrusted`. iOS can't list the
 > system's root certificates (`SecTrustCopyAnchorCertificates` is macOS only), so the package
 > can't validate against the system store.
 
-What the document lets you do still follows the scope you gave the viewer; a `nil` scope grants
-everything.
+What the document lets you do still follows the scope you gave the viewer.
+
+``SignatureCapability/documentVerdict()`` reads the whole document's verdict from every signature's,
+and each `.validated` event carries it too. A trust change marks every verdict pending:
+``SignatureCapability/hasPendingVerdicts()`` is `true` until the check under the new trust ends with
+a `.validated` event. ``SignatureCapability/hasValidationFailed()`` says the last check failed rather
+than judged; `validate` tries again.
+
+## Trust from your own server
+
+``TrustAnchors`` vouches for every use under the name in each certificate. To say more, build a
+``SignatureTrustPort``. ``trustedCertificates(_:)`` takes your certificates, each with what it may
+vouch for (`uses`), which signers may sign under it, and the `name` a verdict gives it in
+`trustedThrough`. ``combineTrust(_:)`` joins ports, and ``foreignTrust(_:)`` asks a
+``SignatureTrustProvider`` of yours for each check, so the anchors can come from a list your app
+fetches. Set the port with `PDFViewer.setTrust(_:)`.
+
+The EU trusted lists and Adobe's AATL are not read on the device. Read them on your server, with
+upstream's `readEuTrustedLists` or behind its `trustListRoute`, and send your app the certificates
+to pass to ``trustedCertificates(_:)``. A verdict then names your app as the source, not the list.
+
+> Important: Native verdicts carry no qualified status. `qualification` is always `nil`, because
+> no native trust port answers it. Use the web viewer where qualified status matters.
+
+``PDFViewer/setTimestampTrust(_:)`` sets apart which timestamp authorities may timestamp what this
+viewer seals. Without it the signing trust decides. Set it when your trust holds more than your own
+certificates, so a list's authorities don't stamp your seals.
 
 ## Sign
 

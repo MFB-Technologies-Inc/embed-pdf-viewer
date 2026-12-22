@@ -228,9 +228,12 @@ fn a_failed_transaction_restores_waiting_links_record_identities_and_shared_reso
         .into_iter()
         .map(|r| reply_of(r, &parent).with("resources", json!({ "appearance": id })))
         .collect();
-    let held = plan(&store, &replies, None);
+    let editor = editor();
+    let held = plan(&store, &replies, Some(&editor));
     store.commit(&held);
-    let counters = (store.state.waiting_count, store.state.waiting_bytes);
+    let usage = store.state.waiting_usage.clone();
+    let references = store.state.waiting_references.clone();
+    assert_eq!(references.values().copied().collect::<Vec<_>>(), vec![2, 2]);
     let first = store.get("named:3:a").unwrap().clone();
     store.begin();
     let second = plan(&store, &[note("a", 2)], None);
@@ -240,12 +243,17 @@ fn a_failed_transaction_restores_waiting_links_record_identities_and_shared_reso
     store.commit(&release);
     assert_eq!(store.waiting_resources().count(), 0);
     assert!(store.state.waiting_by_link.is_empty());
+    assert!(store.state.waiting_usage.is_empty());
+    assert!(store.state.waiting_references.is_empty());
+    assert!(store.state.unresolved.is_empty());
     store.take_back();
-    (store.state.waiting_count, store.state.waiting_bytes) = counters;
     assert!(Rc::ptr_eq(store.get("named:3:a").unwrap(), &first));
     let parent_key = encode_sync_key(parent.key().unwrap());
     assert!(store.get(&parent_key).is_none());
     assert_eq!(store.state.waiting.len(), 2);
+    assert_eq!(store.state.waiting_usage, usage);
+    assert_eq!(store.state.waiting_references, references);
+    assert_eq!(store.state.unresolved.len(), 2);
     assert_eq!(store.state.waiting_by_link.get(&parent_key).map(|links| links.len()), Some(2));
     assert_eq!(store.waiting_resources().cloned().collect::<Vec<_>>(), vec![id]);
     let again = plan(&store, std::slice::from_ref(&parent), None);
@@ -265,14 +273,14 @@ fn a_deferred_author_check_keeps_its_own_copy_of_the_input_and_identity() {
     assert_eq!(held.result.waiting[0], incoming);
     assert!(held.accepted.is_empty());
     store.commit(&held);
-    assert_eq!(store.state.waiting_count, 1);
+    assert_eq!(store.state.unconfirmed.get("named:3:outside").map(Vec::len), Some(1));
     // Rust values are the caller's to change without reaching the store:
     // changing them shows the store kept copies.
     author.author.identity.user_id = Some("changed".into());
     let _changed = incoming.with("data", json!({ "contents": "changed" }));
     let release = plan(&store, &[note("outside", 1)], None);
     store.commit(&release);
-    assert_eq!(store.state.waiting_count, 0);
+    assert!(store.state.unconfirmed.is_empty());
     let data = store.get("named:3:outside").unwrap().data().cloned().unwrap();
     assert_eq!(data["contents"], "outside");
     assert_eq!(data["modifiedBy"], "moderator");

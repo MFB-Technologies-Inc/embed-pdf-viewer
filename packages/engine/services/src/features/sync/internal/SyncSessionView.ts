@@ -11,6 +11,7 @@ import {
   type BundleLimits,
   type DocumentEventInit,
   type PdfCoordinates,
+  type ResourceId,
   type SyncDocumentView,
   type SyncKey,
   type SyncRecord,
@@ -18,6 +19,7 @@ import {
 } from '@embedpdf/engine-core/runtime';
 import type { PdfRuntimeModule } from '@embedpdf/engine-runtime';
 
+import type { SyncOriginal } from './syncOriginal';
 import type { SyncRecordStore } from './SyncRecordStore';
 import type { DocumentSession } from '../../../document-session/DocumentSession';
 import { AnnotationResourceCollector } from '../../annotations/AnnotationExporter';
@@ -33,6 +35,8 @@ export interface SyncKeyTable {
   refOfKey(key: string): AnnotationRef | null;
   /** Whether the file as opened holds an annotation under `key`. */
   cameWithFile(key: string): boolean;
+  /** An annotation retained while it can be restored. */
+  originalOf(key: string): SyncOriginal | undefined;
   /** An annotation that is gone, as it was when it was last in the document. */
   lastKnownOf(ref: AnnotationRef): SyncGone | null;
 }
@@ -65,9 +69,18 @@ export class SyncSessionView implements SyncDocumentView {
     private readonly fonts: FontRegistrar | undefined,
     private readonly table: SyncKeyTable,
     private readonly signal: AbortSignal,
+    private readonly retained: ReadonlyMap<ResourceId, ArrayBuffer>,
+    private singleRead = false,
   ) {
     this.boxOf = visibleBoxReader(runtime, session);
     this.resources = new AnnotationResourceCollector(runtime, session, UNLIMITED);
+  }
+
+  resourceBytesOf(id: ResourceId): number {
+    const bytes = this.retained.get(id) ?? this.resources.byId[id];
+    if (!bytes)
+      throw new EngineError(EngineErrorCode.Unknown, `sync: missing retained resource ${id}`);
+    return bytes.byteLength;
   }
 
   /** Use final values from simple writes and known parents from the prior store. */
@@ -129,11 +142,12 @@ export class SyncSessionView implements SyncDocumentView {
     return this.table.cameWithFile(key);
   }
 
-  fileOf(): SyncShown | null {
-    throw new EngineError(
-      EngineErrorCode.NotImplemented,
-      "the file's own state of an annotation is read for a server's answer, which this engine doesn't take",
-    );
+  fileOf(key: string): SyncShown | null {
+    if (!this.cameWithFile(key)) return null;
+    const original = this.table.originalOf(key)?.file;
+    if (!original)
+      throw new EngineError(EngineErrorCode.Unknown, `sync: missing original of ${key}`);
+    return original.shown;
   }
 
   /** The annotation `ref` names as the document holds it now, in page space; `null` when it is gone. */
@@ -142,6 +156,17 @@ export class SyncSessionView implements SyncDocumentView {
     if (written) return written;
     let pageAnnotations: Annotation[];
     try {
+      // Read one target directly. Further lookups before the next write share a page read.
+      if (this.singleRead && !this.pages.has(ref.page.objectNumber)) {
+        this.singleRead = false;
+        const row = new RawAnnotationReader(this.runtime, this.session, this.fonts).readOne(
+          ref,
+          this.signal,
+        );
+        const annotation = pageAnnotationOf(row, this.boxOf(ref.page), this.boxOf);
+        this.writtenByRef.set(annotationKey(ref), annotation);
+        return annotation;
+      }
       pageAnnotations = this.pageOf(ref.page.objectNumber);
     } catch (error) {
       // A page that is gone holds nothing.
@@ -191,6 +216,9 @@ export class SyncSessionView implements SyncDocumentView {
     this.writtenByRef.clear();
     this.pages.delete(page);
     this.shown.clear();
+    // A batch compares each update against the PDF left by the previous write.
+    // Give that comparison a fresh single read instead of listing the page again.
+    this.singleRead = true;
   }
 
   private pageOf(page: number): Annotation[] {

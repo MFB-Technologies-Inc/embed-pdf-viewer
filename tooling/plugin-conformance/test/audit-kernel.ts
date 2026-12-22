@@ -53,5 +53,5 @@ for (const suite of suites) {
 }
 for (const name of Object.keys(expectedRefusals))
   assert.ok(names.has(name), `orphaned refusal expectation ${name}`);
-assert.equal(names.size, 106);
+assert.equal(names.size, 107);
 console.log(JSON.stringify({ cases: names.size, steps, refusals, unmatched: 0, crashes: 0 }));

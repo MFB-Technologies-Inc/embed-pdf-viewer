@@ -192,7 +192,7 @@ fn thread() -> Document {
 }
 
 fn peer() -> crate::sync::state::SyncState {
-    empty_sync_state(SyncOrdering::Peer)
+    empty_sync_state(SyncOrdering::Client)
 }
 
 fn data_of(record: &SyncRecord) -> &Map<String, Value> {
@@ -471,7 +471,7 @@ fn numbers_each_record_one_past_the_highest_n_the_device_has_seen_for_its_key() 
         unanswered: IndexMap::from([(
             "named:3:note".to_owned(),
             vec![SyncUnansweredWrite {
-                op_id: "op".into(),
+                submission_id: "op".into(),
                 rev: SyncRevision { n: 7.0, session: "s".into() },
             }],
         )]),

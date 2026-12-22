@@ -9,25 +9,27 @@
 
 use std::rc::Rc;
 
-use indexmap::{IndexMap, IndexSet};
-
+use super::answer_keys::answer_rows_of;
 use super::key::{decode_sync_key, encode_sync_key};
 use super::ordering::{Answered, ServerOrder, SyncOrder};
-use super::plan::{SyncPlan, SyncPlanner, problem_of};
+use super::plan::{SyncPlan, SyncPlanner};
+use super::record_checks::problem_of;
 use super::revision::file_revision;
 use super::state::{Rec, SyncDocumentView, SyncState};
-use super::types::{SyncAnswer, SyncKey, SyncRecord};
+use super::types::{SyncAnswerRows, SyncKey, SyncRecord};
 use crate::error::{EngineError, EngineErrorCode};
-use crate::features::transfer::limits::{BundleLimits, DEFAULT_BUNDLE_LIMITS};
+use crate::features::transfer::limits::BundleLimits;
 
 /// A server's answer to plan (`SyncAnswerInput`).
 pub(crate) struct SyncAnswerInput<'a> {
     pub state: &'a SyncState,
-    /// The change answered: its `opId` and the keys of its records.
-    pub op_id: &'a str,
+    /// The id and keys of the stored submission.
+    pub submission_id: &'a str,
     pub keys: &'a [SyncKey],
-    pub answer: &'a SyncAnswer,
+    pub answer: SyncAnswerRows<'a>,
     pub document: &'a dyn SyncDocumentView,
+    /// Declared as upstream declares it; the answer planner reads no limit.
+    #[cfg_attr(test, allow(dead_code))]
     pub limits: Option<BundleLimits>,
 }
 
@@ -52,65 +54,61 @@ pub(crate) fn answered_record_of<'a>(
     }
 }
 
-/// Plan taking a server's answer to the local change `op_id`
+/// Plan taking a server's answer to the submission `submission_id`
 /// (`planSyncAnswer`). For each key of the change the write is answered; a
 /// key with a later unanswered write keeps showing it, and keeps the answer
 /// aside. Every other key shows [`answered_record_of`]: where the server has
 /// no row, an annotation the change made is removed, and one that came with
 /// the file goes back to how the file has it.
 ///
-/// `InvalidArg` before anything changes when the answer leaves a key of the
-/// change out, or holds a record that isn't valid. Rows for other keys are
-/// ignored, and so is a key whose write was answered already.
+/// `InvalidArg` before anything changes for an invalid row or a mismatch
+/// with the submission. A key whose write was already answered stays as it
+/// is.
 pub(crate) fn plan_sync_answer(input: SyncAnswerInput<'_>) -> Result<SyncPlan, EngineError> {
     let SyncAnswerInput { answer, document, .. } = input;
-    let mut rows: IndexMap<String, Rec> = IndexMap::new();
-    for record in &answer.records {
-        if let Some(problem) = problem_of(record, document) {
+    let rows = answer_rows_of(answer.records, answer.none, Some(input.keys))?;
+    for record in answer.records {
+        if let Some(problem) = problem_of(record, &|key| document.came_with_file(key)) {
             return Err(EngineError::with_message(
                 EngineErrorCode::InvalidArg,
                 format!("sync answer: a record is {}", problem.as_str()),
             )
             .with_details(serde_json::json!({ "reason": problem.as_str() })));
         }
-        let key = record.key_text().unwrap_or_default().to_owned();
-        rows.insert(key, Rc::new(record.clone()));
     }
-    let none: IndexSet<String> = answer.none.iter().map(encode_sync_key).collect();
-    let keys: IndexSet<String> = input.keys.iter().map(encode_sync_key).collect();
-    let missing: Vec<&String> =
-        keys.iter().filter(|key| !rows.contains_key(*key) && !none.contains(*key)).collect();
-    if !missing.is_empty() {
-        let joined = missing.iter().map(|key| key.as_str()).collect::<Vec<_>>().join(", ");
-        return Err(EngineError::with_message(
-            EngineErrorCode::InvalidArg,
-            format!("sync answer: no row and no \"none\" for {joined}"),
-        )
-        .with_details(serde_json::json!({ "keys": missing })));
-    }
+
     let Some(server) = input.state.server.as_ref() else {
         return Err(EngineError::with_message(
             EngineErrorCode::InvalidArg,
-            "A peer document cannot receive a server answer",
+            "A document using client ordering cannot receive a server answer",
         ));
     };
-    let limits = input.limits.unwrap_or(DEFAULT_BUNDLE_LIMITS);
     let order = SyncOrder::Server(ServerOrder::new(server));
-    let mut planner = SyncPlanner::new(input.state, document, limits, Some(order));
-    for key in &keys {
-        let row_of = || rows.get(key).cloned().or_else(|| file_record_of(key, document));
-        let answered = match planner.order.server_mut() {
-            Some(order) => order.answer(key, input.op_id, row_of),
+    let mut planner = SyncPlanner::new(input.state, document, Some(order));
+    // Apply decisions in submission order even if the server reordered the
+    // rows.
+    for submitted in input.keys {
+        let key = encode_sync_key(submitted);
+        let row = rows.get(&key).cloned().flatten();
+        let confirmed = match planner.order.server_mut() {
+            Some(order) => order.answer(&key, input.submission_id, row),
             None => unreachable!("an answer plans with a server order"),
         };
-        match answered {
-            Answered::Keeps => {}
-            Answered::Shows(shown) => planner.accept(key, shown, None)?,
-            Answered::Removes => {
+        // A missing server row needs the original only once all writes have
+        // answers and no confirmed row has taken its place.
+        let shown = match confirmed {
+            Answered::Keeps => continue,
+            Answered::Shows(row) => Some(row),
+            Answered::Original if document.came_with_file(&key) => file_record_of(&key, document),
+            Answered::Original => None,
+        };
+        match shown {
+            Some(shown) => planner.accept(&key, shown),
+            None => {
                 planner.accepted.insert(key.clone(), None);
-                planner.unwait(key);
-                if planner.overlay.is_shown(key) {
-                    planner.remove(key)?;
+                planner.unwait(&key);
+                if planner.overlay.is_shown(&key) {
+                    planner.remove(&key);
                 }
             }
         }

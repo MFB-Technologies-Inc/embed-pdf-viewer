@@ -198,7 +198,8 @@ impl SignatureFieldLock {
 pub struct SignatureRevision {
     /// 0 is the original document.
     pub index: u32,
-    /// The file offset just past the revision's `%%EOF` line ending.
+    /// The file offset just past the line ending after `%%EOF`, or just past
+    /// `%%EOF` when the file ends there.
     pub end: u64,
     /// The file offset of the revision's cross-reference section.
     pub xref_offset: u64,
@@ -652,6 +653,27 @@ pub struct SignatureVerdict {
     pub trust: SignatureTrustStatus,
     /// Why the signer isn't trusted, when it isn't. Absent otherwise.
     pub trust_reason: Option<String>,
+    /// Why the signer isn't trusted, as a value to branch on; `trust_reason` says it in words.
+    /// Absent when it is trusted.
+    pub trust_problem: Option<SignatureTrustProblem>,
+    /// The source of the anchor `path` ends at: the first source, in the order you gave them,
+    /// whose path holds. Absent unless trusted.
+    pub trusted_through: Option<SignatureTrustSource>,
+    /// The sources that couldn't answer, also when another one vouched. Empty when every source
+    /// answered.
+    pub trust_gaps: Vec<SignatureTrustSourceGap>,
+    /// The validated certificates (DER), the signer's first, the anchor last. Absent unless
+    /// trusted.
+    pub path: Option<Vec<Vec<u8>>>,
+    /// Who the certificate that signed belongs to: its common name, or its organization when it
+    /// has no common name. Absent when it has neither, or when no certificate can be read. For a
+    /// document timestamp it is the timestamp authority's.
+    ///
+    /// It is not `signature.signer.name`, which is what the file states and nobody checks.
+    /// `trust` vouches for this name only, and it names who signed only when `summary` is
+    /// `Valid`. Until then it is a claim too: a certificate anybody made can carry any name, and
+    /// a file changed after signing still holds the certificate it was signed with.
+    pub signer_name: Option<String>,
     /// When the signer's certificate was judged.
     pub validation_time: SignatureValidationTime,
     /// What changed after the signature.
@@ -659,15 +681,492 @@ pub struct SignatureVerdict {
     /// The one answer to show. `Invalid` only on evidence; `Indeterminate` whenever a fact couldn't
     /// be established.
     pub summary: SignatureSummary,
+    /// `summary` for the loaded file alone, whatever `until` asked for. The two differ only when
+    /// unsaved edits were judged (`modifications.basis` is `WorkingCopy`) and they change the
+    /// answer: a signature that holds in the file and that a save would break is `Invalid` in
+    /// `summary` and not here.
+    pub persisted_summary: SignatureSummary,
+    /// A save would invalidate this signature: unsaved edits are the only reason it reads
+    /// invalid. `true` when `summary` is `Invalid` and `persisted_summary` isn't.
+    pub invalidation_predicted: bool,
+    /// The answer to show: the worse of `summary` and `persisted_summary`, so it never reads
+    /// better than the loaded file. A signature that holds in the loaded file and that a save
+    /// would invalidate keeps the loaded file's answer, and `invalidation_predicted` says the
+    /// rest.
+    pub shown_summary: SignatureSummary,
     /// The signer's certificates at `validation_time`, from the answers
     /// the file holds and those the `revocation` setting fetched.
     pub revocation: SignatureRevocationStatus,
+    /// Whether a revocation answer contributed to this result. `false` when no answer was needed.
+    pub revocation_answered: bool,
     /// Which certificate, and why, when `revocation` isn't `Good`. Absent otherwise.
     pub revocation_reason: Option<String>,
     /// The signature's own RFC 3161 timestamp, when it carries one.
     pub timestamp: Option<SignatureTimestampVerdict>,
     /// Whether the file alone lets a reader check it with no network.
     pub long_term: SignatureLongTermVerdict,
+    /// Whether it is a qualified electronic signature or seal in EU law, from the EU's trusted
+    /// lists. Never read by `trust` or `summary`. Absent when no source of `trust` can answer it,
+    /// and for a document timestamp, whose token's is in `timestamp`.
+    pub qualification: Option<SignatureQualification>,
+}
+
+// ── trust sources and qualification ──────────────────────────────────────────
+
+/// Why a certificate isn't trusted, as a value to branch on (`TrustProblem`). A value this
+/// version doesn't know reads as `Other`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, uniffi::Enum)]
+#[serde(rename_all = "kebab-case")]
+pub enum SignatureTrustProblem {
+    /// No trust is set, or it gives no certificate for this. Trust is `Unknown`.
+    NoneConfigured,
+    /// Nothing vouches, and a source that might have couldn't answer. Trust is `Unknown`.
+    SourceUnavailable,
+    /// The same, and every source that couldn't answer has run out.
+    SourceOutOfDate,
+    /// The certificate doesn't lead to an anchor.
+    NoPath,
+    /// A certificate on the way was outside its dates at the time it is judged.
+    OutsideDates,
+    /// The path falls outside the uses, signers, policies or periods of its anchor or a listed
+    /// key on the way.
+    OutsideLimits,
+    /// The signer's certificate isn't made for signing documents, whatever the anchors say.
+    NotForSigning,
+    /// A timestamp authority's certificate isn't made for timestamping and nothing else.
+    NotForTimestamping,
+    /// Anything else, such as a certificate that can't be read.
+    #[serde(other)]
+    Other,
+}
+
+/// Where an anchor comes from, for a verdict and for a viewer (`TrustSource`). Every kind has a
+/// `name` that can be shown without knowing the kind. A kind this version doesn't know, or a
+/// known kind without the members it needs, reads as `Other` with the name it gave.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum SignatureTrustSource {
+    /// The application's own certificates.
+    App {
+        /// What to call the source.
+        name: String,
+    },
+    /// A service on the trusted list of a member state of the European Union.
+    EuTrustedList {
+        /// What to call the source.
+        name: String,
+        /// The member state, two letters.
+        country: String,
+        /// The trust service provider.
+        provider: String,
+        /// The service.
+        service: String,
+        /// The service's type, a URI.
+        service_type: String,
+        /// Whether the publisher's signature on the list was checked.
+        publisher_checked: bool,
+        /// When the list was issued, ISO 8601.
+        issued_at: String,
+        /// When it was last fetched and found current, ISO 8601.
+        refreshed_at: String,
+    },
+    /// Adobe's Approved Trust List.
+    AdobeApproved {
+        /// What to call the source.
+        name: String,
+        /// Whether the publisher's signature on the list was checked.
+        publisher_checked: bool,
+        /// When the list was issued, ISO 8601.
+        issued_at: String,
+        /// When it was last fetched and found current, ISO 8601.
+        refreshed_at: String,
+    },
+    /// Adobe's copy of the European Union's lists.
+    AdobeEu {
+        /// What to call the source.
+        name: String,
+        /// The member state, when the entry names one.
+        country: Option<String>,
+        /// Whether the publisher's signature on the list was checked.
+        publisher_checked: bool,
+        /// When the list was issued, ISO 8601.
+        issued_at: String,
+        /// When it was last fetched and found current, ISO 8601.
+        refreshed_at: String,
+    },
+    /// A whole list, when what is said is about the list rather than an entry on it, such as a
+    /// list that didn't load or has run out.
+    TrustList {
+        /// What to call the source.
+        name: String,
+        /// The list's name, as the package that reads it names it (`eu/DE`,
+        /// `eu/list-of-lists`).
+        list: String,
+    },
+    /// Any other source.
+    Other {
+        /// What to call the source.
+        name: String,
+    },
+}
+
+impl From<epdf_signature_core::anchors::TrustSource> for SignatureTrustSource {
+    fn from(source: epdf_signature_core::anchors::TrustSource) -> Self {
+        use epdf_signature_core::anchors::TrustSource as Core;
+        match source {
+            Core::App { name } => SignatureTrustSource::App { name },
+            Core::EuTrustedList { name, country, provider, service, service_type, from } => {
+                SignatureTrustSource::EuTrustedList {
+                    name,
+                    country,
+                    provider,
+                    service,
+                    service_type,
+                    publisher_checked: from.publisher_checked,
+                    issued_at: from.issued_at,
+                    refreshed_at: from.refreshed_at,
+                }
+            }
+            Core::AdobeApproved { name, from } => SignatureTrustSource::AdobeApproved {
+                name,
+                publisher_checked: from.publisher_checked,
+                issued_at: from.issued_at,
+                refreshed_at: from.refreshed_at,
+            },
+            Core::AdobeEu { name, country, from } => SignatureTrustSource::AdobeEu {
+                name,
+                country,
+                publisher_checked: from.publisher_checked,
+                issued_at: from.issued_at,
+                refreshed_at: from.refreshed_at,
+            },
+            Core::TrustList { name, list } => SignatureTrustSource::TrustList { name, list },
+            Core::Other { name } => SignatureTrustSource::Other { name },
+        }
+    }
+}
+
+// By hand: `serde(other)` needs a unit variant, and `Other` keeps the name. The core's reading
+// decides what is known, so a host and the core read a source the same way.
+impl<'de> Deserialize<'de> for SignatureTrustSource {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let value = Value::deserialize(deserializer)?;
+        Ok(epdf_signature_core::anchors::TrustSource::from_json(&value).into())
+    }
+}
+
+/// Why a source couldn't answer (`TrustSourceGap['reason']`). A reason this version doesn't
+/// know reads as `Other`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, uniffi::Enum)]
+#[serde(rename_all = "kebab-case")]
+pub enum SignatureTrustGapReason {
+    /// It didn't load.
+    NotLoaded,
+    /// It has run out.
+    OutOfDate,
+    /// It fails the check of who published it.
+    NotAuthentic,
+    /// It holds an entry with a restriction this version doesn't know.
+    NotUnderstood,
+    /// Anything else.
+    #[serde(other)]
+    Other,
+}
+
+/// A source that couldn't answer (`TrustSourceGap`).
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, uniffi::Record)]
+pub struct SignatureTrustSourceGap {
+    /// The source.
+    pub source: SignatureTrustSource,
+    /// Why.
+    pub reason: SignatureTrustGapReason,
+    /// What went wrong, in words, for a log. Absent when nothing was said.
+    #[serde(default)]
+    pub detail: Option<String>,
+}
+
+/// Each answer of the qualification procedure (`QualifiedStatus`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, uniffi::Enum)]
+#[serde(rename_all = "kebab-case")]
+pub enum SignatureQualifiedStatus {
+    /// Qualified.
+    Qualified,
+    /// Not qualified.
+    NotQualified,
+    /// It can't be told.
+    Unknown,
+}
+
+/// What a signature is, or would be (`SignatureQualification['kind']`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, uniffi::Enum)]
+#[serde(rename_all = "lowercase")]
+pub enum SignatureQualifiedKind {
+    /// A person's signature.
+    Signature,
+    /// An organization's seal.
+    Seal,
+}
+
+/// Why a signature or a timestamp isn't qualified, as a value to branch on
+/// (`QualificationProblem`). A value this version doesn't know reads as `Other`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, uniffi::Enum)]
+#[serde(rename_all = "kebab-case")]
+pub enum SignatureQualificationProblem {
+    /// No service of the kind asked for ends the certificate's path.
+    NotListed,
+    /// The service was withdrawn at the time, or its record isn't for this kind.
+    NotGranted,
+    /// The certificate and the list make it qualified for neither signatures nor seals.
+    NotAQualifiedCertificate,
+    /// A qualified certificate whose key was not in a qualified device.
+    DeviceNotQualified,
+    /// The signature, or a timestamp's token, is invalid.
+    SignatureInvalid,
+    /// It is neither invalid nor valid: indeterminate, or not trusted.
+    SignatureNotChecked,
+    /// Missing evidence for the signer's path or an authority whose timestamp established the
+    /// validation time.
+    RevocationNotChecked,
+    /// A list it needs couldn't be used.
+    SourceUnavailable,
+    /// The same, and every list that couldn't be used has run out.
+    SourceOutOfDate,
+    /// The list contradicts itself.
+    ListInconsistent,
+    /// The organization in the certificate's issuer (a timestamp authority's own) is none of the
+    /// provider's names.
+    ProviderNameDiffers,
+    /// A record or a qualifier this version can't read could decide it.
+    ListNotUnderstood,
+    /// Qualified, but the certificate states no kind, several, or one this version can't read,
+    /// and the list doesn't settle it.
+    CertificateInconsistent,
+    /// Qualified for two kinds at once.
+    KindsConflict,
+    /// The answers at the two times differ.
+    TimesDisagree,
+    /// Two sources answer differently.
+    SourcesDisagree,
+    /// Anything else.
+    #[serde(other)]
+    Other,
+}
+
+/// What doesn't fit and changes no answer (`QualificationWarning`). A value this version
+/// doesn't know reads as `Other`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, uniffi::Enum)]
+#[serde(rename_all = "kebab-case")]
+pub enum SignatureQualificationWarning {
+    /// Two listed services with the same status end the path.
+    ServiceListedTwice,
+    /// The certificate states more than one kind.
+    SeveralTypes,
+    /// Qualified for one kind, while the answer for another is `Unknown`.
+    KindUnknown,
+    /// Anything else.
+    #[serde(other)]
+    Other,
+}
+
+/// What the lists said about a certificate at one time (`QualifiedFor`).
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct SignatureQualifiedFor {
+    /// ISO 8601.
+    pub at: String,
+    /// A qualified certificate for electronic signatures.
+    pub for_signatures: SignatureQualifiedStatus,
+    /// A qualified certificate for electronic seals.
+    pub for_seals: SignatureQualifiedStatus,
+    /// A qualified certificate for website authentication.
+    pub for_websites: SignatureQualifiedStatus,
+}
+
+/// What the lists make of the certificate that signed (`CertificateQualification`).
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct SignatureCertificateQualification {
+    /// Whether it was a qualified certificate for electronic signatures, at both times.
+    pub for_signatures: SignatureQualifiedStatus,
+    /// Whether it was a qualified certificate for electronic seals, at both times.
+    pub for_seals: SignatureQualifiedStatus,
+    /// Whether it was a qualified certificate for website authentication, at both times.
+    pub for_websites: SignatureQualifiedStatus,
+    /// At the time the signature is judged.
+    pub when_judged: SignatureQualifiedFor,
+    /// On the day the certificate was issued: its `notBefore`.
+    pub when_issued: SignatureQualifiedFor,
+    /// The listed services the certificate's path ends at. Empty when none does.
+    #[serde(default)]
+    pub services: Vec<SignatureTrustSource>,
+}
+
+/// What EU law makes of a signature, from the EU's trusted lists (ETSI TS 119 615)
+/// (`SignatureQualification`).
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, uniffi::Record)]
+pub struct SignatureQualification {
+    /// Whether it is a qualified electronic signature or seal: valid in the loaded file and in
+    /// what a save would write, its certificate qualified for one kind at both times, and its key
+    /// in a qualified device.
+    pub signature: SignatureQualifiedStatus,
+    /// What it is, or would be. Absent when neither can be told.
+    #[serde(default)]
+    pub kind: Option<SignatureQualifiedKind>,
+    /// What the lists make of its certificate.
+    pub certificate: SignatureCertificateQualification,
+    /// Whether the key was in a qualified signature creation device at the time judged. Absent
+    /// when the certificate is qualified for neither signatures nor seals.
+    #[serde(default)]
+    pub device: Option<SignatureQualifiedStatus>,
+    /// Why `signature` isn't `Qualified`. Absent when it is.
+    #[serde(default)]
+    pub problem: Option<SignatureQualificationProblem>,
+    /// What doesn't fit and changes no answer.
+    #[serde(default)]
+    pub warnings: Vec<SignatureQualificationWarning>,
+    /// The lists that couldn't be used.
+    #[serde(default)]
+    pub gaps: Vec<SignatureTrustSourceGap>,
+}
+
+/// An authority's answer at one time (`AuthorityAt`).
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, uniffi::Record)]
+pub struct SignatureAuthorityAt {
+    /// ISO 8601.
+    pub at: String,
+    /// Whether the authority was a granted qualified timestamp service then.
+    pub authority: SignatureQualifiedStatus,
+}
+
+/// What EU law makes of a timestamp, from the EU's trusted lists (ETSI TS 119 615)
+/// (`TimestampQualification`).
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct SignatureTimestampQualification {
+    /// Whether it is a qualified electronic timestamp: the token is valid and its authority
+    /// qualified.
+    pub timestamp: SignatureQualifiedStatus,
+    /// Whether the authority was a granted qualified timestamp service, at both times.
+    pub authority: SignatureQualifiedStatus,
+    /// At the time the authority is judged.
+    pub when_judged: SignatureAuthorityAt,
+    /// At the time the token states, its `stamped_at`.
+    pub when_stamped: SignatureAuthorityAt,
+    /// The listed services the authority's certificate matches.
+    #[serde(default)]
+    pub services: Vec<SignatureTrustSource>,
+    /// Why `timestamp` isn't `Qualified`. Absent when it is.
+    #[serde(default)]
+    pub problem: Option<SignatureQualificationProblem>,
+    /// What doesn't fit and changes no answer.
+    #[serde(default)]
+    pub warnings: Vec<SignatureQualificationWarning>,
+    /// The lists that couldn't be used.
+    #[serde(default)]
+    pub gaps: Vec<SignatureTrustSourceGap>,
+}
+
+// ── the document verdict ─────────────────────────────────────────────────────
+
+/// What follows the signature or document timestamp signed last (`DocumentCoverage`).
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct SignatureDocumentCoverage {
+    /// The verdict of the signature or document timestamp signed last: the one that seals the
+    /// latest revision. When none seals a whole revision, the last in the list.
+    pub last: SignatureVerdict,
+    /// `true` only when the check confirms that nothing follows the last signature or
+    /// timestamp. Includes unsaved edits when checking the working copy. `false` if analysis
+    /// failed.
+    pub complete: bool,
+}
+
+/// The verdict of a whole document: the line a PDF app leads with (`DocumentVerdict`). It is
+/// made from the signatures' verdicts and adds no fact of its own: each answer is the worst of
+/// the same answer of every signature and document timestamp. Lead with `shown_summary`, and say
+/// that a save would invalidate it when `invalidation_predicted` is `true` and `shown_summary`
+/// is `Valid` or `ValidUntrusted`.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct SignatureDocumentVerdict {
+    /// The worst `summary`: what the file a save would write says.
+    pub summary: SignatureSummary,
+    /// The worst `persisted_summary`: what the loaded file says.
+    pub persisted_summary: SignatureSummary,
+    /// The worst `shown_summary`: the answer to show. It never reads better than the loaded
+    /// file, and is `Invalid` only when some signature's is.
+    pub shown_summary: SignatureSummary,
+    /// A save would invalidate the document: `summary` is `Invalid` and `persisted_summary`
+    /// isn't.
+    pub invalidation_predicted: bool,
+    /// The verdict whose line the document's line repeats: the worst by the line it shows, where
+    /// one a save would invalidate reads worse than any that holds; among equal ones, the one
+    /// signed first.
+    pub decided_by: SignatureVerdict,
+    /// Whether the signature or document timestamp signed last covers the whole file.
+    pub coverage: SignatureDocumentCoverage,
+    /// The verdict of the certification, or absent without one.
+    pub certification: Option<SignatureVerdict>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SignatureDocumentCoverageJson {
+    last: Value,
+    complete: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SignatureDocumentVerdictJson {
+    summary: SignatureSummary,
+    persisted_summary: SignatureSummary,
+    shown_summary: SignatureSummary,
+    invalidation_predicted: bool,
+    decided_by: Value,
+    coverage: SignatureDocumentCoverageJson,
+    #[serde(default)]
+    certification: Value,
+}
+
+impl SignatureDocumentVerdict {
+    /// The document verdict, `None` for `null` (nothing signed).
+    pub(crate) fn from_json(value: &Value) -> Result<Option<Self>, Error> {
+        if value.is_null() {
+            return Ok(None);
+        }
+        let j: SignatureDocumentVerdictJson = decode("a document verdict", value)?;
+        Ok(Some(SignatureDocumentVerdict {
+            summary: j.summary,
+            persisted_summary: j.persisted_summary,
+            shown_summary: j.shown_summary,
+            invalidation_predicted: j.invalidation_predicted,
+            decided_by: SignatureVerdict::from_json(&j.decided_by)?,
+            coverage: SignatureDocumentCoverage {
+                last: SignatureVerdict::from_json(&j.coverage.last)?,
+                complete: j.coverage.complete,
+            },
+            certification: match &j.certification {
+                Value::Null => None,
+                certification => Some(SignatureVerdict::from_json(certification)?),
+            },
+        }))
+    }
+}
+
+/// A path of DER certificates from the verdict JSON, `None` for `null`.
+fn path_from_json(value: &Value) -> Result<Option<Vec<Vec<u8>>>, Error> {
+    if value.is_null() {
+        return Ok(None);
+    }
+    value
+        .as_array()
+        .ok_or_else(|| invalid_state("a certificate path", value))?
+        .iter()
+        .map(|der| {
+            Bytes::from_json(der)
+                .map(|b| b.0)
+                .ok_or_else(|| invalid_state("a path certificate", der))
+        })
+        .collect::<Result<Vec<_>, _>>()
+        .map(Some)
 }
 
 /// What the revocation answers say about a certificate.
@@ -691,14 +1190,29 @@ pub struct SignatureTimestampVerdict {
     pub trust: SignatureTrustStatus,
     /// Why the authority isn't trusted, when it isn't. Absent otherwise.
     pub trust_reason: Option<String>,
+    /// Why the authority isn't trusted, as a value to branch on. Absent when it is.
+    pub trust_problem: Option<SignatureTrustProblem>,
+    /// The source of the anchor `path` ends at. Absent unless trusted.
+    pub trusted_through: Option<SignatureTrustSource>,
+    /// The sources that couldn't answer. Empty when every source answered.
+    pub trust_gaps: Vec<SignatureTrustSourceGap>,
+    /// The validated certificates (DER), the authority's first, the anchor last. Absent unless
+    /// trusted. An authority whose certificate is itself a timestamp anchor has a path of that
+    /// one certificate.
+    pub path: Option<Vec<Vec<u8>>>,
     /// When the authority was judged: now, or at a later document timestamp.
     pub validation_time: SignatureValidationTime,
     /// Whether a certificate between the authority and your anchor was withdrawn.
     pub revocation: SignatureRevocationStatus,
+    /// Whether a revocation answer contributed to this result. `false` when no answer was needed.
+    pub revocation_answered: bool,
     /// Which certificate, and why, when `revocation` isn't `Good`. Absent otherwise.
     pub revocation_reason: Option<String>,
     /// The common name of the authority's certificate. Absent when it has none or it wasn't found.
     pub authority_name: Option<String>,
+    /// Whether it is a qualified electronic timestamp in EU law, from the EU's trusted lists.
+    /// Absent when no source of `trust` can answer it.
+    pub qualification: Option<SignatureTimestampQualification>,
     /// What the token is worth. `Valid` only when it verifies and you trust its authority.
     pub summary: SignatureSummary,
     /// The token's time, ISO 8601.
@@ -714,12 +1228,24 @@ struct SignatureTimestampVerdictJson {
     trust: SignatureTrustStatus,
     #[serde(default)]
     trust_reason: Option<String>,
+    #[serde(default)]
+    trust_problem: Option<SignatureTrustProblem>,
+    #[serde(default)]
+    trusted_through: Option<SignatureTrustSource>,
+    #[serde(default)]
+    trust_gaps: Vec<SignatureTrustSourceGap>,
+    #[serde(default)]
+    path: Value,
     validation_time: Value,
     revocation: SignatureRevocationStatus,
+    #[serde(default)]
+    revocation_answered: bool,
     #[serde(default)]
     revocation_reason: Option<String>,
     #[serde(default)]
     authority_name: Option<String>,
+    #[serde(default)]
+    qualification: Option<SignatureTimestampQualification>,
     summary: SignatureSummary,
     #[serde(default)]
     stamped_at: Option<String>,
@@ -745,10 +1271,16 @@ impl SignatureTimestampVerdict {
             cryptography: j.cryptography,
             trust: j.trust,
             trust_reason: j.trust_reason,
+            trust_problem: j.trust_problem,
+            trusted_through: j.trusted_through,
+            trust_gaps: j.trust_gaps,
+            path: path_from_json(&j.path)?,
             validation_time: SignatureValidationTime::from_json(&j.validation_time)?,
             revocation: j.revocation,
+            revocation_answered: j.revocation_answered,
             revocation_reason: j.revocation_reason,
             authority_name: j.authority_name,
+            qualification: j.qualification,
             summary: j.summary,
             stamped_at: j.stamped_at,
             authority_certificate,
@@ -816,15 +1348,37 @@ struct SignatureVerdictJson {
     trust: SignatureTrustStatus,
     #[serde(default)]
     trust_reason: Option<String>,
+    #[serde(default)]
+    trust_problem: Option<SignatureTrustProblem>,
+    #[serde(default)]
+    trusted_through: Option<SignatureTrustSource>,
+    #[serde(default)]
+    trust_gaps: Vec<SignatureTrustSourceGap>,
+    #[serde(default)]
+    path: Value,
+    #[serde(default)]
+    signer_name: Option<String>,
     validation_time: Value,
     modifications: SignatureModifications,
     summary: SignatureSummary,
+    /// Absent reads as `summary`: only the loaded file was judged.
+    #[serde(default)]
+    persisted_summary: Option<SignatureSummary>,
+    #[serde(default)]
+    invalidation_predicted: bool,
+    /// Absent reads as `summary`, as `persisted_summary` does.
+    #[serde(default)]
+    shown_summary: Option<SignatureSummary>,
     revocation: SignatureRevocationStatus,
+    #[serde(default)]
+    revocation_answered: bool,
     #[serde(default)]
     revocation_reason: Option<String>,
     #[serde(default)]
     timestamp: Value,
     long_term: SignatureLongTermVerdict,
+    #[serde(default)]
+    qualification: Option<SignatureQualification>,
 }
 
 impl SignatureVerdict {
@@ -836,13 +1390,23 @@ impl SignatureVerdict {
             cryptography: j.cryptography,
             trust: j.trust,
             trust_reason: j.trust_reason,
+            trust_problem: j.trust_problem,
+            trusted_through: j.trusted_through,
+            trust_gaps: j.trust_gaps,
+            path: path_from_json(&j.path)?,
+            signer_name: j.signer_name,
             validation_time: SignatureValidationTime::from_json(&j.validation_time)?,
             modifications: j.modifications,
             summary: j.summary,
+            persisted_summary: j.persisted_summary.unwrap_or(j.summary),
+            invalidation_predicted: j.invalidation_predicted,
+            shown_summary: j.shown_summary.unwrap_or(j.summary),
             revocation: j.revocation,
+            revocation_answered: j.revocation_answered,
             revocation_reason: j.revocation_reason,
             timestamp: SignatureTimestampVerdict::from_json(&j.timestamp)?,
             long_term: j.long_term,
+            qualification: j.qualification,
         })
     }
 
@@ -1204,6 +1768,9 @@ pub enum SignatureEvent {
     Validated {
         /// The verdicts, one per signature.
         verdicts: Vec<SignatureVerdict>,
+        /// The whole document's verdict, made from `verdicts`. Absent for a document with
+        /// nothing signed.
+        document_verdict: Option<SignatureDocumentVerdict>,
     },
     /// What the signatures allow changed.
     ProtectionChanged {
@@ -1274,6 +1841,7 @@ pub(crate) fn register_hooks(
     let validated = c.on_validated(move |e| {
         l.on_event(SignatureEvent::Validated {
             verdicts: SignatureVerdict::list_from_json(&e.verdicts)?,
+            document_verdict: SignatureDocumentVerdict::from_json(&e.document_verdict)?,
         });
         Ok(())
     });
@@ -1908,5 +2476,99 @@ mod tests {
         assert_eq!(verdict.authority_certificate, Some(vec![0x30, 0]));
         assert_eq!(verdict.summary, SignatureSummary::Valid);
         assert_eq!(SignatureTimestampVerdict::from_json(&Value::Null).unwrap(), None);
+    }
+
+    /// A verdict as the core writes it, for signature field `n` sealing
+    /// revision `revision`, with `summary` for the working copy and
+    /// `persisted` for the loaded file.
+    fn verdict_json(n: u32, revision: u32, summary: &str, persisted: &str) -> Value {
+        json!({
+            "signature": {
+                "index": n, "field": { "kind": "objectNumber", "objectNumber": n },
+                "fieldName": format!("Sig{n}"), "widget": null, "signed": true,
+                "kind": "signature", "filter": "Adobe.PPKLite",
+                "subFilter": "ETSI.CAdES.detached", "byteRange": [0, 100, 200, 50],
+                "contentsSizeBytes": 8192, "coverage": "whole-revision",
+                "revisionIndex": revision,
+                "signer": { "name": "Ana", "reason": null, "location": null,
+                            "contactInfo": null, "signedAt": null },
+                "docMdp": null, "catalogCertification": revision == 0, "fieldMdp": null,
+                "lock": null, "seedValue": null
+            },
+            "integrity": "valid", "cryptography": "valid", "trust": "trusted",
+            "trustProblem": null,
+            "trustedThrough": { "kind": "app", "name": "The app" },
+            "trustGaps": [],
+            "path": [{ "$bytes": "MAA=" }, { "$bytes": "MAE=" }],
+            "signerName": "Ana", "validationTime": { "kind": "now" },
+            "revocation": "good", "revocationAnswered": true,
+            "modifications": { "verdict": "unchanged", "basis": "working-copy" },
+            "summary": summary, "persistedSummary": persisted,
+            "invalidationPredicted": summary == "invalid" && persisted != "invalid",
+            "shownSummary": epdf_signature_core::shown_summary_of(summary, persisted),
+            "cms": null, "timestamp": null,
+            "longTerm": { "enabled": false, "missing": [] },
+            "qualification": null
+        })
+    }
+
+    /// The core's document verdict decodes: the certification, the one a
+    /// save would invalidate as `decided_by`, the last signed as
+    /// `coverage.last`, and each member of a verdict the core writes.
+    #[test]
+    fn a_document_verdict_decodes_from_the_cores() {
+        let first = verdict_json(12, 0, "valid", "valid");
+        let breaks = verdict_json(14, 1, "invalid", "valid");
+        let document =
+            epdf_signature_core::document_verdict(&[first.clone(), breaks.clone()]).unwrap();
+        let decoded = SignatureDocumentVerdict::from_json(&document).unwrap().unwrap();
+        let first = SignatureVerdict::from_json(&first).unwrap();
+        let breaks = SignatureVerdict::from_json(&breaks).unwrap();
+        assert_eq!(decoded.summary, SignatureSummary::Invalid);
+        assert_eq!(decoded.persisted_summary, SignatureSummary::Valid);
+        assert_eq!(decoded.shown_summary, SignatureSummary::Valid);
+        assert!(decoded.invalidation_predicted);
+        assert_eq!(decoded.decided_by, breaks);
+        assert_eq!(decoded.coverage.last, breaks);
+        assert_eq!(decoded.certification, Some(first.clone()));
+        assert_eq!(SignatureDocumentVerdict::from_json(&Value::Null).unwrap(), None);
+
+        assert!(breaks.invalidation_predicted);
+        assert_eq!(breaks.persisted_summary, SignatureSummary::Valid);
+        assert_eq!(
+            first.trusted_through,
+            Some(SignatureTrustSource::App { name: "The app".into() })
+        );
+        assert_eq!(first.path, Some(vec![vec![0x30, 0], vec![0x30, 1]]));
+        assert!(first.revocation_answered);
+        assert_eq!(first.signer_name.as_deref(), Some("Ana"));
+    }
+
+    /// A verdict written before these members were added reads them as
+    /// absent: both other summaries are `summary`, nothing is predicted.
+    #[test]
+    fn a_verdict_without_the_new_members_reads_them_as_absent() {
+        let mut old = verdict_json(12, 0, "valid-untrusted", "valid-untrusted");
+        let members = old.as_object_mut().unwrap();
+        for key in [
+            "trustProblem",
+            "trustedThrough",
+            "trustGaps",
+            "path",
+            "signerName",
+            "persistedSummary",
+            "invalidationPredicted",
+            "shownSummary",
+            "revocationAnswered",
+            "qualification",
+        ] {
+            members.remove(key);
+        }
+        let verdict = SignatureVerdict::from_json(&old).unwrap();
+        assert_eq!(verdict.persisted_summary, SignatureSummary::ValidUntrusted);
+        assert_eq!(verdict.shown_summary, SignatureSummary::ValidUntrusted);
+        assert!(!verdict.invalidation_predicted && !verdict.revocation_answered);
+        assert_eq!((verdict.path, verdict.trusted_through), (None, None));
+        assert!(verdict.trust_gaps.is_empty());
     }
 }

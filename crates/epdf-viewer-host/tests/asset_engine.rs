@@ -89,3 +89,53 @@ fn dropping_the_host_joins_the_asset_engine_thread() {
     drop(thread);
     assert!(witness.upgrade().is_none());
 }
+
+fn restricted() -> Vec<u8> {
+    test_support::fixture("packages/engine/main/test/fixtures/uscis-i-140-protected.pdf")
+}
+
+/// Open `bytes` on `engine` with `options` and answer whether the document
+/// allows `doc.pages.assemble`, which the restricted file's flags forbid.
+fn allows_assembling(
+    engine: &mut NativeEngine,
+    bytes: Vec<u8>,
+    options: Option<Value>,
+) -> oneshot::Receiver<bool> {
+    let (tx, rx) = oneshot::channel::<bool>();
+    let input = json!({ "kind": "bytes", "bytes": Bytes(bytes).to_json() });
+    engine.open(input, options).on_settle(move |doc| {
+        let doc = doc.as_ref().ok().cloned().expect("the open");
+        let _ = tx.send(doc.security().allows("doc.pages.assemble"));
+    });
+    rx
+}
+
+#[test]
+fn the_asset_engine_opens_a_library_with_every_permission() {
+    // Upstream's asset engine opens library bytes with `{ scope: ['*'] }`
+    // (`asset-engine.ts`), whatever the file's flags forbid.
+    let thread = KernelThread::spawn(|post| Ok(NativeEngine::assets(post))).unwrap();
+    let answer = block_on(thread.call(|(engine, _worker): &mut (NativeEngine, EngineWorker)| {
+        allows_assembling(engine, restricted(), None)
+    }))
+    .unwrap();
+    assert!(block_on(answer).unwrap(), "the library's flags were applied");
+}
+
+#[test]
+fn an_open_that_names_a_scope_takes_it_over_the_viewers() {
+    // `LocalEngine.open`'s `scope`: a plugin's own source document asks for
+    // `['*']` (page-edit's insert source), and the viewer's default scope
+    // keeps the file's flags.
+    let worker = EngineWorker::spawn_with(Host::new);
+    let thread =
+        KernelThread::spawn(move |post| Ok(NativeEngine::new(worker, post, None))).unwrap();
+    let answers = block_on(thread.call(|engine: &mut NativeEngine| {
+        let every = allows_assembling(engine, restricted(), Some(json!({ "scope": ["*"] })));
+        let default = allows_assembling(engine, restricted(), None);
+        (every, default)
+    }))
+    .unwrap();
+    assert!(block_on(answers.0).unwrap(), "the open's own scope was not taken");
+    assert!(!block_on(answers.1).unwrap(), "the viewer's default ignored the file's flags");
+}

@@ -29,9 +29,29 @@ export const OID = {
   keyUsage: '2.5.29.15',
   basicConstraints: '2.5.29.19',
   extendedKeyUsage: '2.5.29.37',
+  /** The policies a certificate is issued under (RFC 5280 §4.2.1.4). */
+  certificatePolicies: '2.5.29.32',
   /** id-kp-timeStamping: the purpose a timestamp authority's certificate carries (RFC 3161 §2.3). */
   timeStamping: '1.3.6.1.5.5.7.3.8',
+  /** id-kp-documentSigning (RFC 9336): a certificate made for signing documents. */
+  documentSigning: '1.3.6.1.5.5.7.3.36',
+  /** Adobe's purpose for a certificate that signs PDF documents ("Adobe Authentic Documents"). */
+  adobeAuthenticDocuments: '1.2.840.113583.1.1.5',
+  /** Microsoft's purpose for a certificate that signs documents. */
+  microsoftDocumentSigning: '1.3.6.1.4.1.311.10.3.12',
+  /** id-kp-emailProtection: S/MIME, a purpose a person's signing certificate often carries. */
+  emailProtection: '1.3.6.1.5.5.7.3.4',
+  /** anyExtendedKeyUsage (RFC 5280 §4.2.1.12): a key made for any purpose. */
+  anyExtendedKeyUsage: '2.5.29.37.0',
   commonName: '2.5.4.3',
+  /** A name's own `serialNumber` attribute (X.520), which is not a certificate's serial number. */
+  nameSerialNumber: '2.5.4.5',
+  countryName: '2.5.4.6',
+  localityName: '2.5.4.7',
+  organizationName: '2.5.4.10',
+  organizationalUnitName: '2.5.4.11',
+  /** `emailAddress` (PKCS #9): an email address inside a name. */
+  emailAddress: '1.2.840.113549.1.9.1',
   /** Where a certificate says its issuer answers about it: OCSP, and the issuer's own certificate. */
   authorityInfoAccess: '1.3.6.1.5.5.7.1.1',
   accessOcsp: '1.3.6.1.5.5.7.48.1',

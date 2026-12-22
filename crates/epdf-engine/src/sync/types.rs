@@ -368,14 +368,71 @@ pub struct SyncSnapshot {
     pub resources: SyncResources,
 }
 
-/// A server's answer to one change: its rows for the keys of that change
+/// A change and the id it is sent under (`SyncSubmission`). A retry sends
+/// the same id and the same change, even after later edits.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SyncSubmission {
+    pub submission_id: String,
+    pub change: SyncChange,
+}
+
+/// `SYNC_ANSWER_FORMAT`.
+pub const SYNC_ANSWER_FORMAT: &str = "embedpdf/sync-answer";
+/// `SYNC_ANSWER_VERSION`.
+pub const SYNC_ANSWER_VERSION: u32 = 1;
+
+/// The rows of an answer (`SyncAnswerRows`): the server must decide every
+/// submitted key exactly once.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SyncAnswerRows<'a> {
+    pub records: &'a [SyncRecord],
+    /// Keys of that change the server has no row for.
+    pub none: &'a [SyncKey],
+}
+
+/// A server's answer to one submission on this exact file and saved layer
 /// (`SyncAnswer`).
 #[derive(Debug, Clone, PartialEq)]
 pub struct SyncAnswer {
+    /// [`SYNC_ANSWER_FORMAT`].
+    pub format: String,
+    /// [`SYNC_ANSWER_VERSION`].
+    pub version: u32,
+    /// The file the rows belong to.
+    pub base: SyncBase,
+    /// The submission this answers.
+    pub submission_id: String,
     pub records: Vec<SyncRecord>,
     /// Keys of that change the server has no row for.
     pub none: Vec<SyncKey>,
-    pub resources: Option<SyncResources>,
+    /// Bytes named by the submission itself can be omitted from this answer.
+    pub resources: SyncResources,
+}
+
+impl SyncAnswer {
+    /// An answer of this format and version.
+    pub fn new(
+        base: SyncBase,
+        submission_id: String,
+        records: Vec<SyncRecord>,
+        none: Vec<SyncKey>,
+        resources: SyncResources,
+    ) -> Self {
+        Self {
+            format: SYNC_ANSWER_FORMAT.to_owned(),
+            version: SYNC_ANSWER_VERSION,
+            base,
+            submission_id,
+            records,
+            none,
+            resources,
+        }
+    }
+
+    /// Its rows: what it decides for each submitted key.
+    pub fn rows(&self) -> SyncAnswerRows<'_> {
+        SyncAnswerRows { records: &self.records, none: &self.none }
+    }
 }
 
 /// Why an incoming record was left out (`SyncDropReason`).
@@ -399,7 +456,7 @@ pub enum SyncDropReason {
     /// Applied as an author, and a signature in the document forbids
     /// changing annotations.
     ProtectedDocument,
-    /// It would wait, and the records waiting already reach the limits.
+    /// A checked input needs more room to wait than the limits allow.
     WaitingFull,
 }
 

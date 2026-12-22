@@ -13,6 +13,7 @@ import {
   useSignatureState,
   useSignerRows,
 } from '@embedpdf/react/signature';
+import type { SignatureVerdict } from '@embedpdf/react/signature';
 import { localEngine } from '@embedpdf/engine';
 
 import './basic.css';
@@ -86,6 +87,16 @@ function MarkButton({
   );
 }
 
+// Who signed is the name in the certificate. It is "Signed by" only when the signature is valid
+// in the file as it was opened and in the file a download would give.
+const whoSigned = (verdict: SignatureVerdict | null) => {
+  if (!verdict) return 'Signed, checking…';
+  const valid = verdict.summary === 'valid' && verdict.persistedSummary === 'valid';
+  const label = valid ? 'Signed by' : 'Certificate holder';
+  const status = verdict.invalidationPredicted ? 'Invalid on save' : verdict.shownSummary;
+  return `${label} ${verdict.signerName ?? 'unknown'}: ${status}`;
+};
+
 function SignBar() {
   useSetUp();
   const signature = useSignature();
@@ -112,8 +123,7 @@ function SignBar() {
   if (!person || !field) status = 'Getting ready…';
   else if (error) status = error;
   else if (busy) status = 'Signing…';
-  else if (signed)
-    status = `Signed by ${signed.signer.name}: ${signed.verdict?.summary ?? 'checking…'}`;
+  else if (signed) status = whoSigned(signed.verdict);
   else if (target) status = 'Now pick the signature';
 
   return (

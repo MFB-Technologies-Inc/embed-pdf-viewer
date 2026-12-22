@@ -188,10 +188,40 @@ impl SessionRegistry {
         match session.open_layer_from(base, &layer.source, authority) {
             Ok(()) => {
                 session.set_password(Some(password));
-                Ok(())
+                session.take_password_permissions(password)
             }
             Err(error) => {
                 self.bases.release(&layer.base_key);
+                Err(error)
+            }
+        }
+    }
+
+    /// [`SessionRegistry::unlock_parked`], then `verify` on the unlocked
+    /// session; a `verify` that fails parks the session again as it was
+    /// (`unlockWith(password, verify)`): the user password opens the PDF
+    /// even when the caller requires the owner's.
+    pub fn unlock_parked_checked<T>(
+        &mut self,
+        key: &SessionKey,
+        password: &str,
+        verify: impl FnOnce(&DocumentSession) -> Result<T, EngineError>,
+    ) -> Result<T, EngineError> {
+        let session = self.sessions.get(key).ok_or_else(|| not_open(key))?;
+        // PERF: a second copy of the parked bytes for each unlock attempt,
+        // held until `verify` answers. Upstream keeps a load closure over
+        // the one copy instead.
+        let parked = session.parked();
+        self.unlock_parked(key, password)?;
+        let session = self.sessions.get_mut(key).ok_or_else(|| not_open(key))?;
+        match verify(session) {
+            Ok(verified) => Ok(verified),
+            Err(error) => {
+                let base_key = parked.layer().map(|layer| layer.base_key.clone());
+                session.repark(parked);
+                if let Some(base_key) = base_key {
+                    self.bases.release(&base_key);
+                }
                 Err(error)
             }
         }
@@ -294,6 +324,7 @@ impl SessionRegistry {
         match session.open_layer_from(base, source, authority) {
             Ok(()) => {
                 session.set_password(password);
+                session.take_password_permissions(password.unwrap_or(""))?;
                 self.sessions.insert(key, session);
                 Ok(())
             }
@@ -464,12 +495,15 @@ impl SessionRegistry {
         Ok(probe_bytes(Library::acquire(), bytes, password, clock))
     }
 
-    /// `document.checkPasswordPermissions`: would this password help?
+    /// `document.checkPasswordPermissions`: what does this password unlock?
     ///
-    /// Answered against an open session without changing it, so a prompt can
-    /// ask before committing to a reopen. A locked session is the one case
-    /// this cannot serve: there is no open document to check against, and the
-    /// caller wants [`SessionRegistry::unlock`] instead.
+    /// Answered against an open session; this call itself changes
+    /// nothing. The host then takes the answered word as the session's
+    /// permission word (`setPdfPermissions`), so a password that checks
+    /// lifts or narrows what `pdf.permissions` grants from the next call on.
+    /// A locked session is the one case this cannot serve: there is no open
+    /// document to check against, and the caller wants
+    /// [`SessionRegistry::unlock`] instead.
     pub fn check_password_permissions(
         &self,
         key: &SessionKey,

@@ -26,7 +26,8 @@ pub(crate) fn read_page_keys(
     let count = document.raw_annotation_count(page_index).ok_or_else(|| {
         EngineError::with_message(
             EngineErrorCode::Unknown,
-            format!("EPDFPage_GetAnnotCountRaw refused page {}", page.get()),
+            // `raw_annotation_count` is `None` for a negative count, which PDFium gives only as -1.
+            format!("EPDFPage_GetAnnotCountRaw returned -1 for page {}", page.get()),
         )
     })?;
     let mut entries = Vec::new();

@@ -54,14 +54,24 @@ appearance, and it draws neither.
 
 ## Authors
 
-``AnnotationInfo/author`` is read-only. An annotation made in this viewer has no author, and nothing
-in the package sets one: the drafts and patches have no member for it, and an `author` in the JSON
-field bag, or in a tool's defaults, is dropped without an error.
+New annotations take their author from the viewer. Give it a ``SyncIdentity`` with a `displayName`
+when you build it, and every annotation made in it has that name as its ``AnnotationInfo/author``,
+which the saved file keeps:
 
-An import does keep authors. ``AnnotationCapability/import(_:optionsJSON:)`` writes each
-annotation's `author` as the bundle has it, so names from another copy of the document survive the
-trip. To show who made an annotation created here, keep the name in your app's own store, keyed by
-the annotation's `nm`, its name in the file. ``AnnotationInfo/fieldsJSON`` holds it.
+```swift
+ViewerConfigBuilder()
+  .annotation()
+  .identity(SyncIdentity(userId: "user-17", displayName: "Alex"))
+```
+
+`userId` alone sets no author, and neither does a viewer without an identity. The identity is fixed
+when you create the viewer, so a different user needs a new one.
+
+The author can't be set per annotation: the drafts and patches have no member for it, and an `author`
+in the JSON field bag, or in a tool's defaults, is dropped without an error. Editing somebody else's
+annotation leaves their name on it. An import keeps names too:
+``AnnotationCapability/import(_:optionsJSON:)`` writes each annotation's `author` as the bundle has
+it.
 
 ## Links
 

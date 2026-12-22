@@ -6,8 +6,10 @@
 //! ([`client::LocalDocumentSync`]) is public, a native app's `doc.sync`; the
 //! watch is public because a create names it in its services.
 
+pub(crate) mod checkpoint_writer;
 pub mod client;
 pub(crate) mod journal;
+pub(crate) mod original;
 pub(crate) mod pages_written_by;
 #[cfg(feature = "call-count")]
 #[doc(hidden)]
@@ -15,6 +17,7 @@ pub mod probe;
 pub(crate) mod read_page_keys;
 pub(crate) mod record_store;
 pub(crate) mod session_view;
+pub(crate) mod submissions;
 pub(crate) mod tracker;
 pub mod watch;
 pub(crate) mod write_plan;

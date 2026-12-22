@@ -50,7 +50,7 @@ public readonly record struct PdfErrorCode(string Value)
     /// </summary>
     public static PdfErrorCode InvalidState { get; } = new("invalid-state");
 
-    /// <summary><c>sync-disabled</c>: <see cref="DocumentSync"/> on a document opened without <see cref="OpenDocumentOptions.Sync"/>.</summary>
+    /// <summary><c>sync-disabled</c>: <see cref="DocumentSync"/> on a document opened without sync.</summary>
     public static PdfErrorCode SyncDisabled { get; } = new("sync-disabled");
 
     /// <summary>
@@ -62,14 +62,64 @@ public readonly record struct PdfErrorCode(string Value)
     /// <summary>
     /// <c>needs-new-base</c>: pages were added, deleted, restored, reordered or
     /// rotated, something was flattened, or redactions were applied since the
-    /// document was opened. <see cref="DocumentSync.ApplyAsync"/>,
-    /// <see cref="DocumentSync.ApplySnapshotAsync"/> and
+    /// document was opened. The applies and
     /// <see cref="DocumentSync.SnapshotAsync"/> throw it until the document is
     /// saved and opened again, also after an undo.
-    /// <see cref="DocumentSync.ObserveChangesAsync"/> doesn't throw it: its stream
+    /// <see cref="DocumentSync.Client.ObserveChangesAsync"/> doesn't throw it: its stream
     /// goes silent.
     /// </summary>
     public static PdfErrorCode NeedsNewBase { get; } = new("needs-new-base");
+
+    /// <summary><c>wrong-sync-order</c>: a client-order call on a server-ordered document, or the other way round.</summary>
+    public static PdfErrorCode WrongSyncOrder { get; } = new("wrong-sync-order");
+
+    /// <summary><c>pending-submissions</c>: a page edit, or another change the server can't order, while a submission waits for its answer.</summary>
+    public static PdfErrorCode PendingSubmissions { get; } = new("pending-submissions");
+
+    /// <summary><c>recovery-required</c>: a storage-backed document's storage failed: see <see cref="DocumentSync.Server.GetRecoveryAsync"/>.</summary>
+    public static PdfErrorCode RecoveryRequired { get; } = new("recovery-required");
+
+    /// <summary><c>storage-unavailable</c>: the <see cref="ISyncStorage"/> failed to reserve, read or store, or the open's storage options don't hold.</summary>
+    public static PdfErrorCode StorageUnavailable { get; } = new("storage-unavailable");
+
+    /// <summary><c>storage-timeout</c>: the <see cref="ISyncStorage"/> didn't answer within its deadline.</summary>
+    public static PdfErrorCode StorageTimeout { get; } = new("storage-timeout");
+
+    /// <summary><c>storage-busy</c>: another editor holds the storage slot.</summary>
+    public static PdfErrorCode StorageBusy { get; } = new("storage-busy");
+
+    /// <summary><c>storage-release-failed</c>: <see cref="ISyncStorageSession.Release"/> threw when the document closed.</summary>
+    public static PdfErrorCode StorageReleaseFailed { get; } = new("storage-release-failed");
+
+    /// <summary><c>no-storage-retry</c>: <see cref="SyncRecovery.RetryAsync"/> with nothing to store again.</summary>
+    public static PdfErrorCode NoStorageRetry { get; } = new("no-storage-retry");
+
+    /// <summary><c>no-recovery-copy</c>: <see cref="SyncRecovery.DownloadCopyAsync"/> while no copy can be made.</summary>
+    public static PdfErrorCode NoRecoveryCopy { get; } = new("no-recovery-copy");
+
+    /// <summary><c>recovery-copy-timeout</c>: the recovery copy didn't finish within the worker deadline.</summary>
+    public static PdfErrorCode RecoveryCopyTimeout { get; } = new("recovery-copy-timeout");
+
+    /// <summary><c>restore-timeout</c>: restoring the stored checkpoint didn't finish within the worker deadline.</summary>
+    public static PdfErrorCode RestoreTimeout { get; } = new("restore-timeout");
+
+    /// <summary><c>missing-checkpoint</c>: the storage has no checkpoint, and <see cref="ISyncStorage.RequireExisting"/> said one should exist.</summary>
+    public static PdfErrorCode MissingCheckpoint { get; } = new("missing-checkpoint");
+
+    /// <summary><c>invalid-checkpoint</c>: the stored checkpoint can't be read, or belongs to another file or user.</summary>
+    public static PdfErrorCode InvalidCheckpoint { get; } = new("invalid-checkpoint");
+
+    /// <summary><c>stale-checkpoint</c>: the stored checkpoint was written by a newer version.</summary>
+    public static PdfErrorCode StaleCheckpoint { get; } = new("stale-checkpoint");
+
+    /// <summary><c>mixed-base-change</c>: a change whose records belong to more than one file.</summary>
+    public static PdfErrorCode MixedBaseChange { get; } = new("mixed-base-change");
+
+    /// <summary><c>sync-too-complex</c>: a change past what the sync engine can order.</summary>
+    public static PdfErrorCode SyncTooComplex { get; } = new("sync-too-complex");
+
+    /// <summary><c>pending-full</c>: the submissions waiting for answers already reach their limits.</summary>
+    public static PdfErrorCode PendingFull { get; } = new("pending-full");
 
     /// <summary>The code whose wire string is <paramref name="value"/>.</summary>
     public static implicit operator PdfErrorCode(string value) => new(value);

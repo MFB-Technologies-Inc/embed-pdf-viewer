@@ -25,8 +25,9 @@ public struct AnnotationInfo: Sendable, Hashable, Identifiable {
   /// when the annotation has none. For styled text it's the rich text's
   /// plain text, one paragraph per line.
   public let contents: String?
-  /// `/T`: who made the annotation, from the file or an import. `nil` for
-  /// one created in this viewer, which has no way to set it.
+  /// `/T`: who made the annotation. One created in this viewer gets the
+  /// `displayName` of ``ViewerConfigBuilder/identity(_:)``, or `nil` without
+  /// one.
   public let author: String?
   /// `/CreationDate` as an instant. `nil` when the annotation has none, or
   /// when `rawCreatedAt` isn't a date and time this reads; see

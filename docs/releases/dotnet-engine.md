@@ -2,9 +2,9 @@ C# engine evaluation package, `EmbedPDF.Engine` version `0.0.0-local`, for .NET 
 
 Start with the attached `EmbedPDF-CSharp-Existing-App.md`. It walks through adding the package to an existing application on Linux arm64: download and check the package, add a local NuGet feed, reference the package, register the bundled font, and render a page. It's written for `linux-arm64`. On another RID, download that RID's package instead; the macOS and Windows packages carry no font for the guide's registration step to read.
 
-## Since `dotnet-engine-0.0.0-local-6e39c5e42be9`
+## Since `dotnet-engine-0.0.0-local-9aeb3728f009`
 
-PDFium is upstream's runtime release `4e1acb1cf`, up from `d70edea37`, as `packages/engine/runtime/engine-runtime-build.json` pins it ([`9f7c2479f`](https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/commit/9f7c2479f)). It moves PDFium from `2f366eae3` to `5eeb6e4bd` (2026-12-11). One export changes: `EPDFDoc_ExportDictCanonicalToOwnedBuffer` takes a sixth argument, so use the `epdf-capi` and PDFium of one package together. An undo is no longer refused because another person's write changed only who last edited the annotation, and undoing the creation or deletion of a note's popup no longer overwrites what changed on the note since (upstream #1235, #1239; [`b542731bd`](https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/commit/b542731bd), [`b55033cfe`](https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/commit/b55033cfe)). The package's API is unchanged, and annotation sync isn't part of it.
+Nothing in the package changed. The release train that ships the viewer packages builds this one with them.
 
 ## What's in a package
 

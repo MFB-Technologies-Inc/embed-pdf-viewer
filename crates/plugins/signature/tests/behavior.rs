@@ -20,7 +20,7 @@ use epdf_kernel::{AnyPlugin, Error, Kernel, KernelOptions, OpenOptions, OpenSour
 use epdf_plugin_annotation::harness::Annotation;
 use epdf_plugin_form::harness::Form;
 use epdf_plugin_interaction::harness::Interaction;
-use epdf_plugin_signature::harness::Signature;
+use epdf_plugin_signature::harness::{Signature, replace_validator};
 use epdf_plugin_signature::*;
 use epdf_plugin_stamp::harness::Stamp;
 use epdf_signature_core::{CmsSignRequest, CmsSigner, SignerPort};
@@ -209,12 +209,19 @@ struct Rig {
 
 impl Rig {
     fn open(config: SignatureConfig, engine: Value) -> Rig {
+        Rig::open_at(config, engine, 0.0)
+    }
+
+    /// [`Rig::open`] with the clock moved `at` ms on after the start, as a
+    /// vector's `advance` step does.
+    fn open_at(config: SignatureConfig, engine: Value, at: f64) -> Rig {
         rt::reset();
         let fake = FakeEngine::new(engine);
         let kernel =
             Kernel::new(Rc::new(AsEngine(fake.clone())), plugins(config), KernelOptions::default())
                 .expect("kernel");
         settle(&kernel.start()).expect("start");
+        rt::advance(at);
         let opened = kernel.documents().open(
             OpenSource::Input(json!({ "kind": "bytes", "id": "a", "bytes": { "$bytes": "" } })),
             OpenOptions::default(),
@@ -565,6 +572,10 @@ fn a_replaced_key_is_released_from_the_port_table() {
 fn the_port_table_counts_the_trust_port_beside_the_key() {
     struct NoAnchors;
     impl epdf_signature_core::trust::TrustPort for NoAnchors {
+        fn has_qualification(&self) -> bool {
+            false
+        }
+
         fn anchors(&self) -> Promise<Vec<Vec<u8>>> {
             Promise::resolved(Vec::new())
         }
@@ -629,4 +640,270 @@ fn signature_list_printed_once_per_change() {
     let after = printed("getSettings");
     assert!(!Rc::ptr_eq(&before, &after));
     assert_eq!(&*after, s.settings_json().to_string());
+}
+
+/// `timestampTrust()`: the `timestampTrust` setting when there is one, else
+/// `trust`. A port that stands for no setting (a host's empty slot) is no
+/// `timestampTrust`, so `trust` answers.
+#[test]
+fn timestamp_trust_falls_back_to_trust() {
+    struct Anchors(bool);
+    impl epdf_signature_core::trust::TrustPort for Anchors {
+        fn has_qualification(&self) -> bool {
+            false
+        }
+
+        fn anchors(&self) -> Promise<Vec<Vec<u8>>> {
+            Promise::resolved(Vec::new())
+        }
+
+        fn is_set(&self) -> bool {
+            self.0
+        }
+    }
+    type Port = Rc<dyn epdf_signature_core::trust::TrustPort>;
+    let same = |a: Option<Port>, b: &Port| a.is_some_and(|a| Rc::ptr_eq(&a, b));
+    let rig = Rig::open(SignatureConfig::default(), engine_of("nothing-signed-reads"));
+    let signature = &rig.signature;
+    assert!(signature.timestamp_trust().is_none(), "nothing set, no one may timestamp");
+
+    let trust: Port = Rc::new(Anchors(true));
+    signature.update_settings(&SignatureConfig {
+        trust: Some(Some(trust.clone())),
+        ..Default::default()
+    });
+    assert!(same(signature.timestamp_trust(), &trust), "trust answers without its own");
+
+    let own: Port = Rc::new(Anchors(true));
+    signature.update_settings(&SignatureConfig {
+        timestamp_trust: Some(Some(own.clone())),
+        ..Default::default()
+    });
+    assert!(same(signature.timestamp_trust(), &own), "its own setting wins");
+    assert!(same(signature.get_settings().trust, &trust), "trust itself is unchanged");
+
+    let empty: Port = Rc::new(Anchors(false));
+    signature.update_settings(&SignatureConfig {
+        timestamp_trust: Some(Some(empty)),
+        ..Default::default()
+    });
+    assert!(same(signature.timestamp_trust(), &trust), "an empty slot is no setting");
+
+    signature
+        .update_settings(&SignatureConfig { timestamp_trust: Some(None), ..Default::default() });
+    assert!(same(signature.timestamp_trust(), &trust));
+    signature.update_settings(&SignatureConfig { trust: Some(None), ..Default::default() });
+    assert!(signature.timestamp_trust().is_none());
+}
+
+/// The port table counts the two lookups beside `trust` and `revocation`:
+/// a port the settings name under either is held, one named under both is
+/// held once, and one no setting names any more is released.
+#[test]
+fn the_port_table_counts_timestamp_trust_and_validation_lookups() {
+    struct NoAnchors;
+    impl epdf_signature_core::trust::TrustPort for NoAnchors {
+        fn has_qualification(&self) -> bool {
+            false
+        }
+
+        fn anchors(&self) -> Promise<Vec<Vec<u8>>> {
+            Promise::resolved(Vec::new())
+        }
+    }
+    struct NoAnswers;
+    impl epdf_signature_core::RevocationSource for NoAnswers {
+        fn fetch(&self, _: epdf_signature_core::RevocationRequest) -> Promise<Vec<u8>> {
+            Promise::resolved(Vec::new())
+        }
+    }
+    let rig = Rig::open(SignatureConfig::default(), engine_of("nothing-signed-reads"));
+    let signature = &rig.signature;
+    let source: Rc<dyn epdf_signature_core::RevocationSource> = Rc::new(NoAnswers);
+    signature.update_settings(&SignatureConfig {
+        timestamp_trust: Some(Some(Rc::new(NoAnchors))),
+        validation_revocation: Some(Some(source.clone())),
+        ..Default::default()
+    });
+    assert_eq!(signature.retained_ports(), 2, "the timestamp trust and the lookups");
+    assert!(
+        signature.get_settings().validation_revocation.is_some_and(|s| Rc::ptr_eq(&s, &source))
+    );
+    assert!(signature.get_settings().revocation.is_none(), "revocation is its own setting");
+    signature.update_settings(&SignatureConfig {
+        revocation: Some(Some(source.clone())),
+        ..Default::default()
+    });
+    assert_eq!(signature.retained_ports(), 2, "one source under both names is one port");
+    signature.update_settings(&SignatureConfig {
+        timestamp_trust: Some(None),
+        validation_revocation: Some(None),
+        ..Default::default()
+    });
+    assert_eq!(signature.retained_ports(), 1, "only revocation still names a port");
+    signature.reset_settings();
+    assert_eq!(signature.retained_ports(), 0);
+}
+
+/// `addValidationInfo`'s document timestamp is judged by `timestampTrust()`,
+/// as a seal's is (`validation-info.ts:107`), not by `trust`. The fixture's
+/// signature carries a timestamp from the same authority, so `trust` must
+/// vouch for it for the answers to be added at all; `timestampTrust` then
+/// decides the document timestamp on its own: one that vouches is asked
+/// and the timestamp installed, one that names only the root refuses it.
+#[test]
+fn a_document_timestamp_from_add_validation_info_is_judged_by_timestamp_trust() {
+    struct Anchors(Vec<Vec<u8>>, Rc<std::cell::Cell<usize>>);
+    impl epdf_signature_core::trust::TrustPort for Anchors {
+        fn has_qualification(&self) -> bool {
+            false
+        }
+
+        fn anchors(&self) -> Promise<Vec<Vec<u8>>> {
+            self.1.set(self.1.get() + 1);
+            Promise::resolved(self.0.clone())
+        }
+    }
+    struct Answers(Vec<u8>);
+    impl epdf_signature_core::RevocationSource for Answers {
+        fn fetch(&self, _: epdf_signature_core::RevocationRequest) -> Promise<Vec<u8>> {
+            Promise::resolved(self.0.clone())
+        }
+    }
+    let bytes = |v: &Value| epdf_kernel::bytes::Bytes::from_json(v).expect("bytes").0;
+    // A document timestamp the core's vectors complete with the root and the
+    // authority's certificate as anchors, and refuse with the root alone.
+    let long_term = load("core/signature-long-term.json")["cases"]
+        .as_array()
+        .expect("cases")
+        .iter()
+        .find(|c| c["name"] == "complete-signature")
+        .expect("the case")
+        .clone();
+    let stamped = long_term["steps"]
+        .as_array()
+        .expect("steps")
+        .iter()
+        .find(|s| {
+            s["args"][1]["prepared"]["subFilter"] == "ETSI.RFC3161"
+                && s["args"][1]["timestampTrust"]["anchors"]["resolves"]
+                    .as_array()
+                    .is_some_and(|a| a.len() == 2)
+        })
+        .expect("the trusted document timestamp")["args"][1]
+        .clone();
+    let anchors: Vec<Vec<u8>> = stamped["timestampTrust"]["anchors"]["resolves"]
+        .as_array()
+        .expect("anchors")
+        .iter()
+        .map(bytes)
+        .collect();
+    let token = bytes(&stamped["cms"]);
+
+    let source = case("validation-info-and-a-failed-document-timestamp");
+    let ocsp = bytes(&source["plugins"][2]["config"]["revocation"]["answer"]["resolves"]);
+    let mut engine = source["engine"].clone();
+    let responses = engine["documents"]["a"]["responses"].as_array_mut().expect("responses");
+    for response in responses.iter_mut() {
+        if response["path"] == "signatures.prepare" {
+            response["value"] = stamped["prepared"].clone();
+        }
+    }
+    responses.push(json!({
+        "path": "signatures.complete",
+        "value": { "status": "completed", "signature": { "index": 1, "fieldName": "Stamp1" } },
+    }));
+
+    // `trust` vouches for the authority in both runs; only the
+    // `timestampTrust` port differs.
+    let run = |stamp_anchors: Vec<Vec<u8>>| {
+        let asked = Rc::new(std::cell::Cell::new(0));
+        let token = token.clone();
+        let authority = CmsSigner {
+            sign: Rc::new(move |_: CmsSignRequest| Promise::resolved(token.clone())),
+            hash: None,
+            max_cms_bytes: None,
+        };
+        let unseen = Rc::new(std::cell::Cell::new(0));
+        let config = SignatureConfig {
+            trust: Some(Some(Rc::new(Anchors(anchors.clone(), unseen)))),
+            timestamp_trust: Some(Some(Rc::new(Anchors(stamp_anchors, asked.clone())))),
+            revocation: Some(Some(Rc::new(Answers(ocsp.clone())))),
+            timestamp_authority: Some(Some(authority)),
+            document_timestamp: Some(true),
+            ..Default::default()
+        };
+        // The vector's clock, at which the certificates' dates hold.
+        let at = source["steps"][1]["ms"].as_f64().expect("the advance");
+        let rig = Rig::open_at(config, engine.clone(), at);
+        let mark = rig.mark();
+        let field = json!({ "kind": "fqn", "name": "Sig1" });
+        let added = settle(&rig.signature.add_validation_info(Some(field), Default::default()));
+        (added, asked.get(), rig.logged(mark))
+    };
+
+    let (added, asked, logged) = run(anchors.clone());
+    let added = added.expect("the timestamp is installed");
+    assert_ne!(added["documentTimestamp"], Value::Null, "{added}");
+    assert!(logged.iter().any(|p| p == "signatures.complete"), "{logged:?}");
+    assert!(asked > 0, "timestampTrust judged the document timestamp");
+
+    let (refused, asked, logged) = run(vec![anchors[0].clone()]);
+    let error = refused.expect_err("timestampTrust doesn't vouch for the authority");
+    assert!(error.message.contains("isn't trusted"), "{error:?}");
+    assert!(asked > 0);
+    assert!(!logged.iter().any(|p| p == "signatures.complete"), "{logged:?}");
+}
+
+/// A signature already invalid in the loaded file draws no warning, neither
+/// at its first verdict, which already counts an unsaved edit, nor after an
+/// edit the signature forbids: the file was invalid before it. The
+/// TypeScript changes a signed byte of a real file; here the validator is
+/// replaced and answers what the real one does for that file.
+// ts: packages/plugin/signature/test/signature.test.ts:2113
+#[test]
+fn does_not_warn_about_a_signature_that_is_invalid_in_the_loaded_file() {
+    use std::cell::{Cell, RefCell};
+    let verdict = |modifications: &str| {
+        json!([{
+            "summary": "invalid",
+            "persistedSummary": "invalid",
+            "invalidationPredicted": false,
+            "shownSummary": "invalid",
+            "integrity": "invalid",
+            "signature": { "index": 0, "revisionIndex": 1, "field": field(1) },
+            "modifications": { "verdict": modifications, "basis": "working-copy", "detail": null },
+        }])
+    };
+    let answer = Rc::new(RefCell::new(verdict("permitted")));
+    let answering = answer.clone();
+    replace_validator(Some(Rc::new(move |_, _| Promise::resolved(answering.borrow().clone()))));
+
+    let rig =
+        Rig::open(SignatureConfig::default(), engine_of("validate-and-the-invalidation-edge"));
+    let signature = &rig.signature;
+    let warnings = Rc::new(Cell::new(0));
+    let warned = warnings.clone();
+    let _ = signature.on_invalidation_predicted(move |_| {
+        warned.set(warned.get() + 1);
+        Ok(())
+    });
+    settle(&signature.validate(Default::default())).expect("validated");
+    let judged = signature.list_verdicts().expect("verdicts");
+    assert_eq!(judged[0]["summary"], "invalid");
+    assert_eq!(judged[0]["persistedSummary"], "invalid");
+    assert_eq!(judged[0]["invalidationPredicted"], false);
+    assert_eq!(judged[0]["modifications"]["verdict"], "permitted");
+
+    // Nor does an edit the signature forbids: the file was invalid before it.
+    *answer.borrow_mut() = verdict("forbidden");
+    rig.emit(&json!({ "type": "annotations.created", "pageIndex": 0 }));
+    rt::advance(700.0);
+    rt::run_until_stalled();
+    let judged = signature.list_verdicts().expect("verdicts");
+    assert_eq!(judged[0]["summary"], "invalid");
+    assert_eq!(judged[0]["invalidationPredicted"], false);
+    assert_eq!(judged[0]["modifications"]["verdict"], "forbidden");
+    assert_eq!(warnings.get(), 0);
+    replace_validator(None);
 }

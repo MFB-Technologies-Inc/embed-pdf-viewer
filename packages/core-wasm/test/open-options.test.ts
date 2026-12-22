@@ -120,7 +120,7 @@ const SHAPES: [string, () => object, ViewerSettings['scope']][] = [
   ['a plain object', () => ({ name: 'Contract' }), READ_ONLY],
   ['a class instance', () => new Options(), READ_ONLY],
   ['an object from another realm', () => runInNewContext("({ name: 'Contract' })"), READ_ONLY],
-  ['a function with members', () => Object.assign(() => {}, { sync: false }), READ_ONLY],
+  ['a function with members', () => Object.assign(() => {}, { sync: null }), READ_ONLY],
   ['a getter that answers once', () => once('scope', READ_ONLY), null],
 ];
 

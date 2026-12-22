@@ -14,11 +14,15 @@ use epdf_kernel::rt::Promise;
 use epdf_kernel::store::{SliceJson, SliceReducer, SliceState};
 use epdf_kernel::types::PluginScope;
 use epdf_kernel::{AnyPlugin, Error};
-use plugin_conformance::{Answer, FunctionTable, Harness, HarnessPlugin, Outcome};
+use plugin_conformance::{Answer, Callback, FunctionTable, Harness, HarnessPlugin, Outcome};
 use rsa::pkcs8::DecodePrivateKey as _;
 use rsa::{Pkcs1v15Sign, PrivateKey};
 use serde_json::{Map, Value, json};
 
+use crate::anchors::{
+    TrustAnchors, TrustCheck, TrustRequest, TrustUse, TrustedCertificate, combine_trust,
+    qualification_for, trusted_certificates,
+};
 use crate::attach::attach_signature_timestamp;
 use crate::cert::Certificate;
 use crate::cms::{
@@ -26,18 +30,26 @@ use crate::cms::{
 };
 use crate::collect::{AddValidationInfoOptions, add_validation_info};
 use crate::der;
+use crate::document_verdict::{document_verdict, shown_summary_of};
 use crate::gate::{CompletionProfile, Prepared, verify_for_completion};
+use crate::issuers::SignatureChecks;
 use crate::judgement::Requested;
 use crate::oids::Digest;
 use crate::parse::{bytes_json, parse_detached_cms};
+use crate::qualification::{
+    QualificationAnswer, QualificationRequest, QualificationUse, agreed_qualification,
+    is_qualification_answer, is_qualification_time, signature_qualification_of,
+    timestamp_qualification_of,
+};
 use crate::revocation::answer::{AnswerKind, RevocationAnswer, check_revocation_answer};
 use crate::revocation::http_source::{HttpRevocationSourceOptions, http_revocation_source};
 use crate::revocation::source::{RevocationRequest, RevocationSource};
 use crate::sign::{CmsSignRequest, CmsSigner, SignerPort, profile_for, sign_with};
 use crate::sign::{TimestampOptions, complete_signature};
 use crate::signers::{
-    CryptoKey, CryptoKeyPair, MemoryKeyStore, PersonalKeyRecord, PersonalKeyStore, WebCrypto,
-    certificate_common_name, create_test_signer, generate_signing_key_pair, personal_signer,
+    CertificateSubject, CryptoKey, CryptoKeyPair, MemoryKeyStore, PersonalKeyRecord,
+    PersonalKeyStore, WebCrypto, certificate_common_name, certificate_subject, create_test_signer,
+    create_test_timestamp_authority, generate_signing_key_pair, holder_name_of, personal_signer,
     remote_signer, self_signed_certificate, web_crypto_signer,
 };
 use crate::timestamp_http::{
@@ -46,8 +58,12 @@ use crate::timestamp_http::{
 use crate::transport::{
     HttpTransport, RecordedTransport, TransportHeader, TransportOutcome, TransportRequest,
 };
-use crate::trust::{CmsInput, TrustPort, ValidationTime, validate_chain};
+use crate::trust::{
+    CmsInput, TimestampAuthorityInput, TrustPort, ValidationTime, validate_certificate_path,
+    validate_chain, validate_chain_among, validate_timestamp_authority,
+};
 use crate::verdict::{ValidateOptions, validate_signatures, verify_timestamp_token};
+use crate::verify_timestamp::{Stamped, check_timestamp_token};
 
 type Out = Result<Value, Error>;
 
@@ -309,9 +325,10 @@ fn signer_port(h: &Harness, value: &Value) -> Result<SignerPort, Error> {
     }
 }
 
+/// A scripted `fetch`, made once for the source as the TypeScript
+/// `scriptedFn` is, so a `seq` answers each call with its next element.
 struct ScriptedSource {
-    harness: Harness,
-    spec: Value,
+    fetch: Callback,
 }
 
 impl RevocationSource for ScriptedSource {
@@ -322,43 +339,174 @@ impl RevocationSource for ScriptedSource {
         if let RevocationRequest::Ocsp { body, .. } = &request {
             asked.insert("body".into(), bytes_json(body));
         }
-        scripted(&self.harness, &self.spec, vec![Value::Object(asked)]).map(|v| Ok(bytes(&v)))
+        answer(self.fetch.call(vec![Value::Object(asked)])).map(|v| Ok(bytes(&v)))
     }
 }
 
 fn revocation_source(h: &Harness, value: Option<&Value>) -> Option<Rc<dyn RevocationSource>> {
     let spec = present(value)?.get("fetch")?.clone();
-    Some(Rc::new(ScriptedSource { harness: h.clone(), spec }))
+    Some(Rc::new(ScriptedSource { fetch: h.callback(&spec) }))
 }
 
+/// A scripted trust port, each member made once for the port as the
+/// TypeScript `scriptedFn` is, so a `seq` answers each call with its next
+/// element.
 struct ScriptedTrust {
-    harness: Harness,
-    spec: Value,
+    /// `anchors`, when the spec gives it. A port that has only `trustAnchors`
+    /// is asked for that, and its missing `anchors` fails as upstream's would.
+    anchors: Option<Callback>,
     /// `timestampAnchors`, when the port has the member.
-    timestamp_spec: Option<Value>,
+    timestamp_anchors: Option<Callback>,
+    /// `trustAnchors`, when the port has the member.
+    trust_anchors: Option<Callback>,
+    /// `qualification`, when the port has the member.
+    qualification: Option<ScriptedQualification>,
+}
+
+/// A scripted `qualification`: one callback, or `{ $byUse: { signatures,
+/// timestamps } }`, a callback for each use a request names.
+enum ScriptedQualification {
+    One(Callback),
+    ByUse(Vec<(String, Callback)>),
+}
+
+thread_local! {
+    /// The checks a case's requests carried, in the order first seen: a
+    /// request is logged with its check's position here, as the TypeScript
+    /// adapter logs it.
+    static CHECK_ORDINALS: std::cell::RefCell<Vec<u64>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+fn check_ordinal(check: &TrustCheck) -> usize {
+    CHECK_ORDINALS.with(|ordinals| {
+        let mut ordinals = ordinals.borrow_mut();
+        match ordinals.iter().position(|&id| id == check.id()) {
+            Some(position) => position,
+            None => {
+                ordinals.push(check.id());
+                ordinals.len() - 1
+            }
+        }
+    })
+}
+
+/// A request as the scripted `trustAnchors` or `qualification` is told it:
+/// its members in upstream's order, `check` as an ordinal after `atKind`.
+fn request_json(request: &impl serde::Serialize, check: &TrustCheck) -> Value {
+    let plain = serde_json::to_value(request).unwrap_or(Value::Null);
+    let mut out = Map::new();
+    for (key, value) in plain.as_object().into_iter().flatten() {
+        out.insert(key.clone(), value.clone());
+        if key == "atKind" {
+            out.insert("check".into(), json!(check_ordinal(check)));
+        }
+    }
+    Value::Object(out)
 }
 
 impl TrustPort for ScriptedTrust {
     fn anchors(&self) -> Promise<Vec<Vec<u8>>> {
-        scripted(&self.harness, &self.spec, vec![])
+        let Some(callback) = &self.anchors else {
+            return Promise::rejected(Error::named("TypeError", "trust.anchors is not a function"));
+        };
+        answer(callback.call(vec![]))
             .map(|v| Ok(v.as_array().map(|a| a.iter().map(bytes).collect()).unwrap_or_default()))
     }
 
     fn timestamp_anchors(&self) -> Option<Promise<Vec<Vec<u8>>>> {
-        let spec = self.timestamp_spec.as_ref()?;
+        let callback = self.timestamp_anchors.as_ref()?;
         Some(
-            scripted(&self.harness, spec, vec![]).map(|v| {
+            answer(callback.call(vec![])).map(|v| {
                 Ok(v.as_array().map(|a| a.iter().map(bytes).collect()).unwrap_or_default())
             }),
         )
     }
+
+    fn trust_anchors(&self, request: &TrustRequest) -> Option<Promise<TrustAnchors>> {
+        let callback = self.trust_anchors.as_ref()?;
+        Some(answer(callback.call(vec![request_json(request, &request.check)])).map(|answer| {
+            serde_json::from_value(answer).map_err(|error| {
+                Error::new(format!("[signature-core] not a trustAnchors answer: {error}"))
+            })
+        }))
+    }
+
+    fn has_timestamp_anchors(&self) -> bool {
+        self.timestamp_anchors.is_some()
+    }
+
+    fn has_trust_anchors(&self) -> bool {
+        self.trust_anchors.is_some()
+    }
+
+    fn has_qualification(&self) -> bool {
+        self.qualification.is_some()
+    }
+
+    fn qualification(&self, request: &QualificationRequest) -> Option<Promise<Value>> {
+        let callback = match self.qualification.as_ref()? {
+            ScriptedQualification::One(callback) => callback,
+            ScriptedQualification::ByUse(callbacks) => {
+                let named = callbacks.iter().find(|(r#use, _)| r#use == request.r#use.name());
+                match named {
+                    Some((_, callback)) => callback,
+                    None => {
+                        return Some(Promise::rejected(Error::named(
+                            "TypeError",
+                            "asked is not a function",
+                        )));
+                    }
+                }
+            }
+        };
+        Some(answer(callback.call(vec![request_json(request, &request.check)])))
+    }
+}
+
+fn scripted_qualification(h: &Harness, spec: &Value) -> ScriptedQualification {
+    match spec.get("$byUse").and_then(Value::as_object) {
+        Some(by_use) => ScriptedQualification::ByUse(
+            by_use.iter().map(|(r#use, spec)| (r#use.clone(), h.callback(spec))).collect(),
+        ),
+        None => ScriptedQualification::One(h.callback(spec)),
+    }
+}
+
+/// A trust port from a case, as the TypeScript adapter's `trustOf` builds
+/// it: `{ $trustedCertificates: entries }`, `{ $combineTrust: ports }`, or
+/// scripted members. `Err` where `trustedCertificates` throws.
+fn trust_spec(h: &Harness, value: Option<&Value>) -> Result<Option<Rc<dyn TrustPort>>, Error> {
+    let Some(value) = present(value) else { return Ok(None) };
+    if let Some(entries) = value.get("$trustedCertificates") {
+        let entries: Vec<TrustedCertificate> =
+            serde_json::from_value(entries.clone()).map_err(|error| {
+                Error::new(format!("[signature-core] not trusted certificates: {error}"))
+            })?;
+        return trusted_certificates(entries).map(Some);
+    }
+    if let Some(ports) = value.get("$combineTrust").and_then(Value::as_array) {
+        let mut combined = Vec::with_capacity(ports.len());
+        for port in ports {
+            combined.extend(trust_spec(h, Some(port))?);
+        }
+        return Ok(Some(combine_trust(combined)));
+    }
+    let spec = present(value.get("anchors")).cloned();
+    let trust_anchors_spec = present(value.get("trustAnchors")).cloned();
+    let qualification_spec = present(value.get("qualification")).cloned();
+    if spec.is_none() && trust_anchors_spec.is_none() && qualification_spec.is_none() {
+        return Ok(None);
+    }
+    Ok(Some(Rc::new(ScriptedTrust {
+        anchors: spec.map(|spec| h.callback(&spec)),
+        timestamp_anchors: present(value.get("timestampAnchors")).map(|spec| h.callback(spec)),
+        trust_anchors: trust_anchors_spec.map(|spec| h.callback(&spec)),
+        qualification: qualification_spec.map(|spec| scripted_qualification(h, &spec)),
+    })))
 }
 
 fn trust_port(h: &Harness, value: Option<&Value>) -> Option<Rc<dyn TrustPort>> {
-    let value = present(value)?;
-    let spec = value.get("anchors")?.clone();
-    let timestamp_spec = present(value.get("timestampAnchors")).cloned();
-    Some(Rc::new(ScriptedTrust { harness: h.clone(), spec, timestamp_spec }))
+    trust_spec(h, value).ok().flatten()
 }
 
 fn validation_time(value: Option<&Value>) -> Option<ValidationTime> {
@@ -576,10 +724,182 @@ impl SignatureCapability {
             }
             "validateChain" => {
                 let cms = bytes(&arg(0));
-                let trust = trust_port(&h, args.get(1));
+                let trust = match trust_spec(&h, args.get(1)) {
+                    Ok(trust) => trust,
+                    Err(error) => return Outcome::Threw(error),
+                };
                 let at = validation_time(args.get(2)).unwrap_or(ValidationTime::Now);
                 spawn(async move {
                     Ok(validate_chain(CmsInput::Bytes(cms), trust, at).await?.to_json())
+                })
+            }
+            "validateChainAmong" => {
+                let cms = bytes(&arg(0));
+                let trust = match trust_spec(&h, args.get(1)) {
+                    Ok(trust) => trust,
+                    Err(error) => return Outcome::Threw(error),
+                };
+                let at = validation_time(args.get(2)).unwrap_or(ValidationTime::Now);
+                let known = arg(3);
+                spawn(async move {
+                    let mut certificates = Vec::new();
+                    for der in known.as_array().into_iter().flatten() {
+                        certificates.push(Certificate::from_ber(&bytes(der))?);
+                    }
+                    let judged = validate_chain_among(
+                        CmsInput::Bytes(cms),
+                        trust,
+                        &at,
+                        &certificates,
+                        &SignatureChecks::new(),
+                        &TrustCheck::new(),
+                        TrustUse::Signatures,
+                    )
+                    .await?;
+                    Ok(judged.to_json())
+                })
+            }
+            "validateTimestampAuthority" => {
+                let input = arg(0);
+                let trust = trust_spec(&h, input.get("trust"));
+                spawn(async move {
+                    let trust = trust?;
+                    let stamped = Stamped::Digest {
+                        digest: bytes(&input["digest"]),
+                        algorithm: "sha256".into(),
+                    };
+                    let check = check_timestamp_token(&bytes(&input["token"]), &stamped, &[]);
+                    let Some(token) = &check.token else {
+                        return Err(Error::new(format!(
+                            "[signature-core] the token does not verify: {}",
+                            check.detail.clone().unwrap_or_else(|| "undefined".into())
+                        )));
+                    };
+                    let judged = validate_timestamp_authority(TimestampAuthorityInput {
+                        token,
+                        certificates: &[],
+                        trust,
+                        trust_check: None,
+                        at: validation_time(input.get("at")),
+                        gen_time: der::date_from_iso(input["genTime"].as_str().unwrap_or_default()),
+                        checks: None,
+                    })
+                    .await?;
+                    Ok(judged.to_json())
+                })
+            }
+            "askTrust" => {
+                let trust = trust_spec(&h, args.first());
+                let request = present(args.get(1)).cloned();
+                spawn(async move {
+                    let Some(port) = trust? else {
+                        return Err(Error::named(
+                            "TypeError",
+                            "Cannot read properties of null (reading 'anchors')",
+                        ));
+                    };
+                    let anchors = port.anchors().await?;
+                    let timestamp_anchors = match port.timestamp_anchors() {
+                        Some(asked) => Some(asked.await?),
+                        None => None,
+                    };
+                    let trust_anchors = match request {
+                        Some(request) => {
+                            let request: TrustRequest = serde_json::from_value(request)
+                                .map_err(|error| Error::new(error.to_string()))?;
+                            match port.trust_anchors(&request) {
+                                Some(asked) => {
+                                    Some(serde_json::to_value(asked.await?).unwrap_or(Value::Null))
+                                }
+                                None => None,
+                            }
+                        }
+                        None => None,
+                    };
+                    let ders =
+                        |all: Vec<Vec<u8>>| all.iter().map(|d| bytes_json(d)).collect::<Vec<_>>();
+                    Ok(json!({
+                        "anchors": ders(anchors),
+                        "timestampAnchors": timestamp_anchors.map(ders),
+                        "trustAnchors": trust_anchors,
+                    }))
+                })
+            }
+            // The five synchronous functions of `qualification.ts`.
+            "signatureQualificationOf" => returned((|| {
+                let QualificationAnswer::Signatures(answer) = qualification_answer(arg(0))? else {
+                    return Err(Error::new("[signature-core] not a signer's answer"));
+                };
+                let summaries = arg(1);
+                let summary = |i: usize| summaries[i].as_str().unwrap_or_default().to_string();
+                let (first, second) = (summary(0), summary(1));
+                let revocation = revocation_named(&arg(2));
+                Ok(json!(signature_qualification_of(&answer, [&first, &second], revocation)))
+            })()),
+            "timestampQualificationOf" => returned((|| {
+                let QualificationAnswer::Timestamps(answer) = qualification_answer(arg(0))? else {
+                    return Err(Error::new("[signature-core] not an authority's answer"));
+                };
+                let summary = arg(1);
+                let summary = summary.as_str().unwrap_or_default();
+                Ok(json!(timestamp_qualification_of(&answer, summary, revocation_named(&arg(2)))))
+            })()),
+            "agreedQualification" => returned((|| {
+                let request = qualification_request(arg(0))?;
+                let answers = arg(1)
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .cloned()
+                    .map(qualification_answer)
+                    .collect::<Result<Vec<_>, _>>()?;
+                Ok(json!(agreed_qualification(&request, &answers)))
+            })()),
+            // A `use` other than the two never matches the answer's.
+            "isQualificationAnswer" => Outcome::Returned(json!(
+                serde_json::from_value::<QualificationUse>(arg(1))
+                    .is_ok_and(|r#use| is_qualification_answer(&arg(0), r#use))
+            )),
+            "isQualificationTime" => Outcome::Returned(json!(is_qualification_time(&arg(0)))),
+            "qualificationFor" | "askQualification" => {
+                let trust = trust_spec(&h, args.first());
+                let request = arg(1);
+                let raw = method == "askQualification";
+                spawn(async move {
+                    let Some(port) = trust? else {
+                        return Err(Error::named(
+                            "TypeError",
+                            "Cannot read properties of null (reading 'qualification')",
+                        ));
+                    };
+                    let request = qualification_request(request)?;
+                    if raw {
+                        // The member itself, where `qualificationFor` would read its answer.
+                        return match port.qualification(&request) {
+                            Some(asked) => asked.await,
+                            None => Ok(Value::Null),
+                        };
+                    }
+                    Ok(json!(qualification_for(&port, &request).await))
+                })
+            }
+            "validateCertificatePath" => {
+                let input = arg(0);
+                spawn(async move {
+                    let intermediates: Vec<Vec<u8>> = present(input.get("intermediates"))
+                        .and_then(Value::as_array)
+                        .map(|all| all.iter().map(bytes).collect())
+                        .unwrap_or_default();
+                    let path = validate_certificate_path(
+                        &bytes(&input["certificate"]),
+                        &bytes(&input["anchor"]),
+                        &intermediates,
+                        input["at"].as_str().unwrap_or_default(),
+                    )
+                    .await?;
+                    Ok(path.map_or(Value::Null, |path| {
+                        path.iter().map(|der| bytes_json(der)).collect()
+                    }))
                 })
             }
             "sign" => {
@@ -599,7 +919,10 @@ impl SignatureCapability {
                     sign_with(doc, input, port?, options).await
                 })
             }
-            "validateSignatures" => {
+            // `documentVerdictOf` is upstream's `judged`: the verdict of the
+            // whole document, from the verdicts `validateSignatures` gives.
+            "validateSignatures" | "documentVerdictOf" => {
+                let whole = method == "documentVerdictOf";
                 let doc = self.ctx.document_handle(arg(0).as_str());
                 let options = present(args.get(1)).cloned().unwrap_or(Value::Null);
                 let options = ValidateOptions {
@@ -616,9 +939,22 @@ impl SignatureCapability {
                 };
                 spawn(async move {
                     let doc = doc.ok_or_else(|| Error::new("[signature-core] no document"))?;
-                    validate_signatures(doc, options).await
+                    let verdicts = validate_signatures(doc, options).await?;
+                    if !whole {
+                        return Ok(verdicts);
+                    }
+                    let verdicts = verdicts.as_array().map_or(&[][..], Vec::as_slice);
+                    Ok(document_verdict(verdicts).unwrap_or(Value::Null))
                 })
             }
+            "documentVerdict" => Outcome::Returned(
+                document_verdict(arg(0).as_array().map_or(&[][..], Vec::as_slice))
+                    .unwrap_or(Value::Null),
+            ),
+            "shownSummaryOf" => Outcome::Returned(json!(shown_summary_of(
+                arg(0).as_str().unwrap_or_default(),
+                arg(1).as_str().unwrap_or_default(),
+            ))),
             "attachSignatureTimestamp" => {
                 let input = arg(0);
                 let authority = cms_signer(&h, &input["authority"]);
@@ -933,6 +1269,29 @@ impl SignatureCapability {
                     Ok(Value::Array(out))
                 })
             }
+            "certificateSubject" => match certificate_subject(&bytes(&arg(0))) {
+                Ok(subject) => Outcome::Returned(subject_json(&subject)),
+                Err(error) => Outcome::Threw(error),
+            },
+            "certificateCommonName" => match certificate_common_name(&bytes(&arg(0))) {
+                Ok(name) => Outcome::Returned(json!(name)),
+                Err(error) => Outcome::Threw(error),
+            },
+            "holderNameOf" => match holder_name_of(&bytes(&arg(0))) {
+                Ok(name) => Outcome::Returned(json!(name)),
+                Err(error) => Outcome::Threw(error),
+            },
+            "createTestTimestampAuthority" => {
+                let crypto = self.crypto();
+                let options = present(args.first()).cloned().unwrap_or(Value::Null);
+                let text = |key: &str| options.get(key).and_then(Value::as_str).map(str::to_string);
+                let (common_name, country) = (text("commonName"), text("country"));
+                spawn(async move {
+                    let authority =
+                        create_test_timestamp_authority(crypto, common_name, country).await?;
+                    Ok(json!({ "kind": "cms", "certificate": bytes_json(&authority.certificate) }))
+                })
+            }
             other => {
                 Outcome::Threw(Error::new(format!("[scenario] \"{other}\" is not a function")))
             }
@@ -945,8 +1304,14 @@ const MEMBERS: &[&str] = &[
     "buildDetachedCms",
     "verifyForCompletion",
     "validateChain",
+    "validateChainAmong",
+    "validateTimestampAuthority",
+    "askTrust",
     "sign",
     "validateSignatures",
+    "documentVerdict",
+    "shownSummaryOf",
+    "documentVerdictOf",
     "remoteSign",
     "memoryKeyStore",
     "webCryptoSigner",
@@ -954,7 +1319,65 @@ const MEMBERS: &[&str] = &[
     "selfSignedCertificate",
     "createTestSigner",
     "personalSigner",
+    "certificateSubject",
+    "certificateCommonName",
+    "holderNameOf",
+    "createTestTimestampAuthority",
+    "signatureQualificationOf",
+    "timestampQualificationOf",
+    "agreedQualification",
+    "isQualificationAnswer",
+    "isQualificationTime",
+    "qualificationFor",
+    "askQualification",
+    "validateCertificatePath",
 ];
+
+/// A synchronous function's outcome.
+fn returned(result: Out) -> Outcome {
+    match result {
+        Ok(value) => Outcome::Returned(value),
+        Err(error) => Outcome::Threw(error),
+    }
+}
+
+/// A case's qualification answer, as a function case hands it over.
+fn qualification_answer(value: Value) -> Result<QualificationAnswer, Error> {
+    serde_json::from_value(value).map_err(|error| {
+        Error::new(format!("[signature-core] not a qualification answer: {error}"))
+    })
+}
+
+/// A case's qualification request. Its `check` is a fresh one, as the
+/// TypeScript adapter's `{}` is.
+fn qualification_request(value: Value) -> Result<QualificationRequest, Error> {
+    serde_json::from_value(value).map_err(|error| {
+        Error::new(format!("[signature-core] not a qualification request: {error}"))
+    })
+}
+
+/// A revocation verdict by its name.
+fn revocation_named(value: &Value) -> crate::revocation::status::Status {
+    use crate::revocation::status::Status;
+    match value.as_str() {
+        Some("good") => Status::Good,
+        Some("revoked") => Status::Revoked,
+        _ => Status::Unknown,
+    }
+}
+
+/// A [`CertificateSubject`] as upstream's `CertificateSubject` object.
+fn subject_json(subject: &CertificateSubject) -> Value {
+    json!({
+        "commonName": subject.common_name,
+        "organization": subject.organization,
+        "organizationalUnit": subject.organizational_unit,
+        "country": subject.country,
+        "locality": subject.locality,
+        "email": subject.email,
+        "serialNumber": subject.serial_number,
+    })
+}
 
 /// The `signature-core` scenario plugin.
 pub struct SignatureHarness;
@@ -979,6 +1402,8 @@ impl HarnessPlugin for SignatureHarness {
             to_json,
             to_text: None,
             capability: Some(Rc::new(move |ctx: PluginContext| {
+                // A case's checks are numbered from 0.
+                CHECK_ORDINALS.with(|ordinals| ordinals.borrow_mut().clear());
                 Ok(Rc::new(SignatureCapability { ctx, harness: harness.clone() }) as Rc<dyn Any>)
             })),
             init: None,

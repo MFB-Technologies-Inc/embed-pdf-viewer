@@ -6,7 +6,8 @@
  * Two differences from the snippet pass:
  *
  *   - The `rust-kernel` plugin (as in `examples/rust-kernel-eval`) resolves
- *     the bare specifiers `@embedpdf/core` and `@embedpdf/plugin-<id>` to
+ *     the bare specifiers `@embedpdf/core`, `@embedpdf/core-signature` (its
+ *     trust factories) and `@embedpdf/plugin-<id>` to
  *     `packages/core-wasm/src/redirect/<name>.ts`, except from inside
  *     `packages/core-wasm`, whose redirects `export *` from the real packages.
  *   - `epdf_web_bg.wasm` is emitted as a file, not inlined: wasm-bindgen's glue
@@ -33,7 +34,7 @@ const viewerMain = path.join(root, 'packages/viewer/main');
 // Absolute file paths, resolved from this package (see viewer/main's config).
 const preact = (specifier: string) => fileURLToPath(import.meta.resolve(specifier));
 
-const REDIRECTED = /^@embedpdf\/(core|plugin-[a-z0-9-]+)$/;
+const REDIRECTED = /^@embedpdf\/(core|core-signature|plugin-[a-z0-9-]+)$/;
 
 function rustKernel(): Plugin {
   return {

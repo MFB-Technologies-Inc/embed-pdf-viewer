@@ -63,6 +63,26 @@ pub fn list_annotations(
     Ok(list)
 }
 
+/// Just the annotation `reference` names, with the same index and context a
+/// list reads it with (`RawAnnotationReader.readOne`): a widget as the form
+/// reads its row, joined to its field. `NotFound` when the page or the
+/// annotation is not there.
+pub(crate) fn read_one(
+    owned: &OwnedDocument,
+    reference: &crate::identity::AnnotationRef,
+) -> Result<serde_json::Map<String, serde_json::Value>, EngineError> {
+    let page = reference.page();
+    let page_index = owned.page_index(page)?;
+    let document = owned.document();
+    let index = crate::features::annotation::write::resolve::resolve_annotation_index_raw(
+        document, page_index, reference,
+    )?;
+    let annotation = document.raw_annotation(page_index, index).ok_or_else(|| {
+        EngineError::with_message(EngineErrorCode::Unknown, "an annotation is not where it was")
+    })?;
+    crate::features::annotation::write::update::read_record_json(document, &annotation, page, index)
+}
+
 /// One page's annotations, widgets left out (`listOne` and
 /// `collectPageAnnotations` with the `'annotations'` family): the subtype is
 /// checked before anything else is read, so a widget's row is never built.
@@ -72,6 +92,8 @@ pub fn read_page_annotation_records(
     page: PageObjectNumber,
     cancel: &CancelToken,
 ) -> Result<Vec<AnnotationRecord>, EngineError> {
+    #[cfg(feature = "call-count")]
+    crate::features::sync::probe::page_listed();
     let count = document.raw_annotation_count(page_index).ok_or_else(|| {
         EngineError::with_message(
             EngineErrorCode::Unknown,

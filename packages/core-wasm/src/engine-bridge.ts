@@ -42,7 +42,14 @@
  */
 import { toPageRef } from '@embedpdf/engine-core';
 import { isLocalDocument, isLocalEngine } from '@embedpdf/engine-core/runtime';
-import type { DocumentHandle, DocumentSync, Engine } from '@embedpdf/engine-core/runtime';
+import type {
+  DocumentHandle,
+  DocumentSync,
+  Engine,
+  ServerDocumentSync,
+  SyncChangeHandler,
+  SyncRecovery,
+} from '@embedpdf/engine-core/runtime';
 
 /** A bridge promise: every one resolves with canonical JSON text. */
 export type BridgeCall<T = string> = Promise<T> & { abort?: (reason?: unknown) => void };
@@ -69,6 +76,19 @@ export interface EngineBridge {
    *  resources as `$bytes`). Throws what `onChange` throws: `Conflict`
    *  with reason `sync-disabled` for a document opened without sync. */
   onSyncChange(docId: string, listener: (changeJson: string) => void): () => void;
+  /** `doc.sync.order`: `'client'`, `'server'`, or `null` without sync.
+   *  Throws for a document the bridge does not hold. */
+  syncOrder(docId: string): string | null;
+  /** `doc.sync.onPending`. Throws what `onPending` throws: `Conflict` with
+   *  reason `sync-disabled` or `wrong-sync-order`. */
+  onSyncPending(docId: string, listener: () => void): () => void;
+  /** `doc.sync.recovery`'s readable members (`state`, `canRetry`,
+   *  `canDownloadCopy`), read now, as canonical JSON text; `null` for none.
+   *  Its `retry` and `downloadCopy` are [`call`]s of `sync.recovery.*`. */
+  syncRecovery(docId: string): string;
+  /** `doc.sync.recovery.onFailure`, each outcome as it is (`'aborted'` or
+   *  `'unknown'`). Throws for a document without recovery. */
+  onSyncFailure(docId: string, listener: (outcome: string) => void): () => void;
   /** `isLocalEngine(engine)`: whether the engine carries the local brand
    *  (a symbol, which `has` cannot read). */
   isLocal(): boolean;
@@ -195,6 +215,14 @@ export class Canonical {
   constructor(readonly json: unknown) {}
 }
 
+/** A live value the engine reads by itself, such as an open's
+ *  `syncStorage`: it crosses whole as one `{"$host": n}`, so its methods
+ *  keep their `this` and its numeric members stay with it, and the bridge
+ *  hands the engine this same object back. */
+export class Held {
+  constructor(readonly value: object) {}
+}
+
 /** A map whose keys are names the kernel reads by key (`ARGS` in
  *  `literal-keys.ts`): they cross as they are, its values as any other. */
 export class LiteralKeys {
@@ -318,6 +346,7 @@ export function canonical(
   }
   const object = value as object;
   if (object instanceof Canonical) return object.json;
+  if (object instanceof Held) return { $host: h.hold(object.value) };
   if (h.blob && typeof Blob !== 'undefined' && object instanceof Blob) return h.blob(object);
   const recur = (v: unknown) => canonical(v, h, seen);
   if (seen.has(object)) throw new TypeError('[engine-bridge] cyclic value');
@@ -727,6 +756,17 @@ export function createEngineBridge(engine: Engine): EngineBridge {
     return doc;
   };
 
+  /** `doc.sync`: every local document has one, whatever its order. */
+  const docSync = (docId: string): DocumentSync => {
+    const sync = (document(docId) as unknown as { sync?: DocumentSync }).sync;
+    if (!sync) throw new TypeError(`[engine-bridge] ${docId} has no doc.sync`);
+    return sync;
+  };
+
+  /** `doc.sync.recovery`, read now: a server order's with storage, else `null`. */
+  const recoveryOf = (docId: string): SyncRecovery | null =>
+    (docSync(docId) as Partial<ServerDocumentSync>).recovery ?? null;
+
   /** Settle through `map`, keeping the engine promise's `abort`. */
   function bridged<T>(run: () => unknown, map: (value: unknown) => T): BridgeCall<T> {
     let pending: unknown;
@@ -925,10 +965,40 @@ export function createEngineBridge(engine: Engine): EngineBridge {
     onSyncChange(docId, listener) {
       // What `onChange` throws crosses as the canonical error, as a call's
       // rejection does, so its `code` and `details.reason` reach the kernel.
+      // Every order's `doc.sync` has the member: the engine refuses the call.
       try {
-        const sync = (document(docId) as unknown as { sync?: DocumentSync }).sync;
-        if (!sync) throw new TypeError(`[engine-bridge] ${docId} has no doc.sync`);
+        const sync = docSync(docId) as { onChange(handler: SyncChangeHandler): () => void };
         return untilOff(listener, (live) => sync.onChange((change) => live(encode(change))));
+      } catch (error) {
+        throw reason(error);
+      }
+    },
+
+    syncOrder(docId) {
+      return docSync(docId).order;
+    },
+
+    onSyncPending(docId, listener) {
+      try {
+        const sync = docSync(docId) as Pick<ServerDocumentSync, 'onPending'>;
+        return untilOff(listener, (live) => sync.onPending(() => live('')));
+      } catch (error) {
+        throw reason(error);
+      }
+    },
+
+    syncRecovery(docId) {
+      const recovery = recoveryOf(docId);
+      if (!recovery) return 'null';
+      const { state, canRetry, canDownloadCopy } = recovery;
+      return encode({ state, canRetry, canDownloadCopy });
+    },
+
+    onSyncFailure(docId, listener) {
+      try {
+        const recovery = recoveryOf(docId);
+        if (!recovery) throw new TypeError(`[engine-bridge] ${docId} has no doc.sync.recovery`);
+        return untilOff(listener, (live) => recovery.onFailure((outcome) => live(outcome)));
       } catch (error) {
         throw reason(error);
       }
