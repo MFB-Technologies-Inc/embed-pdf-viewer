@@ -12,6 +12,8 @@ import java.io.Serializable
  *
  * Reservations are held in memory, one writer per slot. [failCommits] makes every commit of
  * an edit throw, as a full disk would; a claim still goes through, so a document opens.
+ * [nextCommits] decides the next commits of an edit one at a time, and [attempts] keeps every
+ * batch with changes the storage was asked to commit.
  */
 class FileSyncStorage(private val directory: File) : SyncStorage {
     /** Commits with changes throw while this is set. */
@@ -19,6 +21,21 @@ class FileSyncStorage(private val directory: File) : SyncStorage {
 
     /** How many commits of an edit failed. */
     @Volatile var failedCommits: Int = 0
+
+    /**
+     * One commit of an edit, decided by the test: an outcome to answer without storing, or
+     * `null` to store as usual. It may suspend, as a slow disk does; the viewer cancels it at
+     * `storageTimeoutMs`.
+     */
+    fun interface CommitStep {
+        suspend fun decide(): SyncCommitOutcome?
+    }
+
+    /** The steps the next commits of an edit take, first first; an empty queue stores. */
+    val nextCommits: java.util.concurrent.ConcurrentLinkedQueue<CommitStep> = java.util.concurrent.ConcurrentLinkedQueue()
+
+    /** Every batch with changes a commit was asked to store, in order. */
+    val attempts: MutableList<SyncStorageBatch> = java.util.Collections.synchronizedList(mutableListOf())
 
     /** The scopes every acquire asked for, in order. */
     val scopes: MutableList<SyncCheckpointScope> = java.util.Collections.synchronizedList(mutableListOf())
@@ -46,7 +63,15 @@ class FileSyncStorage(private val directory: File) : SyncStorage {
             read()?.checkpoint(scope)
         }
 
-        override suspend fun commit(batch: SyncStorageBatch): SyncCommitOutcome = synchronized(this) {
+        override suspend fun commit(batch: SyncStorageBatch): SyncCommitOutcome {
+            if (batch.changes != null) {
+                attempts.add(batch)
+                nextCommits.poll()?.decide()?.let { return it }
+            }
+            return store(batch)
+        }
+
+        private fun store(batch: SyncStorageBatch): SyncCommitOutcome = synchronized(this) {
             check(!released) { "commit after release" }
             val changes = batch.changes
             if (changes != null && failCommits) {

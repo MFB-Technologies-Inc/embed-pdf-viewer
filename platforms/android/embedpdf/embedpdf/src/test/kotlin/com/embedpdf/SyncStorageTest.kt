@@ -1,9 +1,11 @@
 package com.embedpdf
 
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -77,7 +79,7 @@ class SyncStorageTest {
         recovery.status()
         storage.failCommits = true
         val edit = async(start = CoroutineStart.UNDISPATCHED) { viewer.square(document) }
-        assertEquals(SyncFailureOutcome.UNKNOWN, failures.nextMapped { it })
+        assertEquals(SyncFailureOutcome.UNKNOWN, withTimeout(10_000) { failures.nextMapped { it } })
         val failed = recovery.status()
         assertEquals(SyncRecoveryState.FAILED, failed.state)
         assertTrue(failed.canRetry)
@@ -86,9 +88,127 @@ class SyncStorageTest {
         assertFalse("the edit waits for the decision", edit.isCompleted)
         storage.failCommits = false
         recovery.retry()
-        assertNotNull(edit.await())
+        assertNotNull(withTimeout(10_000) { edit.await() })
         assertEquals(SyncRecoveryState.ACTIVE, recovery.status().state)
         assertEquals(1, sync.pending().size)
+        viewer.destroy()
+    }
+
+    /** Reads [SyncRecovery.status] until it is in [state], for up to ten seconds. */
+    private suspend fun SyncRecovery.reaches(state: SyncRecoveryState): SyncRecoveryStatus = withTimeout(10_000) {
+        var status = status()
+        while (status.state != state) {
+            delay(10)
+            status = status()
+        }
+        status
+    }
+
+    /**
+     * A `STALE` commit drops the batch: another writer holds the slot, so nothing is left to
+     * retry. The edit is refused before anything is written, recovery goes to `REOPEN`, and the
+     * file and the slot keep no trace of it.
+     */
+    @Test
+    fun aStaleCommitRefusesTheEditAndLeavesTheDocumentAsItWas() = viewerTest {
+        val storage = FileSyncStorage(folder.root)
+        val viewer = started(config)
+        val document = viewer.openStored(storage)
+        val recovery = checkNotNull(viewer.serverSync(document).recovery())
+        assertEquals(0, viewer.annotations(document).list().size)
+        storage.nextCommits.add { SyncCommitOutcome.STALE }
+        withTimeout(10_000) { expectCode(PdfException.Code.RECOVERY_REQUIRED) { viewer.square(document) } }
+        val status = recovery.status()
+        assertEquals(SyncRecoveryState.REOPEN, status.state)
+        assertFalse(status.canRetry)
+        assertEquals(1, storage.attempts.size)
+        expectCode(PdfException.Code.NO_STORAGE_RETRY) { recovery.retry() }
+        assertEquals("the PDF is unchanged", 0, viewer.annotations(document).list().size)
+        viewer.destroy()
+
+        // The slot and the file as they were: no annotation, nothing waiting.
+        val again = started(config)
+        val reopened = again.openStored(FileSyncStorage(folder.root))
+        assertEquals(0, again.annotations(reopened).list().size)
+        assertEquals(0, again.serverSync(reopened).pending().size)
+        again.destroy()
+    }
+
+    /**
+     * A commit answered `ABORTED`, and its automatic retry too: recovery goes to `RETRYING`
+     * for the retry, then `FAILED`. With the failure flow collected the edit waits for
+     * [SyncRecovery.retry] instead of being refused; the retry stores the same batch, and the
+     * annotation is there once throughout.
+     */
+    @Test
+    fun anAbortedCommitRetriesThenFailsAndRetryStoresTheSameBatch() = viewerTest {
+        val storage = FileSyncStorage(folder.root)
+        val viewer = started(config)
+        val document = viewer.openStored(storage)
+        val sync = viewer.serverSync(document)
+        val recovery = checkNotNull(sync.recovery())
+        val failures = subscribed(recovery.failureFlow)
+        recovery.status()
+        val second = CompletableDeferred<Unit>()
+        storage.nextCommits.add { SyncCommitOutcome.ABORTED }
+        storage.nextCommits.add {
+            second.await()
+            SyncCommitOutcome.ABORTED
+        }
+        val edit = async(start = CoroutineStart.UNDISPATCHED) { viewer.square(document) }
+        withTimeout(10_000) { while (storage.attempts.size < 2) delay(10) }
+        assertEquals(SyncRecoveryState.RETRYING, recovery.status().state)
+        second.complete(Unit)
+        assertEquals(SyncFailureOutcome.ABORTED, withTimeout(10_000) { failures.nextMapped { it } })
+        assertTrue(recovery.reaches(SyncRecoveryState.FAILED).canRetry)
+        assertFalse("the edit waits for the decision", edit.isCompleted)
+        assertEquals("the waiting edit is in the PDF once", 1, viewer.annotations(document).list().size)
+        recovery.retry()
+        assertNotNull(withTimeout(10_000) { edit.await() })
+        assertEquals(SyncRecoveryState.ACTIVE, recovery.status().state)
+        assertEquals("the retry made no second edit", 1, viewer.annotations(document).list().size)
+        assertEquals(1, sync.pending().size)
+        assertEquals(3, storage.attempts.size)
+        assertEquals("one generation", 1, storage.attempts.map { it.generation }.toSet().size)
+        assertTrue("every attempt is the same batch", storage.attempts.all { it == storage.attempts[0] })
+        viewer.destroy()
+    }
+
+    /**
+     * A commit that runs past `storageTimeoutMs` is `UNKNOWN`: its automatic retry times out
+     * too, recovery goes `RETRYING`, then `FAILED`, and [SyncRecovery.retry] stores the batch the
+     * first attempt sent, without making the edit again.
+     */
+    @Test
+    fun aCommitPastTheStorageTimeoutRetriesThenFailsAndRetryStoresTheSameBatch() = viewerTest {
+        val storage = FileSyncStorage(folder.root)
+        val viewer = started(config)
+        val document = viewer.openStored(storage, SyncStorageOptions(storageTimeoutMs = 300u))
+        val sync = viewer.serverSync(document)
+        val recovery = checkNotNull(sync.recovery())
+        val failures = subscribed(recovery.failureFlow)
+        recovery.status()
+        repeat(2) {
+            storage.nextCommits.add {
+                delay(60_000)
+                null
+            }
+        }
+        val edit = async(start = CoroutineStart.UNDISPATCHED) { viewer.square(document) }
+        withTimeout(10_000) { while (storage.attempts.size < 2) delay(10) }
+        assertEquals(SyncRecoveryState.RETRYING, recovery.status().state)
+        assertEquals(SyncFailureOutcome.UNKNOWN, withTimeout(10_000) { failures.nextMapped { it } })
+        assertTrue(recovery.reaches(SyncRecoveryState.FAILED).canRetry)
+        assertFalse("the edit waits for the decision", edit.isCompleted)
+        assertEquals("the waiting edit is in the PDF once", 1, viewer.annotations(document).list().size)
+        recovery.retry()
+        assertNotNull(withTimeout(10_000) { edit.await() })
+        assertEquals(SyncRecoveryState.ACTIVE, recovery.status().state)
+        assertEquals("the retry made no second edit", 1, viewer.annotations(document).list().size)
+        assertEquals(1, sync.pending().size)
+        assertEquals(3, storage.attempts.size)
+        assertEquals("one generation", 1, storage.attempts.map { it.generation }.toSet().size)
+        assertTrue("every attempt is the same batch", storage.attempts.all { it == storage.attempts[0] })
         viewer.destroy()
     }
 
