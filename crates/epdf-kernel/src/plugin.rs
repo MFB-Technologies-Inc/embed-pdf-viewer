@@ -100,6 +100,8 @@ pub(crate) trait Services {
 
 /// The slice of a document session a context needs.
 pub(crate) trait SessionView {
+    /// Add a flush the document runs before anything reads its whole file,
+    /// and before a document that tracks annotation records closes.
     fn on_settle(&self, flush: crate::settle::SettleFlush) -> Unsubscribe;
     fn around_download(&self, wrap: crate::settle::DownloadWrap) -> Unsubscribe;
     fn around_print(&self, wrap: crate::settle::PrintWrap) -> Unsubscribe;
@@ -505,6 +507,10 @@ struct ControllerInner {
     page_index: RefCell<Option<(Rc<Value>, HashMap<u32, usize>)>>,
     permissions: RefCell<PermissionMemo>,
     clock: crate::clock::PluginClock,
+    /// `runningFlushes`: how many of this instance's settle flushes are
+    /// running. While one is, its change queues still stage after the tab
+    /// has gone.
+    running_flushes: Rc<Cell<u32>>,
 }
 
 /// The security service's answers, by `(member, args)`, for one
@@ -575,6 +581,7 @@ impl ControllerContext {
             lanes: RefCell::new(HashMap::new()),
             page_index: RefCell::new(None),
             permissions: RefCell::default(),
+            running_flushes: Rc::default(),
         })))
     }
 
@@ -824,14 +831,23 @@ impl ControllerContext {
             })
     }
 
-    /// Register deferred document work, owned by this instance.
+    /// `ctx.onSettle(flush)`: register what this plugin holds back from
+    /// the engine, such as text typed a moment ago or the writes in its
+    /// write queue. Before anything reads the whole document
+    /// (`documents.download()`, `downloadLayer()`), and before a document
+    /// that tracks annotation records closes, the kernel calls every
+    /// plugin's `flush` and waits for it: send what's held back, and resolve
+    /// once the engine has it. Document-scoped plugins only; unregistered
+    /// when the instance closes. The rules are in
+    /// `docs/conventions/state-and-sync.md`.
     pub fn on_settle(&self, flush: crate::settle::SettleFlush) -> Result<(), Error> {
         let session = self
             .0
             .session
             .as_ref()
             .ok_or_else(|| Error::new("[kernel] workspace plugin has no document to settle"))?;
-        self.listen(session.on_settle(flush));
+        // Only a plugin still finishing its own edits may stage writes after the tab leaves.
+        self.listen(session.on_settle(counted_flush(flush, self.0.running_flushes.clone())));
         Ok(())
     }
 
@@ -858,11 +874,16 @@ impl ControllerContext {
         Ok(())
     }
 
+    /// `ctx.changes`: the document's change queue as this plugin uses it.
+    /// A fresh queue per call (TS keeps one per context); every queue of the
+    /// instance reads the same running-flush count.
     pub fn changes(&self) -> Result<crate::changes::ChangeQueue, Error> {
         self.0
             .session
             .as_ref()
-            .map(|s| s.changes().for_plugin(&self.0.capability))
+            .map(|s| {
+                s.changes().for_plugin(&self.0.capability, Some(flushing(&self.0.running_flushes)))
+            })
             .ok_or_else(|| Error::new("[kernel] workspace plugin has no document changes"))
     }
 
@@ -1586,5 +1607,111 @@ impl<S: Serialize + 'static, A: Action> PluginBuilder<S, A> {
             resolves_any_capability: self.resolves_any_capability,
             in_scope: self.in_scope,
         })
+    }
+}
+
+/// `() => runningFlushes > 0`: whether one of the instance's settle flushes
+/// is running.
+fn flushing(running: &Rc<Cell<u32>>) -> crate::changes::Flushing {
+    let running = running.clone();
+    Rc::new(move || running.get() > 0)
+}
+
+/// The `run` that `onSettle` registers in place of `flush` (`context.ts`):
+/// counts the flush as running from its call until what it returned has
+/// settled, at once for one that returned nothing or failed.
+fn counted_flush(
+    flush: crate::settle::SettleFlush,
+    running: Rc<Cell<u32>>,
+) -> crate::settle::SettleFlush {
+    Rc::new(move |signal| {
+        running.set(running.get() + 1);
+        match flush(signal) {
+            Ok(Some(pending)) => {
+                let running = running.clone();
+                Ok(Some(Promise::spawn(async move {
+                    let result = pending.await;
+                    running.set(running.get() - 1);
+                    result
+                })))
+            }
+            other => {
+                running.set(running.get() - 1);
+                other
+            }
+        }
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    //! The running-flush count (map-kernel §2.5; `context.ts:210`, `:394`,
+    //! `:411-421`).
+    use super::*;
+    use crate::changes::{DocumentChanges, StagedChange};
+
+    fn changes() -> DocumentChanges {
+        rt::reset();
+        DocumentChanges::new(
+            Rc::new(|_, _| Promise::pending().0),
+            Rc::new(|| {}),
+            Rc::new(|e| panic!("unexpected report: {e}")),
+        )
+    }
+
+    fn stage(queue: &crate::changes::ChangeQueue) -> Result<(), Error> {
+        queue
+            .stage(StagedChange::ops(
+                serde_json::json!({ "key": "write" }),
+                vec![serde_json::json!({ "type": "metadata.set" })],
+            ))
+            .map(drop)
+    }
+
+    #[test]
+    fn a_plugin_stages_after_the_tab_left_only_while_its_own_flush_runs() {
+        let changes = changes();
+        let running = Rc::new(Cell::new(0));
+        let queue = changes.for_plugin("writer", Some(flushing(&running)));
+        let (written, write) = Promise::<()>::pending();
+        let flush: crate::settle::SettleFlush = Rc::new(move |_| Ok(Some(written.clone())));
+        let run = counted_flush(flush, running.clone());
+        changes.stop_input();
+
+        assert!(stage(&queue).is_err(), "no flush runs yet");
+        let pending = run(AbortSignal::new()).unwrap().unwrap();
+        assert_eq!(running.get(), 1);
+        stage(&queue).expect("its flush runs");
+        write.resolve(());
+        rt::run_until_stalled();
+        assert!(pending.peek().unwrap().is_ok());
+        assert_eq!(running.get(), 0);
+        assert_eq!(stage(&queue).unwrap_err().code(), Some("instance-closed"));
+    }
+
+    #[test]
+    fn a_flush_counts_as_running_only_while_it_runs_whatever_it_returns() {
+        rt::reset();
+        let running = Rc::new(Cell::new(0));
+        let seen = Rc::new(Cell::new(0));
+        let (inside, count) = (seen.clone(), running.clone());
+        let none: crate::settle::SettleFlush = Rc::new(move |_| {
+            inside.set(count.get());
+            Ok(None)
+        });
+        assert!(counted_flush(none, running.clone())(AbortSignal::new()).unwrap().is_none());
+        assert_eq!((seen.get(), running.get()), (1, 0));
+
+        let thrown: crate::settle::SettleFlush = Rc::new(|_| Err(Error::new("flush failed")));
+        let error =
+            counted_flush(thrown, running.clone())(AbortSignal::new()).err().expect("a throw");
+        assert_eq!((error.message.as_str(), running.get()), ("flush failed", 0));
+
+        let failing: crate::settle::SettleFlush =
+            Rc::new(|_| Ok(Some(Promise::rejected(Error::new("write failed")))));
+        let pending = counted_flush(failing, running.clone())(AbortSignal::new()).unwrap().unwrap();
+        rt::run_until_stalled();
+        assert_eq!(pending.peek().unwrap().unwrap_err().message, "write failed");
+        assert_eq!(running.get(), 0);
     }
 }

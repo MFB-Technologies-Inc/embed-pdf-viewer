@@ -75,7 +75,7 @@ fn pending_refusal_preserves_remote_truth_and_close_revokes() {
     let mirror =
         Mirror::new(spec, MirrorEnvironment::detached(events.clone(), life.clone(), q.clone()));
     let change = q
-        .for_plugin("test")
+        .for_plugin("test", None)
         .stage(StagedChange::ops(
             json!({"key":"edit"}),
             vec![json!({"type":"metadata.set", "value":1})],
@@ -93,7 +93,7 @@ fn pending_refusal_preserves_remote_truth_and_close_revokes() {
     assert_eq!(*mirror.get(), json!(2));
     q.close();
     assert!(
-        q.for_plugin("test")
+        q.for_plugin("test", None)
             .stage(StagedChange::ops(json!({"key":"edit"}), vec![json!({"type":"metadata.set"})]))
             .is_err()
     );
@@ -124,7 +124,7 @@ fn own_fact_folds_before_settlement_and_every_origin_uses_same_fold() {
         MirrorEnvironment::detached(events.clone(), AbortSignal::new(), q.clone()),
     );
     let staged = q
-        .for_plugin("test")
+        .for_plugin("test", None)
         .stage(StagedChange::ops(json!({"key":"edit"}), vec![json!({"value":9})]))
         .unwrap();
     assert_eq!(*mirror.view(), json!(4));
@@ -447,7 +447,7 @@ fn pending_holds_groups_and_dependency_refusal_keep_staging_order() {
         Rc::new(|| {}),
         Rc::new(|e| panic!("{e}")),
     );
-    let queue = q.for_plugin("test");
+    let queue = q.for_plugin("test", None);
     let held = queue.hold(json!({"key":"typing"}), Some("text".into())).unwrap();
     held.set(vec![json!({"type":"annotations.create","objectNumber":42})], vec![]).unwrap();
     assert!(sent.borrow().is_empty());
@@ -505,7 +505,7 @@ fn full_load_replays_only_events_after_cursor_and_keeps_prediction_until_reload(
         MirrorEnvironment::detached(events.clone(), AbortSignal::new(), q.clone()),
     );
     let c = q
-        .for_plugin("test")
+        .for_plugin("test", None)
         .stage(StagedChange::ops(json!({"key":"x"}), vec![json!({"value":7})]))
         .unwrap();
     events.emit(&json!({"type":"metadata.changed","reload":true,"origin":{"transaction":{"id":c.op_id(),"index":0,"count":1}}}));
@@ -1174,7 +1174,7 @@ fn when_settled_takes_the_typescripts_turns_and_skips_held_changes() {
                 count.set(count.get() + 1);
             }
         });
-        let plugin = q.for_plugin("test");
+        let plugin = q.for_plugin("test", None);
         if pending {
             let change = plugin
                 .stage(StagedChange::ops(json!({"key":"edit"}), vec![json!({"value":2})]))
@@ -1302,7 +1302,7 @@ fn a_hold_sends_its_entry_or_cancels_it() {
         Rc::new(|| {}),
         Rc::new(|e| panic!("{e}")),
     );
-    let queue = q.for_plugin("test");
+    let queue = q.for_plugin("test", None);
     let held = queue.hold(json!({"key":"typing"}), None).unwrap();
     held.set(vec![json!({"type":"metadata.set","value":1})], vec![]).unwrap();
     assert!(sent.borrow().is_empty(), "a hold waits");
@@ -1340,7 +1340,7 @@ fn a_refusal_follows_only_the_numbers_its_ops_name() {
         Rc::new(|| {}),
         Rc::new(|e| panic!("{e}")),
     );
-    let queue = q.for_plugin("test");
+    let queue = q.for_plugin("test", None);
     let stage =
         |op: Value| queue.stage(StagedChange::ops(json!({"key":"edit"}), vec![op])).unwrap();
     let naming = [
@@ -1428,7 +1428,7 @@ fn a_mirror_view_is_memoized_and_drops_a_change_its_fold_took() {
         MirrorEnvironment::detached(events.clone(), AbortSignal::new(), q.clone()),
     );
     let change = q
-        .for_plugin("test")
+        .for_plugin("test", None)
         .stage(StagedChange::ops(
             json!({"key":"edit"}),
             vec![json!({"type":"metadata.set","value":9})],
@@ -1558,7 +1558,7 @@ fn a_page_mirror_view_keeps_a_change_until_the_page_read_lands() {
     let _ = rereads.ensure_loaded(page.clone());
     rt::run_until_stalled();
     let change = q
-        .for_plugin("test")
+        .for_plugin("test", None)
         .stage(StagedChange::ops(
             json!({"key":"edit"}),
             vec![json!({"type":"metadata.set","value":9})],

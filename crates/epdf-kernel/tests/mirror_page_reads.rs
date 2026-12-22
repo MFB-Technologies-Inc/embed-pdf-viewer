@@ -411,7 +411,7 @@ fn a_change_confirmed_while_a_page_read_runs_is_shown_over_the_change_the_read_i
     let write = |value: &str| vec![json!({ "id": "1", "value": value })];
 
     let undo = changes
-        .for_plugin("probe")
+        .for_plugin("probe", None)
         .stage(StagedChange::ops(json!({ "key": "history.undo" }), write("uno")))
         .unwrap();
     rt::run_until_stalled();
@@ -423,7 +423,7 @@ fn a_change_confirmed_while_a_page_read_runs_is_shown_over_the_change_the_read_i
     rt::run_until_stalled();
     // The redo, confirmed before the undo's read lands.
     let redo = changes
-        .for_plugin("probe")
+        .for_plugin("probe", None)
         .stage(StagedChange::ops(json!({ "key": "history.redo" }), write("one")))
         .unwrap();
     rt::run_until_stalled();

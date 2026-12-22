@@ -16,10 +16,17 @@ pub type PrintWrap = Wrap<()>;
 
 /// Flush failures are reported after all flushes finish. Caller or document
 /// cancellation stops waiting immediately; flushes receive the combined signal.
+/// At close, `finish` waits for any writes the flushes started under the same
+/// deadline: it runs after the flushes, unless a signal has fired by then.
 ///
 /// `stop.abort()` takes no reason in `settle.ts`, so the flushes' signal
 /// carries the platform's: a `DOMException` named `AbortError`.
-pub fn settle(flushes: Vec<SettleFlush>, signals: Vec<AbortSignal>, report: Report) -> Promise<()> {
+pub fn settle(
+    flushes: Vec<SettleFlush>,
+    signals: Vec<AbortSignal>,
+    report: Report,
+    finish: Option<Rc<dyn Fn() -> Promise<()>>>,
+) -> Promise<()> {
     let stop = AbortSignal::new();
     let mut listeners = Vec::new();
     for signal in signals {
@@ -39,6 +46,7 @@ pub fn settle(flushes: Vec<SettleFlush>, signals: Vec<AbortSignal>, report: Repo
             Err(e) => Promise::rejected(e),
         })
         .collect();
+    let stopped = stop.clone();
     let work = Promise::spawn(async move {
         let mut errors = Vec::new();
         for pending in running {
@@ -48,6 +56,11 @@ pub fn settle(flushes: Vec<SettleFlush>, signals: Vec<AbortSignal>, report: Repo
         }
         for error in errors {
             report(&error);
+        }
+        if let Some(finish) = finish
+            && !stopped.aborted()
+        {
+            finish().await?;
         }
         Ok(())
     });
@@ -95,7 +108,7 @@ pub fn run_wrapped<T: Clone + 'static>(wraps: Vec<Wrap<T>>, read: WrappedRun<T>)
 
 #[cfg(test)]
 mod tests {
-    use std::cell::RefCell;
+    use std::cell::{Cell, RefCell};
 
     use super::*;
     use crate::rt;
@@ -118,7 +131,7 @@ mod tests {
             if before {
                 caller.abort(Error::new("caller"));
             }
-            let settled = settle(vec![flush], vec![caller.clone()], Rc::new(|_| {}));
+            let settled = settle(vec![flush], vec![caller.clone()], Rc::new(|_| {}), None);
             if !before {
                 caller.abort(Error::new("caller"));
             }
@@ -131,5 +144,71 @@ mod tests {
             );
             assert_eq!(settled.peek().unwrap().unwrap_err().message, "settling was cancelled");
         }
+    }
+
+    /// `if (finish && !stop.signal.aborted) await finish();` (`settle.ts:41`):
+    /// the finish runs once every flush settled and their failures are
+    /// reported, and the settle waits for it.
+    #[test]
+    fn finish_runs_after_the_flushes_and_their_reports_and_is_waited_for() {
+        rt::reset();
+        let log: Rc<RefCell<Vec<&'static str>>> = Rc::default();
+        let (flushed, flush_done) = Promise::<()>::pending();
+        let flush: SettleFlush = Rc::new(move |_| Ok(Some(flushed.clone())));
+        let failing: SettleFlush = Rc::new(|_| Err(Error::new("flush failed")));
+        let (finished, finish_done) = Promise::<()>::pending();
+        let (finish_log, report_log) = (log.clone(), log.clone());
+        let finish: Rc<dyn Fn() -> Promise<()>> = Rc::new(move || {
+            finish_log.borrow_mut().push("finish");
+            finished.clone()
+        });
+        let settled = settle(
+            vec![flush, failing],
+            vec![AbortSignal::new()],
+            Rc::new(move |_| report_log.borrow_mut().push("report")),
+            Some(finish),
+        );
+        rt::run_until_stalled();
+        assert!(log.borrow().is_empty(), "the finish waits for every flush");
+        flush_done.resolve(());
+        rt::run_until_stalled();
+        assert_eq!(*log.borrow(), vec!["report", "finish"]);
+        assert!(!settled.is_settled(), "the settle waits for the finish");
+        finish_done.resolve(());
+        rt::run_until_stalled();
+        assert!(settled.peek().unwrap().is_ok());
+    }
+
+    /// A finish that fails fails the settle; the kernel's close reports it.
+    #[test]
+    fn a_failed_finish_rejects_the_settle() {
+        rt::reset();
+        let finish: Rc<dyn Fn() -> Promise<()>> =
+            Rc::new(|| Promise::rejected(Error::new("finish failed")));
+        let settled = settle(vec![], vec![], Rc::new(|_| {}), Some(finish));
+        rt::run_until_stalled();
+        assert_eq!(settled.peek().unwrap().unwrap_err().message, "finish failed");
+    }
+
+    /// A deadline that fires while the flushes run leaves the finish unrun
+    /// and the settle cancelled.
+    #[test]
+    fn a_signal_that_fires_during_the_flushes_skips_the_finish() {
+        rt::reset();
+        let ran = Rc::new(Cell::new(false));
+        let seen = ran.clone();
+        let (flushed, flush_done) = Promise::<()>::pending();
+        let flush: SettleFlush = Rc::new(move |_| Ok(Some(flushed.clone())));
+        let finish: Rc<dyn Fn() -> Promise<()>> = Rc::new(move || {
+            seen.set(true);
+            Promise::resolved(())
+        });
+        let deadline = AbortSignal::new();
+        let settled = settle(vec![flush], vec![deadline.clone()], Rc::new(|_| {}), Some(finish));
+        deadline.abort(Error::dom_abort());
+        flush_done.resolve(());
+        rt::run_until_stalled();
+        assert!(!ran.get());
+        assert_eq!(settled.peek().unwrap().unwrap_err().message, "settling was cancelled");
     }
 }

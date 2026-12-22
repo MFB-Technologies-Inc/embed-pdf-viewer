@@ -1119,7 +1119,7 @@ impl Inner {
         if let Some(signal) = signal {
             signals.push(signal.clone());
         }
-        crate::settle::settle(flushes, signals, self.report.clone())
+        crate::settle::settle(flushes, signals, self.report.clone(), None)
     }
 
     // ── printing ──────────────────────────────────────────────────────────────
