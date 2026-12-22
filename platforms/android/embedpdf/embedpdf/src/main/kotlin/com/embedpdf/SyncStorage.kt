@@ -1,5 +1,6 @@
 package com.embedpdf
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -51,7 +52,7 @@ public typealias SyncCommitOutcome = uniffi.epdf_viewer_host.SyncCommitOutcome
  *
  * The methods suspend, on [kotlinx.coroutines.Dispatchers.Default], in a scope the viewer owns:
  * the viewer cancels a call it no longer waits for (a deadline, a closed document, a destroyed
- * viewer), and a call that throws fails what it serves. One storage can serve every document.
+ * viewer), and a call that throws, an `Error` included, fails what it serves. One storage can serve every document.
  */
 public interface SyncStorage {
     /**
@@ -111,7 +112,12 @@ internal class SyncStorageAdapter(
             this.scope.launch {
                 val session = try {
                     storage.acquire(scope)
-                } catch (e: Exception) {
+                } catch (e: CancellationException) {
+                    completion.failWith(HostFailure(e))
+                    throw e
+                } catch (e: Throwable) {
+                    // An Error too, as Actions.kt's verbs do: otherwise the call goes unanswered
+                    // until its deadline and the throwable reaches the thread's handler.
                     completion.failWith(HostFailure(e))
                     return@launch
                 }
@@ -129,7 +135,12 @@ private class SessionAdapter(
             scope.launch {
                 val checkpoint = try {
                     session.load()
-                } catch (e: Exception) {
+                } catch (e: CancellationException) {
+                    completion.failWith(HostFailure(e))
+                    throw e
+                } catch (e: Throwable) {
+                    // An Error too, as Actions.kt's verbs do: otherwise the call goes unanswered
+                    // until its deadline and the throwable reaches the thread's handler.
                     completion.failWith(HostFailure(e))
                     return@launch
                 }
@@ -142,7 +153,12 @@ private class SessionAdapter(
             scope.launch {
                 val outcome = try {
                     session.commit(batch)
-                } catch (e: Exception) {
+                } catch (e: CancellationException) {
+                    completion.failWith(HostFailure(e))
+                    throw e
+                } catch (e: Throwable) {
+                    // An Error too, as Actions.kt's verbs do: otherwise the call goes unanswered
+                    // until its deadline and the throwable reaches the thread's handler.
                     completion.failWith(HostFailure(e))
                     return@launch
                 }
@@ -153,7 +169,7 @@ private class SessionAdapter(
     override fun release() {
         try {
             session.release()
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             throw HostExceptionFailed(readable(e))
         }
     }
