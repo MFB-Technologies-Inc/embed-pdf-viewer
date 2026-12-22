@@ -864,3 +864,37 @@ fn a_locked_layer_keeps_its_object_number_authority_for_the_unlock() {
     );
     assert_eq!(session.password(), Some("1234"), "the unlock's password is the session's");
 }
+
+#[test]
+fn a_layer_opened_with_an_identity_attributes_its_edits_to_it() {
+    // Upstream builds a handle's scope and identity in one place for every
+    // open (`LocalEngine.openResult`), so a layer over a base writes as the
+    // person who opened it, as a fat open does.
+    let mut host = Host::new();
+    let opened = open_layer(
+        &mut host,
+        "attributed",
+        serde_json::json!({ "scope": ["*"], "identity": { "user_id": "ann", "display_name": "Ann" } }),
+    );
+    assert!(opened.get("error").is_none(), "{opened}");
+    let pages =
+        call(&mut host, serde_json::json!({ "kind": "pages.list", "docId": "attributed" }), vec![]);
+    let page = pages["result"]["pages"][0]["ref"].clone();
+    let created = call(
+        &mut host,
+        serde_json::json!({ "kind": "annotations.create", "docId": "attributed", "opId": "op-1",
+            "page": page, "draft": { "subtype": "square",
+                "rect": { "x": 10, "y": 10, "width": 20, "height": 20 } } }),
+        vec![],
+    );
+    let annotation = &created["result"]["result"]["annotation"];
+    assert_eq!(annotation["userId"], "ann", "{created}");
+    assert_eq!(annotation["createdBy"], "ann", "{created}");
+    let updated = call(
+        &mut host,
+        serde_json::json!({ "kind": "annotations.update", "docId": "attributed", "opId": "op-2",
+            "ref": annotation["ref"], "patch": { "contents": "edited" } }),
+        vec![],
+    );
+    assert_eq!(updated["result"]["result"]["annotation"]["modifiedBy"], "ann", "{updated}");
+}

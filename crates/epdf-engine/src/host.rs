@@ -3379,6 +3379,7 @@ impl Host {
             }
         };
 
+        let authority = open_authority(body)?;
         let opened = if file_base {
             let path = string_field(body, "basePath")?;
             self.sessions.open_layer_file_from(
@@ -3387,7 +3388,7 @@ impl Host {
                 std::path::Path::new(&path),
                 &source,
                 password.as_deref(),
-                SessionAuthority::unrestricted(),
+                authority,
             )
         } else {
             // The base bytes are a payload, never a JSON field, for the same
@@ -3399,7 +3400,7 @@ impl Host {
                 bytes,
                 &source,
                 password.as_deref(),
-                SessionAuthority::unrestricted(),
+                authority,
             )
         };
         self.parked_or(&key, opened)?;
@@ -3470,21 +3471,7 @@ impl Host {
         let password = body.get("password").and_then(serde_json::Value::as_str);
         let key = header.key()?;
         let options = OpenOptions::parse(body)?;
-        // A native extension of the wire: the TypeScript enforces scope in
-        // `engine/main`, above the worker, and a native host has no such
-        // layer. Absent is what the file allows, as upstream's local engine
-        // opens without one (`DEFAULT_LOCAL_SCOPE`).
-        let scope: Vec<String> = optional(body, "scope")?.unwrap_or_else(|| {
-            crate::session::authority::DEFAULT_LOCAL_SCOPE.iter().map(|s| s.to_string()).collect()
-        });
-        let identity: WireIdentity = optional(body, "identity")?.unwrap_or_default();
-        let authority = SessionAuthority::new(&scope, identity.into(), Default::default())
-            .map_err(|e| {
-                EngineError::with_message(
-                    EngineErrorCode::InvalidArg,
-                    format!("invalid scope: {e}"),
-                )
-            })?;
+        let authority = open_authority(body)?;
         let sync = SyncOpenRequest::parse(body)?;
         let opened = self.sessions.open_memory(key.clone(), bytes, password, authority);
         self.parked_or(&key, opened)?;
@@ -3743,6 +3730,24 @@ fn resources_as_payloads(
         payloads.push(bytes);
     }
     (serde_json::Value::Object(named), payloads)
+}
+
+/// The authority an open request asks for, from its `scope` and
+/// `identity`: a fat open and a layer open alike, as upstream builds every
+/// handle's scope context in one place (`LocalEngine.openResult`,
+/// `packages/engine/main/src/LocalEngine.ts:384-394`, which `open.fatMem`
+/// and `open.layerMemBase` both answer through). A native extension of the
+/// wire: the TypeScript enforces scope in `engine/main`, above the worker,
+/// and a native host has no such layer. Absent is what the file allows, as
+/// upstream's local engine opens without one (`DEFAULT_LOCAL_SCOPE`).
+fn open_authority(body: &serde_json::Value) -> Result<SessionAuthority, EngineError> {
+    let scope: Vec<String> = optional(body, "scope")?.unwrap_or_else(|| {
+        crate::session::authority::DEFAULT_LOCAL_SCOPE.iter().map(|s| s.to_string()).collect()
+    });
+    let identity: WireIdentity = optional(body, "identity")?.unwrap_or_default();
+    SessionAuthority::new(&scope, identity.into(), Default::default()).map_err(|e| {
+        EngineError::with_message(EngineErrorCode::InvalidArg, format!("invalid scope: {e}"))
+    })
 }
 
 /// Why a write to a server-ordered document may not queue a submission
