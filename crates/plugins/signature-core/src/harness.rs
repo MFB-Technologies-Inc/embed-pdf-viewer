@@ -434,6 +434,10 @@ impl TrustPort for ScriptedTrust {
         self.trust_anchors.is_some()
     }
 
+    fn has_qualification(&self) -> bool {
+        self.qualification.is_some()
+    }
+
     fn qualification(&self, request: &QualificationRequest) -> Option<Promise<Value>> {
         let callback = match self.qualification.as_ref()? {
             ScriptedQualification::One(callback) => callback,
@@ -846,11 +850,11 @@ impl SignatureCapability {
                     .collect::<Result<Vec<_>, _>>()?;
                 Ok(json!(agreed_qualification(&request, &answers)))
             })()),
-            "isQualificationAnswer" => returned((|| {
-                let r#use: QualificationUse = serde_json::from_value(arg(1))
-                    .map_err(|error| Error::new(error.to_string()))?;
-                Ok(json!(is_qualification_answer(&arg(0), r#use)))
-            })()),
+            // A `use` other than the two never matches the answer's.
+            "isQualificationAnswer" => Outcome::Returned(json!(
+                serde_json::from_value::<QualificationUse>(arg(1))
+                    .is_ok_and(|r#use| is_qualification_answer(&arg(0), r#use))
+            )),
             "isQualificationTime" => Outcome::Returned(json!(is_qualification_time(&arg(0)))),
             "qualificationFor" | "askQualification" => {
                 let trust = trust_spec(&h, args.first());

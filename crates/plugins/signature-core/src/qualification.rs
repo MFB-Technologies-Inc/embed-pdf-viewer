@@ -479,7 +479,7 @@ impl QualificationTime {
         }
         let (hours, rest) = digits(rest.strip_prefix('T')?, 2)?;
         let (minutes, mut rest) = digits(rest.strip_prefix(':')?, 2)?;
-        let (mut seconds, mut millis) = (0, 0.0);
+        let (mut seconds, mut millis, mut fraction) = (0, 0.0, false);
         if let Some(r) = rest.strip_prefix(':') {
             (seconds, rest) = digits(r, 2)?;
             if let Some(r) = rest.strip_prefix('.') {
@@ -487,8 +487,10 @@ impl QualificationTime {
                 if len == 0 {
                     return None;
                 }
-                // Past the milliseconds, digits are dropped.
+                // Past the milliseconds, digits are dropped, but any of them
+                // keeps 24:00 from being the end of a day.
                 millis = r[..len.min(3)].parse::<f64>().ok()? * 10f64.powi(3 - len.min(3) as i32);
+                fraction = r[..len].bytes().any(|b| b != b'0');
                 rest = &r[len..];
             }
         }
@@ -509,7 +511,7 @@ impl QualificationTime {
             sign * (offset_hours * 60 + offset_minutes)
         };
         // 24:00 is the end of the day, and nothing past it.
-        let end_of_day = hours == 24 && minutes == 0 && seconds == 0 && millis == 0.0;
+        let end_of_day = hours == 24 && minutes == 0 && seconds == 0 && !fraction;
         if (hours > 23 && !end_of_day) || minutes > 59 || seconds > 59 {
             return None;
         }
@@ -852,6 +854,9 @@ mod tests {
             ("2025-03-01T10:00:00-0000", Some(1740823200000.0)),
             ("2025-03-01T10:00:00.123456789Z", Some(1740823200123.0)),
             ("2025-03-01T24:00:00Z", Some(1740873600000.0)),
+            ("2025-03-01T24:00:00.0000Z", Some(1740873600000.0)),
+            ("2025-03-01T24:00:00.0001Z", None),
+            ("2025-03-01T24:00:00.1+01:00", None),
             ("2024-02-29", Some(1709164800000.0)),
             ("0000-01-01", Some(-62167219200000.0)),
             ("2025-02-30T00:00:00Z", None),
@@ -877,6 +882,65 @@ mod tests {
             assert_eq!(is_qualification_time(&json!(text)), instant.is_some(), "{text}");
         }
         assert!(!is_qualification_time(&json!(20250301)));
+    }
+
+    /// Decision CU-SA6-D1: a host's answer is read through the types, so a
+    /// service of a kind this version doesn't know is `other` with its name,
+    /// a gap reason it doesn't know is `other`, and members outside the
+    /// types are dropped. Upstream passes the object through.
+    #[test]
+    fn a_service_or_gap_this_version_does_not_know_reads_as_other() {
+        let at = |at: &str| json!({ "at": at, "authority": "qualified" });
+        let answer = json!({ "use": "timestamps", "authority": "qualified",
+            "whenJudged": at("2026-01-01T00:00:00Z"), "whenStamped": at("2025-06-01T00:00:00Z"),
+            "services": [{ "kind": "a-newer-list", "name": "TSA", "region": "EU" },
+                { "kind": "eu-trusted-list", "name": "half a service" }],
+            "problem": null, "warnings": [], "extra": true,
+            "gaps": [{ "source": { "kind": "app", "name": "lists" }, "reason": "a-newer-reason", "detail": null }] });
+        assert!(is_qualification_answer(&answer, QualificationUse::Timestamps));
+        let read: QualificationAnswer = serde_json::from_value(answer).unwrap();
+        assert_eq!(
+            serde_json::to_value(&read).unwrap(),
+            json!({ "use": "timestamps", "authority": "qualified",
+                "whenJudged": at("2026-01-01T00:00:00Z"), "whenStamped": at("2025-06-01T00:00:00Z"),
+                "services": [{ "kind": "other", "name": "TSA" }, { "kind": "other", "name": "half a service" }],
+                "problem": null, "warnings": [],
+                "gaps": [{ "source": { "kind": "app", "name": "lists" }, "reason": "other", "detail": null }] })
+        );
+    }
+
+    /// A check asks `has_qualification` before it builds a request, so a
+    /// combination says it has the member only when one of its ports does.
+    #[test]
+    fn a_combination_has_qualification_only_when_a_port_has_it() {
+        use std::rc::Rc;
+
+        use epdf_kernel::rt::Promise;
+
+        use crate::anchors::combine_trust;
+        use crate::trust::TrustPort;
+
+        struct Plain;
+        impl TrustPort for Plain {
+            fn anchors(&self) -> Promise<Vec<Vec<u8>>> {
+                Promise::resolved(Vec::new())
+            }
+        }
+        struct Answering;
+        impl TrustPort for Answering {
+            fn anchors(&self) -> Promise<Vec<Vec<u8>>> {
+                Promise::resolved(Vec::new())
+            }
+            fn qualification(&self, _: &QualificationRequest) -> Option<Promise<Value>> {
+                Some(Promise::resolved(Value::Null))
+            }
+            fn has_qualification(&self) -> bool {
+                true
+            }
+        }
+        let plain = || Rc::new(Plain) as Rc<dyn TrustPort>;
+        assert!(!combine_trust(vec![plain(), plain()]).has_qualification());
+        assert!(combine_trust(vec![plain(), Rc::new(Answering)]).has_qualification());
     }
 
     #[test]

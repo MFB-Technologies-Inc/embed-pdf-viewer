@@ -601,6 +601,10 @@ impl TrustPort for CombinedTrust {
                 .map_err(|error| Error::new(error.to_string()))
         }))
     }
+
+    fn has_qualification(&self) -> bool {
+        self.0.iter().any(|port| port.has_qualification())
+    }
 }
 
 /// `qualificationFor`: ask `trust` what the EU's lists make of a
@@ -612,6 +616,10 @@ pub async fn qualification_for(
     request: &QualificationRequest,
 ) -> Option<QualificationAnswer> {
     let asked = trust.qualification(request)?;
+    debug_assert!(
+        trust.has_qualification(),
+        "a port that answers qualification must say so in has_qualification"
+    );
     Some(read_qualification(asked.await, request))
 }
 

@@ -921,6 +921,9 @@ async fn authority_qualification(
     let (Some(trust), Some(token), Some(info)) = (trust, &check.token, &check.info) else {
         return Ok(None);
     };
+    if !trust.has_qualification() {
+        return Ok(None);
+    }
     let authority = &token.parsed.signer_certificate;
     let pooled = pool.certificates();
     let candidates = token

@@ -256,6 +256,9 @@ async fn signer_qualification(
     else {
         return Ok(None);
     };
+    if !trust.has_qualification() {
+        return Ok(None);
+    }
     let signer = &internal.signer_certificate.raw;
     let pooled = pool.certificates();
     let candidates = internal
