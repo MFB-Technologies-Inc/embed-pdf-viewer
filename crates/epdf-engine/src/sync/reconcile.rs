@@ -20,8 +20,8 @@ use super::record_checks::{problem_of, sync_links_of};
 use super::revision::MAX_SAFE_INTEGER;
 use super::rights::{SyncAuthorContext, SyncRightsVerdict, assert_sync_author, check_sync_record};
 use super::types::{
-    SYNC_CHANGE_FORMAT, SyncAnswer, SyncDropReason, SyncExisting, SyncKey, SyncOwner, SyncRecord,
-    SyncResources, SyncRevision, SyncSnapshot, SyncSubmission,
+    SYNC_CHANGE_FORMAT, SyncAnnotation, SyncAnswer, SyncDropReason, SyncExisting, SyncKey,
+    SyncOwner, SyncRecord, SyncResources, SyncRevision, SyncSnapshot, SyncSubmission,
 };
 use crate::error::{EngineError, EngineErrorCode};
 use crate::features::annotation::write::prepare::check_draft_schema;
@@ -199,7 +199,9 @@ fn decide_groups(
         }
         let owner = match before {
             Some(before) => match before.data() {
-                Some(data) => Some(sync_owner_of(data)),
+                // `syncOwnerOf` keeps a field that is not text, so
+                // `isSyncOwner` refuses it.
+                Some(data) => is_sync_owner(&owner_fields_of(data)).then(|| sync_owner_of(data)),
                 None => before.owner(),
             },
             None => originals.get(key.as_str()).map(|original| original.owner.clone()),
@@ -413,6 +415,18 @@ fn assert_resource_ids(resources: &SyncResources) -> Result<(), EngineError> {
         }
     }
     Ok(())
+}
+
+/// The owner fields of `data` as `syncOwnerOf` copies them, each missing
+/// one as `null`.
+fn owner_fields_of(data: &SyncAnnotation) -> Value {
+    let field = |name: &str| data.get(name).cloned().unwrap_or(Value::Null);
+    serde_json::json!({
+        "author": field("author"),
+        "userId": field("userId"),
+        "createdBy": field("createdBy"),
+        "groupId": field("groupId"),
+    })
 }
 
 /// `invalid`: `InvalidArg`, `sync reconciliation: <message>`.

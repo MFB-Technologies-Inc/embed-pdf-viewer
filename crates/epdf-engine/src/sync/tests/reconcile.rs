@@ -460,3 +460,20 @@ fn rejects_a_malformed_batch_before_returning_any_rows() {
     no_pages.pages = Vec::<PageRef>::new();
     assert_code(reconcile_sync_change(&no_pages), EngineErrorCode::InvalidArg);
 }
+
+// ts: packages/engine/core/src/sync/reconcile.ts:144
+#[test]
+fn refuses_a_current_row_whose_owner_field_is_not_text() {
+    let input = example("creation");
+    let row = first_record(&input);
+    let mut data = row.data().cloned().unwrap();
+    data.insert("author".into(), json!(5));
+    let current =
+        row.with("rev", json!({ "n": 1, "session": "server" })).with("data", Value::Object(data));
+    let mut request = input.clone();
+    request.current.records = vec![current];
+    let key = crate::sync::encode_sync_key(&key_of(&row));
+    let error = reconcile_sync_change(&request).unwrap_err();
+    assert_eq!(error.code, EngineErrorCode::InvalidArg);
+    assert_eq!(error.message, format!("sync reconciliation: missing owner for {key}"));
+}
