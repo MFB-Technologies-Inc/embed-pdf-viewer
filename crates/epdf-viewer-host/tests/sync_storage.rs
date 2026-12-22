@@ -11,7 +11,7 @@ use std::rc::Rc;
 
 use common::kernel::{Kernel, code, hello_world, outcome, reason, same_json};
 use common::memory_storage::{Store, gate};
-use epdf_kernel::engine::{DocumentHandle, Engine};
+use epdf_kernel::engine::{CallFacts, DocumentHandle, Engine};
 use epdf_kernel::{Promise, Unsubscribe};
 use epdf_viewer_host::native_engine::{NativeEngine, intercept_replies, sync_recovery};
 use epdf_viewer_host::sync_storage::{
@@ -970,12 +970,15 @@ fn shared_views_and_senders_wait_a_second_document_renders_and_writes() {
     let published = Rc::new(Cell::new(0));
     let writing = d.create(&d.doc);
     d.k.wait(&started);
+    // `doc.with({ view: 'second' })`: the native handle carries the view's
+    // facts and ranks nothing by them, so the second view shares the line.
+    let view = second_view();
     let waiting = [
-        d.doc.call("pages.list", None, vec![]),
-        d.doc.call("page.annotations.list", Some(d.page), vec![]),
-        d.doc.call("download", None, vec![]),
-        d.doc.call("sync.pending", None, vec![]),
-        d.doc.call("sync.snapshot", None, vec![]),
+        d.doc.call_with(&view, "pages.list", None, vec![]),
+        d.doc.call_with(&view, "page.annotations.list", Some(d.page), vec![]),
+        d.doc.call_with(&view, "download", None, vec![]),
+        d.doc.call_with(&view, "sync.pending", None, vec![]),
+        d.doc.call_with(&view, "sync.snapshot", None, vec![]),
     ];
     let second = d.create(&d.doc);
     d.k.wait(&d.create(&other));
@@ -1085,4 +1088,302 @@ fn a_committed_write_whose_envelope_does_not_parse_fences_the_binding() {
     assert_eq!(d.writer().state(), RecoveryState::Reopen);
     assert_recovery_required(&d.k.refusal(&d.create(&d.doc)), None);
     assert!(d.store.attempts.borrow().is_empty());
+}
+
+/// `iconRect(x, y)`.
+fn icon_rect(x: f64, y: f64) -> Value {
+    json!({ "x": x, "y": y, "width": 20.0, "height": 20.0 })
+}
+
+/// `refuse(entry)`: the server takes none of the submission.
+fn refuse(entry: &Value) -> Value {
+    let none: Vec<Value> =
+        entry["change"]["records"].as_array().unwrap().iter().map(|r| r["key"].clone()).collect();
+    json!({ "format": "embedpdf/sync-answer", "version": 1, "base": entry["change"]["base"],
+            "submissionId": entry["submissionId"], "records": [], "none": none,
+            "resources": {} })
+}
+
+impl Device {
+    fn call(&self, doc: &Rc<dyn DocumentHandle>, path: &str, args: Vec<Value>) -> Value {
+        self.k.wait(&doc.call(path, None, args))
+    }
+
+    /// The names of the page's annotations, in order (`order`).
+    fn order(&self, doc: &Rc<dyn DocumentHandle>) -> Vec<Value> {
+        self.shown(doc).iter().map(|shown| shown["nm"].clone()).collect()
+    }
+
+    fn shown(&self, doc: &Rc<dyn DocumentHandle>) -> Vec<Value> {
+        let listed = self.k.wait(&doc.call("page.annotations.list", Some(self.page), vec![]));
+        listed["annotations"].as_array().cloned().unwrap_or_default()
+    }
+
+    fn ref_of(&self, doc: &Rc<dyn DocumentHandle>, key: &Value) -> Value {
+        self.call(doc, "sync.refOf", vec![key.clone()])
+    }
+
+    fn apply(&self, doc: &Rc<dyn DocumentHandle>, op: Value) -> Value {
+        self.call(doc, "apply", vec![json!({ "ops": [op] }), json!({})])
+    }
+}
+
+// ts: packages/engine/main/test/sync-storage.test.ts:157
+#[test]
+fn three_child_first_transfers_retain_files_stack_and_outstanding_decisions_across_reopen() {
+    let d = device(StorageTimeouts::default());
+    let seed = d.open();
+    d.k.wait(&d.create(&seed));
+    let file = json!({ "subtype": "file-attachment", "rect": icon_rect(20.0, 40.0),
+                       "file": { "name": "early.bin" } });
+    let bytes = epdf_kernel::bytes::Bytes(vec![6, 8, 10]).to_json();
+    d.k.wait(&seed.call(
+        "page.annotations.create",
+        Some(d.page),
+        vec![file, json!({ "resources": { "file": bytes } })],
+    ));
+    let queued = d.pending(&seed);
+    let [parent, child] = &queued[..] else { panic!("two submissions: {queued:?}") };
+    let base = parent["change"]["base"].clone();
+    let resources = child["change"]["resources"].clone();
+    let page_of_key = parent["change"]["records"][0]["key"]["page"].clone();
+    let key = |name: &str| json!({ "kind": "named", "page": page_of_key, "name": name });
+    let pair = |n: u32| -> (Value, Value) {
+        let mut note = parent["change"]["records"][0].clone();
+        let mut file = child["change"]["records"][0].clone();
+        let (name, reply) = (format!("parent-{n}"), format!("reply-{n}"));
+        file["key"] = key(&reply);
+        file["data"]["nm"] = json!(reply);
+        file["data"]["reply"] = json!({ "to": key(&name), "type": "reply" });
+        note["key"] = key(&name);
+        note["data"]["nm"] = json!(name);
+        (file, note)
+    };
+    let change = |records: Vec<Value>, resources: &Value| json!({ "base": base, "records": records, "resources": resources });
+    for i in 0..3 {
+        let (file, note) = pair(i);
+        let applied = d.call(&d.doc, "sync.apply", vec![change(vec![file.clone()], &resources)]);
+        assert!(same_json(&applied["waiting"], &json!([file])), "{applied}");
+        d.call(&d.doc, "sync.apply", vec![change(vec![note], &json!({}))]);
+    }
+    let before = d.order(&d.doc);
+    let confirmed = d.call(&d.doc, "sync.snapshot", vec![]);
+    let names: Vec<Value> = ["parent-0", "reply-0", "parent-1", "reply-1", "parent-2", "reply-2"]
+        .iter()
+        .map(|name| json!(name))
+        .collect();
+    assert_eq!(before, names);
+    let single = d.open();
+    d.call(&single, "sync.apply", vec![confirmed.clone()]);
+    assert_eq!(d.order(&single), before);
+    d.k.wait(&single.call("close", None, vec![]));
+    let options = json!({ "sync": "client", "scope": ["*"] });
+    let client = d.k.wait(&d.k.open(&d.engine, hello_world(), options));
+    d.call(&client, "sync.apply", vec![confirmed.clone()]);
+    assert_eq!(d.order(&client), before);
+    d.k.wait(&client.call("close", None, vec![]));
+    let encode = |record: &Value| {
+        epdf_engine::sync::encode_sync_key(
+            &epdf_engine::sync::types::SyncKey::from_value(&record["key"]).expect("a key"),
+        )
+    };
+    let effective: Vec<String> =
+        d.store.rows.borrow().effective.iter().map(|(key, _)| key.clone()).collect();
+    let confirmed_keys: Vec<String> =
+        confirmed["records"].as_array().unwrap().iter().map(encode).collect();
+    assert_eq!(effective, confirmed_keys);
+    let original = d.store.generation.borrow().clone();
+    d.k.wait(&d.doc.call("close", None, vec![]));
+    let again = d.reopen();
+    assert_ne!(*d.store.generation.borrow(), original);
+    assert!(same_json(&d.call(&again, "sync.snapshot", vec![]), &confirmed));
+    assert_eq!(d.order(&again), before);
+    let parent_1 = d.ref_of(&again, &key("parent-1"));
+    d.apply(&again, json!({ "type": "annotations.delete", "ref": parent_1 }));
+    let parent_0 = d.ref_of(&again, &key("parent-0"));
+    d.apply(
+        &again,
+        json!({ "type": "annotations.update", "ref": parent_0, "patch": { "contents": "pending" } }),
+    );
+    let queue = d.pending(&again);
+    let [deletion, edit] = &queue[..] else { panic!("two submissions: {queue:?}") };
+    let (file, note) = pair(3);
+    let mut newer = pair(0).1;
+    newer["rev"] = json!({ "session": "server", "n": 9 });
+    newer["data"]["contents"] = json!("server");
+    let mixed =
+        d.call(&again, "sync.apply", vec![change(vec![newer.clone(), file.clone()], &resources)]);
+    assert!(same_json(&mixed["keptAside"], &json!([newer])), "{mixed}");
+    assert!(same_json(&mixed["waiting"], &json!([file])), "{mixed}");
+    assert_eq!(d.store.rows.borrow().resources.len(), 1);
+    let partial = d.call(&again, "sync.snapshot", vec![]);
+    d.k.wait(&again.call("close", None, vec![]));
+    let last = d.reopen();
+    assert!(same_json(&json!(d.pending(&last)), &json!(queue)));
+    assert!(same_json(&d.call(&last, "sync.snapshot", vec![]), &partial));
+    assert!(d.ref_of(&last, &key("reply-1")).is_null());
+    assert_eq!(d.answer(&last, accept(edit)), "settled");
+    assert_eq!(d.answer(&last, refuse(deletion)), "settled");
+    let settled = d.store.generation.borrow().clone();
+    assert_eq!(d.answer(&last, refuse(deletion)), "ignored");
+    assert_eq!(*d.store.generation.borrow(), settled);
+    assert_eq!(d.order(&last), before);
+    d.call(&last, "sync.apply", vec![change(vec![note], &json!({}))]);
+    assert!(d.pending(&last).is_empty());
+    let snapshot = d.call(&last, "sync.snapshot", vec![]);
+    assert!(same_json(&snapshot["resources"], &resources), "{snapshot}");
+    let shown = d.shown(&last);
+    let by_name = |name: &str| shown.iter().find(|a| a["nm"] == name).cloned();
+    assert_eq!(by_name("parent-0").expect("parent-0")["contents"], "server");
+    for i in 0..4 {
+        let reply = by_name(&format!("reply-{i}")).expect("a reply");
+        let parent = d.ref_of(&last, &key(&format!("parent-{i}")));
+        assert!(same_json(&reply["reply"]["to"], &parent), "{reply} {parent}");
+    }
+}
+
+// ts: packages/engine/main/test/sync-storage.test.ts:337
+#[test]
+fn undo_redo_import_held_broadcasts_and_refusals_survive_a_restart_replay_is_free() {
+    let d = device(StorageTimeouts::default());
+    let pages = d.call(&d.doc, "pages.list", vec![]);
+    let page = pages["pages"][0]["ref"].clone();
+    let change =
+        json!({ "ops": [{ "type": "annotations.create", "page": page, "data": square() }] });
+    let create = || d.call(&d.doc, "apply", vec![change.clone(), json!({ "opId": "create" })]);
+    let first = create();
+    create();
+    assert_eq!(d.store.attempts.borrow().len(), 1);
+    let undo = d.call(&d.doc, "apply", vec![json!({ "undoOf": first["meta"]["opId"] }), json!({})]);
+    d.call(&d.doc, "apply", vec![json!({ "undoOf": undo["meta"]["opId"] }), json!({})]);
+    let other = d.open();
+    let mut imported = square();
+    imported["contents"] = json!("imported");
+    d.k.wait(&other.call("page.annotations.create", Some(d.page), vec![imported, json!({})]));
+    let bundle = d.call(&other, "annotations.export", vec![]);
+    d.call(&d.doc, "annotations.import", vec![bundle, json!({ "attribution": "restore" })]);
+    assert_eq!(d.store.rows.borrow().pending.len(), 4);
+    let queue = d.pending(&d.doc);
+    let mut row = queue[0]["change"]["records"][0].clone();
+    row["rev"] = json!({ "session": "server", "n": 10 });
+    row["data"]["contents"] = json!("remote");
+    let incoming = json!({ "base": queue[0]["change"]["base"], "resources": {}, "records": [row] });
+    d.call(&d.doc, "sync.apply", vec![incoming]);
+    assert_eq!(d.store.rows.borrow().held.len(), 1);
+    d.answer(&d.doc, refuse(&queue[2]));
+    let pending = d.pending(&d.doc);
+    let expected = d.call(&d.doc, "sync.snapshot", vec![]);
+    assert_eq!(d.listed(&d.doc), 2);
+    d.k.wait(&d.doc.call("close", None, vec![]));
+    let again = d.reopen();
+    assert!(same_json(&json!(d.pending(&again)), &json!(pending)));
+    assert!(same_json(&d.call(&again, "sync.snapshot", vec![]), &expected));
+    d.answer(&again, refuse(&queue[1]));
+    d.answer(&again, accept(&queue[0]));
+    assert!(d.shown(&again).iter().any(|shown| shown["contents"] == "remote"));
+}
+
+/// `{ view: 'second' }`.
+fn second_view() -> CallFacts {
+    CallFacts { view: Some("second".into()), ..CallFacts::default() }
+}
+
+/// `a separate copy saves ...` with `outcome`: every commit of the write
+/// answers `aborted`, or stores the batch and then throws (`unknown`).
+fn a_separate_copy_saves_local_fields_and_the_rejected_edit(outcome: &str) {
+    let d = device(StorageTimeouts::default());
+    let writer = d.writer();
+    assert!(!writer.can_download_copy());
+    assert_eq!(reason(&d.k.refusal(&writer.download_copy())).as_deref(), Some("no-recovery-copy"));
+    let field = json!({ "kind": "fqn", "name": "shipTo" });
+    let page = d.call(&d.doc, "pages.list", vec![])["pages"][0]["ref"].clone();
+    d.apply(&d.doc, json!({ "type": "forms.create", "draft": { "kind": "text", "name": "shipTo",
+        "widgets": [{ "page": page, "rect": { "x": 50, "y": 110, "width": 150, "height": 28 } }] } }));
+    d.apply(
+        &d.doc,
+        json!({ "type": "forms.setValue", "field": field, "value": { "value": "Haifa" } }),
+    );
+    d.call(&d.doc, "metadata.update", vec![json!({ "title": "Offline title" })]);
+
+    let (seen, _events) = events(&d.doc);
+    let (sent, _off) = sender(&d.doc);
+    if outcome == "aborted" {
+        d.store.commit_always.set(Some(StorageDecision::Aborted));
+    } else {
+        for _ in 0..2 {
+            let store = d.store.clone();
+            d.store.commit_once.borrow_mut().push_back(Box::new(move |batch, _| {
+                store.install(&batch);
+                Promise::rejected(epdf_kernel::Error::new("lost reply"))
+            }));
+        }
+    }
+    let view = second_view();
+    let failed = d.create(&d.doc);
+    let queued = d.doc.call_with(&view, "download", None, vec![]);
+    let error = d.k.refusal(&failed);
+    assert_eq!(common::kernel::outcome(&error).as_deref(), Some(outcome), "{error:?}");
+    assert_recovery_required(&d.k.refusal(&queued), None);
+    assert!(writer.can_download_copy());
+    let bytes = d.k.wait(&writer.download_copy());
+    let copy = d.k.wait(&d.k.open(&d.engine, bytes, json!({ "scope": ["*"] })));
+    let copy_page = d.call(&copy, "pages.list", vec![])["pages"][0]["ref"]["objectNumber"]
+        .as_u64()
+        .unwrap() as u32;
+    assert_eq!(d.call(&copy, "metadata.get", vec![])["title"], "Offline title");
+    let fields = d.call(&copy, "forms.list", vec![]);
+    let ship_to = fields["fields"].as_array().unwrap().iter().find(|f| f["name"] == "shipTo");
+    assert_eq!(ship_to.expect("the field")["value"], "Haifa", "{fields}");
+    let listed = d.k.wait(&copy.call("page.annotations.list", Some(copy_page), vec![]));
+    assert!(
+        listed["annotations"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|a| a["subtype"] == "square" && a["contents"] == "local"),
+        "{listed}"
+    );
+    d.k.wait(&copy.call("close", None, vec![]));
+    assert_recovery_required(&d.k.refusal(&d.doc.call("downloadLayer", None, vec![])), None);
+    assert_recovery_required(&d.k.refusal(&d.doc.call("sync.pending", None, vec![])), None);
+    let blocked = d.doc.call("metadata.update", None, vec![json!({ "title": "blocked" })]);
+    assert_recovery_required(&d.k.refusal(&blocked), None);
+    assert_eq!(d.store.attempts.borrow().len(), 2);
+    assert_eq!(sent.get(), 0);
+    assert_eq!(seen.get(), 0);
+
+    d.store.commit_always.set(None);
+    let (started, release) = d.store.block();
+    let retry = writer.retry();
+    d.k.wait(&started);
+    assert!(!writer.can_download_copy());
+    assert_eq!(reason(&d.k.refusal(&writer.download_copy())).as_deref(), Some("no-recovery-copy"));
+    release.resolve(());
+    d.k.wait(&retry);
+    {
+        let attempts = d.store.attempts.borrow();
+        assert_eq!(attempts.len(), 3);
+        assert!(attempts.iter().all(|attempt| *attempt == attempts[0]));
+    }
+    assert!(writer.can_download_copy());
+    assert!(!d.k.wait(&writer.download_copy()).is_empty());
+    assert_recovery_required(&d.k.refusal(&d.doc.call("download", None, vec![])), None);
+    d.k.wait(&d.doc.call("close", None, vec![]));
+    assert!(!writer.can_download_copy());
+    assert_eq!(code(&d.k.refusal(&writer.download_copy())), "DocNotOpen");
+    let again = d.reopen();
+    assert_eq!(d.pending(&again).len(), 1);
+    assert_ne!(d.call(&again, "metadata.get", vec![])["title"], "Offline title");
+}
+
+// ts: packages/engine/main/test/sync-storage.test.ts:520
+#[test]
+fn a_separate_copy_saves_local_fields_and_the_rejected_edit_without_publishing_it_aborted() {
+    a_separate_copy_saves_local_fields_and_the_rejected_edit("aborted");
+}
+
+// ts: packages/engine/main/test/sync-storage.test.ts:520
+#[test]
+fn a_separate_copy_saves_local_fields_and_the_rejected_edit_without_publishing_it_unknown() {
+    a_separate_copy_saves_local_fields_and_the_rejected_edit("unknown");
 }
