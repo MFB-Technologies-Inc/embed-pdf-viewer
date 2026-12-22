@@ -712,9 +712,9 @@ impl SlotTrust {
 
     /// The port that answers, `None` for an empty slot.
     fn current(&self) -> Option<Rc<dyn TrustPort>> {
-        let SlotSource::Live { slot, post, built } = &self.0 else {
-            let SlotSource::Pinned(port) = &self.0 else { unreachable!() };
-            return port.clone();
+        let (slot, post, built) = match &self.0 {
+            SlotSource::Pinned(port) => return port.clone(),
+            SlotSource::Live { slot, post, built } => (slot, post, built),
         };
         let value = slot.lock().unwrap().clone()?;
         let mut built = built.borrow_mut();
