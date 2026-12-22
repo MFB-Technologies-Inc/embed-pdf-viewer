@@ -197,6 +197,13 @@ const CANCELLED_FIRST = new Set(['sign', 'prepareSignature']);
 
 /** How many checks whose requests have all been answered keep their objects (see the header):
  *  a check whose next request comes after this many newer checks got one gets a new object. */
+// RISK: sound only while at most 16 checks interleave. One check is one validation of one
+// document, so 17 or more signed documents validating at once (after `openAll`) can evict the
+// oldest, longest-running check between its requests; its next request then carries a fresh
+// `{}`. No answer is lost, but "one object for the whole check", which a trust-list port keys
+// its one-version-per-check rule on, silently breaks. The fix is an end signal from Rust (a
+// `TrustCheck` drop releasing its id, as `release_js` does for callbacks), which needs
+// `crates/epdf-web` (decisions.md, CU-SC5-D1).
 const KEPT_CHECKS = 16;
 
 /** A signature trust or qualification request, its `check` still the id the kernel sent. */

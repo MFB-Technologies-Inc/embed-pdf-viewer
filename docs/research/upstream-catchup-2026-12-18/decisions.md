@@ -58,3 +58,49 @@ never read a source or a gap reason, only `problem`, the statuses and the times.
 a verdict can show fewer members, or fewer services, than upstream's for a source newer than this
 version. Pinned by `a_service_or_gap_this_version_does_not_know_reads_as_other` in
 `crates/plugins/signature-core/src/qualification.rs`.
+
+### CU-SC5-D1: a check's object is kept for the last 16 checks, not until the check ends
+
+In the browser build a trust request crosses with its check as the check's id, and
+`packages/core-wasm/src/proxy.ts` (`trustCheck`) swaps the id for one `{}` per check, as upstream's
+`validateSignatures()` hands one object to every request of a check
+(`packages/core/signature/src/anchors.ts`, `TrustRequest.check`). The brief asked for the object to
+be kept until the check's promise settles. JavaScript never sees a check end, and a check's
+requests come one after another with engine reads between them (`crates/plugins/signature-core/src/collect.rs`),
+so an object dropped when a request settles would give one check several objects. The object is
+kept while a request of its check is being answered, and the last `KEPT_CHECKS = 16` idle checks'
+objects after that.
+
+The limit: one check is one validation of one document
+(`crates/plugins/signature-core/src/verdict.rs:135`), and documents validate at once. With 17 or
+more signed documents validating together (after `openAll`), the oldest check, idle between its
+requests, is the first evicted, and its next request carries a fresh `{}`. No answer is lost and
+nothing fails; what breaks, silently, is "every request of one check carries the same object",
+which `@embedpdf/core-trust-lists` keys its one-version-per-check rule on, so such a check can be
+answered from two versions of a list. The cost of the bound is at most 16 idle `{}` alive, and
+whatever a port's `WeakMap` holds on them. Follow-up: an end signal from Rust, a `TrustCheck` drop
+releasing its id through `crates/epdf-web` as `release_js` does for callbacks, which this task's
+file list ruled out. Pinned by `every request of one check carries the same check object, and the
+next check another` in `packages/core-wasm/test/signature-trust.test.ts`.
+
+### CU-SC5-D2: the browser's `trustedCertificates()` refuses when the plugin reads it
+
+In the browser build `trustedCertificates()` and `combineTrust()`, from `@embedpdf/plugin-signature`
+and from `@embedpdf/core-signature` (`packages/core-wasm/src/redirect/core-signature.ts`; the
+`rust-kernel` resolvers in `packages/rust-viewer-bundle/vite.config.ts` and
+`examples/rust-kernel-eval/vite.config.ts` redirect both), return descriptions,
+`{"$trust": {"kind": "certificates" | "combine", ...}}`, that the Rust plugin builds its ports from
+(`crates/plugins/signature/src/harness.rs`, `described_trust`). Upstream's `trustedCertificates()`
+throws `InvalidArg` at the call for an entry whose certificate can't be read
+(`packages/core/signature/src/anchors.ts:216`). Here the same message comes from
+`updateSettings`, or from the plugin's registration: reading the certificate in TypeScript would
+need Web Crypto, which the Rust build doesn't use.
+
+The descriptions have no members to call. An app port that delegates to one
+(`base.trustAnchors(request)`) fails, and one that spreads one to add a member
+(`{ ...trustedCertificates(x), qualification }`) keeps the `$trust` key, so the plugin reads the
+description and the added member is silently dropped. `combineTrust(trustedCertificates(x), { anchors, qualification })`
+is the way to add one. No upstream test reaches the redirect expecting the throw; the throw tests
+import `@embedpdf/core-signature` in Node, where nothing is redirected. Pinned by `an entry that
+can't be read is refused where the plugin reads the setting, with upstream's message` in
+`packages/core-wasm/test/signature-trust.test.ts`.

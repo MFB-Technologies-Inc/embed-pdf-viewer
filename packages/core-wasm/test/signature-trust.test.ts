@@ -1,7 +1,7 @@
 /**
  * Trust ports cross to the Rust signature plugin in the browser build: upstream's
- * `trustedCertificates()` and `combineTrust()`, redirected (`src/redirect/plugin-signature.ts`)
- * to descriptions the Rust plugin builds its own ports from, and an app's own port whose
+ * `trustedCertificates()` and `combineTrust()`, from `@embedpdf/plugin-signature` and from
+ * `@embedpdf/core-signature`, redirected (`src/redirect/core-signature.ts`) to descriptions the Rust plugin builds its own ports from, and an app's own port whose
  * `trustAnchors` and `qualification` the kernel asks across the wire. Every request of one check
  * carries the same `check` object, as upstream's `validateSignatures()` hands one `{}` to all of
  * them (`packages/core/signature/src/anchors.ts`, `TrustRequest.check`), and the next check
@@ -31,6 +31,7 @@ import {
   stagePlugin,
 } from '../src';
 import { combineTrust, trustedCertificates } from '../src/redirect/plugin-signature';
+import * as coreSignature from '../src/redirect/core-signature';
 import { hostBytes, releaseHost } from '../src/engine-bridge';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -86,10 +87,13 @@ async function signatureKernel(trust?: TrustPort) {
 
 type Signature = Awaited<ReturnType<typeof signatureKernel>>;
 
-/** Sign the field with a signer the returned authority issued, and let the checks the
- *  signing starts finish. */
-async function signed(signature: Signature) {
-  const ca = await createTestCertificateAuthority();
+/** Sign the field with a signer the returned authority (`ca`, or a new one) issued, and let
+ *  the checks the signing starts finish. */
+async function signed(
+  signature: Signature,
+  ca?: Awaited<ReturnType<typeof createTestCertificateAuthority>>,
+) {
+  ca ??= await createTestCertificateAuthority();
   const issued = await ca.issueSigner({ commonName: 'Ada' });
   await signature.sign({
     field: FIELD,
@@ -170,6 +174,67 @@ describe('trust ports cross to the Rust signature plugin', () => {
       trust: 'trusted',
       trustedThrough: { kind: 'app', name: 'Example app' },
     });
+  });
+
+  test('trustedCertificates() registered with the plugin vouches, named by the app', async () => {
+    const ca = await createTestCertificateAuthority();
+    const signature = await signatureKernel(
+      trustedCertificates([{ certificate: ca.certificate, name: 'Example app' }]),
+    );
+    await signed(signature, ca);
+    expect(await signature.validateField(FIELD)).toMatchObject({
+      cryptography: 'valid',
+      trust: 'trusted',
+      trustedThrough: { kind: 'app', name: 'Example app' },
+    });
+  });
+
+  test("@embedpdf/core-signature's combineTrust() registered with the plugin keeps each port's anchors and qualification", async () => {
+    const ca = await createTestCertificateAuthority();
+    const asked: string[] = [];
+    const signature = await signatureKernel(
+      coreSignature.combineTrust(
+        coreSignature.trustedCertificates([{ certificate: ca.certificate, name: 'Example app' }]),
+        { anchors: async () => [] },
+        {
+          anchors: async () => [],
+          trustAnchors: async () => ({ anchors: [], missing: [] }),
+          qualification: async (request) => {
+            asked.push(request.use);
+            return notQualified(request);
+          },
+        },
+      ),
+    );
+    await signed(signature, ca);
+    asked.length = 0;
+    expect(await signature.validateField(FIELD)).toMatchObject({
+      trust: 'trusted',
+      trustedThrough: { kind: 'app', name: 'Example app' },
+      qualification: {
+        signature: 'not-qualified',
+        certificate: { forSignatures: 'not-qualified' },
+      },
+    });
+    expect(asked).toEqual(['signatures']);
+
+    // Only unconfigured ports: nothing is configured, not no-path.
+    signature.updateSettings({
+      trust: coreSignature.combineTrust({ anchors: async () => [] }, { anchors: async () => [] }),
+    });
+    expect(await signature.validateField(FIELD)).toMatchObject({
+      trust: 'unknown',
+      trustProblem: 'none-configured',
+    });
+  });
+
+  test("an entry that can't be read is refused where the plugin reads the setting, with upstream's message", async () => {
+    const signature = await signatureKernel();
+    // Building the description never reads the certificate.
+    const unreadable = trustedCertificates([{ certificate: new Uint8Array([1, 2, 3]) }]);
+    expect(() => signature.updateSettings({ trust: unreadable })).toThrow(
+      /^trustedCertificates\(\): entry 0 holds no certificate that can be read: /,
+    );
   });
 
   test('every request of one check carries the same check object, and the next check another', async () => {
