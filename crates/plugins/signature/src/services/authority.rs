@@ -58,11 +58,15 @@ impl SignatureCapability {
         }
     }
 
-    /// `timestampTrust()`: who may timestamp what this plugin seals, the
-    /// `trust` setting when there is one. An app that says who it trusts
-    /// never seals a timestamp from someone else.
-    pub(crate) fn timestamp_trust(&self) -> Option<Rc<dyn TrustPort>> {
-        self.settings().trust
+    /// `timestampTrust()`: who may timestamp what this plugin seals: the
+    /// `timestampTrust` setting, else `trust`, when there is one. An app
+    /// that says who it trusts never seals a timestamp from someone else.
+    /// A port that stands for no setting (a host's empty slot) reads as
+    /// none ([`SignatureCapability::settings`]), so `trust` answers.
+    #[doc(hidden)]
+    pub fn timestamp_trust(&self) -> Option<Rc<dyn TrustPort>> {
+        let settings = self.settings();
+        settings.timestamp_trust.or(settings.trust)
     }
 
     /// `allowsField(action, ref)`: whether the session may `action` this

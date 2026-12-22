@@ -23,6 +23,21 @@ fn trust_matches_the_typescript() {
 }
 
 #[test]
+fn anchors_match_the_typescript() {
+    replay("core/signature-anchors.json");
+}
+
+#[test]
+fn qualification_matches_the_typescript() {
+    replay("core/signature-qualification.json");
+}
+
+#[test]
+fn path_limits_match_the_typescript() {
+    replay("core/signature-paths.json");
+}
+
+#[test]
 fn sign_and_validate_match_the_typescript() {
     replay("core/signature-document.json");
 }

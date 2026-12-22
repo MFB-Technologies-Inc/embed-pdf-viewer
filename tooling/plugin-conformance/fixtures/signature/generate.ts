@@ -284,6 +284,13 @@ const keys = {
   cross4: storedKey('cross4') ?? (await generate('rsa')),
   // A 4096-bit key for the room cases (2026-12-07 CU-C4, upstream #1208).
   rsa4096: storedKey('rsa4096') ?? (await generate('rsa', 4096)),
+  // Keys the trust-anchor and path-limit cases hand out in turn, one per identity
+  // (2026-12-18 CU-SA3): with the RSA-2048 keys above, enough that no case reuses one.
+  ...Object.fromEntries(
+    await Promise.all(
+      Array.from({ length: 10 }, async (_, i) => [`pki${i}`, storedKey(`pki${i}`) ?? (await generate('rsa'))] as const),
+    ),
+  ),
 };
 
 const rootName = 'Conformance Root CA';
@@ -1372,6 +1379,64 @@ for (const [id, chainLevels] of Object.entries(deepChains)) {
         extra: filler(padding),
       });
     }
+  }
+}
+
+// The subjects upstream's packages/core/signature/test/signers/self-signed.test.ts reads with
+// certificateSubject, certificateCommonName and holderNameOf (2026-12-18 CU-SB1), each made as
+// its `createIdentity` makes them: the common name first when there is one, then the other
+// parts in order, all in one set as pkijs writes a name, UTF-8 unless the test says
+// otherwise. Nothing validates these; the cases read their subjects.
+{
+  const SUBJECT = {
+    commonName: OID.commonName,
+    organizationName: OID.organization,
+    organizationalUnitName: '2.5.4.11',
+    countryName: '2.5.4.6',
+    localityName: '2.5.4.7',
+    emailAddress: '1.2.840.113549.1.9.1',
+    nameSerialNumber: '2.5.4.5',
+  };
+  type Part = [keyof typeof SUBJECT, string, ('printable' | 'ia5')?];
+  const part = ([type, value, encoding]: Part) =>
+    new pkijs.AttributeTypeAndValue({
+      type: SUBJECT[type],
+      value:
+        encoding === 'printable'
+          ? new asn1js.PrintableString({ value })
+          : encoding === 'ia5'
+            ? new asn1js.IA5String({ value })
+            : new asn1js.Utf8String({ value }),
+    });
+  const subjects: [string, Part[]][] = [
+    ['subjectEveryPart', [
+      ['commonName', 'Ada Lovelace'],
+      ['organizationName', 'Acme Ltd'],
+      ['organizationalUnitName', 'Legal'],
+      ['countryName', 'GB', 'printable'],
+      ['localityName', 'London', 'printable'],
+      ['emailAddress', 'ada@acme.example', 'ia5'],
+      ['nameSerialNumber', '12345678', 'printable'],
+    ]],
+    ['subjectCommonNameOnly', [['commonName', 'Only a common name']]],
+    ['subjectOrganizationOnly', [['organizationName', 'Acme Ltd']]],
+    ['subjectEmptyCommonName', [['commonName', ''], ['organizationName', 'Acme Ltd']]],
+    ['subjectUnitTwice', [
+      ['commonName', 'Acme Ltd'],
+      ['organizationalUnitName', 'Legal'],
+      ['organizationalUnitName', 'Contracts'],
+    ]],
+    ['subjectSerialNumber', [['commonName', 'Acme Ltd'], ['nameSerialNumber', 'NTRGB-12345678', 'printable']]],
+    ['subjectAcmeOnly', [['commonName', 'Acme Ltd']]],
+    ['subjectPerson', [['commonName', 'Ada Lovelace'], ['organizationName', 'Acme Ltd']]],
+    ['subjectCompany', [['countryName', 'GB', 'printable'], ['organizationName', 'Acme Ltd']]],
+    ['subjectNameless', [['countryName', 'GB', 'printable']]],
+  ];
+  let serial = 900;
+  for (const [certName, parts] of subjects) {
+    certs[certName] = await certificate({
+      subject: 'x', key: keys.leaf, serial: serial++, ...VALID, subjectAttributes: parts.map(part),
+    });
   }
 }
 

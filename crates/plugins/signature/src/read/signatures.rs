@@ -207,6 +207,24 @@ impl SignatureCapability {
         self.state().verdicts.clone()
     }
 
+    /// `getDocumentVerdict()`: the whole document's verdict from the last
+    /// check; `None` before the first and when nothing is signed.
+    pub fn get_document_verdict(&self) -> Option<Rc<Value>> {
+        self.state().document_verdict.clone()
+    }
+
+    /// `hasPendingVerdicts()`: a document or trust change still needs
+    /// current verdicts.
+    pub fn has_pending_verdicts(&self) -> bool {
+        self.state().verdicts_pending
+    }
+
+    /// `hasValidationFailed()`: a check failed before any verdicts for the
+    /// current document and trust could be published.
+    pub fn has_validation_failed(&self) -> bool {
+        self.state().validation_failed
+    }
+
     /// `findVerdict(field, verdicts)`: a field's verdict among `verdicts`,
     /// or `None`.
     pub(crate) fn find_verdict(&self, field: &Value, verdicts: Option<&Value>) -> Option<Value> {

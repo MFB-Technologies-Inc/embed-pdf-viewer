@@ -58,6 +58,30 @@ pub const FRESHEST_CRL: &str = "2.5.29.46";
 pub const NO_REV_AVAIL: &str = "2.5.29.56";
 /// id-etsi-ext-valassured-ST-certs (ETSI EN 319 412-1): a short-term certificate.
 pub const VALIDITY_ASSURED_SHORT_TERM: &str = "0.4.0.194121.2.1";
+/// id-ce-certificatePolicies.
+pub const CERTIFICATE_POLICIES: &str = "2.5.29.32";
+/// id-kp-documentSigning (RFC 9336).
+pub const DOCUMENT_SIGNING: &str = "1.3.6.1.5.5.7.3.36";
+/// Adobe Authentic Documents Trust: the purpose Adobe's list gives a signer.
+pub const ADOBE_AUTHENTIC_DOCUMENTS: &str = "1.2.840.113583.1.1.5";
+/// Microsoft's document-signing purpose.
+pub const MICROSOFT_DOCUMENT_SIGNING: &str = "1.3.6.1.4.1.311.10.3.12";
+/// id-kp-emailProtection.
+pub const EMAIL_PROTECTION: &str = "1.3.6.1.5.5.7.3.4";
+/// anyExtendedKeyUsage.
+pub const ANY_EXTENDED_KEY_USAGE: &str = "2.5.29.37.0";
+/// id-at-serialNumber: the subject attribute, not the certificate's serial.
+pub const NAME_SERIAL_NUMBER: &str = "2.5.4.5";
+/// id-at-countryName.
+pub const COUNTRY_NAME: &str = "2.5.4.6";
+/// id-at-localityName.
+pub const LOCALITY_NAME: &str = "2.5.4.7";
+/// id-at-organizationName.
+pub const ORGANIZATION_NAME: &str = "2.5.4.10";
+/// id-at-organizationalUnitName.
+pub const ORGANIZATIONAL_UNIT_NAME: &str = "2.5.4.11";
+/// emailAddress (PKCS #9).
+pub const EMAIL_ADDRESS: &str = "1.2.840.113549.1.9.1";
 
 /// `DigestAlgorithm`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

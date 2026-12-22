@@ -50,6 +50,12 @@ pub struct Core {
     pub(crate) completing: Rc<RefCell<HashMap<String, Option<Value>>>>,
     // sync/validation: the scheduled re-judgement.
     pub(crate) cancel_revalidate: RefCell<Option<Cancel>>,
+    /// `inputVersion`: counts changes to the document and validation
+    /// settings, including edits during the debounce interval.
+    pub(crate) input_version: Cell<u64>,
+    /// `running` of `sync/validation.ts`: every judgement in progress,
+    /// including those requested by a caller.
+    pub(crate) checks_running: Cell<u32>,
     // read/signatures: the lists, memoized per snapshot and verdicts.
     pub(crate) lists: RefCell<Option<Lists>>,
     // write/sign: two-phase signings this session prepared.
@@ -98,6 +104,8 @@ pub fn create_signature_controller(
         disowned: RefCell::default(),
         completing: Rc::default(),
         cancel_revalidate: RefCell::new(None),
+        input_version: Cell::new(0),
+        checks_running: Cell::new(0),
         lists: RefCell::new(None),
         prepared: RefCell::default(),
         running: Cell::new(0),
@@ -112,6 +120,8 @@ pub fn create_signature_controller(
 
     let connecting = api.clone();
     let connect: ConnectFn = Rc::new(move || {
+        // The settings listener registers first.
+        connecting.connect_validation()?;
         connecting.connect_signatures()?;
         connecting.connect_siblings()?;
         Ok(())
@@ -170,12 +180,16 @@ impl SignatureCapability {
     }
 
     /// `settings.get()`, as the areas read it. A trust port that stands for
-    /// no setting (a host's empty slot) reads as `trust: null`, so the
-    /// gates, validation and sealing see what upstream sees with none.
+    /// no setting (a host's empty slot) reads as `null`, for `trust` and
+    /// `timestampTrust` alike, so the gates, validation and sealing see what
+    /// upstream sees with none.
     pub(crate) fn settings(&self) -> SignatureSettings {
         let mut settings = self.get_settings();
         if settings.trust.as_ref().is_some_and(|trust| !trust.is_set()) {
             settings.trust = None;
+        }
+        if settings.timestamp_trust.as_ref().is_some_and(|trust| !trust.is_set()) {
+            settings.timestamp_trust = None;
         }
         settings
     }

@@ -3,6 +3,7 @@
 
 #![allow(dead_code)]
 
+pub mod mini_pdf;
 pub mod recorded;
 pub mod replay;
 pub mod sync_network;

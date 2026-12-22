@@ -3,9 +3,9 @@
 //! the parked two-phase signing. They change only by loads and by confirmed
 //! document events, whoever caused them, and this is the one place the fact
 //! events fire (`onSigned`, `onProtectionChanged`). The judgement reacts
-//! here too: a load re-judges at once when anything is signed; a changed
-//! snapshot and every edit of the working copy re-judge once the edits
-//! pause.
+//! here too: a load re-judges at once when anything is signed; every other
+//! document event but a parked or cancelled signing invalidates the
+//! verdicts at once and re-judges once the edits pause.
 //!
 //! A signing moves the document to new bytes, and `document.versioned` has
 //! every mirror read again. The fold here applies the sealed field's facts
@@ -33,21 +33,6 @@ use crate::model::{
     complete_result_of, empty_signature_record, fold_signature_event, has_signed_field, pending_of,
     snapshot_of,
 };
-
-/// Edits of the working copy: what a save would write changed, so a
-/// verdict may have too.
-const WORKING_COPY_EDITS: [&str; 6] = [
-    "annotations.created",
-    "annotations.updated",
-    "annotations.deleted",
-    "annotations.reordered",
-    "forms.valueSet",
-    "forms.updated",
-];
-
-/// Changes to what the file holds about its signatures: a verdict's
-/// `longTerm` may have changed.
-const VALIDATION_DATA_ADDED: &str = "signatures.validationInfoAdded";
 
 /// `JSON.stringify(left) === JSON.stringify(right)`.
 fn same_protection(left: &Value, right: &Value) -> bool {
@@ -278,16 +263,11 @@ impl SignatureCapability {
                     origin: event.get("origin").cloned().unwrap_or_else(epdf_kernel::undefined),
                 });
             }
-            if !this.cx().is_open() || !has_signed_field(snapshot_of(&change.next)) {
-                return Ok(());
-            }
-            if change.cause == "load" {
+            if change.cause == "load"
+                && this.cx().is_open()
+                && has_signed_field(snapshot_of(&change.next))
+            {
                 this.validate_now();
-            } else if completed && snapshot_of(&change.previous).is_some() {
-                // `previous.snapshot !== next.snapshot`: only a completion
-                // over a loaded snapshot makes a new one; a parked or
-                // cancelled signing keeps it.
-                this.revalidate_soon();
             }
             Ok(())
         }));
@@ -339,18 +319,23 @@ impl SignatureCapability {
         self.mirror().refresh()
     }
 
-    /// `connect()`: every edit of the working copy, and validation data
-    /// added by anyone, re-judges once the edits pause, when anything is
-    /// signed.
+    /// `connect()`: every document event but a parked or cancelled signing
+    /// invalidates the verdicts and re-judges once the edits pause, when
+    /// anything is signed.
     pub(crate) fn connect_signatures(&self) -> Result<(), Error> {
         let doc = self.cx().doc()?;
         let weak = Rc::downgrade(&self.0);
         let unsubscribe: Unsubscribe = doc.subscribe(Rc::new(move |event: &Value| {
             let Some(core) = weak.upgrade() else { return };
             let this = SignatureCapability(core);
+            // A parked signing leaves the document untouched. Every other change can affect
+            // the bytes a save would write or the evidence a reader sees. Invalidate before
+            // waiting for a field or version reload, including after a gap in the event stream.
             let kind = event.get("type").and_then(Value::as_str).unwrap_or_default();
-            let judged_again = WORKING_COPY_EDITS.contains(&kind) || kind == VALIDATION_DATA_ADDED;
-            if judged_again && has_signed_field(snapshot_of(&this.mirror().get())) {
+            if kind == "signatures.prepared" || kind == "signatures.cancelled" {
+                return;
+            }
+            if has_signed_field(snapshot_of(&this.mirror().get())) {
                 this.revalidate_soon();
             }
         }));

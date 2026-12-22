@@ -51,6 +51,12 @@ impl Entries {
     pub fn is_empty(&self) -> bool {
         self.0.is_empty()
     }
+
+    /// `const { a, b, ...rest } = entries`: the entries without `keys`, in
+    /// their order.
+    pub fn without(&self, keys: &[&str]) -> Entries {
+        Entries(self.0.iter().filter(|(k, _)| !keys.contains(&k.as_str())).cloned().collect())
+    }
 }
 
 impl Serialize for Entries {

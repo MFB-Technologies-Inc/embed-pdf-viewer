@@ -1604,7 +1604,8 @@ impl Host {
             // `doc.forms.read`, then `WorkerHost.handleSignaturesValidationInfo`
             // (67ed292a6): the store as the document holds it now, each entry
             // a payload, the certificates first, then the OCSP responses,
-            // then the CRLs.
+            // then the CRLs. The read fails with `PayloadTooLarge` if any one
+            // kind has more than 2,000 entries.
             "signatures.validationInfo" => {
                 let session = self.sessions.session(&key)?;
                 session.require(DocCapability::DocFormsRead)?;
@@ -1630,7 +1631,9 @@ impl Host {
             // (67ed292a6) under the request's `opId`: a write that stored
             // nothing is not finished as a mutation and publishes nothing;
             // one that stored something publishes
-            // `signatures.validationInfoAdded`. Never undoable.
+            // `signatures.validationInfoAdded`. Never undoable. If the store
+            // has or would have more than 2,000 entries of any one kind after
+            // deduplication, the whole write fails with `PayloadTooLarge`.
             "signatures.addValidationInfo" => {
                 self.sessions.session(&key)?.require(DocCapability::DocSign)?;
                 let job = JobEnvelope::parse(&header.kind, body)?;

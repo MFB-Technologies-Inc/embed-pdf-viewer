@@ -9,7 +9,10 @@ use std::collections::{HashMap, HashSet};
 
 use serde_json::{Value, json};
 
-use super::types::{ObjectChange, ObjectReferrer, RevisionStructure, Sides, StepInput};
+use super::types::{
+    ObjectChange, ObjectReferrer, RevisionAnalysis, RevisionStructure, Sides, StepInput,
+    UnwrittenObject,
+};
 use super::{
     DEFAULT_EDGE_RESOLVER_BUDGET, EdgeResolver, EdgeResolverBudget, evaluate_step, parse_pdf_value,
     restrictions_of, stable_stringify,
@@ -240,17 +243,23 @@ fn step_full(
         old: serde_json::from_value(old).unwrap(),
         new: serde_json::from_value(new).unwrap(),
     });
-    let analysis = evaluate_step(StepInput {
-        older,
-        newer,
-        changes,
-        unwritten: unwritten.iter().map(|u| serde_json::from_value(u.clone()).unwrap()).collect(),
-        before: structure(before),
-        after: structure(after),
-        health,
-        restrictions: None,
-        level_override: None,
-    });
+    let analysis = evaluate_step(
+        StepInput {
+            older,
+            newer,
+            changes,
+            unwritten: unwritten
+                .iter()
+                .map(|u| serde_json::from_value(u.clone()).unwrap())
+                .collect(),
+            before: structure(before),
+            after: structure(after),
+            health,
+            restrictions: None,
+            level_override: None,
+        },
+        None,
+    );
     serde_json::to_value(analysis).unwrap()
 }
 
@@ -1988,4 +1997,365 @@ fn another_kinds_mk_i_is_not_a_push_buttons_image_it_stays_unexplained() {
     let s = judge_buttons(&checkbox, &buttons_approval());
     assert_eq!(verdict(&s), "forbidden");
     assert!(not_permitted_keys(&s).contains(&"unexplained 91 85:MK/I".to_owned()), "{s}");
+}
+
+// ── evaluateStep: document timestamp revisions (#1282) ──
+
+const TS_EXTENSIONS: &str = "<</ESIC <</BaseVersion /1.7/ExtensionLevel 1>>>>";
+const TS_RESOURCES: &str = "<</Font 41 0 R/ProcSet [/PDF /Text]>>";
+const TS_ORIGINAL: &str = "<</Type /Catalog/Pages 2 0 R/AcroForm 10 0 R>>";
+
+/// `text.slice(0, -2)`: a dictionary without its closing `>>`.
+fn open_dict(text: &str) -> &str {
+    &text[..text.len() - 2]
+}
+
+/// `copy`: the catalog with the timestamp's store and declaration added.
+fn ts_copy() -> String {
+    format!("{}/DSS 91 0 R/Extensions {TS_EXTENSIONS}>>", open_dict(TS_ORIGINAL))
+}
+
+/// `after`: field 31 holds a document timestamp signed in revision 2.
+fn ts_after() -> Value {
+    let stamp = signature(
+        1,
+        31,
+        json!({ "kind": "timestamp", "subFilter": "ETSI.RFC3161", "revisionIndex": 2 }),
+    );
+    let mut fields = base_fields();
+    fields
+        .as_array_mut()
+        .unwrap()
+        .push(json!({ "objectNumber": 31, "name": "sig1", "kind": "signature", "widgets": [31] }));
+    structure(json!({ "fields": fields, "signatures": [approval(), stamp] }))
+}
+
+/// `kept`: an object the step left alone, read whole.
+fn kept(object_number: u32, text: &str) -> Value {
+    json!({
+        "objectNumber": object_number,
+        "value": serde_json::to_value(parse_pdf_value(text).unwrap()).unwrap(),
+        "read": "ok",
+    })
+}
+
+/// The options of `timestampStep`.
+#[derive(Debug, Clone, Default)]
+struct TimestampStepOptions {
+    ext: Option<String>,
+    direct: Option<String>,
+    alias: bool,
+    relocation: bool,
+    catalog: Option<String>,
+    fields: Option<String>,
+    resources: Option<String>,
+    missing: bool,
+    ordinary: bool,
+    extra: Vec<Value>,
+    rect: Option<String>,
+    action: Option<String>,
+    certification: bool,
+}
+
+/// `timestampStep(options)`: revision 2 adds an invisible document
+/// timestamp, field 31 on page 3, with what the options add around it.
+fn timestamp_step(options: &TimestampStepOptions) -> StepInput {
+    let root = if options.relocation { 90 } else { 1 };
+    let mut newer = ts_after();
+    newer["root"] = json!(root);
+    if options.ordinary {
+        newer["signatures"] = json!([approval(), signature(1, 31, json!({ "revisionIndex": 2 }))]);
+    }
+    let before = if options.certification {
+        signed_with(json!([signature(0, 30, json!({ "docMdp": 1, "catalogCertification": true }))]))
+    } else {
+        structure(json!({}))
+    };
+    let alias = |mut edges: Vec<Value>| {
+        if options.alias {
+            edges.push(edge(9, "Other"));
+        }
+        edges
+    };
+    let mut changes = vec![
+        change(
+            3,
+            Some("<</Annots [21 0 R 30 0 R]/Resources 40 0 R>>"),
+            Some(&format!(
+                "<</Annots [21 0 R 30 0 R 31 0 R]/Resources {} 0 R>>",
+                if options.resources.is_some() { 42 } else { 40 }
+            )),
+            Usage { old: vec![edge(2, "Kids/[0]")], new: vec![edge(2, "Kids/[0]"), edge(31, "P")] },
+        ),
+        change(
+            10,
+            Some("<</Fields [20 0 R 30 0 R]>>"),
+            Some(&format!(
+                "<</Fields [{}]>>",
+                options.fields.as_deref().unwrap_or("20 0 R 30 0 R 31 0 R")
+            )),
+            Usage { old: vec![edge(1, "AcroForm")], new: vec![edge(root, "AcroForm")] },
+        ),
+        change(
+            31,
+            None,
+            Some(&format!(
+                "<</Type /Annot/Subtype /Widget/FT /Sig/T (sig1)/P 3 0 R/Rect {}/F 132/V 32 0 R{}>>",
+                options.rect.as_deref().unwrap_or("[0 0 0 0]"),
+                options.action.as_deref().unwrap_or("")
+            )),
+            new_only(&[edge(3, "Annots/[2]"), edge(10, "Fields/[2]")]),
+        ),
+        change(
+            32,
+            None,
+            Some("<</Type /DocTimeStamp/SubFilter /ETSI.RFC3161>>"),
+            new_only(&[edge(31, "V")]),
+        ),
+    ];
+    if let Some(resources) = &options.resources {
+        changes.push(change(
+            42,
+            None,
+            Some(resources),
+            new_only(&alias(vec![edge(3, "Resources")])),
+        ));
+    }
+    if let Some(direct) = &options.direct {
+        changes.push(change(
+            1,
+            Some(TS_ORIGINAL),
+            Some(&format!("{}/Extensions {direct}>>", open_dict(TS_ORIGINAL))),
+            both(&[edge(0, "Root")]),
+        ));
+    }
+    if let Some(ext) = &options.ext {
+        changes.push(change(
+            1,
+            Some(TS_ORIGINAL),
+            Some(&format!("{}/Extensions 60 0 R>>", open_dict(TS_ORIGINAL))),
+            both(&[edge(0, "Root")]),
+        ));
+        changes.push(change(60, None, Some(ext), new_only(&alias(vec![edge(1, "Extensions")]))));
+    }
+    if options.relocation {
+        changes.push(change(
+            0,
+            Some("<</Root 1 0 R>>"),
+            Some("<</Root 90 0 R>>"),
+            Usage::default(),
+        ));
+        changes.push(change(
+            90,
+            None,
+            Some(options.catalog.as_deref().unwrap_or(&ts_copy())),
+            new_only(&alias(vec![edge(0, "Root")])),
+        ));
+        changes.push(change(91, None, Some("<</Certs []>>"), new_only(&[edge(90, "DSS")])));
+    }
+    changes.extend(options.extra.iter().cloned());
+
+    let changes: Vec<ObjectChange> =
+        changes.into_iter().map(|c| serde_json::from_value(c).unwrap()).collect();
+    let before: RevisionStructure = serde_json::from_value(before).unwrap();
+    let after: RevisionStructure = serde_json::from_value(newer).unwrap();
+    let needed = super::unwritten_objects_to_read(&changes, &before, &after);
+    let unwritten = if options.missing {
+        Vec::new()
+    } else {
+        [kept(1, TS_ORIGINAL), kept(40, TS_RESOURCES)]
+            .into_iter()
+            .map(|k| serde_json::from_value::<UnwrittenObject>(k).unwrap())
+            .filter(|k| needed.contains(&k.object_number))
+            .collect()
+    };
+    StepInput {
+        older: 1,
+        newer: 2,
+        changes,
+        unwritten,
+        before,
+        after,
+        health: None,
+        restrictions: None,
+        level_override: None,
+    }
+}
+
+/// `evaluateStep(finalStep, stamp)`.
+fn step_pair(final_step: StepInput, stamp: StepInput) -> RevisionAnalysis {
+    evaluate_step(final_step, Some(stamp))
+}
+
+fn verdict_of(analysis: &RevisionAnalysis) -> String {
+    serde_json::to_value(analysis.verdict).unwrap().as_str().unwrap().to_owned()
+}
+
+/// `inspect(options)`: the verdict on the timestamp's own step.
+fn inspect(options: TimestampStepOptions) -> String {
+    verdict_of(&evaluate_step(timestamp_step(&options), None))
+}
+
+fn relocated(fields: &str) -> TimestampStepOptions {
+    TimestampStepOptions { relocation: true, fields: Some(fields.into()), ..Default::default() }
+}
+
+#[test]
+fn a_later_validation_store_update_preserves_the_timestamp_revision_evidence() {
+    // ts: packages/engine/core/test/signature/analysis.test.ts:2068
+    for options in [
+        TimestampStepOptions { ext: Some(TS_EXTENSIONS.into()), ..Default::default() },
+        TimestampStepOptions { resources: Some(TS_RESOURCES.into()), ..Default::default() },
+        relocated("31 0 R 20 0 R 30 0 R"),
+    ] {
+        let stamp = timestamp_step(&options);
+        let mut final_step = timestamp_step(&options);
+        final_step.newer = 3;
+        if let Some(store) = final_step.changes.iter_mut().find(|c| c.object_number == 91) {
+            store.value.new = Some(parse_pdf_value("<</Certs []/CRLs [92 0 R]>>").unwrap());
+            final_step.changes.push(
+                serde_json::from_value(change(
+                    92,
+                    None,
+                    Some("stream(4,abcd)<<>>"),
+                    new_only(&[edge(91, "CRLs/[0]")]),
+                ))
+                .unwrap(),
+            );
+        }
+        assert_eq!(verdict_of(&evaluate_step(final_step.clone(), None)), "forbidden");
+        assert_eq!(
+            verdict_of(&step_pair(final_step.clone(), stamp.clone())),
+            "permitted",
+            "{options:?}"
+        );
+        let other = |o: TimestampStepOptions| {
+            verdict_of(&step_pair(final_step.clone(), timestamp_step(&o)))
+        };
+        assert_eq!(other(TimestampStepOptions { ordinary: true, ..options.clone() }), "forbidden");
+        assert_eq!(
+            other(TimestampStepOptions { rect: Some("[1 1 5 5]".into()), ..options.clone() }),
+            "forbidden"
+        );
+        assert_eq!(
+            other(TimestampStepOptions { action: Some("/A 8 0 R".into()), ..options.clone() }),
+            "forbidden"
+        );
+        assert_eq!(other(TimestampStepOptions::default()), "forbidden");
+        let mut changed = timestamp_step(&options);
+        changed.newer = 3;
+        let page = changed.changes.iter_mut().find(|c| c.object_number == 3).unwrap();
+        let raw = page.raw.new.clone().unwrap();
+        page.value.new =
+            Some(parse_pdf_value(&format!("{}/Contents 7 0 R>>", open_dict(&raw))).unwrap());
+        assert_eq!(verdict_of(&step_pair(changed, stamp.clone())), "forbidden");
+        let mut missing = timestamp_step(&options);
+        missing.changes.iter_mut().find(|c| c.object_number == 32).unwrap().value.truncated = true;
+        assert_ne!(verdict_of(&step_pair(final_step.clone(), missing)), "permitted");
+    }
+}
+
+#[test]
+fn existing_inline_extension_declarations_remain_permitted() {
+    // ts: packages/engine/core/test/signature/analysis.test.ts:2107
+    for name in ["ADBE", "ESIC"] {
+        assert_eq!(
+            inspect(TimestampStepOptions {
+                direct: Some(format!("<</{name} <</BaseVersion /1.7/ExtensionLevel 5>>>>")),
+                ..Default::default()
+            }),
+            "permitted",
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn a_private_indirect_esic_declaration_for_a_document_timestamp() {
+    // ts: packages/engine/core/test/signature/analysis.test.ts:2115
+    let ext = |text: &str| TimestampStepOptions { ext: Some(text.into()), ..Default::default() };
+    assert_eq!(inspect(ext(TS_EXTENSIONS)), "permitted");
+    for text in [
+        "<</ESIC <</BaseVersion /1.7/ExtensionLevel 2>>>>",
+        "<</ESIC <</BaseVersion /1.7/ExtensionLevel 1/Other true>>>>",
+        "<</ESIC 99 0 R>>",
+        "<</Other <<>>>>",
+    ] {
+        assert_eq!(inspect(ext(text)), "forbidden", "{text}");
+    }
+    assert_eq!(inspect(TimestampStepOptions { alias: true, ..ext(TS_EXTENSIONS) }), "forbidden");
+    assert_eq!(inspect(TimestampStepOptions { ordinary: true, ..ext(TS_EXTENSIONS) }), "forbidden");
+}
+
+#[test]
+fn a_new_object_with_the_same_page_resources_including_the_same_child_references() {
+    // ts: packages/engine/core/test/signature/analysis.test.ts:2128
+    let resources =
+        || TimestampStepOptions { resources: Some(TS_RESOURCES.into()), ..Default::default() };
+    assert_eq!(inspect(resources()), "permitted");
+    assert_ne!(inspect(TimestampStepOptions { missing: true, ..resources() }), "permitted");
+    assert_eq!(
+        inspect(TimestampStepOptions {
+            resources: Some(TS_RESOURCES.replacen("41", "51", 1)),
+            ..Default::default()
+        }),
+        "forbidden"
+    );
+    assert_eq!(inspect(TimestampStepOptions { alias: true, ..resources() }), "forbidden");
+    assert_eq!(
+        inspect(TimestampStepOptions {
+            extra: vec![change(
+                41,
+                Some("<</Font 5 0 R>>"),
+                Some("<</Font 6 0 R>>"),
+                Usage {
+                    old: vec![edge_via(3, "Resources/Font", &[40])],
+                    new: vec![edge(42, "Font")],
+                },
+            )],
+            ..resources()
+        }),
+        "forbidden"
+    );
+    assert_eq!(inspect(TimestampStepOptions { certification: true, ..resources() }), "forbidden");
+    assert_eq!(inspect(TimestampStepOptions { ordinary: true, ..resources() }), "forbidden");
+}
+
+#[test]
+fn a_replacement_catalog_preserves_its_entries_and_the_order_of_all_existing_fields() {
+    // ts: packages/engine/core/test/signature/analysis.test.ts:2149
+    let relocation = || relocated("31 0 R 20 0 R 30 0 R");
+    assert_eq!(inspect(relocation()), "permitted");
+    for fields in [
+        "31 0 R 30 0 R 20 0 R",
+        "31 0 R 30 0 R",
+        "31 0 R 31 0 R 20 0 R 30 0 R",
+        "31 0 R 20 0 R 30 0 R 1",
+    ] {
+        assert_eq!(inspect(relocated(fields)), "forbidden", "{fields}");
+    }
+    let copy = ts_copy();
+    for catalog in [
+        copy.replacen("Pages 2", "Pages 5", 1),
+        format!("{}/OpenAction 8 0 R>>", open_dict(&copy)),
+        copy.replacen(TS_EXTENSIONS, "<</Unknown 7>>", 1),
+        format!("{}/Perms <</DocMDP 32 0 R>>>>", open_dict(&copy)),
+        copy.replacen("/DSS 91 0 R", "", 1),
+    ] {
+        assert_eq!(
+            inspect(TimestampStepOptions { catalog: Some(catalog.clone()), ..relocation() }),
+            "forbidden",
+            "{catalog}"
+        );
+    }
+    for options in [
+        TimestampStepOptions { ordinary: true, ..relocation() },
+        TimestampStepOptions { rect: Some("[1 1 10 10]".into()), ..relocation() },
+        TimestampStepOptions { alias: true, ..relocation() },
+        TimestampStepOptions { action: Some("/A 99 0 R".into()), ..relocation() },
+        TimestampStepOptions { certification: true, ..relocation() },
+        TimestampStepOptions { missing: true, ..relocation() },
+    ] {
+        assert_ne!(inspect(options.clone()), "permitted", "{options:?}");
+    }
 }

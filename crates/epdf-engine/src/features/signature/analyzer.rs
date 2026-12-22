@@ -32,7 +32,9 @@ use super::reader::{
     read_revisions, read_signatures_from_model, read_snapshot, read_structure, version,
     with_signature_model,
 };
-use super::types::{ModificationLevel, PdfRevision, SignatureSnapshot};
+use super::types::{
+    ModificationLevel, PdfRevision, SignatureCoverage, SignatureKind, SignatureSnapshot,
+};
 
 // Mirrors public/epdf_signature.h.
 const DIFF_OLD: i32 = 0;
@@ -309,8 +311,10 @@ fn analyze_target(
         }
     }
 
-    // The sealed revision and the judged one; nothing in between is opened
-    // for the net state.
+    // The sealed revision and the judged one, opened as their own prefix
+    // documents from the target's bytes (the judged one is the target when
+    // it is the last revision). A timestamp may need its own pair as
+    // evidence for the net state below.
     let (before, after, changes, unwritten, health) = {
         let sealed = open_prefix(target, &revisions, since_revision)?;
         let judged = if until_revision == last {
@@ -341,7 +345,23 @@ fn analyze_target(
         StepRestrictions { level: restrictions.level, locks: restrictions.locks.clone() };
     let undone: Vec<u32> =
         changes.iter().filter(|c| same_effective_value(c)).map(|c| c.object_number).collect();
-    let net = evaluate_step(StepInput {
+    // Only a timestamp strictly inside the window can supply missing
+    // evidence. Read at most one extra pair, even in a file with many
+    // timestamps.
+    let mut at = since_revision;
+    if until_revision - since_revision > 1 {
+        for sig in &after.signatures {
+            if sig.kind == SignatureKind::Timestamp
+                && sig.coverage == Some(SignatureCoverage::WholeRevision)
+                && let Some(index) = sig.revision_index
+                && index > at
+                && index < until_revision
+            {
+                at = index;
+            }
+        }
+    }
+    let net_input = StepInput {
         older: since_revision,
         newer: until_revision,
         changes,
@@ -351,7 +371,34 @@ fn analyze_target(
         health,
         restrictions: Some(step_restrictions.clone()),
         level_override,
-    });
+    };
+    // PERF: this clones the whole step input whenever a timestamp candidate
+    // exists, even when the verdict below is permitted and the retry is unused.
+    let retry = (at > since_revision).then(|| net_input.clone());
+    let mut net = evaluate_step(net_input, None);
+    if let Some(net_input) = retry
+        && net.verdict == StepVerdict::Forbidden
+    {
+        let from = open_prefix(target, &revisions, at - 1)?;
+        let to = open_prefix(target, &revisions, at)?;
+        let prior = read_structure(&from)?;
+        let stamped = read_structure(&to)?;
+        let (changes, unwritten, health) = compare(&from, &to, &prior, &stamped)?;
+        net = evaluate_step(
+            net_input,
+            Some(StepInput {
+                older: at - 1,
+                newer: at,
+                changes,
+                unwritten,
+                before: prior,
+                after: stamped,
+                health: Some(health),
+                restrictions: None,
+                level_override: None,
+            }),
+        );
+    }
 
     // A certification's window is also replayed revision by revision.
     let certifies =
@@ -423,17 +470,20 @@ fn walk_steps(
         let newer_structure = read_structure(newer.doc(target))?;
         let (changes, unwritten, health) =
             compare(older.doc(target), newer.doc(target), &older_structure, &newer_structure)?;
-        steps.push(evaluate_step(StepInput {
-            older: r - 1,
-            newer: r,
-            changes,
-            unwritten,
-            before: older_structure,
-            after: newer_structure.clone(),
-            health: Some(health),
-            restrictions: Some(restrictions.clone()),
-            level_override,
-        }));
+        steps.push(evaluate_step(
+            StepInput {
+                older: r - 1,
+                newer: r,
+                changes,
+                unwritten,
+                before: older_structure,
+                after: newer_structure.clone(),
+                health: Some(health),
+                restrictions: Some(restrictions.clone()),
+                level_override,
+            },
+            None,
+        ));
         older_structure = newer_structure;
         older = newer;
     }

@@ -15,7 +15,9 @@ use super::addresses::cannot_be_revoked;
 use super::answer::{AnswerCheck, AnswerKind, RevocationAnswer, check_revocation_answer};
 use super::status::{Status, revocation_status_at};
 use crate::cert::Certificate;
+use crate::issuers::SignatureChecks;
 use crate::parse::CarriedRevocation;
+use crate::trust::HeldPath;
 
 /// `PooledAnswer`: an answer, and whether the document already holds it.
 #[derive(Clone, Debug, PartialEq)]
@@ -41,11 +43,25 @@ struct PoolState {
 #[derive(Clone, Default)]
 pub struct ValidationPool {
     state: Rc<RefCell<PoolState>>,
+    /// `storeLimit`: a store too large to read leaves every path unchecked,
+    /// even if the CMS carries a chain. The engine's message when it was.
+    pub store_limit: Option<String>,
+    /// `checks`: whether one certificate's signature holds under another's
+    /// key, as paths are searched. Each pair is checked once for every
+    /// signature, timestamp and pass of one validation, within one limit,
+    /// so every clone of the pool shares them.
+    pub checks: Rc<SignatureChecks>,
 }
 
 impl ValidationPool {
-    pub fn new() -> ValidationPool {
-        ValidationPool::default()
+    /// `new ValidationPool(storeLimit)`.
+    pub fn new(store_limit: Option<String>) -> ValidationPool {
+        ValidationPool { store_limit, ..ValidationPool::default() }
+    }
+
+    /// The signature checks every path search of this validation shares.
+    pub fn checks(&self) -> &SignatureChecks {
+        &self.checks
     }
 
     /// Every certificate offered, each once.
@@ -142,10 +158,24 @@ fn byte_list(value: &Value, key: &str) -> Vec<Vec<u8>> {
         .unwrap_or_default()
 }
 
-/// `readValidationPool`: what a document's validation data holds. An engine
-/// that can't read validation data offers none.
-pub async fn read_validation_pool(doc: &Rc<dyn DocumentHandle>) -> Result<ValidationPool, Error> {
-    let pool = ValidationPool::new();
+/// What a pool is read for (`'validate' | 'collect'`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PoolPurpose {
+    Validate,
+    Collect,
+}
+
+/// `readValidationPool`: what a document's validation data holds (its
+/// security store), read as the document is now. An engine that can't read
+/// validation data offers none. An oversized store stops collection;
+/// validation can still check the signed bytes and report why trust is
+/// unknown, so for [`PoolPurpose::Validate`] a `PayloadTooLarge` read gives
+/// a pool whose `store_limit` is the engine's message.
+pub async fn read_validation_pool(
+    doc: &Rc<dyn DocumentHandle>,
+    purpose: PoolPurpose,
+) -> Result<ValidationPool, Error> {
+    let pool = ValidationPool::new(None);
     match doc.call("signatures.getValidationInfo", None, vec![]).await {
         Ok(stored) => {
             for der in byte_list(&stored, "certificates") {
@@ -157,6 +187,11 @@ pub async fn read_validation_pool(doc: &Rc<dyn DocumentHandle>) -> Result<Valida
             for der in byte_list(&stored, "crls") {
                 pool.add_answer(AnswerKind::Crl, &der, true);
             }
+        }
+        Err(error)
+            if purpose == PoolPurpose::Validate && error.code() == Some("PayloadTooLarge") =>
+        {
+            return Ok(ValidationPool::new(Some(error.message)));
         }
         Err(error) if error.code() == Some("NotImplemented") => {}
         Err(error) => return Err(error),
@@ -225,6 +260,74 @@ pub fn path_revocation(
     Ok(rows)
 }
 
+/// `AskedPath`: a path that holds, as far as asking about it goes.
+pub trait AskedPath {
+    /// The validated certificates, the one judged first.
+    fn path(&self) -> &[Vec<u8>];
+    /// The certificates to ask about, the one judged first; `None` when
+    /// nobody can be asked: a certificate trusted as it is whose issuer
+    /// isn't at hand.
+    fn asked(&self) -> Option<&[Vec<u8>]>;
+}
+
+impl AskedPath for HeldPath {
+    fn path(&self) -> &[Vec<u8>] {
+        &self.path
+    }
+
+    fn asked(&self) -> Option<&[Vec<u8>]> {
+        self.asked.as_deref()
+    }
+}
+
+/// `PathsRevocation`: what the answers say about the paths that hold, by the
+/// rule that picks the one reported.
+#[derive(Clone, Debug)]
+pub struct PathsRevocation<'a, P> {
+    /// The path whose answers count: the first that shows a withdrawal; else
+    /// the first answered in full; else the first. `None` when no path
+    /// holds.
+    pub path: Option<&'a P>,
+    /// Its rows, or `None` when nobody can be asked about it.
+    pub rows: Option<Vec<CertificateRevocation>>,
+    /// The rows of every path, for the code that fills in answers.
+    pub all: Vec<CertificateRevocation>,
+}
+
+/// `pathsRevocation`: [`path_revocation`] for every path that holds, and the
+/// one whose answers count. Adding a path can never hide a withdrawal
+/// another one shows, and never turns an answered check into an unanswered
+/// one.
+pub fn paths_revocation<'a, P: AskedPath>(
+    pool: &ValidationPool,
+    paths: &'a [P],
+    at: f64,
+    from: AnswersFrom,
+) -> Result<PathsRevocation<'a, P>, Error> {
+    let mut each: Vec<Option<Vec<CertificateRevocation>>> = Vec::with_capacity(paths.len());
+    for held in paths {
+        each.push(match held.asked() {
+            Some(asked) => Some(path_revocation(pool, asked, at, from)?),
+            None => None,
+        });
+    }
+    let index = counted(&each);
+    let all = each.iter().flatten().flatten().cloned().collect();
+    Ok(PathsRevocation { path: paths.get(index), rows: each.get(index).cloned().flatten(), all })
+}
+
+/// Which of the paths' rows count: the first that shows a withdrawal; else
+/// the first answered in full; else the first. `None` is a path nobody can
+/// be asked about.
+fn counted(each: &[Option<Vec<CertificateRevocation>>]) -> usize {
+    let showing = |test: &dyn Fn(&[CertificateRevocation]) -> bool| {
+        each.iter().position(|rows| rows.as_deref().is_some_and(test))
+    };
+    let revoked = showing(&|rows| rows.iter().any(|row| row.status == Status::Revoked));
+    let answered = showing(&|rows| rows.iter().all(|row| row.status == Status::Good));
+    revoked.or(answered).unwrap_or(0)
+}
+
 /// `summarizeRevocation`: one answer for a whole path, with the reason
 /// naming the certificate that decided it. `when` is "now" or a time.
 pub fn summarize_revocation(
@@ -251,4 +354,49 @@ pub fn summarize_revocation(
         );
     }
     (Status::Good, None)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn rows(statuses: &[Status]) -> Option<Vec<CertificateRevocation>> {
+        Some(
+            statuses
+                .iter()
+                .map(|&status| CertificateRevocation {
+                    status,
+                    answer: None,
+                    certificate: Vec::new(),
+                    name: None,
+                    issuer: Vec::new(),
+                    evidence: None,
+                })
+                .collect(),
+        )
+    }
+
+    #[test]
+    fn a_withdrawal_on_any_path_is_the_one_that_counts() {
+        let each = [rows(&[Status::Good]), None, rows(&[Status::Good, Status::Revoked])];
+        assert_eq!(counted(&each), 2);
+    }
+
+    #[test]
+    fn without_a_withdrawal_the_first_path_answered_in_full_counts() {
+        let each = [rows(&[Status::Unknown]), None, rows(&[Status::Good]), rows(&[])];
+        assert_eq!(counted(&each), 2);
+    }
+
+    #[test]
+    fn a_path_nobody_can_be_asked_about_is_never_answered_in_full() {
+        assert_eq!(counted(&[None, rows(&[Status::Unknown])]), 0);
+        assert_eq!(counted(&[None, rows(&[])]), 1);
+    }
+
+    #[test]
+    fn with_nothing_answered_or_no_path_the_first_counts() {
+        assert_eq!(counted(&[rows(&[Status::Unknown]), rows(&[Status::Good, Status::Unknown])]), 0);
+        assert_eq!(counted(&[]), 0);
+    }
 }

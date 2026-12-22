@@ -3756,3 +3756,319 @@ fn an_authoritys_max_cms_bytes_out_of_range_is_refused_before_the_key_signs() {
     assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 0);
     assert!(transport.sent.lock().unwrap().is_empty());
 }
+
+// ── trust set on the host (CU-SC7) ─────────────────────────────────────────
+
+/// What a signature listener heard, as values.
+#[derive(Default)]
+struct HeardSignatureEvents(Mutex<Vec<epdf_plugin_signature::ffi::SignatureEvent>>);
+impl epdf_plugin_signature::ffi::SignatureEventListener for HeardSignatureEvents {
+    fn on_event(&self, event: epdf_plugin_signature::ffi::SignatureEvent) {
+        self.0.lock().unwrap().push(event);
+    }
+    fn on_end(&self) {}
+}
+
+impl HeardSignatureEvents {
+    /// The verdicts of the first `Validated` event, waited for up to ten
+    /// seconds.
+    fn validated(&self) -> Vec<epdf_plugin_signature::ffi::SignatureVerdict> {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            let found = self.0.lock().unwrap().iter().find_map(|event| match event {
+                epdf_plugin_signature::ffi::SignatureEvent::Validated { verdicts, .. } => {
+                    Some(verdicts.clone())
+                }
+                _ => None,
+            });
+            if let Some(verdicts) = found {
+                return verdicts;
+            }
+            assert!(Instant::now() < deadline, "no Validated event arrived");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+}
+
+/// A field signed with the TEST-ONLY key, judged once with no trust,
+/// settled, and a listener on its signatures from then on.
+fn judged_without_trust(
+    host: &ViewerHost,
+) -> (
+    Arc<epdf_plugin_signature::ffi::SignatureHandle>,
+    Arc<HeardSignatureEvents>,
+    Arc<epdf_ffi::Subscription>,
+) {
+    host.set_signature_signer(Some(Arc::new(common::TestSigner::load(false))));
+    let doc = open_signing(host, "unsigned_sigfield.pdf");
+    let s = block_on(host.signature(doc)).unwrap();
+    block_on(s.refresh(CancelToken::new())).unwrap();
+    let field = block_on(s.unsigned_fields()).unwrap()[0].field.clone();
+    block_on(s.sign(sign_input(field), None, CancelToken::new())).unwrap();
+    let verdicts =
+        block_on(s.validate(SignatureValidateRequest::default(), CancelToken::new())).unwrap();
+    assert!(verdicts.iter().all(|v| v.trust != SignatureTrustStatus::Trusted), "{verdicts:?}");
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while block_on(s.has_pending_verdicts()).unwrap() {
+        assert!(Instant::now() < deadline, "the first check never settled");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let events = Arc::new(HeardSignatureEvents::default());
+    let subscription = s.subscribe(events.clone());
+    // Any reply after the subscription means it is in place.
+    block_on(s.pending()).unwrap();
+    (s, events, subscription)
+}
+
+/// Upstream's recheck on a trust change (`sync/validation.ts:188`) over the
+/// host's setter: the held verdicts go pending at once, and the check that
+/// follows trusts the fixture's signer through the source the host set.
+#[test]
+fn setting_signature_trust_marks_verdicts_pending_and_checks_again() {
+    let host = signature_host();
+    let (s, events, _subscription) = judged_without_trust(&host);
+    host.set_signature_trust(Some(Arc::new(common::TestAnchors)));
+    assert!(block_on(s.has_pending_verdicts()).unwrap(), "the held verdicts are out of date");
+    let verdicts = events.validated();
+    let verdict = &verdicts[0];
+    assert_eq!(verdict.trust, SignatureTrustStatus::Trusted, "{verdict:?}");
+    assert_eq!(verdict.summary, SignatureSummary::Valid, "{verdict:?}");
+    assert!(
+        matches!(
+            &verdict.trusted_through,
+            Some(epdf_plugin_signature::ffi::SignatureTrustSource::App { name }) if !name.is_empty()
+        ),
+        "{verdict:?}"
+    );
+}
+
+/// The timestamp trust decides only which authorities may timestamp what
+/// the viewer seals, so setting it checks nothing again: upstream rechecks
+/// on `trust` and `validationRevocation` alone (`sync/validation.ts:188`).
+/// The setting is in place for the next call, and clearing it hands the
+/// authorities back to `trust`.
+#[test]
+fn setting_timestamp_trust_takes_effect_without_checking_again() {
+    use epdf_plugin_signature::ffi::{SignatureTrustedCertificate, trusted_certificates};
+    let host = signature_host();
+    let (s, events, _subscription) = judged_without_trust(&host);
+    assert!(!block_on(s.settings()).unwrap().has_timestamp_trust);
+    let port = trusted_certificates(vec![SignatureTrustedCertificate {
+        certificate: common::pem_der("TEST-ONLY-signer.pem"),
+        uses: Some(vec![epdf_plugin_signature::ffi::SignatureTrustUse::Timestamps]),
+        signers: None,
+        name: None,
+    }])
+    .unwrap();
+    host.set_signature_timestamp_trust(Some(port));
+    assert!(block_on(s.settings()).unwrap().has_timestamp_trust);
+    assert!(!block_on(s.has_pending_verdicts()).unwrap(), "the verdicts stay current");
+    host.set_signature_timestamp_trust(None);
+    assert!(!block_on(s.settings()).unwrap().has_timestamp_trust);
+    // A round trip after both changes: nothing was checked meanwhile.
+    block_on(s.pending()).unwrap();
+    assert!(
+        !events.0.lock().unwrap().iter().any(|event| matches!(
+            event,
+            epdf_plugin_signature::ffi::SignatureEvent::Validated { .. }
+        )),
+        "no check followed"
+    );
+}
+
+/// `trustedCertificates` and `combineTrust` over the host: each entry vouches
+/// only for its uses, and the verdict names the entry that vouched for the
+/// signer. A certificate that can't be read fails with upstream's
+/// words.
+#[test]
+fn trusted_certificates_names_the_source_that_vouches() {
+    use epdf_plugin_signature::ffi::{
+        SignatureTrustSource, SignatureTrustUse, SignatureTrustedCertificate, combine_trust,
+        trusted_certificates,
+    };
+    let entry = |uses: SignatureTrustUse, name: &str| {
+        trusted_certificates(vec![SignatureTrustedCertificate {
+            certificate: common::pem_der("TEST-ONLY-signer.pem"),
+            uses: Some(vec![uses]),
+            signers: None,
+            name: Some(name.into()),
+        }])
+        .unwrap()
+    };
+    let host = signature_host();
+    let (s, events, _subscription) = judged_without_trust(&host);
+    host.set_signature_trust_port(Some(combine_trust(vec![
+        entry(SignatureTrustUse::Timestamps, "Our timestamps"),
+        entry(SignatureTrustUse::Signatures, "Our signers"),
+    ])));
+    assert!(block_on(s.has_pending_verdicts()).unwrap());
+    let verdicts = events.validated();
+    assert_eq!(verdicts[0].trust, SignatureTrustStatus::Trusted, "{verdicts:?}");
+    assert_eq!(
+        verdicts[0].trusted_through,
+        Some(SignatureTrustSource::App { name: "Our signers".into() })
+    );
+
+    let error = trusted_certificates(vec![
+        SignatureTrustedCertificate {
+            certificate: common::pem_der("TEST-ONLY-signer.pem"),
+            uses: None,
+            signers: None,
+            name: None,
+        },
+        SignatureTrustedCertificate {
+            certificate: vec![1, 2, 3],
+            uses: None,
+            signers: None,
+            name: None,
+        },
+    ])
+    .err()
+    .expect("an entry without a certificate");
+    match &error {
+        ViewerError::Kernel { name, code, detail } => {
+            // Upstream's `EngineError` with the code `InvalidArg`, which the
+            // host's error carries as `invalid-input`.
+            assert_eq!(name, "EngineError", "{error:?}");
+            assert_eq!(code.as_deref(), Some("invalid-input"), "{error:?}");
+            assert!(
+                detail.starts_with(
+                    "trustedCertificates(): entry 1 holds no certificate that can be read: "
+                ),
+                "{error:?}"
+            );
+        }
+        ViewerError::Closed => panic!("{error:?}"),
+    }
+}
+
+/// A host's provider, asked from the kernel thread and answering from its
+/// own: it hears what is judged, when, and with which certificate, and the
+/// source it names is the one the verdict names.
+#[test]
+fn a_foreign_trust_provider_is_asked_with_the_request() {
+    use epdf_plugin_signature::ffi::{
+        SignatureTrustAnchor, SignatureTrustAnswer, SignatureTrustCompletion,
+        SignatureTrustProvider, SignatureTrustRequest, SignatureTrustSource, SignatureTrustUse,
+        SignatureValidationTimeKind, foreign_trust,
+    };
+    struct Provider(Mutex<Vec<SignatureTrustRequest>>);
+    impl SignatureTrustProvider for Provider {
+        fn trust_anchors(
+            &self,
+            request: SignatureTrustRequest,
+            completion: Arc<SignatureTrustCompletion>,
+        ) {
+            self.0.lock().unwrap().push(request);
+            std::thread::spawn(move || {
+                completion.finish(SignatureTrustAnswer {
+                    anchors: vec![SignatureTrustAnchor {
+                        certificate: common::pem_der("TEST-ONLY-signer.pem"),
+                        uses: vec![SignatureTrustUse::Signatures],
+                        source: SignatureTrustSource::Other { name: "The host's store".into() },
+                        signers: None,
+                        policies: None,
+                        policies_on: None,
+                        periods: None,
+                    }],
+                    missing: vec![],
+                    candidates: vec![],
+                    restrictions: vec![],
+                })
+            });
+        }
+    }
+    let host = signature_host();
+    let (_s, events, _subscription) = judged_without_trust(&host);
+    let provider = Arc::new(Provider(Mutex::default()));
+    host.set_signature_trust_port(Some(foreign_trust(provider.clone())));
+    let verdicts = events.validated();
+    assert_eq!(verdicts[0].trust, SignatureTrustStatus::Trusted, "{verdicts:?}");
+    assert_eq!(
+        verdicts[0].trusted_through,
+        Some(SignatureTrustSource::Other { name: "The host's store".into() })
+    );
+    let asked = provider.0.lock().unwrap().clone();
+    let request = &asked[0];
+    assert_eq!(request.use_, SignatureTrustUse::Signatures);
+    assert_eq!(request.at_kind, SignatureValidationTimeKind::Now);
+    assert_eq!(request.certificate, common::pem_der("TEST-ONLY-signer.pem"));
+    assert!(!request.at.is_empty());
+}
+
+/// A provider whose first ask holds the kernel thread inside
+/// `trust_anchors` until the test releases it, then vouches for the
+/// TEST-ONLY certificate.
+struct HeldProvider {
+    armed: std::sync::atomic::AtomicBool,
+    entered: Mutex<mpsc::Sender<()>>,
+    release: Mutex<mpsc::Receiver<()>>,
+}
+
+impl epdf_plugin_signature::ffi::SignatureTrustProvider for HeldProvider {
+    fn trust_anchors(
+        &self,
+        _request: epdf_plugin_signature::ffi::SignatureTrustRequest,
+        completion: Arc<epdf_plugin_signature::ffi::SignatureTrustCompletion>,
+    ) {
+        use epdf_plugin_signature::ffi::{
+            SignatureTrustAnchor, SignatureTrustAnswer, SignatureTrustSource, SignatureTrustUse,
+        };
+        if self.armed.swap(false, std::sync::atomic::Ordering::SeqCst) {
+            self.entered.lock().unwrap().send(()).unwrap();
+            self.release.lock().unwrap().recv_timeout(Duration::from_secs(10)).unwrap();
+        }
+        completion.finish(SignatureTrustAnswer {
+            anchors: vec![SignatureTrustAnchor {
+                certificate: common::pem_der("TEST-ONLY-signer.pem"),
+                uses: vec![SignatureTrustUse::Signatures],
+                source: SignatureTrustSource::Other { name: "The held provider".into() },
+                signers: None,
+                policies: None,
+                policies_on: None,
+                periods: None,
+            }],
+            missing: vec![],
+            candidates: vec![],
+            restrictions: vec![],
+        });
+    }
+}
+
+/// Trust set from another thread while a check is inside the provider's
+/// `trust_anchors`: the check's probe and answer still come from one value
+/// (a debug build asserts they agree, on the kernel thread), and the check
+/// that follows judges by the trust set last.
+#[test]
+fn trust_set_while_a_check_asks_the_provider_keeps_the_check_on_one_value() {
+    use epdf_plugin_signature::ffi::{SignatureTrustSource, foreign_trust};
+    let host = signature_host();
+    let (s, _events, _subscription) = judged_without_trust(&host);
+    let (entered_tx, entered) = mpsc::channel();
+    let (release, release_rx) = mpsc::channel();
+    let provider = Arc::new(HeldProvider {
+        armed: true.into(),
+        entered: Mutex::new(entered_tx),
+        release: Mutex::new(release_rx),
+    });
+    host.set_signature_trust_port(Some(foreign_trust(provider)));
+    entered.recv_timeout(Duration::from_secs(10)).expect("the recheck asks the provider");
+    // The kernel thread is inside `trust_anchors`; the trait's trust is set
+    // from here meanwhile.
+    host.set_signature_trust(Some(Arc::new(common::TestAnchors)));
+    release.send(()).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let verdicts = loop {
+        // A kernel thread that panicked answers `Closed` here.
+        if !block_on(s.has_pending_verdicts()).unwrap() {
+            break block_on(s.verdicts()).unwrap().expect("verdicts");
+        }
+        assert!(Instant::now() < deadline, "the checks never settled");
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    assert_eq!(verdicts[0].trust, SignatureTrustStatus::Trusted, "{verdicts:?}");
+    assert!(
+        matches!(&verdicts[0].trusted_through, Some(SignatureTrustSource::App { name }) if !name.is_empty()),
+        "the trust set last decides: {verdicts:?}"
+    );
+}

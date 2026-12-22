@@ -10,8 +10,17 @@
 //! - `config.signer` is the `signingKey` setting, `{kind: 'cms' | 'raw', answer,
 //!   ...}`, whose `sign` logs as `signer.sign`; `thunk: true` wraps it in a
 //!   function that logs `signer.resolve`. `config.trust` is `{anchors}`,
-//!   logged as `trust.anchors`. A per-call key is a `$fn` or a port object
-//!   in the call's arguments;
+//!   logged as `trust.anchors`, and `trustAnchors` when it has one, logged
+//!   as `trust.trustAnchors` with each request's `check` as an ordinal (0
+//!   for the first check the case makes). A per-call key is a `$fn` or a
+//!   port object in the call's arguments;
+//! - not in the TS shim: a trust port's `qualification`, and a trust
+//!   description `{"$trust": {"kind": "certificates", "entries"}}` or
+//!   `{"$trust": {"kind": "combine", "ports"}}`, which is how a browser host
+//!   (`packages/core-wasm/src/redirect/plugin-signature.ts`) hands over
+//!   `trustedCertificates()` and `combineTrust()`. There a request's `check`
+//!   is [`TrustCheck::id`], which `packages/core-wasm/src/proxy.ts` maps to
+//!   one object per check;
 //! - `config.shape: 'controller'` builds `signature.plugin.ts`'s definition
 //!   over `createSignatureController` with no registered settings;
 //! - the `signature-annotation` factory is the suite's probe over the
@@ -32,8 +41,9 @@ use epdf_plugin_annotation::write::stamps::StampInput;
 use epdf_plugin_annotation::{ANNOTATION, AnnotationCapability};
 use epdf_signature_core::transport::HttpTransport;
 use epdf_signature_core::{
-    CmsSignRequest, CmsSigner, Digest, RawAlgorithm, RawSigner, Requested, RevocationRequest,
-    RevocationSource, SignerPort, TrustPort, ValidationTime,
+    CmsSignRequest, CmsSigner, Digest, QualificationRequest, RawAlgorithm, RawSigner, Requested,
+    RevocationRequest, RevocationSource, SignerPort, TrustAnchors, TrustCheck, TrustPort,
+    TrustRequest, TrustedCertificate, ValidationTime, combine_trust, trusted_certificates,
 };
 use plugin_conformance::{
     Answer, Callback, FunctionTable, Harness, HarnessPlugin, Outcome, TextMemo, with_call_signal,
@@ -48,7 +58,10 @@ use serde_json::{Value, json};
 
 use crate::contract::*;
 use crate::controller::SignatureCapability;
-use crate::model::{SignatureState, set_busy, set_target, set_verdicts};
+use crate::model::{
+    SignatureState, mark_validation_failed, mark_verdicts_pending, newly_invalidated, set_busy,
+    set_target, set_verdicts,
+};
 use crate::services::settings::PortTable;
 use crate::write::finish::SignatureFinishOptions;
 use crate::{initial_signature_state, same_field_ref, signature_plugin, signature_plugin_with};
@@ -78,6 +91,9 @@ pub const MEMBERS: &[&str] = &[
     "listUnsignedFields",
     "getSignature",
     "listVerdicts",
+    "getDocumentVerdict",
+    "hasPendingVerdicts",
+    "hasValidationFailed",
     "getVerdict",
     "getProtection",
     "getPending",
@@ -225,22 +241,90 @@ fn config_key(spec: &Value, h: &Harness) -> Result<SigningKey, Error> {
     })))
 }
 
-/// A trust port: its `anchors`, and its `timestampAnchors` when it has
-/// that member.
-struct ScriptedTrust(Callback, Option<Callback>);
+/// A trust port: its `anchors`, and each of `timestampAnchors`,
+/// `trustAnchors` and `qualification` it has.
+struct ScriptedTrust {
+    anchors: Callback,
+    timestamp_anchors: Option<Callback>,
+    trust_anchors: Option<Callback>,
+    qualification: Option<Callback>,
+    /// Whether the port is a host's (`Harness::is_live`): its requests then
+    /// carry the check's own id, not the case's ordinal.
+    live: bool,
+}
 
 fn anchors_of(callback: &Callback) -> Promise<Vec<Vec<u8>>> {
     answer(callback.call(Vec::new()))
         .map(|v| Ok(v.as_array().map(|a| a.iter().map(bytes).collect()).unwrap_or_default()))
 }
 
+thread_local! {
+    /// The checks a case's requests carried, in the order first seen: a
+    /// vector logs a request with its check's position here, as the
+    /// TypeScript shim does. Cleared when a case builds the plugin.
+    static CHECK_ORDINALS: std::cell::RefCell<Vec<u64>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
+impl ScriptedTrust {
+    /// `request` as the port is told it: its members in upstream's order,
+    /// `check` after `atKind`, as a number. A host's port gets the check's
+    /// id, unique in this process, and a vector's the case's ordinal.
+    fn request_json(&self, request: &impl Serialize, check: &TrustCheck) -> Value {
+        let check = if self.live {
+            check.id()
+        } else {
+            CHECK_ORDINALS.with(|ordinals| {
+                let mut ordinals = ordinals.borrow_mut();
+                let position = ordinals.iter().position(|&id| id == check.id());
+                position.unwrap_or_else(|| {
+                    ordinals.push(check.id());
+                    ordinals.len() - 1
+                }) as u64
+            })
+        };
+        let mut out = serde_json::Map::new();
+        let plain = serde_json::to_value(request).unwrap_or(Value::Null);
+        for (key, value) in plain.as_object().into_iter().flatten() {
+            out.insert(key.clone(), value.clone());
+            if key == "atKind" {
+                out.insert("check".into(), json!(check));
+            }
+        }
+        Value::Object(out)
+    }
+}
+
 impl TrustPort for ScriptedTrust {
     fn anchors(&self) -> Promise<Vec<Vec<u8>>> {
-        anchors_of(&self.0)
+        anchors_of(&self.anchors)
     }
 
     fn timestamp_anchors(&self) -> Option<Promise<Vec<Vec<u8>>>> {
-        self.1.as_ref().map(anchors_of)
+        self.timestamp_anchors.as_ref().map(anchors_of)
+    }
+
+    fn trust_anchors(&self, request: &TrustRequest) -> Option<Promise<TrustAnchors>> {
+        let callback = self.trust_anchors.as_ref()?;
+        let asked = callback.call(vec![self.request_json(request, &request.check)]);
+        Some(answer(asked).map(|answer| {
+            serde_json::from_value(answer).map_err(|error| {
+                Error::new(format!("[signature harness] not a trustAnchors answer: {error}"))
+            })
+        }))
+    }
+
+    fn has_trust_anchors(&self) -> bool {
+        self.trust_anchors.is_some()
+    }
+
+    fn qualification(&self, request: &QualificationRequest) -> Option<Promise<Value>> {
+        let callback = self.qualification.as_ref()?;
+        Some(answer(callback.call(vec![self.request_json(request, &request.check)])))
+    }
+
+    fn has_qualification(&self) -> bool {
+        self.qualification.is_some()
     }
 }
 
@@ -310,13 +394,92 @@ pub fn timestamp_authority_of(spec: &Value, h: &Harness) -> Result<CmsSigner, Er
 /// `httpRevocationSource`'s options), a port whose `fetch` is a `$fn`, or
 /// else scripted as `revocation.fetch`.
 pub fn revocation_source_of(spec: &Value, h: &Harness) -> Result<Rc<dyn RevocationSource>, Error> {
+    revocation_source_named(spec, "revocation.fetch", h)
+}
+
+/// [`revocation_source_of`], scripted as `name` when the spec names no
+/// transport and no `fetch`.
+fn revocation_source_named(
+    spec: &Value,
+    name: &str,
+    h: &Harness,
+) -> Result<Rc<dyn RevocationSource>, Error> {
     if let Some(transport) = transport_of(spec, h) {
         return Ok(revocation_source(transport, revocation_options_from_json(spec)?));
     }
     if let Some(fetch) = spec.get("fetch").filter(|f| f.get("$fn").is_some()) {
         return Ok(Rc::new(ScriptedRevocation(h.callback(fetch))));
     }
-    Ok(Rc::new(ScriptedRevocation(scripted("revocation.fetch", spec, h))))
+    Ok(Rc::new(ScriptedRevocation(scripted(name, spec, h))))
+}
+
+/// A registered trust port from a spec: a description ([`described_trust`]),
+/// or its `anchors` scripted as `<setting>.anchors` with the answer
+/// `anchors` gives, `trustAnchors` and `qualification` the same way when
+/// the spec has them (`<setting>.trustAnchors`, `<setting>.qualification`),
+/// and its own `timestampAnchors`, a `$fn`, when the spec has one.
+fn registered_trust(spec: &Value, setting: &str, h: &Harness) -> Result<Rc<dyn TrustPort>, Error> {
+    if let Some(description) = spec.get("$trust") {
+        return described_trust(description, h);
+    }
+    let member = |name: &str, answer: &Value| {
+        let mut callback = json!({ "$fn": format!("{setting}.{name}") });
+        if let (Value::Object(answer), Value::Object(out)) = (answer, &mut callback) {
+            for (k, v) in answer {
+                out.insert(k.clone(), v.clone());
+            }
+        }
+        h.callback(&callback)
+    };
+    let named = |name: &str| present(spec.get(name)).map(|answer| member(name, answer));
+    Ok(Rc::new(ScriptedTrust {
+        anchors: member("anchors", spec.get("anchors").unwrap_or(&Value::Null)),
+        timestamp_anchors: present(spec.get("timestampAnchors")).map(|a| h.callback(a)),
+        trust_anchors: named("trustAnchors"),
+        qualification: named("qualification"),
+        live: h.is_live(),
+    }))
+}
+
+/// A trust port `updateSettings` names, or one a description combines: a
+/// description ([`described_trust`]), or a port whose `anchors` is a `$fn`,
+/// with each of `timestampAnchors`, `trustAnchors` and `qualification` it
+/// has, each a `$fn`.
+fn changed_trust(spec: &Value, h: &Harness) -> Result<Rc<dyn TrustPort>, Error> {
+    if let Some(description) = spec.get("$trust") {
+        return described_trust(description, h);
+    }
+    let member = |name: &str| present(spec.get(name)).map(|f| h.callback(f));
+    Ok(Rc::new(ScriptedTrust {
+        anchors: h.callback(spec.get("anchors").unwrap_or(&Value::Null)),
+        timestamp_anchors: member("timestampAnchors"),
+        trust_anchors: member("trustAnchors"),
+        qualification: member("qualification"),
+        live: h.is_live(),
+    }))
+}
+
+/// A trust description's port: `{kind: "certificates", entries}` is
+/// [`trusted_certificates`] over the entries, `Err` where it refuses one,
+/// and `{kind: "combine", ports}` is [`combine_trust`] over the ports, each
+/// read as [`changed_trust`] reads one.
+fn described_trust(description: &Value, h: &Harness) -> Result<Rc<dyn TrustPort>, Error> {
+    match description.get("kind").and_then(Value::as_str) {
+        Some("certificates") => {
+            let entries = description.get("entries").cloned().unwrap_or(Value::Null);
+            let entries: Vec<TrustedCertificate> =
+                serde_json::from_value(entries).map_err(|error| {
+                    Error::new(format!("[signature harness] not trusted certificates: {error}"))
+                })?;
+            trusted_certificates(entries)
+        }
+        Some("combine") => {
+            let ports = description.get("ports").and_then(Value::as_array);
+            let ports = ports.into_iter().flatten().map(|port| changed_trust(port, h));
+            Ok(combine_trust(ports.collect::<Result<_, _>>()?))
+        }
+        _ => Err(Error::new(format!("[signature harness] not a trust description: {description}"))),
+    }
 }
 
 /// A per-call timestamp authority: `null` for none, a host transport, or a
@@ -333,20 +496,19 @@ fn call_authority(value: Option<&Value>, h: &Harness) -> Result<Option<Option<Cm
     Ok(Some(Some(cms_signer(h.callback(value.get("sign").unwrap_or(&Value::Null)), &value))))
 }
 
-/// `configOf(spec, env)`: only the settings the spec names.
+/// `configOf(spec, env)`: only the settings the spec names. `timestampTrust`
+/// is scripted as `timestampTrust.anchors` and `validationRevocation` as
+/// `validationRevocation.fetch`, apart from `trust` and `revocation`.
 fn config_of(spec: &Value, h: &Harness) -> Result<SignatureConfig, Error> {
-    let trust = present(spec.get("trust")).map(|t| {
-        let mut anchors = json!({ "$fn": "trust.anchors" });
-        if let (Some(Value::Object(answer)), Value::Object(out)) = (t.get("anchors"), &mut anchors)
-        {
-            for (k, v) in answer {
-                out.insert(k.clone(), v.clone());
-            }
-        }
-        // A registered port's own `timestampAnchors`, a `$fn`.
-        let timestamp = present(t.get("timestampAnchors")).map(|a| h.callback(a));
-        Some(Rc::new(ScriptedTrust(h.callback(&anchors), timestamp)) as Rc<dyn TrustPort>)
-    });
+    let trust = present(spec.get("trust"))
+        .map(|t| registered_trust(t, "trust", h).map(Some))
+        .transpose()?;
+    let timestamp_trust = present(spec.get("timestampTrust"))
+        .map(|t| registered_trust(t, "timestampTrust", h).map(Some))
+        .transpose()?;
+    let validation_revocation = present(spec.get("validationRevocation"))
+        .map(|r| revocation_source_named(r, "validationRevocation.fetch", h).map(Some))
+        .transpose()?;
     let timestamp_authority = present(spec.get("timestampAuthority"))
         .map(|a| timestamp_authority_of(a, h).map(Some))
         .transpose()?;
@@ -365,16 +527,19 @@ fn config_of(spec: &Value, h: &Harness) -> Result<SignatureConfig, Error> {
         }
         .map(Some),
         trust,
+        timestamp_trust,
         timestamp_authority,
         revocation,
+        validation_revocation,
         document_timestamp: spec.get("documentTimestamp").and_then(Value::as_bool),
     })
 }
 
 /// `updateSettings(changes)`'s argument: only the settings it names, each
-/// `null` for none. A key is a per-call key ([`call_key`]), `trust` a port
-/// whose `anchors` is a `$fn`, and an authority or a revocation source is
-/// read as the registration reads one. The plain settings read as
+/// `null` for none. A key is a per-call key ([`call_key`]), `trust` and
+/// `timestampTrust` a port as [`changed_trust`] reads one, and an authority
+/// or a revocation source (`revocation` or `validationRevocation`) is read
+/// as the registration reads one. The plain settings read as
 /// [`config_of`] reads them.
 fn changes_of(value: Option<&Value>, h: &Harness) -> Result<SignatureConfig, Error> {
     let Some(changes) = present(value) else { return Ok(SignatureConfig::default()) };
@@ -391,14 +556,18 @@ fn changes_of(value: Option<&Value>, h: &Harness) -> Result<SignatureConfig, Err
         revocation: nullable("revocation")
             .map(|r| r.map(|r| revocation_source_of(&r, h)).transpose())
             .transpose()?,
-        document_timestamp: changes.get("documentTimestamp").and_then(Value::as_bool),
-        trust: nullable("trust").map(|t| {
-            t.map(|t| {
-                let anchors = h.callback(t.get("anchors").unwrap_or(&Value::Null));
-                let timestamp = present(t.get("timestampAnchors")).map(|a| h.callback(a));
-                Rc::new(ScriptedTrust(anchors, timestamp)) as Rc<dyn TrustPort>
+        validation_revocation: nullable("validationRevocation")
+            .map(|r| {
+                r.map(|r| revocation_source_named(&r, "validationRevocation.fetch", h)).transpose()
             })
-        }),
+            .transpose()?,
+        document_timestamp: changes.get("documentTimestamp").and_then(Value::as_bool),
+        trust: nullable("trust")
+            .map(|t| t.map(|t| changed_trust(&t, h)).transpose())
+            .transpose()?,
+        timestamp_trust: nullable("timestampTrust")
+            .map(|t| t.map(|t| changed_trust(&t, h)).transpose())
+            .transpose()?,
         allow_certify: changes.get("allowCertify").and_then(Value::as_bool),
     })
 }
@@ -563,6 +732,11 @@ fn call_signature(
             Some(verdicts) => Outcome::Text(cap.0.printed.verdicts.get_or_print(&verdicts)),
             None => Outcome::Returned(Value::Null),
         },
+        "getDocumentVerdict" => {
+            Outcome::Returned(cap.get_document_verdict().map_or(Value::Null, |v| (*v).clone()))
+        }
+        "hasPendingVerdicts" => Outcome::Returned(json!(cap.has_pending_verdicts())),
+        "hasValidationFailed" => Outcome::Returned(json!(cap.has_validation_failed())),
         "getVerdict" => Outcome::Returned(optional(cap.get_verdict(&field()))),
         "getProtection" => Outcome::Returned(optional(cap.get_protection())),
         "getPending" => Outcome::Returned(cap.get_pending_json()),
@@ -700,6 +874,10 @@ impl HarnessPlugin for Signature {
             return Ok(annotation_probe());
         }
         let console = install_console(h);
+        if !h.is_live() {
+            // A case's checks are numbered from 0.
+            CHECK_ORDINALS.with(|ordinals| ordinals.borrow_mut().clear());
+        }
         let plugin = match present(Some(config)) {
             None => signature_plugin(SignatureConfig::default()),
             Some(spec) if spec.get("shape").is_none() => signature_plugin(config_of(spec, h)?),
@@ -761,7 +939,20 @@ fn member(value: Option<&Value>) -> Option<Rc<Value>> {
 }
 
 fn set_verdicts_fn(a: &[Value]) -> Result<Value, Error> {
-    Ok(to_value(&*set_verdicts(&state_arg(&a[0])?, member(a.get(1)))))
+    Ok(to_value(&*set_verdicts(&state_arg(&a[0])?, member(a.get(1)), member(a.get(2)))))
+}
+
+fn mark_verdicts_pending_fn(a: &[Value]) -> Result<Value, Error> {
+    Ok(to_value(&*mark_verdicts_pending(&state_arg(&a[0])?)))
+}
+
+fn mark_validation_failed_fn(a: &[Value]) -> Result<Value, Error> {
+    Ok(to_value(&*mark_validation_failed(&state_arg(&a[0])?)))
+}
+
+fn newly_invalidated_fn(a: &[Value]) -> Result<Value, Error> {
+    let previous = a.first().filter(|v| !v.is_null() && !is_undefined(v));
+    Ok(Value::Array(newly_invalidated(previous, &a[1])))
 }
 
 fn set_busy_fn(a: &[Value]) -> Result<Value, Error> {
@@ -790,6 +981,9 @@ pub fn functions() -> FunctionTable {
     vec![
         ("initialSignatureState", initial_signature_state_fn),
         ("setVerdicts", set_verdicts_fn),
+        ("markVerdictsPending", mark_verdicts_pending_fn),
+        ("markValidationFailed", mark_validation_failed_fn),
+        ("newlyInvalidated", newly_invalidated_fn),
         ("setBusy", set_busy_fn),
         ("setTarget", set_target_fn),
         ("markRoleOf", mark_role_of_fn),
@@ -806,4 +1000,11 @@ pub use crate::sync::validation::{Validator, replace_validator};
 /// `packages/plugin/signature/test/sync/validation.test.ts` starts one.
 pub fn validate_now(signature: &SignatureCapability) {
     signature.validate_now();
+}
+
+/// `validation.revalidateSoon()`: invalidate now and judge once the edits
+/// pause, as `packages/plugin/signature/test/sync/validation.test.ts` stands
+/// for an edit.
+pub fn revalidate_soon(signature: &SignatureCapability) {
+    signature.revalidate_soon();
 }

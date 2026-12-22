@@ -106,9 +106,16 @@ pub fn signature_plugin_creating(
         .settings(SettingsDeclaration {
             defaults: defaults_json(),
             registered,
-            whole: ["signingKey", "timestampAuthority", "revocation", "trust"]
-                .map(str::to_string)
-                .to_vec(),
+            whole: [
+                "signingKey",
+                "timestampAuthority",
+                "revocation",
+                "validationRevocation",
+                "trust",
+                "timestampTrust",
+            ]
+            .map(str::to_string)
+            .to_vec(),
         })
         .create(&SIGNATURE, move |cx| {
             let (api, connect) = create(cx, table.clone())?;

@@ -52,7 +52,8 @@ use epdf_plugin_search::ffi::SearchHandle;
 use epdf_plugin_selection::ffi::SelectionHandle;
 use epdf_plugin_shell::ffi::ShellHandle;
 use epdf_plugin_signature::ffi::{
-    SignatureHandle, SignatureSigner, SignatureTransport, SignatureTrust,
+    SignatureHandle, SignatureSigner, SignatureTransport, SignatureTrust, SignatureTrustPort,
+    TrustSlotValue,
 };
 use epdf_plugin_stage::ffi::StageHandle;
 use epdf_plugin_stamp::ffi::StampHandle;
@@ -216,6 +217,21 @@ impl ViewerHost {
             }
         });
         reply
+    }
+
+    /// On the kernel thread, behind every call already sent: write the trust
+    /// slot, then tell the signature plugin. The slot changes only between
+    /// kernel turns, so no check sees it change under one of its probes.
+    fn set_trust(&self, value: Option<TrustSlotValue>) {
+        let slot = self.signature_slots.trust.clone();
+        self.fire(move |s| {
+            *slot.lock().unwrap() = value;
+            // Fails only for a kernel without the signature plugin's
+            // settings, and the session holds no trust then.
+            if let Err(error) = s.signature_trust_changed() {
+                epdf_plugin_signature::console::error("[signature] trust", &error);
+            }
+        });
     }
 
     /// No reply. A job posted after `shutdown` is dropped unrun.
@@ -714,10 +730,35 @@ impl ViewerHost {
         *self.signature_slots.signer.lock().unwrap() = signer;
     }
 
-    /// The anchors validation trusts. `None` makes every verdict top out at
-    /// `ValidUntrusted`.
+    /// The anchors validation trusts, each for every use, from the app. `None` makes every
+    /// verdict top out at `ValidUntrusted`. Every open document marks its verdicts pending and
+    /// checks its signatures again.
     pub fn set_signature_trust(&self, trust: Option<Arc<dyn SignatureTrust>>) {
-        *self.signature_slots.trust.lock().unwrap() = trust;
+        self.set_trust(trust.map(TrustSlotValue::Legacy));
+    }
+
+    /// The trust validation uses, with what each anchor may vouch for and where it comes from.
+    /// Replaces what `set_signature_trust` set. `None` makes every verdict top out at
+    /// `ValidUntrusted`. Every open document marks its verdicts pending and checks its
+    /// signatures again.
+    pub fn set_signature_trust_port(&self, port: Option<Arc<SignatureTrustPort>>) {
+        self.set_trust(port.map(TrustSlotValue::Port));
+    }
+
+    /// Which timestamp authorities may timestamp what this viewer seals: a timestamp from one
+    /// it doesn't vouch for is refused, and so is the signing. `None` uses the trust set with
+    /// `set_signature_trust` or `set_signature_trust_port`. Set it when that trust holds more
+    /// than your own certificates. Takes effect at the next seal; nothing is checked again.
+    pub fn set_signature_timestamp_trust(&self, port: Option<Arc<SignatureTrustPort>>) {
+        let (slot, value) =
+            (self.signature_slots.timestamp_trust.clone(), port.map(TrustSlotValue::Port));
+        // As `set_trust`: written on the kernel thread, between turns.
+        self.fire(move |s| {
+            *slot.lock().unwrap() = value;
+            if let Err(error) = s.signature_timestamp_trust_changed() {
+                epdf_plugin_signature::console::error("[signature] timestamp trust", &error);
+            }
+        });
     }
 
     /// The HTTP stack the signature plugin's timestamp authority and

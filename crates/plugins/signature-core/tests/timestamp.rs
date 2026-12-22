@@ -391,7 +391,8 @@ fn a_gate_refusal_is_a_signature_refused_engine_error_and_cancels() {
 
 #[test]
 fn the_test_timestamp_authority_stamps_with_its_own_certificate() {
-    let authority = block_on(create_test_timestamp_authority(Rc::new(LeafCrypto), None)).unwrap();
+    let authority =
+        block_on(create_test_timestamp_authority(Rc::new(LeafCrypto), None, None)).unwrap();
     assert_eq!(
         certificate_common_name(&authority.certificate).unwrap().as_deref(),
         Some("EmbedPDF test timestamp authority")

@@ -191,7 +191,10 @@ impl SignatureCapability {
                 this.for_signing(signal.as_ref())?,
                 input,
                 SignerPort::Cms(key),
-                TimestampOptions { timestamp_authority: None, timestamp_trust: Some(trust) },
+                TimestampOptions {
+                    timestamp_authority: None,
+                    timestamp_trust: this.timestamp_trust(),
+                },
                 Some(after_prepare),
             )
             .await?;

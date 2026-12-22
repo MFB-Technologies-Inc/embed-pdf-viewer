@@ -20,8 +20,12 @@ use super::types::{
 /// the observations in `fixtures/signature-compat/v4/`: a new appearance on
 /// a signature field that is not signed, with nothing else on the field
 /// changed and all of the drawing new, keeps an earlier approval signature
-/// and a certification that allows form filling.
-pub const SIGNATURE_POLICY_VERSION: u32 = 6;
+/// and a certification that allows form filling. Version 7 (9ec9345a80)
+/// recognizes equivalent catalog and resource dictionaries and the
+/// extension declaration accompanying a document timestamp. Version 8
+/// (06335b1f2d) checks their original revision when a later update adds
+/// validation data.
+pub const SIGNATURE_POLICY_VERSION: u32 = 8;
 
 /// `APPROVAL_BASELINE`.
 pub const APPROVAL_BASELINE: ModificationLevel = ModificationLevel::Annotate;
