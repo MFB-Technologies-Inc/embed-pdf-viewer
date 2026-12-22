@@ -13,8 +13,8 @@ let package = Package(
     targets: [
         .binaryTarget(
             name: "EmbedPDFBindings",
-            url: "https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/releases/download/apple-engine-b138e261fbca0ab5/EmbedPDFBindings.xcframework.zip",
-            checksum: "ce181b6b212d97cc4e6c2b7a72197b8baaed20e5cf75947672adb57c44d117b8"
+            url: "https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/releases/download/apple-engine-3250c2a3c915e7f6/EmbedPDFBindings.xcframework.zip",
+            checksum: "d4e39e71f7d69cbbad267f3017a1dc5eaa749ba34b45718b25eefc0c26167810"
         ),
         .target(
             name: "EmbedPDF",
