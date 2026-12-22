@@ -500,10 +500,6 @@ impl TrustPort for TrustedCertificates {
         Some(Promise::resolved(Vec::new()))
     }
 
-    fn has_timestamp_anchors(&self) -> bool {
-        true
-    }
-
     fn trust_anchors(&self, _request: &TrustRequest) -> Option<Promise<TrustAnchors>> {
         Some(Promise::resolved(TrustAnchors::new(self.0.clone(), Vec::new())))
     }
@@ -538,10 +534,6 @@ impl TrustPort for CombinedTrust {
 
     fn timestamp_anchors(&self) -> Option<Promise<Vec<Vec<u8>>>> {
         Some(Promise::resolved(Vec::new()))
-    }
-
-    fn has_timestamp_anchors(&self) -> bool {
-        true
     }
 
     fn trust_anchors(&self, request: &TrustRequest) -> Option<Promise<TrustAnchors>> {
@@ -597,6 +589,10 @@ pub(crate) async fn anchors_for(trust: &Rc<dyn TrustPort>, request: &TrustReques
     let Some(asked) = trust.trust_anchors(request) else {
         return certificate_anchors_for(trust, request.r#use).await;
     };
+    debug_assert!(
+        trust.has_trust_anchors(),
+        "a port that answers trust_anchors must say so in has_trust_anchors"
+    );
     match asked.await {
         Ok(answer) => PortAnswer {
             unconfigured: answer.unconfigured,
@@ -614,19 +610,24 @@ pub(crate) async fn anchors_for(trust: &Rc<dyn TrustPort>, request: &TrustReques
 
 /// `certificateAnchorsFor`: a bare list, asked even when there is no
 /// readable signer certificate. A port with timestamp anchors of its own
-/// keeps its two lists apart.
+/// keeps its two lists apart: for a timestamp its `timestamp_anchors()` is
+/// asked, and `anchors()` only when it has none.
+///
+/// Upstream gives a bare anchor the one use asked for whenever the port has
+/// `timestampAnchors`, and every use otherwise. Whether a port has it is
+/// known here only by asking, and only a timestamp asks, so a port with
+/// timestamp anchors asked for a signature gives its anchors every use. The
+/// anchors are judged for the use they were asked for, so no verdict changes.
 pub(crate) async fn certificate_anchors_for(
     trust: &Rc<dyn TrustPort>,
     r#use: TrustUse,
 ) -> PortAnswer {
-    let separate = r#use == TrustUse::Timestamps && trust.has_timestamp_anchors();
+    let timestamp_anchors =
+        if r#use == TrustUse::Timestamps { trust.timestamp_anchors() } else { None };
+    let separate = timestamp_anchors.is_some();
     let member = if separate { "timestampAnchors()" } else { "anchors()" };
-    let uses = if trust.has_timestamp_anchors() { vec![r#use] } else { EVERY_USE.to_vec() };
-    let asked = if separate {
-        trust.timestamp_anchors().unwrap_or_else(|| trust.anchors())
-    } else {
-        trust.anchors()
-    };
+    let uses = if separate { vec![r#use] } else { EVERY_USE.to_vec() };
+    let asked = timestamp_anchors.unwrap_or_else(|| trust.anchors());
     let certificates = match asked.await {
         Ok(certificates) => certificates,
         Err(error) => return failed(member, &error),

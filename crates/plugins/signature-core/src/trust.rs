@@ -44,12 +44,6 @@ pub trait TrustPort {
     fn timestamp_anchors(&self) -> Option<Promise<Vec<Vec<u8>>>> {
         None
     }
-    /// Whether the port has `timestampAnchors`, asked without calling it
-    /// (upstream's `trust.timestampAnchors !== undefined`). A port that
-    /// answers [`TrustPort::timestamp_anchors`] says `true`.
-    fn has_timestamp_anchors(&self) -> bool {
-        false
-    }
     /// Whether the port stands for a `trust` setting at all. A host's slot
     /// that holds no trust yet is no setting, as upstream's `trust: null`.
     fn is_set(&self) -> bool {
@@ -65,8 +59,11 @@ pub trait TrustPort {
         let _ = request;
         None
     }
-    /// Whether the port has `trustAnchors`, asked without calling it. A port
-    /// that answers [`TrustPort::trust_anchors`] says `true`.
+    /// Whether the port has `trustAnchors`, asked without calling it, for a
+    /// check that has no request to call it with (a CMS that can't be read).
+    /// It pairs with [`TrustPort::trust_anchors`]: a port that answers `Some`
+    /// there says `true` here, and one that answers `None` says `false`.
+    /// A debug build asserts the first half when the port is asked.
     fn has_trust_anchors(&self) -> bool {
         false
     }

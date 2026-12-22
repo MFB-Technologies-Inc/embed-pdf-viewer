@@ -44,7 +44,7 @@ fn a_direct_match_still_requires_a_readable_certificate() {
     assert_eq!(path(&root, &root, AT), Some(vec![root.clone()]));
 }
 
-// ts: packages/core/signature/test/qualification.test.ts:524
+// ts: packages/core/signature/test/qualification.test.ts:525
 #[test]
 fn invalid_validation_times_cannot_produce_a_path() {
     let (leaf, inter) = (fixture("leaf"), fixture("inter"));
@@ -54,7 +54,7 @@ fn invalid_validation_times_cannot_produce_a_path() {
     }
 }
 
-// ts: packages/core/signature/test/qualification.test.ts:533
+// ts: packages/core/signature/test/qualification.test.ts:534
 #[test]
 fn a_path_from_the_listed_certificate_to_the_one_judged_at_a_time() {
     let (leaf, inter) = (fixture("leaf"), fixture("inter"));

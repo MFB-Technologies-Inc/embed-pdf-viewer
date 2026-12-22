@@ -343,7 +343,9 @@ fn revocation_source(h: &Harness, value: Option<&Value>) -> Option<Rc<dyn Revoca
 
 struct ScriptedTrust {
     harness: Harness,
-    spec: Value,
+    /// `anchors`, when the spec gives it. A port that has only `trustAnchors`
+    /// is asked for that, and its missing `anchors` fails as upstream's would.
+    spec: Option<Value>,
     /// `timestampAnchors`, when the port has the member.
     timestamp_spec: Option<Value>,
     /// `trustAnchors`, when the port has the member.
@@ -386,7 +388,10 @@ fn request_json(request: &TrustRequest) -> Value {
 
 impl TrustPort for ScriptedTrust {
     fn anchors(&self) -> Promise<Vec<Vec<u8>>> {
-        scripted(&self.harness, &self.spec, vec![])
+        let Some(spec) = &self.spec else {
+            return Promise::rejected(Error::named("TypeError", "trust.anchors is not a function"));
+        };
+        scripted(&self.harness, spec, vec![])
             .map(|v| Ok(v.as_array().map(|a| a.iter().map(bytes).collect()).unwrap_or_default()))
     }
 
@@ -397,10 +402,6 @@ impl TrustPort for ScriptedTrust {
                 Ok(v.as_array().map(|a| a.iter().map(bytes).collect()).unwrap_or_default())
             }),
         )
-    }
-
-    fn has_timestamp_anchors(&self) -> bool {
-        self.timestamp_spec.is_some()
     }
 
     fn trust_anchors(&self, request: &TrustRequest) -> Option<Promise<TrustAnchors>> {
@@ -436,12 +437,16 @@ fn trust_spec(h: &Harness, value: Option<&Value>) -> Result<Option<Rc<dyn TrustP
         }
         return Ok(Some(combine_trust(combined)));
     }
-    let Some(spec) = value.get("anchors") else { return Ok(None) };
+    let spec = present(value.get("anchors")).cloned();
+    let trust_anchors_spec = present(value.get("trustAnchors")).cloned();
+    if spec.is_none() && trust_anchors_spec.is_none() {
+        return Ok(None);
+    }
     Ok(Some(Rc::new(ScriptedTrust {
         harness: h.clone(),
-        spec: spec.clone(),
+        spec,
         timestamp_spec: present(value.get("timestampAnchors")).cloned(),
-        trust_anchors_spec: present(value.get("trustAnchors")).cloned(),
+        trust_anchors_spec,
     })))
 }
 

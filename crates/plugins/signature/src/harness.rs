@@ -242,10 +242,6 @@ impl TrustPort for ScriptedTrust {
     fn timestamp_anchors(&self) -> Option<Promise<Vec<Vec<u8>>>> {
         self.1.as_ref().map(anchors_of)
     }
-
-    fn has_timestamp_anchors(&self) -> bool {
-        self.1.is_some()
-    }
 }
 
 struct ScriptedRevocation(Callback);
