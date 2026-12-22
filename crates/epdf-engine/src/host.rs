@@ -2743,6 +2743,19 @@ impl Host {
         self.finalize(key, crate::session::save::MutationFamily::Ordinary, None, result)
     }
 
+    /// Commit a final change, then end undo for it and every change before
+    /// it (`commitWrite`, then `endUndo` in `finishMutation`): a final
+    /// change refused at its commit ends nothing. The save that follows
+    /// finds the transaction committed.
+    fn commit_final_change(&mut self, key: &SessionKey) -> Result<(), EngineError> {
+        let session = self.sessions.session_mut(key)?;
+        if session.in_transaction() {
+            session.commit_transaction()?;
+        }
+        session.ledger_mut().end_undo();
+        Ok(())
+    }
+
     fn finalize(
         &mut self,
         key: &SessionKey,
@@ -2755,7 +2768,7 @@ impl Host {
         // completed signing, each of which finishes here with its event. The
         // flattens and redaction apply end it in [`Host::finish_flatten`].
         if event.as_ref().is_some_and(|(_, event)| event.ends_undo()) {
-            self.sessions.session_mut(key)?.ledger_mut().end_undo();
+            self.commit_final_change(key)?;
         }
         let written = self.finish_write(key, family)?;
         let mut answer = serde_json::json!({
@@ -2852,12 +2865,12 @@ impl Host {
             })));
         }
         let session = self.sessions.session_mut(key)?;
-        session.ledger_mut().end_undo();
         // The transaction decides whether the new base is required,
         // including a failed artifact save.
         if let Some(sync) = session.sync_tracker() {
             sync.borrow_mut().require_new_base();
         }
+        self.commit_final_change(key)?;
         let written = self.finish_write(key, save::MutationFamily::Ordinary)?;
         let init = value(&event(result.clone()))?;
         let mut events = self.stamp_change(key, op_id, None, vec![init])?;

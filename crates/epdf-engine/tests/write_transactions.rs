@@ -922,3 +922,47 @@ fn a_rolled_back_no_op_cannot_reserve_the_operation_id_of_a_later_edit() {
     assert_eq!(skipped["items"][0]["type"], "skipped", "{skipped}");
     assert_eq!(doc.undo("skip").expect("an undo of nothing")["items"], json!([]));
 }
+
+/// Create a square under `op_id` on `page`, a change that can be undone.
+fn undoable_square(host: &mut Host, page: &Value, op_id: &str) {
+    call(
+        host,
+        json!({ "kind": "annotations.create", "page": page, "opId": op_id,
+            "draft": { "subtype": "square", "box": rect(20.0) } }),
+    );
+}
+
+/// Undo `op_id`, answered or refused.
+fn undo_of(host: &mut Host, op_id: &str) -> Result<Value, Value> {
+    send(host, json!({ "kind": "document.apply", "change": { "undoOf": op_id } }), vec![])
+}
+
+#[test]
+fn a_flatten_refused_at_its_commit_leaves_undo_as_it_was() {
+    // `finishMutation`: `commitWrite`, then `endUndo` for a final change. A
+    // flatten whose commit is refused ended nothing.
+    let (mut host, first) = open();
+    undoable_square(&mut host, &first, "square");
+    session(&host).force_commit_failure(CommitFailure::InTransactionCheck);
+    send(
+        &mut host,
+        json!({ "kind": "pages.flatten", "pages": [first], "usage": "display" }),
+        vec![],
+    )
+    .expect_err("refused at its commit");
+    undo_of(&mut host, "square").expect("the square still undoes");
+}
+
+#[test]
+fn a_form_repair_refused_at_its_commit_leaves_undo_as_it_was() {
+    let (mut host, first) = open();
+    undoable_square(&mut host, &first, "square");
+    session(&host).force_commit_failure(CommitFailure::InTransactionCheck);
+    send(&mut host, json!({ "kind": "forms.repair" }), vec![]).expect_err("refused at its commit");
+    undo_of(&mut host, "square").expect("the square still undoes");
+
+    // A repair that commits ends undo for everything before it.
+    call(&mut host, json!({ "kind": "forms.repair" }));
+    let ended = undo_of(&mut host, "square").expect_err("undo ended");
+    assert_eq!(ended["code"], "UndoUnavailable", "{ended}");
+}
