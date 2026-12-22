@@ -465,12 +465,15 @@ impl SessionRegistry {
         Ok(probe_bytes(Library::acquire(), bytes, password, clock))
     }
 
-    /// `document.checkPasswordPermissions`: would this password help?
+    /// `document.checkPasswordPermissions`: what does this password unlock?
     ///
-    /// Answered against an open session without changing it, so a prompt can
-    /// ask before committing to a reopen. A locked session is the one case
-    /// this cannot serve: there is no open document to check against, and the
-    /// caller wants [`SessionRegistry::unlock`] instead.
+    /// Answered against an open session; this call itself changes
+    /// nothing. The host then takes the answered word as the session's
+    /// permission word (`setPdfPermissions`), so a password that checks
+    /// lifts or narrows what `pdf.permissions` grants from the next call on.
+    /// A locked session is the one case this cannot serve: there is no open
+    /// document to check against, and the caller wants
+    /// [`SessionRegistry::unlock`] instead.
     pub fn check_password_permissions(
         &self,
         key: &SessionKey,
