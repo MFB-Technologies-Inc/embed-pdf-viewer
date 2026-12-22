@@ -59,7 +59,8 @@ pub enum EngineErrorCode {
     /// A document's signatures forbid the change.
     ProtectedDocument,
     /// A payload passed one of its limits: an annotation or form bundle's
-    /// bytes, counts or image pixels. Nothing was read past the limit and
+    /// bytes, counts or image pixels, or a security store's entries of one
+    /// kind. Nothing was read past the limit and
     /// nothing was written. `details` has the `limit`, its `max` and the
     /// `value` found.
     PayloadTooLarge,

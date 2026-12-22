@@ -53,6 +53,17 @@ pub const VALIDATION_INFO_KINDS: [ValidationInfoKind; 3] =
 /// `addValidationInfo` stores.
 pub const VALIDATION_INFO_ENTRY_BYTES: usize = 16 * 1024 * 1024;
 
+/// `MAX_ENTRIES_PER_KIND`: the most entries of one kind read from a
+/// document's security store. Real stores hold a few dozen. Each entry is
+/// found by walking the store from its start, so reading them all grows with
+/// the square of their count. A partial read could miss a withdrawal or let
+/// a write add an entry the document already holds.
+pub const VALIDATION_STORE_MAX_ENTRIES_PER_KIND: u32 = 2000;
+
+/// `FIRST_BUFFER_BYTES`: the buffer a store read starts with; it holds any
+/// certificate and most answers whole.
+const FIRST_BUFFER_BYTES: usize = 64 * 1024;
+
 /// How deep the elements of an entry may nest (`MAX_DEPTH`).
 const MAX_DEPTH: usize = 64;
 
@@ -82,7 +93,8 @@ impl ValidationInfo {
     }
 }
 
-/// `ValidationInfoCounts`: how many entries of each kind a write stored.
+/// `ValidationInfoCounts`: how many entries of each kind a write stored, or
+/// a store holds.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ValidationInfoCounts {
@@ -92,11 +104,20 @@ pub struct ValidationInfoCounts {
 }
 
 impl ValidationInfoCounts {
-    fn bump(&mut self, kind: ValidationInfoKind) {
+    /// The count of `kind`.
+    pub fn get(&self, kind: ValidationInfoKind) -> u32 {
         match kind {
-            ValidationInfoKind::Certificates => self.certificates += 1,
-            ValidationInfoKind::OcspResponses => self.ocsp_responses += 1,
-            ValidationInfoKind::Crls => self.crls += 1,
+            ValidationInfoKind::Certificates => self.certificates,
+            ValidationInfoKind::OcspResponses => self.ocsp_responses,
+            ValidationInfoKind::Crls => self.crls,
+        }
+    }
+
+    fn set(&mut self, kind: ValidationInfoKind, count: u32) {
+        match kind {
+            ValidationInfoKind::Certificates => self.certificates = count,
+            ValidationInfoKind::OcspResponses => self.ocsp_responses = count,
+            ValidationInfoKind::Crls => self.crls = count,
         }
     }
 
@@ -215,17 +236,58 @@ fn fills(bytes: &[u8], from: usize, to: usize, depth: usize) -> bool {
     cursor == to
 }
 
+/// `checkStoreCount`: refuse a count of `kind` past
+/// [`VALIDATION_STORE_MAX_ENTRIES_PER_KIND`]. The same limit applies to what
+/// the document holds and what a write would leave in it.
+fn check_store_count(kind: ValidationInfoKind, count: u32) -> Result<(), EngineError> {
+    if count > VALIDATION_STORE_MAX_ENTRIES_PER_KIND {
+        return Err(EngineError::with_message(
+            EngineErrorCode::PayloadTooLarge,
+            format!(
+                "the document's security store exceeds the limit of {VALIDATION_STORE_MAX_ENTRIES_PER_KIND} entries for {}",
+                kind.as_str()
+            ),
+        )
+        .with_details(serde_json::json!({
+            "limit": kind.as_str(),
+            "max": VALIDATION_STORE_MAX_ENTRIES_PER_KIND,
+            "value": count,
+        })));
+    }
+    Ok(())
+}
+
 /// `readValidationStore`: every entry of the document's security store, as
 /// stored: each kind's list, then what only the store's index names, each
-/// stream once. A stream whose data can't be decoded reads as nothing.
-pub fn read_validation_store(doc: &pdfium::Document) -> Result<ValidationInfo, EngineError> {
-    let mut out = ValidationInfo::default();
+/// stream once. A stream whose data can't be decoded reads as nothing. Beside
+/// the entries, per kind, the count of streams the store names, those that
+/// can't be decoded included. Every kind is counted, and refused past
+/// [`VALIDATION_STORE_MAX_ENTRIES_PER_KIND`], before any entry is decoded.
+pub fn read_validation_store(
+    doc: &pdfium::Document,
+) -> Result<(ValidationInfo, ValidationInfoCounts), EngineError> {
+    let mut counts = ValidationInfoCounts::default();
     for kind in VALIDATION_INFO_KINDS {
-        let count = doc.dss_count(kind.code());
+        let count = doc.dss_count(kind.code()).max(0) as u32;
+        check_store_count(kind, count)?;
+        counts.set(kind, count);
+    }
+    let mut out = ValidationInfo::default();
+    // `readKind`: one buffer for every entry, grown only for one larger
+    // than it.
+    let mut buffer: Vec<u8> = Vec::new();
+    for kind in VALIDATION_INFO_KINDS {
+        let count = counts.get(kind);
+        if count == 0 {
+            continue;
+        }
+        if buffer.capacity() == 0 {
+            buffer.reserve_exact(FIRST_BUFFER_BYTES);
+        }
         let entries = out.get_mut(kind);
-        for index in 0..count.max(0) {
-            match doc.dss_data(kind.code(), index) {
-                Ok(Some(bytes)) => entries.push(bytes),
+        for index in 0..count as i32 {
+            match doc.dss_data_into(kind.code(), index, &mut buffer) {
+                Ok(Some(_)) => entries.push(buffer.clone()),
                 Ok(None) => {}
                 Err(_) => {
                     return Err(EngineError::with_message(
@@ -236,7 +298,7 @@ pub fn read_validation_store(doc: &pdfium::Document) -> Result<ValidationInfo, E
             }
         }
     }
-    Ok(out)
+    Ok((out, counts))
 }
 
 /// `addToValidationStore`: store `entry` as a stream of its own named in the
@@ -261,14 +323,17 @@ fn add_to_validation_store(
     Ok(())
 }
 
-/// `ValidationInfoReader.read`.
+/// `ValidationInfoReader.read`. The read fails with `PayloadTooLarge` if any
+/// one kind has more than 2,000 entries.
 pub fn read(session: &DocumentSession) -> Result<ValidationInfo, EngineError> {
-    read_validation_store(session.document()?.document())
+    Ok(read_validation_store(session.document()?.document())?.0)
 }
 
 /// `ValidationInfoMutator.add`: every entry is checked before the first one
 /// is written, and an entry the document already holds, or one named twice,
-/// is stored once. Runs inside the request's write transaction.
+/// is stored once. If the store has or would have more than 2,000 entries of
+/// any one kind after deduplication, the whole write fails with
+/// `PayloadTooLarge`. Runs inside the request's write transaction.
 pub fn add(
     session: &DocumentSession,
     input: &ValidationInfo,
@@ -288,8 +353,8 @@ pub fn add(
         }
     }
     let doc = session.document()?.document();
-    let mut held = read_validation_store(doc)?;
-    let mut added = ValidationInfoCounts::default();
+    let (mut held, counts) = read_validation_store(doc)?;
+    let mut pending = ValidationInfo::default();
     for kind in VALIDATION_INFO_KINDS {
         for entry in input.get(kind) {
             cancel.check()?;
@@ -297,11 +362,21 @@ pub fn add(
             if held.get(kind).iter().any(|other| other == entry) {
                 continue;
             }
-            add_to_validation_store(doc, kind, entry)?;
+            check_store_count(kind, counts.get(kind) + pending.get(kind).len() as u32 + 1)?;
             // The next entry is compared with this one too.
             held.get_mut(kind).push(entry.clone());
-            added.bump(kind);
+            pending.get_mut(kind).push(entry.clone());
         }
+    }
+    // Every kind must fit before the first write, including a batch that
+    // spans several kinds.
+    let mut added = ValidationInfoCounts::default();
+    for kind in VALIDATION_INFO_KINDS {
+        for entry in pending.get(kind) {
+            cancel.check()?;
+            add_to_validation_store(doc, kind, entry)?;
+        }
+        added.set(kind, pending.get(kind).len() as u32);
     }
     Ok(ValidationInfoAddResult {
         added,
