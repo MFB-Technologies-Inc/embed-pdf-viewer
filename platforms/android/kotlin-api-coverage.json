@@ -6478,6 +6478,36 @@
     },
     {
       "crate": "signature",
+      "path": "crates/plugins/signature/src/read/signatures.rs",
+      "owner": "SignatureCapability",
+      "symbol": "get_document_verdict",
+      "kotlin": {
+        "path": "platforms/android/embedpdf/embedpdf/src/main/kotlin/com/embedpdf/Signature.kt",
+        "symbol": "documentVerdict"
+      }
+    },
+    {
+      "crate": "signature",
+      "path": "crates/plugins/signature/src/read/signatures.rs",
+      "owner": "SignatureCapability",
+      "symbol": "has_pending_verdicts",
+      "kotlin": {
+        "path": "platforms/android/embedpdf/embedpdf/src/main/kotlin/com/embedpdf/Signature.kt",
+        "symbol": "hasPendingVerdicts"
+      }
+    },
+    {
+      "crate": "signature",
+      "path": "crates/plugins/signature/src/read/signatures.rs",
+      "owner": "SignatureCapability",
+      "symbol": "has_validation_failed",
+      "kotlin": {
+        "path": "platforms/android/embedpdf/embedpdf/src/main/kotlin/com/embedpdf/Signature.kt",
+        "symbol": "hasValidationFailed"
+      }
+    },
+    {
+      "crate": "signature",
       "path": "crates/plugins/signature/src/services/authority.rs",
       "owner": "SignatureCapability",
       "symbol": "get_mode",
@@ -6544,6 +6574,16 @@
       "kotlin": {
         "path": "platforms/android/embedpdf/embedpdf/src/main/kotlin/com/embedpdf/Signature.kt",
         "symbol": "canAddValidationInfo"
+      }
+    },
+    {
+      "crate": "signature",
+      "path": "crates/plugins/signature/src/services/authority.rs",
+      "owner": "SignatureCapability",
+      "symbol": "timestamp_trust",
+      "kotlin": {
+        "path": "platforms/android/embedpdf/embedpdf/src/main/kotlin/com/embedpdf/Signature.kt",
+        "symbol": "setTimestampTrust"
       }
     },
     {
@@ -8728,6 +8768,34 @@
         "path": "platforms/android/embedpdf/embedpdf/src/main/kotlin/com/embedpdf/PdfViewer.kt",
         "symbol": "observeDocumentEvents"
       }
+    },
+    {
+      "crate": "epdf-kernel",
+      "path": "crates/epdf-kernel/src/kernel.rs",
+      "owner": "Kernel",
+      "symbol": "new_with_viewer_sync",
+      "exclusion": "Excluded in platforms/apple/swift-api-coverage.json, which gives the reason."
+    },
+    {
+      "crate": "epdf-kernel",
+      "path": "crates/epdf-kernel/src/kernel.rs",
+      "owner": "Kernel",
+      "symbol": "sync_setting",
+      "exclusion": "Excluded in platforms/apple/swift-api-coverage.json, which gives the reason."
+    },
+    {
+      "crate": "epdf-kernel",
+      "path": "crates/epdf-kernel/src/kernel.rs",
+      "owner": "Kernel",
+      "symbol": "set_viewer_sync",
+      "exclusion": "Excluded in platforms/apple/swift-api-coverage.json, which gives the reason."
+    },
+    {
+      "crate": "epdf-kernel",
+      "path": "crates/epdf-kernel/src/kernel.rs",
+      "owner": "Kernel",
+      "symbol": "viewer_sync",
+      "exclusion": "Excluded in platforms/apple/swift-api-coverage.json, which gives the reason."
     }
   ]
 }
