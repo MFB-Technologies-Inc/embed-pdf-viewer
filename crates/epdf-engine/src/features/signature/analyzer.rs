@@ -341,17 +341,20 @@ fn analyze_target(
         StepRestrictions { level: restrictions.level, locks: restrictions.locks.clone() };
     let undone: Vec<u32> =
         changes.iter().filter(|c| same_effective_value(c)).map(|c| c.object_number).collect();
-    let net = evaluate_step(StepInput {
-        older: since_revision,
-        newer: until_revision,
-        changes,
-        unwritten,
-        before: before.clone(),
-        after,
-        health,
-        restrictions: Some(step_restrictions.clone()),
-        level_override,
-    });
+    let net = evaluate_step(
+        StepInput {
+            older: since_revision,
+            newer: until_revision,
+            changes,
+            unwritten,
+            before: before.clone(),
+            after,
+            health,
+            restrictions: Some(step_restrictions.clone()),
+            level_override,
+        },
+        None,
+    );
 
     // A certification's window is also replayed revision by revision.
     let certifies =
@@ -423,17 +426,20 @@ fn walk_steps(
         let newer_structure = read_structure(newer.doc(target))?;
         let (changes, unwritten, health) =
             compare(older.doc(target), newer.doc(target), &older_structure, &newer_structure)?;
-        steps.push(evaluate_step(StepInput {
-            older: r - 1,
-            newer: r,
-            changes,
-            unwritten,
-            before: older_structure,
-            after: newer_structure.clone(),
-            health: Some(health),
-            restrictions: Some(restrictions.clone()),
-            level_override,
-        }));
+        steps.push(evaluate_step(
+            StepInput {
+                older: r - 1,
+                newer: r,
+                changes,
+                unwritten,
+                before: older_structure,
+                after: newer_structure.clone(),
+                health: Some(health),
+                restrictions: Some(restrictions.clone()),
+                level_override,
+            },
+            None,
+        ));
         older_structure = newer_structure;
         older = newer;
     }

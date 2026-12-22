@@ -14,14 +14,14 @@ use std::collections::{HashMap, HashSet};
 use crate::features::forms::snapshot::{FormFieldFamily, FormFieldRef};
 use crate::features::signature::protection::{derive_protection, level_allows, lock_covers};
 use crate::features::signature::types::{
-    DocumentFieldLock, ModificationLevel, SignatureDto, SignatureKind,
+    DocumentFieldLock, ModificationLevel, SignatureCoverage, SignatureDto, SignatureKind,
 };
 
 use super::pdf_value::{PdfValue, changed_keys, dict_entries, entry, pdf_value_equals, refs_of};
 use super::types::{
     ChangeFinding, FindingVerdict, ObjectChange, ObjectChangeKind, ObjectChangeType,
     ObjectReadStatus, ObjectReferrer, RevisionAnalysis, RevisionField, RevisionStructure, SIDES,
-    Side, StepInput, StepRestrictions, UnwrittenObject,
+    Side, StepInput, StepRestrictions, StepVerdict, UnwrittenObject,
 };
 use super::verdict::conclude;
 
@@ -101,11 +101,12 @@ fn side_value(c: &ObjectChange, side: Side) -> Option<&PdfValue> {
     }
 }
 
-/// `unwrittenObjectsToRead` (92db1287a): the objects the rules read that
-/// `changes` does not hold, for the transport to read from the revisions'
-/// bytes and hand over as `StepInput::unwritten`. One kind so far: the
-/// annotation list of a page this step wrote, when the list is an object of
-/// its own that the step left alone.
+/// `unwrittenObjectsToRead` (92db1287a, 9ec9345a80): the objects the rules
+/// read that `changes` does not hold, for the transport to read from the
+/// revisions' bytes and hand over as `StepInput::unwritten`. Compare the old
+/// annotation list, resources and catalog against their replacements even
+/// when the original object was left untouched. Sorted, where upstream keeps
+/// insertion order; the transport reads them all either way.
 pub fn unwritten_objects_to_read(
     changes: &[ObjectChange],
     before: &RevisionStructure,
@@ -114,9 +115,20 @@ pub fn unwritten_objects_to_read(
     let pages: HashSet<u32> = before.pages.iter().chain(&after.pages).copied().collect();
     let written: HashSet<u32> = changes.iter().map(|c| c.object_number).collect();
     let mut out: Vec<u32> = Vec::new();
+    if before.root != after.root && !written.contains(&before.root) {
+        out.push(before.root);
+    }
     for c in changes {
         if !pages.contains(&c.object_number) {
             continue;
+        }
+        if let (Some(PdfValue::Ref(old)), Some(PdfValue::Ref(next))) =
+            (entry(c.value.old.as_ref(), "Resources"), entry(c.value.new.as_ref(), "Resources"))
+            && old != next
+            && !written.contains(old)
+            && !out.contains(old)
+        {
+            out.push(*old);
         }
         for side in SIDES {
             if let Some(PdfValue::Ref(num)) = entry(side_value(c, side), "Annots")
@@ -131,50 +143,91 @@ pub fn unwritten_objects_to_read(
     out
 }
 
-/// `evaluateStep`.
-pub fn evaluate_step(input: StepInput) -> RevisionAnalysis {
-    let changes = with_evidence_check(input.changes.clone());
-    let StepRestrictions { level, locks } =
-        input.restrictions.clone().unwrap_or_else(|| restrictions_of(&input.before));
-    let level_in_force = input.level_override.unwrap_or(level);
-    let ctx = StepContext::new(&input, &changes, level_in_force, &locks);
+/// `evaluateStep`. When a later revision follows a document timestamp,
+/// `timestamp_step` can supply the adjacent pair that added it (9ec9345a80).
+/// The pair is judged with this step's restrictions, and its context is
+/// evidence only when that judgement is `permitted`.
+pub fn evaluate_step(input: StepInput, timestamp_step: Option<StepInput>) -> RevisionAnalysis {
+    let stamp_input = timestamp_step
+        .filter(|stamp| {
+            stamp.older >= input.older
+                && stamp.older.checked_add(1) == Some(stamp.newer)
+                && stamp.newer < input.newer
+        })
+        .map(|stamp| StepInput {
+            restrictions: input.restrictions.clone(),
+            level_override: input.level_override,
+            ..stamp
+        });
+    let stamp_prepared = stamp_input.as_ref().map(Prepared::new);
+    let stamp_ctx = stamp_input.as_ref().zip(stamp_prepared.as_ref()).map(|(stamp, prepared)| {
+        StepContext::new(stamp, &prepared.changes, prepared.level, &prepared.locks, None)
+    });
+    let earlier = stamp_ctx.as_ref().filter(|ctx| run_rules(ctx).verdict == StepVerdict::Permitted);
+    let prepared = Prepared::new(&input);
+    let ctx = StepContext::new(&input, &prepared.changes, prepared.level, &prepared.locks, earlier);
+    run_rules(&ctx)
+}
+
+/// What a `StepContext` borrows: the checked changes and the restrictions in force.
+struct Prepared {
+    changes: Vec<ObjectChange>,
+    /// `levelInForce`.
+    level: ModificationLevel,
+    locks: Vec<DocumentFieldLock>,
+}
+
+impl Prepared {
+    fn new(input: &StepInput) -> Self {
+        let changes = with_evidence_check(input.changes.clone());
+        let StepRestrictions { level, locks } =
+            input.restrictions.clone().unwrap_or_else(|| restrictions_of(&input.before));
+        Prepared { changes, level: input.level_override.unwrap_or(level), locks }
+    }
+}
+
+/// `inspectStep`'s rule run over a built context.
+fn run_rules(ctx: &StepContext<'_>) -> RevisionAnalysis {
     let mut st = State::default();
 
-    rule_revision_health(&ctx, &mut st);
-    rule_xref_container(&ctx, &mut st);
-    rule_identical_rewrite(&ctx, &mut st);
+    rule_revision_health(ctx, &mut st);
+    rule_xref_container(ctx, &mut st);
+    rule_identical_rewrite(ctx, &mut st);
     if ctx.allows(ModificationLevel::Fill) {
         // Locks first: a frozen object is condemned before any rule could vouch for it.
-        rule_field_lock(&ctx, &mut st);
-        rule_trailer(&ctx, &mut st);
-        rule_info(&ctx, &mut st);
-        rule_metadata(&ctx, &mut st);
-        rule_catalog(&ctx, &mut st);
-        rule_acro_form(&ctx, &mut st);
-        rule_dss(&ctx, &mut st);
-        rule_signature_field_added(&ctx, &mut st);
-        rule_signature_added(&ctx, &mut st);
-        rule_unsigned_signature_appearance(&ctx, &mut st);
-        rule_form_fill(&ctx, &mut st);
-        rule_annotation(&ctx, &mut st);
+        rule_field_lock(ctx, &mut st);
+        rule_trailer(ctx, &mut st);
+        rule_info(ctx, &mut st);
+        rule_metadata(ctx, &mut st);
+        rule_catalog(ctx, &mut st);
+        rule_acro_form(ctx, &mut st);
+        rule_dss(ctx, &mut st);
+        rule_signature_field_added(ctx, &mut st);
+        rule_signature_added(ctx, &mut st);
+        rule_unsigned_signature_appearance(ctx, &mut st);
+        rule_form_fill(ctx, &mut st);
+        rule_annotation(ctx, &mut st);
     } else {
-        rule_trailer(&ctx, &mut st);
-        rule_no_changes_certification(&ctx, &mut st);
+        rule_trailer(ctx, &mut st);
+        rule_no_changes_certification(ctx, &mut st);
     }
-    rule_unexplained(&ctx, &mut st);
+    rule_unexplained(ctx, &mut st);
 
     let effective = st.findings.iter().any(|f| {
         f.verdict == FindingVerdict::Permitted && !NON_EFFECTIVE_RULES.contains(&f.rule.as_str())
     });
     let verdict = conclude(&st.findings, effective);
+    // PERF: copies the step's changes into the report, one copy per step
+    // judged (two when a timestamp pair is judged too). Building the report
+    // from `Prepared` after the context drops would avoid it.
     RevisionAnalysis {
-        older: input.older,
-        newer: input.newer,
-        level_in_force,
-        locks,
+        older: ctx.input.older,
+        newer: ctx.input.newer,
+        level_in_force: ctx.level,
+        locks: ctx.locks.to_vec(),
         verdict,
         findings: st.findings,
-        changes,
+        changes: ctx.changes.to_vec(),
     }
 }
 
@@ -291,6 +344,7 @@ impl FieldMap {
 struct RoleIndex {
     field_by_obj: FieldMap,
     widget_to_field: HashMap<u32, u32>,
+    pages: HashSet<u32>,
     /// Insertion order kept: `newSignatureFields` walks it.
     sig_fields: Vec<u32>,
     signed_fields: HashSet<u32>,
@@ -318,7 +372,13 @@ fn index_roles(s: &RevisionStructure) -> RoleIndex {
             FormFieldRef::Fqn { .. } => None,
         })
         .collect();
-    RoleIndex { field_by_obj, widget_to_field, sig_fields, signed_fields }
+    RoleIndex {
+        field_by_obj,
+        widget_to_field,
+        pages: s.pages.iter().copied().collect(),
+        sig_fields,
+        signed_fields,
+    }
 }
 
 fn edge_key(e: &ObjectReferrer) -> String {
@@ -336,6 +396,10 @@ struct StepContext<'a> {
     after: RoleIndex,
     level: ModificationLevel,
     locks: &'a [DocumentFieldLock],
+    /// `timestampFields`: new document-timestamp fields whose objects this step may carry.
+    timestamp_fields: HashSet<u32>,
+    /// `movedCatalog`: the catalog was copied to add timestamp validation data.
+    moved_catalog: bool,
 }
 
 /// `StepContext`, what the rules record.
@@ -354,6 +418,7 @@ impl<'a> StepContext<'a> {
         changes: &'a [ObjectChange],
         level: ModificationLevel,
         locks: &'a [DocumentFieldLock],
+        earlier: Option<&StepContext<'_>>,
     ) -> Self {
         let by_num: HashMap<u32, usize> =
             changes.iter().enumerate().map(|(i, c)| (c.object_number, i)).collect();
@@ -364,7 +429,7 @@ impl<'a> StepContext<'a> {
                 unwritten.insert(kept.object_number, kept);
             }
         }
-        StepContext {
+        let mut ctx = StepContext {
             input,
             changes,
             by_num,
@@ -373,7 +438,29 @@ impl<'a> StepContext<'a> {
             after: index_roles(&input.after),
             level,
             locks,
+            timestamp_fields: HashSet::new(),
+            moved_catalog: false,
+        };
+        let mut timestamp_fields = HashSet::new();
+        for (field, sig) in ctx.newly_signed() {
+            if sig.kind == SignatureKind::Timestamp
+                && sig.coverage == Some(SignatureCoverage::WholeRevision)
+                && sig.sub_filter.as_deref() == Some("ETSI.RFC3161")
+                && ctx.after.sig_fields.contains(&field)
+                && !ctx.before.field_by_obj.has(field)
+                && is_timestamp_widget(&ctx, field)
+                && (sig.revision_index == Some(input.newer)
+                    || earlier.is_some_and(|earlier| {
+                        sig.revision_index == Some(earlier.input.newer)
+                            && retained_timestamp(&ctx, earlier, field)
+                    }))
+            {
+                timestamp_fields.insert(field);
+            }
         }
+        ctx.timestamp_fields = timestamp_fields;
+        ctx.moved_catalog = is_timestamp_catalog_copy(&ctx);
+        ctx
     }
 
     fn change(&self, n: u32) -> Option<&'a ObjectChange> {
@@ -647,6 +734,174 @@ fn rule_no_changes_certification(ctx: &StepContext<'_>, st: &mut State) {
     }
 }
 
+/// `named`.
+fn named(value: Option<&PdfValue>, name: &str) -> bool {
+    matches!(value, Some(PdfValue::Name(v)) if v == name)
+}
+
+/// `TIMESTAMP_WIDGET_KEYS`.
+const TIMESTAMP_WIDGET_KEYS: &[&str] =
+    &["Type", "FT", "Subtype", "P", "V", "Rect", "T", "F", "AP", "DR"];
+
+/// `isTimestampWidget`: only a new, invisible document timestamp can explain
+/// these additional PDF objects.
+fn is_timestamp_widget(ctx: &StepContext<'_>, field: u32) -> bool {
+    let Some(widget) = ctx.change(field) else { return false };
+    let Some(PdfValue::Dict(entries)) = &widget.value.new else { return false };
+    if widget.change != ObjectChangeType::Added || widget.value.truncated || widget.usage_incomplete
+    {
+        return false;
+    }
+    let (Some(PdfValue::Ref(page)), Some(PdfValue::Ref(value))) =
+        (entries.get("P"), entries.get("V"))
+    else {
+        return false;
+    };
+    let invisible = matches!(entries.get("Rect"), Some(PdfValue::Array(items))
+        if items.len() == 4 && items.iter().all(|item| matches!(item, PdfValue::Number(v) if *v == 0.0)));
+    if !named(entries.get("FT"), "Sig")
+        || !named(entries.get("Subtype"), "Widget")
+        || !ctx.after.pages.contains(page)
+        || !invisible
+        || !widget.usage.new.iter().any(|e| e.parent == *page && e.label.starts_with("Annots/["))
+        || entries.keys().iter().any(|key| !TIMESTAMP_WIDGET_KEYS.contains(key))
+    {
+        return false;
+    }
+    let Some(token) = added_dictionary(ctx, *value, field, "V") else { return false };
+    let Some(PdfValue::Dict(token)) = &token.value.new else { return false };
+    named(token.get("Type"), "DocTimeStamp") && named(token.get("SubFilter"), "ETSI.RFC3161")
+}
+
+/// `retainedTimestamp`: only carry over objects the timestamp itself
+/// introduced or updated. The store may grow later and is checked
+/// independently in the full comparison.
+fn retained_timestamp(ctx: &StepContext<'_>, stamp: &StepContext<'_>, field: u32) -> bool {
+    if !stamp.timestamp_fields.contains(&field) {
+        return false;
+    }
+    let (root, acro_form) = (ctx.input.after.root, ctx.input.after.acro_form);
+    if root != stamp.input.after.root
+        || acro_form != stamp.input.after.acro_form
+        || (root != ctx.input.before.root && !stamp.moved_catalog)
+    {
+        return false;
+    }
+    let new_value = |n: u32| ctx.change(n).and_then(|c| c.value.new.as_ref());
+    let Some(widget) = dict_entries(new_value(field)) else { return false };
+    let (Some(PdfValue::Ref(page)), Some(PdfValue::Ref(value))) =
+        (widget.get("P"), widget.get("V"))
+    else {
+        return false;
+    };
+    let mut objects: HashSet<u32> = [field, *value, *page].into_iter().collect();
+    if ctx.change(root).is_some() || stamp.change(root).is_some() {
+        objects.insert(root);
+    }
+    if acro_form != 0 {
+        objects.insert(acro_form);
+    }
+    let extensions = entry(new_value(root), "Extensions");
+    let resources = entry(new_value(*page), "Resources");
+    for reference in [extensions, resources] {
+        if let Some(PdfValue::Ref(n)) = reference
+            && ctx.change(*n).is_some()
+        {
+            objects.insert(*n);
+        }
+    }
+    objects.into_iter().all(|n| {
+        let (Some(current), Some(original)) = (ctx.change(n), stamp.change(n)) else {
+            return false;
+        };
+        !current.value.truncated
+            && !original.value.truncated
+            && !current.usage_incomplete
+            && !original.usage_incomplete
+            && current.change == original.change
+            && current.generation.new == original.generation.new
+            && pdf_value_equals(current.value.new.as_ref(), original.value.new.as_ref())
+    })
+}
+
+/// `isEsicDeclaration`: compare the complete declaration, including optional
+/// type names.
+fn is_esic_declaration(value: Option<&PdfValue>) -> bool {
+    let Some(PdfValue::Dict(entries)) = value else { return false };
+    if entries.keys().iter().any(|k| !matches!(*k, "Type" | "ESIC"))
+        || entries.get("Type").is_some_and(|t| !named(Some(t), "Extensions"))
+    {
+        return false;
+    }
+    let Some(PdfValue::Dict(esic)) = entries.get("ESIC") else { return false };
+    !esic.keys().iter().any(|k| !matches!(*k, "Type" | "BaseVersion" | "ExtensionLevel"))
+        && esic.get("Type").is_none_or(|t| named(Some(t), "DeveloperExtensions"))
+        && named(esic.get("BaseVersion"), "1.7")
+        && matches!(esic.get("ExtensionLevel"), Some(PdfValue::Number(v)) if *v == 1.0)
+}
+
+/// `addedDictionary`: a new dictionary used once, by `parent` under `label`.
+fn added_dictionary<'a>(
+    ctx: &StepContext<'a>,
+    n: u32,
+    parent: u32,
+    label: &str,
+) -> Option<&'a ObjectChange> {
+    let c = ctx.change(n)?;
+    if c.change != ObjectChangeType::Added
+        || c.value.truncated
+        || c.usage_incomplete
+        || !matches!(c.value.new, Some(PdfValue::Dict(_)))
+        || c.usage.new.len() != 1
+    {
+        return None;
+    }
+    let edge = &c.usage.new[0];
+    (edge.parent == parent && edge.label == label && edge.via.as_ref().is_none_or(Vec::is_empty))
+        .then_some(c)
+}
+
+/// `isTimestampCatalogCopy`: the original catalog stays unwritten. Its copy
+/// may only add validation data and the extension declaration.
+fn is_timestamp_catalog_copy(ctx: &StepContext<'_>) -> bool {
+    let (before, after) = (&ctx.input.before, &ctx.input.after);
+    if before.root == after.root
+        || !ctx.allows(ModificationLevel::Fill)
+        || ctx.timestamp_fields.is_empty()
+        || before.pages_root != after.pages_root
+        || before.acro_form != after.acro_form
+        || ctx.change(before.root).is_some()
+    {
+        return false;
+    }
+    let trailer = ctx.change(0);
+    let was = entry(trailer.and_then(|t| t.value.old.as_ref()), "Root");
+    let now = entry(trailer.and_then(|t| t.value.new.as_ref()), "Root");
+    if !matches!(was, Some(PdfValue::Ref(n)) if *n == before.root)
+        || !matches!(now, Some(PdfValue::Ref(n)) if *n == after.root)
+    {
+        return false;
+    }
+    let Some(old) = ctx.unwritten.get(&before.root) else { return false };
+    let Some(PdfValue::Dict(old_entries)) = &old.value else { return false };
+    let copy = added_dictionary(ctx, after.root, 0, "Root").and_then(|c| c.value.new.as_ref());
+    let Some(PdfValue::Dict(copy)) = copy else { return false };
+    if old.read != ObjectReadStatus::Ok
+        || !named(old_entries.get("Type"), "Catalog")
+        || old_entries.get("DSS").is_some()
+        || old_entries.get("Extensions").is_some()
+    {
+        return false;
+    }
+    let Some(PdfValue::Ref(dss)) = copy.get("DSS") else { return false };
+    added_dictionary(ctx, *dss, after.root, "DSS").is_some()
+        && is_esic_declaration(copy.get("Extensions"))
+        && pdf_value_equals(
+            old.value.as_ref(),
+            Some(&PdfValue::Dict(copy.without(&["DSS", "Extensions"]))),
+        )
+}
+
 fn rule_trailer(ctx: &StepContext<'_>, st: &mut State) {
     let Some(c) = ctx.change(0) else { return };
     let changed = changed_keys(c.value.old.as_ref(), c.value.new.as_ref());
@@ -658,7 +913,10 @@ fn rule_trailer(ctx: &StepContext<'_>, st: &mut State) {
         st.forbidden(c, "trailer", format!("trailer keys changed: {}", bad.join(", ")), None);
         return;
     }
-    if changed.iter().any(|k| k == "Root") && !pdf_value_equals(old_root, new_root) {
+    if !ctx.moved_catalog
+        && changed.iter().any(|k| k == "Root")
+        && !pdf_value_equals(old_root, new_root)
+    {
         st.forbidden(c, "trailer", "the trailer points at a different catalog".into(), None);
         return;
     }
@@ -717,6 +975,15 @@ fn rule_catalog(ctx: &StepContext<'_>, st: &mut State) {
     if ctx.is_identical(c) {
         return;
     }
+    if ctx.moved_catalog {
+        st.claim_all(c, "catalog-housekeeping", true);
+        st.permitted(
+            c,
+            "catalog-housekeeping",
+            Some("catalog copied to add timestamp validation data".into()),
+        );
+        return;
+    }
     let changed = changed_keys(c.value.old.as_ref(), c.value.new.as_ref());
     let has = |k: &str| changed.iter().any(|c| c == k);
     let bad: Vec<&str> =
@@ -752,6 +1019,20 @@ fn rule_catalog(ctx: &StepContext<'_>, st: &mut State) {
                 "acroform-housekeeping",
             );
         }
+    }
+    if has("Extensions")
+        && entry(c.value.old.as_ref(), "Extensions").is_none()
+        && let Some(PdfValue::Ref(declaration)) = entry(c.value.new.as_ref(), "Extensions")
+        && !ctx.timestamp_fields.is_empty()
+        && let Some(extension) = added_dictionary(ctx, *declaration, root, "Extensions")
+        && is_esic_declaration(extension.value.new.as_ref())
+    {
+        st.claim_all(extension, "catalog-housekeeping", true);
+        st.permitted(
+            extension,
+            "catalog-housekeeping",
+            Some("ESIC document timestamp declaration".into()),
+        );
     }
     if has("Perms") {
         let after = derive_protection(&ctx.input.after.signatures);
@@ -820,6 +1101,22 @@ fn acro_form_problem(
         if old_refs.len() > new_refs.len()
             || old_refs.iter().enumerate().any(|(i, n)| new_refs.get(i) != Some(n))
         {
+            if ctx.moved_catalog
+                && let (Some(PdfValue::Array(fields)), Some(PdfValue::Array(previous))) =
+                    (entry(new, "Fields"), entry(old, "Fields"))
+                && fields.len() == previous.len() + 1
+                && fields.iter().all(|item| matches!(item, PdfValue::Ref(_)))
+                && previous.iter().all(|item| matches!(item, PdfValue::Ref(_)))
+            {
+                let retained: Vec<u32> = new_refs
+                    .iter()
+                    .copied()
+                    .filter(|n| !ctx.timestamp_fields.contains(n))
+                    .collect();
+                if retained == old_refs {
+                    return None;
+                }
+            }
             return Some("/AcroForm /Fields is not append-only".into());
         }
         let new_sig_fields = new_signature_fields(ctx);
@@ -982,6 +1279,25 @@ fn rule_dss(ctx: &StepContext<'_>, st: &mut State) {
     }
 }
 
+/// `copiedResources`: only the wrapper was copied. A changed resource below
+/// it still needs its own rule.
+fn copied_resources<'a>(ctx: &StepContext<'a>, page: &ObjectChange) -> Option<&'a ObjectChange> {
+    let (Some(PdfValue::Ref(old)), Some(PdfValue::Ref(next))) =
+        (entry(page.value.old.as_ref(), "Resources"), entry(page.value.new.as_ref(), "Resources"))
+    else {
+        return None;
+    };
+    if ctx.change(*old).is_some() {
+        return None;
+    }
+    let kept = ctx.unwritten.get(old)?;
+    let copy = added_dictionary(ctx, *next, page.object_number, "Resources")?;
+    (kept.read == ObjectReadStatus::Ok
+        && matches!(kept.value, Some(PdfValue::Dict(_)))
+        && pdf_value_equals(kept.value.as_ref(), copy.value.new.as_ref()))
+    .then_some(copy)
+}
+
 fn rule_signature_field_added(ctx: &StepContext<'_>, st: &mut State) {
     let added = new_signature_fields(ctx);
     if added.is_empty() {
@@ -1035,7 +1351,15 @@ fn rule_signature_field_added(ctx: &StepContext<'_>, st: &mut State) {
             continue;
         }
         let changed = changed_keys(c.value.old.as_ref(), c.value.new.as_ref());
-        if changed.len() != 1 || changed[0] != "Annots" {
+        if !changed.iter().any(|k| k == "Annots") {
+            continue;
+        }
+        let resources = if changed.len() == 2 && changed.iter().any(|k| k == "Resources") {
+            copied_resources(ctx, c)
+        } else {
+            None
+        };
+        if changed.len() != 1 && resources.is_none() {
             continue;
         }
         let (Some(before), Some(after)) =
@@ -1049,6 +1373,17 @@ fn rule_signature_field_added(ctx: &StepContext<'_>, st: &mut State) {
         }
         // A list that moved to another object must also have grown: a move
         // alone is not something a new field explains.
+        if let Some(resources) = resources {
+            if appended.is_empty() || !appended.iter().all(|n| ctx.timestamp_fields.contains(n)) {
+                continue;
+            }
+            st.claim_all(resources, rule, true);
+            st.permitted(
+                resources,
+                rule,
+                Some("unchanged page resources copied with a timestamp widget".into()),
+            );
+        }
         let moved = before.object != after.object;
         if moved && appended.is_empty() {
             continue;
