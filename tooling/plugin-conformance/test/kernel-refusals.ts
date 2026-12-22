@@ -177,7 +177,6 @@ export const expectedRefusals: Readonly<Record<string, readonly string[]>> = {
     "13:PluginError:invalid-input:a didn't fail to open; nothing to retry",
     "14:PluginError:invalid-input:zzz didn't fail to open; nothing to retry",
   ],
-  'capability-built-before-its-lease': ['2:Error::[kernel] no state lease for plugin "alpha" (a)'],
   'same-plugin-installed-twice': ['0:Error::[kernel] plugin "x" is installed twice.'],
   'two-plugins-share-an-id': ['0:Error::[kernel] two different plugins use the id "x".'],
   'two-providers-for-a-token': [

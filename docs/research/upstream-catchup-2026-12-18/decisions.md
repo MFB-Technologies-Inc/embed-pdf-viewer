@@ -8,7 +8,8 @@ One entry per decision or known-red item, in job order. Details are in each job'
 | Entry | What stays red | Owner |
 |---|---|---|
 | CU-C2-D1 | Four `@embedpdf/engine` wasm signature cases | the first wasm payload built on R1218 (CU-C12's train, or a local build before it) |
-| CU-C2-D2 | Harness case `a-failed-open-rejects-on-its-turn` | CU-C6c |
+| CU-C2-D2 | Harness case `a-failed-open-rejects-on-its-turn` | CU-C6c (resolved, see CU-C6c-D5) |
+| CU-C6c-D5 | `crates/plugin-conformance/tests/kernel.rs` against the committed `kernel/turns.json` and `kernel/lifecycle.json` | CU-C6d |
 
 ## Decisions
 
@@ -273,3 +274,71 @@ a locked document `sync_recovery` and the other three calls refuse with `not-rea
 sync call does there. A host never sees `SyncRecoveryState::Opening` through them. Nothing is lost:
 before the unlock claims the slot there is nothing to retry or copy. The cost is a state the enum
 names that a host cannot observe today.
+
+### CU-C6c-D1: `ViewerSync` keeps the plan's variant names
+
+The plan names `enum ViewerSync { None, Client, Server, ClientConnection(..), ServerConnection(..) }`;
+map-kernel §2.1 proposes `Off`, `Order(SyncOrder)` and `Connection(SyncConnection)`. We kept the
+plan's, because CU-C6a already shipped `None`, `Client` and `Server`, and
+`crates/epdf-viewer-host/src/api.rs` (`kernel_sync`) matches on them. The enum lost `Copy` and `Eq`:
+it now holds connections. `PartialEq` compares orders by value and connections by identity, as
+`Object.is` does. `order()` takes `&self`. The cost: a caller asking "which order?" matches two
+variants per order.
+
+### CU-C6c-D2: `SyncConnect` answers `Result<Connected, Error>`
+
+The plan gives `SyncConnect = Rc<dyn Fn(SyncDocument) -> Promise<Option<SyncCleanup>>>`. We use
+`Rc<dyn Fn(SyncDocument<Sync>) -> Result<Connected, Error>>` with
+`enum Connected { Now(Option<SyncCleanup>), Later(Promise<Option<SyncCleanup>>) }`, as map-kernel
+§2.1 proposes. `connectSync` keeps synchronous setup in the opening call
+(`packages/core/main/src/sync-connection.ts:277-284`): a plain return opens without an await, and a
+throw fails the open. A promise-only signature can't tell an already-resolved promise from a plain
+return, so the open's turns would differ. `SyncDocument` is generic over the view
+(`ClientSyncView`, `ServerSyncView`), which gives the compile-time split that
+`viewer-sync-settings.test.ts:209` checks with `@ts-expect-error`. The cost: an app writes
+`Ok(Connected::Now(None))` where TypeScript writes nothing.
+
+### CU-C6c-D3: the viewer's connections live in a handle table (P-6)
+
+`Kernel` keeps the viewer's settings as JSON, so a connection is stored as
+`{"order": "client", "$syncConnection": n}` into a table the kernel owns
+(`SyncConnections` in `crates/epdf-kernel/src/sync_connection.rs`), keyed by the connection's
+identity. The same connection reads back as the same value, so `changedKeys` stays empty for it
+(`viewer-sync-settings.test.ts:154`). `update_settings` and `reset_settings` drop the handles that
+neither the registered nor the current settings name, after the outermost write, as the i18n loader
+table does. The typed surface is `Kernel::new_with_viewer_sync` (registers one at creation),
+`sync_setting` (the JSON for an update that sets other keys too), `set_viewer_sync` and
+`viewer_sync`. A host's own JSON object under `sync` still sends its `order` to the engine and
+connects nothing; the browser bridge (map-kernel §5) decides how its connects reach the table.
+The cost is two ways to write `sync`, JSON and typed.
+
+`createSyncFollower` stays TypeScript. `SyncConnection::following(latest)` is the kernel half: a
+connection whose `connect` is read when a document starts to open, which `sync_at_open` fixes for
+that document (`viewer-sync-settings.test.ts:248`, `:283`).
+
+### CU-C6c-D4: `rejects an invalid JavaScript callback result during open` is the bridge's
+
+`sync-connection.test.ts:208` checks the `TypeError` of a connect that resolves to something other
+than a function. A typed `SyncCleanup` can't be anything else, so the kernel has no such check; it
+belongs where the connect is JavaScript (map-kernel §5, item 2).
+
+### CU-C6c-D5: the kernel's turns move with upstream's close
+
+Upstream's `closeSession` now resolves a promise of its own with `disposeSession`'s, and every
+session scope has one more teardown (`closeWait?.cancel()`). Every close settles later, and a failed
+open's rollback takes one more turn. That second change, not the sync connection, is why
+`a-failed-open-rejects-on-its-turn` moved from `1:11` to `1:12` (CU-C2-D2). The harness pins in
+`tooling/plugin-conformance/test/harness.test.ts` stopped at that first case, so six more were never
+compared after CU-C1. We re-measured all twelve against the TypeScript kernel at this commit and
+re-pinned the seven that moved: `a-failed-open-rejects-on-its-turn`,
+`a-throwing-thunk-rejects-on-its-turn`, `close-joins-a-thunk-open-on-its-turn`,
+`close-joins-an-open-on-its-turn`, `close-joins-a-pending-policy-on-its-turn`,
+`close-of-a-ready-document-on-its-turn` and `destroy-closes-a-document-on-its-turn`. `test:harness`
+passes 111 of 111.
+
+The Rust kernel replays vectors regenerated from the same TypeScript (`vectors -- --only kernel/`):
+`cargo test -p plugin-conformance --test kernel` passes 12 of 12, `capability-built-before-its-lease`
+included (bring-up starts in `opening` now, so `tryForDocument` answers null instead of refusing).
+The regenerated files are not committed; CU-C6d owns them. Until then that test fails against the
+committed vectors, as it already did after CU-C6b.
+
