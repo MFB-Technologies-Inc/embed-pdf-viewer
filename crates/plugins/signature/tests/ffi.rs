@@ -1475,3 +1475,275 @@ fn an_authoritys_max_cms_bytes_sizes_the_room_sign_prepares() {
         );
     }
 }
+
+// ── CU-SC6: trust sources, qualification and the document verdict ─────────
+
+use epdf_kernel::rt::Promise;
+use epdf_plugin_signature::ffi::{
+    SignatureQualificationWarning, SignatureQualifiedStatus, SignatureTrustGapReason,
+    SignatureTrustProblem, SignatureTrustSource, SignatureTrustSourceGap, SignatureTrustStatus,
+};
+use epdf_signature_core::anchors::{
+    GapReason, TrustAnchor, TrustAnchors, TrustRequest, TrustSource, TrustSourceGap, TrustUse,
+};
+use epdf_signature_core::qualification::{QualificationRequest, QualificationUse};
+
+/// The `validation-info-added` vector: a timestamped signature over a real
+/// chain, every read of it with an intact chain.
+fn trusted_case() -> Value {
+    plugin_conformance::load("plugins/signature.json")["cases"]
+        .as_array()
+        .expect("cases")
+        .iter()
+        .find(|c| c["name"] == "validation-info-added")
+        .expect("the case")
+        .clone()
+}
+
+fn trusted_engine() -> Value {
+    let mut engine = trusted_case()["engine"].clone();
+    for response in engine["documents"]["a"]["responses"].as_array_mut().expect("responses") {
+        if response["path"] == "signatures.list" {
+            response["value"]["chainValid"] = json!(true);
+            response.as_object_mut().expect("a response").remove("times");
+        }
+    }
+    engine
+}
+
+/// The case's anchors: its root and its timestamp authority.
+fn trusted_anchors() -> Vec<Vec<u8>> {
+    use base64::Engine as _;
+    let plugins = trusted_case()["plugins"].clone();
+    let signature =
+        plugins.as_array().unwrap().iter().find(|p| p["factory"] == "signature").cloned();
+    signature.expect("the signature plugin")["config"]["trust"]["anchors"]["resolves"]
+        .as_array()
+        .expect("anchors")
+        .iter()
+        .map(|b| {
+            base64::engine::general_purpose::STANDARD.decode(b["$bytes"].as_str().unwrap()).unwrap()
+        })
+        .collect()
+}
+
+fn a_service() -> Value {
+    json!({ "kind": "eu-trusted-list", "name": "A service", "country": "DE",
+            "provider": "A provider", "service": "A service",
+            "serviceType": "http://uri.etsi.org/TrstSvc/Svctype/CA/QC",
+            "publisherChecked": true, "issuedAt": "2026-01-01T00:00:00.000Z",
+            "refreshedAt": "2026-01-02T00:00:00.000Z" })
+}
+
+/// A port of the case's anchors, each from the app, with a list that has
+/// run out beside them, and an EU list's qualification answers.
+struct Listed(Vec<Vec<u8>>);
+
+impl epdf_signature_core::trust::TrustPort for Listed {
+    fn anchors(&self) -> Promise<Vec<Vec<u8>>> {
+        Promise::resolved(Vec::new())
+    }
+
+    fn trust_anchors(&self, _request: &TrustRequest) -> Option<Promise<TrustAnchors>> {
+        let anchors = self
+            .0
+            .iter()
+            .map(|certificate| TrustAnchor {
+                certificate: certificate.clone(),
+                uses: vec![TrustUse::Signatures, TrustUse::Certification, TrustUse::Timestamps],
+                source: TrustSource::App { name: "The app".into() },
+                signers: None,
+                policies: None,
+                policies_on: None,
+                periods: None,
+            })
+            .collect();
+        let gap = TrustSourceGap {
+            source: TrustSource::TrustList { name: "A list".into(), list: "eu/DE".into() },
+            reason: GapReason::OutOfDate,
+            detail: Some("ran out".into()),
+        };
+        Some(Promise::resolved(TrustAnchors::new(anchors, vec![gap])))
+    }
+
+    fn has_trust_anchors(&self) -> bool {
+        true
+    }
+
+    fn qualification(&self, request: &QualificationRequest) -> Option<Promise<Value>> {
+        let at = |at: &str| {
+            json!({ "at": at, "forSignatures": "qualified",
+                    "forSeals": "not-qualified", "forWebsites": "not-qualified" })
+        };
+        let answer = match request.r#use {
+            QualificationUse::Signatures => json!({
+                "use": "signatures",
+                "certificate": {
+                    "forSignatures": "qualified", "forSeals": "not-qualified",
+                    "forWebsites": "not-qualified", "whenJudged": at(&request.at),
+                    "whenIssued": at("2026-01-14T00:00:00.000Z"), "services": [a_service()]
+                },
+                "device": "qualified", "problem": null,
+                "warnings": ["several-types", "a-later-warning"], "gaps": []
+            }),
+            QualificationUse::Timestamps => json!({
+                "use": "timestamps", "authority": "qualified",
+                "whenJudged": { "at": request.at, "authority": "qualified" },
+                "whenStamped": { "at": request.stamped_at, "authority": "qualified" },
+                "services": [a_service()], "problem": null, "warnings": [], "gaps": []
+            }),
+        };
+        Some(Promise::resolved(answer))
+    }
+
+    fn has_qualification(&self) -> bool {
+        true
+    }
+}
+
+/// The trusted case under `Listed`. The kernel thread's clock is the
+/// wall clock, inside the case's certificates' dates (from 2026-01-14).
+fn listed_handle() -> (KernelThread<TestKernel>, Arc<SignatureHandle>) {
+    let anchors = trusted_anchors();
+    let engine = trusted_engine();
+    handle_with(
+        move || SignatureConfig {
+            trust: Some(Some(Rc::new(Listed(anchors)))),
+            ..Default::default()
+        },
+        move || TestSpec::new(engine),
+    )
+}
+
+#[test]
+fn a_verdict_carries_its_trust_source_gaps_and_path() {
+    let anchors = trusted_anchors();
+    let (_thread, s) = listed_handle();
+    let verdicts =
+        block_on(s.validate(SignatureValidateRequest::default(), CancelToken::new())).unwrap();
+    let verdict = &verdicts[0];
+    let app = SignatureTrustSource::App { name: "The app".into() };
+    let gap = SignatureTrustSourceGap {
+        source: SignatureTrustSource::TrustList { name: "A list".into(), list: "eu/DE".into() },
+        reason: SignatureTrustGapReason::OutOfDate,
+        detail: Some("ran out".into()),
+    };
+    assert_eq!(verdict.trust, SignatureTrustStatus::Trusted, "{verdict:?}");
+    assert_eq!(verdict.trust_problem, None);
+    assert_eq!(verdict.trusted_through, Some(app.clone()));
+    assert_eq!(verdict.trust_gaps, vec![gap.clone()]);
+    let path = verdict.path.clone().expect("a trusted signer has a path");
+    assert!(path.len() >= 2, "the signer's certificate, then the anchor");
+    assert!(anchors.contains(path.last().unwrap()));
+    assert!(verdict.signer_name.is_some());
+    assert_eq!(verdict.persisted_summary, verdict.summary);
+    assert_eq!(verdict.shown_summary, verdict.summary);
+    assert!(!verdict.invalidation_predicted);
+
+    let qualification = verdict.qualification.clone().expect("an EU list answered");
+    assert_eq!(qualification.certificate.for_signatures, SignatureQualifiedStatus::Qualified);
+    assert_eq!(qualification.device, Some(SignatureQualifiedStatus::Qualified));
+    let service = &qualification.certificate.services[0];
+    assert!(
+        matches!(service, SignatureTrustSource::EuTrustedList { country, publisher_checked: true, .. } if country == "DE"),
+        "{service:?}"
+    );
+    // A warning this version doesn't know reads as `Other`.
+    assert_eq!(
+        qualification.warnings,
+        vec![SignatureQualificationWarning::SeveralTypes, SignatureQualificationWarning::Other]
+    );
+
+    let timestamp = verdict.timestamp.clone().expect("the signature carries a timestamp");
+    assert_eq!(timestamp.trust, SignatureTrustStatus::Trusted, "{timestamp:?}");
+    assert_eq!(timestamp.trust_problem, None);
+    assert_eq!(timestamp.trusted_through, Some(app));
+    assert_eq!(timestamp.trust_gaps, vec![gap]);
+    assert!(anchors.contains(timestamp.path.clone().expect("a path").last().unwrap()));
+    let stamped = timestamp.qualification.expect("an EU list answered for the authority");
+    assert_eq!(stamped.authority, SignatureQualifiedStatus::Qualified);
+    assert_eq!(Some(&stamped.when_stamped.at), timestamp.stamped_at.as_ref());
+}
+
+#[test]
+fn an_unknown_trust_source_kind_reads_as_other() {
+    let read = |value: Value| serde_json::from_value::<SignatureTrustSource>(value).unwrap();
+    assert_eq!(
+        read(json!({ "kind": "a-later-kind", "name": "A source", "extra": 1 })),
+        SignatureTrustSource::Other { name: "A source".into() }
+    );
+    // A known kind without the members it needs is another source too.
+    assert_eq!(
+        read(json!({ "kind": "trust-list", "name": "A list" })),
+        SignatureTrustSource::Other { name: "A list".into() }
+    );
+    assert_eq!(
+        read(json!({ "kind": "adobe-eu", "name": "A copy", "country": null,
+                     "publisherChecked": false, "issuedAt": "a", "refreshedAt": "b" })),
+        SignatureTrustSource::AdobeEu {
+            name: "A copy".into(),
+            country: None,
+            publisher_checked: false,
+            issued_at: "a".into(),
+            refreshed_at: "b".into(),
+        }
+    );
+    assert!(matches!(read(a_service()), SignatureTrustSource::EuTrustedList { .. }));
+    let gap: SignatureTrustSourceGap = serde_json::from_value(json!({
+        "source": { "kind": "a-later-kind", "name": "A source" },
+        "reason": "a-later-reason", "detail": null
+    }))
+    .unwrap();
+    assert_eq!(gap.reason, SignatureTrustGapReason::Other);
+    assert_eq!(gap.source, SignatureTrustSource::Other { name: "A source".into() });
+    let problem: SignatureTrustProblem = serde_json::from_value(json!("a-later-problem")).unwrap();
+    assert_eq!(problem, SignatureTrustProblem::Other);
+}
+
+// The plugin publishes no document verdict until CU-SC3 wires `publish`
+// (`sync/validation.rs` passes `None`); `records.rs` tests the decoding
+// meanwhile. CU-SC3 removes both `ignore`s.
+#[test]
+#[ignore = "the plugin publishes no document verdict until CU-SC3"]
+fn the_document_verdict_reads_through_the_handle() {
+    let (_thread, s) = handle();
+    block_on(s.refresh(CancelToken::new())).unwrap();
+    let verdicts =
+        block_on(s.validate(SignatureValidateRequest::default(), CancelToken::new())).unwrap();
+    let document = block_on(s.document_verdict()).unwrap().expect("one signature");
+    assert_eq!(document.decided_by, verdicts[0]);
+    assert_eq!(document.coverage.last, verdicts[0]);
+    assert_eq!(document.summary, verdicts[0].summary);
+    assert_eq!(document.persisted_summary, verdicts[0].persisted_summary);
+    assert_eq!(document.shown_summary, verdicts[0].shown_summary);
+    assert!(!document.invalidation_predicted);
+    assert_eq!(document.certification, None);
+    assert!(!block_on(s.has_pending_verdicts()).unwrap());
+    assert!(!block_on(s.has_validation_failed()).unwrap());
+}
+
+#[test]
+#[ignore = "the plugin publishes no document verdict until CU-SC3"]
+fn validated_carries_the_document_verdict() {
+    let (_thread, s) = handle();
+    let events = Arc::new(Events::default());
+    let _sub = s.subscribe(events.clone());
+    block_on(s.refresh(CancelToken::new())).unwrap();
+    let verdicts =
+        block_on(s.validate(SignatureValidateRequest::default(), CancelToken::new())).unwrap();
+    let heard = events.0.lock().unwrap().clone();
+    let (published, document) = heard
+        .iter()
+        .rev()
+        .find_map(|event| match event {
+            SignatureEvent::Validated { verdicts, document_verdict } => {
+                Some((verdicts.clone(), document_verdict.clone()))
+            }
+            _ => None,
+        })
+        .expect("a Validated event");
+    assert_eq!(published, verdicts);
+    let document = document.expect("one signature");
+    assert_eq!(document.decided_by, verdicts[0]);
+    assert_eq!(Some(document), block_on(s.document_verdict()).unwrap());
+}

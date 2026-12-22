@@ -137,3 +137,74 @@ fn scalar_patches_and_reset_preserve_registered_signer_and_trust_ports() {
         .unwrap();
     }
 }
+
+#[test]
+fn validation_revocation_sets_and_clears() {
+    let route = || SignatureRevocationRoute {
+        url: "https://app.example/revocation".into(),
+        headers: vec![],
+        timeout_ms: None,
+        retries: Some(0),
+        max_reply_bytes: None,
+    };
+    let host = |config: SignatureConfig| {
+        let thread = KernelThread::spawn(move |post| {
+            TestKernel::open(
+                vec![
+                    epdf_plugin_interaction::interaction_plugin(Default::default()),
+                    epdf_plugin_form::form_plugin(None),
+                    host_plugin(
+                        config,
+                        Default::default(),
+                        Default::default(),
+                        Default::default(),
+                        post,
+                    ),
+                ],
+                one_document(),
+            )
+        })
+        .unwrap();
+        let post = thread.post();
+        let handle =
+            block_on(thread.call(move |k| {
+                SignatureHandle::new(k.capability(&core::SIGNATURE).unwrap(), post)
+            }))
+            .unwrap();
+        (thread, handle)
+    };
+
+    let (_thread, handle) = host(SignatureConfig::default());
+    let settings = block_on(handle.settings()).unwrap();
+    assert!(!settings.has_validation_revocation);
+    assert!(!settings.has_timestamp_trust);
+    block_on(handle.update_settings(SignatureSettingsPatch {
+        validation_revocation: Some(route()),
+        ..Default::default()
+    }))
+    .unwrap();
+    let settings = block_on(handle.settings()).unwrap();
+    assert!(settings.has_validation_revocation);
+    // The route for checking is not the one for sealing.
+    assert!(!settings.has_revocation);
+    // `clear_validation_revocation` wins over a route in the same patch.
+    block_on(handle.update_settings(SignatureSettingsPatch {
+        validation_revocation: Some(route()),
+        clear_validation_revocation: true,
+        ..Default::default()
+    }))
+    .unwrap();
+    assert!(!block_on(handle.settings()).unwrap().has_validation_revocation);
+
+    let (_thread, handle) =
+        host(SignatureConfig { validation_revocation: Some(route()), ..Default::default() });
+    assert!(block_on(handle.settings()).unwrap().has_validation_revocation);
+    block_on(handle.update_settings(SignatureSettingsPatch {
+        clear_validation_revocation: true,
+        ..Default::default()
+    }))
+    .unwrap();
+    assert!(!block_on(handle.settings()).unwrap().has_validation_revocation);
+    block_on(handle.reset_settings()).unwrap();
+    assert!(block_on(handle.settings()).unwrap().has_validation_revocation);
+}

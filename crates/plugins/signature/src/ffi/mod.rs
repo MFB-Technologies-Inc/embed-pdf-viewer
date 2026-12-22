@@ -122,6 +122,11 @@ pub struct SignatureConfig {
     /// `timestamp_authority`. `None` is false.
     #[uniffi(default = None)]
     pub document_timestamp: Option<bool>,
+    /// Ask this route for missing issuer certificates and revocation answers when checking
+    /// signatures, including on open, through the host's transport. Requires trust anchors.
+    /// Answers are used for that check only. `None`, the default, asks nothing.
+    #[uniffi(default = None)]
+    pub validation_revocation: Option<SignatureRevocationRoute>,
 }
 
 /// `signaturePlugin(config)` for a host: the `key` setting is a function
@@ -163,11 +168,10 @@ pub fn host_plugin(
         trust: Some(Some(std::rc::Rc::new(ports::SlotTrust(trust)))),
         allow_certify: config.allow_certify,
         timestamp_authority: config.timestamp_authority.map(|a| Some(a.signer(http.clone()))),
-        revocation: config.revocation.map(|r| Some(r.source(http))),
+        revocation: config.revocation.map(|r| Some(r.source(http.clone()))),
+        validation_revocation: config.validation_revocation.map(|r| Some(r.source(http))),
         document_timestamp: config.document_timestamp,
-        // A native host sets neither yet: no lookups while checking, and
-        // timestamps judged against `trust`.
-        validation_revocation: None,
+        // A native host sets none yet: timestamps are judged against `trust`.
         timestamp_trust: None,
     })
 }
@@ -239,6 +243,30 @@ impl SignatureHandle {
                     .transpose()
             })
             .await
+    }
+
+    /// The whole document's verdict from the last check: the line to lead with. Absent before
+    /// the first check and when nothing is signed.
+    pub async fn document_verdict(&self) -> Result<Option<SignatureDocumentVerdict>, ViewerError> {
+        self.cap
+            .call(|c| {
+                open(c)?
+                    .get_document_verdict()
+                    .map_or(Ok(None), |verdict| SignatureDocumentVerdict::from_json(&verdict))
+            })
+            .await
+    }
+
+    /// A document or trust change still needs current verdicts: the ones held may be out of
+    /// date. Re-read it when the viewer's state changes.
+    pub async fn has_pending_verdicts(&self) -> Result<bool, ViewerError> {
+        self.cap.call(|c| Ok(open(c)?.has_pending_verdicts())).await
+    }
+
+    /// A check failed before any verdicts for the current document and trust could be
+    /// published.
+    pub async fn has_validation_failed(&self) -> Result<bool, ViewerError> {
+        self.cap.call(|c| Ok(open(c)?.has_validation_failed())).await
     }
 
     /// `field`'s verdict from the last validation. Absent before the first validation, or when it
