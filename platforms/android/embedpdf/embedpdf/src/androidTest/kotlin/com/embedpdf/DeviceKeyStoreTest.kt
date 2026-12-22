@@ -133,12 +133,12 @@ class DeviceKeyStoreTest {
 
     /**
      * A whole document signed with a key generated in the Keystore, and the
-     * engine's verdict on it. The signature and its integrity are valid; the
-     * certificate the Keystore made is self-signed but not a CA, so with it
-     * as the anchor the engine still answers untrusted.
+     * engine's verdict on it. The certificate the Keystore made is self-signed
+     * and not a CA; listed as it is, it is trusted (upstream #1276 stopped
+     * requiring a CA for a listed self-signed certificate).
      */
     @Test
-    fun aDocumentSignedWithAKeyStoreKeyIsValidButItsSelfSignedCertificateIsNoAnchor() = onDevice {
+    fun aDocumentSignedWithAKeyStoreKeyIsTrustedThroughItsListedSelfSignedCertificate() = onDevice {
         val certificate = generate("embedpdf-device-document")
         val viewer = PdfViewer(ViewerConfig(interaction = true, annotation = "", form = FormConfig(), signature = SignatureConfig()))
         viewer.start()
@@ -154,15 +154,15 @@ class DeviceKeyStoreTest {
         Log.i(TAG, "verdict: $verdict")
         assertEquals(SignatureIntegrity.VALID, verdict.integrity)
         assertEquals(SignatureCryptography.VALID, verdict.cryptography)
-        assertEquals(SignatureTrustStatus.UNTRUSTED, verdict.trust)
-        assertEquals("One of intermediate certificates is not a CA certificate", verdict.trustReason)
-        assertEquals(SignatureSummary.VALID_UNTRUSTED, verdict.summary)
+        assertEquals(SignatureTrustStatus.TRUSTED, verdict.trust)
+        assertNull(verdict.trustReason)
+        assertEquals(SignatureSummary.VALID, verdict.summary)
 
         // The saved file reopens with the signature in it, and validates the same.
         val saved = viewer.save(document)
         val reopened = viewer.signatures(viewer.open(saved))
         reopened.refresh()
-        assertEquals(listOf(SignatureSummary.VALID_UNTRUSTED), reopened.validate().map { it.summary })
+        assertEquals(listOf(SignatureSummary.VALID), reopened.validate().map { it.summary })
         viewer.destroy()
     }
 
